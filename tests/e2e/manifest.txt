@@ -2406,6 +2406,18 @@ err_rescue_semantic_type compile_error bool values cannot be ordered
 generic_iface_basic 0
 generic_iface_impl_param 0
 generic_iface_two_params 0
+# 0.13.14 T2: generic interface instantiation in the three descriptor
+# type positions (field / parameter / return) — the write side anchors
+# the template interface row, previously "interface without a table
+# index". Distinct nonzero exits pin that dispatch really ran.
+ifinst_field 7
+ifinst_param 9
+ifinst_ret 3
+# T2 pins: the writer-side depth cap on the user-generic arms (ten-level
+# chain, degrade-not-reject) and the GC mutual lock — a static slot typed
+# by an instantiation must stay rooted through a churn (gc-stress flag).
+generic_inst_desc_depth_degrade 6
+generic_static_field_gc_survive 0
 err_generic_iface_const compile_error cannot have the type parameter "T" as its type
 err_generic_iface_default compile_error has no concrete kind, so no default value exists
 err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)

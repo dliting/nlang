@@ -69,6 +69,29 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 			return td;
 		}
 		case NK_InterfaceDecl:
+		{
+			auto* pIface = static_cast<SnInterfaceDecl*>(pType);
+			//v0.13.14 (D1): an instantiation shell anchors the
+			//template's interfaces-table row (InterfaceSlotFor rides
+			//the template) and carries the argument subtree — the
+			//consumer rebuilds the instantiation from the row (T3).
+			//Depth cap mirrors the container arms: the arguments nest
+			//one level per instantiation.
+			if (pIface->IsGenericInstantiation())
+			{
+				if (depth >= kMaxTypeDescDepth)
+				{
+					td.kind = RTK_NonSerialized;
+					return td;
+				}
+				td.kind = RTK_GenericInterfaceInst;
+				td.typeIdx = static_cast<uint16_t>(
+					slots.interfaceSlotOf(*pIface));
+				for (const auto& arg : pIface->GenericTypeArgs())
+					td.elems.push_back(
+						BuildTypeDesc(arg, slots, depth + 1));
+				return td;
+			}
 			//v0.13.9 Task 12 (D14): the identity tier — name the
 			//interface itself (RTK_Interface + interfaces-table row) so
 			//static-slot roots, cast-row keys and linker merges keep
@@ -79,6 +102,7 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 			td.typeIdx = static_cast<uint16_t>(
 				slots.interfaceSlotOf(*pType));
 			return td;
+		}
 		case NK_ClassDecl:
 		{
 			auto* pClass = static_cast<SnClassDecl*>(pType);
@@ -194,8 +218,26 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 					td.elems.push_back(BuildTypeDesc(args[0], slots, depth + 1));
 					return td;
 				}
-				//Any other instantiation is unexpected (func took the
-				//exit above) — fall through to the plain-class path.
+				//v0.13.14 (D1): any other instantiation is a user
+				//generic one — anchor the template's class-table row
+				//(ClassSlotFor already rides the template row for
+				//shells) and carry the argument subtree; the consumer
+				//rebuilds the instantiation from the row (T3). The
+				//template declaration itself never takes this arm
+				//(IsGenericDeclaration without IsGenericInstantiation)
+				//and keeps the plain RTK_Class tier below.
+				if (depth >= kMaxTypeDescDepth)
+				{
+					td.kind = RTK_NonSerialized;
+					return td;
+				}
+				td.kind = RTK_GenericClassInst;
+				td.typeIdx = static_cast<uint16_t>(
+					slots.classSlotOf(*pClass));
+				for (const auto& arg : args)
+					td.elems.push_back(
+						BuildTypeDesc(arg, slots, depth + 1));
+				return td;
 			}
 			td.kind = RTK_Class;
 			td.typeIdx = static_cast<uint16_t>(
