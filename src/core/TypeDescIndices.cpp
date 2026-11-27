@@ -36,6 +36,23 @@ void ValidateTypeDescIndices(const TypeDesc& td, size_t structCount,
 			throw std::runtime_error(
 				"Invalid module: type descriptor interface index out of range");
 	}
+	//v2.24 (0.13.14 D1): the instantiation leaves anchor template rows
+	//of their own family's table — the class family rides the classes
+	//table, the interface family the interfaces table (same
+	//no-table default as RTK_Interface for host-built modules).
+	else if (td.kind == RTK_GenericClassInst)
+	{
+		if (td.typeIdx >= classCount)
+			throw std::runtime_error(
+				"Invalid module: type descriptor generic class index out of range");
+	}
+	else if (td.kind == RTK_GenericInterfaceInst
+		&& interfaceCount != kNoInterfaceCount)
+	{
+		if (td.typeIdx >= interfaceCount)
+			throw std::runtime_error(
+				"Invalid module: type descriptor generic interface index out of range");
+	}
 	for (const auto& elem : td.elems)
 		ValidateTypeDescIndices(elem, structCount, classCount,
 			interfaceCount);
@@ -58,6 +75,14 @@ void RemapTypeDesc(TypeDesc& td,
 	//leaf with no map is a caller bug only when the unit declared one —
 	//units without interface tables pass the empty default.
 	else if (td.kind == RTK_Interface && !interfaceMap.empty())
+		td.typeIdx = static_cast<uint16_t>(interfaceMap.at(td.typeIdx));
+	//v2.24 (0.13.14 D1): instantiation leaves remap through their own
+	//family's map — class rows through classMap (total, so .at()), the
+	//interface family through interfaceMap when one is provided (same
+	//empty-default doctrine as RTK_Interface above).
+	else if (td.kind == RTK_GenericClassInst)
+		td.typeIdx = static_cast<uint16_t>(classMap.at(td.typeIdx));
+	else if (td.kind == RTK_GenericInterfaceInst && !interfaceMap.empty())
 		td.typeIdx = static_cast<uint16_t>(interfaceMap.at(td.typeIdx));
 	for (auto& elem : td.elems)
 		RemapTypeDesc(elem, structMap, classMap, interfaceMap);

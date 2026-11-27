@@ -69,6 +69,14 @@ static constexpr size_t kMaxParamDescCount = 256;
 //  RTK_TypeParam          : u8 typeParamOrdinal (the declared parameter
 //                           position; the consumer stub names the leaf
 //                           from the owning row's typeParamNames)
+//  RTK_GenericClassInst /
+//  RTK_GenericInterfaceInst (v2.24): u16 template-row index (classes /
+//                           interfaces table per family), then u8
+//                           argument count, then that many nested
+//                           argument descriptors. The count rides the
+//                           wire because the parser is wire-only — it
+//                           has no table context to derive it from
+//                           (RTK_Func's paramCount precedent).
 //  every scalar kind (RTK_Int32/RTK_Float plus RTK_Byte..RTK_Char) /
 //  RTK_String / RTK_Boxed / RTK_Void / RTK_NonSerialized : kind byte only
 //RTK_NonSerialized is the "type present but not expressible" sentinel

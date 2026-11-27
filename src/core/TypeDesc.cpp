@@ -57,6 +57,26 @@ void AppendTypeDescBytes(std::vector<uint8_t>& out, const TypeDesc& td)
 		out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
 		out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
 	}
+	else if (td.kind == RTK_GenericClassInst
+		|| td.kind == RTK_GenericInterfaceInst)
+	{
+		//v2.24 (0.13.14 D1): the instantiation leaf anchors the template
+		//row (classes or interfaces table per family) and carries its
+		//argument descriptors behind an explicit u8 count — the parser
+		//is wire-only, so the count cannot be derived from the row. A
+		//row's declared parameter list is u16-wide, so a template with
+		//more than 255 parameters is not representable here — a clear
+		//writer-side throw instead of a silently truncated count byte.
+		if (td.elems.size() > 0xFF)
+			throw std::runtime_error(
+				"type descriptor arity violation: a generic instantiation "
+				"cannot carry more than 255 type arguments on the wire");
+		out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
+		out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
+		out.push_back(static_cast<uint8_t>(td.elems.size()));
+		for (const auto& arg : td.elems)
+			AppendTypeDescBytes(out, arg);
+	}
 	else if (td.kind == RTK_Array)
 	{
 		if (td.elems.empty())
@@ -192,6 +212,22 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 		case RTK_Interface:
 			td.typeIdx = ParseTypeIndex(pData, size, pos);
 			break;
+		//v2.24 (0.13.14 D1): instantiation leaves — the template row
+		//(classes vs interfaces table per family) plus an explicit u8
+		//argument count and that many nested argument descriptors.
+		case RTK_GenericClassInst:
+		case RTK_GenericInterfaceInst:
+		{
+			td.typeIdx = ParseTypeIndex(pData, size, pos);
+			if (pos >= size)
+				throw std::runtime_error(
+					"Invalid module: truncated type descriptor");
+			const uint8_t argCount = pData[pos++];
+			for (uint8_t arg = 0; arg < argCount; ++arg)
+				td.elems.push_back(
+					ParseOne(pData, size, pos, depth + 1));
+			break;
+		}
 		case RTK_Array:
 			ParseArrayBody(td, pData, size, pos, depth);
 			break;

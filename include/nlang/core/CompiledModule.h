@@ -193,8 +193,13 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //instantiation descriptor row) and function records carry the isLambda
 //flag — a v2.22 module lacks both and misparses at the first MakeFunc
 //stride — refuse older.
+//v2.24 (0.13.14): TypeDesc gained the two generic-instantiation leaves
+//(RTK_GenericClassInst / RTK_GenericInterfaceInst — u16 template row, u8
+//argument count, nested arguments); a v2.23 reader rejects the new kinds
+//at the descriptor parser. No record-layout shift otherwise — refuse
+//older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 23;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 24;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

@@ -155,6 +155,14 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
             for (const auto& td : cc.fieldTypeDescs)
                 ValidateTypeDescIndices(td, mod.structs.size(),
                     mod.classes.size(), mod.interfaces.size());
+        //v2.24 (0.13.14): the declared static fields are the one
+        //descriptor surface the pass never covered — a class-row or
+        //family-row leaf past the table would otherwise flow into the
+        //consumer stub silently. Same loop, same verdict.
+        for (const auto& cc : mod.classes)
+            for (const auto& sf : cc.staticFields)
+                ValidateTypeDescIndices(sf.type, mod.structs.size(),
+                    mod.classes.size(), mod.interfaces.size());
         //0.9.10 D3: interface constant declared types carry descriptors
         //like any other exported type. 0.9.12 (v2.7): so do the
         //instance-method signatures (formals and return).

@@ -467,7 +467,7 @@ void TestMinorAboveFloorRejected() {
     CompiledModule old = MakeUnit("old");
     AddFunc(old, "old.f", 0);
     WriteUnit(dir, old);
-    PatchMinorVersion(dir / "old.ncu", 24);  //one above the v2.23 current
+    PatchMinorVersion(dir / "old.ncu", NCU_FORMAT_MINOR + 1);  //above the current floor
 
     const FailResult fr = MustFail((dir / "main.ncu").string(),
                                    { dir.string() });
@@ -482,7 +482,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 24, "format minor is 24 (v2.24)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -556,7 +556,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 24, "format minor is 24 (v2.24)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -600,7 +600,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 24, "format minor is 24 (v2.24)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1097,6 +1097,109 @@ void TestNativeMembersNeverAnswer() {
 
 } // namespace
 
+// --- v2.24 (0.13.14 T1/S3): the generic-instance TypeDesc leaves carry
+// --- template-table row references, so the post-load bounds pass must own
+// --- them per family (class rows vs interface rows), and the static-field
+// --- descriptors — the one descriptor surface the validation pass never
+// --- covered — join it in the same batch. A row past the table is writable
+// --- by the real saver (bounds are a load-side contract), so the fixtures
+// --- go through the genuine WriteCompiledModule / ModuleLoader::Load path.
+
+namespace {
+
+void TestGenericInstDescBoundsRejected() {
+    const auto dir = scenarioDir("ginst_bounds");
+    CompiledModule cm = MakeUnit("ginst");
+    AddFunc(cm, "ginst.main", 0);
+
+    //One class whose field descriptor is a class-family instantiation leaf
+    //pointing past the classes table (the module has exactly one class).
+    {
+        CompiledClass cc;
+        cc.name = "ginst.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("boxed");
+        cc.fieldTypeKinds.push_back(RTK_GenericClassInst);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_GenericClassInst;
+        oob.typeIdx = 5;   //no row 5: one class, indices 0..0
+        oob.elems.push_back(TypeDesc{RTK_Int32});
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "ginst.main");
+    const FailResult fr = MustFail((dir / "ginst.ncu").string(), {});
+    CHECK(fr.failed, "class-family instantiation row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (class family)");
+}
+
+void TestGenericInterfaceInstDescBoundsRejected() {
+    const auto dir = scenarioDir("ginst_iface_bounds");
+    CompiledModule cm = MakeUnit("giface");
+    AddFunc(cm, "giface.main", 0);
+
+    //One class with an interface-family instantiation leaf whose row index
+    //names no interfaces-table row (the module has no interfaces at all).
+    {
+        CompiledClass cc;
+        cc.name = "giface.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("shape");
+        cc.fieldTypeKinds.push_back(RTK_GenericInterfaceInst);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_GenericInterfaceInst;
+        oob.typeIdx = 0;   //no interfaces table exists at all
+        oob.elems.push_back(TypeDesc{RTK_Int32});
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "giface.main");
+    const FailResult fr = MustFail((dir / "giface.ncu").string(), {});
+    CHECK(fr.failed, "interface-family instantiation row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (interface family)");
+}
+
+void TestStaticFieldDescBoundsRejected() {
+    const auto dir = scenarioDir("sfdesc_bounds");
+    CompiledModule cm = MakeUnit("sfdesc");
+    AddFunc(cm, "sfdesc.main", 0);
+
+    //A static field whose descriptor names a class row that does not
+    //exist. Before the validation pass covered static-field descriptors
+    //this loaded silently; the bounds pass must refuse it like every
+    //other descriptor surface.
+    CompiledClass cc;
+    cc.name = "sfdesc.Host";
+    CompiledStaticField bad;
+    bad.name = "shared";
+    TypeDesc oob;
+    oob.kind = RTK_Class;
+    oob.typeIdx = 9;   //no row 9: the only class is sfdesc.Host at 0
+    bad.type = oob;
+    bad.access = FA_Public;
+    bad.slotIdx = 0xFFFF;               //compile-time-folded arm
+    bad.foldedValue.tag = RTK_Int32;
+    bad.foldedValue.intValue = 42;
+    cc.staticFields.push_back(bad);
+    cc.staticInitFuncIdx = 0xFFFF;
+    cm.classes.push_back(std::move(cc));
+    WriteUnit(dir, cm, "sfdesc.main");
+    const FailResult fr = MustFail((dir / "sfdesc.ncu").string(), {});
+    CHECK(fr.failed, "static-field descriptor row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (static field)");
+}
+
+} // namespace
+
 int main() {
     std::fprintf(stderr, "=== NcuLoader Closure Tests ===\n");
     TestSiblingDiscoveredFromDir();
@@ -1125,6 +1228,9 @@ int main() {
     TestEntryMemberFailureOneShot();
     TestMalformedModulePathRefused();
     TestNativeMembersNeverAnswer();
+    TestGenericInstDescBoundsRejected();
+    TestGenericInterfaceInstDescBoundsRejected();
+    TestStaticFieldDescBoundsRejected();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
