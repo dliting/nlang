@@ -1686,21 +1686,37 @@ private:
 	bool TryResolveGenericTypeArgs(SnGenericTypeExpr &genType,
 		const std::string &baseName, std::vector<SnField*> &typeArgs,
 		std::vector<uint8> &refFlags);
-	//Access(SnGenericTypeExpr&)'s declared-template arm (scope probe,
-	//arity check, instantiation create-and-bind).
+	//Access(SnGenericTypeExpr&)'s declared-template arm: the base's
+	//template lookup (bare scope probe or the D1c module-anchored arm),
+	//the miss diagnostics, and the per-family dispatch.
 	bool TryResolveDeclaredGenericInstance(SnGenericTypeExpr &genType,
 		const std::string &baseName);
 	//The arm's interface face (0.13.1c): the probe answered a generic
-	//interface declaration — arity check, create-and-bind. The class face
-	//keeps its exact shape and consumers.
+	//interface declaration — arity check, create-and-bind.
 	bool TryResolveDeclaredGenericInterfaceInstance(
 		SnGenericTypeExpr &genType, const std::string &baseName,
 		SnInterfaceDecl &tmpl);
+	//The arm's class face: the probe answered a generic class
+	//declaration — arity check, argument gates, create-and-bind with
+	//the reference-formal warning (extracted for the source-size guard,
+	//mirroring the interface face).
+	bool TryResolveDeclaredGenericClassInstance(
+		SnGenericTypeExpr &genType, const std::string &baseName,
+		SnClassDecl &tmpl);
 	//The arm's scope probe: a generic-declaration class or interface
 	//under the unqualified name answers (node identity — the caller branches
 	//on Kind()); a non-generic type is reported back for the miss
 	//diagnostics. Null template with a null type = unknown name.
 	SyntaxNode *FindDeclaredGenericTemplate(const std::string &baseName,
+		SnField **ppNonGenericType);
+	//v0.13.14 (D1c): the declared-template lookup's module-anchored
+	//arm for a qualified base (lib.Box<int>) — the stub-side synthesis
+	//of an imported instantiation and the qualified grammar's type
+	//position (Task 5). Same contract as FindDeclaredGenericTemplate:
+	//the generic template on a hit, a non-generic live type through
+	//ppNonGenericType, null otherwise (diagnostic logged).
+	SyntaxNode *FindModuleAnchoredGenericTemplate(
+		SnGenericTypeExpr &genType, SnQualifiedTypeExpr &base,
 		SnField **ppNonGenericType);
 	//The arm's miss diagnostics: a live type that is not generic, a
 	//value/function head collided with by the spelling shape rule, or
@@ -1726,6 +1742,11 @@ private:
 	//RejectUnimportedModuleCall).
 	void RejectUnimportedQualifiedType(SnQualifiedTypeExpr &qtype,
 		const std::string &nsPath);
+	//v0.13.14 (D1c): the shared wording behind the miss — the generic
+	//qualified-base arm judges a different node shape, same module
+	//facts and import remedy.
+	void RejectUnimportedModuleForType(const ISourceLocation *pLoc,
+		const std::string &nsPath, const std::string &typeName);
 	//D-29 rule 1's m12 tie at the declaration position: a middle segment
 	//that names a type leaves module space, so the overshoot is named for
 	//what it is. True = diagnosed.

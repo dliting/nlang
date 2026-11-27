@@ -2418,6 +2418,39 @@ ifinst_ret 3
 # by an instantiation must stay rooted through a churn (gc-stress flag).
 generic_inst_desc_depth_degrade 6
 generic_static_field_gc_survive 0
+# 0.13.14 T3: the read side. generic_class_xmodule_ret — the consumer
+# rebuilds Box<int> from the v2.24 leaf in makeBox's return descriptor
+# and dispatches through the instantiation (R4 smoke). generic_import_
+# zero_use — a module exporting a public generic class the consumer
+# never names must not poison its other members' stubs (the v0.13.14
+# pre-fix shape: the whole import died on the Box stub).
+generic_class_xmodule_ret 5
+generic_import_zero_use 3
+# T3 S4: the anti-shadow pin — the consumer's own same-named Box<T> and
+# the imported one coexist; the bare spelling binds the local template
+# (fetch) and the synthesized return shell keeps the lib shape (get),
+# so 73 needs both bindings live. Either mis-binding direction dies at
+# a member lookup instead of reaching the exit.
+generic_shadow_coexist 73
+# T3 S5: the identity boundary — the lib Box<int> shell and the
+# consumer's own Box<int> come from two template rows, and template
+# identity is nominal (each declaration instantiates its own family,
+# the C# namespace-qualified rule), so the cross-row assignment must
+# be rejected. A silent row unification would compile this corpus and
+# turn shadow-coexistence into name-merging.
+generic_shadow_cross_assign compile_error Incompatible type "lib.makeBox(3)"
+# T3 S5: the bare-use guard's interface arm — a bare generic interface
+# name in a type position is rejected naming the interface family
+# (defect 7b: silently passed before the arm existed).
+ifinst_bare_tmpl compile_error The interface "Wrapper" is a generic declaration
+# T3 S5 (review M-4): the nested two-level cross-module round trip —
+# lib mentions Box<Wrapper<int>> in a return position and a field
+# position; the consumer writes the same nested instantiation in
+# source, so the rebuilt shells must equal it (same template rows,
+# same argument fields) and the member chain dispatches through both
+# levels. makeBoxedWrapper scales by ten, Holder.load by five:
+# 70 + 15 = 85.
+generic_nested_xmodule 85
 err_generic_iface_const compile_error cannot have the type parameter "T" as its type
 err_generic_iface_default compile_error has no concrete kind, so no default value exists
 err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)

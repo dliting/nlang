@@ -123,17 +123,28 @@ void ExprResolveAccessor::BindModuleQualifiedType(
 void ExprResolveAccessor::RejectUnimportedQualifiedType(
 	SnQualifiedTypeExpr &qtype, const std::string &nsPath)
 {
+	RejectUnimportedModuleForType(qtype.Location(), nsPath,
+		qtype.TypeName());
+}
+
+//v0.13.14 (D1c): the shared wording behind the qualified-type miss —
+//the generic qualified-base arm (FindModuleAnchoredGenericTemplate)
+//judges a different node shape, but the module-path facts and the
+//import remedy are the same.
+void ExprResolveAccessor::RejectUnimportedModuleForType(
+	const ISourceLocation *pLoc, const std::string &nsPath,
+	const std::string &typeName)
+{
 	//Single-segment: "Package" for a library package, "Module" for an
 	//external .ncu; a dotted (nested) path is always a module.
 	const char *pKind = "Module";
 	if (nsPath.find('.') == std::string::npos
 		&& KnowsLibraryModule(nsPath))
 		pKind = "Package";
-	m_Env.Log(CLL_Error, qtype.Location(),
+	m_Env.Log(CLL_Error, pLoc,
 		"%s '%s' is not imported. Add 'import %s;' at the top of this "
 		"file before using type '%s'.",
-		pKind, nsPath.c_str(), nsPath.c_str(),
-		qtype.TypeName().c_str());
+		pKind, nsPath.c_str(), nsPath.c_str(), typeName.c_str());
 }
 
 //Rule 1's m12 tie (ruling 45) reaches the declaration position as a hard

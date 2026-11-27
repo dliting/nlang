@@ -1,0 +1,17 @@
+import lib;
+
+class BigSquare implements Shape {
+    public int side;
+    public void init(int s) { side = s; }
+    public int area() { return side * side * 4; }
+}
+
+int main() {
+    int r = 0;
+    BigSquare b = BigSquare();
+    b.init(2);
+    if (lib.feedShape(b) == 16) { r = r + 1; }   // consumer implements imported interface
+    Shape s = lib.makeSquare(4);
+    if (s.area() == 16) { r = r + 2; }           // dispatch on the imported stub
+    return r;   // 3 when both hold
+}

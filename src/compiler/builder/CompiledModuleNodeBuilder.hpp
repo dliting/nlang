@@ -57,15 +57,20 @@ public:
 	//Throws std::runtime_error on policy violations (e.g. imported module
 	//defining main() — see Layer 6).
 	//
-	//R10-1 dedup: every compiled .ncu contains built-in functions/classes
-	//emitted by RegisterBuiltinClasses (ByteStream/Dict/List constructors,
-	//their methods, etc.) because the serializer writes everything in
-	//m_compiledModule. The consumer's AST root already has these same
-	//built-ins injected by SyntaxTree::BuildFromRuntime before this method
-	//runs. Adding root entries for them would trigger DuplicateFieldChecker
-	//errors. A function whose name already exists in root stays as a
-	//DETACHED stub (registered, never pushed into root — see
-	//TakeDetachedStubs()); structs/classes are skipped entirely.
+	//Import-collision policy: a FUNCTION whose name already exists in
+	//root stays as a DETACHED stub (registered, never pushed into
+	//root — see TakeDetachedStubs()); value positions assume FindField's
+	//single same-named candidate per scope. TYPE stubs no longer skip on
+	//a name collision — the built-in skip era ended when those classes
+	//moved to the stdlib prelude and RegisterBuiltinClasses went empty,
+	//and the current contracts need same-named type stubs to coexist in
+	//root, owner-tagged by RegisterExternalStubs: FindModuleType's
+	//owner-filtered scan keeps the qualified spelling live, the bare-
+	//pool resolution (own unit wins, foreign-only collisions go
+	//ambiguous) keeps the bare spelling stable, and
+	//DuplicateFieldChecker exempts same-named types in different bare
+	//pools. A same-named import therefore stays reachable through its
+	//qualified spelling instead of vanishing.
 	void BuildFromCompiledModule(const CompiledModule &cm)
 	{
 		CheckNoMainFunction(cm);
@@ -169,8 +174,6 @@ public:
 		//Structs.
 		for (size_t si = 0; si < ownStructs; ++si)
 		{
-			if (nameExistsInRoot(LeafNameOfKey(cm.structs[si].name)))
-				continue;  //R10-1
 			SnStructDecl *stub = CreateStructStub(cm.structs[si], cm, loc);
 			m_Tree.Root()->Members().push_back(stub);
 			m_importedTypes.push_back(stub);
@@ -185,8 +188,6 @@ public:
 		std::unordered_map<std::string, SnClassDecl*> peerStubs;
 		for (size_t ci = 0; ci < ownClasses; ++ci)
 		{
-			if (nameExistsInRoot(LeafNameOfKey(cm.classes[ci].name)))
-				continue;  //R10-1
 			SnClassDecl *stub = CreateClassStub(cm.classes[ci], cm, loc);
 			//The leaf contract, enforced at the creation entry: a template
 			//row whose signatures diverge from the canonical leaf shapes
@@ -208,8 +209,6 @@ public:
 		//bodyless instance-method stubs.
 		for (const auto &iface : cm.interfaces)
 		{
-			if (nameExistsInRoot(LeafNameOfKey(iface.name)))
-				continue;  //R10-1
 			SnInterfaceDecl *stub = CreateInterfaceStub(iface, cm, loc);
 			m_Tree.Root()->Members().push_back(stub);
 			m_importedTypes.push_back(stub);
@@ -219,8 +218,6 @@ public:
 		//through the same FindModuleType channel as structs/classes.
 		for (size_t ei = 0; ei < ownEnums; ++ei)
 		{
-			if (nameExistsInRoot(LeafNameOfKey(cm.enumKeys[ei])))
-				continue;  //R10-1
 			SnEnumDecl *stub = CreateEnumStub(cm.enumKeys[ei],
 				cm.enumNames[ei], cm.enumMethodIndices[ei],
 				cm.enumMethodAccess[ei],
@@ -254,8 +251,9 @@ public:
 	//Struct/class stubs created into root, in source-module order.
 	//Caller (RegisterExternalStubs) tags each with its module's
 	//registry entry so FindModuleType can bind "<pkg>.<Type>" through
-	//the owner-filtered root scan. Unlike ImportedFunctions there are
-	//no detached type stubs: a collision means no stub was created.
+	//the owner-filtered root scan. Same-named type stubs coexist in
+	//root (see the import-collision policy above); only the function
+	//arm has detached stubs.
 	const std::vector<SnField*>& ImportedTypes() const
 	{
 		return m_importedTypes;

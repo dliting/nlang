@@ -4,6 +4,7 @@
 #include "nlang/core/CompiledModule.h"
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,48 @@ inline SnFieldExpr *NamedTypeExprFromKey(const std::string &key,
 	return pQType;
 }
 
+//v2.24 (0.13.14 D1): forward declaration — the instantiation-leaf body
+//below recurses back into the per-kind dispatcher, and C++ resolves the
+//non-dependent call at definition point.
+inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
+	const CompiledModule &cm, const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames = nullptr);
+
+//v2.24 (0.13.14 D1): the instantiation leaf's reading-side body shared
+//by the class and interface arms of the dispatcher — only the row
+//table differs between the families, so the template's row rides as
+//the parameter. The row's declared parameters check the argument
+//arity: a mismatch is a malformed writer-side descriptor, and the
+//throw surfaces that upstream construction bug instead of silently
+//degrading a valid-looking signature to the int32 placeholder.
+template <typename TRow>
+inline SnFieldExpr *SynthGenericInstExpr(const TypeDesc &td,
+	const TRow &row, const CompiledModule &cm,
+	const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames)
+{
+	if (td.elems.size() != row.typeParamNames.size())
+		throw std::runtime_error(
+			"Invalid module: generic instantiation descriptor arity "
+			"does not match the template row's declared parameters");
+	auto *pArgs = new std::vector<SnFieldExpr*>();
+	pArgs->reserve(td.elems.size());
+	for (const auto &arg : td.elems)
+		pArgs->push_back(
+			SynthTypeExprFromDesc(arg, cm, loc, typeParamNames));
+	//v0.13.14 (D1c): the base is module-anchored — a bare name would
+	//resolve through the consumer's scope, where a same-named local
+	//template shadows the import. Prefixing the module's own key takes
+	//the qualified-type path (SnQualifiedTypeExpr), the same node
+	//hand-written `lib.Box<int>` source produces, and the resolver's
+	//generic-use lookup anchors it to the owning module. An unnamed
+	//module (defensive) keeps the bare spelling.
+	const std::string key = cm.name.empty() ? row.name
+		: cm.name + '.' + row.name;
+	return new SnGenericTypeExpr(NamedTypeExprFromKey(key, loc), pArgs,
+		loc);
+}
+
 //v1.12: synthesize a SYNTACTIC type expression from a serialized type
 //descriptor — the same shape the parser would build for hand-written
 //source, so the consumer's normal ResolveDataTypes pass binds and
@@ -122,7 +165,7 @@ inline SnFieldExpr *NamedTypeExprFromKey(const std::string &key,
 //out-of-range ordinal degrades to the int32 placeholder.
 inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 	const CompiledModule &cm, const ISourceLocation &loc,
-	const std::vector<std::string> *typeParamNames = nullptr)
+	const std::vector<std::string> *typeParamNames)
 {
 	//0.7.5: scalar kinds (legacy RTK_Int32/RTK_Float and the
 	//RTK_Byte..RTK_Char family) resolve through the registry — the
@@ -163,6 +206,26 @@ inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 			if (td.typeIdx < cm.interfaces.size())
 				return NamedTypeExprFromKey(
 					cm.interfaces[td.typeIdx].name, loc);
+			break;
+		//v2.24 (0.13.14 D1 consumer tier): the instantiation leaf
+		//rebuilds the generic spelling — the base rides the TEMPLATE
+		//row's key (a dotted key keeps the module-anchored qualified
+		//path, so a same-named consumer type cannot shadow the
+		//import) and the arguments recurse with the CALLER's
+		//typeParamNames (a nested RTK_TypeParam names the owning
+		//template's parameter, not the instantiated row's).
+		//Out-of-range rows degrade to the int32 placeholder like the
+		//sibling arms; the row-arity throw lives in the shared body.
+		case RTK_GenericClassInst:
+			if (td.typeIdx < cm.classes.size())
+				return SynthGenericInstExpr(td, cm.classes[td.typeIdx],
+					cm, loc, typeParamNames);
+			break;
+		case RTK_GenericInterfaceInst:
+			if (td.typeIdx < cm.interfaces.size())
+				return SynthGenericInstExpr(td,
+					cm.interfaces[td.typeIdx], cm, loc,
+					typeParamNames);
 			break;
 		case RTK_Array:
 			if (!td.elems.empty())

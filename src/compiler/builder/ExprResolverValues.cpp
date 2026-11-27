@@ -57,7 +57,24 @@ bool ExprResolveAccessor::RejectBareGenericTypeUse(
 	SnFieldExpr &fieldExpr, const ISourceLocation *pLoc)
 {
 	auto *pBareType = fieldExpr.Field();
-	if (!pBareType || pBareType->Kind() != NK_ClassDecl
+	if (!pBareType)
+		return false;
+	//v0.13.14 (defect 7b): the interface family arm — a bare generic
+	//interface name used as a type silently passed before this arm
+	//(only NK_ClassDecl was checked); the same spelling rule applies,
+	//with the diagnostic naming the interface family.
+	if (pBareType->Kind() == NK_InterfaceDecl)
+	{
+		if (!static_cast<SnInterfaceDecl*>(pBareType)
+				->IsGenericDeclaration())
+			return false;
+		m_Env.Log(CLL_Error, pLoc,
+			"The interface \"%s\" is a generic declaration; provide "
+			"type arguments (like %s<int>) at every use.",
+			pBareType->Name().c_str(), pBareType->Name().c_str());
+		return true;
+	}
+	if (pBareType->Kind() != NK_ClassDecl
 		|| !static_cast<SnClassDecl*>(pBareType)->IsGenericDeclaration())
 		return false;
 	m_Env.Log(CLL_Error, pLoc,

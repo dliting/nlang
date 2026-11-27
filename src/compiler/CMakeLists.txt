@@ -87,6 +87,7 @@ add_library(nlang_compiler
     builder/BindingTable.cpp
     builder/ExprResolverTypeArgs.cpp
     builder/ExprResolverGenericUse.cpp
+    builder/ExprResolverGenericMiss.cpp
     ModuleBuilderStaticNamespace.cpp
     ModuleBuilderUnits.cpp
     Logger.cpp

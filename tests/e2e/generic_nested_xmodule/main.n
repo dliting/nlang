@@ -1,0 +1,18 @@
+import lib;
+
+//v0.13.14 (T3 S5): the consumer side writes the SAME nested
+//instantiation in source (bare Box/Wrapper resolve to the imported
+//templates through the bare pool), so the assignment from
+//makeBoxedWrapper's rebuilt return shell must find the two
+//instantiation families identical — same template rows, same argument
+//fields — and the member chain must dispatch through both levels.
+//A reader-side recursion that mis-threads the nesting or the type
+//parameter names breaks the assignment or a member lookup here.
+//makeBoxedWrapper scales by ten (return position), Holder.load by
+//five (field position): 70 + 15 = 85.
+int main()
+{
+    Box<Wrapper<int>> fromReturn = lib.makeBoxedWrapper(7);
+    Holder h = lib.makeHolder(3);
+    return fromReturn.get().take() + h.payload.get().take();
+}
