@@ -1,0 +1,7 @@
+//v0.13.14 (T5 acceptance pin, existing arms): the generic class the
+//bare-name constructor instantiates.
+public class Box<T> {
+    public T v;
+    public Box(T x) { v = x; }
+    public T get() { return v; }
+}

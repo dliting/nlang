@@ -1,0 +1,13 @@
+import lib;
+
+//v0.13.14 (T5, position 2 of 6): the AS position — the qualified
+//generic instantiation as the cast target. The variable keeps the
+//existing bare spelling so the corpus isolates the new cast arm; the
+//edge is the T4 open-T one, so exit 23 also re-verifies that the
+//qualified spelling reaches the same substituted edge.
+int main() {
+    Holder<string, int> h = lib.makeH("ab", 3);
+    Pair<string, int> p = h as lib.Pair<string, int>;
+    if (p == null) { return 1; }
+    return p.first().length() * 10 + p.second();
+}

@@ -6,9 +6,9 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-11-20 re-measure, bison
-3.8.2: 50 shift/reduce + 12 reduce/reduce; the 2026-11-17 state was
-35 s/r + 12 r/r). The lambda cover grammar's 15 s/r are the lambda-body
+/*The grammar carries accepted conflicts (2026-11-28 re-measure, bison
+3.8.2: 59 shift/reduce + 12 reduce/reduce; the 2026-11-17 state was
+35 s/r + 12 r/r). The lambda cover grammar's 21 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
 `.` or `[` — one that must extend the body (greedy-body binding, like
@@ -346,6 +346,35 @@ static bool CollectQualifiedSegments(
 		return false;
 	out.push_back(static_cast<SnIdentifierExpr*>(pInner)->Name());
 	return true;
+}
+
+//v0.13.14 (T5): shared tail for the deferred qualified chains — the
+//plain MemberExpr arms (HeadType/ParenHeadType) and the new generic
+//instance arms (`lib.Box<int> b;`). Converts the point-chain to an
+//SnQualifiedTypeExpr when every link is an identifier; otherwise keeps
+//a typed malformed node so the resolver owns the diagnostic. Consumes
+//the chain either way.
+static SnQualifiedTypeExpr* MakeQualifiedChainBase(
+	SnExpression *pChain, const ISourceLocation &loc)
+{
+	std::vector<std::string> segs;
+	SnQualifiedTypeExpr* pQ = nullptr;
+	if (CollectQualifiedSegments(pChain, segs) && segs.size() >= 2)
+	{
+		pQ = new SnQualifiedTypeExpr(segs[0], segs[1], loc);
+		for (size_t k = 2; k < segs.size(); ++k)
+			pQ->AppendSegment(segs[k]);
+	}
+	else
+	{
+		//Not an identifier chain (a call, a subscript, a parenthesised
+		//outer). Keep a typed, unresolved node on the tree so the
+		//resolver owns the diagnostic.
+		pQ = new SnQualifiedTypeExpr(std::string(), std::string(), loc);
+		pQ->MarkMalformed();
+	}
+	delete pChain;
+	return pQ;
 }
 
 %}
@@ -2082,17 +2111,23 @@ ImplementsOpt:	KT_Implements NameList {
 
 /*
 One implements-clause entry: a plain type name, or the generic
-spelling `I<Args>` (0.13.1c). The generic arms live HERE, not on
-TypeName: TypeName is shared with the `as`-expression position, where
-`x as y < z` is a legal comparison today — the merged LALR state would
-resolve the '<' shift-default for BOTH and silently break that
-spelling. The implements position is unambiguous (a '<' after an
-entry's head can only open type arguments), so the dual angle spellings
-follow the Type rule exactly: OT_TypeLt for scan-flagged names, plain
-'<' (with the scan-time depth increment) for user-declared generics.
-Both create the same SnGenericTypeExpr the type path builds, so the
-clause resolves through the one generic-use path and the class binds
-the INSTANTIATED interface.
+spelling `I<Args>` (0.13.1c; the qualified `lib.I<Args>` twin arrived
+with v0.13.14 T5). The generic arms live HERE, not on TypeName:
+TypeName is shared with the `as`-expression position, and arming it
+would widen the '<' shift-default to every as-target spelling at
+once. The bare as-position comparison already dies through
+AsGenericTarget's shift-default (the accepted state-353 conflict);
+the qualified `x as lib.y < z` was the one legal comparison left
+there, and the v0.13.14 qualified as-arms narrow it by design (the
+generic_as_comparison_qualified e2e pin). Keeping the generic arms
+position-local is what leaves the remaining non-generic as-targets
+untouched. The implements position is unambiguous (a '<' after an
+entry's head can only open type arguments), so the dual angle
+spellings follow the Type rule exactly: OT_TypeLt for scan-flagged
+names, plain '<' (with the mid-rule depth increment) for user-declared
+generics. Both create the same SnGenericTypeExpr the type path builds,
+so the clause resolves through the one generic-use path and the class
+binds the INSTANTIATED interface.
 */
 ImplementsName:	TypeName { $$ = $1; } |
 				IdentifierExpr OT_TypeLt TypeList '>' {
@@ -2104,6 +2139,17 @@ ImplementsName:	TypeName { $$ = $1; } |
 					} TypeList '>' {
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 							$4, @1);
+					} |
+				//v0.13.14 (T5): the qualified twin —
+				//`implements lib.Pair<int, string>`. Same dual angle
+				//spellings as the bare arms above.
+				QualifiedType OT_TypeLt TypeList '>' {
+					$$ = new SnGenericTypeExpr($1, $3, @1);
+				} |
+				QualifiedType '<' {
+						parser.Scanner().IncGenericDepth();
+					} TypeList '>' {
+						$$ = new SnGenericTypeExpr($1, $4, @1);
 					} ;
 
 /*
@@ -2610,6 +2656,28 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //order) and the ScriptScanner probe extension that armed
 //`Box<int>&`-shaped openers (unnecessary — the plain-'<' HeadType arms
 //complete HeadType directly and the '&' declarator shift follows).
+//Re-measured 2026-11-28 (v0.13.14 Task 5, bison 3.8.2): the qualified
+//generic spellings move the totals 56/12 -> 59/12 (+3 sr, +0 rr).
+//Correction first, found while verifying this re-measure: the
+//2026-11-20 header entry had misrecorded the lambda cover grammar as
+//+15 sr (50/12); regenerating the .output commit-by-commit measures
+//042d4100 (the lambda cover commit) at +21 sr (56/12) — the greedy-body
+//state alone carries 21 operator lookaheads, so the prose above stood
+//and only the two counts were wrong. The three new conflicts, all sr,
+//all resolved by bison's shift default to the generic reading:
+//- states 124/145 (1 sr each, joining the pre-existing '&' rr): the
+//  statement-head member-chain state — HeadType's new `MemberExpr '<'`
+//  arms shift against Expression's comparison reduce, so
+//  `lib.Box<int> b;` parses as a declaration. The member-chain twin of
+//  the identifier states 127/147's pre-existing generic-head '<' family;
+//  bare comparison statements were already rejected outright, so the
+//  narrowing is zero — only dead spellings become declarations.
+//- state 377 (1 sr, joining the pre-existing '.' sr): the as-position
+//  TypeName state — the qualified AsGenericTarget twin and the
+//  as-family OT_TypeLt arm shift '<' against the TypeName reduce, the
+//  qualified twin of the bare family in state 379. This is the
+//  generic_as_comparison_qualified flip pin: the last comparison-shaped
+//  `as` spelling turns red by design.
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
@@ -2631,6 +2699,17 @@ Type:	NameExpr		{ $$ = $1; } |
 				QualifiedType	{ $$ = $1; } |
 				IdentifierExpr OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1); } |
 				IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1); } |
+				//v0.13.14 (T5): the qualified-instance spellings —
+				//`lib.Box<int>` at type positions (fields, params,
+				//return types, type arguments). The base rides
+				//QualifiedType, so the generic use resolves through the
+				//module-anchored template lookup; both angle spellings
+				//mirror the bare arms above (OT_TypeLt covers a
+				//scan-flagged member name such as a module's own List,
+				//plain '<' with the mid-rule depth increment covers
+				//declared templates).
+				QualifiedType OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $3, @1); } |
+				QualifiedType '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $4, @1); } |
 				//Phase 13: void in the first type-arg slot (func's return
 				//slot). KT_Void never derives Type, so the void spellings
 				//need their own sister productions; the void node must be a
@@ -2734,8 +2813,13 @@ HeadType:	IdentifierExpr {
 			IdentifierExpr OT_TypeLt TypeList '>' {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
 			} |
-			IdentifierExpr '<' TypeList '>' {
-				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
+			//v0.13.14 (T5): the missing mid-rule depth increment —
+			//without it a nested user-declared generic at a statement
+			//head (`Box<Box<int>> x;`) never splits the closing ">>"
+			//and dies on OT_RSH. The Type rule's plain arm has carried
+			//the increment since v0.12.1; this bare twin now matches.
+			IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
+				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1);
 			} |
 			IdentifierExpr OT_TypeLt KT_Void '>' {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
@@ -2758,25 +2842,21 @@ HeadType:	IdentifierExpr {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 			} |
 			MemberExpr {
-				std::vector<std::string> segs;
-				SnQualifiedTypeExpr* pQ = nullptr;
-				if (CollectQualifiedSegments($1, segs) && segs.size() >= 2)
-				{
-					pQ = new SnQualifiedTypeExpr(segs[0], segs[1], @1);
-					for (size_t k = 2; k < segs.size(); ++k)
-						pQ->AppendSegment(segs[k]);
-				}
-				else
-				{
-					//Not an identifier chain (a call, a subscript, a
-					//parenthesised outer). Keep a typed, unresolved node on
-					//the tree so the resolver owns the diagnostic.
-					pQ = new SnQualifiedTypeExpr(
-						std::string(), std::string(), @1);
-					pQ->MarkMalformed();
-				}
-				$$ = pQ;
-				delete $1;
+				$$ = MakeQualifiedChainBase($1, @1);
+			} |
+			//v0.13.14 (T5): the qualified-instance declaration —
+			//`lib.Box<int> b;`. The dot chain rides MemberExpr like the
+			//arm above, and both angle spellings then wrap the qualified
+			//base in the generic node. Statement-head comparison shapes
+			//are unaffected: a bare comparison is not a legal statement
+			//form (probed 2026-11-28: `3 < z;` dies at the statement
+			//rule), so these arms only turn dead spellings into
+			//declarations.
+			MemberExpr OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $3, @1);
+			} |
+			MemberExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
+				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $4, @1);
 			} |
 			//0.8.3: func is a keyword; its generic spellings mirror
 			//the IdentifierExpr ones above but start from KT_Func and
@@ -2824,7 +2904,13 @@ HeadType:	IdentifierExpr {
 //the LambdaExpr action reinterprets it once the arrow confirms the
 //parameter reading (FoldBareIdentifierParams). User-declared generics
 //spelled with plain '<' cannot head a group parameter — OT_TypeLt
-//(scan-flagged builtin names) still can.
+//(scan-flagged builtin names) still can. v0.13.14 T5 (D6): the
+//qualified instance spellings are deferred at this position in both
+//angle forms — the plain spelling is the one the probe cannot arm
+//here (the parameter-name identifier follows the '>'), and admitting
+//an OT_TypeLt MemberExpr arm would disturb the twin's conflict-free
+//identifier state for an exotic shape (a scan-flagged member name in
+//a qualified chain as a group-parameter type).
 ParenHeadType:	IdentifierExpr {
 					$$ = new SnNameExpr($1, @1);
 				} |
@@ -2842,25 +2928,7 @@ ParenHeadType:	IdentifierExpr {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 				} |
 				MemberExpr {
-					std::vector<std::string> segs;
-					SnQualifiedTypeExpr* pQ = nullptr;
-					if (CollectQualifiedSegments($1, segs) && segs.size() >= 2)
-					{
-						pQ = new SnQualifiedTypeExpr(segs[0], segs[1], @1);
-						for (size_t k = 2; k < segs.size(); ++k)
-							pQ->AppendSegment(segs[k]);
-					}
-					else
-					{
-						//Not an identifier chain (a call, a subscript, a
-						//parenthesised outer). Keep a typed, unresolved node on
-						//the tree so the resolver owns the diagnostic.
-						pQ = new SnQualifiedTypeExpr(
-							std::string(), std::string(), @1);
-						pQ->MarkMalformed();
-					}
-					$$ = pQ;
-					delete $1;
+					$$ = MakeQualifiedChainBase($1, @1);
 				} |
 				KT_Func OT_TypeLt FuncTypeList '>' {
 					$$ = MakeFuncType($3, @1);
@@ -3026,6 +3094,14 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 						$$ = new SnAsExpr($1,
 							new SnGenericTypeExpr(new SnNameExpr($3, @3), $5, @3), @2);
 					} |
+				//v0.13.14 (T5): the qualified twin —
+				//`h as lib.Pair<string, int>`. The OT_TypeLt spelling
+				//arms here; the plain-'<' twin rides AsGenericTarget
+				//below so the bracket variants inherit it too.
+				Expression KT_As QualifiedType OT_TypeLt TypeList '>'	{
+						$$ = new SnAsExpr($1,
+							new SnGenericTypeExpr($3, $5, @3), @2);
+					} |
 				//v0.13.1 D5: the plain-'<' generic target routes through
 				//AsGenericTarget (one mid-rule depth increment for the
 				//whole family — see its rule).
@@ -3143,6 +3219,16 @@ AsGenericTarget:	IdentifierExpr '<' {
 					} TypeList '>'	{
 						$$ = new SnGenericTypeExpr(
 							new SnNameExpr($1, @1), $4, @1);
+					} |
+					//v0.13.14 (T5): the qualified twin — plain-'<'
+					//spelling only (the OT_TypeLt one arms directly in
+					//the as-family). A qualified base routes the generic
+					//use through the module-anchored template lookup, and
+					//the as-family's bracket variants inherit this arm.
+					QualifiedType '<' {
+						parser.Scanner().IncGenericDepth();
+					} TypeList '>'	{
+						$$ = new SnGenericTypeExpr($1, $4, @1);
 					} ;
 
 //0.13.1a Task 3: expression-position generic spelling on a declared

@@ -2816,3 +2816,34 @@ generic_openT_edge_xmodule 23
 # regression pin proving the read-side additions never break the
 # native substitution path.
 ctrl7_opent_same_unit 23
+# T5（文法逐位，条目7限定拼写）：六新臂位逐位e2e矩阵，今天全部为
+# 语法错误（2026-11-28复现）：声明位lib.Box<int>——比较读法把声明句
+# 吃成比较链后死在`=`（line 9, char 20）；as位
+# h as lib.Pair<string,int>死在第二个实参（line 10, char 49）；
+# implements位死在`<`（line 8, char 31）；调用位lib.identity<int>(7)
+# 死在OT_TypeLt（line 7, char 25，扫描探针命中`(`）；构造位
+# lib.Box<int>(5)死在`<`（line 8, char 25）；静态接续lib.Box<int>.tag()
+# 死在`<`（line 8, char 23，探针命中`.`）。文法臂落地后声明/as/
+# implements/构造/静态接续五正形转绿；调用位正形转「解析通过、
+# 语义红」——显式类型实参的调用语义（模块锚定函数模板查找＋
+# SnNewExpr转invoke路由）属D7/T6，语料行随T6转绿（v0.13.14内闭合），
+# 详见docs/dev/generic_signature_plan.md的D7两段式推断。
+generic_qualified_decl_xmodule 5
+generic_qualified_as_xmodule 23
+generic_qualified_implements_xmodule 4
+# T5验收钉（既有臂，非RED面）：消费侧裸名构造Box<int>(5)今天已绿
+# （T3桩机制＋R4冒烟点），钉住限定臂落地过程不破坏裸名构造路径。
+generic_bare_ctor_xmodule 5
+# T5负钉1：裸名as目标后随`<`——裸臂把`<`开成泛型读法、缺`>`死在
+# `;`（spec §四钉死落点，2026-11-24探针＋11-28复验），臂落地后
+# 须同位保持红；substring钉行列落点。
+generic_as_comparison_bare compile_error (line 13, char 29): Error: syntax error
+# T5负钉2：限定as目标后随`<`——今天合法比较（成立依赖类实例与
+# int可作`<`比较这一预存在行为），臂落地后转泛型开放读法、缺`>`
+# 死在`;`。不向下兼容原则内的有意收窄；本条目今天红（编过）、
+# 臂落地后绿，翻转即钉。substring钉收窄后的行列落点。
+generic_as_comparison_qualified compile_error (line 14, char 33): Error: syntax error
+# T5负钉3：implements位裸模板名——裸臂解析通路须保持，名字继续
+# 抵达裸用守卫且诊断点名接口族（T3已落，缺陷7b），臂落地后
+# 诊断不变。
+generic_implements_bare_template compile_error The interface "Wrapper" is a generic declaration

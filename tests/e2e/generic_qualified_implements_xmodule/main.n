@@ -1,0 +1,15 @@
+import lib;
+
+//v0.13.14 (T5, position 3 of 6): the IMPLEMENTS position — the
+//consumer class implements the imported interface through the
+//qualified instantiation `lib.Pair<int, string>`; the contract check
+//must hold against the substituted signatures (first(): int,
+//second(): string). Exit 4.
+class Impl implements lib.Pair<int, string> {
+    public int first() { return 4; }
+    public string second() { return "x"; }
+}
+int main() {
+    Impl i = Impl();
+    return i.first();
+}

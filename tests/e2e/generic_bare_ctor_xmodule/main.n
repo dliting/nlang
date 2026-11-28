@@ -1,0 +1,12 @@
+import lib;
+
+//v0.13.14 (T5 acceptance pin, existing arms): the BARE-name
+//construction of an imported template on the consumer side —
+//`Box<int>(5)` rides the existing bare generic-receiver arm plus the
+//T3 stub machinery. Not part of the RED face: this pins that the
+//consumer-side bare construction path stays green while the qualified
+//arms land. Exit 5.
+int main() {
+    Box<int> b = Box<int>(5);
+    return b.get();
+}

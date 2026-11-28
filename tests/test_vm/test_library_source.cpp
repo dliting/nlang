@@ -605,8 +605,12 @@ static void TestThreeSegmentBaseGivesNamedDiagnosis() {
           "the ':' slot accepts a dotted type (else Step 3 did not land)");
 }
 
-//(§4-10 负例) D9：限定类型上写泛型实参今天得到裸语法错误。本阶段只钉「不误接受」，
-//指名文案是阶段 7 的缺口——所以断言吃的是实测到的那句，不是愿望。
+//(§4-10 negative) A generic argument on a qualified type must stay
+//rejected. Before v0.13.14 T5 the shape died as a bare syntax error
+//(the phase pinned only "not silently accepted"); the qualified generic
+//grammar arms now parse it and the rejection moved to the resolver's
+//named diagnostic — the D9 deferred-wording gap closed, and the
+//assertion eats the measured line.
 static void TestQualifiedGenericArgStaysRejected() {
     const Files files = {
         { "alib.n", "struct Vec { int x; }\n" },
@@ -622,8 +626,9 @@ static void TestQualifiedGenericArgStaysRejected() {
     auto dirLog = scenarioDir("qgen_neg_log");
     writeFiles(dirLog, files);
     const std::string log = compileLog(dirLog);
-    CHECK(log.find("syntax error") != std::string::npos,
-          "the measured rejection is the grammar one (D9 deferred wording)");
+    CHECK(log.find("is not generic") != std::string::npos,
+          "the rejection is the resolver's named one (the D9 wording "
+          "gap closed with the v0.13.14 qualified arms)");
     CHECK(log.find("Compiler internal error") == std::string::npos,
           "and it is a diagnostic, not an internal failure");
 }

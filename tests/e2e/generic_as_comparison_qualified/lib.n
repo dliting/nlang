@@ -1,0 +1,7 @@
+//v0.13.14 (T5 negative pin 2 of 3): the non-generic class the
+//qualified as-comparison reads against — non-generic on purpose: a
+//bare generic template name in a type position would hit the bare-use
+//guard instead of the comparison channel this pin exercises.
+public class Widget {
+    public int v;
+}
