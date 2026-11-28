@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.14 (T4): a null result means the implements edge was lost
+//across the .ncu boundary — the pre-fix shape died here at compile
+//time with "Invalid cast: class Widget as interface Greeter".
+int main() {
+    Widget w = lib.make();
+    Greeter g = w as Greeter;
+    if (g == null) { return 1; }
+    return g.greet().length();
+}

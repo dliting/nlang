@@ -155,6 +155,15 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
             for (const auto& td : cc.fieldTypeDescs)
                 ValidateTypeDescIndices(td, mod.structs.size(),
                     mod.classes.size(), mod.interfaces.size());
+        //v2.24 (0.13.14 D3): the implements edges are a descriptor
+        //surface like the field descs above — a forged row index or a
+        //class-family leaf in an edge position (edges are interface
+        //semantics only) must die at the loader, not flow into the
+        //consumer's stub rebuild.
+        for (const auto& cc : mod.classes)
+            for (const auto& td : cc.implementsEdges)
+                ValidateTypeDescIndices(td, mod.structs.size(),
+                    mod.classes.size(), mod.interfaces.size());
         //v2.24 (0.13.14): the declared static fields are the one
         //descriptor surface the pass never covered — a class-row or
         //family-row leaf past the table would otherwise flow into the

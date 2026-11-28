@@ -198,8 +198,13 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //argument count, nested arguments); a v2.23 reader rejects the new kinds
 //at the descriptor parser. No record-layout shift otherwise — refuse
 //older.
+//v2.25 (0.13.14 D3): the class record grew the implements-edge tail —
+//u16 count + one length-prefixed TypeDesc per edge after the access
+//byte. A v2.24 reader stops at the record's old tail and misparses the
+//following records; a v2.25 reader reading a v2.24 image sees count
+//bytes from the next record — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 24;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 25;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

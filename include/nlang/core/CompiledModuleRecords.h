@@ -333,6 +333,17 @@ struct CompiledClass {
     //members'). FA_Public default keeps records created outside the AST
     //capture pass (intrinsics, test forges) valid.
     uint8_t access = FA_Public;
+    //v2.24 (0.13.14 D3): the implements edges, one TypeDesc per edge —
+    //a bare interface edge is RTK_Interface (typeIdx = the interface
+    //row), an instantiated edge is an RTK_GenericInterfaceInst leaf
+    //(open-T argument positions carry RTK_TypeParam with the owning
+    //row's ordinal, the D2 ruling). The consumer stub re-creates the
+    //AST edge list from them (AddImplements), so the implements
+    //contract check and `as` casts survive the .ncu boundary. Written
+    //as a u16 count + the descs after the access byte (the record's
+    //true tail); carried through the merge remap (RemapTypeDesc per
+    //edge). Empty = no edges (the pre-v2.24 shape).
+    std::vector<TypeDesc> implementsEdges;
 };
 
 //0.9.12 (v2.7): one exported interface instance-method signature. The

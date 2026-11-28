@@ -1,0 +1,24 @@
+//v0.13.14 (T4, review M-3): the open-T implements edge, lib side —
+//Holder<T, U> implements Pair<T, U>, so the edge descriptor's argument
+//leaves are RTK_TypeParam carrying the OWNING row's parameter ordinals
+//(the D2 ruling). The mixed string/int arguments discriminate both
+//failure shapes: a degraded rebuild (int32 placeholders) and a swapped
+//ordinal mapping both bind an edge that Pair<string, int> cannot match.
+public interface Pair<A, B> {
+    A first();
+    B second();
+}
+
+public class Holder<T, U> implements Pair<T, U> {
+    public T a;
+    public U b;
+    public T first() { return a; }
+    public U second() { return b; }
+}
+
+public Holder<string, int> makeH(string s, int n) {
+    Holder<string, int> h = Holder<string, int>();
+    h.a = s;
+    h.b = n;
+    return h;
+}

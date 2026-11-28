@@ -1703,6 +1703,10 @@ private:
     //wait for the all-classes-registered phase, like the sibling above.
     void AllocateStaticFieldSlot(SnClassField& cf, CompiledClass& cc);
     void BuildStaticFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx);
+    //v2.24 (0.13.14 D3): the implements edges' deferred TypeDesc fill —
+    //one descriptor per ImplementsList entry, same all-classes-registered
+    //phase as the siblings above (interface slots resolve then).
+    void BuildClassImplementsEdges(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
     TypeLeafSlots LeafSlotResolvers();

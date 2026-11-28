@@ -2,12 +2,15 @@
     NcuLinker.cpp — nlink 链接器主体：对等合并→占位槽解析→统一重映射。
     内核同源于已删除的 backend/Import.cpp Phase A/B（编译期合并路径），
     语义为「N 个对等映像合并」（设计 §5）。Pass B（占位槽解析）在
-    NcuLinkerSlots.cpp（2026-10-02 尺寸守卫触发的拆分）。
+    NcuLinkerSlots.cpp（2026-10-02 尺寸守卫触发的拆分）；Pass C
+    （合并记录元数据收尾）在NcuLinkerRecords.cpp
+    （2026-11-28 尺寸守卫触发的拆分）。
 ---*/
 #include "NcuLinker.h"
 #include "NcuLinkerRemap.h"
 #include "NcuLinkerSlots.h"
 #include "NcuLinkerInterfaces.h"
+#include "NcuLinkerRecords.h"
 #include <nlang/core/ExprDesc.h>
 #include <map>
 #include <stdexcept>
@@ -32,16 +35,6 @@ static std::string JoinProblems(const std::vector<std::string>& problems) {
         joined += problems[i];
     }
     return joined;
-}
-
-//全量表内查找；查不到即映像损坏（映射按构造覆盖单元全部下标）。
-static uint32_t Lookup(const std::unordered_map<uint32_t, uint32_t>& m,
-                       uint32_t idx) {
-    auto it = m.find(idx);
-    if (it == m.end())
-        throw std::runtime_error("nlink: table index "
-            + std::to_string(idx) + " has no mapping (corrupt image)");
-    return it->second;
 }
 
 //闭包形状与槽位不变量：单元身份唯一、各导入节不大于对应表、
@@ -262,218 +255,6 @@ static void MergeUnitTables(const std::vector<CompiledModule>& units,
                        builtinStubs);
         MergeInterfaces(units[ui], merged, maps[ui], pushes, ui);
     }
-}
-
-// --- Pass C：元数据与字节码统一重映射（槽解析后映射才完整） ---
-
-static void MergeArrayTypes(const CompiledModule& u, CompiledModule& merged,
-                            NcuOperandMaps& m) {
-    //elemTypeIdx 可能是占位槽下标：先经所属表映射，再按行键去重。
-    for (uint32_t i = 0; i < u.arrayTypes.size(); ++i) {
-        CompiledArrayType at = u.arrayTypes[i];
-        //Row-identity remap: the element's named table picks the map;
-        //interface rows (Task 12 D14 identity tier) dedup after it.
-        if (at.elemTypeIdx != 0xFFFF) {
-            const auto* rowMap = at.elemKind == RTK_Struct ? &m.structs
-                : at.elemKind == RTK_Class ? &m.classes
-                : at.elemKind == RTK_Interface ? &m.interfaces : nullptr;
-            if (rowMap)
-                at.elemTypeIdx = static_cast<uint16_t>(
-                    Lookup(*rowMap, at.elemTypeIdx));
-        }
-        int existing = merged.FindArray(at.elemKind, at.elemTypeIdx, at.rank);
-        if (existing >= 0) {
-            m.arrayTypes[i] = static_cast<uint32_t>(existing);
-            continue;
-        }
-        m.arrayTypes[i] = static_cast<uint32_t>(merged.arrayTypes.size());
-        merged.arrayTypes.push_back(at);
-    }
-}
-
-static void RemapClassMetadata(CompiledModule& merged,
-                               const NcuOperandMaps& m,
-                               const std::vector<uint32_t>& pushed) {
-    for (uint32_t idx : pushed) {
-        CompiledClass& cc = merged.classes[idx];
-        if (cc.superClassIdx >= 0)
-            cc.superClassIdx = static_cast<int16_t>(
-                Lookup(m.classes, static_cast<uint32_t>(cc.superClassIdx)));
-        for (auto& i : cc.fieldStructIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.structs, i));
-        //v0.13.1 D3: a T-typed field carries its type-parameter ordinal
-        //in the class-index slot — not a class row, nothing to remap.
-        for (size_t fi = 0; fi < cc.fieldClassIndices.size(); ++fi)
-            if (cc.fieldClassIndices[fi] != 0xFFFF
-                && cc.fieldTypeKinds[fi] != RTK_TypeParam)
-                cc.fieldClassIndices[fi] = static_cast<uint16_t>(
-                    Lookup(m.classes, cc.fieldClassIndices[fi]));
-        for (auto& i : cc.methodIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
-        //v2.6: plural ctor record — every declaration-order index
-        //remaps (the cross-unit ownerOrdinal addresses this list).
-        for (auto& i : cc.constructorIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
-        //v2.13 (v0.12.6): the synthesized $staticInit record address —
-        //0xFFFF keeps its "no initializer machinery" meaning.
-        if (cc.staticInitFuncIdx != 0xFFFF)
-            cc.staticInitFuncIdx = static_cast<uint16_t>(
-                Lookup(m.functions, cc.staticInitFuncIdx));
-        for (auto& td : cc.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
-        //v2.13 (v0.12.6): declared static fields — slotIdx addresses the
-        //merged storage table, the type descriptor the merged type tables.
-        for (auto& sf : cc.staticFields) {
-            if (sf.slotIdx != 0xFFFF)
-                sf.slotIdx = static_cast<uint16_t>(
-                    Lookup(m.slots, sf.slotIdx));
-            RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces);
-        }
-    }
-}
-
-//v2.13 (v0.12.6): the static slot records the unit pushed carry
-//unit-local type descriptors — remap them like the field descriptors.
-static void RemapStaticSlotMetadata(CompiledModule& merged,
-                                    const NcuOperandMaps& m,
-                                    const std::vector<uint32_t>& pushed) {
-    for (uint32_t idx : pushed)
-        RemapTypeDesc(merged.staticSlots[idx].type, m.structs, m.classes, m.interfaces);
-}
-
-//默认值的字符串通道持有生产者侧下标（CompiledModule.h 的
-//DefaultValueDesc 契约）；v2.3 表达式默认值（RTK_Expr）的
-//ED_Literal_String 臂同走字符串映射。字节流畸形则拒绝链接而非静默
-//携带坏默认值。函数形参默认值、0.9.10 接口常量与 0.9.11 struct 字段
-//默认值共用。
-static void RemapDefaultValueStrings(DefaultValueDesc& dv,
-                                     const NcuOperandMaps& m,
-                                     const std::string& context) {
-    if (dv.tag == RTK_String)
-        dv.stringIdx = Lookup(m.strings, dv.stringIdx);
-    if (!dv.exprBytes.empty()
-        && !ExprDescRemapStrings(dv.exprBytes,
-            [&m](uint32_t idx) { return Lookup(m.strings, idx); }))
-        throw std::runtime_error("nlink: " + context
-            + ": malformed default expression (corrupt image)");
-}
-
-static void RemapStructMetadata(CompiledModule& merged,
-                                const NcuOperandMaps& m,
-                                const std::vector<uint32_t>& pushed) {
-    for (uint32_t idx : pushed) {
-        CompiledStruct& cs = merged.structs[idx];
-        for (auto& i : cs.fieldStructIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.structs, i));
-        for (auto& i : cs.fieldClassIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.classes, i));
-        //v2.6: ctor indices are function-table indices (the ordinal
-        //position in the list is the cross-unit ownerOrdinal).
-        for (auto& i : cs.constructorIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
-        for (auto& td : cs.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
-        //v2.6: field defaults carry producer-pool string indices.
-        const std::string context = "struct '" + cs.name + "'";
-        for (auto& dv : cs.fieldDefaults)
-            RemapDefaultValueStrings(dv, m, context);
-    }
-}
-
-//v2.9 (0.10.14): enum method indices are producer function-table indices,
-//remapped in the class/struct pass shape. The access bytes carry no indices.
-static void RemapEnumMethodIndices(CompiledModule& merged,
-                                   const NcuOperandMaps& m,
-                                   const std::vector<uint32_t>& pushed) {
-    for (uint32_t idx : pushed)
-        for (auto& i : merged.enumMethodIndices[idx])
-            if (i != 0xFFFF)
-                i = static_cast<uint16_t>(Lookup(m.functions, i));
-}
-
-//合并记录已整体拷贝（含单元局部编码的 bytecode/描述符/默认值），这里
-//以本单元映射原地重映射。
-static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
-    NcuRemapBytecodeOperands(f.bytecode, m,
-        [&f](const char* tableKind, uint16_t idx) {
-            throw std::runtime_error(std::string("nlink: function '")
-                + f.name + "': bytecode operand references " + tableKind
-                + " index " + std::to_string(idx)
-                + " outside the unit's table (corrupt image)");
-        });
-    for (auto& tb : f.tryBlocks)
-        if (tb.exceptionClassIdx != 0xFFFF)
-            tb.exceptionClassIdx = static_cast<uint16_t>(
-                Lookup(m.classes, tb.exceptionClassIdx));
-    for (auto& ptd : f.paramTypeDescs)
-        RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-    RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces);
-    const std::string context = "function '" + f.name + "'";
-    for (auto& dv : f.defaultValues)
-        RemapDefaultValueStrings(dv, m, context);
-}
-
-//0.9.10 v2.4: interface static indices are function-table indices —
-//remapped like the class method block; D3 constants carry unit-local type
-//descriptors and pooled string defaults, remapped through the same maps as
-//function records. 0.9.12 (v2.7): instance-method signatures ride the same
-//channels and carry no indices beyond the descriptors.
-static void RemapInterfaceMetadata(CompiledInterface& iface,
-                                   const NcuOperandMaps& m) {
-    const std::string context = "interface '" + iface.name + "'";
-    for (auto& i : iface.staticMethodIndices)
-        i = static_cast<uint16_t>(Lookup(m.functions, i));
-    //v2.13 (v0.12.6): reserved interface initializer record — remap
-    //alongside the static methods when created.
-    if (iface.staticInitFuncIdx != 0xFFFF)
-        iface.staticInitFuncIdx = static_cast<uint16_t>(
-            Lookup(m.functions, iface.staticInitFuncIdx));
-    for (auto& constant : iface.constants) {
-        RemapTypeDesc(constant.type, m.structs, m.classes, m.interfaces);
-        //v0.12.6 Task 7 (D11): a runtime constant's slot addresses the
-        //merged storage table (the class staticFields shape); folded
-        //constants keep their 0xFFFF marker untouched.
-        if (constant.slotIdx != 0xFFFF)
-            constant.slotIdx = static_cast<uint16_t>(
-                Lookup(m.slots, constant.slotIdx));
-        RemapDefaultValueStrings(constant.value, m, context);
-    }
-    for (auto& sig : iface.instanceMethods) {
-        for (auto& ptd : sig.paramTypeDescs)
-            RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-        RemapTypeDesc(sig.returnType, m.structs, m.classes, m.interfaces);
-        for (auto& dv : sig.defaultValues)
-            RemapDefaultValueStrings(dv, m, context);
-    }
-}
-
-static void FinalizeUnits(const std::vector<CompiledModule>& units,
-                          CompiledModule& merged,
-                          std::vector<NcuOperandMaps>& maps,
-                          const std::vector<UnitPushes>& pushes) {
-    for (size_t ui = 0; ui < units.size(); ++ui) {
-        MergeArrayTypes(units[ui], merged, maps[ui]);
-        RemapClassMetadata(merged, maps[ui], pushes[ui].classes);
-        RemapStructMetadata(merged, maps[ui], pushes[ui].structs);
-        RemapEnumMethodIndices(merged, maps[ui], pushes[ui].enums);
-        RemapStaticSlotMetadata(merged, maps[ui], pushes[ui].slots);
-        for (uint32_t idx : pushes[ui].functions)
-            FinalizeFunction(merged.functions[idx], maps[ui]);
-        for (uint32_t idx : pushes[ui].interfaces)
-            RemapInterfaceMetadata(merged.interfaces[idx], maps[ui]);
-    }
-}
-
-static void ResolveEntry(CompiledModule& merged, const std::string& entryKey) {
-    if (entryKey.empty()) {
-        merged.entryPoint = -1;
-        return;
-    }
-    int idx = merged.FindFunction(entryKey);
-    if (idx < 0)
-        throw std::runtime_error("nlink: entry key '" + entryKey
-            + "' names no function in the linked module");
-    merged.entryPoint = idx;
 }
 
 } //namespace

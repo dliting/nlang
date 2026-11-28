@@ -137,10 +137,15 @@ inline SnFieldExpr *SynthGenericInstExpr(const TypeDesc &td,
 	//template shadows the import. Prefixing the module's own key takes
 	//the qualified-type path (SnQualifiedTypeExpr), the same node
 	//hand-written `lib.Box<int>` source produces, and the resolver's
-	//generic-use lookup anchors it to the owning module. An unnamed
-	//module (defensive) keeps the bare spelling.
-	const std::string key = cm.name.empty() ? row.name
-		: cm.name + '.' + row.name;
+	//generic-use lookup anchors it to the owning module. The row's leaf
+	//name is anchored explicitly: class template rows are already bare
+	//(the v0.12.3 erasure) but interface rows are package-qualified
+	//("lib.Wrapper"), and prefixing a qualified row would double the
+	//module ("lib.lib.Wrapper"). An unnamed module (defensive) keeps
+	//the row's own spelling.
+	const std::string key = cm.name.empty()
+		? row.name
+		: cm.name + '.' + LeafNameOfKey(row.name);
 	return new SnGenericTypeExpr(NamedTypeExprFromKey(key, loc), pArgs,
 		loc);
 }

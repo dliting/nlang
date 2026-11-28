@@ -1,0 +1,17 @@
+//v0.13.14 (T4): the implements-edge wire corpus, lib side — an exported
+//class implementing an exported interface, with a factory returning the
+//class type. The consumer casts the imported instance to the imported
+//interface: the edge must survive the .ncu boundary (defect 2).
+public interface Greeter {
+    string greet();
+}
+
+public class Widget implements Greeter {
+    string greet() {
+        return "hi";
+    }
+}
+
+public Widget make() {
+    return Widget();
+}

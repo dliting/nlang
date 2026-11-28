@@ -2790,3 +2790,29 @@ stdlib_web_multipart_roundtrip 0
 # view reaching native bytes through fs.writeBytes then back through
 # fs.readBytes cell for cell.
 stdlib_web_upload_e2e 0
+# T4: implements edges across the wire. implements_xmodule_as — the
+# plain-interface edge (defect 2): pre-fix the cast died at compile
+# time with "Invalid cast: class Widget as interface Greeter"; the
+# green path is make() -> as Greeter -> "hi".length() == 2.
+implements_xmodule_as 2
+# T4: the INSTANTIATED generic-interface edge (per-edge TypeDesc
+# record with RTK_GenericInterfaceInst) — qualified spellings on both
+# cast sides; pre-fix "Invalid cast: class Impl as interface Wrapper".
+generic_iface_impl_xmodule 7
+# T4 control (same unit): the instantiated edge's contract check and
+# runtime dispatch with no wire boundary — the regression pin proving
+# the write-side additions never break the same-module path.
+ctrl6_genimpl_same_unit 0
+# T4 (review M-3): the OPEN-T edge — Holder<T, U> implements Pair<T, U>
+# in the lib, so the edge descriptor's argument leaves are RTK_TypeParam
+# carrying the OWNING row's parameter ordinals (the D2 ruling). The
+# mixed string/int arguments discriminate both failure shapes: a
+# degraded rebuild (int32 placeholders) and a swapped ordinal mapping
+# both yield a null cast (exit 1); the positional substitution succeeds
+# only under the intact ordinal discipline (exit 23). The only
+# end-to-end pin of the D2 read/write ordinal discipline.
+generic_openT_edge_xmodule 23
+# T4 control (same unit): the open-T edge with no wire boundary — the
+# regression pin proving the read-side additions never break the
+# native substitution path.
+ctrl7_opent_same_unit 23

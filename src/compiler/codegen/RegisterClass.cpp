@@ -253,6 +253,23 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
     }
 }
 
+//v2.24 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
+//deferred sibling of the field/static desc fills (same index-discipline:
+//BuildTypeDesc's leaf slots can append import placeholders mid-loop).
+//A bare edge leaf is RTK_Interface, an instantiated edge the
+//RTK_GenericInterfaceInst leaf; open-T argument positions recurse as
+//RTK_TypeParam with the owning row's ordinal (the D2 ruling).
+void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
+    size_t classIdx) {
+    for (SnInterfaceDecl* pIface : pDecl->ImplementsList()) {
+        if (!pIface)
+            continue;
+        TypeDesc td = BuildTypeDesc(pIface, LeafSlotResolvers());
+        m_compiledModule.classes[classIdx].implementsEdges.push_back(
+            std::move(td));
+    }
+}
+
 //Resolve superClassIdx and fieldClassIndices (requires all classes registered).
 void VmBackend::ResolveClassMetadata(
     std::unordered_map<std::string, SnClassDecl*>& declMap) {
@@ -280,6 +297,7 @@ void VmBackend::ResolveClassMetadata(
         ResolveClassFieldRefs(pDecl, ci);
         BuildClassFieldTypeDescs(pDecl, ci);
         BuildStaticFieldTypeDescs(pDecl, ci);
+        BuildClassImplementsEdges(pDecl, ci);
     }
 }
 
