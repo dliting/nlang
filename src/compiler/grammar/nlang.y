@@ -2672,12 +2672,23 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //  the identifier states 127/147's pre-existing generic-head '<' family;
 //  bare comparison statements were already rejected outright, so the
 //  narrowing is zero — only dead spellings become declarations.
-//- state 377 (1 sr, joining the pre-existing '.' sr): the as-position
+//- state 378 (1 sr, joining the pre-existing '.' sr): the as-position
 //  TypeName state — the qualified AsGenericTarget twin and the
 //  as-family OT_TypeLt arm shift '<' against the TypeName reduce, the
-//  qualified twin of the bare family in state 379. This is the
+//  qualified twin of the bare family in state 380. This is the
 //  generic_as_comparison_qualified flip pin: the last comparison-shaped
 //  `as` spelling turns red by design.
+//The qualified receiver arm (QualifiedGenericReceiver's MemberExpr
+//member, the call/construction/static-continuation spellings) adds
+//ZERO conflicts — OT_TypeLt never competes with a comparison reduce
+//(the conflict-identity multiset is unchanged, verified by diffing the
+//[reduce using rule N (Name)] marks of both revisions).
+//The 2026-11-17 list above keeps its numbers; their new homes after
+//the lambda grammar and this change: 12->12, 122/143->124/145,
+//125/145->127/147, 331->343, 351->369, 359/360->377/378, 362->380,
+//453->477, 458->497, 473->482, 523->553, 527->557, 528->558,
+//620->657, 679->723, 878->941; the continuation-declarator empty-parens
+//line (648/681 in the older lists) is 725.
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
@@ -3245,6 +3256,24 @@ QualifiedGenericReceiver:
 				IdentifierExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
 						new SnNameExpr($1, @1), $3, @1);
+				} |
+				//v0.13.14 (T5): the qualified-chain twin — the explicit
+				//type-argument spelling on a member chain: the call
+				//`lib.identity<int>(7)`, the construction
+				//`lib.Box<int>(5)` and the static continuation
+				//`lib.Box<int>.tag()`. The member chain converts to the
+				//module-anchored qualified base (MakeQualifiedChainBase,
+				//the HeadType arms' helper), so the receiver resolves
+				//through the same template lookup as the type positions;
+				//the three existing continuations — the Expression
+				//constructor arm and the MemberExpr static arms — carry
+				//the qualified base unchanged. OT_TypeLt is the probe's
+				//dedicated token (the balanced body terminates on '.' or
+				//'('), so this arm never competes with the comparison
+				//'<'.
+				MemberExpr OT_TypeLt TypeList '>'	{
+					$$ = new SnGenericTypeExpr(
+						MakeQualifiedChainBase($1, @1), $3, @1);
 				} ;
 
 MemberExpr:	Expression '.' InvokeExpr		{

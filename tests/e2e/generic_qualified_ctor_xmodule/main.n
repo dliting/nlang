@@ -1,0 +1,10 @@
+import lib;
+
+//v0.13.14 (T5, position 5 of 6): the CONSTRUCTOR position — the
+//qualified instantiation in construction, `lib.Box<int>(5)`. The
+//declared variable keeps the bare spelling so the corpus isolates the
+//new construction arm. Exit 5.
+int main() {
+    Box<int> b = lib.Box<int>(5);
+    return b.get();
+}

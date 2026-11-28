@@ -1,0 +1,5 @@
+//v0.13.14 (T5, position 6 of 6): the generic class whose static the
+//qualified static continuation reaches.
+public class Box<T> {
+    public static string tag() { return "box"; }
+}

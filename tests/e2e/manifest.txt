@@ -2831,6 +2831,9 @@ ctrl7_opent_same_unit 23
 generic_qualified_decl_xmodule 5
 generic_qualified_as_xmodule 23
 generic_qualified_implements_xmodule 4
+generic_qualified_call_xmodule 7
+generic_qualified_ctor_xmodule 5
+generic_qualified_static_xmodule 3
 # T5验收钉（既有臂，非RED面）：消费侧裸名构造Box<int>(5)今天已绿
 # （T3桩机制＋R4冒烟点），钉住限定臂落地过程不破坏裸名构造路径。
 generic_bare_ctor_xmodule 5
