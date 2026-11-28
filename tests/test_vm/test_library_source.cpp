@@ -906,20 +906,21 @@ static void TestBuiltinAndUserTypeNameCoexist() {
     CHECK(compileRun(dir, cap) == 0,
           "a library Object builds and runs beside the builtin one");
     //The library class ships in the LIBRARY artifact (its unit carries
-    //the builtin Object too — RegisterBuiltinClasses runs per unit).
+    //the prelude's Object mirror too — prelude members are own in every
+    //image, the builtin-decls source-of-truth design §6.7).
     CompiledModule lib = ModuleLoader::Load((dir / "alib.ncu").string());
     int nBare = 0, nLib = 0;
     for (const auto& c : lib.classes) {
-        if (c.name == "Object") ++nBare;       //builtin: NO_OWNER => bare key
+        if (c.name == "Object") ++nBare;       //prelude mirror: bare key (§6.7)
         if (c.name == "alib.Object") ++nLib;   //library: path-derived key
     }
     CHECK(nLib == 1, "the library declares exactly one alib.Object key");
-    CHECK(nBare == 1, "the builtin keeps its bare Object key and nothing else shares it");
-    //Keys apart, the layouts must point apart too: the builtin carries 0
-    //fields, the library declaration 1 (CompiledClass::fieldCount).
+    CHECK(nBare == 1, "the prelude Object keeps its bare key and nothing else shares it");
+    //Keys apart, the layouts must point apart too: the prelude mirror
+    //carries 0 fields, the library declaration 1 (CompiledClass::fieldCount).
     for (const auto& c : lib.classes) {
         if (c.name == "Object")
-            CHECK(c.fieldCount == 0, "the bare key is the field-less builtin");
+            CHECK(c.fieldCount == 0, "the bare key is the field-less prelude mirror");
         if (c.name == "alib.Object")
             CHECK(c.fieldCount == 1, "alib.Object carries the library field");
     }
@@ -951,6 +952,50 @@ static void TestBuiltinAndUserTypeNameCoexist() {
           "int main() { return 0; }\n" } });
     CHECK(!compileDir(dir2),
           "a root Object beside a library Object is a duplicate-class error");
+}
+
+//v0.13.14 (T5 S3): a library signature over a prelude container ships
+//the prelude's declared mirror rows in the library image (prelude
+//members are own in every unit — builtin-decls source-of-truth design
+//§6.7; each prelude unit is a library TU that never generates, so its
+//records ride every project image). The consumer must NOT stub those
+//rows: its own prelude injection IS the same declaration, and a
+//second owner-tagged stub would make the bare spelling ambiguous in
+//the type pool (the 01420017 rule: foreign-only collisions go
+//ambiguous). The regression this pins: the stub-side root-collision
+//skip removal let the mirror rows through as owner-tagged stubs.
+//The library ships as an ARTIFACT only (built in a separate scratch
+//dir, its source never beside main — the e2e corpus layout): a
+//source-visible import inlines the library as a compiled-in TU and
+//never reaches the stub builder this pins.
+static void TestPreludeMirrorTypesStayUnique() {
+    const char* kMirrorLib =
+        "int sumList(List<int> l) {\n"
+        "  int s = 0;\n"
+        "  for (int i = 0; i < l.length(); i = i + 1)\n"
+        "    s = s + l.get(i);\n"
+        "  return s;\n"
+        "}\n";
+    const char* kMirrorMain =
+        "import alib;\n"
+        "int main() {\n"
+        "  List<int> mine = [1, 2, 3];\n"
+        "  if (alib.sumList(mine) != 6) return 1;\n"
+        "  return 0;\n"
+        "}\n";
+    auto build = scenarioDir("prelude_mirror_build");
+    writeFiles(build, { { "alib.n", kMirrorLib } });
+    CHECK(buildLibraryUnit(build / "alib.n", build),
+          "the prelude-typed library unit pre-builds");
+    auto dir = scenarioDir("prelude_mirror");
+    fs::copy_file(build / "alib.ncu", dir / "alib.ncu");
+    writeFiles(dir, { { "main.n", kMirrorMain } });
+    CapturingIo cap;
+    CHECK(compileRun(dir, cap) == 0,
+          "a prelude-typed library artifact keeps the bare List unique");
+    //The qualified spelling keeps working through the imported
+    //FUNCTION (the stub the mirror skip never touches), and the bare
+    //List<int> resolves to the consumer's own prelude injection.
 }
 
 //(5b) Design §8 runtime half: a packaged class named `Object` dispatches
@@ -1074,6 +1119,7 @@ int main() {
     TestEntryPointRoundTrip();
     TestTwoMainsRejected();
     TestBuiltinAndUserTypeNameCoexist();
+    TestPreludeMirrorTypesStayUnique();
     TestUserObjectDispatch();
     TestEnumMethodQualifiedKeys();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",

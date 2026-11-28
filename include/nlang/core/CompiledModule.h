@@ -203,8 +203,14 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte. A v2.24 reader stops at the record's old tail and misparses the
 //following records; a v2.25 reader reading a v2.24 image sees count
 //bytes from the next record — refuse older.
+//v2.26 (0.13.14): the class record gained the prelude-mirror marker —
+//one u8 flag after the implements-edge tail. A v2.25 reader stops one
+//byte short of every class record and misparses the following records;
+//refuse older. The marker names the prelude's declared records riding
+//the image (never the image's own declarations); the consumer's stub
+//builder skips them.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 25;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 26;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

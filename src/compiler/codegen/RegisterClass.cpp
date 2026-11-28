@@ -181,6 +181,16 @@ void VmBackend::RegisterClassDecl(SnClassDecl& sn,
     //v2.12 (v0.12.4): the declared own bit rides the record — the
     //chain query derives from superClassIdx at the consumer.
     cc.isConstAggregate = sn.IsDeclaredConstAggregate();
+    //v2.26 (0.13.14): the prelude-mirror marker — a prelude member's
+    //record rides every project image (IsOwnUnit's prelude arm), and
+    //the consumer's stub builder must be able to tell it from this
+    //unit's own declarations (it skips mirror rows: its own prelude
+    //injection is the same declaration). The owner context is the
+    //writer's exact knowledge; the consumer cannot re-derive it from
+    //the bare row key (a user generic shadowing a prelude name keys
+    // erased-bare too).
+    cc.isPreludeMirror =
+        m_pRegistry->IsPreludeModule(m_pRegistry->OwnerOfContext(sn));
     CollectOwnClassFields(sn, cc);
     cc.fieldCount = static_cast<uint16_t>(cc.fieldNames.size());
     declMap[cc.name] = &sn;   //key = the qualified name just written

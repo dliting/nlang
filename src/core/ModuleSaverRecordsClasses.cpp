@@ -175,6 +175,15 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
                  sizeof(edgeCount));
         for (const auto& edge : cc.implementsEdges)
             WriteLenPrefixedTypeDesc(fs, edge);
+
+        //v2.26 (0.13.14): the prelude-mirror marker — one u8 flag after
+        //the edge tail. Names the prelude's declared records riding
+        //this image (never the unit's own declarations); the consumer's
+        //stub builder skips them (its own prelude injection is the same
+        //declaration).
+        const uint8_t mirrorFlag = cc.isPreludeMirror ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&mirrorFlag),
+                 sizeof(mirrorFlag));
     }
 }
 

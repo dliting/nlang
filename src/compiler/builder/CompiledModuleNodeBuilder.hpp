@@ -71,6 +71,15 @@ public:
 	//DuplicateFieldChecker exempts same-named types in different bare
 	//pools. A same-named import therefore stays reachable through its
 	//qualified spelling instead of vanishing.
+	//
+	//The one deliberate exception (v2.26, 0.13.14): PRELUDE-MIRROR
+	//rows skip entirely — a prelude member's record rides every image
+	//(IsOwnUnit's prelude arm), and this consumer's own prelude
+	//injection IS the same declaration; a stub would re-attribute the
+	//type to the exporting module and collide with the prelude in the
+	//bare pool. The writer marks the rows (isPreludeMirror); a user
+	//type that merely shares a prelude name keys qualified, carries no
+	//marker, and keeps its stub.
 	void BuildFromCompiledModule(const CompiledModule &cm)
 	{
 		CheckNoMainFunction(cm);
@@ -188,6 +197,14 @@ public:
 		std::unordered_map<std::string, SnClassDecl*> peerStubs;
 		for (size_t ci = 0; ci < ownClasses; ++ci)
 		{
+			//v2.26 (0.13.14): the prelude mirror never becomes the
+			//module's own stub (the policy above) — its key stays bare,
+			//so the consumer's own prelude injection binds every
+			//reference, and its method records stay covered by the
+			//methodOrCtorIndices filter above (the functions loop must
+			//keep skipping them as class-owned).
+			if (cm.classes[ci].isPreludeMirror)
+				continue;
 			SnClassDecl *stub = CreateClassStub(cm.classes[ci], cm, loc);
 			//The leaf contract, enforced at the creation entry: a template
 			//row whose signatures diverge from the canonical leaf shapes
