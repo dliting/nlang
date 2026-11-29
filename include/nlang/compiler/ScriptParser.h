@@ -52,6 +52,18 @@ public:
 	void Log(CompileLogLevel, ISourceLocation&, const char *szFormat, ...);
 
 	/*
+	v0.13.13b D-1 (module variables): name feed for the hidden module holder
+	class ("$mod_" + count). The sequence lives in the build's module registry,
+	not in this parser, because one build parses units through several parser
+	instances (the user/prelude units parse before registration, the
+	import-reachable library units after) and the names must not collide
+	across them. The sequence is not reset by registry Reset: holder class
+	names are unique per build, and reuse across builds is legal — the same
+	convention as the lambda display classes ($disp_N).
+	*/
+	int NextModuleHolderIndex();
+
+	/*
 	Parse a translation unit.
 	\param unit The translation unit to be parsed.
 	\param bEnableDebug Do we allow the parser output debug information?

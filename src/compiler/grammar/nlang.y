@@ -6,10 +6,11 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-11-27 Task 5 re-measure,
-bison 3.8.2: 62 shift/reduce + 12 reduce/reduce; the 2026-11-17 state was
-35 s/r + 12 r/r — the 2026-11-20 entry recorded 50/12 for the lambda
-cover arm without running bison, see the ledger's 2026-11-27 entries).
+/*The grammar carries accepted conflicts (2026-11-29 D-1 re-measure,
+bison 3.8.2: 70 shift/reduce + 12 reduce/reduce; the 2026-11-27 Task 5
+state was 62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
+2026-11-20 entry recorded 50/12 for the lambda cover arm without running
+bison, see the ledger's 2026-11-27 entries).
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -22,6 +23,38 @@ identifier state stays conflict-free on purpose: the typed-param arm
 rides ParenHeadType (the group twin of HeadType), whose lookahead set
 never overlaps the expression continuations on '.'/'&'/'<' — see the
 ParenHeadType block.
+The D-1 module-variable group (2026-11-29: +8 s/r, r/r back to the
+baseline) is the arm showdowns between the module-variable and the
+statement-declaration readings of one file-level head: after the shared
+`HeadType TT_Identifier` prefix (also reached with `= Expression`), the
+`;`-class lookaheads can shift the TopModuleVar terminator or reduce
+the old top-level `LocalDeclList`; bison's shift default takes the
+module variable — file-level `int x;`/`int x = e;` are module-variable
+declarations, not script-paragraph statements (D-1's semantic ruling).
+The `static`/`const` spellings add six showdowns of the same shape:
+those two keywords also lead the top-level statement arm, so the module
+reading of each prefix — bare `static`, `static const`, bare `const` —
+rides a dedicated keyword arm (see the TopModuleVar block) shifting
+from the same states, and its `;`/`=` terminators beat the pending
+LocalDeclList reductions. Function bodies reach the same items from
+their own core, where no TopModuleVar item is present, and are
+unchanged. The head slot
+deliberately says `HeadType`, not `Type`: a `Type` slot adds the
+first-listed `NameExpr` twin reduction of the same token prefix to
+those cores, and the r/r tiebreak (lower rule number wins) starves the
+`HeadType` reduction every file-level function header needs — the
+parser then reported a syntax error at the first `(` of each
+modifier-guided non-void file-level function (the stdlib thread.n
+regression: `native bool isFailed(`; the KT_Void spellings survived on
+their dedicated arms, which is why only some of the file's native
+declarations broke).
+The 16-conflict shift/reduce state is `IdentifierExpr '<' .` between
+reducing the empty-args marker (`x<>`) and shifting a type name into
+the TypeList: shift — the non-empty argument list — is the resolution
+for all 16 type-starting lookaheads, and `>` leaves only the `$@2`
+reduce. The group's readings are pinned by test_compiler/
+test_module_var.cpp (every TopModuleVar spelling including named-type
+and `func<>` heads) and the module_var_* e2e family.
 Deterministic parsers cannot use %expect alongside any r/r
 conflict, so there is no %expect here. The counts are pinned by the
 accepted-conflict ledger below and re-measured by the direct bison
@@ -65,6 +98,11 @@ struct ImportSpec;
 #include <nlang/runtime/RnData.h>
 #include <nlang/runtime/Config.h>
 #include <nlang/runtime/StackDump.h>
+//NodeFlagInfo lives in Utils.h, whose %code provides include lands after
+//this prologue in the generated file; the modifier-rejection helper below
+//needs the name here, so the prologue includes it directly (#pragma once
+//makes the later %code provides include a no-op).
+#include "Utils.h"
 using namespace nlang;
 
 //Rank cap at the single production point: compare the full comma
@@ -103,6 +141,27 @@ static SnStatement* WrapLoopBody(SnStatement *pBody,
 	if (pBody)
 		stmts.Add(pBody);
 	return new SnParagraph(std::move(stmts), loc);
+}
+
+//v0.13.13b D-1 (module variables): the hidden per-module holder class is not
+//in an inheritance hierarchy (no dispatch target for `virtual`) and field
+//slots carry no native body channel (no `native`), so those two spellings
+//have no meaning here. The grammar arms reuse NodeFlagsNonEmpty to keep the
+//duplicate-modifier diagnostic and the const/static spellings free of a
+//second modifier matrix, so the action rejects the two meaningless flags.
+//The loc parameter is non-const by necessity: ScriptParser::Log takes the
+//location by non-const reference (the MakeArrayTypeND precedent above).
+static void RejectModuleVarModifiers(ScriptParser &parser, NodeBits flags,
+	ISourceLocation &loc)
+{
+	if ((flags & NF_Virtual) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Virtual));
+	if ((flags & NF_Native) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Native));
 }
 
 //0.13.10 lambda cover grammar (spec D9): the unified `( InnerList )`
@@ -459,6 +518,7 @@ static bool CollectQualifiedSegments(
 %type <v_pImportList>			ImportList
 %type <v_pImportSpec>			ImportPath ImportTail
 %type <v_pField>				NamespaceMember
+%type <v_pField>				TopModuleVar
 %type <v_pSyntaxNode>			TopItem
 %type <v_pSyntaxNodeVec>		TopMemberList
 %type <v_pFormalParam>			FormalParam
@@ -666,16 +726,43 @@ CompileUnit:	ImportList UsingList TopMemberList {
 						//v0.9.1 script mode: split top-level items into unit members (functions
 						//and type declarations) and script statements. The statement paragraph is
 						//later wrapped into a synthesized int main() by ModuleBuilder (D2).
+						//v0.13.13b D-1: module variables form the third lane — neither
+						//flat unit members (that would seat them in the bare-name
+						//function/type tables) nor script statements (a pure-variable
+						//file must lose its script entry through the empty-paragraph
+						//skip in SynthesizeScriptEntries). They move into one hidden
+						//holder class per unit: a $-prefixed name (outside the user
+						//identifier charset, so zero collision surface) from a build-wide
+						//counter (the module index is not assigned yet while parsing
+						//runs; several parser instances share the sequence — see
+						//ScriptParser::NextModuleHolderIndex). The class name is the
+						//consumption-side identity (NCU carries no extra flag byte).
 						TranslationUnit *pTransUnit = parser.TransUnit();
 						PtrList<SnField>* pMembers = new PtrList<SnField>();
 						PtrList<SnStatement>* pStmts = new PtrList<SnStatement>();
+						PtrList<SnField>* pVars = new PtrList<SnField>();
 						for (nlang::SyntaxNode* pItem : *$3)
 						{
 							if (nlang::IsUnitMemberKind(pItem->Kind()))
 								pMembers->push_back(static_cast<SnField*>(pItem));
+							else if (pItem->Kind() == NK_ClassField
+								&& static_cast<SnField*>(pItem)
+									->ContainFlags(NF_ModuleVar))
+								pVars->push_back(static_cast<SnField*>(pItem));
 							else
 								pStmts->push_back(static_cast<SnStatement*>(pItem));
 						}
+						if (!pVars->empty())
+						{
+							auto *pHolder = new SnClassDecl(new std::string(
+								"$mod_" + std::to_string(
+									parser.NextModuleHolderIndex())),
+								nullptr, pVars, @3);
+							pHolder->AddFlags(NF_ModuleHolder | NF_Generated);
+							pMembers->push_back(pHolder);
+						}
+						else
+							delete pVars;
 						pTransUnit->Init($2, pMembers, @3);
 						pTransUnit->SetImports($1);
 						if (!pStmts->empty())
@@ -764,6 +851,16 @@ TopItem:	NamespaceMember {
 						$$ = $1;
 					} |
 					TopModFunc {
+						$$ = $1;
+					} |
+					//v0.13.13b D-1: a file-level variable declaration reads as a
+					//module variable (CompileUnit routes the field into the hidden
+					//module holder). The shape is the local-declaration statement's
+					//spelling; at the top level the shared-prefix reduce/reduce
+					//states resolve to the module-variable reading because the
+					//TopModuleVar rules are declared before the statement family
+					//(per-rule order breaks r/r ties — see the ledger header counts).
+					TopModuleVar {
 						$$ = $1;
 					} |
 					//v0.13.0 D5: bare const-led function shapes parse here so
@@ -1072,6 +1169,113 @@ FormalParam:	NodeFlagsNonEmpty TypeRef TT_Identifier '=' Expression {
 
 Paragraph:	'{' StatementList '}' {
 					$$ = new SnParagraph($2, @1);
+				} ;
+
+//v0.13.13b D-1 (module variables): `[private|protected|public] [modifiers]
+//Type IDENT ['=' Expression] ';'` at file level. The modifier matrix follows
+//TopModHeader's AccessTypeEmpty/AccessTypeNonEmpty split so the access slot
+//and the flag keywords keep separate derivations (see AccessTypeEmpty's
+//comment); the type slot reuses HeadType — the statement-head twin — not
+//Type: the file-level cores already carry the function-header items (all
+//HeadType-based except the dedicated KT_Void arms), and a Type slot would
+//add the `NameExpr: IdentifierExpr` twin reduce to the shared identifier
+//states, whose reduce/reduce tie (lower rule number) picks NameExpr and
+//starves every modifier-led non-void header (the 2026-11-29 thread.n
+//regression: `native bool isFailed(` died at the '('. HeadType covers
+//every value-type spelling (primitives ride IdentifierExpr; named,
+//generic, func, qualified and array spellings have their own arms) and
+//excludes void exactly as a local declaration does — `void q;` stays a
+//syntax error. The field shape otherwise mirrors the class-field arms.
+//NF_Static is always set — a module variable reuses the class-static-field
+//machinery (slot, lazy init, OP_LoadStatic/StoreStatic) wholesale, which
+//makes a spelled `static` a redundant flag — and NF_ModuleVar marks the
+//routing/conflict/resolution arm. const rides the flags and takes effect;
+//virtual/native are rejected by the action. static/const spellings take
+//dedicated keyword arms (see the comment at their head): the ε +
+//NodeFlagsNonEmpty derivation loses the shift/reduce against the statement
+//arms that share those two keywords, while native/virtual and the
+//access-qualified modifier-led forms have no statement rival and stay on
+//it. The '&' declarator and
+//comma-separated multi-declarator lists stay on the statement path (no new
+//arm derives the comma). These rules precede the statement family so the
+//top-level reduce/reduce ties name the module-variable reading; inside
+//function bodies the statement states are reached from a different item-set
+//core and keep the local-declaration reading.
+TopModuleVar:	HeadType TT_Identifier ';' {
+					$$ = new SnClassField($1, $2, FA_Default, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($1, $2, FA_Default, @1, $4);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, $1, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, $1, @1, $5);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				//Dedicated static/const arms. `static`/`const` are also the
+				//lead keywords of the top-level statement arms (the
+				//LocalDeclStmt family), so in the file-level core those two
+				//lookaheads are a shift/reduce that the ε-reduce opening
+				//the flag slot loses — bison shifts, the module reading
+				//needs its own shift path to survive. A module variable is
+				//not a statement, so TopItem's default cannot pick it; the
+				//arms carry the keywords directly and let the same
+				//shift-default decide the terminators, exactly like the
+				//bare arms above: in the states after `static`/`const` +
+				//HeadType + identifier the ';'/'=' shifts toward these arms
+				//beat the pending LocalDeclList reduces, while ','-lists,
+				//'&' declarators and sized declarators have no arm here and
+				//keep the statement reading. `const` keeps the D5
+				//function-header arm's `'('` shift untouched (a header
+				//diverges from these arms at the `'('`).
+				KT_Static HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, FA_Default, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				KT_Static HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, FA_Default, @1, $5);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				KT_Static KT_Const HeadType TT_Identifier ';' {
+					$$ = new SnClassField($3, $4, FA_Default, @1);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Static KT_Const HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($3, $4, FA_Default, @1, $6);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Const HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, FA_Default, @1);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Const HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, FA_Default, @1, $5);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1, $6);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1, $6);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} ;
 
 StatementList:	StatementList Statement {

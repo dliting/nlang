@@ -1,0 +1,7 @@
+//v0.13.13b D-1: a module variable and a same-name top-level function
+//cannot coexist — the bare name would be ambiguous for every reader.
+int f = 3;
+
+int f() {
+    return 1;
+}

@@ -1843,6 +1843,14 @@ private:
 	//usings fallback. Null = not found (the caller reports it).
 	SnField *FindBareValueField(SnIdentifierExpr &idExpr,
 		uint32_t curModule);
+	//The post-found refinement of Access(SnIdentifierExpr&): the
+	//0.13.13a type-parameter capture and the v0.13.13b D-1 module-variable
+	//override over a type-declaration binding (definition in
+	//ExprResolverTypes.cpp). Null = the name was fully handled (the
+	//placeholder bound it); otherwise the field to bind — the module
+	//variable when one shadows the same-spelled type declaration.
+	SnField *RefineTypeDeclarationBinding(SnIdentifierExpr &idExpr,
+		SnField *pField, uint32_t curModule);
 
 	//Phase 4b: the namespace named by a qualified type is not imported
 	//into the current TU — name the fix (mirrors

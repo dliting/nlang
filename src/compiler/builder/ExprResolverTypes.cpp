@@ -264,6 +264,15 @@ SnField *ExprResolveAccessor::FindBareValueField(SnIdentifierExpr &idExpr,
 	};
 	SnField *pField = FindFieldInAncestor(idExpr.Name(), *m_pContext,
 		*m_pAccessor, Flags(), bareFuncFilter, idExpr.Location());
+	//v0.13.13b D-1: a module variable of the accessor's own module answers
+	//after the ancestor chain (a same-name local or parameter shadows it —
+	//this arm only runs when the body scopes miss) and before the using-
+	//list fallback (the module's own binding outranks a using alias). The
+	//holder never enters the ancestor walk as a scope: its name is $mod_-
+	//prefixed, so only this arm can reach its fields by bare name.
+	if (!pField)
+		pField = m_Env.Registry().FindModuleVarField(idExpr.Name(),
+			curModule);
 	if (!pField && ContainFlags(ERF_IgnoreUsings))
 	{
 		NLANG_ASSERT(idExpr.Usings());
@@ -325,18 +334,8 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 		return;
 	}
 
-	//0.13.13a: type-parameter name capture. A found type-declaration
-	//candidate must still yield to an enclosing generic declaration's
-	//same-named type parameter: inside `class Dict<K,V>` — or a user
-	//`class Box<V>` — the parameter shadows the outer type, exactly as a
-	//parameter shadows an outer variable. The placeholder binder's
-	//contract (ExprResolver.h) covers every reference inside the
-	//template; the not-found fallback above already binds it, this arm
-	//closes the found path. A miss there is side-effect-free and keeps
-	//the global binding.
-	if (IsTypeDeclarationKind(pField->Kind())
-		&& BindTypeParamPlaceholderIfAny(idExpr)
-			== TypeParamBindResult::Bound)
+	pField = RefineTypeDeclarationBinding(idExpr, pField, curModule);
+	if (!pField)
 		return;
 
 	//0.9.10 D3.4: interface constants are qualified-only. This runs
@@ -353,6 +352,47 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 
 	ResolveFieldExprAs(idExpr, pField);
 	BindArrayTypeToken(idExpr);
+}
+
+//The post-found refinement of Access(SnIdentifierExpr&), split out for
+//the source-size guard; the two contracts keep their reasoning below.
+//0.13.13a: type-parameter name capture. A found type-declaration
+//candidate must still yield to an enclosing generic declaration's
+//same-named type parameter: inside `class Dict<K,V>` — or a user
+//`class Box<V>` — the parameter shadows the outer type, exactly as a
+//parameter shadows an outer variable. The placeholder binder's
+//contract (ExprResolver.h) covers every reference inside the
+//template; the not-found fallback in Access already binds it, this
+//arm closes the found path. A miss there is side-effect-free and
+//keeps the global binding.
+//v0.13.13b D-1: in value position a module variable outranks the
+//same-spelled type declaration the bare chain answers with — the
+//value position takes the value binding, the class keeps every type
+//position (declaration types resolve through the type route, and a
+//called `Marker()` rides the invoke route's ctor fallback: neither
+//asks this function, so coexistence costs neither). The
+//type-parameter capture above still outranks the variable: the
+//template's own parameter is the closer binding, like a local. The
+//class's static face reached bare (`Marker.tag()`) reads as member
+//access on the variable when a variable shadows it — the honest
+//no-such-member diagnosis beats silently splitting the same bare
+//name across two kinds.
+//Null return = the placeholder bound the name (the caller is done);
+//otherwise the field to bind — the module variable when one shadows
+//the type declaration, else the found declaration itself.
+SnField *ExprResolveAccessor::RefineTypeDeclarationBinding(
+	SnIdentifierExpr &idExpr, SnField *pField, uint32_t curModule)
+{
+	if (!IsTypeDeclarationKind(pField->Kind()))
+		return pField;
+	if (BindTypeParamPlaceholderIfAny(idExpr)
+		== TypeParamBindResult::Bound)
+		return nullptr;
+	SnField *pVar = m_Env.Registry().FindModuleVarField(
+		idExpr.Name(), curModule);
+	if (pVar)
+		return pVar;
+	return pField;
 }
 
 //FindPreludeClassDecl / EnsureImplicitObjectSuperclass 位于

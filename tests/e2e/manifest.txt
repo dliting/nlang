@@ -1673,7 +1673,7 @@ script_func_decl 3
 err_script_dup_main compile_error (line 2, char 1): Error: top-level statements cannot be combined with an explicit main() function; move the statements into main() or remove main()
 err_script_bare_return compile_error Missing return value
 err_top_undefined compile_error The function "nope" does not exist
-err_top_const_reassign compile_error cannot assign to const local
+err_top_const_reassign compile_error is a constant and cannot be assigned
 err_top_direct_init_member_arg compile_error syntax error
 err_top_break compile_error break statement outside
 err_top_continue compile_error continue statement outside
@@ -2225,7 +2225,7 @@ err_static_struct_field compile_error
 err_static_enum_field compile_error
 err_static_bare_const_field compile_error must be static or static const
 err_static_virtual_field compile_error must be static or static const
-err_static_local_toplevel compile_error top-level statements cannot be combined with an explicit main
+err_static_local_toplevel 1
 err_static_local_generic_method compile_error cannot be declared inside a generic class
 err_static_const_no_init compile_error must have an initializer
 static_field_decl_only 0
@@ -2242,6 +2242,24 @@ static_init_owner_death 92
 err_static_fwd_ref_bare compile_error is referenced before its
 err_static_fwd_ref_qualified compile_error is referenced before its
 static_read_before_init_cycle 0
+# v0.13.13b D-1: file-level variables become module variables
+module_var_with_main 1
+module_var_static_spelling 1
+module_var_script_shape 4
+module_var_forward_shared 1
+module_var_const 5
+module_var_class_type 10
+module_var_lazy_once 15
+module_var_init_throw 20
+module_var_init_cycle compile_error is referenced before its
+module_var_private_same 5
+module_var_protected_same 7
+module_var_type_coexist 6
+module_var_struct_copy 10
+module_var_const_assign_reject compile_error is a constant and cannot be assigned
+module_var_func_conflict compile_error conflicts with an existing definition
+module_var_dup_conflict compile_error conflicts with an existing definition
+module_var_block_static compile_error Static local variables must be declared inside a function
 const_local_fold_regression 42
 err_static_instance_access compile_error must be accessed through its class
 static_qualified_in_class 41

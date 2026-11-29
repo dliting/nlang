@@ -30,11 +30,17 @@ typedef uint64 NodeBits;
 //same single-bit-per-flag growth; the budget was again exactly full).
 //0.13.10: 29 -> 30. NF_Captured (the lambda capture promotion — a local
 //whose storage moves into a display field) needs bit 29.
-#define NODE_FLAG_BITS		30
+//v0.13.13b: 30 -> 32. NF_ModuleVar/NF_ModuleHolder (module variables, D-1)
+//need bits 30..31.
+#define NODE_FLAG_BITS		32
 
 const size_t	NODE_KIND_LIMIT = 1 << NODE_KIND_BITS;
 
-const size_t	NODE_FLAG_LIMIT = 1 << NODE_FLAG_BITS;
+//The flag limit is a 64-bit value from a 64-bit literal: the 30->32 widening
+//put `1 << 32` (int) in the UB zone — the shift count equals the operand
+//width — and MSVC's wrapped result (1) tripped both flag static_asserts.
+//NodeBits is the type every value compared against this limit has.
+const NodeBits	NODE_FLAG_LIMIT = NodeBits(1) << NODE_FLAG_BITS;
 
 //Primitive data type nodes. Order fixes the NK_* values: string stays
 //last (it is a heap reference type, unlike the 12 scalars above it).

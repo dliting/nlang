@@ -1,0 +1,12 @@
+//v0.13.13b D-1: module-variable visibility ignores declaration order —
+//a function declared above the variable reads it just the same.
+int bump() {
+    counter = counter + 1;
+    return counter;
+}
+
+int counter = 0;
+
+int main() {
+    return bump();
+}

@@ -171,8 +171,12 @@ void TestDeclarationsOnlyNoEntry() {
 //statement resolution, so no further errors cascade.
 void TestDuplicateMainRejected() {
     const fs::path dir = scenarioDir("dup_main");
+    //v0.13.13b D-1: a file-level "int x = 1;" is now a module-variable
+    //declaration, not a top-level statement — the statement that triggers
+    //entry synthesis must be spelled as one (the assignment below), or the
+    //scenario degenerates to the legal module-var + main pair.
     writeFile(dir / "main.n",
-        "int x = 1;\nint main() { return 5; }\n");
+        "int x = 1;\nx = x + 1;\nint main() { return 5; }\n");
     ScenarioBuild build = compileScenario(dir, {dir.string()});
     CHECK(!build.ok, "statements + explicit main fails to build");
     CHECK(build.errors == 1, "exactly one error is reported");

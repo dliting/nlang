@@ -27,6 +27,7 @@ public:
 	void Access(SnNamespace &sn)
 	{
 		CheckFields(sn.Members().NameDict());
+		CheckModuleVarFuncConflicts(sn);
 		for (auto &member : sn.Members())
 			member.Accept(*m_pVisitor);
 	}
@@ -158,6 +159,40 @@ private:
 				iFirstPrev = iCurr;
 			}
 			pCurrField->Accept(*m_pVisitor);
+		}
+	}
+
+	//v0.13.13b D-1 (module variables, spec §3.5): a module variable and a
+	//same-name top-level function of the same bare pool cannot coexist —
+	//the bare name is ambiguous (the function answers the ancestor walk,
+	//the variable only through the module-variable arm), and a same-pool
+	//reader could mean either. Out-of-pool pairs keep their own
+	//identities: the qualified path resolves the function and the module
+	//variable is bare-only inside its own module. The pool verdict reuses
+	//SameBarePool on the variable field and the function; the field's
+	//owner tag exists because TagUnitMembers descends into the holder.
+	//Variable x variable duplicates need no arm here: both fields live in
+	//the one holder class, so its own Access(SnClassDecl) CheckFields
+	//pass (the visitor descends through the root member loop) reports
+	//them with the same generic wording. Variable x type-name pairs stay
+	//legal (different name spaces, spec §3.6).
+	void CheckModuleVarFuncConflicts(SnNamespace &sn)
+	{
+		for (auto &member : sn.Members())
+		{
+			if (member.Kind() != NK_ClassDecl
+				|| !member.ContainFlags(NF_ModuleHolder))
+				continue;
+			for (auto &var : static_cast<SnClassDecl &>(member).Members())
+			{
+				if (!var.ContainFlags(NF_ModuleVar))
+					continue;
+				auto *pFunc = sn.Members().find(var.Name());
+				if (!pFunc || pFunc->Kind() != NK_Function)
+					continue;
+				if (SameBarePool(var, *pFunc))
+					DetectConflict(var, *pFunc);
+			}
 		}
 	}
 

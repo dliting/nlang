@@ -1,0 +1,15 @@
+//v0.13.13b D-1: a module variable's initializer runs at most once, at
+//first read — two reads of `seeded` seed exactly one time (15 = 7+7+1;
+//a second initializer run would make it 16).
+int flag = 0;
+
+int seeded = seed();
+
+int seed() {
+    flag = flag + 1;
+    return 7;
+}
+
+int main() {
+    return seeded + seeded + flag;
+}

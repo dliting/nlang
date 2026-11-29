@@ -1,0 +1,13 @@
+//v0.13.13b D-1: a file-level variable is a module variable. An explicit
+//main() coexists with it (no script paragraph starts from the
+//declaration), and same-unit functions read and write it bare.
+int counter = 0;
+
+int bump() {
+    counter = counter + 1;
+    return counter;
+}
+
+int main() {
+    return bump();
+}

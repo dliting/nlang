@@ -25,6 +25,18 @@ SnField *ExprResolveAccessor::FindDelegateTarget(SnInvokeExpr &invoke)
 {
 	auto *pField = FindFieldInAncestor(invoke.CalleeName(), *m_pContext,
 		*m_pAccessor, Flags());
+	//v0.13.13b D-1: a func-typed module variable of the accessor's own
+	//module answers a bare handle call too — the invoke twin of
+	//FindBareValueField's module arm, with the same precedence (only the
+	//body-scope miss reaches it: a same-name local, parameter or method
+	//shadows the variable). The $mod_-prefixed holder never enters the
+	//ancestor walk, so without this arm `next()` on a handle variable
+	//reads as no-such-function. A non-func module variable misses at the
+	//type gate below and the name-shape channel reports it — the same
+	//diagnostic a non-func local already gets.
+	if (!pField)
+		pField = m_Env.Registry().FindModuleVarField(invoke.CalleeName(),
+			m_Env.Registry().OwnerOfContext(*m_pContext));
 	if (!pField || pField->Kind() == NK_Function)
 		return nullptr;
 	return IsFuncTypeDecl(pField->EvalDataType()) ? pField : nullptr;

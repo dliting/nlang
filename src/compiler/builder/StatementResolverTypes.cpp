@@ -283,6 +283,23 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 	//conflict diagnostics precede any body work.
 	if (!sn.IsImported())
 		CheckClassAbstractContracts(m_Env, sn);
+	ResolveClassFields(sn);
+	//Resolve method bodies. Phase 9d-2: track the enclosing class so
+	//super(...) statements can validate against it.
+	m_pCurrClass = &sn;
+	for (auto &field : sn.Members())
+	{
+		if (field.Kind() == NK_Function)
+			field.Accept(*m_pVisitor);
+	}
+	m_pCurrClass = nullptr;
+	sn.AddFlags(NF_Resolved);
+}
+
+//Access(SnClassDecl&)'s class-field pass, split out for the source-size
+//guard; every per-field check keeps its contract comment at its arm.
+void StatementResolveAccessor::ResolveClassFields(SnClassDecl &sn)
+{
 	for (auto &field : sn.Members())
 	{
 		if (field.Kind() == NK_ClassField)
@@ -296,26 +313,21 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 				&& field.IntersectFlags(NF_Static | NF_Const))
 				CheckClassFieldStaticContract(m_Env, sn, field);
 			//0.9.0 semantic restriction: class field names may not
-			//reuse visible type names.
-			RejectTypeNameVariable(field.Name(), sn, sn,
-				field.Location());
+			//reuse visible type names. v0.13.13b D-1 exempts module
+			//variables (holder fields): a module variable coexists with
+			//a same-spelled visible type name — the value binding does
+			//not shadow the type binding; type and value positions
+			//resolve by context (spec D-1, manual §3.6).
+			if (!field.ContainFlags(NF_ModuleVar))
+				RejectTypeNameVariable(field.Name(), sn, sn,
+					field.Location());
 			field.Accept(*m_pVisitor);
 			//v0.12.4 D6: the sealed surface of a const class. Runs after
-			//the field's type resolved (Access(SnClassField&) above).
+			//the field's type resolved (the Accept dispatch above).
 			if (sn.IsConstAggregate())
 				CheckConstAggregateFieldSurface(m_Env, sn, "class", field);
 		}
 	}
-	//Resolve method bodies. Phase 9d-2: track the enclosing class so
-	//super(...) statements can validate against it.
-	m_pCurrClass = &sn;
-	for (auto &field : sn.Members())
-	{
-		if (field.Kind() == NK_Function)
-			field.Accept(*m_pVisitor);
-	}
-	m_pCurrClass = nullptr;
-	sn.AddFlags(NF_Resolved);
 }
 
 void StatementResolveAccessor::Access(SnClassField &sn)

@@ -1,0 +1,18 @@
+//v0.13.13b D-1: a module variable may share one identifier with a type
+//name — the value position takes the variable, the type position (the
+//declaration `Marker m`) and a called `Marker()` take the class
+//(manual §3.6; 6 = the instance field 1 + the variable 5).
+class Marker {
+    public int v;
+
+    public Marker() {
+        v = 1;
+    }
+}
+
+int Marker = 5;
+
+int main() {
+    Marker m = Marker();
+    return m.v + Marker;
+}

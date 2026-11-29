@@ -1,0 +1,11 @@
+//v0.13.13b D-1: the script shape survives — bare top-level statements
+//still synthesize an entry, and a declared function sees the module
+//variable the statements share.
+int counter = 3;
+
+int bump() {
+    counter = counter + 1;
+    return counter;
+}
+
+return bump();

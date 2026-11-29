@@ -1906,6 +1906,39 @@ nlang_stdlib_test(test_field_init_fold)
 
 add_test(NAME field_init_fold_tests COMMAND test_field_init_fold)
 
+# Module-variable unit tests (v0.13.13b D-1): the holder-class tree
+# shape ($mod_ prefix, NF_Static|NF_ModuleVar fields), the no-entry
+# promotion, the redundant static / effective const spellings, the
+# variable x function and variable x variable conflict diagnostics, and
+# the legal variable x type-name coexistence.
+add_executable(test_module_var
+    test_compiler/test_module_var.cpp
+)
+
+target_include_directories(test_module_var
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_module_var
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_module_var
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+nlang_stdlib_test(test_module_var)
+
+add_test(NAME module_var_tests COMMAND test_module_var)
+
 # ncc .nproj loader unit tests (Phase 10 Step 0).
 add_executable(test_projectfile
     test_ncc/test_projectfile.cpp

@@ -1,0 +1,21 @@
+//v0.13.13b D-1: a class-typed module variable initializes lazily at
+//first read (the static-field machinery) — two instances each carry
+//their own state (10 = 5 + 5).
+class Base {
+    public int v;
+
+    public Base() {
+        v = 5;
+    }
+
+    public int get() {
+        return v;
+    }
+}
+
+Base first = Base();
+Base mirror = Base();
+
+int main() {
+    return first.get() + mirror.get();
+}

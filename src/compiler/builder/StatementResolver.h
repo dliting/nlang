@@ -231,6 +231,11 @@ private:
 		SnField *pSizedArrayField);
 	void ResolveClassBases(SnClassDecl &sn);
 	void PropagateVirtualOverrides(SnClassDecl &sn);
+	//Access(SnClassDecl&)'s class-field pass (the 0.12.6 D1 static
+	//contract, the 0.9.0/0.13.13b D-1 type-name coexistence rule and
+	//the 0.12.4 D6 sealed surface), split out for the source-size
+	//guard. Definition in StatementResolverTypes.cpp.
+	void ResolveClassFields(SnClassDecl &sn);
 	bool TryBindStatementFuncRef(SnExpression &expr,
 		SnField *pExpectedType);
 	bool TryGetAssignTargetType(SnExpression &left,

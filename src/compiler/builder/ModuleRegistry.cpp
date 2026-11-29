@@ -138,8 +138,44 @@ bool ModuleRegistry::RegisterUnit(uint32_t moduleIndex,
 	entry.path = std::move(modulePath);
 	entry.sourceFile = filePath.string();
 	entry.isLibrary = isLibrary;
+	//v0.13.13b D-1: record the hidden module holder class (the CompileUnit
+	//action creates it only when the file declares module variables). The
+	//resolution arms read module variables through HolderFor instead of
+	//walking the merged tree per lookup.
+	if (SnNamespace *pRoot = tu.Root())
+	{
+		for (auto &member : pRoot->Members())
+		{
+			if (member.Kind() == NK_ClassDecl
+				&& member.ContainFlags(NF_ModuleHolder))
+			{
+				entry.pHolder = static_cast<SnClassDecl*>(&member);
+				break;
+			}
+		}
+	}
 	m_modules.push_back(std::move(entry));
 	return true;
+}
+
+SnClassDecl *ModuleRegistry::HolderFor(uint32_t moduleIdx) const
+{
+	if (moduleIdx >= m_modules.size())
+		return nullptr;
+	return m_modules[moduleIdx].pHolder;
+}
+
+SnField *ModuleRegistry::FindModuleVarField(const std::string &name,
+	uint32_t moduleIdx) const
+{
+	SnClassDecl *pHolder = HolderFor(moduleIdx);
+	if (!pHolder)
+		return nullptr;
+	SnField *pField = pHolder->FindField(name);
+	if (!pField || pField->Kind() != NK_ClassField
+		|| !pField->ContainFlags(NF_ModuleVar))
+		return nullptr;
+	return pField;
 }
 
 void ModuleRegistry::Reset()

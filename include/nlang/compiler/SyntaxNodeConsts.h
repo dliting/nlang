@@ -140,7 +140,9 @@ inline const char* NodeKindDebugName(NodeKind k)
 	MACRO_IMPL(TensorOp, 12, "lowered to a tensor module call (v0.13.7)") \
 	MACRO_IMPL(Ref, 13, "reference & mark (declarator/type-arg, v0.13.9)") \
 	MACRO_IMPL(Promoted, 14, "storage promoted to a stable boxed record (v0.13.9)") \
-	MACRO_IMPL(Captured, 15, "storage moved into a display field (0.13.10 lambda)")
+	MACRO_IMPL(Captured, 15, "storage moved into a display field (0.13.10 lambda)") \
+	MACRO_IMPL(ModuleVar, 16, "module variable (file-level variable, v0.13.13b D-1)") \
+	MACRO_IMPL(ModuleHolder, 17, "hidden module holder class (v0.13.13b D-1)")
 
 enum CompNodeFlag: NodeBits
 {

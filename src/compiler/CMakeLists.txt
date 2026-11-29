@@ -14,7 +14,7 @@ endif()
 
 add_custom_command(
     OUTPUT ${GENERATED_DIR}/nlang.tab.cpp ${GENERATED_DIR}/nlang.tab.h
-    #The grammar carries accepted conflicts (2026-11-27 re-measure: 62
+    #The grammar carries accepted conflicts (2026-11-29 re-measure: 70
     #s/r + 12 r/r, see the header ledger in nlang.y), and deterministic
     #parsers cannot
     #use %expect alongside any r/r conflict, so the conflict notices are
@@ -90,6 +90,7 @@ add_library(nlang_compiler
     builder/ExprResolverGenericUse.cpp
     ModuleBuilderStaticNamespace.cpp
     ModuleBuilderUnits.cpp
+    ModuleBuilderOwnerTags.cpp
     Logger.cpp
     CastInfo.cpp
     SnArrayTypeToken.cpp
