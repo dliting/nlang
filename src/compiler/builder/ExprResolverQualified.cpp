@@ -357,6 +357,57 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	return true;
 }
 
+//v0.13.13b D-1: module-qualified module-variable VALUE reference —
+//`lib1g.counter`, where the tip names a module variable of the unit
+//(the value twin of TryResolveModuleFuncValue in the same family; the
+//write form `lib1g.counter = 10` rides the same member channel through
+//the generic assignment path). The m12 tie probe runs AFTER the tip is
+//popped: a type may coexist with the same-spelled module variable in
+//one module (spec §3.6 — different name spaces), and the qualified
+//VALUE spelling exists to bind the variable, so a type tip must not
+//capture it; only a type in a MIDDLE segment does (its member chain
+//belongs to the qualified type-value route). Candidates come before
+//the import gate, ordered as TryResolveModuleFuncValue orders them: an
+//unimported unit that does declare the variable is the importable
+//name's problem, while a tip no unit declares declines and leaves the
+//chain to the later arms. An unadmitted variable declines without
+//consuming — 0.13.8 item 5 folds a foreign non-public member into not-
+//found, and the type-reference arm immediately below reports the tip
+//with the "not a member of package" wording, the same fold the private
+//qualified type access gets. True = consumed (resolved or diagnosed);
+//false = declined — the generic path keeps the expression.
+bool ExprResolveAccessor::TryResolveModuleVarValue(SnMemberExpr &snMember)
+{
+	std::vector<std::string> segs;
+	if (!RouteQualifiedValueChain(snMember, segs))
+		return false;
+
+	const std::string varName = segs.back();
+	segs.pop_back();
+	if (TypeAnchorCapturesChain(segs, segs.size()))
+		return false;
+
+	const std::string modulePath = JoinDots(segs);
+	SnField *pVar = m_Env.Registry().FindQualifiedModuleVar(modulePath,
+		varName);
+	if (pVar == nullptr)
+		return false;
+
+	if (RejectUnimportedModuleCall(snMember, modulePath))   //import gate, call wording
+		return true;
+
+	if (!AccessAdmitted(m_Env.Registry(), *pVar, *m_pAccessor))
+		return false;
+
+	//Bind tip + member exactly like FinishResolvedMember does — the field
+	//is the holder's static slot, so the backend's imported-static-field
+	//channel emits the producer's initialization gate unchanged.
+	ResolveFieldExprAs(static_cast<SnFieldExpr &>(*snMember.Inner()), pVar);
+	ResolveFieldExprAs(snMember, pVar);
+	FinishConsumedMember(snMember);
+	return true;
+}
+
 //0.9.12 D4: module-qualified TYPE reference — `lib.Mix` (module path +
 //type name, any nesting depth) in expression position. The registry
 //binds the unit's type declaration (project, inline library or external

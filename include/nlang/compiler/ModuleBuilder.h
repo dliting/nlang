@@ -238,6 +238,10 @@ private:
 	//detached stubs (name clashes) stay owned by the builder.
 	void RegisterExternalStubs(CompiledModuleNodeBuilder &builder,
 		uint32_t extIdx);
+	//v0.13.13b D-1: the module holder stub arm of RegisterExternalStubs
+	//(holder + members owner-tagged, hung on the unit's registry entry).
+	void RegisterModuleHolderStubs(CompiledModuleNodeBuilder &builder,
+		ModuleRegistry &reg, uint32_t extIdx);
 	//Pack every unit image as a member of the .npkg distribution
 	//archive (project-mode builds; BuildArtifacts). Member names are
 	//the units' own module paths; the entry record names the
@@ -370,6 +374,12 @@ private:
 	//members — the builder owns them so the table stays valid until the
 	//build ends.
 	std::vector<std::unique_ptr<SnFunction>> m_upDetachedImportStubs;
+	//v0.13.13b D-1: external module holder stubs (the $mod_ class records
+	//of images that declare module variables). They hang on the registry
+	//entries (SetExternalHolder) but are NOT root members — the builder
+	//owns them so the entries stay valid until the build ends (dropped
+	//beside the registry reset, same duty as the detached stubs above).
+	std::vector<std::unique_ptr<SnField>> m_upDetachedImportHolders;
 };
 
 } //namespace nlang

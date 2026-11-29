@@ -1,0 +1,10 @@
+int counter = 0;
+
+public int bump() {
+    counter = counter + 1;
+    return counter;
+}
+
+public int peek() {
+    return counter;
+}

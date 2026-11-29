@@ -37,6 +37,13 @@ SnField *ExprResolveAccessor::FindDelegateTarget(SnInvokeExpr &invoke)
 	if (!pField)
 		pField = m_Env.Registry().FindModuleVarField(invoke.CalleeName(),
 			m_Env.Registry().OwnerOfContext(*m_pContext));
+	//v0.13.13b D-1: the cross-unit twin (bare call of an imported unit's
+	//handle variable) — same pool verdict and admission as the value arm
+	//(FindCrossUnitModuleVarField), so a handle visible by bare name is
+	//also callable by bare name.
+	if (!pField)
+		pField = FindCrossUnitModuleVarField(invoke.CalleeName(),
+			m_Env.Registry().OwnerOfContext(*m_pContext));
 	if (!pField || pField->Kind() == NK_Function)
 		return nullptr;
 	return IsFuncTypeDecl(pField->EvalDataType()) ? pField : nullptr;

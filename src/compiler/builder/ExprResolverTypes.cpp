@@ -273,6 +273,17 @@ SnField *ExprResolveAccessor::FindBareValueField(SnIdentifierExpr &idExpr,
 	if (!pField)
 		pField = m_Env.Registry().FindModuleVarField(idExpr.Name(),
 			curModule);
+	//v0.13.13b D-1: the cross-unit bare arm sits between the own-unit arm
+	//above and the using-alias fallback below — a module variable of a
+	//bare-pool unit outranks a using alias exactly as the module's own
+	//binding does, and the accessor's body scopes already missed the
+	//name (the ancestor walk answers first). It runs on every flag
+	//config: the statement flow resolves with ERF_None, so the arm must
+	//not sit inside the using-fallback branch (a foreign module variable
+	//would answer only for using-path heads — the twin of the own-unit
+	//arm above, which is likewise unconditional).
+	if (!pField)
+		pField = FindCrossUnitModuleVarField(idExpr.Name(), curModule);
 	if (!pField && ContainFlags(ERF_IgnoreUsings))
 	{
 		NLANG_ASSERT(idExpr.Usings());

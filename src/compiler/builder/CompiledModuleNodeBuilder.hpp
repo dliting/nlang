@@ -185,6 +185,31 @@ public:
 		std::unordered_map<std::string, SnClassDecl*> peerStubs;
 		for (size_t ci = 0; ci < ownClasses; ++ci)
 		{
+			//v0.13.13b D-1: the module holder class record ($mod_N, the
+			//carriage of the producer's module variables) never enters the
+			//consumer's root and never joins the super-link peer set: its
+			//leaf name is module-local (every image owns its $mod_0), and
+			//only the registry entry reaches it (SetExternalHolder — the
+			//resolution arms read module variables through HolderFor).
+			//The wire carries no NF_ModuleHolder/NF_ModuleVar (NCU 2.23
+			//ruling: the holder is an ordinary class record), so the
+			//flags are re-derived from the prefix here — the prefix is the
+			//one cross-module identification surface — exactly mirroring
+			//what the grammar side emits (nlang.y holder action).
+			if (LeafNameOfKey(cm.classes[ci].name).rfind(
+				ModuleRegistry::MODULE_HOLDER_PREFIX, 0) == 0)
+			{
+				SnClassDecl *holder = CreateClassStub(cm.classes[ci],
+					cm, loc);
+				holder->AddFlags(NF_ModuleHolder);
+				for (auto &member : holder->Members())
+					if (member.Kind() == NK_ClassField
+						&& member.ContainFlags(NF_Static))
+						member.AddFlags(NF_ModuleVar);
+				m_holderStubs.push_back(holder);
+				m_detachedTypeStubs.emplace_back(holder);
+				continue;
+			}
 			if (nameExistsInRoot(LeafNameOfKey(cm.classes[ci].name)))
 				continue;  //R10-1
 			SnClassDecl *stub = CreateClassStub(cm.classes[ci], cm, loc);
@@ -251,6 +276,24 @@ public:
 		return std::move(m_detachedStubs);
 	}
 
+	//v0.13.13b D-1: the module holder stubs rebuilt from holder-class
+	//records (see the class loop): empty when the image declares no
+	//module variables. Caller (RegisterExternalStubs) hangs each on the
+	//unit's registry entry via SetExternalHolder and tags it with the
+	//external index (TagUnitMembers' holder descent, external twin).
+	const std::vector<SnClassDecl*>& HolderStubs() const
+	{
+		return m_holderStubs;
+	}
+
+	//Take ownership of the holder stubs — registered on the registry
+	//entries but NOT root members (module-local leaf names); the caller
+	//keeps them and their field stubs alive until the build ends.
+	std::vector<std::unique_ptr<SnField>> TakeDetachedTypeStubs()
+	{
+		return std::move(m_detachedTypeStubs);
+	}
+
 	//Struct/class stubs created into root, in source-module order.
 	//Caller (RegisterExternalStubs) tags each with its module's
 	//registry entry so FindModuleType can bind "<pkg>.<Type>" through
@@ -293,6 +336,11 @@ private:
 	//Registered stubs that did NOT join the root (R10-1 collisions);
 	//owned here until the caller takes them via TakeDetachedStubs().
 	std::vector<std::unique_ptr<SnFunction>> m_detachedStubs;
+	//v0.13.13b D-1: holder stubs (module-local leaf names, never root
+	//members): m_holderStubs borrows what m_detachedTypeStubs owns, for
+	//the caller's RegisterExternalStubs pass (see HolderStubs()).
+	std::vector<SnClassDecl *> m_holderStubs;
+	std::vector<std::unique_ptr<SnField>> m_detachedTypeStubs;
 
 	//Shortcut to the root namespace (avoids repeated m_Tree.Root() calls
 	//in inner loops).

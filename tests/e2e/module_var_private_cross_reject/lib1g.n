@@ -1,0 +1,5 @@
+private int hidden = 3;
+
+public int peekHidden() {
+    return hidden;
+}

@@ -1201,12 +1201,19 @@ Paragraph:	'{' StatementList '}' {
 //top-level reduce/reduce ties name the module-variable reading; inside
 //function bodies the statement states are reached from a different item-set
 //core and keep the local-declaration reading.
+//Default access: the arms with no spelled access modifier pass
+//FA_Public, not FA_Default. A module variable is a namespace-level
+//member that merely rides the synthesized holder class, and
+//OnAddedToParent resolves FA_Default by the parent's kind — under the
+//holder it would take the class-member private default, silently
+//diverging from the module's public-by-default surface. The spelled
+//private/protected/public opt-outs stay on the AccessTypeNonEmpty arms.
 TopModuleVar:	HeadType TT_Identifier ';' {
-					$$ = new SnClassField($1, $2, FA_Default, @1);
+					$$ = new SnClassField($1, $2, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
 				HeadType TT_Identifier '=' Expression ';' {
-					$$ = new SnClassField($1, $2, FA_Default, @1, $4);
+					$$ = new SnClassField($1, $2, FA_Public, @1, $4);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
 				AccessTypeNonEmpty HeadType TT_Identifier ';' {
@@ -1234,37 +1241,37 @@ TopModuleVar:	HeadType TT_Identifier ';' {
 				//function-header arm's `'('` shift untouched (a header
 				//diverges from these arms at the `'('`).
 				KT_Static HeadType TT_Identifier ';' {
-					$$ = new SnClassField($2, $3, FA_Default, @1);
+					$$ = new SnClassField($2, $3, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
 				KT_Static HeadType TT_Identifier '=' Expression ';' {
-					$$ = new SnClassField($2, $3, FA_Default, @1, $5);
+					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
 				KT_Static KT_Const HeadType TT_Identifier ';' {
-					$$ = new SnClassField($3, $4, FA_Default, @1);
+					$$ = new SnClassField($3, $4, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
 				KT_Static KT_Const HeadType TT_Identifier '=' Expression ';' {
-					$$ = new SnClassField($3, $4, FA_Default, @1, $6);
+					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
 				KT_Const HeadType TT_Identifier ';' {
-					$$ = new SnClassField($2, $3, FA_Default, @1);
+					$$ = new SnClassField($2, $3, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
 				KT_Const HeadType TT_Identifier '=' Expression ';' {
-					$$ = new SnClassField($2, $3, FA_Default, @1, $5);
+					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
 				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
 					RejectModuleVarModifiers(parser, $2, @2);
-					$$ = new SnClassField($3, $4, $1, @1);
+					$$ = new SnClassField($3, $4, FA_Public, @1);
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} |
 				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
 					RejectModuleVarModifiers(parser, $2, @2);
-					$$ = new SnClassField($3, $4, $1, @1, $6);
+					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} |
 				AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {

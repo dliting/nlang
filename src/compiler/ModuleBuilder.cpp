@@ -141,6 +141,9 @@ bool ModuleBuilder::RegisterUnits()
 	//The detached import stubs are owned HERE (the registry only holds
 	//raw pointers), so they are dropped beside the registry reset.
 	m_upDetachedImportStubs.clear();
+	//v0.13.13b D-1: holder stubs ride the same duty — the registry entries
+	//point into them (SetExternalHolder), reset kills the entries.
+	m_upDetachedImportHolders.clear();
 	std::vector<std::string> regErrors;
 	uint32_t moduleIndex = 0;
 	for (auto pTransUnit : *m_upTransUnits)

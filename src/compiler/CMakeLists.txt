@@ -180,6 +180,7 @@ add_library(nlang_compiler
     builder/LambdaDisplaySynthesis.cpp
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
+    builder/ModuleRegistryModuleVars.cpp
     builder/ImportCycleCheck.cpp
 
     #Bytecode codegen backend (moved from src/vm/backend

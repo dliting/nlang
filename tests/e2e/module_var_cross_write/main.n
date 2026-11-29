@@ -1,0 +1,6 @@
+import lib1g;
+
+int main() {
+    lib1g.counter = 10;
+    return lib1g.bump();
+}

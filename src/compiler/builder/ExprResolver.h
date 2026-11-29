@@ -678,6 +678,9 @@ private:
 	*/
 	bool TryResolveMemberHead(SnMemberExpr &snMember,
 		SnExpression *pOuterExpr);
+	//The module/package-path arm run of the chain head (split from
+	//TryResolveMemberHead for the 50-line function cap).
+	bool TryResolveModulePathHeads(SnMemberExpr &snMember);
 	//v0.12.6: rebind a constructor-shadowed class-name qualifier to the
 	//owning type (see ExprResolverMember.cpp) before the receiver
 	//context switch classifies it.
@@ -1843,6 +1846,14 @@ private:
 	//usings fallback. Null = not found (the caller reports it).
 	SnField *FindBareValueField(SnIdentifierExpr &idExpr,
 		uint32_t curModule);
+	//v0.13.13b D-1: the cross-unit half of the module-variable bare arm
+	//(FindBareValueField's usings branch): a module variable of a unit
+	//whose bare name space the accessor shares — exact-imported or same
+	//directory (the function-side IsBareVisible rule) — answers by bare
+	//name, behind the same access admission the qualified arm applies.
+	//Null = no bare-visible unit declares the name as a module variable.
+	SnField *FindCrossUnitModuleVarField(const std::string &name,
+		uint32_t curModule);
 	//The post-found refinement of Access(SnIdentifierExpr&): the
 	//0.13.13a type-parameter capture and the v0.13.13b D-1 module-variable
 	//override over a type-declaration binding (definition in
@@ -2039,6 +2050,15 @@ private:
 	//serialize since the func TypeDesc grammar). Non-function tips
 	//decline — the package-value path and the generic path keep them.
 	bool TryResolveModuleFuncValue(SnMemberExpr &snMember);
+
+	//v0.13.13b D-1: module-qualified module-variable VALUE reference
+	//(`lib1g.counter`, read and write alike): binds the unit's holder
+	//field through the registry (FindQualifiedModuleVar), behind the
+	//import gate and the same cross-module access admission the function
+	//arm uses. A coexisting same-name type in the tip does not capture
+	//the chain (spec §3.6 name spaces); an unadmitted variable folds
+	//into the not-a-member wording of the type-reference arm below.
+	bool TryResolveModuleVarValue(SnMemberExpr &snMember);
 
 	//0.9.12 D4: module-qualified TYPE reference (`lib.Mix` in expression
 	//position): binds the unit's type declaration through the registry so

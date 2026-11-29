@@ -353,6 +353,157 @@ void handleCallAccepted()
     PASS();
 }
 
+//Task 4 (cross-unit surface): sealed two-file in-process compile —
+//stage 1 builds the module-variable library into a .ncu, stage 2 builds
+//a consumer that imports it. m_ImportDirs lists only the artifact dir
+//(never the process CWD), mirroring the e2e runner's sealed staging.
+//Module paths are the source stems (single-file naming), so every stem
+//carries a per-case counter.
+struct CrossCompileResult
+{
+    std::unique_ptr<CompileOutcome> consumer;
+    std::string libLog;
+    bool libOk = false;
+};
+
+//The shared single-source build behind both stages (the outcome shape
+//compileSource already returns).
+static std::unique_ptr<CompileOutcome> buildOneSource(
+    const std::filesystem::path &dir, const std::string &stem,
+    const char* szBody)
+{
+    const auto file = dir / (stem + ".n");
+    {
+        std::ofstream stream(file, std::ios::binary);
+        stream << szBody;
+    }
+    auto out = std::make_unique<CompileOutcome>();
+    out->params = std::make_unique<BuildParams>();
+    out->params->m_SourceFiles.push_back(file.string());
+    out->params->m_sProjectDir = dir.string();
+    //Hermetic imports: the artifact dir is the only library dir, so a
+    //consumer never finds the import by accident of the CWD.
+    out->params->m_ImportDirs.clear();
+    out->params->m_ImportDirs.push_back(dir.string());
+    out->params->m_sOutputModule = stem;
+    out->params->m_sOutputDir = dir.string();
+    out->params->m_sTempDir = dir.string();
+    out->params->m_sStdLibDir = STDLIB_DIR;
+    out->logger = std::make_unique<MemLogger>();
+    out->builder = std::make_unique<ModuleBuilder>(*out->params,
+        *out->logger);
+    try {
+        out->ok = out->builder->BuildArtifacts();
+    } catch (const std::exception&) {
+        out->ok = false;
+    }
+    return out;
+}
+
+//The shared library body: a public variable, a private one and the two
+//public readers (the shapes the e2e corpora spell as lib1g).
+static const char* const kCrossLibBody =
+    "int counter = 3;\n"
+    "private int hidden = 7;\n"
+    "public int bump() { counter = counter + 1; return counter; }\n"
+    "public int peekHidden() { return hidden; }\n";
+
+//szConsumerFormat carries %s placeholders for the library's module
+//path (every occurrence is replaced).
+static std::string bindLibName(const std::string &szFormat,
+    const std::string &szLibName)
+{
+    std::string out;
+    size_t pos = 0;
+    while (true) {
+        const size_t at = szFormat.find("%s", pos);
+        if (at == std::string::npos) {
+            out.append(szFormat, pos, std::string::npos);
+            break;
+        }
+        out.append(szFormat, pos, at - pos);
+        out += szLibName;
+        pos = at + 2;
+    }
+    return out;
+}
+
+static CrossCompileResult compileCrossPair(
+    const std::string &szConsumerFormat)
+{
+    static uint32_t crossCount = 0;
+    const uint32_t k = ++crossCount;
+    const auto dir = nlang::test::ScratchDir("nlang_module_var_tests");
+    std::error_code fsError;
+    std::filesystem::create_directories(dir, fsError);
+
+    CrossCompileResult res;
+    const std::string libStem = "xlib" + std::to_string(k);
+    auto lib = buildOneSource(dir, libStem, kCrossLibBody);
+    res.libOk = lib->ok && lib->logger->errors().empty();
+    res.libLog = joinErrors(*lib);
+
+    const std::string consumerBody = bindLibName(szConsumerFormat,
+        libStem);
+    res.consumer = buildOneSource(dir, "xmain" + std::to_string(k),
+        consumerBody.c_str());
+    return res;
+}
+
+void qualifiedReadCrossUnit()
+{
+    TEST(qualifiedReadCrossUnit);
+    auto res = compileCrossPair(
+        "import %s;\nint main() { return %s.counter; }\n");
+    CHECK(res.libOk, "the library must compile: " + res.libLog);
+    CHECK(compiledClean(*res.consumer),
+        "the qualified module-variable read must bind across units: "
+        + joinErrors(*res.consumer));
+    PASS();
+}
+
+void bareReadCrossUnit()
+{
+    TEST(bareReadCrossUnit);
+    auto res = compileCrossPair(
+        "import %s;\nint main() { return counter; }\n");
+    CHECK(res.libOk, "the library must compile: " + res.libLog);
+    CHECK(compiledClean(*res.consumer),
+        "the imported unit's module variable must be visible under its "
+        "bare name: " + joinErrors(*res.consumer));
+    PASS();
+}
+
+void qualifiedWriteCrossUnit()
+{
+    TEST(qualifiedWriteCrossUnit);
+    auto res = compileCrossPair(
+        "import %s;\n"
+        "int main() { %s.counter = 10; return %s.bump(); }\n");
+    CHECK(res.libOk, "the library must compile: " + res.libLog);
+    CHECK(compiledClean(*res.consumer),
+        "the qualified module-variable store must bind across units: "
+        + joinErrors(*res.consumer));
+    PASS();
+}
+
+void privateQualifiedRejected()
+{
+    TEST(privateQualifiedRejected);
+    auto res = compileCrossPair(
+        "import %s;\nint main() { return %s.hidden; }\n");
+    CHECK(res.libOk, "the library must compile: " + res.libLog);
+    CHECK(!res.consumer->ok, "a private module variable must not bind "
+        "across units");
+    //The probe-pinned wording (Step 2 item 4): the value arm declines an
+    //unadmitted candidate and the qualified chain reports it through
+    //the established not-a-member-of-package family.
+    CHECK(hasLineWith(*res.consumer, "is not a member of package"),
+        "not-a-member-of-package diagnostic expected, log: "
+        + joinErrors(*res.consumer));
+    PASS();
+}
+
 void typeCoexistAccepted()
 {
     TEST(typeCoexistAccepted);
@@ -397,6 +548,10 @@ int main()
     privateSameUnitVisible();
     handleCallAccepted();
     typeCoexistAccepted();
+    qualifiedReadCrossUnit();
+    bareReadCrossUnit();
+    qualifiedWriteCrossUnit();
+    privateQualifiedRejected();
     std::cerr << "\nmodule_var: " << g_pass << " passed, "
         << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

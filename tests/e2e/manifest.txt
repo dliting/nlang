@@ -2260,6 +2260,13 @@ module_var_const_assign_reject compile_error is a constant and cannot be assigne
 module_var_func_conflict compile_error conflicts with an existing definition
 module_var_dup_conflict compile_error conflicts with an existing definition
 module_var_block_static compile_error Static local variables must be declared inside a function
+# v0.13.13b D-1: cross-unit module variables
+module_var_cross 5
+module_var_cross_write 11
+module_var_lib_import 5
+module_var_type_name_cross 11
+module_var_private_cross_reject compile_error is not a member of package
+module_var_decl_only_entry_missing 1
 const_local_fold_regression 42
 err_static_instance_access compile_error must be accessed through its class
 static_qualified_in_class 41
