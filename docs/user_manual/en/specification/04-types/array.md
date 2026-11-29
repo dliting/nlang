@@ -340,6 +340,23 @@ writes nothing. On numeric arrays with the tensor package the
 lowering goes through `tensor.assignInto` (§19.5.4); without the
 import the statement is a compile-time error.
 
+The selected cells can also be updated in place with the compound
+forms (`a[1:3] += x`, `a[1, :] -= y`, `t[i:j] *= k`): the four
+arithmetic operators read the view, apply the operator cell by
+cell, and write the result back through the same view. The base
+and the subscript expressions evaluate exactly once; a value whose
+shape is broadcast-compatible with the view is carried by the
+operator's own shape rule (numpy-aligned), while an incompatible
+shape raises the operator's shape mismatch. The value must be a
+scalar or an array of the same element kind. An integer scalar
+item mixes freely with slice items in the subscript (`m[:, 1] = v`
+replaces one column, `m[1, :] += v` updates one row): the item
+selects that axis the way a read does, and the view keeps the
+remaining axes. An array-valued subscript item is rejected by
+name — on reads and writes alike — because it would silently fold
+the array handle into a scalar offset; `tensor.gather` is the
+explicit fancy-selection surface.
+
 An axis can map several view positions onto one source position —
 through a broadcast view (`broadcastTo`, §19.2) or by slicing an
 already-broadcast axis. Reads repeat the source element; while such

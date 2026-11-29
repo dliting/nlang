@@ -1282,12 +1282,33 @@ fully green.
   the host-named member and runs from a neutral working directory
   (c4b9228d, 9ea3ddab).
 
-**Observations left on the books:** `stdlib_regex_size` exceeds its
-65.9 s kill point on the box (libstdc++ std::regex is several times
-slower than MSVC's — a performance platform gap, green on Windows);
-`net_conc_bench` (examples bench) times out on a readLine under the
-full sweep — 3/3 on the box, needs a serial single-entry run to
-characterize before any corpus or runtime change.
+**Observations resolved (2026-11-28 follow-up):**
+
+- `stdlib_regex_size` killed at its 65.9 s budget on the box. The
+  first attribution — libstdc++ std::regex being slower — was wrong:
+  the corpus's large patterns are rejected at compile time (that is
+  the pinned budget semantics) and the cost is the interpreted
+  O(n·m) match loop. Measured unscaled, the box runs the entry in
+  132.4 s, passing (1.8× faster than the 240.56 s Windows
+  reference). The real defect is pricing: the machine scale is one
+  global median (0.137 here), and this interpreter-bound entry's
+  actual ratio (0.55) sits far above that median, so the calibrated
+  budget undershoots by 2×. The box is a behavior-verification
+  platform, not the timing-gate judge — its full-tour sweeps run
+  uncalibrated now (the runner's documented no-scale path prices
+  budgets at reference×8, hang protection intact), which retires the
+  kill without touching the corpus or the Windows-anchored rows.
+- `net_conc_bench` readLine timeouts were the POSIX RLIMIT_NOFILE
+  cliff, not load: client and server arms live in one process
+  (~2000 sockets against the 1024 default). Measured: 3/3 failures
+  at 1000 clients, green at 100, green at 1000 with ulimit -n 4096.
+  The `fds` capability oracle gates the bench (visible skip on
+  constrained hosts, full run where limits allow) — 3d0e2cae.
+- The Windows IDE full sweep's one remaining failure was
+  `nlang_gate_selftest` under -j16 (claim timing windows at full
+  load; green solo and at -j8 on the box) — left on the books as a
+  load-sensitive timing family, same shape as the K7/nd_resolve
+  history.
 
 **Adjudications (this leg):** the obligation was verified at build
 and run level, not just link level — three trees, both ctest sweeps,

@@ -1,3 +1,36 @@
+## [0.14.17] - 2026-11-29
+
+The tensor slice/duplicate l-value surface completes: mixed
+slice+integer writes, in-place compound arithmetic over views, and
+named gates on the shapes the language does not support. The release
+also fixes a compiler crash that had hidden the whole slice
+assignment surface from assertion-bearing builds.
+
+### Added
+
+- **Mixed slice+integer l-values** — `m[:, 1] = v` replaces one
+  column, `m[1, :] += v` updates one row: an integer scalar item
+  folds into the view the way a read does.
+- **Compound assignment on views** — `a[sel] += v` and the other
+  three arithmetic forms read the view, apply the operator cell by
+  cell, and write back through it; base and items evaluate exactly
+  once, and a broadcast-compatible value rides the operator's shape
+  rule.
+- **Named gates** — an array-valued subscript item (on reads and
+  writes alike) is rejected instead of silently folding the array
+  handle into a scalar offset; `tensor.gather` stays the explicit
+  fancy surface.
+
+### Fixed
+
+- **Slice assignment crashed assertion-bearing builds** — the
+  lowering re-resolved already-resolved subscript items through a
+  fresh read node, tripping the slice item's resolved-flag
+  assertion in every Debug/ASan build while Release replayed
+  idempotently. The item early-returns when resolved; the 0.14.8
+  slice-assignment corpora now register in the manifest and run
+  green on Debug for the first time.
+
 ## [0.14.16] - 2026-11-27
 
 The acceptance-box leg of the 0.14.15 merge: the merged world is now
