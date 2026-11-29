@@ -1,3 +1,86 @@
+## [0.13.14] - 2026-11-29
+
+Generics completion, part one: cross-module type signatures and
+qualified generic spellings. A generic declared in one module is now
+fully usable from another — construction, member calls, type checks,
+interface casts — and the spellings that name an imported template
+(`lib.Box<int>`) work in every position a local one does. Call sites
+can spell a generic function's type arguments (`pick<int>(3, 7)`),
+and a lambda argument to a `func<T, ...>` formal receives its
+expected type through inference.
+
+### Added
+
+- **Language: qualified generic spellings.** A qualified name can
+  carry type arguments in every type position — declarations, `as`
+  casts, `implements` clauses — and in the expression positions that
+  name a type: construction (`lib.Box<int>(5)`), static access on an
+  instantiation (`lib.Box<int>.tag()`), and generic calls with
+  spelled type arguments (`lib.identity<int>(7)`). Naming a module
+  this file does not import reports the import remedy instead of a
+  resolution failure. A consumer may declare its own same-name
+  template: the bare spelling binds its own, the qualified spelling
+  names the imported one, and the two never convert (nominal
+  identity).
+- **Language: explicit type arguments on generic calls.**
+  `pick<int>(3, 7)` binds `T` from the spelling; spelled arguments
+  and inference coexist on one call (spelled first, the rest from
+  the actuals). Wrong arity reports how many the function expects;
+  the same shape on a non-generic function says so, and on a `func`
+  value says the handle takes no type arguments at all.
+- **Language: lambda arguments infer through generic formals.** A
+  lambda passed to a `func<T, ...>` formal receives its expected
+  type after the call binds the type arguments from its non-lambda
+  actuals: `runTwice((x) -> x + 1, 20)` types the lambda against
+  `func<int, int>`. A call whose every argument is a lambda (with no
+  spelling) reports the named remedy instead of cascading lambda
+  errors.
+- **Language: a generic interface instantiation is a type.**
+  `Pair<int, string>` works in every type position — fields,
+  formals, returns, locals — and a class can implement a qualified
+  instantiation (`class Impl implements lib.Pair<int, string>`).
+  The bare template name is not a type: the diagnostic names the
+  interface family and the fix.
+- **Wire: implements edges cross the module boundary.** A class
+  record serializes its `implements` clause — bare or instantiated —
+  so an imported class's instances cast with `as` to the imported
+  interface and dispatch through it, exactly as in the declaring
+  unit.
+
+### Changed
+
+- **Wire: NCU format version 2.26.** Three in-version bumps:
+  v2.24 adds the generic-instantiation descriptor leaves (class and
+  interface families), v2.25 the class record's implements-edge
+  tail, v2.26 the prelude-mirror marker on prelude-declared rows.
+  Older images are refused with the recompile diagnosis; there is
+  no migration.
+- **Manual: generics and function-value chapters synced.** The
+  generics chapter (§4.12), packages (§3.9), function values
+  (§7.4), the known-limitations page and the `.ncu` format chapter
+  (§28) describe the new spellings, the inference chain, the wire
+  version and the one deferred shape — a typed lambda parameter
+  still cannot spell a user generic instantiation (`(Box<int> b)`;
+  the bare entry `(b) -> b.get()` covers it). Both language trees
+  stay in sync.
+
+### Fixed
+
+- **Wire: a public generic class no longer poisons the import.**
+  Importing a module that declared a public generic class corrupted
+  the whole image read: the descriptor channel had no encoding for
+  a user generic instantiation, so the consumer's stub synthesized
+  a bare class name that tripped the bare-use guard. Instantiations
+  now ride their own descriptor leaves, and signatures naming them
+  (`Box<int>` parameters, returns, fields) carry across the
+  boundary with the declaring unit's exact types.
+- **Compiler: a struct's `func` field call is a delegate invoke.**
+  Calling a function-typed field on a struct value silently dropped
+  the invoke; the call now goes through the field's handle.
+- **Compiler: a bare generic interface name is diagnosed.** The
+  bare spelling used to slip through where a type was expected; it
+  now reports that the interface is a generic declaration.
+
 ## [0.13.13] - 2026-11-26
 
 This release absorbs both lines' in-flight versions: the master
