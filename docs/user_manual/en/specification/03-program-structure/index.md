@@ -162,6 +162,14 @@ declaration is a compile-time error. A local declaration statement
 `T x = e;` binds `x` at the statement and evaluates `e` at that
 point in statement order (chapter 6).
 
+This order constraint governs function- and block-local names.
+Program-scope members carry no order: a type, a function and a
+module variable are visible wherever §3.6 admits them, whatever
+line each declaration occupies. The only order rule that reaches a
+module variable is §3.1's: an initializer may not directly read a
+module variable declared later in the same unit, and that reference
+is a compile-time error.
+
 Within one function, storage is bound to the name, not to the
 declaration: a block that redeclares a name already declared in an
 enclosing or preceding sibling block reuses the same storage, and a
@@ -193,6 +201,16 @@ At program scope, visibility depends on what the name denotes:
   `private` or `protected` foreign function is denied on the
   unqualified and the qualified path alike, with the standard
   not-found diagnostic.
+- a *module variable* is visible by unqualified name under exactly
+  the same conditions as a top-level function of the same declaring
+  unit: the rule above governs its visibility and the foreign
+  declared-access denial alike. Qualified name `p.x` names it through
+  the import gate like any other member of `p` (§3.3), and a foreign
+  `private` module variable reads — like a foreign `private` type —
+  as not a member of that package. Where a visible type declaration
+  shares the name, a value position binds the variable while a type
+  position — and a called construction `T()` — binds the type
+  (§3.1).
 - a *type* (class, struct, enum or interface) declared at top level
   is visible program-wide, whatever directory its unit lives in. In a
   build of several units, a bare type position binds the referring
