@@ -736,16 +736,21 @@ private:
                                          BytecodeEmitter& emitter,
                                          uint16_t resultOffset,
                                          bool bRawRefResult = false);
-    bool EmitMemberSubscriptElementRead(SnMemberExpr& member,
-                                        SnFieldExpr* inner,
-                                        BytecodeEmitter& emitter,
-                                        uint16_t resultOffset);
+    //Struct-receiver member emission: field read, or delegate invoke on
+    //a func-typed field (structs have no methods — a non-delegate invoke
+    //here is an internal error, not a silent no-op).
+    void EmitStructMemberAccess(SnMemberExpr& member,
+                                SnStructDecl& structDecl,
+                                BytecodeEmitter& emitter,
+                                uint16_t resultOffset,
+                                bool bRawRefResult);
     void EmitMemberStringMethodTail(SnMemberExpr& member, SnFieldExpr* inner,
                                     SnField* outerType,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset);
-    //Field read tails: offset lookup + OP_LoadField into resultOffset,
-    //shared by the direct and arr[i].field read paths.
+    //Field read tails: offset lookup + OP_LoadField into resultOffset
+    //(arr[i].field arrives through the typed dispatch like pt.x — the
+    //receiver expression is the subscript, its type the element type).
     void EmitStructFieldLoad(SnStructDecl& structDecl,
                              const std::string& fieldName,
                              BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -836,8 +841,11 @@ private:
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    bool bRawRefResult = false);
+    //Delegate invoke on a receiver-held func field: caller-computed
+    //field offset (class/struct layouts solve differently), receiver
+    //heap index already at resultOffset.
     void EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
-                                  SnClassDecl& classDecl,
+                                  int fieldOffset,
                                   BytecodeEmitter& emitter,
                                   uint16_t resultOffset,
                                   bool bRawRefResult);

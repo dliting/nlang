@@ -1,0 +1,13 @@
+//v0.13.14 (T7, M4): the READ path pin — reading the struct func
+//field into a local and invoking the local was always healthy (the
+//field read emits a real copy; only the on-receiver invoke was
+//dropped). Exit 42 (14*3).
+struct W4 {
+    func<int, int> h;
+}
+int main() {
+    W4 w;
+    w.h = (v) -> v * 3;
+    func<int, int> g = w.h;
+    return g(14);
+}

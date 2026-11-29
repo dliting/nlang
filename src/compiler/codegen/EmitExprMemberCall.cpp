@@ -182,8 +182,14 @@ void VmBackend::EmitMemberClassMethodCall(SnInvokeExpr& invoke,
     //Phase 13 Step 2: delegate member invoke (obj.cb(x)) — shape note in
     //EmitMemberDelegateInvoke.
     if (IsDelegateInvoke(invoke)) {
-        EmitMemberDelegateInvoke(invoke, classDecl, emitter, resultOffset,
-            bRawRefResult);
+        int off = FindClassFieldOffset(classDecl, invoke.CalleeName());
+        if (off < 0) {
+            throw std::runtime_error(
+                "NLang backend: class field offset not found: "
+                + invoke.CalleeName());
+        }
+        EmitMemberDelegateInvoke(invoke, off, emitter, resultOffset,
+                                 bRawRefResult);
         return;
     }
     EmitMemberGenericMethodCall(invoke, classDecl, emitter, resultOffset,
@@ -192,24 +198,23 @@ void VmBackend::EmitMemberClassMethodCall(SnInvokeExpr& invoke,
 
 //Phase 13 Step 2: delegate member invoke (obj.cb(x)) —
 //the resolver bound the callee name to a func-typed FIELD
-//of this class (the invoke's Field() is that field, not
-//an SnFunction; D13). The receiver is already at
-//resultOffset with the null check done. Unlike a method
-//call, staging holds USER args only — slotBase 0, no this
-//at slot 0. The handle is materialized into a scratch
-//claim slot (claimed BEFORE the args so nested emissions
+//of the receiver's type (the invoke's Field() is that field, not
+//an SnFunction; D13). The receiver heap index is already at
+//resultOffset (the class arm null-checked it; structs are not
+//nullable). Unlike a method call, staging holds USER args only —
+//slotBase 0, no this at slot 0. The handle is materialized into a
+//scratch claim slot (claimed BEFORE the args so nested emissions
 //cannot clobber it), matching the bare-form delegate arm.
+//v0.13.14 (T7, M4): parameterized by the CALLER-COMPUTED field
+//offset — the emission tail is byte-identical for class and struct
+//receivers; only the offset discipline differs (class:
+//FindClassFieldOffset walks the flattened superclass chain, struct:
+//FindFieldOffset walks the flat field list).
 void VmBackend::EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
-                                         SnClassDecl& classDecl,
+                                         int fieldOffset,
                                          BytecodeEmitter& emitter,
                                          uint16_t resultOffset,
                                          bool bRawRefResult) {
-    int off = FindClassFieldOffset(classDecl, invoke.CalleeName());
-    if (off < 0) {
-        throw std::runtime_error(
-            "NLang backend: class field offset not found: "
-            + invoke.CalleeName());
-    }
     //K2 slice 5: the parked delegate handle is a bound-func record
     //index — always the heap domain.
     EvalAreaClaim calleeClaim(*this, 1, ESC_HeapIndex);
@@ -217,7 +222,7 @@ void VmBackend::EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
     emitter.Emit(OpCode::OP_LoadField);
     emitter.EmitUint16(calleeSlot);
     emitter.EmitUint16(resultOffset);
-    emitter.EmitUint16(static_cast<uint16_t>(off));
+    emitter.EmitUint16(static_cast<uint16_t>(fieldOffset));
     EmitCallArgs(invoke, nullptr, emitter, /*slotBase=*/0,
                  /*pArgPlans=*/nullptr,
                  /*thisSlot=*/UINT16_MAX);

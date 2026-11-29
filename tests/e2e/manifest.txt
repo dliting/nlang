@@ -2436,6 +2436,22 @@ overload_struct_formal_xmodule 21
 # the stub's signature context (this shape crashed the compiler when
 # the detached scope was misread as a bare-pool scope).
 generic_fn_list_formal_xmodule 6
+# 0.13.14 (T7, M4): struct func fields invoked ON the receiver —
+# structs have no methods, so the invoke IS a delegate invoke; the
+# emitter's struct arm silently dropped it (a stale frame slot ran in
+# place of the result) across every receiver spelling: bare local,
+# field chain, array element, and `this` inside the struct
+# constructor. The pins keep the always-healthy paths (field write,
+# read-into-local, class field single- and cross-module) green while
+# the struct arms gain the shared delegate tail.
+struct_func_field_invoke 42
+struct_func_field_chain_invoke 42
+struct_func_field_subscript_invoke 42
+struct_func_field_ctor_invoke 42
+struct_func_field_write_pin 7
+struct_func_field_via_local 42
+class_func_field_public_invoke 42
+class_func_field_xmodule 42
 err_generic_native_fn compile_error cannot declare type parameters
 reserved_words_removed 55
 err_typeparam_array_expr compile_error Cannot create an array of the type parameter

@@ -1,0 +1,14 @@
+//v0.13.14 (T7, M4): a struct func field invoked directly on the
+//struct receiver. Structs have no methods, so this invoke IS a
+//delegate invoke — the emitter's struct arm used to emit the receiver
+//load and then silently skip the dispatch (a stale frame slot ran in
+//place of the result; exit 2). The shared delegate tail now emits it.
+//Exit 42 (14*3).
+struct W4 {
+    func<int, int> h;
+}
+int main() {
+    W4 w;
+    w.h = (v) -> v * 3;
+    return w.h(14);
+}

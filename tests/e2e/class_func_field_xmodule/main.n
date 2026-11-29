@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.14 (T7, M4): write and invoke the imported class's public
+//func field — the class path through the module boundary must stay
+//green while the struct arms gain the shared delegate tail. Exit 42
+//(14*3).
+int main() {
+    Box6 b = Box6();
+    b.h = (v) -> v * 3;
+    return b.h(14);
+}
