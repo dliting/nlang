@@ -175,9 +175,11 @@ form the same way: `Cell<char> cc = Cell();`.
 
 The explicit instantiation spelling constructs without a declared
 target — the spelled type arguments fix the instantiation at the
-call: `Box<int> b = Box<int>(7);`. Both forms share one construction
-path; the constructed object carries its instantiation information
-the same way (§4.12.9).
+call: `Box<int> b = Box<int>(7);`. A qualified target constructs
+the imported template the same way (`boxlib.Box<int>(5)`,
+§4.12.8). Both forms share one construction path; the constructed
+object carries its instantiation information the same way
+(§4.12.9).
 
 The containers also construct through the initializer forms:
 `List<int> nums = {};` and `List<int> seed = List();` are
@@ -325,11 +327,40 @@ class Box<T> {
 An imported function carries its true formal and return types
 recursively — instantiations, array types and nested arrays
 included — so a call site in the importing unit checks the same
-types as a call in the declaring unit. A generic free function is
-fully usable across units as well: the imported signature carries
-its type parameters, and inference, forwarding and `typeName`
-dispatch at the consumer's call sites work exactly as in the
-declaring unit (§4.12.10).
+types as a call in the declaring unit. A signature may itself name
+an instantiation: a function whose parameter, return or field type
+is `Box<int>` (or an interface instantiation, §4.12.11) carries the
+instantiation across the unit boundary, and the consumer checks
+against the instantiated types exactly as the declaring unit does.
+A generic free function is fully usable across units as well: the
+imported signature carries its type parameters, and inference,
+forwarding and `typeName` dispatch at the consumer's call sites
+work exactly as in the declaring unit (§4.12.10).
+
+The **qualified spelling** names the imported template directly:
+after `import boxlib;`, `boxlib.Box<int>` works in every type
+position — field, parameter, return and local types, `as` cast
+targets, the `implements` clause — and in the expression positions
+that name a type: construction (`boxlib.Box<int>(5)`), a static
+member access on an instantiation (`boxlib.Box<int>.tag()`), and a
+generic function call with spelled type arguments
+(`boxlib.identity<int>(7)`, §4.12.10). The import is still
+required: a qualified spelling naming a module the file does not
+import is a compile error that names the module and the import
+remedy, not a resolution failure (`Module 'boxlib' is not
+imported. Add 'import boxlib;' at the top of this file before
+using type 'Box'.`). A consumer may also declare its own template
+of the same name: the bare spelling `Box<int>` then binds the
+consumer's own template, the qualified spelling names the imported
+one, and the two are distinct types — a value of one does not
+convert to the other (nominal identity, §4.12.9).
+
+The `implements` clause crosses the unit boundary with the class:
+a class declared in one unit that implements an interface — plain
+or instantiated (§4.12.11) — carries the edge in its compiled
+record, so a consumer holding an instance of the imported class
+casts it to the imported interface with `as` and dispatches through
+the interface value exactly as in the declaring unit (§4.9.4).
 
 *Informative:* a unit also carries a template table — one row per
 instantiation the unit registers (canonical spelling and
@@ -468,9 +499,21 @@ int main() {
 }
 ```
 
-Calls carry no type-argument spelling — `pick<int>(3, 7)` is not the
-syntax. Every type parameter is inferred from the call's actuals,
-and the inference is exact match: two actuals supplying one type
+A call may spell the type arguments: `pick<int>(3, 7)` binds `T`
+from the spelling outright. The spelled count must match the
+declaration — `wide<int, string>(7)` against `T wide<T>(T v)`
+reports `The generic function "wide" expects 1 type argument(s),
+but got 2.` A non-generic function under the same shape says so
+directly (`The function "twice" is not generic: it takes no type
+arguments.`), and a `func` value of the same name cannot take them
+at all — the spelling means the generic function
+(`The func value "f" cannot take type arguments: ...`). Spelled
+arguments and inference coexist on one call: the spelled arguments
+bind first, and a type parameter left unspelled infers from the
+actuals (`pick(3, 7)` with no spelling infers `T = int`, the
+default form).
+
+The inference is exact match: two actuals supplying one type
 parameter with different kinds do not reconcile (`conflicting type
 arguments for T: "Int32" vs "String" (inference is exact match; pass
 arguments of one type).`). Any type an argument can have can supply
@@ -478,6 +521,21 @@ a parameter — scalar primitives, `string`, enums, classes,
 interfaces, structs, array types and nested instantiations: with
 both `rows` and `cols` declared `int[]`, `pick(rows, cols)` infers
 `T = int[]`.
+
+A lambda argument joins the inference in a second stage. A `func`
+formal over type parameters — `func<T, T>` — cannot type its lambda
+actual until the type parameters are known, so the call first binds
+the type variables from the non-lambda actuals (or the spelled
+arguments), substitutes them into the formal, and only then checks
+the lambda against the resulting expected function type: with
+`T runTwice<T>(func<T, T> g, T v)`, the call
+`runTwice((x) -> x + 1, 20)` binds `T = int` from the `20` and
+types the lambda under `func<int, int>`. A type variable every
+source fails to bind — every actual is a lambda and nothing is
+spelled — reports the named fix, not a cascade of lambda errors
+(`cannot infer the type argument T for the function "runTwice":
+a deferred argument binds it only through its formal; pass a
+non-deferred argument or spell the type arguments explicitly.`).
 
 A type parameter that only the return type mentions infers from the
 call's expected type: with `List<T> makeList<T>()`, the call
@@ -514,7 +572,8 @@ generic class's functions (§4.12.2); call it directly. Across
 compile units, an imported generic free function is fully usable
 from the importing unit: inference, forwarding and `typeName`
 dispatch work through the imported signature exactly as within one
-unit (§4.12.8).
+unit, and the module-qualified call accepts the spelled type
+arguments — `lib.identity<int>(7)` — under the same rules (§4.12.8).
 
 ## 4.12.11 Generic interfaces
 
@@ -554,6 +613,18 @@ another. The argument count must match the declaration — spelling
 `The generic interface "Pair" expects 1 type argument(s).` A class
 that omits a member reports the ordinary contract diagnostic with
 the substituted signature (§4.9.1).
+
+An instantiation is itself a type, usable in every type position:
+`Wrapper<int>` works as a field, parameter, return or local type,
+and a value of that type dispatches through the ordinary interface
+model (§4.9.4). The bare template name is not a type — the same
+spelling rule as a generic class, with the diagnostic naming the
+interface family: `The interface "Wrapper" is a generic
+declaration; provide type arguments (like Wrapper<int>) at every
+use.` Across compile units the implements clause accepts the
+qualified instantiation — `class Impl implements lib.Pair<int,
+string>` — and the imported edge travels with an imported class
+(§4.12.8).
 
 Values and dispatch follow the ordinary interface model: an
 instance call through an interface-typed value dispatches by name

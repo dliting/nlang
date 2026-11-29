@@ -79,7 +79,7 @@ int main() {
 
 裸名本身不携带类型实参：实例化从声明的目标——被初始化的声明、赋值目标或形参类型——读出。没有声明目标的裸名构造器调用是编译期错误（`generic class "Box" cannot be constructed by bare name`）。没有声明构造器的泛型类同样接受零参形态：`Cell<char> cc = Cell();`。
 
-显式实例化拼写无需声明目标即可构造——拼写的类型实参在调用点钉死实例化：`Box<int> b = Box<int>(7);`。两种形态共用一条构造路径；构造出的对象同样携带实例化信息（§4.12.9）。
+显式实例化拼写无需声明目标即可构造——拼写的类型实参在调用点钉死实例化：`Box<int> b = Box<int>(7);`。限定目标同样以该形态构造导入的模板（`boxlib.Box<int>(5)`，§4.12.8）。两种形态共用一条构造路径；构造出的对象同样携带实例化信息（§4.12.9）。
 
 容器还经初始化器形态构造：`List<int> nums = {};`与`List<int> seed = List();`等价，方括号字面量`[1, 2, 3]`按字面量装满列表（见[集合初始化器](../05-expressions/initializers.md)）。
 
@@ -160,7 +160,11 @@ class Box<T> {
 }
 ```
 
-被导入的函数递归携带真实的形参与返回类型——实例化、数组类型与嵌套数组都在内——所以导入方的调用点检查与声明单元的调用一致。泛型自由函数跨单元同样完全可用：导入的签名携带其类型参数，使用方调用点的推断、转发与`typeName`分派与声明单元内完全一致（§4.12.10）。
+被导入的函数递归携带真实的形参与返回类型——实例化、数组类型与嵌套数组都在内——所以导入方的调用点检查与声明单元的调用一致。签名本身也可以指名实例化：形参、返回或字段类型为`Box<int>`（或接口实例化，§4.12.11）的函数把实例化带过单元边界，使用方按实例化后的类型检查，与声明单元一致。泛型自由函数跨单元同样完全可用：导入的签名携带其类型参数，使用方调用点的推断、转发与`typeName`分派与声明单元内完全一致（§4.12.10）。
+
+**限定拼写**直接指名导入的模板：`import boxlib;`之后，`boxlib.Box<int>`在一切类型位可用——字段、形参、返回与局部类型、`as`转型目标、`implements`子句——也在指名类型的表达式位可用：构造（`boxlib.Box<int>(5)`）、实例化上的静态成员访问（`boxlib.Box<int>.tag()`）、带拼写类型实参的泛型函数调用（`boxlib.identity<int>(7)`，§4.12.10）。导入仍是前提：限定拼写指名本文件未导入的模块时，报指名该模块与导入补救措施的编译错误，而非解析失败（`Module 'boxlib' is not imported. Add 'import boxlib;' at the top of this file before using type 'Box'.`）。使用方也可以声明自己的同名模板：此时裸拼写`Box<int>`绑定使用方自己的模板，限定拼写指名导入的那个，两者是不同的类型——一方的值不能转换为另一方（名目恒等，§4.12.9）。
+
+`implements`子句随类一起跨过单元边界：一个单元里声明的类实现某接口——裸接口或实例化接口（§4.12.11）——其编译记录携带该边，使用方持有导入类的实例时，可用`as`转型到导入的接口并经接口值分派，与声明单元内一致（§4.9.4）。
 
 *资料性：*单元同时携带一张模板表——每行是该单元注册的一个实例化（规范拼写与拼接记录）。链接时各单元的行合并；跨单元构造的对象照常携带实例化信息（§4.12.9），判等、转型与`typeName`的行为跨单元一致。
 
@@ -231,7 +235,11 @@ int main() {
 }
 ```
 
-调用不带类型实参拼写——`pick<int>(3, 7)`不是合法语法。每个类型参数都从调用的实参推断，推断是精确匹配：两个实参给同一类型参数供不同种类不会调和（`conflicting type arguments for T: "Int32" vs "String" (inference is exact match; pass arguments of one type).`）。实参能有什么类型，就能供给什么——标量原语、`string`、枚举、类、接口、结构体、数组类型与嵌套实例化：`rows`与`cols`都声明为`int[]`时，`pick(rows, cols)`推断出`T = int[]`。
+调用可以拼写类型实参：`pick<int>(3, 7)`由拼写直接绑定`T`。拼写个数必须与声明一致——`T wide<T>(T v)`配`wide<int, string>(7)`报`The generic function "wide" expects 1 type argument(s), but got 2.`。非泛型函数落在同一形状下会直接说明（`The function "twice" is not generic: it takes no type arguments.`），同名`func`值则完全不能携带类型实参——该拼写意指泛型函数（`The func value "f" cannot take type arguments: ...`）。拼写实参与推断可在同一次调用上并存：拼写实参先绑定，未拼写的类型参数从实参推断（不带拼写的`pick(3, 7)`推断`T = int`，是默认形态）。
+
+推断是精确匹配：两个实参给同一类型参数供不同种类不会调和（`conflicting type arguments for T: "Int32" vs "String" (inference is exact match; pass arguments of one type).`）。实参能有什么类型，就能供给什么——标量原语、`string`、枚举、类、接口、结构体、数组类型与嵌套实例化：`rows`与`cols`都声明为`int[]`时，`pick(rows, cols)`推断出`T = int[]`。
+
+lambda实参在第二段进入推断。类型参数之上的`func`形参——`func<T, T>`——在类型参数已知之前无法为其lambda实参定型，所以调用先从非lambda实参（或拼写实参）绑定类型变量，代换进该形参，再让lambda对照代换后的期望函数类型检查：`T runTwice<T>(func<T, T> g, T v)`配调用`runTwice((x) -> x + 1, 20)`时，`T = int`由`20`绑定，lambda在`func<int, int>`下定型。所有来源都无法绑定某个类型变量时——每个实参都是lambda且没有拼写——报指名补救措施的明确诊断，而非lambda错误的级联噪声（`cannot infer the type argument T for the function "runTwice": a deferred argument binds it only through its formal; pass a non-deferred argument or spell the type arguments explicitly.`）。
 
 只在返回类型中出现的类型参数从调用的期望类型推断：`List<T> makeList<T>()`配`List<int> xs = makeList();`时，`T = int`由赋值目标绑定。直接丢弃结果则没有推断来源——调用处报`cannot infer type argument for T: T appears only in the return type; assign the result to a typed target.`。裸类型参数形参不携带默认值，同§4.12.2。
 
@@ -246,7 +254,7 @@ string label<T>(T v) { return typeName(T); }
 // label(twice(9)) == "int"：内层调用先推断，外层在其结果上组合
 ```
 
-泛型自由函数不能引用为`func`值——句柄记录没有实例化上下文的槽位，与泛型类的函数一致（§4.12.2）；直接调用它。跨编译单元时，导入的泛型自由函数在导入方完全可用：推断、转发与`typeName`分派经由导入的签名进行，与声明单元内一致（§4.12.8）。
+泛型自由函数不能引用为`func`值——句柄记录没有实例化上下文的槽位，与泛型类的函数一致（§4.12.2）；直接调用它。跨编译单元时，导入的泛型自由函数在导入方完全可用：推断、转发与`typeName`分派经由导入的签名进行，与声明单元内一致；模块限定调用同样接受拼写类型实参——`lib.identity<int>(7)`——规则相同（§4.12.8）。
 
 ## 4.12.11 泛型接口
 
@@ -270,6 +278,8 @@ class Both implements Pair<int, string> {
 ```
 
 每个实例化都是独立的接口类型（§4.12.1）：一个类可以并排实现`Pair<int, string>`与`Pair<string, int>`，一个实例化的值不能转换为另一个。实参个数必须与声明一致——对`interface Pair<T>`拼写`implements Pair<int, string>`报`The generic interface "Pair" expects 1 type argument(s).`。类漏实现成员时报普通契约诊断，签名是替换后的形状（§4.9.1）。
+
+实例化本身就是类型，在一切类型位可用：`Wrapper<int>`可作字段、形参、返回或局部类型，该类型的值经普通接口模型分派（§4.9.4）。裸模板名不是类型——与泛型类同一条拼写规则，诊断指名接口族：`The interface "Wrapper" is a generic declaration; provide type arguments (like Wrapper<int>) at every use.`。跨编译单元时，implements子句接受限定实例化——`class Impl implements lib.Pair<int, string>`——导入的边随导入的类一起传播（§4.12.8）。
 
 值与分派遵循普通接口模型：经接口类型值的实例调用按名字分派进实现类的记录（§4.9.4），`T`类型的位置按实例化固定的种类移动值——标量实参经引用模型存储，与容器元素一致（§4.12.1）。
 
