@@ -171,7 +171,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - 递延·测试表述（递延项并入既有规划版本裁定2026-11-12）：`stdlib_net_ping_stress`的lost-wakeup钉子仍以差分时间赌局表述（总量与单次时延双界），违反确定性测试裁定，待native侧确定性观测面（参照GC回收计数白盒钩子的形态）落地后改写断言。
   - 递延·期②终审（同裁定）：e2e分片（shard）执行在成为T1默认形态前须先做分片与非分片判决集相等的A/B验证，e2e_shard.py的并行docstring随该验证一并纠正。
   - 测试收口债（2026-11-16合并批实测登记、2026-11-20合并批核数，随本版清偿）：
-    - (a) master带来的五份工具自测语料（`tools/e2e_shard_test.py`、`tools/test_impact_test.py`、`tools/tier_coverage_check_test.py`、`tools/gate_tier_test.py`、`tools/source_size_guard/check_source_size_test.py`）至今「有测试、无运行」——`tests/CMakeLists.txt`、`tools/gate_tiers.txt`、`tools/gate_tier.sh`与CONTRIBUTING都没有它们的注册位，三树ctest全绿也不覆盖它们，合并批只亲手跑了一次取结果，须挂进tier腿或ctest注册面。
+    - (a) ~~master带来的五份工具自测语料至今「有测试、无运行」~~ **已清偿（2026-11-29，f5adcbe3）**：`tier_coverage_check_test`／`e2e_shard_test`／`test_impact_test`注册为ctest条目并实测登记计时行（0.12–0.15 s）；`gate_tier_test`即既有`gate_tier_smoke`条目；`source_size_guard/check_source_size_test.py`不存在——source-size守卫的ctest条目（`source_size_guard`）早已注册且在门禁运行，原清单该名为陈旧误记。
     - (b) v0.13.8访问控制的D5.7验收e2e族只建了一半：跨模块顶层`private`三枚已在位（`xacc_fn_private`／`xacc_type_private`／`xacc_ok_public`，分别钉「导入private自由函数拒绝且诊断具名」「导入private类型限定名拒绝」「public照常」），仍欠两项——D5.7要求限定名与非限定名两条绑定路各自钉住，而`xacc_fn_private`把两种拼写写进同一表达式，只报得出第一条诊断；「protected同包可用」在包＝模块的现表示下与private行为重合、当场不可区分（手册§4.8.2已写明这条等价及其理由），登记为点分多模块包落地时的验收项而非本版可跑的腿。
     - D5.7的伪造产物项由单元测试承载（`tests/test_compiler/test_type_access_prefix.cpp`记前缀→FA_*字节，`tests/test_vm/test_nculoader.cpp`的`TestAccessBytesRoundTrip`记v2.20访问字节往返、`TestAccessByteOutOfRangeRejected`记FA_Default与高于FA_Public字节的装载拒绝），不另建e2e腿。
 - **v0.13.10：Lambda函数/闭包**（已交付2026-11-22；概要设计docs/dev/lambda_closure_design.md，实施计划docs/dev/lambda_closure_plan.md）：
