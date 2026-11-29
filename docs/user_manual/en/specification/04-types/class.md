@@ -339,6 +339,11 @@ catchable like every exception; the cycle `A`'s initializer reads
 `B.b` while `B`'s reads `A.a` surfaces this way at the deeper
 read.
 
+Module variables (§3.1) ride this whole protocol: a compilation
+unit behaves as a class owning its module variables, and the first
+use of any module variable of the unit triggers that class's
+initialization.
+
 ## 4.8.9 Virtual methods, overriding and abstract methods
 
 The `virtual` flag marks a method for dynamic dispatch. A call

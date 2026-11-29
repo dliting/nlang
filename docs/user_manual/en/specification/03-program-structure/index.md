@@ -21,11 +21,30 @@ The top-level members are:
 - type declarations: `enum`, `struct`, `class` and `interface`
   (chapter 4);
 - top-level functions, bare or modifier-led (§2.2, chapter 7);
+- module variables (§2.2);
 - top-level statements (§3.2).
 
-There are no top-level variables. A variable declaration written at
-file scope is a top-level statement, not a global declaration, and
-follows §3.2.
+A variable declaration written at file scope declares a *module
+variable*: one slot owned by the compilation unit, following the
+`TopModuleVar` grammar (§2.2). Within its declaring unit it is read
+and written by unqualified name like a local variable (§3.6); the
+`static` modifier is accepted and redundant, and `const` gives the
+same constant constraint as a local const (§6.1). A module variable
+may share its name with a visible type declaration: a value position
+binds the variable, while a type position — and a called
+construction `T()` — binds the type (§3.6).
+
+Module variables are initialized lazily under the same protocol as
+a class's static fields (§4.8.8): the first use of any module
+variable of the unit triggers the unit's initialization, which
+stores the initializers in declaration order, exactly once; a
+throwing initializer and the retry after it behave as §4.8.8
+describes, and a read that reaches a module variable through a call
+while its initialization is still running raises
+`InitializationException` (§8.3) at the reading site. An
+initializer may not directly read a module variable declared later
+in the same unit — its slot has no stored value yet — and that
+reference is a compile-time error.
 
 ## 3.2 Program Entry Points
 
@@ -34,7 +53,10 @@ body*. When the unit is compiled as part of a program, the compiler
 synthesizes an entry function `int main()` whose body is the script
 body in source order; the unit's declarations keep their program
 scope as usual. The synthesized entry is an ordinary zero-parameter
-function returning `int`.
+function returning `int`. Top-level members — type declarations,
+functions, module variables — are not statements and do not join
+the script body: a unit that contains declarations only has no
+script body and supplies no entry.
 
 - It is a compile-time error if a compilation unit contains both a
   script body and an explicit `main()` function: the script body
@@ -221,7 +243,11 @@ follows §3.5.
 - Two top-level declarations of the same kind and name in one unqualified-name
   pool conflict and are a compile-time error, except that
   top-level functions may overload: same name, different parameter
-  lists (chapter 7). The *unqualified-name pool* of a unit is the set of units
+  lists (chapter 7). A module variable that shares its name with a
+  top-level function of its own unit conflicts too: the same
+  unqualified name could not answer both the value position and the
+  call position.
+  The *unqualified-name pool* of a unit is the set of units
   whose top-level functions it sees by unqualified name (§3.6).
 - The same function name or the same type name in different unqualified-name
   pools is accepted: the declarations keep separate identities

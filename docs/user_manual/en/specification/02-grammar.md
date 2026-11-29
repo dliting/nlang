@@ -38,7 +38,8 @@ UsingList       = { Using } ;
 Using           = "using" NameExpr ";"
                 | "using" NameExpr "=" Type ";" ;
 TopMemberList   = { TopItem } ;
-TopItem         = NamespaceMember | Statement | TopBareFunc | TopModFunc ;
+TopItem         = NamespaceMember | TopModuleVar | Statement
+                | TopBareFunc | TopModFunc ;
 TopBareFunc     = TopBareHeader Paragraph
                 | "func" TopBareHeader ";"
                 | TopGenericBareHeader Paragraph
@@ -53,6 +54,11 @@ TopModHeader    = ( AccessType [ NodeFlags ] | NodeFlags )
 TopGenericModHeader = ( AccessType [ NodeFlags ] | NodeFlags )
                       ( HeadType | "void" ) <identifier> TypeParams
                       "(" [ FormalParamList ] ")" ;
+TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
+                  [ "=" Expression ] ";"
+                | "static" [ "const" ] HeadType <identifier>
+                  [ "=" Expression ] ";"
+                | "const" HeadType <identifier> [ "=" Expression ] ";" ;
 ```
 
 A top-level function is *bare* when it carries no access modifier and
@@ -61,6 +67,19 @@ two, which is what separates the two forms. The two generic variants
 carry a type-parameter name list (`TypeParams`, the declaration shape
 a generic class uses) between the function name and the formal list,
 declaring a generic free function.
+
+A variable declaration written at file scope is a *module variable*
+(§3.1): a top-level member of its compilation unit, not a statement.
+The access-qualified modifier is optional; the `static` modifier is
+accepted and redundant — it names the same unit-owned storage — and
+`const` adds the constant constraint (§6.1). The keyword order is
+fixed: `static const T x = e;` is accepted, `const static` is a
+syntax error. The `native` and `virtual` flags are rejected on a
+module variable: `The "native" modifier is not allowed on module
+variables.`, the same sentence naming `virtual`. A `&` declarator,
+a sized declarator and a comma-separated multi-declarator list have
+no module-variable form: written at file scope they remain
+statements (§2.5) and join the script body (§3.2).
 
 ## 2.3 Types and Type Arguments
 
