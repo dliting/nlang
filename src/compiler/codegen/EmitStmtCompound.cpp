@@ -4,6 +4,7 @@
     按语句族分文件，函数尺寸保持 50 行内）。
 ---*/
 #include "VmBackend.h"
+#include "builder/ModuleRegistry.h"
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
@@ -22,6 +23,13 @@ void VmBackend::Access(SnCompoundAssignStmt& stmt) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
     auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
     auto op = ca.Op();
+    //v0.14.17: the tensor compound lowering field — the l-value was
+    //detached at resolve time, so the plain arms below never see this
+    //statement (Left is null on a consumed tensor compound).
+    if (ca.TensorRead()) {
+        EmitTensorCompound(ca, emitter);
+        return;
+    }
     if (ca.Left()->Kind() == NK_IdentifierExpr) {
         auto& idExpr = static_cast<SnIdentifierExpr&>(*ca.Left());
         EmitCompoundAssignBareIdentifier(ca, idExpr.Field(), op,
@@ -34,6 +42,43 @@ void VmBackend::Access(SnCompoundAssignStmt& stmt) {
             static_cast<SnSubscriptExpr&>(*ca.Left()), op, emitter);
     }
     return;
+}
+
+//v0.14.17: tensor compound assign (m[sel] op= v) — the read view
+//parks in claim[0], the value in claim[1]; the elementwise op
+//dispatches over claim[0..1] into claim[2], which then moves into
+//claim[1] so one contiguous copy feeds the write's two params.
+//All slots are array handles: base and items evaluate exactly once.
+void VmBackend::EmitTensorCompound(SnCompoundAssignStmt& ca,
+        BytecodeEmitter& emitter) {
+    EvalAreaClaim claim(*this, 3);
+    uint16_t claimBase = claim.base();
+    uint16_t valSlot = claimBase + kFrameSlotBytes;
+    uint16_t sumSlot = claimBase + 2 * kFrameSlotBytes;
+    EmitExpression(*ca.TensorRead(), emitter, claimBase);
+    EmitExpression(*ca.Right(), emitter, valSlot);
+    auto opCallees = m_pRegistry->ModuleFunctions("tensor",
+        *ca.TensorOpFn());
+    auto writeCallees = m_pRegistry->ModuleFunctions("tensor",
+        *ca.TensorWriteFn());
+    if (opCallees.empty() || writeCallees.empty())
+        throw std::runtime_error(
+            "NLang backend: tensor compound reached codegen unbound");
+    SnFunction* opCallee = *opCallees.begin();
+    SnFunction* writeCallee = *writeCallees.begin();
+    CopyClaimToCallParams(claimBase, 2, emitter);
+    EmitFreeFunctionCall(static_cast<int>(FunctionSlotFor(*opCallee)),
+        emitter, sumSlot, StaticCallDescIdxFor(*opCallee), kNoRefDeref);
+    emitter.Emit(OpCode::OP_ParaEnd);
+    emitter.Emit(OpCode::OP_VarLocal);
+    emitter.EmitUint16(sumSlot);
+    emitter.Emit(OpCode::OP_Assign);
+    emitter.EmitUint16(valSlot);
+    CopyClaimToCallParams(claimBase, 2, emitter);
+    EmitFreeFunctionCall(
+        static_cast<int>(FunctionSlotFor(*writeCallee)),
+        emitter, 0, StaticCallDescIdxFor(*writeCallee), kNoRefDeref);
+    emitter.Emit(OpCode::OP_ParaEnd);
 }
 
 //Bare-identifier compound assign: local slot in-place, or implicit

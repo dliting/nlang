@@ -1224,6 +1224,13 @@ private:
     //(JLS 15.26.1), parked in an EvalAreaClaim(4) [base, index, old, rhs].
     void EmitCompoundAssignSubscript(SnCompoundAssignStmt& ca,
         SnSubscriptExpr& sub, int op, BytecodeEmitter& emitter);
+    //v0.14.17: tensor compound assign (m[sel] op= v) — the read view
+    //parks in claim[0], the value in claim[1]; the elementwise op
+    //dispatches over claim[0..1] into claim[2], and assignInto writes
+    //claim[0] from the summed slot. All slots are array handles, so
+    //base and items evaluate exactly once.
+    void EmitTensorCompound(SnCompoundAssignStmt& ca,
+        BytecodeEmitter& emitter);
     //0.8.4: container-subscript compound assign (li[i] op= v, d[k] op= v) —
     //sugar over get()/set() on the already-parked [base, index, result]
     //claim slots, so base and index are not re-emitted.

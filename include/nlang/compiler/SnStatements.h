@@ -423,6 +423,17 @@ public:
 	SnExpression *Left() const { return m_pLeft; }
 	SnExpression *Right() const { return m_pRight; }
 
+	//v0.14.17: the tensor compound lowering (slice-lvalue op= over a
+	//numeric tensor array). The read view detaches from the statement
+	//into m_upTensorRead; the emitter parks it in a claim slot,
+	//dispatches the elementwise op against the value, then assignInto
+	//— all slots are array handles, so base and items evaluate exactly
+	//once (the 0.8.4 claim discipline). Null op fn = the plain
+	//compound paths.
+	std::unique_ptr<SnExpression>& TensorRead() { return m_upTensorRead; }
+	std::unique_ptr<std::string>& TensorOpFn() { return m_upTensorOpFn; }
+	std::unique_ptr<std::string>& TensorWriteFn() { return m_upTensorWriteFn; }
+
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
@@ -430,6 +441,9 @@ private:
 	SnBinaryExpr::Operator m_op;
 	SnExpression *m_pLeft;
 	SnExpression *m_pRight;
+	std::unique_ptr<SnExpression> m_upTensorRead;
+	std::unique_ptr<std::string> m_upTensorOpFn;
+	std::unique_ptr<std::string> m_upTensorWriteFn;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnCompoundAssignStmt.m_pRight
 };
 

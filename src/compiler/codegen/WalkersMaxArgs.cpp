@@ -221,9 +221,20 @@ void VmBackend::MaxArgsSuperCallStmt(SnStatement& stmt, uint16_t& maxArgs) {
 
 //MaxArgs walker, NK_CompoundAssignStmt arm.
 void VmBackend::MaxArgsCompoundAssignStmt(SnStatement& stmt, uint16_t& maxArgs) {
+    auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
+    //v0.14.17: a tensor compound body is two 2-arg native calls over a
+    //3-slot claim ([view, value, summed]) — account the claim, then
+    //walk the detached read view and the value. Left() is null on a
+    //consumed tensor compound (the l-value detached into the field).
+    if (ca.TensorRead()) {
+        if (maxArgs < 3)
+            maxArgs = 3;
+        MaxArgsWalkExpr(*ca.TensorRead(), maxArgs);
+        if (ca.Right()) MaxArgsWalkExpr(*ca.Right(), maxArgs);
+        return;
+    }
     //Walk Left() receiver too — `mk().x += 1` hides a call
     //needing callParamBase slots (C1-family asymmetry).
-    auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
     //0.8.4: a bare subscript LHS on a container base (li[i] += v)
     //lowers to get() + set(); the set() bulk-copies 3 slots
     //([this, index, value]) into callParamBase — reserve them.

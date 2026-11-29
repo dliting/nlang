@@ -343,6 +343,11 @@ private:
 	//would fold into a scalar axis offset, a silent miswrite). Named
 	//rejection before any lowering; true = the statement is consumed.
 	bool RejectMixedFancySlice(SnSubscriptAssignStmt &sn);
+	//v0.14.17: the tensor compound form — a slice-carrying l-value
+	//over a numeric tensor array — lowers to the read/op/assignInto
+	//invoke sequence (one evaluation per base and item). True = the
+	//statement is consumed.
+	bool TryTensorCompound(SnCompoundAssignStmt &sn);
 	bool ResolveSliceAssignView(SnSubscriptAssignStmt &sn,
 		SnExpression *&pView);
 	bool LowerTensorSliceAssign(SnSubscriptAssignStmt &sn);

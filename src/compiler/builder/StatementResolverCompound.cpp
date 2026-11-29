@@ -9,6 +9,8 @@
 namespace nlang
 {
 
+static bool IsTensorCompoundCandidate(SnCompoundAssignStmt &sn);
+
 void StatementResolveAccessor::Access(SnCompoundAssignStmt &sn)
 {
 	if (sn.IsResolved())
@@ -18,9 +20,19 @@ void StatementResolveAccessor::Access(SnCompoundAssignStmt &sn)
 	//Phase 9a: reject compound assignment to a const local.
 	RejectConstStoreTarget(*sn.Left(), sn.Location());
 	RejectMethodCallStoreTarget(*sn.Left(), sn.Location());
-	if (RejectCompoundSubscriptTarget(*sn.Left(), sn.Location()))
+	//v0.14.17: a tensor-compound candidate (slice-carrying subscript
+	//l-value over a numeric array, four arithmetic ops) skips the old
+	//slice rejection — the lowering below runs once the value resolves.
+	if (!IsTensorCompoundCandidate(sn)
+		&& RejectCompoundSubscriptTarget(*sn.Left(), sn.Location()))
 		return;
 	sn.Right()->Accept(*m_pVisitor);
+	//v0.14.17: the tensor compound form — a slice-carrying l-value over
+	//a numeric tensor array — lowers to the read/op/assignInto invoke
+	//sequence before the plain compound gates (the view token is an
+	//array type, which the array-compound gate would reject by name).
+	if (TryTensorCompound(sn))
+		return;
 
 	SnField* pTargetType = nullptr;
 	SnField* pSourceType = nullptr;
@@ -184,6 +196,105 @@ bool StatementResolveAccessor::CheckCompoundBitwiseTarget(
 			opName, targetType.ToString().c_str());
 		return false;
 	}
+	return true;
+}
+
+//v0.14.17: the tensor-compound candidate check — the l-value shape
+//only (the value is not resolved yet at the call site). True = the
+//old slice rejection must stand down; the lowering itself runs after
+//the value resolves.
+static bool IsTensorCompoundCandidate(SnCompoundAssignStmt &sn)
+{
+	auto *pLeft = dynamic_cast<SnSubscriptExpr *>(sn.Left());
+	if (!pLeft)
+		return false;
+	bool hasSlice = false;
+	for (auto *pIdx : pLeft->Indices())
+	{
+		if (pIdx && pIdx->Kind() == NK_SliceItemExpr)
+			hasSlice = true;
+	}
+	if (!hasSlice || !pLeft->Array()->IsArrayValued())
+		return false;
+	auto *pBaseRow = ArrayElementRowOf(pLeft->Array()->EvalDataType());
+	if (!pBaseRow)
+		return false;
+	const NodeKind baseKind = pBaseRow->Kind();
+	return baseKind == NK_Int32 || baseKind == NK_Long
+		|| baseKind == NK_Float || baseKind == NK_Double;
+}
+
+//v0.14.17: the tensor compound classification+lowering. The l-value
+//carries a slice item over a numeric tensor array; the value picks
+//the arm (array → add/assignInto, scalar → addScalar/assignIntoS;
+//spellings per stdlib/tensor.n). The read view detaches from the
+//statement into the lowering field — the statement is consumed, the
+//plain compound gates never run. Modulo/shift compound forms stay on
+//the plain paths (the array-compound gate names them).
+bool StatementResolveAccessor::TryTensorCompound(SnCompoundAssignStmt &sn)
+{
+	auto *pLeft = dynamic_cast<SnSubscriptExpr *>(sn.Left());
+	if (!pLeft)
+		return false;
+	bool hasSlice = false;
+	for (auto *pIdx : pLeft->Indices())
+	{
+		if (pIdx && pIdx->Kind() == NK_SliceItemExpr)
+			hasSlice = true;
+	}
+	if (!hasSlice || !pLeft->Array()->IsArrayValued())
+		return false;
+	auto *pBaseRow = ArrayElementRowOf(pLeft->Array()->EvalDataType());
+	if (!pBaseRow)
+		return false;
+	const NodeKind baseKind = pBaseRow->Kind();
+	if (baseKind != NK_Int32 && baseKind != NK_Long
+		&& baseKind != NK_Float && baseKind != NK_Double)
+		return false;
+	auto *pValRow = sn.Right()
+		? ArrayElementRowOf(sn.Right()->EvalDataType()) : nullptr;
+	static const struct
+	{
+		SnBinaryExpr::Operator op;
+		const char *arr;
+		const char *scal;
+	} kOps[] = {
+		{ SnBinaryExpr::OP_Add, "add", "addScalar" },
+		{ SnBinaryExpr::OP_Sub, "sub", "subScalar" },
+		{ SnBinaryExpr::OP_Mul, "mul", "mulScalar" },
+		{ SnBinaryExpr::OP_Div, "div", "divScalar" },
+	};
+	const char *opFn = nullptr;
+	for (const auto &k : kOps)
+	{
+		if (k.op == sn.Op())
+		{
+			opFn = pValRow ? k.arr : k.scal;
+			break;
+		}
+	}
+	if (!opFn)
+		return false;
+	//The op arm always produces an ARRAY (addScalar over the view is
+	//still an array result), so the write arm is always the array-form
+	//assignInto — assignIntoS would take the summed handle as a scalar
+	//cell value (the probe wrote the handle's bit pattern into every
+	//cell: 7e-45).
+	const char *writeFn = "assignInto";
+	if (m_Env.Registry().ModuleFunctions("tensor", opFn).empty()
+		|| m_Env.Registry().ModuleFunctions("tensor", writeFn).empty())
+	{
+		m_Env.Log(CLL_Error, sn.Location(),
+			"tensor compound assignment requires the tensor package.");
+		return true;
+	}
+	//Detach the l-value (the first child; construction order fixed the
+	//child list) into the lowering field. The statement is consumed —
+	//the emitter reads the field before any plain compound arm.
+	sn.RemoveChild(sn.Children().begin());
+	sn.m_upTensorRead.reset(pLeft);
+	sn.m_upTensorOpFn.reset(new std::string(opFn));
+	sn.m_upTensorWriteFn.reset(new std::string(writeFn));
 	return true;
 }
 
