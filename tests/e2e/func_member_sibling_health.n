@@ -1,0 +1,13 @@
+//v0.13.14 (T9): the M3 public shape as a health regression pin — a
+//public func field and a public sibling method coexist and both are
+//used (the "sibling methods vanish" reading was the same
+//access-modifier artifact). Exit 26 = 20 + 5 + 1.
+class Box3 {
+    public func<int, int> h;
+    public int fire(int x) { return x + 1; }
+}
+int main() {
+    Box3 b = Box3();
+    b.h = (v) -> v * 2;
+    return b.h(10) + b.fire(5);
+}

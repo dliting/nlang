@@ -1,0 +1,14 @@
+//v0.13.14 (T9): the G0 public shape as a health regression pin — a
+//public static method binds as a receiverless function value through
+//the type name (the resolver's type-name access already supports it;
+//the g13 "cannot resolve" reading was the private-default artifact).
+//Exit 42 = 14 * 3.
+class Util {
+    public static int thrice(int x) {
+        return x * 3;
+    }
+}
+int main() {
+    func<int, int> f = Util.thrice;
+    return f(14);
+}

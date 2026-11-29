@@ -2452,6 +2452,29 @@ struct_func_field_write_pin 7
 struct_func_field_via_local 42
 class_func_field_public_invoke 42
 class_func_field_xmodule 42
+# 0.13.14 (T9, acceptance sweep): the remaining M-family/G-family public
+# health pins (spec §六 lambda-family row) — the g13m probe shapes whose
+# bare-member readings were access-modifier artifacts. m2p: a public
+# method's func formal receives a lambda (40 = 31+9). m3p: public func
+# field + public sibling method both used (26 = 20+5+1). g0p: a public
+# static method binds as a receiverless function value (42 = 14*3).
+# Together with class_func_field_public_invoke/xmodule above, the whole
+# func-member face of the M family is pinned against regression.
+func_member_param_lambda 40
+func_member_sibling_health 26
+static_method_func_value_health 42
+# 0.13.14 (T9): the interface instantiation as a generic class's type
+# argument (spec §六 interface-family row) — the probe shape's runtime
+# half, dispatching through the nested Box<Wrapper<int>> shell
+# (9 = 4+5). The zero-use compile-only probe shape is subsumed: the
+# field type anchors the same nested descriptor either way.
+ifinst_typearg 9
+# 0.13.14 (T9, Info-13): the unimported-module generic type — the
+# qualified spelling names a module the TU never imports, so the D1c
+# arm's Module-kind wording must land (not an internal error, not a
+# bare syntax error): the diagnostic names the module and the import
+# remedy. Wording pinned by substring.
+err_unimported_module_generic_type compile_error Module 'nomod' is not imported. Add 'import nomod;' at the top of this file before using type 'Box'.
 err_generic_native_fn compile_error cannot declare type parameters
 reserved_words_removed 55
 err_typeparam_array_expr compile_error Cannot create an array of the type parameter
