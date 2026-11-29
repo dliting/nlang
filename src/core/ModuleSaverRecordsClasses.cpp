@@ -165,7 +165,7 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
         fs.write(reinterpret_cast<const char*>(&cc.access),
                  sizeof(cc.access));
 
-        //v2.24 (0.13.14 D3): the implements edges — u16 count + one
+        //v2.25 (0.13.14 D3): the implements edges — u16 count + one
         //TypeDesc per edge, the record's true tail. A bare edge carries
         //RTK_Interface, an instantiated edge the RTK_GenericInterfaceInst
         //leaf (open-T positions as RTK_TypeParam, the D2 ordinal).

@@ -195,7 +195,7 @@ inline void BuildClassCtorStubs(const CompiledClass &cc,
 	}
 }
 
-//v2.24 (0.13.14 D3): rebuild the implements edges — each wire edge
+//v2.25 (0.13.14 D3): rebuild the implements edges — each wire edge
 //becomes a synthesized type expression in ImplementsNames(), the
 //same shape the parser emits for a hand-written implements clause,
 //and the consumer's ResolveClassBases binds them through the

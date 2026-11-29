@@ -263,7 +263,7 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
     }
 }
 
-//v2.24 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
+//v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
 //deferred sibling of the field/static desc fills (same index-discipline:
 //BuildTypeDesc's leaf slots can append import placeholders mid-loop).
 //A bare edge leaf is RTK_Interface, an instantiated edge the

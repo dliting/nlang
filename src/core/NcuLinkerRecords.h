@@ -1,7 +1,7 @@
 /*---
     NcuLinkerRecords.h — nlink Pass C：合并记录的元数据收尾（内部件）。
     2026-11-28从NcuLinker.cpp拆出（尺寸守卫）：Pass A整体拷入合并映像
-    的各表记录，这里逐记录把单元局部下标改写为合并下标（含v2.24的
+    的各表记录，这里逐记录把单元局部下标改写为合并下标（含v2.25的
     implements边描述符），数组类型表按行键去重合并，最后落定入口点。
     压表记录UnitPushes等共享契约见NcuLinkerInterfaces.h。
 ---*/

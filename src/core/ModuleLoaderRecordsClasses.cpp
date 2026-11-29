@@ -254,7 +254,7 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
             throw std::runtime_error(
                 "Invalid module: bad class access byte");
 
-        //v2.24 (0.13.14 D3): the implements edges — u16 count + one
+        //v2.25 (0.13.14 D3): the implements edges — u16 count + one
         //TypeDesc per edge, the record's true tail. Row indices are
         //validated in the surface pass below (they must name interface
         //rows), mirroring the field-desc surface discipline.

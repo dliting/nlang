@@ -88,7 +88,7 @@ static void RemapClassMetadata(CompiledModule& merged,
                     Lookup(m.slots, sf.slotIdx));
             RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces);
         }
-        //v2.24 (0.13.14 D3): the implements edges carry unit-local
+        //v2.25 (0.13.14 D3): the implements edges carry unit-local
         //interface/template row indices — remap each through the same
         //recursive machine as the field descriptors (the machine walks
         //into the instantiation leaves' argument rows itself).
