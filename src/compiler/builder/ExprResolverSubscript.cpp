@@ -334,6 +334,24 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 		return;
 	if (TryResolveContainerSubscript(sn, arrayType))
 		return;
+	//v0.14.17: an array-valued subscript item over an array base is
+	//the fancy form — the scalar-axis fold would treat the array
+	//handle as an int32 offset (a silent garbage read). Named
+	//rejection; tensor.gather is the explicit fancy surface.
+	if (arrayType && arrayType->Kind() != NK_Namespace
+		&& ArrayElementRowOf(arrayType) != nullptr)
+	{
+		for (auto *pIndex : sn.Indices())
+		{
+			if (pIndex && ArrayElementRowOf(pIndex->EvalDataType()))
+			{
+				m_Env.Log(CLL_Error, pIndex->Location(),
+					"an array-valued subscript item is not supported;"
+					" use tensor.gather for the fancy selection.");
+				return;
+			}
+		}
+	}
 	if (!BindSubscriptElemType(sn, arrayType))
 		return;
 	//v0.12.7 Task 11: a slice axis re-types the result as a VIEW —

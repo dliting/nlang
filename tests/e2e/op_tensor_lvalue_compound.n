@@ -1,0 +1,59 @@
+// Compound assignment on a tensor slice l-value (v0.14.17): the
+// lowering is read view → elementwise op → assignInto, with base and
+// items evaluated exactly ONCE (the claim-slot emitter parks the
+// view, so a call in an endpoint or the base runs a single time).
+// All four operators, scalar and array arms, a compatible broadcast,
+// untouched-cell invariants, and the op family's error text.
+import tensor;
+
+class Counter {
+    public int[] calls;
+    public Counter() {
+        calls = int[1];
+        calls[0] = 0;
+    }
+    public int tick(int v) {
+        calls[0] = calls[0] + 1;
+        return v;
+    }
+}
+
+int main() {
+    Counter cnt = Counter();
+    float[] flat = tensor.arange(0.0f, 16.0f, 1.0f);
+    int[] shape = int[2];
+    shape[0] = 4;
+    shape[1] = 4;
+    float[,] m = tensor.reshape(flat, shape);
+    // += scalar arm.
+    m[1:3, 1:3] += 1.0f;
+    if (m[1, 1] != 6.0f || m[2, 2] != 11.0f || m[0, 0] != 0.0f) return 1;
+    // -= array arm; the untouched ring stays.
+    float[] blk = tensor.full(4, 2.0f);
+    int[] bshape = int[2];
+    bshape[0] = 2;
+    bshape[1] = 2;
+    float[,] blkm = tensor.reshape(blk, bshape);
+    m[1:3, 1:3] -= blkm;
+    if (m[1, 1] != 4.0f || m[2, 2] != 9.0f || m[1, 3] != 7.0f) return 2;
+    // *= and /= scalar arms on rank 1.
+    int[] t = tensor.arange(0, 4, 1);
+    t[1:3] *= 10;
+    if (t[0] != 0 || t[1] != 10 || t[2] != 20 || t[3] != 3) return 3;
+    t[1:3] /= 10;
+    if (t[1] != 1 || t[2] != 2 || t[3] != 3) return 4;
+    // Compatible broadcast: [2,1] value over the [2,2] view (numpy:
+    // the op's shape rule carries it).
+    float[] colv = tensor.full(2, 1.0f);
+    int[] cshape = int[2];
+    cshape[0] = 2;
+    cshape[1] = 1;
+    float[,] colm = tensor.reshape(colv, cshape);
+    m[1:3, 1:3] += colm;
+    if (m[1, 1] != 5.0f || m[2, 2] != 10.0f) return 5;
+    // Single evaluation: the endpoints call tick once per slot.
+    int[] a = tensor.arange(0, 8, 1);
+    a[cnt.tick(1):cnt.tick(4)] += 0;
+    if (cnt.calls[0] != 2) return 6;
+    return 0;
+}

@@ -2516,6 +2516,12 @@ op_tensor_slice_assign 0
 op_tensor_slice_assign_ro 1
 op_tensor_slice_assign_shape 1
 op_tensor_slice_assign_empty 0
+#Slice/duplicate l-value completion (v0.14.17): the mixed form's
+#write path, the compound op= family (one evaluation per base and
+#item), and the mixed-fancy named rejection (compile-time).
+op_tensor_lvalue_mixed 0
+op_tensor_lvalue_compound 0
+op_tensor_lvalue_fancy_reject compile_error
 op_tensor_unique 0
 op_tensor_unique 0
 op_tensor_scatter_add 0

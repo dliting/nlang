@@ -1,0 +1,17 @@
+// An array-valued subscript item mixed with a slice item is named-
+// rejected at compile time (v0.14.17): the mixed list would fold the
+// array handle into a scalar axis offset — a silent miswrite. The
+// corpus is a compile_error row: the diagnostic is the contract.
+import tensor;
+
+int main() {
+    int[] idx = int[1];
+    idx[0] = 1;
+    float[] flat = tensor.arange(0.0f, 12.0f, 1.0f);
+    int[] shape = int[2];
+    shape[0] = 3;
+    shape[1] = 4;
+    float[,] m = tensor.reshape(flat, shape);
+    m[0:2, idx] = 0.0f;
+    return 0;
+}

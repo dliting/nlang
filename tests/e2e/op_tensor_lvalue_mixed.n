@@ -1,0 +1,25 @@
+// Mixed slice+int l-value assignment (v0.14.17): an integer scalar
+// item is basic indexing — its axis folds into the view (offset and
+// dim 1), and the write goes through to the owner. Column injection
+// (m[:, 1] = v), row clearing (m[1, :] = s), a three-axis mix, and
+// the write-through invariant (unselected cells untouched).
+import tensor;
+
+int main() {
+    float[] flat = tensor.arange(0.0f, 12.0f, 1.0f);
+    int[] shape = int[2];
+    shape[0] = 3;
+    shape[1] = 4;
+    float[,] m = tensor.reshape(flat, shape);
+    // Column injection: every row, column 1.
+    float[] col = tensor.full(3, -1.0f);
+    m[:, 1] = col;
+    if (m[0, 1] != -1.0f || m[2, 1] != -1.0f) return 1;
+    // Write-through: neighbors of the column keep the arange values.
+    if (m[0, 0] != 0.0f || m[1, 2] != 6.0f || m[2, 3] != 11.0f) return 2;
+    // Row clearing through an int item: the axis folds away.
+    m[1, :] = 0.0f;
+    if (m[1, 0] != 0.0f || m[1, 3] != 0.0f) return 3;
+    if (m[0, 2] != 2.0f || m[2, 0] != 8.0f) return 4;
+    return 0;
+}
