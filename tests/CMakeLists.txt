@@ -4043,3 +4043,22 @@ else()
     message(STATUS "e2e_runner_package_guard skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
+
+#Roadmap test-debt closure: three tool self-test corpora that ran only
+#by hand register as ctest entries (the manifest entry is part of the
+#completion definition — the 0.14.8 orphan-corpora lesson). Each is a
+#plain python corpus over stub fixtures: no build state, no bash.
+if(Python3_FOUND)
+    add_test(NAME tier_coverage_check_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/tier_coverage_check_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME e2e_shard_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_shard_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME test_impact_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/test_impact_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+endif()

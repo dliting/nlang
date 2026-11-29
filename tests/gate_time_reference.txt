@@ -628,3 +628,6 @@ ctest-ASan e2e_runner_package_guard 1.98 1 ctest-junit-serial
 ctest-ASan gate_freshness_selftest 0.65 1 ctest-junit-serial
 ctest-ASan pkg_artifact_imports 20.76 1 ctest-junit-serial
 ctest-ASan stdlib_layout 0.17 1 ctest-junit-serial
+ctest-Debug e2e_shard_selftest 0.15 1 ctest-junit-serial
+ctest-Debug test_impact_selftest 0.15 1 ctest-junit-serial
+ctest-Debug tier_coverage_check_selftest 0.12 1 ctest-junit-serial
