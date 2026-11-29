@@ -1,6 +1,6 @@
 /*---
-test_module_var.cpp - module variables, same-unit surface (v0.13.13b
-D-1).
+test_module_var.cpp - module variables: holder shape, conflict arms,
+and cross-unit visibility (v0.13.13b D-1).
 
 A file-level variable declaration is promoted from a script-body
 statement to a module variable: the parser builds a plain class field,
@@ -20,9 +20,12 @@ paragraph. The user-written main stays the entry with no NF_ScriptEntry
 flag when statements and main coexist is pinned in test_script_wrap.
 
 Conflict arms: a module variable and a same-name top-level function of
-the same bare pool cannot coexist (the bare name is ambiguous), and two
+the same bare pool cannot coexist (the bare name is ambiguous); two
 same-name variables of one module collide inside the holder's own
-field-duplicate pass — both through the generic redefinition wording.
+field-duplicate pass, and two same-name variables of two same-pool
+units collide through the checker's cross-holder pair arm — all
+through the generic redefinition wording. Two same-named variables in
+different directories stay legal (the pool never spans directories).
 Variable x type-name pairs stay legal (different name spaces, spec
 §3.6): a class and a module variable may share one identifier, the type
 position resolving the class and the value position the variable.
@@ -534,6 +537,94 @@ void typeCoexistAccepted()
     PASS();
 }
 
+//Task 5 fix round (I-1): same-build project pair. Two sibling units
+//staged in one scratch dir and handed to one project-mode BuildParams
+//enter one merged root with one holder each — the shape the checker's
+//cross-holder pair arm fires on (compileCrossPair above builds sealed
+//sequential builds, where the producer only exists as an external
+//stub and shares no pool). Relative paths drive the module identity,
+//so "left/unit" and "right/unit" land in different directories and
+//therefore different pools.
+static std::unique_ptr<CompileOutcome> compileProjectPair(
+    const char* szLeftRel, const char* szLeftBody,
+    const char* szRightRel, const char* szRightBody)
+{
+    static uint32_t pairCount = 0;
+    const auto dir = nlang::test::ScratchDir("nlang_module_var_tests");
+    std::error_code fsError;
+    std::filesystem::create_directories(dir, fsError);
+    const uint32_t id = ++pairCount;
+    const std::string sLeftRel =
+        szLeftRel + std::to_string(id);
+    const std::string sRightRel =
+        szRightRel + std::to_string(id);
+    const auto left = dir / sLeftRel += ".n";
+    const auto right = dir / sRightRel += ".n";
+    std::filesystem::create_directories(left.parent_path(), fsError);
+    std::filesystem::create_directories(right.parent_path(), fsError);
+    {
+        std::ofstream stream(left, std::ios::binary);
+        stream << szLeftBody;
+    }
+    {
+        std::ofstream stream(right, std::ios::binary);
+        stream << szRightBody;
+    }
+    auto out = std::make_unique<CompileOutcome>();
+    out->params = std::make_unique<BuildParams>();
+    out->params->m_SourceFiles.push_back(left.string());
+    out->params->m_SourceFiles.push_back(right.string());
+    out->params->m_sProjectDir = dir.string();
+    out->params->m_bProjectMode = true;
+    out->params->m_sOutputModule =
+        "module_var_pair" + std::to_string(id);
+    out->params->m_sOutputDir = dir.string();
+    out->params->m_sTempDir = dir.string();
+    out->params->m_sStdLibDir = STDLIB_DIR;
+    out->logger = std::make_unique<MemLogger>();
+    out->builder = std::make_unique<ModuleBuilder>(*out->params,
+        *out->logger);
+    try {
+        out->ok = out->builder->BuildArtifacts();
+    } catch (const std::exception&) {
+        out->ok = false;
+    }
+    return out;
+}
+
+void crossUnitVarConflictRejected()
+{
+    TEST(crossUnitVarConflictRejected);
+    auto out = compileProjectPair(
+        "counter", "int counter = 1;\n",
+        "stats", "int counter = 2;\n"
+        "int main() {\n"
+        "    return counter;\n"
+        "}\n");
+    CHECK(!out->ok, "two same-pool units may not each declare a module "
+        "variable named counter: " + joinErrors(*out));
+    CHECK(hasLineWith(*out,
+        "conflicts with an existing definition"),
+        "generic redefinition diagnostic expected, log: "
+        + joinErrors(*out));
+    PASS();
+}
+
+void crossPoolVarPairAccepted()
+{
+    TEST(crossPoolVarPairAccepted);
+    auto out = compileProjectPair(
+        "left/unit", "int counter = 1;\n"
+        "int main() {\n"
+        "    return counter;\n"
+        "}\n",
+        "right/unit", "int counter = 2;\n");
+    CHECK(compiledClean(*out), "directories never share a bare pool, so "
+        "same-named module variables in different directories coexist: "
+        + joinErrors(*out));
+    PASS();
+}
+
 int main()
 {
     Runtime::StaticInit();
@@ -552,6 +643,8 @@ int main()
     bareReadCrossUnit();
     qualifiedWriteCrossUnit();
     privateQualifiedRejected();
+    crossUnitVarConflictRejected();
+    crossPoolVarPairAccepted();
     std::cerr << "\nmodule_var: " << g_pass << " passed, "
         << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

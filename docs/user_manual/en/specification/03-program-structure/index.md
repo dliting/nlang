@@ -262,9 +262,9 @@ follows §3.5.
   pool conflict and are a compile-time error, except that
   top-level functions may overload: same name, different parameter
   lists (chapter 7). A module variable that shares its name with a
-  top-level function of its own unit conflicts too: the same
-  unqualified name could not answer both the value position and the
-  call position.
+  top-level function in its unqualified-name pool conflicts too:
+  the same unqualified name could not answer both the value
+  position and the call position.
   The *unqualified-name pool* of a unit is the set of units
   whose top-level functions it sees by unqualified name (§3.6).
 - The same function name or the same type name in different unqualified-name

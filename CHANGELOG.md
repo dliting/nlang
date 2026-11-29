@@ -23,8 +23,9 @@ codes are unchanged.
   the same import rules as the unit's top-level functions, and a
   qualified `p.x` names it like any other package member (§3.6).
 - **`null` written at an argument position.** `f(null)` binds
-  directly for a class-, interface-, `Object`- or array-typed
-  parameter — no intermediate null-valued local is required (§4.4).
+  directly for a class-, interface-, `Object`-, function- or
+  array-typed parameter — no intermediate null-valued local is
+  required (§4.4).
   A `string` parameter still rejects it: null is not a string
   value (§4.3). Two equally specific reference overloads both
   claiming a `null` actual report the usual ambiguity.

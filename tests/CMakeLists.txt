@@ -3446,6 +3446,16 @@ add_test(NAME proj_bare_cross_dir_compile
 set_tests_properties(proj_bare_cross_dir_compile PROPERTIES
     PASS_REGULAR_EXPRESSION "is not visible here")
 
+#v0.13.13b D-1 (manual §3.7): two units of one bare pool may not each
+#declare a same-named module variable — the bare read is ambiguous, so
+#the merged-holder check reports the generic redefinition conflict.
+add_test(NAME proj_module_var_cross_dup_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_module_var_cross_dup/proj_module_var_cross_dup.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_module_var_cross_dup.npkg)
+set_tests_properties(proj_module_var_cross_dup_compile PROPERTIES
+    PASS_REGULAR_EXPRESSION "conflicts with an existing definition")
+
 #Spec section 5.2: project path segments may not use builtin namespace
 #names (io here).
 #Task 6: two search roots offering the same package is a build error
