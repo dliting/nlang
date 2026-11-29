@@ -1,3 +1,42 @@
+## [0.13.13b] - 2026-11-30
+
+The language-gaps batch for the web framework line: a variable
+written at file scope lives beside an explicit `main()` as a module
+variable with exactly the visibility the unit's top-level functions
+already follow; a call writes `f(null)` directly for a reference-
+typed parameter; and a field initializer may use a `static const`
+or an enum member of its own class. The module format and the exit
+codes are unchanged.
+
+### Added
+
+- **Module variables.** A variable declared at file scope is a
+  *module variable*: one storage owned by its compilation unit,
+  read and written by bare name inside that unit (§3.1, §3.6). The
+  `static` modifier is accepted and redundant on it; `const` gives
+  the same constant constraint as a local `const` (§6.1). The
+  unit's module variables initialize lazily once, in declaration
+  order, on the unit's first touch — the static-field protocol
+  (§4.8.8) — and a throwing initializer behaves as §8.3 says. An
+  initializer may not directly read a module variable declared
+  later in the same unit. Outside the unit the bare name follows
+  the same import rules as the unit's top-level functions, and a
+  qualified `p.x` names it like any other package member (§3.6).
+- **`null` written at an argument position.** `f(null)` binds
+  directly for a class-, interface-, `Object`- or array-typed
+  parameter — no intermediate null-valued local is required (§4.4).
+  A `string` parameter still rejects it: null is not a string
+  value (§4.3). Two equally specific reference overloads both
+  claiming a `null` actual report the usual ambiguity.
+
+### Changed
+
+- **Foldable members in field initializers.** A field initializer
+  may name a `static const` or an enum member of the same class —
+  bare or qualified — where it formerly demanded a literal; the
+  value folds at compile time, and only genuinely instance-
+  dependent expressions stay rejected (§4.8.3).
+
 ## [0.13.13a] - 2026-11-28
 
 A function-value batch: a function reference or a lambda written
