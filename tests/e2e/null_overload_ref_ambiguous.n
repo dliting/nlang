@@ -1,0 +1,19 @@
+//Two unrelated interface formals both accept the null literal at one hop (an
+//interface x array pair would not tie: the array arm scores 0 hops against 1).
+interface IfaceA {
+}
+
+interface IfaceB {
+}
+
+int pick(IfaceA a) {
+	return 1;
+}
+
+int pick(IfaceB b) {
+	return 2;
+}
+
+int main() {
+	return pick(null);
+}

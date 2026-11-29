@@ -1438,6 +1438,17 @@ assign_int_to_class compile_error only the null literal
 assign_int_to_interface compile_error only the null literal
 assign_enum_to_class compile_error only the null literal
 arg_int_to_class compile_error not compatible with the declaration
+# v0.13.13b D-2: null-literal actuals on reference formals
+null_actual_class 3
+null_actual_iface 3
+null_actual_func 3
+null_actual_array 3
+null_actual_object 3
+null_overload_int_wins 4
+null_overload_array_wins 4
+null_overload_ambiguous compile_error match with equal distance
+null_overload_ref_ambiguous compile_error match with equal distance
+null_actual_string_reject compile_error cannot be null: string is a value type
 member_objarr_boxing 7
 member_objarr_null_store 7
 member_structarr_deepcopy 7

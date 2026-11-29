@@ -82,10 +82,14 @@ static int FuncRefBindingDistance(BuildEnvironment &env,
 
 //Null-literal policy against a formal type (the null literal is
 //Int32-typed): 0 = no null special case, adjudicate via CalcTypeDistance;
-//1 = accept (null binds an array formal as the raw sentinel 0, same bridge
-//the assignment grants); -1 = reject (string is a value type since
-//0.13.4 — the null literal has no string value). Class/interface formals
-//fall through to the distance calculation.
+//1 = accept, 0 hops (null binds an array formal as the raw sentinel 0,
+//same bridge the assignment grants); 2 = accept, 1 hop (null binds a
+//class/interface formal: null → reference is the §4.4 one-hop implicit
+//conversion, and the hop must count so an exact int overload keeps
+//winning over a class overload — function types are modelled as
+//class func<...>, so the class arm covers those too); -1 = reject
+//(string is a value type since 0.13.4 — the null literal has no
+//string value).
 static int NullBindingVerdict(SnExpression &caller, const SnField &formal)
 {
 	if (!caller.ContainFlags(NF_NullLiteral))
@@ -95,6 +99,8 @@ static int NullBindingVerdict(SnExpression &caller, const SnField &formal)
 		return 1;
 	if (k == NK_String)
 		return -1;
+	if (k == NK_ClassDecl || k == NK_InterfaceDecl)
+		return 2;
 	return 0;
 }
 
@@ -206,10 +212,15 @@ int ExprResolveAccessor::ComputeBindingDistance(
 		auto *pTgt = b.pFormal->EvalDataType();
 		if (!pSrc || !pTgt)
 			return -1;
-		//Null-literal policy (array accept / string reject) precedes the
-		//generic distance; see NullBindingVerdict.
+		//Null-literal policy (array / class / interface accept, string
+		//reject) precedes the generic distance; see NullBindingVerdict.
+		//The class/interface verdict contributes the §4.4 conversion
+		//hop (null → reference is not an exact match); the array
+		//verdict keeps its pre-existing 0-hop in-place behaviour.
 		const int nNull = NullBindingVerdict(*b.pCallerExpr, *pTgt);
-		if (nNull > 0)
+		if (nNull == 2)
+			++nDistance;
+		if (nNull >= 1)
 			continue;
 		if (nNull < 0)
 			return -1;

@@ -1,0 +1,20 @@
+//Distance scoring: the int overload (0 hops) must win over the class overload (1 hop).
+class Node {
+	public int v;
+
+	public Node(int v) {
+		this.v = v;
+	}
+}
+
+int pick(int x) {
+	return 4;
+}
+
+int pick(Node n) {
+	return 5;
+}
+
+int main() {
+	return pick(null);
+}

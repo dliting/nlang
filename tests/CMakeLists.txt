@@ -1843,6 +1843,36 @@ target_compile_definitions(test_script_wrap
 
 add_test(NAME script_wrap_tests COMMAND test_script_wrap)
 
+# Null-literal actual binding unit tests (v0.13.13b D-2): accept arms
+# for class/interface/function-typed formals, the distance ladder
+# (int and array overloads keep winning, same-kind reference overloads
+# tie), and the diagnostic guards around the null bypass.
+add_executable(test_null_actual
+    test_compiler/test_null_actual.cpp
+)
+
+target_include_directories(test_null_actual
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_null_actual
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_null_actual
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME null_actual_tests COMMAND test_null_actual)
+
 # ncc .nproj loader unit tests (Phase 10 Step 0).
 add_executable(test_projectfile
     test_ncc/test_projectfile.cpp
