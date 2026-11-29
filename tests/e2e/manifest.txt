@@ -2522,6 +2522,7 @@ op_tensor_slice_assign_empty 0
 op_tensor_lvalue_mixed 0
 op_tensor_lvalue_compound 0
 op_tensor_lvalue_fancy_reject compile_error
+op_tensor_staging_large 0
 op_tensor_unique 0
 op_tensor_unique 0
 op_tensor_scatter_add 0
