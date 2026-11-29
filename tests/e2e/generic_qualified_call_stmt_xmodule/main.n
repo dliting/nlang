@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.14 (T6, statement-position twin of generic_qualified_call_xmodule):
+//the CALL position at statement scope — `lib.identity<int>(7);` parses
+//through the same QualifiedGenericReceiver arm, rewrites to the member
+//chain with the explicit head, and the discarded result still runs the
+//call (the module's counter proves it). Exit 1.
+int main() {
+    lib.identity<int>(7);
+    return lib.Counter.calls;
+}

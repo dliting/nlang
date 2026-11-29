@@ -8,7 +8,11 @@
 %debug
 /*The grammar carries accepted conflicts (2026-11-28 re-measure, bison
 3.8.2: 59 shift/reduce + 12 reduce/reduce; the 2026-11-17 state was
-35 s/r + 12 r/r). The lambda cover grammar's 21 s/r are the lambda-body
+35 s/r + 12 r/r). Re-measured unchanged 2026-11-29 (T6's generic-receiver
+statement arm adds zero: the arm's ';' shift lives in a state whose core
+the expression-context states never share, so the return-position ';'
+lookahead cannot reach it — the InvokeStmt block documents the state).
+The lambda cover grammar's 21 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
 `.` or `[` — one that must extend the body (greedy-body binding, like
@@ -1196,7 +1200,35 @@ ReturnStmt: KT_Return Expression ';' {
 				} ;
 
 InvokeStmt: InvokeExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
-				MemberExpr ';' { $$ = new SnInvokeStmt($1, @1); } ;
+				MemberExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
+				//v0.13.14 (T6): the generic-receiver statement arm —
+				//`wide<int>(7);` and `lib.identity<int>(7);` at statement
+				//scope. The shape is the constructor-call spelling the
+				//Expression arm parses (SnNewExpr carrying the explicit
+				//type-argument head and the span bytes); the resolver's
+				//generic-call pre-pass rewrites it to the invoke the user
+				//wrote, and a declined rewrite resolves as a discarded
+				//construction — the shape split is the resolver's, not
+				//the grammar's. A void generic function with no
+				//inferable parameter has no other call form, so the
+				//statement spelling must parse.
+				//LALR: one shift/reduce in the statement-context state
+				//after `QualifiedGenericReceiver '(' ConcreteParamList
+				//')'` on ';' (the Expression reduction carries the
+				//return-position lookahead); bison's shift default takes
+				//the InvokeStmt arm — the only sensible reading there,
+				//since the Expression item in THIS state is reachable
+				//only through the statement closure. The ledger header
+				//counts this conflict.
+				QualifiedGenericReceiver '(' ConcreteParamList ')' ';' {
+					auto *pNew = new SnNewExpr($1, $3, @1);
+					//The span bytes cover the constructor shape exactly
+					//like the Expression arm (through ')') — the
+					//comparison rescue and the rewrite probe both read
+					//them.
+					pNew->SpanText(parser.CaptureSpanText(@1, @4));
+					$$ = new SnInvokeStmt(pNew, @1);
+				} ;
 
 /*
 Local variable declaration statement.

@@ -52,21 +52,39 @@ bool ExprResolveAccessor::LogDeclaredGenericMiss(SnGenericTypeExpr &genType,
 	return false;
 }
 
-//The value-head arm of LogDeclaredGenericMiss: a function head says
-//calls carry no type-argument spelling; any other value head tries the
-//0.13.1c comparison rescue first and names the parenthesized fix on
-//failure. Always returns false.
+//The value-head arm of LogDeclaredGenericMiss: a function head is
+//either a non-generic function or a generic one the site could not
+//rewrite (v0.13.14 T6: the call spelling CAN carry type arguments —
+//the generic-receiver rewrite owns that shape); any other value head
+//tries the 0.13.1c comparison rescue first and names the
+//parenthesized fix on failure. Always returns false.
 bool ExprResolveAccessor::LogValueHeadMiss(SnGenericTypeExpr &genType,
 	const std::string &baseName, SnField *pValueHead)
 {
 	if (pValueHead->Kind() == NK_Function)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
-			"The name \"%s\" resolves to a function, not a generic "
-			"type: this shape reads as a generic instantiation; a "
-			"call carries no type-argument spelling — write the "
-			"call without it.",
-			baseName.c_str());
+		//v0.13.14 (T6 review F1): a legal mixed overload set (generic +
+		//non-generic, same name) makes the arm choice order-dependent
+		//on the single entry the value head found — decide by the same
+		//entry-set scan the probe uses: when ANY admitted generic
+		//function carries the name, the call spelling is the
+		//actionable fix.
+		const bool bGenericExists = m_pContext
+			? FindAdmittedGenericFunctionInAncestor(baseName,
+				*m_pContext, *m_pAccessor,
+				m_Env.Registry().OwnerOfContext(*m_pContext))
+			: static_cast<SnFunction &>(*pValueHead)
+				.IsGenericDeclaration();
+		if (bGenericExists)
+			m_Env.Log(CLL_Error, genType.Location(),
+				"The generic function \"%s\" is not a type: call it as "
+				"%s<...>(...).",
+				baseName.c_str(), baseName.c_str());
+		else
+			m_Env.Log(CLL_Error, genType.Location(),
+				"The function \"%s\" is not generic: it takes no type "
+				"arguments.",
+				baseName.c_str());
 		return false;
 	}
 	//0.13.1c identity rescue: the head is a value, so the type

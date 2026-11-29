@@ -1,0 +1,5 @@
+//v0.13.14 (T6 review): the mixed overload set on the module path —
+//the qualified spelling `lib.wide<int>(6)` must bind the generic
+//export, not tie the instantiated signature against the plain export.
+public int wide(int v) { return v * 100; }
+public T wide<T>(T v) { return v; }

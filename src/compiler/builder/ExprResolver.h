@@ -274,6 +274,9 @@ class ModuleRegistry;
 //nlang/compiler/GenericInstanceRegistry.h.
 class GenericInstanceRegistry;
 
+//Reference-only use below; definition in SnMisc.h.
+class SnNamespace;
+
 //Helpers shared across the ExprResolver*.cpp TUs (2026-09-25/26 splits).
 //Definitions live across those TUs; builder-internal.
 bool HasNamedArgument(SnInvokeExpr& invoke);
@@ -309,6 +312,12 @@ SnInitListExpr *UntypedInitListOf(SnExpression &expr);
 //expression is not a lambda awaiting a target. Definition in
 //ExprResolverLambda.cpp.
 SnLambdaExpr *UntypedLambdaOf(SnExpression &expr);
+//v0.13.14 (T6, D7): the deferred-actual roster — the untyped shapes
+//whose type can only come from the chosen formal's post-binding
+//publication. ONE function shared by CollectDeferredArgs and the
+//call-site inference's stage-1 skip so the two rosters cannot drift.
+//Definition in ExprResolverInvoke.cpp.
+bool IsDeferredInvokeActual(const SnExpression &expr);
 //0.13.10: the deferred arguments of an invoke — the untyped shapes whose
 //target type can only come from the chosen overload's formal (the bare
 //brace argument and the lambda). Shared by the bare call path and the
@@ -493,6 +502,25 @@ public:
 	bool BindInferredGenericStaticClone(BuildEnvironment &env,
 		SnMemberExpr &snMember, SnFunction &tmplMethod, SnClassDecl &tmpl,
 		SnClassDecl *pFuncDecl);
+
+	/*
+	v0.13.14 (T6): the generic-receiver CALL rewrite's probe (the
+	StatementResolver pre-pass's hook). A QualifiedGenericReceiver
+	constructor shape (`wide<int>(7)`, `lib.identity<int>(7)`) parses as
+	an SnNewExpr whose class name is an SnGenericTypeExpr; when the head
+	names an ADMITTED generic free function at this site, the call is
+	what the user wrote — rewrite the node into the invoke (plus the
+	member chain for the qualified form) carrying the whole detached
+	head. The probe derives its own context from the tree (the nearest
+	SnFunction ancestor as accessor, OwnerOfContext for the module);
+	local variables are invisible to it by design — the spelling is a
+	call, so post-rewrite resolution follows the language's value-first
+	invoke semantics. True = the node was rewritten (the old shell is
+	gone); false = leave today's path (construction, misread shape,
+	non-generic or inadmissible head).
+	Definition in ExprResolverGenericRewrite.cpp.
+	*/
+	bool MaybeRewriteGenericFunctionCall(SnNewExpr &newExpr);
 private:
 	explicit ExprResolveAccessor(BuildEnvironment &env) : m_Env(env),
 		m_pVisitor(nullptr), m_pContext(nullptr), m_pAccessor(nullptr)
@@ -848,6 +876,42 @@ private:
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch,
 		bool &rbVisibilityHintLogged);
 	bool TryBindDelegateCall(SnInvokeExpr &snInvoke);
+	//v0.13.14 (T6): the two probes behind the public
+	//MaybeRewriteGenericFunctionCall (same file): the bare form walks
+	//the scope chain from the misread node's parent (the bare-pool
+	//filter mirrors the invoke path's candidate gate); the qualified
+	//form gates on the module function table, the import gate and
+	//access admission before rebuilding the member chain.
+	bool MaybeRewriteBareGenericCall(SnNewExpr &newExpr,
+		SnGenericTypeExpr &genType, SnFunction &accessor,
+		uint32_t curModule);
+	bool MaybeRewriteQualifiedGenericCall(SnNewExpr &newExpr,
+		SnQualifiedTypeExpr &qualifiedBase, SnFunction &accessor,
+		uint32_t curModule);
+	//v0.13.14 (T6 review F1): the bare-form probe's admission scan.
+	//The post-rewrite invoke collects the FULL same-name overload set
+	//from every function-parent scope (SearchFuncScope's equal_range),
+	//so the probe must too — the single-entry FindFieldInAncestor walk
+	//saw only the first entry per scope, making a legal mixed overload
+	//set (generic + non-generic, same name) admit or decline on
+	//declaration order. Per scope the entry SET decides: an admitted
+	//generic function admits; any other admitted entry of that scope
+	//declines (nearest-scope-wins, the value lookup's discipline — the
+	//inner scope's type keeps the construction reading); all-invisible
+	//entries keep the walk walking. Shared with the miss diagnostic's
+	//function-arm choice (LogValueHeadMiss), so the mixed set names the
+	//actionable fix regardless of which entry the value head found.
+	SnFunction *FindAdmittedGenericFunctionInAncestor(
+		const std::string &sName, SyntaxNode &startParent,
+		const SnField &accessor, uint32_t curModule);
+	//The per-scope entry-set scan of the admission walk above: returns
+	//the first admitted generic function of the set, with rbAnyAdmitted
+	//telling whether the scope held any admitted entry at all (the
+	//nearest-scope-wins decline).
+	SnFunction *ScanAdmittedGenericInScope(
+		const SnFunctionParentField &parentField,
+		const std::string &sName, bool bBarePool, const SnField &accessor,
+		uint32_t curModule, bool &rbAnyAdmitted);
 	bool RejectBareMethodCall(SnInvokeExpr &snInvoke, SnFunction *pCallee);
 	bool RejectTypeNameInstanceCall(SnInvokeExpr &snInvoke,
 		SnFunction *pCallee);
@@ -899,6 +963,11 @@ private:
 	FindFuncResult MatchInvokeAgainst(SnInvokeExpr &invoke,
 		const std::vector<SnFunction*> &candidates, SnFunction *&pFunc,
 		std::vector<FormalBinding> &outBindings, bool &rbAmbiguous);
+	//v0.13.14 (T6): the rewritten generic-receiver call's head resolves
+	//ONCE, at MatchInvokeAgainst's entry — a failed head keeps the invoke
+	//failing with its own diagnostic (the m_bGenericTypeHeadFailed flag
+	//makes LogInvokeFailure stop there). True = resolved (or no head).
+	bool ResolveExplicitTypeArgHead(SnInvokeExpr &invoke);
 	//The candidate sweep under MatchInvokeAgainst (bind / closest
 	//distance / current-TU tie-break). Returns the best distance; -1 when
 	//nothing binds. rpTied carries the equal-distance pair member for
@@ -922,12 +991,37 @@ private:
 		std::vector<FormalBinding> &outBindings,
 		std::vector<SnField*> &outTypeArgs, int &rnDistance);
 
+	//v0.13.14 (T6): ScoreInvokeCandidate's generic arm — the
+	//explicit-spelling arity gate before inference, then the call-site
+	//inference; a miss retains the record the named diagnosis consumes
+	//(m_pGenericInferFailFunc / m_genericInferFail). Lives in
+	//ExprResolverGenericRewrite.cpp with the generic-call machinery.
+	bool ScoreGenericCandidate(const GenericInstanceRegistry &generics,
+		SnInvokeExpr &invoke, SnFunction &candidate,
+		const std::vector<SnExpression*> &actuals,
+		std::vector<SnField*> &outTypeArgs);
+
 	//0.13.1a Task 5: the named diagnosis for the sweep's retained
 	//generic-inference failure (conflicting type arguments / unbound
 	//with the return-position hint). False (nothing logged) when no
 	//failure was retained or it does not belong to this call.
 	bool MaybeLogGenericInferFailure(SnInvokeExpr &invoke,
 		const std::vector<SnFunction*> &candidates);
+
+	//v0.13.14 (T6, D7): the unbound-parameter arm of the diagnosis
+	//above — the deferred-formal / return-only / plain wordings.
+	void LogUnboundTypeArg(SnInvokeExpr &invoke,
+		const TypeArgInferenceOutcome &outcome, const SnFunction &failed);
+
+	//The FFR_Incompatible arm of LogInvokeFailure — the escape ladder
+	//(ambiguity already reported, the type-argument head's own complete
+	//diagnostic, the named generic-inference diagnosis, imported-stub
+	//and pending-function-reference notes) before the generic
+	//incompatibility summary with its per-argument notes.
+	void LogIncompatibleInvoke(SnInvokeExpr &invoke, SnFunction *pCallee,
+		bool bNameMatchedImported,
+		const std::vector<SnFunction*> &candidates,
+		bool bAmbiguityAlreadyLogged);
 
 	/*
 	0.9.11 T6 (D10): the constructor-call twin of MatchInvokeAgainst —
@@ -1112,9 +1206,23 @@ private:
 	unresolved, mirroring the func-ref path. 0.9.13 B2: named arguments
 	resolve through their SnNamedArgExpr wrapper, located via the
 	invoke's child list.
+	v0.13.14 (T6, D7) stage 2: pCallee non-null and generic publishes the
+	SUBSTITUTED formal type to the deferred argument — the call's bound
+	type arguments substitute into the formal's type tree (the bare
+	overload path passes the chosen function).
 	*/
 	bool ResolveDeferredArgs(SnInvokeExpr &invoke,
-		std::vector<FormalBinding> &bindings);
+		std::vector<FormalBinding> &bindings,
+		SnFunction *pCallee = nullptr);
+
+	//v0.13.14 (T6, D7) stage 2: the deferred argument's target formal —
+	//a generic callee's formal with the call's bound type arguments
+	//substituted in (the SubstituteInvokeReturnType discipline: a
+	//transient copy whose resolved field is registry-owned and outlives
+	//it); an unresolved substitution falls back to the raw formal (the
+	//declaration's own diagnostic already fired).
+	SnField *SubstitutedFormalTarget(const FormalBinding &binding,
+		SnInvokeExpr &invoke, SnFunction *pCallee);
 
 	/*
 	Calculate the type "distance" from source type to target type.
@@ -1399,6 +1507,18 @@ private:
 	//consults it before the generic incompatibility report).
 	SnFunction *m_pGenericInferFailFunc = nullptr;
 	TypeArgInferenceOutcome m_genericInferFail;
+
+	//v0.13.14 (T6): the explicit type-argument seed of the invoke being
+	//matched — resolved once from the invoke's ExplicitTypeArgHead at
+	//MatchInvokeAgainst entry (its convergence point), consumed by
+	//ScoreInvokeCandidate's generic arm (arity check + InferTypeArgsForCall
+	//pre-fill). Reset at the same entry (m_pGenericInferFailFunc's
+	//discipline — a stale seed would bind T from the wrong call).
+	std::vector<SnField*> m_explicitTypeArgs;
+	//True when that head resolution failed — the head's own diagnostic
+	//("Cannot resolve type argument" etc.) is complete, so LogInvokeFailure
+	//early-returns on the flag (bAmbiguityAlreadyLogged's discipline).
+	bool m_bGenericTypeHeadFailed = false;
 
 	//Declared-generic machinery (`class Name<T, ...>`, registry in
 	//GenericInstanceRegistry.h): create-or-fetch the synthetic
@@ -1930,6 +2050,15 @@ private:
 	//decline — the package-value path and the generic path keep them.
 	bool TryResolveModuleFuncValue(SnMemberExpr &snMember);
 
+	//v0.13.14 (T6 review F1): TryResolveModuleFuncValue's first-admitted
+	//pick — with the tip-invoke type-arg filter (an explicit spelling
+	//excludes plain candidates, the bare path's ScoreInvokeCandidate
+	//removal), so a mixed export set binds the generic regardless of
+	//export order.
+	SnFunction *PickAdmittedModuleFunc(
+		const std::vector<SnFunction*> &candidates,
+		SnMemberExpr &snMember);
+
 	//0.9.12 D4: module-qualified TYPE reference (`lib.Mix` in expression
 	//position): binds the unit's type declaration through the registry so
 	//the generic type-receiver path resolves the member or static call in
@@ -1990,6 +2119,18 @@ public:
 	//Resolve the child data type nodes in a specified field.
 	//\note The data types in expressions will not be resolved.
 	bool ResolveDataTypes(SnField &, SnField &outerType);
+
+	//v0.13.14 (T6 review F1): resolve an R10-1 detached import stub's
+	//signature with the root as the lookup context. The stub's parent
+	//chain ends at itself (detachment keeps it out of root's members),
+	//so the ordinary children walk (outer = the function) dead-ends
+	//before the bare pool and every named leaf of the signature misses;
+	//resolving the return type and the child fields against the ROOT
+	//gives them the same lookup an attached stub's signature gets.
+	//Type-parameter leaves need no context: they bind through their own
+	//parent chain (BindTypeParamPlaceholderIfAny), which never leaves
+	//the stub.
+	bool ResolveDetachedImportStub(SnFunction &stub, SnNamespace &root);
 
 	/*
 	Create a cast expression and replace the exist expression by cast

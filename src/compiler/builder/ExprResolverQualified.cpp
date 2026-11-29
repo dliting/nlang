@@ -334,15 +334,7 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	if (RejectUnimportedModuleCall(snMember, modulePath))   //import gate, call wording
 		return true;
 
-	SnFunction *pFunc = nullptr;
-	for (SnFunction *pCand : candidates)
-	{
-		if (AccessAdmitted(m_Env.Registry(), *pCand, *m_pAccessor))
-		{
-			pFunc = pCand;
-			break;
-		}
-	}
+	SnFunction *pFunc = PickAdmittedModuleFunc(candidates, snMember);
 	if (pFunc == nullptr)
 		return false;
 
@@ -355,6 +347,31 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	ResolveFieldExprAs(snMember, pFunc);
 	FinishConsumedMember(snMember);
 	return true;
+}
+
+//v0.13.14 (T6 review F1): the first-admitted pick of the function above
+//— the tip invoke's explicit type arguments mean the generic overload,
+//so the spelling excludes plain candidates from the set (the bare
+//path's ScoreInvokeCandidate removal) and a mixed export set binds the
+//generic regardless of export order. The head only ever rides a
+//rewritten invoke (the probe requires an admitted generic candidate),
+//so the filter cannot starve the pick.
+SnFunction *ExprResolveAccessor::PickAdmittedModuleFunc(
+	const std::vector<SnFunction*> &candidates, SnMemberExpr &snMember)
+{
+	auto *pTip = snMember.Inner();
+	const bool bTipCarriesTypeArgs = pTip
+		&& pTip->Kind() == NK_InvokeExpr
+		&& static_cast<SnInvokeExpr *>(pTip)->ExplicitTypeArgHead();
+	for (SnFunction *pCand : candidates)
+	{
+		if (!AccessAdmitted(m_Env.Registry(), *pCand, *m_pAccessor))
+			continue;
+		if (bTipCarriesTypeArgs && !pCand->IsGenericDeclaration())
+			continue;
+		return pCand;
+	}
+	return nullptr;
 }
 
 //0.9.12 D4: module-qualified TYPE reference — `lib.Mix` (module path +

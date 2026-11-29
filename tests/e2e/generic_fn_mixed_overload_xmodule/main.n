@@ -1,0 +1,8 @@
+import lib;
+
+//v0.13.14 (T6 review): the mixed overload set through the qualified
+//call — the module candidate sweep excludes the non-generic export
+//under the explicit spelling, so the call binds the generic. Exit 6.
+int main() {
+    return lib.wide<int>(6);
+}

@@ -1,0 +1,9 @@
+// err_generic_fn_arity.n — 0.13.14: the spelled type-argument count
+// must match the declaration (the class/interface arity rule, on a
+// function): wide declares one type parameter, the call spells two.
+T wide<T>(T v) {
+    return v;
+}
+int main() {
+    return wide<int, string>(7);
+}

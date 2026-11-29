@@ -1,0 +1,10 @@
+//v0.13.14 (T6, statement-position twin of generic_qualified_call_xmodule):
+//the counter the discarded call observes, and the generic free function
+//the statement-position call invokes with explicit type arguments.
+public class Counter {
+    public static int calls = 0;
+}
+public T identity<T>(T v) {
+    Counter.calls = Counter.calls + 1;
+    return v;
+}

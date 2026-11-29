@@ -192,8 +192,15 @@ FindFuncResult ExprResolveAccessor::MatchInvokeAgainst(SnInvokeExpr &invoke,
 {
 	pFunc = nullptr;
 	rbAmbiguous = false;
+	//v0.13.14 (T6): the explicit-spelling state resets at entry —
+	//m_pGenericInferFailFunc's sweep-reset discipline (a stale seed
+	//would bind T from the wrong call).
+	m_explicitTypeArgs.clear();
+	m_bGenericTypeHeadFailed = false;
 	if (candidates.empty())
 		return FFR_FuncNameNotFound;
+	if (!ResolveExplicitTypeArgHead(invoke))
+		return FFR_Incompatible;
 
 	std::vector<FormalBinding> bestBindings;
 	std::vector<SnField*> bestTypeArgs;
@@ -215,6 +222,28 @@ FindFuncResult ExprResolveAccessor::MatchInvokeAgainst(SnInvokeExpr &invoke,
 	//here, the backend's descriptor row spelling at emission).
 	invoke.SetInferredTypeArgs(std::move(bestTypeArgs));
 	return (nBest == 0) ? FFR_ExactMatch : FFR_ApproximateMatch;
+}
+
+//v0.13.14 (T6): the rewritten generic-receiver call's head resolves
+//ONCE, at MatchInvokeAgainst's entry — the convergence point of all
+//call paths (bare, module-qualified, tensor, thread), in the live
+//invoke context so the argument spellings resolve in the caller's
+//lexical scope. A failed head keeps the invoke failing with its own
+//diagnostic ("Cannot resolve type argument" etc.) — the flag makes
+//LogInvokeFailure stop there. True = resolved (or no head present).
+bool ExprResolveAccessor::ResolveExplicitTypeArgHead(SnInvokeExpr &invoke)
+{
+	auto *pHead = invoke.ExplicitTypeArgHead();
+	if (!pHead)
+		return true;
+	std::vector<uint8> refFlags;
+	if (!TryResolveGenericTypeArgs(*pHead, invoke.CalleeName(),
+			m_explicitTypeArgs, refFlags))
+	{
+		m_bGenericTypeHeadFailed = true;
+		return false;
+	}
+	return true;
 }
 
 //0.9.11 T6: the resolved actual-pointer list of an invoke — built once
@@ -323,26 +352,20 @@ bool ExprResolveAccessor::ScoreInvokeCandidate(
 	std::vector<SnField*> &outTypeArgs, int &rnDistance)
 {
 	outTypeArgs.clear();
+	//v0.13.14 (T6 review F1): an explicit spelling also excludes
+	//NON-generic candidates — arity 0 matches no spelled count (C#
+	//overload-resolution candidate removal), so a legal mixed overload
+	//set (generic + non-generic, same name) binds the generic instead
+	//of tying the instantiated signature against the plain overload.
+	if (!m_explicitTypeArgs.empty() && !candidate.IsGenericDeclaration())
+		return false;
 	if (!TryBindArgs(actuals, candidate, outBindings))
 		return false;
 	if (candidate.IsGenericDeclaration())
 	{
-		if (HasNamedArgument(invoke))
+		if (!ScoreGenericCandidate(generics, invoke, candidate, actuals,
+				outTypeArgs))
 			return false;
-		//The hint is the declared FIELD (the local/outlet); its type
-		//is the unification actual — the same unwrap the declared-
-		//generic ctor arm does.
-		auto *pExpectedType = m_pAssignTargetHint
-			? m_pAssignTargetHint->EvalDataType() : nullptr;
-		auto outcome = InferTypeArgsForCall(generics, candidate,
-			actuals, pExpectedType);
-		if (outcome.result != TypeArgInferenceResult::Bound)
-		{
-			m_pGenericInferFailFunc = &candidate;
-			m_genericInferFail = std::move(outcome);
-			return false;
-		}
-		outTypeArgs = std::move(outcome.bindings);
 		rnDistance = 0;
 		return true;
 	}

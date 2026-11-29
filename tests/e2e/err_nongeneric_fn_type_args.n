@@ -1,0 +1,10 @@
+// err_nongeneric_fn_type_args.n — 0.13.14: explicit type arguments on
+// a non-generic function call — the function head mirrors the type
+// head's is-not-generic text: a function that declares no type
+// parameters takes none.
+int twice(int v) {
+    return v * 2;
+}
+int main() {
+    return twice<int>(7);
+}

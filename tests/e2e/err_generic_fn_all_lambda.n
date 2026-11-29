@@ -1,0 +1,13 @@
+// err_generic_fn_all_lambda.n — 0.13.14 (T6, D7): every argument that
+// could bind T is a lambda — stage 1 has zero inference sources, so the
+// call reports the named diagnostic (the function and the type variable
+// it cannot infer, C# CS0411 precedent), not a bare lambda cascade. The
+// fix is spelled out in the message: a non-deferred actual, or the
+// explicit spelling the mixed face pins (generic_fn_explicit_lambda_
+// mix).
+T runTwice<T>(func<T, T> g, T v) {
+    return g(g(v));
+}
+int main() {
+    return runTwice((x) -> x + 1, (y) -> y * 2);
+}

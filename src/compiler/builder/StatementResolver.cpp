@@ -161,6 +161,22 @@ void StatementResolver::PreInjectClassFieldInitializers(Node& node,
 		PreInjectClassFieldInitializers(child, accessor);
 }
 
+//Pre-pass for Resolve: rewrite every misread generic-receiver call into
+//the invoke the user wrote (v0.13.14 T6 — see the header note for the
+//post-order discipline: children first, so nested misreads inside an
+//argument are already rewritten when the outer rewrite detaches and
+//re-homes them; ReplaceChildNode's in-place cell replacement keeps this
+//list traversal valid while a child's rewrite swaps its cell).
+void StatementResolver::PreRewriteGenericFunctionCalls(Node& node,
+	StatementResolveAccessor& accessor)
+{
+	for (auto& child : node.Children())
+		PreRewriteGenericFunctionCalls(child, accessor);
+	if (node.Kind() == NK_NewExpr)
+		accessor.RewriteGenericFunctionCallNow(
+			static_cast<SnNewExpr&>(node));
+}
+
 void StatementResolver::Resolve(SnNamespace &root)
 {
 	SyntaxNodeVisitor<StatementResolveAccessor>
@@ -170,6 +186,7 @@ void StatementResolver::Resolve(SnNamespace &root)
 	PreResolveClassBases(root, m_Accessor);
 	PreSynthesizeStaticInitializers(root, m_Accessor);
 	PreInjectClassFieldInitializers(root, m_Accessor);
+	PreRewriteGenericFunctionCalls(root, m_Accessor);
 	root.Accept(visitor);
 }
 

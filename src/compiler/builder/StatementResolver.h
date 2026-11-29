@@ -403,6 +403,14 @@ public:
 	//StaticInitSynthesis.cpp.
 	void CheckStaticForwardRefs(SnClassDecl &sn);
 
+	//v0.13.14 (T6) pre-pass entry: run the generic-receiver CALL rewrite
+	//probe on one misread construction (see
+	//ExprResolveAccessor::MaybeRewriteGenericFunctionCall).
+	void RewriteGenericFunctionCallNow(SnNewExpr &sn)
+	{
+		m_ExprResolver.Accessor().MaybeRewriteGenericFunctionCall(sn);
+	}
+
 	void Access(SnNamespace &sn);
 	void Access(SnFunction &sn);
 	void Access(SnField &sn);
@@ -536,6 +544,18 @@ public:
 	//resolves it like any static method. Runs after PreResolveClassBases
 	//— the need test walks the super chain.
 	static void PreSynthesizeStaticInitializers(Node& node,
+		StatementResolveAccessor& accessor);
+
+	//Pre-pass (v0.13.14 T6): rewrite every misread generic-receiver call
+	//(`wide<int>(7)` parses as a construction whose class name is the
+	//generic head) into the invoke the user wrote, before the document-
+	//order traversal resolves anything. POST-order, unlike the pre-passes
+	//above: a nested misread inside an argument must be rewritten first,
+	//because the outer rewrite detaches and re-homes the argument nodes —
+	//walking the old shell's children after that would read freed nodes.
+	//Runs after PreInjectClassFieldInitializers so injected ctor clones
+	//are rewritten like hand-written bodies.
+	static void PreRewriteGenericFunctionCalls(Node& node,
 		StatementResolveAccessor& accessor);
 
 	void Resolve(SnNamespace &root);

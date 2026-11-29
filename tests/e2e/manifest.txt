@@ -2366,6 +2366,12 @@ generic_static_intra 0
 generic_qualified_static 0
 generic_free_fn 0
 generic_free_fn_infer 0
+# v0.13.14 (T6, D7): two-stage call-site inference — the lambda actual
+# is deferred (typed only against the chosen formal), so T binds from
+# the non-lambda actuals first (stage 1) and the bound argument is
+# substituted into the func<T, T> formal before the lambda's expected
+# type publishes (stage 2).
+generic_free_fn_lambda 22
 generic_fn_calls_fn 0
 generic_pkg_free_fn 0
 err_generic_free_infer_conflict compile_error conflicting type arguments for T
@@ -2384,9 +2390,52 @@ err_spelling_collision_names_the_fix compile_error resolves to a value, not a ge
 generic_spelling_collision_paren_comparisons 0
 # a live non-generic type with type arguments says so directly.
 err_nongeneric_type_args compile_error is not generic
-# a function head under the same shape learns calls carry no
-# type-argument spelling (inference is from actuals, §4.12.10).
-err_generic_fn_type_args compile_error resolves to a function, not a generic type
+# 0.13.14 (T6): explicit type arguments on a generic free-function call
+# bind T from the spelling (inference from actuals stays the default,
+# §4.12.10); the count must match the declaration, and a func-typed
+# value shadowing the name cannot take them — the spelling means the
+# generic function.
+generic_fn_explicit_args 7
+err_generic_fn_arity compile_error expects 1 type argument
+generic_fn_explicit_delegate_shadow compile_error cannot take type arguments
+# a non-generic function head under the same shape says so directly
+# (the function arm mirrors the type arm's is-not-generic text).
+err_nongeneric_fn_type_args compile_error The function "twice" is not generic
+# 0.13.14 (T6): the same spelling at STATEMENT position. InvokeStmt gains
+# the QualifiedGenericReceiver arm, so the discarded-result call runs
+# (a void generic function with no inferable parameter has no other call
+# form); the construction shape under the same arm resolves as a
+# discarded construction (the shape split is the resolver's, not the
+# grammar's).
+generic_fn_explicit_stmt 2
+generic_qualified_call_stmt_xmodule 1
+generic_ctor_stmt_discard 0
+# 0.13.14 (T6, D7 two-stage inference): the lambda channel across the
+# module boundary (the imported stub joins stage 1), the zero-source
+# all-lambda call naming the function and the type variable it cannot
+# infer, and the mixed face — the explicit spelling seeds stage 1 and
+# the lambda binds through the stage-2 substitution.
+generic_fn_lambda_xmodule 22
+err_generic_fn_all_lambda compile_error cannot infer the type argument T for the function "runTwice"
+generic_fn_explicit_lambda_mix 4
+# 0.13.14 (T6 review F1): a legal mixed overload set (generic +
+# non-generic, same name) under the explicit spelling binds the
+# generic — plain-first order, generic-first order, and through the
+# module boundary (the detached stub's signature must resolve like an
+# attached one's, or the imported generic row silently refuses every
+# call: its T leaf binds no placeholder and inference fails).
+generic_fn_mixed_overload_fwd 6
+generic_fn_mixed_overload_rev 6
+generic_fn_mixed_overload_xmodule 6
+# The same family with a plain pair: the detached row's struct-typed
+# formal leaf must resolve to the struct stub, or the struct actual
+# never matches the overload.
+overload_struct_formal_xmodule 21
+# The detached generic row with a NESTED INSTANTIATION formal — the
+# List<T> leaf pair resolves through the generic-template lookup in
+# the stub's signature context (this shape crashed the compiler when
+# the detached scope was misread as a bare-pool scope).
+generic_fn_list_formal_xmodule 6
 err_generic_native_fn compile_error cannot declare type parameters
 reserved_words_removed 55
 err_typeparam_array_expr compile_error Cannot create an array of the type parameter

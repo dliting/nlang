@@ -2,7 +2,8 @@
     ExprResolverInvoke.cpp — 调用解析（参数前置、成功尾、失败诊断）
     从 ExprResolver.cpp 抽取（2026-09-26 可维护性重构，零行为变化）。
     2026-10-12 source-size 拆分：候选收集与重载匹配迁入
-    ExprResolverInvokeMatch.cpp。
+    ExprResolverInvokeMatch.cpp；2026-11-29 source-size 拆分：调用形态
+    拒绝三闸迁入 ExprResolverInvokeReceiver.cpp。
 ---*/
 #include "ExprResolver.h"
 #include "RefBindJudgment.h"
@@ -31,111 +32,44 @@ bool ExprResolveAccessor::TryBindDelegateCall(SnInvokeExpr &snInvoke)
 {
 	if (auto *pDelegateField = FindDelegateTarget(snInvoke))
 	{
+		//v0.13.14 (T6): the spelled type-argument head names the
+		//GENERIC function — a func value cannot take type arguments.
+		//Value-first shadowing put the local here; the head is the
+		//user's disambiguation intent, so the delegate binding declines
+		//into the named error and the call stays unresolved.
+		if (snInvoke.ExplicitTypeArgHead())
+		{
+			m_Env.Log(CLL_Error, snInvoke.Location(),
+				"The func value \"%s\" cannot take type arguments: "
+				"the name resolves to a func value, not a generic "
+				"function.",
+				snInvoke.CalleeName().c_str());
+			return true;
+		}
 		BindDelegateInvoke(snInvoke, pDelegateField);
 		return true;
 	}
 	return false;
 }
 
-//Phase 12 (D9): a bare (receiver-less) invoke that binds to a METHOD
-//is a frame-shift bug — codegen's bare-invoke path emits OP_CallStatic
-//with slotBase 0 while the callee's frame expects `this` at slot 0,
-//so the first argument is read as the receiver (enum methods return
-//silent garbage; class methods fail with a field-access error — the
-//class side pre-dates Phase 12). The grammar only produces method
-//calls as the Inner of a MemberExpr (`c.f()`, `this.f()`); an invoke
-//in any other position (statement, nested argument, outer of a member
-//access) that binds to a method is bare. Free functions (parent
-//namespace) are unaffected. True = rejected (diagnostic logged).
-bool ExprResolveAccessor::RejectBareMethodCall(SnInvokeExpr &snInvoke,
-	SnFunction *pCallee)
+//v0.13.14 (T6, D7): the deferred-actual roster — the shared predicate
+//of CollectDeferredArgs (below) and the call-site inference's stage-1
+//skip (TypeArgInference.cpp), so the two rosters cannot drift. The
+//untyped probes only read kind/resolved/target state; the non-const
+//signatures serve the callers that then set the target.
+bool IsDeferredInvokeActual(const SnExpression &expr)
 {
-	if (!pCallee)
-		return false;
-	//0.9.10: a static callee has no receiver expectation — the bare form
-	//emits OP_CallStatic slotBase 0 against a frame with no __this slot.
-	if (pCallee->ContainFlags(NF_Static))
-		return false;
-	auto *pInvokeParent = snInvoke.Parent();
-	bool bIsMethodCallShape = pInvokeParent
-		&& pInvokeParent->Kind() == NK_MemberExpr
-		&& static_cast<SnMemberExpr*>(pInvokeParent)->Inner() == &snInvoke;
-	if (bIsMethodCallShape)
-		return false;
-	auto *pCalleeParent = pCallee->Parent();
-	if (pCalleeParent && (pCalleeParent->Kind() == NK_ClassDecl
-		|| pCalleeParent->Kind() == NK_InterfaceDecl
-		|| pCalleeParent->Kind() == NK_EnumDecl))
-	{
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"method \"%s\" must be called through a receiver "
-			"(e.g. this.%s(...)).",
-			pCallee->Name().c_str(), pCallee->Name().c_str());
-		return true;
-	}
-	return false;
-}
-
-//0.9.10: an instance method cannot be reached through the type name —
-//`Util.inst()` has no receiver value (before this gate the shape slipped
-//through the resolver and crashed the backend's receiver emission).
-//A bare enum name is the same shape (`Color.rank()`); the enum VALUE
-//receiver (`Color.Blue.rank()`) has a MemberExpr outer and is unaffected.
-//True = rejected (diagnostic logged).
-bool ExprResolveAccessor::RejectTypeNameInstanceCall(SnInvokeExpr &snInvoke,
-	SnFunction *pCallee)
-{
-	if (!pCallee || pCallee->ContainFlags(NF_Static))
-		return false;
-	auto *pInvokeParent = snInvoke.Parent();
-	if (!(pInvokeParent && pInvokeParent->Kind() == NK_MemberExpr
-		&& static_cast<SnMemberExpr*>(pInvokeParent)->Inner() == &snInvoke))
-		return false;
-	auto *pOuter = static_cast<SnMemberExpr*>(pInvokeParent)->Outer();
-	if (!(pOuter && pOuter->Kind() == NK_IdentifierExpr))
-		return false;
-	auto *pOuterField = static_cast<SnIdentifierExpr*>(pOuter)->Field();
-	if (!(pOuterField && (pOuterField->Kind() == NK_ClassDecl
-		|| pOuterField->Kind() == NK_InterfaceDecl
-		|| pOuterField->Kind() == NK_EnumDecl)))
-		return false;
-	m_Env.Log(CLL_Error, snInvoke.Location(),
-		"the instance method \"%s\" must be called through a receiver "
-		"object.",
-		pCallee->Name().c_str());
-	return true;
-}
-
-//0.9.10 D2.4: the namespace-filtered search found no callee, but the
-//other namespace holds a same-name member on the receiver's chain — the
-//call form is wrong, not the name. Keeps the pre-existing type-name
-//wording and mirrors it for a static reached through an object.
-bool ExprResolveAccessor::RejectCrossNamespaceCall(SnInvokeExpr &snInvoke)
-{
-	const InvokeReceiverForm form = ClassifyInvokeReceiver(snInvoke);
-	if (form == InvokeReceiverForm::Bare)
-		return false;
-	const bool bTypeName = form == InvokeReceiverForm::TypeName;
-	if (!FindMethodInNamespace(m_pContext, snInvoke.CalleeName(), !bTypeName))
-		return false;
-	if (bTypeName)
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"the instance method \"%s\" must be called through a receiver "
-			"object.",
-			snInvoke.CalleeName().c_str());
-	else
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"the static method \"%s\" must be called through the type name.",
-			snInvoke.CalleeName().c_str());
-	return true;
+	auto &probe = const_cast<SnExpression &>(expr);
+	return UntypedInitListOf(probe) || UntypedLambdaOf(probe);
 }
 
 //0.9.0: the deferred arguments of this call — untyped shapes whose
 //target type can only be the chosen overload's formal: the bare brace
-//argument, and (0.13.10) the lambda. Empty for every other argument
-//shape. 0.9.13 B2: a named argument `name = {...}` keeps its
-//SnNamedArgExpr wrapper in the deferred list (the skip-list matches
-//Params() entries by identity); the gate tests the inner expression.
+//argument, and (0.13.10) the lambda (the IsDeferredInvokeActual
+//roster). Empty for every other argument shape. 0.9.13 B2: a named
+//argument `name = {...}` keeps its SnNamedArgExpr wrapper in the
+//deferred list (the skip-list matches Params() entries by identity);
+//the gate tests the inner expression.
 std::vector<SnExpression*> CollectDeferredArgs(
 	SnInvokeExpr &invoke)
 {
@@ -145,7 +79,7 @@ std::vector<SnExpression*> CollectDeferredArgs(
 		SnExpression *pTest = &param;
 		if (param.Kind() == NK_NamedArgExpr)
 			pTest = static_cast<SnNamedArgExpr&>(param).Inner();
-		if (UntypedInitListOf(*pTest) || UntypedLambdaOf(*pTest))
+		if (IsDeferredInvokeActual(*pTest))
 			deferredArgs.push_back(&param);
 	}
 	return deferredArgs;
@@ -160,6 +94,25 @@ static void AcceptDeferredArgs(ISyntaxNodeVisitor &visitor,
 	for (auto *pArg : deferredArgs)
 		if (!pArg->IsResolved())
 			pArg->Accept(visitor);
+}
+
+//0.9.13 B2: the named-argument wrapper that holds pInner (`name = {...}`
+//binds through its SnNamedArgExpr wrapper — the wrapper, not the inner,
+//is accepted so its Access() propagates the inner's resolution to the
+//invoke's child list; mirrors TryFixupNamedArgBinding). Null for a
+//positional argument.
+static SnExpression *NamedArgWrapperOf(SnInvokeExpr &invoke,
+	const SnExpression *pInner)
+{
+	for (auto &child : invoke.Children())
+	{
+		if (child.Kind() != NK_NamedArgExpr)
+			continue;
+		auto &named = static_cast<SnNamedArgExpr&>(child);
+		if (named.Inner() == pInner)
+			return static_cast<SnExpression*>(&named);
+	}
+	return nullptr;
 }
 
 //0.13.10: the exported pair of the deferred-argument discipline for the
@@ -405,7 +358,10 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	//0.9.0: deferred bare brace arguments bind now — the chosen formal's
 	//declared type is the init list's target. A false return (diagnostic
 	//logged) leaves the invoke unresolved, mirroring the func-ref path.
-	if (!ResolveDeferredArgs(invoke, bindings))
+	//v0.13.14 (T6, D7): the callee rides along — a generic declaration's
+	//deferred arguments take the SUBSTITUTED formal (stage 2), not the
+	//placeholder-bearing raw one.
+	if (!ResolveDeferredArgs(invoke, bindings, &func))
 		return false;
 
 	//v0.13.9 phase 3 Task 5: the &-argument judgment (RefBindJudgment.cpp)
@@ -443,8 +399,18 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 //argument's walk follows the caller's scope chain. The bare path
 //arrives with the caller context already set — the anchor is the same
 //chain, one hop shallower.
+//v0.13.14 (T6, D7) stage 2: a generic callee (pCallee) whose type
+//arguments this call already bound (stage 1 / the explicit spelling)
+//publishes the formal's CONCRETE type to the deferred argument — the
+//bound arguments substitute into the formal's type tree through the
+//instance-substitution channel (the SubstituteInvokeReturnType
+//discipline: a transient copy whose resolved field is registry-owned
+//and outlives it). An unresolved substitution falls back to the raw
+//formal (the declaration's own diagnostic already fired; re-resolving
+//the name here would consult the wrong scope).
 bool ExprResolveAccessor::ResolveDeferredArgs(
-	SnInvokeExpr &invoke, std::vector<FormalBinding> &bindings)
+	SnInvokeExpr &invoke, std::vector<FormalBinding> &bindings,
+	SnFunction *pCallee)
 {
 	SyntaxNode *pSavedContext = m_pContext;
 	const bool bParentOnly = ContainFlags(ERF_SearchInParentOnly);
@@ -455,30 +421,16 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 	{
 		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
 			continue;
+		SnField *pTarget = SubstitutedFormalTarget(b, invoke, pCallee);
 		if (auto *pInitList = UntypedInitListOf(*b.pCallerExpr))
-			pInitList->InferredTarget(b.pFormal);
+			pInitList->InferredTarget(pTarget);
 		else if (auto *pLambda = UntypedLambdaOf(*b.pCallerExpr))
-			pLambda->InferredTarget(b.pFormal);
+			pLambda->InferredTarget(pTarget);
 		else
 			continue;
-		//0.9.13 B2: named arguments (`name = {...}`) bind through their
-		//SnNamedArgExpr wrapper — the wrapper (not the inner) is accepted
-		//so its Access() propagates the inner's resolution to the invoke's
-		//child list. Mirror TryFixupNamedArgBinding: locate the wrapper
-		//that holds this inner; a positional brace arg has none.
-		SnExpression *pArg = b.pCallerExpr;
-		auto &children = invoke.Children();
-		for (auto it = children.begin(); it != children.end(); ++it)
-		{
-			if ((*it).Kind() != NK_NamedArgExpr)
-				continue;
-			auto &named = static_cast<SnNamedArgExpr&>(*it);
-			if (named.Inner() == b.pCallerExpr)
-			{
-				pArg = static_cast<SnExpression*>(&named);
-				break;
-			}
-		}
+		SnExpression *pArg = NamedArgWrapperOf(invoke, b.pCallerExpr);
+		if (!pArg)
+			pArg = b.pCallerExpr;
 		pArg->Accept(*m_pVisitor);
 		if (!pArg->IsResolved())
 			bOK = false;
@@ -487,6 +439,32 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 	if (bParentOnly)
 		AddFlags(ERF_SearchInParentOnly);
 	return bOK;
+}
+
+//v0.13.14 (T6, D7) stage 2: the deferred argument's target formal —
+//a generic callee's formal with the call's bound type arguments
+//substituted in (the SubstituteInvokeReturnType discipline: a transient
+//copy whose resolved field is registry-owned and outlives it); an
+//unresolved substitution falls back to the raw formal (the
+//declaration's own diagnostic already fired; re-resolving the name here
+//would consult the wrong scope).
+SnField *ExprResolveAccessor::SubstitutedFormalTarget(
+	const FormalBinding &b, SnInvokeExpr &invoke, SnFunction *pCallee)
+{
+	SnField *pTarget = b.pFormal;
+	if (pCallee && pCallee->IsGenericDeclaration()
+		&& !invoke.InferredTypeArgs().empty())
+	{
+		if (auto *pFormalType = b.pFormal->Type())
+		{
+			std::unique_ptr<SnFieldExpr> pSubstituted(
+				SubstituteTypeExpr(*pFormalType,
+					invoke.InferredTypeArgs()));
+			if (pSubstituted && pSubstituted->IsResolved())
+				pTarget = pSubstituted->Field();
+		}
+	}
+	return pTarget;
 }
 
 

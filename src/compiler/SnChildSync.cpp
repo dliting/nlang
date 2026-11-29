@@ -30,6 +30,19 @@ bool SnReturnStmt::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
+//v0.13.14 (T6): the generic-receiver statement arm made this holder a
+//swap target — the pre-pass rewrite replaces the constructor-shape
+//child (SnNewExpr) with the invoke the user wrote.
+bool SnInvokeStmt::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
+{
+	if (m_pExpr == pOld)
+	{
+		ResetChild(m_pExpr, static_cast<SnExpression *>(pNew));
+		return true;
+	}
+	return Super_::ReplaceChildNode(pOld, pNew);
+}
+
 bool SnAssignStmt::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 {
 	if (m_pRight == pOld)

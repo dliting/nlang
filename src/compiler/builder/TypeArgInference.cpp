@@ -11,6 +11,9 @@
 #include "SnArrayTypeToken.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
 #include <nlang/compiler/SnExpressions.h>
+#include "ExprResolver.h"
+#include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace nlang
@@ -18,6 +21,36 @@ namespace nlang
 
 namespace
 {
+
+//v0.13.14 (T6, D7) stage 1: the positional actual list — every
+//non-deferred actual must be a resolved value with a type (anything
+//else, a named argument's inner or an unresolved literal, aborts to the
+//no-detail Mismatched and leaves the call to the ordinary binding
+//path), while a deferred actual (a bare brace list, a lambda — the
+//IsDeferredInvokeActual roster) has no type until the chosen formal
+//publishes one, so its slot keeps the nullptr placeholder and
+//positional alignment holds for every other actual; stage 2 substitutes
+//the bound argument into its formal afterwards. Disengaged = the abort.
+std::optional<std::vector<const SnExpression*>> BuildPositionalActuals(
+    const std::vector<SnExpression*>& actuals)
+{
+    std::vector<const SnExpression*> positional;
+    positional.reserve(actuals.size());
+    for (const SnExpression* pActual : actuals)
+    {
+        if (!pActual)
+            return std::nullopt;   //Mismatched, no detail
+        if (IsDeferredInvokeActual(*pActual))
+        {
+            positional.push_back(nullptr);
+            continue;
+        }
+        if (!pActual->IsResolved() || !pActual->EvalDataType())
+            return std::nullopt;   //Mismatched, no detail
+        positional.push_back(pActual);
+    }
+    return positional;
+}
 
 //Leaf formal (name or pre-bound builtin identifier): a placeholder
 //binds the whole actual; a concrete leaf requires identity (interned
@@ -144,27 +177,18 @@ void CollectMentionedOrdinals(const GenericInstanceRegistry& generics,
             CollectMentionedOrdinals(generics, *pArg, outOrdinals);
 }
 
-//The template's type-parameter count: a free function names its own
-//parameters on the declaration (0.13.1a Task 4); a template-row member
-//inherits the owning class's (Task 2's shape). Zero = nothing to infer.
-size_t TemplateTypeParamArity(const SnFunction& tmplMember)
-{
-    if (tmplMember.IsGenericDeclaration())
-        return tmplMember.TypeParamNames().size();
-    const SyntaxNode* pOwner = tmplMember.Parent();
-    return pOwner && pOwner->Kind() == NK_ClassDecl
-        ? static_cast<const SnClassDecl*>(pOwner)
-            ->TypeParamNames().size()
-        : 0;
-}
-
 //The formal-binding loop: each positional actual unifies its formal's
 //type tree. False = mismatch; rConflict carries both sides when the
-//unify captured them.
+//unify captured them. v0.13.14 (T6, D7) stage 1: a skipped actual
+//(nullptr slot — a deferred argument) consumes its formal slot without
+//unifying; the formal's type tree is collected in rSkippedFormals so
+//the unbound diagnosis can tell the deferred-binding shape from the
+//return-only one.
 bool BindFormalsFromActuals(const GenericInstanceRegistry& generics,
     const SnFunction& tmplMember,
     const std::vector<const SnExpression*>& positional,
-    std::vector<const SnField*>& bindings, TypeArgConflict& rConflict)
+    std::vector<const SnField*>& bindings, TypeArgConflict& rConflict,
+    std::vector<const SnFieldExpr*>& rSkippedFormals)
 {
     auto iParamIt = tmplMember.Params().begin();
     for (const SnExpression* pActual : positional)
@@ -174,6 +198,13 @@ bool BindFormalsFromActuals(const GenericInstanceRegistry& generics,
         if (iParamIt == tmplMember.Params().end())
             break;
         const SnFieldExpr* pFormal = iParamIt->Type();
+        if (!pActual)
+        {
+            if (pFormal)
+                rSkippedFormals.push_back(pFormal);
+            ++iParamIt;
+            continue;
+        }
         if (pFormal && !UnifyFormalExpr(generics, *pFormal,
                 *pActual->EvalDataType(), bindings, &rConflict))
             return false;
@@ -202,12 +233,17 @@ void UnifyReturnPosition(const GenericInstanceRegistry& generics,
     }
 }
 
-//Marks the first unbound placeholder in the outcome; the return-only
-//hint fires when the return-type tree mentions it (any formal or
+//Marks the first unbound placeholder in the outcome. v0.13.14 (T6,
+//D7): a skipped (deferred) formal mentioning the ordinal is the
+//deferred-binding shape — the formal does mention the parameter, so
+//the return-only hint would misdirect; bMentionedInDeferredFormal
+//routes the diagnosis to the function-naming wording instead. Only a
+//placeholder no formal mentions can be return-only (any formal or
 //expected-type source would have bound it).
 void MarkFirstUnbound(const GenericInstanceRegistry& generics,
     const SnFunction& tmplMember,
     const std::vector<const SnField*>& bindings,
+    const std::vector<const SnFieldExpr*>& skippedFormals,
     TypeArgInferenceOutcome& outcome)
 {
     for (size_t ordinal = 0; ordinal < bindings.size(); ++ordinal)
@@ -215,11 +251,20 @@ void MarkFirstUnbound(const GenericInstanceRegistry& generics,
         if (bindings[ordinal])
             continue;
         outcome.result = TypeArgInferenceResult::Unbound;
+        std::vector<size_t> mentioned;
+        for (auto* pSkipped : skippedFormals)
+            CollectMentionedOrdinals(generics, *pSkipped, mentioned);
+        if (std::count(mentioned.begin(), mentioned.end(), ordinal))
+        {
+            outcome.bMentionedInDeferredFormal = true;
+            break;   //the diagnostic names the first unbound parameter
+        }
         if (auto* pReturnType = tmplMember.ReturnType())
         {
-            std::vector<size_t> mentioned;
-            CollectMentionedOrdinals(generics, *pReturnType, mentioned);
-            for (size_t m : mentioned)
+            std::vector<size_t> returnMentioned;
+            CollectMentionedOrdinals(generics, *pReturnType,
+                returnMentioned);
+            for (size_t m : returnMentioned)
                 if (m == ordinal)
                 {
                     outcome.bReturnOnlyUnbound = true;
@@ -232,38 +277,62 @@ void MarkFirstUnbound(const GenericInstanceRegistry& generics,
 
 } //namespace
 
+//The template's type-parameter count: a free function names its own
+//parameters on the declaration (0.13.1a Task 4); a template-row member
+//inherits the owning class's (Task 2's shape). Zero = nothing to infer.
+//v0.13.14 (T6): lifted out of the anonymous namespace — the candidate
+//sweep's explicit-spelling arity check consumes it too.
+size_t TemplateTypeParamArity(const SnFunction& tmplMember)
+{
+    if (tmplMember.IsGenericDeclaration())
+        return tmplMember.TypeParamNames().size();
+    const SyntaxNode* pOwner = tmplMember.Parent();
+    return pOwner && pOwner->Kind() == NK_ClassDecl
+        ? static_cast<const SnClassDecl*>(pOwner)
+            ->TypeParamNames().size()
+        : 0;
+}
+
 TypeArgInferenceOutcome InferTypeArgsForCall(
     const GenericInstanceRegistry& generics, const SnFunction& tmplMember,
     const std::vector<SnExpression*>& actuals,
-    const SnField* pExpectedType)
+    const SnField* pExpectedType,
+    const std::vector<SnField*>* pExplicitTypeArgs)
 {
     TypeArgInferenceOutcome outcome;
-    //Every actual must be a resolved value with a type; anything else
-    //(a named argument's inner, an unresolved literal) leaves the call
-    //to the ordinary binding path.
-    std::vector<const SnExpression*> positional;
-    positional.reserve(actuals.size());
-    for (const SnExpression* pActual : actuals)
-    {
-        if (!pActual || !pActual->IsResolved() || !pActual->EvalDataType())
-            return outcome;   //Mismatched, no detail
-        positional.push_back(pActual);
-    }
+    //Deferred actuals keep positional slots (BuildPositionalActuals);
+    //everything else must be a resolved value with a type.
+    auto positionalActuals = BuildPositionalActuals(actuals);
+    if (!positionalActuals)
+        return outcome;           //Mismatched, no detail
+    const std::vector<const SnExpression*>& positional = *positionalActuals;
 
     const size_t arity = TemplateTypeParamArity(tmplMember);
     if (arity == 0)
         return outcome;       //Mismatched, no detail
     std::vector<const SnField*> bindings(arity, nullptr);
+    //v0.13.14 (T6): the explicitly spelled type arguments pre-fill the
+    //bindings BEFORE formal unification — UnifyFormalLeaf's exact-match
+    //check then validates the actuals against the seed (a disagreement
+    //is the existing named conflict), and a seeded ordinal can never
+    //come out unbound.
+    if (pExplicitTypeArgs)
+    {
+        for (size_t o = 0; o < arity && o < pExplicitTypeArgs->size(); ++o)
+            bindings[o] = (*pExplicitTypeArgs)[o];
+    }
 
     TypeArgConflict conflict;
+    std::vector<const SnFieldExpr*> skippedFormals;
     if (!BindFormalsFromActuals(generics, tmplMember, positional,
-            bindings, conflict))
+            bindings, conflict, skippedFormals))
     {
         outcome.conflict = conflict;
         return outcome;       //Mismatched; conflict detail when captured
     }
     UnifyReturnPosition(generics, tmplMember, pExpectedType, bindings);
-    MarkFirstUnbound(generics, tmplMember, bindings, outcome);
+    MarkFirstUnbound(generics, tmplMember, bindings, skippedFormals,
+        outcome);
     if (outcome.result == TypeArgInferenceResult::Unbound)
         return outcome;
     //Bound: hand the registry-facing fields to the caller (the unify
