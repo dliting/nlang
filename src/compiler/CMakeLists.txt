@@ -172,6 +172,7 @@ add_library(nlang_compiler
     builder/StatementResolverSuper.cpp
     builder/StatementResolverStoreGates.cpp
     builder/ClassFieldInitializerInjection.cpp
+    builder/MemberRefInitializerFold.cpp
     builder/StaticInitSynthesis.cpp
     builder/LambdaCaptureAnalysis.cpp
     builder/LambdaCaptureClassify.cpp

@@ -1,0 +1,16 @@
+//v0.13.13b D-3: the fold on the struct side, where the default
+//materializes at allocation time. Struct bodies carry no static members,
+//so the fold target is a class static const and the struct field keeps
+//the allocation-time materializer on the literal path.
+class Limit {
+    public static const int W = 10;
+}
+
+struct Box {
+    int v = Limit.W;
+}
+
+int main() {
+    Box b;
+    return b.v;
+}

@@ -1,0 +1,18 @@
+//v0.13.13b D-3: the fold across classes in one unit: the head resolves
+//through the owner's scope chain to the sibling type, and a public fold-
+//path static const answers its literal value.
+class Consts {
+    public static const int SIZE = 16;
+}
+
+class Widget {
+    public int x = Consts.SIZE;
+
+    public Widget() {
+    }
+}
+
+int main() {
+    Widget w = Widget();
+    return w.x;
+}

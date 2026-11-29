@@ -1,0 +1,5 @@
+//v0.13.13b D-3: the library side of the cross-unit fold — a fold-path
+//static const consumed by a consumer unit's instance field initializer.
+class K {
+    public static const int BASE = 10;
+}

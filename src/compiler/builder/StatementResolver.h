@@ -419,6 +419,14 @@ public:
 	//ClassFieldInitializerInjection.cpp.
 	void InjectClassFieldInitializers(SnClassDecl &sn);
 
+	//v0.13.13b D-3 pre-pass entries: rewrite foldable member refs
+	//(enum members, self-folding static consts) in one class's instance-
+	//field / one struct's field initializers into plain literals, before
+	//constructor injection clones them. Definition in
+	//MemberRefInitializerFold.cpp.
+	void FoldMemberRefInitializers(SnClassDecl &sn);
+	void FoldMemberRefInitializers(SnStructDecl &sn);
+
 	//v0.12.6 D12 pre-pass entry: diagnose a static-field initializer that
 	//directly references a later-declared static of the same class (bare
 	//or Class.member spelling) — the read would observe the not-yet-stored
@@ -564,6 +572,15 @@ public:
 	//resolves it like any static method. Runs after PreResolveClassBases
 	//— the need test walks the super chain.
 	static void PreSynthesizeStaticInitializers(Node& node,
+		StatementResolveAccessor& accessor);
+
+	//Pre-pass (v0.13.13b D-3): rewrite foldable member refs in class and
+	//struct field initializers into plain literals, before
+	//PreInjectClassFieldInitializers clones them — every downstream
+	//consumer (injection, declaration checks, backend defaults) then sees
+	//the grammar's literal shape. Runs after the enum-member values and
+	//static-const folds it reads are settled.
+	static void PreFoldMemberRefInitializers(Node& node,
 		StatementResolveAccessor& accessor);
 
 	void Resolve(SnNamespace &root);

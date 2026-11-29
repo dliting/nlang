@@ -195,6 +195,25 @@ inline void CheckConstantValueSurface(BuildEnvironment &env,
 		*pSourceType, subject);
 }
 
+//0.9.11 D9: clone a foldable initializer into a fresh literal node at the
+//initializer's own location (defined in ClassFieldInitializerInjection.cpp;
+//shared with the D-3 member-ref fold, which folds a static const's own
+//initializer into the use site).
+SnExpression *CloneConstantInitializer(SnExpression *pInit);
+
+//v0.13.13b D-3: fold a member-reference initializer (enum member or
+//self-folding static const) into its literal value, mirroring the
+//expression channel's scope chain, using list, module prefixes and access
+//admission. Resolution is silent except at the report site: bMayReport
+//emits the consumer channel's own access-denied text for a found-but-
+//denied member (no new diagnostic sentence, Ruling ③); the caller rewrites
+//the initializer only when a node comes back. owner is the enclosing class
+//or struct declaration: both the scope-chain start and the accessor whose
+//AllowAccess geometry the admission rules run against.
+SnExpression *FoldMemberRefInitializer(BuildEnvironment &env,
+	SyntaxNode &owner, SnExpression *pInit, bool bMayReport,
+	bool &rbAccessDenied);
+
 //v0.12.6 Task 7 (spec D3/D12): does this static const field fold at
 //compile time into its DefaultValueDesc? ONE predicate shared by every
 //consumer of "folded" — the resolver's $staticInit synthesis filter,
@@ -271,6 +290,23 @@ inline void CheckFieldInitializer(BuildEnvironment &env, FieldT &field)
 			field.Name().c_str());
 		return;
 	}
+	//v0.13.13b D-3: foldable member refs were already rewritten to plain
+	//literals by the PreFoldMemberRefInitializers pass (the fallback
+	//rewrite here keeps the two sites from diverging); the denied-ref
+	//case reaches this channel: an inaccessible member gets the
+	//access diagnostic, not the constant-expression rejection. A folded
+	//node still runs the surface below — the clone carries the target's
+	//own type, so domain/fit re-checks against the declared slot.
+	bool bDenied = false;
+	SnExpression *pFolded = FoldMemberRefInitializer(env, *field.Parent(),
+		pInit, true, bDenied);
+	if (pFolded)
+	{
+		field.ReplaceChildNode(pInit, pFolded);
+		pInit = pFolded;
+	}
+	else if (bDenied)
+		return;
 	CheckConstantValueSurface(env, field, pInit, *pDeclared, "field");
 }
 

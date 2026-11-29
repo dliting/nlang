@@ -1,0 +1,19 @@
+//v0.13.13b D-3: a static const whose own initializer is a member ref
+//(B = A) is outside the literal fold surface and becomes a runtime const,
+//so a field referencing it is not foldable either — Review Focus 5: the
+//fold never chains through a lazy target.
+class C {
+    public static const int A = 5;
+    public static const int B = A;
+}
+
+class W {
+    public int x = C.B;
+
+    public W() {
+    }
+}
+
+int main() {
+    return 0;
+}

@@ -1778,6 +1778,20 @@ struct_field_init_basic 31
 struct_field_init_deepcopy 0
 struct_field_init_array 7
 struct_field_init_nested 7
+# v0.13.13b D-3: foldable member refs in field initializers
+fold_init_class_bare 16
+fold_init_class_qualified 16
+fold_init_class_cross 16
+fold_init_struct_qualified 10
+fold_init_enum 3
+fold_init_cross_unit 10
+fold_init_module_qualified 10
+fold_init_lazy_reject compile_error must be a constant expression
+fold_init_static_nonconst_reject compile_error must be a constant expression
+fold_init_chain_lazy_reject compile_error must be a constant expression
+fold_init_member_compound_reject compile_error must be a constant expression
+fold_init_literal_arith_reject compile_error must be a constant expression
+fold_init_cross_private_reject compile_error Cannot resolve the field: S.
 cross_mod_struct_ctor 12
 cross_mod_class_ctor 42
 ctor_overload_class 0

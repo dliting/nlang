@@ -1,0 +1,18 @@
+//v0.13.13b D-3: a cross-class reference to a private static const is
+//access-denied before any fold is considered — the initializer gets the
+//access diagnostic, not the constant-expression rejection.
+class P {
+    private static const int S = 5;
+}
+
+class W {
+    public int x = P.S;
+
+    public W() {
+    }
+}
+
+int main() {
+    W w = W();
+    return w.x;
+}

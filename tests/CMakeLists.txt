@@ -1873,6 +1873,39 @@ target_compile_definitions(test_null_actual
 
 add_test(NAME null_actual_tests COMMAND test_null_actual)
 
+# Foldable-member-ref field-initializer unit tests (v0.13.13b D-3):
+# accept arms rewrite the ref to the target constant's literal on the
+# merged tree, reject arms keep the constant-expression diagnostic, the
+# cross-class private arm reports the access-family line, and the
+# interface guard arm stays on the runtime channel.
+add_executable(test_field_init_fold
+    test_compiler/test_field_init_fold.cpp
+)
+
+target_include_directories(test_field_init_fold
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_field_init_fold
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_field_init_fold
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+nlang_stdlib_test(test_field_init_fold)
+
+add_test(NAME field_init_fold_tests COMMAND test_field_init_fold)
+
 # ncc .nproj loader unit tests (Phase 10 Step 0).
 add_executable(test_projectfile
     test_ncc/test_projectfile.cpp

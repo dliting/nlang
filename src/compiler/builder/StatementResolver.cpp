@@ -161,6 +161,30 @@ void StatementResolver::PreInjectClassFieldInitializers(Node& node,
 		PreInjectClassFieldInitializers(child, accessor);
 }
 
+//Pre-pass for Resolve (v0.13.13b D-3): rewrite foldable member refs
+//(enum members, self-folding static consts) in class and struct field
+//initializers into plain literals, before PreInjectClassFieldInitializers
+//clones the initializers into constructor bodies. The fold engine itself
+//is idempotent: a rewritten initializer is a literal, and literals never
+//pass the member-ref shape test. Interface constants stay out — the
+//walker's arms only match class and struct decls, so the interface
+//runtime-const channel (StatementResolverInterface) keeps its shape.
+void StatementResolver::PreFoldMemberRefInitializers(Node& node,
+	StatementResolveAccessor& accessor)
+{
+	switch (node.Kind())
+	{
+	case NK_ClassDecl:
+		accessor.FoldMemberRefInitializers(static_cast<SnClassDecl&>(node));
+		break;
+	case NK_StructDecl:
+		accessor.FoldMemberRefInitializers(static_cast<SnStructDecl&>(node));
+		break;
+	}
+	for (auto& child : node.Children())
+		PreFoldMemberRefInitializers(child, accessor);
+}
+
 void StatementResolver::Resolve(SnNamespace &root)
 {
 	SyntaxNodeVisitor<StatementResolveAccessor>
@@ -169,6 +193,7 @@ void StatementResolver::Resolve(SnNamespace &root)
 	PreAssignEnumMemberValues(root, m_Accessor);
 	PreResolveClassBases(root, m_Accessor);
 	PreSynthesizeStaticInitializers(root, m_Accessor);
+	PreFoldMemberRefInitializers(root, m_Accessor);
 	PreInjectClassFieldInitializers(root, m_Accessor);
 	//0.13.13a Task 9: pin the program/library identity before the walk
 	//reaches any formal default (RegisterUnits ran earlier in the
