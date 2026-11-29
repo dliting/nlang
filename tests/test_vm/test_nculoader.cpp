@@ -1198,6 +1198,36 @@ void TestStaticFieldDescBoundsRejected() {
           "bounds diagnostic present (static field)");
 }
 
+//v0.13.14 (T8): the implements-edge tail is the one descriptor surface
+//whose rejection had no fixture — the v2.24 validation arm joined the
+//surface pass in T1, and this pins its verdict for the wire-forgery
+//family (D5): a forged edge row must die at the loader with the family
+//bounds diagnostic, never flow into the consumer's stub rebuild.
+void TestImplementsEdgeDescBoundsRejected() {
+    const auto dir = scenarioDir("impl_edge_bounds");
+    CompiledModule cm = MakeUnit("iedge");
+    AddFunc(cm, "iedge.main", 0);
+
+    //One class whose implements edge names an interface row past the
+    //table (the module has no interfaces at all). The edge is the
+    //record's true tail — the saver writes it unvalidated, so the
+    //bounds contract lives entirely on this side.
+    {
+        CompiledClass cc;
+        cc.name = "iedge.Host";
+        TypeDesc edge;
+        edge.kind = RTK_Interface;
+        edge.typeIdx = 2;   //no interfaces table exists at all
+        cc.implementsEdges.push_back(edge);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "iedge.main");
+    const FailResult fr = MustFail((dir / "iedge.ncu").string(), {});
+    CHECK(fr.failed, "implements-edge row past the interface table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (implements edge)");
+}
+
 } // namespace
 
 int main() {
@@ -1231,6 +1261,7 @@ int main() {
     TestGenericInstDescBoundsRejected();
     TestGenericInterfaceInstDescBoundsRejected();
     TestStaticFieldDescBoundsRejected();
+    TestImplementsEdgeDescBoundsRejected();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

@@ -210,6 +210,53 @@ bool writeSourceFile(const std::filesystem::path& file, const char* szBody)
     return stream.good();
 }
 
+//v0.13.14 (T8): the forged-wire fixture channel (D5) — serialize one
+//unit (a real compile product, possibly with struct-level surgery on
+//its record fields: both byte values of the template flag and every
+//in-bounds ordinal are legal wire bytes the genuine writer emits
+//unchanged) and load it back through the genuine loader, so every
+//consumer verdict below observes the real wire path, not the in-memory
+//struct. Returns false with the loader diagnostic when the load refuses.
+bool loadUnitThroughWire(const std::string& tag, const CompiledModule& unit,
+    CompiledModule& loadedOut, std::string& errorOut)
+{
+    const auto dir = nlang::test::ScratchDir("nlang_module_import_tests");
+    std::error_code fsError;
+    std::filesystem::create_directories(dir, fsError);
+    const std::filesystem::path file = dir / (tag + ".ncu");
+    {
+        std::ofstream out(file, std::ios::binary);
+        if (!out)
+        {
+            errorOut = "wire write failed";
+            return false;
+        }
+        WriteCompiledModule(out, unit, "");
+    }
+    try
+    {
+        loadedOut = ModuleLoader::Load(file.string());
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        errorOut = e.what();
+        return false;
+    }
+}
+
+//Index of the class row whose key leaf is szLeaf (LinkKeyOf keeps
+//package-qualified keys; prelude/erased rows key bare — the leaf matches
+//both); -1 when no such row.
+int findClassRowByLeaf(const std::vector<CompiledClass>& classes,
+    const char* szLeaf)
+{
+    for (size_t i = 0; i < classes.size(); ++i)
+        if (LeafNameOfKey(classes[i].name) == szLeaf)
+            return static_cast<int>(i);
+    return -1;
+}
+
 //Compile one standalone source into <outDir>/<name>.ncu (single-file
 //mode): stage 1 of the gate scaffold below, and the unit-file fixtures.
 //Returns the build's errors (empty on success).
@@ -3260,6 +3307,290 @@ private slots:
         QVERIFY2(pFieldId != nullptr,
             "the field's name leaf must wrap an identifier");
         QCOMPARE(pFieldId->Name(), std::string("T"));
+    }
+
+    //v0.13.14 (T8, D5 shape: templateFlag cleared on a template row):
+    //both flag bytes are legal wire bytes, so the loader must accept the
+    //forged image and the consumer must behave DEFINED on it — the stub
+    //rebuilds a plain class (no generic declaration), every T leaf in
+    //the member signatures degrades to the int32 pre-bound placeholder
+    //(the null typeParamNames arm of the stub synthesizer), and the
+    //loader stamps no member record generic (the stamping loop follows
+    //the flag, so no function value demands an instantiation row).
+    void forgedTemplateFlagClearedDegradesMembers()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_flag_clear";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Box<T> {\n"
+               "    public T item;\n"
+               "    public Box(T v) { item = v; }\n"
+               "    public T get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_flag_clear",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery on the real product: clear the template flag. The
+        //type-parameter names ride the tail unconditionally and stay.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int boxIdx = findClassRowByLeaf(forged.classes, "Box");
+        QVERIFY2(boxIdx >= 0, "the Box row must exist in the product");
+        QVERIFY2(forged.classes[boxIdx].isTemplate,
+            "the genuine product must carry the template flag set");
+        forged.classes[boxIdx].isTemplate = false;
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_flag_clear", forged,
+                    loaded, loadError),
+            "the loader must accept the cleared flag (a legal byte)");
+        const int loadedBox = findClassRowByLeaf(loaded.classes, "Box");
+        QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
+        QVERIFY(!loaded.classes[loadedBox].isTemplate);
+
+        //Stub rebuild over the loaded module (global tree, same reason
+        //as importedTemplateStubCarriesTypeParams).
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pBox =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+        QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
+        const auto& box = static_cast<const SnClassDecl&>(*pBox);
+        QVERIFY2(!box.IsGenericDeclaration(),
+            "the cleared flag must rebuild a plain class");
+
+        //Every T leaf degrades to the int32 pre-bound placeholder: the
+        //field type and the get() return are bare nodes of kind NK_Int32,
+        //not the parser-canonical name shape the intact row rebuilds.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : box.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the T field type must degrade to the int32 placeholder");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        QVERIFY2(pGet->ReturnType()->Kind() == NK_IdentifierExpr
+              && pGet->ReturnType()->Field() != nullptr
+              && pGet->ReturnType()->Field()->Kind() == NK_Int32,
+            "the T return must degrade to the int32 placeholder");
+
+        //No member record loses its genericity: the function table
+        //carries isGeneric per record (the v2.17 byte, stamped by the
+        //producer's FillGenericRecordMeta) — a channel independent of
+        //the class-row flag this surgery touched. The cleared row only
+        //changes the STUB shape; a function value from the row still
+        //demands an instantiation descriptor at the VM (a refusal, not
+        //corruption).
+        for (uint16_t idx : loaded.classes[loadedBox].methodIndices)
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "member records keep their own serialized generic flag");
+        for (uint16_t idx : loaded.classes[loadedBox].constructorIndices)
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "ctor records keep their own serialized generic flag");
+    }
+
+    //v0.13.14 (T8, D5 shape: templateFlag set on a non-template row):
+    //the forged row impersonates a template — the stub rebuilds a
+    //generic declaration over the phantom parameter (the consumer treats
+    //the row exactly as a template row), and the loader stamps every
+    //member record generic with the phantom names (so any function value
+    //from the row demands an instantiation row — a refusal, not
+    //corruption). The concrete member signatures rebuild unchanged.
+    void forgedTemplateFlagSetStampsPhantomTemplate()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_flag_set";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Plain {\n"
+               "    public int item;\n"
+               "    public int get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_flag_set",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery: raise the template flag and plant the phantom
+        //parameter name — the tail a real template row carries.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int plainIdx = findClassRowByLeaf(forged.classes, "Plain");
+        QVERIFY2(plainIdx >= 0, "the Plain row must exist in the product");
+        QVERIFY2(!forged.classes[plainIdx].isTemplate,
+            "the genuine product must carry the template flag clear");
+        forged.classes[plainIdx].isTemplate = true;
+        forged.classes[plainIdx].typeParamNames = {"T"};
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_flag_set", forged,
+                    loaded, loadError),
+            "the loader must accept the raised flag (a legal byte)");
+        const int loadedPlain = findClassRowByLeaf(loaded.classes, "Plain");
+        QVERIFY2(loadedPlain >= 0, "the forged row must survive the wire");
+
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pPlain =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Plain");
+        QVERIFY2(pPlain != nullptr, "Plain stub must reach the consumer root");
+        const auto& plain = static_cast<const SnClassDecl&>(*pPlain);
+        QVERIFY2(plain.IsGenericDeclaration(),
+            "the forged row must rebuild as a generic declaration");
+        QCOMPARE(plain.TypeParamNames().size(), size_t(1));
+        QCOMPARE(plain.TypeParamNames().front(), std::string("T"));
+
+        //The concrete signatures stay concrete: int leaves rebuild as
+        //the pre-bound int32, no phantom substitution.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : plain.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the int field type must stay the pre-bound int32");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        QVERIFY2(pGet->ReturnType()->Kind() == NK_IdentifierExpr
+              && pGet->ReturnType()->Field() != nullptr
+              && pGet->ReturnType()->Field()->Kind() == NK_Int32,
+            "the int return must stay the pre-bound int32");
+
+        //Every member record carries the generic stamp with the phantom
+        //names — the runtime consequence of the impersonation.
+        for (uint16_t idx : loaded.classes[loadedPlain].methodIndices)
+        {
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "the raised flag must stamp member records generic");
+            QCOMPARE(loaded.functions[idx].typeParamNames.size(), size_t(1));
+        }
+        for (uint16_t idx : loaded.classes[loadedPlain].constructorIndices)
+        {
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "the raised flag must stamp ctor records generic");
+            QCOMPARE(loaded.functions[idx].typeParamNames.size(), size_t(1));
+        }
+    }
+
+    //v0.13.14 (T8, D5 shape: bad type-parameter ordinal): an ordinal
+    //byte past the declared parameter count is a legal wire byte the
+    //loader cannot reject (ordinal validity is consumer context), so the
+    //stub synthesizer's bounds arm owns the verdict — the forged leaf
+    //degrades to the int32 pre-bound placeholder while every intact
+    //leaf of the same row keeps the parser-canonical name shape.
+    void forgedTypeParamOrdinalDegradesLeafToPlaceholder()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_ordinal";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Box<T> {\n"
+               "    public T item;\n"
+               "    public Box(T v) { item = v; }\n"
+               "    public T get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_ordinal",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery: push the item field's T leaf ordinal past the row's
+        //one declared parameter.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int boxIdx = findClassRowByLeaf(forged.classes, "Box");
+        QVERIFY2(boxIdx >= 0, "the Box row must exist in the product");
+        const CompiledClass& boxRow = forged.classes[boxIdx];
+        size_t itemSlot = boxRow.fieldNames.size();
+        for (size_t i = 0; i < boxRow.fieldNames.size(); ++i)
+            if (boxRow.fieldNames[i] == "item")
+                itemSlot = i;
+        QVERIFY2(itemSlot < boxRow.fieldNames.size(),
+            "the item field must exist in the product");
+        QVERIFY2(itemSlot < boxRow.fieldTypeDescs.size()
+              && boxRow.fieldTypeDescs[itemSlot].kind == RTK_TypeParam
+              && boxRow.fieldTypeDescs[itemSlot].typeParamOrdinal == 0,
+            "the genuine product must carry the T leaf at ordinal 0");
+        forged.classes[boxIdx].fieldTypeDescs[itemSlot].typeParamOrdinal = 7;
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_ordinal", forged,
+                    loaded, loadError),
+            "the loader must accept the forged ordinal (a legal byte)");
+        const int loadedBox = findClassRowByLeaf(loaded.classes, "Box");
+        QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
+
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pBox =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+        QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
+        const auto& box = static_cast<const SnClassDecl&>(*pBox);
+        QVERIFY2(box.IsGenericDeclaration(),
+            "the intact row must still rebuild as a generic declaration");
+
+        //Per-leaf degrade: the forged item leaf falls to the int32
+        //placeholder while the intact get() return keeps the
+        //parser-canonical T name shape.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : box.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the forged-ordinal leaf must degrade to the int32 placeholder");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        const auto* pRetName =
+            dynamic_cast<const SnNameExpr*>(pGet->ReturnType());
+        QVERIFY2(pRetName != nullptr,
+            "the intact T return must keep the parser-canonical name shape");
+        const auto* pRetId =
+            dynamic_cast<const SnIdentifierExpr*>(pRetName->Expr());
+        QVERIFY2(pRetId != nullptr,
+            "the name leaf must wrap an identifier");
+        QCOMPARE(pRetId->Name(), std::string("T"));
     }
 
     //The template-signature leaf contract, enforced by assertion at the
