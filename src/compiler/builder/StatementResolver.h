@@ -348,6 +348,11 @@ private:
 	//invoke sequence (one evaluation per base and item). True = the
 	//statement is consumed.
 	bool TryTensorCompound(SnCompoundAssignStmt &sn);
+	//v0.14.17: the tensor-compound route — a candidate skips the old
+	//slice rejection (the lowering runs once the value resolves); a
+	//non-candidate keeps the plain gate. True = the statement is
+	//consumed.
+	bool RouteTensorCompoundCandidate(SnCompoundAssignStmt &sn);
 	bool ResolveSliceAssignView(SnSubscriptAssignStmt &sn,
 		SnExpression *&pView);
 	bool LowerTensorSliceAssign(SnSubscriptAssignStmt &sn);

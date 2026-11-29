@@ -11,6 +11,44 @@ namespace nlang
 
 static bool IsTensorCompoundCandidate(SnCompoundAssignStmt &sn);
 
+//v0.14.17: the four arithmetic compound spellings (stdlib/tensor.n);
+//the scalar arm picks the Scalar family. Null = the op has no tensor
+//compound lowering (Mod/shift stay on the plain gates).
+static const char *TensorOpSpelling(SnBinaryExpr::Operator op,
+	bool arrayValue)
+{
+	static const struct
+	{
+		SnBinaryExpr::Operator op;
+		const char *arr;
+		const char *scal;
+	} kOps[] = {
+		{ SnBinaryExpr::OP_Add, "add", "addScalar" },
+		{ SnBinaryExpr::OP_Sub, "sub", "subScalar" },
+		{ SnBinaryExpr::OP_Mul, "mul", "mulScalar" },
+		{ SnBinaryExpr::OP_Div, "div", "divScalar" },
+	};
+	for (const auto &k : kOps)
+	{
+		if (k.op == op)
+			return arrayValue ? k.arr : k.scal;
+	}
+	return nullptr;
+}
+
+//v0.14.17: the tensor-compound route — a candidate skips the old
+//slice rejection (the lowering runs once the value resolves); a
+//non-candidate keeps the plain gate. True = the statement is
+//consumed (only possible for a lowering failure whose diagnostic
+//fired, e.g. the missing tensor import).
+bool StatementResolveAccessor::RouteTensorCompoundCandidate(
+	SnCompoundAssignStmt &sn)
+{
+	if (!IsTensorCompoundCandidate(sn))
+		return RejectCompoundSubscriptTarget(*sn.Left(), sn.Location());
+	return false;
+}
+
 void StatementResolveAccessor::Access(SnCompoundAssignStmt &sn)
 {
 	if (sn.IsResolved())
@@ -20,17 +58,9 @@ void StatementResolveAccessor::Access(SnCompoundAssignStmt &sn)
 	//Phase 9a: reject compound assignment to a const local.
 	RejectConstStoreTarget(*sn.Left(), sn.Location());
 	RejectMethodCallStoreTarget(*sn.Left(), sn.Location());
-	//v0.14.17: a tensor-compound candidate (slice-carrying subscript
-	//l-value over a numeric array, four arithmetic ops) skips the old
-	//slice rejection — the lowering below runs once the value resolves.
-	if (!IsTensorCompoundCandidate(sn)
-		&& RejectCompoundSubscriptTarget(*sn.Left(), sn.Location()))
+	if (RouteTensorCompoundCandidate(sn))
 		return;
 	sn.Right()->Accept(*m_pVisitor);
-	//v0.14.17: the tensor compound form — a slice-carrying l-value over
-	//a numeric tensor array — lowers to the read/op/assignInto invoke
-	//sequence before the plain compound gates (the view token is an
-	//array type, which the array-compound gate would reject by name).
 	if (TryTensorCompound(sn))
 		return;
 
@@ -253,26 +283,7 @@ bool StatementResolveAccessor::TryTensorCompound(SnCompoundAssignStmt &sn)
 		return false;
 	auto *pValRow = sn.Right()
 		? ArrayElementRowOf(sn.Right()->EvalDataType()) : nullptr;
-	static const struct
-	{
-		SnBinaryExpr::Operator op;
-		const char *arr;
-		const char *scal;
-	} kOps[] = {
-		{ SnBinaryExpr::OP_Add, "add", "addScalar" },
-		{ SnBinaryExpr::OP_Sub, "sub", "subScalar" },
-		{ SnBinaryExpr::OP_Mul, "mul", "mulScalar" },
-		{ SnBinaryExpr::OP_Div, "div", "divScalar" },
-	};
-	const char *opFn = nullptr;
-	for (const auto &k : kOps)
-	{
-		if (k.op == sn.Op())
-		{
-			opFn = pValRow ? k.arr : k.scal;
-			break;
-		}
-	}
+	const char *opFn = TensorOpSpelling(sn.Op(), pValRow != nullptr);
 	if (!opFn)
 		return false;
 	//The op arm always produces an ARRAY (addScalar over the view is

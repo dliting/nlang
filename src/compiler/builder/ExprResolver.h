@@ -450,6 +450,11 @@ public:
 	//Resolve subscript expression.
 	void Access(SnSubscriptExpr &);
 
+	//v0.14.17: the fancy-item gate — an array-valued subscript item
+	//over an array base is named-rejected (the scalar-axis fold would
+	//garbage-read through the handle). True = the diagnostic fired.
+	bool RejectArrayValueSubscriptItems(SnSubscriptExpr &, SnField *);
+
 	//v0.12.7 Task 11: resolve a slice item h[:s[:st]] inside a subscript
 	//list. Every present part must resolve to an integer; the item
 	//itself carries Int32 (a marker for the parent's view typing).
