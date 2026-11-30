@@ -6,8 +6,8 @@
 // own requests and a request short-circuited on the global chain closes nothing), a
 // mount row carries the same handle and guard, App forwarding returns the row like
 // Router does, and the chained spelling `api.get(p, h).use(m)` compiles in statement
-// position. The row-scoped chain is not expanded yet — running it is the next task;
-// this corpus pins the handle, the storage and the two guard criteria of D-32.
+// position. This corpus is about the handle, the storage and the two guard criteria
+// of D-32; running the row-scoped chain is pinned by stdlib_web_route_use.n.
 import io;
 import url;
 import http;
@@ -107,8 +107,8 @@ int main() {
 }
 
 // Leg A: registration returns the row, and use on a row of a table nobody served
-// appends without throwing. The list does not run yet (Task 2 makes it), so the
-// handle and the acceptance are the whole contract here.
+// appends without throwing. What an appended function later does when the row is
+// hit is stdlib_web_route_use.n's story; the handle and the acceptance are here.
 int legRowHandle() {
     Trace.clear();
     int bad = 0;
