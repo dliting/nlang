@@ -1,0 +1,19 @@
+//0.13.15: a closed generic instantiation as a class base (class Sub : Box<int>).
+//The spelling binds through the shared generic-use path from Task 1 on, so
+//this row is the final runtime pin "0 5" (super(5) lands in the base's
+//substituted field).
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(5);
+    }
+}
+int main() {
+    Sub s = Sub();
+    io.print(s.value);
+    return 0;
+}

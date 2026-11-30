@@ -536,7 +536,7 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 %type <v_NodeFlags>    			NodeFlag
 %type <v_NodeFlags>				NodeFlagsNonEmpty
 %type <v_pNameExpr>				NameExpr
-%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName
+%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName BaseName
 %type <v_pFieldExpr>				AsGenericTarget
 %type <v_pFieldExpr>				QualifiedGenericReceiver
 %type <v_pFieldExpr>				TypeRef FuncTypeArg
@@ -2348,8 +2348,54 @@ TypeParamRests:	{
 				} ;
 
 
-ClassInheritOpt:	':' TypeName { $$ = $2; } |
+/*
+Optional ": Base" clause. Since 0.13.15 the base may also be a generic
+instantiation spelling (`Sub : Box<int>`, `Wrap<T> : Box<T>`). The four
+generic arms live on the ':' arm's body nonterminal (BaseName below),
+NOT on TypeName and NOT as ClassInheritOpt alternatives: TypeName is
+shared with the as-expression position (arming it would widen the '<'
+shift-default to every as-target spelling at once), and ClassInheritOpt
+alternatives never close over the ':' state — after ':' only the
+':'-arm body is live, so alternatives hanging beside the ':' arm are
+reachable solely through the TypeParamsOpt state, arming a bogus
+colon-less base spelling instead of the intended one. The base position
+is unambiguous (after ':' a '<' following a type head can only open
+type arguments), so the dual angle spellings follow the Type rule's
+own discipline: OT_TypeLt for scan-flagged names, plain '<' (with the
+mid-rule
+depth increment) for user-declared generics. Both create the same
+SnGenericTypeExpr the type path builds, so the base resolves through
+the one generic-use path and the class binds the INSTANTIATED base
+(the 0.13.15 spec's D-C mapping).
+*/
+ClassInheritOpt:	':' BaseName { $$ = $2; } |
 					{ $$ = nullptr; } ;
+
+/*
+The ':'-arm body: a type name plus the generic instantiation spellings
+of the base position. Same arm shape as ImplementsName — see the
+ClassInheritOpt comment above for why the arms live position-local
+here.
+*/
+BaseName:	TypeName { $$ = $1; } |
+			IdentifierExpr OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+					$3, @1);
+			} |
+			IdentifierExpr '<' {
+					parser.Scanner().IncGenericDepth();
+				} TypeList '>' {
+					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+						$4, @1);
+				} |
+			QualifiedType OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr($1, $3, @1);
+			} |
+			QualifiedType '<' {
+					parser.Scanner().IncGenericDepth();
+				} TypeList '>' {
+					$$ = new SnGenericTypeExpr($1, $4, @1);
+				} ;
 
 //A type spelled at a position that has a unique leading token (':' after a
 //class name, `as`, `implements`): the dotted chain may be reduced freely,
@@ -3032,6 +3078,22 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //multiset diff against both parent revisions: +2 '<' and +1 TypeName
 //(master's qualified-generic families) and +1 ';' (the interaction)
 //over the dev line; rr unchanged at 12.
+//Re-measured 2026-11-30 (v0.13.15 Task 1, bison 3.8.2): the generic
+//base spellings — four arms on the ':' arm's body nonterminal BaseName
+//(mirroring the ImplementsName family: `: Name<Args>` /
+//`: lib.Name<Args>`, both angle spellings, plain-'<' with the mid-rule
+//depth increment) — add ZERO conflicts: the totals hold at 74 sr + 12
+//rr. After ':' a '<' following a type head has no competing production
+//(no comparison or lambda continuation is reachable in the base
+//position), so bison's shift default never faces a rival reading.
+//Placement lesson from the first attempt: the arms must hang on the
+//':' arm's BODY, not beside it as ClassInheritOpt alternatives —
+//after ':' the state's closure contains only the ':'-arm item, so
+//sibling alternatives are reachable solely through the
+//TypeParamsOpt-preceding state and arm a bogus colon-less base
+//spelling (the parser reported a syntax error on the '<' while the
+//tables looked armed; the .output's per-state goto exposed it).
+//TypeName remains un-armed, so the as-position families are untouched.
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
