@@ -321,14 +321,39 @@ class RequestContext {
 }
 
 // One row of the route table (D-7). Its fields are public because Router reads a row
-// back out of a List, and nlang keeps a class's members to itself; what a user touches
-// is Router's methods, never these fields.
+// back out of a List, and nlang keeps a class's members to itself; the row-scoped
+// chain makes two more of them cross that boundary (D-33), Route.use reading the
+// table the row lives in and dispatch reading the row's own list. What a user
+// touches is the row the registration hands back, and on it only the use method.
 class Route {
     public List<string> methods;                 // the verbs this row answers
     public List<string> segments;                // the pattern, split into segments
     public func<void, RequestContext> handler;   // the handler, or a subtree's serve
     public bool isMount;                         // the prefix hands over its subtree
     public string sourceText;                    // the pattern as registered, for messages
+    public List<Middleware> middlewares;         // this row's own chain segments (D-33)
+    public Router table;                         // the table that registered this row
+
+    // Middlewares for this row alone (D-33), one name in the two shapes App.use
+    // already speaks: a function is wrapped, a Middleware joins as it is. Growing a
+    // row follows the same late-registration rule as growing the table (D-25), and
+    // it is the row's own table that decides — a mounted subtree closes on the
+    // requests it answered, not on the app's.
+    public void use(func<void, RequestContext> fn) {
+        this.refuseLateUse();
+        middlewares.add(FuncMiddleware(fn));
+    }
+
+    public void use(Middleware m) {
+        this.refuseLateUse();
+        middlewares.add(m);
+    }
+
+    private void refuseLateUse() {
+        if (table.served) {
+            throw Exception("web.Route.use: middlewares must be registered before the first request.");
+        }
+    }
 }
 
 // The route table (spec §6.5, decisions D-7 to D-10). A pattern is '/'-separated
@@ -343,7 +368,9 @@ class Route {
 class Router {
     private List<Route> m_routes;
     private Dict<string, int> m_exact;           // "GET /api/list" -> the row (D-7)
-    private bool m_served = false;               // D-25: a request has read this table, registration closes
+    // D-25: a request has read this table, registration closes. Public because
+    // Route.use reads it across a class boundary.
+    public bool served = false;
 
     public Router() {
         m_routes = {};
@@ -352,37 +379,37 @@ class Router {
 
     // The one registration entry point: the verb shorthands, any and mount are naming
     // sugar over it, so the rules below live in exactly one place.
-    public void on(string method, string pattern, func<void, RequestContext> h) {
+    public Route on(string method, string pattern, func<void, RequestContext> h) {
         List<string> methods = {};
         methods.add(method.toUpper());
-        this.register(methods, pattern, h, false);
+        return this.register(methods, pattern, h, false);
     }
 
-    public void get(string pattern, func<void, RequestContext> h) { this.on("GET", pattern, h); }
-    public void post(string pattern, func<void, RequestContext> h) { this.on("POST", pattern, h); }
-    public void put(string pattern, func<void, RequestContext> h) { this.on("PUT", pattern, h); }
-    public void patch(string pattern, func<void, RequestContext> h) { this.on("PATCH", pattern, h); }
-    public void head(string pattern, func<void, RequestContext> h) { this.on("HEAD", pattern, h); }
+    public Route get(string pattern, func<void, RequestContext> h) { return this.on("GET", pattern, h); }
+    public Route post(string pattern, func<void, RequestContext> h) { return this.on("POST", pattern, h); }
+    public Route put(string pattern, func<void, RequestContext> h) { return this.on("PUT", pattern, h); }
+    public Route patch(string pattern, func<void, RequestContext> h) { return this.on("PATCH", pattern, h); }
+    public Route head(string pattern, func<void, RequestContext> h) { return this.on("HEAD", pattern, h); }
 
     // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
-    public void del(string pattern, func<void, RequestContext> h) { this.on("DELETE", pattern, h); }
+    public Route del(string pattern, func<void, RequestContext> h) { return this.on("DELETE", pattern, h); }
 
     // One row answering every verb, for the entry that takes whatever arrives.
-    public void any(string pattern, func<void, RequestContext> h) {
-        this.register(this.everyMethod(), pattern, h, false);
+    public Route any(string pattern, func<void, RequestContext> h) {
+        return this.register(this.everyMethod(), pattern, h, false);
     }
 
     // A prefix and everything under it (D-10).
-    public void mount(string prefix, func<void, RequestContext> h) {
-        this.register(this.everyMethod(), prefix, h, true);
+    public Route mount(string prefix, func<void, RequestContext> h) {
+        return this.register(this.everyMethod(), prefix, h, true);
     }
 
     // The Router form is sugar over serve, and that is what makes the two mount shapes
     // one rule: handing the table the subtree's serve is handing it a function, so the
     // subtree answers its own misses and there is no second kind of hand-off.
-    public void mount(string prefix, Router subtree) {
+    public Route mount(string prefix, Router subtree) {
         func<void, RequestContext> serveSubtree = subtree.serve;
-        this.mount(prefix, serveSubtree);
+        return this.mount(prefix, serveSubtree);
     }
 
     // Runs the row that answers this request and reports whether there was one. A miss
@@ -398,7 +425,7 @@ class Router {
         // subtree and by App.routeTail for the app's own table, and both callers only got here
         // through dispatch. The write is idempotent, so concurrent requests only ever store
         // the same value.
-        m_served = true;
+        served = true;
         List<string> parts = this.splitPath(ctx.path);
         string method = ctx.method.toUpper();
         if (this.runMatch(ctx, parts, method)) { return true; }
@@ -580,13 +607,13 @@ class Router {
     // the same verbs on the same path twice, then a row this one would never reach. All
     // three run before the row joins the table, so a refused registration leaves the
     // table exactly as it was — and so does the read-only rule (D-25).
-    private void register(List<string> methods, string pattern,
-                          func<void, RequestContext> h, bool isMount) {
+    private Route register(List<string> methods, string pattern,
+                           func<void, RequestContext> h, bool isMount) {
         // D-25: the table a request has already answered from stops growing. Checked before
         // the pattern is even parsed, so the refusal does not depend on the row being
         // well-formed and leaves the table exactly as it was — the same guarantee the three
         // registration-time conflicts above already give.
-        if (m_served) {
+        if (served) {
             throw Exception("web.Router: routes must be registered before the first request.");
         }
         List<string> segments = this.parsePattern(pattern, isMount);
@@ -596,6 +623,8 @@ class Router {
         entry.handler = h;
         entry.isMount = isMount;
         entry.sourceText = pattern;
+        entry.middlewares = {};
+        entry.table = this;
 
         // The exact table has one row per verb of a fully literal pattern, which is
         // both what D-7 matches on and what says a literal path was registered twice.
@@ -620,7 +649,7 @@ class Router {
             j = j + 1;
         }
         m_routes.add(entry);
-        if (isMount) { return; }
+        if (isMount) { return entry; }
         // Only a literal path joins the exact table: it is what makes a literal path
         // beat every earlier parameter row, and a mount is a subtree, not a path.
         if (this.isLiteral(segments)) {
@@ -630,6 +659,7 @@ class Router {
                 k = k + 1;
             }
         }
+        return entry;
     }
 
     private bool sharesVerb(Route earlier, List<string> methods) {
@@ -1224,23 +1254,23 @@ class App {
     // Router's name even when the call arrives through App: one rule keeps one name
     // whichever hand of the API it comes in through, and that name says which table
     // the registration has to move out of.
-    public void on(string method, string pattern, func<void, RequestContext> h) {
-        m_router.on(method, pattern, h);
+    public Route on(string method, string pattern, func<void, RequestContext> h) {
+        return m_router.on(method, pattern, h);
     }
 
-    public void get(string pattern, func<void, RequestContext> h) { m_router.get(pattern, h); }
-    public void post(string pattern, func<void, RequestContext> h) { m_router.post(pattern, h); }
-    public void put(string pattern, func<void, RequestContext> h) { m_router.put(pattern, h); }
-    public void patch(string pattern, func<void, RequestContext> h) { m_router.patch(pattern, h); }
-    public void head(string pattern, func<void, RequestContext> h) { m_router.head(pattern, h); }
+    public Route get(string pattern, func<void, RequestContext> h) { return m_router.get(pattern, h); }
+    public Route post(string pattern, func<void, RequestContext> h) { return m_router.post(pattern, h); }
+    public Route put(string pattern, func<void, RequestContext> h) { return m_router.put(pattern, h); }
+    public Route patch(string pattern, func<void, RequestContext> h) { return m_router.patch(pattern, h); }
+    public Route head(string pattern, func<void, RequestContext> h) { return m_router.head(pattern, h); }
 
     // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
-    public void del(string pattern, func<void, RequestContext> h) { m_router.del(pattern, h); }
+    public Route del(string pattern, func<void, RequestContext> h) { return m_router.del(pattern, h); }
 
-    public void any(string pattern, func<void, RequestContext> h) { m_router.any(pattern, h); }
+    public Route any(string pattern, func<void, RequestContext> h) { return m_router.any(pattern, h); }
 
-    public void mount(string prefix, func<void, RequestContext> h) { m_router.mount(prefix, h); }
-    public void mount(string prefix, Router subtree) { m_router.mount(prefix, subtree); }
+    public Route mount(string prefix, func<void, RequestContext> h) { return m_router.mount(prefix, h); }
+    public Route mount(string prefix, Router subtree) { return m_router.mount(prefix, subtree); }
 
     // The app's own answer for a path no row serves. A path the table knows under
     // another verb is a method mistake and not an unknown path, so the table's 405

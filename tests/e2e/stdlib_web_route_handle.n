@@ -1,0 +1,216 @@
+// stdlib_web_route_handle — the registration face of the web package hands back the
+// row it registered and the row stores its own middleware list: every Router and App
+// verb returns the Route it created (D-33), Route.use appends while the row's table
+// is still open and refuses it by name once that table has answered a request, the
+// guard reads the table the row was registered into (a mounted subtree closes by its
+// own requests and a request short-circuited on the global chain closes nothing), a
+// mount row carries the same handle and guard, App forwarding returns the row like
+// Router does, and the chained spelling `api.get(p, h).use(m)` compiles in statement
+// position. The row-scoped chain is not expanded yet — running it is the next task;
+// this corpus pins the handle, the storage and the two guard criteria of D-32.
+import io;
+import url;
+import http;
+import web;
+
+// What middlewares would observe. Registration legs run nothing, but the marks give
+// the appended functions a real body, and every leg clears them first so no leg reads
+// another leg's residue (the shape stdlib_web_middleware_styles established).
+class Trace {
+    public static string log;
+
+    public static void clear() {
+        Trace.log = "";
+    }
+}
+
+void traceMw(RequestContext ctx) {
+    Trace.log = Trace.log + "T";
+    ctx.next();
+    Trace.log = Trace.log + "t";
+}
+
+// Handlers. The bodies differ where a leg has to tell two entries apart.
+void hX(RequestContext ctx) {
+    ctx.text(200, "x");
+}
+
+void hLate(RequestContext ctx) {
+    ctx.text(200, "late");
+}
+
+void hPing(RequestContext ctx) {
+    ctx.text(200, "ping");
+}
+
+void hChained(RequestContext ctx) {
+    ctx.text(200, "chained");
+}
+
+// A middleware that answers on the way down and never advances: with one running,
+// the route table is never read and no table closes (D-25's App-side criterion).
+void guardNoNext(RequestContext ctx) {
+    ctx.text(401, "short");
+}
+
+// The offline request shape: an HttpRequest built by hand with a parsed Url, exactly
+// what stdlib_web_routes_matrix's ask() assembles before handing it to the free
+// client. Here it goes to app.handle instead, which is the very function the server
+// would call, so a leg can walk and close tables without opening a port.
+int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1" + path);
+    req.method = method;
+    http.HttpResponse res = app.handle(req);
+    if (res.statusCode != status || res.bodyText() != body) {
+        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+            + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
+        return 1;
+    }
+    return 0;
+}
+
+// A late use or registration the framework must refuse, naming the call the user
+// actually made. The message prefix is a parameter because this corpus asserts the
+// refusal against three different sentences (web.Route.use: and web.Router: sit in
+// different tables' guards); the whole sentence stays free to be tuned later.
+int refusedMsg(string what, bool threw, string message, string prefix, string phrase) {
+    if (!threw) {
+        io.print(what + " must be refused");
+        return 1;
+    }
+    if (!message.startsWith(prefix) || !message.contains(phrase)) {
+        io.print(what + " refusal says " + message + ", want prefix " + prefix
+            + " containing " + phrase);
+        return 1;
+    }
+    return 0;
+}
+
+// A registration or use the framework must accept.
+int accepted(string what, bool threw, string message) {
+    if (threw) {
+        io.print(what + " must be accepted, got " + message);
+        return 1;
+    }
+    return 0;
+}
+
+int main() {
+    int bad = 0;
+    if (legRowHandle() != 0) { bad = bad + 1; }
+    if (legClosedTableRefusesUse() != 0) { bad = bad + 1; }
+    if (legShortCircuitKeepsTablesOpen() != 0) { bad = bad + 1; }
+    if (legMountHandleAndChainedForm() != 0) { bad = bad + 1; }
+    if (bad == 0) { io.print("ok"); }
+    return bad;
+}
+
+// Leg A: registration returns the row, and use on a row of a table nobody served
+// appends without throwing. The list does not run yet (Task 2 makes it), so the
+// handle and the acceptance are the whole contract here.
+int legRowHandle() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = web.Router();
+    web.Route row = api.get("/x", hX);
+    bool threwUse = false;
+    string whyUse = "";
+    try {
+        row.use(traceMw);
+    } catch (Exception ex) { threwUse = true; whyUse = ex.message; }
+    bad = bad + accepted("use on a row of a table nobody served", threwUse, whyUse);
+    return bad;
+}
+
+// Leg B: the row's guard eats its own table's flag (D-25 per table). A request the
+// app answers from its own rows never reaches api, so api stays open and use is
+// accepted; once a request walks through the mount row and api answers, the same
+// use is refused, naming the call as web.Route.use.
+int legClosedTableRefusesUse() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = web.Router();
+    web.Route row = api.get("/x", hX);
+    app.mount("/api", api);
+    app.get("/ping", hPing);
+    bad = bad + wantOffline(app, "GET", "/ping", 200, "ping",
+        "leg B the app's own row must answer first");
+    bool threwOpen = false;
+    string whyOpen = "";
+    try {
+        row.use(traceMw);
+    } catch (Exception ex) { threwOpen = true; whyOpen = ex.message; }
+    bad = bad + accepted("use after a request that never reached the subtree", threwOpen, whyOpen);
+    bad = bad + wantOffline(app, "GET", "/api/x", 200, "x",
+        "leg B the mounted row must answer through the mount");
+    bool threwClosed = false;
+    string whyClosed = "";
+    try {
+        row.use(traceMw);
+    } catch (Exception ex) { threwClosed = true; whyClosed = ex.message; }
+    bad = bad + refusedMsg("use after the subtree answered one request", threwClosed, whyClosed,
+        "web.Route.use: ", "middlewares must be registered before the first request");
+    return bad;
+}
+
+// Leg C: the other guard criterion (D-32). A global middleware that answers without
+// next() stops the chain before routeTail, so neither the app's table nor the
+// mounted subtree was ever read — a later row and a later use both still pass.
+int legShortCircuitKeepsTablesOpen() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = web.Router();
+    app.use(guardNoNext);
+    web.Route row = api.get("/x", hX);
+    app.mount("/api", api);
+    bad = bad + wantOffline(app, "GET", "/api/x", 401, "short",
+        "leg C the short-circuiting middleware must answer before the route table");
+    bool threwLate = false;
+    string whyLate = "";
+    try {
+        api.get("/late", hLate);
+    } catch (Exception ex) { threwLate = true; whyLate = ex.message; }
+    bad = bad + accepted("a row registered after a short-circuited request", threwLate, whyLate);
+    bool threwUse = false;
+    string whyUse = "";
+    try {
+        row.use(traceMw);
+    } catch (Exception ex) { threwUse = true; whyUse = ex.message; }
+    bad = bad + accepted("use after a short-circuited request", threwUse, whyUse);
+    return bad;
+}
+
+// Leg D: the mount row returns its handle and carries the same use face (D-33's
+// mount-point middleware), the App forwarding returns the row like Router does, and
+// the chained spelling from the manual's example — use straight on the result of a
+// registration call, as a statement — compiles at all. Nothing dispatches in this
+// leg before those registrations, so every one of them is on an open table.
+int legMountHandleAndChainedForm() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = web.Router();
+    web.Router sub = web.Router();
+    web.Route mountRow = api.mount("/sub", sub);
+    bool threwMountUse = false;
+    string whyMountUse = "";
+    try {
+        mountRow.use(traceMw);
+    } catch (Exception ex) { threwMountUse = true; whyMountUse = ex.message; }
+    bad = bad + accepted("use on the row of a mount nobody served", threwMountUse, whyMountUse);
+    web.Route pingRow = app.get("/ping", hPing);
+    bool threwPingUse = false;
+    string whyPingUse = "";
+    try {
+        pingRow.use(traceMw);
+    } catch (Exception ex) { threwPingUse = true; whyPingUse = ex.message; }
+    bad = bad + accepted("use on a row handed back through the App forward", threwPingUse, whyPingUse);
+    api.get("/chained", hChained).use(traceMw);
+    bad = bad + wantOffline(app, "GET", "/ping", 200, "ping",
+        "leg D the ping row must still answer after these registrations");
+    return bad;
+}
