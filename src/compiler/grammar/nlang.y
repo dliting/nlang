@@ -6,17 +6,18 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-11-28 re-measure, bison
-3.8.2: 59 shift/reduce + 12 reduce/reduce; the 2026-11-17 state was
-35 s/r + 12 r/r). Re-measured unchanged 2026-11-29 (T6's generic-receiver
-statement arm adds zero: the arm's ';' shift lives in a state whose core
-the expression-context states never share, so the return-position ';'
-lookahead cannot reach it — the InvokeStmt block documents the state).
-The lambda cover grammar's 21 s/r are the lambda-body
+/*The grammar carries accepted conflicts (2026-11-30 merged-grammar
+re-measure, bison 3.8.2: 74 shift/reduce + 12 reduce/reduce; the dev
+line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
+2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
+62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
+2026-11-20 entry recorded 50/12 for the lambda cover arm without running
+bison, see the ledger's 2026-11-27 entries).
+The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
-`.` or `[` — one that must extend the body (greedy-body binding, like
-assignment in C) — and bison's shift default resolves all of them to
+`.`, `[` or `(` — one that must extend the body (greedy-body binding,
+like assignment in C) — and bison's shift default resolves all of them to
 exactly that; the body terminators (`,` `)` `;` `]`) are not Expression
 continuations and never conflict, and the resolution is pinned by
 TestGreedyBody in test_compiler/test_lambda_parse.cpp. The group's
@@ -24,6 +25,38 @@ identifier state stays conflict-free on purpose: the typed-param arm
 rides ParenHeadType (the group twin of HeadType), whose lookahead set
 never overlaps the expression continuations on '.'/'&'/'<' — see the
 ParenHeadType block.
+The D-1 module-variable group (2026-11-29: +8 s/r, r/r back to the
+baseline) is the arm showdowns between the module-variable and the
+statement-declaration readings of one file-level head: after the shared
+`HeadType TT_Identifier` prefix (also reached with `= Expression`), the
+`;`-class lookaheads can shift the TopModuleVar terminator or reduce
+the old top-level `LocalDeclList`; bison's shift default takes the
+module variable — file-level `int x;`/`int x = e;` are module-variable
+declarations, not script-paragraph statements (D-1's semantic ruling).
+The `static`/`const` spellings add six showdowns of the same shape:
+those two keywords also lead the top-level statement arm, so the module
+reading of each prefix — bare `static`, `static const`, bare `const` —
+rides a dedicated keyword arm (see the TopModuleVar block) shifting
+from the same states, and its `;`/`=` terminators beat the pending
+LocalDeclList reductions. Function bodies reach the same items from
+their own core, where no TopModuleVar item is present, and are
+unchanged. The head slot
+deliberately says `HeadType`, not `Type`: a `Type` slot adds the
+first-listed `NameExpr` twin reduction of the same token prefix to
+those cores, and the r/r tiebreak (lower rule number wins) starves the
+`HeadType` reduction every file-level function header needs — the
+parser then reported a syntax error at the first `(` of each
+modifier-guided non-void file-level function (the stdlib thread.n
+regression: `native bool isFailed(`; the KT_Void spellings survived on
+their dedicated arms, which is why only some of the file's native
+declarations broke).
+The 16-conflict shift/reduce state is `IdentifierExpr '<' .` between
+reducing the empty-args marker (`x<>`) and shifting a type name into
+the TypeList: shift — the non-empty argument list — is the resolution
+for all 16 type-starting lookaheads, and `>` leaves only the `$@2`
+reduce. The group's readings are pinned by test_compiler/
+test_module_var.cpp (every TopModuleVar spelling including named-type
+and `func<>` heads) and the module_var_* e2e family.
 Deterministic parsers cannot use %expect alongside any r/r
 conflict, so there is no %expect here. The counts are pinned by the
 accepted-conflict ledger below and re-measured by the direct bison
@@ -67,6 +100,11 @@ struct ImportSpec;
 #include <nlang/runtime/RnData.h>
 #include <nlang/runtime/Config.h>
 #include <nlang/runtime/StackDump.h>
+//NodeFlagInfo lives in Utils.h, whose %code provides include lands after
+//this prologue in the generated file; the modifier-rejection helper below
+//needs the name here, so the prologue includes it directly (#pragma once
+//makes the later %code provides include a no-op).
+#include "Utils.h"
 using namespace nlang;
 
 //Rank cap at the single production point: compare the full comma
@@ -105,6 +143,27 @@ static SnStatement* WrapLoopBody(SnStatement *pBody,
 	if (pBody)
 		stmts.Add(pBody);
 	return new SnParagraph(std::move(stmts), loc);
+}
+
+//v0.13.13b D-1 (module variables): the hidden per-module holder class is not
+//in an inheritance hierarchy (no dispatch target for `virtual`) and field
+//slots carry no native body channel (no `native`), so those two spellings
+//have no meaning here. The grammar arms reuse NodeFlagsNonEmpty to keep the
+//duplicate-modifier diagnostic and the const/static spellings free of a
+//second modifier matrix, so the action rejects the two meaningless flags.
+//The loc parameter is non-const by necessity: ScriptParser::Log takes the
+//location by non-const reference (the MakeArrayTypeND precedent above).
+static void RejectModuleVarModifiers(ScriptParser &parser, NodeBits flags,
+	ISourceLocation &loc)
+{
+	if ((flags & NF_Virtual) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Virtual));
+	if ((flags & NF_Native) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Native));
 }
 
 //0.13.10 lambda cover grammar (spec D9): the unified `( InnerList )`
@@ -490,6 +549,7 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 %type <v_pImportList>			ImportList
 %type <v_pImportSpec>			ImportPath ImportTail
 %type <v_pField>				NamespaceMember
+%type <v_pField>				TopModuleVar
 %type <v_pSyntaxNode>			TopItem
 %type <v_pSyntaxNodeVec>		TopMemberList
 %type <v_pFormalParam>			FormalParam
@@ -697,16 +757,43 @@ CompileUnit:	ImportList UsingList TopMemberList {
 						//v0.9.1 script mode: split top-level items into unit members (functions
 						//and type declarations) and script statements. The statement paragraph is
 						//later wrapped into a synthesized int main() by ModuleBuilder (D2).
+						//v0.13.13b D-1: module variables form the third lane — neither
+						//flat unit members (that would seat them in the bare-name
+						//function/type tables) nor script statements (a pure-variable
+						//file must lose its script entry through the empty-paragraph
+						//skip in SynthesizeScriptEntries). They move into one hidden
+						//holder class per unit: a $-prefixed name (outside the user
+						//identifier charset, so zero collision surface) from a build-wide
+						//counter (the module index is not assigned yet while parsing
+						//runs; several parser instances share the sequence — see
+						//ScriptParser::NextModuleHolderIndex). The class name is the
+						//consumption-side identity (NCU carries no extra flag byte).
 						TranslationUnit *pTransUnit = parser.TransUnit();
 						PtrList<SnField>* pMembers = new PtrList<SnField>();
 						PtrList<SnStatement>* pStmts = new PtrList<SnStatement>();
+						PtrList<SnField>* pVars = new PtrList<SnField>();
 						for (nlang::SyntaxNode* pItem : *$3)
 						{
 							if (nlang::IsUnitMemberKind(pItem->Kind()))
 								pMembers->push_back(static_cast<SnField*>(pItem));
+							else if (pItem->Kind() == NK_ClassField
+								&& static_cast<SnField*>(pItem)
+									->ContainFlags(NF_ModuleVar))
+								pVars->push_back(static_cast<SnField*>(pItem));
 							else
 								pStmts->push_back(static_cast<SnStatement*>(pItem));
 						}
+						if (!pVars->empty())
+						{
+							auto *pHolder = new SnClassDecl(new std::string(
+								"$mod_" + std::to_string(
+									parser.NextModuleHolderIndex())),
+								nullptr, pVars, @3);
+							pHolder->AddFlags(NF_ModuleHolder | NF_Generated);
+							pMembers->push_back(pHolder);
+						}
+						else
+							delete pVars;
 						pTransUnit->Init($2, pMembers, @3);
 						pTransUnit->SetImports($1);
 						if (!pStmts->empty())
@@ -795,6 +882,16 @@ TopItem:	NamespaceMember {
 						$$ = $1;
 					} |
 					TopModFunc {
+						$$ = $1;
+					} |
+					//v0.13.13b D-1: a file-level variable declaration reads as a
+					//module variable (CompileUnit routes the field into the hidden
+					//module holder). The shape is the local-declaration statement's
+					//spelling; at the top level the shared-prefix reduce/reduce
+					//states resolve to the module-variable reading because the
+					//TopModuleVar rules are declared before the statement family
+					//(per-rule order breaks r/r ties — see the ledger header counts).
+					TopModuleVar {
 						$$ = $1;
 					} |
 					//v0.13.0 D5: bare const-led function shapes parse here so
@@ -1105,6 +1202,120 @@ Paragraph:	'{' StatementList '}' {
 					$$ = new SnParagraph($2, @1);
 				} ;
 
+//v0.13.13b D-1 (module variables): `[private|protected|public] [modifiers]
+//Type IDENT ['=' Expression] ';'` at file level. The modifier matrix follows
+//TopModHeader's AccessTypeEmpty/AccessTypeNonEmpty split so the access slot
+//and the flag keywords keep separate derivations (see AccessTypeEmpty's
+//comment); the type slot reuses HeadType — the statement-head twin — not
+//Type: the file-level cores already carry the function-header items (all
+//HeadType-based except the dedicated KT_Void arms), and a Type slot would
+//add the `NameExpr: IdentifierExpr` twin reduce to the shared identifier
+//states, whose reduce/reduce tie (lower rule number) picks NameExpr and
+//starves every modifier-led non-void header (the 2026-11-29 thread.n
+//regression: `native bool isFailed(` died at the '('. HeadType covers
+//every value-type spelling (primitives ride IdentifierExpr; named,
+//generic, func, qualified and array spellings have their own arms) and
+//excludes void exactly as a local declaration does — `void q;` stays a
+//syntax error. The field shape otherwise mirrors the class-field arms.
+//NF_Static is always set — a module variable reuses the class-static-field
+//machinery (slot, lazy init, OP_LoadStatic/StoreStatic) wholesale, which
+//makes a spelled `static` a redundant flag — and NF_ModuleVar marks the
+//routing/conflict/resolution arm. const rides the flags and takes effect;
+//virtual/native are rejected by the action. static/const spellings take
+//dedicated keyword arms (see the comment at their head): the ε +
+//NodeFlagsNonEmpty derivation loses the shift/reduce against the statement
+//arms that share those two keywords, while native/virtual and the
+//access-qualified modifier-led forms have no statement rival and stay on
+//it. The '&' declarator and
+//comma-separated multi-declarator lists stay on the statement path (no new
+//arm derives the comma). These rules precede the statement family so the
+//top-level reduce/reduce ties name the module-variable reading; inside
+//function bodies the statement states are reached from a different item-set
+//core and keep the local-declaration reading.
+//Default access: the arms with no spelled access modifier pass
+//FA_Public, not FA_Default. A module variable is a namespace-level
+//member that merely rides the synthesized holder class, and
+//OnAddedToParent resolves FA_Default by the parent's kind — under the
+//holder it would take the class-member private default, silently
+//diverging from the module's public-by-default surface. The spelled
+//private/protected/public opt-outs stay on the AccessTypeNonEmpty arms.
+TopModuleVar:	HeadType TT_Identifier ';' {
+					$$ = new SnClassField($1, $2, FA_Public, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($1, $2, FA_Public, @1, $4);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, $1, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, $1, @1, $5);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				//Dedicated static/const arms. `static`/`const` are also the
+				//lead keywords of the top-level statement arms (the
+				//LocalDeclStmt family), so in the file-level core those two
+				//lookaheads are a shift/reduce that the ε-reduce opening
+				//the flag slot loses — bison shifts, the module reading
+				//needs its own shift path to survive. A module variable is
+				//not a statement, so TopItem's default cannot pick it; the
+				//arms carry the keywords directly and let the same
+				//shift-default decide the terminators, exactly like the
+				//bare arms above: in the states after `static`/`const` +
+				//HeadType + identifier the ';'/'=' shifts toward these arms
+				//beat the pending LocalDeclList reduces, while ','-lists,
+				//'&' declarators and sized declarators have no arm here and
+				//keep the statement reading. `const` keeps the D5
+				//function-header arm's `'('` shift untouched (a header
+				//diverges from these arms at the `'('`).
+				KT_Static HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, FA_Public, @1);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				KT_Static HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
+					$$->AddFlags(NF_Static | NF_ModuleVar);
+				} |
+				KT_Static KT_Const HeadType TT_Identifier ';' {
+					$$ = new SnClassField($3, $4, FA_Public, @1);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Static KT_Const HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Const HeadType TT_Identifier ';' {
+					$$ = new SnClassField($2, $3, FA_Public, @1);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				KT_Const HeadType TT_Identifier '=' Expression ';' {
+					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
+					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
+				} |
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, FA_Public, @1);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} |
+				AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
+					RejectModuleVarModifiers(parser, $2, @2);
+					$$ = new SnClassField($3, $4, $1, @1, $6);
+					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
+				} ;
+
 StatementList:	StatementList Statement {
 						if ($2 != nullptr)
 							$1->push_back($2);
@@ -1175,6 +1386,25 @@ Statement:	';' {
 				} |
 				SuperCallStmt {
 					$$ = $1;
+				} |
+				//v0.13.13a D-3: a call on a general callee expression as a
+				//statement (`fns[0](1);`, `mk(1)(2);`). Named call
+				//statements never reach this arm: after an `InvokeExpr`
+				//the ';' shifts into the InvokeStmt arms (conflict ②,
+				//shift wins), so they keep their existing shape. Only a
+				//call may stand as a statement — a bare value expression
+				//(`g;`) still fails, now with an exact diagnosis.
+				Expression ';' {
+					if ($1->Kind() != NK_InvokeExpr)
+					{
+						parser.Log(CLL_Error, @1,
+							"only a call can be an expression statement.");
+						delete $1;
+						$$ = nullptr;
+					}
+					else
+						$$ = new SnInvokeStmt(
+							static_cast<SnInvokeExpr *>($1), @1);
 				} |
 				Paragraph {
 					$$ = $1;
@@ -2683,6 +2913,77 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //order) and the ScriptScanner probe extension that armed
 //`Box<int>&`-shaped openers (unnecessary — the plain-'<' HeadType arms
 //complete HeadType directly and the '&' declarator shift follows).
+//Re-measured 2026-11-27 (v0.13.13a Task 4 review, bison 3.8.2): the
+//totals are 56 shift/reduce + 12 reduce/reduce. The 2026-11-20 header
+//bump (35 → 50, "the lambda cover grammar's 15 s/r") was written
+//without a bison run: the lambda cover commit itself measures 56/12
+//— its parent 92b07199 measures 35/12, and neither later grammar edit
+//(5ec27b96, 892901c3) moved the counts. The +21 sits entirely in the
+//new lambda-body extension state, not +15; the header's mechanism
+//note held throughout, only its counts were wrong. Full census
+//re-derived from the then-current .output, every family identity
+//verified from its state-table items; the 2026-11-17 families' homes:
+//- the top-level boundary vs the AccessTypeEmpty epsilon reduce (2 sr).
+//- `HeadType: MemberExpr .` vs `Expression: MemberExpr .` over '&'
+//  (1 rr each, statement-head and expression twins).
+//- the same '&' rr on the identifier spellings, plus the generic-head
+//  '<' sr row (1 sr + 1 rr each).
+//- catch/finally after a nested try (2 sr).
+//- the `T name(` empty-parens family (1 sr + 2 rr).
+//- '.' continuation after a dotted type name (TypeName vs
+//  QualifiedType, both spellings; 1 sr each).
+//- '<' in `as` position (AsGenericTarget; 1 sr).
+//- the lambda cover (21 sr, NEW): `LambdaExpr: ParenPrefix OT_Arrow
+//  Expression .` vs every Expression continuation lookahead
+//  (arithmetic, relational, bitwise, `as`, '.', '[' — 21 tokens; the
+//  body terminators ',' ')' ';' ']' are not continuations and stay
+//  conflict-free); shift extends the body greedily (TestGreedyBody).
+//- the const-flagged twin of the empty-parens family (1 sr + 2 rr).
+//- the empty-parens body-context first declarator (LocalDeclList; 1 sr).
+//- the empty-parens top-level header alone (1 sr).
+//- NameExpr vs Expression in the top-level direct-init argument
+//  ('&'/'.'/'<'; 1 sr + 2 rr).
+//- the empty-parens generic header `f<T>(` (1 sr).
+//- the '&'-header empty-parens family (epsilon rr pair; 1 sr + 2 rr).
+//- the '&'-header and '&'-generic-header empty-parens alones (1 sr
+//  each).
+//- the empty-parens continuation declarator (`T a, b(`; 1 sr).
+//- ClassMember's NodeFlag-singular vs NodeFlagsNonEmpty-plural
+//  overlap (16 sr).
+//Sums: 56 sr + 12 rr exactly; nothing new was accepted beyond the
+//lambda cover's already-described family.
+//Re-measured 2026-11-27 (v0.13.13a Task 5, bison 3.8.2): the postfix-
+//call arms — `Expression: Expression '(' ConcreteParamList ')'` and the
+//`Statement: Expression ';'` wrapper — move the totals 56/12 → 62/12.
+//The six new shift/reduce conflicts, each read from the state tables
+//and resolved as intended:
+//- '(' after a bare identifier in the plain expression-head, the
+//  named-argument and the arm-restricted identifier contexts —
+//  `InvokeExpr: TT_Identifier . '('` shifts against the
+//  `IdentifierExpr: TT_Identifier .` default reduce (the reduce's
+//  lookahead gained '(' from the new postfix arm). Shift keeps the
+//  named-call name shape, so `mk(1)` never degrades into the
+//  callee-expression shape. Pinned by the ToString shape legs in
+//  tests/test_compiler/test_lambda_parse.cpp TestPostfixCallShapes
+//  (the `mk(1)` name shape vs the `(cb)(1)` parenthesized callee
+//  shape) and by every e2e named-call leg.
+//- ';' after a MemberExpr in statement position — `InvokeStmt:
+//  MemberExpr . ';'` shifts against `Expression: MemberExpr .`. Shift
+//  keeps the member-statement shape, so `d.set(1, 10);` stays an
+//  InvokeStmt(MemberExpr) instead of falling into the new
+//  expression-statement arm's diagnostic. Pinned by every member-call
+//  statement leg — e.g. the `d.set(1, 10);` statements of
+//  tests/e2e/dict_int_int_basic.n.
+//- ';' after an InvokeExpr — `InvokeStmt: InvokeExpr . ';'` shifts
+//  against `Expression: InvokeExpr .`. Both readings build the same
+//  SnInvokeStmt; the shift just keeps the existing shorter path.
+//  Pinned by every call-statement leg, e.g. the `fns[0](7);` leg of
+//  tests/e2e/lang_value_call_chain.n.
+//- '(' joins the lambda-body extension set — the greedy body absorbs
+//  a call suffix instead of closing the lambda: `(int n) -> fns[0](n)`
+//  calls `fns[0]` inside the body. Pinned by the call-suffix leg
+//  added to TestGreedyBody in tests/test_compiler/test_lambda_parse.cpp.
+//Sums: 62 sr + 12 rr exactly.
 //Re-measured 2026-11-28 (v0.13.14 Task 5, bison 3.8.2): the qualified
 //generic spellings move the totals 56/12 -> 59/12 (+3 sr, +0 rr).
 //Correction first, found while verifying this re-measure: the
@@ -2709,6 +3010,28 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //ZERO conflicts — OT_TypeLt never competes with a comparison reduce
 //(the conflict-identity multiset is unchanged, verified by diffing the
 //[reduce using rule N (Name)] marks of both revisions).
+//Re-measured 2026-11-30 (dual-line merge closeout, bison 3.8.2): the
+//union of both lines' accepted families measures 74 sr + 12 rr —
+//one more sr than the arithmetic of the two ledgers (73). The extra
+//conflict is a genuine cross-line interaction, not a family drift: in
+//statement position, a QUALIFIED generic receiver postfix call
+//(`lib.mk<int>(1);`) now holds `InvokeStmt: QualifiedGenericReceiver
+//'(' ConcreteParamList ')' ';'` shifting ';' against
+//`Expression: QualifiedGenericReceiver '(' ConcreteParamList ')' .` —
+//dev's expression-statement wrapper (the postfix-call statement arm)
+//meeting the master line's qualified receiver arm; neither grammar
+//alone reaches the state (the master line's receiver arm measured zero
+//because the Expression-statement wrapper did not exist there, and dev
+//has no QualifiedGenericReceiver at all). Shift resolves to the
+//InvokeStmt reading, the same discipline as the unqualified InvokeExpr
+//';' twin. Everything else is the two ledgers' documented families
+//landing in shared cores — the statement-head MemberExpr core now
+//carries dev's ';' and the master line's '<' over the same Expression
+//reduce, and the as-position TypeName '<' keeps its single qualified
+//twin. Sums verified from the regenerated .output by token-level
+//multiset diff against both parent revisions: +2 '<' and +1 TypeName
+//(master's qualified-generic families) and +1 ';' (the interaction)
+//over the dev line; rr unchanged at 12.
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
@@ -3087,6 +3410,19 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 					auto *pNew = new SnNewExpr($1, $3, @1);
 					pNew->SpanText(parser.CaptureSpanText(@1, @4));
 					$$ = pNew;
+				} |
+				//v0.13.13a D-3: the call suffix joins the general postfix
+				//chain — any value expression can be called if it
+				//resolves to a func<...> value (`fns[0](1)`, `(cb)(1)`,
+				//`mk(1)(2)`). The identifier position never reaches this
+				//arm: after `TT_Identifier` the '(' shifts into the
+				//InvokeExpr arm (conflict ①, shift wins), so bare named
+				//calls keep their SnInvokeExpr name shape. The callee-
+				//expression resolution gates the type and the resolver
+				//reports the not-callable diagnostic (value-call channel,
+				//ExprResolverInvoke.cpp).
+				Expression '(' ConcreteParamList ')' {
+					$$ = new SnInvokeExpr($1, $3, @1);
 				} |
 				Expression '+' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Add, $1, $3, @1); } |
 				Expression '-' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Sub, $1, $3, @1); } |

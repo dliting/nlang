@@ -1,0 +1,8 @@
+import lib1g;
+
+int main() {
+    int a = lib1g.bump();
+    int b = bump();
+    int c = lib1g.counter;
+    return a + b + c;
+}

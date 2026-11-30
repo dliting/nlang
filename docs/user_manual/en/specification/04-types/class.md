@@ -77,11 +77,18 @@ accessible.`
 ## 4.8.3 Fields and field initializers
 
 A field may carry an initializer (§2.4). An instance field's
-initializer must be a constant expression: a literal of any type with
-unary negation allowed; it may not reference a field or `this`. A
-static field's initializer instead runs at first use and may be a
-runtime expression, a lambda included (see "Lazy initialization"
-below). The default is
+initializer must be a single literal of any type — unary negation
+allowed — or a single member reference that folds at compile time:
+a `static const` member or an enum member, spelled bare, qualified
+by its type name, or module-qualified through an `import`; the
+referenced member must be accessible where the initializer is
+written. The fold replaces the reference with the member's literal
+value, so the default carries no runtime read. A compound
+expression built on such a reference — `Sizes.PAGE + 1`, say —
+stays a constant-expression error, and an instance field or
+`this` may not be referenced at all. A static field's initializer
+instead runs at first use and may be a runtime expression, a
+lambda included (see "Lazy initialization" below). The default is
 injected into every constructor of the class before the body runs,
 base class first: a constructor that calls `super(...)` receives
 the injection just after that call, one without `super(...)` at
@@ -92,10 +99,15 @@ constructor carrying the defaults. A `native` or body-less
 constructor cannot carry field defaults.
 
 ```nlang
+class Sizes {
+    public static const int PAGE = 4096;
+}
+
 class Cfg {
     public int x = 5;
     public string s = "hi";
     public float f = -1.5;
+    public int page = Sizes.PAGE;   // folds to 4096
 }
 ```
 
@@ -108,6 +120,10 @@ A constructor call `C(args)` allocates the object and runs the
 selected constructor (§5.8); `C()` for a class with no declared
 constructor allocates and zero-initializes the fields. Inside the
 class body the class's own name still denotes a constructor call.
+A constructor-call argument position carries the declared type of
+its formal, so a function reference or a lambda can be written
+directly in the argument, without binding it to a `func` local
+first (§7.4).
 
 ```nlang
 Node a = Node(42);        // constructor call: heap-allocates and runs the ctor
@@ -322,6 +338,11 @@ value before the initializer stores it. That read raises
 catchable like every exception; the cycle `A`'s initializer reads
 `B.b` while `B`'s reads `A.a` surfaces this way at the deeper
 read.
+
+Module variables (§3.1) ride this whole protocol: a compilation
+unit behaves as a class owning its module variables, and the first
+use of any module variable of the unit triggers that class's
+initialization.
 
 ## 4.8.9 Virtual methods, overriding and abstract methods
 

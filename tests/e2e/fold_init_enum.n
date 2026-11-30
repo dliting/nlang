@@ -1,0 +1,19 @@
+//v0.13.13b D-3: an enum member referenced in an instance field initializer
+//folds to its value: the member carries the int32 directly, so the field
+//default is the compile-time literal.
+enum Direction {
+    UP = 3,
+    DOWN = 4
+}
+
+class Widget {
+    public int x = Direction.UP;
+
+    public Widget() {
+    }
+}
+
+int main() {
+    Widget w = Widget();
+    return w.x;
+}

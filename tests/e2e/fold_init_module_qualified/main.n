@@ -1,0 +1,16 @@
+//v0.13.13b D-3: the module-qualified spelling (the third of the D-3
+//reference forms): the longest known module prefix anchors the type and
+//the remainder is a single member hop.
+import lib;
+
+class W {
+    public int x = lib.K.BASE;
+
+    public W() {
+    }
+}
+
+int main() {
+    W w = W();
+    return w.x;
+}

@@ -1,0 +1,6 @@
+import lib;
+
+int main() {
+    Marker m = Marker();
+    return m.v + lib.val() + lib.Marker;
+}

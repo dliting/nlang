@@ -1,0 +1,12 @@
+//Null arm: string-typed parameter with an explicit null argument
+//(string is not a reference type per §4.3/§4.4 — expect rejection by design).
+int takeS(string s) {
+	if (s.length() == 0) {
+		return 7;
+	}
+	return 1;
+}
+
+int main() {
+	return takeS(null);
+}

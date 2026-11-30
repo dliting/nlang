@@ -141,6 +141,9 @@ bool ModuleBuilder::RegisterUnits()
 	//The detached import stubs are owned HERE (the registry only holds
 	//raw pointers), so they are dropped beside the registry reset.
 	m_upDetachedImportStubs.clear();
+	//v0.13.13b D-1: holder stubs ride the same duty — the registry entries
+	//point into them (SetExternalHolder), reset kills the entries.
+	m_upDetachedImportHolders.clear();
 	std::vector<std::string> regErrors;
 	uint32_t moduleIndex = 0;
 	for (auto pTransUnit : *m_upTransUnits)
@@ -313,32 +316,8 @@ void ModuleBuilder::MergeTransUnits()
 	}
 }
 
-//Tag the direct members of a (unit-root or nested) namespace with the
-//owning module index; nested namespaces recurse.
-void ModuleBuilder::TagUnitMembers(SnNamespace &ns, uint32_t moduleIndex)
-{
-	for (auto &member : ns.Members())
-	{
-		m_upEnv->Registry().TagOwner(member, moduleIndex);
-		if (member.Kind() == NK_Namespace)
-			TagUnitMembers(static_cast<SnNamespace &>(member),
-				moduleIndex);
-	}
-}
-
-//Mirror image of TagUnitMembers: erase the owner tags of everything
-//still hanging under a (unit-root or nested) namespace — the nodes
-//that did not survive the merge and are about to die with the unit
-//root (see MergeTransUnits).
-void ModuleBuilder::EraseUnitOwners(SnNamespace &ns)
-{
-	for (auto &member : ns.Members())
-	{
-		m_upEnv->Registry().EraseOwner(member);
-		if (member.Kind() == NK_Namespace)
-			EraseUnitOwners(static_cast<SnNamespace &>(member));
-	}
-}
+//TagUnitMembers / EraseUnitOwners moved to
+//ModuleBuilderOwnerTags.cpp (2026-11-29 source-size split).
 
 void ModuleBuilder::ResolveUsingLists()
 {

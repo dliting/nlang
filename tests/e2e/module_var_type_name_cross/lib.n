@@ -1,0 +1,13 @@
+class Marker {
+    public int v;
+
+    public Marker() {
+        this.v = 1;
+    }
+}
+
+int Marker = 5;
+
+public int val() {
+    return Marker;
+}

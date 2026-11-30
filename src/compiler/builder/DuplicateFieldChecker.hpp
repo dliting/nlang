@@ -8,6 +8,7 @@
 #include "ModuleRegistry.h"
 #include <set>
 #include <string>
+#include <vector>
 #include <nlang/runtime/StackDump.h>
 
 namespace nlang
@@ -27,6 +28,7 @@ public:
 	void Access(SnNamespace &sn)
 	{
 		CheckFields(sn.Members().NameDict());
+		CheckModuleVarConflicts(sn);
 		for (auto &member : sn.Members())
 			member.Accept(*m_pVisitor);
 	}
@@ -159,6 +161,67 @@ private:
 			}
 			pCurrField->Accept(*m_pVisitor);
 		}
+	}
+
+	//v0.13.13b D-1 (module variables, spec §四 D-1, manual §3.7): inside
+	//one bare pool a module variable's bare name must be unique. Two arms
+	//uphold this, both through the generic redefinition wording:
+	//- A module variable and a same-name top-level FUNCTION of the same
+	//  bare pool cannot coexist — the name could answer the value
+	//  position (the variable) or the call position (the function; the
+	//  function also answers the ancestor walk). The function side lives
+	//  in the root namespace, so the pair is found by a root Members().
+	//  find on the variable name.
+	//- Two module variables in DIFFERENT holders cannot share a name when
+	//  the holders' units share a bare pool. The merged root carries one
+	//  $mod_ holder per unit and the holders are named after distinct
+	//  source paths, so the root CheckFields never sees the pair and the
+	//  holder's own pass only covers its single unit; a same-pool bare
+	//  reader would bind whichever holder registered first. Holders are
+	//  therefore compared pairwise, gated on SameBarePool like every
+	//  other pool verdict. Out-of-pool pairs (different directories) keep
+	//  their own identities — qualified paths and bare reads inside each
+	//  unit are unambiguous.
+	//Same-unit variable x variable duplicates stay inside the holder's
+	//own CheckFields pass (the visitor descends through the root member
+	//loop). Units built in separate runs keep the pre-existing posture:
+	//an external stub holder never enters the consumer's root, so
+	//cross-build pool pairs are checked at each build — the same stance
+	//the function face takes. Variable x type-name pairs stay legal
+	//(different name spaces, spec §3.6).
+	void CheckModuleVarConflicts(SnNamespace &sn)
+	{
+		std::vector<SnClassDecl*> holders;
+		for (auto &member : sn.Members())
+			if (member.Kind() == NK_ClassDecl
+				&& member.ContainFlags(NF_ModuleHolder))
+				holders.push_back(&static_cast<SnClassDecl &>(member));
+		for (auto *pHolder : holders)
+		{
+			for (auto &var : pHolder->Members())
+			{
+				if (!var.ContainFlags(NF_ModuleVar))
+					continue;
+				auto *pFunc = sn.Members().find(var.Name());
+				if (!pFunc || pFunc->Kind() != NK_Function)
+					continue;
+				if (SameBarePool(var, *pFunc))
+					DetectConflict(var, *pFunc);
+			}
+		}
+		for (size_t i = 0; i < holders.size(); ++i)
+			for (size_t j = i + 1; j < holders.size(); ++j)
+				for (auto &var : holders[i]->Members())
+				{
+					if (!var.ContainFlags(NF_ModuleVar))
+						continue;
+					auto *pOther =
+						holders[j]->Members().find(var.Name());
+					if (!pOther || !pOther->ContainFlags(NF_ModuleVar))
+						continue;
+					if (SameBarePool(var, *pOther))
+						DetectConflict(var, *pOther);
+				}
 	}
 
 	//Task 8 (spec §3.2): true when two same-name FUNCTIONS share a bare

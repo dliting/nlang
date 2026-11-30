@@ -399,6 +399,14 @@ bool ExprResolveAccessor::LogSingleArgumentMismatch(SnExpression &arg,
 			paramIdx + 1, callee.c_str());
 		return true;
 	}
+	//A null literal against a class/interface formal binds (NullBindingVerdict
+	//accepts it at one hop); the desugared Int32 must not forge a
+	//per-argument mismatch line here. A genuinely failing candidate still
+	//gets the call-level "not compatible" line from the sweep's failure path.
+	if (arg.ContainFlags(NF_NullLiteral) && pFormalType
+		&& (pFormalType->Kind() == NK_ClassDecl
+			|| pFormalType->Kind() == NK_InterfaceDecl))
+		return false;
 	if (pFormalType && !CanImplicitlyBind(*pArgType, *pFormalType))
 	{
 		LogArgumentTypeMismatch(arg, *pArgType, *pFormalType,

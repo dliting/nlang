@@ -55,6 +55,15 @@ public:
 		NodeKind condKind);
 	void Visitor(ISyntaxNodeVisitor *pVisitor);
 
+	//0.13.13a Task 9: pins the program/library identity of the current
+	//compilation before any default-value check runs — a merged root
+	//with an entry candidate is a program (lambda defaults stay local
+	//and legal); one without is an importable library, whose authors
+	//get the producer-side reject (CheckDefaultLambdaExport). Mirrors
+	//VmBackend::CollectEntryCandidates. Definition in
+	//StatementResolverDeclDefaults.cpp.
+	void MarkEntryPresence(SnNamespace &root);
+
 private:
 	//Named decomposition phases shared across the per-concern TUs.
 	SnParagraph *FindEnclosingParagraph(SyntaxNode *pNode);
@@ -81,6 +90,20 @@ private:
 	//through a bare field) — defaults evaluate at the call site, outside
 	//the object under construction. No-op for non-ctor functions.
 	void CheckCtorDefaultThisRefs(SnFunction &sn, SnFormalParam &param);
+	//0.13.13a Task 9: a library compilation (no entry candidate, see
+	//MarkEntryPresence) rejects a lambda default on an importable
+	//declaration at the producer — the cross-module wire carries no
+	//closure, so every consumer would hit the RTK_Unfoldable reject at
+	//its own use site (ruling B: graded fallback keeps the same-module
+	//tier). The wording splits by cause: a lambda that reaches 'this'
+	//or an instance member gets the capture sentence, any other lambda
+	//the scope sentence. Definition in StatementResolverDeclDefaults.cpp.
+	void CheckDefaultLambdaExport(SnFunction &sn, SnFormalParam &param);
+	//Runs the two host-shape guards over one default: the ctor-instance
+	//rule (D-5) plus the library-scope lambda rule (Task 9). The caller
+	//owns the resolved/non-imported predicates; the entry-candidate flag
+	//is consulted inside.
+	void CheckFormalDefaultHosts(SnFunction &sn, SnFormalParam &param);
 	//0.7.5 constant-fit arm of the check above: an explicit-only
 	//default must be an in-range constant (assignment-side rule).
 	void CheckDefaultConstantFit(SnFormalParam *param,
@@ -208,6 +231,11 @@ private:
 		SnField *pSizedArrayField);
 	void ResolveClassBases(SnClassDecl &sn);
 	void PropagateVirtualOverrides(SnClassDecl &sn);
+	//Access(SnClassDecl&)'s class-field pass (the 0.12.6 D1 static
+	//contract, the 0.9.0/0.13.13b D-1 type-name coexistence rule and
+	//the 0.12.4 D6 sealed surface), split out for the source-size
+	//guard. Definition in StatementResolverTypes.cpp.
+	void ResolveClassFields(SnClassDecl &sn);
 	bool TryBindStatementFuncRef(SnExpression &expr,
 		SnField *pExpectedType);
 	bool TryGetAssignTargetType(SnExpression &left,
@@ -396,6 +424,14 @@ public:
 	//ClassFieldInitializerInjection.cpp.
 	void InjectClassFieldInitializers(SnClassDecl &sn);
 
+	//v0.13.13b D-3 pre-pass entries: rewrite foldable member refs
+	//(enum members, self-folding static consts) in one class's instance-
+	//field / one struct's field initializers into plain literals, before
+	//constructor injection clones them. Definition in
+	//MemberRefInitializerFold.cpp.
+	void FoldMemberRefInitializers(SnClassDecl &sn);
+	void FoldMemberRefInitializers(SnStructDecl &sn);
+
 	//v0.12.6 D12 pre-pass entry: diagnose a static-field initializer that
 	//directly references a later-declared static of the same class (bare
 	//or Class.member spelling) — the read would observe the not-yet-stored
@@ -463,6 +499,11 @@ public:
 private:
 	BuildEnvironment &m_Env;
 	ISyntaxNodeVisitor *m_pVisitor;
+	//0.13.13a Task 9: entry-presence flag consumed by
+	//CheckDefaultLambdaExport (fail-safe true: an accessor that was
+	//never marked simply never rejects). Refreshed by
+	//MarkEntryPresence at the top of every Resolve.
+	bool m_bCompilationHasEntry = true;
 	SnField *m_pCurrType;
 	SnClassDecl *m_pCurrClass = nullptr;
 	bool m_inFinallyBody = false;
@@ -544,6 +585,15 @@ public:
 	//resolves it like any static method. Runs after PreResolveClassBases
 	//— the need test walks the super chain.
 	static void PreSynthesizeStaticInitializers(Node& node,
+		StatementResolveAccessor& accessor);
+
+	//Pre-pass (v0.13.13b D-3): rewrite foldable member refs in class and
+	//struct field initializers into plain literals, before
+	//PreInjectClassFieldInitializers clones them — every downstream
+	//consumer (injection, declaration checks, backend defaults) then sees
+	//the grammar's literal shape. Runs after the enum-member values and
+	//static-const folds it reads are settled.
+	static void PreFoldMemberRefInitializers(Node& node,
 		StatementResolveAccessor& accessor);
 
 	//Pre-pass (v0.13.14 T6): rewrite every misread generic-receiver call

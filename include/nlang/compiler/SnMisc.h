@@ -302,10 +302,21 @@ public:
 	//(ownerOrdinal) so nlink single-selects the producer's row.
 	//0xFFFF = own declaration or a folded constant (no producer row).
 	uint16_t m_iProducerSlotIdx = 0xFFFF;
+	//v0.13.13a D-1 (web-framework lang gaps Task 2): a display field
+	//that snapshots a call-site declaration — the display a lambda
+	//inside a formal's default value carries, filled where the free
+	//variables live and delivered as local 0 of the lambda's synthetic
+	//method frame — names that declaration here. The backend's
+	//CaptureSource arm (ResolveBareIdentifier) finds the snapshot from
+	//the declaration side inside the synthetic frame; ordinary display
+	//fields and the "$this"/"$outer" slots keep it null.
+	SnField *CaptureSource() const { return m_pCaptureSource; }
+	void SetCaptureSource(SnField *pField) { m_pCaptureSource = pField; }
 private:
 	ImmutableNodeList *ChildrenPtr() const override;
 	SnFieldExpr *m_pType;
 	SnExpression *m_pInitializer;
+	SnField *m_pCaptureSource = nullptr;
 	std::unique_ptr<ImmutableNodeList> m_upChildren;
 };
 
@@ -327,6 +338,19 @@ public:
 	SnFieldExpr *SuperName() const { return m_pSuper; }
 	SnClassDecl *SuperClass() const { return m_pSuperClass; }
 	void SuperClass(SnClassDecl *pSuper) { m_pSuperClass = pSuper; }
+
+	//Template-row backlink for instantiation shells. A declared generic
+	//instantiates as a synthetic record whose members are signature
+	//deep-copies (dictionary model, see GenericInstanceRegistry), while
+	//the compiled member bodies stay with the template row — so a
+	//qualified access finds the member on the shell and the accessor
+	//lives on the template row, and visibility checks comparing record
+	//identity need the shell to name the row that declared it. Set once
+	//by GenericInstanceRegistry::AdoptInstance (the shell's owner); null
+	//for ordinary classes, builtin generic instances, func<> shells and
+	//type-parameter placeholders, which fold to themselves.
+	SnClassDecl *InstantiatedFrom() const { return m_pInstantiatedFrom; }
+	void InstantiatedFrom(SnClassDecl *pTemplate) { m_pInstantiatedFrom = pTemplate; }
 
 	//Interfaces declared via "implements I1, I2" in the class header.
 	//Returns the raw name expressions from the grammar; resolved pointers
@@ -456,6 +480,7 @@ public:
 private:
 	SnFieldExpr *m_pSuper;
 	SnClassDecl *m_pSuperClass;
+	SnClassDecl *m_pInstantiatedFrom = nullptr;  //template row of a shell
 	std::vector<SnFieldExpr*> m_implementsNames;
 	std::vector<SnInterfaceDecl*> m_implements;
 	bool m_bIsBuiltinClass = false;
@@ -515,11 +540,18 @@ public:
 	{ return m_bIsGenericInst ? m_baseName : Name(); }
 	void SetBaseName(const std::string& name) { m_baseName = name; }
 
+	//Template-row backlink, mirror of the class side: set once by
+	//GenericInstanceRegistry::AdoptInterfaceInstance (the shell's owner),
+	//read by the visibility folds in SyntaxNode.cpp.
+	SnInterfaceDecl *InstantiatedFrom() const { return m_pInstantiatedFrom; }
+	void InstantiatedFrom(SnInterfaceDecl *pTemplate) { m_pInstantiatedFrom = pTemplate; }
+
 private:
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
 	bool m_bIsGenericInst = false;
 	std::vector<SnField*> m_genericTypeArgs;
 	std::string m_baseName;
+	SnInterfaceDecl *m_pInstantiatedFrom = nullptr;  //template row of a shell
 };
 
 //0.9.10 D3: an interface `static const` member. Only the declaration

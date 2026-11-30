@@ -18,16 +18,15 @@
 namespace nlang
 {
 
-namespace
-{
-
 //0.9.11 D9: clone a foldable initializer into a fresh literal node at
 //the initializer's own location, always through the RTTI template ctor
 //in the grammar's own shape. Numeric forms rebuild from the folded
 //value (a unary negation is absorbed by the fold); bool/char/string
 //literals rebuild from their literal payload. Null = outside the fold
 //surface: the declaration-time check reports it, injection skips the
-//field.
+//field. v0.13.13b D-3 lifted this out of the anonymous namespace: the
+//member-ref fold clones a static const's initializer through the same
+//path (declaration in FieldInitializerChecks.hpp).
 SnExpression *CloneConstantInitializer(SnExpression *pInit)
 {
 	if (!pInit)
@@ -98,6 +97,9 @@ SnExpression *CloneConstantInitializer(SnExpression *pInit)
 		return nullptr;
 	}
 }
+
+namespace
+{
 
 //Fields carrying an initializer, in declaration order. Static fields
 //are excluded: their initializers are lazy runtime code (v0.12.6 D1),

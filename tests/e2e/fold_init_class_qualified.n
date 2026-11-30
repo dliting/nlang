@@ -1,0 +1,16 @@
+//v0.13.13b D-3: the same fold through the type-qualified spelling of the
+//owning class. The qualifier is the name the expression channel rebinds
+//from the same-named constructor to the type, so the inside spelling
+//folds exactly like the outside one.
+class Widget {
+    public static const int SIZE = 16;
+    public int x = Widget.SIZE;
+
+    public Widget() {
+    }
+}
+
+int main() {
+    Widget w = Widget();
+    return w.x;
+}

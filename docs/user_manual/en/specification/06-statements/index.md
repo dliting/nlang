@@ -27,9 +27,9 @@ evaluation order of the initializers is unspecified (§0.4).
 (§6.2): a compile-time error. The constraint is shallow — storing
 into an element of a `const` array, or writing a field through a
 `const` class reference, is allowed. `const` applies to local
-declarations and to formal parameters; a parameter takes its
-value from the argument and declares no initializer. On a field
-`const` is a syntax error.
+declarations, formal parameters and module variables (§3.1); a
+parameter takes its value from the argument and declares no
+initializer. On a field `const` is a syntax error.
 
 A lone `;` is the empty statement: it does nothing, and an
 implementation SHOULD warn that it is ignored. An expression is
@@ -90,9 +90,11 @@ of the declaration statement — exactly once — and later
 executions, and later calls, read the kept value. A static local
 declared in a loop body initializes on the first iteration and
 keeps its value across iterations and across calls. The
-declaration may appear in a function or method body; at the top
-level it is a compile-time error, and so is one inside a generic
-class or method (§4.12).
+declaration may appear in a function or method body; inside a
+top-level paragraph it is a compile-time error, and so is one
+inside a generic class or method (§4.12). At file scope a `static`
+variable declaration is a module variable, not a static local
+(§3.1).
 
 `static const T x = e;` adds the constant constraint: it requires
 an initializer, and assigning to `x` afterwards is a compile-time

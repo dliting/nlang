@@ -26,7 +26,12 @@ is each field's default: the declared initializer when present,
 otherwise that type's default.
 
 A struct field may carry a compile-time constant initializer,
-under the same expression rule as a class field (§4.8.3). Unlike
+under the same expression rule as a class field (§4.8.3): a
+single literal, or a single member reference that folds at
+compile time — a `static const` member or an enum member,
+spelled bare, qualified by its type name, or module-qualified
+through an `import`; a compound expression built on such a
+reference stays out of bounds. Unlike
 a class, the default is applied at every allocation rather than
 injected into a constructor: a bare declaration, an array element,
 a nested struct field and a partial initializer list all
@@ -34,10 +39,15 @@ materialize the defaults, and an initializer entry stores over
 them; a copy copies the stored values and does not re-apply them.
 
 ```nlang
+class Sizes {
+    public static const int PAGE = 4096;
+}
+
 struct Point {
     int x = 3;
     int y = 4;
     string tag = "pt";
+    int page = Sizes.PAGE;   // folds to 4096
 }
 ```
 
@@ -61,6 +71,11 @@ Point q = Point(1, 4);          // constructor call, assigned
 Point r;                        // bare declaration: no constructor runs
 Point s = Point{5};             // init list: no constructor runs
 ```
+
+The constructor calls above are ordinary expressions: each
+produces a struct value, and assigning it to a declaration target
+copies the value into the record that position already owns
+(§4.7.4).
 
 `new Point(...)` runs the constructor too; the value is placed on
 the heap, matching the class-typed `new` (§4.8.4).

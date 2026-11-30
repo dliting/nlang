@@ -1,0 +1,20 @@
+//v0.13.13b D-1: a struct-typed module variable is a value slot — a
+//local copy rewritten leaves the module source untouched (10 = 1 + 9).
+struct Point {
+    int x;
+}
+
+Point origin = makeOrigin();
+
+Point makeOrigin() {
+    Point p = Point();
+    p.x = 1;
+    return p;
+}
+
+int main() {
+    Point a = origin;
+    a.x = 9;
+    int b = origin.x;
+    return b + a.x;
+}

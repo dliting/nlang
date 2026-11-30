@@ -363,6 +363,37 @@ bool ExprResolveAccessor::IsBareVisible(SnFunction &func, uint32_t curModule)
 	return reg.ShareBarePool(owner, curModule);
 }
 
+//v0.13.13b D-1: the cross-unit module-variable bare arm. The pool verdict
+//is the function side's rule (IsBareVisible): an exact-imported unit or a
+//same-directory unit — external units qualify through the exact import
+//only (ShareBarePool's external arm is false for them, same as functions).
+//A private variable of a foreign unit stays invisible by bare name
+//(AccessAdmitted), the way the qualified spelling folds it into not-found;
+//the same-module arm in ExprResolverTypes.cpp never asks that question
+//(own private names are own names).
+SnField *ExprResolveAccessor::FindCrossUnitModuleVarField(
+	const std::string &name, uint32_t curModule)
+{
+	auto &reg = m_Env.Registry();
+	//NO_OWNER accessors (root built-in scopes) never reach a foreign
+	//pool — the gate queries are NO_OWNER-safe but the answer is fixed.
+	if (curModule == ModuleRegistry::NO_OWNER)
+		return nullptr;
+	const uint32_t count = reg.ModuleCount();
+	for (uint32_t idx = 0; idx < count; ++idx)
+	{
+		if (idx == curModule)
+			continue;   //own unit answered before this arm
+		if (!reg.IsExactImportedBy(curModule, idx)
+			&& !reg.ShareBarePool(idx, curModule))
+			continue;
+		SnField *pField = reg.FindModuleVarField(name, idx);
+		if (pField && AccessAdmitted(reg, *pField, *m_pAccessor))
+			return pField;
+	}
+	return nullptr;
+}
+
 SnField *ExprResolveAccessor::FindFieldInUsings(std::string &sName,
 	const UsingList &usings, const SnField & accessor)
 {

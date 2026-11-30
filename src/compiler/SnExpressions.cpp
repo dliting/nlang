@@ -203,42 +203,6 @@ std::string SnIdentifierExpr::ToString() const
 	return Name();
 }
 
-SnInvokeExpr::SnInvokeExpr(std::string *pCalleeName,
-	UniquePtrList<SnExpression> upParams, const ISourceLocation &loc) :
-	Super_(NK_InvokeExpr, loc), m_upCalleeName(pCalleeName),
-	m_pParams(CreateChildNodes(upParams, this))
-{
-	NLANG_ASSERT(m_pParams && pCalleeName);
-}
-
-SnInvokeExpr::~SnInvokeExpr()
-{
-	// m_upCalleeName is now unique_ptr - auto-deleted
-}
-
-void SnInvokeExpr::Accept(nlang::ISyntaxNodeVisitor &v)
-{
-	v.Visit(*this);
-}
-
-std::string SnInvokeExpr::ToString() const
-{
-	std::stringstream ss;
-	ss << *m_upCalleeName << "(";
-
-	auto iEnd = Params().cend();
-	auto iBegin = Params().cbegin();
-	for (auto iParam = iBegin; iParam != iEnd; ++iParam)
-	{
-		if (iParam != iBegin)
-			ss << ",";
-		ss << iParam->ToString();
-	}
-
-	ss << ")";
-	return ss.str();
-}
-
 SnMemberExpr::SnMemberExpr(SnExpression *pOuter, SnIdentifierExpr *pInner, 
 	const ISourceLocation &loc) : 
 	Super_(s_Kind, loc), m_pOuter(pOuter), m_pInner(pInner)

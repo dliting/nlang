@@ -279,24 +279,11 @@ bool ExprResolveAccessor::TryResolveMemberHead(SnMemberExpr &snMember,
 	//type wins and the ordinary paths keep the chain.
 	if (TryResolveBuiltinStaticFace(snMember))
 		return true;
-	//for dotted call chains. Runs BEFORE the outer resolves — a module
-	//diagnostic must not double with a spurious "Cannot resolve the field",
-	//and a declined chain leaves normal resolution untouched.
-	if (TryResolveModuleQualified(snMember))
-		return true;
-	//v2.2: `lib.funcName` in a value position — the pending function
-	//reference (shared channel with bound method references). Non-function
-	//tips decline to the package-value path below.
-	if (TryResolveModuleFuncValue(snMember))
-		return true;
-	//Phase 5: the package-qualified value chain (`alib.Color.Green`) —
-	//same position, same consumption contract (declines leave the generic
-	//path untouched).
-	if (TryResolveQualifiedTypeValue(snMember))
-		return true;
-	//0.9.12 D4: the module-qualified type reference (`lib.Mix`) — binds
-	//the type declaration so the generic path continues in the type scope.
-	if (TryResolveModuleTypeRef(snMember))
+	//Module/package path in head position: every module-path form answers
+	//BEFORE the outer expression resolves — a module diagnostic must not
+	//double with a spurious "Cannot resolve the field", and a declined
+	//chain leaves normal resolution untouched.
+	if (TryResolveModulePathHeads(snMember))
 		return true;
 	pOuterExpr->Accept(*m_pVisitor);
 	if (!pOuterExpr->IsResolved())
@@ -307,6 +294,38 @@ bool ExprResolveAccessor::TryResolveMemberHead(SnMemberExpr &snMember,
 		MaybeLogModuleHint(JoinDots(OuterIdentifierChain(snMember)));
 		return true;
 	}
+	return false;
+}
+
+//The module/package-path arms of the chain head, in dispatch order: the
+//module-qualified call, the pending function reference, the module
+//variable value, the package-qualified type value, and the module-
+//qualified type reference. Each arm consumes the member expression or
+//declines to the next; the whole run declines to the caller (split from
+//TryResolveMemberHead for the 50-line function cap).
+bool ExprResolveAccessor::TryResolveModulePathHeads(SnMemberExpr &snMember)
+{
+	if (TryResolveModuleQualified(snMember))
+		return true;
+	//v2.2: `lib.funcName` in a value position — the pending function
+	//reference (shared channel with bound method references). Non-function
+	//tips decline to the package-value path below.
+	if (TryResolveModuleFuncValue(snMember))
+		return true;
+	//v0.13.13b D-1: `lib1g.counter` in a value position — the module
+	//variable twin of the function-value arm (read and write forms).
+	//A declined chain leaves the package-value / type arms untouched.
+	if (TryResolveModuleVarValue(snMember))
+		return true;
+	//Phase 5: the package-qualified value chain (`alib.Color.Green`) —
+	//same position, same consumption contract (declines leave the generic
+	//path untouched).
+	if (TryResolveQualifiedTypeValue(snMember))
+		return true;
+	//0.9.12 D4: the module-qualified type reference (`lib.Mix`) — binds
+	//the type declaration so the generic path continues in the type scope.
+	if (TryResolveModuleTypeRef(snMember))
+		return true;
 	return false;
 }
 

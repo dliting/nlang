@@ -1,0 +1,13 @@
+//v0.13.13b D-3: control pin — literal arithmetic was and stays outside
+//the compile-time default surface (no constant-folding of expressions);
+//the fold arm must not widen the surface to compound forms.
+class W {
+    public int x = 3 + 4;
+
+    public W() {
+    }
+}
+
+int main() {
+    return 0;
+}

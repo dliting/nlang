@@ -1,0 +1,24 @@
+//v0.13.13b D-1: a module-variable initializer that throws is not cached
+//as a half value — the first read's throw is catchable and the retry
+//re-runs the initializer and throws again (20 = the inner catch).
+int boom = makeBoom();
+
+int makeBoom() {
+    throw Exception("boom");
+}
+
+int main() {
+    try {
+        int v = boom;
+        return 1;
+    }
+    catch (Exception e) {
+        try {
+            int w = boom;
+            return 10;
+        }
+        catch (Exception e2) {
+            return 20;
+        }
+    }
+}

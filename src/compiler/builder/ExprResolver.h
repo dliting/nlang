@@ -324,12 +324,25 @@ bool IsDeferredInvokeActual(const SnExpression &expr);
 //eager caller-scope prologues (member-receiver, module-qualified), which
 //skip exactly these. Definition in ExprResolverInvoke.cpp.
 std::vector<SnExpression*> CollectDeferredArgs(SnInvokeExpr &invoke);
+//v0.13.13a D-2(b): the new-expression twin — the same untyped shapes
+//over the ctor actuals of `new T(args)` / `T<A>(args)` (the class-name
+//child of the Args() view is not an argument). Definition in
+//ExprResolverInvoke.cpp.
+std::vector<SnExpression*> CollectDeferredArgs(SnNewExpr &newExpr);
 //0.13.10: the failure-tail sweep of the qualified/thread paths — a
 //consumed member stops the walker, so an unclaimed deferred argument
 //resolves here for its missing-target diagnostic (the bare path's
 //AcceptDeferredArgs contract). Definition in ExprResolverInvoke.cpp.
 void SweepDeferredInvokeArgs(ISyntaxNodeVisitor &visitor,
 	SnInvokeExpr &invoke);
+//The sweep of an already-collected deferred-argument list — the
+//SweepDeferredInvokeArgs body without the re-collect, exported for the
+//paths that hold the list from their ResolveExpressionList skip list
+//(the new-expression ctor arm, the constructor binding tails).
+//Idempotent — resolved arguments drop out. Definition in
+//ExprResolverInvoke.cpp.
+void AcceptDeferredArgs(ISyntaxNodeVisitor &visitor,
+	const std::vector<SnExpression*> &deferredArgs);
 //0.9.0: the target shapes a collection initializer lowers to — array
 //tokens, structs, List/Dict instantiations, non-builtin user classes.
 //Scalars / string / func types / builtin classes / interfaces / enums
@@ -530,8 +543,13 @@ private:
 	//Resolve every expression in the list, skipping already-resolved ones
 	//and anything in pDeferredArgs — the bare brace arguments that wait
 	//for the callee's formal type (0.9.0). Null skips nothing. The exit
-	//applies the identity-rescue stashes targeting this list.
-	bool ResolveExpressionList(SnExpressionList &exprs,
+	//applies the identity-rescue stashes targeting this list. The list
+	//view type varies with the owner shape (new-expr args vs. invoke
+	//params — 0.13.13a D-3 filters the postfix callee out of the
+	//latter), so the machinery is generic over it; the definition lives
+	//in ExprResolver.cpp with an explicit instantiation per list type.
+	template <class LIST_T>
+	bool ResolveExpressionList(LIST_T &exprs,
 		const std::vector<SnExpression*> *pDeferredArgs = nullptr);
 
 	//0.13.1c identity rescue: one staged splice. The fragment parse of a
@@ -542,7 +560,12 @@ private:
 	//splices the rescued arguments in its place, and resolves them.
 	struct RescueStash
 	{
-		SnExpressionList *pList;
+		//Identity token of the target list: the address of the list
+		//view object whose ResolveExpressionList exit applies this
+		//splice. Void because the concrete view type differs between
+		//the owner shapes (0.13.13a D-3); comparison happens from the
+		//template context where &exprs converts implicitly.
+		void *pList;
 		SnNewExpr *pMisread;
 		std::vector<SnExpression*> rescued;
 	};
@@ -563,8 +586,10 @@ private:
 
 	//0.13.1c identity rescue: apply the staged splices targeting this
 	//list, then the caller recomputes the list's resolution result over
-	//the repaired children.
-	void ApplyRescueStash(SnExpressionList &exprs);
+	//the repaired children. Generic over the list view type like its
+	//caller (the splice itself works at the raw Children() level).
+	template <class LIST_T>
+	void ApplyRescueStash(LIST_T &exprs);
 
 	std::vector<RescueStash> m_rescueStash;
 
@@ -681,6 +706,9 @@ private:
 	*/
 	bool TryResolveMemberHead(SnMemberExpr &snMember,
 		SnExpression *pOuterExpr);
+	//The module/package-path arm run of the chain head (split from
+	//TryResolveMemberHead for the 50-line function cap).
+	bool TryResolveModulePathHeads(SnMemberExpr &snMember);
 	//v0.12.6: rebind a constructor-shadowed class-name qualifier to the
 	//owning type (see ExprResolverMember.cpp) before the receiver
 	//context switch classifies it.
@@ -876,6 +904,28 @@ private:
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch,
 		bool &rbVisibilityHintLogged);
 	bool TryBindDelegateCall(SnInvokeExpr &snInvoke);
+
+	/*
+	0.13.13a D-3: the postfix shape of a call — the callee is a child
+	expression (`f(1)(2)`, `(cb)(1)`) rather than a name. Resolve the
+	callee, then bind the invoke against the callee's func type through
+	the shared delegate channel. A callee that fails to resolve has
+	already reported its own diagnostic: the invoke reports nothing more,
+	and a non-func-typed callee reports the not-callable error.
+	*/
+	void ResolveCalleeExprInvoke(SnInvokeExpr &snInvoke, SnExpression &callee,
+		std::vector<SnExpression*> &deferredArgs);
+
+	/*
+	v0.13.13a D-3 split: the name-shape channel of Access(SnInvokeExpr&)
+	— overload lookup by callee name with its chosen-callee gates and
+	success/failure tails. Extracted from Access for the 50-line
+	function budget; the postfix callee-expression shape never reaches
+	it. Definition in ExprResolverInvokeNamed.cpp.
+	*/
+	void ResolveNameShapeInvoke(SnInvokeExpr &snInvoke,
+		std::vector<SnExpression*> &deferredArgs);
+
 	//v0.13.14 (T6): the two probes behind the public
 	//MaybeRewriteGenericFunctionCall (same file): the bare form walks
 	//the scope chain from the misread node's parent (the bare-pool
@@ -912,6 +962,7 @@ private:
 		const SnFunctionParentField &parentField,
 		const std::string &sName, bool bBarePool, const SnField &accessor,
 		uint32_t curModule, bool &rbAnyAdmitted);
+
 	bool RejectBareMethodCall(SnInvokeExpr &snInvoke, SnFunction *pCallee);
 	bool RejectTypeNameInstanceCall(SnInvokeExpr &snInvoke,
 		SnFunction *pCallee);
@@ -1137,6 +1188,15 @@ private:
 	void BindDelegateInvoke(SnInvokeExpr &invoke, SnField *pDelegateField);
 
 	/*
+	0.13.13a D-3: the binding body behind BindDelegateInvoke, split out so
+	the postfix callee-expression shape can enter with a null value field
+	(its codegen receiver loads the callee expression instead — the shape
+	marker there is the callee child, and Field() stays null).
+	*/
+	void BindDelegateInvokeAgainst(SnInvokeExpr &invoke, SnClassDecl *pFuncDecl,
+		SnField *pDelegateField);
+
+	/*
 	2026-09-27 decomposition of the delegate-binding family
 	(ExprResolverDelegate.cpp): the per-argument gate of BindDelegateInvoke
 	(out-marker agreement, pending function-reference rebinding, and the
@@ -1202,16 +1262,20 @@ private:
 	0.9.0 (D11): resolve the deferred arguments once the overload is
 	chosen — each formal's declared type becomes the target (an init
 	list's target, or 0.13.10 a lambda's expected function type). False
-	when an argument failed (its diagnostic is logged); the invoke stays
+	when an argument failed (its diagnostic is logged); the call stays
 	unresolved, mirroring the func-ref path. 0.9.13 B2: named arguments
 	resolve through their SnNamedArgExpr wrapper, located via the
-	invoke's child list.
+	argsOwner's child list. v0.13.11: \p argsOwner is any node whose
+	children are the actual arguments (SnInvokeExpr, SnNewExpr,
+	SnSuperCallStmt) — the constructor binding tails share this channel
+	(ctor calls reject named arguments before matching, so the wrapper
+	scan never fires there).
 	v0.13.14 (T6, D7) stage 2: pCallee non-null and generic publishes the
 	SUBSTITUTED formal type to the deferred argument — the call's bound
-	type arguments substitute into the formal's type tree (the bare
-	overload path passes the chosen function).
+	type arguments substitute into the formal's type tree (the invoke
+	paths pass the chosen function; the constructor paths pass null).
 	*/
-	bool ResolveDeferredArgs(SnInvokeExpr &invoke,
+	bool ResolveDeferredArgs(SyntaxNode &argsOwner,
 		std::vector<FormalBinding> &bindings,
 		SnFunction *pCallee = nullptr);
 
@@ -1220,9 +1284,45 @@ private:
 	//substituted in (the SubstituteInvokeReturnType discipline: a
 	//transient copy whose resolved field is registry-owned and outlives
 	//it); an unresolved substitution falls back to the raw formal (the
-	//declaration's own diagnostic already fired).
+	//declaration's own diagnostic already fired). Substitution applies
+	//only to the invoke shape — argsOwner an SnInvokeExpr with bound
+	//InferredTypeArgs and a non-null generic callee; every other owner
+	//returns the raw formal.
 	SnField *SubstitutedFormalTarget(const FormalBinding &binding,
-		SnInvokeExpr &invoke, SnFunction *pCallee);
+		SyntaxNode &argsOwner, SnFunction *pCallee);
+
+	/*
+	v0.13.13a D-2(a): the constructor twin of ResolveInvokeWithFunc's
+	binding tail — run after the ctor is selected: the chosen ctor's
+	formals stamp the pending function references (BindArgFuncRefs) and
+	give the untyped lambdas their expected type (ResolveDeferredArgs).
+	Null \p pCtor (selection already logged its mismatch) or an
+	unbindable argument shape sweeps the deferred arguments as plain
+	expressions, mirroring the invoke-failure tail: each answers with its
+	own missing-target diagnostic instead of staying silent. The call
+	stays consumed either way — false only reports that full binding did
+	not complete. Defined in ExprResolverNewCtor.cpp.
+	*/
+	bool BindDeferredCtorArgs(SnInvokeExpr &invoke, SnFunction *pCtor);
+	/*
+	v0.13.13a D-2(b): the new-expression twin of the tail above — the
+	`new T(args)` / `T<A>(args)` spelling. \p deferredArgs is the list
+	the caller skipped through ResolveExpressionList; a failed selection
+	sweeps exactly those. Defined in ExprResolverNewCtor.cpp.
+	*/
+	bool BindDeferredCtorArgs(SnNewExpr &newExpr, SnFunction *pCtor,
+		const std::vector<SnExpression*> &deferredArgs);
+	/*
+	The shared binding tail behind both BindDeferredCtorArgs overloads:
+	trial-bind the actuals against the selected ctor (the same
+	candidate/actuals pair MatchCtorAgainst scored), stamp the pending
+	function references, and resolve the deferred arguments under the
+	call node's scope. \p argsOwner owns the actual-argument children.
+	Defined in ExprResolverNewCtor.cpp.
+	*/
+	bool BindCtorDeferredTail(SyntaxNode &argsOwner,
+		const std::vector<SnExpression*> &actuals,
+		const std::vector<SnExpression*> &deferredArgs, SnFunction *pCtor);
 
 	/*
 	Calculate the type "distance" from source type to target type.
@@ -1418,6 +1518,16 @@ private:
 		const std::vector<SnFunction*> &candidates,
 		const ISourceLocation *pLoc, const char *kindWord,
 		const std::string &typeName);
+	//v0.13.13a D-2(a): the anchored mismatch text for a pending function
+	//reference among the actuals — re-runs the silent trial bindings and,
+	//where FuncRefBindingDistance rejected one, names the reference, the
+	//formal and the ctor instead of the generic no-match text. True = the
+	//named diagnostic fired. Defined in ExprResolverBinding.cpp (the
+	//decision authority FuncRefBindingDistance lives there).
+	bool MaybeLogCtorFuncRefMismatch(
+		const std::vector<SnExpression*> &actuals,
+		const std::vector<SnFunction*> &candidates,
+		const ISourceLocation *pLoc, const std::string &typeName);
 	//0.9.11 T6 (D10): selects the constructor a call binds to. Collects
 	//the same-name candidate set (class Members() / struct Ctors()),
 	//runs MatchCtorAgainst, and reports the catalog diagnostics on
@@ -1429,6 +1539,26 @@ private:
 	SnFunction *SelectCtorForArgs(SyntaxNode &argsOwner, SnField *pTypeDecl,
 		const std::vector<SnExpression*> &actuals,
 		const ISourceLocation *pLoc);
+	//v0.13.13a: the shared ctor-call tail of the two invoke-based call
+	//forms (bare `Foo(args)`, module-qualified `m.Foo(args)`): bind the
+	//type onto the invoke (the kind decides the CtorStruct/CtorClass
+	//slot), select the ctor for the resolved actuals, record it for
+	//codegen, and bind the deferred arguments against it (D-2(a):
+	//pending function references stamped, lambdas inferred). Returns
+	//the selected ctor — null = the call is unbound (the selection
+	//diagnostic is already logged); each caller wires its own receiver
+	//slots around it. Defined in ExprResolverNewCtor.cpp.
+	SnFunction *BindCtorSelection(SnInvokeExpr &invoke, SnField &type);
+	//v0.13.13a D-2(b): the new-expression twin of BindCtorSelection —
+	//reached from Access(SnNewExpr&) for `new T(args)` and the generic
+	//instantiation `T<A>(args)`: the deferred shapes skip their own
+	//resolution until the selected ctor's formals exist (their target
+	//type only exists then), the actuals select the ctor (the class-name
+	//child is not an actual), and the binding tail stamps them. A failed
+	//argument resolution sweeps the deferred shapes for their own
+	//diagnostics and leaves the call unbound. Defined in
+	//ExprResolverNewCtor.cpp.
+	void BindNewExprCtorSelection(SnNewExpr &sn, SnField &type);
 	//Binds the resolved type declaration to the new-expression: classes keep
 	//the Phase 13 func-type rejection, structs join directly (0.9.11 D2).
 	//False = the diagnostic was logged and the caller must abort.
@@ -1856,6 +1986,22 @@ private:
 	//usings fallback. Null = not found (the caller reports it).
 	SnField *FindBareValueField(SnIdentifierExpr &idExpr,
 		uint32_t curModule);
+	//v0.13.13b D-1: the cross-unit half of the module-variable bare arm
+	//(FindBareValueField's usings branch): a module variable of a unit
+	//whose bare name space the accessor shares — exact-imported or same
+	//directory (the function-side IsBareVisible rule) — answers by bare
+	//name, behind the same access admission the qualified arm applies.
+	//Null = no bare-visible unit declares the name as a module variable.
+	SnField *FindCrossUnitModuleVarField(const std::string &name,
+		uint32_t curModule);
+	//The post-found refinement of Access(SnIdentifierExpr&): the
+	//0.13.13a type-parameter capture and the v0.13.13b D-1 module-variable
+	//override over a type-declaration binding (definition in
+	//ExprResolverTypes.cpp). Null = the name was fully handled (the
+	//placeholder bound it); otherwise the field to bind — the module
+	//variable when one shadows the same-spelled type declaration.
+	SnField *RefineTypeDeclarationBinding(SnIdentifierExpr &idExpr,
+		SnField *pField, uint32_t curModule);
 
 	//Phase 4b: the namespace named by a qualified type is not imported
 	//into the current TU — name the fix (mirrors
@@ -2049,6 +2195,15 @@ private:
 	//serialize since the func TypeDesc grammar). Non-function tips
 	//decline — the package-value path and the generic path keep them.
 	bool TryResolveModuleFuncValue(SnMemberExpr &snMember);
+
+	//v0.13.13b D-1: module-qualified module-variable VALUE reference
+	//(`lib1g.counter`, read and write alike): binds the unit's holder
+	//field through the registry (FindQualifiedModuleVar), behind the
+	//import gate and the same cross-module access admission the function
+	//arm uses. A coexisting same-name type in the tip does not capture
+	//the chain (spec §3.6 name spaces); an unadmitted variable folds
+	//into the not-a-member wording of the type-reference arm below.
+	bool TryResolveModuleVarValue(SnMemberExpr &snMember);
 
 	//v0.13.14 (T6 review F1): TryResolveModuleFuncValue's first-admitted
 	//pick — with the tip-invoke type-arg filter (an explicit spelling

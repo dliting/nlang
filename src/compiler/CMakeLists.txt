@@ -14,8 +14,9 @@ endif()
 
 add_custom_command(
     OUTPUT ${GENERATED_DIR}/nlang.tab.cpp ${GENERATED_DIR}/nlang.tab.h
-    #The grammar carries accepted conflicts (2026-11-29: 59 s/r + 12 r/r,
-    #see the header ledger in nlang.y), and deterministic parsers cannot
+    #The grammar carries accepted conflicts (2026-11-30 merged-grammar
+    #re-measure: the counts live in the header ledger in nlang.y), and
+    #deterministic parsers cannot
     #use %expect alongside any r/r conflict, so the conflict notices are
     #silenced here; the counts are pinned by the accepted-conflict ledger
     #in nlang.y and its re-measurement gate.
@@ -92,12 +93,14 @@ add_library(nlang_compiler
     builder/ExprResolverGenericRewrite.cpp
     ModuleBuilderStaticNamespace.cpp
     ModuleBuilderUnits.cpp
+    ModuleBuilderOwnerTags.cpp
     Logger.cpp
     CastInfo.cpp
     SnArrayTypeToken.cpp
     SnTypes.cpp
     SnData.cpp
     SnExpressions.cpp
+    SnExpressionsInvoke.cpp
     SnExpressionsLambda.cpp
     SnExpressionsValues.cpp
     SnChildSync.cpp
@@ -146,6 +149,7 @@ add_library(nlang_compiler
     builder/ExprResolverInitListCtor.cpp
     builder/ExprResolverInitListForm.cpp
     builder/ExprResolverInvoke.cpp
+    builder/ExprResolverInvokeNamed.cpp
     builder/ExprResolverInvokeDiag.cpp
     builder/ExprResolverInvokeMatch.cpp
     builder/ExprResolverInvokeReceiver.cpp
@@ -172,12 +176,14 @@ add_library(nlang_compiler
     builder/StatementResolverSuper.cpp
     builder/StatementResolverStoreGates.cpp
     builder/ClassFieldInitializerInjection.cpp
+    builder/MemberRefInitializerFold.cpp
     builder/StaticInitSynthesis.cpp
     builder/LambdaCaptureAnalysis.cpp
     builder/LambdaCaptureClassify.cpp
     builder/LambdaDisplaySynthesis.cpp
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
+    builder/ModuleRegistryModuleVars.cpp
     builder/ImportCycleCheck.cpp
 
     #Bytecode codegen backend (moved from src/vm/backend
@@ -201,6 +207,7 @@ add_library(nlang_compiler
     codegen/RegisterEnums.cpp
     codegen/BuiltinClasses.cpp
     codegen/Types.cpp
+    codegen/VmBackendExprDesc.cpp
     codegen/EmitCall.cpp
     codegen/EmitCtorCall.cpp
     codegen/WalkersExpr.cpp
@@ -208,6 +215,7 @@ add_library(nlang_compiler
     codegen/WalkersStmt.cpp
     codegen/WalkersMaxArgs.cpp
     codegen/EmitExprCore.cpp
+    codegen/EmitExprDelegate.cpp
     codegen/EmitExprIdent.cpp
     codegen/EmitExprCast.cpp
     codegen/EmitExprSubscript.cpp

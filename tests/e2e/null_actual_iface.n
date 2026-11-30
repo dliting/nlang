@@ -1,0 +1,43 @@
+//Null actual through all three call spellings: free call, constructor call, method call.
+interface Iface {
+}
+
+class Box {
+	public Iface head;
+
+	public Box(Iface head) {
+		this.head = head;
+	}
+}
+
+class Sink {
+	public int last;
+
+	public int take(Iface n) {
+		if (n == null) {
+			last = 1;
+		} else {
+			last = 0;
+		}
+		return last;
+	}
+}
+
+int takeFree(Iface n) {
+	if (n == null) {
+		return 1;
+	}
+	return 0;
+}
+
+int main() {
+	int a = takeFree(null);
+	Box b = Box(null);
+	int c = 0;
+	if (b.head == null) {
+		c = 1;
+	}
+	Sink s = Sink();
+	int d = s.take(null);
+	return a + c + d;
+}

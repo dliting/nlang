@@ -7,6 +7,7 @@ compiler.
 #include "ScriptParser.h"
 #include "TranslationUnit.h"
 #include "BuildEnvironment.h"
+#include "builder/ModuleRegistry.h"
 #include <cassert>
 #include <stdarg.h>
 #include <nlang/runtime/StackDump.h>
@@ -209,6 +210,15 @@ void ScriptParser::Log(CompileLogLevel level, ISourceLocation &loc,
 	va_start(ap, szFormat);
 	m_Env.VLog(level, loc, szFormat, ap);
 	va_end(ap);
+}
+
+//v0.13.13b D-1: the holder-name sequence lives in the registry, not here
+//— one build parses units through several parser instances, and the
+//$mod_ names must not repeat inside one merged tree (see the declaration
+//in ScriptParser.h for the full contract).
+int ScriptParser::NextModuleHolderIndex()
+{
+	return m_Env.Registry().NextModuleHolderIndex();
 }
 
 } //namespace nlang

@@ -4,6 +4,8 @@
     2026-10-12 source-size 拆分：候选收集与重载匹配迁入
     ExprResolverInvokeMatch.cpp；2026-11-29 source-size 拆分：调用形态
     拒绝三闸迁入 ExprResolverInvokeReceiver.cpp。
+    v0.13.13a D-3 source-size 拆分：名字形状通道（按被调名查候选、
+    入选门与成功/失败尾）迁入 ExprResolverInvokeNamed.cpp。
 ---*/
 #include "ExprResolver.h"
 #include "RefBindJudgment.h"
@@ -67,28 +69,51 @@ bool IsDeferredInvokeActual(const SnExpression &expr)
 //target type can only be the chosen overload's formal: the bare brace
 //argument, and (0.13.10) the lambda (the IsDeferredInvokeActual
 //roster). Empty for every other argument shape. 0.9.13 B2: a named
-//argument `name = {...}` keeps its SnNamedArgExpr wrapper in the
-//deferred list (the skip-list matches Params() entries by identity);
-//the gate tests the inner expression.
+//argument `name = {...}` is judged on its inner expression; the
+//SnNamedArgExpr wrapper stays in the list (the skip-list matches the
+//owning list's entries by identity).
+static bool IsDeferredShape(SnExpression &arg)
+{
+	SnExpression *pTest = &arg;
+	if (arg.Kind() == NK_NamedArgExpr)
+		pTest = static_cast<SnNamedArgExpr&>(arg).Inner();
+	return IsDeferredInvokeActual(*pTest);
+}
+
 std::vector<SnExpression*> CollectDeferredArgs(
 	SnInvokeExpr &invoke)
 {
 	std::vector<SnExpression*> deferredArgs;
 	for (auto &param : invoke.Params())
-	{
-		SnExpression *pTest = &param;
-		if (param.Kind() == NK_NamedArgExpr)
-			pTest = static_cast<SnNamedArgExpr&>(param).Inner();
-		if (IsDeferredInvokeActual(*pTest))
+		if (IsDeferredShape(param))
 			deferredArgs.push_back(&param);
+	return deferredArgs;
+}
+
+//v0.13.13a D-2(b): the new-expression twin (`new T(args)` and the
+//generic instantiation `T<A>(args)`) — the same untyped shapes over the
+//ctor actuals. The class-name child hangs in the Args() view but is not
+//an argument.
+std::vector<SnExpression*> CollectDeferredArgs(
+	SnNewExpr &newExpr)
+{
+	std::vector<SnExpression*> deferredArgs;
+	for (auto &arg : newExpr.Args())
+	{
+		if (&arg == newExpr.ClassName())
+			continue;
+		if (IsDeferredShape(arg))
+			deferredArgs.push_back(&arg);
 	}
 	return deferredArgs;
 }
 
 //Failure-tail sweep of the deferred arguments: resolve them
 //directly so the generic missing-target diagnostic still fires (the
-//call's own diagnostics above stay).
-static void AcceptDeferredArgs(ISyntaxNodeVisitor &visitor,
+//call's own diagnostics above stay). Idempotent — resolved arguments
+//drop out. Exported through ExprResolver.h for the ctor paths' binding
+//tails, which hold an already-collected list from their skip list.
+void AcceptDeferredArgs(ISyntaxNodeVisitor &visitor,
 	const std::vector<SnExpression*> &deferredArgs)
 {
 	for (auto *pArg : deferredArgs)
@@ -96,23 +121,27 @@ static void AcceptDeferredArgs(ISyntaxNodeVisitor &visitor,
 			pArg->Accept(visitor);
 }
 
-//0.9.13 B2: the named-argument wrapper that holds pInner (`name = {...}`
-//binds through its SnNamedArgExpr wrapper — the wrapper, not the inner,
-//is accepted so its Access() propagates the inner's resolution to the
-//invoke's child list; mirrors TryFixupNamedArgBinding). Null for a
-//positional argument.
-static SnExpression *NamedArgWrapperOf(SnInvokeExpr &invoke,
-	const SnExpression *pInner)
+//v0.13.13a D-2(a): the second arm that KNOWS its formal once selection
+//completes — a lambda infers its expected type from the chosen ctor's
+//formal, the same contract the Array(dims) arm established for brace
+//literals. True when every deferred argument (named wrappers judged on
+//their inner, mirroring CollectDeferredArgs) is an untyped lambda;
+//brace and mixed shapes keep the gate closed (no other ctor formal
+//shape can infer a brace target).
+static bool DeferredArgsAreLambdasOnly(
+	const std::vector<SnExpression*> &deferredArgs)
 {
-	for (auto &child : invoke.Children())
+	if (deferredArgs.empty())
+		return false;
+	for (auto *pArg : deferredArgs)
 	{
-		if (child.Kind() != NK_NamedArgExpr)
-			continue;
-		auto &named = static_cast<SnNamedArgExpr&>(child);
-		if (named.Inner() == pInner)
-			return static_cast<SnExpression*>(&named);
+		SnExpression *pInner = pArg;
+		if (pArg->Kind() == NK_NamedArgExpr)
+			pInner = static_cast<SnNamedArgExpr&>(*pArg).Inner();
+		if (!UntypedLambdaOf(*pInner))
+			return false;
 	}
-	return nullptr;
+	return true;
 }
 
 //0.13.10: the exported pair of the deferred-argument discipline for the
@@ -189,6 +218,17 @@ void ExprResolveAccessor::Access(SnInvokeExpr &snInvoke)
 	if (!ResolveInvokeArguments(snInvoke, deferredArgs))
 		return;
 
+	//0.13.13a D-3: the postfix shape — the callee is a child expression,
+	//not a name. The name-based channels below (delegate field lookup,
+	//overload search by CalleeName) never apply: an empty CalleeName
+	//would read as a not-found. The callee's own resolution decides the
+	//binding.
+	if (auto *pCalleeExpr = snInvoke.CalleeExpr())
+	{
+		ResolveCalleeExprInvoke(snInvoke, *pCalleeExpr, deferredArgs);
+		return;
+	}
+
 	if (TryBindDelegateCall(snInvoke))
 	{
 		//A delegate call gates arguments against func signature slots, not
@@ -199,37 +239,49 @@ void ExprResolveAccessor::Access(SnInvokeExpr &snInvoke)
 		return;
 	}
 
-	SnFunction *pCallee;
-	std::vector<FormalBinding> bindings;
-	std::vector<SnFunction*> candidates;
-	bool bNameMatchedImported = false;
-	bool bVisibilityHintLogged = false;
-	bool bAmbiguousCall = false;
-	auto res = FindFuncByInvoke(pCallee, snInvoke, bindings,
-		bNameMatchedImported, bVisibilityHintLogged, &candidates,
-		&bAmbiguousCall);
+	//v0.13.13a D-3 split: the name-shape channel — overload lookup by
+	//callee name with its admission gates and success/failure tails —
+	//moved out for the 50-line function budget; definition in
+	//ExprResolverInvokeNamed.cpp.
+	ResolveNameShapeInvoke(snInvoke, deferredArgs);
+}
 
-	if (!AdmitChosenCallee(snInvoke, pCallee, bindings, deferredArgs))
-		return;
-
-	if (res == FFR_FuncNameNotFound && RejectCrossNamespaceCall(snInvoke))
+//0.13.13a D-3: the postfix callee-expression shape. The callee resolves
+//through the ordinary expression channels; its type decides the binding.
+//Double-report discipline: a callee that failed to resolve already
+//logged its own diagnostic — the invoke adds nothing. A resolved
+//non-func-typed callee gets the not-callable report (a null
+//EvalDataType means void — the established void-invoke convention).
+//The successful binding runs against the callee's func instantiation
+//through the shared delegate channel (BindDelegateInvokeAgainst) with a
+//null value field: the postfix shape's codegen evaluates the callee
+//expression itself, so there is no callee field to load.
+void ExprResolveAccessor::ResolveCalleeExprInvoke(SnInvokeExpr &snInvoke,
+	SnExpression &callee, std::vector<SnExpression*> &deferredArgs)
+{
+	if (!callee.IsResolved())
+		callee.Accept(*m_pVisitor);
+	if (!callee.IsResolved())
 	{
 		AcceptDeferredArgs(*m_pVisitor, deferredArgs);
 		return;
 	}
-
-	if (res == FFR_ExactMatch || res == FFR_ApproximateMatch)
+	auto *pType = callee.EvalDataType();
+	if (!pType || !IsFuncTypeDecl(pType))
 	{
-		//M3b: the success tail is shared with the module-qualified call
-		//path. A false return means an argument failed to bind (diagnostic
-		//already logged) — leave the invoke unresolved.
-		(void)ResolveInvokeWithFunc(snInvoke, *pCallee, res, bindings);
+		m_Env.Log(CLL_Error, snInvoke.Location(),
+			"expression of type \"%s\" is not callable; a call "
+			"requires a function-typed value.",
+			pType ? pType->ToString().c_str() : "void");
+		AcceptDeferredArgs(*m_pVisitor, deferredArgs);
 		return;
 	}
-
-	ResolveFailedInvoke(snInvoke, res, pCallee, bNameMatchedImported,
-		bVisibilityHintLogged, candidates, deferredArgs,
-		bAmbiguousCall);
+	BindDelegateInvokeAgainst(snInvoke, static_cast<SnClassDecl*>(pType),
+		nullptr);
+	//Delegate calls gate arguments against the func's signature slots,
+	//not named formals — a deferred brace argument has no target to
+	//infer from (the named delegate path's discipline, unchanged).
+	AcceptDeferredArgs(*m_pVisitor, deferredArgs);
 }
 
 //The failure tail of Access(SnInvokeExpr). 0.9.0: an unresolved call
@@ -263,6 +315,16 @@ void ExprResolveAccessor::ResolveFailedInvoke(SnInvokeExpr &snInvoke,
 	{
 		bArgsAdmissible = TryInferArrayDimsDeferredArgs(snInvoke,
 			deferredArgs, bArgsSwept);
+		//v0.13.13a D-2(a): a lambda-only deferred set rides the ctor
+		//route too — BindDeferredCtorArgs resolves it against the
+		//selected ctor's formal (a failed selection sweeps it, so the
+		//generic ctor text plus the lambda's own diagnostic stay the
+		//complete report, mirroring the old LogInvokeFailure pair).
+		//Pending function references never reach the deferred list
+		//(they resolve as plain expressions); their gate is the empty
+		//set above.
+		if (!bArgsAdmissible)
+			bArgsAdmissible = DeferredArgsAreLambdasOnly(deferredArgs);
 	}
 	if (res == FFR_FuncNameNotFound && bArgsAdmissible
 		&& TryResolveCtorInvoke(snInvoke))
@@ -313,37 +375,9 @@ bool ExprResolveAccessor::ValidateInvokeSyntax(const SnInvokeExpr &invoke)
 //The candidate collection and overload matching of the invoke paths
 //(SearchFuncScope / SearchEnumScope / SearchSuperclassChain /
 //CollectInvokeCandidates / FindFuncByInvoke / MatchInvokeAgainst) live
-//in ExprResolverInvokeMatch.cpp (2026-10-12 source-size split).
-
-//M3b: the SUCCESS tail of Access(SnInvokeExpr), shared with the
-//module-qualified call path so both bind a callee exactly alike.
-//Phase 13: the func-ref argument binder of ResolveInvokeWithFunc
-//(source-size split). Argument-position function references bind
-//against the formal func types of the chosen overload
-//(ComputeBindingDistance already required an exact signature match for
-//candidacy). Step 2 adds the receiver-bound member form (c.foo).
-bool ExprResolveAccessor::BindArgFuncRefs(
-	std::vector<FormalBinding> &bindings)
-{
-	for (auto &b : bindings)
-	{
-		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
-			continue;
-		if (IsUnboundFuncRef(*b.pCallerExpr))
-		{
-			if (!BindFuncRefToExpected(m_Env,
-				*static_cast<SnIdentifierExpr*>(b.pCallerExpr),
-				b.pFormal->EvalDataType()))
-				return false;
-		}
-		else if (IsUnboundMemberFuncRef(*b.pCallerExpr)
-			&& !BindMemberFuncRefToExpected(m_Env,
-				*static_cast<SnMemberExpr*>(b.pCallerExpr),
-				b.pFormal->EvalDataType(), this))
-			return false;
-	}
-	return true;
-}
+//in ExprResolverInvokeMatch.cpp (2026-10-12 source-size split). The
+//func-ref argument binder BindArgFuncRefs joined ExprResolverBinding.cpp
+//in the same spirit (v0.13.13a source-size split).
 
 //M3b: the SUCCESS tail of Access(SnInvokeExpr), shared with the
 //module-qualified call path so both bind a callee exactly alike.
@@ -385,90 +419,10 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	return true;
 }
 
-//0.9.0: the deferred arguments of the chosen overload — the formal's
-//declared type is the target (the same declaration field shape the
-//assignment site passes as InferredTarget; 0.13.10: a lambda argument
-//takes it as its expected function type). False when any of them
-//failed to resolve; its diagnostic is already logged.
-//0.9.13 B2: named arguments resolve through their SnNamedArgExpr wrapper.
-//0.13.10 Task 7: a deferred argument is CALLER code — it hangs off the
-//invoke in the caller's tree, never in the callee's scope. The member-
-//receiver path reaches this channel with the receiver-class context and
-//the parent-only flag still active (its callee lookup needed them);
-//anchor the resolution at the invoke itself and clear the flag, so the
-//argument's walk follows the caller's scope chain. The bare path
-//arrives with the caller context already set — the anchor is the same
-//chain, one hop shallower.
-//v0.13.14 (T6, D7) stage 2: a generic callee (pCallee) whose type
-//arguments this call already bound (stage 1 / the explicit spelling)
-//publishes the formal's CONCRETE type to the deferred argument — the
-//bound arguments substitute into the formal's type tree through the
-//instance-substitution channel (the SubstituteInvokeReturnType
-//discipline: a transient copy whose resolved field is registry-owned
-//and outlives it). An unresolved substitution falls back to the raw
-//formal (the declaration's own diagnostic already fired; re-resolving
-//the name here would consult the wrong scope).
-bool ExprResolveAccessor::ResolveDeferredArgs(
-	SnInvokeExpr &invoke, std::vector<FormalBinding> &bindings,
-	SnFunction *pCallee)
-{
-	SyntaxNode *pSavedContext = m_pContext;
-	const bool bParentOnly = ContainFlags(ERF_SearchInParentOnly);
-	m_pContext = &invoke;
-	RemoveFlags(ERF_SearchInParentOnly);
-	bool bOK = true;
-	for (auto &b : bindings)
-	{
-		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
-			continue;
-		SnField *pTarget = SubstitutedFormalTarget(b, invoke, pCallee);
-		if (auto *pInitList = UntypedInitListOf(*b.pCallerExpr))
-			pInitList->InferredTarget(pTarget);
-		else if (auto *pLambda = UntypedLambdaOf(*b.pCallerExpr))
-			pLambda->InferredTarget(pTarget);
-		else
-			continue;
-		SnExpression *pArg = NamedArgWrapperOf(invoke, b.pCallerExpr);
-		if (!pArg)
-			pArg = b.pCallerExpr;
-		pArg->Accept(*m_pVisitor);
-		if (!pArg->IsResolved())
-			bOK = false;
-	}
-	m_pContext = pSavedContext;
-	if (bParentOnly)
-		AddFlags(ERF_SearchInParentOnly);
-	return bOK;
-}
-
-//v0.13.14 (T6, D7) stage 2: the deferred argument's target formal —
-//a generic callee's formal with the call's bound type arguments
-//substituted in (the SubstituteInvokeReturnType discipline: a transient
-//copy whose resolved field is registry-owned and outlives it); an
-//unresolved substitution falls back to the raw formal (the
-//declaration's own diagnostic already fired; re-resolving the name here
-//would consult the wrong scope).
-SnField *ExprResolveAccessor::SubstitutedFormalTarget(
-	const FormalBinding &b, SnInvokeExpr &invoke, SnFunction *pCallee)
-{
-	SnField *pTarget = b.pFormal;
-	if (pCallee && pCallee->IsGenericDeclaration()
-		&& !invoke.InferredTypeArgs().empty())
-	{
-		if (auto *pFormalType = b.pFormal->Type())
-		{
-			std::unique_ptr<SnFieldExpr> pSubstituted(
-				SubstituteTypeExpr(*pFormalType,
-					invoke.InferredTypeArgs()));
-			if (pSubstituted && pSubstituted->IsResolved())
-				pTarget = pSubstituted->Field();
-		}
-	}
-	return pTarget;
-}
-
-
 //The failure diagnostics of the invoke paths live in
-//ExprResolverInvokeDiag.cpp (LogInvokeFailure and its MaybeLog* sweeps).
+//ExprResolverInvokeDiag.cpp (LogInvokeFailure and its MaybeLog* sweeps);
+//the deferred-argument binding tail (ResolveDeferredArgs with its
+//SubstitutedFormalTarget helper) lives with the other argument binders
+//in ExprResolverBinding.cpp.
 
 } //namespace nlang
