@@ -11,6 +11,7 @@
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
+#include "InheritanceCycleGuard.hpp"
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/core/Intrinsics.h>
 #include <map>
@@ -221,14 +222,14 @@ void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
 }
 } //namespace
 
-//The resolved SuperName's shared binding contract — the class pass
-//(ResolveClassBases) and the generic-instantiation completion
-//(CompleteTemplateForInstantiation, which can fire ahead of the class
-//pass) are its two callers; one authority so the face reject, the
-//const-inheritance check and the enum-argument refusal cannot drift
-//between the two binding sites. Face bases are rejected — the class
-//stays baseless (faces own no instances or dispatch shapes to
-//inherit).
+//The resolved SuperName's shared binding contract — the expression
+//pass (ExprResolveAccessor::Access), the class pass (ResolveClassBases)
+//and the generic-instantiation completion (CompleteTemplateForInstantiation,
+//which can fire ahead of the class pass) are its three callers; one
+//authority so the face reject, the cycle refusal, the const-inheritance
+//check and the enum-argument refusal cannot drift between binding
+//sites. Face bases are rejected — the class stays baseless (faces own
+//no instances or dispatch shapes to inherit).
 void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
 {
 	if (!sn.SuperName()->IsResolved())
@@ -242,6 +243,26 @@ void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
 	else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
 	{
 		auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
+		//v0.13.15: cycle refusal is part of the BINDING contract, not a
+		//post-resolution check — the resolution phase's chain-walking
+		//consumers (static-init need memo, dispatch search, base-name
+		//resolution itself) run before any checks pass and hang or
+		//overflow on a cyclic SuperClass link. Refusing the edge here
+		//keeps the bound graph acyclic at every moment (the invariant
+		//all ~20 chain walkers rely on); the checks pass re-verifies as
+		//a backstop. Both callers of this contract (the class pass and
+		//the generic completion) get the guard — the template-level
+		//mutual shapes refuse here first, which also starves the
+		//instantiation cascade its re-drive.
+		std::vector<SnClassDecl*> cyclePath;
+		if (BaseEdgeClosesCycle(env, sn, pSuperDecl, cyclePath))
+		{
+			env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+				sn.SuperName()->Location(),
+				"Circular class inheritance: %s.",
+				FoldCyclePathToTemplates(env, cyclePath).c_str());
+			return;
+		}
 		CheckConstInheritance(env, sn, *pSuperDecl);
 		sn.SuperClass(pSuperDecl);
 		//v0.13.15 C2: the wire-side enum degrade makes enum base

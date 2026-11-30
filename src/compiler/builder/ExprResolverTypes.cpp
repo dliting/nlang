@@ -430,24 +430,11 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		sn.SuperName()->Accept(*m_pVisitor);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-				sn.SuperClass(static_cast<SnClassDecl*>(pSuperField));
-			else
-				m_Env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
-					sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		//One binding authority (face reject, cycle refusal, const and
+		//enum checks): this pass binds first and the statement pass
+		//re-binds idempotently — a duplicated inline binding here is
+		//how a cycle could bypass the guard's throat.
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	//Resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
 	for (auto *pName : sn.ImplementsNames())

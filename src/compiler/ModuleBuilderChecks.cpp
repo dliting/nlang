@@ -11,6 +11,8 @@
 #include "ModuleBuilder.h"
 #include "ModuleBuilderChecks.h"
 #include "SyntaxTree.h"
+#include "ModuleRegistry.h"
+#include "builder/InheritanceCycleGuard.hpp"
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -57,22 +59,8 @@ void CollectClasses(SnNamespace &root,
 }
 
 //Shared cycle reporter of the two circular-reference checks below:
-//renders the tail of a DFS path starting at the repeated node
-//("A -> B -> A").
-template <typename T>
-static std::string FormatCycleText(const std::vector<T*> &path, T *pRepeat)
-{
-	std::string cycle;
-	bool found = false;
-	for (auto *p : path) {
-		if (p == pRepeat) found = true;
-		if (found) {
-			if (!cycle.empty()) cycle += " -> ";
-			cycle += p->Name();
-		}
-	}
-	return cycle;
-}
+//FormatCycleText — moved to InheritanceCycleGuard.hpp (v0.13.15: the
+//binding-time guard reports through the same text).
 
 //Dependency edges between structs: for each struct, the other structs
 //its fields reference (value-typed struct fields only).
@@ -136,6 +124,58 @@ void ModuleBuilder::CheckStructCircularRefs()
 	}
 }
 
+//v0.13.15 (D-F): the template-level instantiation graph check. The
+//binding-time guard (InheritanceCycleGuard.hpp, reached through
+//BindSuperclassIfClass) refuses an edge that closes a cycle BEFORE it
+//materializes, so this pass is the backstop: it re-verifies the same
+//predicate over the final graph — a cycle here means a future writer
+//bypassed the binding throat, and the resolution phase's
+//chain-walking consumers would hang or crash before the report ever
+//mattered. One instantiation's reference edges come from the shared
+//CollectInstantiationRefs (InheritanceCycleGuard.hpp): the template it
+//instantiates plus, recursively, the templates its arguments name.
+static void CheckBaseInstantiationCycle(BuildEnvironment &env,
+	const std::vector<SnClassDecl*> &classes)
+{
+	std::unordered_map<SnClassDecl*, std::vector<SnClassDecl*>> refs;
+	for (auto *pClass : classes)
+	{
+		auto *pBase = pClass->SuperClass();
+		if (pBase && pBase->IsGenericInstantiation())
+			CollectInstantiationRefs(env, pBase, refs[pClass]);
+	}
+	std::unordered_set<SnClassDecl*> visited;
+	std::unordered_set<SnClassDecl*> inStack;
+	std::function<bool(SnClassDecl*, std::vector<SnClassDecl*>&)> dfs =
+		[&](SnClassDecl *node, std::vector<SnClassDecl*> &path) -> bool {
+		if (inStack.count(node)) {
+			path.push_back(node);
+			env.Log(CLL_Error, "Circular class inheritance: %s.",
+				FormatCycleText(path, node).c_str());
+			return true;
+		}
+		if (visited.count(node))
+			return false;
+		visited.insert(node);
+		inStack.insert(node);
+		path.push_back(node);
+		for (auto *pRef : refs[node]) {
+			if (dfs(pRef, path))
+				return true;
+		}
+		path.pop_back();
+		inStack.erase(node);
+		return false;
+	};
+	for (auto *pClass : classes) {
+		if (!visited.count(pClass)) {
+			std::vector<SnClassDecl*> path;
+			if (dfs(pClass, path))
+				return;
+		}
+	}
+}
+
 void ModuleBuilder::CheckClassCircularInheritance()
 {
 	SnNamespace &root = TreeRoot();
@@ -174,6 +214,10 @@ void ModuleBuilder::CheckClassCircularInheritance()
 				return;
 		}
 	}
+
+	//v0.13.15 (D-F): the pointer walk covers direct chains; cycles that
+	//route through instantiation arguments need the template-level graph.
+	CheckBaseInstantiationCycle(*m_upEnv, classes);
 }
 
 //Render a method signature for diagnostics; shared with the contracts,

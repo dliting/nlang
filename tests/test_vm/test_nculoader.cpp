@@ -1362,6 +1362,92 @@ void TestGenericBaseEdgeAnchorVerdict() {
     }
 }
 
+// --- v0.13.15 D-F loader-side pin: the second level under the
+// --- compile-time template graph. The generic-base wire shape lands
+// --- superClassIdx links the compiler proved acyclic; a forged image
+// --- whose chain loops must still die at load in the depth-bounded
+// --- superclass walk — the v2.27 edge machinery must not bypass it.
+// --- Each shape carries one healthy generic-base row (linked record
+// --- with a consistent edge) so the refusal is the chain walk's, not
+// --- the anchor verdict's.
+
+void TestGenericBaseCycleChainRejected() {
+    //Shape 1: a self-loop — a plain row names itself as superclass.
+    {
+        const auto dir = scenarioDir("generic_base_cycle_self");
+        CompiledModule cm = MakeUnit("gbcycle_self");
+        AddFunc(cm, "gbcycle_self.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbcycle_self.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbcycle_self.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        {
+            CompiledClass loop;
+            loop.name = "gbcycle_self.Loop";
+            loop.superClassIdx = 2;   //names itself
+            cm.classes.push_back(std::move(loop));
+        }
+        WriteUnit(dir, cm, "gbcycle_self.main");
+        const FailResult fr = MustFail(
+            (dir / "gbcycle_self.ncu").string(), {});
+        CHECK(fr.failed, "self-loop superclass chain is refused");
+        CHECK(Contains(fr.msg, "corrupt class superclass chain"),
+              "chain diagnostic present");
+    }
+    //Shape 2: a mutual loop across two rows.
+    {
+        const auto dir = scenarioDir("generic_base_cycle_mutual");
+        CompiledModule cm = MakeUnit("gbcycle_mutual");
+        AddFunc(cm, "gbcycle_mutual.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbcycle_mutual.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbcycle_mutual.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        {
+            CompiledClass loopA;
+            loopA.name = "gbcycle_mutual.LoopA";
+            loopA.superClassIdx = 3;
+            cm.classes.push_back(std::move(loopA));
+        }
+        {
+            CompiledClass loopB;
+            loopB.name = "gbcycle_mutual.LoopB";
+            loopB.superClassIdx = 2;
+            cm.classes.push_back(std::move(loopB));
+        }
+        WriteUnit(dir, cm, "gbcycle_mutual.main");
+        const FailResult fr = MustFail(
+            (dir / "gbcycle_mutual.ncu").string(), {});
+        CHECK(fr.failed, "mutual superclass chain is refused");
+        CHECK(Contains(fr.msg, "corrupt class superclass chain"),
+              "chain diagnostic present");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1398,6 +1484,7 @@ int main() {
     TestImplementsEdgeDescBoundsRejected();
     TestGenericBaseEdgeRoundTrip();
     TestGenericBaseEdgeAnchorVerdict();
+    TestGenericBaseCycleChainRejected();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

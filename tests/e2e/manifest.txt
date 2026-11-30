@@ -3061,4 +3061,10 @@ generic_base_cast_downgrade_hole 0
 generic_base_cast_template_on_template 0
 generic_base_ser_roundtrip 0
 generic_base_ser_antiorder 0
+generic_base_bare_reject compile_error provide type arguments (like Box<int>)
+generic_base_object_ok 0
+generic_base_cycle_reject compile_error Circular class inheritance
+generic_base_mutual_reject compile_error Circular class inheritance
+generic_base_mutual_forward_reject compile_error Circular class inheritance
+plain_base_cycle_reject compile_error Circular class inheritance
 generic_base_enum_base_arg compile_error cannot take the enum type argument
