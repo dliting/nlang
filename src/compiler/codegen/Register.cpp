@@ -90,7 +90,10 @@ bool VmBackend::IsOwnUnit(const SnField& member) const {
     //source-of-truth design §6.7): each prelude unit is a library TU
     //and never generates, so its declared records ride each project
     //image — the declared mirror of the ownerless-builtin semantics
-    //above.
+    //above. The mirror channel is class-only today: the v2.26 marker
+    //and the stub builder's skip exist only on class rows, so a
+    //prelude package declaring a struct or interface would re-create
+    //the re-attribution defect for that kind.
     return owner == m_currentUnitIdx || owner == ModuleRegistry::NO_OWNER
         || m_pRegistry->IsPreludeModule(owner);
 }

@@ -507,11 +507,10 @@ but got 2.` A non-generic function under the same shape says so
 directly (`The function "twice" is not generic: it takes no type
 arguments.`), and a `func` value of the same name cannot take them
 at all — the spelling means the generic function
-(`The func value "f" cannot take type arguments: ...`). Spelled
-arguments and inference coexist on one call: the spelled arguments
-bind first, and a type parameter left unspelled infers from the
-actuals (`pick(3, 7)` with no spelling infers `T = int`, the
-default form).
+(`The func value "f" cannot take type arguments: ...`). The spelling
+is all-or-nothing: a call either spells every type argument at the
+declared arity or spells none and infers them all from the actuals
+(`pick(3, 7)` with no spelling infers `T = int`, the default form).
 
 The inference is exact match: two actuals supplying one type
 parameter with different kinds do not reconcile (`conflicting type

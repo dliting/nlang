@@ -235,7 +235,7 @@ int main() {
 }
 ```
 
-调用可以拼写类型实参：`pick<int>(3, 7)`由拼写直接绑定`T`。拼写个数必须与声明一致——`T wide<T>(T v)`配`wide<int, string>(7)`报`The generic function "wide" expects 1 type argument(s), but got 2.`。非泛型函数落在同一形状下会直接说明（`The function "twice" is not generic: it takes no type arguments.`），同名`func`值则完全不能携带类型实参——该拼写意指泛型函数（`The func value "f" cannot take type arguments: ...`）。拼写实参与推断可在同一次调用上并存：拼写实参先绑定，未拼写的类型参数从实参推断（不带拼写的`pick(3, 7)`推断`T = int`，是默认形态）。
+调用可以拼写类型实参：`pick<int>(3, 7)`由拼写直接绑定`T`。拼写个数必须与声明一致——`T wide<T>(T v)`配`wide<int, string>(7)`报`The generic function "wide" expects 1 type argument(s), but got 2.`。非泛型函数落在同一形状下会直接说明（`The function "twice" is not generic: it takes no type arguments.`），同名`func`值则完全不能携带类型实参——该拼写意指泛型函数（`The func value "f" cannot take type arguments: ...`）。拼写是全有或全无：一次调用要么按声明元数拼写全部类型实参，要么一个也不拼、全部从实参推断（不带拼写的`pick(3, 7)`推断`T = int`，是默认形态）。
 
 推断是精确匹配：两个实参给同一类型参数供不同种类不会调和（`conflicting type arguments for T: "Int32" vs "String" (inference is exact match; pass arguments of one type).`）。实参能有什么类型，就能供给什么——标量原语、`string`、枚举、类、接口、结构体、数组类型与嵌套实例化：`rows`与`cols`都声明为`int[]`时，`pick(rows, cols)`推断出`T = int[]`。
 

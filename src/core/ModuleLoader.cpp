@@ -156,10 +156,12 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
                 ValidateTypeDescIndices(td, mod.structs.size(),
                     mod.classes.size(), mod.interfaces.size());
         //v2.25 (0.13.14 D3): the implements edges are a descriptor
-        //surface like the field descs above — a forged row index or a
-        //class-family leaf in an edge position (edges are interface
-        //semantics only) must die at the loader, not flow into the
-        //consumer's stub rebuild.
+        //surface like the field descs above. The pass is the family
+        //bounds check: a forged row dies here, while an in-range
+        //class-family leaf (edges are interface semantics only) flows
+        //into the stub rebuild and dies at the consumer's edge-name
+        //resolution with "is not an interface type" — the two stages
+        //refuse every bad edge leaf.
         for (const auto& cc : mod.classes)
             for (const auto& td : cc.implementsEdges)
                 ValidateTypeDescIndices(td, mod.structs.size(),
