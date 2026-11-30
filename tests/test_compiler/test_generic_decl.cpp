@@ -309,6 +309,41 @@ private slots:
             "diagnostic must name the colliding member");
     }
 
+    //The declaration-time type-parameter cap covers every declaring
+    //arm: the interface pass used to skip the check (only classes and
+    //free functions enforced), so a 256-name interface passed with
+    //the ordinal's uint8_t cast silently wrapping onto lower
+    //parameters. The class leg is the control arm — its pass already
+    //enforces, and the leg pins the shared diagnostic there too.
+    void declGenericRejectsTypeParamCountOverCap()
+    {
+        std::string names = "T0";
+        for (int i = 1; i < 256; ++i)
+            names += ", T" + std::to_string(i);
+        const auto ifacePath = writeTempSource("iface_param_cap.n",
+            ("interface Big<" + names + "> {\n"
+             "    public int first();\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto iface = compileSource("iface_param_cap", ifacePath);
+        QVERIFY2(!iface.first,
+            "a 256-parameter interface must be rejected at the "
+            "declaration");
+        QVERIFY2(anyErrorMentions(iface.second,
+            "at most 255 are supported"),
+            "the interface cap must name the supported maximum");
+        const auto classPath = writeTempSource("class_param_cap.n",
+            ("class BigC<" + names + "> {\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto cls = compileSource("class_param_cap", classPath);
+        QVERIFY2(!cls.first,
+            "a 256-parameter class must be rejected (control arm)");
+        QVERIFY2(anyErrorMentions(cls.second,
+            "at most 255 are supported"),
+            "the class cap must name the supported maximum");
+    }
+
     //An empty generic body parses (the marker-class shape, consistent
     //with empty non-generic class bodies).
     void declGenericAcceptsEmptyBody()
