@@ -12,39 +12,6 @@
 namespace nlang
 {
 
-namespace
-{
-
-//v0.12.4 D1 (user ruling 2026-10-31), both directions: const classes
-//are extended by const classes only. A sealed base with a mutable
-//subclass would need per-subclass seal bookkeeping; a const subclass
-//of a mutable base is sealed in name only — the base's own
-//constructors and methods keep writing the inherited fields. Object
-//is the exempt hierarchy root: it declares no fields, and every const
-//class reaches it. Fires on the first binding only (PreResolveClassBases
-//re-runs with SuperClass still unbound; the != guard holds either way).
-void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
-	SnClassDecl &super)
-{
-	if (super.IsConstAggregate()
-		&& !sn.IsDeclaredConstAggregate()
-		&& sn.SuperClass() != &super)
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the const class \"%s\": "
-			"subclasses of a const class must be const too.",
-			sn.Name().c_str(), super.Name().c_str());
-	else if (sn.IsDeclaredConstAggregate()
-		&& !super.IsConstAggregate()
-		&& sn.SuperClass() != &super
-		&& &super != FindPreludeClassDecl(env.Registry(), "Object"))
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the mutable class \"%s\": "
-			"a const class may extend const classes only.",
-			sn.Name().c_str(), super.Name().c_str());
-}
-
-} //namespace
-
 //0.9.0 semantic restriction gate: a variable-style declaration — local,
 //formal parameter, catch parameter, loop variable, or class/struct
 //field — may not reuse the name of a type visible at that scope. The
@@ -115,46 +82,9 @@ void StatementResolveAccessor::Access(SnStructField &sn)
 {
 }
 
-//The SuperName arm of ResolveClassBases: the resolved field binds as
-//the superclass unless it is a rejected face use or not a class.
-namespace
-{
-void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
-{
-	if (!sn.SuperName()->IsResolved())
-		return;
-	auto pSuperField = sn.SuperName()->Field();
-	if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-		&& RejectPreludeFaceUse(env, pSuperField,
-			sn.SuperName()->Location(), "extended"))
-	{
-		//v0.12.2: face bases are rejected — the class stays
-		//baseless (faces own no instances or dispatch shapes
-		//to inherit).
-	}
-	else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-	{
-		auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
-		//v0.12.4 D1 (user ruling 2026-10-31): const classes are
-		//extended by const classes only — a mixed hierarchy
-		//(sealed base, mutable subclass) would need per-subclass
-		//seal bookkeeping later. PreResolveClassBases re-runs this
-		//binding in order, so the diagnostic fires on the first
-		//binding only (SuperClass is still unbound then).
-		CheckConstInheritance(env, sn, *pSuperDecl);
-		sn.SuperClass(pSuperDecl);
-		//v0.13.15 C2: the wire-side enum degrade makes enum base
-		//arguments unspellable at a cast site — refuse them at the
-		//binding (the memoized diag keeps the re-binding passes to
-		//one report).
-		RejectEnumBaseArguments(env, sn);
-	}
-	else
-		env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
-			sn.SuperName()->Location(),
-			"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-}
-} //namespace
+//The SuperName arm of ResolveClassBases (BindSuperclassIfClass) moved
+//to ExprResolverBuiltinClasses.cpp: the generic-instantiation
+//completion is a second binding site and shares the contract.
 
 //Resolve super class reference using ExprResolver (not the
 //StatementResolver visitor, which lacks Access(SnNameExpr&)), then

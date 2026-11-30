@@ -270,6 +270,14 @@ void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
 //Definition in ExprResolverBuiltinClasses.cpp.
 void RejectEnumBaseArguments(BuildEnvironment &env, SnClassDecl &sn);
 
+//The resolved SuperName's shared binding contract (face reject, const
+//inheritance, enum-argument refusal, the not-a-class diagnostic and
+//the SuperClass bind itself) — one authority for the two binding
+//sites: the class pass and the generic-instantiation completion, whose
+//creation can fire ahead of the class pass. Requires a SuperName.
+//Definition in ExprResolverBuiltinClasses.cpp.
+void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn);
+
 //Reference-only use below; definition in ScriptLocation.h.
 class ScriptLocation;
 
