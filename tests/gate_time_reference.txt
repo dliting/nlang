@@ -637,3 +637,5 @@ ctest-ASan null_actual_tests 14.55 1 ctest-junit-serial
 ctest-IDE field_init_fold_tests 4.45 1 ctest-junit-serial
 ctest-IDE null_actual_tests 3.72 1 ctest-junit-serial
 ctest-Debug proj_module_var_cross_dup_compile 0.26 1 ctest-junit-serial
+ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
+ctest-ASan proj_module_var_cross_dup_compile 0.99 1 ctest-junit-serial
