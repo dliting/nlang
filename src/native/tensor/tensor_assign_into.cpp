@@ -185,6 +185,40 @@ void RouteAssignInto(const TensorOps& ops, NativeHost* host,
     }
 }
 
+//v0.14.19 broadcast: a non-dense value (a broadcast-compatible
+//[1,N]/[N,1], a broadcastTo view, a strided slice) densifies to a
+//dense row-major copy before the walk — the CPU walk reads through
+//broadcast strides, but the CUDA arm's flat staging/H2D path and its
+//per-cell kernel indexing assume dense values (today ANY non-dense
+//host value already mis-reads there; broadcasting makes that path a
+//main line, so it densifies here). The densify buffer is caller-owned
+//and must outlive the walk.
+void DensifyValueIfNeeded(NativeHost* host, NativeArrayView& values,
+                          std::vector<uint8_t>* stage,
+                          std::vector<uint8_t>* densify) {
+    if (IsContiguous(values))
+        return;
+    values = StageOperandToHost(host, values, stage);
+    //The densify buffer is a SEPARATE allocation from the staging
+    //buffer: values may point into *stage (a staged device copy), and
+    //reusing *stage for the dense destination would free the source
+    //under the copy — a use-after-free the walk would then read.
+    densify->assign(
+        static_cast<size_t>(values.elemCount) * values.elemCellBytes, 0);
+    NativeArrayView dense = values;
+    dense.data = densify->data();
+    dense.offset = 0;
+    //Dense row-major strides for the destination layout.
+    int32_t stride = 1;
+    for (int32_t d = values.rank - 1; d >= 0; --d) {
+        dense.stridesInline[d] = stride;
+        stride *= values.dims[d];
+    }
+    dense.strides = dense.stridesInline;
+    StrideCopy(values, dense);
+    values = dense;
+}
+
 //The shared entry: gates, then the residency route.
 void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
                    bool valuesScalar)
@@ -196,6 +230,7 @@ void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
     AssignScalar scalar;
     NativeArrayView values;
     std::vector<uint8_t> valStage;
+    std::vector<uint8_t> valDense;
     if (!valuesScalar) {
         ArgArray(host, args, 1, &values);
         if (values.elemKind != view.elemKind)
@@ -205,31 +240,7 @@ void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
         //Metadata staging (the gather C4 pattern): a device-resident
         //values view stages to host before any read.
         values = StageOperandToHost(host, values, &valStage);
-        //v0.14.19 broadcast: a non-dense value (a broadcast-compatible
-        //[1,N]/[N,1], a broadcastTo view, a strided slice) densifies to
-        //the view's shape before the walk — the CPU walk reads through
-        //broadcast strides, but the CUDA arm's flat staging/H2D path
-        //and its per-cell kernel indexing assume dense values (today
-        //ANY non-dense host value already mis-reads there; broadcasting
-        //makes that path a main line, so it densifies here). The
-        //dense-copy stage vector must outlive the walk — caller scope.
-        if (!IsContiguous(values)) {
-            values = StageOperandToHost(host, values, &valStage);
-            std::vector<uint8_t> densify(
-                static_cast<size_t>(values.elemCount) * values.elemCellBytes);
-            NativeArrayView dense = values;
-            dense.data = densify.data();
-            dense.offset = 0;
-            //Dense row-major strides for the destination layout.
-            int32_t stride = 1;
-            for (int32_t d = values.rank - 1; d >= 0; --d) {
-                dense.stridesInline[d] = stride;
-                stride *= values.dims[d];
-            }
-            dense.strides = dense.stridesInline;
-            StrideCopy(values, dense);
-            values = dense;
-        }
+        DensifyValueIfNeeded(host, values, &valStage, &valDense);
     } else {
         switch (view.elemKind) {
             case NEK_Int32: scalar.isv = ArgInt(args, 1); break;

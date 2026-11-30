@@ -1,3 +1,18 @@
+## [0.14.19] - 2026-11-30
+
+### Changed
+
+- **Slice assignment accepts broadcast-compatible values** — the
+  value over `m[sel] = v` widens from exact shape to
+  broadcast-compatible (per-dim equal-or-1, right-aligned; the rank
+  stays exact and its rejection is named). The CPU walk reads the
+  value through broadcast strides — a dense [1,N] value carries no
+  zero stride of its own, and the shared odometer would have run off
+  its buffer — and a non-dense host value densifies before the CUDA
+  arm's flat staging path (which mis-reads any non-dense host value
+  today). The compound op= family has run the same rule since
+  0.14.17; assignment now matches, closing the 0.14.8 legacy.
+
 ## [0.14.18] - 2026-11-30
 
 ### Changed
