@@ -34,6 +34,16 @@ std::string CanonicalArgSpelling(const TypeArgDesc& arg)
 	return spelling;
 }
 
+std::string ArrayArgSpelling(const std::string& elemSpelling, uint8_t rank)
+{
+	std::string spelling = elemSpelling;
+	spelling += "[";
+	for (uint8_t i = 1; i < rank; ++i)
+		spelling += ",";
+	spelling += "]";
+	return spelling;
+}
+
 bool HasTypeParamArg(const std::vector<TypeArgDesc>& args)
 {
 	for (const auto& arg : args)

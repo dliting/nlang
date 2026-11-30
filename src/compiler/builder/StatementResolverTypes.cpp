@@ -115,6 +115,47 @@ void StatementResolveAccessor::Access(SnStructField &sn)
 {
 }
 
+//The SuperName arm of ResolveClassBases: the resolved field binds as
+//the superclass unless it is a rejected face use or not a class.
+namespace
+{
+void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
+{
+	if (!sn.SuperName()->IsResolved())
+		return;
+	auto pSuperField = sn.SuperName()->Field();
+	if (pSuperField && pSuperField->Kind() == NK_ClassDecl
+		&& RejectPreludeFaceUse(env, pSuperField,
+			sn.SuperName()->Location(), "extended"))
+	{
+		//v0.12.2: face bases are rejected — the class stays
+		//baseless (faces own no instances or dispatch shapes
+		//to inherit).
+	}
+	else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
+	{
+		auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
+		//v0.12.4 D1 (user ruling 2026-10-31): const classes are
+		//extended by const classes only — a mixed hierarchy
+		//(sealed base, mutable subclass) would need per-subclass
+		//seal bookkeeping later. PreResolveClassBases re-runs this
+		//binding in order, so the diagnostic fires on the first
+		//binding only (SuperClass is still unbound then).
+		CheckConstInheritance(env, sn, *pSuperDecl);
+		sn.SuperClass(pSuperDecl);
+		//v0.13.15 C2: the wire-side enum degrade makes enum base
+		//arguments unspellable at a cast site — refuse them at the
+		//binding (the memoized diag keeps the re-binding passes to
+		//one report).
+		RejectEnumBaseArguments(env, sn);
+	}
+	else
+		env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+			sn.SuperName()->Location(),
+			"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
+}
+} //namespace
+
 //Resolve super class reference using ExprResolver (not the
 //StatementResolver visitor, which lacks Access(SnNameExpr&)), then
 //resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
@@ -123,34 +164,7 @@ void StatementResolveAccessor::ResolveClassBases(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		m_ExprResolver.Resolve(*sn.SuperName(), sn, sn, ERF_None);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-			{
-				auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
-				//v0.12.4 D1 (user ruling 2026-10-31): const classes are
-				//extended by const classes only — a mixed hierarchy
-				//(sealed base, mutable subclass) would need per-subclass
-				//seal bookkeeping later. PreResolveClassBases re-runs this
-				//binding in order, so the diagnostic fires on the first
-				//binding only (SuperClass is still unbound then).
-				CheckConstInheritance(m_Env, sn, *pSuperDecl);
-				sn.SuperClass(pSuperDecl);
-			}
-			else
-				m_Env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
-					sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	for (auto *pName : sn.ImplementsNames())
 	{

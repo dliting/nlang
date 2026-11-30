@@ -356,19 +356,26 @@ void VmExecutor::OpCheckCast(BytecodeReader& reader, uint8_t* locals,
     }
     //v0.13.1 D5: the row check cannot distinguish instantiations of one
     //template — the named descriptor row must also match.
-    CheckCastInstantiation(descIdx, heapIdx);
+    CheckCastInstantiation(descIdx, heapIdx, targetClassIdx);
     //Result: same heap idx, unchanged.
 }
 
-//v0.13.1 D5: the instantiation tail of OP_CheckCast — the target's
-//descriptor row must match the operand's own instantiation spelling.
-//An operand WITHOUT a descriptor (a subclass of an instantiation, an
-//erased builtin row) degrades to the row check that already passed;
-//every direct construction of a template row carries one.
+//The instantiation tail of OP_CheckCast (0xFFFF skips — a non-generic
+//target's identity IS its row, the check that already passed).
 //An ARRAY operand reaching here passed the Array face row check — the
 //record's heap cell holds its ELEMENT's descriptor, so the element side
 //takes its own comparison instead of the object identity compare.
-void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx) {
+//v0.13.15 C2: a class operand resolves the target's instantiation
+//identity through the threaded substitution environment over the v2.27
+//superclass edges — the leaf row's bindings seed from the operand's own
+//descriptor (a subclass of an instantiation carries none), the anchor
+//row's bindings come out substituted, and a mismatch raises with both
+//spellings. The old descriptor-pointer compare blind-spotted every
+//operand that reaches a generic base through an edge (the downgrade
+//hole): a no-descriptor operand degraded to the bare row check and a
+//descriptor-carrying one false-negatived across its open edge.
+void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
+                                        uint16_t targetClassIdx) {
     if (descIdx == 0xFFFF)
         return;
     const GenericInstDescriptor* target =
@@ -382,12 +389,29 @@ void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx) {
                 + ArrayElemSpellingOf(heapIdx) + ">`");
         return;
     }
-    const GenericInstDescriptor* actual = InstDescriptorOf(heapIdx);
-    if (actual && target && actual != target)
+    std::vector<TypeArgDesc> leafBindings;
+    const GenericInstDescriptor* leaf = InstDescriptorOf(heapIdx);
+    if (leaf)
+        leafBindings = leaf->TypeArgs();
+    const int32_t operandClassIdx = CastOperandClassIndex(heapIdx);
+    if (operandClassIdx == static_cast<int32_t>(targetClassIdx))
+    {
+        CheckCastLeafAnchor(*target, leaf);
+        return;
+    }
+    std::vector<TypeArgDesc> bindings;
+    if (!ResolveGenericEnvironment(operandClassIdx,
+            leafBindings, targetClassIdx, bindings))
+        //The anchor row sits on the erased chain by construction (the
+        //row check passed) — falling off the end is corrupt state.
+        throw std::runtime_error(
+            "NLang VM: cast anchor row left the erased superclass chain");
+    if (!BoundArgsMatch(target->TypeArgs(), bindings))
         RaiseNlangException(m_invalidCastExcClassIdx, std::string(
             "NLang VM: invalid cast - expected `")
-            + target->Spelling() + "`, got `"
-            + actual->Spelling() + "`");
+            + LeafSpellingOfArgs(target->TemplateName(), target->TypeArgs())
+            + "`, got `"
+            + LeafSpellingOfArgs(target->TemplateName(), bindings) + "`");
 }
 
 //Phase 9d: walk superClassIdx chain starting from the actual class at

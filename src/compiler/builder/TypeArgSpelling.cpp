@@ -23,22 +23,6 @@
 namespace nlang
 {
 
-namespace
-{
-//Array spelling: element spelling + one bracket pair whose inner comma
-//count encodes the rank ("int[]", "int[,]"), matching SnArrayTypeToken's
-//display form.
-std::string ArraySpelling(const std::string& elemSpelling, uint8_t rank)
-{
-	std::string spelling = elemSpelling;
-	spelling += "[";
-	for (uint8_t i = 1; i < rank; ++i)
-		spelling += ",";
-	spelling += "]";
-	return spelling;
-}
-} //namespace
-
 //--- VM row keys -------------------------------------------------------
 
 bool IsTypeMember(const SyntaxNode& node) {
@@ -272,7 +256,7 @@ TypeArgDesc ArrayArgOf(const ModuleRegistry& reg,
 {
 	TypeArgDesc desc;
 	TypeArgDesc elem = BuildTypeArgOf(reg, *token.ElemTypeOf());
-	desc.spelling = ArraySpelling(elem.spelling, token.Rank());
+	desc.spelling = ArrayArgSpelling(elem.spelling, token.Rank());
 	desc.resolvedKind = RTK_Array;
 	desc.rank = token.Rank();
 	desc.nested.push_back(std::move(elem));

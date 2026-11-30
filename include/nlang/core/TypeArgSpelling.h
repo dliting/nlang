@@ -106,6 +106,13 @@ struct TypeArgDesc
 //never join the raw spelling fields of nested arguments.
 std::string CanonicalArgSpelling(const TypeArgDesc& arg);
 
+//Array-argument spelling: element spelling + one bracket pair whose
+//inner comma count encodes the rank ("int[]", "int[,]"). Shared with
+//the runtime-side TypeDesc consumers so both sides of a comparison
+//render the same string — any side inventing its own bracket form
+//drifts from the others (the drift this header exists to prevent).
+std::string ArrayArgSpelling(const std::string& elemSpelling, uint8_t rank);
+
 //Type-parameter arguments are runtime-composable: rowRef encodes the
 //parameter POSITION the argument reads from the receiver object's
 //descriptor (the composition-record detector below). Base keeps the plain -1 row

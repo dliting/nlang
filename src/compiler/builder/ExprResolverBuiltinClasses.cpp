@@ -148,6 +148,48 @@ void EnsureImplicitObjectSuperclass(SnClassDecl &sn,
 	sn.SuperClass(pObject);
 }
 
+//v0.13.15 C2 ruling: a generic base's enum-typed argument is refused at
+//the declaration. The wire's TypeDesc enum arm degrades to RTK_Int32
+//with no index (CompiledModule has no enum name table), so the v2.27
+//superclass edge cannot carry the enum's identity — a later
+//`as Box<Color>` against such a base would compare "int" against
+//"Color" and false-negative. The descriptor channel keeps enum names
+//(BuildTypeArgOf), so non-base uses (List<Color>) stay legal; the
+//refusal is scoped to the edge channel. Recursive: a nested
+//instantiation's enum argument degrades the same way.
+namespace
+{
+void ScanEnumBaseArg(BuildEnvironment &env, SnClassDecl &sn,
+	SnClassDecl &inst)
+{
+	for (SnField *pArg : inst.GenericTypeArgs())
+	{
+		if (!pArg)
+			continue;
+		if (pArg->Kind() == NK_EnumDecl)
+		{
+			env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+				sn.SuperName()->Location(),
+				"The generic base \"%s\" cannot take the enum type "
+				"argument \"%s\" (the superclass edge serializes enum "
+				"arguments as int32, losing the name).",
+				inst.Name().c_str(), pArg->Name().c_str());
+			return;
+		}
+		if (pArg->Kind() == NK_ClassDecl
+			&& static_cast<SnClassDecl*>(pArg)->IsGenericInstantiation())
+			ScanEnumBaseArg(env, sn, *static_cast<SnClassDecl*>(pArg));
+	}
+}
+} //namespace
+
+void RejectEnumBaseArguments(BuildEnvironment &env, SnClassDecl &sn)
+{
+	SnClassDecl *pSuper = sn.SuperClass();
+	if (pSuper && pSuper->IsGenericInstantiation() && sn.SuperName())
+		ScanEnumBaseArg(env, sn, *pSuper);
+}
+
 //--- static faces on builtin generic type names --------------------------------
 
 //The shared resolver/backend face table (Future.selectAny today). The

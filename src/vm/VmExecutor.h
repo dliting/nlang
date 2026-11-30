@@ -1068,7 +1068,47 @@ private:
     std::string AsOperandSpellingOf(int32_t heapIdx);
     void RaiseAsTypeParamMismatch(const TypeArgDesc& arg, int32_t heapIdx);
     //The instantiation-matching tail of OpCheckCast (0xFFFF skips).
-    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx);
+    //targetClassIdx is the already-passed row-check target — the erased
+    //row the generic-base anchor resolves against (v0.13.15 C2).
+    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
+                                uint16_t targetClassIdx);
+    //One wire TypeDesc argument's runtime form for the generic-base
+    //chain (v0.13.15 C2): keyword leaves through the shared vocabulary
+    //table, the rest through the link-key arm. Throws on a kind no
+    //base-argument position admits.
+    TypeArgDesc EdgeArgToTypeArg(const TypeDesc& td) const;
+    //The link-key arm of EdgeArgToTypeArg: declared leaves through the
+    //row key (= the descriptor spelling, the two-key contract's
+    //producer side), nested instantiations recursively.
+    TypeArgDesc EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const;
+    //The threaded substitution environment (v0.13.15 C2, spec D-E): the
+    //leaf row's parameter bindings seed from the operand's own
+    //descriptor, each v2.27 superclass edge rebinds the row it enters
+    //with the accumulated environment substituted in, and the anchor
+    //row's bindings come out in outBindings. The anchor row sits on the
+    //erased chain by construction (the row check passed), so false
+    //means corrupt state — the caller raises the host error.
+    bool ResolveGenericEnvironment(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t targetClassIdx, std::vector<TypeArgDesc>& outBindings);
+    //Per-argument identity of the anchor bindings against the target's
+    //arguments: canonical spellings are unique per identity, so a
+    //tree-complete string compare of both sides is the whole check.
+    bool BoundArgsMatch(const std::vector<TypeArgDesc>& targetArgs,
+                        const std::vector<TypeArgDesc>& bindings) const;
+    //Leaf-name rendering of one instantiation for the user-facing cast
+    //message ("Box<Cat>") — the row-check arm's leaf convention
+    //(LeafNameOfKey) applied to the argument tree.
+    static std::string LeafSpellingOfArgs(
+        const std::string& templateName,
+        const std::vector<TypeArgDesc>& args);
+    //The leaf==anchor arm of the cast tail: the erasure model gives
+    //same-named generic templates of different packages one shared row,
+    //so the leaf descriptor's qualified head spelling is the
+    //distinguishing fact; raises on a mismatch, passes through without
+    //a descriptor (the D6 ClassInstantiationMatches rule).
+    void CheckCastLeafAnchor(const GenericInstDescriptor& target,
+                             const GenericInstDescriptor* leaf);
     //The class a checked-cast operand dispatches on: a class record's
     //own header; boxed values and arrays (owned or view) resolve their
     //protocol roots (Object / the Array face — spec 4.1, final-review

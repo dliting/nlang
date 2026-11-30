@@ -1,0 +1,44 @@
+//0.13.15 C2 (F-M2): the real downgrade-hole shape. The operand CARRIES
+//a construction descriptor (Wrap<Dog>), so the old mechanism compared
+//descriptor identities directly: `as Box<Dog>` false-negatived (the two
+//descriptors differ across the open edge) and `as Box<Cat>` raised for
+//the right reason. The traversal substitutes the open edge against the
+//operand's own bindings: the same-spelling form passes, the wrong one
+//still raises with the target spelling in the message.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Wrap<T> : Box<T> {
+    public Wrap(T v) {
+        super(v);
+    }
+}
+class Dog {
+    public int age = 7;
+}
+class Cat {
+    public int age = 3;
+}
+int main() {
+    Wrap<Dog> w = Wrap<Dog>(Dog());
+    Object o = w;
+    int acc = 0;
+    try {
+        Box<Dog> b = o as Box<Dog>;
+        if (b.value.age != 7) { return 1; }
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        return 2;
+    }
+    try {
+        Box<Cat> wrong = o as Box<Cat>;
+        return 3;
+    } catch (InvalidCastException e) {
+        if (e.message.indexOf("Box<Cat>") < 0) { return 4; }
+        acc = acc + 2;
+    }
+    if (acc != 3) { return 5; }
+    return 0;
+}

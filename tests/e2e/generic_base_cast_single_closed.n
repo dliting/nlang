@@ -1,0 +1,38 @@
+//0.13.15 C2: the closed single-layer cast pair. A `Sub : Box<int>`
+//instance carries no construction descriptor, so the instantiation
+//identity must resolve through the v2.27 superclass edge: `as Box<int>`
+//passes (value reads through) and `as Box<string>` raises with the
+//target spelling in the message. The negative is the downgrade hole's
+//closed shape — the old mechanism's no-descriptor passthrough let the
+//wrong instantiation bind.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(5);
+    }
+}
+int main() {
+    Sub s = Sub();
+    Object o = s;
+    int acc = 0;
+    try {
+        Box<int> b = o as Box<int>;
+        if (b.value != 5) { return 1; }
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        return 2;
+    }
+    try {
+        Box<string> wrong = o as Box<string>;
+        return 3;
+    } catch (InvalidCastException e) {
+        if (e.message.indexOf("Box<string>") < 0) { return 4; }
+        acc = acc + 2;
+    }
+    if (acc != 3) { return 5; }
+    return 0;
+}
