@@ -1,7 +1,7 @@
 //0.13.15: an open generic instantiation as a class base (class Wrap<T> : Box<T>).
-//The spelling compiles from Task 1 on, but the declaration-time shell is not
-//materialized yet — the row pins the runtime rejection (exit 1) until Task 3's
-//substituted shell snapshots flip it to the runtime pin "0 7".
+//The declaration-time shell holds the class's own type parameter (Box<T@0>);
+//at the instantiation point the snapshot is substituted with the actual
+//argument (Wrap<Dog> bases on Box<Dog>), so the inherited field reads through.
 import io;
 class Box<T> {
     public T value;
@@ -12,8 +12,11 @@ class Wrap<T> : Box<T> {
         super(v);
     }
 }
+class Dog {
+    public int age = 7;
+}
 int main() {
-    Wrap<int> w = Wrap<int>(7);
-    io.print(w.value);
+    Wrap<Dog> w = Wrap<Dog>(Dog());
+    io.print(w.value.age);
     return 0;
 }

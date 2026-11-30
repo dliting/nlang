@@ -190,13 +190,14 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	const std::vector<SnField*>& typeArgs, SnClassDecl& inst)
 {
 	CompleteTemplateForInstantiation(tmpl);
-	//The shell snapshotted tmpl.SuperClass() before completion: the
-	//create can fire ahead of the template's own class pass, when the
-	//implicit Object chain is not linked yet, and a published instance
-	//keeps whatever it snapshotted forever. Refresh from the completed
-	//template so inheritance-distance checks (an equals(Object)
-	//argument binding) see the chain.
-	inst.SuperClass(tmpl.SuperClass());
+	//Refresh from the completed template (the create can fire ahead of
+	//the class pass). v0.13.15 open bases: re-create an instantiation
+	//base against the creation's arguments (implements-edge channel);
+	//plain/closed bases and a null base carry through unchanged.
+	inst.SuperClass(tmpl.SuperClass()
+		? static_cast<SnClassDecl *>(SubstitutedEdgeTypeArg(
+			tmpl.SuperClass(), typeArgs))
+		: nullptr);
 	//The template's implements edges were resolved against its own
 	//placeholders; the instantiation re-creates them against its concrete
 	//arguments (Box<X> implements Wrapper<X> makes Box<string> a

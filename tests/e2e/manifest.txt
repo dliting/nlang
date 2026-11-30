@@ -3042,12 +3042,14 @@ method_default_lambda_export_reject compile_error a default lambda that captures
 # --- 0.13.15: generic instantiations as class bases. The closed form
 # (`Sub : Box<int>`) binds through the shared generic-use path the
 # grammar arms reuse, so it rides its final runtime pin from Task 1 on.
-# The open form (`Wrap<T> : Box<T>`) compiles but its declaration-time
-# shell is not materialized yet — pinned at the runtime rejection until
-# Task 3's substituted shell snapshots flip it to "0 7".
+# The open form (`Wrap<T> : Box<T>`) binds through the substituted shell
+# snapshot (Task 3): the declaration-time base shell holds the class's
+# own placeholders and the instantiation re-creates it against the
+# creation's arguments.
 generic_base_closed 0 5
-generic_base_open 1
+generic_base_open 0 7
 generic_base_arity_reject compile_error expects 1 type argument
+generic_base_open_arity_reject compile_error expects 1 type argument
 generic_base_assignability 0 6
 generic_base_virtual 0 sub-of-box
 generic_base_chain 0 5
