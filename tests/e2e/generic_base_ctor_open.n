@@ -1,0 +1,20 @@
+//0.13.15: super(...) through the OPEN form — the derived class is
+//itself a template forwarding its own T into the base instantiation
+//Box<T>. The shell ctor's parameter reads as the substituted T at the
+//call, and super(v) binds the actual argument positionally; the
+//instantiated Sub<string> runs Box<string>(string) with the argument.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub<T> : Box<T> {
+    public Sub(T v) {
+        super(v);
+    }
+}
+int main() {
+    Sub<string> s = Sub<string>("hi");
+    io.print(s.value);
+    return 0;
+}

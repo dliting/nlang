@@ -3068,3 +3068,6 @@ generic_base_mutual_reject compile_error Circular class inheritance
 generic_base_mutual_forward_reject compile_error Circular class inheritance
 plain_base_cycle_reject compile_error Circular class inheritance
 generic_base_enum_base_arg compile_error cannot take the enum type argument
+generic_base_ctor_closed 0 5
+generic_base_ctor_open 0 hi
+generic_base_ctor_no_super 0 0
