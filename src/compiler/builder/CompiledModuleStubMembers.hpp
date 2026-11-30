@@ -451,11 +451,28 @@ inline SnEnumDecl *CreateEnumStub(const std::string &qualifiedKey,
 //imported exception subclass) falls back to the consumer root's entry;
 //a consumer-owned class of the same name is NOT hijacked. registry may
 //be null in hosts without one (the prelude arm is skipped).
+//v2.27 (0.13.15): edge priority — a generic-instantiation base (closed
+//or open) carries its declaration shape in the wire edge and never
+//reaches the name channel: that channel keys the ERASED template row
+//and would flatten `Box<int>` to plain Box. Rebuild the base from the
+//edge; an open position's RTK_TypeParam leaf names this row's own
+//parameter (typeParamNames). The loader's anchor verdict guarantees
+//the erased link names the row the edge anchors.
 inline void LinkSuperclassStub(SnClassDecl &stub, const CompiledClass &cc,
 	const CompiledModule &cm,
 	const std::unordered_map<std::string, SnClassDecl*> &peerStubs,
-	SnNamespace &root, const ModuleRegistry *registry)
+	SnNamespace &root, const ModuleRegistry *registry,
+	const ISourceLocation &loc)
 {
+	if (cc.superClassEdge.kind != RTK_NonSerialized)
+	{
+		const std::vector<std::string> *typeParamNames =
+			cc.isTemplate ? &cc.typeParamNames : nullptr;
+		stub.SuperName(
+			SynthTypeExprFromDesc(cc.superClassEdge, cm, loc,
+				typeParamNames));
+		return;
+	}
 	if (cc.superClassIdx < 0
 		|| cc.superClassIdx >= static_cast<int16_t>(cm.classes.size()))
 		return;

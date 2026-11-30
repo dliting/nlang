@@ -80,6 +80,10 @@ static void RemapClassMetadata(CompiledModule& merged,
                 Lookup(m.functions, cc.staticInitFuncIdx));
         for (auto& td : cc.fieldTypeDescs)
             RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+        //v2.27 (0.13.15): the generic-base edge rides the same recursive
+        //remap machine (anchor and argument rows alike) as the erased link.
+        if (cc.superClassEdge.kind != RTK_NonSerialized)
+            RemapTypeDesc(cc.superClassEdge, m.structs, m.classes, m.interfaces);
         //v2.13 (v0.12.6): declared static fields — slotIdx addresses the
         //merged storage table, the type descriptor the merged type tables.
         for (auto& sf : cc.staticFields) {

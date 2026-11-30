@@ -32,6 +32,17 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
         fs.write(reinterpret_cast<const char*>(&cc.superClassIdx),
                  sizeof(cc.superClassIdx));
 
+        //v2.27 (0.13.15): the generic-base edge — u8 presence flag, then
+        //one length-prefixed TypeDesc only when the base is a generic
+        //instantiation (see CompiledClass). Most records carry just the
+        //flag byte; the erased superClassIdx stays the runtime chain.
+        const uint8_t baseEdgeFlag =
+            cc.superClassEdge.kind != RTK_NonSerialized ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&baseEdgeFlag),
+                 sizeof(baseEdgeFlag));
+        if (baseEdgeFlag)
+            WriteLenPrefixedTypeDesc(fs, cc.superClassEdge);
+
         //v2.12 (v0.12.4): const-aggregate marker (see CompiledClass).
         fs.write(reinterpret_cast<const char*>(&cc.isConstAggregate),
                  sizeof(cc.isConstAggregate));

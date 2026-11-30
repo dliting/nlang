@@ -344,6 +344,16 @@ struct CompiledClass {
     //true tail); carried through the merge remap (RemapTypeDesc per
     //edge). Empty = no edges (the pre-v2.25 shape).
     std::vector<TypeDesc> implementsEdges;
+    //v2.27 (0.13.15): the generic-base edge — the superclass's
+    //declaration shape when the base is a generic instantiation (an
+    //RTK_GenericClassInst leaf anchored on the template row, open-T
+    //argument positions as RTK_TypeParam). The erased superClassIdx
+    //stays the runtime chain link; the edge is the wire's witness of
+    //that link's instantiation shape, and the consumer's stub rebuild
+    //re-creates the base expression from it (LinkSuperclassStub).
+    //Non-instantiation base = the default desc (empty); the loader
+    //refuses a set edge that does not anchor the superClassIdx row.
+    TypeDesc superClassEdge;
     //v2.26 (0.13.14): the prelude-mirror marker — this row is a prelude
     //member's declared record riding the image (IsOwnUnit's prelude
     //arm: each prelude unit is a library TU that never generates, so

@@ -1211,6 +1211,82 @@ static void test_link_implements_edge_oob_refused() {
     PASS();
 }
 
+//v2.27 (0.13.15): the generic-base edge rides the same recursive remap
+//machine as the implements edges — the anchor row must land on the
+//merged class table, and the erased superClassIdx link beside it must
+//move with the same map (the loader's anchor==link verdict re-fires on
+//the merged image). The clean control shifts both rows by the app's own
+//class count; the forged arm names no row and is refused at the merge.
+static void test_link_superclass_edge_remapped() {
+    TEST(link_superclass_edge_remapped);
+
+    //lib: the base template at unit-local row 0 and the subclass at row
+    //1; the subclass's erased link and its edge anchor both name row 0
+    //(the unit-local row space owns first, import placeholders tail).
+    auto makeLib = [](uint16_t edgeRow) {
+        CompiledModule lib = MakeUnit("lib");
+        CompiledClass box = MakeClass("lib.Box");
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        lib.classes.push_back(std::move(box));
+        CompiledClass sub = MakeClass("lib.Sub");
+        sub.superClassIdx = 0;
+        TypeDesc edge;
+        edge.kind = RTK_GenericClassInst;
+        edge.typeIdx = edgeRow;
+        edge.elems.push_back(TypeDesc{RTK_Int32});
+        sub.superClassEdge = edge;
+        lib.classes.push_back(std::move(sub));
+        return lib;
+    };
+
+    //app: one own class shifts every lib class row by one on merge.
+    auto makeApp = []() {
+        CompiledModule app = MakeUnit("app");
+        app.classes.push_back(MakeClass("app.Host"));
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        BytecodeEmitter em;
+        em.Emit(OpCode::OP_Return);
+        mainf.bytecode = em.TakeBytes();
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    //Control: in-bounds edge — lib's own rows 0/1 land at merged 1/2,
+    //so both the erased link and the edge anchor must move 0→1.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(0));
+        CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+        const int boxIdx = merged.FindClass("lib.Box");
+        const int subIdx = merged.FindClass("lib.Sub");
+        CHECK(boxIdx == 1 && subIdx == 2,
+              "lib rows land shifted by the app's own class count");
+        CHECK(merged.classes[subIdx].superClassIdx == boxIdx,
+              "the erased superclass link rides the merge map");
+        const TypeDesc& edge = merged.classes[subIdx].superClassEdge;
+        CHECK(edge.kind == RTK_GenericClassInst
+           && edge.typeIdx == static_cast<uint16_t>(boxIdx)
+           && edge.elems.size() == 1
+           && edge.elems[0].kind == RTK_Int32,
+              "the generic-base edge survives the merge remapped");
+    }
+
+    //Forged: row 5 names no lib class — the remap must refuse the link
+    //rather than carry the stale anchor into the merged image.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(5));
+        std::string msg;
+        CHECK(LinkThrows(std::move(units), "app.main", &msg),
+              "a base edge past the unit's class table is refused at the merge");
+    }
+
+    PASS();
+}
+
 //0.12.6 (v2.13): the lazy static-initialization channel — a class's
 //staticInitFuncIdx (and an interface's reserved twin) addresses the
 //merged FUNCTION table, and OP_ClassInitGate/Done/Fail carry a merged
@@ -1635,6 +1711,11 @@ int main() {
         g_fail++;
     }
     try { test_link_implements_edge_oob_refused(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_superclass_edge_remapped(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

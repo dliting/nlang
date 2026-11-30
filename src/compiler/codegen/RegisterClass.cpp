@@ -281,6 +281,22 @@ void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
     }
 }
 
+//v2.27 (0.13.15): the generic-base edge — the superclass's declaration
+//shape when the base is a generic instantiation, closed (Box<int>) or
+//open (Box<T> with the class's own parameter as an RTK_TypeParam leaf).
+//A plain base (or the implicit Object) keeps the empty desc — the wire
+//writes just the flag byte. The erased link (superClassIdx, set above)
+//rides the same ClassSlotFor row the descriptor anchors, so the
+//loader's anchor==link verdict sees a matched pair by construction.
+void VmBackend::BuildClassSuperclassEdge(SnClassDecl* pDecl,
+    size_t classIdx) {
+    SnClassDecl* pSuper = pDecl->SuperClass();
+    if (!pSuper || !pSuper->IsGenericInstantiation())
+        return;
+    m_compiledModule.classes[classIdx].superClassEdge =
+        BuildTypeDesc(pSuper, LeafSlotResolvers());
+}
+
 //Resolve superClassIdx and fieldClassIndices (requires all classes registered).
 void VmBackend::ResolveClassMetadata(
     std::unordered_map<std::string, SnClassDecl*>& declMap) {
@@ -313,6 +329,7 @@ void VmBackend::ResolveClassMetadata(
         ResolveClassFieldRefs(pDecl, ci);
         BuildClassFieldTypeDescs(pDecl, ci);
         BuildStaticFieldTypeDescs(pDecl, ci);
+        BuildClassSuperclassEdge(pDecl, ci);
         BuildClassImplementsEdges(pDecl, ci);
     }
 }

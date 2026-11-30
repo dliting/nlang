@@ -37,6 +37,33 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
         fs.read(reinterpret_cast<char*>(&cc.superClassIdx),
                 sizeof(cc.superClassIdx));
 
+        //v2.27 (0.13.15): the generic-base edge (see the saver). A set
+        //flag's descriptor must be a class instantiation leaf anchored
+        //on the SAME row the erased link names, on a record that has a
+        //link at all (the C1 wire invariant — the edge is the
+        //declaration-shape witness OF that link); anything else is a
+        //forged image. The anchor row's range rides the superclass
+        //chain walk below; the descriptor's inner rows ride the
+        //descriptor-surface pass.
+        {
+            uint8_t baseEdgeFlag = 0;
+            fs.read(reinterpret_cast<char*>(&baseEdgeFlag),
+                    sizeof(baseEdgeFlag));
+            if (!fs.good() || baseEdgeFlag > 1)
+                throw std::runtime_error(
+                    "Invalid module: bad class base-edge flag");
+            if (baseEdgeFlag) {
+                cc.superClassEdge = ReadTypeDesc(fs);
+                if (cc.superClassIdx < 0
+                    || cc.superClassEdge.kind != RTK_GenericClassInst
+                    || static_cast<int16_t>(cc.superClassEdge.typeIdx)
+                        != cc.superClassIdx)
+                    throw std::runtime_error(
+                        "Invalid module: class base edge does not "
+                        "anchor the superclass row");
+            }
+        }
+
         //v2.12 (v0.12.4): const-aggregate marker (see CompiledClass).
         fs.read(reinterpret_cast<char*>(&cc.isConstAggregate),
                 sizeof(cc.isConstAggregate));

@@ -209,8 +209,13 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //refuse older. The marker names the prelude's declared records riding
 //the image (never the image's own declarations); the consumer's stub
 //builder skips them.
+//v2.27 (0.13.15): the class record gained the generic-base edge — a u8
+//presence flag (+ a length-prefixed TypeDesc when set) right after the
+//superClassIdx. A v2.26 reader takes the flag byte for the const-
+//aggregate marker of the first generic-base record and misparses the
+//rest; refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 26;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 27;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

@@ -245,7 +245,7 @@ public:
 		}
 		for (auto &link : classStubs)
 			LinkSuperclassStub(*link.first, *link.second, cm, peerStubs,
-				TheRoot(), m_pRegistry);
+				TheRoot(), m_pRegistry, loc);
 
 		//0.9.10 D5 + 0.9.12 (v2.7): interfaces — statics, constants and
 		//bodyless instance-method stubs.

@@ -3053,3 +3053,5 @@ generic_base_open_arity_reject compile_error expects 1 type argument
 generic_base_assignability 0 6
 generic_base_virtual 0 sub-of-box
 generic_base_chain 0 5
+generic_base_cross_module 0
+generic_base_cross_module_open 0 7

@@ -166,6 +166,16 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
             for (const auto& td : cc.implementsEdges)
                 ValidateTypeDescIndices(td, mod.structs.size(),
                     mod.classes.size(), mod.interfaces.size());
+        //v2.27 (0.13.15): the generic-base edge is a descriptor surface
+        //like the implements edges above — its anchor row is already the
+        //linked row (the read verdict), but a forged INNER row (an
+        //argument leaf past a table) dies here with the family bounds
+        //diagnostic.
+        for (const auto& cc : mod.classes)
+            if (cc.superClassEdge.kind != RTK_NonSerialized)
+                ValidateTypeDescIndices(cc.superClassEdge,
+                    mod.structs.size(), mod.classes.size(),
+                    mod.interfaces.size());
         //v2.25 (0.13.14 D3): the declared static fields are the one
         //descriptor surface the pass never covered — a class-row or
         //family-row leaf past the table would otherwise flow into the

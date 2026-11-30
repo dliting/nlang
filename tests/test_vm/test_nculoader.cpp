@@ -482,7 +482,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 26, "format minor is 26 (v2.26)");
+    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -556,7 +556,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 26, "format minor is 26 (v2.26)");
+    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -600,7 +600,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 26, "format minor is 26 (v2.26)");
+    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1228,6 +1228,140 @@ void TestImplementsEdgeDescBoundsRejected() {
           "bounds diagnostic present (implements edge)");
 }
 
+// --- v2.27 (0.13.15): the generic-base edge — a flagged TypeDesc after
+// --- the erased superClassIdx that carries the base's declaration shape
+// --- (an RTK_GenericClassInst leaf anchored on the template row) across
+// --- the .ncu boundary. The round-trip pins the verbatim read-back for
+// --- a closed edge and the empty default for a plain base; a v2.26
+// --- image refuses at the floor.
+
+void TestGenericBaseEdgeRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
+    const auto dir = scenarioDir("generic_base_edge");
+    CompiledModule cm = MakeUnit("gbedge");
+    AddFunc(cm, "gbedge.main", 0);
+
+    //Row 0: the Box template; row 1: a plain-base subclass; row 2: the
+    //closed generic base (Box<int>) — the edge anchors the Box row with
+    //one scalar argument.
+    {
+        CompiledClass box;
+        box.name = "gbedge.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    {
+        CompiledClass plain;
+        plain.name = "gbedge.Plain";
+        plain.superClassIdx = 0;
+        cm.classes.push_back(std::move(plain));
+    }
+    {
+        CompiledClass sub;
+        sub.name = "gbedge.Sub";
+        sub.superClassIdx = 0;
+        sub.superClassEdge.kind = RTK_GenericClassInst;
+        sub.superClassEdge.typeIdx = 0;
+        sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+        cm.classes.push_back(std::move(sub));
+    }
+    WriteUnit(dir, cm, "gbedge.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "gbedge.ncu").string(), &entryKey);
+    CHECK(loaded.classes.size() == 3, "three class rows");
+    CHECK(loaded.classes[1].superClassIdx == 0, "plain base row link");
+    CHECK(loaded.classes[1].superClassEdge.kind == RTK_NonSerialized,
+          "plain base carries no edge");
+    CHECK(loaded.classes[2].superClassIdx == 0, "generic base row link");
+    CHECK(loaded.classes[2].superClassEdge.kind == RTK_GenericClassInst,
+          "generic base edge survives the boundary");
+    CHECK(loaded.classes[2].superClassEdge.typeIdx == 0,
+          "edge anchors the template row");
+    CHECK(loaded.classes[2].superClassEdge.elems.size() == 1
+              && loaded.classes[2].superClassEdge.elems[0].kind
+                  == RTK_Int32,
+          "edge argument round-trips");
+
+    //Version floor: a v2.26 image predates the flagged edge — its
+    //reader would take the flag byte for the const-aggregate marker of
+    //the next record and misparse from the first generic-base class.
+    PatchMinorVersion(dir / "gbedge.ncu", 26);
+    const FailResult fr = MustFail((dir / "gbedge.ncu").string(), {});
+    CHECK(fr.failed, "v2.26 image is refused");
+    CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
+// --- v2.27 loader verdict: the flagged edge must anchor the SAME row
+// --- the erased superClassIdx names (the C1 wire invariant — the edge
+// --- is the declaration-shape witness OF that link), and only on a
+// --- linked record. A forged pair dies at load.
+
+void TestGenericBaseEdgeAnchorVerdict() {
+    //Shape 1: the edge names a different in-range row than the erased
+    //link (row 1 while superClassIdx says row 0).
+    {
+        const auto dir = scenarioDir("generic_base_edge_cross_anchor");
+        CompiledModule cm = MakeUnit("gbanchor");
+        AddFunc(cm, "gbanchor.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbanchor.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass other;
+            other.name = "gbanchor.Other";
+            cm.classes.push_back(std::move(other));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbanchor.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 1;   //not the linked row
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        WriteUnit(dir, cm, "gbanchor.main");
+        const FailResult fr = MustFail((dir / "gbanchor.ncu").string(), {});
+        CHECK(fr.failed, "edge anchored on a foreign row is refused");
+        CHECK(Contains(fr.msg, "base edge"),
+              "anchor diagnostic present");
+    }
+    //Shape 2: an edge on a record with no superclass link at all.
+    {
+        const auto dir = scenarioDir("generic_base_edge_orphan");
+        CompiledModule cm = MakeUnit("gborphan");
+        AddFunc(cm, "gborphan.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gborphan.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gborphan.Sub";
+            sub.superClassIdx = -1;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        WriteUnit(dir, cm, "gborphan.main");
+        const FailResult fr = MustFail((dir / "gborphan.ncu").string(), {});
+        CHECK(fr.failed, "edge without a superclass link is refused");
+        CHECK(Contains(fr.msg, "base edge"),
+              "orphan diagnostic present");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1262,6 +1396,8 @@ int main() {
     TestGenericInterfaceInstDescBoundsRejected();
     TestStaticFieldDescBoundsRejected();
     TestImplementsEdgeDescBoundsRejected();
+    TestGenericBaseEdgeRoundTrip();
+    TestGenericBaseEdgeAnchorVerdict();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

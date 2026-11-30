@@ -336,6 +336,10 @@ public:
 
 	//Super class (parent) access.
 	SnFieldExpr *SuperName() const { return m_pSuper; }
+	//Set the base-name expression after construction (the import
+	//stub rebuild): maintains the children list the same way the
+	//constructor and the implements-name splice do.
+	void SuperName(SnFieldExpr *pSuper);
 	SnClassDecl *SuperClass() const { return m_pSuperClass; }
 	void SuperClass(SnClassDecl *pSuper) { m_pSuperClass = pSuper; }
 

@@ -1782,6 +1782,11 @@ private:
     //one descriptor per ImplementsList entry, same all-classes-registered
     //phase as the siblings above (interface slots resolve then).
     void BuildClassImplementsEdges(SnClassDecl* pDecl, size_t classIdx);
+    //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
+    //the superclass's descriptor when the base is a generic
+    //instantiation, same all-classes-registered phase as the sibling
+    //above.
+    void BuildClassSuperclassEdge(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
     TypeLeafSlots LeafSlotResolvers();

@@ -318,6 +318,18 @@ void SnClassDecl::AddImplementsName(SnFieldExpr *pName)
 		AddChild(pName);
 }
 
+//The stub rebuild's post-construction base splice (v2.27): keep the
+//typed slot and the children list in step, the same contract
+//ReplaceChildNode upholds for the parser's splices.
+void SnClassDecl::SuperName(SnFieldExpr *pSuper)
+{
+	if (m_pSuper)
+		ResetChild(m_pSuper, pSuper);
+	else if (pSuper)
+		AddChild(pSuper);
+	m_pSuper = pSuper;
+}
+
 bool SnClassDecl::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 {
 	//The super-class name and the implements names are both cached in

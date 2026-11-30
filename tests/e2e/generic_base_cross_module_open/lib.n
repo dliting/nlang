@@ -1,0 +1,12 @@
+//0.13.15 cross-module open generic base: the lib's Wrap<T> bases on its
+//own Box<T>; the wire edge carries an RTK_TypeParam argument (the open
+//position), and the consumer's instantiation must substitute it.
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Wrap<T> : Box<T> {
+    public Wrap(T v) {
+        super(v);
+    }
+}
