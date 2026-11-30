@@ -181,6 +181,11 @@ int main() {
 
 语言的花式索引赋值降低到同一条写路径的原地形态：在秩1数值数组上，`a[indices] = values`（values为数组或标量）原地变异`a`自身的格，所以掩码习语`a[a > 0] = 0`把选中的格清零。赋值对越界下标抛出同一个`IndexOutOfBoundsException`。
 
+切片左值形态经`tensor.assignInto`写穿视图（切片赋值语句，以及复合
+`m[sel] += v`族：读取视图、逐格算术、经同一视图写回——base与下标
+只求值一次，广播兼容的value由算符形状规则承载）。混合slice+整型
+下标与数组值下标项的拒绝见数组章节的切片一节。
+
 ```nlang
 import tensor;
 

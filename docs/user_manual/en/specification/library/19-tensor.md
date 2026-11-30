@@ -434,6 +434,14 @@ write path in place: on a rank-1 numeric array,
 selected cells. The assignment raises the same
 `IndexOutOfBoundsException` for an out-of-range index.
 
+The slice l-value forms write through views with
+`tensor.assignInto` (the slice-assign statement, and the compound
+`m[sel] += v` family: read view, elementwise op, write the view
+back — base and items evaluated once, a broadcast-compatible
+value rides the op's shape rule). See the array chapter's slice
+section for the mixed slice+integer items and the fancy-item
+rejection.
+
 ```nlang
 import tensor;
 
