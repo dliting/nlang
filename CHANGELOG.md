@@ -1,3 +1,18 @@
+## [0.14.18] - 2026-11-30
+
+### Changed
+
+- **The cross-device staging bounce is pinned and ring-allocated** —
+  CopyStaged moves through a fixed-residency ring of eight pinned
+  host slots rented round-robin with zero CUDA calls (grow-to-fit
+  covers the request with one replacement allocation; the retired
+  slot group frees on the stream's tail). Concurrent bounces stop
+  sharing one slot and large transfers stop paying the host
+  re-allocation; slot reuse stays under the existing sync-read
+  contract. The rent path is capture-safe by construction,
+  groundwork for the graph capture surface (deferred to 0.14.19
+  after adversarial review).
+
 ## [0.14.17] - 2026-11-29
 
 The tensor slice/duplicate l-value surface completes: mixed
