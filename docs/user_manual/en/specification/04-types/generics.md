@@ -208,18 +208,19 @@ exceeds the limit of 16 nested instantiations.`
 ## 4.12.5 Type arguments
 
 A type argument may be a scalar primitive, `string`, an enumeration,
-a class type, an interface type, a struct type, an array type, or
-another generic instantiation. A `void` type argument is a compile-time error
+a class type, an interface type, a struct type, an array type, a
+function type, or another generic instantiation. A `void` type
+argument is a compile-time error
 (§7.4). A type argument carries no `&` marker — `List<int&>` is a
 syntax error: references cannot be stored as elements (§4.7.9); the
 `&` spelling appears only in the type arguments of function types
 (§7.4).
 
-A user-declared generic class rejects function type arguments: a
-function value is a multi-slot record (target, receiver, form,
-instantiation descriptor row). A
-struct type argument is admitted — constructor formals, local binds,
-and `foreach` loop variables each establish a fresh record copied
+Function type arguments are admitted too: a function value is one
+heap handle, exactly like a class value — assignment, argument
+passing, and field stores move the reference (§4.4). A struct type
+argument is admitted alike — constructor formals, local binds, and
+`foreach` loop variables each establish a fresh record copied
 from the source, while field stores and field-to-field moves update
 records in place per §4.7.4, so the field's value slot holds one
 private copy. The built-in containers accept struct type
