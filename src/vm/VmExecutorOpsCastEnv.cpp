@@ -251,4 +251,29 @@ bool VmExecutor::ResolveGenericEnvironment(int32_t operandClassIdx,
     }
     return false;
 }
+
+//One T field's argument for the serializer (D-E2): the ordinal rides
+//the DECLARING row's parameter namespace (the layout view copies the
+//field entry verbatim from the row that declared it), while the
+//receiver's bindings live in its own descriptor and its chain's
+//superclass edges. The threaded substitution environment maps one into
+//the other — the same traversal the cast site runs, ending at the
+//declaring row instead of a cast anchor. False = the receiver's row
+//cannot reach the declaring row (corrupt module), or the resolved
+//bindings carry no position for the ordinal (the receiver's
+//instantiation argument is missing — the historical loud failure for a
+//descriptor-less closed form).
+bool VmExecutor::ResolveTFieldArg(int32_t operandClassIdx,
+    const std::vector<TypeArgDesc>& leafBindings, uint16_t declaringRowIdx,
+    uint16_t ordinal, TypeArgDesc& outArg)
+{
+    std::vector<TypeArgDesc> bindings;
+    if (!ResolveGenericEnvironment(operandClassIdx, leafBindings,
+            declaringRowIdx, bindings))
+        return false;
+    if (ordinal >= bindings.size())
+        return false;
+    outArg = bindings[ordinal];
+    return true;
+}
 } //namespace nlang

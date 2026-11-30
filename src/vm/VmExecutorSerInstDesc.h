@@ -102,20 +102,25 @@ void VmExecutor::ReadClassRefHead(Reader&& read, std::string& classNameOut,
 }
 
 //The T-field arms: a type-parameter field's runtime kind comes from the
-//receiver's instantiation argument (the ordinal rides the class-row
-//class-index slot; the erased row cannot know it). The value
-//representation is the argument kind's own — inline scalar cells, a
-//string handle, struct/class/array heap indices — the same conservative
-//domains the GC root scan routes for RTK_TypeParam slots.
+//argument its ordinal binds at the DECLARING row's parameter namespace
+//(v0.13.15 D-E2) — the receiver's own descriptor seeds the substitution
+//environment and the superclass edges rebind it row by row up to the
+//declaring row (ResolveTFieldArg). Before the generic-base feature the
+//declaring row WAS the receiver's row, so reading the receiver's
+//descriptor positionally worked; a subclass of an instantiation breaks
+//that identity (a closed-form receiver carries no descriptor at all, a
+//misordered open base maps the declaring row's ordinals onto the wrong
+//positions). The value representation is the argument kind's own —
+//inline scalar cells, a string handle, struct/class/array heap indices
+//— the same conservative domains the GC root scan routes for
+//RTK_TypeParam slots. The per-kind payload switches live in the
+//tail-helper templates below (one write, one read, mirroring each
+//other arm by arm).
 template<typename Writer, typename StreamState>
-void VmExecutor::SerializeTypeArgField(const GenericInstDescriptor* instDesc,
-    uint16_t ordinal, const std::vector<int32_t>& slot, size_t cellOffset,
+void VmExecutor::WriteTypeArgPayload(const TypeArgDesc& arg,
+    const std::vector<int32_t>& slot, size_t cellOffset,
     Writer&& write, StreamState& st, int depth)
 {
-    if (!instDesc || ordinal >= instDesc->TypeArgs().size())
-        throw std::runtime_error(
-            "NLang VM: WriteObject T field without its instantiation argument");
-    const TypeArgDesc& arg = instDesc->TypeArgs()[ordinal];
     int primRow = ScalarPrimIndexOfRtk(arg.resolvedKind);
     if (primRow >= 0)
     {
@@ -159,15 +164,27 @@ void VmExecutor::SerializeTypeArgField(const GenericInstDescriptor* instDesc,
     }
 }
 
+template<typename Writer, typename StreamState>
+void VmExecutor::SerializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+    uint16_t declaringRowIdx, const std::vector<int32_t>& slot,
+    size_t cellOffset, Writer&& write, StreamState& st, int depth)
+{
+    const GenericInstDescriptor* instDesc = InstDescriptorOf(heapIdx);
+    TypeArgDesc arg;
+    if (!ResolveTFieldArg(slot[0],
+            instDesc ? instDesc->TypeArgs()
+                     : std::vector<TypeArgDesc>{},
+            declaringRowIdx, ordinal, arg))
+        throw std::runtime_error(
+            "NLang VM: WriteObject T field without its instantiation argument");
+    WriteTypeArgPayload(arg, slot, cellOffset,
+        std::forward<Writer>(write), st, depth);
+}
+
 template<typename Reader, typename StreamState>
-void VmExecutor::DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+void VmExecutor::ReadTypeArgPayload(const TypeArgDesc& arg, int32_t heapIdx,
     size_t cellOffset, Reader&& read, StreamState& st, int depth)
 {
-    const auto* instDesc = InstDescriptorOf(heapIdx);
-    if (!instDesc || ordinal >= instDesc->TypeArgs().size())
-        throw std::runtime_error(
-            "NLang VM: ReadStruct T field without its instantiation argument");
-    const TypeArgDesc& arg = instDesc->TypeArgs()[ordinal];
     int primRow = ScalarPrimIndexOfRtk(arg.resolvedKind);
     if (primRow >= 0)
     {
@@ -209,6 +226,23 @@ void VmExecutor::DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
             "NLang VM: ReadStruct unsupported type-argument kind ("
             + std::to_string(arg.resolvedKind) + ")");
     }
+}
+
+template<typename Reader, typename StreamState>
+void VmExecutor::DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+    uint16_t declaringRowIdx, size_t cellOffset, Reader&& read,
+    StreamState& st, int depth)
+{
+    const auto* instDesc = InstDescriptorOf(heapIdx);
+    TypeArgDesc arg;
+    if (!ResolveTFieldArg(m_structHeap[static_cast<size_t>(heapIdx)][0],
+            instDesc ? instDesc->TypeArgs()
+                     : std::vector<TypeArgDesc>{},
+            declaringRowIdx, ordinal, arg))
+        throw std::runtime_error(
+            "NLang VM: ReadStruct T field without its instantiation argument");
+    ReadTypeArgPayload(arg, heapIdx, cellOffset,
+        std::forward<Reader>(read), st, depth);
 }
 
 } //namespace nlang

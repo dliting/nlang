@@ -1,0 +1,36 @@
+//0.13.15 D-E2: the misordered base resolved through two edge
+//substitutions. Wrap<A,B> extends Box<B,A> — the inherited T fields'
+//declared ordinals live in Box's parameter namespace, which disagrees
+//with both Wrap's and the creation's argument order. A subclass of the
+//instantiation (SubFix : Wrap<int,string>) carries NO construction
+//descriptor, so the old positional arm fails outright; the threaded
+//environment must walk SubFix -> Wrap (edge <int,string> against
+//Wrap's own params) -> Box (edge <B,A> against the entering
+//environment), binding first=string, second=int on the Box row.
+import io;
+class Box<T, U> {
+    public T first;
+    public U second;
+    public Box(T f, U s) { first = f; second = s; }
+}
+class Wrap<A, B> : Box<B, A> {
+    public Wrap(A a, B b) {
+        super(b, a);
+    }
+}
+class SubFix : Wrap<int, string> {
+    public SubFix() {
+        super(1, "hey");
+    }
+}
+int main() {
+    ByteStream bs = ByteStream();
+    SubFix w = SubFix();
+    bs.writeObject(w);
+    bs.reset();
+    Object o = bs.readObject("SubFix");
+    SubFix back = o as SubFix;
+    if (back.first != "hey") { return 1; }
+    if (back.second != 1) { return 2; }
+    return 0;
+}

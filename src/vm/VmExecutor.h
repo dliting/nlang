@@ -1188,13 +1188,34 @@ private:
         GenericInstDescriptor*& instDescOut, const CompiledModule& module);
 
     template<typename Writer, typename StreamState>
-    void SerializeTypeArgField(const GenericInstDescriptor* instDesc,
-        uint16_t ordinal, const std::vector<int32_t>& slot,
+    void SerializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, const std::vector<int32_t>& slot,
         size_t cellOffset, Writer&& write, StreamState& st, int depth);
 
     template<typename Reader, typename StreamState>
     void DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, size_t cellOffset, Reader&& read,
+        StreamState& st, int depth);
+
+    //v0.13.15 D-E2: the per-kind payload switches the field wrappers
+    //delegate to after the environment resolves the field's argument —
+    //one write, one read, mirroring each other arm by arm (definitions
+    //in VmExecutorSerInstDesc.h).
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgPayload(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgPayload(const TypeArgDesc& arg, int32_t heapIdx,
         size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //One T field's argument, resolved through the threaded substitution
+    //environment from the receiver's row up to the field's declaring row
+    //(see VmExecutorOpsCastEnv.cpp).
+    bool ResolveTFieldArg(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t declaringRowIdx, uint16_t ordinal, TypeArgDesc& outArg);
 
     //v0.12.7 Task 13: array content serialization — writeObject's array
     //arm and the array fields of struct/class graphs. Tag 3 in the

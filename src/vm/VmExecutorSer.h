@@ -41,13 +41,11 @@ int32_t VmExecutor::ReadStringBody(Reader&& read)
     return CreateNewString(std::move(s));
 }
 
-//Phase 8b struct serialization helpers.
-//SerializeStructFields: walks a struct's fields and emits bytes via the Writer.
-//Class fields recurse via SerializeClassFields (Phase 8c); array fields
-//recurse via SerializeArrayRecord (v0.12.7 Task 13). Depth limit prevents
-//pathological cycles (structs are value types, but a struct array's
-//elements can point back at the array — the back-ref table resolves
-//those).
+//Phase 8b struct serialization helpers: SerializeStructFields walks a
+//struct's fields and emits bytes via the Writer. Class fields recurse
+//via SerializeClassFields (Phase 8c), array fields via SerializeArrayRecord
+//(v0.12.7 Task 13). The depth limit prevents pathological cycles (a
+//struct array's elements can point back at it — the back-ref resolves).
 template<typename Writer, typename StreamState>
 void VmExecutor::SerializeStructFields(int32_t heapIdx, uint16_t structIdx,
     Writer&& write, StreamState& st, int depth)
@@ -311,10 +309,11 @@ void VmExecutor::SerializeClassFields(int32_t heapIdx,
         }
         else if (ftk == RTK_TypeParam)
         {
-            //v0.13.1 D3: the T field dispatches through the receiver's
-            //instantiation argument (ordinal from the class-row slot).
-            SerializeTypeArgField(InstDescriptorOf(heapIdx),
-                fields[i].classIdx, slot, i * 2 + 1,
+            //v0.13.1 D3 / v0.13.15 D-E2: the T field dispatches through
+            //the argument its ordinal binds at the declaring row —
+            //resolved from the receiver by the substitution environment.
+            SerializeTypeArgField(heapIdx, fields[i].classIdx,
+                fields[i].declRow, slot, i * 2 + 1,
                 std::forward<Writer>(write), st, depth + 1);
         }
         else if (ftk == RTK_Func)
@@ -462,10 +461,11 @@ void VmExecutor::DeserializeClassFields(uint16_t declaredClassIdx,
         }
         else if (ftk == RTK_TypeParam)
         {
-            //v0.13.1 D3: the descriptor stamped above dispatches the
-            //T field through the receiver's instantiation argument.
+            //v0.13.1 D3 / v0.13.15 D-E2: the descriptor stamped above
+            //seeds the substitution environment; the ordinal resolves
+            //at the field's declaring row.
             DeserializeTypeArgField(heapIdx, fields[i].classIdx,
-                i * 2 + 1, read, st, depth + 1);
+                fields[i].declRow, i * 2 + 1, read, st, depth + 1);
         }
         else if (ftk == RTK_Func)
         {

@@ -3059,4 +3059,6 @@ generic_base_cast_single_closed 0
 generic_base_cast_two_level 0
 generic_base_cast_downgrade_hole 0
 generic_base_cast_template_on_template 0
+generic_base_ser_roundtrip 0
+generic_base_ser_antiorder 0
 generic_base_enum_base_arg compile_error cannot take the enum type argument
