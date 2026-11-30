@@ -80,6 +80,21 @@ expected type through inference.
 - **Compiler: a bare generic interface name is diagnosed.** The
   bare spelling used to slip through where a type was expected; it
   now reports that the interface is a generic declaration.
+- **Compiler: the type-parameter cap covers interface declarations
+  too.** `interface I<T1, ..., T256>` used to slip past the
+  declaration-side cap that classes and generic free functions
+  enforce; it now reports the same diagnostic (`The declaration "I"
+  declares 256 type parameters; at most 255 are supported (the
+  runtime reserves the top ordinal as a marker).`).
+- **Compiler: same-pool module variable redefinition is reported.**
+  Each unit of one build carries its own `$mod_` holder class, so
+  the per-holder duplicate check never saw two same-named module
+  variables whose units share an unqualified-name pool: the pair
+  merged silently and a bare read bound whichever holder registered
+  first. The build now reports the standard conflict wording
+  (`"x" conflicts with an existing definition of the same name.`)
+  for such variable pairs, alongside the existing
+  module-variable-versus-function arm.
 
 ## [0.13.13b] - 2026-11-30
 
