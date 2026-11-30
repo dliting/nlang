@@ -663,8 +663,11 @@ private:
 	//D10 (concurrency import redesign): an unqualified-name miss where a stamped
 	//package declares the name — note the package and the import fix.
 	//True = note logged (the caller suppresses the generic visibility /
-	//module-path guesses: a package hit is the specific answer).
-	bool MaybeLogPackageHint(const std::string &name);
+	//module-path guesses: a package hit is the specific answer). With a
+	//node key the note dedupes through LogClassLevelDiag alongside the
+	//miss it accompanies.
+	bool MaybeLogPackageHint(const std::string &name,
+		const void* pDedupKey = nullptr);
 
 	//0.9.10: nearest enclosing function of the current resolution context —
 	//the static-method gates (this / implicit this) inspect its NF_Static

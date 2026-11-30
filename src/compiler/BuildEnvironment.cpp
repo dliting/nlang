@@ -187,6 +187,39 @@ void BuildEnvironment::VLog(CompileLogLevel level, const ISourceLocation& loc,
 	m_Logger.VLog(level, &loc, szFormat, ap);
 }
 
+void BuildEnvironment::LogReportedClassLevelDiag(const void* pDiagKey,
+	uintptr_t siteTag, CompileLogLevel level, const ISourceLocation* pLoc,
+	const char* szFormat, va_list& ap)
+{
+	//First report for this (node, site) wins; the re-walk's repeat is
+	//dropped while distinct diagnostics about the same node (the
+	//generic miss and its package hint) each keep their slot.
+	if (!m_ReportedClassLevelDiagKeys.insert({pDiagKey, siteTag}).second)
+		return;
+	m_Logger.VLog(level, pLoc, szFormat, ap);
+}
+
+void BuildEnvironment::LogClassLevelDiag(const void* pDiagKey,
+	CompileLogLevel level, const ISourceLocation* pLoc,
+	const char* szFormat, ...)
+{
+	va_list ap;
+	va_start(ap, szFormat);
+	LogReportedClassLevelDiag(pDiagKey, uintptr_t(0), level, pLoc,
+		szFormat, ap);
+	va_end(ap);
+}
+
+void BuildEnvironment::LogClassLevelDiag(const void* pDiagKey,
+	uintptr_t siteTag, CompileLogLevel level, const ISourceLocation* pLoc,
+	const char* szFormat, ...)
+{
+	va_list ap;
+	va_start(ap, szFormat);
+	LogReportedClassLevelDiag(pDiagKey, siteTag, level, pLoc, szFormat, ap);
+	va_end(ap);
+}
+
 void BuildEnvironment::CurrModule(Module &module)
 {
 	m_pCurrModule = &module;

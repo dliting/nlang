@@ -224,7 +224,8 @@ void ExprResolveAccessor::MaybeLogModuleHint(const std::string &name)
 //TU already imports the package: the miss then has another cause (the
 //"add import" advice would be noise). True = note logged (the caller
 //suppresses the generic visibility/module-path guesses).
-bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name)
+bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name,
+	const void* pDedupKey)
 {
 	std::string package;
 	if (!BindingPackageForName(name, package))
@@ -234,10 +235,19 @@ bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name)
 	if (curModule != ModuleRegistry::NO_OWNER
 		&& m_Env.Registry().ImportGateAllows(curModule, package))
 		return false;
-	m_Env.Log(CLL_Error,
-		"(note: \"%s\" is provided by package '%s'; "
-		"add 'import %s';)",
-		name.c_str(), package.c_str(), package.c_str());
+	//With a node key (the generic-use miss family), the note dedupes
+	//with its miss — the same re-walk would repeat both otherwise.
+	//Site tag 1: the miss itself owns tag 0 on the same node.
+	if (pDedupKey)
+		m_Env.LogClassLevelDiag(pDedupKey, 1, CLL_Error, nullptr,
+			"(note: \"%s\" is provided by package '%s'; "
+			"add 'import %s';)",
+			name.c_str(), package.c_str(), package.c_str());
+	else
+		m_Env.Log(CLL_Error,
+			"(note: \"%s\" is provided by package '%s'; "
+			"add 'import %s';)",
+			name.c_str(), package.c_str(), package.c_str());
 	return true;
 }
 

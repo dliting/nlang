@@ -56,7 +56,7 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 		pTA->Accept(*m_pVisitor);
 		if (!pTA->IsResolved())
 		{
-			m_Env.Log(CLL_Error, pTA->Location(),
+			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
 				"Cannot resolve type argument %s.",
 				pTA->ToString().c_str());
 			return false;
@@ -64,7 +64,7 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 		auto *pField = pTA->Field();
 		if (!pField)
 		{
-			m_Env.Log(CLL_Error, pTA->Location(),
+			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
 				"Type argument %s has no resolved field.",
 				pTA->ToString().c_str());
 			return false;
@@ -130,7 +130,7 @@ SyntaxNode *ExprResolveAccessor::FindModuleAnchoredGenericTemplate(
 	const auto &segs = base.Segments();
 	if (base.IsMalformed() || segs.size() < 2)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 			"Malformed qualified type reference.");
 		return nullptr;
 	}
@@ -151,7 +151,7 @@ SyntaxNode *ExprResolveAccessor::FindModuleAnchoredGenericTemplate(
 		curModule, bDenied);
 	if (pType == nullptr)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 			"Type '%s' is not a member of package '%s'.",
 			base.TypeName().c_str(), nsPath.c_str());
 		return nullptr;
@@ -182,7 +182,7 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericInterfaceInstance(
 	const size_t expected = tmpl.TypeParamNames().size();
 	if (genType.TypeArgs().size() != expected)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 			"The generic interface \"%s\" expects %zu type "
 			"argument(s), but got %zu.",
 			baseName.c_str(), expected, genType.TypeArgs().size());
@@ -213,7 +213,7 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericClassInstance(
 	const size_t expected = tmpl.TypeParamNames().size();
 	if (genType.TypeArgs().size() != expected)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 			"The generic class \"%s\" expects %zu type argument(s), "
 			"but got %zu.",
 			baseName.c_str(), expected, genType.TypeArgs().size());

@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 #include <unordered_map>
 
 //Forward declarations.
@@ -231,6 +232,33 @@ public:
 	void VLog(CompileLogLevel, const ISourceLocation&, const char* szFormat,
 		va_list&);
 
+private:
+	//The LogClassLevelDiag bodies funnel here: both overloads capture
+	//their va_list, the memo probe is shared.
+	void LogReportedClassLevelDiag(const void* pDiagKey, uintptr_t siteTag,
+		CompileLogLevel level, const ISourceLocation* pLoc,
+		const char* szFormat, va_list& ap);
+
+public:
+	//Class-level base/implements diagnostics: a class's base and
+	//implements names are resolved by the pre-pass (the chain must be
+	//live for virtual propagation) and re-walked by the document-order
+	//pass, so a persistent failure would log its diagnosis on both
+	//passes. Keyed on the diagnosis's AST node plus a site tag that
+	//separates distinct diagnostics about the same node (the generic
+	//miss and its package hint), each report logs once per build;
+	//single-walk sites are unaffected. Two overloads rather than a
+	//defaulted site tag: a CompileLogLevel enum converts implicitly to
+	//the integer tag, so a defaulted (key, tag = 0, level, ...) shape
+	//would silently bind the old call spelling with every argument
+	//shifted one slot.
+	void LogClassLevelDiag(const void* pDiagKey, CompileLogLevel level,
+		const ISourceLocation* pLoc, const char* szFormat, ...);
+
+	void LogClassLevelDiag(const void* pDiagKey, uintptr_t siteTag,
+		CompileLogLevel level, const ISourceLocation* pLoc,
+		const char* szFormat, ...);
+
 	bool HasError() const
 	{
 		return m_Logger.Errors() + m_Logger.Fatals() > 0;
@@ -259,6 +287,10 @@ private:
 	//Memoized existence probes of HasLibrarySource: mutable so the const
 	//probe can cache (a legal deep chain asks each prefix once per build).
 	mutable std::unordered_map<std::string, bool> m_LibrarySourceProbes;
+	//(AST node, site tag) pairs whose class-level diagnosis already
+	//logged this build (LogClassLevelDiag); node pointers are owned by
+	//the AST. std::set is fine: entries exist only on failing builds.
+	std::set<std::pair<const void*, uintptr_t>> m_ReportedClassLevelDiagKeys;
 	//0.7.3 B: interned array tokens, keyed by element field. Owns the
 	//tokens for this environment's lifetime.
 	//Key = (element type, rank): T[] and T[,] are distinct identities.

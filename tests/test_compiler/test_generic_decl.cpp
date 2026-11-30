@@ -1244,10 +1244,113 @@ private slots:
             "a plain function must not bind to func<int, int&>");
     }
 
+    //0.13.15 T2: class-level base/implements names resolve through both
+    //passes (the pre-pass needs the chain live for virtual propagation;
+    //the document-order pass retries forward references), so every
+    //persistent failure re-ran its diagnosis on the second pass and the
+    //user saw each error twice. One report per name node per build,
+    //whatever the failure shape — arity at the base or implements
+    //position, the bare-generic guard, a non-class base. One failing
+    //shape per test function: a failed QVERIFY2 aborts the whole
+    //function, so sub-cases after the first failure would never run.
+    void classBaseArityDiagFiresOnce()
+    {
+        const auto arityBase = writeTempSource("base_arity_once.n",
+            "class Box<T>\n"
+            "{\n"
+            "    public T value;\n"
+            "}\n"
+            "class Sub : Box<int, string>\n"
+            "{\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto arityBaseOut = compileSource("base_arity_once", arityBase);
+        QVERIFY2(!arityBaseOut.first,
+            "the arity-mismatched base must fail the build");
+        QVERIFY2(countErrorsMentioning(arityBaseOut.second,
+                "expects 1 type argument") == 1,
+            "the base arity error must report exactly once");
+    }
+
+    void classImplementsArityDiagFiresOnce()
+    {
+        const auto arityImplements = writeTempSource("impl_arity_once.n",
+            "interface IPair<T, U>\n"
+            "{\n"
+            "}\n"
+            "class C : IPair<int>\n"
+            "{\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto arityImplOut = compileSource("impl_arity_once",
+            arityImplements);
+        QVERIFY2(!arityImplOut.first,
+            "the arity-mismatched implements must fail the build");
+        QVERIFY2(countErrorsMentioning(arityImplOut.second,
+                "expects 2 type argument") == 1,
+            "the implements arity error must report exactly once");
+    }
+
+    void classBareGenericImplementsDiagFiresOnce()
+    {
+        const auto bare = writeTempSource("impl_bare_once.n",
+            "interface Wrapper<T>\n"
+            "{\n"
+            "}\n"
+            "class C implements Wrapper\n"
+            "{\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto bareOut = compileSource("impl_bare_once", bare);
+        QVERIFY2(!bareOut.first,
+            "the bare generic implements must fail the build");
+        QVERIFY2(countErrorsMentioning(bareOut.second,
+                "is a generic declaration") == 1,
+            "the bare-generic guard must report exactly once");
+    }
+
+    void classStructBaseDiagFiresOnce()
+    {
+        const auto notClass = writeTempSource("struct_base_once.n",
+            "struct S\n"
+            "{\n"
+            "    public int x;\n"
+            "}\n"
+            "class C : S\n"
+            "{\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto notClassOut = compileSource("struct_base_once", notClass);
+        QVERIFY2(!notClassOut.first,
+            "a struct base must fail the build");
+        QVERIFY2(countErrorsMentioning(notClassOut.second,
+                "is not a class type") == 1,
+            "the not-a-class base error must report exactly once");
+    }
+
+    void classImplementsNonInterfaceDiagFiresOnce()
+    {
+        const auto notFace = writeTempSource("impl_noniface_once.n",
+            "class Imp\n"
+            "{\n"
+            "}\n"
+            "class C implements Imp\n"
+            "{\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto notFaceOut = compileSource("impl_noniface_once", notFace);
+        QVERIFY2(!notFaceOut.first,
+            "a class implements-name must fail the build");
+        QVERIFY2(countErrorsMentioning(notFaceOut.second,
+                "is not an interface type") == 1,
+            "the not-an-interface implements error must report exactly once");
+    }
+
     //Base-class type arguments (class D<T> : Box<T>, class D : Box<int>)
-    //are the construction-shape matrix task's surface — the superclass
-    //clause accepts no type arguments in the grammar yet, so nothing
-    //here pins them ahead of that task.
+    //landed with 0.13.15: the grammar arms (Task 1) bind through the
+    //shared generic-use path, and the closed-form behavior pins live in
+    //the generic_base_* e2e family plus the runtime-face tasks of the
+    //same version.
 };
 
 QTEST_GUILESS_MAIN(TestGenericDecl)

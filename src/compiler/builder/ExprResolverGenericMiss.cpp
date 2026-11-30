@@ -30,7 +30,7 @@ bool ExprResolveAccessor::LogDeclaredGenericMiss(SnGenericTypeExpr &genType,
 	//A type that takes no type arguments says so directly.
 	if (pNonGenericType)
 	{
-		m_Env.Log(CLL_Error, genType.Location(),
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 			"The type \"%s\" is not generic: it takes no type arguments.",
 			baseName.c_str());
 		return false;
@@ -46,9 +46,9 @@ bool ExprResolveAccessor::LogDeclaredGenericMiss(SnGenericTypeExpr &genType,
 	//D10: "not a built-in generic type" misled once the miss was merely
 	//an unimported package class — state the miss plainly, then let the
 	//package note name the fix when one exists.
-	m_Env.Log(CLL_Error, genType.Location(),
+	m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 		"Cannot resolve the type: \"%s\".", baseName.c_str());
-	MaybeLogPackageHint(baseName);
+	MaybeLogPackageHint(baseName, &genType);
 	return false;
 }
 
@@ -76,12 +76,12 @@ bool ExprResolveAccessor::LogValueHeadMiss(SnGenericTypeExpr &genType,
 			: static_cast<SnFunction &>(*pValueHead)
 				.IsGenericDeclaration();
 		if (bGenericExists)
-			m_Env.Log(CLL_Error, genType.Location(),
+			m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 				"The generic function \"%s\" is not a type: call it as "
 				"%s<...>(...).",
 				baseName.c_str(), baseName.c_str());
 		else
-			m_Env.Log(CLL_Error, genType.Location(),
+			m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 				"The function \"%s\" is not generic: it takes no type "
 				"arguments.",
 				baseName.c_str());
@@ -92,7 +92,7 @@ bool ExprResolveAccessor::LogValueHeadMiss(SnGenericTypeExpr &genType,
 	//failure fall through to the named diagnostic unchanged.
 	if (TryRescueComparisonReading(genType))
 		return false;
-	m_Env.Log(CLL_Error, genType.Location(),
+	m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
 		"The name \"%s\" resolves to a value, not a generic type: "
 		"this shape reads as a generic instantiation; if you meant "
 		"comparisons as arguments, parenthesize them, for example: "

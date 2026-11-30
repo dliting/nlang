@@ -16,6 +16,7 @@
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <nlang/runtime/StackDump.h>
 
 namespace nlang {
 
@@ -302,6 +303,11 @@ void VmBackend::ResolveClassMetadata(
             //through the own branch as before.
             int16_t superIdx = static_cast<int16_t>(
                 ClassSlotFor(*pDecl->SuperClass()));
+            //C1 (0.13.15 generic bases): an explicit base — a plain
+            //decl or an erased generic-instantiation shell reduced to
+            //its template row — always slots to a real class record;
+            //only the baseless/implicit-Object arm keeps -1.
+            NLANG_ASSERT(superIdx >= 0);
             m_compiledModule.classes[ci].superClassIdx = superIdx;
         }
         ResolveClassFieldRefs(pDecl, ci);

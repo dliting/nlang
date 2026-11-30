@@ -444,7 +444,8 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
 				sn.SuperClass(static_cast<SnClassDecl*>(pSuperField));
 			else
-				m_Env.Log(CLL_Error, sn.SuperName()->Location(),
+				m_Env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+					sn.SuperName()->Location(),
 					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
 		}
 	}
@@ -458,7 +459,7 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 			if (pField && pField->Kind() == NK_InterfaceDecl)
 				sn.AddImplements(static_cast<SnInterfaceDecl*>(pField));
 			else
-				m_Env.Log(CLL_Error, pName->Location(),
+				m_Env.LogClassLevelDiag(pName, CLL_Error, pName->Location(),
 					"\"%s\" is not an interface type.",
 					pName->ToString().c_str());
 		}

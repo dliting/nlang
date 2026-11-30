@@ -68,7 +68,7 @@ bool ExprResolveAccessor::RejectBareGenericTypeUse(
 		if (!static_cast<SnInterfaceDecl*>(pBareType)
 				->IsGenericDeclaration())
 			return false;
-		m_Env.Log(CLL_Error, pLoc,
+		m_Env.LogClassLevelDiag(&fieldExpr, CLL_Error, pLoc,
 			"The interface \"%s\" is a generic declaration; provide "
 			"type arguments (like %s<int>) at every use.",
 			pBareType->Name().c_str(), pBareType->Name().c_str());
@@ -77,7 +77,7 @@ bool ExprResolveAccessor::RejectBareGenericTypeUse(
 	if (pBareType->Kind() != NK_ClassDecl
 		|| !static_cast<SnClassDecl*>(pBareType)->IsGenericDeclaration())
 		return false;
-	m_Env.Log(CLL_Error, pLoc,
+	m_Env.LogClassLevelDiag(&fieldExpr, CLL_Error, pLoc,
 		"The class \"%s\" is a generic declaration; provide type "
 		"arguments (like %s<int>) at every use.",
 		pBareType->Name().c_str(), pBareType->Name().c_str());
