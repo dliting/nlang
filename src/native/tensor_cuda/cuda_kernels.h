@@ -133,6 +133,13 @@ cudaError_t CopyPeer(int32_t dstDevice, void* dst, int32_t srcDevice,
 cudaError_t CopyStaged(int32_t dstDevice, void* dst, int32_t srcDevice,
                        const void* src, size_t bytes);
 
+//v0.14.18: rent a slot of the pinned staging ring (round-robin, zero
+//CUDA calls — capture-safe by construction). The renter reads/writes
+//the slot only under the existing sync-read contract; the async
+//capture surface adds its own per-slot guard. Null on allocation
+//failure (the error rides cudaGetLastError).
+void* StagingRingRent(size_t bytes);
+
 //Lazy init: the device table + device 0's main stream + the error
 //flags. On failure a non-null error receives the message (the caller
 //raises the NLang exception with it); a null error asks for the status

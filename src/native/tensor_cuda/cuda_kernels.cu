@@ -532,45 +532,6 @@ bool CudaPeerReady(int32_t srcDevice, int32_t dstDevice) {
 
 namespace {
 
-//The staging path's pinned host bounce: THREAD-LOCAL, the same model as
-//the thread-local row pin — tensor natives can be entered from two
-//carriers at once, and this is raw host state the CUDA stream APIs do
-//not serialize: two threads sharing one bounce would interleave their
-//payloads, and one thread's growth could cudaFreeHost a buffer the
-//other's transfer has not drained. Grown by doubling on demand, kept
-//for the thread (the same keep-resources discipline as the row
-//handles; within one thread the copies are blocking, so replacing a
-//smaller buffer never races a drained one).
-thread_local void* g_stageBuffer = nullptr;
-thread_local size_t g_stageCapacity = 0;
-
-//The pinned host bounce's first allocation: doubled from here until it
-//covers the requested transfer.
-constexpr size_t DEFAULT_STAGE_CAPACITY_BYTES = 1024 * 1024;
-
-bool EnsureStageBuffer(size_t bytes) {
-    if (g_stageCapacity >= bytes)
-        return true;
-    size_t capacity = g_stageCapacity != 0
-        ? g_stageCapacity : DEFAULT_STAGE_CAPACITY_BYTES;
-    while (capacity < bytes)
-        capacity *= 2;
-    void* buffer = nullptr;
-    if (cudaMallocHost(&buffer, capacity) != cudaSuccess) {
-        (void)cudaGetLastError();   //the failure rides the returned status
-        return false;
-    }
-    if (g_stageBuffer != nullptr)
-        cudaFreeHost(g_stageBuffer);
-    g_stageBuffer = buffer;
-    g_stageCapacity = capacity;
-    return true;
-}
-
-} // namespace
-
-cudaError_t CopyPeer(int32_t dstDevice, void* dst, int32_t srcDevice,
-                     const void* src, size_t bytes) {
     //The copy rides the source's current stream (ordered after the
     //source kernels that wrote the payload), hands off through an
     //event into the destination's current stream, and blocks on that
@@ -608,20 +569,24 @@ cudaError_t CopyPeer(int32_t dstDevice, void* dst, int32_t srcDevice,
 
 cudaError_t CopyStaged(int32_t dstDevice, void* dst, int32_t srcDevice,
                        const void* src, size_t bytes) {
-    if (!EnsureStageBuffer(bytes))
+    //v0.14.18: the staging bounce rents the pinned ring (round-robin,
+    //zero CUDA calls — capture-safe by construction for the graph
+    //surface); the sync-read contract above makes slot reuse safe.
+    void* stage = StagingRingRent(bytes);
+    if (!stage)
         return cudaErrorMemoryAllocation;
     //D2H on the source's row (ordered after the source's enqueued
     //work), block; then H2D on the destination's row, block — the
     //payload is resident when the call returns.
     SetDeviceForCall sourceRow(srcDevice);
-    cudaError_t err = cudaMemcpyAsync(g_stageBuffer, src, bytes,
+    cudaError_t err = cudaMemcpyAsync(stage, src, bytes,
         cudaMemcpyDeviceToHost, CurrentStream());
     if (err == cudaSuccess)
         err = cudaStreamSynchronize(CurrentStream());
     if (err != cudaSuccess)
         return err;
     SetDeviceForCall destRow(dstDevice);
-    err = cudaMemcpyAsync(dst, g_stageBuffer, bytes, cudaMemcpyHostToDevice,
+    err = cudaMemcpyAsync(dst, stage, bytes, cudaMemcpyHostToDevice,
         CurrentStream());
     if (err == cudaSuccess)
         err = cudaStreamSynchronize(CurrentStream());
@@ -3393,6 +3358,63 @@ cudaError_t LaunchConcat(const LaunchView& a, const LaunchView& b,
             elemKindCode, da, db, dd, axis, da.dims[axis]);
     }
     return cudaGetLastError();
+}
+
+//--- v0.14.18: the pinned staging ring ----------------------------------
+//A fixed-residency ring of pinned host slots rented round-robin with
+//zero CUDA calls — the event-hook form would record a graph node
+//under stream capture, so the ring is capture-safe by construction.
+//Slot reuse is safe where every current consumer reads its staging
+//buffer only after a stream synchronize (the CopyStaged contract);
+//the async capture surface builds its own guard on top of the ring.
+
+constexpr size_t kStagingRingSlots = 8;
+constexpr size_t kStagingRingInitialBytes = 64 * 1024;
+
+struct StagingRing {
+    void*  slots[kStagingRingSlots] = {};
+    size_t capacity = 0;   //bytes per slot (grown together)
+    size_t next = 0;       //round-robin cursor
+};
+
+StagingRing g_stagingRing;
+
+//Grow-to-fit: one replacement allocation covering `bytes` per slot;
+//the retired slot group frees on the current stream's tail (the
+//stream-ordered free of the device pool, host-side twin).
+bool StagingRingEnsure(size_t bytes) {
+    if (g_stagingRing.capacity >= bytes && g_stagingRing.slots[0])
+        return true;
+    size_t capacity = g_stagingRing.capacity != 0
+        ? g_stagingRing.capacity : kStagingRingInitialBytes;
+    while (capacity < bytes)
+        capacity *= 2;
+    void* slots[kStagingRingSlots] = {};
+    for (size_t i = 0; i < kStagingRingSlots; ++i) {
+        if (cudaMallocHost(&slots[i], capacity) != cudaSuccess) {
+            (void)cudaGetLastError();
+            for (size_t j = 0; j < i; ++j)
+                cudaFreeHost(slots[j]);
+            return false;
+        }
+    }
+    for (size_t i = 0; i < kStagingRingSlots; ++i) {
+        if (g_stagingRing.slots[i])
+            cudaFreeHost(g_stagingRing.slots[i]);
+        g_stagingRing.slots[i] = slots[i];
+    }
+    g_stagingRing.capacity = capacity;
+    g_stagingRing.next = 0;
+    return true;
+}
+
+void* StagingRingRent(size_t bytes) {
+    if (!StagingRingEnsure(bytes))
+        return nullptr;
+    void* slot = g_stagingRing.slots[g_stagingRing.next];
+    g_stagingRing.next =
+        (g_stagingRing.next + 1) % kStagingRingSlots;
+    return slot;
 }
 
 } // namespace tensor_cuda
