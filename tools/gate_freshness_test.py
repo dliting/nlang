@@ -57,6 +57,43 @@ def test_stale_tool_exe_is_flagged_with_the_input_named():
               "no finding names the tool and its input: %r" % findings)
 
 
+def test_ide_off_tree_ignores_orphan_nide_exes():
+    """NLANG_BUILD_IDE=OFF: the configured face owns no nide target, so
+    exes under src/tools/nide/ are orphans from an earlier configuration
+    that no rebuild ever refreshes (2026-11-30: the ASan tree's leftover
+    pre-migration exes reddened the preflight permanently)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        write(tree / "CMakeCache.txt",
+              b"CMake entries are noise\nNLANG_BUILD_IDE:BOOL=OFF\n")
+        set_mtime(write(tree / "src" / "tools" / "nide" / "Debug"
+                        / "ncc.exe"), 100)
+        set_mtime(repo / "src" / "vm" / "vm_core.cpp", 200)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(all("nide" not in f for f in findings),
+              "an IDE=OFF tree's nide orphans must not be judged: %r"
+              % findings)
+
+
+def test_ide_on_tree_owns_its_nide_exes():
+    """The IDE face stays audited: a stale exe beside nide in an
+    IDE=ON tree is still a finding (the copies ride nide's POST_BUILD,
+    so a stale one means nide did not relink)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        write(tree / "CMakeCache.txt",
+              b"CMake entries are noise\nNLANG_BUILD_IDE:BOOL=ON\n")
+        set_mtime(write(tree / "src" / "tools" / "nide" / "Debug"
+                        / "ncc.exe"), 100)
+        set_mtime(repo / "src" / "vm" / "vm_core.cpp", 200)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("nide" in f and "ncc.exe" in f for f in findings),
+              "an IDE=ON tree's stale nide-side tool must be flagged: %r"
+              % findings)
+
+
 def test_missing_tool_is_flagged():
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -390,6 +427,8 @@ def test_stale_product_nide_is_still_flagged():
 TESTS = [
     test_fresh_tree_passes,
     test_stale_tool_exe_is_flagged_with_the_input_named,
+    test_ide_off_tree_ignores_orphan_nide_exes,
+    test_ide_on_tree_owns_its_nide_exes,
     test_missing_tool_is_flagged,
     test_compiler_edit_alone_keeps_native_dlls_fresh,
     test_stale_native_dll_is_flagged,

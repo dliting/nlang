@@ -64,6 +64,29 @@ class TreeSpec:
         self.config = config
         self.with_tests = with_tests
 
+    @property
+    def builds_ide_face(self):
+        """Whether this tree's configured build owns the nide target.
+
+        The configure options are pinned per tree (NLANG_BUILD_IDE
+        OFF on the master and ASan trees, ON on the IDE tree), so a
+        tree with the face off holds no nide build at all: exes under
+        its src/tools/nide/ directory are leftovers from an earlier
+        configuration that no rebuild ever refreshes, and auditing
+        them turns every later preflight permanently red
+        (2026-11-30: the ASan tree's pre-migration leftovers). A
+        missing or unreadable cache keeps the audit -- the tree may
+        predate the option, and the ctest guards judge the rest of
+        the face.
+        """
+        try:
+            cache = (self.path / "CMakeCache.txt").read_text(
+                errors="replace")
+        except OSError:
+            return True
+        return not re.search(r"^NLANG_BUILD_IDE(?::\w+)?=OFF\s*$",
+                             cache, re.M)
+
     @classmethod
     def parse(cls, word, with_tests=False):
         #Config joins the path with a colon -- the only separator that
@@ -185,6 +208,12 @@ def _spec_artifacts(spec):
         #over-approximation). Both spellings (Debug's trailing d and
         #the bare Release name) are excluded by the name prefix.
         if not os.path.basename(path).startswith("QtWebEngineProcess"))
+    if not spec.builds_ide_face:
+        #NLANG_BUILD_IDE=OFF: the configured face owns no nide target,
+        #so its directory's exes are orphans no rebuild refreshes --
+        #not consumables, and no candidates for the required trio.
+        tools = [tool for tool in tools
+                 if Path(tool).parent.parent.name != "nide"]
     dlls = sorted(glob.glob(
         str(spec.path / "native" / spec.config / "*.dll")))
     tests = (sorted(glob.glob(
