@@ -1,3 +1,41 @@
+## [0.13.13c] - 2026-12-01
+
+Middleware scope and route branches for the `web` package: a
+middleware can now attach to one route row or to one route table
+instead of only to the whole app, and `group` registers a mount row
+under a prefix and hands back the branch's own route table, so a
+whole API branch — its routes, its middlewares, its `:id` paths —
+is written relative to its prefix. The module format and the exit
+codes are unchanged.
+
+### Added
+
+- **Route-scoped middlewares and router groups.** `Route.use(func)`
+  and `Route.use(Middleware)` wrap the handler of the row they are
+  registered on, inside every wider layer; `Router.use(...)` wraps
+  exactly the requests that table answers — routed through the
+  `App` or called through `dispatch`/`serve` alike (§27.4).
+  `Router.group(prefix)` and `App.group(prefix)` register a mount
+  row under `prefix` and return the branch's own `Router`: rows
+  inside read `ctx.path` relative to the prefix while the full
+  requested path stays at `ctx.req.url.path`, and the branch's
+  middlewares wrap every row under it and nothing else (§27.5.1).
+- **Registrations hand back their row.** `on`, the verb shorthands
+  and `mount` now return the `Route` row they created — the handle
+  `Route.use` attaches a row-scoped middleware to (§27.5).
+
+### Changed
+
+- **Middleware chains are built at answer time.** The chain around
+  a handler is expanded from the table that is answering and the
+  row that was hit, not fixed when the app was assembled: one
+  request entering the same table twice runs that table's
+  middlewares twice, as two fresh segments, and a table closes its
+  own registration face at its first answer — a 404 or 405 miss
+  closes it too — before the chain expands, so a middleware that
+  tries to grow the table it is already running on is refused on
+  the spot (§27.5).
+
 ## [0.13.13b] - 2026-11-30
 
 The language-gaps batch for the web framework line: a variable

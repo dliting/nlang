@@ -6,7 +6,7 @@
 
 四个模块拼成一个包。`import web;`只把包级模块绑定到名字`web`上；住在子模块里的类型还需要各自的导入——`import web.static;`、`import web.sse;`或`import web.form;`——或者一条`import web.*;`，它把包模块与其全部子模块合并，下面的导览用的正是这条。模块一旦进入作用域，其成员两种写法都应答：`Form.parse(ctx)`与`web.form.Form.parse(ctx)`是同一个调用，程序按可读性取舍即可。当一个模块里拼写的类型出现在另一模块书写的名字里——处理器签名写下`web.form.FormData`——模块限定要留在名字上。名为`web`的用户包与标准库相撞，被重复包规则拒绝（§11.1）。
 
-一切塑造应答形态的东西在其第一个请求被处理的那一刻定型：`use`、`useSessions`与路由注册都在§27.2与§27.5里点名了那条拒绝。两个各只占一个槽位的钩子——`onError`与`setNotFound`——任何时刻都可更换，因为晚写一次只意味着此前的请求以另一种形态得到回答。包里还携带若干框架内部帮手（会话id与上传名共用的十六进制拼写、会话与属性之下的值袋、`use`背后的函数适配器）；它们在源码里可见，但不属于本章。
+一切塑造应答形态的东西在其第一个请求被处理的那一刻定型：`use`、`useSessions`、`group`与路由注册都在§27.2与§27.5里点名了那条拒绝。两个各只占一个槽位的钩子——`onError`与`setNotFound`——任何时刻都可更换，因为晚写一次只意味着此前的请求以另一种形态得到回答。包里还携带若干框架内部帮手（会话id与上传名共用的十六进制拼写、会话与属性之下的值袋、`use`背后的函数适配器）；它们在源码里可见，但不属于本章。
 
 这个包声明：
 
@@ -14,6 +14,7 @@
 - `RequestContext`，每请求状态（§27.3）；
 - `Middleware`，链上的一环（§27.4）；
 - `Router`，路由表（§27.5）；
+- `Route`，登记出的行的句柄（§27.5）；
 - `Session`、`SessionStore`与`MemorySessionStore`（§27.6）；
 - `web.static.StaticFiles`，挂载的文件处理器（§27.7）；
 - `web.sse.Sse`，事件流帮手（§27.8）；
@@ -24,9 +25,10 @@
 导览即随附示例`examples/web_hello.n`；它启动服务器，用自己的客户端走遍每条路由，然后自行收尾，因此`main`可以返回、进程自然退出。
 
 ```nlang
-// Example: a small web app that runs itself. Two middleware styles, a `:id`
-// route, a session that survives a login rotation, an SSE feed, a mounted
-// static handler, and a client that walks every route and checks the reply.
+// Example: a small web app that runs itself. Two middleware styles, a route
+// group with its own middleware, a `:id` route, a session that survives a
+// login rotation, an SSE feed, a mounted static handler, and a client that
+// walks every route and checks the reply.
 // `listen` starts the server on a throwaway port and returns, so main() keeps
 // going and the process ends by itself — no serve() loop, no dangling thread.
 // The manual's web chapter reproduces this file verbatim as its tour.
@@ -46,6 +48,13 @@ void requireKey(web.RequestContext ctx) {
     ctx.next();
 }
 
+// Group-scoped middleware: registered on a group, it wraps every route
+// registered on that group and nothing else.
+void auditCount(web.RequestContext ctx) {
+    ctx.res.headers.set("X-Audit-Count", "1");
+    ctx.next();
+}
+
 // Class-style middleware: wraps the rest of the chain.
 class Timing : web.Middleware {
     public void process(web.RequestContext ctx) {
@@ -57,6 +66,10 @@ class Timing : web.Middleware {
 
 void showItem(web.RequestContext ctx) {
     ctx.text(200, "item " + ctx.param("id") + " query " + ctx.query);
+}
+
+void ping(web.RequestContext ctx) {
+    ctx.text(200, "pong");
 }
 
 void login(web.RequestContext ctx) {
@@ -111,6 +124,9 @@ int main() {
     app.use(Timing());
     app.use(requireKey);
     app.useSessions(web.MemorySessionStore());
+    web.Router api = app.group("/api");
+    api.use(auditCount);                 // group-scoped: every route under /api runs inside it
+    api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);
     app.post("/login", login);
     app.get("/whoami", whoami);
@@ -133,6 +149,14 @@ int main() {
     io.print("elapsed=" + res.headers.has("X-Elapsed-Ms").toString());
     ok = ok && (res.bodyText() == "item 7 query v=list");
     ok = ok && res.headers.has("X-Elapsed-Ms");
+
+    // The group's middleware wraps the group's own route: the reply carries
+    // the header auditCount set on its way through.
+    res = ask(srv, "GET", "/api/ping", "demo", "");
+    io.print("ping=" + res.bodyText()
+             + " audited=" + res.headers.has("X-Audit-Count").toString());
+    ok = ok && (res.bodyText() == "pong");
+    ok = ok && res.headers.has("X-Audit-Count");
 
     // A login writes the session, so this reply carries the session cookie.
     res = ask(srv, "POST", "/login", "demo", "");
@@ -191,6 +215,7 @@ int main() {
 
 - `nokey=401`——`requireKey`自己作答，从未调用`ctx.next()`，因此路由表压根没被查过（§27.4）。
 - `item=item 7 query v=list`——`:id`路由捕获了那个段（由`param()`做百分号解码），并把原样到达的查询串交给处理器；`elapsed=true`是类中间件在`next()`返回后给响应盖章的头，包裹在路由处理器之外（§27.5）。
+- `ping=pong audited=true`——注册在组上的中间件包裹在这个组上登记的全部路由而仅此，回答带着`auditCount`在途中设下的那个头（§27.5.1）。
 - `login=200 issued=true`——登录写入了会话并旋转了id，因此这条回答携带会话cookie`nlang_session=<id>`；`whoami=user dlite`把它读回，而`reissued=false`记录了一次只读会话的请求不再重发cookie（§27.6）。
 - `anon=user -`——匿名访客拿到自己的全新空会话，而非陌生人的。
 - `feed=true tail=true`——`Sse`帮手在`Content-Type: text/event-stream`上为两个事件分帧：正文以`data: one`帧开场，每个事件都以空行结尾（§27.8）。
@@ -201,7 +226,7 @@ int main() {
 
 ## 27.2 App
 
-`App()`就是整个门面：它收拢中间件链、把注册转发给唯一的路由表、持有那个`HttpServer`，并把链做的一切或抛出的一切变成单一响应。
+`App()`就是整个门面：它收拢中间件链、把注册转发给唯一的路由表、持有那个`HttpServer`，并把链做的一切或抛出的一切变成单一响应。每条注册都有交代：`on`、各动词简写与`mount`交回它们建出的那条`Route`行（§27.5），`group`交回这个分支自己的路由表（§27.5.1）。
 
 | 注册面 | 说明 |
 | --- | --- |
@@ -210,6 +235,7 @@ int main() {
 | `useSessions(SessionStore store, bool secureCookies = false, bool hostPrefix = false)` | 打开会话（§27.6）。两个开关就是会话cookie的`Secure`属性与`__Host-`名字前缀；只要前缀而不带`Secure`会当场被拒，因为浏览器对无前缀资格的cookie只会静默丢弃而非登记。 |
 | `on(string method, string pattern, func<void, RequestContext> h)` | 注册一条路由；`get`、`post`、`put`、`patch`、`head`、`del`与`any`是动词简写（`del`是因为`delete`是关键字，与§23.7同理）（§27.5）。 |
 | `mount(string prefix, func<void, RequestContext> h)` / `mount(string prefix, Router subtree)` | 把前缀之下的子树交给一个处理器或另一张路由表（§27.5）。 |
+| `group(string prefix)` | 在表里以`prefix`登记一条挂载行，交回分支自己的路由表，于是整支的路由与中间件可以一次写齐（§27.5.1）。 |
 | `setNotFound(func<void, RequestContext> h)` | 应用自己对无人服务之路径的作答。 |
 | `onError(func<void, RequestContext, Exception> h)` | 在普通500重建之后重塑失败响应（见下文）。 |
 
@@ -221,7 +247,7 @@ int main() {
 | `drain(int graceMs = 15000)` | 转发`HttpServer.drain`（§23.5）：停止接受，等在途请求做完，并回报宽限期耗尽时被强制关闭的连接数。可重复调用，未在运行的服务器返回`0`。 |
 | `close()` | 转发`HttpServer.close`（§23.5）。此后应用还能再`listen`——路由表、链与会话毫发无损。 |
 
-注册随第一个请求一起定型，因为「一个在跑的应用长什么样」只该有一个答案：`use`此后回答`web.App.use: middlewares must be registered before the first request.`，`useSessions`回答`web.App.useSessions: sessions must be configured before the first request.`，迟到的路由注册撞上§27.5的`web.Router`消息。`hostPrefix`不带`secureCookies`的`useSessions`即使在首个请求之前也回答`web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`。
+注册随第一个请求一起定型，因为「一个在跑的应用长什么样」只该有一个答案：`use`此后回答`web.App.use: middlewares must be registered before the first request.`，`useSessions`回答`web.App.useSessions: sessions must be configured before the first request.`，迟到的路由注册撞上§27.5的`web.Router`消息——迟到的`group`、表级`use`与行级`use`也在那里各自点名自己的调用。`hostPrefix`不带`secureCookies`的`useSessions`即使在首个请求之前也回答`web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`。
 
 链内的失败只受一种处置。`HttpException`（§23.8）以它自己的`status`作答，以它自己的消息作正文；status为`0`则钳到500。其他异常回答500、正文写`internal error`——解释器细节不外泄到线上——随后`onError`钩子若已设置便可重塑作答。钩子从朴素作答起步是深思熟虑的：抛出的链可能已经写了响应的一部分，而头部表被整体替换，因此抛出之前某中间件设下的`Content-Type`不会与它从未描述过的错误正文同车寄出。钩子自己再抛就仍是一眼可见的500，由http层再映射一次（§23.5）。
 
@@ -235,7 +261,7 @@ int main() {
 | --- | --- |
 | `req`、`res` | 第23章的`HttpRequest`与`HttpResponse`，下面应答帮手所写的那一对。 |
 | `method` | 原样到达的请求方法。 |
-| `path` | 原始、未解码的路径；路由表按这些字节匹配，解码是处理器自己的`param()`的事（§22、§27.5）。 |
+| `path` | 原始、未解码的路径，**以正在作答的那张表所持的形态**记：应用自有路由看到完整路径，而每一次挂载或分组移交之后抵达这里的是剥过前缀的路径——分支里的处理器从这里读自己根相对的形态，客户端送来的完整路径则始终留在`ctx.req.url.path`（§27.5）。路由表按这些字节匹配，解码是处理器自己的`param()`的事（§22、§27.5）。 |
 | `query` | 原始、未解码的查询串；`url.percentDecode`与第22章的解析面按路由想要的方式读它。 |
 | `params` | 路由表留下的捕获段；处理器经下面的`param()`读它们。 |
 
@@ -290,7 +316,7 @@ class Audit : web.Middleware {
 
 基类`process`的默认实现就是`ctx.next()`，所以只想包裹链其余部分的中间件在`next()`两侧写好自己的两半、其余全部继承——导览里的`Timing`类正是这个形态。从不叫`next()`的环是短路：它自己作答，后续环与路由表都不会再看见这个请求。普通函数不需要类：`use(fn)`把一个`func<void, RequestContext>`包进同一条链，导览因此能把`requireKey`与`Timing()`并排注册。
 
-注册顺序即洋葱顺序：最先`use`的最先运行、最后返回，而路由表作为最后一环骑在链上。共享的中间件实例服务每一个请求，所以它不得在自己的字段里存每请求状态——那是§27.3属性存储的职责。
+中间件住在三个层面，各有各的作用域。`App.use`包裹应用接下的每一个请求，无论最终由哪条路由作答。`Router.use`属于一张路由表，只包裹被要求由这张表作答的请求——分支的表包裹它的分支，其外一概不管（§27.5.1）。`Route.use`只包裹登记时交回的那一行，贴着它的处理器运行（§27.5）。同一层面之内，注册顺序即洋葱顺序：最先注册的最先运行、最后返回，而应用的表作为最后一环骑在应用的链上。共享的中间件实例服务每一个请求，所以它不得在自己的字段里存每请求状态——那是§27.3属性存储的职责。
 
 ## 27.5 路由
 
@@ -313,9 +339,34 @@ app.get("/api/*", apiCatchAll);          // param("*") holds the rest
 
 | 拒绝 | 消息形态 |
 | --- | --- |
-| 同一路径同一动词注册两次，或一行已被更早一行完全遮蔽 | `web.Router: /a/:x conflicts with /a/b (registered first)`——永远不会轮到的那行被拒。 |
-| 畸形模式 | `web.Router: invalid pattern "<pattern>": <reason>`——reason点名错处：空模式、缺开头`/`、结尾`/`、空段、`*`不在最后、`:`段没有名字、同一个段名用了两次、以及不够字面的mount前缀。 |
+| 同一路径同一动词注册两次，或一行已被更早一行完全遮蔽 | `web.Router: /a/:x conflicts with /a/b (registered first)`——永远不会轮到的那行被拒。分组或挂载行认领其前缀之下的一切，因此此后想在这张表的该前缀之下再登记任何行，不分方法一律被拒；同一个前缀不能被分组两次——第二次`group`就是把第一行原样再写一遍。 |
+| 畸形模式 | `web.Router: invalid pattern "<pattern>": <reason>`——reason点名错处：空模式、缺开头`/`、结尾`/`、空段、`*`不在最后、`:`段没有名字、同一个段名用了两次、以及不够字面的mount前缀。分组不自造文案：`group("/api/*")`回答同一句，点名`a mount prefix must be literal`。 |
 | 首个请求之后的注册 | `web.Router: routes must be registered before the first request.`——被请求回答过的表不再生长（§27.2）。 |
+| 所属表被要求作答之后的`group` | `web.Router.group: groups must be registered before the first request.`——消息点名实际发生的那个调用。 |
+| 所属表被要求作答之后的表级`use` | `web.Router.use: middlewares must be registered before the first request.`——消息点名被做出的那次调用。 |
+| 登记该行的表被要求作答之后的行级`use` | `web.Route.use: middlewares must be registered before the first request.`——消息同样点名自己的调用，关门它的正是登记这条行的那张表。 |
+
+每条注册都交回它建出的那条`Route`行。它是句柄而不是旋钮：程序在它身上碰得到的是`use`，只为这一行单独注册中间件——它们贴着处理器运行，位于所有更宽的层之内（§27.4）。它的关门规矩属于登记它的那张表，而不属于恰好路由了这次请求的那张表：挂载分支里的一行，在那个分支被要求作答时才关门，此前一直敞着。
+
+每张表随自己的第一次作答关门。被要求作答一次请求的那张表——经应用、经挂载或分组的移交、或经一次直呼的`dispatch`或`serve`——从那一刻起不再生长，无论那一次作答最后是什么：未命中的`404`与`405`正是就着这些行算出来的，所以答一次未命中同样把表关上。请求从没走到的表保持敞开，而被中间件在任何路由发生之前短路的请求什么都不关。
+
+### 27.5.1 Router分组
+
+`group(prefix)`从一张表里划出一个命名的分支：它在`prefix`下登记一条挂载行，交回分支自己的`Router`，于是整支的路由与中间件可以一次写齐。在`App`上，它作用于应用自己的那张表。分支上的路由按前缀相对拼写：在`app.group("/api")`之下，`get("/ping", ping)`回答的是`/api/ping`，处理器看到的是剥过前缀的路径，而完整路径留在`ctx.req.url.path`（§27.3）。移交是任何挂载都享有的那种全权移交：前缀一旦匹配，分支全权作答——未命中是它自己的，`Allow`列表就着它自己的行算出，`404`仍写着客户端索要的完整路径，而应用的`setNotFound`钩子永远看不见分支的未命中。分支里没有`HEAD`行可寻的`HEAD`请求，如在最顶层一样骑上分支的`GET`行，被同样的层包裹。
+
+```nlang
+web.Router api = app.group("/api");
+api.use(auditCount);                 // group-scoped: every route under /api runs inside it
+api.get("/ping", ping);              // inside the group's onion layer
+```
+
+注册在分支表上的中间件，包裹这个分支之下的每一条路由——分支自己的行，以及其下挂载或分组的一切——而仅此；它跑在应用的链之内，也跑在每一层外层分支的链之内，包裹在分支的扫描之外。行句柄（`Route`，上文）上的`use`再把它收窄到单独一行。每一次进入一张表——挂载或分组的移交、应用自己的路由、或一次直呼的`dispatch`或`serve`——都运行这张表中间件的一份全新副本，因此同一个请求两度进入同一张表，就把它们跑两次，一次一份。
+
+分组与挂载是同一个机制，所以分支全盘继承它所由建成的那条行的规则，它跨不过的边界也正是那条行的边界：
+
+- `group("/")`合法，而且它认领所在这张表其后的每一条路径：这之后在同一张表里登记的行，不分方法都被当作冲突拒掉；而在它之前登记的行照样可以登记——遮蔽只读更早的行。
+- 与前缀恰好等长的完全字面行（挂在`/api`的分组之下的`/api`本身）可以登记并保住自己的处理器，因为精确匹配在扫描之前就把问句答掉（§27.5）；严格更深的字面行落在前缀之下，被当作冲突拒掉。
+- 已关门的表再生长会被当场拒掉：`group`、表级`use`与行级`use`各自回答自己那句；关门发生在这张表的链开跑之前——在自己体内试图生长本表的中间件会被当场拒绝，而不是排到以后。
 
 ## 27.6 Sessions
 

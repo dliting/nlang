@@ -116,6 +116,7 @@ API面与双风格裁定不变。
 | --- | --- | --- |
 | `web_framework_design.md` | Web框架概要设计：路由/中间件双风格、会话、静态资源、multipart表单、分块与并发模型、特性备忘 | **已实施（v0.13.12交付，随dev线并入master）** |
 | `http_lang_gaps_design.md` | HTTP库实施期间的三个语言层面缺口裁决：模块变量声明形制与持有类惰性初始化、`f(null)`直绑引用形参、同类`static const`与枚举成员折叠进字段初始化器，以及跨单元可见性与NCU收口 | **已实施（v0.13.13b交付）** |
+| `web_route_middleware_design.md` | 路由级中间件与路由分组裁决：`Route.use`行级链、`Router.use`表级链与`Router.group`/`App.group`前缀分支的三级作用域，链的构造期改到作答时按作用域展开、关门按表计并提前到展开之前 | **已实施（v0.13.13c交付）** |
 
 ## 门禁设施设计线（2026-11-16 起）
 

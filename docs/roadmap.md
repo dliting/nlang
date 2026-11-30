@@ -195,7 +195,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - 拆分面：新增内部静态库`nlang_core`承载编译产物的共同词汇——模块字节格式、字节码拼写、反汇编器、加载器与链接器；字节码后端从`nlang_vm`迁入`nlang_compiler`（`src/compiler/codegen`）；共同词汇的公开头文件改到`include/nlang/core`之下。
   - 成果：斩断原先`nlang_vm ↔ nlang_compiler`的链接期环——编译器只建在`nlang_core`上，虚拟机回归纯执行。无用户可见面变化：语言、标准库、诊断文案、退出码与NCU字节格式逐字节不变（拆分前后构建的全部stdlib与示例产物字节对拍验证）。
   - 概要设计docs/dev/library_layering_design.md，实施计划docs/dev/library_layering_plan.md；分层守卫`tools/layering_guard.py`随本版入树。
-- **v0.13.13c：web路由级中间件与路由分组**（2026-11-30排定，dev线；远期特性「WEB框架功能扩张项」条目所指即本版，勘察、裁决与设计要点见docs/dev/web_route_middleware_design.md）：
+- **v0.13.13c：web路由级中间件与路由分组**（已交付2026-12-01，dev线；2026-11-30排定，远期特性「WEB框架功能扩张项」条目所指即本版，勘察、裁决与设计要点见docs/dev/web_route_middleware_design.md）：
   - 范围：`Router.use`给一张路由表挂表级中间件链、`Route.use`给单条路由挂行级中间件链、`Router.group(prefix)`按字面前缀开一张子表并把「登记」与「挂载」合成一步；三级链按「全局→外层分组→内层分组→路由级→handler」包裹，响应严格逆序（六家主流框架一致面）。
   - 分派语义：表级链在**这张表自己作答的入口**展开（`Router.serve`与`Router.dispatch`，`App`自有表由`App.routeTail`充当入口），行级链在命中行展开；挂载行自此只提供挂载点级环节与移交环，于是「经挂载转入」与「用户直呼子表」共用同一处展开，同一张表被挂两处其表级链也每请求恰一次。直呼独立`Router`时组级链照常展开并覆盖该表自报的404/405，而`Router.dispatch`的未命中契约（只回报有无命中行、不动响应）一字不变。
   - 登记门：关表（`served`）提前到分派入口写入，展开中的组级中间件体内再`get`/`use`/`group`这张表一律按既有判据具名拒收；三条新守卫诊断各自点名用户的实际调用，组前缀非法复用既有`web.Router: invalid pattern "<pattern>": <reason>`原文。分组与挂载共享每张表的一个前缀位置，`group("/")`此后不分方法遮蔽非字面兄弟注册。
