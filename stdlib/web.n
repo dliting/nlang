@@ -39,6 +39,21 @@ class FuncMiddleware : Middleware {
     private func<void, RequestContext> m_fn;
 }
 
+// The chain-tail link of a dispatch expansion: it runs the table's rows and records
+// whether any of them answered (D-30). It never calls next() — the contract with the
+// dispatch caller is the true/false it returns, and the 404/405 of a miss stays the
+// caller's answer outside the chain — and because every call gets its own object, one
+// request entering the same table twice gets two fresh segments with two fresh answer
+// slots. Public, and framework-internal like hexEncode.
+class DispatchLink : Middleware {
+    public func<bool, RequestContext> answer;
+    public bool answered;
+
+    public void process(RequestContext ctx) {
+        answered = answer(ctx);
+    }
+}
+
 // The per-request state a middleware and a handler work through (spec §6.3):
 // the message pair, the routing view of the target, the attribute store and the
 // chain position. Public because App.handle builds it and other framework
@@ -404,6 +419,8 @@ class Route {
 class Router {
     private List<Route> m_routes;
     private Dict<string, int> m_exact;           // "GET /api/list" -> the row (D-7)
+    // This table's own chain segments (D-30), read only by this table's answer entries.
+    private List<Middleware> m_use;
     // D-25: a request has read this table, registration closes. Public because
     // Route.use reads it across a class boundary.
     public bool served = false;
@@ -411,6 +428,7 @@ class Router {
     public Router() {
         m_routes = {};
         m_exact = {};
+        m_use = {};
     }
 
     // The one registration entry point: the verb shorthands, any and mount are naming
@@ -448,20 +466,44 @@ class Router {
         return this.mount(prefix, serveSubtree);
     }
 
-    // Runs the row that answers this request and reports whether there was one. A miss
-    // leaves res alone (spec §6.5): what a miss looks like is the caller's business, and
-    // its two callers speak for different tables — serve answers for one subtree, the
-    // last link of App's chain for the whole app.
-    public bool dispatch(RequestContext ctx) {
-        // Read-only from here on (D-25): this is the one place a request walks the row list,
-        // so it is also the place that closes registration — allowFor reads those rows too, to
-        // build a 405 verb list, but answering a question about the table is not serving it.
-        // Before the walk, because a request that found no row is still being answered from
-        // this table — the 405/404 it gets are computed from these very rows, by serve for one
-        // subtree and by App.routeTail for the app's own table, and both callers only got here
-        // through dispatch. The write is idempotent, so concurrent requests only ever store
-        // the same value.
-        served = true;
+    // Middlewares for this table's rows (D-30): they run in exactly one place, this
+    // table's own answer entry (dispatch and serve), which is also why the guard reads
+    // this table's flag rather than the app's — a mounted subtree closes on the
+    // requests it answered. One name, two shapes, as App.use already speaks them.
+    public void use(func<void, RequestContext> fn) {
+        this.refuseLateTableUse();
+        m_use.add(FuncMiddleware(fn));
+    }
+
+    public void use(Middleware m) {
+        this.refuseLateTableUse();
+        m_use.add(m);
+    }
+
+    // A named branch of this table (D-31): a child table mounted under the prefix —
+    // group and mount are one mechanism and one guard, and the prefix grammar and the
+    // shadowing rules stay in register, where they already live. The flag check comes
+    // before the mount because mount's message names route registration and would talk
+    // over a caller who asked about a group.
+    public Router group(string prefix) {
+        if (served) {
+            throw Exception("web.Router.group: groups must be registered before the first request.");
+        }
+        Router child = Router();
+        this.mount(prefix, child);
+        return child;
+    }
+
+    private void refuseLateTableUse() {
+        if (served) {
+            throw Exception("web.Router.use: middlewares must be registered before the first request.");
+        }
+    }
+
+    // Runs the row that answers this request and reports whether there was one, leaving
+    // res alone on a miss (spec §6.5): what a miss looks like is the answer face's
+    // business, and answerRows and App.routeTail speak for different tables.
+    private bool runRows(RequestContext ctx) {
         List<string> parts = this.splitPath(ctx.path);
         string method = ctx.method.toUpper();
         if (this.runMatch(ctx, parts, method)) { return true; }
@@ -472,10 +514,12 @@ class Router {
         return false;
     }
 
-    // The subtree's own answer for a request it does not serve (D-10): the verb list
-    // when the path is registered under other verbs, otherwise this subtree's 404.
-    public void serve(RequestContext ctx) {
-        if (this.dispatch(ctx)) { return; }
+    // What this table answers for a request it does not serve (D-10): the verb list
+    // when the path is registered under other verbs, otherwise this table's own 404.
+    // This is serve's chain tail (D-30), which is how a table's own middlewares see a
+    // miss it produced on their return path.
+    private void answerRows(RequestContext ctx) {
+        if (this.runRows(ctx)) { return; }
         string allow = this.allowFor(ctx.path);
         if (allow != "") {
             ctx.res.headers.set("Allow", allow);
@@ -483,8 +527,67 @@ class Router {
             return;
         }
         // The client asked for a path, so the answer names the path it asked for, not
-        // the prefix-stripped one this subtree happens to be holding.
+        // the prefix-stripped one this table happens to be holding.
         ctx.text(404, "not found: " + ctx.req.url.path);
+    }
+
+    // Runs the row that answers this request and reports whether there was one. On a
+    // miss it leaves the answer for its caller — routeTail for the app's own table, and
+    // whoever called directly — and that outside answer is exactly what its chain tail
+    // never writes (D-30): the link below records, it does not respond.
+    public bool dispatch(RequestContext ctx) {
+        // Read-only from here on (D-25): this is the one place a request walks the row list,
+        // so it is also the place that closes registration — allowFor reads those rows too, to
+        // build a 405 verb list, but answering a question about the table is not serving it.
+        // Before the walk and before the chain expansion below, because a request that found
+        // no row is still being answered from this table — the 405/404 it gets are computed
+        // from these very rows, by serve for one subtree and by App.routeTail for the app's
+        // own table. The write is idempotent, so concurrent requests only ever store the
+        // same value.
+        served = true;
+        if (m_use.length() == 0) { return this.runRows(ctx); }
+        // The table's chain (D-30): the rows run as the segment's tail link, and whatever
+        // a middleware short-circuits on the way down is a miss as far as this report goes
+        // — the caller's 404/405 stands. The link is fresh per call, so one request that
+        // enters this table twice gets two answers that cannot alias.
+        func<bool, RequestContext> rowsFn = this.runRows;
+        DispatchLink link = DispatchLink();
+        link.answer = rowsFn;
+        List<Middleware> segs = this.tableUse();
+        segs.add(link);
+        ctx.runScope(segs);
+        return link.answered;
+    }
+
+    // The whole answer of this subtree (D-10): the row that matches, or this table's own
+    // miss. A mount row's hand-off calls exactly this, as does a direct call — one
+    // expansion point, so a table mounted at two prefixes wraps each request once.
+    public void serve(RequestContext ctx) {
+        // Closed before the expansion (D-32): the moment this table's chain starts to run,
+        // this table is being answered from, and the rows the expansion reads are the rows
+        // the request settles against. The write is idempotent, as in dispatch.
+        served = true;
+        if (m_use.length() == 0) { this.answerRows(ctx); return; }
+        // The table's chain (D-30), this time with the answer itself wrapped as the plain
+        // tail link: nothing is left to ask after serve returns, so the chain's answer is
+        // the response, and no caller ever reads a true/false out of it.
+        func<void, RequestContext> answerFn = this.answerRows;
+        List<Middleware> segs = this.tableUse();
+        segs.add(FuncMiddleware(answerFn));
+        ctx.runScope(segs);
+    }
+
+    // The table's own chain segments as they stand at expansion time (D-32): the live
+    // list is read on every call, so a use registered after this table was mounted is
+    // still in scope — late binding, one rule with the row chain's.
+    private List<Middleware> tableUse() {
+        List<Middleware> segs = {};
+        int i = 0;
+        while (i < m_use.length()) {
+            segs.add(m_use.get(i));
+            i = i + 1;
+        }
+        return segs;
     }
 
     // Every verb the same path answers, deduplicated in registration order, with HEAD
@@ -1324,6 +1427,10 @@ class App {
 
     public Route mount(string prefix, func<void, RequestContext> h) { return m_router.mount(prefix, h); }
     public Route mount(string prefix, Router subtree) { return m_router.mount(prefix, subtree); }
+
+    // A named branch of the app's route table (D-31): the child-and-mount shape, and
+    // the table it hands back is registered on like any other table.
+    public Router group(string prefix) { return m_router.group(prefix); }
 
     // The app's own answer for a path no row serves. A path the table knows under
     // another verb is a method mistake and not an unknown path, so the table's 405

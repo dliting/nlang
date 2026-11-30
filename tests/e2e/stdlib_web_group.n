@@ -1,0 +1,475 @@
+// stdlib_web_group — the table-scoped chain and the group face: Router.use registers
+// middlewares that run for exactly that table's requests, expanded at the table's own
+// answer entry (dispatch reports whether a row answered, serve answers the miss), and
+// group(prefix) is a child table mounted under that prefix through the same mount row.
+// The legs pin the onion across global, group and row levels; the two views of the
+// stripped path; late binding both ways (a use after its table was mounted, a use after
+// its row was registered); one Router mounted twice running its own chain exactly once
+// per request; the direct-call shape where the table expands its own chain — serve
+// rewrites the child's own 404 on the return path, dispatch leaves a miss's response
+// untouched and says false, and two calls to one table inside one request get two fresh
+// chain segments; a HEAD riding a group row with the group chain still expanded; the
+// two halves of a 404 (an outer miss never enters the group, an inner miss is answered
+// inside it, a wrong verb gets 405 with Allow); and a literal row the same length as a
+// mount prefix beating the group while the outer table's own chain still runs.
+import io;
+import url;
+import http;
+import web;
+
+// The marks. Every leg clears the log first, so no leg reads another's residue
+// (the shape stdlib_web_middleware_styles established).
+class Trace {
+    public static string log;
+
+    public static void clear() {
+        Trace.log = "";
+    }
+}
+
+// Chain links. The wrap-marks read as the onion they prove: capital on the way down,
+// lowercase on the way back.
+void globalMw(RequestContext ctx) {
+    Trace.log = Trace.log + "G";
+    ctx.next();
+    Trace.log = Trace.log + "g";
+}
+
+void groupMw(RequestContext ctx) {
+    Trace.log = Trace.log + "U";
+    ctx.next();
+    Trace.log = Trace.log + "u";
+}
+
+void rowMw(RequestContext ctx) {
+    Trace.log = Trace.log + "R";
+    ctx.next();
+    Trace.log = Trace.log + "r";
+}
+
+void authMw(RequestContext ctx) {
+    Trace.log = Trace.log + "V";
+    ctx.next();
+    Trace.log = Trace.log + "v";
+}
+
+// The three links for the nested-group leg: one per group level, marking a, b, c in
+// registration nesting order.
+void outerGroupMw(RequestContext ctx) {
+    Trace.log = Trace.log + "A";
+    ctx.next();
+    Trace.log = Trace.log + "a";
+}
+
+void midGroupMw(RequestContext ctx) {
+    Trace.log = Trace.log + "B";
+    ctx.next();
+    Trace.log = Trace.log + "b";
+}
+
+void leafGroupMw(RequestContext ctx) {
+    Trace.log = Trace.log + "C";
+    ctx.next();
+    Trace.log = Trace.log + "c";
+}
+
+// The table chain for the mounted-twice leg and the direct-twice leg: one link, S/s.
+void subMw(RequestContext ctx) {
+    Trace.log = Trace.log + "S";
+    ctx.next();
+    Trace.log = Trace.log + "s";
+}
+
+// A group chain that only marks, for the legs pinning that the chain runs at all.
+void groupMark(RequestContext ctx) {
+    Trace.log = Trace.log + "G";
+    ctx.next();
+    Trace.log = Trace.log + "g";
+}
+
+// The return-half rewriters: a child table's own 404, seen from its own group chain,
+// becomes another answer. serve answers misses inside the chain, so the rewrite below
+// next() is what a group gets for free.
+void rewriteServed404(RequestContext ctx) {
+    Trace.log = Trace.log + "U";
+    ctx.next();
+    if (ctx.res.statusCode == 404) { ctx.text(503, "rewritten"); }
+    Trace.log = Trace.log + "u";
+}
+
+void rewriteSub404(RequestContext ctx) {
+    Trace.log = Trace.log + "U";
+    ctx.next();
+    if (ctx.res.statusCode == 404) { ctx.text(503, "sub says no"); }
+    Trace.log = Trace.log + "u";
+}
+
+// Handlers, each marking its own letter so the mark string says who ran.
+void hList(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "list");
+}
+
+// The two views of the same request: the table's path, and the whole path on the wire.
+void hViews(RequestContext ctx) {
+    ctx.text(200, ctx.path + "|" + ctx.req.url.path);
+}
+
+void hDeep(RequestContext ctx) {
+    Trace.log = Trace.log + "D";
+    ctx.text(200, "deep");
+}
+
+// The body is the deepest row's own path, which is what three mounts leave behind.
+void hLeaf(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, ctx.path);
+}
+
+void hX(RequestContext ctx) {
+    Trace.log = Trace.log + "X";
+    ctx.text(200, "x");
+}
+
+void hHere(RequestContext ctx) {
+    Trace.log = Trace.log + "N";
+    ctx.text(200, "here");
+}
+
+void hThere(RequestContext ctx) {
+    Trace.log = Trace.log + "N";
+    ctx.text(200, "there");
+}
+
+void hRow(RequestContext ctx) {
+    Trace.log = Trace.log + "X";
+    ctx.text(200, "row");
+}
+
+void hThing(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "thing");
+}
+
+void hVerb(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "verb");
+}
+
+void hExact(RequestContext ctx) {
+    Trace.log = Trace.log + "E";
+    ctx.text(200, "exact");
+}
+
+void hPing(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "ping");
+}
+
+// The error-free direct-call context, wired the way App.handle wires its own: an empty
+// chain (so runScope's synthesized frame starts the table's segment at depth 0), the
+// request line, and the raw path the table matches on.
+web.RequestContext freshCtx(web.App app, string path) {
+    web.RequestContext ctx = web.RequestContext(app, {});
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1" + path);
+    req.method = "GET";
+    ctx.req = req;
+    ctx.method = "GET";
+    ctx.path = path;
+    ctx.query = "";
+    return ctx;
+}
+
+// Offline request shapes, answer-checked against app.handle's response (the server-less
+// path stdlib_web_route_handle.n established).
+int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1" + path);
+    req.method = method;
+    http.HttpResponse res = app.handle(req);
+    if (res.statusCode != status || res.bodyText() != body) {
+        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+            + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
+        return 1;
+    }
+    return 0;
+}
+
+// The same answer check read straight off a hand-built context, for the direct-call legs.
+int wantCtx(string what, web.RequestContext ctx, int status, string body) {
+    if (ctx.res.statusCode != status || ctx.res.bodyText() != body) {
+        io.print(what + ": the context holds " + ctx.res.statusCode.toString()
+            + " with body " + ctx.res.bodyText() + ", want " + status.toString()
+            + " with body " + body);
+        return 1;
+    }
+    return 0;
+}
+
+int wantMark(string what, string expected) {
+    if (Trace.log != expected) {
+        io.print(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
+        return 1;
+    }
+    return 0;
+}
+
+int main() {
+    int bad = 0;
+    if (legGroupOnion() != 0) { bad = bad + 1; }
+    if (legPrefixTwoViews() != 0) { bad = bad + 1; }
+    if (legLateUseAfterMount() != 0) { bad = bad + 1; }
+    if (legNestedGroups() != 0) { bad = bad + 1; }
+    if (legSameRouterTwice() != 0) { bad = bad + 1; }
+    if (legServeMissRewritten() != 0) { bad = bad + 1; }
+    if (legDispatchMissUntouched() != 0) { bad = bad + 1; }
+    if (legDirectTwiceTwoSegments() != 0) { bad = bad + 1; }
+    if (legHeadRidesGroupRow() != 0) { bad = bad + 1; }
+    if (legGroup404TwoHalves() != 0) { bad = bad + 1; }
+    if (legLiteralBeatsGroup() != 0) { bad = bad + 1; }
+    if (legUseAfterRowStillWraps() != 0) { bad = bad + 1; }
+    if (bad == 0) { io.print("ok"); }
+    return bad;
+}
+
+// Leg 甲: the onion across the three levels. global → group → row → handler, and every
+// half comes back in strict reverse — the mark string is the proof.
+int legGroupOnion() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    app.use(globalMw);
+    web.Router api = app.group("/api");
+    api.use(groupMw);
+    web.Route row = api.get("/list", hList);
+    row.use(rowMw);
+    bad = bad + wantOffline(app, "GET", "/api/list", 200, "list", "甲 the grouped row must answer");
+    bad = bad + wantMark("甲 global, group, row wrap the handler and unwind in reverse", "GURHrug");
+    return bad;
+}
+
+// Leg 乙: a group handler sees its own row path on ctx.path, while the request on the
+// wire still carries the whole path — the two views the prefix strip promises.
+int legPrefixTwoViews() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = app.group("/api");
+    api.get("/view", hViews);
+    bad = bad + wantOffline(app, "GET", "/api/view", 200, "/view|/api/view",
+        "乙 the handler must see the row path and the wire path");
+    return bad;
+}
+
+// Leg 丙: late binding across a mount. The subtree is mounted first, and the use
+// registered after still wraps — the expansion reads the table as it stands at request
+// time, and a fresh mount row is not a reason to freeze a chain.
+int legLateUseAfterMount() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = web.Router();
+    web.Router sub = web.Router();
+    api.mount("/api", sub);
+    sub.use(authMw);
+    sub.get("/deep", hDeep);
+    app.mount("/svc", api);
+    bad = bad + wantOffline(app, "GET", "/svc/api/deep", 200, "deep",
+        "丙 the late use must answer through both mounts");
+    // The handler marks once — it is a point in the onion, not a half of one — so the
+    // wrapping this leg pins shows as V around D and v on the way back.
+    bad = bad + wantMark("丙 a use registered after the mount still wraps", "VDv");
+    return bad;
+}
+
+// Leg 丁: groups inside groups. Three levels each carrying one middleware run in
+// registration nesting order, and the three prefix strips leave the innermost handler
+// exactly its row path.
+int legNestedGroups() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router a = app.group("/a");
+    a.use(outerGroupMw);
+    web.Router b = a.group("/b");
+    b.use(midGroupMw);
+    web.Router c = b.group("/c");
+    c.use(leafGroupMw);
+    c.get("/leaf", hLeaf);
+    bad = bad + wantOffline(app, "GET", "/a/b/c/leaf", 200, "/leaf",
+        "丁 the three strips must leave the row path");
+    bad = bad + wantMark("丁 the three group chains run nested and unwind reversed", "ABCHcba");
+    return bad;
+}
+
+// Leg 戊: the same Router mounted at two prefixes. The mounted row supplies only the
+// hand-off; the subtree expands its own chain in its own serve, so each request runs
+// subMw exactly once no matter how many mount rows reach the same table — the mark
+// after two requests through two prefixes is two single wrappings, not any doubling.
+int legSameRouterTwice() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router sub = web.Router();
+    sub.use(subMw);
+    sub.get("/x", hX);
+    app.mount("/one", sub);
+    app.mount("/two", sub);
+    bad = bad + wantOffline(app, "GET", "/one/x", 200, "x", "戊 the first mount must answer");
+    bad = bad + wantOffline(app, "GET", "/two/x", 200, "x", "戊 the second mount must answer");
+    bad = bad + wantMark("戊 each request runs the subtree's chain exactly once", "SXsSXs");
+    return bad;
+}
+
+// Leg 己: the direct serve call. A miss inside the child answers the child's own 404,
+// and because serve expands the table's chain around that answer, the child's own
+// group middleware sees it on the return path and rewrites it. app.handle could not
+// show this: it would wrap the outer table first.
+int legServeMissRewritten() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router sub = web.Router();
+    sub.use(rewriteServed404);
+    sub.get("/here", hHere);
+    web.RequestContext ctx = freshCtx(app, "/gone");
+    sub.serve(ctx);
+    bad = bad + wantCtx("己 the group chain must rewrite the child's own 404", ctx, 503, "rewritten");
+    bad = bad + wantMark("己 the direct serve expanded the chain", "Uu");
+    return bad;
+}
+
+// Leg 庚: the direct dispatch call. A miss leaves the response exactly as it arrived —
+// dispatch only reports whether a row answered — while the table's chain was still
+// expanded, marks and all. The 404/405 answer stays the caller's, outside the chain.
+int legDispatchMissUntouched() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router sub = web.Router();
+    sub.use(groupMark);
+    sub.get("/there", hThere);
+    web.RequestContext ctx = freshCtx(app, "/none");
+    int before = ctx.res.statusCode;
+    string beforeBody = ctx.res.bodyText();
+    if (sub.dispatch(ctx)) {
+        io.print("庚 a dispatch that found no row must report false");
+        bad = bad + 1;
+    }
+    if (ctx.res.statusCode != before || ctx.res.bodyText() != beforeBody) {
+        io.print("庚 a dispatch miss must leave the response untouched, got "
+            + ctx.res.statusCode.toString() + " with body " + ctx.res.bodyText());
+        bad = bad + 1;
+    }
+    bad = bad + wantMark("庚 the table chain expanded even on a reporting miss", "Gg");
+    return bad;
+}
+
+// Leg 辛: one table, two direct calls inside one request. Each call appends a fresh
+// segment with its own used slots, so the chain link runs twice and the second next()
+// is a legal advance inside the second segment — a reused slot would throw here, and
+// with no handle() around a direct call that throw would escape the leg outright.
+int legDirectTwiceTwoSegments() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router sub = web.Router();
+    sub.use(subMw);
+    sub.get("/twice", hRow);
+    web.RequestContext ctx = freshCtx(app, "/twice");
+    if (!sub.dispatch(ctx)) {
+        io.print("辛 the first direct dispatch must report the row that answered");
+        bad = bad + 1;
+    }
+    if (!sub.dispatch(ctx)) {
+        io.print("辛 the second direct dispatch must report the row too, on a fresh segment");
+        bad = bad + 1;
+    }
+    bad = bad + wantCtx("辛 the second call answered again", ctx, 200, "row");
+    bad = bad + wantMark("辛 one table twice in one request gets two fresh segments", "SXsSXs");
+    return bad;
+}
+
+// Leg 壬: a HEAD request with no HEAD row rides the group table's GET row (D-8), and
+// the group chain still wraps the request it rode (D-35's corollary). The offline
+// handle keeps the body the handler wrote; the transport is what drops it on a wire.
+int legHeadRidesGroupRow() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = app.group("/api");
+    api.use(groupMark);
+    api.get("/thing", hThing);
+    bad = bad + wantOffline(app, "HEAD", "/api/thing", 200, "thing",
+        "壬 the HEAD riding the group row must answer");
+    bad = bad + wantMark("壬 the group chain expanded for the riding HEAD", "GHg");
+    return bad;
+}
+
+// Leg 癸: the two halves of a 404. An outer miss is answered by the app's own tail and
+// never enters the group chain; a prefix hit that misses inside the child is answered
+// by the child, inside its group chain, which can rewrite it; and a path the child
+// registered under another verb answers 405 with the Allow list the child builds.
+int legGroup404TwoHalves() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    app.use(globalMw);
+    web.Router api = app.group("/api");
+    api.use(rewriteSub404);
+    api.get("/verb", hVerb);
+    bad = bad + wantOffline(app, "GET", "/nothing", 404, "not found: /nothing",
+        "癸 the outer miss must answer outside the group");
+    bad = bad + wantMark("癸 the outer miss never entered the group chain", "Gg");
+    Trace.clear();
+    bad = bad + wantOffline(app, "GET", "/api/missing", 503, "sub says no",
+        "癸 the child's own miss is answerable from its group chain");
+    bad = bad + wantMark("癸 the group chain ran for the child's own miss", "GUug");
+    Trace.clear();
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1/api/verb");
+    req.method = "POST";
+    http.HttpResponse res = app.handle(req);
+    if (res.statusCode != 405 || res.headers.get("Allow") != "GET, HEAD") {
+        io.print("癸 POST /api/verb answered " + res.statusCode.toString()
+            + " with Allow " + res.headers.get("Allow") + ", want 405 with Allow GET, HEAD");
+        bad = bad + 1;
+    }
+    return bad;
+}
+
+// Leg 子: the literal row the same length as a mount prefix. Registration accepts it
+// (the exact table keeps it reachable whatever came first), and at match time the
+// exact table runs before the walk, so the mount row never fires — the group's chain
+// leaves no trace at all, in or out, while the outer table's own chain runs as usual.
+int legLiteralBeatsGroup() {
+    Trace.clear();
+    int bad = 0;
+    web.Router outer = web.Router();
+    outer.use(groupMark);
+    web.Router api = outer.group("/api");
+    api.use(leafGroupMw);
+    api.get("/list", hList);
+    outer.get("/api", hExact);
+    web.RequestContext ctx = freshCtx(web.App(), "/api");
+    outer.serve(ctx);
+    bad = bad + wantCtx("子 the equal-length literal row must answer", ctx, 200, "exact");
+    bad = bad + wantMark("子 the outer chain ran and the group chain never did", "GEg");
+    return bad;
+}
+
+// Leg 丑: the other late binding — a row registered first and its group registered
+// after still wraps it. The silent failure of registration order is the accident Gin,
+// Hono and axum all pin, and NLang pins late binding against it.
+int legUseAfterRowStillWraps() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router api = app.group("/api");
+    api.get("/ping", hPing);
+    api.use(leafGroupMw);
+    bad = bad + wantOffline(app, "GET", "/api/ping", 200, "ping", "丑 the row must answer");
+    bad = bad + wantMark("丑 a use registered after the row still wraps through", "CHc");
+    return bad;
+}

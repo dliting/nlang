@@ -2857,3 +2857,12 @@ stdlib_web_route_handle 0
 # through the row finally half into onError with depth restored, and the direct-
 # dispatch and silent-tail-next shapes survive expansion untouched.
 stdlib_web_route_use 0
+# Table-scoped chains and router groups: Router.use runs for exactly its own
+# table at that table's own answer entry, group(prefix) is a mounted child
+# through the same mount row, and the pins cover the three-level onion, the
+# two path views, late binding after mount and after the row, one Router
+# mounted twice (chain once per request), direct serve/dispatch expansion
+# (rewritten 404, untouched false, two fresh segments), HEAD riding a group
+# row, the two halves of 404 with 405 Allow, and a literal row beating its
+# mount prefix while the outer table's own chain runs.
+stdlib_web_group 0
