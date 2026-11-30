@@ -1,0 +1,27 @@
+//0.13.15: struct values enter Object slots — initialization,
+//assignment and argument, the three documented entry points. The
+//compile-time verdict is the implicit box (the same TCK_Box channel a
+//primitive takes); the runtime struct arm of the box opcode is the
+//next task's deliverable, so this corpus pins the compile face now
+//and its manifest row joins once the runtime arm lands. The copy
+//independence assertion (mutating the source after the box leaves
+//the boxed value unchanged) asserts after the outbound `as` cast
+//goes live.
+import io;
+struct Point {
+    int x;
+    int y;
+}
+void Show(Object o) {
+    io.print("obj");
+}
+int main() {
+    Point p;
+    p.x = 4;
+    p.y = 2;
+    Object a = p;
+    a = p;
+    Show(p);
+    io.print("entry-ok");
+    return 0;
+}

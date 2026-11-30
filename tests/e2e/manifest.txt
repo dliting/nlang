@@ -368,9 +368,13 @@ string_equals 7
 box_primitive 0
 # §4.11.3 names three entry points into an Object position; the argument one
 # needs its own rung in the overload ladder, so both directions are pinned —
-# scalars/string/enum box on the way in, a struct still has no path.
+# scalars/string/enum box on the way in, and 0.13.15 opens the same rung to
+# structs (boxed_struct_entry; its manifest row joins with the runtime box
+# arm), while interface and func handles pass through unchanged.
 boxed_arg_object 0
-boxed_arg_struct_reject compile_error has type "struct Point"; "class Object" expected
+boxed_interface_entry 0
+boxed_func_entry 0
+struct_arg_class_reject compile_error has type "struct Point"; "class Thing" expected
 # --- Phase 8e-1.5: explicit unbox/downcast via `expr as T` ---
 unbox_primitive 5
 unbox_type_mismatch_throws 1
@@ -1276,7 +1280,7 @@ func_no_expected_type compile_error requires an expected function type
 func_ordering_reject compile_error
 func_void_param_position compile_error
 func_defaults_reject compile_error
-func_object_box_reject compile_error
+func_class_entry_reject compile_error Incompatible type "f"
 func_named_arg_reject compile_error
 func_switch_discriminant compile_error
 func_out_in_list_reject compile_error the out type marker is retired
@@ -1431,7 +1435,8 @@ dbg_str_cons 0 concat
 str_intern_eq 0
 # --- 0.7.2: subscript-store element gate + int->class null-literal-only ---
 subscript_store_int_to_class_elem compile_error only the null literal
-subscript_store_struct_to_object_elem compile_error Incompatible type
+subscript_store_struct_to_object_elem 0
+subscript_store_struct_to_class_elem compile_error Incompatible type "p"
 subscript_store_array_to_object_elem 0
 subscript_store_string_to_int_elem compile_error Incompatible type
 assign_int_to_class compile_error only the null literal

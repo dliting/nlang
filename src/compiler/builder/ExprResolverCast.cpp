@@ -239,10 +239,38 @@ static int ObjectTargetDistance(const SnField &source, const SnField &target,
 	if (srcKind == NK_ArrayTypeToken
 		|| ArrayInstantiationElem(const_cast<SnField*>(&source)))
 		return 1;
+	//v0.13.15: interface and func handles pass into Object slots (the
+	//cast table's TCK_Same passthrough) — the class-family arms below
+	//see neither source kind, so the argument entry point needs the
+	//rung granted here. Distance 1, the array-passthrough precedent:
+	//a handle retype, no conversion work.
+	if (srcKind == NK_InterfaceDecl
+		|| (srcKind == NK_ClassDecl
+			&& static_cast<const SnClassDecl&>(source).IsFuncType()))
+	{
+		return TypeCastInfo(const_cast<SnField*>(&source),
+			const_cast<SnField*>(&target)).Kind() == TCK_Same ? 1 : -1;
+	}
 	if (TypeCastInfo(const_cast<SnField*>(&source),
 		const_cast<SnField*>(&target)).Kind() == TCK_Box)
 		return kDistToBox;
 	return -1;
+}
+
+//The struct boundary of CalcTypeDistance: the same struct type is
+//identity; an Object position is the implicit box (v0.13.15 — the cast
+//table's TCK_Box verdict, consulted through ObjectTargetDistance, the
+//one authority on which kinds box); every other struct boundary stays
+//incompatible.
+static int StructBoundaryDistance(const SnField &source, const SnField &target,
+	NodeKind srcKind, NodeKind tgtKind)
+{
+	if (srcKind == NK_StructDecl && tgtKind == NK_StructDecl)
+		return (&source == &target) ? 0 : -1;
+	if (srcKind != NK_StructDecl || tgtKind != NK_ClassDecl
+		|| target.Name() != "Object")
+		return -1;
+	return ObjectTargetDistance(source, target, srcKind, tgtKind);
 }
 
 int ExprResolveAccessor::CalcTypeDistance(const SnField &source,
@@ -252,10 +280,8 @@ int ExprResolveAccessor::CalcTypeDistance(const SnField &source,
 		return 0;
 	auto srcKind = CastOperandKind(source.Kind());
 	auto tgtKind = CastOperandKind(target.Kind());
-	if (srcKind == NK_StructDecl && tgtKind == NK_StructDecl)
-		return (&source == &target) ? 0 : -1;
 	if (srcKind == NK_StructDecl || tgtKind == NK_StructDecl)
-		return -1;
+		return StructBoundaryDistance(source, target, srcKind, tgtKind);
 	//v0.12.7: the two spellings of the single array type are one type —
 	//the SameArrayType predicate (CastInfo's TCK_Same rule: elements by
 	//node identity, unannotated matches any rank) is distance 0. Must

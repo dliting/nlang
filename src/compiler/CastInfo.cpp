@@ -188,6 +188,16 @@ void TypeCastInfo::CalcCastKind()
 	}
 	if (srcKind == NK_StructDecl || tgtKind == NK_StructDecl)
 	{
+		//v0.13.15: a struct value entering an Object slot is the
+		//implicit box — the same TCK_Box channel a primitive takes
+		//(Object recognized by name; a struct has no class chain).
+		//Every other struct boundary stays incompatible.
+		if (srcKind == NK_StructDecl && tgtKind == NK_ClassDecl
+			&& m_pTarget && m_pTarget->Name() == "Object")
+		{
+			m_Kind = TCK_Box;
+			return;
+		}
 		m_Kind = TCK_None;
 		return;
 	}
@@ -200,12 +210,31 @@ void TypeCastInfo::CalcCastKind()
 			m_Kind = TCK_Same;
 			return;
 		}
-		//Phase 13: function handles do not participate in class upcasting.
-		//The synthetic func<...> declaration is an SnClassDecl, so without
-		//this guard `Object o = f` would take the Object special case below
-		//as a TCK_Same no-op and box the handle into an untracked slot.
-		if (static_cast<const SnClassDecl*>(m_pSource)->IsFuncType()
-			|| static_cast<const SnClassDecl*>(m_pTarget)->IsFuncType())
+		//Phase 13: function handles do not participate in class
+		//upcasting. v0.13.15 opens exactly one direction: a func value
+		//entering an Object slot is a handle passthrough (the Object
+		//special case below yields the zero-emission TCK_Same — the
+		//func's closure record is a heap reference like any instance).
+		//The guard keeps rejecting every other func boundary: a func
+		//target (the Object → func out direction is `as`-only) and a
+		//func source into any non-Object class.
+		const bool bSrcIsFunc =
+			static_cast<const SnClassDecl*>(m_pSource)->IsFuncType();
+		const bool bTgtIsFunc =
+			static_cast<const SnClassDecl*>(m_pTarget)->IsFuncType();
+		const bool bTgtIsObject = m_pTarget
+			&& m_pTarget->Name() == "Object";
+		if (bSrcIsFunc && bTgtIsFunc)
+		{
+			m_Kind = TCK_None;
+			return;
+		}
+		if (bTgtIsFunc)
+		{
+			m_Kind = TCK_None;
+			return;
+		}
+		if (bSrcIsFunc && !bTgtIsObject)
 		{
 			m_Kind = TCK_None;
 			return;
@@ -296,6 +325,17 @@ void TypeCastInfo::CalcCastKind()
 	}
 	if (srcKind == NK_ClassDecl || tgtKind == NK_ClassDecl)
 	{
+		//v0.13.15: interface handle → Object = passthrough (TCK_Same).
+		//An interface value is a heap reference exactly like a class
+		//instance; the Object slot stores the same handle, no conversion
+		//op. The interface-to-class pair reaches this gate (the target
+		//is the Object class decl) and would fall to the generic reject.
+		if (srcKind == NK_InterfaceDecl && tgtKind == NK_ClassDecl
+			&& m_pTarget && m_pTarget->Name() == "Object")
+		{
+			m_Kind = TCK_Same;
+			return;
+		}
 		//Phase 8e-1: primitive (registry scalar or string) → Object =
 		//implicit box. 0.7.5: the hardcoded int/float/string triple is
 		//registry-driven now — every scalar primitive (bool today, the

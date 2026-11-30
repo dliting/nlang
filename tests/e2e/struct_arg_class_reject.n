@@ -1,0 +1,21 @@
+//0.13.15: a struct argument reaching a class formal has no rung unless the
+//formal is Object — the TCK_Box channel boxed_struct_entry pins. A user
+//class is not a boxing target, so the overload ladder grants nothing and
+//the call stays a type error naming both sides.
+struct Point {
+    public int x;
+    public int y;
+}
+
+class Thing {
+    public int v;
+}
+
+void take(Thing t) {
+}
+
+int main() {
+    Point p = {1, 2};
+    take(p);
+    return 0;
+}
