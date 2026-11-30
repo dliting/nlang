@@ -2866,3 +2866,13 @@ stdlib_web_route_use 0
 # row, the two halves of 404 with 405 Allow, and a literal row beating its
 # mount prefix while the outer table's own chain runs.
 stdlib_web_group 0
+
+# stdlib_web_group_conflict — ten legs over nine arms around group and mount
+# registration boundaries: the root group shadows every deeper row under any
+# verb, one prefix groups once, the late guards read their own table's flag (a
+# global short-circuit closes nothing; a subtree that answered a 404 closes only
+# itself), invalid mount prefixes reuse the invalid-pattern sentence, each guard
+# names its own call, registration order alone decides shadowing, literal rows
+# pass at the prefix boundary and are refused below it, and a middleware body
+# finds its own table already closed (D-32's close-before-expand).
+stdlib_web_group_conflict 0
