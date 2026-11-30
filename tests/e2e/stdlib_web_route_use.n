@@ -1,0 +1,276 @@
+// stdlib_web_route_use — the row-scoped chain runs: a middleware registered on a
+// row wraps exactly that row (global link, row first half, handler, row second half,
+// global second half, and a sibling row stays unwrapped), a row middleware that
+// answers without next() keeps its handler off the request, a second next() inside
+// one expanded segment is still refused by name (D-4 does not loosen for expansion),
+// and a handler that throws still unwinds through the row middleware's finally half
+// into onError with every later request unaffected (the depth comes back). Two legs
+// are regression pins for the shape this mechanism must not break: a handler that
+// calls another table's dispatch directly, and the chain tail where a next() has
+// nothing left to run and returns silently (web.n's existing tail semantics, also
+// inside an expanded segment).
+import io;
+import url;
+import http;
+import web;
+
+// The marks. Every leg clears the log first, so no leg reads another's residue
+// (the shape stdlib_web_middleware_styles established).
+class Trace {
+    public static string log;
+
+    public static void clear() {
+        Trace.log = "";
+    }
+}
+
+// The mounted subtree peer for the direct-dispatch pin: a handler can only reach
+// what a free function can name, so the table travels on a static field.
+class PeerTab {
+    public static web.Router peer;
+}
+
+// Chain links. The two wrap-marks read as the onion they prove: capital on the way
+// down, lowercase on the way back.
+void globalMw(RequestContext ctx) {
+    Trace.log = Trace.log + "G";
+    ctx.next();
+    Trace.log = Trace.log + "g";
+}
+
+void rowMw(RequestContext ctx) {
+    Trace.log = Trace.log + "R";
+    ctx.next();
+    Trace.log = Trace.log + "r";
+}
+
+// The return half of this one is inside a finally: the throw leg below must still
+// see it run while the exception itself escapes to the error stage.
+void rowMwFinally(RequestContext ctx) {
+    Trace.log = Trace.log + "R";
+    try {
+        ctx.next();
+    } finally {
+        Trace.log = Trace.log + "r";
+    }
+}
+
+// Answers on the way down and never advances: the handler below must stay off.
+void shortMw(RequestContext ctx) {
+    Trace.log = Trace.log + "R";
+    ctx.text(401, "short");
+}
+
+// Advances once — the handler runs — then advances again inside the very same
+// expanded segment, which is the bug D-4 refuses.
+void doubleNextMw(RequestContext ctx) {
+    Trace.log = Trace.log + "R";
+    ctx.next();
+    ctx.next();
+    Trace.log = Trace.log + "r";
+}
+
+// Handlers, each marking its own letter so the mark string says who ran.
+void hHot(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "hot");
+}
+
+void hCold(RequestContext ctx) {
+    Trace.log = Trace.log + "C";
+    ctx.text(200, "cold");
+}
+
+void hBoom(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "boom");
+}
+
+void hTwice(RequestContext ctx) {
+    Trace.log = Trace.log + "H";
+    ctx.text(200, "twice");
+}
+
+void hThrow(RequestContext ctx) {
+    Trace.log = Trace.log + "T";
+    throw Exception("handler blew up");
+}
+
+void hOk(RequestContext ctx) {
+    Trace.log = Trace.log + "K";
+    ctx.text(200, "ok");
+}
+
+void hCallPeer(RequestContext ctx) {
+    Trace.log = Trace.log + "A";
+    if (PeerTab.peer.dispatch(ctx)) { return; }
+    ctx.text(500, "peer refused");
+}
+
+void hPeer(RequestContext ctx) {
+    Trace.log = Trace.log + "P";
+    ctx.text(200, "peer");
+}
+
+// The tail shape: one next() where nothing is left to run. The response, not the
+// mark string, is this leg's pin — the silent return is what must survive expansion.
+void hTail(RequestContext ctx) {
+    Trace.log = Trace.log + "M";
+    ctx.next();
+    ctx.text(200, "tail");
+}
+
+// The error hook for the throw leg: what a 500 looks like is the app's (D-11).
+void hookErr(RequestContext ctx, Exception e) {
+    ctx.text(500, "caught");
+}
+
+// Offline request shapes, both answer-checked against app.handle's response (the
+// server-less path stdlib_web_route_handle.n established).
+int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1" + path);
+    req.method = method;
+    http.HttpResponse res = app.handle(req);
+    if (res.statusCode != status || res.bodyText() != body) {
+        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+            + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
+        return 1;
+    }
+    return 0;
+}
+
+// The same for an answer only committed to naming the refusal inside it, like
+// next()'s own message — the whole sentence stays free to be tuned later.
+int wantOfflineHas(web.App app, string method, string path, int status, string phrase, string what) {
+    http.HttpRequest req = http.HttpRequest();
+    req.url = Url.parse("http://127.0.0.1" + path);
+    req.method = method;
+    http.HttpResponse res = app.handle(req);
+    if (res.statusCode != status || !res.bodyText().contains(phrase)) {
+        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+            + " with body " + res.bodyText() + ", want " + status.toString()
+            + " with a body containing " + phrase);
+        return 1;
+    }
+    return 0;
+}
+
+int wantMark(string what, string expected) {
+    if (Trace.log != expected) {
+        io.print(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
+        return 1;
+    }
+    return 0;
+}
+
+int main() {
+    int bad = 0;
+    if (legRowWrapsHitRow() != 0) { bad = bad + 1; }
+    if (legRowShortCircuit() != 0) { bad = bad + 1; }
+    if (legDoubleNextRefused() != 0) { bad = bad + 1; }
+    if (legThrowThroughRow() != 0) { bad = bad + 1; }
+    if (legDirectPeerDispatch() != 0) { bad = bad + 1; }
+    if (legTailNextSilent() != 0) { bad = bad + 1; }
+    if (bad == 0) { io.print("ok"); }
+    return bad;
+}
+
+// Leg A: the row middleware wraps exactly the row it was registered on. The onion
+// reads G → R → handler → r → g, and the sibling row registered beside it stays
+// unwrapped: C alone under the global halves.
+int legRowWrapsHitRow() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    app.use(globalMw);
+    web.Route hot = app.get("/hot", hHot);
+    hot.use(rowMw);
+    app.get("/cold", hCold);
+    bad = bad + wantOffline(app, "GET", "/hot", 200, "hot", "甲 the wrapped row must answer");
+    bad = bad + wantMark("甲 the wrapped row runs row half, handler, row half back", "GRHrg");
+    bad = bad + wantOffline(app, "GET", "/cold", 200, "cold", "甲 the sibling row must answer");
+    // The second request carries the global halves again, and no row link anywhere:
+    // unwrapped is C between G and g, not R C r.
+    bad = bad + wantMark("甲 the sibling row stays unwrapped", "GRHrgGCg");
+    return bad;
+}
+
+// Leg B: a row middleware that answers on the way down keeps its handler off the
+// request — the response is the middleware's own, and the handler's mark never lands.
+int legRowShortCircuit() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Route row = app.get("/boom", hBoom);
+    row.use(shortMw);
+    bad = bad + wantOffline(app, "GET", "/boom", 401, "short", "乙 the row middleware's answer must stand");
+    bad = bad + wantMark("乙 the handler below a short-circuit must not run", "R");
+    return bad;
+}
+
+// Leg C: D-4 does not loosen for the expansion. The first next() runs the handler
+// through the expanded segment's tail link; the second, still inside the same
+// segment, is refused by name and the refusal answers 500.
+int legDoubleNextRefused() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Route row = app.get("/twice", hTwice);
+    row.use(doubleNextMw);
+    bad = bad + wantOfflineHas(app, "GET", "/twice", 500, "next() called more than once",
+        "丙 the second next inside one segment must be refused");
+    bad = bad + wantMark("丙 the refusal comes after the handler already ran", "RH");
+    return bad;
+}
+
+// Leg D: a handler that throws unwinds through the row middleware's finally half
+// — the mark lands, the exception escapes to the error stage, the hook answers 500,
+// and the next request runs on a restored depth as if nothing happened.
+int legThrowThroughRow() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    app.onError(hookErr);
+    web.Route row = app.get("/throw", hThrow);
+    row.use(rowMwFinally);
+    app.get("/ok", hOk);
+    bad = bad + wantOffline(app, "GET", "/throw", 500, "caught", "丁 the error hook must reshape the 500");
+    bad = bad + wantMark("丁 the row middleware's finally half still ran", "RTr");
+    bad = bad + wantOffline(app, "GET", "/ok", 200, "ok", "丁 a later request runs on a restored depth");
+    return bad;
+}
+
+// Leg E (regression pin, green before the expansion too): a handler that calls
+// another table's dispatch directly never went through next(), and must keep
+// working untouched — the pin catches an expansion that leaves the depth wrong.
+// The peer row is registered under the very path the request carries: dispatch
+// matches on ctx.path as the request stands, which is what a direct call hands it.
+int legDirectPeerDispatch() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Router peer = web.Router();
+    peer.get("/call", hPeer);
+    PeerTab.peer = peer;
+    app.get("/call", hCallPeer);
+    bad = bad + wantOffline(app, "GET", "/call", 200, "peer", "戊 a direct dispatch into another table must answer");
+    bad = bad + wantMark("戊 the other table's handler ran", "AP");
+    return bad;
+}
+
+// Leg F (regression pin, green before the expansion too): at the chain tail, where
+// m_depth has reached m_chain.length(), next() has nothing left to run and returns
+// silently — web.n's existing tail semantics, and they must hold the same way once
+// the row segment is appended. The response is the pin here, not the marks; the
+// second next at one depth belongs to leg C, and stays out of this one.
+int legTailNextSilent() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    web.Route row = app.get("/tail", hTail);
+    row.use(rowMw);
+    bad = bad + wantOffline(app, "GET", "/tail", 200, "tail",
+        "己 the tail next must return silently instead of refusing");
+    return bad;
+}

@@ -312,6 +312,42 @@ class RequestContext {
         }
     }
 
+    // Runs a prepared segment as an extension of the chain (D-34): the router hands
+    // its row and table chains into the chain the context owns, and next()'s once-
+    // per-depth rule (D-4) stays in the class that owns it. An empty segment touches
+    // no state — a bare row needs no frame at all. Public only because Router drives
+    // it across a class boundary; the user-facing face is use, not this.
+    public void runScope(List<Middleware> segs) {
+        if (segs.length() == 0) { return; }
+        // Appending in lockstep keeps m_used.length() == m_chain.length() + 1 true
+        // all the way through: the segment's links gain one slot each, and the end
+        // slot next() reaches past the last link comes back with them.
+        int start = m_chain.length();
+        int i = 0;
+        while (i < segs.length()) {
+            m_chain.add(segs.get(i));
+            m_used.add(0);
+            i = i + 1;
+        }
+        // The head link gets a synthesized frame: no next() runs here, because the
+        // caller's slot is already consumed by whoever brought us here, but this is
+        // what a next() advancing into the segment would have done — mark the head's
+        // slot used, set the depth the head runs at, run it, and bring the depth back
+        // whether the segment answered or an exception escaped. The append pushed
+        // m_chain.length() past the caller's end, so next()'s end test sees the
+        // grown chain and keeps the segment's own last link on the end path.
+        m_used.set(start, 1);
+        int saved = m_depth;
+        m_depth = start + 1;
+        try {
+            // A container element is read into a local before it is called (D-27).
+            Middleware head = m_chain.get(start);
+            head.process(this);
+        } finally {
+            m_depth = saved;
+        }
+    }
+
     private void writeBody(int status, string contentType, byte[] body) {
         res.statusCode = status;
         res.reasonPhrase = HttpResponse.reasonPhraseFor(status);
@@ -545,14 +581,31 @@ class Router {
 
     // The hand-off: the captures go to the context as raw bytes, a mount first strips
     // the prefix it matched so the subtree reads the path from its own root, and the
-    // handler gets the request. Nothing here looks back (D-10).
+    // handler gets the request. Nothing here looks back (D-10). A row that carries its
+    // own middlewares (D-33) gets them run around the handler as a fresh segment of
+    // the context's chain (D-34); a row that carries none runs exactly as it did.
     private bool runEntry(Route entry, RequestContext ctx, List<string> parts) {
         this.capture(entry, ctx, parts);
         int depth = entry.segments.length();
         // A request equal to the prefix leaves the subtree the root, and a root mount
         // has no prefix to strip, so it leaves the request path alone.
         if (entry.isMount && depth > 0) { ctx.path = "/" + this.joinFrom(parts, depth); }
-        entry.handler(ctx);
+        if (entry.middlewares.length() == 0) {
+            entry.handler(ctx);
+            return true;
+        }
+        // The handler becomes the segment's tail link, which no link is ever asked to
+        // advance past; the handler lands in a typed local before the adapter reads
+        // it out of the row (D-27).
+        func<void, RequestContext> handlerFn = entry.handler;
+        List<Middleware> segs = {};
+        int i = 0;
+        while (i < entry.middlewares.length()) {
+            segs.add(entry.middlewares.get(i));
+            i = i + 1;
+        }
+        segs.add(FuncMiddleware(handlerFn));
+        ctx.runScope(segs);
         return true;
     }
 

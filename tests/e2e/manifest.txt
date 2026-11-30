@@ -2851,3 +2851,9 @@ method_default_lambda_export_reject compile_error a default lambda that captures
 # included), a short-circuited request closes nothing, App forwards return
 # the row, and the chained get(...).use(...) spelling compiles.
 stdlib_web_route_handle 0
+# Route-scoped chains run at the row that was hit: the row middleware wraps exactly
+# its row (sibling rows stay unwrapped), short-circuits keep the handler off, a
+# second next() inside one expanded segment is still refused, a throw unwinds
+# through the row finally half into onError with depth restored, and the direct-
+# dispatch and silent-tail-next shapes survive expansion untouched.
+stdlib_web_route_use 0
