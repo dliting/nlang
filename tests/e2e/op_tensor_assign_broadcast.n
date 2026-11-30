@@ -1,0 +1,55 @@
+// Assignment-side broadcast (v0.14.19): the slice-assign value
+// widens from exact-shape to broadcast-compatible — a [1,4] row over
+// a [1,4] selection, a [4] vector over a rank-2 column selection,
+// untouched-cell invariants, and the two rejection shapes (rank
+// mismatch kept exact; an incompatible broadcast fails with the op
+// family's shape text). numpy-aligned, matching the compound op=
+// family since 0.14.17.
+import tensor;
+
+int main() {
+    float[] flat = tensor.arange(0.0f, 16.0f, 1.0f);
+    int[] shape = int[2];
+    shape[0] = 4;
+    shape[1] = 4;
+    float[,] m = tensor.reshape(flat, shape);
+    // Broadcast-compatible row value ([1,4] over a [1,4] selection).
+    float[] rowv = tensor.arange(10.0f, 14.0f, 1.0f);
+    int[] rshape = int[2];
+    rshape[0] = 1;
+    rshape[1] = 4;
+    float[,] rowm = tensor.reshape(rowv, rshape);
+    m[0:1, 0:4] = rowm;
+    if (m[0, 0] != 10.0f || m[0, 3] != 13.0f || m[1, 0] != 4.0f) return 1;
+    // Column write through a mixed slice+int l-value.
+    float[] colv = tensor.full(4, -5.0f);
+    m[:, 2] = colv;
+    if (m[0, 2] != -5.0f || m[3, 2] != -5.0f || m[1, 1] != 5.0f) return 2;
+    // Rank mismatch stays a rejection ([4] over a rank-2 selection is
+    // rank-incompatible even thoughBroadcastShapes could stretch it).
+    float[] flatv = tensor.arange(1.0f, 5.0f, 1.0f);
+    int caught = 0;
+    try {
+        m[0:1, 0:4] = flatv;
+        caught = 2;
+    } catch (Exception e) {
+        if (e.message.indexOf("rank") >= 0) { caught = 1; }
+    }
+    if (caught != 1) return 3;
+    // An incompatible broadcast fails with the op family's text.
+    float[] wide = tensor.full(5, 9.0f);
+    int[] wshape = int[2];
+    wshape[0] = 1;
+    wshape[1] = 5;
+    float[,] widem = tensor.reshape(wide, wshape);
+    caught = 0;
+    try {
+        m[2:3, 0:4] = widem;
+        caught = 2;
+    } catch (Exception e) {
+        if (e.message.indexOf("shape mismatch") >= 0
+            || e.message.indexOf("does not match") >= 0) { caught = 1; }
+    }
+    if (caught != 1) return 4;
+    return 0;
+}

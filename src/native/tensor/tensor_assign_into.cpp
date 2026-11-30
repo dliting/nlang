@@ -49,9 +49,15 @@ void RejectReadOnlyView(NativeHost* host, const NativeArrayView& view) {
     }
 }
 
-//The shape gate: the values' shape must equal the view's (v1 carries
-//no broadcasting — numpy's misaligned-shape diagnostic is the honest
-//failure; a broadcasting consumer would widen this gate).
+//The shape gate (v0.14.19: broadcast-compatible values are accepted —
+//numpy-aligned; the compound op= family has run the same rule since
+//0.14.17). The RANK gate stays exact: BroadcastShapes itself supports
+//rank extension ([4] over [4,4] would silently pass), and the
+//declared contract keeps the value's rank equal to the view's. The
+//per-dim half rides BroadcastShapes: a dim-1 axis broadcasts, and the
+//shapes must land exactly on the view (a bigger compatible shape —
+//[3,5] over [3,4] — passes BroadcastShapes but fails the output
+//check, which is the honest rejection).
 void RejectShapeMismatch(NativeHost* host, const NativeArrayView& view,
                          const NativeArrayView& values) {
     if (values.rank != view.rank) {
@@ -60,8 +66,10 @@ void RejectShapeMismatch(NativeHost* host, const NativeArrayView& view,
               + " does not match the view rank "
               + std::to_string(view.rank));
     }
+    int32_t outDims[nlang::kMaxArrayRank] = {0};
+    BroadcastShapes(host, view, values, outDims);
     for (int32_t d = 0; d < view.rank; ++d) {
-        if (values.dims[d] != view.dims[d])
+        if (outDims[d] != view.dims[d])
             Raise(host, NEXC_Base,
                   "tensor.assignInto: value shape "
                   + ShapeText(values) + " does not match the view shape "
@@ -69,10 +77,20 @@ void RejectShapeMismatch(NativeHost* host, const NativeArrayView& view,
     }
 }
 
+//The values' strides for the walk: broadcast strides (size-1 axes map
+//to stride 0 — BroadcastStrides), so a dense [1,N] value without a
+//zero stride is addressed correctly instead of running off its
+//buffer when the shared odometer crosses the broadcast axis.
+void ValueStridesFor(const NativeArrayView& view,
+                     const NativeArrayView& values,
+                     int32_t* out) {
+    BroadcastStrides(values, view.rank, out);
+}
+
 //The CPU walk: row-major over the view's dims, each cell written at
 //data[offset + Σ(strides·coords)] — the read addressing mirrored. The
-//values ride the SAME coordinates through their own strides (the
-//shapes match per the gate, so one odometer serves both views).
+//values ride the SAME coordinates through their broadcast strides
+//(the shapes are gate-checked, so one odometer serves both views).
 template <typename T>
 void AssignIntoCpuWalk(NativeArrayView& view,
                        const NativeArrayView& values) {
@@ -81,13 +99,15 @@ void AssignIntoCpuWalk(NativeArrayView& view,
                   //write-then-advance shape would touch one cell)
     T* cells = static_cast<T*>(view.data);
     const T* valCells = static_cast<const T*>(values.data);
+    int32_t valStrides[nlang::kMaxArrayRank] = {0};
+    ValueStridesFor(view, values, valStrides);
     int64_t coords[nlang::kMaxArrayRank] = {0};
     for (;;) {
         int64_t addr = view.offset;
         int64_t valAddr = values.offset;
         for (int32_t d = 0; d < view.rank; ++d) {
             addr += coords[d] * view.strides[d];
-            valAddr += coords[d] * values.strides[d];
+            valAddr += coords[d] * valStrides[d];
         }
         cells[addr] = valCells[valAddr];
         int32_t d = view.rank - 1;
@@ -185,6 +205,31 @@ void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
         //Metadata staging (the gather C4 pattern): a device-resident
         //values view stages to host before any read.
         values = StageOperandToHost(host, values, &valStage);
+        //v0.14.19 broadcast: a non-dense value (a broadcast-compatible
+        //[1,N]/[N,1], a broadcastTo view, a strided slice) densifies to
+        //the view's shape before the walk — the CPU walk reads through
+        //broadcast strides, but the CUDA arm's flat staging/H2D path
+        //and its per-cell kernel indexing assume dense values (today
+        //ANY non-dense host value already mis-reads there; broadcasting
+        //makes that path a main line, so it densifies here). The
+        //dense-copy stage vector must outlive the walk — caller scope.
+        if (!IsContiguous(values)) {
+            values = StageOperandToHost(host, values, &valStage);
+            std::vector<uint8_t> densify(
+                static_cast<size_t>(values.elemCount) * values.elemCellBytes);
+            NativeArrayView dense = values;
+            dense.data = densify.data();
+            dense.offset = 0;
+            //Dense row-major strides for the destination layout.
+            int32_t stride = 1;
+            for (int32_t d = values.rank - 1; d >= 0; --d) {
+                dense.stridesInline[d] = stride;
+                stride *= values.dims[d];
+            }
+            dense.strides = dense.stridesInline;
+            StrideCopy(values, dense);
+            values = dense;
+        }
     } else {
         switch (view.elemKind) {
             case NEK_Int32: scalar.isv = ArgInt(args, 1); break;

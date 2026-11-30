@@ -2523,6 +2523,9 @@ op_tensor_lvalue_mixed 0
 op_tensor_lvalue_compound 0
 op_tensor_lvalue_fancy_reject compile_error
 op_tensor_staging_large 0
+#Assignment-side broadcast (v0.14.19): broadcast-compatible value
+#over a slice view; the rank gate stays exact (named rejection).
+op_tensor_assign_broadcast 0
 op_tensor_unique 0
 op_tensor_unique 0
 op_tensor_scatter_add 0

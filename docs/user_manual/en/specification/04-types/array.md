@@ -334,7 +334,7 @@ a[2] = 7;                     // visible through mid[1]
 original elements, not a copy of the copy. A slice-assign
 statement (`a[1:3] = x`) writes through the view: the value
 broadcasts over the selected cells (a scalar covers every cell;
-an array must match the view's shape exactly — the exact-shape rule is an inheritance of the slice-assign design, not a numpy difference; numpy broadcasts array values there too), a broadcast axis
+an array broadcasts over the view when broadcast-compatible (per-dim equal-or-1, right-aligned; the rank must match) — numpy-aligned, matching the compound op= forms), a broadcast axis
 (read-only, below) rejects the statement, and an empty selection
 writes nothing. On numeric arrays with the tensor package the
 lowering goes through `tensor.assignInto` (§19.5.4); without the
