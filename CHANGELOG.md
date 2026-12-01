@@ -20,7 +20,7 @@
   (`a[indices] += v`) stays a compile error naming the expanded
   form. A non-int32 index-cell array and a non-numeric base are
   named rejections, and without the import the rejection names the
-  missing `import tensor;` — the lowered surface's real requirement.
+  missing `import tensor;` — the lowered form's real requirement.
 
 ### Fixed
 

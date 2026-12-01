@@ -66,7 +66,7 @@ a[1] = a[0] + 1;
 int x = a[a.length() - 1];
 ```
 
-数值数组的下标还可以携带*数组值条目*：导入tensor包（§19）后，单个`int[]`条目按位置选择——`a[indices]`产生一个新的连续数组，`out[i] = a[indices[i]]`，正是`tensor.gather1d(a, indices)`的结果（§19.5.2）。结果是拷贝而非视图：经它的写入——链式的（`a[indices][0] = v`）或经绑定到它的引用——永远到不了`a`。写侧孪生是花式索引赋值`a[indices] = values`（§4.10.9、§19.5.4）；复合形式`a[indices] += v`仍是编译期错误。下标越过基数组范围时抛出§4.10.6的可捕获`IndexOutOfBoundsException`，消息点名下标与范围。未导入tensor包时，该下标是编译期错误，直接点名缺失的导入。
+数值数组的下标还可以携带*数组值条目*：导入tensor包（§19）后，单个`int[]`条目按位置选择——`a[indices]`产生一个新的连续数组，`out[i] = a[indices[i]]`，正是`tensor.gather1d(a, indices)`的结果（§19.5.2）。结果是拷贝而非视图：经它的写入——链式的（`a[indices][0] = v`）或经绑定到它的引用——永远到不了`a`。写侧孪生是花式索引赋值`a[indices] = values`（§4.10.9、§19.5.4）；复合形式`a[indices] += v`仍是编译期错误。下标越过基数组范围时抛出§4.10.6的可捕获`IndexOutOfBoundsException`，消息点名下标与范围。未导入tensor包时，该下标是编译期错误，直接点名缺失的导入。数组值条目与其他下标条目——另一个坐标或slice条目——并列时，仍是具名编译期错误，指向`tensor.gather`。
 
 ```nlang
 import tensor;
@@ -74,7 +74,7 @@ int[] a = tensor.arange(0, 6, 1);
 int[] idx = int[2];
 idx[0] = 4; idx[1] = 0;
 int[] picked = a[idx];   // 与 tensor.gather1d(a, idx) 相同的结果
-int[] top = a[tensor.argsort(a, 0)];  // 排序序拼写
+int[] top = a[tensor.argsort(a, 0)];  // 排序顺序拼写
 ```
 
 下标左值接受复合赋值（`a[i] += 1`），规则与其他左值相同（第5章）；对结构体元素，写入落在数组自己的元素上（§4.10.3）。

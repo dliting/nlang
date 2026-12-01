@@ -63,7 +63,10 @@ Referencing a member of an unimported standard library package (or a
 known project module) without importing it reports a "not imported"
 diagnostic — for example, calling `io.print` without `import io;`
 reports `Package 'io' is not imported. Add 'import io;' at the top of
-this file.`. A function that exists but stays outside this file's bare
+this file.`. Syntax that lowers to a package implicitly reports the
+same diagnostic, naming the lowered shape in parentheses — the fancy
+subscript selection `a[indices]` requires `import tensor;` (§4.10.5).
+A function that exists but stays outside this file's bare
 pool reports where it lives: `Function 'add' is not visible here. It
 lives in module 'utils.helper'. Add an explicit import ('import
 utils.helper;') or qualify the call ('utils.helper.add').`. See

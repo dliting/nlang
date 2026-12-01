@@ -150,7 +150,9 @@ twin is the fancy-index assignment `a[indices] = values`
 compile error. An index outside the base raises the catchable
 `IndexOutOfBoundsException` of §4.10.6, naming the index and the
 range. Without the tensor import the subscript is a compile-time
-error that names the missing import.
+error that names the missing import. An array-valued item alongside
+another subscript item — another coordinate or a slice item — stays
+a named compile error pointing at `tensor.gather`.
 
 ```nlang
 import tensor;
