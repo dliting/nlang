@@ -295,8 +295,13 @@ std::string VmExecutor::FormatDebugStringIdx(int32_t idx) const {
 //Boxed payload cells [1, 2] carry the value at the tag's registry
 //width — the tag doubles as the declared kind, so the stride-aware
 //field renderer reads it directly (0.7.5: boxed long/ulong render the
-//combined 8 bytes instead of the old "<unknown>").
+//combined 8 bytes instead of the old "<unknown>"). 0.13.15 (Task 12):
+//a boxed struct renders its payload record through the struct instance
+//formatter (cell 2 holds the independent copy's handle) — the old
+//single path misread cell 1 (the structIdx) as a heap handle.
 std::string VmExecutor::FormatDebugBoxed(const std::vector<int32_t>& slot) const {
+    if (slot[0] == RTK_Struct)
+        return FormatDebugStructInstance(slot[2]);
     return FormatDebugField(slot, 1, static_cast<uint16_t>(slot[0]));
 }
 

@@ -286,13 +286,18 @@ void VmExecutor::ReadArrayElements(int32_t heapIdx, uint8_t elemKind,
 
 //--- boxed values in Object-typed positions (final-review C4) ----------
 //Tag 4: a boxed record reaching a class-declared reference slot — any
-//primitive or a string wrapped by OP_Box. Payload after the tag: the
-//wrapped kind byte, then a length-prefixed string or a scalar at the
-//registry width (8-byte rows span the box's two payload cells — the
-//AllocBoxedValue layout). Boxes are immutable values: no
-//back-reference, each read creates a fresh box.
-template<typename Writer>
-void VmExecutor::WriteBoxedRecord(int32_t heapIdx, Writer&& write)
+//primitive or a string wrapped by OP_Box, or a struct copy wrapped by
+//the 0.13.15 box arm. Payload after the tag: the wrapped kind byte,
+//then a length-prefixed string, a scalar at the registry width (8-byte
+//rows span the box's two payload cells — the AllocBoxedValue layout),
+//or a boxed struct (0.13.15 Task 12: the struct table key by name, the
+//array header's struct-element convention, then the payload record
+//through the struct field channel — nested references resolve through
+//the caller's back-ref tables). Boxes are immutable values: the box
+//itself never takes a back-reference, each read creates a fresh box.
+template<typename Writer, typename StreamState>
+void VmExecutor::WriteBoxedRecord(int32_t heapIdx, Writer&& write,
+    StreamState& st, int depth)
 {
     const auto& box = m_structHeap[static_cast<size_t>(heapIdx)];
     uint8_t tag = 4;
@@ -304,6 +309,21 @@ void VmExecutor::WriteBoxedRecord(int32_t heapIdx, Writer&& write)
         int32_t len = static_cast<int32_t>(s.size());
         write(reinterpret_cast<const uint8_t*>(&len), 4);
         write(reinterpret_cast<const uint8_t*>(s.data()), s.size());
+        return;
+    }
+    if (inner == RTK_Struct) {
+        const auto structIdx = static_cast<uint16_t>(box[1]);
+        if (!m_currModule
+            || structIdx >= m_currModule->structs.size())
+            throw std::runtime_error(
+                "NLang VM: WriteObject boxed struct type out of range");
+        const std::string& name =
+            m_currModule->structs[structIdx].name;
+        uint32_t nameLen = static_cast<uint32_t>(name.size());
+        write(reinterpret_cast<const uint8_t*>(&nameLen), 4);
+        write(reinterpret_cast<const uint8_t*>(name.data()), nameLen);
+        SerializeStructFields(box[2], structIdx,
+            std::forward<Writer>(write), st, depth + 1);
         return;
     }
     const int primRow = ScalarPrimIndexOfRtk(inner);
@@ -324,8 +344,9 @@ void VmExecutor::WriteBoxedRecord(int32_t heapIdx, Writer&& write)
 }
 
 //Reads what WriteBoxedRecord wrote; returns the fresh box's heap idx.
-template<typename Reader>
-int32_t VmExecutor::ReadBoxedRecord(Reader&& read)
+template<typename Reader, typename StreamState>
+int32_t VmExecutor::ReadBoxedRecord(Reader&& read, StreamState& st,
+    int depth)
 {
     uint8_t inner = RTK_Int32;
     read(&inner, 1);
@@ -344,6 +365,9 @@ int32_t VmExecutor::ReadBoxedRecord(Reader&& read)
         return AllocBoxedValue(RTK_String,
             CreateNewString(std::move(s)));
     }
+    if (inner == RTK_Struct)
+        return ReadBoxedStructRecord(std::forward<Reader>(read),
+                                     st, depth);
     const int primRow = ScalarPrimIndexOfRtk(inner);
     if (primRow < 0)
         throw std::runtime_error(
@@ -353,6 +377,32 @@ int32_t VmExecutor::ReadBoxedRecord(Reader&& read)
     read(reinterpret_cast<uint8_t*>(&bits),
          kScalarPrims[primRow].slotWidth);
     return AllocBoxedValue(inner, static_cast<int64_t>(bits));
+}
+
+//ReadBoxedRecord's struct arm (0.13.15 Task 12, split for the size
+//budget). The table key resolves the row (FindStruct, the array header
+//reader's convention — a stream naming an unknown struct fails loudly);
+//the payload deep-allocates, the box wraps it fresh.
+template<typename Reader, typename StreamState>
+int32_t VmExecutor::ReadBoxedStructRecord(Reader&& read,
+    StreamState& st, int depth)
+{
+    uint32_t nameLen;
+    read(reinterpret_cast<uint8_t*>(&nameLen), 4);
+    if (nameLen == 0 || nameLen > MAX_STRING_LENGTH)
+        throw std::runtime_error(
+            "NLang VM: ReadObject boxed struct name length out of range");
+    std::string name(static_cast<size_t>(nameLen), '\0');
+    read(reinterpret_cast<uint8_t*>(&name[0]), nameLen);
+    const int sIdx = m_currModule->FindStruct(name);
+    if (sIdx < 0)
+        throw std::runtime_error(
+            "NLang VM: ReadObject boxed struct not found: " + name);
+    const auto structIdx = static_cast<uint16_t>(sIdx);
+    const int32_t payload = AllocStructOnHeap(structIdx);
+    DeserializeStructFields(payload, structIdx,
+        std::forward<Reader>(read), st, depth + 1);
+    return AllocBoxedStruct(structIdx, payload);
 }
 
 } // namespace nlang

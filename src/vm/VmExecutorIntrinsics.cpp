@@ -41,8 +41,12 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
         return;
 
     //Phase 8e-1: Object protocol intrinsics.
-    //Object.Equals(this, other) → 0 or 1 (identity comparison on heap idx).
-    //Object.GetHashCode(this) → heap idx as int32 (identity-based hash).
+    //Object.Equals(this, other) → 0 or 1. Reference citizens (class
+    //instances, arrays, funcs) keep identity on the heap idx; boxed
+    //citizens compare by value (0.13.15 Task 12 — the s11 behavior
+    //change: two 5-boxes now answer 1, BoxedValuesEqual's arms decide).
+    //Object.GetHashCode(this) mirrors that split: identity hash for
+    //reference kinds, value hash for boxes (the equals => hash contract).
     //Both handle null: two nulls are equal, null has hash 0.
     if (intrinsicId == INTR_Object_Equals) {
         int32_t thisHeapIdx, otherHeapIdx;
@@ -54,15 +58,29 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
             result = 1;  //two nulls are equal
         else if (thisHeapIdx == 0 || otherHeapIdx == 0)
             result = 0;  //one null, one non-null
+        else if (thisHeapIdx == otherHeapIdx)
+            result = 1;  //identity fast path, any citizen
+        else if (static_cast<size_t>(thisHeapIdx) < m_slotKinds.size()
+            && static_cast<size_t>(otherHeapIdx) < m_slotKinds.size()
+            && m_slotKinds[static_cast<size_t>(thisHeapIdx)] == RTK_Boxed
+            && m_slotKinds[static_cast<size_t>(otherHeapIdx)] == RTK_Boxed)
+            result = BoxedValuesEqual(thisHeapIdx, otherHeapIdx) ? 1 : 0;
         else
-            result = (thisHeapIdx == otherHeapIdx) ? 1 : 0;
+            result = 0;  //reference citizens: distinct slots are unequal
         std::memcpy(pResult, &result, sizeof(result));
         return;
     }
     if (intrinsicId == INTR_Object_GetHashCode) {
         int32_t thisHeapIdx;
         std::memcpy(&thisHeapIdx, locals + callParamBase, sizeof(thisHeapIdx));
-        int32_t result = (thisHeapIdx > 0) ? thisHeapIdx : 0;
+        int32_t result;
+        if (thisHeapIdx <= 0)
+            result = 0;
+        else if (static_cast<size_t>(thisHeapIdx) < m_slotKinds.size()
+            && m_slotKinds[static_cast<size_t>(thisHeapIdx)] == RTK_Boxed)
+            result = BoxedValueHashCode(thisHeapIdx);
+        else
+            result = thisHeapIdx;  //reference kinds: identity-based hash
         std::memcpy(pResult, &result, sizeof(result));
         return;
     }
@@ -101,10 +119,25 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
                 //renderer — records are {tag, lo, hi}.
                 handle = CreateNewString(FormatScalarValue(
                     static_cast<uint8_t>(rec[0]), rec[1], rec[2]));
+            } else if (rec[0] == RTK_Struct) {
+                //0.13.15 (Task 12): a boxed struct renders its payload
+                //record — LeafName{field=value, ...} with nested
+                //recursion (records are {tag, structIdx, payload}).
+                handle = CreateNewString(RenderStructValue(rec[2], 0));
             } else {
                 throw std::runtime_error(
                     "NLang VM: toString on unsupported boxed type tag");
             }
+            std::memcpy(pResult, &handle, sizeof(handle));
+            return;
+        }
+        //0.13.15 (Task 12): a func value in an Object slot renders its
+        //identity — the same string a direct func-to-string conversion
+        //gives (the class fallthrough below would misread the record's
+        //target cell as a class index).
+        if (m_slotKinds[static_cast<size_t>(thisHeapIdx)] == RTK_Func) {
+            const int32_t handle =
+                CreateNewString(FormatFuncHandle(thisHeapIdx));
             std::memcpy(pResult, &handle, sizeof(handle));
             return;
         }

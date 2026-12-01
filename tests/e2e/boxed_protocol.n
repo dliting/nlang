@@ -1,0 +1,85 @@
+//0.13.15: the Object protocol face over boxed values — equals compares
+//by value (the s11 behavior change pin: two 5-boxes compared
+//identity-0 before this version and compare value-1 now), getHashCode
+//hashes by value (the equals => hash contract), toString renders the
+//payload: structs as Name{field=value, ...} with nested recursion and
+//quoted strings, funcs as the same identity string a direct
+//func-to-string conversion gives.
+import io;
+struct Point {
+    int x;
+    int y;
+}
+struct Wrap {
+    Point inner;
+    string tag;
+}
+int Twice(int v) {
+    return v * 2;
+}
+int main() {
+    //Scalar boxes compare by value.
+    Object o = 5;
+    Object other = 5;
+    assert(o.equals(other) == 1);
+    Object six = 6;
+    assert(o.equals(six) == 0);
+    //String boxes compare by content; kinds never mix equal.
+    Object s = "xy";
+    Object t = "xy";
+    assert(s.equals(t) == 1);
+    assert(o.equals(s) == 0);
+    //Value-equal boxes hash equal (the equals => hash contract).
+    assert(o.getHashCode() == other.getHashCode());
+    assert(s.getHashCode() == t.getHashCode());
+    //Boxed structs render their fields.
+    Point p;
+    p.x = 1;
+    p.y = 2;
+    Object b = p;
+    assert(b.toString() == "Point{x=1, y=2}");
+    //Two same-value struct boxes are equal.
+    Point q;
+    q.x = 1;
+    q.y = 2;
+    Object b2 = q;
+    assert(b.equals(b2) == 1);
+    assert(b.getHashCode() == b2.getHashCode());
+    //A field mutation breaks the equality.
+    q.x = 9;
+    Object b3 = q;
+    assert(b.equals(b3) == 0);
+    //Nested structs and string fields ride the same contract.
+    Point one;
+    one.x = 1;
+    one.y = 2;
+    Wrap w;
+    w.inner = one;
+    w.tag = "xy";
+    Object bw = w;
+    assert(bw.toString() == "Wrap{inner=Point{x=1, y=2}, tag=\"xy\"}");
+    Wrap w2;
+    Point nine;
+    nine.x = 9;
+    nine.y = 2;
+    w2.inner = nine;
+    w2.tag = "xy";
+    Object bw2 = w2;
+    assert(bw.equals(bw2) == 0);
+    w2.inner = one;    //mutating the source never moves an existing box
+    Object bw3 = w2;
+    assert(bw.equals(bw3) == 1);
+    assert(bw.getHashCode() == bw3.getHashCode());
+    //Func values in Object slots keep identity semantics and render
+    //their identity — the same string a direct func-to-string
+    //conversion gives (the function table's module-qualified name).
+    func<int, int> f = Twice;
+    Object of = f;
+    assert(of.toString() == "func boxed_protocol.Twice");
+    func<int, int> f2 = Twice;
+    Object of2 = f2;
+    assert(of.equals(of2) == 0);
+    assert(of.equals(of) == 1);
+    io.print("boxed-protocol-ok");
+    return 0;
+}

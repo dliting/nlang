@@ -1321,12 +1321,24 @@ private:
 
     //Final-review C4: boxed values in Object-typed positions — tag 4 in
     //the class-ref tag space. Payload: the wrapped kind byte, then a
-    //string (length-prefixed) or a scalar at the registry width. Boxes
-    //are immutable values: no back-reference, each read creates fresh.
-    template<typename Writer>
-    void WriteBoxedRecord(int32_t heapIdx, Writer&& write);
-    template<typename Reader>
-    int32_t ReadBoxedRecord(Reader&& read);
+    //string (length-prefixed), a scalar at the registry width, or a
+    //boxed struct (0.13.15: the struct table key by name, mirroring the
+    //array header's struct elements, then the payload record through
+    //the struct field channel; nested references resolve through the
+    //caller's back-ref tables). Boxes are immutable values: the box
+    //itself never takes a back-reference, each read creates fresh.
+    template<typename Writer, typename StreamState>
+    void WriteBoxedRecord(int32_t heapIdx, Writer&& write,
+        StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedRecord(Reader&& read, StreamState& st, int depth);
+    //0.13.15 (Task 12): the boxed-struct read half of the pair above —
+    //the name-keyed row resolution, the payload's deep allocation, the
+    //struct field read and the fresh box wrap (extracted for the size
+    //budget).
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedStructRecord(Reader&& read, StreamState& st,
+        int depth);
 
     //Materialize a view record into a fresh owning record of the view's
     //dims (per-element affine copy). Returns the new heap index; the
@@ -1363,6 +1375,21 @@ private:
     //Returns the formatted result; throws on depth overflow.
     std::string QuoteString(const std::string& s) const;
     std::string FormatHeapValue(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): one boxed record's toString contribution —
+    //strings quoted, scalars through the canonical renderer, struct
+    //payloads through RenderStructValue. FormatHeapValue's boxed arm
+    //delegates here; both live with the box family
+    //(VmExecutorOpsBox.cpp) — every render consumer of the box layout
+    //sits in one TU.
+    std::string FormatBoxedRecord(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): a struct record rendered as its user-facing
+    //value — LeafName{field=value, ...}, nested struct fields recursing
+    //(the same depth cap as FormatHeapValue), strings quoted, reference-
+    //shaped fields through FormatHeapValue (a class field's user
+    //toString override runs — the execution half makes this non-const,
+    //like FormatHeapValue). Shared by the boxed struct's toString
+    //(INTR_Object_toString) and the collection/element display.
+    std::string RenderStructValue(int32_t structHeapIdx, int depth);
     //0.7.5: canonical scalar renderer — one value in little-endian cell
     //form (lo cell + hi cell; narrow rows ignore hi), formatted through
     //the registry's RnBuiltinDataType row, the same single source
@@ -2387,6 +2414,18 @@ private:
     //copy path stores. Cell-granularity — no record-level lock (see the
     //m_slotKinds block).
     bool StructValuesEqual(int32_t a, int32_t b) const;
+
+    //v0.13.15 (Task 12): the hash twins of the two comparators above —
+    //INTR_Object_GetHashCode routes every RTK_Boxed receiver here so
+    //the protocol keeps its equals => hash contract (value-equal boxes
+    //hash equal). BoxedValueHashCode mirrors BoxedValuesEqual's arms
+    //(string by content, the same std::hash the String face uses;
+    //scalar by payload at the row's width; struct through the recursive
+    //field walk); StructValueHashCode mirrors StructValuesEqual field
+    //for field. Reference kinds never enter — the caller keeps their
+    //identity hash.
+    int32_t BoxedValueHashCode(int32_t a) const;
+    int32_t StructValueHashCode(uint16_t typeIdx, int32_t recordIdx) const;
 
     //v0.13.0 D4: content equality for two RTK_Func records — the
     //OpFuncEquality triple (target, receiver, form) lifted into a const

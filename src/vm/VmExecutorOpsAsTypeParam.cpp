@@ -77,6 +77,18 @@ std::string VmExecutor::AsOperandSpellingOf(int32_t heapIdx) {
             static_cast<uint8_t>(m_structHeap[slot][0]);
         if (tag == RTK_String)
             return "string";
+        //0.13.15 (Task 12): a boxed struct spells its payload type's
+        //leaf name — the structIdx rides cell 1 (AllocBoxedStruct's
+        //layout; the box's own slotStructIdx stamp stays 0), and the
+        //scalar registry has no struct row to fall through to.
+        if (tag == RTK_Struct) {
+            const uint16_t row =
+                static_cast<uint16_t>(m_structHeap[slot][1]);
+            return row < m_currModule->structs.size()
+                ? LeafNameOfKey(
+                    m_currModule->structs[static_cast<size_t>(row)].name)
+                : "?";
+        }
         const int pi = ScalarPrimIndexOfRtk(tag);
         return pi >= 0 ? kScalarPrims[pi].name : "?";
     }

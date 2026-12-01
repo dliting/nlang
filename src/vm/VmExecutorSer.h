@@ -227,7 +227,7 @@ void VmExecutor::SerializeClassFields(int32_t heapIdx,
         return;
     }
     if (runtimeKind == RTK_Boxed) {
-        WriteBoxedRecord(heapIdx, std::forward<Writer>(write));
+        WriteBoxedRecord(heapIdx, std::forward<Writer>(write), st, depth);
         return;
     }
     if (runtimeKind == RTK_Func)
@@ -375,7 +375,7 @@ void VmExecutor::DeserializeClassFields(uint16_t declaredClassIdx,
         if (!objTypedField)
             throw std::runtime_error(
                 "NLang VM: ReadObject boxed value under a class-typed field");
-        outHeapIdx = ReadBoxedRecord(std::forward<Reader>(read));
+        outHeapIdx = ReadBoxedRecord(std::forward<Reader>(read), st, depth);
         return;
     }
     if (tag == 2) {

@@ -350,6 +350,14 @@ bool VmExecutor::HostBoxedRead(int32_t boxHeapIdx, uint8_t& tagOut,
     if (slot.size() < 3)
         return false;
     tagOut = static_cast<uint8_t>(slot[0]);
+    //0.13.15 (Task 12): a boxed struct's cells are {tag, structIdx,
+    //payload handle} — the single meaningful payload for the host is
+    //the record handle (cell 2); the lo|hi fold below belongs to the
+    //scalar/string layout only.
+    if (tagOut == RTK_Struct) {
+        bitsOut = slot[kBoxedValueSlot + 1];
+        return true;
+    }
     const int64_t lo = static_cast<int64_t>(
         static_cast<uint32_t>(slot[kBoxedValueSlot]));
     const int64_t hi = static_cast<int64_t>(

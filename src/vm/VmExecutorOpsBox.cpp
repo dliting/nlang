@@ -176,4 +176,61 @@ void VmExecutor::UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult) {
     }
 }
 
+//v0.13.15 (Task 12): the box family's own render, called from
+//FormatHeapValue's RTK_Boxed arm. Boxed records are {tag, lo, hi} —
+//strings keep the quoting arm, scalars go through the canonical
+//registry renderer, struct payloads render as Name{field=value, ...}.
+std::string VmExecutor::FormatBoxedRecord(int32_t heapIdx, int depth) {
+    const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
+    if (slot[0] == RTK_String)
+        return QuoteString(StrVal(slot[1]));
+    if (slot[0] == RTK_Struct)
+        return RenderStructValue(slot[2], depth + 1);
+    return FormatScalarValue(static_cast<uint8_t>(slot[0]),
+        slot[1], slot[2]);
+}
+
+//v0.13.15 (Task 12): one struct record as its user-facing value —
+//LeafName{field=value, ...}. Field rendering mirrors the collection
+//element convention: scalars through the canonical registry renderer,
+//strings quoted (QuoteString, the list/dict element arm), nested struct
+//fields recursing under the same depth cap, reference-shaped fields
+//through FormatHeapValue — a class field's user toString override runs,
+//exactly like a list element's would.
+std::string VmExecutor::RenderStructValue(int32_t structHeapIdx,
+                                          int depth) {
+    if (depth > static_cast<int>(TOSTRING_DEPTH_LIMIT))
+        throw std::runtime_error(
+            "NLang VM: toString depth limit exceeded");
+    if (structHeapIdx <= 0
+        || static_cast<size_t>(structHeapIdx) >= m_structHeap.size())
+        return "<null>";
+    if (m_slotKinds[static_cast<size_t>(structHeapIdx)] != RTK_Struct)
+        return "<unknown>";
+    const uint16_t typeIdx =
+        m_slotStructIdx[static_cast<size_t>(structHeapIdx)];
+    if (!m_currModule || typeIdx >= m_currModule->structs.size())
+        return "<unknown>";
+    const CompiledStruct& cs = m_currModule->structs[typeIdx];
+    const auto& rec = m_structHeap[static_cast<size_t>(structHeapIdx)];
+    std::string result = LeafNameOfKey(cs.name) + "{";
+    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        if (i > 0) result += ", ";
+        result += cs.fieldNames[i] + "=";
+        const uint8_t kind =
+            static_cast<uint8_t>(cs.fieldTypeKinds[i]);
+        const int32_t cell = static_cast<int32_t>(i) * 2;
+        if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF)
+            result += RenderStructValue(rec[cell], depth + 1);
+        else if (kind == RTK_String)
+            result += QuoteString(StrValCopy(rec[cell]));
+        else if (ScalarPrimIndexOfRtk(kind) >= 0)
+            result += FormatScalarValue(kind, rec[cell], rec[cell + 1]);
+        else
+            result += FormatHeapValue(rec[cell], depth + 1);
+    }
+    result += "}";
+    return result;
+}
+
 } // namespace nlang
