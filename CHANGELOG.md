@@ -49,6 +49,15 @@
   shared gather routine before that routine was installed,
   leaving them unbound. The routine itself is kind-generic, so
   the 4-byte kinds and the cpu and mirror backends never were.
+- **The CUDA plugin builds in every configuration** — the plugin
+  always links the CUDA static runtime, which ships built against
+  the Release C runtime, yet a Debug configuration also asked its
+  own sources for the debug C runtime, and the two refuse to
+  share one DLL (LNK2038). The plugin now pins the Release C
+  runtime in every configuration; Debug builds keep full debug
+  info for their own code. Windows was the affected platform,
+  and only when the plugin was configured — no Debug tree had
+  ever built it, so the clash surfaced just now.
 
 ## [0.14.20] - 2026-12-01
 

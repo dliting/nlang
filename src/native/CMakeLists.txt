@@ -260,6 +260,22 @@ if(NLANG_CUDA_ROOT)
             LINK_FLAGS "${NLANG_CUDA_LINK_FLAGS}")
         target_link_libraries(nlang_tensor_cuda PRIVATE
             ${NLANG_CUDA_LINK_LIBS})
+        if(WIN32)
+            #cudart_static.lib ships built against the Release CRT, and one
+            #image can only carry one CRT: pin the plugin to the Release CRT
+            #(/MD) in every configuration, matching the nvcc host flags.
+            #A Debug configuration keeps full debug info for the sources —
+            #only the debug CRT and its iterator-debug mode (selected by
+            #_DEBUG) are excluded, because they clash with the CUDA static
+            #runtime objects (LNK2038). Nothing crosses the plugin boundary
+            #through the CRT: the interface is plain-old-data views plus C
+            #ABI host callbacks, so a Debug tool loading this DLL stays
+            #consistent.
+            set_property(TARGET nlang_tensor_cuda PROPERTY
+                MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+            target_compile_options(nlang_tensor_cuda PRIVATE
+                $<$<CONFIG:Debug>:/U_DEBUG>)
+        endif()
         set_target_properties(nlang_tensor_cuda PROPERTIES
             LIBRARY_OUTPUT_DIRECTORY "${NLANG_NATIVE_OUTPUT_DIR}"
             RUNTIME_OUTPUT_DIRECTORY "${NLANG_NATIVE_OUTPUT_DIR}")
