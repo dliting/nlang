@@ -160,10 +160,10 @@ int main() {
 
 *Informative:* the runtime representation is a tagged boxed slot
 (first slot the type tag, the remaining slots the payload). A
-scalar boxed slot holds no references; the record fields of a
-boxed struct — nested struct indices and string handles — and the
-payload of a boxed `string` are traced by the garbage collector
-as usual.
+scalar boxed slot holds no references; every reference field of a
+boxed struct's record — nested struct indices, string, class,
+array and function handles — and the payload of a boxed `string`
+are traced by the garbage collector as usual.
 
 ## 4.11.4 Unboxing and downcasting
 
