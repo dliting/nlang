@@ -19,12 +19,28 @@ reach through #include lines -- folding the full sweep, or even every
 public header, onto them reddens every tree after an edit to a header
 no unit includes, and no build refreshes a DLL for a file it does not
 depend on (2026-11-24: one compiler header staled seven DLLs in every
-tree). Two limits of that rule remain, both older than it: the bound is
-one for the whole class although the build relinks per module, so an
-edit to one module's own file stales its siblings; and the two inputs
-src/native/CMakeLists.txt lists from outside that directory
-(StackDump.cpp for nlang_net, the vendored zlib for nlang_gzip) are
-judged by no rule. Test executables are presence-only: their
+tree). The bound is per module: a DLL nlang_<module>.dll ages against
+the sources its own module compiles, because that is exactly what the
+build relinks. One bound shared for the whole class demanded rebuilds
+no dependency graph performs (2026-12-01, first shape: after the
+third dual-line merge, one tensor_cuda header restamped by the
+checkout reddened six DLLs in every tree, and the CUDA plugin is no
+artifact of a Windows Debug tree at all). The module's generated
+MSBuild project decides which sources those are: its ClCompile items
+across the ProjectReference closure are the build system's own
+statement of what this configuration compiles, so a sibling
+platform's units stay out (2026-12-01, second shape: net's
+*_posix.cpp, restamped by the same merge, reddened Windows trees that
+never build them) and the project's inputs from outside src/native
+(StackDump.cpp for nlang_net, the vendored zlib for nlang_gzip) ride
+in. With no readable project the module directory's sources judge
+instead -- a fallback that misses those external inputs and lets the
+non-compiled platform siblings back in. A DLL whose module yields no
+sources at all (an orphan artifact) keeps the class bound: its input
+graph is unknown and must not be guessed narrower. Sources directly
+under src/native and DLLs whose name does not spell a module keep
+the same conservative bound. Test executables are presence-only:
+their
 per-target input graph is the build system's, which no mtime sweep
 replicates, and an over-approximation there is unactionable -- the
 rebuild the finding demands is the one the build system just judged
@@ -49,6 +65,7 @@ import glob
 import os
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
@@ -119,10 +136,13 @@ def repo_inputs(repo):
             for path in glob.glob(str(repo / pattern), recursive=True)]
 
 
-#The units the native DLLs compile. Two inputs src/native/CMakeLists.txt
-#lists from outside that directory are not among them and are judged by
-#no rule: StackDump.cpp in nlang_net's target_sources and the vendored
-#zlib in nlang_gzip's.
+#The glob form of the native units: it backs the conservative class
+#bound (DLLs no module owns, sources directly under src/native) and
+#the usage-error check for a repo without native units. Where a
+#module's generated project is readable, project_compiled_sources
+#judges that DLL instead -- the project also names the inputs outside
+#src/native (StackDump.cpp in nlang_net's sources, the vendored zlib
+#in nlang_gzip's) that this glob misses.
 NATIVE_SOURCE_PATTERNS = ("src/native/**/*.cpp", "src/native/**/*.h",
                           "src/native/**/*.hpp")
 INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
@@ -169,6 +189,94 @@ def include_closure(repo, roots):
 def native_inputs(repo):
     """The native DLLs' own units plus the headers those units reach."""
     return include_closure(repo, native_sources(repo))[0]
+
+
+NATIVE_MODULE_SOURCE_PATTERNS = ("**/*.cpp", "**/*.h", "**/*.hpp")
+
+
+def module_of_native_dll(dll):
+    """The module named by an nlang_<module>.dll artifact name, or None
+    when the name does not spell a module (the class bound then judges
+    it, so an unknown artifact is never left unjudged)."""
+    stem = Path(dll).stem
+    return stem[len("nlang_"):] if stem.startswith("nlang_") else None
+
+
+def native_module_inputs(repo, module):
+    """The staleness bound of nlang_<module>.dll: the sources under
+    src/native/<module> and every header they reach through #include
+    lines -- exactly the input graph the build relinks that DLL for."""
+    roots = [path
+             for pattern in NATIVE_MODULE_SOURCE_PATTERNS
+             for path in glob.glob(
+                 str(Path(repo) / "src" / "native" / module / pattern),
+                 recursive=True)]
+    return include_closure(repo, roots)[0] if roots else []
+
+
+def native_shared_inputs(repo):
+    """Sources directly under src/native: no module directory owns
+    them, so they keep the conservative bound over every DLL."""
+    native_dir = Path(repo) / "src" / "native"
+    return [path
+            for pattern in ("*.cpp", "*.h", "*.hpp")
+            for path in glob.glob(str(native_dir / pattern))]
+
+
+#The source extensions generated MSBuild projects compile into a target
+#(.def files ride ClCompile too but are not compiled -- filtered by name).
+MSBUILD_COMPILED_SUFFIXES = (".cpp", ".cc", ".c")
+
+
+def _msbuild_items(project, tag):
+    """Include attributes of the <tag> items in a generated project,
+    namespace-blind; None when the project cannot be read at all."""
+    try:
+        root = ET.parse(str(project)).getroot()
+    except (OSError, ValueError, ET.ParseError):
+        return None
+    return [element.get("Include") for element in root.iter()
+            if element.tag.rpartition("}")[2] == tag
+            and element.get("Include")]
+
+
+def project_compiled_sources(tree, module):
+    """The sources the generated project of nlang_<module> compiles into
+    the DLL: the target's own ClCompile items, walked across its
+    ProjectReference closure (object libraries such as
+    nlang_tensor_kernels ride into the link). The project is the build
+    system's own statement of what this configuration compiles, so the
+    sibling platform's units -- net's *_posix.cpp, restamped by a merge
+    checkout but never compiled by a Windows build -- stay out of the
+    bound. Returns [] when the tree carries no readable project for the
+    module (a stub test, a foreign generator, a module this configuration
+    does not build, or a transitively referenced project that cannot
+    be read); the caller then falls back to the module glob."""
+    project = Path(tree) / "src" / "native" / ("nlang_%s.vcxproj" % module)
+    if not project.is_file():
+        return []
+    pending, seen, sources = [project], set(), []
+    while pending:
+        path = pending.pop()
+        if str(path).lower() in seen:
+            continue
+        seen.add(str(path).lower())
+        compiled = _msbuild_items(path, "ClCompile")
+        if compiled is None:
+            return []
+        #Include values are resolved against the project's own
+        #directory exactly as ProjectReference paths are: CMake emits
+        #absolute values, and a relative one from any other generator
+        #still names the right file.
+        sources.extend(str(Path(path.parent, item))
+                       for item in compiled
+                       if os.path.splitext(item)[1]
+                       in MSBUILD_COMPILED_SUFFIXES)
+        for ref in _msbuild_items(path, "ProjectReference") or []:
+            target = Path(path.parent, ref.replace("\\", os.sep))
+            if target.is_file():
+                pending.append(target)
+    return [item for item in sources if os.path.isfile(item)]
 
 
 #The sources the stdlib packages compile: the packing target's own globs
@@ -257,6 +365,14 @@ def check(repo, specs):
     version_paths = [version_file] if version_file.is_file() else []
     tool_newest = _newest(input_files + version_paths)
     native_newest = _newest(native_files)
+    #Per-module staleness bounds for the DLL sweep (see the module
+    #docstring): each DLL ages against the sources its generated
+    #project compiles, or the module directory's glob when the tree
+    #carries no readable project, with the shared under-src/native
+    #sources added; unknown owners keep the class bound. Cached per
+    #tree and module: the bounds do not depend on the individual DLL.
+    shared_native = native_shared_inputs(repo)
+    module_bounds = {}
     stdlib_newest = _newest(stdlib_modules)
     findings = []
     for spec in specs:
@@ -275,7 +391,24 @@ def check(repo, specs):
                     % (required, spec.path / "src" / "tools" / "*"
                        / spec.config,
                        "build the tree before gating"))
-        _stale(findings, native_newest, dlls)
+        for dll in dlls:
+            module = module_of_native_dll(dll)
+            key = (str(spec.path).lower(), module)
+            if key not in module_bounds:
+                bound = native_newest
+                if module:
+                    compiled = project_compiled_sources(spec.path, module)
+                    files = (include_closure(repo, compiled)[0]
+                             if compiled
+                             else native_module_inputs(repo, module))
+                    #A module whose own graph is unknown (no project,
+                    #no sources: an orphan artifact) keeps the class
+                    #bound; the shared sources alone must not guess it
+                    #narrower.
+                    if files:
+                        bound = _newest(files + shared_native)
+                module_bounds[key] = bound
+            _stale(findings, module_bounds[key], [dll])
         #The package rule: each repo stdlib module must exist as a
         #same-or-newer copy in the tree (data, not compiled input).
         for module in stdlib_modules:
