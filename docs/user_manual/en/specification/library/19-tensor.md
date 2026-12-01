@@ -333,6 +333,19 @@ match the truth.
   `gather(v, 0, indices)` returns `v[indices[i]]` with the
   length of `indices`. Views are ordinary operands —
   addressing rides the recorded strides.
+- `gather1d(a, indices)` is that rank-1 selection as a primitive
+  of its own: `indices` is an `int` array, one output element per
+  index, and the result is a fresh contiguous array (a copy, not
+  a view) with the length of `indices`. The language's subscript
+  read `a[indices]` resolves to exactly this call (§4.10.5).
+  Out-of-range indices raise `IndexOutOfBoundsException` naming
+  the index and the range (indices do not wrap), and empty
+  indices over a non-empty source yield the empty result — the
+  `gather` family's contracts unchanged. A strided view base is
+  addressed through its recorded strides while the minted result
+  stays contiguous. A source of rank different from 1 raises the
+  catchable base `Exception`, naming `gather1d` and pointing back
+  at `gather`.
 - `argmax(a, axis)` and `argmin(a, axis)` return the int
   index array of the axis winners over the remaining dims,
   one index per non-axis position; ties keep the first along
@@ -430,17 +443,28 @@ int main() {
 The language's fancy-index assignment lowers onto the same
 write path in place: on a rank-1 numeric array,
 `a[indices] = values` (values an array or a scalar) mutates
-`a`'s own cells, so the mask idiom `a[a > 0] = 0` zeroes the
-selected cells. The assignment raises the same
-`IndexOutOfBoundsException` for an out-of-range index.
+`a`'s own cells — `indices` is a position list: every index
+cell names one position to write. The assignment raises the same
+`IndexOutOfBoundsException` for an out-of-range index, and a base of
+rank different from 1 raises the catchable base `Exception`, pointing
+back at `tensor.scatter`. Its
+read twin is the subscript read `a[indices]`, which resolves
+to `gather1d` (§4.10.5, §19.5.2). The comparison operators'
+0/1 output is itself a position list under both forms:
+`a[a > 0]` reads the cells at positions 0 and 1 (each of them as
+many times as it occurs among the index cells), not the nonzero
+cells — predicate
+selection spells through `where` (read) or the scatter family
+(write), and a permutation like `argsort` is the position list
+the subscript forms want.
 
 The slice l-value forms write through views with
 `tensor.assignInto` (the slice-assign statement, and the compound
 `m[sel] += v` family: read view, elementwise op, write the view
 back — base and items evaluated once, a broadcast-compatible
 value rides the op's shape rule). See the array chapter's slice
-section for the mixed slice+integer items and the fancy-item
-rejection.
+section for the mixed slice+integer items and the array-valued
+item's place outside the view family.
 
 ```nlang
 import tensor;

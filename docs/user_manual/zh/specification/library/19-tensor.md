@@ -148,11 +148,11 @@ int main() {
 下标表面把训练与评估代码里最后的逐元素循环去掉——收集每一行的标签logit、找出一行的胜者、统计预测命中真值的行数。
 
 - `gather(a, axis, indices)`对每个非轴位置取一个元素：`indices`为每个输出元素持有一个条目（其长度等于`axis`以外各维之积），`indices[i]`按行主序命名第i个非轴位置的轴下标，结果去掉轴维。对秩2的logit批次，`gather(logits, 1, labels)`逐行读出`logits[i, labels[i]]`——损失项的标签收集拼写。秩1源退化为普通花式索引：去掉唯一的轴后没有可走的位置，`gather(v, 0, indices)`返回`v[indices[i]]`，长度与`indices`一致。视图是普通操作数——寻址沿记录的步长进行。
+- `gather1d(a, indices)`把那个秩1选择做成独立的原语：`indices`是`int`数组，每个下标一个输出元素，结果是长度与`indices`一致的新连续数组（拷贝而非视图）。语言的下标读取`a[indices]`正是解析为这个调用（§4.10.5）。越界下标抛出`IndexOutOfBoundsException`，消息点名下标与范围（下标不回绕），非空源配空`indices`得到空结果——`gather`家族的契约原样保留。带步长的视图按记录的步长寻址，产出结果始终连续。秩不是1的源抛出可捕获的基类`Exception`，消息点名`gather1d`、指回`gather`。
 - `argmax(a, axis)`与`argmin(a, axis)`返回轴上胜者的int下标数组，覆盖其余各维——每个非轴位置一个下标；并列时保留扫描顺序的第一个。
 - `sort(a, axis)`与`argsort(a, axis)`把每条轴线独立按升序整理，返回同形状的新数组（`sort`）或将它排好序的int32排列（`argsort`）。排序是稳定的——相等元素保持原有相对顺序；浮点遵循numpy的NaN规则：NaN单元排到线尾。秩1拼写经`gather`可往返：`gather(a, 0, argsort(a, 0))`即排好序的数组；更高秩的排列逐线以元素索引读出。
 - `takeAlongAxis(a, axis, indices)`按配对的轴线读出：`out[line, k] = a[line, indices[line, k]]`。indices与源同形状（`argsort`的输出直接可用——`takeAlongAxis(a, axis, argsort(a, axis))`在任何秩都即排好序的数组），每个下标都做界检：越界抛出`IndexOutOfBoundsException`，消息点名下标与范围（下标不回绕）。
 - `unique(a)`按行主序展平（任意秩）并返回排序后的去重值为秩1数组；`uniqueCounts(a)`返回对齐的计数——两者逐格一致，且`sum(uniqueCounts(a)) == a.length()`。一段NaN去重为线尾的单个NaN；空数组产出空结果。
-- `eq(a, b)`对同元素种类的两个数组逐元素比较（适用§19.3.1的广播规则），返回int的0/1数组；浮点遵循IEEE的`==`——NaN与任何值都不相等。
 - `eq(a, b)`对同元素种类的两个数组逐元素比较（适用§19.3.1的广播规则），返回int的0/1数组；浮点遵循IEEE的`==`——NaN与任何值都不相等。
 - `oneHot(labels, n)`把秩1的int标签数组映射为float的`[len, n]`数组，每行的标签处置1——分类器训练步的目标拼写。
 
@@ -179,12 +179,12 @@ int main() {
 - `scatterAdd(a, axis, indices, values)`是累加孪生：逐位置加上`out[position][indices[i]] += values[i]`，重复下标累加——每次贡献都落账，反向传播的拼写正需要它（embedding的backward对每个token出现加一次，绝非last-write）。值语义与`scatter`一致；越界抛出同一个异常。
 - `scatterAddInto(a, indices, values)`是秩1数组的原地累加——梯度缓冲的拼写；加法落在`a`自身的格上，其余与`scatterAdd`一致。设备后端下标相撞时，浮点累加顺序在ULP级不确定（atomic的契约；PyTorch记载同样行为）——小整数的和保持精确。
 
-语言的花式索引赋值降低到同一条写路径的原地形态：在秩1数值数组上，`a[indices] = values`（values为数组或标量）原地变异`a`自身的格，所以掩码习语`a[a > 0] = 0`把选中的格清零。赋值对越界下标抛出同一个`IndexOutOfBoundsException`。
+语言的花式索引赋值降低到同一条写路径的原地形态：在秩1数值数组上，`a[indices] = values`（values为数组或标量）原地变异`a`自身的格——`indices`是位置清单：每个下标格命名一个被写的位。赋值对越界下标抛出同一个`IndexOutOfBoundsException`；基座不是秩1时抛出可捕获的基类`Exception`，指回`tensor.scatter`。它的读取孪生是下标读取`a[indices]`，解析为`gather1d`（§4.10.5、§19.5.2）。比较算符的0/1输出在这两种形态下本身就是位置清单：`a[a > 0]`读出的是位0和位1的元素（每个位按其在下标格中出现的次数读取），不是非零位的元素——按谓词选择要用`where`（读）或scatter家族（写）拼写，而`argsort`这类排列才是下标形态想要的位置清单。
 
 切片左值形态经`tensor.assignInto`写穿视图（切片赋值语句，以及复合
 `m[sel] += v`族：读取视图、逐格算术、经同一视图写回——base与下标
 只求值一次，广播兼容的value由算符形状规则承载）。混合slice+整型
-下标与数组值下标项的拒绝见数组章节的切片一节。
+下标，以及数组值下标项在视图家族之外的定位，见数组章节的切片一节。
 
 ```nlang
 import tensor;

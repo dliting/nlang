@@ -1,3 +1,45 @@
+## [0.14.21] - 2026-12-01
+
+### Added
+
+- **Positional selection in the subscript read** — with the
+  tensor package imported, a single `int[]` item over a numeric
+  array selects positions: `a[indices]` yields a fresh contiguous
+  array with `out[i] = a[indices[i]]`, the read twin of the
+  `a[indices] = values` write sugar. The selection resolves as
+  the new `tensor.gather1d(a, indices)` primitive. Both forms
+  read the index array as a position list — the comparison
+  operators' 0/1 output included (`a[a > 0]` reads the cells at
+  positions 0 and 1), so predicate selection keeps spelling
+  through `where` or the scatter family, and an `argsort`
+  permutation is the position list they want. Its result is
+  a copy, so stores through it — chained (`a[indices][0] = v`)
+  or through a reference bound to it — do not reach the base;
+  out-of-range indices raise the gather family's
+  `IndexOutOfBoundsException`; and the compound form
+  (`a[indices] += v`) stays a compile error naming the expanded
+  form. A non-int32 index-cell array and a non-numeric base are
+  named rejections, and without the import the rejection names the
+  missing `import tensor;` — the lowered surface's real requirement.
+
+### Fixed
+
+- **Fancy stores that miss the tensor write path now answer** —
+  a store whose subscript carries an array-valued item, in a
+  shape the lowering cannot serve (no `import tensor`, a
+  non-numeric base, non-int32 index cells, or a multi-item mix),
+  compiled to a write at the index array's handle value: a
+  silent mis-store. The store side now keeps the read side's
+  named rejections on the same ladder.
+- **Lambdas over lowered tensor sugar capture correctly** — the
+  lowered nodes (array operators, fancy subscript reads and
+  stores, slice stores and tensor compound assignments) are
+  childless by design, and the capture analysis
+  followed only children: an identifier adopted into a call
+  plan was never classified, and the lambda died with the
+  compiler's "identifier has no codegen binding" internal
+  error.
+
 ## [0.14.20] - 2026-12-01
 
 ### Fixed

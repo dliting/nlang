@@ -138,6 +138,29 @@ a[1] = a[0] + 1;
 int x = a[a.length() - 1];
 ```
 
+A numeric array's subscript can also carry an *array-valued item*:
+with the tensor package imported (§19), a single `int[]` item
+selects positions — `a[indices]` yields a fresh contiguous array
+with `out[i] = a[indices[i]]`, the exact result of
+`tensor.gather1d(a, indices)` (§19.5.2). The result is a copy, not
+a view: stores through it — chained (`a[indices][0] = v`) or
+through a reference bound to it — never reach `a`. The write-side
+twin is the fancy-index assignment `a[indices] = values`
+(§4.10.9, §19.5.4); the compound form `a[indices] += v` stays a
+compile error. An index outside the base raises the catchable
+`IndexOutOfBoundsException` of §4.10.6, naming the index and the
+range. Without the tensor import the subscript is a compile-time
+error that names the missing import.
+
+```nlang
+import tensor;
+int[] a = tensor.arange(0, 6, 1);
+int[] idx = int[2];
+idx[0] = 4; idx[1] = 0;
+int[] picked = a[idx];   // the same result as tensor.gather1d(a, idx)
+int[] top = a[tensor.argsort(a, 0)];  // the sorted-order spelling
+```
+
 A subscript left-value takes compound assignment (`a[i] += 1`)
 under the same rules as any other left-value (chapter 5); for
 struct elements the write goes to the array's own element
@@ -352,10 +375,13 @@ scalar or an array of the same element kind. An integer scalar
 item mixes freely with slice items in the subscript (`m[:, 1] = v`
 replaces one column, `m[1, :] += v` updates one row): the item
 selects that axis the way a read does, and the view keeps the
-remaining axes. An array-valued subscript item is rejected by
-name — on reads and writes alike — because it would silently fold
-the array handle into a scalar offset; `tensor.gather` is the
-explicit fancy-selection surface.
+remaining axes. An array-valued subscript item stays outside this
+view family: the fancy selection is never a view — its read form
+`a[indices]` yields a fresh array (§4.10.5) and its plain-store
+form `a[indices] = values` goes through the tensor write path
+(§19.5.4) — and the compound form `a[indices] += v` is rejected by
+name, pointing at the expanded form, rather than silently
+read-modifying a selection that is discarded right after.
 
 An axis can map several view positions onto one source position —
 through a broadcast view (`broadcastTo`, §19.2) or by slicing an
