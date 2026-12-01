@@ -30,7 +30,7 @@ static int g_failures = 0;
 //Pin for the stdlib free-function surface (per-package breakdown in
 //TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 511;
+constexpr std::size_t kStdlibSymbolPin = 515;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -57,8 +57,8 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 511 free functions across 13 packages: fs 12, gzip 4, http 6, io 22,
-    // json 1, math 26, net 56, regex 1, system 2, tensor 369, thread 7,
+    // 515 free functions across 13 packages: fs 12, gzip 4, http 6, io 22,
+    // json 1, math 26, net 56, regex 1, system 2, tensor 373, thread 7,
     // url 4, web 1. The index counts declaration lines; each symbol's
     // package comes from the file's path (the stem), not from any
     // in-file head. Per-package free-function surface (class methods
@@ -73,10 +73,11 @@ static void TestLoadsStdLib()
     //   net 56: the script ping, the internal natives and the _tcp*/_udp*/
     //     _icmp* native families.
     //   system 2: the wall and monotonic clocks.
-    //   tensor 369: the branch's full tensor surface (broadcasting
+    //   tensor 373: the branch's full tensor surface (broadcasting
     //     elementwise, the view family, axis reductions, generic reshape,
-    //     elementwise exp/log/clamp, concat, matmul, the plain-NLang layer,
-    //     the vector-ops layer, and the device line toDevice/toHost/
+    //     elementwise exp/log/clamp, concat, matmul, the fancy-selection
+    //     line gather/gather1d/scatter, the plain-NLang layer, the
+    //     vector-ops layer, and the device line toDevice/toHost/
     //     backend()/deviceCount/streamCreate with device-spelled transfer).
     //   thread 7: the K3 materialized package plus the failure probes.
     //   url 4: the percent and form codecs.
