@@ -13,6 +13,7 @@
 # Usage: e2e_registration_check.py [--selftest]
 
 import os
+import re
 import sys
 
 # Corpora scheduled outside tests/e2e/manifest.txt. The regex redos
@@ -22,6 +23,18 @@ ALLOWED_UNREGISTERED = (
     "stdlib_regex_redos",
     "stdlib_regex_redos_perf",
 )
+
+# Transient corpora the timing-gate test plants in tests/e2e for the
+# span of one run (the runner's manifest override resolves entries
+# against that directory, so they cannot live in a scratch dir). Under
+# a parallel ctest -- or across two build trees' ctest invocations --
+# they are simply alive while this guard scans, and no RESOURCE_LOCK
+# spans separate invocations. Their random hex suffix is the contract
+# that marks them transient (see the prefixes in
+# tests/e2e/test_runner_timing_gate.py); a real corpus never carries
+# one. A straggler left by a killed run is reclaimed by that test's
+# own pre-clean, so exempting the pattern loses nothing.
+TRANSIENT = re.compile(r"^timing_gate_(?:pass|fail|budget)_probe_[0-9a-f]{8}$")
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 E2E_DIR = os.path.join(os.path.dirname(TOOLS_DIR), "tests", "e2e")
@@ -72,6 +85,16 @@ def RunSelftest():
     rows2 = rows | {"norow"}
     assert sorted(got2 - rows2 - set(ALLOWED_UNREGISTERED)) == ["unrowed"]
     assert sorted(rows2 - got2) == ["norow"]
+    # A transient timing-gate probe (file- or directory-form) is exempt
+    # in the orphan direction; a real corpus with a near-miss name is not.
+    transient = {
+        "timing_gate_pass_probe_deadbeef",
+        "timing_gate_fail_probe_deadbeef",
+        "timing_gate_budget_probe_deadbeef",
+    }
+    real = {"timing_gate_pass_probe_deadbeefg", "timing_gate_x_probe_deadbeef"}
+    flagged = [n for n in sorted(transient | real) if not TRANSIENT.match(n)]
+    assert flagged == sorted(real), flagged
     print("selftest ok")
     return 0
 
@@ -82,7 +105,8 @@ def main():
     with open(os.path.join(E2E_DIR, "manifest.txt"), encoding="utf-8") as f:
         names = ManifestNames(f.read())
     corpora = Corpora(E2E_DIR)
-    missing = sorted(corpora - names - set(ALLOWED_UNREGISTERED))
+    missing = sorted(n for n in corpora - names - set(ALLOWED_UNREGISTERED)
+                     if not TRANSIENT.match(n))
     stale = sorted(names - corpora)
     for name in missing:
         print("unregistered corpus: %s (add a manifest.txt row)" % name)

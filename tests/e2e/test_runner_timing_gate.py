@@ -107,6 +107,10 @@ else:
 #would collide there (FileExistsError on the corpus, clobbered .ncu
 #artifacts, one run's teardown_scratch wiping the other's imports
 #dir). The prefixes keep the entries' name shape untouched.
+#The transient corpora (pass/fail/budget prefixes + hex suffix) live in
+#the source tree for the span of one run, so tools/e2e_registration_check
+#.py exempts exactly this name shape (its TRANSIENT regex) while the
+#e2e legs run in parallel; renaming a prefix here must rename it there.
 _PASS_PREFIX = 'timing_gate_pass_probe'
 _FAIL_PREFIX = 'timing_gate_fail_probe'
 _TAG_PREFIX = 'runner_timing_gate'
