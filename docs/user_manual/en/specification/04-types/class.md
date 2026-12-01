@@ -143,8 +143,24 @@ comma-separated list; the declarator shapes are §3.8.
 The base of a class is given by `: Base`, and inheritance is
 single: one base class, no multiple class inheritance. A class may
 implement any number of interfaces, `implements I1, I2` (§4.9.1).
-A class without an explicit base implicitly extends `Object`
-(§4.11).
+A class without an explicit base implicitly extends `Object`;
+spelling `Object` as the base explicitly is equivalent to the
+implicit derivation (§4.11).
+
+The base can be a generic instantiation, in two forms: *closed* —
+`class Sub : Box<int>`, the type arguments pinned at the
+declaration; *open* — `class Wrap<T> : Box<T>`, the base
+instantiated from the class's own type parameters, so the base of
+`Wrap<Dog>` is `Box<Dog>`. Inherited members appear under the
+substituted arguments: the `value` field `Wrap<Dog>` inherits from
+`Box<Dog>` has type `Dog`; `super(...)` calls the substituted
+base's constructor (§4.8.6), and the upcast `w as Box<Dog>`
+resolves against the substituted base (§4.5). The derivation
+survives across modules (§4.8.11). The base position takes no bare
+template name — `class Sub : Box` is rejected by the general
+generic-use rule (§4.12) — and a base argument that refers back to
+the owning template — `class Wrap<T> : Box<Wrap<T>>` — forms an
+instantiation cycle, rejected at compile time too.
 
 *Informative:* the object's memory layout is `[typeId,
 ancestor_fields..., parent_fields..., own_fields...]`. The type ID

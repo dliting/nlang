@@ -4,8 +4,9 @@ The normative rules for cast expressions are §5.5; the implicit
 conversion rules are §4.4.
 
 There are two ways to convert a value between types: the explicit `as`
-operator (scalar widening and narrowing, numeric↔char, unboxing, class
-downcast, array target), and implicit coercion to `string`. Which
+operator (scalar widening and narrowing, numeric↔char, unboxing, struct
+unboxing, class downcast, interface target, function target, array
+target), and implicit coercion to `string`. Which
 conversions between scalar-family members are implicitly legal
 (widening, range containment, integer→float) is decided by the
 conversion matrix — see §4.4.
@@ -20,7 +21,7 @@ expr as TypeName
 `(T)expr` prefix cast). *Informative:* a prefix form cannot be told
 apart from a parenthesized expression reliably — the parser cannot
 distinguish `(foo) + bar` from `(foo + bar)`; the keyword operator has
-no such ambiguity, matching C#, TypeScript, and Kotlin. Five classes of
+no such ambiguity, matching C#, TypeScript, and Kotlin. Eight classes of
 conversion are supported:
 
 - **Scalar conversions** (a narrowing or cross-sign pair truncates the
@@ -42,13 +43,34 @@ conversion are supported:
   primitive; all 12 scalars can be unboxed. A null receiver or a boxed
   type tag mismatch throws a host-level runtime error — not a catchable
   nlang exception (contrast the class downcast below).
+- **Struct unboxing**: `o as Point` — verify the struct identity of the
+  record inside the box, then copy the record out as a fresh copy
+  (§4.11.3). A mismatched identity or a `null` operand raises a
+  catchable `InvalidCastException` — a struct unbox has no null form;
+  `null` has no struct identity to check.
 - **Class downcast**: `o as SubClass` — verify the runtime class of `o` is
-  `SubClass` or a subclass thereof. A mismatch raises
+  `SubClass` or a subclass thereof; the target can be a generic
+  instantiation, `o as Box<int>` verifying against the instantiated
+  class. A mismatch raises
   `InvalidCastException` — catchable with `catch`, its `message` reading
   `NLang VM: invalid cast - expected X, got Y` (X/Y the target/actual
   class leaf names); uncaught, the process exits with a non-zero code.
   `o as Object` is a
-  no-op (allowed for symmetry).
+  no-op (allowed for symmetry); an upcast can be spelled with `as` too —
+  `w as Box<Dog>` lifts a `Wrap<Dog>` instance explicitly to its
+  substituted base (§4.8.5).
+- **Interface target**: `o as Greeter` — read the interface handle back
+  out of its `Object` slot: the run time walks the operand's class
+  chain — its own implements row and every ancestor's — checking
+  whether it implements the target interface, and raises a catchable
+  `InvalidCastException` otherwise; `null` passes through as `null`
+  (§4.11.4).
+- **Function target**: `o as func<int, int>` — compare the operand's
+  function-record signature against the target position by position:
+  the parameter count, the per-position `&` qualifier, and the leaf
+  spelling of every formal and the return; a mismatch — or an operand
+  that is no function value at all — raises a catchable
+  `InvalidCastException`; `null` passes through as `null` (§4.11.4).
 - **Array target**: `o as int[]` reads an array value back out of an
   `Object` (§4.11), and `a as int[,]` states the rank promise of a
   bracket-free `Array<T>` value explicitly — both run the same

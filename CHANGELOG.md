@@ -1,3 +1,30 @@
+## [0.13.15] - 2026-12-02
+
+Generics completion, part two: generic bases and the full Object
+boxing face. A class can derive from a generic instantiation —
+closed (`class Sub : Box<int>`) or open (`class Wrap<T> : Box<T>`)
+— with inherited members appearing under the substituted
+arguments, across modules. Struct, interface and function values
+now enter `Object` slots: structs box as independent copies,
+interfaces and functions pass through by handle, and `as` reads
+each back — by struct identity, interface membership or function
+signature.
+
+### Added
+
+- **Language: a generic instantiation as a class base.** `class Sub : Box<int>` pins the base at the declaration; `class Wrap<T> : Box<T>` follows the class's own parameters, so `Wrap<Dog>` bases on `Box<Dog>`. Inherited members appear under the substituted arguments, `super(...)` calls the substituted base's constructor, and the upcast `w as Box<Dog>` resolves against the substituted base. A bare template name in the base position stays rejected, and a base argument referring back to the owning template (`class Wrap<T> : Box<Wrap<T>>`) is an instantiation cycle, rejected at compile time.
+- **Wire: the generic-base edge crosses the module boundary.** A class record serializes its base instantiation, so a derivation declared against an imported template (`class D : lib.Box<int>`) rebuilds in the consumer with inherited members, constructors and casts intact.
+- **Language: struct, interface and function values in Object slots.** A struct value entering an `Object` position boxes as an independent copy — the box and the source no longer alias, and nested structs and string fields copy with the record. An interface reference and a function value enter by handle, no copy. `o as Point` checks the record's struct identity and copies the record out; a mismatched identity or a `null` operand raises a catchable `InvalidCastException` — a struct unbox has no null form.
+- **Language: interface and function outbound casts.** `o as Greeter` walks the operand's class chain — its own implements row and every ancestor's — for the target face; `o as func<int, int>` compares the function record's signature against the target: parameter count, per-position `&` qualifiers, leaf spellings of every formal and the return. Both raise the catchable `InvalidCastException` for every wrong operand and let `null` pass.
+- **Language: boxed values carry the Object protocol with value semantics.** `equals` compares the payload — struct boxes field by field, nested structs recursing, strings by content, boxes of different kinds never equal — `getHashCode` hashes the payload so equal boxes hash equal, and `toString` renders the payload: a struct box as `Name{field=value, ...}`, a string box as the content, a boxed scalar by the →string rules. Class, array and function values keep identity semantics.
+
+### Changed
+
+- **Behavior: boxed scalar `equals` compares by value.** Two boxes holding the same scalar compared identity before — two `5`-boxes were `equals` `0`; they compare `1` now, and `getHashCode` hashes the payload so the equals-implies-hash contract holds.
+- **Behavior: a generic body's Object entry boxes struct bindings.** `Object o = tValue;` with `T` bound to a struct passed the record handle through before, so the box aliased the source; it now boxes as an independent copy, matching the scalar-bound entry on the same syntax face.
+- **Wire: NCU format version 2.29.** Three in-version bumps: v2.27 adds the class record's generic-base edge, v2.28 the OP_UnboxStruct / OP_Box_ObjectTypeArg opcodes, v2.29 the OP_CheckCastInterface / OP_CheckCastFunc pair and the TypeDesc constant pool — a u32 row count plus one length-prefixed descriptor per row, written between the template table and the function section, its rows remapped by the linker on merge. Older images are refused with the recompile diagnosis; there is no migration.
+- **Manual: Object, casts, inheritance, generics and the `.ncu` format synced.** The Object chapter (§4.11) gains the boxing and read-back faces and corrects two stale claims — an explicit `Object` base is legal, and array values are assignable to `Object`; the cast list (§4.5) grows struct unboxing, interface and function targets; class inheritance (§4.8.5) and generics (§4.12.1) describe instantiation bases; the format chapter (§28) documents the 2.29 layout, the new pool section and the base-edge row. Both language trees stay in sync.
+
 ## [0.13.14] - 2026-11-30
 
 Generics completion, part one: cross-module type signatures and

@@ -17,6 +17,11 @@ are `Dict<string, int>` and `Dict<string, long>`. Calls are checked
 against the substituted signature: with `nums` declared
 `List<int>`, `nums.add("wrong")` is a compile-time error.
 
+An instantiation can also serve as a base class: `class Sub : Box<int>`
+pins the base to one concrete instantiation, and `class Wrap<T> : Box<T>`
+lets it follow the class's own type parameters — inherited members appear
+under the substituted arguments; the rules are in §4.8.5.
+
 A generic instance is an ordinary class instance: a reference-type
 value, default `null`, assignable to `Object` (§4.8, §4.11).
 
