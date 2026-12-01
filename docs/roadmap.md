@@ -217,18 +217,17 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
 - **v0.14.7：索引与scatter完成面**（已交付，tensor-simd分支）——`takeAlongAxis`（argsort的消费者一等化，任意秩整行排序）、`unique`/`uniqueCounts`、`scatterAdd`/`scatterAddInto`（重复索引累加求和、设备走atomics——梯度拼写）；越界一律具名异常不wrap。
 - **v0.14.8：切片赋值**（已交付，tensor-simd分支）——切片面的写半：`tensor.assignInto`/`assignIntoS`经视图把写入路由到owner记录；`m[0:2, 1:3] = v`降低为切片视图上的`assignInto`，读路径的形状/跨步/可写性为唯一真源；广播轴视图只读、赋值具名拒绝；设备核函数每视图单元一线程、标量支路携参免staging。
 - **v0.14.9：流编排**（已交付，tensor-simd分支）——`tensor.streamCreate`/`streamDestroy`/`streamPush`/`streamPop`/`streamJoin`作用域多流（嵌套如花括号、join序化交接使主流其后看见被join流的全部写入），push域内`uniform`取不相交的全局序列私有窗口、`tensor.seed`令全程序可重放；cpu/mirror后端全no-op保持中立；`examples/mc_streams`四流蒙特卡洛确定性构造；修复逐轴行走地落跨步指针悬垂已释放临时（静默错误类，地落记录禁拷贝升级为编译期拒绝）。
-- **多GPU**：维持硬件触发（本机单GPU不可真跑验收，以多GPU验收机到位为启动条件）；届时residency从布尔→设备索引、per-device上下文/流/池、跨设备传输语义、`tensor.setDevice`。
+- **v0.14.10：Linux移植交付**（已交付）——语言工具链在Linux全量可用（源码构建、打包、按领域拆包消费），验收盒ctest 145/145＋e2e 2220/2220＋cuda 206/206；tag已发布。
+- **v0.14.11–v0.14.13：多GPU表面**（已交付，M-G1..G4）——`tensor.deviceCount()`、`tensor.toDevice(a, device)`（跨设备传输走staging换环）、双卡训练样例`examples/mnist_mlp/mnist_ddp.n`（验收盒双卡0.896）。多GPU自此不再是硬件触发项。
+- **v0.14.14：IDE Linux形态**（已交付）——nide在Linux构建与交付（盒上自编译Qt 5.15.2环境，offscreen单测）。
+- **v0.14.15：web包**（已交付）——web领域包随stdlib拆包族交付。
+- **v0.14.16：验收盒收口**（已交付）——`nlang_core`拆库清偿GNU ld链接义务；设备面修复批（含`tensor.viewSumI`设备驻留段错）；盒上cuda双跑219/0、cpu全量2303过。
+- **v0.14.17：混合切片+整数下标左值**（已交付）——`a[0:2][1]`一类混合形态的读回与写回。
+- **v0.14.18：pinned staging环**（已交付）——跨设备传输中转改为pinned轮环，每次租用零CUDA调用、捕获安全；CUDA Graphs（L2）经两轮对抗审查递延，重启条件三重（真实消费者＋零mint硬规则＋四项协议手术）。
+- **v0.14.19：赋值侧广播**（已交付）——切片赋值value从严格同形放宽为广播兼容（numpy对齐），秩门显式保留；读路径形状/跨步/可写性为唯一真源。
+- **v0.14.20：CUDA插件编译修复**（已交付）——0.14.18重构误切`CopyPeer`签名致插件自0.14.18不可编译（Windows Debug从不链接插件、bench树两代未重建=盲区），验收盒复扫抓住；复扫机制自此带修订合同与构建fail-fast。
+- **验收盒**：2×RTX 4090 Ubuntu验收机（多GPU/长时验证的调度见docs/dev/gate_tiering_design.md的收口层；盒上常驻用户的LLM推理服务，显存重的cuda语料走窗口门复跑）。
 - 编号与ABI说明（三线roadmap合并时补记2026-11-25）：本线早期以工作版本0.14.0编号的张量SIMD批已折叠入主线v0.13.7交付（见进行中v0.13.7条第4项「工作版本0.14.0折叠入本版」），本线条目保留分支自己的0.14.x编号，两线合并收口时按主线版本地板统一重排；本线v0.14.0记的宿主ABI v13与2026-11-23双线合并版取的宿主ABI 13是两线各自独立递增得到的同值，合并时须按合并后真源重排ABI地板（v0.14.4已实际录用的v14随之顺延）。
-
-## 0.14.x：张量/设备后端线（tensor-simd分支，用户裁定2026-11-17按工作量拆分排期）
-
-- **v0.14.0：张量设备后端**（已交付，tensor-simd分支）——可插拔设备后端（ABI v13：newArrayResident/setTensorDeviceHooks，VM永不链接厂商运行时）＋CUDA插件真跑（mnist 0.895）＋驻留模型＋后端选择。手册§18.7。
-- **v0.14.1：设备端异步执行＋差异化同步**（已交付，tensor-simd分支，提交a04a1cca）——不产生cell级异常的launcher异步化（去每op同步，单流stream ordering保证池块复用安全），四个错误能力家族（int二元/int二元标量/gather/oneHot）保留每op自我排空，异常在op当场抛且文案与宿主逐字同；scratch改池化；顺带修复rdiv三处崩溃/假阳性、oneHot设备崩溃、空数组恒等式、符号pin漂移。mnist设备腿10.7s→3.0s（3.6×），宿主腿零回归。手册§18.7"执行模型"。
-- **v0.14.2：索引表面完成**（phase2 backlog核心）——数组有序比较算子（`>`/`>=`/`<`/`<=`/`!=`，同种类数值数组，产出int 0/1掩码，与`eq`同族；现"identity comparison only"具名拒绝解除）＋`tensor.where(mask, x, y)`（掩码非零取x否则y，x/y数组或标量任意侧，广播规则同二元算术；relu等掩码组合的主要消费者）＋`tensor.scatter(a, axis, indices, values)`（gather的写孪生，take-per-position同契）＋花式索引赋值`a[indices] = values`（下标赋值点检出数组索引降低到scatter秩1拼写）。掩码取int 0/1不引入bool数组种类（与eq既有idiom一致，避免双掩码表示；bool数组为远期项）。CPU+设备双腿parity（where/scatter设备核函数随本版落地）。spec见docs/superpowers/specs/2026-11-17-tensor-indexing-surface-design.md（本地）。
-- **v0.14.3：设备路径补齐**——gather设备take-per-position内核落地（dispatcher去staging，现状CUDA gather槽为死代码）；§18.7已知限制按可行性逐项清偿（clamp int族、gather f64/i64、per-axis reduce/argmax的中间轴与其它种类），不可行项保留具名理由。
-- **v0.14.4：可失败hook契约＋完全异步错误模型**（ABI v13→v14）——TensorDeviceStatus厂商中立错误记录（类别枚举+cell+文本，禁止cudaError_t进共享契约），粘性错误宿主边界排空，清偿"故障后仅打印"吞错窗口（0.14.1递延的Minor）；手册已知限制改写。mirror后端同契约验证中立性。
-- **v0.14.5：多流流水线**——流感知内存池（free-list按流分列，RMM设计点）、事件编排、（可选）CUDA Graphs对静态op链的捕获、pinned staging池（darknet块池参照）。per-device流机制是多GPU的直接构件。
-- **多GPU**：维持硬件触发（本机单GPU不可真跑验收，以多GPU验收机到位为启动条件）；届时residency从布尔→设备索引、per-device上下文/流/池、跨设备传输语义、`tensor.setDevice`。
 
 ## 远期特性
 
