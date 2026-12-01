@@ -40,5 +40,20 @@ int main() {
     float[] pickedSub = tensor.gather(logits, 1, sub);
     if (pickedSub[0] != 2.0f || pickedSub[1] != 5.0f
         || pickedSub[2] != 11.0f) return 4;
+    //8-byte element kinds ride the same axis walk: a device backend
+    //routes them through the table's gatherF64/gatherI64 slots, and
+    //those twins must be filled as surely as the 4-byte ones
+    double[,] dlogits = double[2, 3];
+    dlogits[0, 0] = 1.0; dlogits[0, 1] = 2.0; dlogits[0, 2] = 3.0;
+    dlogits[1, 0] = 4.0; dlogits[1, 1] = 5.0; dlogits[1, 2] = 6.0;
+    int[] dlabels = int[2];
+    dlabels[0] = 1; dlabels[1] = 0;
+    double[] dpicked = tensor.gather(dlogits, 1, dlabels);
+    if (dpicked[0] != 2.0 || dpicked[1] != 4.0) return 5;
+    long[,] llogits = long[2, 3];
+    llogits[0, 0] = 7; llogits[0, 1] = 8; llogits[0, 2] = 9;
+    llogits[1, 0] = 10; llogits[1, 1] = 11; llogits[1, 2] = 12;
+    long[] lpicked = tensor.gather(llogits, 1, dlabels);
+    if (lpicked[0] != 8 || lpicked[1] != 10) return 6;
     return 0;
 }

@@ -36,5 +36,17 @@ int main() {
     sidx[0] = 4; sidx[1] = 0;
     float[] sp = tensor.gather1d(step2, sidx);
     if (sp[0] != 8.0f || sp[1] != 0.0f) return 7;
+    //long leg: the same positional reading on an 8-byte element kind
+    long[] ls = tensor.arangeL(0, 4, 1);         // 0..3
+    int[] lidx = int[2];
+    lidx[0] = 3; lidx[1] = 0;
+    long[] lp = tensor.gather1d(ls, lidx);
+    if (lp[0] != 3 || lp[1] != 0) return 8;
+    //double leg
+    double[] ds = tensor.arangeD(0.0, 3.0, 1.0); // 0..2
+    int[] didx = int[1];
+    didx[0] = 2;
+    double[] dp = tensor.gather1d(ds, didx);
+    if (dp[0] != 2.0) return 9;
     return 0;
 }
