@@ -650,3 +650,6 @@ ctest-ASan e2e_runner_stale_tool_inputs 1.98 1 ctest-junit-serial
 ctest-Debug stdlib_module_graph_selftest 0.18 1 ctest-junit-serial
 ctest-IDE stdlib_module_graph_selftest 0.18 1 ctest-junit-serial
 ctest-ASan stdlib_module_graph_selftest 0.20 1 ctest-junit-serial
+ctest-Debug e2e_runner_failure_detail 18.08 1 ctest-junit-serial - 本批新注册条目,本批ctest单条目实测record(py313);两条超时用例在进程内缩小MIN_CAP_S/MIN_WATCHDOG_S下限,墙钟秒级
+ctest-IDE e2e_runner_failure_detail 18.13 1 ctest-junit-serial - 本批新注册条目,本批ctest单条目实测record(py313)
+ctest-ASan e2e_runner_failure_detail 18.24 1 ctest-junit-serial - 本批新注册条目,本批ctest单条目实测record(py313)

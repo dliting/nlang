@@ -793,6 +793,24 @@ def _kill_note(exc, note):
     return note if note and _is_cap_kill(exc) else ''
 
 
+COMPILE_DETAIL_LIMIT = 300  #chars of the compiler's stderr kept in one verdict
+
+
+def _compile_detail(returncode, stderr):
+    """Why a compile left no artifact: the exit code plus the head of the
+    compiler's stderr. The exit code is what separates "the compiler
+    rejected the source" from "the compiler reported success and never wrote
+    the file", and stderr says which source and which rule; a verdict that
+    says only "compilation failed" leaves neither recoverable. Whitespace
+    runs are folded because one entry must stay one line — the gate salvages
+    verdicts out of a leg's output file by grepping whole lines."""
+    head = ' '.join(stderr.decode('utf-8', errors='replace').split())
+    if not head:
+        return f'exit={returncode}'
+    return (f'exit={returncode}; '
+            f'stderr: {head[:COMPILE_DETAIL_LIMIT]}')
+
+
 def _emit_verdict(name, verdict, entry_started, record_file,
                   cap_killed=False):
     """Single outlet for one per-entry verdict: the coarse-scope budget
@@ -1086,6 +1104,9 @@ def main():
                 os.makedirs(imports_dir, exist_ok=True)
                 compile_ok = True
                 reject_stderr = ''  #diagnostics of the failed compile
+                fail_detail = ''  #reason of the unexpected compile failure
+                fail_module = ''  #module whose compile left no artifact
+                compile_exc = None  #exception that ended a module compile
                 for mod_name in modules:
                     if src_inline:
                         src = os.path.join(imports_dir, f"{mod_name}.n")
@@ -1103,28 +1124,52 @@ def main():
                             [ncc, 'build', src, '-o', out, '-I', imports_dir],
                             capture_output=True, timeout=kill_s)
                     except Exception as e:
-                        _emit_verdict(name,
-                                      f"FAIL {name} (compile error: "
-                                      f"{e}){_kill_note(e, kill_note)}",
-                                      entry_started, record_file,
-                                      cap_killed=_is_cap_kill(e))
-                        failed += 1
-                        errors.append(f"  {name}: compile error: {e}")
+                        #Recorded, not judged: one entry gets one verdict, and
+                        #the shared tail below is the single place that
+                        #judges a module compile that never produced an
+                        #artifact (judging here too double-counted the entry
+                        #and wrote its MEASURE row twice).
+                        compile_exc = e
                         compile_ok = False
                         break
                     if not os.path.isfile(out):
                         compile_ok = False
                         stderr_text = r.stderr.decode('utf-8', errors='replace') if r.stderr else ''
-                        #Only record diagnostic when this is an unexpected
-                        #failure; expected compile_error tests pass below and
-                        #shouldn't clutter the failures summary.
+                        #Only record the diagnostic when this is an unexpected
+                        #failure; an expected compile_error is judged against
+                        #manifest column 3 below and shouldn't clutter the
+                        #failures summary. Verdict line and summary line are
+                        #both written by the shared tail, so one failed entry
+                        #gets one of each (the single-file path emits the same
+                        #single pair).
                         if expected != "compile_error":
-                            errors.append(f"  {name}: compile of {mod_name} failed; stderr: {stderr_text[:500]}")
+                            fail_module = mod_name
+                            fail_detail = _compile_detail(
+                                r.returncode, r.stderr)
                         else:
                             reject_stderr = stderr_text
                         break
 
                 if not compile_ok:
+                    if compile_exc is not None:
+                        #The compile never returned, so there is no exit code
+                        #and no compiler diagnostics: the exception text plus
+                        #the cap-provenance note is all this entry has, and
+                        #the same holds for an entry that expected a
+                        #rejection (a killed compile says nothing about the
+                        #compiler's own verdict). Mirrors the single-file
+                        #path, which judges a raised compile the same way.
+                        _emit_verdict(
+                            name,
+                            f"FAIL {name} (compile error: "
+                            f"{compile_exc})"
+                            f"{_kill_note(compile_exc, kill_note)}",
+                            entry_started, record_file,
+                            cap_killed=_is_cap_kill(compile_exc))
+                        failed += 1
+                        errors.append(
+                            f"  {name}: compile error: {compile_exc}")
+                        continue
                     if expected == "compile_error":
                         #Column 3 (rejection reason pinning) — mirrors the
                         #single-file path below against the failing module's
@@ -1150,10 +1195,23 @@ def main():
                             entry_started, record_file)
                         passed += 1
                         continue
-                    _emit_verdict(name, f"FAIL {name} (compilation failed)",
-                                  entry_started, record_file)
+                    #Only reached when a module compile returned with no
+                    #artifact (a raised one took the arm above), so the
+                    #compiler's own exit code and stderr are always known.
+                    #Asserted rather than trusted: a future routing change
+                    #here would otherwise print "(compilation failed: )" and
+                    #lose the reason all over again.
+                    assert fail_detail and fail_module, (
+                        f'{name}: no-artifact judgement reached without a '
+                        'recorded compile failure')
+                    _emit_verdict(
+                        name,
+                        f"FAIL {name} (compilation failed: {fail_detail})",
+                        entry_started, record_file)
                     failed += 1
-                    errors.append(f"  {name}: compilation failed")
+                    errors.append(
+                        f"  {name}: compilation of {fail_module} failed: "
+                        f"{fail_detail}")
                     continue
 
                 if expected == "compile_error":
@@ -1321,11 +1379,14 @@ def main():
                     passed += 1
                     continue
                 else:
+                    detail = _compile_detail(compile_result.returncode,
+                                             compile_result.stderr)
                     _emit_verdict(
-                        name, f"FAIL {name} (compilation failed)",
+                        name,
+                        f"FAIL {name} (compilation failed: {detail})",
                         entry_started, record_file)
                     failed += 1
-                    errors.append(f"  {name}: compilation failed")
+                    errors.append(f"  {name}: compilation failed: {detail}")
                     continue
 
             #If we reach here, compilation succeeded. If the manifest said

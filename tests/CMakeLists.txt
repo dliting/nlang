@@ -4087,3 +4087,20 @@ else()
     message(STATUS "e2e_runner_stale_tool_inputs skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
+
+#What the runner records when a compile leaves no artifact: the compiler's
+#exit code and the head of its stderr on the "compilation failed" verdict
+#line -- the verdict line is the only record a gate leg keeps, and without
+#them a rejected source and a compiler that died are indistinguishable --
+#plus one verdict per entry when a compile is killed at its derived cap.
+#Driven in-process over stub .cmd tools, so the text that has to reach the
+#log is the stub compiler's own, not the fixture's.
+if(NLANG_RUNNER_PYTEST_PROBE EQUAL 0)
+    add_test(NAME e2e_runner_failure_detail
+        COMMAND ${NLANG_DOCS_PYTHON} -m pytest
+            ${PROJECT_SOURCE_DIR}/tests/e2e/test_runner_failure_detail.py -q
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/e2e)
+else()
+    message(STATUS "e2e_runner_failure_detail skipped: pytest is not "
+        "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
+endif()
