@@ -2711,11 +2711,8 @@ op_tensor_int64_scalar 0
 op_tensor_gather_positive_throw 1
 op_tensor_clamp_int 0
 op_tensor_reduce_axis_mid 0
-op_tensor_reduce_axis_mid 0
-op_tensor_sort 0
 op_tensor_sort 0
 op_tensor_sort_empty_throw 1
-op_tensor_take_along_axis 0
 op_tensor_take_along_axis 0
 op_tensor_take_along_throw 1
 op_tensor_take_along_empty 1
@@ -2739,8 +2736,6 @@ op_tensor_staging_large 0
 #over a slice view; the rank gate stays exact (named rejection).
 op_tensor_assign_broadcast 0
 op_tensor_unique 0
-op_tensor_unique 0
-op_tensor_scatter_add 0
 op_tensor_scatter_add 0
 op_tensor_scatter_add_throw 1
 op_tensor_scatter_add_empty 1
@@ -2910,7 +2905,6 @@ err_outret_call_marker compile_error the out argument marker is retired
 err_outret_func_mark compile_error the out type marker is retired
 err_outret_anchored compile_error
 err_outret_keyword compile_error
-op_stream_smoke 0
 op_stream_smoke 0
 op_stream_prng_window 0
 op_stream_join_order 0
