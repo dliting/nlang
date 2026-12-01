@@ -59,7 +59,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
 - 8个新opcode、RTK_Func=7三槽堆记录、`this==0 ⟺ 自由函数` 分派不变量；765 e2e
 
 ### 调试器ndb ✅（2026-09-07）
-- `.nmod` v1.9：per-function sourceFile（跨文件断点寻址）+ B.1导入合并补拷locals（兼修既有GC根集洞）；D5语法修复（SnFunction产生式锚定Type——原 @2 NodeFlags位置TU恒null）
+- `.nmod` v1.9：per-function sourceFile（跨文件断点寻址；运行期回溯随之改按真实源文件显示——2026-10-11回溯帧携带逐函数源路径，随v0.10.0发布，标准库帧不再错位；该字段随产物切换进`.ncu`函数记录，NCU格式章已记载）+ B.1导入合并补拷locals（兼修既有GC根集洞）；D5语法修复（SnFunction产生式锚定Type——原 @2 NodeFlags位置TU恒null）
 - VM：进程内 `IDebugHooks`（语句/throw检查点，D6勘误后三raise位点统一FireOnThrow）+ `IVmDebugView` 只读冻结视图（前端无关，DAP/nide可复用）；指令打印抽取共享 `Disassembler`（ndisasm golden逐字节对拍）；D7行标记去重（LocalDeclStmt双锚点）
 - ndb：断点（file:LINE / LINE / funcName，同行多锚点全设）、步进s/n/f、bt、frame、info locals（隐藏名过滤）、p、l（SourceCache三级解析）、x（pc标记）、catch on|off；初停gdb start语义；EOF=q
 - 836 e2e（含9个dbg_*）
@@ -114,7 +114,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - 手册：web插为库参考第27章，格式章ncu/npkg/abi顺移28/29/30（中英双树同步）；本文件以dev侧层级化形态为基底融合master独有条目。
   - 分层保全：nlang_core拆分（`nlang_vm`与`nlang_compiler`解耦，用户指示保全）原样进入master；分层守卫复核与T2收口门禁随后续发布批次执行。
 - **0.12.x系列：内建声明真源化收尾＋用户定义泛型**（用户指示2026-10-28，已交付）：
-  - v0.12.0：系列首版——数组/字符串声明面进预置包（承接0.11.x内建声明真源化两阶段；按class重实现的设想已于2026-11-01否决，见远期特性数组实现路线结论），用户定义泛型`class Foo<T>`完整落地（含误拼诊断文案改写：现"not a built-in generic type"误标声明模板臂，v0.12.1探针已钉该文案）。
+  - v0.12.0：系列首版——数组/字符串声明面进预置包（承接0.11.x内建声明真源化两阶段；按class重实现的设想已于2026-11-01否决，见docs/dev/array_tensor_design.md决策D2），用户定义泛型`class Foo<T>`完整落地（含误拼诊断文案改写：现"not a built-in generic type"误标声明模板臂，v0.12.1探针已钉该文案）。
   - v0.12.1：闭括号配对修复落地（嵌套泛型`Box<Box<int>>`解锁，探针已翻转）。
   - v0.12.2：数组/字符串声明面统一（预置面类String/Array声明方法面、resolver按声明校验、类型位拒绝门、签名表退役改绑定表取id）。
   - v0.12.3：并发类拆分（thread.n/concurrent.n两包分工，语言核心与基础容器恒可见的§12.4一句话规则）。
@@ -147,7 +147,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - `gzip`包（整块缓冲`compress`/`decompress`，新native模块`nlang_gzip`内置zlib）。
   - 示例`http_hello.n`/`http_conc_bench.n`/`http_sse.n`＋并发验收套件（百次压测）；手册新增第23/24章、格式章重编号为25/26/27。
 - **v0.13.6：net/http库性能优化**：
-  - 1）修复HTTP库实施期间发现的语言层面缺口（余留缺口的最新清单见远期特性「HTTP库实施期间的语言层面缺口」条）。
+  - 1）修复HTTP库实施期间发现的语言层面缺口（余留缺口已随v0.13.13b全部清偿，见该版条目）。
   - 2）性能门槛（用户裁定2026-11-10：与Node.js处于同一数量级，即同机同参数吞吐比值不超过10倍，单连接与高并发两行同时判定，未达门槛不得收版）本版收口时达标：主表单连接1814 RPS、高并发5907 RPS，与同窗Node.js的吞吐比值0.17与0.35，两行均在门槛内；高并发行的表观下降经三body档同探针复测（git `ee84a593`）判为整机窗口漂移而非代码回归，1 KiB跨版本落差属基线文档已钉死的「量子上限退场后正文成本显形」形态。判定口径见docs/dev/net_http_perf_design.md§一与§七，五方对拍（nginx、node、Go、Rust主流生态）数据与可重跑设施在docs/dev/http_perf_baseline.md与tools/http_perf/。
   - 3）`http.n`每响应的两处已定位成本已清偿：响应头与正文合并成一次发送（nginx与hyper都对小正文合并），`Date`头按秒缓存、不再每次重格式化（原实现含两次数组分配与13次串接）；配对A/B复测收益记在docs/dev/http_perf_baseline.md§5末与§6。
   - 4）`TcpStream.readLine`的缓冲归属已裁定并落地（D5）：缓冲归`TcpStream`自有的单个8192字节惰性接收窗口，`read`/`readLine`/`readExactly`先消费窗口、行长超过窗口的行跨补窗装配；`http.n`行读取器自带的`FILL_WINDOW`改为通过新增公开面`peekFilled(minBytes = 1, timeoutMs = 0)`与`consume(count)`读取和消费。逐字节解码串接已在修复批消除（同机同一次锁内对拍，64 KiB单行459 ms→243 ms），逐字节一次系统调用的形态随D5接收窗口消除（同输入按8 KiB块读的85 ms档达成）。
@@ -195,6 +195,11 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - 拆分面：新增内部静态库`nlang_core`承载编译产物的共同词汇——模块字节格式、字节码拼写、反汇编器、加载器与链接器；字节码后端从`nlang_vm`迁入`nlang_compiler`（`src/compiler/codegen`）；共同词汇的公开头文件改到`include/nlang/core`之下。
   - 成果：斩断原先`nlang_vm ↔ nlang_compiler`的链接期环——编译器只建在`nlang_core`上，虚拟机回归纯执行。无用户可见面变化：语言、标准库、诊断文案、退出码与NCU字节格式逐字节不变（拆分前后构建的全部stdlib与示例产物字节对拍验证）。
   - 概要设计docs/dev/library_layering_design.md，实施计划docs/dev/library_layering_plan.md；分层守卫`tools/layering_guard.py`随本版入树。
+- **v0.13.13a：函数值族语言面缺口**（已交付2026-11-28，dev线；2026-11-19实测登记的web框架实施期间五条语言层面缺口一次清偿，五条同属「声明处的作用域没接到默认值或实参的预期类型」这一族，按合理性优先、按设计不做向下兼容；裁决与实施见docs/dev/web_framework_lang_gaps_design.md，清偿前的探针坐标与修法留在docs/dev/web_framework_design.md的九.18）：
+  - 1）带默认值的`func`形参接受函数引用与lambda字面量——期望类型沿形参声明类型传播（D-1）；2）构造调用实参位接受函数引用与lambda字面量，裸拼写、限定拼写与泛型实例化拼写全覆盖——绑定发生在构造器选定之后（D-2）；3）调用并入通用后缀链，任意产出函数值的表达式就地调用——`mws[0](ctx)`、`funcs["one"](7)`、`obj.cb(2)`与柯里式`makeAdder(3)(4)`（D-3）；4）`Dict.getOrDefault`缺键不插入、不抛出（D-4），并新增基础容器`Set<T>`（D-6，缺口4附注的`Set.contains`风格一致性随它落实）；5）构造器形参的默认值放行静态成员表达式、只拒真正依赖实例的访问、诊断按实际拼写分措辞（D-5）。
+  - 配套的跨模块面：导出声明的函数引用、限定静态成员读取与lambda默认值编进NCU、消费方重建（内容编码0x25/0x26/0xFC，格式版本2.23不变），lambda默认值含消费方看不到的捕获时在声明处显式拒绝。框架侧的改写形制（局部变量中转、`MemorySessionStore`三档构造器重载）随后续框架批次回改。
+  - 两处修复随本版：同名类型参数的裸名不再被同名全局类抢占；泛型类的私有成员跨实例化可解析。
+- **v0.13.13b：HTTP库遗留语言面缺口**（已交付2026-11-30；2026-11-09实测登记的三缺口；裁决与设计见docs/dev/http_lang_gaps_design.md）：文件级变量与`main()`并存为模块变量——同单元非限定名直读直写、跨单元裸名循该单元顶层函数的导入门、限定名`p.x`按普通包成员寻址；模块变量按静态字段的一次性懒惰初始化协议沿声明序初始化，`const`给同样的常量约束、`static`接受而冗余。类形参实参可直写`f(null)`（类/接口/`Object`/函数值/数组类型；`string`仍拒绝，null不在string值域）。实例字段初始化器放行同类`static const`与枚举成员，编译期折叠。模块格式与退出码无改动。
 - **v0.13.13c：web路由级中间件与路由分组**（已交付2026-12-01，dev线；2026-11-30排定，远期特性「WEB框架功能扩张项」条目所指即本版，勘察、裁决与设计要点见docs/dev/web_route_middleware_design.md）：
   - 范围：`Router.use`给一张路由表挂表级中间件链、`Route.use`给单条路由挂行级中间件链、`Router.group(prefix)`按字面前缀开一张子表并把「登记」与「挂载」合成一步；三级链按「全局→外层分组→内层分组→路由级→handler」包裹，响应严格逆序（六家主流框架一致面）。
   - 分派语义：表级链在**这张表自己作答的入口**展开（`Router.serve`与`Router.dispatch`，`App`自有表由`App.routeTail`充当入口），行级链在命中行展开；挂载行自此只提供挂载点级环节与移交环，于是「经挂载转入」与「用户直呼子表」共用同一处展开，同一张表被挂两处其表级链也每请求恰一次。直呼独立`Router`时组级链照常展开并覆盖该表自报的404/405，而`Router.dispatch`的未命中契约（只回报有无命中行、不动响应）一字不变。
@@ -235,11 +240,8 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
 - 底层实现的内存管理全面RAII化：智能指针替换文法/构建器中的裸 `new` 与自定义 `UniquePtr` 容器（EnNew/EnDelete宏已于2026-08-23移除）
 - 基于LLVM的本地字节码生成编译器
 - 包管理器：模块依赖管理（阶段11延后项）
-- 调试信息完善：编译期记录每个函数的源文件名（编译产物内字段，或随包产出编译附加信息文件），让回溯与断点显示真实来源——当前回溯帧以入口单元文件名搭配各函数行号，标准库帧会错位
-- 数组特性延后项（0.12.7裁定登记，见docs/dev/array_tensor_design.md D14）：负标量下标（`a[-1]`＝len+neg换算，已裁定支持，牵连List/string下标一致性故实现靠后）；max/min沿轴归约（`ReduceAxisKernel`模板已随sum(axis)落地，有消费者时按需开启）；批量matmul（前导维广播语义）；slice表达式作赋值目标（视图左值机制）
-- HTTP库实施期间的语言层面缺口（2026-11-09实测登记，2026-11-30已清偿于v0.13.13b）：文件级变量与`main()`并存为模块变量（非限定名同单元直读直写、跨单元循顶层函数的导入门与限定名）；类形参实参可直写`f(null)`；同类`static const`与枚举成员放行实例字段初始化器（编译期折叠）。裁决与设计见docs/dev/http_lang_gaps_design.md
-- WEB框架实施期间的语言层面缺口（2026-11-19实测登记）：五条同属「声明处的作用域没接到默认值或实参的预期类型」这一族，v0.13.13a按合理性优先一次清偿、按设计不做向下兼容；裁决与实施见docs/dev/web_framework_lang_gaps_design.md，清偿前的探针坐标与修法留在docs/dev/web_framework_design.md的九.18。交付形制：1）带默认值的`func`形参接受函数引用与lambda字面量——期望类型沿形参声明类型传播（D-1）；2）构造调用实参位接受函数引用与lambda字面量，裸拼写、限定拼写与泛型实例化拼写全覆盖——绑定发生在构造器选定之后（D-2）；3）调用并入通用后缀链，任意产出函数值的表达式就地调用——`mws[0](ctx)`、`funcs["one"](7)`、`obj.cb(2)`与柯里式`makeAdder(3)(4)`（D-3）；4）`Dict.getOrDefault`缺键不插入、不抛出（D-4），并新增基础容器`Set<T>`（D-6，缺口4附注的`Set.contains`风格一致性随它落实）；5）构造器形参的默认值放行静态成员表达式、只拒真正依赖实例的访问、诊断按实际拼写分措辞（D-5）。配套的跨模块面：导出声明的函数引用、限定静态成员读取与lambda默认值编进NCU、消费方重建（内容编码0x25/0x26/0xFC，格式版本2.23不变），lambda默认值含消费方看不到的捕获时在声明处显式拒绝。框架侧的改写形制（局部变量中转、`MemorySessionStore`三档构造器重载）随后续框架批次回改。
-- WEB框架功能扩张项（2026-11-23登记）：路由级中间件与路由分组已随v0.13.13c于2026-12-01清偿（见「进行中」该版条目，已交付2026-12-01；要改中间件链的构造期即改分派语义，裁决与设计见docs/dev/web_route_middleware_design.md，落点要点另见docs/dev/web_framework_design.md九.5）；正文其余未做特性以该文档第九章为准，不逐条展开（条目粒度与正文异构，双处登记会漂移）。
+- 数组特性延后项（0.12.7裁定登记，见docs/dev/array_tensor_design.md D14）：负标量下标（`a[-1]`＝len+neg换算，已裁定支持，牵连List/string下标一致性故实现靠后）；max/min沿轴归约（`ReduceAxisKernel`模板已随sum(axis)落地，有消费者时按需开启）；批量matmul（前导维广播语义）；slice表达式作赋值目标（视图左值机制）已随0.14.x张量线v0.14.8交付（见该节条）
+- WEB框架功能扩张项（2026-11-23登记）：路由级中间件与路由分组已随v0.13.13c清偿（见「进行中」该版条目；要改中间件链的构造期即改分派语义，裁决与设计见docs/dev/web_route_middleware_design.md，落点要点另见docs/dev/web_framework_design.md九.5）；正文其余未做特性以该文档第九章为准，不逐条展开（条目粒度与正文异构，双处登记会漂移）。
 - 标准库大文件改多模块包（2026-11-19实测登记）：点分形态今天在源布局上已经可用——一枚包可以同时含包级模块与点分子模块（探针：一份`.nproj`列`main.n`＋`k.n`＋`k/w.n`，打包后运行`rc=0`，`k.n`内`import k.w;`即可达子模块；`import k.*;`把整棵子树并入，未导入时的诊断原文就是`Module 'k.w' is not imported. Add 'import k.w;' (or 'import k.*;')`）。拆一个既有大文件要付三笔代价：
   - 1）移出包级模块的公开类，限定拼写改成`包.子模块.类`，包级`import 包;`不再覆盖它们，用户代码与既有语料的import行都得重排（`docs/dev/stdlib_public_surface.md`、手册页与install-layout同步）。
   - 2）兄弟模块间的循环import编译期硬拒（探针原文`Error: import cycle detected: k -> k.w -> k`），拆分必须先给出无环分层，互相引用的类型只能落在同一层。
@@ -247,7 +249,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - 第一个拆分对象是`stdlib/http.n`（2434行，`HttpConn`约697行与`HttpParser`约453行装的是线格式与加固规则），排在web线收口之后独立成版处理；`web`包已按点分形态落点（用户裁定2026-11-19：包级模块随2026-11-23合并版入树、三枚子模块已随dev线实施落地），分层约束见v0.13.12条与docs/dev/web_framework_design.md的D-28。
 - 字符串维持特化存储＋装箱进`Object`（2026-11-01设计结论，取代原「基于class的字符串实现」）：字符串存放在独立存储中，句柄与堆索引共用一个空间因而冲突，装箱是唯一不动物理布局的一致性方案（Go的`any`对字符串同样是装箱）；免装箱的替代路线（并入对象堆、带标签引用）成本远超收益，如要评估须单独立项
 - LSP支持：VS Code / JetBrains协议（用户指示2026-08-21：最后实施）
-- Linux/macOS打包发布：Windows zip + NSIS（CPack）已落地（2026-08-26）；Linux暂缓，待源码跨平台移植修复后以CI构建TGZ/DEB
+- Linux/macOS打包发布：待源码跨平台移植修复后以CI构建TGZ/DEB（Windows zip + NSIS（CPack）已于2026-08-26落地）
 - 安装包组件化（tools-only / IDE-only）与捆绑VC++运行库（/MT或vc_redist）
 - 文档子系统延后项：①片段审计扩展到specification/vm-architecture的**运行**审计（约68个bare围栏块的**标签分类**已由2026-08-30导航细化+语法高亮轮吸收；运行审计仍延后）；②站点语言政策决策（含用户2026-08-30指示的中英双站方向——机制选型mkdocs-static-i18n vs每locale独立build，后者对file:// 离线更稳）
 
