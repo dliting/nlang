@@ -18,5 +18,14 @@ class Dog {
 int main() {
     Wrap<Dog> w = Wrap<Dog>(Dog());
     io.print(w.value.age);
+    //The spec's open-form face: the upcast to the substituted base
+    //resolves through the open edge, and typeName spells the
+    //module-qualified user-class convention — the generic base never
+    //corrupts the derived row's own name.
+    Box<Dog> b = w as Box<Dog>;
+    if (b.value.age != 7) { return 1; }
+    if (typeName(Wrap<Dog>) != "generic_base_open.Wrap<generic_base_open.Dog>") {
+        return 2;
+    }
     return 0;
 }

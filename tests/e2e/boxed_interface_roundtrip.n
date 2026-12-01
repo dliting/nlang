@@ -2,7 +2,8 @@
 //slot as an interface handle comes back through `o as Greeter`: the
 //runtime walks the operand class chain (its own implements row and
 //every ancestor's) for the target face and raises the catchable
-//InvalidCastException for every other operand. The handle is the same
+//InvalidCastException for every other operand — a wrong face and every
+//non-class citizen alike (a boxed scalar, a func handle). The handle is the same
 //reference — the method call dispatches through the original instance;
 //null passes through like a class downcast (an interface slot accepts
 //null).
@@ -16,6 +17,9 @@ interface Other {
 class En implements Greeter {
     public string Hello() { return "hi"; }
 }
+int Twice(int v) {
+    return v * 2;
+}
 int main() {
     En e = En();
     Greeter g = e;
@@ -25,6 +29,19 @@ int main() {
     int acc = 0;
     try {
         Other x = o as Other;   //En implements Greeter, not Other
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;
+    }
+    Object boxed = 5;
+    try {
+        Greeter nb = boxed as Greeter;  //a boxed scalar is no class citizen
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;
+    }
+    func<int, int> f = Twice;
+    Object of = f;
+    try {
+        Greeter nf = of as Greeter;     //a func handle is no class citizen
     } catch (InvalidCastException ex) {
         acc = acc + 1;
     }

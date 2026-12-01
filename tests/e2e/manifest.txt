@@ -376,10 +376,12 @@ boxed_func_entry 0
 # --- 0.13.15: the Object-slot outbound casts — an interface target
 # walks the operand class chain's implements edges, a func target
 # matches the handle's record signature against the TypeDesc constant
-# pool; every mismatch raises the catchable InvalidCastException.
-boxed_interface_roundtrip 1 iface-ok
+# pool; every mismatch raises the catchable InvalidCastException,
+# including a non-class operand against an interface target and a
+# non-func operand against a func target.
+boxed_interface_roundtrip 3 iface-ok
 boxed_func_roundtrip 0 func-roundtrip-ok
-boxed_func_sig_reject 3 sig-reject-ok
+boxed_func_sig_reject 5 sig-reject-ok
 struct_arg_class_reject compile_error has type "struct Point"; "class Thing" expected
 # --- 0.13.15: struct values into Object slots (the runtime box arm) —
 # every entry boxes an independent copy, the outbound `as` unboxes it
