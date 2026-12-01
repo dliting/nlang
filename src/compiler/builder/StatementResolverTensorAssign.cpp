@@ -9,6 +9,7 @@
     re-adoption, never a leak).
 ---*/
 #include "StatementResolver.h"
+#include "FancyIndexLadder.h"
 #include "SnArrayTypeToken.h"
 #include "SyntaxTree.h"
 #include "ModuleRegistry.h"
@@ -85,12 +86,8 @@ bool FancyAssignShape(SnSubscriptAssignStmt &sn)
 		return false;
 	if (!sn.Array()->IsArrayValued())
 		return false;
-	auto *pBaseRow = ArrayElementRowOf(sn.Array()->EvalDataType());
-	if (!pBaseRow)
-		return false;
-	const NodeKind baseKind = pBaseRow->Kind();
-	return baseKind == NK_Int32 || baseKind == NK_Long
-		|| baseKind == NK_Float || baseKind == NK_Double;
+	return IsFancySelectionElementKind(
+		ArrayElementRowOf(sn.Array()->EvalDataType()));
 }
 
 //v0.14.21: the store-sugar channel in one call — slice assign, fancy-
@@ -139,18 +136,13 @@ bool StatementResolveAccessor::LogUnsupportedFancyStore(
 {
 	if (sn.Indices().size() != 1)
 	{
-		m_Env.Log(CLL_Error, item.Location(),
-			"an array-valued subscript item is not supported;"
-			" use tensor.scatter for the fancy selection.");
+		LogFancyMultiItemRejection(m_Env, item, "tensor.scatter");
 		return true;
 	}
 	auto *pItemRow = ArrayElementRowOf(item.EvalDataType());
 	if (pItemRow->Kind() != NK_Int32)
 	{
-		m_Env.Log(CLL_Error, item.Location(),
-			"an array-valued subscript item must be int32 index"
-			" cells, not \"%s\"; use tensor.scatter for the fancy"
-			" selection.", pItemRow->ToString().c_str());
+		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.scatter");
 		return true;
 	}
 	//IsArrayValued (the entry gate) and ArrayElementRowOf share the
@@ -158,30 +150,25 @@ bool StatementResolveAccessor::LogUnsupportedFancyStore(
 	//not a fall-through the caller has already ruled out.
 	auto *pBaseRow = ArrayElementRowOf(sn.Array()->EvalDataType());
 	NLANG_ASSERT(pBaseRow);
-	switch (pBaseRow->Kind())
+	if (!IsFancySelectionElementKind(pBaseRow))
 	{
-		case NK_Int32: case NK_Long: case NK_Float: case NK_Double:
-			break;
-		default:
-			m_Env.Log(CLL_Error, item.Location(),
-				"an array-valued subscript item needs a numeric"
-				" element kind; \"%s\" does not support positional"
-				" selection.", pBaseRow->ToString().c_str());
-			return true;
+		LogFancyElementKindRejection(m_Env, item, pBaseRow);
+		return true;
 	}
 	//Single int32 item over a numeric base: TryTensorScatterInto only
 	//gets here after a failed lowering — but a failed lowering is also
 	//a call-match rejection with the import in place (a value type the
 	//scatter overloads do not cover), whose own diagnostic already
 	//fired. Only the empty registry names the missing import (the
-	//array-operator wording family).
+	//array-operator wording family; the target name pairs the read
+	//ladder's "lowers to tensor.gather1d").
 	if (!m_Env.Registry().ModuleFunctions("tensor", "scatterInto")
 		.empty())
 		return false;
 	m_Env.Log(CLL_Error, item.Location(),
 		"Package 'tensor' is not imported. Add 'import tensor;'"
 		" at the top of this file (an array-valued subscript store"
-		" lowers to the tensor package).");
+		" lowers to tensor.scatterInto).");
 	return true;
 }
 
@@ -252,12 +239,8 @@ static bool SliceAssignShape(SnSubscriptAssignStmt &sn)
 		return false;
 	if (!sn.Array()->IsArrayValued())
 		return false;
-	auto *pBaseRow = ArrayElementRowOf(sn.Array()->EvalDataType());
-	if (!pBaseRow)
-		return false;
-	const NodeKind baseKind = pBaseRow->Kind();
-	return baseKind == NK_Int32 || baseKind == NK_Long
-		|| baseKind == NK_Float || baseKind == NK_Double;
+	return IsFancySelectionElementKind(
+		ArrayElementRowOf(sn.Array()->EvalDataType()));
 }
 
 //v0.14.17: the MIXED form — a slice item alongside an array-valued

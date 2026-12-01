@@ -137,6 +137,7 @@ add_library(nlang_compiler
     builder/TypeArgInference.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverFancyRead.cpp
+    builder/FancyIndexLadder.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
 

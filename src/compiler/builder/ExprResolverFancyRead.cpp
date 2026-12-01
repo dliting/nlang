@@ -4,7 +4,7 @@
     tensor call: the subscript node keeps its position in the tree and
     resolution binds onto it the selected tensor.gather1d overload
     plus a detached emission-plan invoke whose params are the node's
-    own items (base then index), the read twin of the v0.14.17
+    own items (base then index), the read twin of the v0.14.2
     `a[indices] = values` write sugar. Codegen emits the plan through
     the standard invoke path (EmitExprSubscript), so the emitted
     bytecode is indistinguishable from a hand-written
@@ -18,6 +18,7 @@
     the original child order.
 ---*/
 #include "ExprResolver.h"
+#include "FancyIndexLadder.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
@@ -72,7 +73,7 @@ static void UnwindFancyReadPlan(SnSubscriptExpr &sn, SnInvokeExpr &plan)
 /*
 v0.14.21: an array-valued subscript item over an array base is the
 fancy read — `a[indices]` lowers to tensor.gather1d(a, indices), the
-read twin of the v0.14.17 `a[indices] = values` write sugar (which
+read twin of the v0.14.2 `a[indices] = values` write sugar (which
 intercepts the assignment statement before this read ever runs). The
 shape was named-rejected before the sugar (the scalar-axis fold would
 treat the array handle as an int32 offset, a silent garbage read); the
@@ -107,9 +108,10 @@ bool ExprResolveAccessor::TryFancyReadLowering(
 	return BuildFancyReadPlan(sn, *pItem, candidates);
 }
 
-//The diagnostic ladder for the shapes the lowering cannot take (the
-//pre-sugar rejection wording, kept verbatim): every rung consumes the
-//node and answers true = consumed.
+//The diagnostic ladder for the shapes the lowering cannot take: every
+//rung consumes the node and answers true = consumed. The rung wording
+//is the family's shared implementation (FancyIndexLadder.h) — the
+//store ladder logs the same rungs naming tensor.scatter.
 bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	SnSubscriptExpr &sn, SnExpression &item, SnField *arrayType)
 {
@@ -118,9 +120,7 @@ bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	//rank-mixed shape that keeps the pre-sugar pointer at tensor.gather.
 	if (sn.Indices().size() != 1)
 	{
-		m_Env.Log(CLL_Error, item.Location(),
-			"an array-valued subscript item is not supported;"
-			" use tensor.gather for the fancy selection.");
+		LogFancyMultiItemRejection(m_Env, item, "tensor.gather");
 		ConsumeInvalidFancyRead(sn);
 		return true;
 	}
@@ -129,10 +129,7 @@ bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	auto *pItemRow = ArrayElementRowOf(item.EvalDataType());
 	if (pItemRow->Kind() != NK_Int32)
 	{
-		m_Env.Log(CLL_Error, item.Location(),
-			"an array-valued subscript item must be int32 index"
-			" cells, not \"%s\"; use tensor.gather for the fancy"
-			" selection.", pItemRow->ToString().c_str());
+		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.gather");
 		ConsumeInvalidFancyRead(sn);
 		return true;
 	}
@@ -140,17 +137,11 @@ bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	//numeric rows (the family's positional-selection set); everything
 	//else keeps the honest "no positional selection" answer.
 	auto *pBaseRow = ArrayElementRowOf(arrayType);
-	switch (pBaseRow->Kind())
+	if (!IsFancySelectionElementKind(pBaseRow))
 	{
-		case NK_Int32: case NK_Long: case NK_Float: case NK_Double:
-			break;
-		default:
-			m_Env.Log(CLL_Error, item.Location(),
-				"an array-valued subscript item needs a numeric"
-				" element kind; \"%s\" does not support positional"
-				" selection.", pBaseRow->ToString().c_str());
-			ConsumeInvalidFancyRead(sn);
-			return true;
+		LogFancyElementKindRejection(m_Env, item, pBaseRow);
+		ConsumeInvalidFancyRead(sn);
+		return true;
 	}
 	return false;
 }

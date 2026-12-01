@@ -42,5 +42,11 @@ int main() {
     d[d > 2] = 0;
     if (d[0] != 0 || d[1] != 0) return 4;
     if (d[2] != 2 || d[3] != 3 || d[4] != 4) return 5;
+    //empty index array: the scatter selects no position — the scalar
+    //form broadcasts over zero cells, nothing moves
+    int[] none = int[0];
+    a[none] = 7;
+    if (a[0] != 200 || a[1] != 1 || a[2] != 300) return 6;
+    if (a[3] != 3 || a[4] != 4 || a[5] != 100) return 7;
     return 0;
 }

@@ -1,6 +1,6 @@
 //v0.14.21: the compound form `a[indices] += v` keeps the compound
 //family's named rejection — in-place semantics would need a scatter
-//arm the compound emitter does not have (the v0.14.17 write sugar
+//arm the compound emitter does not have (the v0.14.2 write sugar
 //owns the plain form). The read sugar changed WHICH diagnostic names
 //the shape (the compound family's own rejection stands alone now,
 //instead of stacking behind the old read rejection), but the shape

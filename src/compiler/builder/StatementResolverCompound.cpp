@@ -3,6 +3,7 @@
     从 StatementResolverAssign.cpp 拆出（0.9.10 尺寸守卫收口：按语句族分文件）。
 ---*/
 #include "StatementResolver.h"
+#include "FancyIndexLadder.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/StackDump.h>
 
@@ -246,12 +247,8 @@ static bool IsTensorCompoundCandidate(SnCompoundAssignStmt &sn)
 	}
 	if (!hasSlice || !pLeft->Array()->IsArrayValued())
 		return false;
-	auto *pBaseRow = ArrayElementRowOf(pLeft->Array()->EvalDataType());
-	if (!pBaseRow)
-		return false;
-	const NodeKind baseKind = pBaseRow->Kind();
-	return baseKind == NK_Int32 || baseKind == NK_Long
-		|| baseKind == NK_Float || baseKind == NK_Double;
+	return IsFancySelectionElementKind(
+		ArrayElementRowOf(pLeft->Array()->EvalDataType()));
 }
 
 //v0.14.17: the tensor compound classification+lowering. The l-value

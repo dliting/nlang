@@ -19,6 +19,16 @@ int main() {
     int[] none = int[0];
     int[] emptyOut = src[none];
     if (emptyOut.length() != 0) return 4;
+    //comparison idiom, positional-table semantics (the store twin is
+    //pinned in op_tensor_fancy_assign): `src > 2` yields the 0/1 array
+    //[0,0,0,1,1,1]; read as position cells it names positions 0 and 1,
+    //each several times — a repeated position is read repeatedly, so
+    //the selection comes back [0,0,0,1,1,1]. A mask reading would
+    //instead yield [3,4,5].
+    int[] twice = src[src > 2];
+    if (twice.length() != 6) return 11;
+    if (twice[0] != 0 || twice[1] != 0 || twice[2] != 0) return 12;
+    if (twice[3] != 1 || twice[4] != 1 || twice[5] != 1) return 13;
     //long leg
     long[] la = tensor.arangeL(0, 4, 1);         // 0..3
     int[] lidx = int[2];

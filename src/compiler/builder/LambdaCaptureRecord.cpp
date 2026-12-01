@@ -1,6 +1,6 @@
 /*---
-    LambdaCaptureAnalysis.cpp split — capture promotion pre-pass,
-    recording half: the paragraph/function/lambda entry bookkeeping,
+    LambdaCaptureRecord.cpp — capture promotion pre-pass, recording
+    half: the paragraph/function/lambda entry bookkeeping,
     the harvest of declaring paragraphs, the capture-record writer
     pair and the anchor assignment. Split from
     LambdaCaptureAnalysis.cpp at the 500-line source-size guard, the

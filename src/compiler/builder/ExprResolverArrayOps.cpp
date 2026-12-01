@@ -28,6 +28,7 @@
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
+#include "FancyIndexLadder.h"
 #include "ScriptLocation.h"
 #include "SyntaxTree.h"
 #include "BuildEnvironment.h"
@@ -50,13 +51,12 @@ bool IsArrayRow(const SnField *pType)
 		|| ArrayInstantiationElem(const_cast<SnField *>(pType)) != nullptr);
 }
 
+//Array arithmetic's numeric paths lower to tensor calls, so they are
+//defined for exactly the rows the tensor numeric family is — one kind
+//set, owned by FancyIndexLadder.h and shared with the fancy selection.
 bool IsNumericElementRow(const SnField *pElem)
 {
-	if (!pElem)
-		return false;
-	const NodeKind kind = pElem->Kind();
-	return kind == NK_Int32 || kind == NK_Long
-		|| kind == NK_Float || kind == NK_Double;
+	return IsFancySelectionElementKind(pElem);
 }
 
 bool IsByteElementRow(const SnField *pElem)
