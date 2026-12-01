@@ -709,8 +709,11 @@ Expected: 三枚都编译红，原文分别为`The function "..." does not exist
    `withThirdPartyPackage`＋`buildThirdPartyPackage(pkgOut, "tp.npkg")`＋`import tp;`＋
    `tp.Fn f = tp.Fn.f();`形态 → 断言`Type 'Fn' is not a member of package 'tp'.`**之后**紧跟
    `(note: "Fn" is provided by module 'tp.helper'; write 'tp.helper.Fn' and add 'import tp.helper;' (or 'import tp.*');)`。
-3. `qualifiedMissWithNoSubmoduleHitKeepsOriginal`（反向·零命中）：`import k;`＋`k.nope()`与`k.Nope`两形 →
-   断言原消息逐字在且**不含**任何`(note: ... provided by ...)`行（防建议泛化）。
+3. `qualifiedFuncMissWithNoSubmoduleHitKeepsOriginal`与
+   `qualifiedTypeMissWithNoSubmoduleHitKeepsOriginal`（反向·零命中·一面一用例）：
+   `import k;`＋`k.nope()`与`k.Nope`两形各自成例 → 断言原消息逐字在且**不含**任何
+   `(note: ... provided by ...)`行（防建议泛化）。一面一用例是收口评审的当版修正：
+   QTest在首个失败断言处中止该函数，两形合写会让幸存那一面在另一面回归时失去信号。
 4. `qualifiedMissInTwoSubmodulesEnumerates`（制品臂·类型面·未获准import·多命中）：夹具是同一搜索目录里的
    **两枚**包文件——`d.npkg`（工程`d`：`d.n`＋`d/one.n`）与`dmore.npkg`（工程`dmore`：唯一源`d/two.n`，
    成员路径仍叫`d.two`，因为成员路径按源文件相对工程目录而非工程名算）；三枚单元打成一包会因兄弟单元
@@ -751,8 +754,9 @@ root/sub对偶是为了让「补注只点名可达候选」和「同名遮蔽时
 14. `qualifiedPrivateFuncMissInLibrarySourceStaysSilent`（源码臂·库目录形态）：`withLibraryTree`＋
     `k.deepHidden()` → 源码臂（读声明索引）与制品臂（读成员表）是两条搜索路径，访问级过滤两边各钉一枚。
 15. `qualifiedMissOnPrivateRootNamesakeStillAdvises`（折叠拒绝分支上的可达性）：`pv.Hidden m;`命中的是
-    包根那枚**不可绑**的private同名类，补注仍点名子模块的public同名件（唯一可绑成员）——可达性判断看
-    「还有没有能用上的候选」，不看被拒的那一枚。
+    包根那枚**不可绑**的private同名类，补注仍点名子模块的public同名件（该miss唯一可点名的候选，
+    照写的点分拼写要等遮蔽缺口根治才绑得上，由用例17钉位）——可达性判断看「还有没有可指路的候选」，
+    不看被拒的那一枚。
 16. `packageQualifiedSubModuleInterfaceBindsLeakilyToday`（缺陷钉位·接口面）：`import p;`＋`p.Iface`今天
     经包前缀绑上（接口占位行的属主与函数桩不同源），并钉它**不带**补注——接口在产物表里没有可读的
     成员表。缺陷递延到接口线（spec D-10第三条），这条用例是它的现状快照。
@@ -817,8 +821,9 @@ Run: 先按Step 3的两条重建再跑同一条ctest腿
 Expected（RED）: 判决行FAIL——四条断言「无补注行」的用例红（9、11、13与源码臂那条），
 因为过滤未实现时补注照样出；实测`temp/red4_run.txt`为`Totals: 5 passed, 4 failed`。
 Expected（GREEN）: 全绿；实测`temp/g1_run.txt`为`Totals: 9 passed, 0 failed`。
-Ruling（写进spec D-10）：补注**不**加「建议能否绑」这条抑制条件——被遮蔽的public同名件仍是该名字
-唯一可绑的候选，沉默只会让用户停在原文上；代价是遮蔽形态下点分拼写在根治前编不过。
+Ruling（写进spec D-10）：补注**不**加「建议能否绑」这条抑制条件——遮蔽形态下该名字一枚可绑的候选都没有，
+而miss自己点不出名，子模块那枚是唯一可指路的信息，沉默只会让用户停在原文上；代价是遮蔽形态下点分拼写
+在根治前编不过（用例17带对照臂钉位）。
 
 - [ ] **Step 5: 跑测试确认通过＋逐字钉位回归**
 
@@ -1116,7 +1121,7 @@ cmake -S . -B F:/nlang-builds/dev/pkg-probe -G "Visual Studio 17 2022" \
 cmake --build F:/nlang-builds/dev/pkg-probe --config Release --target nlang_stdlib_package
 ```
 Expected: `pkg-probe/stdlib/http.nproj`两成员、`http.npkg`内含模块名`http.client`，其余12枚
-npkg与同一棵树同配置的产物逐一相同（拆包只动http）
+npkg与同一棵树同配置的产物逐成员相同（拆包只动http；判据形态见下文实测更正）
 
 对拍的参照物**在本步现取**，不复用Task 2的`temp/pkg_baseline_hashes.txt`：那份基线是Task 2时刻
 Debug配置打出的，而本步比的是Release产物，中间还隔着Task 4的原生改动——跨配置、跨任务比哈希，
@@ -1132,10 +1137,38 @@ join temp/pkg_t6_release.txt temp/pkg_t6_probe.txt | awk '$2==$3' | wc -l
 （每行是「包名 哈希」两列：名在前才能直接`join`第一列比哈希；两侧都按名`sorted`，join的排序前提
 就成立。`http.npkg`两侧都剔掉——它是本版唯一该变的包，内容由Step 3/8的模块名核对钉。）
 
-Expected: 计数＝12（除`http.npkg`外12枚同源码同配置的产物逐字节相同）。若某枚哈希不同，退化比
-成员名集合（`grep -a -o "[a-z][a-z.]*" <pkg> | sort -u`两侧对拍）并按需取证，别直接判失败。
-（`NcuPackageFormat`不写时间戳、`src/core`与`src/compiler`也无时间源，故同源码同配置必逐字节相同；
-参照物现取只是为了把"同配置"这件事写死在命令里，不靠回忆。）
+Expected: 计数＝12（两侧各12枚可比产物在册）。逐字节判据按2026-12-01实测改成成员级对拍，命令见下。
+
+实测更正（本步跑出的事实，原判据站不住）：跨建树目录的裸哈希**必然不同**，与内容无关。`.ncu`成员镜像
+按「u32长度＋路径字节」逐个记着每个源文件的绝对路径（`math.npkg`里100处、`http.npkg`里283处），
+两棵树的根前缀差几个字符，每处就差几个字节（`E:\…\build-dev`比`F:\…\pkg-probe`短1字符，故`math.npkg`
+正好差100字节）；成员长度与成员FNV-1a校验和（`src/core/NcuPackageWriter.cpp:22`）又是镜像的函数，
+于是连带变化。`NcuPackageFormat`确实不写时间戳，但那一条只排掉了时间源，没排掉目录源。
+
+```bash
+D:/dev/miniconda3/envs/py313/python.exe -I temp/t6_npkg_membercmp.py \
+  build-dev/stdlib F:/nlang-builds/dev/pkg-probe/stdlib http
+```
+
+Expected: rc＝0——13枚包18枚成员，先把每枚存量校验和验回镜像，再把绝对路径归一化到同一根，逐成员
+比字节全等；成员键顺带自证分包形态（`http`＝`http`＋`http.client`，`web`＝`web`＋`web.form`＋
+`web.sse`＋`web.static`）。这才是「同源码同配置同内容」的跨树表述，比原写法退化的成员名集合强。
+
+逐字节对拍仍要做，只是挪到它成立的地方——**同一棵树的拆前基线**：Task 2 Step 1留在`temp/pkg_baseline/`
+的13枚`.npkg`与13枚`.nproj`副本（拆前、通用化前，当时`VERSION`还是0.13.13c）与当前`build-dev/stdlib/`
+产物逐枚`cmp`。
+
+```bash
+for f in concurrent fs gzip io json math net regex system tensor url web; do
+  cmp -s "temp/pkg_baseline/$f.npkg" "build-dev/stdlib/$f.npkg" && echo "$f.npkg IDENTICAL" \
+    || echo "$f.npkg DIFF"; done
+for f in $(ls temp/pkg_baseline/*.nproj | xargs -n1 basename); do
+  cmp -s "temp/pkg_baseline/$f" "build-dev/stdlib/$f" && echo "$f IDENTICAL" || echo "$f DIFF"; done
+```
+
+Expected: 12枚npkg与12枚nproj逐字节相同（`http.nproj`两成员、`http.npkg`变大一档除外）——这一条同时
+钉住spec验收1的「web包制品与拆分前逐字节对拍不变」与D-6「通用arm行为保持」，还顺带证明`VERSION`
+提升与Task 4的原生改动都没进到包字节里。
 
 - [ ] **Step 2: 收口门禁批次（一次完整T2）**
 
