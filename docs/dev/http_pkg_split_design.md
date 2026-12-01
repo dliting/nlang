@@ -14,7 +14,7 @@ web拆分时远期条目写下「这笔已随web子模块落地时改掉，后�
 
 - `stdlib/http.n`拆成包级模块`stdlib/http.n`（协议核心，约2080行）与子模块`stdlib/http/client.n`（客户端层，约375行，7枚用户可见名随之下沉，见D-2/D-3）；
 - 预置包构建与新鲜度检查去掉web逐包点名的特例，改成「单元＋单元目录」的通用收集规则——内建标准库与第三方库的多级包从此走同一机制（D-6）；
-- 编译器限定名成员缺失诊断增加子树反查建议，点名缺失的子模块import行（D-9）；
+- 编译器限定名成员缺失诊断增加子树反查建议，点名缺失成员所在子模块的点分拼写、以及尚缺的那条import行（D-9）；
 - 拆分互引分析脚本参数化后落`tools/`（D-7），供regex.n等后续拆分校验拆点；
 - 引用下沉名的全部e2e用例、示例与`tools/http_perf`模板同步import行与限定拼写；
 - 手册23-http（中英）、`docs/dev/stdlib_public_surface.md`、roadmap、CHANGELOG、VERSION、SYNC_BASELINE同步。
@@ -24,7 +24,7 @@ web拆分时远期条目写下「这笔已随web子模块落地时改掉，后�
 - **拆`regex.n`／`web.n`**：形态与工具已通用化，但每包拆点要各自的互引矩阵与用户面裁决；捆绑拆分把用户可见面与验证面在一个版本里放大数倍。http单包拆分已是一次标准库面用户可见变更。
 - **接口化打破核心互引**：两个互引对焊住核心（三.三），拆成更细的模块须改已文档化的公开API；API形态演进应携自己的理由立项，不为文件行数服务（D-5）。
 - **编译器语言面、VM与ABI改动**：导入环硬拒、折叠诊断、通配并树、点分成员打包、IDE递归索引都是web拆分时代既有能力（三.一），VM、语言面与打包线格式零改动；编译器本版只做诊断文案扩容（D-9反查建议），构建工具补齐逐单元通用化。
-- **向下兼容**：`import http;`加`http.get(...)`的旧拼写不留过渡别名（既定原则）；限定拼写的miss由诊断点名补救import（D-9），裸名直调的miss报既有诊断、按手册模块归属说明迁移。
+- **向下兼容**：`import http;`加`http.get(...)`的旧拼写不留过渡别名（既定原则）；限定拼写的miss由诊断点名补救拼写与尚缺的import（D-9），裸名直调的miss报既有诊断、按手册模块归属说明迁移。
 
 ### 2.3 版本落点
 
@@ -135,7 +135,7 @@ HttpDate/HttpConn/HttpPool公开但未入手册，代码注释自陈「not part 
 
 - 属标准库面用户可见变更：VERSION升0.13.14d、CHANGELOG、手册与`stdlib_public_surface.md`同步、SYNC_BASELINE按「标准库面」判定。
 - 7枚用户可见名有对应`.n`文件（`http/client.n`本身），符合「用户可见内建类要有.n文件」。
-- 未迁移的旧拼写编译即红：限定拼写`http.get(...)`的miss由D-9反查建议点名补`import http.client;`（实测既有诊断不点名子模块，见D-9前提取证）；不留过渡别名。
+- 未迁移的旧拼写编译即红：限定拼写`http.get(...)`的miss由D-9反查建议点名改写成`http.client.get(...)`并补`import http.client;`（实测既有诊断不点名子模块，见D-9前提取证）；不留过渡别名。
 
 ### D-4 词汇三件（HttpException/HttpHeaders/HttpDate）留包级
 
@@ -176,14 +176,27 @@ HttpDate/HttpConn/HttpPool公开但未入手册，代码注释自陈「not part 
 
 ### D-9 诊断反查建议：限定名成员缺失点名子模块
 
-前提取证（评审第1轮I-3与第2轮N-1探针，`temp/spec_probe/`实测）：既有工具链的限定名miss分散在三处发射点，都不点名子模块——**函数miss**（迁移旗舰形`http.get(...)`：23枚语料的自由函数腿与手册zh:42/:339-344全是这形）由`src/compiler/builder/ExprResolverInvokeDiag.cpp:239`报`The function "X" does not exist or is not accessible.`，消息连包名都不带；**类型miss**由`ExprResolverQualified.cpp:207`与`ExprResolverTypes.cpp:113`报`Type 'X' is not a member of package 'P'.`。三.一的折叠诊断只在用户**主动写出**点分模块名（`web.form.App`）而未import时触发。因此「旧拼写编译即红、诊断指路迁移」在既有工具链下不成立，本版补上：反查钩子覆盖上述三处限定miss分支，在「包前缀解析成功但成员未找到」时反查`p`的已知子树模块（点分模块归属已在模块表与SymbolIndex中，三.五IDE同源），成员唯一命中时在诊断追加`Add 'import p.<sub>;' (or 'import p.*;')`式补救句（函数miss句同时补包名上下文），多模块命中列举候选，零命中保持现有诊断原文。补注两条文案的逐字形态（实施与测试都以此为准，不得自行改写措辞）：
-唯一命中`(note: "%s" is provided by module '%s'; add 'import %s;' (or 'import %s.*');)`、
-多命中`(note: "%s" is provided by modules %s; add 'import <module>;' (or 'import %s.*');)`，
-参数依序为成员名、子模块路径、子模块路径、包路径，多命中的候选列举按模块路径字典序生成（保证
-可逐字断言、不随模块表插入序漂移）。措辞照既有同族`MaybeLogPackageHint`的
+前提取证（评审第1轮I-3与第2轮N-1探针，`temp/spec_probe/`实测）：既有工具链的限定名miss分散在三处发射点，都不点名子模块——**函数miss**（迁移旗舰形`http.get(...)`：23枚语料的自由函数腿与手册zh:42/:339-344全是这形）由`src/compiler/builder/ExprResolverInvokeDiag.cpp:239`报`The function "X" does not exist or is not accessible.`，消息连包名都不带；**类型miss**由`ExprResolverQualified.cpp:207`与`ExprResolverTypes.cpp:113`报`Type 'X' is not a member of package 'P'.`。三.一的折叠诊断只在用户**主动写出**点分模块名（`web.form.App`）而未import时触发。因此「旧拼写编译即红、诊断指路迁移」在既有工具链下不成立，本版补上：反查钩子覆盖上述三处限定miss分支，在「包前缀解析成功但成员未找到」时反查`p`的已知子树模块（点分模块归属已在模块表与SymbolIndex中，三.五IDE同源），成员命中时在诊断追加补救句：先点名能真正解析的点分拼写`p.<sub>.<member>`，本TU尚未被import门放行的候选再附import行（函数miss句同时补包名上下文），多模块命中列举候选，零命中保持现有诊断原文。**点分拼写是补救句的主干、import行只是补充**：实测`import p;`只授予包根自有成员、`import p.*;`只把子模块纳入限定拼写的许可范围而不把子模块名并入包前缀（`temp/d9_probe*/`，两种import配`p.<member>`都仍miss），而`p.<sub>.<member>`配`import p.<sub>;`或`import p.*;`实测编译通过（该实测夹具的包根不带同名成员；带同名叶子时类型面的点分拼写另有遮蔽缺口，见D-10，补注文案本身不受影响）——只要求补import的文案在用户照做之后仍然红，等于没指路。补注文案按import门分两栏、每栏再分唯一命中与多命中，共四形（实施与测试都以此为准，不得自行改写措辞）：
+未获准import·唯一命中`(note: "%s" is provided by module '%s'; write '%s.%s' and add 'import %s;' (or 'import %s.*');)`、
+未获准import·多命中`(note: "%s" is provided by modules %s; write '<module>.%s' and add 'import <module>;' (or 'import %s.*');)`、
+已获准import·唯一命中`(note: "%s" is provided by module '%s'; write '%s.%s';)`、
+已获准import·多命中`(note: "%s" is provided by modules %s; write '<module>.%s';)`。
+唯一命中形按序取成员名、子模块路径、子模块路径与成员名（带import行时再附子模块路径、包路径），多命中形按序取成员名、候选列举与成员名（带import行时再附包路径），其拼写与import都以`<module>`占位代替逐一点名；候选列举按模块路径字典序生成（保证可逐字断言、不随模块表插入序漂移）。两栏不混列：已获准的候选出现在「add 'import …'」句里就是自相矛盾（那条import本就在文件里），而候选全为已获准时不出补注则等于把用户照第一轮建议改完import之后剩下的那条无声miss留给他自己猜，那正是最需要拼写的时刻。措辞照既有同族`MaybeLogPackageHint`的
 `(note: "%s" is provided by package '%s'; add 'import %s';)`（`ExprResolverStdLib.cpp:238-239`）对齐，
-只把"package"换为"module"并加通配形；补注本身也是用户可见文案，须由单测**逐字整行**钉住，
+只把"package"换为"module"，补救子句再按上面的解析事实多出拼写段与通配形；补注本身也是用户可见文案，须由单测**逐字整行**钉住四形，
 只断言"含模块名"这类子串不足以钉住措辞与标点形状。范围限定限定名miss：裸名直调（23-http示例`HttpClient cli = HttpClient();`，zh:167/:275-279/:313）的反查须扫全部已import包的子树、易被子模块里的公开内部辅助名巧合命中误导（stdlib无文件级私有、顶层声明一律公开，三.一——真实担忧如`web`的`FuncMiddleware`类辅助名撞上用户裸名），其miss报既有诊断、按手册模块归属说明迁移（2.2的承诺面即按此边界写）。改动仅诊断文案——语言面、模块格式与ABI零改动，与2.2边界一致；诊断措辞实施时按「理由句复用诊断不变片段」既有纪律定稿。防误伤钉位：函数miss消息在既有测试与手册里逐字钉住逾十处（`tests/e2e/err_refbind_return_method_value.txt`整行对拍、`manifest.txt`三处、`test_module_import.cpp`六处、`test_threads.cpp`、`interface_private_member.n`、手册`class.md`），这些场景全是零命中或非包限定调用——补包名只许发生在「包前缀解析成功且子树命中」分支，不得无条件追加，验收9的零命中反向用例兜底。当版修复的理由：「移7枚名而编译器不动」的迁移体验要靠这条指路才自解释（中级以下问题当版修复），且D-29已有「诊断点名补救import」的折叠诊断先例，成本限于三处miss分支＋同包子树扫描。
+
+### D-10 D-9实施期实测出的可达性边界与遗留缺口
+
+D-9实施时按「补注指的路必须真能走」这条标准实测了两面的可达性，实测件`temp/d9_probe10/`、`temp/d9_probe11/`、`temp/d9_probe12/`、`temp/d9_probe13/`与`temp/d9_names.txt`。裁决记录在此，不改D-9的四形文案。
+
+- **候选只列可公开获准的声明**（已实现并逐字钉位）：私有成员补上import也拿不到，点名它就是把用户往编译错误里再引一次；因此反查的候选过滤按公开性把关，钉位`qualifiedPrivateTypeMissInSubmoduleStaysSilent`、`qualifiedPrivateFuncMissInPackageTableStaysSilent`与公开的对照臂`qualifiedPublicTypeMissInSubmoduleStillAdvised`、`qualifiedPublicFuncMissInPackageTableStillAdvised`（四张类型表与函数面各一枚）。
+- **包根占用同名叶子时，子模块的类型绑不上**（本版新发现的缺陷，非D-9引入）：`temp/d9_probe10/`A/B、`temp/d9_probe11/`F/G/I与`temp/d9_probe12/`K实测——包根与子模块（或两个兄弟包）声明同一枚顶层类型名时，产物成员表里那行点分类型在册（ndisasm对拍`pa.Shared`与`pa.inner.Shared`并存），消费者写`p.<sub>.<Type>`却报`Type 'X' is not a member of package 'p.<sub>'.`，同一TU里先解析的那枚能绑、后一枚丢；class/struct/enum/interface四表同病，自由函数面按点分表键解析故不受影响（`temp/d9_probe10/`D、`temp/d9_probe12/`N实测rc=0），源面（导入路径上放`.n`源码）也不受影响（`temp/d9_probe11/`H实测rc=0）。根因在消费者侧桩重建：`CompiledModuleNodeBuilder`的类型桩循环按**叶子名**跳过导入桩（`nameExistsInRoot`，站点注释`//R10-1`——每个产物镜像都带内建类，不跳过就撞上`DuplicateFieldChecker`），而`ModuleRegistry::FindModuleType`只在根作用域内按属主筛成员，桩被跳过就永远查不到。stdlib零暴露：实测`stdlib/`全部`.n`的64枚顶层类型名无一枚跨模块共享，缺口只打到第三方多级包。
+  **裁决**：本版不改类型名解析语义，D-9的候选过滤也不加「建议的拼写能否绑」这条抑制条件——理由是该形态下根作用域那枚同名件本就不可绑（私有，或被遮蔽），子模块的公开同名件是消费者唯一可能绑上的成员，不点名它就把D-9要消灭的那条无声miss又放回去；缺陷以`qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday`钉位（含控制臂：根未遮蔽的同名件用点分拼写可绑），根治登记`docs/roadmap.md`远期「标准库大文件改多模块包」条目的第四笔代价。代价：同名遮蔽形态下补注给出的点分拼写在根治落地前编译不过（那条miss自己不点名候选，不会给出第二个错候选）。两条根治路线与各自的待裁决问题一并登记：允许根作用域并列同叶子名（须裁裸名遮蔽规则并放宽`DuplicateFieldChecker`），或把外部类型移出根作用域、按模块建索引（`ModuleRegistry::HolderFor`是先例）并证明detached类型桩在声明与codegen全链可用。
+- **三处同源遗留**（各按实测登记，不进本版范围）：
+  1. 源面只对自由函数出注——`SymbolIndex`只索引文件级自由函数声明，源面上的类型miss既无反查也无反查可依据的索引（`temp/d9_probe11/`H/h_prefix实测无补注，而产物面F/prefix、G/prefix都有）。两面同形要把类型声明也索引进langservice，属IDE同源面的独立改造。
+  2. 产物面的泛型类对反查不可见——`temp/d9_probe13/`P/Q同形对照：非泛型类的行按点分键入表（`gq.inner.Plain`）因而出注，泛型类的行按裸名入表（`Box`）因而零命中。它落在v0.13.14条6）「TypeDesc无用户泛型实例化编码」的同一段线上，与该版一并收口。
+  3. 接口桩行泄漏——`VmBackend::RegisterForeignInterfacePlaceholders`（`src/compiler/codegen/RegisterInterfaces.cpp:205-216`）把导入单元的接口行也登记进消费者，接口桩循环是五张表里唯一没有「自有区段」切口的臂（`CompiledModule`有functionImports/structImports/classImports/enumImports而无接口对应项），于是接口名按包前缀也能绑、私有接口也不例外，钉位`packageQualifiedSubModuleInterfaceBindsLeakilyToday`（该钉位翻成「miss＋补注」形的开关就是线格式补上接口import计数，与v0.13.14条6）的接口线格式表同源）。
 
 ## 六、目标形态
 
@@ -214,12 +227,12 @@ HttpDate/HttpConn/HttpPool公开但未入手册，代码注释自陈「not part 
 6. 文档五腿绿；`tools/manual_sync_check.py`漂移清零（本版编辑含标准库面判定）；
 7. `tools/stdlib_module_graph.py`对`stdlib/http.n`复现三.三矩阵（工具自证），对`stdlib/regex.n`产出下一拆点的引用分析（通用性自证）；
 8. 手册与示例围栏代码经docs管线编译运行通过（build腿自带）；
-9. D-9诊断：编译器单测先红后绿，覆盖全部三处发射点——限定函数miss（旗舰形`http.get(...)`，诊断含补出的包名）、限定类型miss（`HttpClient`）在子树命中时点名缺失的`import http.client;`补救句；子树零命中时三处诊断保持原文（反向用例防建议泛化误报）。
+9. D-9诊断：编译器单测先红后绿，覆盖全部三处发射点——限定函数miss（旗舰形`http.get(...)`，诊断含补出的包名）、限定类型miss（`HttpClient`）在子树命中时点名成员所在子模块的点分拼写，并按import门决定那句带不带import补救行（未获准时拼写与import都在、已获准时只剩拼写），四形各有逐字用例；多命中候选按模块路径字典序列举；子树零命中时三处诊断保持原文（反向用例防建议泛化误报）。
 
 ## 九、风险与对策
 
 - **陈旧npkg假红/假绿**：ncc从exe目录上行发现stdlib，改stdlib源后复跑语料前须重打该树stdlib.npkg（既有配方）；本版不动native，无exe重链需求。
-- **import迁移漏改**：实施按计划列全引用7名的文件清单；编译诊断是兜底闸（限定miss由D-9反查建议直书补救import行）。
+- **import迁移漏改**：实施按计划列全引用7名的文件清单；编译诊断是兜底闸（限定miss由D-9反查建议直书点分拼写与所缺的import行）。
 - **陈旧判定镜像漏改**：stdlib源新鲜度判定存在三份镜像拷贝（CMake、`gate_freshness.py`、`run_e2e_tests.py`＋其守卫测试），任一漏改都让`http/client.n`过期静默逃逸；D-6表逐处点名，验收1的全新建树与语料复跑共同兜底。
 - **通配语义漂移**：`import http.*;`从单模块等价变成两模块并树，`stdlib_web_qualified_names.n`头注释、`tests/e2e/manifest.txt:2707`描述行与手册对应句须同批改——用例本身保持绿，陈旧文字不会报错，只能靠清单核对。
 - **载体配对**：27-web.md zh:36围栏逐字重现`examples/web_hello.n`（源文件注释自陈）、zh:498围栏对应`examples/web_upload.n`；两围栏的`import http;`在zh:36/:498、客户端名使用行在zh:106/:521（`http.request`）；手册围栏与示例import行必须同批提交。这条没有自动门禁兜底：T2的`T2-carrier`腿是
@@ -254,3 +267,6 @@ HttpDate/HttpConn/HttpPool公开但未入手册，代码注释自陈「not part 
 - 2026-12-01（实施计划评审第6轮，Critical 0｜Important 1｜Minor 1，报告只经回报正文送达、未落盘`temp/`；两条经本会话独立实测**全部驳回**）：I-1（称Task 3 Step 8的`.nproj`路径清单不存在、消费者普查与12枚对不上）——驳回：Task 3 Step 8（语料实跑）通篇没有`.nproj`路径清单，它自己的两个数恰好实测对上——子清单34条＝`stdlib_http_*`17＋`stdlib_web_*`17（逐条计数），五枚示例的退出码与期望串锚点`tests/e2e/examples_manifest.txt:42/43/44/55/60`逐字命中（`http_hello 0 ok`、`http_conc_bench 0 done`、`http_sse 0 stopped`、`web_hello 0 ok`、`web_upload 0 ok`）；计划里全部`.nproj`提法（`:207`/`:317`/`:459`/`:966`）指的都是**建树制品**，而建树确有13枚（`ls build-dev/stdlib/*.nproj | wc -l`＝13，mtime与该批`.npkg`同为最近一次构包时刻）。M-1（称清单守卫的英文正则0命中、并漏登记`library/23-http.md:5`站点）——驳回：直接import守卫模块、用**它自己编译出的两条正则**跑**它自己点名的8枚`CLAIM_FILES`，实测恰4处＝中文版2＋英文版2（`README.md:225`「standard fourteen packages」、`README.zh-CN.md:207`「十四个包」、`library/11-conventions.md:5`「fourteen packages」与`:7`「十四个包」），与计划既有四处归属和「恰命中4处」完全一致；`library/23-http.md`不在`CLAIM_FILES`里、页内也无该形状的句子（实测该页无「十四个」字样）。该轮前提来自我派单正文里未经实测的断言（我写了「实测13枚`.nproj`全含`import http;`」，实测0枚含——`.nproj`是`CMakeLists.txt:336-350`生成的XML源文件清单，import只存在于`.n`源码里），派单断言越权充作实测值是本轮与后两轮的共同病根。0项成立，按「中级以上须循环到零新发现」本可收敛，为排除评审一直只对着派单而非计划原文这一偏差，另开第7轮并要求每条发现逐字引用计划原文。
 - 2026-12-01（实施计划评审第7轮，Critical 1｜Minor 1（另2条Missing级），报告只经回报正文送达、未落盘`temp/`；成立项0）：C-1（称Task 2 Step 1的nproj census与Step 7的「12枚→13枚」等式皆假绿）——驳回：计划里没有那条census，全文`12枚`只出现在`:966`与`:983`两处、都在讲除`http.npkg`外另12枚产物的哈希对拍；也没有任何「12→13」等式，Step 7本来就是`for f in temp/pkg_baseline/*.nproj`逐枚`cmp`（实测13枚nproj与13枚npkg齐备，见`http.nproj`＝`<File path="http.n"/>`单项、`web.nproj`＝web加三枚子模块四项），13枚包名清单逐字就是计划`:209`那句。M-1（称packages.md成员计数句锚点不存在、两页grep不到`十四`/`fourteen`）——驳回：句子在两处都在，zh:129「这些包合计包含十四个库单元：」与en:294-295「The packages contain fourteen / library units:」，正是计划引用的那两句；该轮用的是「十四个包」/「fourteen packages」这条**受守卫的另一种形状**去grep，而那形状在这两页本就不出现（两页说的是「库单元」不是「包」）。计划的锚点由`en:292-295`收紧为`en:294-295`。Missing级两条（称Task 3漏一枚web语料、`examples/web_upload.n`未进清单）亦驳回：Task 3 Step 4的自检正则实测命中23枚（examples五枚＋e2e18枚），23枚逐枚实测各恰一条`import http;`，`web_upload.n`在其中。顺带把这枚真实边界钉进计划：`tests/e2e/stdlib_web_qualified_names.n:13`用的是`import http.*;`（通配形，不是`import http;`），:19/:30只点`http.HttpParser.MODE_LENGTH`与`http.HttpResponse.reasonPhraseFor(404)`两枚包级名、拆后仍在`http`，故无需改动；它也是十七条`stdlib_web_*`里唯一不带`import http;`的那枚（实测其余16枚各恰一条），「为何十七条web语料只有16枚进23枚清单」到此为止。0项成立。
 - 2026-12-01（实施计划评审第8轮，Critical 1｜Minor 1，报告只经回报正文送达、未落盘`temp/`；两条**全部驳回**，计划评审就此收敛）：C-1（称建树只有12枚`.nproj`、ncc早已改产`module_list.json`，故Step 1采集与Step 7对拍空跑）——驳回：`ls build-dev/stdlib/*.nproj | wc -l`＝13（concurrent/fs/gzip/http/io/json/math/net/regex/system/tensor/url/web），mtime与该批`.npkg`同为2026-12-01 11:39；写它们的是**CMake**（`CMakeLists.txt:336-350`正是D-6要通用化的那条nproj拼接臂）而不是ncc，`find build-dev -name module_list.json`零命中。「nproj已被module_list.json取代」在本仓无据。Step 7的逐枚`cmp`恰好就是那条臂的成员表核对，不空跑。M-1（称两枚packages.md表成员条目实测各28行／26枚）——驳回：zh包清单表实为131–145行＝标题1＋分隔1＋档案行13，成员条目14枚（`concurrent.npkg`一行两枚），第二张表自153行起；en同形。故「档案13枚不变、成员14→18」成立，Step 3那条自检配方（限档案行＋按行内反引号对数）就是实测口径。本轮0项成立，且第6/7/8三轮共6条发现经独立实测全部驳回、零确认——共同病根是评审引用的是我派单正文里的转述而非计划原文，逐字引用要求落实后新发现归零。按「中级以上须循环到零新发现」判定计划评审收敛：第5轮四条已落实，其后三轮零确认；剩余的计划面风险改由实施期门禁核（每任务RED/GREEN与逐任务评审真跑工具链，比再派一轮读者更能验命令锚点）。
+- 2026-12-01（实施阶段Task 4第三方评审2条Minor＋实施会话独立复核新发现1条Important，逐条实测后处置）：Minor-1（称补注挂在「成员已找到但不可访问」的折叠诊断上会给出不可执行的补救句，建议给发射点传`bDenied`旗标）——**驳回**：补注点名的点分拼写在import到位后即编译通过（`temp/d9_probe*/`实测`q.parts.Gear`配`import q.parts;`与配`import q.*;`都rc=0），折叠分支上这条建议同样可执行，压掉它只是删掉有用信息；Minor-2（称`ImportGateAllows`那半条过滤分支无单测覆盖）——**成立**，补两枚用例（未获准候选与已获准候选各一形），与文案逐字钉位同批。新发现（Important，实施会话按两形探针取证）：**只补import的建议永不落地**——`import p;`与`import p.*;`都不让`p.<member>`解析（实测两形都仍miss、rc=1），能解析的是`p.<sub>.<member>`（rc=0），而旧文案在此状态下要么给出永不生效的import建议、要么在候选全为已获准时干脆不出补注，用户照建议改完import之后只剩一条无声miss。故D-9文案按import门分栏重写为四形：点分拼写成为补救句主干，import行只对尚未获准的候选出现，候选全为已获准时仍出补注、只给拼写；措辞与参数序、2.1与2.2的两句、D-3的旧拼写句、九段兜底闸句与验收9同步改写，实施侧四形各有逐字整行用例（共八条，RED阶段落七条红：零命中那条反向用例断言的是「miss原文在且无补注行」，
+补注未实现时两半都成立，故它按设计在RED阶段即绿，作用是在GREEN阶段防误伤）。
+- 2026-12-01（实施阶段Task 4收尾复核，第三方评审结论「No Critical and no Important findings」＋2条Minor，另实施会话按可达性实测新增D-10）：**D-10整节新增**，登记三件事——候选过滤按公开性把关的裁决与四枚钉位、同名叶子遮蔽缺陷（根因`nameExistsInRoot`按叶子名跳过导入类型桩、`FindModuleType`只在根作用域按属主筛；四张类型表同病、函数面与源面不受影响、stdlib零暴露）与其裁决（本版不改语义、补注文案不加「建议能否绑」的抑制条件、以`qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday`钉位、根治入roadmap远期该条目的第四笔代价）与代价（遮蔽形态下补注的点分拼写在根治前编不过）、以及源面类型面／产物面泛型类／接口桩三处同源遗留。Minor-1（称折叠诊断上的补注给出不可执行补救句，建议传`bDenied`旗标）——**结论仍驳回、驳回证据更正**：原引`temp/d9_probe*/`的`q.parts.Gear`两形rc=0取自包根不带同名成员的夹具，同名叶子存在时点分**类型**拼写确实编不过（`temp/d9_probe10/`A/B、`temp/d9_probe11/`F/G，函数面rc=0不受影响），故那句「折叠分支上这条建议同样可执行」只在D-10缺陷修复后成立；补注照出的理由改按D-10记（根作用域那枚同名件本就不可绑，子模块的公开同名件是唯一可绑成员），旗标仍是D-10落地时的顺带决定。Minor-2（称`ImportGateAllows`那半条过滤分支无单测覆盖）——成立，已由`qualifiedFuncMissWithSubmoduleImportedNamesSpellingOnly`的精确名与通配两臂加`qualifiedMissWithAllSubmodulesImportedNamesSpellingOnly`钉住（三条用例，多于评审点名的两枚）。

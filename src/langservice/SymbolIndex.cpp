@@ -61,6 +61,41 @@ std::vector<ParamInfo> ParseParams(const std::string& text) {
     return params;
 }
 
+// Drop `szPrefix` from the front of rText when it is there. The prefix
+// carries its own trailing space, so "privateer f()" is not read as
+// "private f()".
+bool StripPrefix(std::string& rText, const char* szPrefix) {
+    const std::string marker(szPrefix);
+    if (rText.compare(0, marker.size(), marker) != 0)
+        return false;
+    rText.erase(0, marker.size());
+    return true;
+}
+
+// Peel the declaration's leading markers off the captured type text and
+// report the access clause they spell. The grammar orders them access first
+// and the `native` marker second (nlang.y: AccessType NodeFlags Type), but
+// the regex caught only a `native` written first, so a
+// "private native int f();" line reaches here with both markers in the type
+// text. Neither is part of the type: returnType is shown as-is in completion
+// details, where "private int" would read as a type name.
+DeclAccess StripDeclarationMarkers(std::string& rTypeText, bool& rNative) {
+    DeclAccess access = DeclAccess::Public;
+    for (;;) {
+        if (StripPrefix(rTypeText, "native "))
+            rNative = true;
+        else if (StripPrefix(rTypeText, "private "))
+            access = DeclAccess::Private;
+        else if (StripPrefix(rTypeText, "protected "))
+            access = DeclAccess::Protected;
+        else if (StripPrefix(rTypeText, "public "))
+            access = DeclAccess::Public;
+        else
+            break;
+    }
+    return access;
+}
+
 // Build a SymbolInfo from a declaration regex match.
 SymbolInfo BuildSymbol(const std::smatch& m,
                        const std::string& package,
@@ -70,6 +105,7 @@ SymbolInfo BuildSymbol(const std::smatch& m,
     sym.pkg = package;
     sym.native = m[1].matched;
     sym.returnType = Trim(m[2].str());
+    sym.access = StripDeclarationMarkers(sym.returnType, sym.native);
     sym.returnKind = TypeKindFromName(sym.returnType);
     sym.name = m[3].str();
     sym.params = ParseParams(m[4].str());

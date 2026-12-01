@@ -253,6 +253,14 @@ bool ExprResolveAccessor::ReportQualifiedCalleeMiss(
 		res == FFR_Incompatible && !bAmbiguous
 			&& AnyNameMatchedImported(candidates), candidates,
 		bAmbiguous);
+	//spec D-9: the qualified miss is the one the multi-module package
+	//shape made common, so it owes the import that would have admitted the
+	//member. It goes after LogInvokeFailure on purpose: that shared emitter
+	//already had its turn at the bare-name advice (MaybeLogPackageHint), and
+	//the note belongs directly under the miss line. FFR_Incompatible means
+	//the member was found, so no advice is owed there.
+	if (res == FFR_FuncNameNotFound)
+		MaybeLogSubmoduleHint(modulePath, invoke.CalleeName());
 	FinishConsumedMember(snMember);
 	return false;
 }

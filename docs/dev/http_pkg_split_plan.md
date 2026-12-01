@@ -627,26 +627,53 @@ Expected: 全腿PASS（stdlib_http族命中→Debug单测族＋e2e子集）
 ## Task 4: 限定名成员缺失的反查补注（spec D-9）
 
 **Files:**
-- Modify: `src/compiler/builder/ExprResolverStdLib.cpp`（新增helper，紧邻既有
-  `MaybeLogPackageHint`/`MaybeLogModuleHint`）
+- Modify: `src/compiler/builder/ExprResolverStdLib.cpp`（新增补注渲染helper与
+  `MaybeLogSubmoduleHint`，紧邻既有`MaybeLogPackageHint`/`MaybeLogModuleHint`）
 - Modify: `src/compiler/builder/ExprResolver.h`（helper声明，:639附近）
 - Modify: `src/compiler/builder/ExprResolverQualified.cpp:204-210`（
   `LogModuleTypeNotFound`体内挂补注；并让`ExprResolverTypes.cpp:105-118`改调该helper，
   消掉重复字面量）
-- Modify: `src/compiler/builder/ExprResolverInvokeDiag.cpp:238-244`（函数miss段挂补注）
-- Test: `tests/test_compiler/test_module_import.cpp`（四条用例）
+- Modify: `src/compiler/builder/ExprResolverPackageAdmission.cpp`（函数miss段在
+  `ReportQualifiedCalleeMiss`里`LogInvokeFailure(...)`之后挂补注，仅`FFR_FuncNameNotFound`；
+  不放`ExprResolverInvokeDiag.cpp`的共享发射器，理由见Step 4）
+- Modify: `include/nlang/compiler/BuildEnvironment.h`＋`src/compiler/BuildEnvironment.cpp`
+  （反查入口`SubModulesDeclaringMember(packagePath, memberName)`：源码臂与制品臂两条搜索路径，
+  只读不改构建状态，返回字典序模块路径表）
+- Modify: `src/compiler/ModuleBuilderImports.h`＋`.cpp`（`SubtreeUnitModulePaths`由文件内静态
+  提为seam，供反查的源码臂复用同一棵目录walk）
+- Modify: `include/nlang/langservice/SymbolIndex.h`＋`src/langservice/SymbolIndex.cpp`（实施期补的
+  可达性面：源码臂反查要按声明访问级别筛候选，而`SymbolInfo`原先只记名字与返回类型。新增
+  `DeclAccess`三态枚举与`SymbolInfo::access`字段，并在`BuildSymbol`里剥掉类型文本前缀上的访问
+  关键字——顺带修掉「访问关键字写在`native`之前时整串留在`returnType`」的既有缺陷（文法顺序是
+  access在前、`native`在后，见`nlang.y`的`AccessType NodeFlags Type`），补全详情里`private int`
+  会被读成类型名。索引只依赖标准库，故自带一份三态拼写，不引用编译器的`FieldAccessType`阶梯）
+- Modify: `src/compiler/builder/ModuleRegistry.cpp`（过期注释修正：`FindModuleType`那段仍写着按名字
+  直取，实际早已按属主筛根作用域成员——正是D-10遮蔽缺口的读取侧）
+- Test: `tests/test_compiler/test_module_import.cpp`（Step 2的八条计划用例，加实施期按可达性、
+  访问级别与遮蔽形态补的九条，共17条）、`tests/test_langservice/test_symbol_index.cpp`
+  （`TestDeclaredAccessCaptured`一条，钉访问级别入索引且关键字不落进返回类型）
 
 **Interfaces:**
 - Consumes: Task 3的真实形态（`http`＋`http.client`）做旗舰探针；测试用既有夹具
-  `withLibraryTree`（`k.n`＋`k/inner.n`，导出`deepTwo`）与`withThirdPartySource`
-  （`tp.n`＋`tp/sub.n`，导出类`Fn`）。
+  `withLibraryTree`（`k.n`＋`k/inner.n`，导出`deepTwo`）与`withThirdPartyPackage`＋
+  `preparePackageDir`（`buildThirdPartyPackage(pkgOut,"tp.npkg")`，`tp.n`＋`tp/helper.n`，导出类
+  `Fn`——类型成员的反查在源码形下读不到，SymbolIndex只索引函数声明，故类型面必须走制品面）。
 - Produces: 私有成员函数
   `bool MaybeLogSubmoduleHint(const std::string &packagePath, const std::string &memberName);`
-  ——命中即打补注行并返回true。补注文案（测试逐字钉）：
-  - 唯一命中：`(note: "%s" is provided by module '%s'; add 'import %s;' (or 'import %s.*');)`
-    参数依序为成员名、子模块路径、子模块路径、包路径；
-  - 多命中：`(note: "%s" is provided by modules %s; add 'import <module>;' (or 'import %s.*');)`
-    `%s`为`'p.a', 'p.b'`式列举。
+  ——命中即打补注行并返回true。补注文案（测试逐字钉）按import门分两栏、每栏再分唯一命中与
+  多命中，共四形（spec D-9四形条目；点分拼写是主干，import行只对未获准的候选出现）：
+  - 未获准·唯一命中：`(note: "%s" is provided by module '%s'; write '%s.%s' and add 'import %s;' (or 'import %s.*');)`
+    参数依序为成员名、子模块路径、子模块路径、成员名、子模块路径、包路径；
+  - 未获准·多命中：`(note: "%s" is provided by modules %s; write '<module>.%s' and add 'import <module>;' (or 'import %s.*');)`
+    列举`%s`为`'p.a', 'p.b'`式，拼写与import都以`<module>`占位；
+  - 已获准·唯一命中：`(note: "%s" is provided by module '%s'; write '%s.%s';)`；
+  - 已获准·多命中：`(note: "%s" is provided by modules %s; write '<module>.%s';)`。
+
+  候选集合按「消费者实际可达」把关（实施期补的裁决，spec D-10第一条）：源码臂读
+  `SymbolInfo::access`、制品臂按声明所属作用域的`FA_Public`上界筛，非公开声明不进候选——补注给了
+  也用不上。反查在两面各有读不到的声明形态（泛型类在产物表按裸名入表、接口桩无表可读），
+  以及一处补注照不到的遮蔽缺陷（包根自带同名叶子成员时子模块类型绑不上），三处的事实现状、
+  裁决与代价都在spec D-10，本计划不重复。
 
 - [ ] **Step 1: 实测钉住三处站点在拆后树上的可达信息**
 
@@ -665,24 +692,79 @@ Expected: 三枚都编译红，原文分别为`The function "..." does not exist
 站点、探针照旧绿。另：`StatementResolverInterface.cpp:148`只是注释里提到这句文本，不是发射点。
 零命中与准入两形的文本不变，由Step 2的零命中反向用例与Step 7的T0影响映射兜。
 
-- [ ] **Step 2: 写RED用例（四条，含反向）**
+- [ ] **Step 2: 写RED用例（计划八条，含反向；实施期在Step 4b补九条可达性/形态用例）**
 
 `tests/test_compiler/test_module_import.cpp`仿`thirdPartySubmoduleCallFoldsToPackage`写法：
 补注行的断言一律**逐字整行**对拍（Interfaces块的文案是本版第二处用户可见文案，只断言"含
 `module 'k.inner'`"这种子串会让措辞漂移无人察觉，也钉不住分号与引号形状）：
-1. `qualifiedFuncMissInSubmoduleNamesImport`：`withLibraryTree`＋`import k;`＋`return
-   k.deepTwo();` → 断言原函数miss行之后紧跟
-   `(note: "deepTwo" is provided by module 'k.inner'; add 'import k.inner;' (or 'import k.*');)`。
-2. `qualifiedTypeMissInSubmoduleNamesImport`：`withThirdPartySource`＋`import tp;`＋
+用例按「臂／面／import门状态／命中数」四个维度分配，保证Interfaces块的四形文案各有逐字整行用例，
+反向用例钉住补注不泛化：
+
+1. `qualifiedFuncMissInSubmoduleNamesImport`（源码臂·函数面·未获准import·唯一命中）：
+   `withLibraryTree`＋`import k;`＋`return k.deepTwo();` → 断言原函数miss行之后紧跟
+   `(note: "deepTwo" is provided by module 'k.inner'; write 'k.inner.deepTwo' and add 'import k.inner;' (or 'import k.*');)`
+   ——夹具的`k/inner.n`函数头须写成「左花括号留在声明行」，SymbolIndex的kDecl只认参数表闭括号后以`;`或`{`
+   收尾的声明行，一行式函数体与Allman换行brace都不入索引（stdlib自身的写法同此，见`stdlib/io.n:51-58`）。
+2. `qualifiedTypeMissInSubmoduleNamesImport`（制品臂·类型面·未获准import·唯一命中）：
+   `withThirdPartyPackage`＋`buildThirdPartyPackage(pkgOut, "tp.npkg")`＋`import tp;`＋
    `tp.Fn f = tp.Fn.f();`形态 → 断言`Type 'Fn' is not a member of package 'tp'.`**之后**紧跟
-   `(note: "Fn" is provided by module 'tp.sub'; add 'import tp.sub;' (or 'import tp.*');)`。
-3. `qualifiedMissWithNoSubmoduleHitKeepsOriginal`：`import k;`＋`k.nope()`与`k.Nope`两形 →
+   `(note: "Fn" is provided by module 'tp.helper'; write 'tp.helper.Fn' and add 'import tp.helper;' (or 'import tp.*');)`。
+3. `qualifiedMissWithNoSubmoduleHitKeepsOriginal`（反向·零命中）：`import k;`＋`k.nope()`与`k.Nope`两形 →
    断言原消息逐字在且**不含**任何`(note: ... provided by ...)`行（防建议泛化）。
-4. `qualifiedMissInTwoSubmodulesEnumerates`：新写独立夹具（照`buildThirdPartyPackage`：
-   `dsrc/d.n`＋`d/one.n`＋`d/two.n`，后两者各出`class Widget`与`make()`），consumer`import d;`
-   ＋`d.Widget` → 断言逐字为
-   `(note: "Widget" is provided by modules 'd.one', 'd.two'; add 'import <module>;' (or 'import d.*');)`
+4. `qualifiedMissInTwoSubmodulesEnumerates`（制品臂·类型面·未获准import·多命中）：夹具是同一搜索目录里的
+   **两枚**包文件——`d.npkg`（工程`d`：`d.n`＋`d/one.n`）与`dmore.npkg`（工程`dmore`：唯一源`d/two.n`，
+   成员路径仍叫`d.two`，因为成员路径按源文件相对工程目录而非工程名算）；三枚单元打成一包会因兄弟单元
+   共享全局作用域而报重复定义，实测rc=1。consumer`import d;`＋`d.Widget` → 断言逐字为
+   `(note: "Widget" is provided by modules 'd.one', 'd.two'; write '<module>.Widget' and add 'import <module>;' (or 'import d.*');)`
    ——两枚候选的次序按模块路径字典序生成（Step 4实现据此定），别依赖模块表插入序，否则该用例是flaky。
+5. `qualifiedFuncMissInTwoSubmodulesEnumerates`（制品臂·函数面·未获准import·多命中）：同夹具＋`import d;`＋
+   `return d.make();` → 断言函数miss行之后紧跟同一形的函数版文案——安装好的树里用户实际撞到的就是这形。
+6. `qualifiedMissWithOneSubmoduleImportedNamesTheOther`（import门分栏·混列）：夹具同4＋`import d;`＋
+   `import d.one;`＋`return d.make();` → 断言补注只点名未获准的`d.two`，拼写与import两半都在：
+   `(note: "make" is provided by module 'd.two'; write 'd.two.make' and add 'import d.two;' (or 'import d.*');)`
+   ——已获准的候选不得混进「add 'import …'」句，那条import本就在文件里，混列即自相矛盾。
+7. `qualifiedFuncMissWithSubmoduleImportedNamesSpellingOnly`（源码臂·函数面·已获准import·唯一命中）：
+   `withLibraryTree`＋`import k;`＋`import k.inner;`＋`return k.deepTwo();` → 断言miss仍在（import子模块
+   不救包前缀拼写），补注只给拼写、不带import子句：
+   `(note: "deepTwo" is provided by module 'k.inner'; write 'k.inner.deepTwo';)`。
+8. `qualifiedMissWithAllSubmodulesImportedNamesSpellingOnly`（制品臂·类型面·已获准import·多命中）：夹具同4＋
+   三枚import（`d`、`d.one`、`d.two`）＋`d.Widget w;` → 断言
+   `(note: "Widget" is provided by modules 'd.one', 'd.two'; write '<module>.Widget';)`——候选全为已获准时
+   旧设计会干脆不出补注，而这条miss此时只剩拼写可给。
+
+实施期补的九条（Step 4b的可达性过滤与两面反查的形态边界逼出来的，见spec D-10；夹具`pv`由
+`buildPrivateMemberPackage`打：包根带`private class Hidden`，子模块`pv/inner.n`带`private class Secret`
+与`public class Hidden`/`public class Visible`、`private int hidden()`/`public int shown()`——同名的
+root/sub对偶是为了让「补注只点名可达候选」和「同名遮蔽时补注仍照出」两形都能在同一枚夹具里跑）：
+
+9. `qualifiedPrivateTypeMissInSubmoduleStaysSilent`（制品臂·类型面·候选为private）：`import pv;`＋
+   `pv.Secret m;` → miss原文逐字在且**无**补注行。
+10. `qualifiedPublicTypeMissInSubmoduleStillAdvised`（对照臂·同一夹具的public同名形状）：补注逐字照出
+    ——9的沉默因此可归因于访问级过滤，而不是候选没被找到。
+11. `qualifiedPrivateFuncMissInPackageTableStaysSilent`（制品臂·函数面·候选为private）：`pv.hidden()`
+    → miss原文逐字在且无补注行。
+12. `qualifiedPublicFuncMissInPackageTableStillAdvised`（对照臂·同夹具的public函数）：`pv.shown()`
+    → 补注逐字照出，同一条理由。
+13. `qualifiedPrivateTypeMissWithSubmoduleImportedStaysSilent`（已获准栏也要过筛）：`import pv;`＋
+    `import pv.inner;`＋`pv.Secret m;` → 此时答复来自「只给拼写」那栏，它同样是指向private的死路，
+    故无补注；过滤必须跑在import门分栏**之前**，不能只挂在未获准分支。
+14. `qualifiedPrivateFuncMissInLibrarySourceStaysSilent`（源码臂·库目录形态）：`withLibraryTree`＋
+    `k.deepHidden()` → 源码臂（读声明索引）与制品臂（读成员表）是两条搜索路径，访问级过滤两边各钉一枚。
+15. `qualifiedMissOnPrivateRootNamesakeStillAdvises`（折叠拒绝分支上的可达性）：`pv.Hidden m;`命中的是
+    包根那枚**不可绑**的private同名类，补注仍点名子模块的public同名件（唯一可绑成员）——可达性判断看
+    「还有没有能用上的候选」，不看被拒的那一枚。
+16. `packageQualifiedSubModuleInterfaceBindsLeakilyToday`（缺陷钉位·接口面）：`import p;`＋`p.Iface`今天
+    经包前缀绑上（接口占位行的属主与函数桩不同源），并钉它**不带**补注——接口在产物表里没有可读的
+    成员表。缺陷递延到接口线（spec D-10第三条），这条用例是它的现状快照。
+17. `qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday`（缺陷钉位·遮蔽形态）：
+    `import pv;`＋`import pv.inner;`＋`pv.inner.Hidden m;`今天仍绑不上（包根自带同名叶子成员），
+    对照臂`pv.inner.Visible`绑得上——证红来自同名遮蔽而非点分拼写或import。根治落地时这条用例改写成
+    正向断言，那属于那一次修复，不属于本任务。
+
+15与17（以及9–13各条）走`compileOnPrivateMemberPackage(body, fixtureOk)`——它把「打`pv`包」与
+「按主体编消费者」合成一次调用，用例只写自己那几行主体。夹具是否打成本功只能经**引用**出参回传：
+`QVERIFY2`展开成`return;`，放进值返回的helper就是C2561「函数必须返回值」，本文件既有夹具的
+`preparePackageDir`回调也是同一形态（`fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut)`）。
 
 - [ ] **Step 3: 跑测试确认失败**
 
@@ -693,30 +775,55 @@ Expected: 三枚都编译红，原文分别为`The function "..." does not exist
 ```bash
 cmake --build F:/nlang-builds/dev/build-ide --config Debug --target test_module_import
 ```
-Expected: 构建成功（Step 2新增的四条用例此刻才第一次进二进制）
+Expected: 构建成功（Step 2新增的八条用例此刻才第一次进二进制）
 
 Run: `tools/gate.sh d9_red temp/gate_t4_red ctest --test-dir F:/nlang-builds/dev/build-ide -C Debug -R "module_import_tests" --output-on-failure`
-Expected: `GATE d9_red: FAIL rc=8`——用例1、2、4因缺补注行而红，**用例3此刻本就该绿**（它断言零命中
-时原文逐字在且无补注行，补注未实现则两半都成立，它的用处在GREEN阶段防泛化），既有用例全绿。
+Expected: `GATE d9_red: FAIL rc=8`——用例1、2、4、5、6、7、8因缺补注行而红，**用例3此刻本就该绿**
+（它断言零命中时原文逐字在且无补注行，补注未实现则两半都成立，它的用处在GREEN阶段防泛化），
+既有用例全绿。八条里只有这一条RED阶段为绿，其余七条必须见到红，且每条的红消息要逐条对照它缺的
+那半句文案（缺整行、或缺`write`半句、或缺在无补注行——三种症状都可能出现），别只看红数就过关。
 判决码是ctest的8（有用例失败即8，`gate.sh`原样转发被包命令的真实退出码）；qtest进程自己那个
 「失败函数个数」是条目内码，不进判决行。逐用例红名看
 `F:/nlang-builds/dev/build-ide/tests/qtest_logs/module_import_tests.txt`（本机Qt条目stdout恒空）。
 
-必须先重建再跑：Step 2的四条用例在旧二进制里不存在，直接跑ctest会拿到`GATE d9_red: PASS rc=0`的
+必须先重建再跑：Step 2的八条用例在旧二进制里不存在，直接跑ctest会拿到`GATE d9_red: PASS rc=0`的
 假绿（红根本没被看见）；跑在master树上更糟——那里连条目都没登记，`-R`打空仍返回0，红绿都观察不到。
+
+实测：判决行`GATE d9_red: FAIL rc=8`，红的正是预期的七条，每条的红消息都落在它缺的那半句文案上；
+用例3如预期为绿。
 
 - [ ] **Step 4: 实现**
 
-helper放`ExprResolverStdLib.cpp`：由`packagePath + "."`前缀在模块表/绑定表里取候选子模块
-（Step 1已实测可达的数据结构），按成员名匹配函数面与类型面，唯一/多重分别打文案（多重时候选
-按模块路径字典序列举，用例4逐字钉的就是该序），零命中返回false不改诊断。类型miss两处经`LogModuleTypeNotFound`统一挂载；函数miss在
-`FFR_FuncNameNotFound`分支按Step 1钉到的形态拆出包名与成员名后调用，且置于
-`MaybeLogPackageHint`之后（裸名形态已被它覆盖，不得双重补注）。
+反查入口放`BuildEnvironment`（不是`ExprResolver`）：候选子模块的枚举要同时吃两条搜索路径——源码臂
+用`SubtreeUnitModulePaths`walk库目录再解析候选声明文件，制品臂读搜索路径里各包的成员表——两条都在
+`BuildEnvironment`已有的seam一侧，且必须是只读探针（诊断不得让本没获准的单元在后续pass里解析成功）。
+补注渲染放`ExprResolverStdLib.cpp`：把候选按本TU的import门分两栏（`ImportGateAllows`），未获准栏非空
+就打该栏并带import行，否则打已获准栏且不带import行，零命中返回false不改诊断；四形文案见Interfaces块，
+多重时候选按模块路径字典序列举（用例4逐字钉的就是该序）。类型miss两处经`LogModuleTypeNotFound`统一挂载；
+函数miss只在`FFR_FuncNameNotFound`挂，且挂在`ReportQualifiedCalleeMiss`里`LogInvokeFailure(...)`之后
+而不是该共享发射器体内：`LogInvokeFailure`还被裸名路线（`ExprResolverInvoke.cpp`、
+`ExprResolverThreadNs.cpp`）调用，那里没有包前缀可言，且`FFR_Incompatible`与`RejectInaccessibleCallee`
+两处成员其实存在，补注会自相矛盾。
+
+- [ ] **Step 4b: 候选集按可达性收窄（实施期回路，含它自己的RED/GREEN）**
+
+计划只写了「按import门分两栏」，没写「按声明的可访问性筛候选」。实测两形暴露出漏筛：子模块里
+`private class Secret`/`private int hidden()`照样进候选，补注于是把用户指向一个即使补了import也
+绑不上的成员（`(or 'import pv.*');`那条补救句在此恒假）。收窄在两面各一次：源码臂用声明索引新加的
+`SymbolInfo::access`（Step Files列的那枚改动由此而来），制品臂按候选所在单元的作用域上界`FA_Public`
+筛（`OwnRangePubliclyDeclares`）。过滤跑在分栏之前，理由见用例13。
+
+Run: 先按Step 3的两条重建再跑同一条ctest腿
+Expected（RED）: 判决行FAIL——四条断言「无补注行」的用例红（9、11、13与源码臂那条），
+因为过滤未实现时补注照样出；实测`temp/red4_run.txt`为`Totals: 5 passed, 4 failed`。
+Expected（GREEN）: 全绿；实测`temp/g1_run.txt`为`Totals: 9 passed, 0 failed`。
+Ruling（写进spec D-10）：补注**不**加「建议能否绑」这条抑制条件——被遮蔽的public同名件仍是该名字
+唯一可绑的候选，沉默只会让用户停在原文上；代价是遮蔽形态下点分拼写在根治前编不过。
 
 - [ ] **Step 5: 跑测试确认通过＋逐字钉位回归**
 
 Run: 同Step 3的两条（先重建`test_module_import`，再对IDE树跑`-R "module_import_tests"`）
-Expected: `GATE d9_red: PASS`——四条用例全绿（含RED阶段本就绿的用例3）
+Expected: `GATE d9_red: PASS`——17条用例全绿（含RED阶段本就绿的用例3）
 Run: `tools/gate.sh d9_pins temp/gate_t4_pins ctest --test-dir F:/nlang-builds/dev/build-ide -C Debug -R "module_import_tests|threads_tests" --output-on-failure`
 Expected: PASS——`test_module_import.cpp`六处与`tests/test_vm/test_threads.cpp:533`的逐字钉位仍在
 未命中分支、原文未动。两族都指IDE树跑：`module_import_tests`只在IDE树注册，`threads_tests`两树都在册
@@ -757,29 +864,65 @@ Expected: PASS；若开头就一行`ERROR: … is older than …`且rc=2，说�
 补重建后重跑本腿，别把它读成语料失败。三枚exe参数同Task 3 Step 8写成绝对正斜杠路径（runner不做
 abspath，实测与理由见该步）
 
+- [ ] **Step 5b: 突变核验补注的两条发射点与准入分栏（防死代码、防假绿）**
+
+补注在源码里有两个挂载点（类型面`LogModuleTypeNotFound`体内、函数面
+`ReportQualifiedCalleeMiss`体内）加一条import门分栏（`ImportGateAllows`）。计划给的用例集是否真
+覆盖到这三处，只靠「用例绿」看不出来——挂错站点或站点变死代码，用例照样绿。做法：一次只注释掉
+一处，重建`test_module_import`，跑Step 3那条ctest腿，红集合必须恰为下表；然后逐字节还原、重建、
+复跑全绿，`grep -c MUTATION`在变换单元里为0。
+
+| 突变 | 预期红集合 | 实测 |
+|---|---|---|
+| 类型面发射点注释掉 | 用例2、4、8、10、15（全为类型面补注断言） | `temp/m1a_run.txt`：135 passed, 5 failed |
+| 函数面发射点注释掉 | 用例1、5、6、7、12（全为函数面补注断言） | `temp/m1b_run.txt`：135 passed, 5 failed |
+| 准入分栏去掉（候选全按未获准处理） | 用例6、7、8（「只给拼写」与「混列」三形） | `temp/m2_run.txt`：137 passed, 3 failed |
+
+两形互补即证明两个发射点都不是死代码：M1a的红集合与M1b的红集合交集为空。用例17（遮蔽缺陷钉位）
+不在任何一张表里——它断言的是「绑不上且无候选可点名」，覆盖它的突变是删掉跳过导入类型桩的那道守卫
+（`CompiledModuleNodeBuilder.hpp`的`nameExistsInRoot`），因为它钉的是缺陷形状而非补注文案。
+
 - [ ] **Step 6: 旗舰形端到端指路核对**
 
 拆后树上再编一次`http.get`探针（Step 1源）
 Expected: 红，且输出含`The function "get" does not exist or is not accessible.`与
-`(note: "get" is provided by module 'http.client'; add 'import http.client;' (or 'import http.*');)`
-——spec验收3「漏改import的文件编译红且诊断指路」的实证
+`(note: "get" is provided by module 'http.client'; write 'http.client.get' and add 'import http.client;' (or 'import http.*');)`
+——spec验收3「漏改import的文件编译红且诊断指路」的实证；`write`那半句是本设计补的（只给import行时
+消费者照旧编不过，实测见`temp/d9_probe*/`），探针输出必须逐字含它
 
 - [ ] **Step 7: 门禁收尾（T0影响映射层）**
 
 本任务改了五枚编译器变换单元加共享头`ExprResolver.h`，只跑上面手挑的条目会把miss路径的
 回归推到Task 6的T2（届时按「任一门禁失败→该批作废重扫」代价更大）。收尾按影响映射选层：
 
-Run: `tools/gate_tier.sh T0 --master-tree build-dev --paths src/compiler/builder/ExprResolver.h src/compiler/builder/ExprResolverStdLib.cpp src/compiler/builder/ExprResolverQualified.cpp src/compiler/builder/ExprResolverTypes.cpp src/compiler/builder/ExprResolverInvokeDiag.cpp tests/test_compiler/test_module_import.cpp`
+`--paths`必须是本任务实际改动的全部代码与测试单元（14枚：Files块那12枚加两枚测试文件），逐条点名，
+并以`git diff --stat`对拍——映射腿的覆盖面只窄于此集则漏，宽于它则无害。计划初稿写的六条清单
+本身就与Files块不一致（少了`BuildEnvironment.h`/`.cpp`与`ModuleBuilderImports.h`/`.cpp`这四枚反查
+入口与seam，却列了本任务最终没动的`ExprResolverInvokeDiag.cpp`），按现状清单跑会把共享头
+`SymbolIndex.h`的影响整个放过。`src/langservice/SymbolIndex.cpp`改了声明扫描的解析面，受影响族是
+`langservice_tests`（实测该条目在IDE树跑standalone为全绿，见`temp/ls_final.txt`；T0腿按映射自选）。
+
+Run: `tools/gate_tier.sh T0 --master-tree build-dev --paths include/nlang/compiler/BuildEnvironment.h include/nlang/langservice/SymbolIndex.h src/compiler/BuildEnvironment.cpp src/compiler/ModuleBuilderImports.cpp src/compiler/ModuleBuilderImports.h src/compiler/builder/ExprResolver.h src/compiler/builder/ExprResolverPackageAdmission.cpp src/compiler/builder/ExprResolverQualified.cpp src/compiler/builder/ExprResolverStdLib.cpp src/compiler/builder/ExprResolverTypes.cpp src/compiler/builder/ModuleRegistry.cpp src/langservice/SymbolIndex.cpp tests/test_compiler/test_module_import.cpp tests/test_langservice/test_symbol_index.cpp`
 Expected: 判决行`GATE …: PASS`逐条绿（T0按`tools/test_impact.py`的影响映射选出受影响单测族
 ＋受影响e2e族；映射未命中则保守跑Debug全量单测）。超时或docs类失败按全局约束只重跑该条目，
 其余任何失败即整批作废重扫。
 
 - [ ] **Step 8: 提交**
 
+逐文件点名`git add`（共用工作树，绝不带目录pathspec）：Files块那12枚代码单元加两枚测试文件，
+再加本spec与计划这两份文档。`docs/dev/README.md`的未提交改动属另一条设计线（`memory_resource_design`
+索引），不在本批。
+
 ```bash
-git add src/compiler/builder/ExprResolver.h src/compiler/builder/ExprResolverStdLib.cpp \
-        src/compiler/builder/ExprResolverQualified.cpp src/compiler/builder/ExprResolverTypes.cpp \
-        src/compiler/builder/ExprResolverInvokeDiag.cpp tests/test_compiler/test_module_import.cpp
+git add include/nlang/compiler/BuildEnvironment.h include/nlang/langservice/SymbolIndex.h \
+        src/compiler/BuildEnvironment.cpp src/compiler/ModuleBuilderImports.cpp \
+        src/compiler/ModuleBuilderImports.h src/compiler/builder/ExprResolver.h \
+        src/compiler/builder/ExprResolverPackageAdmission.cpp \
+        src/compiler/builder/ExprResolverQualified.cpp src/compiler/builder/ExprResolverStdLib.cpp \
+        src/compiler/builder/ExprResolverTypes.cpp src/compiler/builder/ModuleRegistry.cpp \
+        src/langservice/SymbolIndex.cpp tests/test_compiler/test_module_import.cpp \
+        tests/test_langservice/test_symbol_index.cpp \
+        docs/dev/http_pkg_split_design.md docs/dev/http_pkg_split_plan.md
 git commit -m "feat(compiler): name the missing submodule import on a qualified member miss"
 ```
 
@@ -1043,15 +1186,17 @@ git commit -m "docs(roadmap): close out the v0.13.14d multi-module package split
 1. **D-9落地形态＝独立补注行**，不拼接主诊断文案：既有同族机制
    `MaybeLogPackageHint`/`MaybeLogModuleHint`就是「原诊断之后另起一行`(note: ...)`」，
    本版沿用。收益：miss原文的既有逐字钉位即使落在命中分支也不会被改写。函数miss文案
-   `The function "X" does not exist or is not accessible.`实测13处、分布在6枚文件
-   （`tests/e2e/manifest.txt`三行期望stderr、`test_module_import.cpp`六处、`test_threads.cpp`、
+   `The function "X" does not exist or is not accessible.`用户可见钉位实测18处、分布在6枚文件
+   （`tests/e2e/manifest.txt`三行期望stderr、`test_module_import.cpp`十一处、`test_threads.cpp`、
    `err_refbind_return_method_value.txt`、`interface_private_member.n`各一处，加手册`04-types/class.md`一处）；
-   类型miss文案`Type 'X' is not a member of package 'P'.`实测8处、分布在5枚文件
-   （`manifest.txt`三处、`test_module_import.cpp`两处、`test_module_var.cpp`一处，加手册
+   类型miss文案`Type 'X' is not a member of package 'P'.`实测12处、分布在5枚文件
+   （`manifest.txt`三处、`test_module_import.cpp`六处、`test_module_var.cpp`一处，加手册
    `03-program-structure/packages.md`与`04-types/class.md`各一处）；两形都在补注行之外、不会被改写，
    D-9的防误伤约束由结构保证而非靠分支纪律；spec「在诊断追加补救句」按此实现。
-   新增的两条补注文案（唯一命中形与多命中形）本身也是用户可见文案，Task 4 Step 2的四条用例
-   **逐字整行**钉它们，不留「含义相同即可」的余地。
+   上述两处计数的增量来自本版D-9用例：它们逐字钉的是「miss行＋补注行」这一对（`noteFollowsVerbatim`），
+   故miss字面在新增用例里再出现一遍（函数面＋5处、类型面＋4处），既有的13处/8处一字未动。
+   新增的四条补注文案（未获准与已获准两栏各配唯一命中形与多命中形）本身也是用户可见文案，
+   Task 4 Step 2的八条用例**逐字整行**钉它们，不留「含义相同即可」的余地。
 2. **`docs/dev/stdlib_public_surface.md`同时补web三子模块小节**：该清单停在0.13.8审计，
    web拆分已留下同类漂移，与packages.md的web行漂移同批当版修，不新开条目。
 3. **e2e子集用`NLANG_E2E_MANIFEST`临时清单**而非全量清单：T0的e2e族选择器同源

@@ -176,6 +176,24 @@ public:
 		m_fnArtifactKnowability = fnProbe;
 	}
 
+	//Every module strictly under the dotted packagePath that declares
+	//memberName among its own top-level members, as module paths sorted
+	//lexicographically: the reverse lookup a qualified member miss needs,
+	//because "which sub-module would have admitted it" is exactly what
+	//forward resolution could not know. The package root never joins - the
+	//miss already said the member is not a member of it. Both forms a
+	//package can reach a consumer in are searched: the library sources
+	//under the effective library dirs, and the member tables of the search
+	//path's packages. The probe leaves the build's own state alone: the
+	//source face parses candidate declaration files into a throwaway
+	//index, and the artifact face reads candidate unit images without
+	//adopting them, so a diagnostic cannot make a later pass resolve what
+	//no import admitted. Definition in BuildEnvironment.cpp, beside the
+	//library-source probes of the same search path.
+	std::vector<std::string> SubModulesDeclaringMember(
+		const std::string& packagePath,
+		const std::string& memberName) const;
+
 	//Get the current module been compiled.
 	Module* CurrModule() const
 	{

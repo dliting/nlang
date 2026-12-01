@@ -194,6 +194,58 @@ static void TestNlangFunctionIsNotNative() {
     fs::remove_all(tmp);
 }
 
+static void TestDeclaredAccessCaptured() {
+    // The compiler's qualified-member-miss note may only advise a member the
+    // consumer could actually reach, and it reads this index for the source
+    // face — so the declared access has to be indexed, not just the name.
+    // The access keyword is not part of the return type either: completion
+    // details show returnType, where "private int" would read as a type name.
+    // 'native' after an access keyword is still native (the declaration
+    // prefix is one grammar, parsed in one place).
+    fs::path tmp = nlang::test::ScratchDir("nlang_ls_access");
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    std::ofstream(tmp / "acc.n")
+        << "int plain() {\n    return 1;\n}\n"
+        << "public int open() {\n    return 2;\n}\n"
+        << "private int hidden() {\n    return 3;\n}\n"
+        << "protected int family() {\n    return 4;\n}\n"
+        << "private native int rawHidden(int a);\n";
+
+    SymbolIndex index;
+    index.LoadLibraryDir(tmp.string());
+    CHECK(index.size() == 5);
+
+    const SymbolInfo* plain = index.Resolve("acc", "plain");
+    CHECK(plain != nullptr && plain->access == DeclAccess::Public);
+    if (plain)
+        CHECK(plain->returnType == "int");
+
+    const SymbolInfo* open = index.Resolve("acc", "open");
+    CHECK(open != nullptr && open->access == DeclAccess::Public);
+    if (open)
+        CHECK(open->returnType == "int");
+
+    const SymbolInfo* hidden = index.Resolve("acc", "hidden");
+    CHECK(hidden != nullptr && hidden->access == DeclAccess::Private);
+    if (hidden)
+        CHECK(hidden->returnType == "int");
+
+    const SymbolInfo* family = index.Resolve("acc", "family");
+    CHECK(family != nullptr && family->access == DeclAccess::Protected);
+    if (family)
+        CHECK(family->returnType == "int");
+
+    const SymbolInfo* raw = index.Resolve("acc", "rawHidden");
+    CHECK(raw != nullptr && raw->access == DeclAccess::Private);
+    if (raw) {
+        CHECK(raw->returnType == "int");
+        CHECK(raw->native);
+        CHECK(raw->returnKind == TypeKind::Int);
+    }
+    fs::remove_all(tmp);
+}
+
 static void TestPackageComesFromFilePath() {
     // The scanner reads no in-file head anymore (phase 5 removed the
     // shell syntax): the package is the file's path stem. A legacy file
@@ -541,6 +593,7 @@ int main() {
     TestSemanticParamNames();
     TestCompletion();
     TestNlangFunctionIsNotNative();
+    TestDeclaredAccessCaptured();
     TestPackageComesFromFilePath();
     TestClassOnlyPackageHasPackage();
     TestClassBodyMethodsSkipped();

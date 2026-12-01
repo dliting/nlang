@@ -206,6 +206,10 @@ void ExprResolveAccessor::LogModuleTypeNotFound(SyntaxNode &site,
 	m_Env.Log(CLL_Error, site.Location(),
 		"Type '%s' is not a member of package '%s'.",
 		typeName.c_str(), modulePath.c_str());
+	//spec D-9: every route that reports a missing package member also owes
+	//the sub-module import that declares it, so the advice rides the shared
+	//emitter instead of each call site remembering to add it.
+	MaybeLogSubmoduleHint(modulePath, typeName);
 }
 
 //The type admission of the qualified VALUE routes (0.13.8 item 5,

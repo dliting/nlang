@@ -450,9 +450,13 @@ bool ModuleRegistry::ForeignNamespaceAccessDenied(const SnField& member,
 	const SyntaxNode* pParent = member.Parent();
 	if (pParent != nullptr && pParent->Kind() != NK_Namespace)
 		return false;
-	//Protected's package rule (spec D5.2): same-package sibling modules
-	//would compare package paths here once dotted multi-module packages
-	//exist; today package == module, so every foreign accessor denies.
+	//Protected's package rule (spec D5.2) is still the deferred half: dotted
+	//multi-module packages now exist, so a same-package sibling could compare
+	//package paths here, but nothing does — a sibling unit of the same
+	//package is a foreign accessor like any other, so a namespace-level
+	//member crosses a module boundary only when it is public. The
+	//qualified-miss note depends on that flat rule: BuildEnvironment's
+	//candidate filter offers FA_Public members and nothing else.
 	return member.AccessType() != FA_Public;
 }
 

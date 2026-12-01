@@ -5,11 +5,12 @@
  * signature help, completion and go-to-definition.
  *
  * The index is deliberately self-contained: it parses the small, regular
- * declaration surface (top-level native / nlang function decls with leading
- * '//' doc comments; each file's package comes from its path) and depends
- * only on the C++ standard library. IDE-side it is fed the stdlib, the
- * configured library dirs and the open projects'/editors' source dirs;
- * full semantic analysis of user source is a later phase.
+ * declaration surface (top-level native / nlang function decls, with their
+ * access keyword and leading '//' doc comments; each file's package comes
+ * from its path) and depends only on the C++ standard library. IDE-side it
+ * is fed the stdlib, the configured library dirs and the open projects'/
+ * editors' source dirs; full semantic analysis of user source is a later
+ * phase.
  */
 #pragma once
 
@@ -38,6 +39,17 @@ enum class TypeKind : uint8_t {
 TypeKind TypeKindFromName(const std::string& name);
 std::string NameOfTypeKind(TypeKind kind);
 
+//Declared access of a top-level declaration. The index keeps its own copy of
+//the three spellings a declaration can carry: it depends only on the C++
+//standard library, so it may not name the compiler's FieldAccessType ladder
+//(whose fourth, unset FA_Default state no source line produces anyway).
+//Spelling no access clause means Public — the language's own default.
+enum class DeclAccess : uint8_t {
+    Public,     // `public`, or no access clause
+    Protected,  // `protected`: denied to every foreign module today
+    Private,    // `private`: the declaring module only
+};
+
 struct ParamInfo {
     std::string type;      // display spelling, e.g. "List<string>"
     std::string name;
@@ -54,6 +66,9 @@ struct SymbolInfo {
     std::string filePath;
     int line = 0;          // 1-based line of the declaration
     bool native = false;   // true: implemented outside nlang
+    //Access keyword the declaration spelled: "private int f()" is Private.
+    //The keyword never lands in returnType, which stays the bare type.
+    DeclAccess access = DeclAccess::Public;
 };
 
 class SymbolIndex {

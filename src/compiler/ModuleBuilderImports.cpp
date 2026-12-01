@@ -284,8 +284,14 @@ static std::string LibraryUnitModulePath(const std::string &dottedName,
 //a package contains. Each dir's units are sorted before joining the
 //list: directory order is filesystem-dependent, and both the
 //fixed-point iteration and the duplicate-package diagnosis must not
-//inherit it.
-static std::vector<std::string> SubtreeUnitModulePaths(
+//inherit it. The result names only modules strictly under the dotted
+//name: the package's own file lives beside that directory, not inside
+//it, so DiscoverLibrarySubtree imports it separately. The reverse
+//lookup behind the qualified-member-miss note asks the same question -
+//which modules live under this package - so the walk has a second
+//caller and is no longer file-local; its declaration is the seam in
+//ModuleBuilderImports.h.
+std::vector<std::string> SubtreeUnitModulePaths(
 	const BuildParams &params, const std::string &dottedName)
 {
 	std::string rel = dottedName;

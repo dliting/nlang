@@ -15,6 +15,8 @@
 #include <cassert>
 #include <cstdarg>
 #include <fstream>
+#include <set>
+#include <string>
 #include <vector>
 
 #ifdef NLANG_ENABLE_LLVM
@@ -143,6 +145,214 @@ void BuildEnvironment::LoadLibrarySource(const std::string& path,
 	//spell (vendor/graphics.n under R is "vendor.graphics").
 	m_upLibraryIndex->LoadFileOnce(path,
 		langservice::SymbolIndex::PackageUnderRoot(path, packageRoot));
+}
+
+namespace {
+
+//True when the declaration table's own rows spell tableKey with an access a
+//consumer can actually use. Every declaration table starts with the unit's
+//own rows and ends with the cross-unit placeholder slots codegen pushed
+//(CompiledModule's layout: one import list per table), so the own range is
+//the size minus that table's import count. keyOf spells one row's key and
+//accessOf reads that row's access byte, which lets the five declaration
+//tables share this one walk.
+//
+//FA_Public is the reachability rule, not a conservative guess:
+//ModuleRegistry::ForeignNamespaceAccessDenied denies a foreign consumer every
+//namespace-level member whose access is not FA_Public, and there is no
+//same-package protected rule to relax it (a package is foreign to whoever
+//imports it). A row never spells FA_Default either: the producer writes the
+//access the parser already promoted (SnField::OnAddedToParent turns a
+//missing clause into FA_Public at namespace level), and the loader refuses a
+//FA_Default byte, so the byte on the wire is one of the three spelled levels.
+template <typename Row, typename KeyOf, typename AccessOf>
+bool OwnRangePubliclyDeclares(const std::vector<Row> &rows,
+	size_t importCount, const std::string &tableKey,
+	KeyOf keyOf, AccessOf accessOf)
+{
+	const size_t own = rows.size() > importCount
+		? rows.size() - importCount : rows.size();
+	for (size_t i = 0; i < own; ++i)
+	{
+		if (tableKey == keyOf(rows[i])
+			&& static_cast<FieldAccessType>(accessOf(rows[i], i))
+				== FA_Public)
+			return true;
+	}
+	return false;
+}
+
+//True when image declares tableKey as one of its module's own top-level
+//members *and* that member is publicly reachable, so the note never advises a
+//spelling the consumer could not use even after adding the import (see
+//OwnRangePubliclyDeclares for the reachability rule). tableKey is the
+//module-qualified spelling - the candidate's
+//module path, a dot, the member name - because that is the key an own row
+//carries. The two spellings that key bare cannot be admitted here: the
+//prelude's top-level members ride every image, so a bare match would name
+//a sub-module that declares nothing of that name. The same rule costs a
+//generic class in an artifact sub-module its hint (its row keys the bare
+//name as well), which leaves that miss with the wording it had before the
+//package split. Methods key bare too - they belong to their class, not to
+//the module - and a foreign row in a table carries its producer's own
+//module prefix, so neither can answer for the candidate either.
+bool ImageDeclaresMember(const CompiledModule &image,
+	const std::string &tableKey)
+{
+	return OwnRangePubliclyDeclares(image.functions,
+			image.functionImports.size(), tableKey,
+			[](const CompiledFunction &fn) -> const std::string &
+			{ return fn.name; },
+			[&image](const CompiledFunction &, size_t i)
+			{ return image.functions[i].access; })
+		|| OwnRangePubliclyDeclares(image.classes,
+			image.classImports.size(), tableKey,
+			[](const CompiledClass &cls) -> const std::string &
+			{ return cls.name; },
+			[&image](const CompiledClass &, size_t i)
+			{ return image.classes[i].access; })
+		|| OwnRangePubliclyDeclares(image.structs,
+			image.structImports.size(), tableKey,
+			[](const CompiledStruct &st) -> const std::string &
+			{ return st.name; },
+			[&image](const CompiledStruct &, size_t i)
+			{ return image.structs[i].access; })
+		|| OwnRangePubliclyDeclares(image.enumKeys,
+			image.enumImports.size(), tableKey,
+			[](const std::string &key) -> const std::string &
+			{ return key; },
+			//The enum access byte lives in its own parallel table, and a
+			//row without one predates that table: an unspelled access at
+			//namespace level means public, exactly as the consumer's stub
+			//rebuild reads it (CompiledModuleNodeBuilder's enum arm).
+			[&image](const std::string &, size_t i)
+			{ return i < image.enumAccess.size()
+				? image.enumAccess[i]
+				: static_cast<uint8_t>(FA_Public); })
+		//Interfaces are the one table with no import list: a foreign
+		//interface's row is a contentless placeholder keyed with its
+		//producer's module path
+		//(VmBackend::RegisterForeignInterfacePlaceholders), so the whole
+		//table still spells only this module's own members. Such a
+		//placeholder never claims a candidate either: its access byte is
+		//the unset FA_Default, which the public test below refuses, while an
+		//own interface's row carries the access the producer declared
+		//(VmBackend::RegisterInterfaceRows).
+		|| OwnRangePubliclyDeclares(image.interfaces, 0, tableKey,
+			[](const CompiledInterface &iface) -> const std::string &
+			{ return iface.name; },
+			[&image](const CompiledInterface &, size_t i)
+			{ return image.interfaces[i].access; });
+}
+
+//The source arm of the reverse lookup below: the disk subtree walk - the
+//wildcard union's own source arm, so discovery and the note cannot disagree
+//about what a package holds. Each candidate's declaration file is parsed
+//into a scratch index instead of the build's library index: loading it
+//there would make the unimported module knowable to this build's later
+//passes and turn a diagnostic into an order-dependent fact. That index's
+//symbol face covers functions only, so a package that exists only as
+//sources gets no hint for a type member; the packaged form does.
+std::set<std::string> ProbeLibrarySubtree(const BuildParams &params,
+	const std::string &packagePath, const std::string &memberName)
+{
+	std::set<std::string> hits;
+	langservice::SymbolIndex scratch;
+	for (const std::string &candidate
+		: SubtreeUnitModulePaths(params, packagePath))
+	{
+		if (hits.count(candidate) > 0)
+			continue;
+		for (const auto &match : FindLibrarySourceMatches(params, candidate))
+		{
+			//The candidate path already is the file's package relative to
+			//the root it was found under - the rule LoadLibrarySource
+			//applies - so the scratch entry answers Resolve(candidate, …).
+			scratch.LoadFileOnce(match.first, candidate);
+			//The whole package face rather than Resolve's first symbol: one
+			//name can be spelled by an overload set or by a function and a
+			//type sharing it, and the candidate answers as soon as any of
+			//those declarations is public (the artifact arm applies the same
+			//access test to its rows).
+			for (const langservice::SymbolInfo *pSym
+				: scratch.CompletePackage(candidate))
+			{
+				if (pSym->name != memberName)
+					continue;
+				if (pSym->access == langservice::DeclAccess::Public)
+				{
+					hits.insert(candidate);
+					break;
+				}
+			}
+			if (hits.count(candidate) > 0)
+				break;
+		}
+	}
+	return hits;
+}
+
+//The artifact arm of the reverse lookup below: the package member tables -
+//the wildcard union's own artifact arm. A member table lists module paths,
+//not the members those modules declare, so each candidate's unit image is
+//read to reach its declaration tables. FindArtifactUnit memoizes its
+//answers in the build's cache, which is sound here: discovery looked every
+//import name up before any expression resolved, so the only entries this
+//probe can add name modules no TU imports and nothing else reads their
+//verdict for. A refused artifact's error text stays unreported - the import
+//path that would have reported it already ran. knownHits are the candidates
+//the source arm already answered, whose image needs no read.
+std::set<std::string> ProbeMemberTableSubtree(const BuildParams &params,
+	ArtifactPackageCache &cache, const std::string &packagePath,
+	const std::string &memberName, const std::set<std::string> &knownHits)
+{
+	std::set<std::string> hits;
+	for (const std::string &candidate
+		: CollectPackageMemberUnion(params, cache, packagePath))
+	{
+		//This union does include the package root, whose own members the
+		//miss already ruled out, and it is deduped by construction, so no
+		//candidate is met twice here.
+		if (candidate == packagePath || knownHits.count(candidate) > 0)
+			continue;
+		//Bound by reference: the image is the unit's whole set of
+		//declaration tables, and only their keys are read.
+		const ArtifactUnit &unit =
+			FindArtifactUnit(params, cache, candidate);
+		if (unit.found
+			&& ImageDeclaresMember(unit.image,
+				candidate + "." + memberName))
+		{
+			hits.insert(candidate);
+		}
+	}
+	return hits;
+}
+
+} //namespace
+
+//Seam declaration in BuildEnvironment.h. The reverse lookup behind the
+//qualified-member-miss note: forward resolution knows the package and
+//knows the member is missing from it, and only the search path's own
+//catalogue can say which sub-module would have admitted it.
+std::vector<std::string> BuildEnvironment::SubModulesDeclaringMember(
+	const std::string &packagePath, const std::string &memberName) const
+{
+	//A set is the answer's shape: both arms enumerate the same candidates
+	//when a package exists in both forms (the standard library ships as
+	//sources and as stdlib.npkg), the note must list its candidates in
+	//lexicographic module-path order rather than in the order the search
+	//path happened to offer them, and the answer has to be deduped before
+	//the singular/plural wording is chosen.
+	std::set<std::string> hits =
+		ProbeLibrarySubtree(m_Params, packagePath, memberName);
+	if (const auto &spCache = ArtifactPackages())
+	{
+		const std::set<std::string> artifactHits = ProbeMemberTableSubtree(
+			m_Params, *spCache, packagePath, memberName, hits);
+		hits.insert(artifactHits.begin(), artifactHits.end());
+	}
+	return { hits.begin(), hits.end() };
 }
 
 SnArrayTypeToken* BuildEnvironment::InternArrayTypeToken(SnField *pElemType,

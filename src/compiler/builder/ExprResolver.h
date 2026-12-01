@@ -638,6 +638,14 @@ private:
 	//module-path guesses: a package hit is the specific answer).
 	bool MaybeLogPackageHint(const std::string &name);
 
+	//spec D-9 (0.13.14d): a qualified name whose package prefix resolved but
+	//whose member did not — name the sub-module that declares the member and
+	//the import that would have admitted it. Candidates the TU already
+	//imported drop out, so the advice never repeats an import line the file
+	//has. True = note logged (the miss's own wording stays as it was).
+	bool MaybeLogSubmoduleHint(const std::string &packagePath,
+		const std::string &memberName);
+
 	//0.9.10: nearest enclosing function of the current resolution context —
 	//the static-method gates (this / implicit this) inspect its NF_Static
 	//flag. Null at namespace/module scope.
