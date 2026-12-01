@@ -1,3 +1,18 @@
+## [0.14.20] - 2026-12-01
+
+### Fixed
+
+- **The CUDA plugin compiles again** — the 0.14.18 staging-ring
+  rework cut three lines more than intended: the `CopyPeer`
+  signature fell out together with the old thread-local bounce
+  helper, leaving an orphaned `namespace {` and an unattached
+  function body behind. Windows Debug never links the CUDA plugin
+  and the bench tree was not rebuilt in 0.14.18 or 0.14.19, so the
+  broken build survived until the acceptance-box re-verification;
+  the fix is compile-verified on nvcc (bench Release) and on the
+  box (CUDA 12.1).
+
+
 ## [0.14.19] - 2026-11-30
 
 ### Changed
