@@ -1,10 +1,14 @@
-# stdlib_module_graph_test.py -- pytest corpus for the split-point analysis
-# script (design D-7). Pins the two properties the http split ruling rests on:
-# the auto-parsed top-level region set covers every splittable unit of
-# stdlib/http.n, and the derived cross-reference graph reproduces the measured
-# matrix of design section 3.3 (exactly two mutual pairs, one seven-class SCC,
-# HttpClient a pure consumer). The regex case proves the script is not
-# http-specific. Run: python -I -m pytest tools/stdlib_module_graph_test.py -q
+# stdlib_module_graph_test.py -- self-test for the split-point analysis script
+# (design D-7). Runs as a plain script (what the ctest entry does) or under
+# pytest. Pins the properties the http split ruling rests on, stated in the
+# post-split shape the split delivered: the root module stdlib/http.n parses to
+# exactly the ten protocol classes with no free-function region left behind,
+# the sub-module stdlib/http/client.n carries HttpClient plus the free-function
+# region and is acyclic on its own, and the root's cross-reference graph still
+# reproduces the matrix of design section 3.3 (exactly two mutual pairs, one
+# seven-class SCC). The regex case proves the script is not http-specific.
+# Run: python tools/stdlib_module_graph_test.py
+#  or: python -I -m pytest tools/stdlib_module_graph_test.py -q
 
 import sys
 from pathlib import Path
@@ -14,14 +18,18 @@ from stdlib_module_graph import build_edges, parse_regions, strong_components
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HTTP_FILE = REPO_ROOT / "stdlib" / "http.n"
+CLIENT_FILE = REPO_ROOT / "stdlib" / "http" / "client.n"
 REGEX_FILE = REPO_ROOT / "stdlib" / "regex.n"
 
-# The eleven top-level classes of stdlib/http.n, in file order.
-HTTP_CLASSES = [
+# The top-level classes of the root module stdlib/http.n, in file order. The
+# split moved the eleventh class of the original single file, HttpClient, into
+# its own module together with the module's free functions.
+ROOT_CLASSES = [
     "HttpException", "HttpHeaders", "HttpRequest", "HttpResponse",
     "HttpParser", "HttpDate", "HttpBodyReader", "HttpConn", "HttpServer",
-    "HttpPool", "HttpClient",
+    "HttpPool",
 ]
+CLIENT_CLASSES = ["HttpClient"]
 
 # The SCC design 3.3.2 names as the inseparable core, plus the two mutual
 # pairs of design 3.3.1 that force their members into one module.
@@ -56,13 +64,19 @@ def _mutual_pairs(edges):
     return pairs
 
 
-def test_regions_cover_all_top_level_decls():
-    regions = _regions(HTTP_FILE)
-    kinds = {kind for kind, _name, _start, _end in regions}
-    assert kinds == {"class", "free"}, "unexpected region kinds: %r" % sorted(kinds)
+def _multi_components(sccs):
+    return [set(comp) for comp in sccs if len(comp) > 1]
 
+
+def test_root_regions_are_classes_only():
+    regions = _regions(HTTP_FILE)
     names = sorted(name for _kind, name, _start, _end in regions)
-    assert names == sorted(HTTP_CLASSES + ["free"]), "region set mismatch: %r" % names
+    assert names == sorted(ROOT_CLASSES), "region set mismatch: %r" % names
+    # The split moved every free function out of the root module, so a free
+    # region here means source left behind in a module the client face no
+    # longer owns.
+    kinds = {kind for kind, _name, _start, _end in regions}
+    assert kinds == {"class"}, "unexpected region kinds: %r" % sorted(kinds)
 
     # Every region must be a non-empty span, and no class may nest inside
     # another: nesting would mean the brace matcher lost a closing brace and
@@ -77,6 +91,15 @@ def test_regions_cover_all_top_level_decls():
             assert disjoint, "nested class spans %r / %r" % (first, second)
 
 
+def test_client_regions_hold_class_and_free_functions():
+    regions = _regions(CLIENT_FILE)
+    names = sorted(name for _kind, name, _start, _end in regions)
+    assert names == sorted(CLIENT_CLASSES + ["free"]), \
+        "client region set mismatch: %r" % names
+    kinds = {kind for kind, _name, _start, _end in regions}
+    assert kinds == {"class", "free"}, "unexpected region kinds: %r" % sorted(kinds)
+
+
 def test_http_mutual_pairs():
     edges, _sccs = _graph(HTTP_FILE)
     pairs = _mutual_pairs(edges)
@@ -85,14 +108,25 @@ def test_http_mutual_pairs():
 
 
 def test_http_scc_membership():
-    _edges, sccs = _graph(HTTP_FILE)
-    multi = [set(comp) for comp in sccs if len(comp) > 1]
+    edges, sccs = _graph(HTTP_FILE)
+    multi = _multi_components(sccs)
     assert HTTP_CORE_SCC in multi, "core SCC missing, got %r" % (
         sorted(sorted(c) for c in multi),)
     assert len(multi) == 1, "expected exactly one multi-element SCC, got %r" % (
         sorted(sorted(c) for c in multi),)
-    assert all("HttpClient" not in comp for comp in multi), (
-        "HttpClient must be a pure consumer, found in %r" % multi)
+    # The client face is not a node of the root module's graph any more, which
+    # is what the split claimed; its own acyclicity is pinned separately.
+    assert "HttpClient" not in edges, (
+        "HttpClient still belongs to the root module's graph")
+
+
+def test_client_graph_is_acyclic():
+    edges, sccs = _graph(CLIENT_FILE)
+    assert not _mutual_pairs(edges), "client module has a mutual pair: %r" % (
+        sorted(sorted(p) for p in _mutual_pairs(edges)),)
+    assert not _multi_components(sccs), (
+        "client module is not a pure consumer, cycles: %r"
+        % sorted(sorted(c) for c in _multi_components(sccs)))
 
 
 def test_regex_graph_nonempty():
@@ -101,3 +135,34 @@ def test_regex_graph_nonempty():
     has_cluster = any(len(comp) > 1 for comp in sccs)
     assert has_pair or has_cluster, (
         "regex.n produced an empty graph: edges=%r sccs=%r" % (edges, sccs))
+
+
+TESTS = [
+    test_root_regions_are_classes_only,
+    test_client_regions_hold_class_and_free_functions,
+    test_http_mutual_pairs,
+    test_http_scc_membership,
+    test_client_graph_is_acyclic,
+    test_regex_graph_nonempty,
+]
+
+
+def main():
+    failures = 0
+    for test in TESTS:
+        try:
+            test()
+        except AssertionError as err:
+            failures += 1
+            print("FAIL %s: %s" % (test.__name__, err))
+        except Exception as err:  #an unexpected crash is a failure too
+            failures += 1
+            print("ERROR %s: %r" % (test.__name__, err))
+    verdict = "PASS" if failures == 0 else "FAIL"
+    print("GATE stdlib_module_graph_selftest: %s (%d tests, %d failed)"
+          % (verdict, len(TESTS), failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
