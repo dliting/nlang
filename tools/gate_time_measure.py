@@ -214,6 +214,28 @@ def calibrate_scale(config, measurements, rows):
     return scale, findings, candidates
 
 
+#How many lines of a sampling child's output a failed round quotes into its
+#own verdict: enough to show why the child refused, few enough that one
+#runaway transcript cannot bury the verdict in a leg log.
+OUTPUT_TAIL_LINES = 8
+
+
+def _output_tail(proc):
+    """A failed sampling round's verdict, followed by the child's output.
+    Both samplers hold that output in memory (capture_output), so without
+    this the round states only a guess about the cause — the 2026-12-01 T2
+    batch lost a full forensics round to "are the tools built?" while the
+    runner's actual refusal (a stale-binary guard hit) was already
+    discarded. stdout first, then stderr: the runners print their startup
+    refusals on stdout, and blank lines carry no evidence."""
+    text = (proc.stdout or '') + '\n' + (proc.stderr or '')
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if not lines:
+        return ''
+    return '\n' + '\n'.join('  | %s' % line
+                            for line in lines[-OUTPUT_TAIL_LINES:])
+
+
 def sample_ctest(config, tree, names):
     """Guard four sampling round for a ctest config (D-4): the sentinel set
     runs once through a fresh ctest -R, in exactly the form the timed legs
@@ -236,8 +258,8 @@ def sample_ctest(config, tree, names):
             capture_output=True, text=True, encoding="utf-8")
         if not xml_path.is_file():
             raise ValueError("calibration ctest run in %s produced no junit "
-                             "(rc=%d): is the tree configured?"
-                             % (tree, proc.returncode))
+                             "(rc=%d): is the tree configured?%s"
+                             % (tree, proc.returncode, _output_tail(proc)))
         return parse_junit_rows(xml_path.read_text(encoding="utf-8"))
 
 
@@ -276,6 +298,7 @@ def sample_e2e(config, tools_tree, names, manifest_path):
             text=True, encoding="utf-8")
         if not record.is_file():
             raise ValueError("calibration e2e run against %s produced no "
-                             "record file (rc=%d): are the tools built?"
-                             % (tools_tree, proc.returncode))
+                             "record file (rc=%d): are the tools built?%s"
+                             % (tools_tree, proc.returncode,
+                                _output_tail(proc)))
         return parse_measure_rows(record.read_text(encoding="utf-8"))

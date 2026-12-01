@@ -69,6 +69,11 @@
 # 倍率分布跨机对比至少两台(roadmap挂账); 本机之外机器的补录走上述命令加
 # gate_time_reference.local.txt, 不直接覆盖本表。
 
+# 双线并行时跨分支合并本表须按构型整块取舍: 只取一侧的整个构型块, 或取侧之后
+# 立刻重录该构型, 不得逐行取侧。行内没有录制轮标记, 逐行取侧会把不同录制轮的
+# 读数混进同一条目而事后不可辨; 混装的参考秒数来自不同机时, 校准倍率的中位数
+# 会把这种错位读成机器差异, 预算与看门狗帽随之失真。
+
 # 以下为2a批的人工标注行(参考秒数待2b录制轮回填): 条目依据spec
 # D-7/D-8/D-9/D-12/D-16钉死, 哨兵列待D-4选型后统一标注。
 ctest-Debug nd_resolve_stress_tests 112.78 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
@@ -332,7 +337,7 @@ ctest-IDE nide_deploy_check 13.26 1 ctest-junit-serial
 ctest-IDE nlang_c_inline 0.72 1 ctest-junit-serial
 ctest-IDE nlang_cli_rejects 0.51 1 ctest-junit-serial
 ctest-IDE nlang_docs_pytest 25.14 1 ctest-junit-serial
-ctest-IDE nlang_gate_selftest 32.76 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
+ctest-IDE nlang_gate_selftest 60.89 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接;IDE构型行取2026-12-02收口批T1-ide-ctest腿junit实测60.89(同机、同判定树、同ctest-junit-serial形态,该轮同机另有他线构建,读数偏保守),作废2026-11-21旧值32.76:该读数在2026-11-23录制轮已改写为54.69,2026-11-26跨线合并0fc456a4两旁分别留有32.76与54.69而结果逐行取了旧值一侧,下次录制轮追认
 ctest-IDE nlang_run_script 1.44 1 ctest-junit-serial
 ctest-IDE no_builtin_stdlib 2.47 1 ctest-junit-serial
 ctest-IDE nproj_utf8 0.58 1 ctest-junit-serial

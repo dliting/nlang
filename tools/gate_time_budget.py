@@ -13,8 +13,9 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gate_time_table import (DEFAULT_WORK_FACTOR, SAFETY_MULTIPLIER,
-                             caps_values, form_token, resolve_scoped_row)
+from gate_time_table import (DEFAULT_WORK_FACTOR, MIN_CAP_S, MIN_WATCHDOG_S,
+                             SAFETY_MULTIPLIER, caps_values, floor_note,
+                             form_token, resolve_scoped_row)
 
 
 # A junit document cannot name a killed entry (Failed and Timeout share
@@ -157,7 +158,10 @@ def check_budget(config, cases, rows, parallel=1, repeat="none",
             if (watchdog * JUNIT_KILL_WINDOW_LO <= secs
                     <= watchdog * JUNIT_KILL_WINDOW_HI):
                 findings.append("BUDGET %s TIMEOUT_WATCHDOG actual=%.2f "
-                                "cap=%.2f" % (name, secs, watchdog))
+                                "cap=%.2f%s"
+                                % (name, secs, watchdog,
+                                   floor_note(watchdog, MIN_WATCHDOG_S,
+                                              "watchdog")))
             else:
                 inline = ""
                 if "BUDGET-EXCEEDED" in (reports or {}).get(name, ""):
@@ -192,8 +196,9 @@ def check_budget(config, cases, rows, parallel=1, repeat="none",
         if actual > budget:
             if entry_scope:
                 findings.append("BUDGET-FAIL %s budget=%.2f actual=%.2f "
-                                "(TIMEOUT_BUDGET)"
-                                % (name, budget, actual))
+                                "(TIMEOUT_BUDGET)%s"
+                                % (name, budget, actual,
+                                   floor_note(budget, MIN_CAP_S, "budget")))
             else:
                 detail.append("advisory: %s 超预算 budget=%.2f "
                               "actual=%.2f" % (name, budget, actual))

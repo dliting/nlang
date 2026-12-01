@@ -153,6 +153,20 @@ def caps_values(ref_s, work_factor, scalar):
     return budget, watchdog
 
 
+def floor_note(value, floor_s, label):
+    """Suffix naming a cap that a D-1 floor, rather than the reference row,
+    produced. A verdict quoting `budget=60.00` alone reads as a row that
+    recorded 60, which hides how far below the floor the reference sits: the
+    2026-12-01 T2 batch met a stale ctest-IDE row of 32.76 only as a 60.00
+    budget crossed by 60.89, and the row behind the floor stayed invisible.
+    Empty when the value is the row's own cap (exact comparison: caps_values
+    returns the floor constant itself when the floor wins)."""
+    if value != float(floor_s):
+        return ""
+    return " (%s floored at %.0f s; the row's reference sits below that " \
+           "floor)" % (label, float(floor_s))
+
+
 def resolve_row(rows, config, entry):
     """Entry scope first, then the `default` row of an e2e config (D-3);
     ctest configs list every entry per row and have no fallback."""

@@ -3,7 +3,8 @@
 # that --record keeps the three human columns, the max-merge discipline
 # on both measurement sources, the run-status-only filter that keeps
 # failed/skipped rows out of the reference, and the junit <system-out>
-# report channel the D-8 self-report cross-check reads. Entry point:
+# report channel the D-8 self-report cross-check reads, and the child
+# output tail a failed calibration round must carry. Entry point:
 # gate_time_check_test.py (its main() calls run()). Stdlib only; run
 # with -I.
 
@@ -188,9 +189,102 @@ def test_reports_channel_reads_system_out_per_entry():
           % (reports,))
 
 
+class StubRun:
+    """Stand-in for subprocess.run during a sampling round: the child says
+    `stdout` and produces no output file, which is exactly how the 2026-12-01
+    T2 batch failed (the e2e runner refused on its stale-binary guard and the
+    sampling round's verdict was left guessing). Restored by the caller, so
+    the patch never outlives one case."""
+
+    def __init__(self, stdout, stderr=""):
+        self.returncode = 2
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def stub_proc_run(module, stdout, stderr=""):
+    original = module.subprocess.run
+    module.subprocess.run = lambda *args, **kwargs: StubRun(stdout, stderr)
+
+    def restore():
+        module.subprocess.run = original
+    return restore
+
+
+def raised_message(call):
+    """The ValueError message of `call`, or None when it returns."""
+    try:
+        call()
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+def test_sampling_failure_names_what_the_child_said():
+    # A sampling round that gets no record/junit file must report the
+    # child's own words, not only a guess about their cause.
+    import gate_time_measure as measure
+    refusal = ("ERROR: build-dev\\src\\tools\\nvm\\Release\\nvm.exe is "
+               "older than src\\compiler\\generated\\nlang.lex.cpp - "
+               "rebuild the tools before running the suite\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        manifest = Path(tmp) / "manifest.txt"
+        manifest.write_text("sentinel_entry 0\n", encoding="utf-8")
+        restore = stub_proc_run(measure, refusal)
+        try:
+            e2e = raised_message(
+                lambda: measure.sample_e2e("e2e-Release", "build-dev",
+                                           {"sentinel_entry"}, manifest))
+            ctest = raised_message(
+                lambda: measure.sample_ctest("ctest-Debug", "build-dev",
+                                             {"sentinel_entry"}))
+        finally:
+            restore()
+    for label, message in (("e2e", e2e), ("ctest", ctest)):
+        if message is None:
+            check(False, "%s: a sampling round without output must raise, "
+                         "got a return" % label)
+            continue
+        check("nlang.lex.cpp" in message,
+              "%s: the verdict must carry the child's refusal, got %r"
+              % (label, message))
+        check(message.startswith("calibration %s run" % label),
+              "%s: the sampling verdict must stay the first line, got %r"
+              % (label, message))
+
+
+def test_sampling_failure_tail_is_bounded():
+    # The tail is evidence, not a transcript dump: one long child output
+    # must not bury the verdict in a leg log.
+    import gate_time_measure as measure
+    noise = "".join("noise line %d\n" % index
+                    for index in range(measure.OUTPUT_TAIL_LINES + 4))
+    with tempfile.TemporaryDirectory() as tmp:
+        manifest = Path(tmp) / "manifest.txt"
+        manifest.write_text("sentinel_entry 0\n", encoding="utf-8")
+        restore = stub_proc_run(measure, noise)
+        try:
+            message = raised_message(
+                lambda: measure.sample_e2e("e2e-Release", "build-dev",
+                                           {"sentinel_entry"}, manifest))
+        finally:
+            restore()
+    if message is None:
+        check(False, "tail: a sampling round without output must raise, "
+                     "got a return")
+    else:
+        check("noise line %d" % (measure.OUTPUT_TAIL_LINES + 3) in message,
+              "tail: the newest child line must survive, got %r" % (message,))
+        check("noise line 0" not in message,
+              "tail: lines older than the cap must be dropped, got %r"
+              % (message,))
+
+
 def run():
     test_record_preserves_human_columns()
     test_record_measure_group_max_and_default_skip()
     test_record_junit_group_max_never_sum()
     test_record_junit_keeps_only_run_status_rows()
     test_reports_channel_reads_system_out_per_entry()
+    test_sampling_failure_names_what_the_child_said()
+    test_sampling_failure_tail_is_bounded()
