@@ -472,16 +472,6 @@ public:
 	//Resolve subscript expression.
 	void Access(SnSubscriptExpr &);
 
-	//v0.14.21: the fancy-read admission — an array-valued subscript
-	//item over an array base lowers to tensor.gather1d (the read twin
-	//of the v0.14.17 write sugar). True = the node is consumed: bound
-	//to the gather1d callee and plan, or a diagnostic fired.
-	bool TryFancyReadLowering(SnSubscriptExpr &, SnField *);
-
-	//v0.14.21: the admission's consumed-with-diagnostic epilogue (the
-	//binary lowering's ConsumeInvalidTensorShape relocated).
-	void ConsumeInvalidFancyRead(SnSubscriptExpr &);
-
 	//v0.12.7 Task 11: resolve a slice item h[:s[:st]] inside a subscript
 	//list. Every present part must resolve to an integer; the item
 	//itself carries Int32 (a marker for the parent's view typing).
@@ -1464,6 +1454,27 @@ private:
 		const char *fnName, bool unary, bool scalarLeft);
 	bool BindTensorCall(SnBinaryExpr &sn, SnBinaryExpr::Operator op,
 		bool unary, bool lArr, bool rArr);
+	//v0.14.21: the fancy-read lowering (ExprResolverFancyRead.cpp) —
+	//the same channel shape as the binary lowering above, over the
+	//subscript node: an array-valued item over an array base binds the
+	//tensor.gather1d callee and plan onto the node (true = consumed).
+	//The helpers, same TU: the unsupported-shape diagnostic ladder,
+	//the detached plan build and resolve, and the callee/plan binding
+	//— the source-size-guard split of the TryTensorBinary* family.
+	//The plan argument arrives owned: a failed match unwinds the items
+	//back and the local unique_ptr frees the plan; success moves it
+	//into the subscript's TensorCallPlan slot.
+	bool TryFancyReadLowering(SnSubscriptExpr &sn, SnField *arrayType);
+	bool RejectUnsupportedFancyRead(SnSubscriptExpr &sn,
+		SnExpression &item, SnField *arrayType);
+	bool BuildFancyReadPlan(SnSubscriptExpr &sn, SnExpression &item,
+		const std::vector<SnFunction*> &candidates);
+	bool BindFancyReadInvoke(SnSubscriptExpr &sn,
+		std::unique_ptr<SnInvokeExpr> upPlan,
+		const std::vector<SnFunction*> &candidates);
+	//Shared consumed-with-diagnostic epilogue (the binary lowering's
+	//ConsumeInvalidTensorShape relocated).
+	void ConsumeInvalidFancyRead(SnSubscriptExpr &sn);
 	//0.9.9: `<<`/`>>` — the left operand's row decides the result; the
 	//count must convert to that row implicitly (see
 	//ExprResolverBinary.cpp for the full rationale).

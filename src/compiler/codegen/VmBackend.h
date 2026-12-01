@@ -2112,6 +2112,12 @@ private:
     void EmitContainerGetCall(SnSubscriptExpr& sub, const ArgBoxPlan& keyBox,
                               const ArgBoxPlan& valBox,
                               BytecodeEmitter& emitter, uint16_t resultOffset);
+    //v0.14.21: the fancy-read lowering arm of Access(SnSubscriptExpr&)
+    //— the bound gather1d callee and plan emitted through the standard
+    //invoke path (the v0.13.7 binary lowering's arm relocated).
+    void EmitFancyReadInvoke(SnSubscriptExpr& sub,
+                             BytecodeEmitter& emitter,
+                             uint16_t resultOffset);
     void EmitStringByteAt(SnSubscriptExpr& sub, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
 

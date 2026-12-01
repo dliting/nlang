@@ -253,63 +253,68 @@ void VmBackend::EmitContainerGetCall(SnSubscriptExpr& sub,
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 
+//v0.14.21: a tensor-flagged subscript lowers through its bound callee
+//and emission plan via the standard invoke path — the bytecode is
+//identical to a hand-written tensor.gather1d call (the v0.13.7 binary
+//lowering's arm relocated). The TU-end sweep guarantees the binding;
+//this is the sole emission site.
+void VmBackend::EmitFancyReadInvoke(SnSubscriptExpr& sub,
+                                    BytecodeEmitter& emitter,
+                                    uint16_t resultOffset) {
+    auto* pCallee = sub.TensorCallee();
+    auto* pPlan = sub.TensorCallPlan();
+    if (!pCallee || !pPlan)
+        throw std::runtime_error(
+            "NLang backend: fancy subscript read reached codegen "
+            "unbound");
+    EmitCallArgs(*pPlan, pCallee, emitter, /*slotBase=*/0,
+                 /*pArgPlans=*/nullptr, /*thisSlot=*/UINT16_MAX);
+    EmitInvokeDispatch(*pPlan, pCallee, emitter, resultOffset);
+}
+
 //Subscript dispatch: the v0.14.21 fancy-read lowering, then type-base
 //sized-array creation, string byte read, container get() sugar, slice
 //view creation, and the plain element read.
 void VmBackend::Access(SnSubscriptExpr& expr) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
     uint16_t resultOffset = m_resultOffset;
-    //v0.14.21: a tensor-flagged subscript lowers through its bound
-    //callee and emission plan via the standard invoke path — the
-    //bytecode is identical to a hand-written tensor.gather1d call (the
-    //v0.13.7 binary lowering's arm relocated). Routed before every
-    //other arm because the lowered node is childless by design: the
-    //NewArrayElem/container/slice shapes below all read item children.
-    //The TU-end sweep guarantees the binding; this arm is the sole
-    //emission site.
+    //Routed before every other arm: the lowered node is childless by
+    //design, and the shapes below all read item children.
     if (expr.ContainFlags(NF_TensorOp)) {
-        auto* pCallee = expr.TensorCallee();
-        auto* pPlan = expr.TensorCallPlan();
-        if (!pCallee || !pPlan)
-            throw std::runtime_error(
-                "NLang backend: fancy subscript read reached codegen "
-                "unbound");
-        EmitCallArgs(*pPlan, pCallee, emitter, /*slotBase=*/0,
-                     /*pArgPlans=*/nullptr, /*thisSlot=*/UINT16_MAX);
-        EmitInvokeDispatch(*pPlan, pCallee, emitter, resultOffset);
+        EmitFancyReadInvoke(expr, emitter, resultOffset);
         return;
     }
-        auto& sub = static_cast<SnSubscriptExpr&>(expr);
-        //0.9.0: a type-base subscript is the sized array creation twin
-        //(`int[n]` / `Foo[n]`); it emits through the shared new-array
-        //path — the base names a type and evaluates to nothing.
-        if (sub.NewArrayElem()) {
-            //Stage-2: ND creation — the index list IS the rank; each dim
-            //stages into a consecutive eval-area slot for OP_AllocArrayN.
-            EmitNewArrayND(sub.NewArrayElem(), sub.Indices(),
-                resultOffset, emitter);
-            return;
-        }
-        //0.7.5 string subscript: byte read on a string base.
-        if (sub.Array()->IsResolved() && sub.Array()->EvalDataType()
-            && sub.Array()->EvalDataType()->Kind() == NK_String) {
-            EmitStringByteAt(sub, emitter, resultOffset);
-            return;
-        }
-        //List<T>/Dict<K,V> subscript sugar: li[i] == li.get(i),
-        //d[k] == d.get(k). Dispatch on the base's resolved type being a
-        //generic instantiation (arrays take the OP_LoadElement path below).
-        if (IsContainerSubscript(*sub.Array())) {
-            EmitContainerSubscriptGet(sub, emitter, resultOffset);
-            return;
-        }
-        //v0.12.7 Task 11: a slice axis creates a view instead of loading
-        //an element (the resolver typed the result as the view token).
-        if (HasSliceAxis(sub)) {
-            EmitArrayViewRead(sub, emitter, resultOffset);
-            return;
-        }
-        EmitArraySubscriptRead(sub, emitter, resultOffset);
+    auto& sub = static_cast<SnSubscriptExpr&>(expr);
+    //0.9.0: a type-base subscript is the sized array creation twin
+    //(`int[n]` / `Foo[n]`); it emits through the shared new-array
+    //path — the base names a type and evaluates to nothing.
+    if (sub.NewArrayElem()) {
+        //Stage-2: ND creation — the index list IS the rank; each dim
+        //stages into a consecutive eval-area slot for OP_AllocArrayN.
+        EmitNewArrayND(sub.NewArrayElem(), sub.Indices(),
+            resultOffset, emitter);
+        return;
+    }
+    //0.7.5 string subscript: byte read on a string base.
+    if (sub.Array()->IsResolved() && sub.Array()->EvalDataType()
+        && sub.Array()->EvalDataType()->Kind() == NK_String) {
+        EmitStringByteAt(sub, emitter, resultOffset);
+        return;
+    }
+    //List<T>/Dict<K,V> subscript sugar: li[i] == li.get(i),
+    //d[k] == d.get(k). Dispatch on the base's resolved type being a
+    //generic instantiation (arrays take the OP_LoadElement path below).
+    if (IsContainerSubscript(*sub.Array())) {
+        EmitContainerSubscriptGet(sub, emitter, resultOffset);
+        return;
+    }
+    //v0.12.7 Task 11: a slice axis creates a view instead of loading
+    //an element (the resolver typed the result as the view token).
+    if (HasSliceAxis(sub)) {
+        EmitArrayViewRead(sub, emitter, resultOffset);
+        return;
+    }
+    EmitArraySubscriptRead(sub, emitter, resultOffset);
 }
 
 } //namespace nlang

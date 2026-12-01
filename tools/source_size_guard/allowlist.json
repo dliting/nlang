@@ -212,6 +212,10 @@
     "reason": "the kernel declaration list tracks the op set, so every op addition grows this header by design (same registration as its twin src/native/tensor/tensor_ops_cpu.cpp)"
   },
   {
+    "path": "src/native/tensor/tensor_gather.cpp",
+    "reason": "the gather kernel family file (gather/gather1d entries, the shared body kernel and the axis-form helpers) grows with the op set by design; the kernel itself carries the GatherBody exemption above"
+  },
+  {
     "path": "src/native/tensor/tensor_ops_cpu.cpp",
     "reason": "the CPU tensor-ops table initializer plus the kernels it wires are one cohesive TU; the table arm count tracks the op set, so every op addition grows this TU by design"
   },

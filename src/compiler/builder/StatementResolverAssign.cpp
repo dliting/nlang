@@ -116,22 +116,16 @@ void StatementResolveAccessor::Access(SnSubscriptAssignStmt &sn)
 	//binary-lowering order — the shape gate reads resolved types).
 	if (ResolveSubscriptAssignOperands(sn))
 		return;
-	//v0.14.8: the slice assignment — a subscript list carrying slice
-	//items lowers to tensor.assignInto over the slice VIEW (the read
-	//path's normalization and gates own the view's shape and
-	//writability). Consumed statements skip the plain store paths.
-	if (TryTensorSliceAssign(sn))
-		return;
-	//v0.14.2: the fancy-index assignment — an array-valued index
-	//lowers to tensor.scatterInto (the write twin of gather; the
-	//in-place arm). Consumed statements skip the plain store paths.
-	if (TryTensorScatterInto(sn))
-		return;
-	//v0.14.21: an array-valued item the scatter lowering did not take
-	//keeps the read acceptor's named rejections — the plain store has
-	//no array-valued item arm and would write at the item array's
-	//handle value (a silent mis-store).
-	if (RejectUnsupportedFancyStore(sn))
+	//The tensor store-sugar channel (one short-circuit chain): the
+	//v0.14.8 slice assignment (tensor.assignInto over the slice VIEW,
+	//the read path's normalization and gates owning the view's shape
+	//and writability), the v0.14.2 fancy-index scatter (tensor.
+	//scatterInto, the write twin of gather, the in-place arm) and the
+	//v0.14.21 unsupported-fancy reject, which keeps the read
+	//acceptor's named rejections — the plain store has no array-
+	//valued item arm and would write at the item array's handle value
+	//(a silent mis-store). Consumed statements skip the plain path.
+	if (TryTensorStoreSugar(sn))
 		return;
 	//0.9.0: a creation twin (`int[3] = v`) has a TYPE base — rejected
 	//before the plain-subscript gates read it as a location.

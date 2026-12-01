@@ -48,6 +48,7 @@ family capture src src/compiler/codegen/EmitCapture.cpp
 family capture src src/compiler/codegen/EmitCaptureStorage.cpp
 family capture src src/compiler/builder/LambdaCaptureAnalysis.cpp
 family capture src src/compiler/builder/LambdaCaptureClassify.cpp
+family capture src src/compiler/builder/LambdaCaptureRecord.cpp
 family capture src src/compiler/builder/LambdaDisplaySynthesis.cpp
 family capture unit lambda|display_capture|promote_local
 family capture e2e ^lambda_|^err_for_head_|^err_lambda

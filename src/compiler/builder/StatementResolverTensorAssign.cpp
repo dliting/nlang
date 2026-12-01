@@ -93,6 +93,19 @@ bool FancyAssignShape(SnSubscriptAssignStmt &sn)
 		|| baseKind == NK_Float || baseKind == NK_Double;
 }
 
+//v0.14.21: the store-sugar channel in one call — slice assign, fancy-
+//index scatter, then the unsupported-fancy reject, short-circuit in
+//that order (the first consumer takes the statement; each rung's
+//"not taken" answer means no diagnostic fired yet, so the next sees
+//the statement exactly as Access would).
+bool StatementResolveAccessor::TryTensorStoreSugar(
+	SnSubscriptAssignStmt &sn)
+{
+	return TryTensorSliceAssign(sn)
+		|| TryTensorScatterInto(sn)
+		|| RejectUnsupportedFancyStore(sn);
+}
+
 //v0.14.21: the store-side admission ladder — the read acceptor's gate
 //order (shape, index cells, element kind, import) transplanted to the
 //statement. Every array-valued item reaching here is one
@@ -100,7 +113,8 @@ bool FancyAssignShape(SnSubscriptAssignStmt &sn)
 //array-valued item arm and would read the ITEM ARRAY as an integer
 //position (its handle bits — the silent mis-store the 0.14.17
 //named-rejection promise rules out), so the store consumes the
-//statement with the read twin's diagnostic.
+//statement with the read twin's diagnostic. The diagnostic ladder
+//body is split out at the source-size guard.
 bool StatementResolveAccessor::RejectUnsupportedFancyStore(
 	SnSubscriptAssignStmt &sn)
 {
@@ -117,26 +131,31 @@ bool StatementResolveAccessor::RejectUnsupportedFancyStore(
 	}
 	if (!pItem)
 		return false;
+	return LogUnsupportedFancyStore(sn, *pItem);
+}
+
+bool StatementResolveAccessor::LogUnsupportedFancyStore(
+	SnSubscriptAssignStmt &sn, SnExpression &item)
+{
 	if (sn.Indices().size() != 1)
 	{
-		m_Env.Log(CLL_Error, pItem->Location(),
+		m_Env.Log(CLL_Error, item.Location(),
 			"an array-valued subscript item is not supported;"
 			" use tensor.scatter for the fancy selection.");
 		return true;
 	}
-	auto *pItemRow = ArrayElementRowOf(pItem->EvalDataType());
+	auto *pItemRow = ArrayElementRowOf(item.EvalDataType());
 	if (pItemRow->Kind() != NK_Int32)
 	{
-		m_Env.Log(CLL_Error, pItem->Location(),
+		m_Env.Log(CLL_Error, item.Location(),
 			"an array-valued subscript item must be int32 index"
 			" cells, not \"%s\"; use tensor.scatter for the fancy"
 			" selection.", pItemRow->ToString().c_str());
 		return true;
 	}
 	//IsArrayValued (the entry gate) and ArrayElementRowOf share the
-	//array-ness predicate, so the row cannot be null here — the
-	//invariant is an assertion, not a fall-through the caller has
-	//already ruled out.
+	//array-ness predicate: the row cannot be null here, an assertion
+	//not a fall-through the caller has already ruled out.
 	auto *pBaseRow = ArrayElementRowOf(sn.Array()->EvalDataType());
 	NLANG_ASSERT(pBaseRow);
 	switch (pBaseRow->Kind())
@@ -144,7 +163,7 @@ bool StatementResolveAccessor::RejectUnsupportedFancyStore(
 		case NK_Int32: case NK_Long: case NK_Float: case NK_Double:
 			break;
 		default:
-			m_Env.Log(CLL_Error, pItem->Location(),
+			m_Env.Log(CLL_Error, item.Location(),
 				"an array-valued subscript item needs a numeric"
 				" element kind; \"%s\" does not support positional"
 				" selection.", pBaseRow->ToString().c_str());
@@ -159,7 +178,7 @@ bool StatementResolveAccessor::RejectUnsupportedFancyStore(
 	if (!m_Env.Registry().ModuleFunctions("tensor", "scatterInto")
 		.empty())
 		return false;
-	m_Env.Log(CLL_Error, pItem->Location(),
+	m_Env.Log(CLL_Error, item.Location(),
 		"Package 'tensor' is not imported. Add 'import tensor;'"
 		" at the top of this file (an array-valued subscript store"
 		" lowers to the tensor package).");

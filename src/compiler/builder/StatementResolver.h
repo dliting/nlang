@@ -376,8 +376,16 @@ private:
 	//non-int32 cells, non-numeric base, or no tensor import) is named
 	//and rejected instead of reaching the plain store, which reads the
 	//item array's handle as the integer position (a silent mis-store).
-	//True = the statement is consumed.
+	//True = the statement is consumed. The diagnostic ladder body
+	//(entry gate already found the array-valued item) is split out at
+	//the source-size guard.
 	bool RejectUnsupportedFancyStore(SnSubscriptAssignStmt &sn);
+	bool LogUnsupportedFancyStore(SnSubscriptAssignStmt &sn,
+		SnExpression &item);
+	//The store-sugar channel as one short-circuit chain (slice assign
+	//→ scatter → unsupported-fancy reject), the first consumer to take
+	//the statement wins; Access keeps its dispatch shape.
+	bool TryTensorStoreSugar(SnSubscriptAssignStmt &sn);
 	//v0.14.17: the tensor compound form — a slice-carrying l-value
 	//over a numeric tensor array — lowers to the read/op/assignInto
 	//invoke sequence (one evaluation per base and item). True = the

@@ -136,6 +136,7 @@ add_library(nlang_compiler
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
     builder/ExprResolverSubscript.cpp
+    builder/ExprResolverFancyRead.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
 
@@ -181,6 +182,7 @@ add_library(nlang_compiler
     builder/StaticInitSynthesis.cpp
     builder/LambdaCaptureAnalysis.cpp
     builder/LambdaCaptureClassify.cpp
+    builder/LambdaCaptureRecord.cpp
     builder/LambdaDisplaySynthesis.cpp
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
