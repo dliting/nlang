@@ -7,6 +7,12 @@ The standard library is fourteen packages — `math`, `io`, `fs`,
 `gzip`, `regex`, `json` and `web`, each a set of functions and types
 called by their fully qualified names — plus the `string` methods,
 dispatched on the receiver.
+Two of them carry submodules of their own: `http.client` holds the
+client face (chapter 23), and `web` adds `web.form`, `web.sse` and
+`web.static` (chapter 27). A submodule is a module of its own and
+reaches scope under its own module name: after `import http.client;`
+both the qualified and the unqualified spelling answer, while
+`import http.*;` opens qualified calls only (§3.9.3).
 The prelude packages sit beside them: `lang` (`stdlib/lang.n`)
 declares the `Exception` family, the hierarchy root `Object`, the
 declaration-holder class `String` and the generic array face `Array<T>`; `containers`
@@ -60,8 +66,8 @@ split and replacement (chapter 25), `system` the process and the clock
 primitives, and `concurrent` the coordination classes (§3.9.4).
 
 The signatures — parameter kinds, arity and return type — live in
-the `stdlib/*.n` declarations shipped with the toolchain and reach
-the compiler and editor (completion, hover, go-to-definition)
+the `.n` declarations under `stdlib/` shipped with the toolchain and
+reach the compiler and editor (completion, hover, go-to-definition)
 through the language service's symbol index (§3.9.4). The shape is
 the one a third-party library uses: the `.n` source declares the
 surface, the `native` members are implemented in `nlang_<ns>.dll`

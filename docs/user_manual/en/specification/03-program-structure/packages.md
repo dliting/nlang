@@ -291,7 +291,7 @@ parser rejects the shape with a syntax error.
 The standard library ships with the toolchain in two forms: `.n`
 sources, discovered through the standard-library directory for
 compile-time declaration analysis, and thirteen library packages,
-loaded at run time from that directory. The packages contain fourteen
+loaded at run time from that directory. The packages contain eighteen
 library units:
 
 | Package archive | Module members |
@@ -302,13 +302,13 @@ library units:
 | `fs.npkg` | `fs` |
 | `tensor.npkg` | `tensor` |
 | `net.npkg` | `net` |
-| `http.npkg` | `http` |
+| `http.npkg` | `http`, `http.client` |
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |
 | `regex.npkg` | `regex` |
 | `json.npkg` | `json` |
-| `web.npkg` | `web` |
+| `web.npkg` | `web`, `web.form`, `web.sse`, `web.static` |
 
 The standard-library directory is a system-default search entry
 (§3.9.2), so an ordinary build finds both forms without configuration.

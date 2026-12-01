@@ -13,6 +13,14 @@ and excluded from the standard library's packages; they are audited
 here for completeness but their members are not importable package
 surface.
 
+One section per source file, so a package that carries dotted
+submodules is audited one section per module. The `http` split
+(0.13.14d) added `http/client.n`, and the three `web` submodule
+sources — `web/form.n`, `web/sse.n`, `web/static.n` — were given
+their own sections in the same pass, replacing the combined
+per-family section that had listed all four files' declarations
+under `web.n`.
+
 ## concurrent.n
 
 | Kind | Name | Effective access |
@@ -81,6 +89,13 @@ Verdict: all 5 top-level declarations public; nothing to hide.
 | class | HttpConn | public |
 | class | HttpServer | public |
 | class | HttpPool | public |
+
+Verdict: all 10 top-level declarations public; nothing to hide.
+
+## http/client.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
 | class | HttpClient | public |
 | function | defaultClient | public |
 | function | get | public |
@@ -89,7 +104,7 @@ Verdict: all 5 top-level declarations public; nothing to hide.
 | function | del | public |
 | function | request | public |
 
-Verdict: all 17 top-level declarations public; nothing to hide.
+Verdict: all 7 top-level declarations public; nothing to hide.
 
 ## io.n
 
@@ -530,6 +545,7 @@ Verdict: all 6 top-level declarations public; nothing to hide.
 |------|------|------------------|
 | class | Middleware | public |
 | class | FuncMiddleware | public |
+| class | DispatchLink | public |
 | class | RequestContext | public |
 | class | Route | public |
 | class | Router | public |
@@ -539,6 +555,13 @@ Verdict: all 6 top-level declarations public; nothing to hide.
 | class | SessionStore | public |
 | class | MemorySessionStore | public |
 | class | App | public |
+
+Verdict: all 12 top-level declarations public; nothing to hide.
+
+## web/form.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
 | class | FormOptions | public |
 | class | FormFile | public |
 | class | FormData | public |
@@ -546,19 +569,28 @@ Verdict: all 6 top-level declarations public; nothing to hide.
 | method | FormData.addFile | public |
 | class | Form | public |
 | class | MultipartBody | public |
+
+The two `FormData` add-method rows are member-level rather than
+top-level: they record the hand-assembly face the user manual
+documents (27-web, §27.9), and they do not count toward the
+section's 5 or the file's 425.
+
+Verdict: all 5 top-level declarations public; nothing to hide.
+
+## web/sse.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
 | class | Sse | public |
+
+Verdict: all 1 top-level declaration public; nothing to hide.
+
+## web/static.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
 | class | StaticFiles | public |
 
-The section covers the whole `web` package family: `web.n` plus the
-subpackage sources `web/form.n`, `web/sse.n` and `web/static.n`
-(their top-level declarations are listed in file order, `web.n`
-first). All 18 entries are plain classes (17) plus the
-framework-internal `hexEncode` free function; none carries an
-explicit access prefix. The two `FormData` add-method rows are
-member-level rather than top-level: they record the hand-assembly
-face the user manual documents (27-web, §27.9), and they do not
-count toward the section's 18 or the file's 424.
+Verdict: all 1 top-level declaration public; nothing to hide.
 
-Verdict: all 18 top-level declarations public; nothing to hide.
-
-Total: 424 top-level declarations across 16 modules; verdict: the stdlib is a fully public curated face, matching D5.6's expectation (no hidden members, no cross-module denial risk introduced by the access gate).
+Total: 425 top-level declarations across 20 modules (the 16 package and prelude sources plus the dotted submodules `http/client.n`, `web/form.n`, `web/sse.n` and `web/static.n`); verdict: the stdlib is a fully public curated face, matching D5.6's expectation (no hidden members, no cross-module denial risk introduced by the access gate).

@@ -1,3 +1,50 @@
+## [0.13.14d] - 2026-12-01
+
+The `http` package's client face moves into a submodule of its own:
+the package ships two modules — the server and the wire format in
+`http`, the client in `http.client` — and the standard-library build
+collects a domain's submodule sources generically instead of one
+hard-coded arm per package, so a library can organize itself into
+dotted submodules without a build edit. A qualified call that stops
+short of the module holding the member is now told which module that
+is. The module format and the exit codes are unchanged.
+
+### Added
+
+- **A note naming the module behind a qualified miss.** When a
+  package-qualified call asks for a member the package's root module
+  does not have, the compiler searches the search path's module
+  catalogue for a submodule under that prefix declaring the name, and
+  a hit adds a note giving the module, the spelling that resolves and
+  the import to add: `http.get(url)` under `import http;` reports that
+  `get` is provided by module `'http.client'` and suggests
+  `http.client.get` with `import http.client;` (or `import http.*;`).
+  Several matching submodules are listed by name instead, and a unit
+  already importing every one of them gets the spelling alone.
+
+### Changed
+
+- **The `http` client lives in `http.client`.** `HttpClient` and the
+  free functions `defaultClient`, `get`, `post`, `put`, `del` and
+  `request` moved out of the `http` root module into the new submodule
+  `http.client` (§23.6, §23.7). `import http;` binds the root module
+  alone, so a client call needs `import http.client;` — after which
+  both the bare and the qualified spelling answer — or `import http.*;`,
+  which opens the package module and all of its submodules for
+  qualification while leaving bare names to their own imports (§3.9.3).
+  No compatibility shim: the old `http.get(...)` spelling is the
+  compile error quoted under the note above.
+- **Domain packages collect their submodules generically.** The
+  standard-library build appends one `<File path="<unit>/<name>.n"/>`
+  entry — one archive member under the module path `<unit>.<name>` —
+  for every source it finds under `stdlib/<unit>/`, replacing the
+  per-package arm that had to be edited each time a package gained a
+  submodule. The thirteen domain archives carry eighteen module members
+  (`concurrent` also `thread`, `http` also `http.client`, `web` also
+  `web.form`, `web.sse` and `web.static`), and an installed `stdlib\`
+  holds one `.n` source per runtime library unit, a submodule's source
+  in a subdirectory named after its module path (`http\client.n`).
+
 ## [0.13.13c] - 2026-12-01
 
 Middleware scope and route branches for the `web` package: a

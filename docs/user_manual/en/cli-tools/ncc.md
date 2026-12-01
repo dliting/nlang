@@ -67,10 +67,13 @@ load-and-link path and behave identically.
   entry record; its member table is its compile-time import surface. A
   program package is executable and is not a compile-time import
   provider. The standard library's thirteen packages are
-  `concurrent.npkg` (`thread` and `concurrent`), followed by the
-  single-module packages `io.npkg`, `math.npkg`, `fs.npkg`,
-  `tensor.npkg`, `net.npkg`, `http.npkg`, `url.npkg`, `system.npkg`,
-  `gzip.npkg`, `regex.npkg`, `json.npkg`, and `web.npkg`.
+  `concurrent.npkg` (`thread` and `concurrent`), followed by
+  `io.npkg`, `math.npkg`, `fs.npkg`, `tensor.npkg`, `net.npkg`,
+  `http.npkg`, `url.npkg`, `system.npkg`, `gzip.npkg`, `regex.npkg`,
+  `json.npkg` and `web.npkg`, each built around a module of the
+  package's own name — `http.npkg` also carries the submodule
+  `http.client`, and `web.npkg` also carries `web.form`, `web.sse`
+  and `web.static`.
 
 A missing dependency is reported in one shot, listing every directory
 searched:

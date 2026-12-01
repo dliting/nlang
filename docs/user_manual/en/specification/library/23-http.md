@@ -6,9 +6,11 @@ client, built on the `net` package's Transmission Control Protocol
 response parsing, the body framings, the hardening rules — and
 nothing above it: routes, middleware, sessions and templates belong
 to the web-framework layer that sits on top of this package. The
-package is pure NLang source (`stdlib/http.n`) with no `native`
-member of its own; the standard-library packages it uses are `net`,
-`url` (chapter 22) and `gzip` (chapter 24).
+package is pure NLang source in two modules — the server and the
+wire format in `stdlib/http.n`, the client side in
+`stdlib/http/client.n` — with no `native` member of its own; the
+standard-library packages it uses are `net`, `url` (chapter 22) and
+`gzip` (chapter 24).
 
 Four things are deliberately outside its scope, each for a stated
 reason. Transport layer security: the `net` package has none, so an
@@ -30,13 +32,40 @@ The package declares:
   body (§23.4);
 - `HttpServer`, an accept thread plus one thread per connection
   (§23.5);
-- `HttpClient`, a per-origin connection pool with redirects and
-  timeouts (§23.6);
+- `http.client.HttpClient`, a per-origin connection pool with
+  redirects and timeouts (§23.6);
 - `HttpException`, the failure class, which carries an HTTP status
   when the failure has one (§23.8, §8.3);
 - the free functions `http.client.get`, `http.client.post`,
   `http.client.put`, `http.client.del`, `http.client.request`
   and `http.client.defaultClient` (§23.7).
+
+Names in the list above that carry no module prefix live in the
+package's root module; `http.client.HttpClient` and the six free
+functions live in the submodule `http.client`. `import http;` binds
+only the root module to the name `http`, so the client side is
+reachable two ways: add `import http.client;`, after which both
+spellings answer — `get(url)` and `http.client.get(url)` are the same
+call — or write `import http.*;`, which admits the package module and
+all of its submodules for qualification while leaving bare names to
+their own imports. Writing `http.get(...)` with only `import http;`
+fails: a package prefix resolves against the root module's own
+members, and the compiler then names the module that does provide the
+member and gives the spelling and the import that compile.
+
+```nlang
+import http;
+
+int main() {
+    HttpResponse res = http.get("http://127.0.0.1:1/");
+    return 0;
+}
+```
+
+```text
+Error: The function "get" does not exist or is not accessible.
+Error: (note: "get" is provided by module 'http.client'; write 'http.client.get' and add 'import http.client;' (or 'import http.*');)
+```
 
 A user package named `http` collides with the standard library and
 is refused by the duplicate-package rule (§11.1).
