@@ -117,6 +117,10 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
   - CHANGELOG：[0.13.13a]与[0.13.13b]取dev逐字（dev线独立版本段保留），[0.13.14]为master线泛型完善（一）条目，无同号段融合。
   - 冲突裁决（19处）：延迟实参绑定统一为单入口`ResolveDeferredArgs`（构造路径传null、调用路径传被调函数；类型实参替换经`NK_InvokeExpr`门控，替换辅助`SubstitutedFormalTarget`随迁）；泛型误读救援走D-3列表视图，救援暂存以`void*`作身份token；调用通道沿用master三通道次序（CalleeExpr→委托→名字形态，跨命名空间拒绝留在名字形态内）；函数类型的类型实参准入（D-2(b)：函数值与类值同为单堆句柄，多槽拒绝删除）；`$mod_N`模块holder臂先于v2.26预置包镜像跳过执行；e2e清单两侧尾段并留。文法冲突台账按产生式融合——合并文法实测74移进/归约＋12归约/归约（合并基56/12，master侧59/12，dev侧70/12），交叉新增一处：`InvokeStmt`与`QualifiedGenericReceiver`调用表达式在语句位置的移进冲突，两侧任一父产生式单独都到不了该状态，移进默认归`InvokeStmt`读法，与既有非限定孪生同纪律。
   - 手册：合并批补写两面——函数类型的类型实参准入（§4.12.5两语，替换v0.12.3禁令段）、类型参数遮蔽同名类型声明条目（§3.7两语）；章编号无顺移（格式章维持28/29/30）。
+- **三线合并执行（2026-12-01，tensor-simd并入master）**：三次合并（上面第三条）后master线再演进79个提交（0.13.13a/13b/14：跨模块类型签名与限定泛型拼写、模块级变量、折叠字段初始化器、null实参按形参引用类型绑定、`Set`源形态类与`Dict.getOrDefault`、线格式v2.24–2.26）；tensor-simd分支同期交付0.14.10–0.14.20（Linux移植M1–M5收官、混合切片左值、张量设备路径与多GPU验收、张量CUDA插件根修）。本次执行合并（master `72fee011`并入tensor-simd，合并提交`d9f1cc55`），后续特性（fancy-read下标糖）单线承载：
+  - 版本阶梯取0.14.20（分支交付线，本节末编号与ABI说明裁决）；CHANGELOG三线版本段全保留、无同号段融合；SYNC_BASELINE取master尖，分支侧漂移由收口提交重锚。
+  - 冲突面8类裁决与19个自动合并共有文件的逐hunk第三方审核见docs/dev/v01420_master_sync_design.md；resolver字段面两侧语义并存（master新增的`FindCrossUnitModuleVarField`改写为分支的const引用签名形态，与`FindFieldInUsings`共存）。
+  - 收口：T2-lite首轮十五腿12绿，3条ctest失败（`source_size_guard`、`pkg_artifact_imports`、`e2e_shard_selftest`）与2条守卫腿红，三类根因批内根修——树缓存ctest解释器漂移（三树统一py313，预检新增解释器下限守卫`gate_freshness_interpreter.py`，TDD先行）、tools脚本超行数线（按既有形态拆伴生模块）、计时账/注册漂移（孤儿行删除、真实junit补录、`mnist_ddp`两行依账表规则保0.00占位并挂samples标记、删除与派生帽冲突的手写`TIMEOUT`）。整批重跑十五腿全绿（2026-12-01），第三方审核三轮收敛（MEDIUM+ 0）。
 - **0.12.x系列：内建声明真源化收尾＋用户定义泛型**（用户指示2026-10-28，已交付）：
   - v0.12.0：系列首版——数组/字符串声明面进预置包（承接0.11.x内建声明真源化两阶段；按class重实现的设想已于2026-11-01否决，见远期特性数组实现路线结论），用户定义泛型`class Foo<T>`完整落地（含误拼诊断文案改写：现"not a built-in generic type"误标声明模板臂，v0.12.1探针已钉该文案）。
   - v0.12.1：闭括号配对修复落地（嵌套泛型`Box<Box<int>>`解锁，探针已翻转）。
