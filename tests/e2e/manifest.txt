@@ -369,12 +369,26 @@ box_primitive 0
 # §4.11.3 names three entry points into an Object position; the argument one
 # needs its own rung in the overload ladder, so both directions are pinned —
 # scalars/string/enum box on the way in, and 0.13.15 opens the same rung to
-# structs (boxed_struct_entry; its manifest row joins with the runtime box
-# arm), while interface and func handles pass through unchanged.
+# structs, while interface and func handles pass through unchanged.
 boxed_arg_object 0
 boxed_interface_entry 0
 boxed_func_entry 0
 struct_arg_class_reject compile_error has type "struct Point"; "class Thing" expected
+# --- 0.13.15: struct values into Object slots (the runtime box arm) —
+# every entry boxes an independent copy, the outbound `as` unboxes it
+# back after an identity check, and the box payload is GC-traced.
+boxed_struct_entry 0 entry-ok
+boxed_struct_roundtrip 0 roundtrip-ok
+boxed_struct_independence 0 independence-ok
+boxed_struct_error_paths 7 paths
+boxed_struct_gc_survives 0 gc-ok
+# The generic-body Object entry (design D-K) rides
+# OP_Box_ObjectTypeArg: the frame's type argument decides — scalars
+# and strings box, struct bindings box as copies, reference kinds
+# pass the handle through at identity.
+boxed_generic_scalar_entry 0 scalar-ok
+boxed_generic_class_handle 0 handle-ok
+boxed_generic_arg_entry 0 arg-ok
 # --- Phase 8e-1.5: explicit unbox/downcast via `expr as T` ---
 unbox_primitive 5
 unbox_type_mismatch_throws 1

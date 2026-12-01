@@ -460,7 +460,10 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         //Phase 8e-1: primitive → Object boxing.
         //Layout: heap slot with m_slotKinds[idx] == RTK_Boxed, slot[0]=typeTag,
         //slot[1]=value bits. Type tag tells OP_Unbox how to unwrap and tells
-        //GC not to trace (boxed slots hold no references).
+        //GC what to trace: scalar/string payloads carry no child handles
+        //(string: the store handle — MarkBoxedPayload marks it), while the
+        //v0.13.15 struct payload ([RTK_Struct, structIdx, copyHandle]) traces
+        //its record handle.
         case OpCode::OP_Box:
             OpBox(reader, pResult);
             break;
@@ -482,6 +485,22 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             break;
         case OpCode::OP_Unbox_TypeArg:
             OpUnboxTypeArg(reader, pResult);
+            break;
+
+        //v0.13.15: the struct unbox — identity check against the
+        //operand's struct row, then a deep copy-out into the
+        //accumulator; every mismatch raises the catchable
+        //InvalidCastException (design D-H — no null form).
+        case OpCode::OP_UnboxStruct:
+            OpUnboxStruct(reader, pResult);
+            break;
+
+        //v0.13.15 D-K: the generic-body Object entry — the frame
+        //context's type-argument kind decides (scalar/string box,
+        //struct boxes as an independent copy, reference kinds pass
+        //through).
+        case OpCode::OP_Box_ObjectTypeArg:
+            OpBoxObjectTypeArg(reader, pResult);
             break;
 
         //Phase 8e-1.5: class downcast check.

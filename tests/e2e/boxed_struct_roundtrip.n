@@ -1,0 +1,25 @@
+//0.13.15: the struct round-trip through Object storage — the three
+//entry points box as an independent copy (design D-G), and `o as Point`
+//copies the record back out after an identity check (D-H). Every field
+//must survive the trip with the value it entered with.
+import io;
+struct Point {
+    int x;
+    int y;
+}
+void Show(Object o) {
+    io.print("obj");
+}
+int main() {
+    Point p;
+    p.x = 4;
+    p.y = 2;
+    Object a = p;       //initialization entry
+    a = p;              //assignment entry
+    Show(p);            //argument entry
+    Point q = a as Point;
+    assert(q.x == 4);
+    assert(q.y == 2);
+    io.print("roundtrip-ok");
+    return 0;
+}

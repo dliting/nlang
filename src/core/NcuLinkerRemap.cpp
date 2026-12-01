@@ -192,6 +192,11 @@ static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
             //unit-local index and must be remapped in merged-unit closures.
             PatchOperand(bc, pos + 5, maps.structs, "struct", onUnmapped);
             break;
+        case OpCode::OP_UnboxStruct:
+            //v0.13.15: the structIdx word at pos+1 (right after the opcode
+            //byte — accumulator channel, no dst operand ahead of it).
+            PatchOperand(bc, pos + 1, maps.structs, "struct", onUnmapped);
+            break;
         case OpCode::OP_AllocArrayN:
         case OpCode::OP_AssembleArrayN:
             PatchOperand(bc, pos + 3, maps.arrayTypes, "array type",

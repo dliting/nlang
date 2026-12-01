@@ -99,6 +99,28 @@ int32_t VmExecutor::AllocBoxedValue(uint8_t typeTag, int64_t val)
     return heapIdx;
 }
 
+//v0.13.15: allocate one boxed-struct heap slot (design D-I): cell[0]
+//= RTK_Struct (the family tag the GC and the unbox dispatch on),
+//cell[1] = structIdx (the identity the out-cast checks), cell[2] = the
+//independent copy's record handle (the traceable payload). The copy
+//itself is NOT made here — BoxStructAccumulator deep-copies first, so
+//this stays the pure allocation twin of AllocBoxedValue (same slot
+//kind, same descriptor-stamp hygiene).
+int32_t VmExecutor::AllocBoxedStruct(uint16_t structIdx, int32_t copyHeapIdx)
+{
+    const int32_t heapIdx = TakeHeapSlot();
+    m_structHeap[static_cast<size_t>(heapIdx)].assign(3, 0);
+    auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
+    rec[0] = RTK_Struct;
+    rec[1] = structIdx;
+    rec[2] = copyHeapIdx;
+    m_slotKinds[static_cast<size_t>(heapIdx)] = RTK_Boxed;
+    m_slotStructIdx[static_cast<size_t>(heapIdx)] = 0;
+    m_instDescByHeap[static_cast<size_t>(heapIdx)] = nullptr;
+    NoteGcPressure();
+    return heapIdx;
+}
+
 //0.7.5: decode the UTF-8 code point starting at byte i of s. Returns
 //the code point (0..0x10FFFF) and stores its byte length in *len;
 //returns -1 on any invalid shape (continuation lead, truncated or

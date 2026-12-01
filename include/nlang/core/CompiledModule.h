@@ -214,8 +214,14 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //superClassIdx. A v2.26 reader takes the flag byte for the const-
 //aggregate marker of the first generic-base record and misparses the
 //rest; refuse older.
+//v2.28 (0.13.15): the opcode set grew OP_UnboxStruct (u16 structIdx,
+//accumulator channel — the struct out-cast) and OP_Box_ObjectTypeArg
+//(u8 ordinal — the generic-body Object entry's descriptor-dispatched
+//box). A v2.27 executor walks those opcodes as unknown ops and dies
+//mid-stream; a v2.28 nvm refuses a v2.27 stdlib package at load
+//instead.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 27;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 28;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

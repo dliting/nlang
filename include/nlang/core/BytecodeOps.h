@@ -348,6 +348,35 @@ enum class OpCode : uint8_t {
                         // place, identity kinds rebind the slot alone
                         // (T&≡T, design D9)
 
+    // === v0.13.15: struct unboxing (design D-G/D-H) ===
+    //A boxed struct record stores [RTK_Struct, structIdx, copyHandle];
+    //the out-cast needs the target struct row to verify identity and
+    //deep-copy the payload out — one u16 cannot ride OP_Unbox's single
+    //tag byte, so this fixed-shape opcode mirrors OP_CheckArrayType's
+    //dedicated-row precedent. Appended at the table end (the enum is
+    //append-only — mid-table rows would renumber every later opcode and
+    //break every stored image).
+    OP_UnboxStruct,     // u16 structIdx, accumulator channel — identity
+                        // check + deep copy-out into the accumulator;
+                        // null, non-boxed slot, scalar/string payload or
+                        // wrong struct row raises the catchable
+                        // InvalidCastException (a struct unbox has no
+                        // null form, D-H)
+
+    // === v0.13.15: the generic-body Object entry (design D-K) ===
+    //A T-typed value (the frame's own placeholder) flowing into an
+    //Object slot normalizes here: scalar/string bindings box, a struct
+    //binding boxes as an independent deep copy, reference bindings pass
+    //the handle through. NOT the erased-container boundary — OP_Box_
+    //TypeArg keeps that channel (struct elements stay raw records
+    //there, uniform with the static container path); the two sites
+    //share no runtime context, so they need separate opcodes.
+    OP_Box_ObjectTypeArg,  // u8 paramOrdinal — the frame's ordinal-th
+                        // type argument decides the normalization;
+                        // emitted by the cast-table TCK_Box arms
+                        // (implicit flows and `as`) when the source
+                        // type is a placeholder
+
     OP_Count
 };
 

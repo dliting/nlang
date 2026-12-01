@@ -277,7 +277,7 @@ static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
             return true;
         case OpCode::OP_TypeArg_to_str:
         case OpCode::OP_As_TypeParam:
-            EmitU8Tag(r, out, head);
+            EmitU8Tag(r, out, head, "ordinal");
             return true;
         default:
             return false;
@@ -356,7 +356,15 @@ static bool DisasmObjectOps(OpCode op, BytecodeReader &r,
         case OpCode::OP_Unbox:
         case OpCode::OP_Box_TypeArg:
         case OpCode::OP_Unbox_TypeArg:
-            EmitU8Tag(r, out, head);
+            EmitU8Tag(r, out, head, "typeTag");
+            return true;
+        case OpCode::OP_Box_ObjectTypeArg:
+            //v0.13.15: the byte is the frame's type-argument ordinal
+            //that names the binding — not a type tag.
+            EmitU8Tag(r, out, head, "ordinal");
+            return true;
+        case OpCode::OP_UnboxStruct:
+            DisasmU16xN(1, r, out, head, " struct=%u");
             return true;
         default:
             return DisasmTypeArgOps(op, r, out, head);

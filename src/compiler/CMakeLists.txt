@@ -219,6 +219,7 @@ add_library(nlang_compiler
     codegen/EmitExprDelegate.cpp
     codegen/EmitExprIdent.cpp
     codegen/EmitExprCast.cpp
+    codegen/EmitExprCastBox.cpp
     codegen/EmitExprSubscript.cpp
     codegen/EmitExprBinary.cpp
     codegen/EmitExprNew.cpp

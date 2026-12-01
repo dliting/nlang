@@ -11,6 +11,9 @@
     record-level lock anywhere (concurrent shared-record coordination is
     the user's duty, spec §10.1). Every op below is lock-free on the
     struct-copy path.
+    v0.13.15: the boxing/unboxing family (OP_Box/OP_Unbox/OP_UnboxStruct
+    and the shared accumulator bodies) moved to VmExecutorOpsBox.cpp
+    (size budget); this file keeps the struct/field/class/cast arms.
 ---*/
 #include "VmExecutor.h"
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -198,76 +201,6 @@ void VmExecutor::OpCopyStructInPlace(BytecodeReader& reader,
     std::memcpy(locals + dst, &resultHeapIdx, sizeof(resultHeapIdx));
 }
 
-
-void VmExecutor::OpBox(BytecodeReader& reader, uint8_t* pResult) {
-    BoxAccumulatorAs(reader.ReadByte(), pResult);
-}
-
-void VmExecutor::OpUnbox(BytecodeReader& reader, uint8_t* pResult) {
-    UnboxAccumulatorAs(reader.ReadByte(), pResult);
-}
-
-//The OpBox body over an explicit tag (shared with the descriptor-
-//dispatched boundary pair, which resolves the tag from the frame
-//context at runtime).
-void VmExecutor::BoxAccumulatorAs(uint8_t typeTag, uint8_t* pResult) {
-    //0.7.5: payload width from the registry — 8-byte rows (long/ulong)
-    //read the full slot; ≤4-byte tags keep the legacy 4-byte read (the
-    //upper half of the slot can be stale for narrow writers).
-    int pi = ScalarPrimIndexOfRtk(typeTag);
-    bool wide = pi >= 0 && kScalarPrims[pi].slotWidth == 8;
-    int64_t val = 0;
-    std::memcpy(&val, pResult, wide ? sizeof(val) : sizeof(int32_t));
-    //Allocation (incl. the always-allocate invariant for val==0)
-    //lives in AllocBoxedValue — shared with IntrinsicsString.cpp.
-    int32_t heapIdx = AllocBoxedValue(typeTag, val);
-    std::memcpy(pResult, &heapIdx, sizeof(heapIdx));
-}
-
-//The OpUnbox body over an explicit tag (shared with the descriptor-
-//dispatched boundary pair).
-void VmExecutor::UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult) {
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, pResult, sizeof(heapIdx));
-    if (heapIdx <= 0
-        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        throw std::runtime_error(
-            "NLang VM: unbox on null/invalid reference");
-    if (m_slotKinds[static_cast<size_t>(heapIdx)] != RTK_Boxed)
-        throw std::runtime_error(
-            "NLang VM: unbox target is not a boxed primitive");
-    int32_t actualTag = m_structHeap[static_cast<size_t>(heapIdx)][0];
-    if (static_cast<uint8_t>(actualTag) != expectedTag)
-    {
-        //0.7.5: names come from the scalar registry so every primitive
-        //kind (bool today, the full family in P4) reports correctly.
-        auto tagName = [](uint8_t rtk) {
-            int i = ScalarPrimIndexOfRtk(rtk);
-            return i < 0 && rtk == RTK_String ? "string"
-                 : i < 0 ? "unknown" : kScalarPrims[i].name;
-        };
-        throw std::runtime_error(std::string(
-            "NLang VM: invalid unbox - expected ") + tagName(expectedTag) +
-            ", got " + tagName(static_cast<uint8_t>(actualTag)));
-    }
-    //0.7.5: payload width from the registry (mirror of OpBox) — 8-byte
-    //rows rebuild the value from cells [1..2]; ≤4-byte tags read
-    //cell[1].
-    int pi = ScalarPrimIndexOfRtk(expectedTag);
-    if (pi >= 0 && kScalarPrims[pi].slotWidth == 8)
-    {
-        auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
-        uint64_t bits = static_cast<uint32_t>(rec[1])
-            | (static_cast<uint64_t>(
-                static_cast<uint32_t>(rec[2])) << 32);
-        std::memcpy(pResult, &bits, sizeof(bits));
-    }
-    else
-    {
-        int32_t val = m_structHeap[static_cast<size_t>(heapIdx)][1];
-        std::memcpy(pResult, &val, sizeof(val));
-    }
-}
 
 int32_t VmExecutor::CastOperandClassIndex(int32_t heapIdx) const {
     const uint8_t slotKind = m_slotKinds[static_cast<size_t>(heapIdx)];

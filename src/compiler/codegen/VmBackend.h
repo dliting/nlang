@@ -846,7 +846,7 @@ private:
     //Emits OP_CheckArrayRank in place on the staged slot; no-op when the
     //target is not an annotated token or the value already carries the
     //annotation (same-rank annotated flow is compile-checked, mismatched
-    //annotated flow is a compile error). Definition in EmitExprCast.cpp.
+    //annotated flow is a compile error). Definition in EmitArrayBoundary.cpp.
     void EmitArrayRankBoundary(const SnField* targetType,
                                const SnExpression* pSource,
                                uint16_t slot, BytecodeEmitter& emitter);
@@ -2056,6 +2056,12 @@ private:
     //func/class/array), and the numeric/primitive-string conversions.
     void EmitCastBoxOp(SnCastExpr& cast, BytecodeEmitter& emitter,
                        uint16_t resultOffset);
+    //v0.13.15: the dynamic box arm shared by EmitCastBoxOp (implicit
+    //flows) and EmitAsBoxOp (`as`) — a placeholder source emits
+    //OP_Box_ObjectTypeArg + the frame ordinal; false = concrete source,
+    //the caller emits the static OP_Box + tag.
+    bool EmitCastBoxDynamic(SnField* sourceType, BytecodeEmitter& emitter,
+                            uint16_t resultOffset);
     bool EmitCastToStringOp(SnCastExpr& cast, NodeKind srcKind,
                             NodeKind dstKind, SnField* sourceType,
                             BytecodeEmitter& emitter, uint16_t resultOffset);

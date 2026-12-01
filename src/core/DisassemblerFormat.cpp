@@ -40,9 +40,9 @@ void DisasmTagU16xN(int n, BytecodeReader &r, std::ostringstream &out,
 }
 
 void EmitU8Tag(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+    const std::string &head, const char* label) {
     char buf[48];
-    snprintf(buf, sizeof(buf), " typeTag=%d", r.ReadByte());
+    snprintf(buf, sizeof(buf), " %s=%d", label, r.ReadByte());
     out << head << buf << "\n";
 }
 

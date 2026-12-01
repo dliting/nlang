@@ -1,27 +1,36 @@
 //0.13.15: struct values enter Object slots — initialization,
 //assignment and argument, the three documented entry points. The
 //compile-time verdict is the implicit box (the same TCK_Box channel a
-//primitive takes); the runtime struct arm of the box opcode is the
-//next task's deliverable, so this corpus pins the compile face now
-//and its manifest row joins once the runtime arm lands. The copy
-//independence assertion (mutating the source after the box leaves
-//the boxed value unchanged) asserts after the outbound `as` cast
-//goes live.
+//primitive takes) and the runtime arm boxes an INDEPENDENT COPY
+//(design D-G): mutating the source after the box leaves the boxed
+//value unchanged, and every entry unboxes back to the value it
+//entered with (the outbound `as` cast, design D-H).
 import io;
 struct Point {
     int x;
     int y;
 }
-void Show(Object o) {
-    io.print("obj");
+int Inspect(Object o) {
+    Point q = o as Point;
+    return q.x;
 }
 int main() {
     Point p;
     p.x = 4;
     p.y = 2;
-    Object a = p;
-    a = p;
-    Show(p);
+    Object a = p;       //initialization entry
+    p.x = 9;
+    Point q = a as Point;
+    assert(q.x == 4);   //the box kept the entry value
+    assert(q.y == 2);
+    p.x = 6;
+    a = p;              //assignment entry re-boxes the current value
+    p.y = 7;
+    Point r = a as Point;
+    assert(r.x == 6);
+    assert(r.y == 2);   //...and the old box's fields stay untouched
+    p.x = 5;
+    assert(Inspect(p) == 5);    //argument entry carries the value
     io.print("entry-ok");
     return 0;
 }

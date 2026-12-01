@@ -1,0 +1,29 @@
+//0.13.15: a class binding entering an Object slot inside a generic
+//body passes the HANDLE through (design D-K's reference arm — the
+//boxed Object IS the same instance, not a copy; the struct binding's
+//copy case is boxed_struct_independence). Before this version the
+//T→Object flow emitted nothing at all, correct only for reference
+//kinds — this corpus pins that the new OP_Box_ObjectTypeArg entry
+//keeps reference bindings at identity.
+import io;
+class Thing {
+    public int f;
+}
+class Keeper<T> {
+    public T held;
+    public Keeper(T v) { held = v; }
+    public Object boxed() { return held; }
+}
+int main() {
+    Thing t = Thing();
+    t.f = 5;
+    Keeper<Thing> k = Keeper(t);
+    Object g = k.boxed();
+    t.f = 8;                    //mutation through the original...
+    Thing back = g as Thing;
+    assert(back.f == 8);        //...shows in the boxed view — same instance
+    back.f = 3;
+    assert(t.f == 3);           //writes through the unbox reach it too
+    io.print("handle-ok");
+    return 0;
+}

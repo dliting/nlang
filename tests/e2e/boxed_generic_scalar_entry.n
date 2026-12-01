@@ -1,0 +1,25 @@
+//0.13.15: a scalar binding entering an Object slot inside a generic
+//body boxes exactly like the static path does (design D-K's
+//descriptor dispatch). Before this version the raw int bits
+//masqueraded as a heap handle and the outbound `as int` failed at
+//runtime ("unbox target is not a boxed primitive") — this corpus
+//pins the fix: the round trip carries the value. The string binding
+//rides the same opcode's string arm.
+import io;
+class Box<T> {
+    public T v;
+    public Box(T x) { v = x; }
+    public Object o() { return v; }
+}
+int main() {
+    Box<int> b = Box(7);
+    Object g = b.o();
+    int y = g as int;
+    assert(y == 7);
+    Box<string> s = Box("hi-there");
+    Object h = s.o();
+    string w = h as string;
+    assert(w == "hi-there");
+    io.print("scalar-ok");
+    return 0;
+}

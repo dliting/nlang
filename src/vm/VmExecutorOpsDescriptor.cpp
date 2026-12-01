@@ -4,6 +4,9 @@
     存放位置与OpNew的写入位在VmExecutorOpsObjects.cpp）。
     K8: the arms run lock-free — descriptor reads are benign heap reads
     and CreateNewString takes the intern table's domain lock internally.
+    v0.13.15: the `as T` machinery (OP_As_TypeParam + its matching/
+    spelling helpers) moved to VmExecutorOpsAsTypeParam.cpp (size
+    budget); the boundary pair and OP_Box_ObjectTypeArg stay here.
 ---*/
 #include "VmExecutor.h"
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -301,149 +304,6 @@ void VmExecutor::OpTypeArgToStr(BytecodeReader& reader,
     std::memcpy(pResult, &handle, sizeof(handle));
 }
 
-//v0.13.1 D6: the boxed-operand arm of OP_As_TypeParam — a scalar/
-//string/enum argument is met by the box whose type tag equals the
-//argument's resolved kind; the payload extracts exactly as OP_Unbox
-//(8-byte rows rebuild cells [1..2], narrow rows and string handles
-//read cell [1]).
-bool VmExecutor::AsBoxedToArg(const TypeArgDesc& arg, size_t slot,
-                              uint8_t* pResult) {
-    if (static_cast<uint8_t>(m_structHeap[slot][0]) != arg.resolvedKind)
-        return false;
-    const int pi = ScalarPrimIndexOfRtk(arg.resolvedKind);
-    if (pi >= 0 && kScalarPrims[pi].slotWidth == 8) {
-        const uint64_t bits =
-            static_cast<uint32_t>(m_structHeap[slot][1])
-            | (static_cast<uint64_t>(
-                static_cast<uint32_t>(m_structHeap[slot][2])) << 32);
-        std::memcpy(pResult, &bits, sizeof(bits));
-    } else {
-        const int32_t val = m_structHeap[slot][1];
-        std::memcpy(pResult, &val, sizeof(val));
-    }
-    return true;
-}
-
-//v0.13.1 D6: the class operand's own instantiation must spell the
-//argument's canonical form when the operand carries a descriptor; a
-//descriptor-less operand (a subclass of an instantiation, an erased
-//builtin row) degrades to the row check — CheckCastInstantiation's
-//shared rule.
-bool VmExecutor::ClassInstantiationMatches(int32_t heapIdx,
-                                           const TypeArgDesc& arg) {
-    const GenericInstDescriptor* actual = InstDescriptorOf(heapIdx);
-    return !actual
-        || actual->Spelling() == CanonicalArgSpelling(arg);
-}
-
-//v0.13.1 D6: the as-T operand's own spelling for the failure message —
-//boxed tags and the string kind through the scalar registry, struct/
-//class records through their leaf names, arrays through the element
-//spelling (ArrayElemSpellingOf).
-std::string VmExecutor::AsOperandSpellingOf(int32_t heapIdx) {
-    const size_t slot = static_cast<size_t>(heapIdx);
-    const uint8_t kind = m_slotKinds[slot];
-    if (kind == RTK_Boxed) {
-        const uint8_t tag =
-            static_cast<uint8_t>(m_structHeap[slot][0]);
-        if (tag == RTK_String)
-            return "string";
-        const int pi = ScalarPrimIndexOfRtk(tag);
-        return pi >= 0 ? kScalarPrims[pi].name : "?";
-    }
-    if (kind == RTK_String)
-        return "string";
-    if (kind == RTK_Struct) {
-        const uint16_t row = m_slotStructIdx[slot];
-        return row < m_currModule->structs.size()
-            ? LeafNameOfKey(
-                m_currModule->structs[static_cast<size_t>(row)].name)
-            : "?";
-    }
-    if (kind == RTK_Class) {
-        const int32_t row = m_structHeap[slot][0];
-        return row >= 0
-                && static_cast<size_t>(row) < m_currModule->classes.size()
-            ? LeafNameOfKey(
-                m_currModule->classes[static_cast<size_t>(row)].name)
-            : "?";
-    }
-    if (kind == RTK_Array || kind == RTK_ArrayView)
-        return ArrayElemSpellingOf(heapIdx) + "[]";
-    return "?";
-}
-
-//v0.13.1 D6: the as-T failure — a catchable InvalidCastException whose
-//message names the target's canonical name and the operand's.
-void VmExecutor::RaiseAsTypeParamMismatch(const TypeArgDesc& arg,
-                                          int32_t heapIdx) {
-    RaiseNlangException(m_invalidCastExcClassIdx,
-        "NLang VM: invalid cast - expected `"
-        + CanonicalArgSpelling(arg) + "`, got `"
-        + AsOperandSpellingOf(heapIdx) + "`");
-}
-
-//v0.13.1 D6: the reference-operand arms of OP_As_TypeParam — a string
-//argument accepts the direct string reference (it IS the handle),
-//structs verify their row, classes walk the super chain and compare
-//their own instantiation against the argument's canonical form, arrays
-//verify rank and the element key.
-bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
-                                       int32_t heapIdx, size_t slot,
-                                       uint8_t slotKind) {
-    if (arg.resolvedKind == RTK_String)
-        return slotKind == RTK_String;
-    if (arg.resolvedKind == RTK_Struct)
-        return slotKind == RTK_Struct
-            && m_slotStructIdx[slot]
-                == static_cast<uint16_t>(arg.rowRef);
-    if (arg.resolvedKind == RTK_Class)
-        return slotKind == RTK_Class
-            && ClassMatchesTarget(m_structHeap[slot][0],
-                static_cast<uint16_t>(arg.rowRef))
-            && ClassInstantiationMatches(heapIdx, arg);
-    if (arg.resolvedKind == RTK_Array)
-        return (slotKind == RTK_Array || slotKind == RTK_ArrayView)
-            && m_structHeap[slot][2] == static_cast<int32_t>(arg.rank)
-            && arg.nested.size() == 1
-            && ArrayElemArgMatchesTarget(heapIdx, arg.nested[0]);
-    return false;
-}
-
-//v0.13.1 D6, 0.13.1a: OP_As_TypeParam — `x as T` decided by the frame
-//context's ordinal-th type argument kind. The value rides the
-//accumulator in and out: null passes through, boxed scalars/strings/
-//enums unbox on a tag match, references dispatch on the argument's kind
-//(the helpers above). A mismatch raises the catchable
-//InvalidCastException naming both spellings.
-void VmExecutor::OpAsTypeParam(BytecodeReader& reader,
-                               const uint8_t* locals, uint8_t* pResult) {
-    const TypeArgDesc& arg = ContextTypeArgOf(reader.ReadByte());
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, pResult, sizeof(heapIdx));
-    if (heapIdx == 0)
-        return;  //null passes through — every target accepts it
-    if (static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        throw std::runtime_error("NLang VM: cast on invalid reference");
-    const size_t slot = static_cast<size_t>(heapIdx);
-    const uint8_t slotKind = m_slotKinds[slot];
-    //Boxed operands: a scalar/string/enum argument unboxes on a tag
-    //match (AsBoxedToArg); every other pairing fails.
-    if (slotKind == RTK_Boxed) {
-        if (!AsBoxedToArg(arg, slot, pResult))
-            RaiseAsTypeParamMismatch(arg, heapIdx);
-        return;
-    }
-    //Scalar targets (enum rides the int32 row) are met only through a
-    //box — a reference kind can never match.
-    if (ScalarPrimIndexOfRtk(arg.resolvedKind) >= 0) {
-        RaiseAsTypeParamMismatch(arg, heapIdx);
-        return;
-    }
-    if (!AsReferenceMatchesArg(arg, heapIdx, slot, slotKind))
-        RaiseAsTypeParamMismatch(arg, heapIdx);
-}
-
 //0.13.1a Task 5: the erased-container boundary of a generic body — the
 //uniform-T-representation invariant. In a T-typed frame a value is raw
 //iff the descriptor's kind is scalar, while List/Dict/Channel store
@@ -454,11 +314,18 @@ void VmExecutor::OpAsTypeParam(BytecodeReader& reader,
 //OpBox/OpUnbox mechanics under the descriptor's own tag), reference
 //kinds pass through unchanged (the handle is the stored form).
 //The descriptor-dispatched boundary pair mirrors the compiler's boxing
-//domain (BoxingTagFor / BoxTypeTagOfKind): registry scalar rows AND
-//string (the boxed-string carrier tag, RTK_String) cross via the box
-//mechanics; every reference kind (class/struct/array/func) is already
-//stored as its heap handle and passes through. Enums resolve to
-//RTK_Int32 and ride that row (the enum≡int32 convention).
+//domain (BoxingTagFor): registry scalar rows AND string (the boxed-
+//string carrier tag, RTK_String) cross via the box mechanics; every
+//reference kind (class/struct/array/func) is already stored as its
+//heap handle and passes through. Enums resolve to RTK_Int32 and ride
+//that row (the enum≡int32 convention).
+//v0.13.15 D-K: a STRUCT binding still passes through here — the
+//erased element form of a struct T is the raw record handle, uniform
+//with the static container path (which plans no box for struct
+//elements). The Object entry's box for a struct binding is a DIFFERENT
+//site with its own opcode (OP_Box_ObjectTypeArg): one frame argument
+//feeds both channels, but the two boundaries keep opposite struct
+//policies by design.
 inline bool BoundaryKindBoxes(uint8_t rtk) {
     return ScalarPrimIndexOfRtk(rtk) >= 0 || rtk == RTK_String;
 }
@@ -475,6 +342,29 @@ void VmExecutor::OpUnboxTypeArg(BytecodeReader& reader, uint8_t* pResult) {
     if (!BoundaryKindBoxes(arg.resolvedKind))
         return;  //a reference element passes through as the handle
     UnboxAccumulatorAs(arg.resolvedKind, pResult);
+}
+
+//v0.13.15 D-K: the generic-body Object entry — a T-typed value (the
+//frame's own placeholder) flowing into an Object slot. The executing
+//frame's ordinal-th type argument decides the normalization: scalar and
+//string bindings box through the shared mechanics, a STRUCT binding
+//boxes as an independent deep copy (the Object form of a struct is the
+//box — raw record handles are not legal Object values), and the other
+//reference kinds pass the handle through (a class instance, array or
+//func handle IS its Object form). NOT the erased-container boundary:
+//that channel is OP_Box_TypeArg, where struct elements stay raw
+//records — the two sites share no runtime context, so a shared opcode
+//could not serve both policies.
+void VmExecutor::OpBoxObjectTypeArg(BytecodeReader& reader,
+                                     uint8_t* pResult) {
+    const TypeArgDesc& arg = ContextTypeArgOf(reader.ReadByte());
+    if (arg.resolvedKind == RTK_Struct) {
+        BoxStructAccumulator(pResult);
+        return;
+    }
+    if (!BoundaryKindBoxes(arg.resolvedKind))
+        return;  //class/array/func: the handle is the Object form
+    BoxAccumulatorAs(arg.resolvedKind, pResult);
 }
 
 } // namespace nlang

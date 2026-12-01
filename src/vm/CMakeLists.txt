@@ -32,9 +32,11 @@ add_library(nlang_vm
     VmExecutorOpsSlice.cpp
     VmExecutorOpsArrayCheck.cpp
     VmExecutorOpsObjects.cpp
+    VmExecutorOpsBox.cpp
     VmExecutorOpsCastEnv.cpp
     VmExecutorOpsRef.cpp
     VmExecutorOpsDescriptor.cpp
+    VmExecutorOpsAsTypeParam.cpp
     VmExecutorOpsStaticInit.cpp
     VmExecutorGC.cpp
     VmExecutorGCContainers.cpp

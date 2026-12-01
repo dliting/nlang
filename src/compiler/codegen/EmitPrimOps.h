@@ -63,6 +63,13 @@ inline void EmitPrimToStr(BytecodeEmitter& e, NodeKind kind)
 //convention — the boxed record holds the member value, not the decl),
 //every registry scalar its own row tag. 0xFF = not a boxable kind
 //(callers treat it as an internal error).
+//v0.13.15: structs deliberately STAY 0xFF here — this predicate is the
+//boxing domain shared by the erased-container boundary (BoxingTagFor),
+//the T-frame capture/refbind stores and the subscript element channel,
+//and a struct T crosses all of those as the raw record (the container
+//element-form redesign is deferred to 0.13.16). The one channel where
+//a struct DOES box is the Object slot, which uses
+//ObjectSlotBoxTagOfKind below.
 inline uint8_t BoxTypeTagOfKind(NodeKind k)
 {
     if (k == NK_String)
@@ -70,6 +77,17 @@ inline uint8_t BoxTypeTagOfKind(NodeKind k)
     if (k == NK_EnumDecl)
         return RTK_Int32;
     return RtkOfKind(k);
+}
+
+//The Object-slot box channel's tag (v0.13.15, design D-G): a struct
+//value entering an Object position boxes as an independent copy — the
+//record is [RTK_Struct, structIdx, copyHandle] (the source record's
+//own struct stamp is the row authority), so the tag names the family
+//the runtime box arm dispatches on. Every other kind keeps the shared
+//predicate's verdict.
+inline uint8_t ObjectSlotBoxTagOfKind(NodeKind k)
+{
+    return k == NK_StructDecl ? RTK_Struct : BoxTypeTagOfKind(k);
 }
 
 //Kind normalization for binary-op emission. Two remaps, both legacy

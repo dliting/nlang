@@ -191,13 +191,24 @@ void TypeCastInfo::CalcCastKind()
 		//v0.13.15: a struct value entering an Object slot is the
 		//implicit box — the same TCK_Box channel a primitive takes
 		//(Object recognized by name; a struct has no class chain).
-		//Every other struct boundary stays incompatible.
 		if (srcKind == NK_StructDecl && tgtKind == NK_ClassDecl
 			&& m_pTarget && m_pTarget->Name() == "Object")
 		{
 			m_Kind = TCK_Box;
 			return;
 		}
+		//v0.13.15: the Object → struct out-cast, `as` only like every
+		//TCK_Unbox verdict (the implicit gate keeps Same/Auto/Box, so
+		//this never flows implicitly). Emitted as OP_UnboxStruct: the
+		//target struct row verifies the boxed record's identity and
+		//deep-copies the payload out (design D-H).
+		if (tgtKind == NK_StructDecl && srcKind == NK_ClassDecl
+			&& m_pSource && m_pSource->Name() == "Object")
+		{
+			m_Kind = TCK_Unbox;
+			return;
+		}
+		//Every other struct boundary stays incompatible.
 		m_Kind = TCK_None;
 		return;
 	}
@@ -237,6 +248,24 @@ void TypeCastInfo::CalcCastKind()
 		if (bSrcIsFunc && !bTgtIsObject)
 		{
 			m_Kind = TCK_None;
+			return;
+		}
+		//v0.13.15: a placeholder source entering an Object slot is the
+		//descriptor-dispatched box — TCK_Box with the emitters switching
+		//to OP_Box_ObjectTypeArg + the frame ordinal (design D-K). The
+		//TCK_Same passthrough below would hand the raw frame value to
+		//the Object slot: correct for class/array/func bindings only;
+		//a scalar binding's raw bits would masquerade as a handle and a
+		//struct binding would alias the source record. Every other
+		//placeholder boundary keeps its verdict below (a placeholder
+		//into a user class stays None — the runtime kind decides
+		//nothing there).
+		if (m_pSource
+			&& m_pTarget && m_pTarget->Name() == "Object"
+			&& static_cast<const SnClassDecl*>(m_pSource)
+				->IsTypeParamPlaceholder())
+		{
+			m_Kind = TCK_Box;
 			return;
 		}
 		//Phase 8e-1: implicit upcast to Object — TCK_Same (no-op, same heap

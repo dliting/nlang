@@ -987,6 +987,21 @@ private:
                                uint8_t rank);
     void OpBox(BytecodeReader& reader, uint8_t* pResult);
     void OpUnbox(BytecodeReader& reader, uint8_t* pResult);
+    //v0.13.15: the struct box/unbox pair (design D-G/D-H/D-K). The box
+    //resolves the struct row from the source record's own stamp and
+    //deep-copies into an independent [RTK_Struct, structIdx, copy]
+    //record; the unbox verifies identity against the operand's struct
+    //row and deep-copies the payload out, raising the catchable
+    //InvalidCastException on every mismatch (no null form, D-H).
+    void OpUnboxStruct(BytecodeReader& reader, uint8_t* pResult);
+    void BoxStructAccumulator(uint8_t* pResult);
+    void UnboxStructFromSlot(uint16_t structIdx, uint8_t* pResult);
+    //v0.13.15: the generic-body Object entry's descriptor-dispatched box
+    //— the frame's ordinal-th type argument decides the normalization
+    //(scalar/string box, struct boxes as an independent copy, reference
+    //kinds pass the handle through). NOT the container boundary: struct
+    //elements stay raw records there, uniform with the static path.
+    void OpBoxObjectTypeArg(BytecodeReader& reader, uint8_t* pResult);
     //0.13.1a Task 5: the descriptor-dispatched container-boundary
     //normalization pair (the uniform-T-representation invariant) —
     //the executing frame's ordinal-th type argument decides whether
@@ -1449,7 +1464,10 @@ private:
     //handle vs heap idx); a cross-domain hit can only over-mark.
     void TestRootValue(int32_t val, std::vector<int32_t>& worklist);
     void MarkFuncReceiver(int32_t idx, std::vector<int32_t>& worklist);
-    void MarkBoxedPayload(int32_t idx);
+    //v0.13.15: the worklist parameter — a boxed struct record's payload
+    //cell[2] is a traceable record (the independent copy), so the mark
+    //arms must enqueue it like every other reference edge.
+    void MarkBoxedPayload(int32_t idx, std::vector<int32_t>& worklist);
     void MarkClassFields(int32_t idx, std::vector<int32_t>& worklist);
     //Pre-guard field-root routing: declared kinds whose cell holds
     //something other than a plain struct-heap index (string handle,
@@ -2079,6 +2097,10 @@ private:
     //OP_Box: slot[0]=tag, slot[1]=value bits). Shared by OP_Box and the
     //string split / fs.listFiles intrinsics.
     int32_t AllocBoxedValue(uint8_t typeTag, int64_t val);
+    //v0.13.15: allocate one boxed-struct heap slot — [0]=RTK_Struct,
+    //[1]=structIdx, [2]=the independent copy's record handle; the
+    //same RTK_Boxed slot kind as every box (design D-I).
+    int32_t AllocBoxedStruct(uint16_t structIdx, int32_t copyHeapIdx);
 
     //Phase 13: allocate one function-handle heap record (4 slots:
     //[0]=target, [1]=this, [2]=form, [3]=descriptor row (v2.23;

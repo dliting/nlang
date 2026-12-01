@@ -7,6 +7,7 @@
 #include "test_support/test_scratch.h"
 #include "NcuLoader.h"
 #include <nlang/core/ModuleLoader.h>
+#include "nlang/core/BytecodeOps.h"
 #include "nlang/core/CompiledModule.h"
 #include "nlang/core/NcuPackage.h"
 
@@ -482,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
+    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -556,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
+    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -600,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
+    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1236,7 +1237,7 @@ void TestImplementsEdgeDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 27, "format minor is 27 (v2.27)");
+    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1448,6 +1449,51 @@ void TestGenericBaseCycleChainRejected() {
     }
 }
 
+// --- v2.28 (0.13.15): the opcode set grew OP_UnboxStruct (u16 structIdx,
+// --- accumulator channel — the struct out-cast) and OP_Box_ObjectTypeArg
+// --- (u8 ordinal — the generic-body Object entry's descriptor-dispatched
+// --- box). No record layout moved; the hazard is the walk: a v2.27
+// --- executor takes the new opcodes for unknown ops and misstrides
+// --- mid-stream, so the floor refuses older images instead of decoding
+// --- them. The round-trip pins that the new instructions' bytes survive
+// --- the boundary verbatim.
+
+void TestUnboxStructOpcodeVersionFloor() {
+    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    const auto dir = scenarioDir("unbox_struct_floor");
+    CompiledModule cm = MakeUnit("ubfloor");
+    AddFunc(cm, "ubfloor.main", 0);
+    //One OP_UnboxStruct (struct row 0) + one OP_Box_ObjectTypeArg
+    // (ordinal 0) + OP_Return — the image a v2.27 nvm could not walk.
+    const uint8_t op = static_cast<uint8_t>(OpCode::OP_UnboxStruct);
+    const uint8_t opEntry =
+        static_cast<uint8_t>(OpCode::OP_Box_ObjectTypeArg);
+    cm.functions[0].bytecode = {op, 0x00, 0x00,
+                                opEntry, 0x00,
+                                static_cast<uint8_t>(OpCode::OP_Return)};
+    WriteUnit(dir, cm, "ubfloor.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "ubfloor.ncu").string(), &entryKey);
+    CHECK(loaded.functions.size() == 1, "one function row");
+    CHECK(loaded.functions[0].bytecode.size() == 6,
+          "the six instruction bytes survive the boundary");
+    CHECK(!loaded.functions[0].bytecode.empty()
+              && loaded.functions[0].bytecode[0] == op,
+          "OP_UnboxStruct's byte round-trips verbatim");
+    CHECK(loaded.functions[0].bytecode[3] == opEntry,
+          "OP_Box_ObjectTypeArg's byte round-trips verbatim");
+
+    //Version floor: stamp the same image v2.27 — its executor would take
+    //the new opcodes for unknown ops and misstride mid-stream; the
+    //floor refuses it up front instead.
+    PatchMinorVersion(dir / "ubfloor.ncu", 27);
+    const FailResult fr = MustFail((dir / "ubfloor.ncu").string(), {});
+    CHECK(fr.failed, "v2.27 image is refused");
+    CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
 } // namespace
 
 int main() {
@@ -1485,6 +1531,7 @@ int main() {
     TestGenericBaseEdgeRoundTrip();
     TestGenericBaseEdgeAnchorVerdict();
     TestGenericBaseCycleChainRejected();
+    TestUnboxStructOpcodeVersionFloor();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
