@@ -4061,4 +4061,16 @@ if(Python3_FOUND)
         COMMAND ${PYTHON3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/test_impact_test.py
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    #Orphan-corpus guard (same lesson, third recurrence at the 0.14.19
+    #split pins): every tests/e2e corpus must ride the manifest or an
+    #explicit ctest-channel exemption, or it silently never runs.
+    add_test(NAME e2e_registration_check
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_registration_check.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME e2e_registration_check_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_registration_check.py
+            --selftest
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
 endif()

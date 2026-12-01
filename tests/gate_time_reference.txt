@@ -631,3 +631,5 @@ ctest-ASan stdlib_layout 0.17 1 ctest-junit-serial
 ctest-Debug e2e_shard_selftest 0.15 1 ctest-junit-serial
 ctest-Debug test_impact_selftest 0.15 1 ctest-junit-serial
 ctest-Debug tier_coverage_check_selftest 0.12 1 ctest-junit-serial
+ctest-Debug e2e_registration_check 0.07 1 ctest-junit-serial
+ctest-Debug e2e_registration_check_selftest 0.10 1 ctest-junit-serial

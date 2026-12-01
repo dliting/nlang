@@ -2539,6 +2539,8 @@ stabilize_nested_field 42
 stabilize_array_store 42
 stabilize_array_oob 1
 xacc_fn_private compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_fn_private_bare compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_fn_private_qualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.
 xacc_ok_public 28
 stdlib_json_parse_basic 0
