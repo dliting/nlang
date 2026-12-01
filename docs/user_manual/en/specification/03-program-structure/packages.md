@@ -216,8 +216,13 @@ scope.
 An explicit import opens both spellings: after `import lib;` the
 qualified `lib.f()` and the unqualified `f()` are both admissible — the
 import adds `lib`'s functions to this file's unqualified-name pool. A wildcard
-import opens qualified calls only. Same-directory files share the
-directory's unqualified-name pool without any import.
+import opens qualified calls only: it loads the module but leaves the
+unqualified-name pool untouched, so a free function of `lib` has exactly
+one spelling, `lib.f()`, and its bare name waits for an explicit
+import. Type names are not bound by that limit — once a module is
+loaded its types are reachable by their unqualified names, whichever
+import brought it in (see below and §3.6). Same-directory files share
+the directory's unqualified-name pool without any import.
 
 Each member's declared access applies on top of the gate.
 `private` confines a member to its own unit; `protected` opens a

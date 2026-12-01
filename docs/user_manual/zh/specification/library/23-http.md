@@ -16,7 +16,7 @@
 - `HttpException`，失败类，失败带有HTTP状态时携带该状态（§23.8、§8.3）；
 - 自由函数`http.client.get`、`http.client.post`、`http.client.put`、`http.client.del`、`http.client.request`与`http.client.defaultClient`（§23.7）。
 
-声明清单里没带模块前缀的名字都在包级模块里；`http.client.HttpClient`与那六枚自由函数住在子模块`http.client`里。`import http;`只把包级模块绑定到名字`http`上，所以要使用客户端面有两条路：补一条`import http.client;`，此后裸名与限定名两种写法都应答（`get(url)`与`http.client.get(url)`是同一个调用）；或者写一条`import http.*;`，它把包模块与其全部子模块一并纳入限定名，裸名仍需各自的显式导入。只`import http;`而按包前缀写`http.get(...)`会红：限定名只对包模块自己的成员解析，编译器随即点名提供该成员的模块，并给出能编过的拼写与导入。
+声明清单里没带模块前缀的名字都在包级模块里；`http.client.HttpClient`与那六枚自由函数住在子模块`http.client`里。`import http;`只把包级模块绑定到名字`http`上，所以要使用客户端面有两条路：补一条`import http.client;`，此后裸名与限定名两种写法都应答（`get(url)`与`http.client.get(url)`是同一个调用）；或者写一条`import http.*;`，它把包模块与其全部子模块一并纳入限定名——六枚自由函数的裸名仍需各自的显式导入，类型名则随通配装载即可裸用。只`import http;`而按包前缀写`http.get(...)`会红：限定名只对包模块自己的成员解析，编译器随即点名提供该成员的模块，并给出能编过的拼写与导入。
 
 ```nlang
 import http;

@@ -47,11 +47,13 @@ only the root module to the name `http`, so the client side is
 reachable two ways: add `import http.client;`, after which both
 spellings answer — `get(url)` and `http.client.get(url)` are the same
 call — or write `import http.*;`, which admits the package module and
-all of its submodules for qualification while leaving bare names to
-their own imports. Writing `http.get(...)` with only `import http;`
-fails: a package prefix resolves against the root module's own
-members, and the compiler then names the module that does provide the
-member and gives the spelling and the import that compile.
+all of its submodules for qualification: the six free functions still
+need their own import before their bare spellings, while a bare type
+name such as `HttpClient` works once the wildcard has loaded it.
+Writing `http.get(...)` with only `import http;` fails: a package
+prefix resolves against the root module's own members, and the compiler
+then names the module that does provide the member and gives the
+spelling and the import that compile.
 
 ```nlang
 import http;

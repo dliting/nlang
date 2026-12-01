@@ -20,9 +20,11 @@ package-level module under the name `web`; a type that lives in a
 submodule needs that submodule imported too — `import web.static;`,
 `import web.sse;` or `import web.form;` — or one `import web.*;`,
 which merges the package module with all of its submodules and is
-what the tour below uses. Once a module is in scope its members answer
-in both spellings: `Form.parse(ctx)` and `web.form.Form.parse(ctx)`
-are the same call, and a program may pick whichever reads better.
+what the tour below uses. Once a module is in scope its type members
+answer in both spellings: `Form.parse(ctx)` and
+`web.form.Form.parse(ctx)` are the same call, and a program may pick
+whichever reads better. Free functions behave differently — a bare one
+needs its own module imported (§3.9.3).
 When a type spelled in one module appears in a name written in
 another — a handler signature naming `web.form.FormData` — the module
 qualification stays on the name. A user package named `web` collides

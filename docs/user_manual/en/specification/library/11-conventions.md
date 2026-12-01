@@ -11,8 +11,10 @@ Two of them carry submodules of their own: `http.client` holds the
 client face (chapter 23), and `web` adds `web.form`, `web.sse` and
 `web.static` (chapter 27). A submodule is a module of its own and
 reaches scope under its own module name: after `import http.client;`
-both the qualified and the unqualified spelling answer, while
-`import http.*;` opens qualified calls only (§3.9.3).
+both the qualified and the unqualified spelling answer. `import http.*;`
+loads every submodule, and there a free function answers under the
+qualified spelling only (`http.client.get(url)` yes, bare `get(url)`
+no) while a type name answers both ways (§3.9.3).
 The prelude packages sit beside them: `lang` (`stdlib/lang.n`)
 declares the `Exception` family, the hierarchy root `Object`, the
 declaration-holder class `String` and the generic array face `Array<T>`; `containers`
