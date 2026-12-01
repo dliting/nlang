@@ -1,0 +1,8 @@
+//v0.13.13b D-1: the file-level `static` spelling is accepted and
+//redundant — it is the same module variable as without the modifier.
+static int counter = 0;
+
+int main() {
+    counter = counter + 1;
+    return counter;
+}

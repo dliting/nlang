@@ -1,0 +1,16 @@
+//v0.13.13b D-3: the fold across imported units: the head resolves through
+//the using list to the library type, and the public fold-path static const
+//answers its literal value into the instance field default.
+import lib;
+
+class W {
+    public int x = K.BASE;
+
+    public W() {
+    }
+}
+
+int main() {
+    W w = W();
+    return w.x;
+}

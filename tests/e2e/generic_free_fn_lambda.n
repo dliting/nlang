@@ -1,0 +1,12 @@
+// generic_free_fn_lambda.n — v0.13.14 (T6, D7): a generic free
+// function taking a lambda argument. The call-site inference binds T
+// from the non-lambda actual (20 -> int), substitutes the bound
+// argument into the func<T, T> formal (func<int, int>), and the lambda
+// then types through the ordinary expected-function-type channel.
+// g(g(20)) = 21 + 1 = 22.
+T runTwice<T>(func<T, T> g, T v) {
+    return g(g(v));
+}
+int main() {
+    return runTwice((x) -> x + 1, 20);
+}

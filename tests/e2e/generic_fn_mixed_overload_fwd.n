@@ -1,0 +1,12 @@
+// generic_fn_mixed_overload_fwd.n — 0.13.14 (T6 review): the legal
+// mixed overload set — a plain and a generic function sharing the name.
+// The explicit spelling binds the GENERIC overload: a non-generic
+// candidate takes no type arguments and leaves the candidate set (C#
+// overload-resolution candidate removal), independent of declaration
+// order (this file: plain first; generic_fn_mixed_overload_rev pins the
+// reverse). Exit 6, not the misread plain overload's 600.
+int wide(int v) { return v * 100; }
+T wide<T>(T v) { return v; }
+int main() {
+    return wide<int>(6);
+}

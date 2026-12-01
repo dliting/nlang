@@ -1,0 +1,13 @@
+// generic_fn_explicit_lambda_mix.n — 0.13.14 (T6, D7): the two channels
+// on one call — the explicit spelling supplies T (stage 1 seeds from
+// it), and the lambda actual binds through the stage-2 substitution
+// (func<string, string> becomes its expected function type). This is
+// the exact shape the all-lambda error face says fixes the zero-source
+// call. g(g("ab")) = "ab!" + "!" = "ab!!", length 4.
+T runTwice<T>(func<T, T> g, T v) {
+    return g(g(v));
+}
+int main() {
+    string s = runTwice<string>((x) -> x + "!", "ab");
+    return s.length();
+}

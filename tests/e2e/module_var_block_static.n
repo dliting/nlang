@@ -1,0 +1,7 @@
+//v0.13.13b D-1: file level is the module-variable spelling; `static`
+//inside a top-level block is still a static local outside a function
+//body — the placement rule stands (manual §6.1).
+{
+    static int q = 1;
+    return q;
+}

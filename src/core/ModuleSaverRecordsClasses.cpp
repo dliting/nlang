@@ -160,10 +160,30 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(tp.c_str(), tpLen);
         }
 
-        //v2.20 (0.13.8 item 5): the class's declared access, the record's
-        //trailing byte (the member tables above carry the members').
+        //v2.20 (0.13.8 item 5): the class's declared access (the member
+        //tables above carry the members').
         fs.write(reinterpret_cast<const char*>(&cc.access),
                  sizeof(cc.access));
+
+        //v2.25 (0.13.14 D3): the implements edges — u16 count + one
+        //TypeDesc per edge, the record's true tail. A bare edge carries
+        //RTK_Interface, an instantiated edge the RTK_GenericInterfaceInst
+        //leaf (open-T positions as RTK_TypeParam, the D2 ordinal).
+        uint16_t edgeCount =
+            static_cast<uint16_t>(cc.implementsEdges.size());
+        fs.write(reinterpret_cast<const char*>(&edgeCount),
+                 sizeof(edgeCount));
+        for (const auto& edge : cc.implementsEdges)
+            WriteLenPrefixedTypeDesc(fs, edge);
+
+        //v2.26 (0.13.14): the prelude-mirror marker — one u8 flag after
+        //the edge tail. Names the prelude's declared records riding
+        //this image (never the unit's own declarations); the consumer's
+        //stub builder skips them (its own prelude injection is the same
+        //declaration).
+        const uint8_t mirrorFlag = cc.isPreludeMirror ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&mirrorFlag),
+                 sizeof(mirrorFlag));
     }
 }
 

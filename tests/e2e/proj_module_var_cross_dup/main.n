@@ -1,0 +1,5 @@
+//v0.13.13b D-1: two units in one bare pool may not each declare a
+//module variable named counter — the bare read here could bind either
+//holder's slot, so the build rejects the pair as a redefinition
+//(manual §3.7).
+int main() { return counter; }

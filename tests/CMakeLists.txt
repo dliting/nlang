@@ -1866,6 +1866,102 @@ target_compile_definitions(test_script_wrap
 
 add_test(NAME script_wrap_tests COMMAND test_script_wrap)
 
+# Null-literal actual binding unit tests (v0.13.13b D-2): accept arms
+# for class/interface/function-typed formals, the distance ladder
+# (int and array overloads keep winning, same-kind reference overloads
+# tie), and the diagnostic guards around the null bypass.
+add_executable(test_null_actual
+    test_compiler/test_null_actual.cpp
+)
+
+target_include_directories(test_null_actual
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_null_actual
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_null_actual
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME null_actual_tests COMMAND test_null_actual)
+
+# Foldable-member-ref field-initializer unit tests (v0.13.13b D-3):
+# accept arms rewrite the ref to the target constant's literal on the
+# merged tree, reject arms keep the constant-expression diagnostic, the
+# cross-class private arm reports the access-family line, and the
+# interface guard arm stays on the runtime channel.
+add_executable(test_field_init_fold
+    test_compiler/test_field_init_fold.cpp
+)
+
+target_include_directories(test_field_init_fold
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_field_init_fold
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_field_init_fold
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+nlang_stdlib_test(test_field_init_fold)
+
+add_test(NAME field_init_fold_tests COMMAND test_field_init_fold)
+
+# Module-variable unit tests (v0.13.13b D-1): the holder-class tree
+# shape ($mod_ prefix, NF_Static|NF_ModuleVar fields), the no-entry
+# promotion, the redundant static / effective const spellings, the
+# variable x function and variable x variable conflict diagnostics, and
+# the legal variable x type-name coexistence.
+add_executable(test_module_var
+    test_compiler/test_module_var.cpp
+)
+
+target_include_directories(test_module_var
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_module_var
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+target_compile_definitions(test_module_var
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+nlang_stdlib_test(test_module_var)
+
+add_test(NAME module_var_tests COMMAND test_module_var)
+
 # ncc .nproj loader unit tests (Phase 10 Step 0).
 add_executable(test_projectfile
     test_ncc/test_projectfile.cpp
@@ -3438,6 +3534,16 @@ add_test(NAME proj_bare_cross_dir_compile
         -o ${CMAKE_BINARY_DIR}/e2e_out/proj_bare_cross_dir.npkg)
 set_tests_properties(proj_bare_cross_dir_compile PROPERTIES
     PASS_REGULAR_EXPRESSION "is not visible here")
+
+#v0.13.13b D-1 (manual §3.7): two units of one bare pool may not each
+#declare a same-named module variable — the bare read is ambiguous, so
+#the merged-holder check reports the generic redefinition conflict.
+add_test(NAME proj_module_var_cross_dup_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_module_var_cross_dup/proj_module_var_cross_dup.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_module_var_cross_dup.npkg)
+set_tests_properties(proj_module_var_cross_dup_compile PROPERTIES
+    PASS_REGULAR_EXPRESSION "conflicts with an existing definition")
 
 #Spec section 5.2: project path segments may not use builtin namespace
 #names (io here).

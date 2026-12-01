@@ -58,11 +58,15 @@ bool VmBackend::IsContainerSubscript(SnExpression& baseExpr) {
 //(called with slotBase=1 from the MemberExpr handler) would overflow
 //into user variable space.
 //Phase 13: a delegate invoke is a resolved invoke whose Field() carries
-//a func-typed value (local/param/field) rather than an SnFunction. Shared
-//by codegen and both frame-size walkers so their claim shapes stay in
-//lockstep (walker symmetry, 6th instance).
+//a func-typed value (local/param/field) rather than an SnFunction.
+//v0.13.13a D-3 adds the postfix shape: the callee is an expression
+//evaluating to the func value (Field() stays null). Shared by codegen
+//and both frame-size walkers so their claim shapes stay in lockstep
+//(walker symmetry, 6th instance).
 bool VmBackend::IsDelegateInvoke(const SnInvokeExpr& invoke)
 {
+    if (invoke.CalleeExpr())
+        return true;
     return invoke.Field() != nullptr
         && invoke.Field()->Kind() != NK_Function;
 }
@@ -124,6 +128,14 @@ uint16_t VmBackend::ExprPeakDepth(SnExpression& expr,
         return NewArrayExprPeakDepth(expr, visited);
     if (kind == NK_InitListExpr)
         return InitListExprPeakDepth(expr, visited);
+    //0.13.13a D-1 review round 1: a call-site default lambda's snapshot
+    //fill may claim one scratch slot inside the formal-claim slice (the
+    //struct-flavored store arms a rooted fresh-record copy) — 0 for
+    //every other lambda shape, preserving the former leaf answer. The
+    //predicate CallSiteFillScratch lives beside the fill it mirrors
+    //(EmitCaptureFrame.cpp).
+    if (kind == NK_LambdaExpr)
+        return CallSiteFillScratch(static_cast<SnLambdaExpr&>(expr));
     //0.13.10 Task 6: a captured identifier read parks its chased
     //display record in an EvalAreaClaim(1) (EmitCapturedRead) — the
     //assignment walker's captured arm mirrors the same +1.
@@ -133,6 +145,24 @@ uint16_t VmBackend::ExprPeakDepth(SnExpression& expr,
         return 1;
     //Leaf expressions (LiteralExpr, IdentifierExpr, ThisExpr, etc.)
     return 0;
+}
+
+//Default-expression depth of the callee's formal parameters, evaluated in
+//the caller frame; split from InvokeExprPeakDepth for the line budget.
+uint16_t VmBackend::CalleeDefaultExprDepth(SnFunction *callee,
+    const std::unordered_set<SnFunction*>& visited) {
+    uint16_t defaultDepth = 0;
+    if (callee && visited.find(callee) == visited.end()) {
+        auto visitedPlus = visited;
+        visitedPlus.insert(callee);
+        for (auto& formal : callee->Params()) {
+            if (formal.Value()) {
+                uint16_t d = ExprPeakDepth(*formal.Value(), visitedPlus);
+                if (d > defaultDepth) defaultDepth = d;
+            }
+        }
+    }
+    return defaultDepth;
 }
 
 //NK_InvokeExpr arm of ExprPeakDepth.
@@ -155,7 +185,7 @@ uint16_t VmBackend::InvokeExprPeakDepth(SnExpression& expr,
             || callee->Parent()->Kind() == NK_InterfaceDecl));
     size_t claimSize = formalCount + (isMethod ? 1 : 0);
     //Phase 13: a delegate invoke materializes its callee handle into
-    //one scratch slot (claims sequential: args first, then callee —
+    //one scratch slot (claims sequential: callee first, then args —
     //over-reservation, the safe direction).
     if (!callee && VmBackend::IsDelegateInvoke(invoke))
         claimSize += 1;
@@ -169,19 +199,13 @@ uint16_t VmBackend::InvokeExprPeakDepth(SnExpression& expr,
     for (auto& param : invoke.Params())
         argDepth = std::max(argDepth,
             ArgPeakDepth(param, visited, bHasRefFormal));
+    //v0.13.13a D-3: the postfix callee expression evaluates into the
+    //staged claim slot, so its own sub-expression depth joins the max
+    //above (the claim is live while the callee emits).
+    if (auto* pCalleeExpr = invoke.CalleeExpr())
+        argDepth = std::max(argDepth, ExprPeakDepth(*pCalleeExpr, visited));
 
-    //Callee default expressions evaluate in the caller frame.
-    uint16_t defaultDepth = 0;
-    if (callee && visited.find(callee) == visited.end()) {
-        auto visitedPlus = visited;
-        visitedPlus.insert(callee);
-        for (auto& formal : callee->Params()) {
-            if (formal.Value()) {
-                uint16_t d = ExprPeakDepth(*formal.Value(), visitedPlus);
-                if (d > defaultDepth) defaultDepth = d;
-            }
-        }
-    }
+    uint16_t defaultDepth = CalleeDefaultExprDepth(callee, visited);
 
     return static_cast<uint16_t>(claimSize) +
         (argDepth > defaultDepth ? argDepth : defaultDepth);
@@ -337,30 +361,6 @@ uint16_t VmBackend::MemberExprPeakDepth(SnExpression& expr,
             inv.CalleeName(), actual) - actual));
     }
     return d > id ? d : id;
-}
-
-//Shared tail of the three ctor-call depth arms (NewExprPeakDepth /
-//CtorInvokePeakDepth / SuperCallStmtPeakDepth): return the deeper of
-//the caller-arg depth and the parent-ctor default-expression depth.
-//Mirrors InvokeExprPeakDepth's visited-set pattern — a default that
-//invokes the same ctor again would descend forever without the guard
-//(the codegen side rejects it via DefaultEmitGuard; here the walker
-//just stops descending). pCtorFn null (builtin/generic/imported) means
-//no defaults exist — argDepth passes through.
-uint16_t VmBackend::CtorDefaultExprDepth(SnFunction* pCtorFn,
-    const std::unordered_set<SnFunction*>& visited, uint16_t argDepth) {
-    if (!pCtorFn || visited.find(pCtorFn) != visited.end())
-        return argDepth;
-    auto visitedPlus = visited;
-    visitedPlus.insert(pCtorFn);
-    uint16_t defaultDepth = 0;
-    for (auto& formal : pCtorFn->Params()) {
-        if (formal.Value()) {
-            uint16_t d = ExprPeakDepth(*formal.Value(), visitedPlus);
-            if (d > defaultDepth) defaultDepth = d;
-        }
-    }
-    return argDepth > defaultDepth ? argDepth : defaultDepth;
 }
 
 //NK_NewExpr arm of ExprPeakDepth.

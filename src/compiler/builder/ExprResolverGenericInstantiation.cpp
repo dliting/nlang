@@ -128,11 +128,33 @@ static SnClassDecl *CreateInstanceShell(const SnClassDecl &tmpl,
 //before the template's own class pass applies the implicit Object
 //chain — a cached instance would keep the null super forever and
 //every inheritance-distance check (an equals(Object) argument
-//binding) would reject it.
+//binding) would reject it. v0.13.14 (T4): the implements clause is
+//part of the same completion — the creation also fires from signature
+//resolution that precedes the class pass entirely (an imported stub's
+//member signature at import load, a return type at TU merge), and
+//FillInstanceImplementsEdges reads the template's ImplementsList in
+//the window: an unresolved clause leaves the cached instance edge-less
+//forever and every `as` cast against the edge rejects. The names
+//resolve through the same expr channel the class pass uses; the
+//pass's AddImplements is pointer-idempotent, and a name that still
+//fails to resolve reports through the class pass's own diagnostics.
 void ExprResolveAccessor::CompleteTemplateForInstantiation(SnClassDecl& tmpl)
 {
 	ExprResolver templateCompleter(m_Env);
 	templateCompleter.ResolveDataTypes(tmpl, tmpl);
+	for (auto* pName : tmpl.ImplementsNames())
+	{
+		if (!pName || pName->IsResolved())
+			continue;
+		templateCompleter.Resolve(*pName, tmpl, tmpl, ERF_None);
+		if (pName->IsResolved())
+		{
+			auto* pField = pName->Field();
+			if (pField && pField->Kind() == NK_InterfaceDecl)
+				tmpl.AddImplements(
+					static_cast<SnInterfaceDecl*>(pField));
+		}
+	}
 	EnsureImplicitObjectSuperclass(tmpl, m_Env.Registry());
 }
 

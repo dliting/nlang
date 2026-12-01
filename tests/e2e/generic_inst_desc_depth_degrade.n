@@ -1,0 +1,28 @@
+//v0.13.14 (T2): the user-generic instantiation arms of the descriptor
+//writer carry the same kMaxTypeDescDepth cap as the container arms. A
+//formal nested past the cap degrades to the NonSerialized placeholder
+//instead of writing a descriptor the loader would reject — the
+//List-only shape of this pin is deep_generic_param_desc_degrade.n.
+//Ten levels leave margin over the nine-level minimum: the Nth box's
+//arm runs at depth N-1, so the 9th box is the first the cap degrades
+//(cap = depth >= 8). Same-module call uses the true types, so the run
+//result pins both directions — the module ncc writes must load, and
+//the call must still answer through the real instantiation.
+class Box<T>
+{
+    public T item;
+    public Box() { }
+}
+
+int deep(Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>> a)
+{
+    return 4;
+}
+
+int main()
+{
+    Box<Box<Box<Box<Box<Box<Box<Box<Box<Box<int>>>>>>>>>> x = null;
+    int r = 0;
+    if (deep(x) == 4) r = 6;
+    return r;
+}

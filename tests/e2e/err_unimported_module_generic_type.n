@@ -1,0 +1,9 @@
+//v0.13.14 (T9, Info-13): the unimported-module generic type — the
+//qualified spelling names a module the TU never imports, so the D1c
+//arm's Module-kind wording must land (not an internal error, not a
+//bare syntax error): the diagnostic names the module and the import
+//remedy. Inside main() so the script-mode gate stays out of the way.
+int main() {
+    nomod.Box<int> b;
+    return 0;
+}

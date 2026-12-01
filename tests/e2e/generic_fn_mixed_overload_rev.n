@@ -1,0 +1,10 @@
+// generic_fn_mixed_overload_rev.n — 0.13.14 (T6 review): the reverse
+// declaration order of the same legal mixed overload set — the generic
+// declared first. Same verdict: the explicit spelling binds the generic
+// (exit 6); before the review fix this order tied the instantiated
+// generic against the plain overload as a spurious ambiguity.
+T wide<T>(T v) { return v; }
+int wide(int v) { return v * 100; }
+int main() {
+    return wide<int>(6);
+}

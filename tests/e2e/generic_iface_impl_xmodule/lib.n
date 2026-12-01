@@ -1,0 +1,18 @@
+//v0.13.14 (T4): the generic-interface implements edge across the wire,
+//lib side — Impl implements Wrapper<int>, and the consumer's `as` cast
+//must see the INSTANTIATED edge (the per-edge TypeDesc record carries
+//RTK_GenericInterfaceInst, rebuilt through the Task 3 read side).
+public interface Wrapper<T> {
+    T get();
+}
+
+public class Impl implements Wrapper<int> {
+    public int v;
+    public int get() { return v; }
+}
+
+public Impl makeImpl() {
+    Impl i = Impl();
+    i.v = 7;
+    return i;
+}

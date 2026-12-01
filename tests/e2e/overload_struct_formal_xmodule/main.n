@@ -1,0 +1,9 @@
+import lib;
+
+//The struct actual must reach the detached overload's resolved formal
+//(the same mixed set declared locally binds by argument type); the int
+//overload keeps the attached slot. Exit 21.
+int main() {
+    lib.S v;
+    return lib.f(v) * 10 + lib.f(3);
+}

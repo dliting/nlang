@@ -12,7 +12,7 @@ states the loading contract.
 ## 28.1 Scope and Version
 
 **Format version.** This chapter describes format version
-**2.23**, recorded in the header as major `2`, minor `23`
+**2.26**, recorded in the header as major `2`, minor `26`
 (§28.2). A conforming loader accepts exactly this version and
 rejects every other: an older image with a "recompile"
 diagnostic, a newer image with an "upgrade the toolchain"
@@ -29,8 +29,8 @@ loading contract (§28.8).
 
 **What it does not fix.** The encoding of the instructions
 inside a function's bytecode array: the array is an opaque byte
-string here. It is pinned to the same format version — a 2.23
-image carries the instruction set of the 2.23 toolchain — but
+string here. It is pinned to the same format version — a 2.26
+image carries the instruction set of the 2.26 toolchain — but
 the opcode values and instruction forms are not part of this
 specification. The native calling convention is §30.4; the
 archive that packs images is chapter 29.
@@ -57,7 +57,7 @@ IEEE 754 binary32 and binary64 encodings (§4.2).
 |---|---|---|
 | magic | 8 bytes | `NLANGCU` followed by a zero byte |
 | version major | u16 | `2` |
-| version minor | u16 | `23` |
+| version minor | u16 | `26` |
 | module path | u16 length + bytes | the package path of the unit (§3.9.1) |
 | name | u32 length + bytes | the unit name: the same string as the module path in every image the current toolchain writes |
 | entry key | u16 length + bytes | the qualified key (§3.6) of the entry function (§9.3); empty for a library image (§3.9.1) |
@@ -260,7 +260,9 @@ allocation (§4.7.2).
 | static field count | u16 | each entry: a u32-length name, a length-prefixed type descriptor, an access byte, a const flag (`1` = `const`), and a u16 slot index into the static slot table — `0xFFFF` marks a compile-time-folded constant, which carries its folded value as a default value record (§28.6) instead |
 | static-initializer index | u16 | the function-table index of the class's static initializer (§4.8.8); `0xFFFF` = none |
 | generic declaration tail | u8 + u16 + names | a u8 template flag (`1` marks the template declaration) followed, for a template class, by a u16 type-parameter count and that many u32-length-prefixed type-parameter names (§4.12.3) |
-| class access | u8 | the declared access of the class type itself (§4.8.2), the record's trailing field |
+| class access | u8 | the declared access of the class type itself (§4.8.2) |
+| implements edges | u16 + descriptors | the implements tail: a u16 count followed by one length-prefixed type descriptor per edge (§28.5). A bare edge is the interface kind with the interfaces-table row of the implemented interface; an instantiated edge is the interface-instantiation leaf, its argument positions carrying the type-parameter leaf where the clause names the class's own parameters. The consumer rebuilds the implements list from them, so the contract check and `as` casts survive the unit boundary (§4.12.8). `0` edges = the class implements nothing |
+| prelude-mirror marker | u8 | `1` marks a row that mirrors a prelude member's declared record riding this image — the prelude units are library translation units that never generate, so their declared records ride every project image — not a declaration of this unit. The consumer's stub builder skips mirror rows (its own prelude injection is the same declaration); the row stays in the table because the runtime and the linker need one row per image (§3.9.4) |
 
 The field list carries only the fields this class declares:
 the full instance layout is derived at load time by walking the
@@ -323,8 +325,9 @@ addresses a slot by its index into this table:
 
 A *type descriptor* is the recursive encoding of one declared
 type. Descriptors appear as field descriptors, parameter
-descriptors, return descriptors, interface constant types and
-interface instance-method signatures (§28.3, §28.4). On the
+descriptors, return descriptors, static-slot types, interface
+constant types, interface instance-method signatures and the class
+record's implements edges (§28.3, §28.4). On the
 wire a descriptor is a u16 byte count followed by that many
 descriptor bytes; a count of `0` records
 a type not expressible in this grammar, and a consumer
@@ -346,6 +349,10 @@ The descriptor bytes are a kind code followed by a payload:
 | `8` | `List` | one nested element descriptor (§4.12) |
 | `9` | `Dict` | two nested descriptors: the key type, then the value type (§4.12) |
 | `10`–`19` | `byte` `ubyte` `short` `ushort` `uint` `long` `ulong` `double` `bool` `char` | none |
+| `20` | a type parameter | u8 ordinal: the parameter's declared position; the consumer names the leaf from the owning record's type-parameter names (§4.12.3) |
+| `25` | an interface | u16 interface-table index |
+| `27` | a generic class instantiation | u16 class-table index of the template row, a u8 argument count, then that many nested argument descriptors (§4.12) |
+| `28` | a generic interface instantiation | u16 interface-table index of the template row, a u8 argument count, then that many nested argument descriptors (§4.12.11) |
 | `0xFB` | not serializable | none |
 | `0xFE` | `void` | none |
 
@@ -403,11 +410,33 @@ byte:
 | `0x22` | a binary expression: an operator byte (`0` `+`, `1` `-`, `2` `*`, `3` `/`, `4` `%`, `5` `<<`, `6` `>>`, `7` `&`, `8` `|`, `9` `^`), then two child trees |
 | `0x23` | a call: a u16 length and the callee's qualified key, a u32 parameter count, a u8 argument count, then that many child trees |
 | `0x24` | unary bitwise complement `~`, then one child tree |
+| `0x25` | a function value by name: u16 length + bytes, the qualified key of the referenced free function or static method (§7.4) |
+| `0x26` | a qualified static field read: u16 length + bytes, the qualified key of the static field (§4.8.8) |
 
 A default expression tree nests at most 16 levels and spans at
 most 4096 bytes; the writer records a default whose expression
 would exceed either ceiling as `0xFC`, and a reader rejects a
 tree that exceeds either.
+
+The qualified keys carried by `0x25` and `0x26` are confined to
+keys under the producing unit's own package path — when the
+referenced target is an imported or prelude one, the writer falls
+back to `0xFC` and the consumer rejects the default as outside the
+subset. A lambda default never rides this tree and is recorded as
+`0xFC`: the compiler eliminates the only case that could cross the
+boundary at the declaration site — an exported declaration carrying
+a lambda default in a library unit (a unit with no `main` entry) is
+a compile-time error, and the forms capturing `this` or an instance
+member get their own diagnostic (§7.2).
+
+The two new node kinds do not raise the format version: only
+freshly written images use `0x25` and `0x26`, and the byte surface
+of existing corpora that use none of the new default forms is
+unchanged. The archive surface is likewise unchanged: the prelude
+sources `lang.n` and `containers.n` are inlined into the compiler
+binary at compile time and go into no `.npkg` archive, so the new
+content they carry with this batch — `Set` and `getOrDefault` —
+changes no byte of the thirteen library package archives (§3.9.4).
 
 ## 28.7 Import Slots
 
@@ -452,8 +481,8 @@ rejected image never runs in part. The rejection sites:
 
 - **magic.** Header bytes other than the magic → reject.
 - **truncation.** A stream that ends mid-record → reject.
-- **version.** Below 2.23 → reject with a "recompile with the
-  current compiler" diagnostic; above 2.23 → reject with an
+- **version.** Below 2.26 → reject with a "recompile with the
+  current compiler" diagnostic; above 2.26 → reject with an
   "upgrade the toolchain" diagnostic (§28.1).
 - **access bytes.** A function-record or type-level access byte
   of `0` or above `3` → reject as a corrupt image (§28.4).
@@ -468,10 +497,13 @@ rejected image never runs in part. The rejection sites:
   source-file paths and handle-mask bytes. A larger value is
   rejected before allocation.
 - **descriptor indices.** After the type tables are read, every
-  struct and class index carried by a type descriptor — in
-  function parameter and return descriptors, field descriptors,
-  interface constant types and interface instance-method
-  signatures — must address an existing table entry.
+  table index carried by a type descriptor — the struct, class and
+  interface indices of the row-bearing kinds, and the template-row
+  index of each generic-instantiation leaf against its own family's
+  table — in function parameter and return descriptors, field
+  descriptors, static-slot types, interface constant types,
+  interface instance-method signatures and the class record's
+  implements edges — must address an existing table entry.
 - **owner kind.** An import slot with an owner kind above `2` →
   reject.
 - **import tails.** An import count larger than its table's own

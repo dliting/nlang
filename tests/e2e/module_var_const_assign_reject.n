@@ -1,0 +1,8 @@
+//v0.13.13b D-1: a module-level const rejects assignment with the same
+//rule as a local const.
+const int LIMIT = 5;
+
+int main() {
+    LIMIT = 6;
+    return LIMIT;
+}

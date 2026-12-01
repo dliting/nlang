@@ -1143,6 +1143,74 @@ static void test_link_interface_signature_remap() {
     PASS();
 }
 
+//v0.13.14 (T8): an implements edge whose row index names no interface
+//row of its own unit — the loader-side bounds pass refuses it first in
+//the real pipeline, but the merge must never carry an unmappable row
+//into the linked image silently either (the .at() remap doctrine: a
+//miss is an upstream construction bug, so the map lookup throws). The
+//clean control link first attributes the refusal to the forged edge,
+//not to the minimal-unit shape. The exception text itself is the
+//standard library's (implementation-defined); the VERDICT pinned here
+//is the refusal.
+static void test_link_implements_edge_oob_refused() {
+    TEST(link_implements_edge_oob_refused);
+
+    //lib: one interface (the non-empty map the remap doctrine needs) and
+    //one class carrying the edge.
+    auto makeLib = [](uint16_t edgeRow) {
+        CompiledModule lib = MakeUnit("lib");
+        lib.interfaces.push_back(CompiledInterface{});
+        lib.interfaces.back().name = "lib.Shape";
+        CompiledClass host = MakeClass("lib.Host");
+        TypeDesc edge;
+        edge.kind = RTK_Interface;
+        edge.typeIdx = edgeRow;
+        host.implementsEdges.push_back(edge);
+        lib.classes.push_back(std::move(host));
+        return lib;
+    };
+
+    //app: the entry function only — its empty tables keep every lib
+    //index identity on merge, so the control isolates the edge itself.
+    auto makeApp = []() {
+        CompiledModule app = MakeUnit("app");
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        BytecodeEmitter em;
+        em.Emit(OpCode::OP_Return);
+        mainf.bytecode = em.TakeBytes();
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    //Control: the in-bounds edge (row 0 of one) links clean and lands
+    //in the merged table with the remapped row.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(0));
+        CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+        const int hostIdx = merged.FindClass("lib.Host");
+        CHECK(hostIdx >= 0, "the edge-carrying class reaches the merged image");
+        CHECK(merged.classes[hostIdx].implementsEdges.size() == 1
+           && merged.classes[hostIdx].implementsEdges[0].kind == RTK_Interface
+           && merged.classes[hostIdx].implementsEdges[0].typeIdx == 0,
+              "the in-bounds edge survives the merge remapped");
+    }
+
+    //Forged: row 5 names no lib interface — the remap must refuse the
+    //link rather than carry the stale index into the merged image.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(5));
+        std::string msg;
+        CHECK(LinkThrows(std::move(units), "app.main", &msg),
+              "an implements edge past the unit's interface table is refused at the merge");
+    }
+
+    PASS();
+}
+
 //0.12.6 (v2.13): the lazy static-initialization channel — a class's
 //staticInitFuncIdx (and an interface's reserved twin) addresses the
 //merged FUNCTION table, and OP_ClassInitGate/Done/Fail carry a merged
@@ -1562,6 +1630,11 @@ int main() {
         g_fail++;
     }
     try { test_link_interface_signature_remap(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_implements_edge_oob_refused(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

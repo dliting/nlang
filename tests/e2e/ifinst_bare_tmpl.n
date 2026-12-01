@@ -1,0 +1,15 @@
+//v0.13.14 (T3, defect 7b pin): a bare generic INTERFACE name in a
+//type position. Before the interface arm of RejectBareGenericTypeUse
+//this silently passed (only NK_ClassDecl was checked), accepting an
+//under-constrained interface-typed local; the pin requires the guard's
+//diagnostic, naming the interface family.
+interface Wrapper<T>
+{
+    T get();
+}
+
+int main()
+{
+    Wrapper box;
+    return 0;
+}

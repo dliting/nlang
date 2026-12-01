@@ -253,6 +253,30 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
         if (!fs.good() || cc.access == FA_Default || cc.access > FA_Public)
             throw std::runtime_error(
                 "Invalid module: bad class access byte");
+
+        //v2.25 (0.13.14 D3): the implements edges — u16 count + one
+        //TypeDesc per edge, the record's true tail. Row indices are
+        //validated in the surface pass below (they must name interface
+        //rows), mirroring the field-desc surface discipline.
+        uint16_t edgeCount = 0;
+        fs.read(reinterpret_cast<char*>(&edgeCount), sizeof(edgeCount));
+        if (!fs.good())
+            throw std::runtime_error(
+                "Invalid module: truncated implements-edge count");
+        cc.implementsEdges.resize(edgeCount);
+        for (uint16_t e = 0; e < edgeCount; ++e)
+            cc.implementsEdges[e] = ReadTypeDesc(fs);
+
+        //v2.26 (0.13.14): the prelude-mirror marker (see the saver). A
+        //wild flag is a corrupt image — the marker decides the consumer
+        //stub policy, so a garbage byte would silently drop or phantom
+        //every class row.
+        uint8_t mirrorFlag = 0;
+        fs.read(reinterpret_cast<char*>(&mirrorFlag), sizeof(mirrorFlag));
+        if (!fs.good() || mirrorFlag > 1)
+            throw std::runtime_error(
+                "Invalid module: bad class prelude-mirror flag");
+        cc.isPreludeMirror = (mirrorFlag != 0);
     }
 
     //0.9.12 (v2.7): the class records carry OWN fields and join their

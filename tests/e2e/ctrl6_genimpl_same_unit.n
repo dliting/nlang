@@ -1,0 +1,11 @@
+public interface Wrapper<T> {
+    T get();
+}
+public class Impl implements Wrapper<int> {
+    public int v;
+    public int get() { return v; }
+}
+int main() {
+    Impl i = Impl();
+    return i.get();
+}

@@ -1,0 +1,17 @@
+import lib;
+
+//v0.13.14 (T5 negative pin 2 of 3): the QUALIFIED as-target followed
+//by `<` — a legal comparison today (the qualified form has no generic
+//arm yet, so `<` stays the comparison operator). The T5 arms make this
+//spelling open the generic reading instead and die at the `;` waiting
+//for `>`: an intentional narrowing under the no-backward-compatibility
+//principle (spec section 4). The row below asserts the narrowed
+//diagnostic, so this entry runs red until the arms land and green
+//after — the flip is the pin.
+int main() {
+    Widget w = Widget();
+    int z = 5;
+    bool r = w as lib.Widget < z;
+    if (r) { return 1; }
+    return 0;
+}

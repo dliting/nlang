@@ -1,0 +1,12 @@
+//v0.13.14 (T7, M4): the CLASS func-field pin — the class arm always
+//emitted the delegate invoke; the struct arm now joins the same
+//shared tail, and the parameterized offset computation must keep
+//this exact shape working. Exit 42 (14*3).
+class Box1 {
+    public func<int, int> h;
+}
+int main() {
+    Box1 b = Box1();
+    b.h = (v) -> v * 3;
+    return b.h(14);
+}

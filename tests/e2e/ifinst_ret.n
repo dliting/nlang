@@ -1,0 +1,28 @@
+//v0.13.14 (T2): a generic interface instantiation in a return type
+//position. The function record's return descriptor anchors the
+//template interface row, and the returned interface value dispatches
+//to the concrete implementer on the caller side.
+interface Wrapper<T>
+{
+    T get();
+}
+
+class Impl implements Wrapper<int>
+{
+    public int v;
+    public int get() { return v; }
+}
+
+Wrapper<int> make()
+{
+    Impl i = Impl();
+    i.v = 3;
+    return i;
+}
+
+int main()
+{
+    Wrapper<int> w = make();
+    assert(w.get() == 3);
+    return w.get();
+}

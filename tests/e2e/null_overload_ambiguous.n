@@ -1,0 +1,21 @@
+//Two unrelated class formals both accept the null literal at one hop, so the
+//candidate set ties and the call is ambiguous (distance scoring, not rejection).
+class Left {
+	public int v;
+}
+
+class Right {
+	public int v;
+}
+
+int pick(Left l) {
+	return 1;
+}
+
+int pick(Right r) {
+	return 2;
+}
+
+int main() {
+	return pick(null);
+}

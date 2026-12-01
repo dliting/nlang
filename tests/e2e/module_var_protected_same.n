@@ -1,0 +1,7 @@
+//v0.13.13b D-1: the protected spelling is equally invisible to its own
+//module's bare reads — same-unit access never asks admission.
+protected int secret = 7;
+
+int main() {
+    return secret;
+}

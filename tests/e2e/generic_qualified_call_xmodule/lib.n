@@ -1,0 +1,3 @@
+//v0.13.14 (T5, position 4 of 6): the generic free function the call
+//position invokes with explicit type arguments.
+public T identity<T>(T v) { return v; }

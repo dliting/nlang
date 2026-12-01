@@ -412,6 +412,7 @@ dict_remove_missing 0
 dict_clear_then_reuse 2
 dict_count_empty 0
 dict_get_missing_throws 1
+dict_get_or_default 127
 # --- Phase 8e-5: foreach statement ---
 foreach_array_int 15
 foreach_array_string 8
@@ -865,7 +866,32 @@ ctor_default_zero_args 0
 # --- P3 review fixes: MaxArgs default descent + this-reference rejection ---
 ctor_default_bigcall 7
 ctor_default_this_reject compile_error cannot reference 'this'
-ctor_default_field_reject compile_error cannot reference 'this'
+ctor_default_field_reject compile_error cannot access instance member "Vec.a"
+# --- 0.13.13a D-5: ctor defaults may reference static members (all four
+# spellings assert the static value reaches the constructor); instance
+# member accesses get the member-naming wording ---
+lang_ctor_default_statics 0
+ctor_default_instance_member_reject compile_error cannot access instance member "Seed.v"
+# --- 0.13.13a D-1: defaults may be lambdas or named function references;
+# the call site builds the closure, so each call captures its own
+# arguments (two call sites, two receivers, an explicit override, the
+# by-name static form). Instance state inside a constructor default
+# lambda keeps the member-naming rejection, and the lambda's own
+# expected-type rejection must no longer appear ---
+lang_default_func_values 0
+ctor_default_lambda_instance_reject compile_error cannot access instance member "Cfg.m_base";cannot access instance member "CfgBare.m_base";!cannot reference 'this';!a lambda expression requires an expected function type
+# --- 0.13.13a D-2(a): function references and lambdas as bare ctor-call
+# arguments (the selected ctor's func-typed formal supplies the expected
+# function type); a signature mismatch names the formal and the ctor, and
+# `new` stays juxtaposition syntax (both probe diagnostics pinned) ---
+lang_ctor_arg_func_values 0
+ctor_arg_funcref_mismatch compile_error does not match parameter "cb" of constructor "App"
+new_two_identifiers_reject compile_error syntax error;Invalid statement.
+# --- 0.13.13a D-2(b): function references and lambdas at the generic
+# instantiation ctor call `T<A>(args)` (the selected instance ctor's formal
+# supplies the expected function type; the instance field stores the bound
+# function value like any class-typed value) ---
+lang_generic_ctor_funcref 0
 # --- 0.9.8: MaxArgs default descent for the function and method arms ---
 fn_default_bigcall 0
 method_default_bigcall 0
@@ -1293,6 +1319,9 @@ func_out_return_reject compile_error the out type marker is retired
 func_bound_virtual_out_reject compile_error the out type marker is retired
 func_compare_operand_reject compile_error only be compared with a function value or null
 func_bare_method_reject compile_error without a receiver
+# v0.13.13a D-3: a call is a postfix operation on any function-typed value
+lang_value_call_chain 132
+value_call_not_callable compile_error is not callable
 array_length_elem_get 0
 array_length_elem_subscript 0
 array_length_call_result 0
@@ -1409,6 +1438,17 @@ assign_int_to_class compile_error only the null literal
 assign_int_to_interface compile_error only the null literal
 assign_enum_to_class compile_error only the null literal
 arg_int_to_class compile_error not compatible with the declaration
+# v0.13.13b D-2: null-literal actuals on reference formals
+null_actual_class 3
+null_actual_iface 3
+null_actual_func 3
+null_actual_array 3
+null_actual_object 3
+null_overload_int_wins 4
+null_overload_array_wins 4
+null_overload_ambiguous compile_error match with equal distance
+null_overload_ref_ambiguous compile_error match with equal distance
+null_actual_string_reject compile_error cannot be null: string is a value type
 member_objarr_boxing 7
 member_objarr_null_store 7
 member_structarr_deepcopy 7
@@ -1632,7 +1672,7 @@ script_func_decl 3
 err_script_dup_main compile_error (line 2, char 1): Error: top-level statements cannot be combined with an explicit main() function; move the statements into main() or remove main()
 err_script_bare_return compile_error Missing return value
 err_top_undefined compile_error The function "nope" does not exist
-err_top_const_reassign compile_error cannot assign to const local
+err_top_const_reassign compile_error is a constant and cannot be assigned
 err_top_direct_init_member_arg compile_error syntax error
 err_top_break compile_error break statement outside
 err_top_continue compile_error continue statement outside
@@ -1737,6 +1777,20 @@ struct_field_init_basic 31
 struct_field_init_deepcopy 0
 struct_field_init_array 7
 struct_field_init_nested 7
+# v0.13.13b D-3: foldable member refs in field initializers
+fold_init_class_bare 16
+fold_init_class_qualified 16
+fold_init_class_cross 16
+fold_init_struct_qualified 10
+fold_init_enum 3
+fold_init_cross_unit 10
+fold_init_module_qualified 10
+fold_init_lazy_reject compile_error must be a constant expression
+fold_init_static_nonconst_reject compile_error must be a constant expression
+fold_init_chain_lazy_reject compile_error must be a constant expression
+fold_init_member_compound_reject compile_error must be a constant expression
+fold_init_literal_arith_reject compile_error must be a constant expression
+fold_init_cross_private_reject compile_error Cannot resolve the field: S.
 cross_mod_struct_ctor 12
 cross_mod_class_ctor 42
 ctor_overload_class 0
@@ -2133,7 +2187,7 @@ xgen_source_inline 10
 kl_generic_struct_arg 0
 kl_generic_struct_independence 0
 kl_generic_struct_transfer_corner 0
-generic_func_arg compile_error multi-slot
+generic_func_arg 14
 generic_gc_tslot_survives 0
 # Task 1's transient window gates flip with instance execution:
 generic_body_method_call 1
@@ -2170,7 +2224,7 @@ err_static_struct_field compile_error
 err_static_enum_field compile_error
 err_static_bare_const_field compile_error must be static or static const
 err_static_virtual_field compile_error must be static or static const
-err_static_local_toplevel compile_error top-level statements cannot be combined with an explicit main
+err_static_local_toplevel 1
 err_static_local_generic_method compile_error cannot be declared inside a generic class
 err_static_const_no_init compile_error must have an initializer
 static_field_decl_only 0
@@ -2187,6 +2241,31 @@ static_init_owner_death 92
 err_static_fwd_ref_bare compile_error is referenced before its
 err_static_fwd_ref_qualified compile_error is referenced before its
 static_read_before_init_cycle 0
+# v0.13.13b D-1: file-level variables become module variables
+module_var_with_main 1
+module_var_static_spelling 1
+module_var_script_shape 4
+module_var_forward_shared 1
+module_var_const 5
+module_var_class_type 10
+module_var_lazy_once 15
+module_var_init_throw 20
+module_var_init_cycle compile_error is referenced before its
+module_var_private_same 5
+module_var_protected_same 7
+module_var_type_coexist 6
+module_var_struct_copy 10
+module_var_const_assign_reject compile_error is a constant and cannot be assigned
+module_var_func_conflict compile_error conflicts with an existing definition
+module_var_dup_conflict compile_error conflicts with an existing definition
+module_var_block_static compile_error Static local variables must be declared inside a function
+# v0.13.13b D-1: cross-unit module variables
+module_var_cross 5
+module_var_cross_write 11
+module_var_lib_import 5
+module_var_type_name_cross 11
+module_var_private_cross_reject compile_error is not a member of package
+module_var_decl_only_entry_missing 1
 const_local_fold_regression 42
 err_static_instance_access compile_error must be accessed through its class
 static_qualified_in_class 41
@@ -2365,6 +2444,12 @@ generic_static_intra 0
 generic_qualified_static 0
 generic_free_fn 0
 generic_free_fn_infer 0
+# v0.13.14 (T6, D7): two-stage call-site inference — the lambda actual
+# is deferred (typed only against the chosen formal), so T binds from
+# the non-lambda actuals first (stage 1) and the bound argument is
+# substituted into the func<T, T> formal before the lambda's expected
+# type publishes (stage 2).
+generic_free_fn_lambda 22
 generic_fn_calls_fn 0
 generic_pkg_free_fn 0
 err_generic_free_infer_conflict compile_error conflicting type arguments for T
@@ -2383,9 +2468,91 @@ err_spelling_collision_names_the_fix compile_error resolves to a value, not a ge
 generic_spelling_collision_paren_comparisons 0
 # a live non-generic type with type arguments says so directly.
 err_nongeneric_type_args compile_error is not generic
-# a function head under the same shape learns calls carry no
-# type-argument spelling (inference is from actuals, §4.12.10).
-err_generic_fn_type_args compile_error resolves to a function, not a generic type
+# 0.13.14 (T6): explicit type arguments on a generic free-function call
+# bind T from the spelling (inference from actuals stays the default,
+# §4.12.10); the count must match the declaration, and a func-typed
+# value shadowing the name cannot take them — the spelling means the
+# generic function.
+generic_fn_explicit_args 7
+err_generic_fn_arity compile_error expects 1 type argument
+generic_fn_explicit_delegate_shadow compile_error cannot take type arguments
+# a non-generic function head under the same shape says so directly
+# (the function arm mirrors the type arm's is-not-generic text).
+err_nongeneric_fn_type_args compile_error The function "twice" is not generic
+# 0.13.14 (T6): the same spelling at STATEMENT position. InvokeStmt gains
+# the QualifiedGenericReceiver arm, so the discarded-result call runs
+# (a void generic function with no inferable parameter has no other call
+# form); the construction shape under the same arm resolves as a
+# discarded construction (the shape split is the resolver's, not the
+# grammar's).
+generic_fn_explicit_stmt 2
+generic_qualified_call_stmt_xmodule 1
+generic_ctor_stmt_discard 0
+# 0.13.14 (T6, D7 two-stage inference): the lambda channel across the
+# module boundary (the imported stub joins stage 1), the zero-source
+# all-lambda call naming the function and the type variable it cannot
+# infer, and the mixed face — the explicit spelling seeds stage 1 and
+# the lambda binds through the stage-2 substitution.
+generic_fn_lambda_xmodule 22
+err_generic_fn_all_lambda compile_error cannot infer the type argument T for the function "runTwice"
+generic_fn_explicit_lambda_mix 4
+# 0.13.14 (T6 review F1): a legal mixed overload set (generic +
+# non-generic, same name) under the explicit spelling binds the
+# generic — plain-first order, generic-first order, and through the
+# module boundary (the detached stub's signature must resolve like an
+# attached one's, or the imported generic row silently refuses every
+# call: its T leaf binds no placeholder and inference fails).
+generic_fn_mixed_overload_fwd 6
+generic_fn_mixed_overload_rev 6
+generic_fn_mixed_overload_xmodule 6
+# The same family with a plain pair: the detached row's struct-typed
+# formal leaf must resolve to the struct stub, or the struct actual
+# never matches the overload.
+overload_struct_formal_xmodule 21
+# The detached generic row with a NESTED INSTANTIATION formal — the
+# List<T> leaf pair resolves through the generic-template lookup in
+# the stub's signature context (this shape crashed the compiler when
+# the detached scope was misread as a bare-pool scope).
+generic_fn_list_formal_xmodule 6
+# 0.13.14 (T7, M4): struct func fields invoked ON the receiver —
+# structs have no methods, so the invoke IS a delegate invoke; the
+# emitter's struct arm silently dropped it (a stale frame slot ran in
+# place of the result) across every receiver spelling: bare local,
+# field chain, array element, and `this` inside the struct
+# constructor. The pins keep the always-healthy paths (field write,
+# read-into-local, class field single- and cross-module) green while
+# the struct arms gain the shared delegate tail.
+struct_func_field_invoke 42
+struct_func_field_chain_invoke 42
+struct_func_field_subscript_invoke 42
+struct_func_field_ctor_invoke 42
+struct_func_field_write_pin 7
+struct_func_field_via_local 42
+class_func_field_public_invoke 42
+class_func_field_xmodule 42
+# 0.13.14 (T9, acceptance sweep): the remaining M-family/G-family public
+# health pins (spec §六 lambda-family row) — the g13m probe shapes whose
+# bare-member readings were access-modifier artifacts. m2p: a public
+# method's func formal receives a lambda (40 = 31+9). m3p: public func
+# field + public sibling method both used (26 = 20+5+1). g0p: a public
+# static method binds as a receiverless function value (42 = 14*3).
+# Together with class_func_field_public_invoke/xmodule above, the whole
+# func-member face of the M family is pinned against regression.
+func_member_param_lambda 40
+func_member_sibling_health 26
+static_method_func_value_health 42
+# 0.13.14 (T9): the interface instantiation as a generic class's type
+# argument (spec §六 interface-family row) — the probe shape's runtime
+# half, dispatching through the nested Box<Wrapper<int>> shell
+# (9 = 4+5). The zero-use compile-only probe shape is subsumed: the
+# field type anchors the same nested descriptor either way.
+ifinst_typearg 9
+# 0.13.14 (T9, Info-13): the unimported-module generic type — the
+# qualified spelling names a module the TU never imports, so the D1c
+# arm's Module-kind wording must land (not an internal error, not a
+# bare syntax error): the diagnostic names the module and the import
+# remedy. Wording pinned by substring.
+err_unimported_module_generic_type compile_error Module 'nomod' is not imported. Add 'import nomod;' at the top of this file before using type 'Box'.
 err_generic_native_fn compile_error cannot declare type parameters
 reserved_words_removed 55
 err_typeparam_array_expr compile_error Cannot create an array of the type parameter
@@ -2405,6 +2572,51 @@ err_rescue_semantic_type compile_error bool values cannot be ordered
 generic_iface_basic 0
 generic_iface_impl_param 0
 generic_iface_two_params 0
+# 0.13.14 T2: generic interface instantiation in the three descriptor
+# type positions (field / parameter / return) — the write side anchors
+# the template interface row, previously "interface without a table
+# index". Distinct nonzero exits pin that dispatch really ran.
+ifinst_field 7
+ifinst_param 9
+ifinst_ret 3
+# T2 pins: the writer-side depth cap on the user-generic arms (ten-level
+# chain, degrade-not-reject) and the GC mutual lock — a static slot typed
+# by an instantiation must stay rooted through a churn (gc-stress flag).
+generic_inst_desc_depth_degrade 6
+generic_static_field_gc_survive 0
+# 0.13.14 T3: the read side. generic_class_xmodule_ret — the consumer
+# rebuilds Box<int> from the v2.24 leaf in makeBox's return descriptor
+# and dispatches through the instantiation (R4 smoke). generic_import_
+# zero_use — a module exporting a public generic class the consumer
+# never names must not poison its other members' stubs (the v0.13.14
+# pre-fix shape: the whole import died on the Box stub).
+generic_class_xmodule_ret 5
+generic_import_zero_use 3
+# T3 S4: the anti-shadow pin — the consumer's own same-named Box<T> and
+# the imported one coexist; the bare spelling binds the local template
+# (fetch) and the synthesized return shell keeps the lib shape (get),
+# so 73 needs both bindings live. Either mis-binding direction dies at
+# a member lookup instead of reaching the exit.
+generic_shadow_coexist 73
+# T3 S5: the identity boundary — the lib Box<int> shell and the
+# consumer's own Box<int> come from two template rows, and template
+# identity is nominal (each declaration instantiates its own family,
+# the C# namespace-qualified rule), so the cross-row assignment must
+# be rejected. A silent row unification would compile this corpus and
+# turn shadow-coexistence into name-merging.
+generic_shadow_cross_assign compile_error Incompatible type "lib.makeBox(3)"
+# T3 S5: the bare-use guard's interface arm — a bare generic interface
+# name in a type position is rejected naming the interface family
+# (defect 7b: silently passed before the arm existed).
+ifinst_bare_tmpl compile_error The interface "Wrapper" is a generic declaration
+# T3 S5 (review M-4): the nested two-level cross-module round trip —
+# lib mentions Box<Wrapper<int>> in a return position and a field
+# position; the consumer writes the same nested instantiation in
+# source, so the rebuilt shells must equal it (same template rows,
+# same argument fields) and the member chain dispatches through both
+# levels. makeBoxedWrapper scales by ten, Holder.load by five:
+# 70 + 15 = 85.
+generic_nested_xmodule 85
 err_generic_iface_const compile_error cannot have the type parameter "T" as its type
 err_generic_iface_default compile_error has no concrete kind, so no default value exists
 err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)
@@ -2835,3 +3047,84 @@ stdlib_web_multipart_roundtrip 0
 # view reaching native bytes through fs.writeBytes then back through
 # fs.readBytes cell for cell.
 stdlib_web_upload_e2e 0
+# T4: implements edges across the wire. implements_xmodule_as — the
+# plain-interface edge (defect 2): pre-fix the cast died at compile
+# time with "Invalid cast: class Widget as interface Greeter"; the
+# green path is make() -> as Greeter -> "hi".length() == 2.
+implements_xmodule_as 2
+# T4: the INSTANTIATED generic-interface edge (per-edge TypeDesc
+# record with RTK_GenericInterfaceInst) — qualified spellings on both
+# cast sides; pre-fix "Invalid cast: class Impl as interface Wrapper".
+generic_iface_impl_xmodule 7
+# T4 control (same unit): the instantiated edge's contract check and
+# runtime dispatch with no wire boundary — the regression pin proving
+# the write-side additions never break the same-module path.
+ctrl6_genimpl_same_unit 0
+# T4 (review M-3): the OPEN-T edge — Holder<T, U> implements Pair<T, U>
+# in the lib, so the edge descriptor's argument leaves are RTK_TypeParam
+# carrying the OWNING row's parameter ordinals (the D2 ruling). The
+# mixed string/int arguments discriminate both failure shapes: a
+# degraded rebuild (int32 placeholders) and a swapped ordinal mapping
+# both yield a null cast (exit 1); the positional substitution succeeds
+# only under the intact ordinal discipline (exit 23). The only
+# end-to-end pin of the D2 read/write ordinal discipline.
+generic_openT_edge_xmodule 23
+# T4 control (same unit): the open-T edge with no wire boundary — the
+# regression pin proving the read-side additions never break the
+# native substitution path.
+ctrl7_opent_same_unit 23
+# T5（文法逐位，条目7限定拼写）：六新臂位逐位e2e矩阵，今天全部为
+# 语法错误（2026-11-28复现）：声明位lib.Box<int>——比较读法把声明句
+# 吃成比较链后死在`=`（line 9, char 20）；as位
+# h as lib.Pair<string,int>死在第二个实参（line 10, char 49）；
+# implements位死在`<`（line 8, char 31）；调用位lib.identity<int>(7)
+# 死在OT_TypeLt（line 7, char 25，扫描探针命中`(`）；构造位
+# lib.Box<int>(5)死在`<`（line 8, char 25）；静态接续lib.Box<int>.tag()
+# 死在`<`（line 8, char 23，探针命中`.`）。文法臂落地后声明/as/
+# implements/构造/静态接续五正形转绿；调用位正形转「解析通过、
+# 语义红」——显式类型实参的调用语义（模块锚定函数模板查找＋
+# SnNewExpr转invoke路由）属D7/T6，语料行随T6转绿（v0.13.14内闭合），
+# 详见docs/dev/generic_signature_plan.md的D7两段式推断。
+generic_qualified_decl_xmodule 5
+generic_qualified_as_xmodule 23
+generic_qualified_implements_xmodule 4
+generic_qualified_call_xmodule 7
+generic_qualified_ctor_xmodule 5
+generic_qualified_static_xmodule 3
+# T5验收钉（既有臂，非RED面）：消费侧裸名构造Box<int>(5)今天已绿
+# （T3桩机制＋R4冒烟点），钉住限定臂落地过程不破坏裸名构造路径。
+generic_bare_ctor_xmodule 5
+# T5负钉1：裸名as目标后随`<`——裸臂把`<`开成泛型读法、缺`>`死在
+# `;`（spec §四钉死落点，2026-11-24探针＋11-28复验），臂落地后
+# 须同位保持红；substring钉行列落点。
+generic_as_comparison_bare compile_error (line 13, char 29): Error: syntax error
+# T5负钉2：限定as目标后随`<`——今天合法比较（成立依赖类实例与
+# int可作`<`比较这一预存在行为），臂落地后转泛型开放读法、缺`>`
+# 死在`;`。不向下兼容原则内的有意收窄；本条目今天红（编过）、
+# 臂落地后绿，翻转即钉。substring钉收窄后的行列落点。
+generic_as_comparison_qualified compile_error (line 14, char 33): Error: syntax error
+# T5负钉3：implements位裸模板名——裸臂解析通路须保持，名字继续
+# 抵达裸用守卫且诊断点名接口族（T3已落，缺陷7b），臂落地后
+# 诊断不变。
+generic_implements_bare_template compile_error The interface "Wrapper" is a generic declaration
+
+# --- v0.13.13a: Set<T> as the third base container (spec D-6) — the
+# source-level prelude class over Dict keys: first/duplicate add, the
+# contains/remove tri-states, the insertion-ordered values() snapshot
+# surviving a duplicate add, copy independence in both directions, the
+# values()-format toString, the string element type riding Dict key
+# equality, and the bare generic spelling (typeName "Set<int>" plus a
+# round-trip identity cast) of a prelude source class; every leg ORs
+# one bit, all legs holding returns 255.
+set_container_matrix 255
+generic_param_shadow_capture 0
+# Cross-module carrying of the expanded default subset: free-
+# function by-name defaults, static field reads, static method calls
+# and static method references as function values; explicit-arg legs
+# prove the import carries them, omitted legs prove they evaluate.
+crossmod_default_forms 0
+# Export-side guards for default lambdas in library compilations (no
+# entry candidate): the scope sentence for a plain lambda default, the
+# capture sentence when the lambda reaches 'this' or an instance member.
+crossmod_default_lambda_reject compile_error lambda expressions are supported in default values of non-exported declarations
+method_default_lambda_export_reject compile_error a default lambda that captures 'this' or an instance member cannot be exported

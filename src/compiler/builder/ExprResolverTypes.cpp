@@ -123,17 +123,28 @@ void ExprResolveAccessor::BindModuleQualifiedType(
 void ExprResolveAccessor::RejectUnimportedQualifiedType(
 	SnQualifiedTypeExpr &qtype, const std::string &nsPath)
 {
+	RejectUnimportedModuleForType(qtype.Location(), nsPath,
+		qtype.TypeName());
+}
+
+//v0.13.14 (D1c): the shared wording behind the qualified-type miss —
+//the generic qualified-base arm (FindModuleAnchoredGenericTemplate)
+//judges a different node shape, but the module-path facts and the
+//import remedy are the same.
+void ExprResolveAccessor::RejectUnimportedModuleForType(
+	const ISourceLocation *pLoc, const std::string &nsPath,
+	const std::string &typeName)
+{
 	//Single-segment: "Package" for a library package, "Module" for an
 	//external .ncu; a dotted (nested) path is always a module.
 	const char *pKind = "Module";
 	if (nsPath.find('.') == std::string::npos
 		&& KnowsLibraryModule(nsPath))
 		pKind = "Package";
-	m_Env.Log(CLL_Error, qtype.Location(),
+	m_Env.Log(CLL_Error, pLoc,
 		"%s '%s' is not imported. Add 'import %s;' at the top of this "
 		"file before using type '%s'.",
-		pKind, nsPath.c_str(), nsPath.c_str(),
-		qtype.TypeName().c_str());
+		pKind, nsPath.c_str(), nsPath.c_str(), typeName.c_str());
 }
 
 //Rule 1's m12 tie (ruling 45) reaches the declaration position as a hard
@@ -238,6 +249,16 @@ bool IsQualifiedInterfaceConstantAccess(const SnIdentifierExpr &idExpr,
 	return static_cast<SnFieldExpr *>(pOuter)->Field() == pOwner;
 }
 
+//0.13.13a (type-parameter name capture): the bare candidates a type
+//parameter outranks by lexical shadowing — nodes that name a type. Value
+//kinds (functions, fields, enum members) are not outranked: a type
+//parameter names no value, so value-position bindings never change.
+bool IsTypeDeclarationKind(NodeKind kind)
+{
+	return kind == NK_ClassDecl || kind == NK_InterfaceDecl
+		|| kind == NK_StructDecl || kind == NK_EnumDecl;
+}
+
 } //namespace
 
 SnField *ExprResolveAccessor::FindBareValueField(SnIdentifierExpr &idExpr,
@@ -254,6 +275,26 @@ SnField *ExprResolveAccessor::FindBareValueField(SnIdentifierExpr &idExpr,
 	};
 	SnField *pField = FindFieldInAncestor(idExpr.Name(), *m_pContext,
 		*m_pAccessor, Flags(), bareFuncFilter, idExpr.Location());
+	//v0.13.13b D-1: a module variable of the accessor's own module answers
+	//after the ancestor chain (a same-name local or parameter shadows it —
+	//this arm only runs when the body scopes miss) and before the using-
+	//list fallback (the module's own binding outranks a using alias). The
+	//holder never enters the ancestor walk as a scope: its name is $mod_-
+	//prefixed, so only this arm can reach its fields by bare name.
+	if (!pField)
+		pField = m_Env.Registry().FindModuleVarField(idExpr.Name(),
+			curModule);
+	//v0.13.13b D-1: the cross-unit bare arm sits between the own-unit arm
+	//above and the using-alias fallback below — a module variable of a
+	//bare-pool unit outranks a using alias exactly as the module's own
+	//binding does, and the accessor's body scopes already missed the
+	//name (the ancestor walk answers first). It runs on every flag
+	//config: the statement flow resolves with ERF_None, so the arm must
+	//not sit inside the using-fallback branch (a foreign module variable
+	//would answer only for using-path heads — the twin of the own-unit
+	//arm above, which is likewise unconditional).
+	if (!pField)
+		pField = FindCrossUnitModuleVarField(idExpr.Name(), curModule);
 	if (!pField && ContainFlags(ERF_IgnoreUsings))
 	{
 		NLANG_ASSERT(idExpr.Usings());
@@ -315,6 +356,10 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 		return;
 	}
 
+	pField = RefineTypeDeclarationBinding(idExpr, pField, curModule);
+	if (!pField)
+		return;
+
 	//0.9.10 D3.4: interface constants are qualified-only. This runs
 	//before the implicit-this gate, which would otherwise report the
 	//bare constant read as a `this` use inside a static method.
@@ -329,6 +374,47 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 
 	ResolveFieldExprAs(idExpr, pField);
 	BindArrayTypeToken(idExpr);
+}
+
+//The post-found refinement of Access(SnIdentifierExpr&), split out for
+//the source-size guard; the two contracts keep their reasoning below.
+//0.13.13a: type-parameter name capture. A found type-declaration
+//candidate must still yield to an enclosing generic declaration's
+//same-named type parameter: inside `class Dict<K,V>` — or a user
+//`class Box<V>` — the parameter shadows the outer type, exactly as a
+//parameter shadows an outer variable. The placeholder binder's
+//contract (ExprResolver.h) covers every reference inside the
+//template; the not-found fallback in Access already binds it, this
+//arm closes the found path. A miss there is side-effect-free and
+//keeps the global binding.
+//v0.13.13b D-1: in value position a module variable outranks the
+//same-spelled type declaration the bare chain answers with — the
+//value position takes the value binding, the class keeps every type
+//position (declaration types resolve through the type route, and a
+//called `Marker()` rides the invoke route's ctor fallback: neither
+//asks this function, so coexistence costs neither). The
+//type-parameter capture above still outranks the variable: the
+//template's own parameter is the closer binding, like a local. The
+//class's static face reached bare (`Marker.tag()`) reads as member
+//access on the variable when a variable shadows it — the honest
+//no-such-member diagnosis beats silently splitting the same bare
+//name across two kinds.
+//Null return = the placeholder bound the name (the caller is done);
+//otherwise the field to bind — the module variable when one shadows
+//the type declaration, else the found declaration itself.
+SnField *ExprResolveAccessor::RefineTypeDeclarationBinding(
+	SnIdentifierExpr &idExpr, SnField *pField, uint32_t curModule)
+{
+	if (!IsTypeDeclarationKind(pField->Kind()))
+		return pField;
+	if (BindTypeParamPlaceholderIfAny(idExpr)
+		== TypeParamBindResult::Bound)
+		return nullptr;
+	SnField *pVar = m_Env.Registry().FindModuleVarField(
+		idExpr.Name(), curModule);
+	if (pVar)
+		return pVar;
+	return pField;
 }
 
 //FindPreludeClassDecl / EnsureImplicitObjectSuperclass 位于

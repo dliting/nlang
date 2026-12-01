@@ -145,11 +145,20 @@ SnInvokeStmt::SnInvokeStmt(SnMemberExpr* pExpr, const ISourceLocation& loc) :
 	Super_(s_Kind, loc), m_pExpr(pExpr)
 {
 	NLANG_ASSERT(m_pExpr);
-	m_pExpr->Checker(&SnMemberExpr::InvokeExprChecker());
+	pExpr->Checker(&SnMemberExpr::InvokeExprChecker());
 	AddChild(m_pExpr);
 }
 
 SnInvokeStmt::SnInvokeStmt(SnInvokeExpr *pExpr, const ISourceLocation& loc) :
+	Super_(s_Kind, loc), m_pExpr(pExpr)
+{
+	NLANG_ASSERT(m_pExpr);
+	AddChild(m_pExpr);
+}
+//v0.13.14 (T6): the generic-receiver statement arm — no invoke-shape
+//checker: the node either rewrites to an invoke (the generic-call
+//pre-pass) or resolves as a discarded construction.
+SnInvokeStmt::SnInvokeStmt(SnNewExpr *pExpr, const ISourceLocation& loc) :
 	Super_(s_Kind, loc), m_pExpr(pExpr)
 {
 	NLANG_ASSERT(m_pExpr);

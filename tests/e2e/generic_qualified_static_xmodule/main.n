@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.14 (T5, position 6 of 6): the STATIC CONTINUATION — the
+//qualified instantiated receiver feeding a static member access,
+//`lib.Box<int>.tag()`. The bare sibling of this spelling is pinned by
+//generic_qualified_static (same unit, 0.13.1a). Exit 3 = "box".length().
+int main() {
+    string s = lib.Box<int>.tag();
+    if (s != "box") { return 1; }
+    return s.length();
+}

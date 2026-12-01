@@ -1,0 +1,15 @@
+//v0.13.14 (T7, M4): the same delegate invoke through a field-chain
+//receiver — the receiver expression is a member access, not a bare
+//identifier, another silent-drop spelling of the same hole. Exit 42
+//(14*3).
+struct Inner4 {
+    func<int, int> h;
+}
+struct Outer4 {
+    Inner4 p;
+}
+int main() {
+    Outer4 w;
+    w.p.h = (v) -> v * 3;
+    return w.p.h(14);
+}

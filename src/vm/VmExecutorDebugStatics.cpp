@@ -102,6 +102,12 @@ std::string VmExecutor::FormatDebugStaticCell(uint8_t kind,
         return FormatDebugStringIdx(lo);
     case RTK_Struct:
     case RTK_Class:
+    //v0.13.14 (D1): a static slot typed by a generic instantiation holds
+    //a class-instance handle — render from the heap exactly like
+    //RTK_Class (kind-only routing here; the typeIdx names the template
+    //row and is not dereferenced).
+    case RTK_GenericClassInst:
+    case RTK_GenericInterfaceInst:
     case RTK_Array:
     case RTK_Func:
         return FormatDebugHeapValue(lo);

@@ -150,94 +150,6 @@ void VmBackend::Access(SnLiteralExpr& expr) {
     return;
 }
 
-//Delegate invoke arm: materialize the bound callee handle into a scratch
-//evalArea slot (the field form must not disturb callParamBase), then
-//dispatch through EmitDelegateDispatch.
-//Task 8: a raw &-return binds the pair itself (binding targets, nested
-//ref-calls); a value read normalizes through the key's return deref tag.
-void VmBackend::EmitDelegateInvoke(const SnInvokeExpr& invoke,
-                                   BytecodeEmitter& emitter,
-                                   uint16_t resultOffset,
-                                   bool bRawRefResult) {
-    auto target = ResolveBareIdentifier(invoke.Field());
-    EvalAreaClaim calleeClaim(*this, 1);
-    uint16_t calleeSlot = calleeClaim.base();
-    EmitDelegateCalleeLoad(invoke, target, calleeSlot, emitter);
-    const uint8_t refDerefKind = bRawRefResult ? kNoRefDeref
-        : DelegateReturnDerefKind(DelegateFuncTypeOfField(invoke.Field()));
-    EmitDelegateDispatch(emitter, calleeSlot, resultOffset,
-        refDerefKind);
-    emitter.Emit(OpCode::OP_ParaEnd);
-}
-
-//The delegate callee's handle load, one arm per resolved storage kind.
-//The capture arm carries its own rejection (a flavored capture's storage
-//is not a raw handle — ledger ruling); the fall-through throw is the
-//invariant break for any unmatched kind.
-void VmBackend::EmitDelegateCalleeLoad(const SnInvokeExpr& invoke,
-                                       const BareIdTarget& target,
-                                       uint16_t calleeSlot,
-                                       BytecodeEmitter& emitter) {
-    if (target.kind == BareIdTarget::Local) {
-        emitter.Emit(OpCode::OP_VarLocal);
-        emitter.EmitUint16(target.localOffset);
-        emitter.Emit(OpCode::OP_Assign);
-        emitter.EmitUint16(calleeSlot);
-    } else if (target.kind == BareIdTarget::DisplayField
-        || target.kind == BareIdTarget::CaptureField) {
-        //0.13.10 Task 6: a func-typed capture as delegate callee. The
-        //delegate handle rides the display field cell: chase the record,
-        //load the cell.
-        auto* pField = invoke.Field();
-        if (pField && (pField->ContainFlags(NF_Promoted)
-            || pField->ContainFlags(NF_Ref)))
-            throw std::runtime_error(
-                "NLang backend: promoted/reference capture as a "
-                "delegate callee is not supported: "
-                + invoke.CalleeName());
-        EmitCaptureCellLoad(calleeSlot, target, pField, emitter);
-        emitter.Emit(OpCode::OP_LoadField);
-        emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
-    } else if (target.kind == BareIdTarget::StaticSlot) {
-        //I3 tail: a func-typed STATIC field as delegate callee (the bare
-        //in-class spelling of Cfg.dbl) — gate the declaring class, load
-        //the handle from the module slot; no receiver exists.
-        EmitStaticFieldGate(invoke.Field(), emitter);
-        emitter.Emit(OpCode::OP_LoadStatic);
-        emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(target.slotIdx);
-    } else if (target.kind == BareIdTarget::ThisField) {
-        //Implicit this.<field> — same load shape as the
-        //identifier arm's ThisField branch.
-        EmitReceiverLoad(calleeSlot, emitter);
-        emitter.Emit(OpCode::OP_LoadField);
-        emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
-    } else {
-        throw std::runtime_error(
-            "NLang backend: delegate callee has no codegen "
-            "binding: " + invoke.CalleeName());
-    }
-}
-
-//Delegate dispatch: OP_CallDelegate. A ref-returning key parks a raw
-//pair — deref in place for a value consumer.
-void VmBackend::EmitDelegateDispatch(BytecodeEmitter& emitter,
-                                     uint16_t calleeSlot,
-                                     uint16_t resultOffset,
-                                     uint8_t refDerefKind) {
-    emitter.Emit(OpCode::OP_CallDelegate);
-    emitter.EmitUint16(calleeSlot);
-    emitter.EmitUint16(m_currFunc->callParamBase);
-    emitter.Emit(OpCode::OP_Assign);
-    emitter.EmitUint16(resultOffset);
-    if (refDerefKind != kNoRefDeref)
-        EmitRefDerefInPlace(refDerefKind, resultOffset, emitter);
-}
-
 //Free-function (receiverless) call: OP_CallStatic. The 0.13.1a
 //descriptor operand rides the form — StaticCallDescIdxFor decides
 //none vs caller-forward.
@@ -282,18 +194,19 @@ void VmBackend::Access(SnInvokeExpr& expr) {
 
         //0.9.0: a ctor-carrying invoke (`Foo(args)` without new) shares
         //the NewExpr emission; dispatched first — the delegate predicate
-        //in the dispatch tail would misread the bound class as a func
-        //value.
+        //in the bare shape would misread the bound class as a func value.
         //v0.12.7: the Array face's dynamic-rank ctor — the Array<E> record
         //is not a class object; route to the array-alloc emission.
         if (invoke.ArrayDynCtor()) {
-            EmitArrayDynCtor(*invoke.ArrayDynCtor(), invoke.Params(),
+            EmitArrayDynCtor(*invoke.ArrayDynCtor(),
+                             SnapshotCtorArgs(invoke.Params(), nullptr),
                              resultOffset);
             return;
         }
         if (invoke.CtorClass()) {
             EmitNewObject(invoke.CtorClass(), invoke.CtorFunction(),
-                          invoke.Params(), nullptr, resultOffset);
+                          SnapshotCtorArgs(invoke.Params(), nullptr),
+                          resultOffset);
             return;
         }
         //0.9.11 D2: the struct twin (`S(args)` / `m.S(args)` — bare or
@@ -301,7 +214,8 @@ void VmBackend::Access(SnInvokeExpr& expr) {
         //is bound by the resolver).
         if (invoke.CtorStruct()) {
             EmitStructCtor(*invoke.CtorStruct(), invoke.CtorFunction(),
-                           invoke.Params(), nullptr, resultOffset);
+                           SnapshotCtorArgs(invoke.Params(), nullptr),
+                           resultOffset);
             return;
         }
 
@@ -324,6 +238,15 @@ void VmBackend::EmitBareInvokeShape(SnInvokeExpr& invoke,
     //class and the gate is a no-op.
     auto* callee = invoke.Callee();
     EmitStaticFieldGate(callee, emitter);
+    //v0.13.13a D-3: the delegate shapes (named handle, postfix value
+    //call) stage their own arguments inside EmitDelegateInvoke — the
+    //callee handle must be materialized before the actuals ride
+    //callParamBase — so the shared positional staging below must not
+    //precede them.
+    if (IsDelegateInvoke(invoke)) {
+        EmitDelegateInvoke(invoke, emitter, resultOffset, bRawRefResult);
+        return;
+    }
     //Phase 9c: binding-aware argument emission. Handles positional,
     //named, and default-param bindings via EmitCallArgs.
     EmitCallArgs(invoke, callee, emitter, /*slotBase=*/0,
@@ -339,17 +262,12 @@ void VmBackend::EmitInvokeDispatch(SnInvokeExpr& invoke, SnFunction* callee,
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    bool bRawRefResult) {
-    //Phase 13: delegate invoke — the resolver bound the callee name to
-    //a func-typed value (local/param, or an implicit this-field)
-    //instead of a function declaration (Callee() null, Field() set).
-    //Args are already staged at callParamBase by the positional emit
-    //above; materialize the handle into a scratch evalArea slot (the
-    //field form must not disturb callParamBase) and dispatch.
-    if (IsDelegateInvoke(invoke)) {
-        EmitDelegateInvoke(invoke, emitter, resultOffset,
-            bRawRefResult);
-        return;
-    }
+    //v0.13.13a D-3: the delegate shapes (named handle, postfix value
+    //call) are routed by the caller BEFORE argument staging, so an
+    //invoke reaching this tail as a delegate is a routing break — the
+    //binary-operator plan path (the only other caller) always carries
+    //a bound SnFunction callee, never a func-value delegate.
+    NLANG_ASSERT(!IsDelegateInvoke(invoke));
 
     // Find function index
     if (!callee) {

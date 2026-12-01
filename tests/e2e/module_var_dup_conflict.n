@@ -1,0 +1,4 @@
+//v0.13.13b D-1: two same-name module variables of one module collide
+//inside the holder's own field-duplicate check.
+int x = 1;
+int x = 2;

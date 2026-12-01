@@ -283,6 +283,13 @@ public:
 
 	SnInvokeStmt(SnInvokeExpr *, const ISourceLocation&);
 
+	//v0.13.14 (T6): the generic-receiver statement arm —
+	//`wide<int>(7);` parses as the constructor shape (an SnNewExpr
+	//carrying the explicit type-argument head); the resolver's
+	//generic-call rewrite turns it into the invoke the user wrote, and
+	//a declined rewrite resolves as a discarded construction.
+	SnInvokeStmt(SnNewExpr *, const ISourceLocation&);
+
 	//Get the invoke expression.
 	SnExpression *Expr() const
 	{
@@ -295,7 +302,14 @@ public:
 
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
 private:
-	SnFieldExpr *m_pExpr;
+	//Holds any of the three ctor shapes; every consumer reads it
+	//through Expr() and dispatches on the node kind.
+	SnExpression *m_pExpr;
+public:
+	//The dual-storage sync contract (SyntaxNode.h): the generic-call
+	//pre-pass swaps the constructor-shape child for the rewritten
+	//invoke, so the cached pointer must follow the swap.
+	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnInvokeStmt.m_pExpr
 };
 
 /*

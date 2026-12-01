@@ -1,0 +1,21 @@
+//v0.13.14 (T5, position 2 of 6): the T4 lib shape verbatim — Pair is
+//the qualified cast target, Holder carries the open-T implements edge
+//that makes the cast non-trivial.
+public interface Pair<A, B> {
+    A first();
+    B second();
+}
+
+public class Holder<T, U> implements Pair<T, U> {
+    public T a;
+    public U b;
+    public T first() { return a; }
+    public U second() { return b; }
+}
+
+public Holder<string, int> makeH(string s, int n) {
+    Holder<string, int> h = Holder<string, int>();
+    h.a = s;
+    h.b = n;
+    return h;
+}

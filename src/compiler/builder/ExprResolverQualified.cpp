@@ -334,15 +334,7 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	if (RejectUnimportedModuleCall(snMember, modulePath))   //import gate, call wording
 		return true;
 
-	SnFunction *pFunc = nullptr;
-	for (SnFunction *pCand : candidates)
-	{
-		if (AccessAdmitted(m_Env.Registry(), *pCand, *m_pAccessor))
-		{
-			pFunc = pCand;
-			break;
-		}
-	}
+	SnFunction *pFunc = PickAdmittedModuleFunc(candidates, snMember);
 	if (pFunc == nullptr)
 		return false;
 
@@ -353,6 +345,82 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	//first admitted declaration under the name.
 	ResolveFieldExprAs(static_cast<SnFieldExpr &>(*snMember.Inner()), pFunc);
 	ResolveFieldExprAs(snMember, pFunc);
+	FinishConsumedMember(snMember);
+	return true;
+}
+
+//v0.13.14 (T6 review F1): the first-admitted pick of the function above
+//— the tip invoke's explicit type arguments mean the generic overload,
+//so the spelling excludes plain candidates from the set (the bare
+//path's ScoreInvokeCandidate removal) and a mixed export set binds the
+//generic regardless of export order. The head only ever rides a
+//rewritten invoke (the probe requires an admitted generic candidate),
+//so the filter cannot starve the pick.
+SnFunction *ExprResolveAccessor::PickAdmittedModuleFunc(
+	const std::vector<SnFunction*> &candidates, SnMemberExpr &snMember)
+{
+	auto *pTip = snMember.Inner();
+	const bool bTipCarriesTypeArgs = pTip
+		&& pTip->Kind() == NK_InvokeExpr
+		&& static_cast<SnInvokeExpr *>(pTip)->ExplicitTypeArgHead();
+	for (SnFunction *pCand : candidates)
+	{
+		if (!AccessAdmitted(m_Env.Registry(), *pCand, *m_pAccessor))
+			continue;
+		if (bTipCarriesTypeArgs && !pCand->IsGenericDeclaration())
+			continue;
+		return pCand;
+	}
+	return nullptr;
+}
+
+//v0.13.13b D-1: module-qualified module-variable VALUE reference —
+//`lib1g.counter`, where the tip names a module variable of the unit
+//(the value twin of TryResolveModuleFuncValue in the same family; the
+//write form `lib1g.counter = 10` rides the same member channel through
+//the generic assignment path). The m12 tie probe runs AFTER the tip is
+//popped: a type may coexist with the same-spelled module variable in
+//one module (spec §3.6 — different name spaces), and the qualified
+//VALUE spelling exists to bind the variable, so a type tip must not
+//capture it; only a type in a MIDDLE segment does (its member chain
+//belongs to the qualified type-value route). Candidates come before
+//the import gate, ordered as TryResolveModuleFuncValue orders them: an
+//unimported unit that does declare the variable is the importable
+//name's problem, while a tip no unit declares declines and leaves the
+//chain to the later arms. An unadmitted variable declines without
+//consuming — 0.13.8 item 5 folds a foreign non-public member into not-
+//found, and the type-reference arm immediately below reports the tip
+//with the "not a member of package" wording, the same fold the private
+//qualified type access gets. True = consumed (resolved or diagnosed);
+//false = declined — the generic path keeps the expression.
+bool ExprResolveAccessor::TryResolveModuleVarValue(SnMemberExpr &snMember)
+{
+	std::vector<std::string> segs;
+	if (!RouteQualifiedValueChain(snMember, segs))
+		return false;
+
+	const std::string varName = segs.back();
+	segs.pop_back();
+	if (TypeAnchorCapturesChain(segs, segs.size()))
+		return false;
+
+	const std::string modulePath = JoinDots(segs);
+	SnField *pVar = m_Env.Registry().FindQualifiedModuleVar(modulePath,
+		varName);
+	if (pVar == nullptr)
+		return false;
+
+	if (RejectUnimportedModuleCall(snMember, modulePath))   //import gate, call wording
+		return true;
+
+	if (!AccessAdmitted(m_Env.Registry(), *pVar, *m_pAccessor))
+		return false;
+
+	//Bind tip + member exactly like FinishResolvedMember does — the field
+	//is the holder's static slot, so the backend's imported-static-field
+	//channel emits the producer's initialization gate unchanged.
+	ResolveFieldExprAs(static_cast<SnFieldExpr &>(*snMember.Inner()), pVar);
+	ResolveFieldExprAs(snMember, pVar);
 	FinishConsumedMember(snMember);
 	return true;
 }

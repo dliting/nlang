@@ -16,6 +16,17 @@
 namespace nlang
 {
 
+//Array redesign B (shared rejection): jagged declarations (T[][]) have
+//no VM layout and used to degrade silently — reject at the declaring
+//site, one wording for fields, formals and return types alike.
+static void RejectJaggedDeclaration(BuildEnvironment &env,
+	SnFieldExpr &typeExpr, const SyntaxNode &site)
+{
+	if (ArrayTypeDepth(&typeExpr) >= 2)
+		env.Log(CLL_Error, site.Location(),
+			"jagged arrays (T[][]) are not supported");
+}
+
 //Round-12: built-in methods dispatch by name with no real SnFunction, so a
 //name = value argument can never bind to a parameter — reject it here or
 //codegen's fallback would silently stage the value as ConstZero.
@@ -158,7 +169,8 @@ void ExprResolveAccessor::BindArrayTypeToken(SnExpression& expr) {
 		expr.EvalDataType(m_Env.InternArrayTypeToken(pElem));
 }
 
-bool ExprResolveAccessor::ResolveExpressionList(SnExpressionList &exprs,
+template <class LIST_T>
+bool ExprResolveAccessor::ResolveExpressionList(LIST_T &exprs,
 	const std::vector<SnExpression*> *pDeferredArgs)
 {
 	bool bOK = true;
@@ -205,7 +217,8 @@ bool ExprResolveAccessor::ResolveExpressionList(SnExpressionList &exprs,
 //change is fine — the call's arguments were parsed positionally) and
 //resolve through the normal expression path, so a rescued comparison
 //that fails types reports its REAL error, never the shape diagnostic.
-void ExprResolveAccessor::ApplyRescueStash(SnExpressionList &exprs)
+template <class LIST_T>
+void ExprResolveAccessor::ApplyRescueStash(LIST_T &exprs)
 {
 	for (size_t i = 0; i < m_rescueStash.size(); )
 	{
@@ -238,6 +251,18 @@ void ExprResolveAccessor::ApplyRescueStash(SnExpressionList &exprs)
 	}
 }
 
+//Both argument-list shapes the machinery serves: new-expression args
+//(bypass view) and invoke params (postfix-callee-filtered view,
+//0.13.13a D-3). New list shapes need a line here.
+template bool ExprResolveAccessor::ResolveExpressionList<SnExpressionList>(
+	SnExpressionList &, const std::vector<SnExpression*> *);
+template bool ExprResolveAccessor::ResolveExpressionList<SnInvokeParamList>(
+	SnInvokeParamList &, const std::vector<SnExpression*> *);
+template void ExprResolveAccessor::ApplyRescueStash<SnExpressionList>(
+	SnExpressionList &);
+template void ExprResolveAccessor::ApplyRescueStash<SnInvokeParamList>(
+	SnInvokeParamList &);
+
 bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 {
 	if (sn.IsDataField())
@@ -257,9 +282,7 @@ bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 				return false;
 			//Array redesign B: jagged declarations (T[][]) have no VM
 			//layout and used to degrade silently — reject here.
-			if (ArrayTypeDepth(pDeclaredType) >= 2)
-				m_Accessor.m_Env.Log(CLL_Error, sn.Location(),
-					"jagged arrays (T[][]) are not supported");
+			RejectJaggedDeclaration(m_Accessor.m_Env, *pDeclaredType, sn);
 			return true;
 		}
 
@@ -270,10 +293,7 @@ bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 				return false;
 			//Array redesign B: jagged return types are rejected like the
 			//other declaration forms (no VM layout).
-			if (ArrayTypeDepth(
-				static_cast<SnFunction &>(sn).ReturnType()) >= 2)
-				m_Accessor.m_Env.Log(CLL_Error, sn.Location(),
-					"jagged arrays (T[][]) are not supported");
+			RejectJaggedDeclaration(m_Accessor.m_Env, *pReturnType, sn);
 		}
 	}
 
@@ -281,6 +301,36 @@ bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 		return false;
 	sn.AddFlags(NF_Resolved);
 	return true;
+}
+
+//v0.13.14 (T6 review F1): the R10-1 detached import stub's signature
+//resolution. See the header declaration for the contract. The return
+//type and every child field resolve against the ROOT — the stub's own
+//scope is a dead end (its parent chain stops at the stub), so named
+//leaves must start their lookup at the pool. ResolveDataTypes supplies
+//the identical per-field treatment (declared-type resolution, jagged
+//rejection) for the children; only the outer context differs.
+bool ExprResolver::ResolveDetachedImportStub(SnFunction &stub,
+	SnNamespace &root)
+{
+	bool bOK = true;
+	if (auto *pReturnType = stub.ReturnType())
+	{
+		if (ResolveDataType(*pReturnType, root))
+			RejectJaggedDeclaration(m_Accessor.m_Env, *pReturnType, stub);
+		else
+			bOK = false;
+	}
+	for (auto &child : stub.Children())
+	{
+		if (!child.IsField())
+			continue;
+		if (!ResolveDataTypes(static_cast<SnField &>(child), root))
+			bOK = false;
+	}
+	if (bOK)
+		stub.AddFlags(NF_Resolved);
+	return bOK;
 }
 
 bool ExprResolver::ResolveDataType(SnFieldExpr &typeExpr, SnField &outerType)

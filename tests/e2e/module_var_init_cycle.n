@@ -1,0 +1,6 @@
+//v0.13.13b D-1: a module-variable initialization cycle is rejected at
+//compile time: one module's initializers run in declaration order, so
+//`a`'s initializer would read `b`'s slot before it is ever stored —
+//reading a later-declared variable there is a compile error (manual §3.1).
+int a = b + 1;
+int b = a + 1;

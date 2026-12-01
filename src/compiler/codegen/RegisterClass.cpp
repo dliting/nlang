@@ -181,6 +181,16 @@ void VmBackend::RegisterClassDecl(SnClassDecl& sn,
     //v2.12 (v0.12.4): the declared own bit rides the record — the
     //chain query derives from superClassIdx at the consumer.
     cc.isConstAggregate = sn.IsDeclaredConstAggregate();
+    //v2.26 (0.13.14): the prelude-mirror marker — a prelude member's
+    //record rides every project image (IsOwnUnit's prelude arm), and
+    //the consumer's stub builder must be able to tell it from this
+    //unit's own declarations (it skips mirror rows: its own prelude
+    //injection is the same declaration). The owner context is the
+    //writer's exact knowledge; the consumer cannot re-derive it from
+    //the bare row key (a user generic shadowing a prelude name keys
+    // erased-bare too).
+    cc.isPreludeMirror =
+        m_pRegistry->IsPreludeModule(m_pRegistry->OwnerOfContext(sn));
     CollectOwnClassFields(sn, cc);
     cc.fieldCount = static_cast<uint16_t>(cc.fieldNames.size());
     declMap[cc.name] = &sn;   //key = the qualified name just written
@@ -253,6 +263,23 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
     }
 }
 
+//v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
+//deferred sibling of the field/static desc fills (same index-discipline:
+//BuildTypeDesc's leaf slots can append import placeholders mid-loop).
+//A bare edge leaf is RTK_Interface, an instantiated edge the
+//RTK_GenericInterfaceInst leaf; open-T argument positions recurse as
+//RTK_TypeParam with the owning row's ordinal (the D2 ruling).
+void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
+    size_t classIdx) {
+    for (SnInterfaceDecl* pIface : pDecl->ImplementsList()) {
+        if (!pIface)
+            continue;
+        TypeDesc td = BuildTypeDesc(pIface, LeafSlotResolvers());
+        m_compiledModule.classes[classIdx].implementsEdges.push_back(
+            std::move(td));
+    }
+}
+
 //Resolve superClassIdx and fieldClassIndices (requires all classes registered).
 void VmBackend::ResolveClassMetadata(
     std::unordered_map<std::string, SnClassDecl*>& declMap) {
@@ -280,6 +307,7 @@ void VmBackend::ResolveClassMetadata(
         ResolveClassFieldRefs(pDecl, ci);
         BuildClassFieldTypeDescs(pDecl, ci);
         BuildStaticFieldTypeDescs(pDecl, ci);
+        BuildClassImplementsEdges(pDecl, ci);
     }
 }
 

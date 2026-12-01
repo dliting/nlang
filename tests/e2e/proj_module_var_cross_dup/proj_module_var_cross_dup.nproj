@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="proj_module_var_cross_dup">
+  <Sources>
+    <File path="counter.n"/>
+    <File path="stats.n"/>
+    <File path="main.n"/>
+  </Sources>
+</Project>

@@ -1,0 +1,5 @@
+//v0.13.14 (T6, L2b promotion from temp/g13m_probe/l2b): an exported
+//generic free function taking func<T,T>, invoked inside the body.
+public T runTwice<T>(func<T, T> g, T v) {
+    return g(g(v));
+}

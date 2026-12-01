@@ -70,6 +70,24 @@ class ModuleRegistry;
 //placeholder and instance tables; nlang/compiler/GenericInstanceRegistry.h).
 class GenericInstanceRegistry;
 
+//0.13.13a D-3: the ctor-chain argument snapshot. The two argument-list
+//view types differ by owner shape — a new-expression's args carry the
+//class-name child, while an invoke's params exclude the postfix callee
+//from the view — and every ctor-chain consumer below works on plain
+//pointers, so each call site materializes once through this helper
+//(pSkip names the class-name child for new-expression args, null
+//otherwise).
+template <class LIST_T>
+inline std::vector<SnExpression*> SnapshotCtorArgs(LIST_T& args,
+                                                   SnExpression* pSkip)
+{
+    std::vector<SnExpression*> snapshot;
+    for (auto& arg : args)
+        if (&arg != pSkip)
+            snapshot.push_back(&arg);
+    return snapshot;
+}
+
 class VmBackend {
 public:
     //0.13.1a Task 5: one erased-container boundary slot's plan — a box
@@ -564,6 +582,23 @@ private:
     //One captured formal's prologue copy — one flavor dispatch.
     void EmitCapturedFormalCopy(SnFormalParam& param,
         BytecodeEmitter& emitter);
+    //The flavor-dispatched store of one captured value (dstSlot's field
+    //at fieldOff takes frame slot srcSlot's value), dispatching on the
+    //capture flavor the display field's flags carry — shared by the
+    //prologue's formal copies and the call-site snapshot fill
+    //(EmitCaptureFrame.cpp).
+    void EmitCapturedFieldStore(SnField& field, uint16_t dstSlot,
+        uint16_t fieldOff, uint16_t srcSlot, BytecodeEmitter& emitter);
+    //D-1 (0.13.13a): the lambda literal at a formal's default-value
+    //root — its display's one construction point, at the call site
+    //(EmitCaptureFrame.cpp).
+    void EmitCallSiteLambdaHandle(SnClassDecl& display,
+        SnFunction& method, BytecodeEmitter& emitter,
+        uint16_t resultOffset);
+    //One call-site display's member fill from the call site's override
+    //bindings ("$this" and the snapshot fields).
+    void EmitCallSiteSnapshotMembers(SnClassDecl& display,
+        uint16_t resultOffset, BytecodeEmitter& emitter);
     //I2: a captured catch variable's handler-entry copy — the runtime
     //lands the caught exception in the clause's frame slot, and this
     //bridges that slot into the display field before any handler
@@ -589,11 +624,17 @@ private:
     static SnClassField* CapturedDisplayFieldOf(SnField* field);
     //A captured descriptor reads/writes through display storage — the
     //walker claim shapes and the emission dispatch share this predicate
-    //so their +1 claim cannot drift from the dispatch decision.
-    static bool IsCapturedField(const SnField* pField)
-    {
-        return pField != nullptr && pField->ContainFlags(NF_Captured);
-    }
+    //so their +1 claim cannot drift from the dispatch decision. Two
+    //stamps route there: the ordinary NF_Captured redirect, and the
+    //0.13.13a D-1 call-site snapshot — the default lambda's display
+    //field mirrors the host formal and the same DisplayField pointer
+    //is published beside the descriptor (first-set-wins), the
+    //walker-visible trace of the CaptureSource link the synthetic
+    //frame's reference resolves through. In the host's own frame a
+    //snapshot-captured name still answers from its slot, so the
+    //predicate over-approximates there: reserving a slot the emission
+    //never claims is safe, only under-reserving trips the drift check.
+    static bool IsCapturedField(const SnField* pField);
 
     //--- Captured-storage mutation arms — EmitCaptureStorage.cpp ---
     //Reference-typed capture store-through: re-stage the pair out of the
@@ -631,6 +672,12 @@ private:
     //key's GenericRefFlags carry the & marks: [0] the return slot,
     //[i+1] the argument positions.
     static SnClassDecl* DelegateFuncTypeOfField(const SnField* pSlot);
+    //v0.13.13a D-3: the func<...> key behind either delegate-call
+    //shape — the postfix shape carries it on the callee expression's
+    //EvalDataType (the resolver admitted the shape through
+    //IsFuncTypeDecl), the named shape on its value field. Shared by
+    //emission and the walkers so the key lookup cannot miss a shape.
+    static SnClassDecl* DelegateFuncTypeOfInvoke(const SnInvokeExpr& invoke);
     //Any & mark on the key's ARGUMENT positions — gates the walker's
     //MakeRef charge and the argument-side pair staging.
     static bool DelegateKeyHasRefArg(const SnInvokeExpr& invoke);
@@ -664,6 +711,17 @@ private:
     //struct deep-copy decision (manual 4.7.4).
     SnField* FindClassFieldDecl(SnClassDecl& classDecl,
                                 const std::string& fieldName);
+    //0.13.13a D-1 review round 1: the identity-keyed companion of
+    //FindClassFieldOffset for generated display classes. A call-site
+    //display can hold two members of the same simple name (a host
+    //formal's snapshot cell beside a same-named body local's capture
+    //mirror), which the name walk aliases onto the first cell. The
+    //offset arithmetic is FindClassFieldOffset's own; generated displays
+    //have no superclass and no handle slot, so the walk covers the
+    //class's own instance fields. A miss returns -1 like the name-keyed
+    //family (the callers assert).
+    int FindDisplayFieldOffset(SnClassDecl& display,
+                               const SnClassField& field);
     //0.9.11 D2: generalized to struct fields — returns the owning type
     //decl (SnClassDecl or SnStructDecl) for a member field of either,
     //null otherwise; the caller dispatches the offset helper by the
@@ -733,16 +791,21 @@ private:
                                          BytecodeEmitter& emitter,
                                          uint16_t resultOffset,
                                          bool bRawRefResult = false);
-    bool EmitMemberSubscriptElementRead(SnMemberExpr& member,
-                                        SnFieldExpr* inner,
-                                        BytecodeEmitter& emitter,
-                                        uint16_t resultOffset);
+    //Struct-receiver member emission: field read, or delegate invoke on
+    //a func-typed field (structs have no methods — a non-delegate invoke
+    //here is an internal error, not a silent no-op).
+    void EmitStructMemberAccess(SnMemberExpr& member,
+                                SnStructDecl& structDecl,
+                                BytecodeEmitter& emitter,
+                                uint16_t resultOffset,
+                                bool bRawRefResult);
     void EmitMemberStringMethodTail(SnMemberExpr& member, SnFieldExpr* inner,
                                     SnField* outerType,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset);
-    //Field read tails: offset lookup + OP_LoadField into resultOffset,
-    //shared by the direct and arr[i].field read paths.
+    //Field read tails: offset lookup + OP_LoadField into resultOffset
+    //(arr[i].field arrives through the typed dispatch like pt.x — the
+    //receiver expression is the subscript, its type the element type).
     void EmitStructFieldLoad(SnStructDecl& structDecl,
                              const std::string& fieldName,
                              BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -833,8 +896,11 @@ private:
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    bool bRawRefResult = false);
+    //Delegate invoke on a receiver-held func field: caller-computed
+    //field offset (class/struct layouts solve differently), receiver
+    //heap index already at resultOffset.
     void EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
-                                  SnClassDecl& classDecl,
+                                  int fieldOffset,
                                   BytecodeEmitter& emitter,
                                   uint16_t resultOffset,
                                   bool bRawRefResult);
@@ -966,6 +1032,15 @@ private:
     //NK_InvokeExpr: call claim + arg/default-expression depth.
     static uint16_t InvokeExprPeakDepth(SnExpression& expr,
         const std::unordered_set<SnFunction*>& visited, bool isMethodContext);
+    //InvokeExprPeakDepth helper: the callee's formal default-expression
+    //depth, evaluated in the caller frame (split for the line budget).
+    static uint16_t CalleeDefaultExprDepth(SnFunction *callee,
+        const std::unordered_set<SnFunction*>& visited);
+    //NK_LambdaExpr: the one scratch cell the call-site snapshot fill may
+    //claim inside the formal-claim slice (1 when the lambda takes the
+    //call-site shape and a filled member goes through the struct-aware
+    //store; 0 otherwise — every other flavor stores without a scratch).
+    static uint16_t CallSiteFillScratch(SnLambdaExpr& lambda);
     //0.9.0: the ctor-invoke arm — NewExpr claim shape {this, formals...}
     //plus default-expression depth (walker symmetry with NewExprPeakDepth).
     static uint16_t CtorInvokePeakDepth(SnInvokeExpr& invoke,
@@ -1707,6 +1782,10 @@ private:
     //wait for the all-classes-registered phase, like the sibling above.
     void AllocateStaticFieldSlot(SnClassField& cf, CompiledClass& cc);
     void BuildStaticFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx);
+    //v2.25 (0.13.14 D3): the implements edges' deferred TypeDesc fill —
+    //one descriptor per ImplementsList entry, same all-classes-registered
+    //phase as the siblings above (interface slots resolve then).
+    void BuildClassImplementsEdges(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
     TypeLeafSlots LeafSlotResolvers();
@@ -1842,8 +1921,9 @@ private:
     bool EncodeExprDesc(SnExpression& expr,
                         const std::vector<SnFormalParam*>& formals,
                         std::vector<uint8_t>& out, bool allowCall, int depth);
-    //EncodeExprDesc arms: arithmetic (negation + five binaries) and the
-    //producing-module call.
+    //EncodeExprDesc arms: arithmetic (negation + five binaries), the
+    //producing-module call, the bare-name reference (formal or function
+    //value) and the static member spellings.
     bool EncodeBinaryDesc(SnBinaryExpr& bin,
                           const std::vector<SnFormalParam*>& formals,
                           std::vector<uint8_t>& out, bool allowCall,
@@ -1851,6 +1931,33 @@ private:
     bool EncodeCallDesc(SnInvokeExpr& invoke,
                         const std::vector<SnFormalParam*>& formals,
                         std::vector<uint8_t>& out, int depth);
+    bool EncodeNameRefDesc(SnIdentifierExpr& name,
+                           const std::vector<SnFormalParam*>& formals,
+                           std::vector<uint8_t>& out);
+    bool EncodeStaticSpellDesc(SnMemberExpr& member,
+                               const std::vector<SnFormalParam*>& formals,
+                               std::vector<uint8_t>& out, bool allowCall,
+                               int depth);
+    //Shared ED_Call frame emitter for the two call spellings (the
+    //bare-name invoke arm and the qualified static member call in the
+    //member arm): module-prefix gate, full application (D4), args
+    //encoded with allowCall=false (D3). The spellings differ only in
+    //how the target key is assembled.
+    bool AppendCallFrame(const std::string& key, size_t paramCount,
+                         SnInvokeExpr& invoke,
+                         const std::vector<SnFormalParam*>& formals,
+                         std::vector<uint8_t>& out, int depth);
+    //Member-reference tail of the member arm: a by-name static method
+    //reference (ED_FuncRef) or a static field read (ED_StaticMember),
+    //keyed by StaticMemberKey. Callers guarantee the NF_Static +
+    //type-name-receiver shape.
+    bool EncodeMemberRefDesc(SnField& member, std::vector<uint8_t>& out);
+    //Wire chain key of a type member: "<module>.<Enclosure...>.<name>".
+    //KeyOf/LinkKeyOf spells class statics bare (methods dispatch by
+    //receiver), so the encoder assembles the chain from the enclosure
+    //walk; the registry package supplies the module prefix. An empty
+    //result flags an out-of-subset member (prelude-owned or ownerless).
+    std::string StaticMemberKey(const SnField& member) const;
     //Literal arm: the same kind set ExtractLiteralDefault folds.
     bool EncodeLiteralDesc(SnLiteralExpr& lit, std::vector<uint8_t>& out);
     static BoxingTagResult BoxingTagFor(SnField* pT);
@@ -1915,8 +2022,9 @@ private:
     void EmitScalarLiteral(SnLiteralExpr& lit, NodeKind typeKind,
                            BytecodeEmitter& emitter, uint16_t resultOffset);
 
-    //SnInvokeExpr arms: delegate invoke (callee handle + dispatch) and
-    //the free-function OP_CallStatic tail.
+    //SnInvokeExpr arms: delegate invoke (callee handle + args staging +
+    //dispatch — callee evaluated before the actuals are staged, see
+    //EmitExprCore.cpp) and the free-function OP_CallStatic tail.
     void EmitDelegateInvoke(const SnInvokeExpr& invoke,
                             BytecodeEmitter& emitter, uint16_t resultOffset,
                             bool bRawRefResult);
@@ -1931,8 +2039,9 @@ private:
     //kInstDescForwardCaller for a same-generic-row callee, kInstDescNone
     //otherwise (see EmitExprCore.cpp for the rule).
     uint16_t StaticCallDescIdxFor(const SnFunction& callee) const;
-    //The staged-invoke dispatch tail: delegate handle or the
-    //Round-11-guarded free-function call. bRawRefResult (Task 6)
+    //The staged-invoke dispatch tail: the Round-11-guarded
+    //free-function/member call (delegate shapes are routed before
+    //argument staging and never reach here). bRawRefResult (Task 6)
     //suppresses the value-side deref for &-returning callees.
     void EmitInvokeDispatch(SnInvokeExpr& invoke, SnFunction* callee,
                             BytecodeEmitter& emitter, uint16_t resultOffset,
@@ -2035,7 +2144,7 @@ private:
     //v0.12.7: `Array(dims)` dynamic-rank construction — the elem type
     //comes from the declared instantiation's type argument.
     void EmitArrayDynCtor(SnClassDecl& instance,
-                          SnExpressionList& params,
+                          const std::vector<SnExpression*>& dims,
                           uint16_t resultOffset);
 
     //SnBinaryExpr arms: unary, short-circuit And/Or, and the binary tail
@@ -2082,21 +2191,22 @@ private:
     //ctor-invoke twin (`Foo(args)` without new, invoke.CtorClass()):
     //Round-12 class-resolution guard, class-slot resolution, and the
     //ctor invocation ({this, args} claim → OP_New → OP_CallMethodDirect)
-    //or the plain alloc when the class has no ctor. pSkipArg drops the
-    //class-name child the NewExpr arg view carries (null for invokes —
-    //Params() has no such child). pCtorFn is the AST-selected ctor
-    //(0.9.11 T6): registered → its function slot; null (builtin/generic,
-    //no AST ctor) → the CtorSlotFor table path; selected but unregistered
-    //→ plain alloc (the mirror of EmitStructCtor's third branch).
+    //or the plain alloc when the class has no ctor. ctorArgs is the
+    //caller-side snapshot (SnapshotCtorArgs): the NewExpr arm's class-
+    //name child is already skipped at the call site, and the invoke
+    //twin's Params() view never carries one (0.13.13a D-3). pCtorFn is
+    //the AST-selected ctor (0.9.11 T6): registered → its function slot;
+    //null (builtin/generic, no AST ctor) → the CtorSlotFor table path;
+    //selected but unregistered → plain alloc (the mirror of
+    //EmitStructCtor's third branch).
     void EmitNewObject(SnClassDecl* pClassDecl, SnFunction* pCtorFn,
-                       SnExpressionList& ctorArgs, SnExpression* pSkipArg,
+                       const std::vector<SnExpression*>& ctorArgs,
                        uint16_t resultOffset);
     //Ctor-selection tail of EmitNewObject: registered selection → its
     //function slot, table fallback, else plain OP_New alloc.
     void EmitNewCtorDispatch(SnClassDecl* pClassDecl, SnFunction* pCtorFn,
-                             SnExpressionList& ctorArgs,
-                             SnExpression* pSkipArg, uint16_t classIdx,
-                             uint16_t resultOffset);
+                             const std::vector<SnExpression*>& ctorArgs,
+                             uint16_t classIdx, uint16_t resultOffset);
     //0.9.11 D2/D3: struct construction lowering for the explicit call
     //forms (the direct-init `S name(args);` spelling decomposes into a
     //NewExpr, bare/qualified `S(args)` into the ctor-invoke twin).
@@ -2106,7 +2216,7 @@ private:
     //declarations, init lists, and copies constructor-free — only these
     //call forms reach here).
     void EmitStructCtor(SnStructDecl& structDecl, SnFunction* pCtorFn,
-                        SnExpressionList& ctorArgs, SnExpression* pSkipArg,
+                        const std::vector<SnExpression*>& ctorArgs,
                         uint16_t resultOffset);
     //Ctor call lowering: one FormalBinding per formal (caller args first,
     //then the defaults of the omitted trailing formals) emitted through
@@ -2115,9 +2225,10 @@ private:
     //table path — the legacy positional shape, nothing to default);
     //alloc selects the allocator opcode; thisSlot is UINT16_MAX (the
     //object under construction does not exist yet, so a ctor default must
-    //not reference `this`).
+    //not reference `this`). callerArgs is the caller-side snapshot
+    //already freed of the NewExpr class-name child (SnapshotCtorArgs).
     void EmitCtorInvocation(SnFunction* pCtorFn,
-                            SnExpressionList& ctorArgs, SnExpression* pSkipArg,
+                            const std::vector<SnExpression*>& callerArgs,
                             BytecodeEmitter& emitter, uint16_t ctorIdx,
                             const CtorAlloc& alloc, uint16_t resultOffset);
 
@@ -2282,6 +2393,12 @@ private:
     //module slot, captured display field, declaration-private slot).
     //True with t filled when one answers.
     bool TryResolveOwnedStorage(SnField* field, BareIdTarget& t);
+    //D-1 (0.13.13a) arm of TryResolveOwnedStorage: inside a synthetic
+    //frame, a declaration snapshotted onto the arriving display answers
+    //through the snapshot field's CaptureSource link, hopping the
+    //"$outer" chain from the frame's anchor class. True with t filled
+    //when a hop matches.
+    bool TryResolveSnapshotCaptureField(SnField* field, BareIdTarget& t);
     //ThisField arm of ResolveBareIdentifier: the owning class/struct walk
     //with the offset solver (structs flatten, classes walk the chain).
     //True with t filled when the field resolves to instance storage.

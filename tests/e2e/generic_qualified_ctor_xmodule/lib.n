@@ -1,0 +1,7 @@
+//v0.13.14 (T5, position 5 of 6): the generic class the qualified
+//constructor instantiates.
+public class Box<T> {
+    public T v;
+    public Box(T x) { v = x; }
+    public T get() { return v; }
+}

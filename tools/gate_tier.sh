@@ -2,7 +2,7 @@
 # gate_tier.sh -- assemble the tiered gate batches through gate.sh
 # (docs/dev/gate_tiering_design.md).
 #
-#   gate_tier.sh T0 --master-tree DIR (--git BASE | --paths p...) [--docs]
+#   gate_tier.sh T0 --master-tree DIR (--git BASE | --paths p...)
 #   gate_tier.sh T1 --master-tree DIR --asan-tree DIR --ide-tree DIR [--docs]
 #   gate_tier.sh T2 --master-tree DIR --asan-tree DIR --ide-tree DIR
 #   gate_tier.sh T2-lite --master-tree DIR --asan-tree DIR --ide-tree DIR

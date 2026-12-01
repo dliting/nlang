@@ -1,0 +1,8 @@
+//v0.13.13b D-1: a private module variable stays visible to its own
+//module by bare name — the access spellings bind across module
+//boundaries only.
+private int secret = 5;
+
+int main() {
+    return secret;
+}

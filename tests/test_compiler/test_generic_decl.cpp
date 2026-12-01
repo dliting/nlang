@@ -203,6 +203,39 @@ private slots:
             "no diagnostics expected for the instantiated generic");
     }
 
+    //v0.13.13a: cross-instance private access inside a generic template.
+    //A qualified member access on a receiver whose type names the
+    //accessor's own template resolves against an instantiation record
+    //(type-substituted signature clones), while the accessor's scope
+    //chain reaches the template row; visibility identity must fold the
+    //instantiation back to its template origin — the dictionary model
+    //keeps the compiled record there. Both the instance-method and the
+    //static-method receiver spellings exercise the same identity test.
+    void genericCrossInstancePrivateAccessBuilds()
+    {
+        const auto path = writeTempSource("generic_priv_cross.n",
+            "class Holder<T> {\n"
+            "    private int n;\n"
+            "    public Holder() { n = 7; }\n"
+            "    public int mix(Holder<T> o) { return n + o.n; }\n"
+            "    public static Holder<T> mirror(Holder<T> o) {\n"
+            "        Holder<T> m = Holder<T>();\n"
+            "        m.n = o.n;\n"
+            "        return m;\n"
+            "    }\n"
+            "}\n"
+            "int main() {\n"
+            "    Holder<int> a = Holder<int>();\n"
+            "    Holder<int> b = Holder<int>();\n"
+            "    return a.mix(b) + Holder<int>.mirror(a).mix(b);\n"
+            "}\n");
+        const auto outcome = compileSource("generic_priv_cross", path);
+        QVERIFY2(!anyErrorMentions(outcome.second, "Cannot resolve the field: n"),
+            "a private sibling of an own-template instantiation must resolve");
+        QVERIFY2(outcome.first,
+            "cross-instance private access in a generic must build clean");
+    }
+
     //Two or more type parameters: the declaration list and the use-site
     //argument list both carry commas (regression for the 0.11.0
     //single-parameter-only TypeParams shape).
@@ -309,6 +342,41 @@ private slots:
             "a member named like a type parameter must be rejected");
         QVERIFY2(anyErrorMentions(outcome.second, "T"),
             "diagnostic must name the colliding member");
+    }
+
+    //The declaration-time type-parameter cap covers every declaring
+    //arm: the interface pass used to skip the check (only classes and
+    //free functions enforced), so a 256-name interface passed with
+    //the ordinal's uint8_t cast silently wrapping onto lower
+    //parameters. The class leg is the control arm — its pass already
+    //enforces, and the leg pins the shared diagnostic there too.
+    void declGenericRejectsTypeParamCountOverCap()
+    {
+        std::string names = "T0";
+        for (int i = 1; i < 256; ++i)
+            names += ", T" + std::to_string(i);
+        const auto ifacePath = writeTempSource("iface_param_cap.n",
+            ("interface Big<" + names + "> {\n"
+             "    public int first();\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto iface = compileSource("iface_param_cap", ifacePath);
+        QVERIFY2(!iface.first,
+            "a 256-parameter interface must be rejected at the "
+            "declaration");
+        QVERIFY2(anyErrorMentions(iface.second,
+            "at most 255 are supported"),
+            "the interface cap must name the supported maximum");
+        const auto classPath = writeTempSource("class_param_cap.n",
+            ("class BigC<" + names + "> {\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto cls = compileSource("class_param_cap", classPath);
+        QVERIFY2(!cls.first,
+            "a 256-parameter class must be rejected (control arm)");
+        QVERIFY2(anyErrorMentions(cls.second,
+            "at most 255 are supported"),
+            "the class cap must name the supported maximum");
     }
 
     //An empty generic body parses (the marker-class shape, consistent

@@ -24,6 +24,7 @@ namespace nlang
 
 class SnField;
 class SnFunction;
+class SnClassDecl;
 class TranslationUnit;
 struct ImportSpec;
 
@@ -74,6 +75,13 @@ public:
 	//invisible (it never passes the bare filter).
 	static constexpr uint32_t NO_OWNER = 0xFFFFFFFFu;
 
+	//v0.13.13b D-1: name prefix of the hidden module holder class
+	//(nlang.y creates "$mod_<N>"). The prefix is the only cross-module
+	//identification surface for the holder: NF_ModuleHolder does not
+	//cross the NCU wire, so the external stub rebuild re-derives the
+	//flag from it (CompiledModuleNodeBuilder).
+	static constexpr const char *MODULE_HOLDER_PREFIX = "$mod_";
+
 	//--- per-TU import gates ---
 	struct ImportGate
 	{
@@ -90,10 +98,47 @@ public:
 	//project dir for project TUs, the matched search root for library TUs
 	//(vendor/graphics.n under root R registers as vendor.graphics).
 	//Returns false after filling outErrors on a duplicate package path —
-	//the caller logs and aborts the build.
+	//the caller logs and aborts the build. Registration also records the
+	//unit's hidden module holder class (v0.13.13b D-1, HolderFor): the
+	//scan reads members through the root pointer Root() hands out.
 	bool RegisterUnit(uint32_t moduleIndex, const TranslationUnit& tu,
 		const std::string& packageRoot,
 		std::vector<std::string>& outErrors, bool isLibrary = false);
+
+	//v0.13.13b D-1: the hidden module holder class recorded at unit
+	//registration (compiled-in units) or hung by SetExternalHolder when
+	//an external image declares module variables; null when the unit
+	//declares none and for out-of-range indexes. Resolution arms read
+	//module variables through FindModuleVarField instead of it directly.
+	SnClassDecl *HolderFor(uint32_t moduleIdx) const;
+
+	//v0.13.13b D-1: the holder's module variable named name (null when the
+	//unit declares no such variable). The kind/flag guard lives here: the
+	//holder is a class the bare name must never bind as a whole, and only
+	//its NF_ModuleVar fields are user-visible bindings. This entry answers
+	//same-module bare access without an admission question — private and
+	//protected spellings only bind across module boundaries, and the
+	//declaration order is irrelevant (a function may reference a variable
+	//declared below it). Task 4's cross-unit arms reuse this entry with
+	//the import gate wrapped around the call.
+	SnField *FindModuleVarField(const std::string& name,
+		uint32_t moduleIdx) const;
+
+	//v0.13.13b D-1: the module variable of the unit registered at dotted
+	//path (project, inline library or external unit — first path hit,
+	//like ModuleFunctions and FindModuleType; a registered path belongs
+	//to exactly one entry). Null when no such unit or no such variable.
+	//The qualified VALUE arm's lookup: the import gate and the access
+	//admission wrap the call site, not this entry.
+	SnField *FindQualifiedModuleVar(const std::string& path,
+		const std::string& varName) const;
+
+	//v0.13.13b D-1: next holder-class sequence number (name "$mod_<N>").
+	//Registry scope, not parser scope: one build parses units through
+	//several parser instances and the names must not repeat in one tree.
+	//Not cleared by Reset — cross-build reuse is legal (the $disp_N
+	//display-class convention; NCU type names are module-qualified).
+	int NextModuleHolderIndex() { return ++m_holderSeq; }
 
 	//Register an external unit by its module path (a unit file's or a
 	//package member's image found at discovery); returns its module index
@@ -183,6 +228,14 @@ public:
 	//stubs; consumed by ModuleFunctions).
 	void SetExternalStubs(uint32_t moduleIndex,
 		std::vector<SnFunction*> stubs);
+	//v0.13.13b D-1: hang the holder stub rebuilt from an external image
+	//onto its entry (RegisterExternalStubs: the image's $mod_-prefixed
+	//class record is recognized by the prefix, never by an NF_ModuleHolder
+	//wire flag). Only the registry entry reaches the holder: its stub is
+	//not a root member — the leaf name is module-local (every image owns
+	//its $mod_0), so the compiled-in uniqueness of root names does not
+	//carry across units.
+	void SetExternalHolder(uint32_t moduleIndex, SnClassDecl* pHolder);
 	//Functions of a module matching calleeName: project module → root
 	//top-level free functions owned by it; inline library TU → functions
 	//inside namespace <path> owned by it; external module → same-name
@@ -310,8 +363,15 @@ private:
 		bool isExternal = false;
 		bool isLibrary = false; //inline library TU (search path), not a project module
 		ImportGate gate;       //TU entries only (BuildGate)
+		//v0.13.13b D-1: the unit's hidden module holder class (null when the
+		//unit declares no module variables; external units get theirs from
+		//SetExternalHolder once the image's stubs are built).
+		SnClassDecl *pHolder = nullptr;
 	};
 	std::vector<ModuleEntry> m_modules;
+	//v0.13.13b D-1: holder-class name sequence (see NextModuleHolderIndex;
+	//survives Reset so parallel parser instances never collide).
+	int m_holderSeq = 0;
 	std::unordered_map<const SnField*, uint32_t> m_ownerOf;
 	//External module index → its function stubs (import visibility
 	//plan: qualified calls resolve through the stub table, never

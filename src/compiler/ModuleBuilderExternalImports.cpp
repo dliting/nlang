@@ -417,10 +417,39 @@ void ModuleBuilder::RegisterExternalStubs(
 	for (SnField* typeStub : builder.ImportedTypes())
 		reg.TagOwner(*typeStub, extIdx);
 
+	//v0.13.13b D-1: the module holder stubs join the unit's entry and the
+	//owner tags (RegisterModuleHolderStubs below).
+	RegisterModuleHolderStubs(builder, reg, extIdx);
+
 	//Detached stubs (names already in root) joined the tables above
 	//but not the root — keep them alive for the duration of the build.
 	for (auto &upStub : builder.TakeDetachedStubs())
 		m_upDetachedImportStubs.push_back(std::move(upStub));
+	//v0.13.13b D-1: the holder stubs likewise joined the registry entries
+	//but not the root — same keep-alive duty for the holder nodes and the
+	//field stubs hanging under them.
+	for (auto &upHolder : builder.TakeDetachedTypeStubs())
+		m_upDetachedImportHolders.push_back(std::move(upHolder));
+}
+
+//v0.13.13b D-1: the module holder stub arm of RegisterExternalStubs
+//present only when the image declares module variables; recognized by
+//the $mod_ prefix in CompiledModuleNodeBuilder. Hang the holder on the
+//unit's entry so the consumer's resolution arms reach the fields
+//(HolderFor), and tag the holder and its members with the external
+//index — TagUnitMembers' holder descent, external twin: the static-slot
+//codegen derives the slot's module path from the owner tag
+//(SymbolSlotModulePath).
+void ModuleBuilder::RegisterModuleHolderStubs(
+	CompiledModuleNodeBuilder &builder, ModuleRegistry &reg, uint32_t extIdx)
+{
+	for (SnClassDecl* holderStub : builder.HolderStubs())
+	{
+		reg.TagOwner(*holderStub, extIdx);
+		for (SnField& member : holderStub->Members())
+			reg.TagOwner(member, extIdx);
+		reg.SetExternalHolder(extIdx, holderStub);
+	}
 }
 
 } //namespace nlang

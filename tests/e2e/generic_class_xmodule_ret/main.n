@@ -1,0 +1,6 @@
+import lib;
+
+int main() {
+    Box<int> box = lib.makeBox(5);
+    return box.get();
+}

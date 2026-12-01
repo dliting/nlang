@@ -1,0 +1,10 @@
+//v0.13.14 (T6 review F1, detached-stub family): the same-name overload
+//pair whose second row detaches (R10-1: no second root entry under one
+//name) — the struct-formal overload rides the detached stub, so the
+//resolver pass must resolve its synthesized formal leaf exactly like a
+//root-attached member's, or every qualified call against it scores
+//incompatible. The int overload (declared first) keeps the attached
+//slot and must stay reachable beside it.
+public struct S { int a; }
+public int f(int x) { return 1; }
+public int f(S s) { return 2; }

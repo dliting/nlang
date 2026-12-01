@@ -141,6 +141,9 @@ bool ModuleBuilder::RegisterUnits()
 	//The detached import stubs are owned HERE (the registry only holds
 	//raw pointers), so they are dropped beside the registry reset.
 	m_upDetachedImportStubs.clear();
+	//v0.13.13b D-1: holder stubs ride the same duty — the registry entries
+	//point into them (SetExternalHolder), reset kills the entries.
+	m_upDetachedImportHolders.clear();
 	std::vector<std::string> regErrors;
 	uint32_t moduleIndex = 0;
 	for (auto pTransUnit : *m_upTransUnits)
@@ -219,75 +222,6 @@ void ModuleBuilder::ParseTransUnits()
 		m_upTransUnits->push_back(pTransUnit);
 		parser.ParseUnit(*pTransUnit, m_upEnv->ContainFlags(MBF_ParserDebug));
 	}
-}
-
-//v0.9.1 script mode: wrap each unit's top-level statement paragraph in a
-//synthesized int main(). Runs after RegisterUnits (library identity known,
-//D14) and before ExpandTypeAliases (alias expansion must reach the wrapped
-//body, D2).
-void ModuleBuilder::SynthesizeScriptEntries()
-{
-	for (auto pTransUnit : *m_upTransUnits)   // mirrors RegisterUnits
-	{
-		SnParagraph* pScript = pTransUnit->ScriptParagraph();
-		if (pScript == nullptr)
-			continue;
-		const std::string absPath = std::filesystem::absolute(
-			std::filesystem::path(pTransUnit->FilePath()))
-			.lexically_normal().string();
-		if (m_inlinedLibraryFiles.count(absPath) > 0)
-		{
-			// D14: imported units execute nothing; a silent skip would betray
-			// Python instincts, so reject cleanly.
-			std::string message = "imported unit \"" + absPath
-				+ "\" contains top-level statements";
-			m_upEnv->Log(CLL_Error, "%s", message.c_str());
-			continue;
-		}
-		// Non-library units synthesize UNCONDITIONALLY (D5): a user-written
-		// main() in the same file lands in the same bare pool (same owner,
-		// same directory -- DuplicateFieldChecker SameBarePool), so the
-		// synthesized second main triggers the existing "is conflicted"
-		// diagnostic. Skipping synthesis when a main already exists would
-		// instead leave ONE main and zero diagnostics -- silently dropping
-		// every top-level statement.
-		SnFunction* pMain =
-			BuildScriptEntry(pTransUnit->DetachScriptParagraph());
-		// Ownership of the paragraph moved TU -> SnFunction inside the
-		// builder; the function joins the unit root and reaches the tree
-		// root via the regular MergeTransUnits merge.
-		pTransUnit->Root()->Members().push_back(pMain);
-	}
-}
-
-//Build the synthesized entry around one paragraph (takes ownership of
-//pScript as the function body). Flags mirror the handwritten bare
-//"int main()" combination exactly, except NF_ScriptEntry marks it as the
-//synthesized script entry so the duplicate-main diagnostic can tell it
-//apart from a user-written main (D8); the flag is compile-only and is
-//never serialized.
-SnFunction* ModuleBuilder::BuildScriptEntry(SnParagraph* pScript)
-{
-	//Location: the paragraph's own location carries a null TranslationUnit
-	//pointer (it propagates from the TopMemberList epsilon), which would
-	//strip the file attribution from every diagnostic, debugger frame and
-	//backtrace entry of the synthesized entry. The first statement's
-	//location is file-attributed; the grammar only parks non-empty
-	//paragraphs, so a first statement always exists.
-	const ISourceLocation *pEntryLoc = nullptr;
-	for (auto &stmt : pScript->Statements())
-	{
-		pEntryLoc = stmt.Location();
-		break;
-	}
-	NLANG_ASSERT(pEntryLoc);
-	SnNameExpr* pRet = new SnNameExpr(
-		new SnIdentifierExpr(NK_Int32, *pEntryLoc), *pEntryLoc);
-	SnFunction* pMain = new SnFunction(FA_Default, NF_ScriptEntry, pRet,
-		new std::string("main"), new PtrList<SnFormalParam>(),
-		*pEntryLoc);
-	pMain->Body(pScript);
-	return pMain;
 }
 
 //Resolve one unit's import specs against the parsed unit roots: exact
@@ -382,32 +316,8 @@ void ModuleBuilder::MergeTransUnits()
 	}
 }
 
-//Tag the direct members of a (unit-root or nested) namespace with the
-//owning module index; nested namespaces recurse.
-void ModuleBuilder::TagUnitMembers(SnNamespace &ns, uint32_t moduleIndex)
-{
-	for (auto &member : ns.Members())
-	{
-		m_upEnv->Registry().TagOwner(member, moduleIndex);
-		if (member.Kind() == NK_Namespace)
-			TagUnitMembers(static_cast<SnNamespace &>(member),
-				moduleIndex);
-	}
-}
-
-//Mirror image of TagUnitMembers: erase the owner tags of everything
-//still hanging under a (unit-root or nested) namespace — the nodes
-//that did not survive the merge and are about to die with the unit
-//root (see MergeTransUnits).
-void ModuleBuilder::EraseUnitOwners(SnNamespace &ns)
-{
-	for (auto &member : ns.Members())
-	{
-		m_upEnv->Registry().EraseOwner(member);
-		if (member.Kind() == NK_Namespace)
-			EraseUnitOwners(static_cast<SnNamespace &>(member));
-	}
-}
+//TagUnitMembers / EraseUnitOwners moved to
+//ModuleBuilderOwnerTags.cpp (2026-11-29 source-size split).
 
 void ModuleBuilder::ResolveUsingLists()
 {
@@ -444,6 +354,21 @@ void ModuleBuilder::ResolveDataTypes()
 	SnNamespace &root = TreeRoot();
 	ExprResolver resolver(*m_upEnv);
 	resolver.ResolveDataTypes(root, root);
+	//R10-1's detached import stubs (a same-name import keeps out of
+	//root so value positions keep their single-candidate contract) own
+	//signature type expressions the wire synthesis left unresolved —
+	//the walk above reaches only tree members. Unresolved, a detached
+	//overload never matches anything: its RTK_TypeParam formal leaf
+	//binds no placeholder (so generic inference refuses it) and its
+	//named type leaf finds no struct/class stub (so a struct-typed
+	//overload scores incompatible). Resolve each with the root as the
+	//lookup context — the qualified-call surface is the stub table,
+	//and every row on it must carry a resolved signature
+	//(v0.13.14 T6 review F1: a mixed generic+plain overload set in one
+	//module, plain declared first, made the generic row the detached
+	//one).
+	for (auto &upStub : m_upDetachedImportStubs)
+		resolver.ResolveDetachedImportStub(*upStub, root);
 }
 
 bool ModuleBuilder::CheckDuplicateFields()

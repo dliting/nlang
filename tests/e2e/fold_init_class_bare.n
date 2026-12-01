@@ -1,0 +1,16 @@
+//v0.13.13b D-3: a foldable static const referenced bare in an instance
+//field initializer folds to its literal value. The reference resolves
+//through the enclosing class scope and rewrites the initializer before
+//constructor injection, so the default is the compile-time constant.
+class Widget {
+    public static const int SIZE = 16;
+    public int x = SIZE;
+
+    public Widget() {
+    }
+}
+
+int main() {
+    Widget w = Widget();
+    return w.x;
+}

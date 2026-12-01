@@ -110,9 +110,13 @@ This page collects the language-level limitations visible to user programs, with
   parse fine, and function bodies are unaffected. Workaround: assignment
   initialization, `Vec p = Vec(base.x);`.
 
-- **The `implements qualified-name.interface` form is not accepted by
-  the grammar** (e.g. `implements lib.IF`): `import` first, then use
-  the unqualified name.
+- **A typed lambda parameter cannot spell a user generic
+  instantiation**: the typed-entry grammar accepts a primitive, a
+  class name, a built-in generic instance (`(List<int> xs)`) or an
+  array type, but not an instantiation of a user-declared template —
+  `(Box<int> b)` is rejected. Write the parameter bare
+  (`(b) -> b.get()`) and let the expected function type supply the
+  type — the bare entry covers every type, user generics included.
 
 - **Types and global fields have no import gate**: function visibility
   follows this file's import set (§3.3), but class, struct and enum

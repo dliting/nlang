@@ -128,6 +128,15 @@ bool ExprResolveAccessor::MaybeLogPendingFuncRef(SnInvokeExpr &invoke)
 	return false;
 }
 
+//The type parameter's declared name at an ordinal ("T" when the
+//declaration spelled none).
+static std::string ParamDisplayName(const SnFunction &failed,
+	size_t ordinal)
+{
+	const auto &paramNames = failed.TypeParamNames();
+	return ordinal < paramNames.size() ? paramNames[ordinal] : "T";
+}
+
 //0.13.1a Task 5: the named diagnosis for the sweep's retained
 //generic-inference failure (see ExprResolveAccessor::
 //m_pGenericInferFailFunc). Two formals disagreeing on one placeholder
@@ -149,15 +158,11 @@ bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 			pFailed))
 		return false;
 	const auto &outcome = m_genericInferFail;
-	const auto &paramNames = pFailed->TypeParamNames();
-	auto paramDisplayName = [&paramNames](size_t ordinal)
-	{
-		return ordinal < paramNames.size() ? paramNames[ordinal] : "T";
-	};
 	if (outcome.result == TypeArgInferenceResult::Mismatched
 		&& outcome.conflict.pFirst)
 	{
-		const std::string name = paramDisplayName(outcome.conflict.ordinal);
+		const std::string name = ParamDisplayName(*pFailed,
+			outcome.conflict.ordinal);
 		m_Env.Log(CLL_Error, invoke.Location(),
 			"conflicting type arguments for %s: \"%s\" vs \"%s\" "
 			"(inference is exact match; pass arguments of one type).",
@@ -168,26 +173,60 @@ bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 	}
 	if (outcome.result == TypeArgInferenceResult::Unbound)
 	{
-		size_t unboundOrdinal = outcome.bindings.size();
-		for (size_t o = 0; o < outcome.bindings.size(); ++o)
-			if (!outcome.bindings[o])
-			{
-				unboundOrdinal = o;
-				break;
-			}
-		const std::string name = paramDisplayName(unboundOrdinal);
-		if (outcome.bReturnOnlyUnbound)
-			m_Env.Log(CLL_Error, invoke.Location(),
-				"cannot infer type argument for %s: %s appears only in "
-				"the return type; assign the result to a typed target.",
-				name.c_str(), name.c_str());
-		else
-			m_Env.Log(CLL_Error, invoke.Location(),
-				"cannot infer type argument for %s from this call.",
-				name.c_str());
+		LogUnboundTypeArg(invoke, outcome, *pFailed);
+		return true;
+	}
+	//v0.13.14 (T6): the explicit spelling's count disagrees with the
+	//declaration — the sweep declined before inference. Same wording
+	//shape as the class/interface arity report (the generic class
+	//text's function mirror).
+	if (outcome.result == TypeArgInferenceResult::ArityMismatch)
+	{
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"The generic function \"%s\" expects %zu type argument(s), "
+			"but got %zu.",
+			pFailed->Name().c_str(),
+			TemplateTypeParamArity(*pFailed),
+			outcome.spelledTypeArgCount);
 		return true;
 	}
 	return false;
+}
+
+//v0.13.14 (T6, D7): the unbound-parameter arm of
+//MaybeLogGenericInferFailure — locates the first unbound ordinal, then
+//picks the wording by what bound: a deferred argument's formal mentions
+//the parameter (the return-only hint would misdirect — the fix is not
+//an assignment target; C# CS0411 precedent), a return-only parameter
+//points at an assignment target, the plain shape names the parameter
+//alone.
+void ExprResolveAccessor::LogUnboundTypeArg(SnInvokeExpr &invoke,
+	const TypeArgInferenceOutcome &outcome, const SnFunction &failed)
+{
+	size_t unboundOrdinal = outcome.bindings.size();
+	for (size_t o = 0; o < outcome.bindings.size(); ++o)
+		if (!outcome.bindings[o])
+		{
+			unboundOrdinal = o;
+			break;
+		}
+	const std::string name = ParamDisplayName(failed, unboundOrdinal);
+	if (outcome.bMentionedInDeferredFormal)
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer the type argument %s for the function "
+			"\"%s\": a deferred argument binds it only through its "
+			"formal; pass a non-deferred argument or spell the "
+			"type arguments explicitly.",
+			name.c_str(), failed.Name().c_str());
+	else if (outcome.bReturnOnlyUnbound)
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s: %s appears only in "
+			"the return type; assign the result to a typed target.",
+			name.c_str(), name.c_str());
+	else
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s from this call.",
+			name.c_str());
 }
 
 //The failure branch of Access(SnInvokeExpr) — not-found, imported-stub
@@ -203,34 +242,8 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 
 	if (res == FFR_Incompatible)
 	{
-		//v0.12.7: the ambiguity report named the providers and the
-		//escape already — the generic incompatibility text would only
-		//bury it.
-		if (bAmbiguityAlreadyLogged)
-			return;
-		//0.13.1a Task 5: a generic free function's failed unification
-		//gets the named diagnosis (conflict / unbound) instead of the
-		//incompatibility noise ("class T expected" per-argument notes).
-		if (MaybeLogGenericInferFailure(invoke, candidates))
-			return;
-		//pCallee is null by contract on the imported-stub path; the flag
-		//comes from the name-matched candidate scan.
-		if (MaybeLogImportedFuncRef(invoke, bNameMatchedImported))
-			return;
-		if (MaybeLogPendingFuncRef(invoke))
-			return;
-		m_Env.Log(CLL_Error, invoke.Location(),
-			"The function invoke \"%s\" is not compatible with the "
-			"declaration.", invoke.ToString().c_str());
-		//Per-argument notes name the actual vs expected type so the user
-		//sees which argument is wrong (void result, non-printable value,
-		//scalar/array mismatch) instead of only the generic summary.
-		MaybeLogArgumentMismatch(invoke, candidates);
-		if (pCallee) {
-			m_Env.Log(CLL_More, pCallee->Location(),
-				"See also the declaration of \"%s\".",
-				pCallee->ToString().c_str());
-		}
+		LogIncompatibleInvoke(invoke, pCallee, bNameMatchedImported,
+			candidates, bAmbiguityAlreadyLogged);
 		return;
 	}
 
@@ -242,6 +255,52 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	//call missed because package functions are qualified-only
 	//(thread.spawn), so the note names the package and the spelling.
 	MaybeLogPackageHint(invoke.CalleeName());
+}
+
+//The FFR_Incompatible arm of LogInvokeFailure — the escape ladder
+//(ambiguity already reported, the type-argument head's own complete
+//diagnostic, the named generic-inference diagnosis, imported-stub and
+//pending-function-reference notes) before the generic incompatibility
+//summary with its per-argument notes and the declaration pointer.
+void ExprResolveAccessor::LogIncompatibleInvoke(SnInvokeExpr &invoke,
+	SnFunction *pCallee, bool bNameMatchedImported,
+	const std::vector<SnFunction*> &candidates,
+	bool bAmbiguityAlreadyLogged)
+{
+	//v0.12.7: the ambiguity report named the providers and the
+	//escape already — the generic incompatibility text would only
+	//bury it.
+	if (bAmbiguityAlreadyLogged)
+		return;
+	//v0.13.14 (T6): the explicit type-argument head failed to
+	//resolve and its own diagnostic ("Cannot resolve type argument"
+	//etc.) is already complete — same discipline as the ambiguity
+	//escape above.
+	if (m_bGenericTypeHeadFailed)
+		return;
+	//0.13.1a Task 5: a generic free function's failed unification
+	//gets the named diagnosis (conflict / unbound) instead of the
+	//incompatibility noise ("class T expected" per-argument notes).
+	if (MaybeLogGenericInferFailure(invoke, candidates))
+		return;
+	//pCallee is null by contract on the imported-stub path; the flag
+	//comes from the name-matched candidate scan.
+	if (MaybeLogImportedFuncRef(invoke, bNameMatchedImported))
+		return;
+	if (MaybeLogPendingFuncRef(invoke))
+		return;
+	m_Env.Log(CLL_Error, invoke.Location(),
+		"The function invoke \"%s\" is not compatible with the "
+		"declaration.", invoke.ToString().c_str());
+	//Per-argument notes name the actual vs expected type so the user
+	//sees which argument is wrong (void result, non-printable value,
+	//scalar/array mismatch) instead of only the generic summary.
+	MaybeLogArgumentMismatch(invoke, candidates);
+	if (pCallee) {
+		m_Env.Log(CLL_More, pCallee->Location(),
+			"See also the declaration of \"%s\".",
+			pCallee->ToString().c_str());
+	}
 }
 
 //Two-gate implicit-binding test; see the header note for why both the
@@ -340,6 +399,14 @@ bool ExprResolveAccessor::LogSingleArgumentMismatch(SnExpression &arg,
 			paramIdx + 1, callee.c_str());
 		return true;
 	}
+	//A null literal against a class/interface formal binds (NullBindingVerdict
+	//accepts it at one hop); the desugared Int32 must not forge a
+	//per-argument mismatch line here. A genuinely failing candidate still
+	//gets the call-level "not compatible" line from the sweep's failure path.
+	if (arg.ContainFlags(NF_NullLiteral) && pFormalType
+		&& (pFormalType->Kind() == NK_ClassDecl
+			|| pFormalType->Kind() == NK_InterfaceDecl))
+		return false;
 	if (pFormalType && !CanImplicitlyBind(*pArgType, *pFormalType))
 	{
 		LogArgumentTypeMismatch(arg, *pArgType, *pFormalType,

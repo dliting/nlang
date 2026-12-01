@@ -1,0 +1,47 @@
+//Null actual through all three call spellings: free call, constructor call, method call.
+//Function types are modelled as class func<...>, so the class arm covers them.
+class Box {
+	public func<int, int> head;
+
+	public Box(func<int, int> head) {
+		this.head = head;
+	}
+}
+
+class Sink {
+	public int last;
+
+	public int take(func<int, int> n) {
+		if (n == null) {
+			last = 1;
+		} else {
+			last = 0;
+		}
+		return last;
+	}
+}
+
+int takeFree(func<int, int> n) {
+	if (n == null) {
+		return 1;
+	}
+	return 0;
+}
+
+int helper(int x) {
+	return x + 1;
+}
+
+int main() {
+	int a = takeFree(null);
+	Box b = Box(null);
+	int c = 0;
+	if (b.head == null) {
+		c = 1;
+	}
+	Sink s = Sink();
+	int d = s.take(null);
+	//A real function value still round-trips through the same formal.
+	int e = takeFree(helper);
+	return a + c + d + e;
+}

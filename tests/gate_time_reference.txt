@@ -633,3 +633,15 @@ ctest-Debug test_impact_selftest 0.15 1 ctest-junit-serial
 ctest-Debug tier_coverage_check_selftest 0.12 1 ctest-junit-serial
 ctest-Debug e2e_registration_check 0.07 1 ctest-junit-serial
 ctest-Debug e2e_registration_check_selftest 0.10 1 ctest-junit-serial
+ctest-Debug field_init_fold_tests 2.86 1 ctest-junit-serial
+ctest-Debug module_var_tests 3.79 1 ctest-junit-serial
+ctest-Debug null_actual_tests 2.15 1 ctest-junit-serial
+ctest-Debug proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
+ctest-ASan field_init_fold_tests 13.94 1 ctest-junit-serial
+ctest-ASan module_var_tests 18.25 1 ctest-junit-serial
+ctest-ASan null_actual_tests 10.38 1 ctest-junit-serial
+ctest-ASan proj_module_var_cross_dup_compile 0.92 1 ctest-junit-serial
+ctest-IDE field_init_fold_tests 2.87 1 ctest-junit-serial
+ctest-IDE module_var_tests 3.67 1 ctest-junit-serial
+ctest-IDE null_actual_tests 2.14 1 ctest-junit-serial
+ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial

@@ -1,0 +1,7 @@
+//v0.13.13b D-1: the file-level `const` spelling is effective — the
+//module variable is a constant read bare.
+const int LIMIT = 5;
+
+int main() {
+    return LIMIT;
+}

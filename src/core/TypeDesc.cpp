@@ -40,23 +40,44 @@ void AppendFuncElems(std::vector<uint8_t>& out, const TypeDesc& td)
 	}
 }
 
+//v2.24 (0.13.14 D1) instantiation-leaf body: the u16 template row
+//(classes or interfaces table per family), then an explicit u8 argument
+//count and that many nested argument descriptors. The count rides the
+//wire because the parser is wire-only — it cannot derive the count
+//from the row. A row's declared parameter list is u16-wide, so a
+//template with more than 255 parameters is not representable here — a
+//clear writer-side throw instead of a silently truncated count byte.
+void AppendGenericInstBytes(std::vector<uint8_t>& out, const TypeDesc& td)
+{
+	if (td.elems.size() > 0xFF)
+		throw std::runtime_error(
+			"type descriptor arity violation: a generic instantiation "
+			"cannot carry more than 255 type arguments on the wire");
+	out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
+	out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
+	out.push_back(static_cast<uint8_t>(td.elems.size()));
+	for (const auto& arg : td.elems)
+		AppendTypeDescBytes(out, arg);
+}
+
 void AppendTypeDescBytes(std::vector<uint8_t>& out, const TypeDesc& td)
 {
 	out.push_back(td.kind);
 	if (td.kind == RTK_TypeParam)
 	{
-		//v0.13.1 D7: the declared parameter position rides the leaf —
-		//the consumer stub names it from the owning row's typeParamNames.
+		//v0.13.1 D7: the declared parameter position rides the leaf.
 		out.push_back(td.typeParamOrdinal);
 	}
-	//v0.13.9 Task 12 (D14): RTK_Interface carries the same u16 row
-	//index as struct/class (into the interfaces table — identity tier).
+	//v0.13.9 Task 12 (D14): RTK_Interface carries the same u16 row index as struct/class (identity tier).
 	else if (td.kind == RTK_Struct || td.kind == RTK_Class
 		|| td.kind == RTK_Interface)
 	{
 		out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
 		out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
 	}
+	else if (td.kind == RTK_GenericClassInst
+		|| td.kind == RTK_GenericInterfaceInst)
+		AppendGenericInstBytes(out, td);
 	else if (td.kind == RTK_Array)
 	{
 		if (td.elems.empty())
@@ -131,7 +152,8 @@ void ParseArrayBody(TypeDesc& td, const uint8_t* pData, size_t size,
 			"Invalid module: array descriptor rank out of range");
 }
 
-//RTK_Struct/RTK_Class body: the little-endian u16 type-table index.
+//RTK_Struct/RTK_Class/RTK_Interface body: the little-endian u16
+//type-table index (the interface row is the v0.13.9 D14 identity tier).
 static uint16_t ParseTypeIndex(const uint8_t* pData, size_t size,
 	size_t& pos)
 {
@@ -174,6 +196,21 @@ void ParseDictBody(TypeDesc& td, const uint8_t* pData, size_t size,
 	td.elems.push_back(ParseOne(pData, size, pos, depth + 1));
 }
 
+//v2.24 (0.13.14 D1) instantiation-leaf body: the u16 template row,
+//then the explicit u8 argument count and that many nested argument
+//descriptors (mirror of AppendGenericInstBytes).
+void ParseGenericInstBody(TypeDesc& td, const uint8_t* pData, size_t size,
+	size_t& pos, size_t depth)
+{
+	td.typeIdx = ParseTypeIndex(pData, size, pos);
+	if (pos >= size)
+		throw std::runtime_error(
+			"Invalid module: truncated type descriptor");
+	const uint8_t argCount = pData[pos++];
+	for (uint8_t arg = 0; arg < argCount; ++arg)
+		td.elems.push_back(ParseOne(pData, size, pos, depth + 1));
+}
+
 TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 	size_t depth)
 {
@@ -185,12 +222,14 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 	td.kind = pData[pos++];
 	switch (td.kind)
 	{
-		//Row-index leaves: struct/class/interface table rows (the
-		//interface row is the v0.13.9 Task 12 D14 identity tier).
 		case RTK_Struct:
 		case RTK_Class:
 		case RTK_Interface:
 			td.typeIdx = ParseTypeIndex(pData, size, pos);
+			break;
+		case RTK_GenericClassInst:
+		case RTK_GenericInterfaceInst:
+			ParseGenericInstBody(td, pData, size, pos, depth);
 			break;
 		case RTK_Array:
 			ParseArrayBody(td, pData, size, pos, depth);
@@ -209,14 +248,12 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 		case RTK_TypeParam:
 			ParseTypeParamLeaf(td, pData, size, pos);
 			break;
-		//Void leaf: legal only as an RTK_Func return slot — a top-level
-		//one degrades to the int32 placeholder on the consumer side.
+		//Void leaf: legal only as an RTK_Func return slot.
 		case RTK_Void:
 		case RTK_NonSerialized:
 			break;
 		default:
-			//0.7.5: every scalar kind is a kind-byte-only leaf —
-			//accept through the registry instead of enumerating rows.
+			//0.7.5: every scalar kind is a kind-byte-only leaf.
 			if (ScalarPrimIndexOfRtk(td.kind) < 0)
 				throw std::runtime_error(
 					"Invalid module: unknown type descriptor kind");

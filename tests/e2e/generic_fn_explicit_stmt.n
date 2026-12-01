@@ -1,0 +1,20 @@
+// generic_fn_explicit_stmt.n — 0.13.14 (T6): explicit type arguments at
+// STATEMENT position — the discarded-result call `wide<int>(7);`. A void
+// generic function with no inferable parameter has no other call form,
+// so the statement spelling must parse, rewrite to the invoke, and run.
+// The static counter observes both discarded calls ran (top-level
+// variables would be script statements, which cannot combine with an
+// explicit main()).
+class Counter {
+    public static int calls = 0;
+    public static void bump() { calls = calls + 1; }
+}
+T wide<T>(T v) {
+    Counter.bump();
+    return v;
+}
+int main() {
+    wide<int>(7);
+    wide<string>("ab");
+    return Counter.calls;
+}

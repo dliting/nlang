@@ -161,6 +161,46 @@ void StatementResolver::PreInjectClassFieldInitializers(Node& node,
 		PreInjectClassFieldInitializers(child, accessor);
 }
 
+//Pre-pass for Resolve (v0.13.13b D-3): rewrite foldable member refs
+//(enum members, self-folding static consts) in class and struct field
+//initializers into plain literals, before PreInjectClassFieldInitializers
+//clones the initializers into constructor bodies. The fold engine itself
+//is idempotent: a rewritten initializer is a literal, and literals never
+//pass the member-ref shape test. Interface constants stay out — the
+//walker's arms only match class and struct decls, so the interface
+//runtime-const channel (StatementResolverInterface) keeps its shape.
+void StatementResolver::PreFoldMemberRefInitializers(Node& node,
+	StatementResolveAccessor& accessor)
+{
+	switch (node.Kind())
+	{
+	case NK_ClassDecl:
+		accessor.FoldMemberRefInitializers(static_cast<SnClassDecl&>(node));
+		break;
+	case NK_StructDecl:
+		accessor.FoldMemberRefInitializers(static_cast<SnStructDecl&>(node));
+		break;
+	}
+	for (auto& child : node.Children())
+		PreFoldMemberRefInitializers(child, accessor);
+}
+
+//Pre-pass for Resolve: rewrite every misread generic-receiver call into
+//the invoke the user wrote (v0.13.14 T6 — see the header note for the
+//post-order discipline: children first, so nested misreads inside an
+//argument are already rewritten when the outer rewrite detaches and
+//re-homes them; ReplaceChildNode's in-place cell replacement keeps this
+//list traversal valid while a child's rewrite swaps its cell).
+void StatementResolver::PreRewriteGenericFunctionCalls(Node& node,
+	StatementResolveAccessor& accessor)
+{
+	for (auto& child : node.Children())
+		PreRewriteGenericFunctionCalls(child, accessor);
+	if (node.Kind() == NK_NewExpr)
+		accessor.RewriteGenericFunctionCallNow(
+			static_cast<SnNewExpr&>(node));
+}
+
 void StatementResolver::Resolve(SnNamespace &root)
 {
 	SyntaxNodeVisitor<StatementResolveAccessor>
@@ -169,7 +209,13 @@ void StatementResolver::Resolve(SnNamespace &root)
 	PreAssignEnumMemberValues(root, m_Accessor);
 	PreResolveClassBases(root, m_Accessor);
 	PreSynthesizeStaticInitializers(root, m_Accessor);
+	PreFoldMemberRefInitializers(root, m_Accessor);
 	PreInjectClassFieldInitializers(root, m_Accessor);
+	PreRewriteGenericFunctionCalls(root, m_Accessor);
+	//0.13.13a Task 9: pin the program/library identity before the walk
+	//reaches any formal default (RegisterUnits ran earlier in the
+	//pipeline, so the registry already owns every root-level main).
+	m_Accessor.MarkEntryPresence(root);
 	root.Accept(visitor);
 }
 

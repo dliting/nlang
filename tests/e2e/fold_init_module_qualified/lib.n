@@ -1,0 +1,5 @@
+//v0.13.13b D-3: the library side of the module-qualified fold — the type
+//and its fold-path static const are reached through the module prefix.
+class K {
+    public static const int BASE = 10;
+}

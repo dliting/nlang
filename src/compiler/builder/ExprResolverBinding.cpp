@@ -1,6 +1,9 @@
 /*---
-    ExprResolverBinding.cpp — 重载候选的绑定距离核算
-    从 ExprResolverCast.cpp 抽取（2026-10-12 source-size 拆分，零行为变化）。
+    ExprResolverBinding.cpp — binding-distance accounting for overload
+    candidates plus the post-selection argument-binding tail (function
+    reference stamping, deferred-argument binding). The distance
+    accounting was extracted from ExprResolverCast.cpp (2026-10-12
+    source-size split, zero behavior change).
 ---*/
 #include "ExprResolver.h"
 #include "ExprResolverCastFit.hpp"
@@ -14,6 +17,7 @@
 #include "ModuleRegistry.h"
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 #include <nlang/runtime/StackDump.h>
@@ -79,10 +83,14 @@ static int FuncRefBindingDistance(BuildEnvironment &env,
 
 //Null-literal policy against a formal type (the null literal is
 //Int32-typed): 0 = no null special case, adjudicate via CalcTypeDistance;
-//1 = accept (null binds an array formal as the raw sentinel 0, same bridge
-//the assignment grants); -1 = reject (string is a value type since
-//0.13.4 — the null literal has no string value). Class/interface formals
-//fall through to the distance calculation.
+//1 = accept, 0 hops (null binds an array formal as the raw sentinel 0,
+//same bridge the assignment grants); 2 = accept, 1 hop (null binds a
+//class/interface formal: null → reference is the §4.4 one-hop implicit
+//conversion, and the hop must count so an exact int overload keeps
+//winning over a class overload — function types are modelled as
+//class func<...>, so the class arm covers those too); -1 = reject
+//(string is a value type since 0.13.4 — the null literal has no
+//string value).
 static int NullBindingVerdict(SnExpression &caller, const SnField &formal)
 {
 	if (!caller.ContainFlags(NF_NullLiteral))
@@ -92,6 +100,8 @@ static int NullBindingVerdict(SnExpression &caller, const SnField &formal)
 		return 1;
 	if (k == NK_String)
 		return -1;
+	if (k == NK_ClassDecl || k == NK_InterfaceDecl)
+		return 2;
 	return 0;
 }
 
@@ -203,10 +213,15 @@ int ExprResolveAccessor::ComputeBindingDistance(
 		auto *pTgt = b.pFormal->EvalDataType();
 		if (!pSrc || !pTgt)
 			return -1;
-		//Null-literal policy (array accept / string reject) precedes the
-		//generic distance; see NullBindingVerdict.
+		//Null-literal policy (array / class / interface accept, string
+		//reject) precedes the generic distance; see NullBindingVerdict.
+		//The class/interface verdict contributes the §4.4 conversion
+		//hop (null → reference is not an exact match); the array
+		//verdict keeps its pre-existing 0-hop in-place behaviour.
 		const int nNull = NullBindingVerdict(*b.pCallerExpr, *pTgt);
-		if (nNull > 0)
+		if (nNull == 2)
+			++nDistance;
+		if (nNull >= 1)
 			continue;
 		if (nNull < 0)
 			return -1;
@@ -219,6 +234,183 @@ int ExprResolveAccessor::ComputeBindingDistance(
 		nDistance += n;
 	}
 	return nDistance;
+}
+
+//v0.13.13a D-2(a): the final verdict for a ctor call whose actuals hold a
+//pending function reference that no formal accepted — the scoring sweep
+//above is silent by contract, so MatchCtorOrLogMismatch would say only
+//"no constructor matches the argument list". Re-run the trial bindings
+//per candidate and replay the FuncRefBindingDistance verdict for that
+//reference: the (formal, ctor) that rejected it gets named. Candidates
+//are scanned in declaration order (the same set order the match used);
+//the first rejecting anchor wins.
+bool ExprResolveAccessor::MaybeLogCtorFuncRefMismatch(
+	const std::vector<SnExpression*> &actuals,
+	const std::vector<SnFunction*> &candidates,
+	const ISourceLocation *pLoc, const std::string &typeName)
+{
+	for (auto *pActual : actuals)
+	{
+		SnExpression *pValue = (pActual->Kind() == NK_NamedArgExpr)
+			? static_cast<SnNamedArgExpr*>(pActual)->Inner() : pActual;
+		if (!IsUnboundFuncRef(*pValue)
+			&& !IsUnboundMemberFuncRef(*pValue))
+			continue;
+		for (auto *pCandidate : candidates)
+		{
+			std::vector<FormalBinding> tryBind;
+			if (!TryBindArgs(actuals, *pCandidate, tryBind))
+				continue;
+			for (auto &b : tryBind)
+			{
+				if (b.kind == FormalBinding::B_Default
+					|| b.pCallerExpr != pValue)
+					continue;
+				if (FuncRefBindingDistance(m_Env, b) < 0)
+				{
+					m_Env.Log(CLL_Error, pLoc,
+						"function \"%s\" does not match parameter \"%s\" "
+						"of constructor \"%s\"",
+						pValue->ToString().c_str(),
+						b.pFormal->Name().c_str(), typeName.c_str());
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
+//Phase 13: the func-ref argument binder of ResolveInvokeWithFunc (moved
+//here from ExprResolverInvoke.cpp in the v0.13.13a source-size split —
+//this TU owns the func-ref binding verdicts). Argument-position function
+//references bind against the formal func types of the chosen overload
+//(ComputeBindingDistance already required an exact signature match for
+//candidacy). Step 2 adds the receiver-bound member form (c.foo).
+bool ExprResolveAccessor::BindArgFuncRefs(
+	std::vector<FormalBinding> &bindings)
+{
+	for (auto &b : bindings)
+	{
+		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
+			continue;
+		if (IsUnboundFuncRef(*b.pCallerExpr))
+		{
+			if (!BindFuncRefToExpected(m_Env,
+				*static_cast<SnIdentifierExpr*>(b.pCallerExpr),
+				b.pFormal->EvalDataType()))
+				return false;
+		}
+		else if (IsUnboundMemberFuncRef(*b.pCallerExpr)
+			&& !BindMemberFuncRefToExpected(m_Env,
+				*static_cast<SnMemberExpr*>(b.pCallerExpr),
+				b.pFormal->EvalDataType(), this))
+			return false;
+	}
+	return true;
+}
+
+//0.9.0: the deferred arguments of the chosen overload — the formal's
+//declared type is the target (the same declaration field shape the
+//assignment site passes as InferredTarget; 0.13.10: a lambda argument
+//takes it as its expected function type). False when any of them
+//failed to resolve; its diagnostic is already logged.
+//0.9.13 B2: named arguments resolve through their SnNamedArgExpr wrapper.
+//0.13.10 Task 7: a deferred argument is CALLER code — it hangs off the
+//call node in the caller's tree, never in the callee's scope. The member-
+//receiver path reaches this channel with the receiver-class context and
+//the parent-only flag still active (its callee lookup needed them);
+//anchor the resolution at the call node itself and clear the flag, so
+//the argument's walk follows the caller's scope chain. The bare path
+//arrives with the caller context already set — the anchor is the same
+//chain, one hop shallower. v0.13.13a D-2(b): \p argsOwner is the node
+//owning the actual-argument children (SnInvokeExpr, SnNewExpr — the
+//constructor binding tails share this channel too).
+//v0.13.14 (T6, D7) stage 2: pCallee non-null and generic publishes the
+//SUBSTITUTED formal type to the deferred argument — the call's bound
+//type arguments substitute into the formal's type tree (the invoke
+//paths pass the chosen function; the constructor paths pass null).
+bool ExprResolveAccessor::ResolveDeferredArgs(
+	SyntaxNode &argsOwner, std::vector<FormalBinding> &bindings,
+	SnFunction *pCallee)
+{
+	SyntaxNode *pSavedContext = m_pContext;
+	const bool bParentOnly = ContainFlags(ERF_SearchInParentOnly);
+	m_pContext = &argsOwner;
+	RemoveFlags(ERF_SearchInParentOnly);
+	bool bOK = true;
+	for (auto &b : bindings)
+	{
+		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
+			continue;
+		SnField *pTarget = SubstitutedFormalTarget(b, argsOwner, pCallee);
+		if (auto *pInitList = UntypedInitListOf(*b.pCallerExpr))
+			pInitList->InferredTarget(pTarget);
+		else if (auto *pLambda = UntypedLambdaOf(*b.pCallerExpr))
+			pLambda->InferredTarget(pTarget);
+		else
+			continue;
+		//0.9.13 B2: named arguments (`name = {...}`) bind through their
+		//SnNamedArgExpr wrapper — the wrapper (not the inner) is accepted
+		//so its Access() propagates the inner's resolution to the call
+		//node's child list. Mirror TryFixupNamedArgBinding: locate the
+		//wrapper that holds this inner; a positional brace arg has none.
+		//A constructor call never reaches this branch — SelectCtorForArgs
+		//rejects named arguments before matching.
+		SnExpression *pArg = b.pCallerExpr;
+		auto &children = argsOwner.Children();
+		for (auto it = children.begin(); it != children.end(); ++it)
+		{
+			if ((*it).Kind() != NK_NamedArgExpr)
+				continue;
+			auto &named = static_cast<SnNamedArgExpr&>(*it);
+			if (named.Inner() == b.pCallerExpr)
+			{
+				pArg = static_cast<SnExpression*>(&named);
+				break;
+			}
+		}
+		pArg->Accept(*m_pVisitor);
+		if (!pArg->IsResolved())
+			bOK = false;
+	}
+	m_pContext = pSavedContext;
+	if (bParentOnly)
+		AddFlags(ERF_SearchInParentOnly);
+	return bOK;
+}
+
+//v0.13.14 (T6, D7) stage 2: the deferred argument's target formal —
+//a generic callee's formal with the call's bound type arguments
+//substituted in (the SubstituteInvokeReturnType discipline: a transient
+//copy whose resolved field is registry-owned and outlives it); an
+//unresolved substitution falls back to the raw formal (the
+//declaration's own diagnostic already fired; re-resolving the name here
+//would consult the wrong scope). Substitution applies only to the
+//invoke shape — argsOwner an SnInvokeExpr with bound InferredTypeArgs
+//and a non-null generic callee; every other owner returns the raw
+//formal.
+SnField *ExprResolveAccessor::SubstitutedFormalTarget(
+	const FormalBinding &b, SyntaxNode &argsOwner, SnFunction *pCallee)
+{
+	SnField *pTarget = b.pFormal;
+	if (pCallee && pCallee->IsGenericDeclaration()
+		&& argsOwner.Kind() == NK_InvokeExpr)
+	{
+		auto &invoke = static_cast<SnInvokeExpr&>(argsOwner);
+		if (!invoke.InferredTypeArgs().empty())
+		{
+			if (auto *pFormalType = b.pFormal->Type())
+			{
+				std::unique_ptr<SnFieldExpr> pSubstituted(
+					SubstituteTypeExpr(*pFormalType,
+						invoke.InferredTypeArgs()));
+				if (pSubstituted && pSubstituted->IsResolved())
+					pTarget = pSubstituted->Field();
+			}
+		}
+	}
+	return pTarget;
 }
 
 } //namespace nlang

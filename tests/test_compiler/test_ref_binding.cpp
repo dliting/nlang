@@ -81,6 +81,20 @@ bool anyErrorMentions(const std::vector<std::string>& errors,
     return false;
 }
 
+//Joins the diagnostics into one string so a positive-binding assertion's
+//failure message names the compiler error instead of "errors were logged".
+std::string joinErrors(const std::vector<std::string>& errors)
+{
+    std::string text;
+    for (const auto& error : errors)
+    {
+        if (!text.empty())
+            text += " | ";
+        text += error;
+    }
+    return text;
+}
+
 //Compiles one source; true when the build completed with zero error
 //diagnostics (the positive-binding contract). Diagnostics are copied
 //out so rejects can pin their named wording on the same helper.
@@ -108,6 +122,47 @@ bool buildCompile(const std::string& tag, const char* body,
     catch (const std::exception&) { }
     errorsText = logger.errorsText();
     return clean && errorsText.empty();
+}
+
+//Compiles a two-file build: a module source plus a main source that
+//imports it (the module-qualified ctor tail needs a real module path,
+//same shape as test_module_import.cpp's source-list registration).
+//The module file must be named after the module name the import
+//refers to: module resolution indexes the registered sources by file
+//stem ("Module 'shapes' not found" otherwise), exactly like ncc's
+//on-disk discovery. There is no module declaration header — the file
+//carries declarations only.
+bool buildCompileModulePair(const std::string& tag,
+    const std::string& modName, const char* moduleBody,
+    const char* mainBody, std::vector<std::string>& errorsText)
+{
+    const auto dir = nlang::test::ScratchDir("nlang_ref_tests");
+    BuildParams params;
+    params.m_SourceFiles.push_back(writeTempSource(
+        QString::fromStdString(modName + ".n"), moduleBody));
+    params.m_SourceFiles.push_back(writeTempSource(
+        QString::fromStdString(tag + ".n"), mainBody));
+    params.m_sOutputModule = tag;
+    params.m_sOutputDir = dir.string();
+    params.m_sTempDir = dir.string();
+    params.m_sStdLibDir = STDLIB_DIR;
+    MemLogger logger;
+    ModuleBuilder builder(params, logger);
+    //BuildUnitImages, not BuildArtifacts: two TUs exceed the single-file
+    //artifact path ("Single-file build produced 2 unit images"); the
+    //unit-images pipeline is test_module_import.cpp's multi-source shape
+    //and still compiles and serializes every unit.
+    bool built = false;
+    //Exception boundary (same contract as ncc main): codegen internal
+    //errors throw; without the catch the abort would kill the test run.
+    try
+    {
+        ModuleBuilder::UnitImages images = builder.BuildUnitImages();
+        built = !images.units.empty();
+    }
+    catch (const std::exception&) { }
+    errorsText = logger.errorsText();
+    return built && errorsText.empty();
 }
 
 //Compiles one source and hands the tree root to the visitor (kind
@@ -489,6 +544,259 @@ private slots:
             "}\n",
             errors);
         QVERIFY2(paramOk, "parameter & return must compile clean");
+    }
+
+    //v0.13.13a D-2(a): a bare constructor call binds pending function
+    //references and lambdas against the selected ctor's func-typed
+    //formal; a mismatched reference names the argument, the formal and
+    //the ctor, and a mismatched lambda reuses the lambda typing wording
+    //it reports at every other position (the e2e ctor_arg_* rows pin
+    //both).
+    void ctorArgFuncRefBinding()
+    {
+        const char* appDecl =
+            "class Ctx { public int n; }\n"
+            "void bump(Ctx c) { c.n = c.n + 1; }\n"
+            "void two(Ctx a, Ctx b) { }\n"
+            "class Log {\n"
+            "    public int hits;\n"
+            "    public void note(Ctx c) { this.hits = this.hits + 1; }\n"
+            "}\n"
+            "class App {\n"
+            "    public func<void, Ctx> m_cb;\n"
+            "    public App(func<void, Ctx> cb) { m_cb = cb; }\n"
+            "    public int go(Ctx ctx) { m_cb(ctx); return ctx.n; }\n"
+            "}\n";
+        //Mismatch wording: the reference form gets the ctor-anchored
+        //text; the lambda form keeps the TypeLambda texts it already
+        //reports at the assignment and default positions.
+        const char* arityNeedle =
+            "the lambda takes 2 parameters; the expected type "
+            "\"class func<Void, Ctx>\" expects 1.";
+        const char* retNeedle =
+            "the expected type \"class func<Void, Ctx>\" returns void; "
+            "the lambda's expression body yields a value.";
+        std::vector<std::string> errors;
+        const bool fnRefOk = buildCompile("ctor_arg_fnref_bare",
+            (std::string(appDecl) +
+            "int main() { App a = App(bump); return a.go(Ctx()); }\n").c_str(),
+            errors);
+        QVERIFY2(fnRefOk && errors.empty(),
+            "a named function reference must bind to the ctor formal");
+        const bool memberOk = buildCompile("ctor_arg_member_fnref",
+            (std::string(appDecl) +
+            "int main() {\n"
+            "    Log lg = Log();\n"
+            "    App a = App(lg.note);\n"
+            "    return a.go(Ctx());\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(memberOk && errors.empty(),
+            "a member function reference must bind to the ctor formal");
+        const bool lambdaOk = buildCompile("ctor_arg_lambda_bare",
+            (std::string(appDecl) +
+            "int main() {\n"
+            "    App a = App((c) -> { c.n = c.n + 1; });\n"
+            "    return a.go(Ctx());\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(lambdaOk && errors.empty(),
+            "a lambda argument must bind to the ctor formal");
+        const bool arityNamed = buildCompile("ctor_arg_fnref_arity",
+            (std::string(appDecl) +
+            "int main() { App a = App(two); return a.go(Ctx()); }\n").c_str(),
+            errors);
+        QVERIFY2(!arityNamed && anyErrorMentions(errors,
+            "function \"two\" does not match parameter \"cb\" of "
+            "constructor \"App\""),
+            "an arity-mismatched reference must name its target");
+        const bool arityLambda = buildCompile("ctor_arg_lambda_arity",
+            (std::string(appDecl) +
+            "int main() {\n"
+            "    App a = App((c, c) -> { });\n"
+            "    return a.go(Ctx());\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(!arityLambda && anyErrorMentions(errors, arityNeedle),
+            "an arity-mismatched lambda must name its target");
+        const bool retLambda = buildCompile("ctor_arg_lambda_ret",
+            (std::string(appDecl) +
+            "int main() {\n"
+            "    App a = App((c) -> 1);\n"
+            "    return a.go(Ctx());\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(!retLambda && anyErrorMentions(errors, retNeedle),
+            "a return-type-mismatched lambda must name its target");
+        //v0.13.13a Task 4: an int-returning reference at a bare ctor
+        //site — the pre-stamp fixup pass must tolerate its leaked return
+        //type (the void-returning references above can never reach that
+        //shape, so the bare arm had never exercised one; the generic and
+        //qualified arms' int-returning legs pin the same skip arm from
+        //their sides).
+        const char* boxDecl =
+            "class Box {\n"
+            "    public func<int, int> m_f;\n"
+            "    public Box(func<int, int> init) { m_f = init; }\n"
+            "}\n"
+            "int one(int n) { return n; }\n";
+        const bool intRetOk = buildCompile("ctor_arg_fnref_int_ret_bare",
+            (std::string(boxDecl) +
+            "int main() {\n"
+            "    Box b = Box(one);\n"
+            "    return b.m_f(1);\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(intRetOk && errors.empty(),
+            ("an int-returning reference must bind at a bare ctor site: "
+                + joinErrors(errors)).c_str());
+        //Review fix (Task 4, Minor 1): a reference BindArgFuncRefs
+        //rejects fails after the ctor is already selected — the sweep
+        //contract (ExprResolver.h) says the deferred arguments still get
+        //their own missing-target notes on this exit, so the sibling
+        //lambda answers beside the reference's default-parameter error
+        //instead of staying silent.
+        const char* pairDecl =
+            "class Pair {\n"
+            "    public func<int, int> f;\n"
+            "    public func<int, int> g;\n"
+            "    public Pair(func<int, int> a, func<int, int> b) {\n"
+            "        f = a; g = b;\n"
+            "    }\n"
+            "}\n"
+            "int dflt2(int a = 0) { return a; }\n";
+        const bool dfltSweep = buildCompile("ctor_arg_fnref_dflt_sweep",
+            (std::string(pairDecl) +
+            "int main() {\n"
+            "    Pair p = Pair(dflt2, (x) -> x);\n"
+            "    return 0;\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(!dfltSweep
+            && anyErrorMentions(errors,
+                "functions with default parameters cannot be referenced: "
+                "\"dflt2\".")
+            && anyErrorMentions(errors,
+                "a lambda expression requires an expected function type."),
+            "a reference rejected after selection must not silence its "
+            "sibling lambda's sweep diagnostic");
+    }
+
+    //v0.13.13a D-2(b): the generic instantiation ctor arm `T<A>(args)`
+    //binds pending function references and lambdas against the selected
+    //stamped ctor (func-typed actuals are admitted as user-template type
+    //arguments — the multi-slot guard's single-slot rationale no longer
+    //holds for substituted fields), the module-qualified tail `m.T(args)`
+    //binds through the same channel, and mismatches keep the anchored /
+    //lambda-typing wordings the bare arm established in D-2(a).
+    void ctorArgFuncRefBindingGenericQualified()
+    {
+        const char* holdDecl =
+            "class Hold<T> {\n"
+            "    public T v;\n"
+            "    public Hold(T init) { v = init; }\n"
+            "}\n"
+            "int adder(int n) { return n + 1; }\n"
+            "int two(int a, int b) { return a; }\n";
+        std::vector<std::string> errors;
+        const bool lambdaOk = buildCompile("gen_ctor_lambda",
+            (std::string(holdDecl) +
+            "int main() {\n"
+            "    Hold<func<int, int>> h = Hold<func<int, int>>((x) -> x);\n"
+            "    return 0;\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(lambdaOk && errors.empty(),
+            "a lambda must bind to the generic ctor's func-typed formal");
+        const bool fnRefOk = buildCompile("gen_ctor_fnref",
+            (std::string(holdDecl) +
+            "int main() {\n"
+            "    Hold<func<int, int>> h = Hold<func<int, int>>(adder);\n"
+            "    return 0;\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(fnRefOk && errors.empty(),
+            "a named function reference must bind through the generic ctor");
+        const bool slotOk = buildCompile("gen_ctor_slot_read",
+            (std::string(holdDecl) +
+            "int main() {\n"
+            "    Hold<func<int, int>> h = Hold<func<int, int>>(adder);\n"
+            "    return h.v(2);\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(slotOk && errors.empty(),
+            "the func-typed generic field must stay callable through the slot");
+        const bool namedMismatch = buildCompile("gen_ctor_fnref_mismatch",
+            (std::string(holdDecl) +
+            "int main() {\n"
+            "    Hold<int> h = Hold<int>(two);\n"
+            "    return 0;\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(!namedMismatch && anyErrorMentions(errors,
+            "function \"two\" does not match parameter \"init\" of "
+            "constructor \"Hold\""),
+            "a mismatched reference on the generic arm must name its target");
+        const bool lambdaMismatch = buildCompile("gen_ctor_lambda_arity",
+            (std::string(holdDecl) +
+            "int main() {\n"
+            "    Hold<func<int, int>> h = Hold<func<int, int>>((a, b) -> a);\n"
+            "    return 0;\n"
+            "}\n").c_str(),
+            errors);
+        QVERIFY2(!lambdaMismatch && anyErrorMentions(errors,
+            "the lambda takes 2 parameters; the expected type"),
+            "a mismatched lambda on the generic arm keeps lambda wording");
+        const char* boxMod =
+            "public class Box {\n"
+            "    public func<int, int> f;\n"
+            "    public Box(func<int, int> init) { f = init; }\n"
+            "}\n";
+        const bool qualLambda = buildCompileModulePair("qual_ctor_lambda",
+            "shapes", boxMod,
+            "import shapes;\n"
+            "int main() {\n"
+            "    shapes.Box b = shapes.Box((x) -> x);\n"
+            "    return 0;\n"
+            "}\n",
+            errors);
+        QVERIFY2(qualLambda && errors.empty(),
+            ("a lambda must bind through the module-qualified ctor "
+                "tail: " + joinErrors(errors)).c_str());
+        const bool qualFnRef = buildCompileModulePair("qual_ctor_fnref",
+            "shapes", boxMod,
+            "import shapes;\n"
+            "int adder(int n) { return n + 1; }\n"
+            "int main() {\n"
+            "    shapes.Box b = shapes.Box(adder);\n"
+            "    return 0;\n"
+            "}\n",
+            errors);
+        QVERIFY2(qualFnRef && errors.empty(),
+            ("a reference must bind through the module-qualified ctor "
+                "tail: " + joinErrors(errors)).c_str());
+        const bool plainLambda = buildCompile("plain_ctor_lambda",
+            "class Plain { public int n; }\n"
+            "int main() {\n"
+            "    Plain p = Plain((c) -> { });\n"
+            "    return 0;\n"
+            "}\n",
+            errors);
+        //Review fix (Task 4, Minor 2): pin the diagnostic pair — the
+        //selection failure names the missing constructor (the legacy
+        //arity text for the no-candidate shape), and the swept lambda
+        //answers with its own missing-target wording. The probe-pinned
+        //pair: `class "Plain" has no constructor; Plain() cannot take
+        //arguments` + `a lambda expression requires an expected
+        //function type.`
+        QVERIFY2(!plainLambda
+            && anyErrorMentions(errors,
+                "class \"Plain\" has no constructor; Plain() cannot take "
+                "arguments")
+            && anyErrorMentions(errors,
+                "a lambda expression requires an expected function type."),
+            "a lambda against an unmatched ctor set fails with a real "
+            "diagnostic, not a silent pass or a missing-target sweep");
     }
 
     //The no-op hook (Task 9 consumes it at instantiation points):

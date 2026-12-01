@@ -1,0 +1,22 @@
+import lib;
+
+//v0.13.14 (T3 S4): the consumer's own same-named template — the bare
+//spelling must bind HERE (fetch exists only on the local shape), and
+//the imported shell must stay separate (get exists only on the lib
+//shape). Mis-binding in either direction breaks a member lookup and
+//this corpus dies at compilation instead of reaching 73.
+class Box<T>
+{
+    public T other;
+    public void fill(T v) { other = v; }
+    public T fetch() { return other; }
+}
+
+int main()
+{
+    Box<int> mine = Box<int>();
+    mine.fill(7);
+    int local = mine.fetch();
+    int foreign = lib.makeBox(3).get();
+    return local * 10 + foreign;
+}

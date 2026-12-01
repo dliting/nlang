@@ -1,0 +1,18 @@
+//v0.13.13b D-3: the fold admits a single bare reference only — a member
+//ref combined with an operator stays outside the surface, exactly like a
+//bare literal arithmetic today, and keeps the constant-expression
+//diagnostic.
+class Knob {
+    public static const int BASE = 8;
+}
+
+class W {
+    public int x = Knob.BASE + 1;
+
+    public W() {
+    }
+}
+
+int main() {
+    return 0;
+}

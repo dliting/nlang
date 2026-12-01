@@ -1,0 +1,17 @@
+//v0.13.13b D-3: a static non-const field is runtime storage, not a
+//compile-time constant, so the reference is outside the fold surface and
+//keeps the constant-expression diagnostic.
+class K {
+    public static int shared = 5;
+}
+
+class W {
+    public int x = K.shared;
+
+    public W() {
+    }
+}
+
+int main() {
+    return 0;
+}

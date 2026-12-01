@@ -1,0 +1,13 @@
+// generic_ctor_stmt_discard.n — 0.13.14 (T6): the construction shape at
+// STATEMENT position — `Box<int>(5);`. The grammar arm cannot tell the
+// call shape from the construction shape (that split is the resolver's,
+// the S2b discipline), so a declined rewrite resolves as a discarded
+// construction: the constructor runs, the result is dropped. Exit 0.
+class Box<T> {
+    public T v;
+    public Box(T x) { v = x; }
+}
+int main() {
+    Box<int>(5);
+    return 0;
+}

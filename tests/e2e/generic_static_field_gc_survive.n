@@ -1,0 +1,52 @@
+//v0.13.14 (T2): a static slot typed by a generic instantiation holds a
+//class-instance handle exactly like RTK_Class — the GC root scan's
+//whitelist must route the instantiation kinds to the plain heap arm
+//or the sweep frees the stored instance mid-churn. Mirrors the
+//static_slot_gc_survive.n family shape: the setter's and churner's
+//frames die at their returns, so the slot cell is the ONLY anchor of
+//the stored instance, and the churn's scalar call keeps a competing
+//value in the context accumulator so a stale copy cannot mask a
+//missing root. A slot left out of the root scan reads back null
+//(exit 1) or a reused record (exit 2) instead of the stored value.
+class Box<T>
+{
+    public T item;
+    public Box() { }
+}
+
+class Holder
+{
+    public static Box<int> kept;
+}
+
+void setKept()
+{
+    Holder.kept = Box();
+    Holder.kept.item = 42;
+}
+
+int bump(int x)
+{
+    return x + 1;
+}
+
+void churn()
+{
+    int acc = 0;
+    for (int round = 0; round < 2000; round = round + 1)
+    {
+        Box<int> scratch = Box();
+        scratch.item = round;
+        acc = bump(acc);
+    }
+    if (acc < 0) { Holder.kept = Box(); }
+}
+
+int main()
+{
+    setKept();
+    churn();
+    if (Holder.kept == null) { return 1; }
+    if (Holder.kept.item != 42) { return 2; }
+    return 0;
+}

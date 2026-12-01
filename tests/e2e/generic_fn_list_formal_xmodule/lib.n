@@ -1,0 +1,9 @@
+//v0.13.14 (T6 review F1, detached-stub family): the mixed overload set
+//whose generic row carries a NESTED INSTANTIATION formal — resolving
+//List<T> through the detached stub needs the generic-template lookup
+//to reach the bare pool from the stub's signature context (the
+//detached parent chain ends at the stub), and the type-parameter leaf
+//binds through its own ancestry. The plain row declared first makes
+//the generic row the detached one.
+public int wide(int v) { return v * 100; }
+public T wide<T>(List<T> v) { return v.get(0); }

@@ -1,0 +1,22 @@
+//v0.13.13b D-3: a class-typed static const is a runtime constant (slot-
+//backed, lazily initialized), so a field initializer referencing it stays
+//outside the fold surface and keeps the constant-expression diagnostic.
+class Node {
+    public int v;
+
+    public Node() {
+        this.v = 1;
+    }
+}
+
+class Holder {
+    public static const Node anchor = Node();
+    public int x = Holder.anchor;
+
+    public Holder() {
+    }
+}
+
+int main() {
+    return 0;
+}

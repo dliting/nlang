@@ -1,0 +1,14 @@
+import lib;
+
+//v0.13.14 (T5 negative pin 3 of 3): the implements position with a
+//bare imported interface TEMPLATE name — grammar-channel pin: the bare
+//arm must keep parsing after the qualified arms land, and the name
+//must keep reaching the bare-use guard whose diagnostic names the
+//interface family (T3's guard, defect 7b).
+class Impl implements Wrapper {
+    public int get() { return 5; }
+}
+int main() {
+    Impl i = Impl();
+    return i.get();
+}

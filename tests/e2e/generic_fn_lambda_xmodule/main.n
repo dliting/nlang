@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.14 (T6, L2b promotion from temp/g13m_probe/l2b): a local lambda
+//flows into the imported generic function's func<T,T> parameter —
+//call-site inference binds T from the plain actual (the same two-stage
+//pipeline as the single-module twin generic_free_fn_lambda; the cross-
+//module stub adds the imported-template lookup to stage 1). Exit 22
+//(g(g(20)) = 21 + 1).
+int main() {
+    return lib.runTwice((x) -> x + 1, 20);
+}

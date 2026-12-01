@@ -11,6 +11,10 @@
 #include "VmBackend.h"
 #include "builder/BuiltinNames.h"
 #include "builder/FieldInitializerChecks.hpp"
+//v0.13.14 (D1): ModuleRegistry full type for InterfaceSlotFor's
+//template-row ride (DeclaredGenerics), the same include Slots.cpp
+//carries for ClassSlotFor's identical pattern.
+#include "builder/ModuleRegistry.h"
 #include <nlang/compiler/SyntaxTree.h>
 #include <nlang/compiler/SnMisc.h>
 
@@ -219,6 +223,17 @@ void VmBackend::RegisterForeignInterfacePlaceholders(SnNamespace& root) {
 //index; unregistered means a synthesis/registration order bug, not a
 //tolerated miss (the class-side ClassSlotFor doctrine).
 uint16_t VmBackend::InterfaceSlotFor(SnInterfaceDecl& decl) {
+    //v0.13.14 (D1): an instantiation shell rides the template's
+    //interface row — the class-side ClassSlotFor discipline (the shell
+    //shares the template's unqualified name, the erasure identity), so
+    //an instantiation-typed descriptor names the row its consumer
+    //rebuilds the instantiation from. The recursion bottoms out on the
+    //template declaration, which is never an instantiation itself.
+    if (decl.IsGenericInstantiation()) {
+        if (auto* pTemplate = m_pRegistry->DeclaredGenerics()
+                .InstanceOfInterface(&decl))
+            return InterfaceSlotFor(*pTemplate);
+    }
     auto it = m_ifaceIndexByDecl.find(&decl);
     if (it == m_ifaceIndexByDecl.end())
         throw std::runtime_error(

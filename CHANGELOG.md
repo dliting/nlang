@@ -744,6 +744,218 @@ deployment detail, not a program detail.
 - The CUDA plugin needs the CUDA 12.6 toolchain at build time and a
   compatible driver at run time; the host runtime itself has no GPU
   dependency.
+## [0.13.14] - 2026-11-30
+
+Generics completion, part one: cross-module type signatures and
+qualified generic spellings. A generic declared in one module is now
+fully usable from another — construction, member calls, type checks,
+interface casts — and the spellings that name an imported template
+(`lib.Box<int>`) work in every position a local one does. Call sites
+can spell a generic function's type arguments (`pick<int>(3, 7)`),
+and a lambda argument to a `func<T, ...>` formal receives its
+expected type through inference.
+
+### Added
+
+- **Language: qualified generic spellings.** A qualified name can
+  carry type arguments in every type position — declarations, `as`
+  casts, `implements` clauses — and in the expression positions that
+  name a type: construction (`lib.Box<int>(5)`), static access on an
+  instantiation (`lib.Box<int>.tag()`), and generic calls with
+  spelled type arguments (`lib.identity<int>(7)`). Naming a module
+  this file does not import reports the import remedy instead of a
+  resolution failure. A consumer may declare its own same-name
+  template: the bare spelling binds its own, the qualified spelling
+  names the imported one, and the two never convert (nominal
+  identity).
+- **Language: explicit type arguments on generic calls.**
+  `pick<int>(3, 7)` binds `T` from the spelling; spelled arguments
+  and inference coexist on one call (spelled first, the rest from
+  the actuals). Wrong arity reports how many the function expects;
+  the same shape on a non-generic function says so, and on a `func`
+  value says the handle takes no type arguments at all.
+- **Language: lambda arguments infer through generic formals.** A
+  lambda passed to a `func<T, ...>` formal receives its expected
+  type after the call binds the type arguments from its non-lambda
+  actuals: `runTwice((x) -> x + 1, 20)` types the lambda against
+  `func<int, int>`. A call whose every argument is a lambda (with no
+  spelling) reports the named remedy instead of cascading lambda
+  errors.
+- **Language: a generic interface instantiation is a type.**
+  `Pair<int, string>` works in every type position — fields,
+  formals, returns, locals — and a class can implement a qualified
+  instantiation (`class Impl implements lib.Pair<int, string>`).
+  The bare template name is not a type: the diagnostic names the
+  interface family and the fix.
+- **Wire: implements edges cross the module boundary.** A class
+  record serializes its `implements` clause — bare or instantiated —
+  so an imported class's instances cast with `as` to the imported
+  interface and dispatch through it, exactly as in the declaring
+  unit.
+
+### Changed
+
+- **Wire: NCU format version 2.26.** Three in-version bumps:
+  v2.24 adds the generic-instantiation descriptor leaves (class and
+  interface families), v2.25 the class record's implements-edge
+  tail, v2.26 the prelude-mirror marker on prelude-declared rows.
+  Older images are refused with the recompile diagnosis; there is
+  no migration.
+- **Manual: generics and function-value chapters synced.** The
+  generics chapter (§4.12), packages (§3.9), function values
+  (§7.4), the known-limitations page and the `.ncu` format chapter
+  (§28) describe the new spellings, the inference chain, the wire
+  version and the one deferred shape — a typed lambda parameter
+  still cannot spell a user generic instantiation (`(Box<int> b)`;
+  the bare entry `(b) -> b.get()` covers it). Both language trees
+  stay in sync.
+
+### Fixed
+
+- **Wire: a public generic class no longer poisons the import.**
+  Importing a module that declared a public generic class corrupted
+  the whole image read: the descriptor channel had no encoding for
+  a user generic instantiation, so the consumer's stub synthesized
+  a bare class name that tripped the bare-use guard. Instantiations
+  now ride their own descriptor leaves, and signatures naming them
+  (`Box<int>` parameters, returns, fields) carry across the
+  boundary with the declaring unit's exact types.
+- **Compiler: a struct's `func` field call is a delegate invoke.**
+  Calling a function-typed field on a struct value silently dropped
+  the invoke; the call now goes through the field's handle.
+- **Compiler: a bare generic interface name is diagnosed.** The
+  bare spelling used to slip through where a type was expected; it
+  now reports that the interface is a generic declaration.
+- **Compiler: the type-parameter cap covers interface declarations
+  too.** `interface I<T1, ..., T256>` used to slip past the
+  declaration-side cap that classes and generic free functions
+  enforce; it now reports the same diagnostic (`The declaration "I"
+  declares 256 type parameters; at most 255 are supported (the
+  runtime reserves the top ordinal as a marker).`).
+- **Compiler: same-pool module variable redefinition is reported.**
+  Each unit of one build carries its own `$mod_` holder class, so
+  the per-holder duplicate check never saw two same-named module
+  variables whose units share an unqualified-name pool: the pair
+  merged silently and a bare read bound whichever holder registered
+  first. The build now reports the standard conflict wording
+  (`"x" conflicts with an existing definition of the same name.`)
+  for such variable pairs, alongside the existing
+  module-variable-versus-function arm.
+
+## [0.13.13b] - 2026-11-30
+
+The language-gaps batch for the web framework line: a variable
+written at file scope lives beside an explicit `main()` as a module
+variable with exactly the visibility the unit's top-level functions
+already follow; a call writes `f(null)` directly for a reference-
+typed parameter; and a field initializer may use a `static const`
+or an enum member of its own class. The module format and the exit
+codes are unchanged.
+
+### Added
+
+- **Module variables.** A variable declared at file scope is a
+  *module variable*: one storage owned by its compilation unit,
+  read and written by bare name inside that unit (§3.1, §3.6). The
+  `static` modifier is accepted and redundant on it; `const` gives
+  the same constant constraint as a local `const` (§6.1). The
+  unit's module variables initialize lazily once, in declaration
+  order, on the unit's first touch — the static-field protocol
+  (§4.8.8) — and a throwing initializer behaves as §8.3 says. An
+  initializer may not directly read a module variable declared
+  later in the same unit. Outside the unit the bare name follows
+  the same import rules as the unit's top-level functions, and a
+  qualified `p.x` names it like any other package member (§3.6).
+- **`null` written at an argument position.** `f(null)` binds
+  directly for a class-, interface-, `Object`-, function- or
+  array-typed parameter — no intermediate null-valued local is
+  required (§4.4).
+  A `string` parameter still rejects it: null is not a string
+  value (§4.3). Two equally specific reference overloads both
+  claiming a `null` actual report the usual ambiguity.
+
+### Changed
+
+- **Foldable members in field initializers.** A field initializer
+  may name a `static const` or an enum member of the same class —
+  bare or qualified — where it formerly demanded a literal; the
+  value folds at compile time, and only genuinely instance-
+  dependent expressions stay rejected (§4.8.3).
+
+## [0.13.13a] - 2026-11-28
+
+A function-value batch: a function reference or a lambda written
+where a `func` type is expected — a parameter default or a
+constructor argument — now binds against the type the declaration
+gives it instead of being rejected; any expression that yields a
+function value can be called directly; and a constructor parameter
+default can name static members. Exported function-typed defaults
+ride the `.ncu` across module boundaries. The standard library
+gained the base container `Set<T>` and `Dict.getOrDefault`.
+
+### Added
+
+- **The `Set<T>` base container.** The `containers` prelude gained a
+  third base container beside `List` and `Dict`: each element stored
+  once, in insertion order, compared by the same kind-aware equality
+  that decides `Dict` keys (§12.2). The method surface is `add`,
+  `contains`, `remove`, `count`, `clear`, `copy`, `values()` and
+  `toString()` (§12.3). Like its siblings it needs no import, and it
+  lives as source in the prelude rather than in the VM.
+- **`Dict.getOrDefault(key, defaultValue)`.** The value stored under
+  `key`, or `defaultValue` on a miss — no entry is created and
+  nothing is raised, where `get` raises (§12.2).
+
+### Changed
+
+- **Function references and lambdas as `func` parameter defaults.**
+  A free function, a static method or a lambda can be written as a
+  parameter default — `int apply(func<int, int> g = (x) -> x + 1)` —
+  and a call that omits the argument takes it; the same spelling
+  previously failed with the `requires an expected function type`
+  error (§7.2, §7.4).
+- **Function references and lambdas as constructor arguments.**
+  `App(noop)`, `App((c) -> {})` and `Hold<func<int, int>>((x) -> x)`
+  bind against the selected constructor's parameter type — bare,
+  qualified and generic-instantiation spellings alike — where the
+  same argument previously had to pass through a typed local first
+  (§4.8.6).
+- **Calls are a postfix operation on any function-typed value.**
+  `mws[0](ctx)`, `funcs["one"](7)`, `obj.cb(2)` and `makeAdder(3)(4)`
+  compile; the call suffix chains onto any callable expression, and
+  a non-function receiver is a resolved expression reported as not
+  callable instead of a syntax error (§5.6).
+- **Static members in constructor parameter defaults.** A
+  constructor default may name any static member resolvable from its
+  declaration — `Store(int ttlMs = Config.DEFAULT_TTL_MS)` in bare,
+  own-qualified or other-class spelling — because a constructor
+  default never needs the instance under construction; explicit
+  `this` and instance-member access stay rejected, and the
+  diagnostic names the actual spelling instead of blaming `this` for
+  a qualified constant (§4.8.6).
+- **Function-typed defaults cross module boundaries.** An exported
+  parameter default written as a function reference, a qualified
+  static field read or a lambda is encoded in the `.ncu` and
+  rebuilt at the consumer; a lambda default whose captures the
+  consumer cannot see is rejected at its declaration (§28.6). The
+  NCU format version stays 2.23 — the new default-value encodings
+  ride the existing record — and the thirteen shipped `.npkg`
+  packages are byte-unchanged.
+
+### Fixed
+
+- **Generic type parameters no longer lose their bare name to a
+  global class.** Declaring a class with the same name as a type
+  parameter (`class V` beside a generic that uses `V`) resolved the
+  bare name to the global class inside the declaration, and a user
+  `K` or `V` could break the prelude containers' own method bodies;
+  a bare name in scope of a type parameter now resolves to the
+  parameter (§4.12.2).
+- **Private members of a generic class resolve across
+  instantiations.** A private field or method of a generic class,
+  accessed from another instantiation of the same class, failed with
+  `Cannot resolve the field` while the same access on non-private
+  members succeeded (§4.12.2).
 
 ## [0.13.13] - 2026-11-26
 

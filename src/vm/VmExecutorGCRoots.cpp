@@ -147,7 +147,14 @@ void VmExecutor::MarkStaticSlotRoots(std::vector<int32_t>& worklist) {
             //v0.13.9 Task 12 (D14): a runtime interface constant's
             //slot names the interface (identity tier) while holding a
             //class-instance handle — the plain heap arm below.
-            && kind != RTK_Interface)
+            && kind != RTK_Interface
+            //v0.13.14 (D1): a static slot typed by a generic
+            //instantiation holds a class-instance handle exactly like
+            //RTK_Class — the plain heap arm. Identity tier only (the
+            //wire kinds live in the slot's TypeDesc), so these leaves
+            //reach here from signatures and static-field descriptors.
+            && kind != RTK_GenericClassInst
+            && kind != RTK_GenericInterfaceInst)
             continue;
         int32_t val;
         std::memcpy(&val, m_staticSlots.Cell(i), sizeof(val));

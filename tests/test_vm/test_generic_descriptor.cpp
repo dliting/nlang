@@ -8,6 +8,7 @@ included), structure passthrough, and array-argument rank marks.
 #include <QtTest/QtTest>
 #include <nlang/core/GenericInstDescriptor.h>
 #include <nlang/core/TypeArgSpelling.h>
+#include <nlang/core/TypeDesc.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/Runtime.h>
 #include <nlang/compiler/SnTypes.h>
@@ -421,6 +422,94 @@ private slots:
 		auto* pDesc = InternDescriptor("Grid", {rank2});
 		QCOMPARE(pDesc->Spelling(), std::string("Grid<int[,]>"));
 		QCOMPARE(pDesc->TypeArgs().at(0).rank, uint8_t(2));
+	}
+
+//v0.13.14 T1 (plan S1): the v2.24 instantiation leaves round-trip through
+//the wire grammar — class family (template row of the classes table) and
+//interface family (interfaces table), each carrying u8 argument count +
+//nested argument descriptors (scalar, TypeParam, nested instantiation),
+//plus the NonSerialized degraded leaf the depth cap produces (only its
+//encoding is in scope here; the cap behavior itself is a compiled-corpus
+//test in T2).
+	bool SameDesc(const TypeDesc& a, const TypeDesc& b)
+	{
+		if (a.kind != b.kind || a.typeIdx != b.typeIdx
+			|| a.rank != b.rank
+			|| a.typeParamOrdinal != b.typeParamOrdinal
+			|| a.elemFlags != b.elemFlags
+			|| a.elems.size() != b.elems.size())
+			return false;
+		for (size_t i = 0; i < a.elems.size(); ++i)
+			if (!SameDesc(a.elems[i], b.elems[i]))
+				return false;
+		return true;
+	}
+
+	void wireInstantiationLeavesRoundTrip()
+	{
+		struct Shape { TypeDesc td; const char* what; };
+		std::vector<Shape> shapes;
+
+		TypeDesc boxInt;
+		boxInt.kind = RTK_GenericClassInst;
+		boxInt.typeIdx = 3;
+		boxInt.elems.push_back(TypeDesc{RTK_Int32});
+		shapes.push_back({boxInt, "class-family Box<int>"});
+
+		TypeDesc wrapIface;
+		wrapIface.kind = RTK_GenericInterfaceInst;
+		wrapIface.typeIdx = 1;
+		wrapIface.elems.push_back(TypeDesc{RTK_String});
+		shapes.push_back({wrapIface, "interface-family Wrapper<string>"});
+
+		TypeDesc openT;
+		openT.kind = RTK_GenericClassInst;
+		openT.typeIdx = 0;
+		TypeDesc tArg;
+		tArg.kind = RTK_TypeParam;
+		tArg.typeParamOrdinal = 0;
+		openT.elems.push_back(tArg);
+		shapes.push_back({openT, "open-T argument leaf"});
+
+		TypeDesc nested;
+		nested.kind = RTK_GenericClassInst;
+		nested.typeIdx = 5;
+		nested.elems.push_back(boxInt);
+		shapes.push_back({nested, "nested two-level instantiation"});
+
+		TypeDesc multi;
+		multi.kind = RTK_GenericInterfaceInst;
+		multi.typeIdx = 2;
+		multi.elems.push_back(TypeDesc{RTK_Float});
+		multi.elems.push_back(TypeDesc{RTK_NonSerialized});
+		shapes.push_back(
+			{multi, "interface-family multi-arg with degraded leaf"});
+
+		shapes.push_back({TypeDesc{RTK_NonSerialized}, "bare NonSerialized leaf"});
+
+		QStringList problems;
+		for (const Shape& s : shapes)
+		{
+			std::vector<uint8_t> bytes;
+			try {
+				AppendTypeDescBytes(bytes, s.td);
+			} catch (const std::exception& e) {
+				problems << QString(s.what) + ": append threw \""
+					+ QString::fromLatin1(e.what()) + "\"";
+				continue;
+			}
+			try {
+				const TypeDesc back =
+					ParseTypeDescBytes(bytes.data(), bytes.size());
+				if (!SameDesc(s.td, back))
+					problems << QString(s.what)
+						+ ": round-trip changed the structure";
+			} catch (const std::exception& e) {
+				problems << QString(s.what) + ": parse threw \""
+					+ QString::fromLatin1(e.what()) + "\"";
+			}
+		}
+		QVERIFY2(problems.isEmpty(), qPrintable(problems.join(" | ")));
 	}
 
 private:
