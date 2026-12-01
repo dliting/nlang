@@ -161,9 +161,7 @@ def apply_record(table_path, config, measurements):
                                  str(DEFAULT_WORK_FACTOR),
                                  form or "unknown", "", ""))
             added.append(name)
-    # Explicit newline="\n": the table stays LF on every platform (the
-    # write_text(newline=) form needs Python 3.10, the trees' cached
-    # Python3 is older).
+    # Explicit newline="\n": the table stays LF on every platform.
     with path.open("w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(out) + "\n")
     return updated, added

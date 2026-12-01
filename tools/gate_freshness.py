@@ -58,15 +58,24 @@ be stale); a file vanishing mid-check is a clean usage error, not a
 traceback. The required-tool trio (ncc/nvm/ndb) is judged as a class
 per tree config: the docs legs consume only ncc/nvm, but a config
 missing ndb is an incomplete build of the toolchain, not a consumable
-one.
+one. The cached ctest interpreter is judged too: the python-driven
+entries run under the interpreter the configure cached, and one below
+the floor the toolchain documents reddens those entries mid-batch with
+errors no mtime sweep can see (2026-12-01: the gate trees cached base
+3.9.18 while the IDE tree and the gate scripts ran py313, and two
+3.10+ call sites died in every Debug batch; the rule and its floor
+live in gate_freshness_interpreter.py).
 """
 import argparse
 import glob
 import os
 import re
 import sys
-import xml.etree.ElementTree as ET
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gate_freshness_interpreter  # noqa: E402
+import gate_freshness_project  # noqa: E402
 
 
 class UsageError(Exception):
@@ -139,10 +148,11 @@ def repo_inputs(repo):
 #The glob form of the native units: it backs the conservative class
 #bound (DLLs no module owns, sources directly under src/native) and
 #the usage-error check for a repo without native units. Where a
-#module's generated project is readable, project_compiled_sources
-#judges that DLL instead -- the project also names the inputs outside
-#src/native (StackDump.cpp in nlang_net's sources, the vendored zlib
-#in nlang_gzip's) that this glob misses.
+#module's generated project is readable, that module's
+#project_compiled_sources in gate_freshness_project judges the DLL
+#instead -- the project also names the inputs outside src/native
+#(StackDump.cpp in nlang_net's sources, the vendored zlib in
+#nlang_gzip's) that this glob misses.
 NATIVE_SOURCE_PATTERNS = ("src/native/**/*.cpp", "src/native/**/*.h",
                           "src/native/**/*.hpp")
 INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
@@ -221,62 +231,6 @@ def native_shared_inputs(repo):
     return [path
             for pattern in ("*.cpp", "*.h", "*.hpp")
             for path in glob.glob(str(native_dir / pattern))]
-
-
-#The source extensions generated MSBuild projects compile into a target
-#(.def files ride ClCompile too but are not compiled -- filtered by name).
-MSBUILD_COMPILED_SUFFIXES = (".cpp", ".cc", ".c")
-
-
-def _msbuild_items(project, tag):
-    """Include attributes of the <tag> items in a generated project,
-    namespace-blind; None when the project cannot be read at all."""
-    try:
-        root = ET.parse(str(project)).getroot()
-    except (OSError, ValueError, ET.ParseError):
-        return None
-    return [element.get("Include") for element in root.iter()
-            if element.tag.rpartition("}")[2] == tag
-            and element.get("Include")]
-
-
-def project_compiled_sources(tree, module):
-    """The sources the generated project of nlang_<module> compiles into
-    the DLL: the target's own ClCompile items, walked across its
-    ProjectReference closure (object libraries such as
-    nlang_tensor_kernels ride into the link). The project is the build
-    system's own statement of what this configuration compiles, so the
-    sibling platform's units -- net's *_posix.cpp, restamped by a merge
-    checkout but never compiled by a Windows build -- stay out of the
-    bound. Returns [] when the tree carries no readable project for the
-    module (a stub test, a foreign generator, a module this configuration
-    does not build, or a transitively referenced project that cannot
-    be read); the caller then falls back to the module glob."""
-    project = Path(tree) / "src" / "native" / ("nlang_%s.vcxproj" % module)
-    if not project.is_file():
-        return []
-    pending, seen, sources = [project], set(), []
-    while pending:
-        path = pending.pop()
-        if str(path).lower() in seen:
-            continue
-        seen.add(str(path).lower())
-        compiled = _msbuild_items(path, "ClCompile")
-        if compiled is None:
-            return []
-        #Include values are resolved against the project's own
-        #directory exactly as ProjectReference paths are: CMake emits
-        #absolute values, and a relative one from any other generator
-        #still names the right file.
-        sources.extend(str(Path(path.parent, item))
-                       for item in compiled
-                       if os.path.splitext(item)[1]
-                       in MSBUILD_COMPILED_SUFFIXES)
-        for ref in _msbuild_items(path, "ProjectReference") or []:
-            target = Path(path.parent, ref.replace("\\", os.sep))
-            if target.is_file():
-                pending.append(target)
-    return [item for item in sources if os.path.isfile(item)]
 
 
 #The sources the stdlib packages compile: the packing target's own globs
@@ -376,6 +330,12 @@ def check(repo, specs):
     stdlib_newest = _newest(stdlib_modules)
     findings = []
     for spec in specs:
+        #The cached ctest interpreter: the python-driven entries the
+        #configure generated run under it, and one below the documented
+        #floor reddens those entries mid-batch (the rule and its floor
+        #live in gate_freshness_interpreter).
+        findings.extend(gate_freshness_interpreter.interpreter_findings(
+            spec.path))
         tools, dlls, tests = _spec_artifacts(spec)
         _stale(findings, tool_newest, tools)
         #The exact filename decides: a decoy beside the tool (ncc-old)
@@ -397,7 +357,8 @@ def check(repo, specs):
             if key not in module_bounds:
                 bound = native_newest
                 if module:
-                    compiled = project_compiled_sources(spec.path, module)
+                    compiled = gate_freshness_project.project_compiled_sources(
+                        spec.path, module)
                     files = (include_closure(repo, compiled)[0]
                              if compiled
                              else native_module_inputs(repo, module))

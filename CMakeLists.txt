@@ -75,7 +75,7 @@ option(NLANG_PERF_TESTS
 set(NLANG_NSIS_MAKENSIS "" CACHE FILEPATH "Path to makensis.exe for CPack NSIS")
 
 # Python3 for build scripts (optional - used for code generation/post-processing)
-# Override with -DPYTHON3_EXECUTABLE=...
+# Override with -DPython3_EXECUTABLE=<path> (the FindPython3 input spelling)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     set(PYTHON3_EXECUTABLE "${Python3_EXECUTABLE}" CACHE FILEPATH "Python3 interpreter")

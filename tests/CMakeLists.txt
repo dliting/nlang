@@ -2922,8 +2922,10 @@ if(NLANG_BUILD_IDE)
 #census shortfall on stderr and exits 90, which SKIP_RETURN_CODE turns
 #into a ctest Skip (the Windows fleet is single-device; the program
 #never trains there — the real double-run gate is tools/gate_multigpu.sh
-#on the 2×4090 box). The run keeps mnist_mlp_run's 300 s ceiling so a
-#two-device host could host a full 40-epoch training run.
+#on the 2×4090 box). Like mnist_mlp_run the watchdog cap rides the
+#reference-table derivation, not a hand-written ceiling: a literal
+#TIMEOUT here would override the cap the add_test wrapper installs and
+#break guard five (the old 300 s hand ceiling predated the table).
 add_test(NAME mnist_ddp_compile
     COMMAND ncc build -p
         ${PROJECT_SOURCE_DIR}/examples/mnist_mlp/mnist_ddp.nproj
@@ -2933,8 +2935,7 @@ add_test(NAME mnist_ddp_run
 set_tests_properties(mnist_ddp_run PROPERTIES
     DEPENDS mnist_ddp_compile
     WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/examples/mnist_mlp
-    SKIP_RETURN_CODE 90
-    TIMEOUT 300)
+    SKIP_RETURN_CODE 90)
     if(WIN32)
         add_custom_command(TARGET test_mainwindow POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different

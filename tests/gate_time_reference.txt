@@ -161,7 +161,6 @@ ctest-Debug net_scheduler_tests 0.68 1 ctest-junit-serial
 ctest-Debug net_slots_tests 0.05 1 ctest-junit-serial
 ctest-Debug nlang_c_inline 0.45 1 ctest-junit-serial
 ctest-Debug nlang_cli_rejects 0.26 1 ctest-junit-serial
-ctest-Debug nlang_docs_pytest 15.51 1 ctest-junit-serial - R-123:双线合并timing-slim改名后新注册条目,本批ctest单条目实测record(py313)
 ctest-Debug nlang_gate_selftest 64.28 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
 ctest-Debug nlang_run_script 0.92 1 ctest-junit-serial
 ctest-Debug no_builtin_stdlib 1.57 1 ctest-junit-serial
@@ -332,7 +331,6 @@ ctest-IDE net_slots_tests 0.05 1 ctest-junit-serial
 ctest-IDE nide_deploy_check 5.73 1 ctest-junit-serial
 ctest-IDE nlang_c_inline 0.46 1 ctest-junit-serial
 ctest-IDE nlang_cli_rejects 0.26 1 ctest-junit-serial
-ctest-IDE nlang_docs_pytest 16.08 1 ctest-junit-serial
 ctest-IDE nlang_gate_selftest 32.76 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
 ctest-IDE nlang_run_script 0.92 1 ctest-junit-serial
 ctest-IDE no_builtin_stdlib 1.43 1 ctest-junit-serial
@@ -608,7 +606,6 @@ ctest-ASan gate_tier_smoke 14.99 1 ctest-junit-serial
 ctest-ASan nlang_gate_time_selftest 20.58 1 ctest-junit-serial
 ctest-ASan e2e_runner_env_gate 1.76 1 ctest-junit-serial
 ctest-ASan e2e_runner_scratch_isolation 1.88 1 ctest-junit-serial
-ctest-ASan nlang_docs_pytest 33.09 1 ctest-junit-serial
 ctest-ASan e2e_runner_timing_gate 164.64 1 ctest-junit-serial - ICMP v4 loopback pathological window measured seconds (as-logged, not a healthy-clock reference); the recalibration obligation for this row was closed by the 2026-11-26 user ruling (no thaw; the exemption is the steady-state verdict); twin refs: ctest-Debug 35.79, ctest-IDE 36.04
 ctest-Debug layering_guard 0.22 1 ctest-junit-serial
 ctest-Debug layering_guard_selftest 0.13 1 ctest-junit-serial
@@ -645,3 +642,15 @@ ctest-IDE field_init_fold_tests 2.87 1 ctest-junit-serial
 ctest-IDE module_var_tests 3.67 1 ctest-junit-serial
 ctest-IDE null_actual_tests 2.14 1 ctest-junit-serial
 ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
+ctest-ASan e2e_registration_check 0.06 1 ctest-junit-serial
+ctest-ASan e2e_registration_check_selftest 0.07 1 ctest-junit-serial
+ctest-ASan e2e_shard_selftest 0.10 1 ctest-junit-serial
+ctest-ASan test_impact_selftest 0.08 1 ctest-junit-serial
+ctest-ASan tier_coverage_check_selftest 0.07 1 ctest-junit-serial
+ctest-IDE e2e_registration_check 0.06 1 ctest-junit-serial
+ctest-IDE e2e_registration_check_selftest 0.06 1 ctest-junit-serial
+ctest-IDE e2e_shard_selftest 0.09 1 ctest-junit-serial
+ctest-IDE mnist_ddp_compile 0.67 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别的mnist族同族),每轮判定腿按排除集跳过,收口批排除关闭时承接;多GPU功能面由盒子双4090验收承接
+ctest-IDE mnist_ddp_run 0.00 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别的mnist族同族),每轮判定腿按排除集跳过,收口批排除关闭时承接;本机构成deviceCount=0<2必跳(SKIP_RETURN_CODE 90),无status=run读数可收,依表头未录规则保0.00占位;双GPU实测读数归盒子双4090构型
+ctest-IDE test_impact_selftest 0.08 1 ctest-junit-serial
+ctest-IDE tier_coverage_check_selftest 0.06 1 ctest-junit-serial

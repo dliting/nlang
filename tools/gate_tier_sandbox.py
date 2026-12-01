@@ -264,8 +264,7 @@ def build_sandbox(sandbox):
         (sandbox / "trees" / key / "CMakeCache.txt").write_text(
             cache, encoding="utf-8")
     shutil.copy(repo / "tools" / "gate_tier.sh", sandbox / "tools" / "gate_tier.sh")
-    # write_text(newline=) is 3.10+ and the registered python is older,
-    # so the LF pins go through open(): bash files must not gain CRLF.
+    # The LF pins go through open(): bash files must not gain CRLF.
     def write_lf(path, text):
         with path.open("w", encoding="utf-8", newline="\n") as handle:
             handle.write(text)
