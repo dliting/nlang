@@ -417,6 +417,7 @@ NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "tensor", "tanh", &tensor::TensorTanh);
     //v0.13.7 phase 2: index/expression surface.
     regBlocking(registry, "tensor", "gather", &tensor::TensorGather);
+    regBlocking(registry, "tensor", "gather1d", &tensor::TensorGather1D);
     regBlocking(registry, "tensor", "argmax", &tensor::TensorArgMax);
     regBlocking(registry, "tensor", "argmin", &tensor::TensorArgMin);
     regBlocking(registry, "tensor", "eq", &tensor::TensorEq);

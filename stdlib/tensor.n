@@ -195,6 +195,20 @@ native Array<long> gather(Array<long> a, int axis, Array<int> indices);
 native Array<float> gather(Array<float> a, int axis, Array<int> indices);
 native Array<double> gather(Array<double> a, int axis, Array<int> indices);
 
+// Rank-1 positional selection: gather1d(a, indices) returns a fresh
+// array with out[i] = a[indices[i]] — the read twin of the
+// `a[indices] = values` assignment lowering (the language's
+// single-int-array subscript `a[indices]` lowers to this call).
+// Fresh array; both bounds, no negative wrap; empty indices over a
+// non-empty source yield an empty result (an empty source raises the
+// gather family's empty-array Exception); any source residency is
+// addressed by its recorded strides. A source with rank != 1 raises
+// the base Exception pointing at tensor.gather.
+native Array<int> gather1d(Array<int> a, Array<int> indices);
+native Array<long> gather1d(Array<long> a, Array<int> indices);
+native Array<float> gather1d(Array<float> a, Array<int> indices);
+native Array<double> gather1d(Array<double> a, Array<int> indices);
+
 // Argmax/argmin along an axis: int32 indices, first-max/min tie.
 native Array<int> argmax(Array<int> a, int axis);
 native Array<int> argmax(Array<float> a, int axis);

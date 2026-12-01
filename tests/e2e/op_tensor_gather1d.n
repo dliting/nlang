@@ -1,0 +1,40 @@
+// Rank-1 positional selection (v0.14.21): tensor.gather1d(a, indices)
+// mints a fresh array with out[i] = a[indices[i]] — the read twin of
+// the v0.14.2 `a[indices] = values` assignment lowering. Empty indices
+// yield an empty result; the source is an ordinary operand (strided
+// views address by their recorded strides) and the result is
+// independent of it in both directions.
+import tensor;
+
+int main() {
+    int[] src = tensor.arange(0, 6, 1);          // 0..5
+    int[] idx = int[3];
+    idx[0] = 5; idx[1] = 0; idx[2] = 2;
+    int[] picked = tensor.gather1d(src, idx);
+    if (picked.length() != 3) return 1;
+    if (picked[0] != 5 || picked[1] != 0 || picked[2] != 2) return 2;
+    //empty index array: empty result, no raise
+    int[] none = int[0];
+    int[] emptyOut = tensor.gather1d(src, none);
+    if (emptyOut.length() != 0) return 3;
+    //float leg: the same positional reading
+    float[] fs = tensor.arangeF(0.0, 4.0, 1.0);  // 0..3
+    int[] fidx = int[2];
+    fidx[0] = 3; fidx[1] = 1;
+    float[] fp = tensor.gather1d(fs, fidx);
+    if (fp[0] != 3.0f || fp[1] != 1.0f) return 4;
+    //fresh array: writing the source leaves the result alone, and
+    //writing the result leaves the source alone
+    src[0] = 99;
+    fp[1] = -1.0f;
+    if (picked[1] != 0) return 5;
+    if (fs[1] != 1.0f) return 6;
+    //strided view base: the walk rides the view's recorded strides
+    float[] wide = tensor.arangeF(0.0, 10.0, 1.0);       // 0..9
+    float[] step2 = tensor.slice(wide, [0], [10], [2]);  // 0,2,4,6,8
+    int[] sidx = int[2];
+    sidx[0] = 4; sidx[1] = 0;
+    float[] sp = tensor.gather1d(step2, sidx);
+    if (sp[0] != 8.0f || sp[1] != 0.0f) return 7;
+    return 0;
+}

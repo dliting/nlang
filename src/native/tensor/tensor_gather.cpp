@@ -67,27 +67,41 @@ int32_t GatherOutShape(NativeHost* host, const NativeArrayView& va,
 
 } //namespace
 
-//gather(a, axis, indices): validate, mint, route. Rank-1 sources
-//degenerate to plain fancy indexing (out[i] = a[indices[i]], out
-//length = indices length) — the dispatcher spells the out shape, the
-//slot picks the walk by the source rank.
-template <typename T>
-void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
+//The source-side validation both entries share: named axis rejection
+//plus the empty-axis raise, returning the axis extent. It runs BEFORE
+//the indices operand is read — the ordering the pre-split single kernel
+//had, which the entries must keep: an invalid axis with a simultaneously
+//null indices handle raises the axis diagnostic, not the handle one.
+//The empty guard keys on the GATHER AXIS being the zero dim — the
+//position family's shape, distinct from the per-line families'
+//zero-size-source convention (RejectZeroSizeSource): a zero-size
+//source with a nonzero axis gathers empty (take-per-position), but
+//a zero axis dim makes the non-axis count below divide by zero.
+static int32_t CheckGatherAxis(NativeHost* host, NativeArrayView &va,
+                               int32_t axis)
 {
-    NativeArrayView va;
-    ArgArray(host, args, 0, &va);
-    const int32_t axis = ArgInt(args, 1);
     RejectAxisOutOfRange(host, "tensor.gather", va, axis);
-    //The empty guard keys on the GATHER AXIS being the zero dim — the
-    //position family's shape, distinct from the per-line families'
-    //zero-size-source convention (RejectZeroSizeSource): a zero-size
-    //source with a nonzero axis gathers empty (take-per-position), but
-    //a zero axis dim makes the non-axis count below divide by zero.
     const int32_t along = va.dims[axis];
     if (along == 0)
         Raise(host, NEXC_Base, "tensor.gather: empty array");
-    NativeArrayView vIdx;
-    ArgArray(host, args, 2, &vIdx);
+    return along;
+}
+
+//The shared gather body: validate the indices, mint, route. Rank-1
+//sources degenerate to plain fancy indexing (out[i] = a[indices[i]],
+//out length = indices length) — the dispatcher spells the out shape,
+//the slot picks the walk by the source rank. gather spells the axis in
+//the arguments; gather1d (the `a[indices]` read sugar's target) forces
+//axis 0 behind its own rank gate. Precondition: CheckGatherAxis ran
+//for this axis (its diagnostics fire before the indices operand is
+//read, fixing the diagnostic precedence). The diagnostics name the
+//gather family throughout — the sugar surfaces show the lowering
+//target's wording, as the v0.14.2 write sugar already did with
+//"tensor.scatter".
+template <typename T>
+void GatherBody(NativeHost* host, uint8_t* ret, NativeArrayView &va,
+                int32_t axis, int32_t along, NativeArrayView vIdx)
+{
     ValidateIndexArray(host, vIdx, "tensor.gather");
     {
         const NativeArrayView operands[] = {va, vIdx};
@@ -143,6 +157,43 @@ void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
         ops.gatherI64(host, va, axis, vIdx, out);
     }
     ReturnInt(ret, handle);
+}
+
+//gather(a, axis, indices): the kind-dispatched entry parses the three
+//arguments and rides the shared body.
+template <typename T>
+void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
+{
+    NativeArrayView va;
+    ArgArray(host, args, 0, &va);
+    const int32_t axis = ArgInt(args, 1);
+    const int32_t along = CheckGatherAxis(host, va, axis);
+    NativeArrayView vIdx;
+    ArgArray(host, args, 2, &vIdx);
+    GatherBody<T>(host, ret, va, axis, along, vIdx);
+}
+
+//gather1d(a, indices): the rank-1 positional selection — arg order
+//(a, indices) with axis 0 implicit, the shape of the v0.14.2
+//`a[indices] = values` write lowering. The rank gate names gather1d
+//(this entry's own surface), then the shared axis/empty check runs
+//before the indices operand is read (the gather family's diagnostic
+//precedence); everything from the index checks on rides the shared
+//gather body — including the host staging of device-resident operands
+//(see GatherBody's slot-read and device-route notes).
+template <typename T>
+void Gather1DKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
+{
+    NativeArrayView va;
+    ArgArray(host, args, 0, &va);
+    if (va.rank != 1)
+        Raise(host, NEXC_Base,
+            "tensor.gather1d: expected a rank-1 array "
+            "(use tensor.gather for axis selection)");
+    const int32_t along = CheckGatherAxis(host, va, 0);
+    NativeArrayView vIdx;
+    ArgArray(host, args, 1, &vIdx);
+    GatherBody<T>(host, ret, va, 0, along, vIdx);
 }
 
 //argmax/argmin(a, axis): int32 index array over the non-axis dims,
@@ -257,6 +308,26 @@ void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
         default:
             Raise(host, NEXC_Base,
                   "tensor.gather: unsupported element kind");
+    }
+}
+
+void TensorGather1D(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc)
+{
+    (void)argc;
+    switch (ElemKindOfArg(host, args, 0))
+    {
+        case NEK_Int32:
+            Gather1DKernel<int32_t>(host, ret, args); break;
+        case NEK_Int64:
+            Gather1DKernel<int64_t>(host, ret, args); break;
+        case NEK_Float32:
+            Gather1DKernel<float>(host, ret, args); break;
+        case NEK_Float64:
+            Gather1DKernel<double>(host, ret, args); break;
+        default:
+            Raise(host, NEXC_Base,
+                  "tensor.gather1d: unsupported element kind");
     }
 }
 

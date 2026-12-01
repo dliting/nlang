@@ -48,6 +48,8 @@ op_tensor_gather
 op_tensor_reduce2
 op_tensor_gather_throw
 op_tensor_gather_empty
+op_tensor_gather1d
+op_tensor_gather1d_throw
 op_tensor_reduce_empty
 stdlib_tensor_uniform
 stdlib_tensor_uniform_throw

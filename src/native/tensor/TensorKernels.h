@@ -363,6 +363,10 @@ void TensorUniformD(NativeHost* host, uint8_t* ret, const uint8_t* args,
 //--- v0.13.7 phase 2: index/expression surface (tensor_gather.cpp) ---
 void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
+//v0.14.21: rank-1 positional selection, the gather1d entry behind the
+//`a[indices]` read sugar (shares the gather body with axis 0 forced).
+void TensorGather1D(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc);
 void TensorArgMax(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   int argc);
 void TensorArgMin(NativeHost* host, uint8_t* ret, const uint8_t* args,

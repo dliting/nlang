@@ -1,0 +1,61 @@
+// gather1d rejections (v0.14.21): out-of-range indices raise the
+// catchable IndexOutOfBoundsException with the lowering target's
+// wording verbatim, prefix and size tail included (both bounds, no
+// negative wrap); a rank >= 2 base raises the base Exception naming
+// gather1d and pointing at tensor.gather for the axis forms; an empty
+// source raises the gather family's empty-array Exception before the
+// indices operand is even read (the family's diagnostic precedence).
+// The host walk and the device cell-error flags land the same text.
+import tensor;
+
+int main() {
+    int[] src = tensor.arange(0, 4, 1);
+    int[] neg = int[1];
+    neg[0] = -1;
+    int[] over = int[1];
+    over[0] = 4;
+    int caught = 0;
+    try {
+        int[] boom = tensor.gather1d(src, neg);
+    } catch (IndexOutOfBoundsException e) {
+        if (e.message.indexOf(
+                "tensor.gather: index -1 out of bounds for axis 0 with size 4") >= 0)
+            caught = 1;
+    }
+    if (caught != 1) return 1;
+    caught = 0;
+    try {
+        int[] boom = tensor.gather1d(src, over);
+    } catch (IndexOutOfBoundsException e) {
+        if (e.message.indexOf(
+                "tensor.gather: index 4 out of bounds for axis 0 with size 4") >= 0)
+            caught = 1;
+    }
+    if (caught != 1) return 2;
+    //rank gate: a rank-2 base names the axis tool
+    caught = 0;
+    float[,] m = float[2, 3];
+    int[] one = int[1];
+    one[0] = 0;
+    try {
+        float[] boom = tensor.gather1d(m, one);
+    } catch (Exception e) {
+        if (e.message.indexOf(
+                "tensor.gather1d: expected a rank-1 array (use tensor.gather for axis selection)") >= 0)
+            caught = 1;
+    }
+    if (caught != 1) return 3;
+    //empty source: the family's empty-array guard fires before the
+    //indices operand is read
+    caught = 0;
+    int[] emptySrc = int[0];
+    int[] oneMore = int[1];
+    oneMore[0] = 0;
+    try {
+        int[] boom = tensor.gather1d(emptySrc, oneMore);
+    } catch (Exception e) {
+        if (e.message.indexOf("tensor.gather: empty array") >= 0) caught = 1;
+    }
+    if (caught != 1) return 4;
+    return 0;
+}

@@ -2657,6 +2657,8 @@ op_tensor_gather 0
 op_tensor_reduce2 0
 op_tensor_gather_throw 1
 op_tensor_gather_empty 1
+op_tensor_gather1d 0
+op_tensor_gather1d_throw 0
 op_tensor_reduce_empty 1
 tensor_import_required compile_error Package 'tensor' is not imported
 stdlib_tensor_uniform 0

@@ -204,8 +204,12 @@
   },
   {
     "path": "src/native/tensor/tensor_gather.cpp",
-    "function": "GatherKernel",
-    "reason": "the gather template kernel: validation, device staging and the cpu-walk routing are one algorithm; splitting it fragments the staging-plus-dispatch"
+    "function": "GatherBody",
+    "reason": "the gather template kernel: validation, device staging and the cpu-walk routing are one algorithm; splitting it fragments the staging-plus-dispatch (entry re-keyed from GatherKernel when the v0.14.21 gather1d split moved the algorithm body to GatherBody)"
+  },
+  {
+    "path": "src/native/tensor/TensorKernels.h",
+    "reason": "the kernel declaration list tracks the op set, so every op addition grows this header by design (same registration as its twin src/native/tensor/tensor_ops_cpu.cpp)"
   },
   {
     "path": "src/native/tensor/tensor_ops_cpu.cpp",
