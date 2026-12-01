@@ -17,6 +17,7 @@ import fs;
 import system;
 import url;
 import http;
+import http.client;
 import web.*;
 
 // Handlers and hooks are free functions, so a failure is reported through the
@@ -80,7 +81,7 @@ http.HttpResponse ask(string method, string urlText) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
     req.url = Url.parse(urlText);
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // A GET carrying one conditional header, which the free client functions cannot
@@ -90,7 +91,7 @@ http.HttpResponse askIf(string urlText, string name, string value) {
     req.method = "GET";
     req.url = Url.parse(urlText);
     req.headers.add(name, value);
-    return http.request(req);
+    return http.client.request(req);
 }
 
 void buildFixtures() {
@@ -241,7 +242,7 @@ int legC(string base) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "HEAD";
     req.url = Url.parse(base + "/static/notes.txt");
-    http.HttpResponse res = http.request(req);
+    http.HttpResponse res = http.client.request(req);
     bad = bad + want(res.statusCode == 200, "leg C HEAD must answer 200",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.headers.get("Content-Length") == "10",
@@ -351,7 +352,7 @@ int legE(string base) {
     dup.url = Url.parse(base + "/static/notes.txt");
     dup.headers.add("If-Modified-Since", a);
     dup.headers.add("If-Modified-Since", a);
-    res = http.request(dup);
+    res = http.client.request(dup);
     bad = bad + want(res.statusCode == 200, "leg E two If-Modified-Since fields are no condition",
         "answered " + res.statusCode.toString());
     res = askIf(base + "/static/notes.txt", "If-Modified-Since", a + ", " + a);
@@ -457,7 +458,7 @@ int legH(string base) {
 // /docs and answers 404 instead.
 int legI(string base) {
     int bad = 0;
-    http.HttpClient noFollow = http.HttpClient();
+    http.client.HttpClient noFollow = http.client.HttpClient();
     noFollow.maxRedirects = 0;
     http.HttpRequest req = http.HttpRequest();
     req.method = "GET";
@@ -477,7 +478,7 @@ int legI(string base) {
     bad = bad + want(res.statusCode == 301 && res.headers.get("Location") == "/static/docs/?x=1&a=2",
         "leg I the 301 must re-attach the query verbatim",
         "answered " + res.statusCode.toString() + " with Location " + res.headers.get("Location"));
-    res = http.get(base + "/static/docs");
+    res = http.client.get(base + "/static/docs");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == "<p>dir index</p>",
         "leg I following the redirect must land back under the mount",
         "answered " + res.statusCode.toString() + " with body " + res.bodyText());

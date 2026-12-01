@@ -79,6 +79,8 @@ family stdlib_net e2e ^(stdlib_net_|net_)
 # stdlib_web_ belongs to this family: web builds on http, so a change to
 # http.n has to re-run the whole web corpus as well.
 family stdlib_http src stdlib/http.n
+# Subpackage sources under stdlib/http/ (http/client.n) join the same family.
+family stdlib_http src stdlib/http/*.n
 family stdlib_http unit library_index|langservice|library_source|stdlib_tests|ncu_package
 family stdlib_http e2e ^(stdlib_http_|stdlib_web_|http_)
 

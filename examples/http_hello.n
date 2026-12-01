@@ -3,6 +3,7 @@
 // keep-alive requests sharing one pooled connection.
 import io;
 import http;
+import http.client;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();

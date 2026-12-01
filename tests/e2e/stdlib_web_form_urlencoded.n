@@ -21,6 +21,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web.*;
 
 // One checked expectation: the leg reads as a list of them, and the failure
@@ -127,7 +128,7 @@ http.HttpResponse askForm(string urlText, string contentType, string body, strin
     if (contentType != "") { req.headers.set("Content-Type", contentType); }
     if (contentLength != "") { req.headers.set("Content-Length", contentLength); }
     req.body = io.toBytes(body);
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // Leg A: one body carrying every splitting and decoding rule at once — the
@@ -136,7 +137,7 @@ http.HttpResponse askForm(string urlText, string contentType, string body, strin
 // UTF-8, an empty value and a bare segment both as empty-value fields.
 int legA(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form",
+    http.HttpResponse res = http.client.post(base + "/form",
         "a=1&b=hello+world&a=%E4%B8%AD&empty=&bare", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg A the rich body must be accepted",
         "answered " + res.statusCode.toString());
@@ -150,7 +151,7 @@ int legA(string base) {
 // name's own list, not the arrival interleaving.
 int legB(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form", "z=1&y=2&z=3",
+    http.HttpResponse res = http.client.post(base + "/form", "z=1&y=2&z=3",
         "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg B must be accepted",
         "answered " + res.statusCode.toString());
@@ -165,7 +166,7 @@ int legB(string base) {
 // %2B is a plus while '+' is a space, and %20 keeps its space cell (D-17).
 int legC(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form", "q=%2B%20x&d=+x&r=%41",
+    http.HttpResponse res = http.client.post(base + "/form", "q=%2B%20x&d=+x&r=%41",
         "application/x-www-form-urlencoded; charset=utf-8");
     bad = bad + want(res.statusCode == 200, "leg C with a charset parameter must be accepted",
         "answered " + res.statusCode.toString());
@@ -188,7 +189,7 @@ int legD(string base) {
     ];
     for (int i = 0; i < types.length(); i = i + 1) {
         string ctype = types[i];
-        http.HttpResponse res = http.post(base + "/form", "k=1", ctype);
+        http.HttpResponse res = http.client.post(base + "/form", "k=1", ctype);
         bad = bad + want(res.statusCode == 200, "leg D [" + ctype + "] must still be accepted",
             "answered " + res.statusCode.toString());
         bad = bad + want(res.bodyText() == "k=1:<1>;",
@@ -202,15 +203,15 @@ int legD(string base) {
 // at all, an empty header value, and a value with no media type grammar.
 int legE(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form", "x=1", "text/plain; charset=utf-8");
+    http.HttpResponse res = http.client.post(base + "/form", "x=1", "text/plain; charset=utf-8");
     bad = bad + want415(res, "leg E text/plain with a parameter");
-    res = http.post(base + "/form", "x=1", "application/json");
+    res = http.client.post(base + "/form", "x=1", "application/json");
     bad = bad + want415(res, "leg E application/json");
     res = askForm(base + "/form", "", "x=1", "");
     bad = bad + want415(res, "leg E with no Content-Type header");
-    res = http.post(base + "/form", "x=1", "");
+    res = http.client.post(base + "/form", "x=1", "");
     bad = bad + want415(res, "leg E an empty Content-Type value");
-    res = http.post(base + "/form", "x=1", "not-a-media-type");
+    res = http.client.post(base + "/form", "x=1", "not-a-media-type");
     bad = bad + want415(res, "leg E a head with no media type grammar");
     return bad;
 }
@@ -222,7 +223,7 @@ int legE(string base) {
 // The 415 fires only once there is truly a body to refuse.
 int legF(string base) {
     int bad = 0;
-    http.HttpResponse res = http.get(base + "/form");
+    http.HttpResponse res = http.client.get(base + "/form");
     bad = bad + want(res.statusCode == 200, "leg F a GET must answer 200",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "", "leg F the GET digest must be empty",
@@ -251,7 +252,7 @@ int legG(string base) {
     string[] bodies = ["b=abc%4", "a=%zz", "%zz=1"];
     for (int i = 0; i < bodies.length(); i = i + 1) {
         string body = bodies[i];
-        http.HttpResponse res = http.post(base + "/form", body, "application/x-www-form-urlencoded");
+        http.HttpResponse res = http.client.post(base + "/form", body, "application/x-www-form-urlencoded");
         bad = bad + want(res.statusCode == 400, "leg G " + body + " must answer 400",
             "answered " + res.statusCode.toString());
         bad = bad + want(res.reasonPhrase == "Bad Request", "leg G " + body + " reason phrase",
@@ -272,7 +273,7 @@ int legG(string base) {
 // through a local and spells its first entry).
 int legH(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form", "&=1&&b=2&", "application/x-www-form-urlencoded");
+    http.HttpResponse res = http.client.post(base + "/form", "&=1&&b=2&", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg H must be accepted",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "=1:<1>;b=1:<2>;",
@@ -288,12 +289,12 @@ int legH(string base) {
 // can fire here.
 int legI(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/form8", "abcdefgh", "application/x-www-form-urlencoded");
+    http.HttpResponse res = http.client.post(base + "/form8", "abcdefgh", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg I exactly at the cap must parse",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "abcdefgh=1:<>;", "leg I the at-cap body must parse as a bare name",
         "body was [" + res.bodyText() + "]");
-    res = http.post(base + "/form8", "abcdefghi", "application/x-www-form-urlencoded");
+    res = http.client.post(base + "/form8", "abcdefghi", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 413, "leg I one past the cap must answer 413",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.reasonPhrase == "Content Too Large", "leg I the 413 reason phrase",
@@ -308,13 +309,13 @@ int legI(string base) {
 // same defaults through the same 8 MiB cap.
 int legJ(string base) {
     int bad = 0;
-    http.HttpResponse res = http.get(base + "/opts");
+    http.HttpResponse res = http.client.get(base + "/opts");
     bad = bad + want(res.statusCode == 200, "leg J the defaults endpoint must answer 200",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "8388608|1000|4194304",
         "leg J the three defaults spelled from the public fields",
         "body was [" + res.bodyText() + "]");
-    res = http.post(base + "/formnull", "a=1", "application/x-www-form-urlencoded");
+    res = http.client.post(base + "/formnull", "a=1", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == "a=1:<1>;",
         "leg J a null opts must parse like the defaults",
         "answered " + res.statusCode.toString() + " with body [" + res.bodyText() + "]");
@@ -331,7 +332,7 @@ int legK(string base) {
         if (i > 0) { body = body + "&"; }
         body = body + "k" + i.toString() + "=" + i.toString();
     }
-    http.HttpResponse res = http.post(base + "/formmany", body, "application/x-www-form-urlencoded");
+    http.HttpResponse res = http.client.post(base + "/formmany", body, "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg K 1001 fields must ride the default opts",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "1001", "leg K maxParts must not cap urlencoded fields",
@@ -344,7 +345,7 @@ int legK(string base) {
 // the form's own digest still spells a single value for "a".
 int legL(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/formalias", "a=1", "application/x-www-form-urlencoded");
+    http.HttpResponse res = http.client.post(base + "/formalias", "a=1", "application/x-www-form-urlencoded");
     bad = bad + want(res.statusCode == 200, "leg L must answer 200",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "a=1:<1>;",

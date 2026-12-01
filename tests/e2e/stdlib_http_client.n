@@ -12,6 +12,7 @@
 // slot of the capped server for the rest of the run.
 import io;
 import http;
+import http.client;
 import gzip;
 import net;
 import concurrent;

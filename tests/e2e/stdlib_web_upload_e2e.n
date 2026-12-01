@@ -17,6 +17,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import fs;
 import web.*;
 
@@ -62,7 +63,7 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
     req.url = Url.parse(urlText);
     req.headers.set("Content-Type", contentType);
     req.body = body;
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // One file-part upload under field "doc", message built by MultipartBody.

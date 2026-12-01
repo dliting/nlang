@@ -3,6 +3,7 @@
 // under a sanitized name, and the client then checks what landed on disk.
 import fs;
 import http;
+import http.client;
 import io;
 import url;
 import web.*;
@@ -25,7 +26,7 @@ http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
     req.headers.set("Content-Type", form.contentType());
     req.body = form.toBytes();
-    return http.request(req);
+    return http.client.request(req);
 }
 
 int main() {

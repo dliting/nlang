@@ -14,6 +14,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import json;
 import web;
 
@@ -220,7 +221,7 @@ void cookieHandler(RequestContext ctx) {
 
 // The shared free-function client follows redirects, so the 302/301 pins need the
 // redirect response itself: maxRedirects = 0 hands it back untranslated.
-HttpResponse getNoRedirect(http.HttpClient cli, string urlText) {
+HttpResponse getNoRedirect(http.client.HttpClient cli, string urlText) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse(urlText);
     return cli.request(req);
@@ -232,7 +233,7 @@ HttpResponse getWithCookie(string urlText, string cookieHeader) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse(urlText);
     req.headers.set("Cookie", cookieHeader);
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // Teardown for every leg: drain the server, which has nothing of ours in flight
@@ -277,7 +278,7 @@ int legOnionOrder() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (Trace.log != "ABCNcba") {
         io.print("leg A the chain logged " + Trace.log + ", want ABCNcba");
         bad = bad + 1;
@@ -308,7 +309,7 @@ int legBaseDefaultAdvances() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (Trace.log != "ABCNcba") {
         io.print("leg B the chain logged " + Trace.log + ", want ABCNcba");
         bad = bad + 1;
@@ -333,7 +334,7 @@ int legShortCircuit() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 401 || res.bodyText() != "missing key") {
         io.print("leg C the short circuit answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
@@ -361,7 +362,7 @@ int legDoubleNext() {
     app.use(countedDownstream);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 500) {
         io.print("leg D the double next() answered " + res.statusCode.toString());
         bad = bad + 1;
@@ -390,7 +391,7 @@ int legHttpExceptionPassesThrough() {
     app.use(throwTooLarge);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 413 || res.reasonPhrase != "Content Too Large"
             || res.bodyText() != "too large here") {
         io.print("leg E the exception answered " + res.statusCode.toString() + " "
@@ -425,7 +426,7 @@ int legUnlistedStatus() {
     app.use(throwTeapot);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 418 || res.reasonPhrase != "Error" || res.bodyText() != "teapot") {
         io.print("leg F the exception answered " + res.statusCode.toString() + " "
             + res.reasonPhrase + " body=" + res.bodyText());
@@ -444,7 +445,7 @@ int legUnlistedStatus() {
     untyped.use(throwStatusless);
     untyped.listen("127.0.0.1", 0);
     string zeroBase = "http://127.0.0.1:" + untyped.server().localPort().toString();
-    http.HttpResponse zeroRes = http.get(zeroBase + "/");
+    http.HttpResponse zeroRes = http.client.get(zeroBase + "/");
     if (zeroRes.statusCode != 500 || zeroRes.reasonPhrase != "Internal Server Error"
             || zeroRes.bodyText() != "statusless") {
         io.print("leg F the statusless exception answered " + zeroRes.statusCode.toString()
@@ -466,7 +467,7 @@ int legOtherException() {
     app.use(throwSecret);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/");
+    http.HttpResponse res = http.client.get(base + "/");
     if (res.statusCode != 500 || res.reasonPhrase != "Internal Server Error") {
         io.print("leg G the exception answered " + res.statusCode.toString() + " " + res.reasonPhrase);
         bad = bad + 1;
@@ -501,8 +502,8 @@ int legPerRequestState() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse first = http.get(base + "/");
-    http.HttpResponse second = http.get(base + "/");
+    http.HttpResponse first = http.client.get(base + "/");
+    http.HttpResponse second = http.client.get(base + "/");
     if (first.headers.get("X-Hits") != "1") {
         io.print("leg H the first request counted " + first.headers.get("X-Hits") + ", want 1");
         bad = bad + 1;
@@ -525,7 +526,7 @@ int legAccessors() {
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/probe");
+    http.HttpResponse res = http.client.get(base + "/probe");
     if (res.headers.get("X-Probe") != "0") {
         io.print("leg I the accessor probe failed checks summing to " + res.headers.get("X-Probe"));
         bad = bad + 1;
@@ -547,7 +548,7 @@ int legResponseHelpers() {
     app.use(pickHelper);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpClient cli = http.HttpClient();
+    http.client.HttpClient cli = http.client.HttpClient();
     cli.maxRedirects = 0;
 
     http.HttpResponse textRes = getNoRedirect(cli, base + "/text");
@@ -630,7 +631,7 @@ int legCookies() {
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
 
-    http.HttpResponse written = http.get(base + "/write");
+    http.HttpResponse written = http.client.get(base + "/write");
     List<string> lines = written.headers.getAll("Set-Cookie");
     if (lines.length() != 3) {
         io.print("leg K the response carries " + lines.length().toString()
@@ -704,7 +705,7 @@ int legLateRegistration() {
     app.get("/boom", throwSecret);     // gives the late onError hook something to catch
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/first");
+    http.HttpResponse res = http.client.get(base + "/first");
     if (res.statusCode != 401 || res.bodyText() != "missing key") {
         io.print("leg M the blocked path did not short-circuit: " + res.statusCode.toString()
             + " body=" + res.bodyText());
@@ -713,7 +714,7 @@ int legLateRegistration() {
 
     // The route table was never consulted, so the row added now is served.
     app.get("/open", countedDownstream);
-    res = http.get(base + "/open");
+    res = http.client.get(base + "/open");
     if (res.statusCode != 200 || res.bodyText() != "done" || Trace.downstream != 1) {
         io.print("leg M the late route was not served: " + res.statusCode.toString()
             + " body=" + res.bodyText() + " downstream=" + Trace.downstream.toString());
@@ -764,13 +765,13 @@ int legLateRegistration() {
     // registered after the first request answer the requests that come after them. A
     // snapshot-at-start implementation would accept the write and keep answering with the
     // old shape, and both requests below would look like an app nobody configured.
-    res = http.get(base + "/gone");
+    res = http.client.get(base + "/gone");
     if (res.statusCode != 200 || res.bodyText() != "done" || Trace.downstream != 2) {
         io.print("leg M the late not-found hook did not answer: " + res.statusCode.toString()
             + " body=" + res.bodyText() + " downstream=" + Trace.downstream.toString());
         bad = bad + 1;
     }
-    res = http.get(base + "/boom");
+    res = http.client.get(base + "/boom");
     if (res.statusCode != 500 || Trace.onErrorCalls != 1 || res.headers.get("X-OnError") != "1") {
         io.print("leg M the late onError hook did not run: " + res.statusCode.toString()
             + " onErrorCalls=" + Trace.onErrorCalls.toString()

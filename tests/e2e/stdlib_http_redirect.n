@@ -7,6 +7,7 @@
 // planned HttpClient.shared).
 import io;
 import http;
+import http.client;
 
 class RedirectPorts {
     public static int other = 0;

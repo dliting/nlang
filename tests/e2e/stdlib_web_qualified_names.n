@@ -4,10 +4,11 @@
 // constant, a method chained off a qualified library enum member, and the
 // bare spelling made visible by that wildcard all have to work; bare and
 // qualified spellings of one class static have to denote the same member.
-// Only the flat library packages http and json are in play here (both are
-// already in the preset package), so this corpus does not wait for the
-// multi-module layout of Task 8 — the library-subtree face of the wildcard
-// is pinned there and meanwhile by the libraryWildcardUnionsSubtree unit leg.
+// Only the library packages http and json are in play here (both are
+// already in the preset package). http is a multi-module package by now, so
+// the wildcard unions `http` and `http.client`; the spellings pinned below
+// stay at the package level either way, and the library-subtree face of the
+// wildcard is pinned by the libraryWildcardUnionsSubtree unit leg.
 // Legs 5 and 6 add the two promised spellings that use a reserved word as a
 // module-path segment (Task 21).
 import http.*;

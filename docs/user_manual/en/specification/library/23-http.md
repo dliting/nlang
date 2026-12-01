@@ -34,8 +34,9 @@ The package declares:
   timeouts (§23.6);
 - `HttpException`, the failure class, which carries an HTTP status
   when the failure has one (§23.8, §8.3);
-- the free functions `http.get`, `http.post`, `http.put`, `http.del`,
-  `http.request` and `http.defaultClient` (§23.7).
+- the free functions `http.client.get`, `http.client.post`,
+  `http.client.put`, `http.client.del`, `http.client.request`
+  and `http.client.defaultClient` (§23.7).
 
 A user package named `http` collides with the standard library and
 is refused by the duplicate-package rule (§11.1).
@@ -45,6 +46,7 @@ is refused by the duplicate-package rule (§11.1).
 ```nlang
 import io;
 import http;
+import http.client;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();
@@ -61,9 +63,9 @@ int main() {
     srv.start("127.0.0.1", 0, handle);
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
-    HttpResponse res = http.get(base + "/world");
+    HttpResponse res = http.client.get(base + "/world");
     io.print(res.statusCode.toString() + " " + res.bodyText());
-    HttpResponse echoed = http.post(base + "/echo", "round trip");
+    HttpResponse echoed = http.client.post(base + "/echo", "round trip");
     io.print(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
@@ -86,8 +88,9 @@ exits 23 only when both answers are right (the self-check idiom of
   Port `0` asks for any free port, and `localPort()` (with
   `localAddress()`) then reports what was chosen — which is how this
   example avoids claiming a fixed port.
-- `http.get` and `http.post` are the free functions of §23.7, running
-  on a shared client. A request body is a `byte[]`; `io.toBytes`
+- `http.client.get` and `http.client.post` are the free functions
+  of §23.7, running on a shared client. A request body is a
+  `byte[]`; `io.toBytes`
   encodes text as Unicode Transformation Format (UTF-8) (§14.5), and
   `bodyText()` decodes it back.
 - `srv.close()` releases the listening socket and ends the server —
@@ -194,6 +197,7 @@ handler's own cleanup point. Nothing polls for a dead peer.
 ```nlang
 import io;
 import http;
+import http.client;
 import thread;
 import concurrent;
 
@@ -401,6 +405,7 @@ request opens a fresh one.
 ```nlang
 import io;
 import http;
+import http.client;
 import thread;
 import concurrent;
 
@@ -500,12 +505,12 @@ and the server side of the same feature is `HttpResponse.compressBody`
 
 | Function | Notes |
 | --- | --- |
-| `http.get(url, timeoutMs = 0)` | `GET`, response body buffered. |
-| `http.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST` with `body` encoded as UTF-8. |
-| `http.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT` with `body` encoded as UTF-8. |
-| `http.del(url, timeoutMs = 0)` | `DELETE` — the free function is named `del` because `delete` is a keyword. |
-| `http.request(req, timeoutMs = 0)` | Any request, buffered. |
-| `http.defaultClient()` | The shared client the others use, created on first call. Configure it through this handle (`defaultHeaders`, the timeouts, `maxRedirects`, `maxConnsPerHost`), or assign your own client to `HttpClient.shared`. |
+| `http.client.get(url, timeoutMs = 0)` | `GET`, response body buffered. |
+| `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST` with `body` encoded as UTF-8. |
+| `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT` with `body` encoded as UTF-8. |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE` — the free function is named `del` because `delete` is a keyword. |
+| `http.client.request(req, timeoutMs = 0)` | Any request, buffered. |
+| `http.client.defaultClient()` | The shared client the others use, created on first call. Configure it through this handle (`defaultHeaders`, the timeouts, `maxRedirects`, `maxConnsPerHost`), or assign your own client to `HttpClient.shared`. |
 
 `url` is a `string`, parsed as in chapter 22. `timeoutMs > 0` bounds
 that one call, overriding the shared client's `callTimeoutMs`. These

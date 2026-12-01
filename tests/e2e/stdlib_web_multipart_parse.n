@@ -18,6 +18,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web.*;
 
 // One checked expectation: the leg reads as a list of them, and the failure
@@ -172,7 +173,7 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
     req.url = Url.parse(urlText);
     req.headers.set("Content-Type", contentType);
     req.body = body;
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // The fixed-400 answer checked as one unit: status, reason phrase and the
@@ -202,7 +203,7 @@ int legA(string base) {
         "Content-Disposition: form-data; name=\"doc\"; filename=\"报告.txt\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n",
         io.toBytes("BODY12345"), false);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg A must be accepted",
         "answered " + res.statusCode.toString());
@@ -224,7 +225,7 @@ int legB(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"tag\"\r\n\r\n",
         io.toBytes(""), false);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg B must be accepted",
         "answered " + res.statusCode.toString());
@@ -242,7 +243,7 @@ int legC(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"doc\"; filename=\"\"\r\n\r\n",
         io.toBytes(""), true);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg C must be accepted",
         "answered " + res.statusCode.toString());
@@ -263,7 +264,7 @@ int legD(string base) {
         "content-disPOSITION: form-data; NAME=\"RaW\"\r\nCONTENT-TRANSFER-ENCODING: base64\r\nX-Custom-Thing: whatever\r\nnocolonhere\r\n\r\n",
         io.toBytes("aGVsbG8="), true);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg D must be accepted",
         "answered " + res.statusCode.toString());
@@ -287,7 +288,7 @@ int legE(string base) {
     putPart(b1, "\r\n", "X;Y", "Content-Disposition: form-data; name=\"k\"\r\n\r\n",
         io.toBytes("1"), true);
     putFinal(b1, "\r\n", "X;Y", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b1.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b1.toBytes()),
         "multipart/form-data; boundary=\"X;Y\"");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
         "leg E1 quoted boundary with a semicolon",
@@ -296,7 +297,7 @@ int legE(string base) {
     // E2: preamble, epilogue and trailing horizontal whitespace on both
     // delimiter lines, one hand-written body end to end.
     string e2 = "This is a preamble\r\n--Bx  \r\nContent-Disposition: form-data; name=\"k\"\r\n\r\n1\r\n--Bx--  \r\nepilogue text\r\n";
-    res = http.post(base + "/mp", e2, "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", e2, "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
         "leg E2 preamble epilogue and trailing whitespace",
         "answered " + res.statusCode.toString() + " with body [" + res.bodyText() + "]");
@@ -306,7 +307,7 @@ int legE(string base) {
     putPart(b3, "\n", "Bx", "Content-Disposition: form-data; name=\"k\"\n\n",
         io.toBytes("1"), true);
     putFinal(b3, "\n", "Bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b3.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b3.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
         "leg E3 an all-LF body",
         "answered " + res.statusCode.toString() + " with body [" + res.bodyText() + "]");
@@ -316,7 +317,7 @@ int legE(string base) {
     putPart(b4, "\r", "Bx", "Content-Disposition: form-data; name=\"k\"\r\r",
         io.toBytes("1"), true);
     putFinal(b4, "\r", "Bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b4.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b4.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
         "leg E4 an all-CR body",
         "answered " + res.statusCode.toString() + " with body [" + res.bodyText() + "]");
@@ -326,7 +327,7 @@ int legE(string base) {
     putPart(b5, "\r\n", "Bx", "Content-Disposition: form-data;\r\n   name=\"fold\"\r\n\r\n",
         io.toBytes("1"), true);
     putFinal(b5, "\r\n", "Bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b5.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b5.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200
         && res.bodyText() == "parts=1/fields=1/files=0|fold=<1>",
         "leg E5 obs-fold continuation",
@@ -339,7 +340,7 @@ int legE(string base) {
     putPart(b6, "\r\n", "Bx", "Content-Disposition: form-data; name=\"keep\"\r\n\r\n",
         io.toBytes("--Bx-\r\n--BxY"), true);
     putFinal(b6, "\r\n", "Bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b6.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b6.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200
         && res.bodyText() == "parts=1/fields=1/files=0|keep=<--Bx-\r\n--BxY>",
         "leg E6 delimiter lookalikes kept in the body",
@@ -357,7 +358,7 @@ int legE(string base) {
         putPart(bL, "\r\n", bnd, "Content-Disposition: form-data; name=\"k\"\r\n\r\n",
             io.toBytes("1"), true);
         putFinal(bL, "\r\n", bnd, "");
-        res = http.post(base + "/mp", io.fromBytes(bL.toBytes()),
+        res = http.client.post(base + "/mp", io.fromBytes(bL.toBytes()),
             "multipart/form-data; boundary=" + bnd);
         bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
             "leg E7/E8 a " + bnd.length().toString() + "-character boundary",
@@ -371,7 +372,7 @@ int legE(string base) {
     putPart(b9, "\r\n", "Bx", "Content-Disposition: form-data; name=\"k\"\r\n\r\n",
         io.toBytes("1"), true);
     putFinal(b9, "\r\n", "Bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b9.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b9.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200 && res.bodyText() == oneField,
         "leg E9 a mid-line boundary string in the preamble",
         "answered " + res.statusCode.toString() + " with body [" + res.bodyText() + "]");
@@ -386,7 +387,7 @@ int legF(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"empty\"\r\n\r\n",
         io.toBytes(""), true);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg F must be accepted",
         "answered " + res.statusCode.toString());
@@ -453,7 +454,7 @@ int legH(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"doc\"\r\n\r\n",
         io.toBytes("3"), false);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/order", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/order", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg H must be accepted",
         "answered " + res.statusCode.toString());
@@ -468,7 +469,7 @@ int legH(string base) {
 // form — the preamble before it is ignored, zero parts are legal (D-19).
 int legI(string base) {
     int bad = 0;
-    http.HttpResponse res = http.post(base + "/mp", "--Bx--\r\n",
+    http.HttpResponse res = http.client.post(base + "/mp", "--Bx--\r\n",
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg I must be accepted",
         "answered " + res.statusCode.toString());
@@ -492,7 +493,7 @@ int legJ(string base) {
     ];
     for (int i = 0; i < cts.length(); i = i + 1) {
         string ct = cts[i];
-        http.HttpResponse res = http.post(base + "/mp", "x=1", ct);
+        http.HttpResponse res = http.client.post(base + "/mp", "x=1", ct);
         bad = bad + want400(res, "leg J [" + ct + "]", wantText);
     }
     return bad;
@@ -506,17 +507,17 @@ int legJ(string base) {
 int legK(string base) {
     int bad = 0;
     string wantText = "web.form.Form.parse: no boundary delimiter in multipart body.";
-    http.HttpResponse res = http.post(base + "/mp", "just some text",
+    http.HttpResponse res = http.client.post(base + "/mp", "just some text",
         "multipart/form-data; boundary=Bx");
     bad = bad + want400(res, "leg K1 a body with no delimiter", wantText);
-    res = http.post(base + "/mp", "   --Bx\r\nno delimiter at line start here\r\n",
+    res = http.client.post(base + "/mp", "   --Bx\r\nno delimiter at line start here\r\n",
         "multipart/form-data; boundary=Bx");
     bad = bad + want400(res, "leg K2 an indented delimiter line", wantText);
     ByteBuf b = ByteBuf();
     putPart(b, "\r\n", "bx", "Content-Disposition: form-data; name=\"k\"\r\n\r\n",
         io.toBytes("1"), true);
     putFinal(b, "\r\n", "bx", "");
-    res = http.post(base + "/mp", io.fromBytes(b.toBytes()), "multipart/form-data; boundary=Bx");
+    res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()), "multipart/form-data; boundary=Bx");
     bad = bad + want400(res, "leg K3 a case-mismatched boundary", wantText);
     return bad;
 }
@@ -539,7 +540,7 @@ int legL(string base) {
         "Content-Disposition: form-data; name=\"doc\"; filename=\"..%20x.txt\"\r\n\r\n",
         io.toBytes(""), false);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg L must be accepted",
         "answered " + res.statusCode.toString());
@@ -561,7 +562,7 @@ int legM(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"nested\"\r\n\r\n",
         io.toBytes(inner), true);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse res = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse res = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
     bad = bad + want(res.statusCode == 200, "leg M must be accepted",
         "answered " + res.statusCode.toString());
@@ -582,9 +583,9 @@ int legN(string base) {
     putPart(b, "\r\n", "Bx", "Content-Disposition: form-data; name=\"title\"\r\n\r\n",
         io.toBytes("中文"), true);
     putFinal(b, "\r\n", "Bx", "");
-    http.HttpResponse plain = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse plain = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary=Bx");
-    http.HttpResponse spaced = http.post(base + "/mp", io.fromBytes(b.toBytes()),
+    http.HttpResponse spaced = http.client.post(base + "/mp", io.fromBytes(b.toBytes()),
         "multipart/form-data; boundary= \"Bx\"");
     bad = bad + want(plain.statusCode == 200, "leg N the plain spelling must be accepted",
         "answered " + plain.statusCode.toString());

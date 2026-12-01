@@ -25,6 +25,7 @@
 // overrun rejects the whole form whatever registered before it.
 import io;
 import http;
+import http.client;
 import web.*;
 
 // The multipart fixture's byte accumulator (shared corpus shape):
@@ -192,14 +193,14 @@ string headBlock(string firstLine, int total) {
 int legA(string base) {
     int bad = 0;
     string msg = "--Bxy--\r\n";   // exactly 9 bytes, boundary Bxy
-    http.HttpResponse r1 = http.post(base + "/lmA1", msg,
+    http.HttpResponse r1 = http.client.post(base + "/lmA1", msg,
         "multipart/form-data; boundary=Bxy");
     if (!ok413(r1, "web.form.Form.parse: form body exceeds maxBytes (8 bytes).")) {
         io.print("A1 maxBytes 8 must answer the web 413, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r2 = http.post(base + "/lmA2", msg,
+    http.HttpResponse r2 = http.client.post(base + "/lmA2", msg,
         "multipart/form-data; boundary=Bxy");
     if (!okParts(r2, 0)) {
         io.print("A2 the exact 9-byte budget must parse, answered "
@@ -221,25 +222,25 @@ int legB(string base) {
     int bad = 0;
     string wantText = "web.form.Form.parse: form exceeds maxParts (2 parts).";
     string ct = "multipart/form-data; boundary=Bx";
-    http.HttpResponse r1 = http.post(base + "/lmB1", threeFieldMsg(), ct);
+    http.HttpResponse r1 = http.client.post(base + "/lmB1", threeFieldMsg(), ct);
     if (!ok413(r1, wantText)) {
         io.print("B1 a third part over the cap must answer the named 413, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r2 = http.post(base + "/lmB2", threeFieldMsg(), ct);
+    http.HttpResponse r2 = http.client.post(base + "/lmB2", threeFieldMsg(), ct);
     if (!okParts(r2, 3)) {
         io.print("B2 the exact cap of 3 must parse, answered "
             + r2.statusCode.toString() + " body [" + r2.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r3 = http.post(base + "/lmB3", "--Bx--\r\n", ct);
+    http.HttpResponse r3 = http.client.post(base + "/lmB3", "--Bx--\r\n", ct);
     if (!okParts(r3, 0)) {
         io.print("B3 a cap of 0 over a closing-only body must parse, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r4 = http.post(base + "/lmB1", threeFieldMsgLastNoName(), ct);
+    http.HttpResponse r4 = http.client.post(base + "/lmB1", threeFieldMsgLastNoName(), ct);
     if (!ok413(r4, wantText)) {
         io.print("B4 the count check must outrank the missing-name verdict, answered "
             + r4.statusCode.toString() + " body [" + r4.bodyText() + "]");
@@ -258,25 +259,25 @@ int legC(string base) {
     int bad = 0;
     string wantText = "web.form.Form.parse: part exceeds maxPartBytes (8 bytes).";
     string ct = "multipart/form-data; boundary=Bx";
-    http.HttpResponse r1 = http.post(base + "/lmC1", fieldMsg(filler(9)), ct);
+    http.HttpResponse r1 = http.client.post(base + "/lmC1", fieldMsg(filler(9)), ct);
     if (!ok413(r1, wantText)) {
         io.print("C1 a 9-byte field body over the cap must answer the named 413, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r2 = http.post(base + "/lmC1", fieldMsg(filler(8)), ct);
+    http.HttpResponse r2 = http.client.post(base + "/lmC1", fieldMsg(filler(8)), ct);
     if (!okParts(r2, 1)) {
         io.print("C2 the exact 8-byte body must parse, answered "
             + r2.statusCode.toString() + " body [" + r2.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r3 = http.post(base + "/lmC1", fileMsg(filler(9)), ct);
+    http.HttpResponse r3 = http.client.post(base + "/lmC1", fileMsg(filler(9)), ct);
     if (!ok413(r3, wantText)) {
         io.print("C3 a 9-byte file body must answer the same 413, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
     }
-    http.HttpResponse r4 = http.post(base + "/lmC1",
+    http.HttpResponse r4 = http.client.post(base + "/lmC1",
         onePart(headBlock(cdLine("k"), 200)), ct);
     if (!okParts(r4, 1)) {
         io.print("C4 a 200-byte header block with a 1-byte body must parse, answered "
@@ -300,7 +301,7 @@ int legD(string base, web.App app) {
     int bad = 0;
     http.HttpServer srv = app.server();
     srv.maxBodyBytes = 64;
-    http.HttpResponse r1 = http.post(base + "/lmD1", sizedMsg(47),
+    http.HttpResponse r1 = http.client.post(base + "/lmD1", sizedMsg(47),
         "multipart/form-data; boundary=Bx");   // 65 bytes total
     if (!ok413(r1, "http: body exceeds 64 bytes")) {
         io.print("D1 the http layer must answer under its 64-byte cap, answered "
@@ -308,7 +309,7 @@ int legD(string base, web.App app) {
         bad = bad + 1;
     }
     srv.maxBodyBytes = 128;
-    http.HttpResponse r2 = http.post(base + "/lmD2", sizedMsg(22),
+    http.HttpResponse r2 = http.client.post(base + "/lmD2", sizedMsg(22),
         "multipart/form-data; boundary=Bx");   // 40 bytes total
     if (!ok413(r2, "web.form.Form.parse: form body exceeds maxBytes (32 bytes).")) {
         io.print("D2 the web layer must answer under its 32-byte cap, answered "
@@ -330,7 +331,7 @@ int legD(string base, web.App app) {
 // defaults.
 int legE(string base) {
     int bad = 0;
-    http.HttpResponse r1 = http.post(base + "/lmE1", threeTwelvesMsg(),
+    http.HttpResponse r1 = http.client.post(base + "/lmE1", threeTwelvesMsg(),
         "multipart/form-data; boundary=Bx");
     if (r1.statusCode != 200 || r1.bodyText() != "defaults=ok|parts=3") {
         io.print("E1 the default trio must parse a mid-sized form, answered "

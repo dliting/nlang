@@ -13,6 +13,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web;
 
 // What the handlers ran into. A route handler is a free function, and a HEAD
@@ -110,7 +111,7 @@ http.HttpResponse ask(string method, string urlText) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse(urlText);
     req.method = method;
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // One request against one expectation, spelled once so a leg reads as a list of

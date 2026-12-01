@@ -69,6 +69,7 @@ server, walks every route with its own client and ends by itself, so
 // The manual's web chapter reproduces this file verbatim as its tour.
 import fs;
 import http;
+import http.client;
 import io;
 import system;
 import url;
@@ -138,7 +139,7 @@ http.HttpResponse ask(http.HttpServer srv, string method, string path,
     if (cookie != "") {
         req.headers.set("Cookie", cookie);
     }
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // The first name=value pair of a Set-Cookie header: attributes end at ';'.
@@ -854,6 +855,7 @@ client then checks what landed on disk.
 // under a sanitized name, and the client then checks what landed on disk.
 import fs;
 import http;
+import http.client;
 import io;
 import url;
 import web.*;
@@ -876,7 +878,7 @@ http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
     req.headers.set("Content-Type", form.contentType());
     req.body = form.toBytes();
-    return http.request(req);
+    return http.client.request(req);
 }
 
 int main() {

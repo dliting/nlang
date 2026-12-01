@@ -4,6 +4,7 @@
 // the pool (maxConnections=1 proves reuse); unexhausted close kills it.
 import io;
 import http;
+import http.client;
 import thread;
 import concurrent;
 

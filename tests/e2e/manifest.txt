@@ -2704,9 +2704,9 @@ stdlib_web_middleware_styles 0
 # resolves by its longest known module path at any depth and for every member
 # kind (a qualified library class static constant, a method call on a
 # qualified library enum member, and the bare and qualified spellings of one
-# static agreeing), and `import http.*;` opens a flat library package. The
-# library-subtree face of that wildcard needs Task 8's multi-module layout,
-# so it is pinned here only by the libraryWildcardUnionsSubtree unit leg.
+# static agreeing), and `import http.*;` opens a library package together
+# with its sub-modules. The library-subtree face of that wildcard is pinned
+# here only by the libraryWildcardUnionsSubtree unit leg.
 stdlib_web_qualified_names 0
 # --- v0.13.12: the route table — the exact table beating an earlier parameter
 # row, path captures decoded on the way out, the trailing '*' eating the rest,

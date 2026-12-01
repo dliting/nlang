@@ -16,6 +16,7 @@
 // run stays single-carrier and only compares bytes.
 import io;
 import http;
+import http.client;
 import thread;
 import concurrent;
 import web.*;
@@ -134,7 +135,7 @@ void feedE(RequestContext ctx) {
 // opens neither compressBody nor body), and the close-terminated body.
 int legA(string base) {
     int bad = 0;
-    http.HttpResponse res = http.get(base + "/feedA");
+    http.HttpResponse res = http.client.get(base + "/feedA");
     bad = bad + want(res.statusCode == 200,
         "leg A the answer must be 200", "answered " + res.statusCode.toString());
     bad = bad + want(res.headers.get("Content-Type") == "text/event-stream",
@@ -273,7 +274,7 @@ int legD() {
 // seven-frame table concatenated in order.
 int legE(string base) {
     int bad = 0;
-    http.HttpResponse res = http.get(base + "/feedE");
+    http.HttpResponse res = http.client.get(base + "/feedE");
     bad = bad + want(res.statusCode == 200,
         "leg E the answer must be 200", "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == sevenFrames(),

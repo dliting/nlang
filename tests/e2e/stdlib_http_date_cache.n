@@ -8,6 +8,7 @@
 import io;
 import net;
 import http;
+import http.client;
 import system;
 
 HttpResponse timedHandler(HttpRequest req) {

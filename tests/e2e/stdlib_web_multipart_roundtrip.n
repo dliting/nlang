@@ -19,6 +19,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web.*;
 
 // One checked expectation: the leg reads as a list of them, and the failure
@@ -98,7 +99,7 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
     req.url = Url.parse(urlText);
     req.headers.set("Content-Type", contentType);
     req.body = body;
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // Leg A: contentType() alone — the prefix is verbatim, the boundary is 40
@@ -145,7 +146,7 @@ int legB(string base) {
     f = f | want(zmsg == "--" + boundaryOf(z.contentType()) + "--\r\n",
         "leg B the zero-part body is exactly the closing line",
         "got [" + zmsg + "]");
-    http.HttpResponse res = http.post(base + "/rt", zmsg, z.contentType());
+    http.HttpResponse res = http.client.post(base + "/rt", zmsg, z.contentType());
     f = f | want(res.statusCode == 200, "leg B the zero-part body must be accepted",
         "answered " + res.statusCode.toString());
     f = f | want(res.bodyText() == "parts=0/fields=0/files=0",
@@ -165,7 +166,7 @@ int legC(string base) {
     mp.addFile("doc", "报告.txt", "text/plain; charset=utf-8", io.toBytes("BODY12345"));
     string ct = mp.contentType();
     string msg = io.fromBytes(mp.toBytes());
-    http.HttpResponse res = http.post(base + "/rt", msg, ct);
+    http.HttpResponse res = http.client.post(base + "/rt", msg, ct);
     f = f | want(res.statusCode == 200, "leg C must answer 200",
         "answered " + res.statusCode.toString());
     f = f | want(res.bodyText() == "parts=2/fields=1/files=1|title=<中文标题>|doc=@报告.txt;text/plain; charset=utf-8;9",
@@ -223,7 +224,7 @@ int legE(string base) {
     string msg1 = io.fromBytes(m1.toBytes());
     f = f | want(msg1.contains("filename=\"\""), "leg E1 the empty filename is sent as filename=\"\"",
         "got [" + msg1 + "]");
-    http.HttpResponse res = http.post(base + "/rt", msg1, ct1);
+    http.HttpResponse res = http.client.post(base + "/rt", msg1, ct1);
     f = f | want(res.bodyText() == "parts=1/fields=0/files=1|doc=@;text/plain;1",
         "leg E1 the empty-filename roundtrip digest", "body was [" + res.bodyText() + "]");
     web.form.MultipartBody m2 = web.form.MultipartBody();
@@ -233,7 +234,7 @@ int legE(string base) {
     f = f | want(msg2.contains("Content-Type: application/octet-stream"),
         "leg E2 the empty content type fills the octet-stream default",
         "got [" + msg2 + "]");
-    res = http.post(base + "/rt", msg2, ct2);
+    res = http.client.post(base + "/rt", msg2, ct2);
     f = f | want(res.bodyText() == "parts=1/fields=0/files=1|e=@e.bin;application/octet-stream;0",
         "leg E2 the zero-length file body roundtrips", "body was [" + res.bodyText() + "]");
     return f;
@@ -263,7 +264,7 @@ int legF(string base) {
     f = f | want(msg.startsWith("--" + bnd),
         "leg F the body opens on the first delimiter with no break",
         "got [" + msg.substring(0, 6) + "]...");
-    http.HttpResponse res = http.post(base + "/rt", msg, mp.contentType());
+    http.HttpResponse res = http.client.post(base + "/rt", msg, mp.contentType());
     f = f | want(res.bodyText() == "parts=3/fields=2/files=1|note=<n1>|tag=<t1>|doc=@a.txt;text/plain;3",
         "leg F the three-part roundtrip digest", "body was [" + res.bodyText() + "]");
     return f;
@@ -311,7 +312,7 @@ int legG(string base) {
     string msg1 = io.fromBytes(m1.toBytes());
     f = f | want(msg1.contains("name=\"a%22b\""), "leg G the quote escapes to %22",
         "got [" + msg1 + "]");
-    http.HttpResponse res = http.post(base + "/rt", msg1, ct1);
+    http.HttpResponse res = http.client.post(base + "/rt", msg1, ct1);
     f = f | want(res.bodyText() == "parts=1/fields=1/files=0|a%22b=<v>",
         "leg G the receive side never decodes (ruling 32)",
         "body was [" + res.bodyText() + "]");
@@ -370,7 +371,7 @@ int legH(string base) {
     f = f | want(countOf(msg, "\r\n--" + bndA) == 1,
         "leg H the colliding line survives inside the body",
         "count=" + countOf(msg, "\r\n--" + bndA).toString());
-    http.HttpResponse res = http.post(base + "/rt", msg, m2.contentType());
+    http.HttpResponse res = http.client.post(base + "/rt", msg, m2.contentType());
     f = f | want(res.statusCode == 200, "leg H the re-rolled message must answer 200",
         "answered " + res.statusCode.toString());
     f = f | want(res.bodyText() == "parts=1/fields=1/files=0|sneak=<\r\n--" + bndA + "\r\n>",
@@ -394,7 +395,7 @@ int legH(string base) {
     f = f | want(countOf(msg4, "\r--" + bndC) == 1,
         "leg H the CR-colliding line survives inside the body",
         "count=" + countOf(msg4, "\r--" + bndC).toString());
-    http.HttpResponse res4 = http.post(base + "/rt", msg4, m4.contentType());
+    http.HttpResponse res4 = http.client.post(base + "/rt", msg4, m4.contentType());
     f = f | want(res4.statusCode == 200,
         "leg H the CR-case re-rolled message must answer 200",
         "answered " + res4.statusCode.toString());
@@ -413,7 +414,7 @@ int legI(string base) {
     mp.addFile("doc", "a.txt", "text/plain", io.toBytes("aaa"));
     mp.addFile("doc", "b.txt", "text/plain", io.toBytes("bbb"));
     string msg = io.fromBytes(mp.toBytes());
-    http.HttpResponse res = http.post(base + "/rt", msg, mp.contentType());
+    http.HttpResponse res = http.client.post(base + "/rt", msg, mp.contentType());
     f = f | want(res.statusCode == 200, "leg I the merged-name request must answer 200",
         "answered " + res.statusCode.toString());
     f = f | want(res.bodyText() == "parts=3/fields=1/files=2|doc=<v>@a.txt;text/plain;3@b.txt;text/plain;3",

@@ -66,9 +66,11 @@ static void TestLoadsRealStdLib() {
     // are not free functions), system 2 (the wall and monotonic clocks),
     // url 4 (the percent and form codecs; the Url class members are not
     // free functions), gzip 4 (the compress/decompress wrappers and the
-    // two native codec declarations), http 6 (the buffered convenience
-    // calls get/post/put/del/request plus the lazy defaultClient; the
-    // Http* class members are not free functions), regex 1 (the
+    // two native codec declarations), http.client 6 (the buffered
+    // convenience calls get/post/put/del/request plus the lazy
+    // defaultClient, all in the http/client.n sub-module; the Http*
+    // class members, which stay in http.n, are not free functions),
+    // regex 1 (the
     // quoteMeta escaping helper; the Regex/Match classes and the engine
     // classes are not free functions), json 1 (the parse entry point;
     // the JsonValue class family and the parser classes are not free
@@ -132,12 +134,15 @@ static void TestCompletion() {
 
     //Packages() lists free-function surfaces: the net module's free
     //functions (ping, the internal natives) put net back in the list,
-    //and web.n's hexEncode puts web in it.
+    //and web.n's hexEncode puts web in it. A module whose surface is
+    //only classes is absent: after the http split the six free
+    //functions live in http/client.n, so the third slot spells
+    //http.client and plain http drops out of the list.
     const auto namespaces = index.Packages();
     CHECK(namespaces.size() == 13);
     CHECK(namespaces[0] == "fs");
     CHECK(namespaces[1] == "gzip");
-    CHECK(namespaces[2] == "http");
+    CHECK(namespaces[2] == "http.client");
     CHECK(namespaces[3] == "io");
     CHECK(namespaces[4] == "json");
     CHECK(namespaces[5] == "math");

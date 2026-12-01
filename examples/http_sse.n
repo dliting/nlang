@@ -4,6 +4,7 @@
 // disconnects early, and the producer stops on ChannelClosedException.
 import io;
 import http;
+import http.client;
 import thread;
 import concurrent;
 

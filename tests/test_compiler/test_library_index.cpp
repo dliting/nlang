@@ -81,9 +81,11 @@ static void TestLoadsStdLib()
     // functions), system 2 (the wall and monotonic clocks), url 4 (the
     // percent and form codecs; the Url class members are not free
     // functions), gzip 4 (the compress/decompress wrappers and the two
-    // native codec declarations), http 6 (the buffered convenience calls
-    // get/post/put/del/request plus the lazy defaultClient; the Http*
-    // class members are not free functions), regex 1 (the quoteMeta
+    // native codec declarations), http.client 6 (the buffered
+    // convenience calls get/post/put/del/request plus the lazy
+    // defaultClient, all in the http/client.n sub-module; the Http*
+    // class members, which stay in http.n, are not free functions),
+    // regex 1 (the quoteMeta
     // escaping helper; the Regex/Match classes and the engine classes
     // are not free functions), json 1 (the parse entry point; the
     // JsonValue class family and the parser classes are not free
@@ -92,7 +94,9 @@ static void TestLoadsStdLib()
     // Router, Session and MemorySessionStore class members are not free
     // functions).
     // The index counts declaration lines; each symbol's package comes
-    // from the file's path (the stem), not from any in-file head.
+    // from the file's path under the library root, dotted for
+    // sub-directories (stdlib/http/client.n indexes as http.client),
+    // not from any in-file head.
     if (env.LibraryIndex().size() != kStdlibSymbolPin)
         PrintIndexShape(env.LibraryIndex());
     CHECK(env.LibraryIndex().size() == kStdlibSymbolPin);

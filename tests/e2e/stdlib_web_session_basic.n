@@ -12,6 +12,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web;
 
 // What the handlers left behind for main() to assert on, and the one server legs
@@ -143,7 +144,7 @@ HttpResponse getWithCookie(string urlText, string cookieHeader) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse(urlText);
     req.headers.set("Cookie", cookieHeader);
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // The id out of one Set-Cookie line: name=value up to the first attribute.
@@ -225,7 +226,7 @@ int setupShared() {
 // and no Max-Age at all, the session cookie being the 0 side of the tri-state.
 int legNewCookie() {
     int bad = 0;
-    http.HttpResponse res = http.get(Harness.base + "/login");
+    http.HttpResponse res = http.client.get(Harness.base + "/login");
     if (res.statusCode != 200 || res.bodyText() != "login:true:false") {
         io.print("leg A answered " + res.statusCode.toString() + " body=" + res.bodyText());
         bad = bad + 1;
@@ -401,7 +402,7 @@ int legDestroy() {
 // app's own cookies (ruling 17: every cookie is its own line).
 int legCookiesCoexist() {
     int bad = 0;
-    http.HttpResponse res = http.get(Harness.base + "/cookies");
+    http.HttpResponse res = http.client.get(Harness.base + "/cookies");
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 3) {
         io.print("leg G sent " + lines.length().toString() + " Set-Cookie lines");
@@ -437,7 +438,7 @@ int legAnonRead() {
     app.get("/anon", handleAnon);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/anon");
+    http.HttpResponse res = http.client.get(base + "/anon");
     string body = res.bodyText();
     if (!body.startsWith("true:")) {
         io.print("leg C2 the anonymous request reports " + body);
@@ -469,7 +470,7 @@ int legSweep() {
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
 
-    http.HttpResponse first = http.get(base + "/s");
+    http.HttpResponse first = http.client.get(base + "/s");
     if (first.bodyText() != "true:false") {
         io.print("leg S the first visit reports " + first.bodyText() + ", want true:false");
         bad = bad + 1;
@@ -518,7 +519,7 @@ int legNoStore() {
     app.get("/need", handleNeedSession);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/need");
+    http.HttpResponse res = http.client.get(base + "/need");
     if (res.statusCode != 500 || res.bodyText() != "internal error") {
         io.print("leg I the unconfigured session answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
@@ -550,7 +551,7 @@ int legLateConfig() {
     app.get("/p", handlePing);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/p");
+    http.HttpResponse res = http.client.get(base + "/p");
     if (res.statusCode != 200) {
         io.print("leg J the warm-up request answered " + res.statusCode.toString());
         bad = bad + 1;
@@ -591,7 +592,7 @@ int legWriteBeforeThrow() {
     app.get("/peek", handlePeek);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/boom");
+    http.HttpResponse res = http.client.get(base + "/boom");
     if (res.statusCode != 500) {
         io.print("leg K the throwing handler answered " + res.statusCode.toString());
         bad = bad + 1;
@@ -631,7 +632,7 @@ int legSecureCookie() {
     app.get("/login", handleLogin);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/login");
+    http.HttpResponse res = http.client.get(base + "/login");
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
         io.print("leg L sent " + lines.length().toString() + " Set-Cookie lines");
@@ -659,7 +660,7 @@ int legHostPrefix() {
     app.get("/count", handleCount);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    http.HttpResponse res = http.get(base + "/count");
+    http.HttpResponse res = http.client.get(base + "/count");
     const string name = "__Host-nlang_session";
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {

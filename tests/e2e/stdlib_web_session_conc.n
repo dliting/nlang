@@ -14,6 +14,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import web;
 import thread;
 import concurrent;
@@ -177,7 +178,7 @@ int main() {
 
     // Phase two starts from one session every worker can see: this priming request is
     // the session's first, so its response carries the id.
-    HttpResponse prime = http.get(base + "/stamp/0");
+    HttpResponse prime = http.client.get(base + "/stamp/0");
     int bad = 0;
     if (prime.statusCode != 200) {
         io.print("the priming request answered " + prime.statusCode.toString());

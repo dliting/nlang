@@ -21,6 +21,7 @@
 // close wrong, 5 = an over-age idle connection was still reused.
 import io;
 import http;
+import http.client;
 import net;
 import thread;
 import concurrent;
