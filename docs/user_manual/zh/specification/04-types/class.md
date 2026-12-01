@@ -44,7 +44,7 @@ class SpecialNode : Node {
 
 同样的规则跨模块边界成立：导入的类只有其`public`成员可到达，例外是子类体内的`protected`成员（§4.8.11）。不是`public`的构造器不能在类外调用。
 
-修饰符同样管辖顶层声明（§2.2），只是默认相反：不带修饰符书写的顶层类、结构体、接口、枚举或函数是`public`。`private`或`protected`的顶层声明只在声明它的单元内可到达，所以导入方的限定名永远找不到它；在顶层，`protected`相比`private`并不多出什么，因为一个包只含一个模块（§3.9）。
+修饰符同样管辖顶层声明（§2.2），只是默认相反：不带修饰符书写的顶层类、结构体、接口、枚举或函数是`public`。`private`或`protected`的顶层声明只在声明它的单元内可到达，所以导入方的限定名永远找不到它；在顶层，`protected`相比`private`并不多出什么：同包的兄弟模块在那里也是外来单元（§3.9.3）。
 
 *资料性：*诊断会点名涉事成员，例如`constructor of class "C" is not accessible`。在别的模块里写一个非公共类型的名字，报`Type 'Vault' is not a member of package 'lib'.`；在别的模块里调用一个非公共函数，报`The function "hiddenHelper" does not exist or is not accessible.`。
 

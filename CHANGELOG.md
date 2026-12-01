@@ -30,8 +30,9 @@ is. The module format and the exit codes are unchanged.
   `http.client` (§23.6, §23.7). `import http;` binds the root module
   alone, so a client call needs `import http.client;` — after which
   both the bare and the qualified spelling answer — or `import http.*;`,
-  which opens the package module and all of its submodules for
-  qualification while leaving bare names to their own imports (§3.9.3).
+  which loads the package module and every submodule, and there a free
+  function answers under the qualified spelling only while a type name
+  answers both ways (§3.9.3).
   No compatibility shim: the old `http.get(...)` spelling is the
   compile error quoted under the note above.
 - **Domain packages collect their submodules generically.** The
@@ -44,6 +45,14 @@ is. The module format and the exit codes are unchanged.
   `web.form`, `web.sse` and `web.static`), and an installed `stdlib\`
   holds one `.n` source per runtime library unit, a submodule's source
   in a subdirectory named after its module path (`http\client.n`).
+- **`protected` at the top level still grants nothing extra.** Several
+  modules can now share a package, so the manual's old reason for
+  calling a top-level `protected` no different from `private` — one
+  package, one module — no longer holds, while the rule itself is
+  unchanged: a sibling module of the same package is a foreign unit
+  there too, and only `public` members cross that boundary (§7.1,
+  §3.9.3). Widening `protected` to the other modules of its package is
+  future work.
 
 ## [0.13.13c] - 2026-12-01
 
@@ -752,11 +761,12 @@ instantiation families.
 - **Cross-module access control for top-level functions and types.**
   `private`/`protected`/`public` prefixes are accepted on top-level
   functions, classes, structs, interfaces, and enums and enforced at
-  compile time: `private` admits a member only inside its own unit,
-  `protected` widens to the sibling units of the same package, and
-  `public` — the default for bare declarations (D5.1: importable by
-  default; encapsulation is expressed with explicit `private`/
-  `protected`) — admits every unit past the import gate. A denied
+  compile time: `private` and `protected` admit a member only inside
+  its own unit (`protected`'s widening to the sibling units of the
+  same package, spec D5.2, did not land and is registered as future
+  work), and `public` — the default for bare declarations (D5.1:
+  importable by default; encapsulation is expressed with explicit
+  `private`/`protected`) — admits every unit past the import gate. A denied
   member is invisible to lookup rather than rejected after a hit: a
   foreign private type fails qualified-name resolution (`Type 'Vault'
   is not a member of package 'lib'.`), and a foreign private function

@@ -18,15 +18,17 @@ type names a constructor (§4.8.6).
 
 A top-level function is *bare* when it carries no access modifier and no flags
 (§2.2). The declared access — `private`, `protected` or `public` — governs
-reachability from other units and is enforced at compile time: `private`
-confines the function to its own unit, `protected` admits its own unit plus
-the other units of its package, and `public` admits every unit the import gate
-opens (§3.6, §3.9). A package holds a single module today, so across units
-`protected` behaves exactly like `private` (§3.9, §4.8.2); the artifact
-already carries the distinction, for the day multi-module packages land. A
-bare function defaults to `public`. A resolution that lands on a foreign
-function its access denies reports the standard not-found diagnostic — the
-gate treats a denied function exactly like a missing one (§3.6). Within its
+reachability from other units and is enforced at compile time: `private` and
+`protected` confine the function to its own unit, and `public` admits every
+unit the import gate opens (§3.6, §3.9). A multi-module package changes
+nothing here: a sibling module of the same package is a foreign unit like any
+other, so a `protected` top-level function stays inside the module that
+declares it (§3.9.3), even though the artifact already keeps the two levels
+apart. Widening `protected` to the other modules of its package is future
+work. A bare function defaults to `public`. A resolution that lands on a
+foreign function its access denies reports the standard not-found diagnostic
+— the gate treats a denied function exactly like a missing one (§3.6).
+Within its
 own unit every top-level function is visible and callable by unqualified name,
 whatever its access. The `static` and `virtual` flags remain
 class-member-only: they are accepted at top level with no effect (§4.8). Only

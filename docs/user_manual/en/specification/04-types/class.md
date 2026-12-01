@@ -65,7 +65,8 @@ function written without a modifier is `public`. A `private` or
 `protected` top-level declaration is reachable only inside the unit
 that declares it, so an importer's qualified name never finds it;
 `protected` adds nothing over `private` at top level, because a
-package holds a single module (§3.9).
+sibling module of the same package is a foreign unit there too
+(§3.9.3).
 
 *Informative:* the diagnostics name the offending member, for
 instance `constructor of class "C" is not accessible`. A foreign
