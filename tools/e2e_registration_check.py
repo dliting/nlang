@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-# Guard the manifest-registration contract: every corpus under tests/e2e
-# (a `name.n` file, or a `name/` directory carrying order.txt) must have
-# a row in the main manifest, or be listed below with the channel that
-# schedules it. An unregistered corpus is invisible to every e2e leg --
-# it silently never runs (the class that bit 0.14.8, 0.14.16 and the
-# 0.14.19 split pins). Usage: e2e_registration_check.py [--selftest]
+# Guard the manifest-registration contract in both directions: every
+# corpus under tests/e2e (a `name.n` file, or a `name/` directory
+# carrying order.txt) must have a row in the main manifest, or be
+# listed below with the channel that schedules it -- an unregistered
+# corpus is invisible to every e2e leg and silently never runs (the
+# class that bit 0.14.8, 0.14.16 and the 0.14.19 split pins). And every
+# manifest row must resolve to a corpus: the runner turns a missing
+# corpus into "SKIP name (file missing)", which drowns in the env-gate
+# skips instead of failing the leg. Directory corpora WITHOUT order.txt
+# (the proj_* project-mode fixtures) are not manifest corpora: they are
+# scheduled by dedicated project tests in tests/CMakeLists.txt.
+# Usage: e2e_registration_check.py [--selftest]
 
 import os
 import sys
@@ -55,6 +61,17 @@ def RunSelftest():
         assert got == {"alpha", "beta"}, got
     rows = ManifestNames("# c\nalpha 0\n\nbeta compile_error x\n")
     assert rows == {"alpha", "beta"}, rows
+    # Both violation directions must be reported.
+    orphans = sorted(got - rows - set(ALLOWED_UNREGISTERED))
+    assert orphans == [], orphans
+    stale = sorted(rows - got)
+    assert stale == [], stale
+    # "unrowed" is a corpus with no manifest row, "norow" a row with no
+    # corpus; each must surface on its own side of the contract.
+    got2 = got | {"unrowed"}
+    rows2 = rows | {"norow"}
+    assert sorted(got2 - rows2 - set(ALLOWED_UNREGISTERED)) == ["unrowed"]
+    assert sorted(rows2 - got2) == ["norow"]
     print("selftest ok")
     return 0
 
@@ -64,10 +81,14 @@ def main():
         return RunSelftest()
     with open(os.path.join(E2E_DIR, "manifest.txt"), encoding="utf-8") as f:
         names = ManifestNames(f.read())
-    missing = sorted(Corpora(E2E_DIR) - names - set(ALLOWED_UNREGISTERED))
+    corpora = Corpora(E2E_DIR)
+    missing = sorted(corpora - names - set(ALLOWED_UNREGISTERED))
+    stale = sorted(names - corpora)
     for name in missing:
         print("unregistered corpus: %s (add a manifest.txt row)" % name)
-    return 1 if missing else 0
+    for name in stale:
+        print("manifest row without corpus: %s (corpus deleted?)" % name)
+    return 1 if missing or stale else 0
 
 
 if __name__ == "__main__":
