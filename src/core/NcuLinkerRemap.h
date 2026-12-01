@@ -37,6 +37,12 @@ struct NcuOperandMaps
 	//descIdx operand — rows merge by full entry (spelling + composition), so
 	//byte-identical rows from two units share one merged index.
 	std::unordered_map<uint32_t, uint32_t> descriptors;
+	//v2.29 (0.13.15): TypeDesc-constant-pool rows are unit-local in
+	//OP_CheckCastFunc's operand. Rows merge remap-first (MergeTypeDescConstants
+	//walks a row copy through the unit's complete maps, then dedups by the
+	//remapped row's wire bytes — byte-identity after remap is true identity),
+	//the same contract as the array-type table.
+	std::unordered_map<uint32_t, uint32_t> typeDescs;
 };
 
 //原地改写全部表索引操作数（11 个重映射相关操作码族）。onUnmapped(

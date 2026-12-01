@@ -996,6 +996,50 @@ private:
     void OpUnboxStruct(BytecodeReader& reader, uint8_t* pResult);
     void BoxStructAccumulator(uint8_t* pResult);
     void UnboxStructFromSlot(uint16_t structIdx, uint8_t* pResult);
+    //v0.13.15 Task 11: the Object-slot outbound cast pair (accumulator
+    //channel like the box family). The interface arm walks the operand
+    //class chain's implements edges — an edge resolving to the target
+    //face row admits, bare or instantiated alike (an interface's extends
+    //closure is itself: NLang interfaces declare no extends clause), and
+    //every non-class Object citizen (boxed/array/func) fails as a
+    //catchable InvalidCastException, membership being false rather than
+    //a host error; null passes. The func arm matches the func record's
+    //resolved signature (the erased row's, substituted through the
+    //record's instantiation descriptor) against the TypeDesc constant
+    //pool's target — param count, per-position ref flags, then leaves
+    //by canonical spelling; null passes, anything else raises the
+    //catchable family.
+    void OpCheckCastInterface(BytecodeReader& reader, uint8_t* pResult);
+    void OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult);
+    //v2.29 (0.13.15): the outbound pair's shared helpers — the
+    //catchable-raise construction (both spellings ride one
+    //InvalidCastException), the protocol-citizen reject both arms
+    //print the same way, the class-chain membership walk, the func
+    //record's erased-row resolution and instantiation environment, the
+    //record's user-facing signature render (declared formals — the
+    //this slot is not a formal), the non-func operand reject, and the
+    //count/ref/spelling compare.
+    std::function<void(const std::string&)> OutboundCastRejectTo(
+        const std::string& expectedSpelling);
+    void RaiseProtocolCitizenReject(
+        int32_t heapIdx,
+        const std::function<void(const std::string&)>& fail) const;
+    bool ClassChainImplementsFace(int32_t classIdx, uint16_t faceIdx) const;
+    int32_t ResolveFuncRecordTarget(
+        const std::vector<int32_t>& rec) const;
+    std::vector<TypeArgDesc> FuncRecordInstantiationEnv(
+        const std::vector<int32_t>& rec, const CompiledFunction& erased);
+    size_t RenderFuncRecordArgs(const CompiledFunction& erased,
+        const std::vector<TypeArgDesc>& env,
+        std::vector<TypeArgDesc>& gotArgs) const;
+    void RejectNonFuncOperand(
+        int32_t heapIdx, uint8_t slotKind,
+        const std::function<void(const std::string&)>& fail) const;
+    bool FuncRecordMatchesTarget(const TypeDesc& target,
+        const std::vector<TypeArgDesc>& targetArgs,
+        const std::vector<ParamTypeDesc>& paramDescs,
+        const std::vector<TypeArgDesc>& gotArgs,
+        size_t declaredParams) const;
     //v0.13.15: the generic-body Object entry's descriptor-dispatched box
     //— the frame's ordinal-th type argument decides the normalization
     //(scalar/string box, struct boxes as an independent copy, reference
@@ -1096,6 +1140,15 @@ private:
     //row key (= the descriptor spelling, the two-key contract's
     //producer side), nested instantiations recursively.
     TypeArgDesc EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const;
+    //Substitute one type argument against a binding environment (the
+    //leaf step of the threaded substitution, v0.13.15): a parameter
+    //leaf reads its ordinal's binding, a nested tree substitutes
+    //recursively, everything else passes through. An open position with
+    //no binding raises — the compiler refuses every shape that could
+    //reach one. Shared by the generic-base chain and the func-record
+    //signature check (Task 11).
+    static TypeArgDesc SubstituteTypeArg(const TypeArgDesc& arg,
+                                        const std::vector<TypeArgDesc>& env);
     //The threaded substitution environment (v0.13.15 C2, spec D-E): the
     //leaf row's parameter bindings seed from the operand's own
     //descriptor, each v2.27 superclass edge rebinds the row it enters

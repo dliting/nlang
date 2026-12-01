@@ -1287,6 +1287,156 @@ static void test_link_superclass_edge_remapped() {
     PASS();
 }
 
+//v2.29 (0.13.15): the TypeDesc constant pool merges remap-first and
+//dedups by the REMAPPED row's wire bytes — the merge ORDER is the pin.
+//Two raw-byte-identical rows that name different structs (each unit's
+//local index 0) must stay two rows; two raw-byte-different rows that
+//remap onto the same struct (app's import placeholder vs lib's own row)
+//must collapse to one, and both units' OP_CheckCastFunc operands must
+//land on it. The OP_CheckCastInterface operand rides the interface
+//table's map like any other face reference.
+static void test_link_type_desc_constants_remapped() {
+    TEST(link_type_desc_constants_remapped);
+
+    //lib: two filler structs force the shared struct to local row 2, so
+    //lib's pool row for it carries a leaf index that differs from app's
+    //raw bytes for the same type. One rich face (the CheckCastInterface
+    //target) and one function whose operands name both pool rows and
+    //the face.
+    auto makeLib = []() {
+        CompiledModule lib = MakeUnit("lib");
+        lib.structs.push_back(MakeStruct("lib.F"));      //own 0 -> merged 1
+        lib.structs.push_back(MakeStruct("lib.G"));      //own 1 -> merged 2
+        lib.structs.push_back(MakeStruct("lib.Point"));  //own 2 -> merged 3
+        CompiledInterface face;
+        face.name = "lib.Face";
+        CompiledInterfaceMethod sig;
+        sig.name = "hi";
+        sig.paramCount = 0;
+        sig.returnType.kind = RTK_Int32;
+        face.instanceMethods.push_back(std::move(sig));
+        lib.interfaces.push_back(std::move(face));      //own 0 -> merged 1
+        TypeDesc leafF;        //names lib.F (unit-local struct 0)
+        leafF.kind = RTK_Struct;
+        leafF.typeIdx = 0;
+        lib.typeDescConstants.push_back(leafF);          //pool row 0
+        TypeDesc leafPoint;    //names lib.Point (unit-local struct 2)
+        leafPoint.kind = RTK_Struct;
+        leafPoint.typeIdx = 2;
+        lib.typeDescConstants.push_back(leafPoint);      //pool row 1
+        CompiledFunction f = MakeFunc("lib.f", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(0);
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(1);
+            em.Emit(OpCode::OP_CheckCastInterface); em.EmitUint16(0);
+            em.Emit(OpCode::OP_Return);
+            f.bytecode = em.TakeBytes();
+        }
+        lib.functions.push_back(std::move(f));
+        return lib;
+    };
+
+    //app: its own struct shifts every lib struct row by one; its own
+    //rich face shifts lib's face the same way. The import placeholder
+    //for lib.Point names the same type lib's own row 2 does — through
+    //a different local index, so only a remap-first dedup can see the
+    //identity.
+    auto makeApp = []() {
+        CompiledModule app = MakeUnit("app");
+        app.structs.push_back(MakeStruct("app.Point"));  //own 0 -> merged 0
+        app.structs.push_back(MakeStruct("lib.Point"));  //import slot 1
+        app.structImports.push_back({"lib", "lib.Point", 1});
+        CompiledInterface ownFace;
+        ownFace.name = "app.OwnFace";
+        CompiledInterfaceMethod sig;
+        sig.name = "hey";
+        sig.paramCount = 0;
+        sig.returnType.kind = RTK_Int32;
+        ownFace.instanceMethods.push_back(std::move(sig));
+        app.interfaces.push_back(std::move(ownFace));   //own 0 -> merged 0
+        app.interfaces.push_back(CompiledInterface{}); //placeholder row 1
+        app.interfaces.back().name = "lib.Face";        //rich-swapped in place
+        TypeDesc leafOwn;      //names app.Point (unit-local struct 0)
+        leafOwn.kind = RTK_Struct;
+        leafOwn.typeIdx = 0;
+        app.typeDescConstants.push_back(leafOwn);       //pool row 0
+        TypeDesc leafImport;  //names lib.Point through the import slot
+        leafImport.kind = RTK_Struct;
+        leafImport.typeIdx = 1;
+        app.typeDescConstants.push_back(leafImport);   //pool row 1
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(0);
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(1);
+            em.Emit(OpCode::OP_Return);
+            mainf.bytecode = em.TakeBytes();
+        }
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    std::vector<CompiledModule> units;
+    units.push_back(makeApp());
+    units.push_back(makeLib());
+    CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+
+    //Struct merge order: app.Point 0, lib.F 1, lib.G 2, lib.Point 3
+    //(the import slot never copies).
+    CHECK(merged.structs.size() == 4, "import slot never copies");
+    CHECK(merged.structs[3].name == "lib.Point", "shared struct lands once");
+
+    //The pool: app row 0 ({Struct,0} -> merged 0 = app.Point) and lib
+    //row 0 ({Struct,0} -> merged 1 = lib.F) spell byte-identical rows
+    //that name DIFFERENT types — they must stay two rows. App row 1
+    //({Struct,1} -> merged 3) and lib row 1 ({Struct,2} -> merged 3)
+    //spell different bytes for the SAME type — they must collapse.
+    CHECK(merged.typeDescConstants.size() == 3,
+          "raw-identical rows naming different structs stay; same-type rows dedup");
+    CHECK(merged.typeDescConstants[0].kind == RTK_Struct
+       && merged.typeDescConstants[0].typeIdx == 0,
+          "pool row 0 keeps app.Point");
+    CHECK(merged.typeDescConstants[1].kind == RTK_Struct
+       && merged.typeDescConstants[1].typeIdx == 3,
+          "pool row 1 is the shared lib.Point leaf");
+    CHECK(merged.typeDescConstants[2].kind == RTK_Struct
+       && merged.typeDescConstants[2].typeIdx == 1,
+          "pool row 2 is lib.F — the raw-identical stranger stays separate");
+
+    //Interface merge: app's placeholder row is swapped in place, so the
+    //rich lib.Face sits at merged 1 beside app.OwnFace at 0.
+    CHECK(merged.interfaces.size() == 2
+       && merged.interfaces[1].name == "lib.Face"
+       && merged.interfaces[1].instanceMethods.size() == 1,
+          "the rich provider row wins the placeholder slot in place");
+
+    //app.main: pool operands keep their unit numbering (identity
+    //merge), but the rows they name now carry merged struct leaves.
+    BytecodeReader rm(merged.functions[0].bytecode.data(),
+                      merged.functions[0].bytecode.size());
+    CHECK(rm.ReadOp() == OpCode::OP_CheckCastFunc && rm.ReadUint16() == 0,
+          "app pool row 0 stays merged row 0");
+    CHECK(rm.ReadOp() == OpCode::OP_CheckCastFunc && rm.ReadUint16() == 1,
+          "app pool row 1 stays merged row 1");
+    CHECK(rm.ReadOp() == OpCode::OP_Return && rm.Eof(), "Return terminator");
+
+    //lib.f: the dedup hit — lib's operand 1 must land on pool row 1
+    //(app's row), not a fourth row; operand 0 lands on the stranger at
+    //row 2; the face operand rides the interface map onto merged row 1.
+    BytecodeReader rf(merged.functions[1].bytecode.data(),
+                      merged.functions[1].bytecode.size());
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastFunc && rf.ReadUint16() == 2,
+          "lib pool row 0 remaps onto the stranger row 2");
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastFunc && rf.ReadUint16() == 1,
+          "lib pool row 1 dedups onto app's shared row 1");
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastInterface && rf.ReadUint16() == 1,
+          "lib face 0 remaps onto the merged placeholder row 1");
+    CHECK(rf.ReadOp() == OpCode::OP_Return && rf.Eof(), "Return terminator");
+
+    PASS();
+}
+
 //0.12.6 (v2.13): the lazy static-initialization channel — a class's
 //staticInitFuncIdx (and an interface's reserved twin) addresses the
 //merged FUNCTION table, and OP_ClassInitGate/Done/Fail carry a merged
@@ -1716,6 +1866,11 @@ int main() {
         g_fail++;
     }
     try { test_link_superclass_edge_remapped(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_type_desc_constants_remapped(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

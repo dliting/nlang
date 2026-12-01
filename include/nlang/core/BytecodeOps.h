@@ -377,6 +377,38 @@ enum class OpCode : uint8_t {
                         // (implicit flows and `as`) when the source
                         // type is a placeholder
 
+    // === v0.13.15: the Object-slot outbound casts (design §四 M3) ===
+    //A value that entered an Object slot comes back through `o as T`;
+    //the two reference-kind targets whose checks the class-row channel
+    //cannot express get one dedicated opcode each, appended at the
+    //table end (append-only enum, see OP_UnboxStruct).
+    OP_CheckCastInterface,  // u16 interfaceIdx — the operand's class
+                        // row (up the super chain) must carry an
+                        // implements edge resolving to the target
+                        // interface row (bare or instantiated edge
+                        // alike — an instantiated edge implements the
+                        // bare face); null passes (an interface slot
+                        // accepts null), every non-class Object citizen
+                        // (boxed/array/func) raises the catchable
+                        // InvalidCastException — membership is false,
+                        // not a host error
+    OP_CheckCastFunc,   // u16 typeDescIdx — a row in the module's
+                        // typeDescConstants pool: the target func
+                        // signature as an RTK_Func TypeDesc (elems =
+                        // params then return, elemFlags = the ref
+                        // qualifiers). The operand must be a func
+                        // record whose resolved signature (the erased
+                        // row's, substituted through the record's
+                        // instantiation descriptor when it has one)
+                        // matches param-for-param; null passes, a
+                        // non-func operand or a signature mismatch
+                        // raises the catchable InvalidCastException.
+                        // The signature rides a TypeDesc pool row, not
+                        // the descriptor table: the spelling channel is
+                        // qualifier-blind (func<int&,int> and
+                        // func<int,int> would intern to one row) and
+                        // the fixed-stride model rules out inline bytes
+
     OP_Count
 };
 

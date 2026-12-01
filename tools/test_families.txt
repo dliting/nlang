@@ -25,6 +25,7 @@ family serialization e2e ^(bs_|file_|stdlib_)
 family stabilizer src src/vm/VmExecutorAlloc.cpp
 family stabilizer src src/vm/VmExecutorOpsObjects.cpp
 family stabilizer src src/vm/VmExecutorOpsBox.cpp
+family stabilizer src src/vm/VmExecutorOpsOutboundCast.cpp
 family stabilizer src src/vm/VmExecutorContainers.cpp
 family stabilizer src src/compiler/codegen/EmitStmtAssign.cpp
 family stabilizer src src/compiler/codegen/EmitStmtStore.cpp

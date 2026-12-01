@@ -355,6 +355,13 @@ bool VmBackend::EmitAsCastKindOp(SnAsExpr& asExpr, TypeCastKind kind,
         if (EmitAsArrayDowncastOp(asExpr.ResolvedTarget(),
                                   resultOffset, emitter))
             return true;
+        //v0.13.15 Task 11: the Object-slot outbound pair — an
+        //interface target walks the chain's implements edges; a func
+        //target matches the record against the TypeDesc constant pool.
+        if (EmitAsInterfaceDowncastOp(asExpr, emitter, resultOffset))
+            return true;
+        if (EmitAsFuncDowncastOp(asExpr, emitter, resultOffset))
+            return true;
         EmitAsDowncastOp(asExpr, emitter, resultOffset);
         return true;
     }

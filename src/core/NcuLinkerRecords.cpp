@@ -9,6 +9,7 @@
 #include "NcuLinkerRemap.h"
 #include <nlang/core/ExprDesc.h>
 #include <nlang/core/TypeDesc.h>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -47,6 +48,34 @@ static void MergeArrayTypes(const CompiledModule& u, CompiledModule& merged,
         }
         m.arrayTypes[i] = static_cast<uint32_t>(merged.arrayTypes.size());
         merged.arrayTypes.push_back(at);
+    }
+}
+
+//v2.29 (0.13.15): the TypeDesc constant pool merges remap-first, like
+//the array-type table above: a row copy remaps through THIS unit's
+//complete maps (placeholder leaves — imported interfaces — are resolved
+//by the time this pass runs), then dedups by the remapped row's wire
+//bytes. Byte-identity after remap is true identity in the merged image;
+//raw-byte dedup at Pass A would be unsound (unit-local indices from two
+//units can spell different types). Rows are final at push — no record
+//pass follows.
+static void MergeTypeDescConstants(
+    const CompiledModule& u, CompiledModule& merged, NcuOperandMaps& m,
+    std::map<std::vector<uint8_t>, uint32_t>& interned) {
+    for (uint32_t i = 0; i < u.typeDescConstants.size(); ++i) {
+        TypeDesc td = u.typeDescConstants[i];
+        RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+        std::vector<uint8_t> bytes;
+        AppendTypeDescBytes(bytes, td);
+        auto it = interned.find(bytes);
+        if (it != interned.end()) {
+            m.typeDescs[i] = it->second;
+            continue;
+        }
+        m.typeDescs[i] =
+            static_cast<uint32_t>(merged.typeDescConstants.size());
+        merged.typeDescConstants.push_back(std::move(td));
+        interned.emplace(std::move(bytes), m.typeDescs[i]);
     }
 }
 
@@ -222,8 +251,13 @@ void FinalizeUnits(const std::vector<CompiledModule>& units,
                    CompiledModule& merged,
                    std::vector<NcuOperandMaps>& maps,
                    const std::vector<UnitPushes>& pushes) {
+    std::map<std::vector<uint8_t>, uint32_t> internedTypeDescs;
     for (size_t ui = 0; ui < units.size(); ++ui) {
         MergeArrayTypes(units[ui], merged, maps[ui]);
+        //v2.29: the pool merge must precede the function loop — the
+        //bytecode patch below reads maps.typeDescs for this unit.
+        MergeTypeDescConstants(units[ui], merged, maps[ui],
+                               internedTypeDescs);
         RemapClassMetadata(merged, maps[ui], pushes[ui].classes);
         RemapStructMetadata(merged, maps[ui], pushes[ui].structs);
         RemapEnumMethodIndices(merged, maps[ui], pushes[ui].enums);

@@ -13,6 +13,9 @@ line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
 62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
 2026-11-20 entry recorded 50/12 for the lambda cover arm without running
 bison, see the ledger's 2026-11-27 entries).
+The 2026-12-01 Task 11 re-measure (three as-func target arms) stayed
+74/12: the arms ride the scan-flagged OT_TypeLt opener, so they add no
+state showdown of their own.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -3513,6 +3516,28 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				'!' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_LogicalNot, $2, @1); } |
 				'~' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitNot, $2, @1); } |
 				Expression KT_As TypeName		{ $$ = new SnAsExpr($1, $3, @2); } |
+				//v0.13.15 Task 11: the as-target gains the func spellings —
+				//`o as func<int, int>` binds the target signature into the
+				//TypeDesc constant pool (OP_CheckCastFunc). The keyword is
+				//always scan-flagged, so only the OT_TypeLt spelling exists
+				//(the Type-context func arms' rule); the node is the same
+				//MakeFuncType generic spelling the type positions build, and
+				//the resolver's builtin-generic dispatch resolves it.
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>'	{
+						$$ = new SnAsExpr($1, MakeFuncType($5, @3), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>'	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							MakeFuncType(
+								new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>'	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1, MakeFuncType($7, @3), @2);
+					} |
 				//v0.13.1 D5: the as-target gains the generic spelling —
 				//`o as Box<int>` distinguishes instantiations of one erased
 				//template row (the descriptor check joins OP_CheckCast).

@@ -2097,6 +2097,21 @@ private:
                        uint16_t resultOffset);
     void EmitAsDowncastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
+    //v0.13.15 Task 11: the Object-slot outbound pair — an interface
+    //target walks the operand class chain's implements edges
+    //(OP_CheckCastInterface); a func target registers its signature in
+    //the TypeDesc constant pool and matches the record against the row
+    //(OP_CheckCastFunc). Both ride the accumulator channel; both are
+    //self-testing intercepts (false = target is not theirs).
+    bool EmitAsInterfaceDowncastOp(SnAsExpr& asExpr,
+                                   BytecodeEmitter& emitter,
+                                   uint16_t resultOffset);
+    bool EmitAsFuncDowncastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
+                              uint16_t resultOffset);
+    //v2.29: registers a TypeDesc row in the module's typeDescConstants
+    //pool — byte-identity (AppendTypeDescBytes) is row identity, the
+    //same discipline the linker merge applies across units.
+    uint16_t TypeDescConstantIndexFor(const TypeDesc& td);
     bool EmitAsPrimCastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
     bool EmitAsFuncToString(SnAsExpr& asExpr, BytecodeEmitter& emitter,

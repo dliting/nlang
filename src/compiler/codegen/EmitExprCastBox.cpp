@@ -1,9 +1,11 @@
 /*---
-    EmitExprCastBox.cpp — the Object-slot boxing/unboxing emitters of the
-    cast and as families: OP_Box / OP_Box_ObjectTypeArg on the way in,
-    OP_Unbox / OP_UnboxStruct on the way out. Split from EmitExprCast.cpp
-    at the v0.13.15 size budget; zero behavior change — the Access
-    dispatchers stay behind and call across TUs.
+    EmitExprCastBox.cpp — the Object-slot emitters of the cast and as
+    families: OP_Box / OP_Box_ObjectTypeArg on the way in,
+    OP_Unbox / OP_UnboxStruct on the way out, and (Task 11) the outbound
+    cast pair — OP_CheckCastInterface for an interface target,
+    OP_CheckCastFunc against the TypeDesc constant pool. Split from
+    EmitExprCast.cpp at the v0.13.15 size budget; the Access dispatchers
+    stay behind and call across TUs.
 ---*/
 #include "VmBackend.h"
 #include "EmitPrimOps.h"
@@ -116,6 +118,69 @@ void VmBackend::EmitAsUnboxOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
     emitter.EmitByte(typeTag);
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
+}
+
+//v0.13.15 Task 11: the TypeDesc constant pool's registration helper —
+//byte-identity (AppendTypeDescBytes) is row identity, the same dedup
+//discipline the linker merge applies across units. Pools stay tiny
+//(one row per distinct cast signature per unit), so the linear probe
+//is enough.
+uint16_t VmBackend::TypeDescConstantIndexFor(const TypeDesc& td) {
+    std::vector<uint8_t> bytes;
+    AppendTypeDescBytes(bytes, td);
+    auto& pool = m_compiledModule.typeDescConstants;
+    for (size_t i = 0; i < pool.size(); ++i) {
+        std::vector<uint8_t> existing;
+        AppendTypeDescBytes(existing, pool[i]);
+        if (existing == bytes)
+            return static_cast<uint16_t>(i);
+    }
+    pool.push_back(td);
+    return static_cast<uint16_t>(pool.size() - 1);
+}
+
+//As arm: TCK_Downcast with a bare interface target — Object → the face.
+//OP_CheckCastInterface walks the operand class chain's implements edges
+//over the accumulator (null passes; a non-member raises the catchable
+//InvalidCastException). CastInfo admits only a BARE face here — an
+//instantiated face (`o as IBox<int>`) keeps the resolver's reject.
+bool VmBackend::EmitAsInterfaceDowncastOp(SnAsExpr& asExpr,
+                                          BytecodeEmitter& emitter,
+                                          uint16_t resultOffset) {
+    auto* targetType = asExpr.ResolvedTarget();
+    if (!(targetType && targetType->Kind() == NK_InterfaceDecl))
+        return false;
+    EmitPResultRefresh(emitter, resultOffset);
+    emitter.Emit(OpCode::OP_CheckCastInterface);
+    emitter.EmitUint16(static_cast<uint16_t>(
+        InterfaceSlotFor(static_cast<SnInterfaceDecl&>(*targetType))));
+    emitter.Emit(OpCode::OP_Assign);
+    emitter.EmitUint16(resultOffset);
+    return true;
+}
+
+//As arm: TCK_Downcast with a func target — Object → func. The target
+//signature serializes through the SAME builder the erased side used
+//(BuildTypeDesc's func arm: params first, return last, ref flags
+//position-flipped), registers in the TypeDesc constant pool, then
+//OP_CheckCastFunc matches the operand record against the row (null
+//passes; every mismatch raises the catchable InvalidCastException).
+bool VmBackend::EmitAsFuncDowncastOp(SnAsExpr& asExpr,
+                                     BytecodeEmitter& emitter,
+                                     uint16_t resultOffset) {
+    auto* targetType = asExpr.ResolvedTarget();
+    if (!(targetType && targetType->Kind() == NK_ClassDecl
+        && static_cast<SnClassDecl*>(targetType)->IsFuncType()))
+        return false;
+    const TypeDesc signature = BuildTypeDesc(targetType,
+                                              LeafSlotResolvers());
+    const uint16_t typeDescIdx = TypeDescConstantIndexFor(signature);
+    EmitPResultRefresh(emitter, resultOffset);
+    emitter.Emit(OpCode::OP_CheckCastFunc);
+    emitter.EmitUint16(typeDescIdx);
+    emitter.Emit(OpCode::OP_Assign);
+    emitter.EmitUint16(resultOffset);
+    return true;
 }
 
 } //namespace nlang

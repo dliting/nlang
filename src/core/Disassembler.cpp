@@ -323,6 +323,33 @@ static bool DisasmRefOps(OpCode op, BytecodeReader &r,
     }
 }
 
+//v0.13.15 (v2.29 for the outbound pair): the Object-slot cast rows —
+//the class-channel downcast, the struct outbound unbox, the interface
+//membership walk's face row, and the func signature's TypeDesc pool
+//row.
+static bool DisasmCastOps(OpCode op, BytecodeReader &r,
+    std::ostringstream &out, const std::string &head) {
+    switch (op) {
+        case OpCode::OP_CheckCast:
+            //v0.13.1: classIdx + descIdx (0xFFFF = no descriptor check).
+            DisasmU16xN(2, r, out, head, " classIdx=%u desc=%u");
+            return true;
+        case OpCode::OP_UnboxStruct:
+            DisasmU16xN(1, r, out, head, " struct=%u");
+            return true;
+        case OpCode::OP_CheckCastInterface:
+            //v2.29: the target face row of the membership walk.
+            DisasmU16xN(1, r, out, head, " interface=%u");
+            return true;
+        case OpCode::OP_CheckCastFunc:
+            //v2.29: the target signature's row in the TypeDesc pool.
+            DisasmU16xN(1, r, out, head, " typeDesc=%u");
+            return true;
+        default:
+            return DisasmTypeArgOps(op, r, out, head);
+    }
+}
+
 static bool DisasmObjectOps(OpCode op, BytecodeReader &r,
     std::ostringstream &out, const std::string &head,
     const CompiledModule &module) {
@@ -348,10 +375,6 @@ static bool DisasmObjectOps(OpCode op, BytecodeReader &r,
         case OpCode::OP_NullCheck:
             DisasmU16xN(1, r, out, head, " %u");
             return true;
-        case OpCode::OP_CheckCast:
-            //v0.13.1: classIdx + descIdx (0xFFFF = no descriptor check).
-            DisasmU16xN(2, r, out, head, " classIdx=%u desc=%u");
-            return true;
         case OpCode::OP_Box:
         case OpCode::OP_Unbox:
         case OpCode::OP_Box_TypeArg:
@@ -363,11 +386,8 @@ static bool DisasmObjectOps(OpCode op, BytecodeReader &r,
             //that names the binding — not a type tag.
             EmitU8Tag(r, out, head, "ordinal");
             return true;
-        case OpCode::OP_UnboxStruct:
-            DisasmU16xN(1, r, out, head, " struct=%u");
-            return true;
         default:
-            return DisasmTypeArgOps(op, r, out, head);
+            return DisasmCastOps(op, r, out, head);
     }
 }
 

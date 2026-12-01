@@ -17,16 +17,17 @@
 
 namespace nlang
 {
-namespace
-{
-//Substitute one argument against the entering row's bindings: a
-//parameter leaf reads its ordinal's binding, a nested tree substitutes
-//recursively, everything else passes through. An open position with no
-//binding (or an open binding) is the corrupt-state raise the spec
-//narrows to — the compiler refuses every shape that could reach one
-//(open leaf without a descriptor, open edge above a plain base).
-TypeArgDesc SubstituteArg(const TypeArgDesc& arg,
-                          const std::vector<TypeArgDesc>& env)
+//Substitute one argument against a binding environment: a parameter leaf
+//reads its ordinal's binding, a nested tree substitutes recursively,
+//everything else passes through. An open position with no binding (or
+//an open binding) is the corrupt-state raise the spec narrows to — the
+//compiler refuses every shape that could reach one (open leaf without a
+//descriptor, open edge above a plain base). v0.13.15 Task 11: promoted
+//from a file-local helper to the shared member — the func-record
+//signature check substitutes erased T leaves through the record's own
+//instantiation descriptor (same leaf step, different env source).
+TypeArgDesc VmExecutor::SubstituteTypeArg(const TypeArgDesc& arg,
+                                         const std::vector<TypeArgDesc>& env)
 {
     if (IsTypeParamArg(arg))
     {
@@ -40,9 +41,12 @@ TypeArgDesc SubstituteArg(const TypeArgDesc& arg,
     }
     TypeArgDesc out = arg;
     for (TypeArgDesc& nested : out.nested)
-        nested = SubstituteArg(nested, env);
+        nested = SubstituteTypeArg(nested, env);
     return out;
 }
+
+namespace
+{
 
 //Leaf-name rendering of one argument for the user-facing cast message.
 //Array arguments spell complete ("int[]") — the nested element is
@@ -244,7 +248,7 @@ bool VmExecutor::ResolveGenericEnvironment(int32_t operandClassIdx,
             nextEnv.reserve(row.superClassEdge.elems.size());
             for (const TypeDesc& arg : row.superClassEdge.elems)
                 nextEnv.push_back(
-                    SubstituteArg(EdgeArgToTypeArg(arg), env));
+                    SubstituteTypeArg(EdgeArgToTypeArg(arg), env));
             env = std::move(nextEnv);
         }
         cur = row.superClassIdx;

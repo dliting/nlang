@@ -125,6 +125,19 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
                     compositionLen);
     }
 
+    //v2.29 (0.13.15): the TypeDesc constant pool, mirroring the saver's
+    //section (u32 count; per row the shared length-prefixed wire form).
+    //Rows are bytecode-addressed type shapes (first consumer:
+    //OP_CheckCastFunc's target signatures); their index leaves join the
+    //family bounds pass below.
+    uint32_t typeDescCount = 0;
+    fs.read(reinterpret_cast<char*>(&typeDescCount), sizeof(typeDescCount));
+    if (!fs.good() || typeDescCount > (1u << 24))
+        throw std::runtime_error("Invalid module: bad type-desc count");
+    mod.typeDescConstants.resize(typeDescCount);
+    for (uint32_t i = 0; i < typeDescCount; ++i)
+        mod.typeDescConstants[i] = ReadTypeDesc(fs);
+
     //Composite record tables parse in this stream order; the per-field
     //parsers live in ModuleLoaderRecords.cpp (source-size split, zero
     //behavior change).
@@ -199,6 +212,12 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
                     mod.classes.size(), mod.interfaces.size());
             }
         }
+        //v2.29 (0.13.15): the TypeDesc constant pool — bytecode-addressed
+        //descriptor surface; a forged leaf past a family table dies here
+        //like every other descriptor surface above.
+        for (const auto& td : mod.typeDescConstants)
+            ValidateTypeDescIndices(td, mod.structs.size(),
+                mod.classes.size(), mod.interfaces.size());
     }
 
     //Array type descriptors

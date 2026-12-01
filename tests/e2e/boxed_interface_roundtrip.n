@@ -1,0 +1,35 @@
+//0.13.15: the interface outbound cast — a value that entered an Object
+//slot as an interface handle comes back through `o as Greeter`: the
+//runtime walks the operand class chain (its own implements row and
+//every ancestor's) for the target face and raises the catchable
+//InvalidCastException for every other operand. The handle is the same
+//reference — the method call dispatches through the original instance;
+//null passes through like a class downcast (an interface slot accepts
+//null).
+import io;
+interface Greeter {
+    string Hello();
+}
+interface Other {
+    string Bye();
+}
+class En implements Greeter {
+    public string Hello() { return "hi"; }
+}
+int main() {
+    En e = En();
+    Greeter g = e;
+    Object o = g;
+    Greeter back = o as Greeter;
+    assert(back.Hello() == "hi");
+    int acc = 0;
+    try {
+        Other x = o as Other;   //En implements Greeter, not Other
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;
+    }
+    Object n = null;
+    Greeter ng = n as Greeter;  //null passes — no membership to check
+    io.print("iface-ok");
+    return acc;
+}

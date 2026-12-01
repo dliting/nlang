@@ -54,7 +54,11 @@ static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail,
     //v0.13.15: OP_UnboxStruct — u16 structIdx, accumulator channel
     //(1 + 2 bytes).
-    OpCode::OP_UnboxStruct};
+    OpCode::OP_UnboxStruct,
+    //v0.13.15: the Object-slot outbound cast pair — one u16 row
+    //operand each (interface row / TypeDesc-constant row), accumulator
+    //channel like OP_CheckCast.
+    OpCode::OP_CheckCastInterface, OpCode::OP_CheckCastFunc};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.

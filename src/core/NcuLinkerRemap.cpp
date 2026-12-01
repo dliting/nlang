@@ -164,9 +164,35 @@ static void PatchDescriptorOperands(OpCode op, std::vector<uint8_t>& bc,
     PatchDescriptorOperand(bc, pos + descOff, maps, onUnmapped);
 }
 
+//v0.13.15 (v2.29 for the pair): the accumulator-channel cast rows —
+//one table word right after the opcode byte, no dst operand ahead of
+//it. The struct outbound unbox names the struct table; the interface
+//target names the face row; the func target names its TypeDesc pool
+//row (the pool's own merge owns that numbering).
+static void PatchOutboundCastOperands(OpCode op, std::vector<uint8_t>& bc,
+    size_t pos, const NcuOperandMaps& maps,
+    const std::function<void(const char*, uint16_t)>& onUnmapped) {
+    switch (op) {
+        case OpCode::OP_UnboxStruct:
+            PatchOperand(bc, pos + 1, maps.structs, "struct", onUnmapped);
+            break;
+        case OpCode::OP_CheckCastInterface:
+            PatchOperand(bc, pos + 1, maps.interfaces, "interface",
+                         onUnmapped);
+            break;
+        case OpCode::OP_CheckCastFunc:
+            PatchOperand(bc, pos + 1, maps.typeDescs, "type descriptor",
+                         onUnmapped);
+            break;
+        default:
+            break;
+    }
+}
+
 //Type-channel operands (class/struct/array/enum tables). SECOND-operand
 //entries note the offset — OP_New family shapes lead with a dst frame
-//offset. The descriptor channel lives in PatchDescriptorOperands.
+//offset. The descriptor channel lives in PatchDescriptorOperands; the
+//accumulator-channel cast rows live in PatchOutboundCastOperands.
 static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
     const NcuOperandMaps& maps,
     const std::function<void(const char*, uint16_t)>& onUnmapped) {
@@ -192,11 +218,6 @@ static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
             //unit-local index and must be remapped in merged-unit closures.
             PatchOperand(bc, pos + 5, maps.structs, "struct", onUnmapped);
             break;
-        case OpCode::OP_UnboxStruct:
-            //v0.13.15: the structIdx word at pos+1 (right after the opcode
-            //byte — accumulator channel, no dst operand ahead of it).
-            PatchOperand(bc, pos + 1, maps.structs, "struct", onUnmapped);
-            break;
         case OpCode::OP_AllocArrayN:
         case OpCode::OP_AssembleArrayN:
             PatchOperand(bc, pos + 3, maps.arrayTypes, "array type",
@@ -212,6 +233,7 @@ static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
             PatchOperand(bc, pos + 1, maps.enums, "enum", onUnmapped);
             break;
         default:
+            PatchOutboundCastOperands(op, bc, pos, maps, onUnmapped);
             break;
     }
 }

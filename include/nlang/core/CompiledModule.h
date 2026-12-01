@@ -220,8 +220,17 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //box). A v2.27 executor walks those opcodes as unknown ops and dies
 //mid-stream; a v2.28 nvm refuses a v2.27 stdlib package at load
 //instead.
+//v2.29 (0.13.15): the opcode set grew the Object-slot outbound pair
+//OP_CheckCastInterface (u16 interfaceIdx) and OP_CheckCastFunc (u16
+//typeDescIdx), and the module gained the typeDescConstants pool — a
+//u32 row count + one length-prefixed TypeDesc per row, written between
+//the descriptor table and the function section. Bytecode addresses
+//rows by index; the linker remaps every row's row-referencing leaves
+//on merge (RemapTypeDesc). A v2.28 executor walks the new opcodes as
+//unknown ops; a v2.28 reader takes the pool's row count for the
+//function count and misparses the rest of the image — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 28;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 29;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
@@ -370,6 +379,14 @@ struct CompiledModule {
     //between the string-constant and function sections. Bytecode
     //addresses rows by index (OP_New's descIdx operand).
     std::vector<DescriptorEntry> descriptorTable;
+    //v2.29 (0.13.15): TypeDesc constant rows addressed by bytecode —
+    //the third constant pool after stringConstants and descriptorTable.
+    //First consumer: OP_CheckCastFunc's target signature (an RTK_Func
+    //desc with the ref qualifiers in elemFlags — the descriptor table's
+    //spelling channel cannot carry them). Rows serialize through the
+    //shared TypeDesc wire form (AppendTypeDescBytes, the implementsEdges
+    //channel) and remap on link (RemapTypeDesc per row).
+    std::vector<TypeDesc> typeDescConstants;
     std::vector<CompiledStruct> structs;
     std::vector<CompiledClass> classes;
     //0.9.10 (v2.4): interface statics, keyed like enumKeys (qualified).

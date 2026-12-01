@@ -483,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1237,7 +1237,7 @@ void TestImplementsEdgeDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1459,7 +1459,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 28, "format minor is 28 (v2.28)");
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1492,6 +1492,104 @@ void TestUnboxStructOpcodeVersionFloor() {
     const FailResult fr = MustFail((dir / "ubfloor.ncu").string(), {});
     CHECK(fr.failed, "v2.27 image is refused");
     CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
+// --- v2.29 (0.13.15): the Object-slot outbound cast pair joins the
+// --- opcode set — OP_CheckCastInterface (u16 interfaceIdx, accumulator
+// --- channel) and OP_CheckCastFunc (u16 typeDescIdx into the new TypeDesc
+// --- constant pool). A v2.28 executor takes either for an unknown op and
+// --- misstrides mid-stream, so the floor refuses older images; the pool's
+// --- rows join the family bounds pass, so a forged leaf dies at load
+// --- like every other descriptor surface.
+
+void TestOutboundCastPoolRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    {
+        const auto dir = scenarioDir("outbound_cast_pool");
+        CompiledModule cm = MakeUnit("obpool");
+        AddFunc(cm, "obpool.main", 0);
+        //One interface row + one struct row so the pool leaves validate.
+        {
+            CompiledInterface gi;
+            gi.name = "obpool.Greeter";
+            cm.interfaces.push_back(std::move(gi));
+        }
+        {
+            CompiledStruct pt;
+            pt.name = "obpool.Point";
+            cm.structs.push_back(std::move(pt));
+        }
+        //Row 0: a func signature (one int param, int return — wire order
+        //is params first, return last, qualifier flags ride after every
+        //element; param 0 carries the v2.21 ref mark). Row 1: a struct
+        //leaf anchored on row 0.
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        sig.elemFlags = {PTDF_Ref, 0};
+        cm.typeDescConstants.push_back(std::move(sig));
+        TypeDesc leaf;
+        leaf.kind = RTK_Struct;
+        leaf.typeIdx = 0;
+        cm.typeDescConstants.push_back(std::move(leaf));
+        //The image a v2.28 nvm could not walk: the two new accumulator
+        //ops addressing interface row 0 and pool row 0.
+        const uint8_t opFace =
+            static_cast<uint8_t>(OpCode::OP_CheckCastInterface);
+        const uint8_t opFunc =
+            static_cast<uint8_t>(OpCode::OP_CheckCastFunc);
+        cm.functions[0].bytecode = {opFace, 0x00, 0x00,
+                                    opFunc, 0x00, 0x00,
+                                    static_cast<uint8_t>(OpCode::OP_Return)};
+        WriteUnit(dir, cm, "obpool.main");
+
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "obpool.ncu").string(), &entryKey);
+        CHECK(loaded.typeDescConstants.size() == 2, "two pool rows");
+        CHECK(loaded.typeDescConstants[0].kind == RTK_Func,
+              "func row kind round-trips");
+        CHECK(loaded.typeDescConstants[0].elems.size() == 2
+                  && loaded.typeDescConstants[0].elems[0].kind == RTK_Int32
+                  && loaded.typeDescConstants[0].elems[1].kind == RTK_Int32,
+              "func row signature round-trips");
+        CHECK(loaded.typeDescConstants[0].elemFlags.size() == 2
+                  && loaded.typeDescConstants[0].elemFlags[0] == PTDF_Ref,
+              "func row ref mark round-trips");
+        CHECK(loaded.typeDescConstants[1].kind == RTK_Struct
+                  && loaded.typeDescConstants[1].typeIdx == 0,
+              "struct leaf row round-trips");
+        CHECK(loaded.functions[0].bytecode.size() == 7,
+              "the seven instruction bytes survive the boundary");
+        CHECK(loaded.functions[0].bytecode[0] == opFace,
+              "OP_CheckCastInterface's byte round-trips verbatim");
+        CHECK(loaded.functions[0].bytecode[3] == opFunc,
+              "OP_CheckCastFunc's byte round-trips verbatim");
+
+        //Version floor: stamp the same image v2.28 — its executor would
+        //take the new opcodes for unknown ops and misstride mid-stream;
+        //the floor refuses it up front instead.
+        PatchMinorVersion(dir / "obpool.ncu", 28);
+        const FailResult fr = MustFail((dir / "obpool.ncu").string(), {});
+        CHECK(fr.failed, "v2.28 image is refused");
+        CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+    }
+    //Forged-leaf arm: a pool row naming a struct row past the table
+    //dies at the family bounds pass like every other descriptor surface.
+    {
+        const auto dir = scenarioDir("outbound_cast_pool_bounds");
+        CompiledModule cm = MakeUnit("obbounds");
+        AddFunc(cm, "obbounds.main", 0);
+        TypeDesc leaf;
+        leaf.kind = RTK_Struct;
+        leaf.typeIdx = 3;   //the struct table is empty
+        cm.typeDescConstants.push_back(std::move(leaf));
+        WriteUnit(dir, cm, "obbounds.main");
+        const FailResult fr = MustFail((dir / "obbounds.ncu").string(), {});
+        CHECK(fr.failed, "forged pool leaf is refused");
+        CHECK(Contains(fr.msg, "struct index out of range"),
+              "family bounds diagnostic present");
+    }
 }
 
 } // namespace
@@ -1532,6 +1630,7 @@ int main() {
     TestGenericBaseEdgeAnchorVerdict();
     TestGenericBaseCycleChainRejected();
     TestUnboxStructOpcodeVersionFloor();
+    TestOutboundCastPoolRoundTrip();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;
