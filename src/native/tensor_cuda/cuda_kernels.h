@@ -127,9 +127,9 @@ bool CudaPeerReady(int32_t srcDevice, int32_t dstDevice);
 //handing off into the destination's current stream through an event.
 cudaError_t CopyPeer(int32_t dstDevice, void* dst, int32_t srcDevice,
                      const void* src, size_t bytes);
-//Staging: a pinned host bounce (thread-local, grown by doubling on
-//demand and kept for the thread — the same per-thread contract as the
-//row pin), D2H on the source row then H2D on the destination row.
+//Staging: a pinned host bounce through the round-robin staging ring
+//(v0.14.18 — zero CUDA calls per rent, capture-safe), D2H on the
+//source row then H2D on the destination row.
 cudaError_t CopyStaged(int32_t dstDevice, void* dst, int32_t srcDevice,
                        const void* src, size_t bytes);
 

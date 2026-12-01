@@ -530,8 +530,8 @@ bool CudaPeerReady(int32_t srcDevice, int32_t dstDevice) {
         g_dev[srcDevice].peerEnabled[dstDevice]);
 }
 
-namespace {
-
+cudaError_t CopyPeer(int32_t dstDevice, void* dst, int32_t srcDevice,
+                     const void* src, size_t bytes) {
     //The copy rides the source's current stream (ordered after the
     //source kernels that wrote the payload), hands off through an
     //event into the destination's current stream, and blocks on that
