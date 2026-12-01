@@ -1,8 +1,10 @@
 // The fancy-index assignment: a[indices] = values lowers to the
 // in-place scatter (the write twin of gather; `a`'s own payload
-// mutates). The scalar-values form and the mask idiom
-// `a[a > 0] = 0` ride the same lowering. Exit 0 when every check
-// holds.
+// mutates). The scalar-values form and the comparison idiom
+// `a[a > 2] = 0` ride the same lowering — the latter with
+// positional-table semantics: the comparison's 0/1 output IS the
+// position list (a mask reading would land elsewhere). Exit 0 when
+// every check holds.
 import tensor;
 import io;
 
@@ -24,12 +26,21 @@ int main() {
     one[0] = 2;
     b[one] = 42;
     if (b[2] != 42 || b[0] != 0 || b[3] != 3) return 2;
-    //The mask idiom: a[a > 2] = 0 zeroes the cells above 2.
+    //Hand-written position table: positions 3 and 4 land zero.
     int[] c = tensor.arange(0, 5, 1);
     int[] pos = int[2];
     pos[0] = 3;
     pos[1] = 4;
     c[pos] = 0;
     if (c[3] != 0 || c[4] != 0 || c[2] != 2) return 3;
+    //The comparison idiom, positional-table semantics (v0.14.21
+    //pinned): `d > 2` yields the 0/1 array [0,0,0,1,1], so the
+    //index cells read as positions 0 and 1 — the zeroed cells are
+    //the ones HOLDING 1. A mask reading would instead zero cells 3
+    //and 4 and leave cell 1 intact; this leg tells the two apart.
+    int[] d = tensor.arange(0, 5, 1);            // 0..4
+    d[d > 2] = 0;
+    if (d[0] != 0 || d[1] != 0) return 4;
+    if (d[2] != 2 || d[3] != 3 || d[4] != 4) return 5;
     return 0;
 }

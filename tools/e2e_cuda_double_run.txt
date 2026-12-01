@@ -50,6 +50,10 @@ op_tensor_gather_throw
 op_tensor_gather_empty
 op_tensor_gather1d
 op_tensor_gather1d_throw
+op_tensor_fancy_read
+op_tensor_fancy_read_copyview
+op_tensor_fancy_read_tempstore
+op_tensor_fancy_capture
 op_tensor_reduce_empty
 stdlib_tensor_uniform
 stdlib_tensor_uniform_throw
@@ -258,6 +262,7 @@ op_tensor_scatter
 op_tensor_scatter_throw
 op_tensor_fancy_assign
 op_tensor_fancy_assign_throw
+op_tensor_fancy_assign_rank
 op_tensor_int64_scalar
 op_tensor_gather_positive_throw
 op_tensor_clamp_int

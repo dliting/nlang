@@ -510,10 +510,10 @@ public:
 	//tensor._scatterInto invoke owning the detached operands (the
 	//binary-lowering pattern transplanted to the statement). Null on
 	//every plain store path.
-	SnInvokeExpr *TensorBody() const { return m_pTensorBody.get(); }
+	SnInvokeExpr *TensorBody() const { return m_upTensorBody.get(); }
 	void TensorBody(std::unique_ptr<SnInvokeExpr> pBody)
 	{
-		m_pTensorBody = std::move(pBody);
+		m_upTensorBody = std::move(pBody);
 	}
 
 	std::string ToString() const override;
@@ -524,7 +524,7 @@ private:
 	SnExpression *m_pArray;
 	std::vector<SnExpression *> m_pIndices;
 	SnExpression *m_pValue;
-	std::unique_ptr<SnInvokeExpr> m_pTensorBody;
+	std::unique_ptr<SnInvokeExpr> m_upTensorBody;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnSubscriptAssignStmt.m_pValue
 };
 

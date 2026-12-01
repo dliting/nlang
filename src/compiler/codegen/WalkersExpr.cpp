@@ -299,6 +299,22 @@ uint16_t VmBackend::SliceItemExprPeakDepth(SnExpression& expr,
 uint16_t VmBackend::SubscriptExprPeakDepth(SnExpression& expr,
     const std::unordered_set<SnFunction*>& visited) {
     auto& sub = static_cast<SnSubscriptExpr&>(expr);
+    //v0.14.21: a tensor-flagged subscript (the fancy-read lowering)
+    //emits through its emission plan as the 2-arg gather1d call —
+    //mirror the invoke claim shape (argCount slots + operand
+    //sub-expression depth), the binary lowering's arm relocated. The
+    //plan's params are the source base and the index cells; the node
+    //is childless once bound (the TU-end sweep guarantees the plan).
+    if (sub.ContainFlags(NF_TensorOp)) {
+        uint16_t argDepth = 0;
+        for (auto &param : sub.TensorCallPlan()->Params()) {
+            uint16_t d = ExprPeakDepth(param, visited);
+            if (d > argDepth) argDepth = d;
+        }
+        size_t argCount = 0;
+        for (auto &param : sub.TensorCallPlan()->Params()) ++argCount;
+        return static_cast<uint16_t>(argCount + argDepth);
+    }
     //0.9.0: a sized-array creation twin emits through the new-array
     //path — the size stages in an evalArea claim(1) and the base names
     //a type (no emission). Walker symmetry with NewArrayExprPeakDepth.

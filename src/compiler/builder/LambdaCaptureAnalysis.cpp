@@ -141,6 +141,49 @@ void CapturePass::Walk(Node &node)
 		//runs the handler body paragraph.
 		HarvestCatchVar(static_cast<SnCatchClause &>(node));
 		break;
+	case NK_BinaryExpr:
+	case NK_SubscriptExpr:
+	{
+		//v0.14.21 (the 0.13.7 binary channel's latent gap closed by the
+		//subscript twin): a lowered tensor-op node is childless by design
+		//— the call plan adopted the operands — so the children walk
+		//below harvests nothing. Walk the plan instead, or identifiers
+		//inside it are never classified and the promoted capture reaches
+		//codegen without a binding (the peak-depth and MaxArgs walkers
+		//carry the same twins). The plan slot answers null exactly on the
+		//unlowered shapes, which keep the plain children walk.
+		auto *pPlan = node.Kind() == NK_BinaryExpr
+			? static_cast<SnBinaryExpr &>(node).TensorCallPlan()
+			: static_cast<SnSubscriptExpr &>(node).TensorCallPlan();
+		if (pPlan)
+			Walk(*pPlan);
+		break;
+	}
+	case NK_SubscriptAssignStmt:
+	{
+		//The v0.14.2/0.14.8 store sugar (fancy and slice assignment)
+		//moves the operands into the TensorBody plan invoke and leaves
+		//the statement childless — the plan-walk gap of the arms above
+		//transplanted to the statement channel (the codegen statement
+		//walkers carry the same twin).
+		auto *pBody
+			= static_cast<SnSubscriptAssignStmt &>(node).TensorBody();
+		if (pBody)
+			Walk(*pBody);
+		break;
+	}
+	case NK_CompoundAssignStmt:
+	{
+		//The v0.14.17 tensor compound (slice-lvalue op=): the read view
+		//detaches into TensorRead and the rvalue stays a child — the
+		//fourth channel of the same harvest gap (the emitter and the
+		//statement walkers read the slot through their own twins).
+		auto &pRead
+			= static_cast<SnCompoundAssignStmt &>(node).TensorRead();
+		if (pRead)
+			Walk(*pRead);
+		break;
+	}
 	default:
 		ClassifyExprRead(node);
 		break;

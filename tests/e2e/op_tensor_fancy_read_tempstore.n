@@ -1,0 +1,32 @@
+//Chained store over the read sugar: `a[indices][k] = v` writes into
+//the FRESH array the read produces — the same copy semantics the
+//family documents for the read (`gather1d` is not a view). `a`'s own
+//cells stay untouched; the store lands in the discarded selection.
+//A &-bound name pins the same temporary for repeated reads and writes,
+//and one level down — a compound on a selected cell, an element
+//reference into the selection — the writes stay in the fresh array too
+//(numpy's chained-fancy parity: none of these shapes writes through
+//to `a`). Exit 0 when every check holds.
+import tensor;
+
+int main() {
+    int[] a = tensor.arange(0, 4, 1);
+    int[] idx = [2];
+    a[idx][0] = 5;
+    if (a[0] != 0 || a[1] != 1 || a[2] != 2 || a[3] != 3) return 1;
+    int[] &sel = a[idx];
+    sel[0] = 9;
+    if (a[2] != 2) return 2;
+    if (sel[0] != 9) return 3;
+    //the same holds one level down: a compound on a selected cell and
+    //an element reference into the selection both write the fresh
+    //array, and a second read mints yet another fresh copy (a[idx][0]
+    //stays the source's value)
+    a[idx][0] += 1;
+    if (a[2] != 2) return 4;
+    int &e = a[idx][0];
+    e = 9;
+    if (a[2] != 2) return 5;
+    if (a[idx][0] != 2) return 6;
+    return 0;
+}

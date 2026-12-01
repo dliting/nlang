@@ -458,10 +458,21 @@ void VmBackend::EmitMakeRef(uint16_t dstOffset, SnExpression& expr,
         EmitMakeRefOfInvoke(dstOffset,
             static_cast<SnInvokeExpr&>(expr), emitter);
         return;
-    case NK_SubscriptExpr:
-        EmitMakeRefOfSubscript(dstOffset,
-            static_cast<SnSubscriptExpr&>(expr), emitter);
+    case NK_SubscriptExpr: {
+        auto& sub = static_cast<SnSubscriptExpr&>(expr);
+        //v0.14.21: the lowered fancy read names no element position —
+        //its result is the fresh gather1d array, an rvalue exactly
+        //like the binary lowering's tensor call (which reaches the
+        //default arm). Binding a reference to it follows the
+        //temporary-record contract, never the RefOfElement family
+        //(whose staging would re-read the index cells as offsets).
+        if (sub.ContainFlags(NF_TensorOp)) {
+            EmitMakeRefOfRvalue(dstOffset, expr, emitter);
+            return;
+        }
+        EmitMakeRefOfSubscript(dstOffset, sub, emitter);
         return;
+    }
     default:
         EmitMakeRefOfRvalue(dstOffset, expr, emitter);
         return;

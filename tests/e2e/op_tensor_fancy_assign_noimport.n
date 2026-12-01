@@ -1,0 +1,13 @@
+//Without `import tensor` the store sugar names the missing import:
+//the scatter lowering target is unavailable, and the plain store
+//paths have no array-valued item arm — before the admission ladder
+//this shape compiled to a write at the index array's handle value
+//(a silent mis-store). The read twin carries the same wording
+//family (§4.10.5).
+int main() {
+    int[] a = [1, 2, 3];
+    int[] idx = [1];
+    a[idx] = 5;
+    if (a[1] != 5) return 1;
+    return 0;
+}

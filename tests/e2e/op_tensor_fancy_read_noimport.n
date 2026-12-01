@@ -1,0 +1,12 @@
+// Without `import tensor` the read sugar names the missing import
+// (R8): the shape itself is supported, so the pre-sugar "not
+// supported" wording would hunt the user for a language feature that
+// exists — the diagnostic points at the import instead, in the
+// array-operator wording family (the store twin carries the same).
+int main() {
+    int[] a = [10, 20, 30, 40];
+    int[] idx = [0];
+    int[] picked = a[idx];
+    if (picked.length() != 1) return 1;
+    return 0;
+}

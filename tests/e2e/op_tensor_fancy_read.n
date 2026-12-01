@@ -1,0 +1,70 @@
+// Rank-1 read sugar (v0.14.21): a single int32-array subscript item
+// is positional selection — `a[indices]` lowers to the same
+// tensor.gather1d call as the explicit spelling: fresh contiguous
+// array, out[i] = a[indices[i]], chaining works on the result. The
+// lowering is transparent across the four numeric element kinds, and
+// the bounds wording rides through as the lowering target's text.
+import tensor;
+
+int main() {
+    int[] src = tensor.arange(0, 6, 1);          // 0..5
+    int[] idx = int[3];
+    idx[0] = 5; idx[1] = 0; idx[2] = 2;
+    int[] picked = src[idx];
+    if (picked.length() != 3) return 1;
+    if (picked[0] != 5 || picked[1] != 0 || picked[2] != 2) return 2;
+    //chained read: the sugar result is an ordinary contiguous array
+    if (src[idx][0] != src[idx[0]]) return 3;
+    //empty index array: empty result
+    int[] none = int[0];
+    int[] emptyOut = src[none];
+    if (emptyOut.length() != 0) return 4;
+    //long leg
+    long[] la = tensor.arangeL(0, 4, 1);         // 0..3
+    int[] lidx = int[2];
+    lidx[0] = 3; lidx[1] = 0;
+    long[] lp = la[lidx];
+    if (lp[0] != 3 || lp[1] != 0) return 5;
+    //float leg
+    float[] fs = tensor.arangeF(0.0, 4.0, 1.0);  // 0..3
+    int[] fidx = int[2];
+    fidx[0] = 3; fidx[1] = 1;
+    float[] fp = fs[fidx];
+    if (fp[0] != 3.0f || fp[1] != 1.0f) return 6;
+    //double leg
+    double[] da = tensor.arangeD(0.0, 4.0, 1.0); // 0..3
+    int[] didx = int[1];
+    didx[0] = 2;
+    double[] dp = da[didx];
+    if (dp[0] != 2.0) return 7;
+    //permutation items: argsort's int row feeds the sugar directly,
+    //and the selected order is the sorted order
+    int[] shuffled = src[idx];                     // 5,0,2
+    int[] perm = tensor.argsort(shuffled, 0);      // 1,2,0
+    int[] sortedAgain = shuffled[perm];            // 0,2,5
+    if (sortedAgain[0] != 0 || sortedAgain[1] != 2 || sortedAgain[2] != 5)
+        return 9;
+    //out-of-range: the lowering target's bounds wording through sugar
+    int[] bad = int[1];
+    bad[0] = 6;
+    int caught = 0;
+    try {
+        int[] boom = src[bad];
+    } catch (IndexOutOfBoundsException e) {
+        if (e.message.indexOf("tensor.gather: index 6 out of bounds for axis 0") >= 0)
+            caught = 1;
+    }
+    if (caught != 1) return 8;
+    //rank >= 2 base: the sugar lowers it the same way and the family's
+    //rank Exception fires at run time (rank stays a run-time gate)
+    caught = 0;
+    int[,] mm = int[2, 2];
+    try {
+        int[] boom = mm[idx];
+    } catch (Exception e) {
+        if (e.message.indexOf("tensor.gather1d: expected a rank-1 array") >= 0)
+            caught = 1;
+    }
+    if (caught != 1) return 10;
+    return 0;
+}

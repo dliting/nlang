@@ -1016,10 +1016,10 @@ public:
 	//bytecode is identical to a hand-written tensor.* call.
 	SnFunction *TensorCallee() const { return m_pTensorCallee; }
 	void TensorCallee(SnFunction *pFn) { m_pTensorCallee = pFn; }
-	SnInvokeExpr *TensorCallPlan() const { return m_pTensorCall.get(); }
+	SnInvokeExpr *TensorCallPlan() const { return m_upTensorCall.get(); }
 	void TensorCallPlan(std::unique_ptr<SnInvokeExpr> pPlan)
 	{
-		m_pTensorCall = std::move(pPlan);
+		m_upTensorCall = std::move(pPlan);
 	}
 	//v0.13.7 failure unwind: a plan whose resolution/match failed hands
 	//the operands back before it dies. Re-attach both slots to the child
@@ -1041,7 +1041,7 @@ private:
 	//out of this node's child list at bind time, so it is the sole
 	//owner from then on.
 	SnFunction *m_pTensorCallee = nullptr;
-	std::unique_ptr<SnInvokeExpr> m_pTensorCall;
+	std::unique_ptr<SnInvokeExpr> m_upTensorCall;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override;
 };
 
@@ -1200,6 +1200,26 @@ public:
 	SnField *NewArrayElem() const { return m_pNewArrayElem; }
 	void NewArrayElem(SnField *p) { m_pNewArrayElem = p; }
 
+	//v0.14.21 fancy-read lowering: an int32-array subscript item `a[idx]`
+	//resolves AS a tensor.gather1d call — resolution binds the selected
+	//callee overload and an emission-plan invoke whose params are the
+	//base and the index item (the v0.13.7 binary lowering channel
+	//relocated; the node is childless by design between bind and emit,
+	//and the emitter lowers the plan through the standard invoke path —
+	//the bytecode is identical to a hand-written tensor.gather1d call).
+	SnFunction *TensorCallee() const { return m_pTensorCallee; }
+	void TensorCallee(SnFunction *pFn) { m_pTensorCallee = pFn; }
+	SnInvokeExpr *TensorCallPlan() const { return m_upTensorCall.get(); }
+	void TensorCallPlan(std::unique_ptr<SnInvokeExpr> pPlan)
+	{
+		m_upTensorCall = std::move(pPlan);
+	}
+	//v0.14.21 failure unwind: a plan whose param resolution or match
+	//failed hands the items back before it dies. Re-attach the base
+	//then the index items in the ctor's original order, so the slot
+	//pointers stay live for the diagnostic that names the expression.
+	void ReattachItems();
+
 	bool IsDataExpr() const override { return true; }
 	void Accept(ISyntaxNodeVisitor &) override;
 	std::string ToString() const override;
@@ -1209,6 +1229,12 @@ private:
 	SnExpression *m_pArray;
 	std::vector<SnExpression *> m_pIndices;
 	SnField *m_pNewArrayElem = nullptr;
+	//v0.14.21 fancy-read lowering binding (see the accessors above). The
+	//plan invoke is a detached emission node: it adopts the base and the
+	//index item out of this node's child list at bind time, so it is the
+	//sole owner from then on.
+	SnFunction *m_pTensorCallee = nullptr;
+	std::unique_ptr<SnInvokeExpr> m_upTensorCall;
 };
 
 //v0.12.7 Task 11: one slice item of a subscript list — `head:stop:step`

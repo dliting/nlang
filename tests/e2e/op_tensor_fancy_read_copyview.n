@@ -1,0 +1,29 @@
+// The read sugar over a strided view base (v0.14.21): the lowered
+// gather1d addresses the base through its recorded strides and mints
+// a fresh CONTIGUOUS array — the result is independent of the source
+// in both directions: writing the source leaves the result alone,
+// writing the result leaves the source alone.
+import tensor;
+
+int main() {
+    float[] wide = tensor.arangeF(0.0, 10.0, 1.0);      // 0..9
+    float[] step2 = tensor.slice(wide, [0], [10], [2]); // 0,2,4,6,8
+    int[] sidx = int[2];
+    sidx[0] = 4; sidx[1] = 0;
+    float[] sp = step2[sidx];                            // 8,0
+    if (sp[0] != 8.0f || sp[1] != 0.0f) return 1;
+    //writing the view base leaves the minted result alone ...
+    step2[0] = -5.0f;
+    if (sp[1] != 0.0f) return 2;
+    // ... and writing the result leaves the base alone
+    sp[0] = 123.0f;
+    if (step2[4] != 8.0f) return 3;
+    if (wide[8] != 8.0f) return 4;
+    //a fresh creation base lowers the same way — the sugar reads the
+    //creation's default cells, no pre-existing binding needed
+    int[] cidx = int[1];
+    cidx[0] = 2;
+    int[] fromFresh = int[4][cidx];
+    if (fromFresh.length() != 1 || fromFresh[0] != 0) return 5;
+    return 0;
+}

@@ -371,6 +371,13 @@ private:
 	//would fold into a scalar axis offset, a silent miswrite). Named
 	//rejection before any lowering; true = the statement is consumed.
 	bool RejectMixedFancySlice(SnSubscriptAssignStmt &sn);
+	//v0.14.21: the store-side admission ladder — an array-valued
+	//subscript item the scatter lowering did not take (multi-item mix,
+	//non-int32 cells, non-numeric base, or no tensor import) is named
+	//and rejected instead of reaching the plain store, which reads the
+	//item array's handle as the integer position (a silent mis-store).
+	//True = the statement is consumed.
+	bool RejectUnsupportedFancyStore(SnSubscriptAssignStmt &sn);
 	//v0.14.17: the tensor compound form — a slice-carrying l-value
 	//over a numeric tensor array — lowers to the read/op/assignInto
 	//invoke sequence (one evaluation per base and item). True = the

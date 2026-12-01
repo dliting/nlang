@@ -2659,6 +2659,23 @@ op_tensor_gather_throw 1
 op_tensor_gather_empty 1
 op_tensor_gather1d 0
 op_tensor_gather1d_throw 0
+op_tensor_fancy_read 0
+op_tensor_fancy_read_copyview 0
+op_tensor_fancy_read_tempstore 0
+op_tensor_fancy_read_long_idx compile_error must be int32 index cells
+op_tensor_fancy_read_nonnumeric compile_error needs a numeric element kind
+op_tensor_fancy_read_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_mixed_long_idx compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_read_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_read_compound_reject compile_error compound assignment is not supported on arrays
+op_tensor_fancy_assign_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_assign_long_idx compile_error must be int32 index cells
+op_tensor_fancy_assign_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_assign_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_assign_val_reject compile_error not compatible with the declaration
+op_tensor_fancy_assign_rank 0
+op_tensor_fancy_capture 0
 op_tensor_reduce_empty 1
 tensor_import_required compile_error Package 'tensor' is not imported
 stdlib_tensor_uniform 0

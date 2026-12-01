@@ -253,11 +253,32 @@ void VmBackend::EmitContainerGetCall(SnSubscriptExpr& sub,
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 
-//Subscript dispatch: type-base sized-array creation, string byte read,
-//container get() sugar, slice view creation, then the plain element read.
+//Subscript dispatch: the v0.14.21 fancy-read lowering, then type-base
+//sized-array creation, string byte read, container get() sugar, slice
+//view creation, and the plain element read.
 void VmBackend::Access(SnSubscriptExpr& expr) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
     uint16_t resultOffset = m_resultOffset;
+    //v0.14.21: a tensor-flagged subscript lowers through its bound
+    //callee and emission plan via the standard invoke path — the
+    //bytecode is identical to a hand-written tensor.gather1d call (the
+    //v0.13.7 binary lowering's arm relocated). Routed before every
+    //other arm because the lowered node is childless by design: the
+    //NewArrayElem/container/slice shapes below all read item children.
+    //The TU-end sweep guarantees the binding; this arm is the sole
+    //emission site.
+    if (expr.ContainFlags(NF_TensorOp)) {
+        auto* pCallee = expr.TensorCallee();
+        auto* pPlan = expr.TensorCallPlan();
+        if (!pCallee || !pPlan)
+            throw std::runtime_error(
+                "NLang backend: fancy subscript read reached codegen "
+                "unbound");
+        EmitCallArgs(*pPlan, pCallee, emitter, /*slotBase=*/0,
+                     /*pArgPlans=*/nullptr, /*thisSlot=*/UINT16_MAX);
+        EmitInvokeDispatch(*pPlan, pCallee, emitter, resultOffset);
+        return;
+    }
         auto& sub = static_cast<SnSubscriptExpr&>(expr);
         //0.9.0: a type-base subscript is the sized array creation twin
         //(`int[n]` / `Foo[n]`); it emits through the shared new-array

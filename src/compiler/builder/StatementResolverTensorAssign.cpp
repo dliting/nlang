@@ -14,6 +14,7 @@
 #include "ModuleRegistry.h"
 #include <nlang/runtime/NodeContainers.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
+#include <nlang/runtime/StackDump.h>
 
 namespace nlang
 {
@@ -92,6 +93,79 @@ bool FancyAssignShape(SnSubscriptAssignStmt &sn)
 		|| baseKind == NK_Float || baseKind == NK_Double;
 }
 
+//v0.14.21: the store-side admission ladder — the read acceptor's gate
+//order (shape, index cells, element kind, import) transplanted to the
+//statement. Every array-valued item reaching here is one
+//TryTensorScatterInto did not take; the plain store paths have no
+//array-valued item arm and would read the ITEM ARRAY as an integer
+//position (its handle bits — the silent mis-store the 0.14.17
+//named-rejection promise rules out), so the store consumes the
+//statement with the read twin's diagnostic.
+bool StatementResolveAccessor::RejectUnsupportedFancyStore(
+	SnSubscriptAssignStmt &sn)
+{
+	if (!sn.Array() || !sn.Array()->IsArrayValued())
+		return false;
+	SnExpression *pItem = nullptr;
+	for (auto *pIndex : sn.Indices())
+	{
+		if (pIndex && ArrayElementRowOf(pIndex->EvalDataType()))
+		{
+			pItem = pIndex;
+			break;
+		}
+	}
+	if (!pItem)
+		return false;
+	if (sn.Indices().size() != 1)
+	{
+		m_Env.Log(CLL_Error, pItem->Location(),
+			"an array-valued subscript item is not supported;"
+			" use tensor.scatter for the fancy selection.");
+		return true;
+	}
+	auto *pItemRow = ArrayElementRowOf(pItem->EvalDataType());
+	if (pItemRow->Kind() != NK_Int32)
+	{
+		m_Env.Log(CLL_Error, pItem->Location(),
+			"an array-valued subscript item must be int32 index"
+			" cells, not \"%s\"; use tensor.scatter for the fancy"
+			" selection.", pItemRow->ToString().c_str());
+		return true;
+	}
+	//IsArrayValued (the entry gate) and ArrayElementRowOf share the
+	//array-ness predicate, so the row cannot be null here — the
+	//invariant is an assertion, not a fall-through the caller has
+	//already ruled out.
+	auto *pBaseRow = ArrayElementRowOf(sn.Array()->EvalDataType());
+	NLANG_ASSERT(pBaseRow);
+	switch (pBaseRow->Kind())
+	{
+		case NK_Int32: case NK_Long: case NK_Float: case NK_Double:
+			break;
+		default:
+			m_Env.Log(CLL_Error, pItem->Location(),
+				"an array-valued subscript item needs a numeric"
+				" element kind; \"%s\" does not support positional"
+				" selection.", pBaseRow->ToString().c_str());
+			return true;
+	}
+	//Single int32 item over a numeric base: TryTensorScatterInto only
+	//gets here after a failed lowering — but a failed lowering is also
+	//a call-match rejection with the import in place (a value type the
+	//scatter overloads do not cover), whose own diagnostic already
+	//fired. Only the empty registry names the missing import (the
+	//array-operator wording family).
+	if (!m_Env.Registry().ModuleFunctions("tensor", "scatterInto")
+		.empty())
+		return false;
+	m_Env.Log(CLL_Error, pItem->Location(),
+		"Package 'tensor' is not imported. Add 'import tensor;'"
+		" at the top of this file (an array-valued subscript store"
+		" lowers to the tensor package).");
+	return true;
+}
+
 bool StatementResolveAccessor::TryTensorScatterInto(
 	SnSubscriptAssignStmt &sn)
 {
@@ -106,8 +180,8 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 	const char *fnName = pValRow ? "scatterInto" : "scatterIntoS";
 	auto candidates = m_Env.Registry().ModuleFunctions("tensor", fnName);
 	if (candidates.empty())
-		return false;   //no tensor import: the plain store path's
-		                //type diagnostic is the honest failure.
+		return false;   //no tensor import: RejectUnsupportedFancyStore
+		                //names the missing import on the fall-through.
 	//Detach the three children (ownership moves into the invoke's
 	//params — the binary-lowering pattern; the raw members stay valid
 	//pointers into the plan-owned nodes for ToString/unwind).

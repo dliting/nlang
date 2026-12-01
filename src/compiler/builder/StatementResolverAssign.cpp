@@ -127,6 +127,12 @@ void StatementResolveAccessor::Access(SnSubscriptAssignStmt &sn)
 	//in-place arm). Consumed statements skip the plain store paths.
 	if (TryTensorScatterInto(sn))
 		return;
+	//v0.14.21: an array-valued item the scatter lowering did not take
+	//keeps the read acceptor's named rejections — the plain store has
+	//no array-valued item arm and would write at the item array's
+	//handle value (a silent mis-store).
+	if (RejectUnsupportedFancyStore(sn))
+		return;
 	//0.9.0: a creation twin (`int[3] = v`) has a TYPE base — rejected
 	//before the plain-subscript gates read it as a location.
 	if (RejectCreationStoreTarget(*sn.Array(), sn.Location()))

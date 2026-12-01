@@ -1,0 +1,17 @@
+// Mixed index lists stay named-rejected alongside the read sugar
+// (v0.14.21): the sugar admits exactly one array item, and the
+// multi-item shape keeps pointing at tensor.gather for the advanced
+// selection — the admission must not swallow this diagnostic.
+import tensor;
+
+int main() {
+    int[] flat = tensor.arange(0, 6, 1);
+    int[] shape = int[2];
+    shape[0] = 3; shape[1] = 2;
+    int[,] m = tensor.reshape(flat, shape);
+    int[] idx = int[1];
+    idx[0] = 1;
+    int[] picked = m[idx, 0];
+    if (picked.length() != 1) return 1;
+    return 0;
+}

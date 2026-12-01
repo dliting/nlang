@@ -428,15 +428,24 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 	return true;
 }
 
-//A tensor-flagged binary lowers at codegen via its bound callee — a
-//flagged node WITHOUT the binding is the failure shape (classification
-//flagged it but the binding failed).
+//A tensor-flagged binary or fancy-read subscript lowers at codegen via
+//its bound callee — a flagged node WITHOUT the binding is the failure
+//shape (classification flagged it but the binding failed). The check
+//reads only flags, and a lowered node is childless (its call plan
+//adopted the operands) while the plan itself never carries NF_TensorOp
+//— so the children-only walk below can miss nothing.
 static bool TreeHasUnloweredTensorOp(SyntaxNode &node)
 {
 	if (node.Kind() == NK_BinaryExpr && node.ContainFlags(NF_TensorOp))
 	{
 		auto &bin = static_cast<SnBinaryExpr &>(node);
 		if (!bin.TensorCallee() || !bin.TensorCallPlan())
+			return true;
+	}
+	if (node.Kind() == NK_SubscriptExpr && node.ContainFlags(NF_TensorOp))
+	{
+		auto &sub = static_cast<SnSubscriptExpr &>(node);
+		if (!sub.TensorCallee() || !sub.TensorCallPlan())
 			return true;
 	}
 	for (auto &child : node.Children())

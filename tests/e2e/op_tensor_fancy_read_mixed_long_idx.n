@@ -1,0 +1,17 @@
+// Gate precedence inside the multi-item shape (v0.14.21): the mixed
+// rejection fires on the shape alone, before the index-cell kind is
+// even looked at — a long-item multi-item subscript answers the
+// multi-item wording, not the int32-cell wording.
+import tensor;
+
+int main() {
+    int[] flat = tensor.arange(0, 6, 1);
+    int[] shape = int[2];
+    shape[0] = 3; shape[1] = 2;
+    int[,] m = tensor.reshape(flat, shape);
+    long[] lidx = long[1];
+    lidx[0] = 1;
+    int[] picked = m[lidx, 0];
+    if (picked.length() != 1) return 1;
+    return 0;
+}

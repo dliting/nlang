@@ -1,0 +1,12 @@
+// Gate order through the missing import (v0.14.21): the element-kind
+// gate fires before the import check, so a non-numeric base answers
+// the same "no positional selection" diagnostic with or without
+// `import tensor` — the diagnosis follows the shape the user can fix,
+// not the import state.
+string[] a = ["x", "y"];
+int[] idx = int[1];
+
+int main() {
+    int[] picked = a[idx];
+    return 0;
+}

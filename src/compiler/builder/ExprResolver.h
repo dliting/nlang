@@ -472,10 +472,15 @@ public:
 	//Resolve subscript expression.
 	void Access(SnSubscriptExpr &);
 
-	//v0.14.17: the fancy-item gate — an array-valued subscript item
-	//over an array base is named-rejected (the scalar-axis fold would
-	//garbage-read through the handle). True = the diagnostic fired.
-	bool RejectArrayValueSubscriptItems(SnSubscriptExpr &, SnField *);
+	//v0.14.21: the fancy-read admission — an array-valued subscript
+	//item over an array base lowers to tensor.gather1d (the read twin
+	//of the v0.14.17 write sugar). True = the node is consumed: bound
+	//to the gather1d callee and plan, or a diagnostic fired.
+	bool TryFancyReadLowering(SnSubscriptExpr &, SnField *);
+
+	//v0.14.21: the admission's consumed-with-diagnostic epilogue (the
+	//binary lowering's ConsumeInvalidTensorShape relocated).
+	void ConsumeInvalidFancyRead(SnSubscriptExpr &);
 
 	//v0.12.7 Task 11: resolve a slice item h[:s[:st]] inside a subscript
 	//list. Every present part must resolve to an integer; the item

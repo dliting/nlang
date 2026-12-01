@@ -1,0 +1,13 @@
+// A long-index array item names the int32 requirement (v0.14.21):
+// the read sugar lowers to tensor.gather1d, whose index cells are
+// int32 — the named rejection states the rule instead of folding the
+// array handle into a scalar axis offset.
+import tensor;
+
+int main() {
+    int[] src = tensor.arange(0, 6, 1);
+    long[] lidx = tensor.arangeL(0, 2, 1);
+    int[] picked = src[lidx];
+    if (picked.length() != 2) return 1;
+    return 0;
+}

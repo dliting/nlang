@@ -365,6 +365,18 @@ void VmBackend::MaxArgsCtorInvoke(SnInvokeExpr& invoke, uint16_t& maxArgs) {
 //MaxArgs walker, NK_SubscriptExpr arm.
 void VmBackend::MaxArgsSubscriptExpr(SnExpression& expr, uint16_t& maxArgs) {
     auto& sub = static_cast<SnSubscriptExpr&>(expr);
+    //v0.14.21: the lowered fancy read IS the fixed 2-formal gather1d
+    //call (stdlib/tensor.n) — account its claim like an invoke, then
+    //recurse into the plan's params for nested calls. The params are
+    //walked, not the child slots: the bound node is childless by
+    //design (the binary-lowering walker symmetry).
+    if (sub.ContainFlags(NF_TensorOp)) {
+        if (maxArgs < 2)
+            maxArgs = 2;
+        for (auto &param : sub.TensorCallPlan()->Params())
+            MaxArgsWalkExpr(param, maxArgs);
+        return;
+    }
     //List/Dict subscript lowers to a synthetic get() call that
     //bulk-copies 2 slots (this + index) into callParamBase —
     //mirror the codegen so maxArgs never under-reserves the
