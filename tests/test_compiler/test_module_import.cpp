@@ -1315,52 +1315,57 @@ private slots:
     }
 
     //Reverse case: the advice may not generalize. A member no sub-module
-    //declares keeps the bare miss wording and gains no advice line, on
-    //both faces.
-    void qualifiedMissWithNoSubmoduleHitKeepsOriginal()
+    //declares keeps the bare miss wording and gains no advice line. One
+    //case per face: QTest stops at the first failing check, so a single
+    //two-face body would lose the surviving face's signal exactly when the
+    //other face regresses.
+    void qualifiedFuncMissWithNoSubmoduleHitKeepsOriginal()
     {
-        GateProjectOptions fnOpts;
-        fnOpts.withLibraryTree = true;
-        fnOpts.szMainBody =
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
             "import k;\n"
             "int main()\n"
             "{\n"
             "    return k.nope();\n"
             "}\n";
-        const GateResult fnRes = buildGateProject(fnOpts);
-        QVERIFY2(fnRes.builder != nullptr,
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
             ("gate scaffold failed before the gate stage; errors: "
-             + joinErrors(fnRes.errors)).c_str());
-        QVERIFY2(!fnRes.ok, "an unknown qualified function must fail");
-        QVERIFY2(containsError(fnRes.errors,
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unknown qualified function must fail");
+        QVERIFY2(containsError(res.errors,
             "The function \"nope\" does not exist or is not accessible."),
             ("the function-miss wording must stay verbatim; errors: "
-             + joinErrors(fnRes.errors)).c_str());
-        QVERIFY2(!containsError(fnRes.errors, "provided by module"),
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
             ("a zero-hit function miss must gain no advice; errors: "
-             + joinErrors(fnRes.errors)).c_str());
+             + joinErrors(res.errors)).c_str());
+    }
 
-        GateProjectOptions typeOpts;
-        typeOpts.withLibraryTree = true;
-        typeOpts.szMainBody =
+    void qualifiedTypeMissWithNoSubmoduleHitKeepsOriginal()
+    {
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
             "import k;\n"
             "int main()\n"
             "{\n"
             "    k.Nope n;\n"
             "    return 0;\n"
             "}\n";
-        const GateResult typeRes = buildGateProject(typeOpts);
-        QVERIFY2(typeRes.builder != nullptr,
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
             ("gate scaffold failed before the gate stage; errors: "
-             + joinErrors(typeRes.errors)).c_str());
-        QVERIFY2(!typeRes.ok, "an unknown qualified type must fail");
-        QVERIFY2(containsError(typeRes.errors,
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unknown qualified type must fail");
+        QVERIFY2(containsError(res.errors,
             "Type 'Nope' is not a member of package 'k'."),
             ("the type-miss wording must stay verbatim; errors: "
-             + joinErrors(typeRes.errors)).c_str());
-        QVERIFY2(!containsError(typeRes.errors, "provided by module"),
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
             ("a zero-hit type miss must gain no advice; errors: "
-             + joinErrors(typeRes.errors)).c_str());
+             + joinErrors(res.errors)).c_str());
     }
 
     //Two sub-modules declaring the same member name: the advice cannot
@@ -1750,12 +1755,15 @@ private slots:
     //it, and the denial folds into the same "not a member of package" line.
     //A review asked to suppress the note on that fold, reasoning that the
     //advised import leaves `pv.Hidden` unresolved. The advice stays: the
-    //root's private name is unreachable by construction, so pv.inner's public
-    //namesake is the only member the consumer can bind at all, and naming it
-    //is what the note is for. Silencing the note there would trade an
-    //actionable line for the silent miss the feature exists to remove.
-    //Whether the advised spelling itself binds is a separate question, pinned
-    //beside this test rather than folded into it.
+    //root's private name is unreachable by construction and the folded miss
+    //names no candidate of its own, so pv.inner is the only module the note
+    //can point at, and pointing there is what the note is for. Silencing it
+    //would trade an actionable line for the silent miss the feature exists to
+    //remove. Whether the advised spelling itself binds is a separate question,
+    //pinned beside this test rather than folded into it: in this shape it does
+    //not, until the root-namesake reachability gap is fixed (the roadmap's
+    //long-term multi-module-package entry records the fourth split cost, and
+    //docs/dev/http_pkg_split_design.md D-10 the measurements).
 
     //Compiles `body` against the private-member package `pv`, so a shadowing
     //pin spells out only the body it is about. `fixtureOk` reports whether the
