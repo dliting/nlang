@@ -639,3 +639,6 @@ ctest-IDE null_actual_tests 3.72 1 ctest-junit-serial
 ctest-Debug proj_module_var_cross_dup_compile 0.26 1 ctest-junit-serial
 ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
 ctest-ASan proj_module_var_cross_dup_compile 0.99 1 ctest-junit-serial
+ctest-Debug e2e_runner_stale_tool_inputs 1.98 1 ctest-junit-serial
+ctest-IDE e2e_runner_stale_tool_inputs 2.01 1 ctest-junit-serial
+ctest-ASan e2e_runner_stale_tool_inputs 1.98 1 ctest-junit-serial

@@ -4055,3 +4055,19 @@ else()
     message(STATUS "e2e_runner_package_guard skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
+
+#The runner's stale-artifact refusal, tool half: the input set is the
+#sources the repository declares as its own, so a git-ignored generated
+#file (the shared in-source parser dir, re-emitted by whichever tree was
+#built last) cannot condemn a tool that does not consume it, while a human
+#edit -- tracked or not yet added -- still must. One scratch repository
+#per case; skipped cases are the ones git answers for.
+if(NLANG_RUNNER_PYTEST_PROBE EQUAL 0)
+    add_test(NAME e2e_runner_stale_tool_inputs
+        COMMAND ${NLANG_DOCS_PYTHON} -m pytest
+            ${PROJECT_SOURCE_DIR}/tests/e2e/test_runner_stale_tool_inputs.py -q
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/e2e)
+else()
+    message(STATUS "e2e_runner_stale_tool_inputs skipped: pytest is not "
+        "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
+endif()

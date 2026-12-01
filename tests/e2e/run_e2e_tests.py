@@ -263,6 +263,79 @@ def _display_path(path):
         return os.path.normpath(path)
 
 
+#Directories the tools are built from, and the suffixes of the sources in
+#them; together they define the input set of the stale-tool check below.
+TOOL_SOURCE_DIRS = ('src', 'include')
+TOOL_SOURCE_SUFFIXES = ('.cpp', '.hpp', '.h')
+
+
+def _answers_for_other_repository(git_toplevel, repo_root):
+    """True when git's toplevel is a different directory than REPO_ROOT, so
+    git's answer describes another tree. git prints forward slashes;
+    realpath and normcase settle spelling and drive-letter case."""
+    def canonical(path):
+        return os.path.normcase(os.path.realpath(path))
+    return canonical(git_toplevel) != canonical(repo_root)
+
+
+def _git_human_sources():
+    """Repo-relative source paths that the repository declares as its own:
+    tracked, or present and not git-ignored, under TOOL_SOURCE_DIRS.
+
+    Returns None when git cannot answer for REPO_ROOT itself — no git on
+    PATH, or REPO_ROOT is not the root of the repository it is asking
+    about — so the caller keeps the stricter approximation instead of
+    trusting an unknown ignore state. Paths are reported relative to the
+    repository root, so a REPO_ROOT that is merely inside some repository
+    would answer for the wrong tree; the root comparison rules that out.
+
+    The generated parser and lexer under src/compiler/generated/ are
+    git-ignored, and that directory is shared by every build tree of a
+    worktree: the Bison/Flex steps re-emit it on the first build of any
+    tree after a grammar edit, so its timestamps follow whichever tree
+    was built last, not the sources of the tools being judged. The
+    grammar inputs themselves (src/compiler/grammar/) are tracked, so
+    dropping their products skips no content change — only the version or
+    flag change of the generator, which is a deliberate act.
+    """
+    def git(*args):
+        try:
+            return subprocess.run(['git', '-C', REPO_ROOT] + list(args),
+                                  capture_output=True, encoding='utf-8')
+        except OSError:
+            return None
+
+    top = git('rev-parse', '--show-toplevel')
+    if top is None or top.returncode != 0:
+        return None
+    if _answers_for_other_repository(top.stdout.strip(), REPO_ROOT):
+        return None
+    listing = git('ls-files', '--cached', '--others', '--exclude-standard',
+                  '-z', '--', *TOOL_SOURCE_DIRS)
+    if listing is None or listing.returncode != 0:
+        return None
+    return [rel for rel in listing.stdout.split('\0')
+            if rel.endswith(TOOL_SOURCE_SUFFIXES)]
+
+
+def _tool_source_paths():
+    """Files the stale-tool check compares the tools against: the sources
+    the repository declares as its own, or — when git cannot answer —
+    every source-suffixed file under the tool source dirs."""
+    listed = _git_human_sources()
+    if listed is None:
+        paths = [path
+                 for directory in TOOL_SOURCE_DIRS
+                 for suffix in TOOL_SOURCE_SUFFIXES
+                 for path in glob.glob(
+                     os.path.join(REPO_ROOT, directory, '**/*' + suffix),
+                     recursive=True)]
+    else:
+        paths = [os.path.join(REPO_ROOT, rel.replace('/', os.sep))
+                 for rel in listed]
+    return [path for path in paths if os.path.isfile(path)]
+
+
 def _fail_on_stale_tools(ncc, nvm, ndb):
     """Refuse to run against artifacts older than their real inputs.
 
@@ -271,9 +344,9 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     fresh; dbg_/dbgm tests then fail on runtime lookups in ways that
     read as test-content bugs (the 2026-10-31 "Thread class not
     registered" session: ndb predated the suffix-lookup commit). The
-    check over-approximates by design — ANY newer file under src/ or
-    include/ demands a rebuild of the tools; a false alarm costs one
-    build, a miss costs a misdiagnosed gate.
+    input set is deliberately generous — see _tool_source_paths for what
+    it takes as an input; a false alarm costs one build, a miss costs a
+    misdiagnosed gate.
 
     Each artifact is compared against its own inputs only. stdlib/*.n
     is not a tool input (the tools compile it, they do not embed it),
@@ -282,12 +355,7 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
     """
-    newest_src, newest_name = _newest_file(
-        path
-        for pattern in ('src/**/*.cpp', 'src/**/*.hpp', 'src/**/*.h',
-                        'include/**/*.h', 'include/**/*.hpp')
-        for path in glob.glob(os.path.join(REPO_ROOT, pattern),
-                              recursive=True))
+    newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
         if not os.path.isfile(tool):
             print(f"ERROR: tool not found: {tool}")
@@ -296,7 +364,9 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
             print(f"ERROR: {_display_path(tool)} is older "
                   f"than {newest_name} - rebuild the tools before "
                   f"running the suite (stale-binary results are "
-                  f"meaningless)")
+                  f"meaningless). If the build reports them up to date, "
+                  f"delete this tool first: a targeted build skips a "
+                  f"tool whose own inputs did not change")
             sys.exit(2)
     #Load-time closure hazard: any .npkg in the tests directory is on
     #the module-local search path and shadows the system stdlib packages
