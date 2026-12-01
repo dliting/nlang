@@ -28,6 +28,12 @@
   捕获分析只沿子节点走：被
   call plan收养的标识符从未被分类，lambda以编译器内部错误
   “identifier has no codegen binding”收场。
+- **cuda后端上`double`与`long`张量的gather不再崩溃**——`NLANG_TENSOR_BACKEND=cuda`
+  下，对`double`或`long`张量做`tensor.gather`、`tensor.gather1d`或
+  `a[indices]`选择会以访问违例崩溃（发生在`ncc`常量折叠期，或`nvm`
+  首次运行时）而非完成选择：设备后端的分派表把两个8字节元素类型绑定到
+  它们共享的gather例程时，该例程尚未装载，于是留在了未绑定状态。例程
+  本身按类型泛型，4字节类型与cpu、mirror后端从来不受影响。
 
 ## [0.14.20] - 2026-12-01
 

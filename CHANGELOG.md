@@ -39,6 +39,16 @@
   plan was never classified, and the lambda died with the
   compiler's "identifier has no codegen binding" internal
   error.
+- **Gather over `double` and `long` tensors no longer crashes
+  the cuda backend** — with `NLANG_TENSOR_BACKEND=cuda`, a
+  `tensor.gather`, `tensor.gather1d` or an `a[indices]` selection
+  over a `double` or `long` tensor died with an access violation
+  (inside `ncc`'s constant folding, or on the first `nvm` run)
+  instead of computing the selection: the device backend's
+  dispatch table bound the two 8-byte element kinds to their
+  shared gather routine before that routine was installed,
+  leaving them unbound. The routine itself is kind-generic, so
+  the 4-byte kinds and the cpu and mirror backends never were.
 
 ## [0.14.20] - 2026-12-01
 

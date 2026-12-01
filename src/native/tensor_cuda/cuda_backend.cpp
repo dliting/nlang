@@ -17,6 +17,7 @@
 #include "cuda_kernels.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -250,6 +251,22 @@ void RequireCuda(NativeHost* host) {
         nlang::native::Raise(host, NEXC_Base, "tensor (cuda): " + error);
 }
 
+//Assign an already-built slot to its same-type twin. The source must
+//hold its lambda before the alias runs: aliasing an unset slot bakes
+//the table's memset zero into the twin, and a null slot is exactly
+//the null function-pointer call the table's design note forbids — it
+//surfaces as an access violation on the first op routed through the
+//twin, far from the builder-order mistake that caused it. The check
+//is unconditional and aborts: the table is built once per process,
+//so being loud costs nothing, and a build-time defect must not hide
+//behind a call-time raise that names the caller's op.
+template <typename Slot>
+void AliasSlot(Slot& twin, Slot source) {
+    if (source == nullptr)
+        std::abort();
+    twin = source;
+}
+
 } // namespace
 
 TensorOps MakeCudaTable() {
@@ -338,8 +355,6 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchClamp(isMax, ToLaunch(src), 0.0, bound,
             ToLaunch(dst)), "tensor (cuda clamp)");
     };
-    t.gatherF64 = t.gatherF32;
-    t.gatherI64 = t.gatherF32;
 
     t.sortF32 = [](NativeHost* host, NativeArrayView& a, int32_t axis,
                    NativeArrayView& dst) {
@@ -347,18 +362,18 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchSort(false, ToLaunch(a), axis, ToLaunch(dst)),
             "tensor (cuda sort)");
     };
-    t.sortF64 = t.sortF32;
-    t.sortI32 = t.sortF32;
-    t.sortI64 = t.sortF32;
+    AliasSlot(t.sortF64, t.sortF32);
+    AliasSlot(t.sortI32, t.sortF32);
+    AliasSlot(t.sortI64, t.sortF32);
     t.argsortF32 = [](NativeHost* host, NativeArrayView& a,
                       int32_t axis, NativeArrayView& dst) {
         RequireCuda(host);
         CUDA_CHECK(LaunchSort(true, ToLaunch(a), axis, ToLaunch(dst)),
             "tensor (cuda argsort)");
     };
-    t.argsortF64 = t.argsortF32;
-    t.argsortI32 = t.argsortF32;
-    t.argsortI64 = t.argsortF32;
+    AliasSlot(t.argsortF64, t.argsortF32);
+    AliasSlot(t.argsortI32, t.argsortF32);
+    AliasSlot(t.argsortI64, t.argsortF32);
 
     t.takeAlongF32 = [](NativeHost* host, NativeArrayView& a,
                         int32_t axis, const int32_t* indices,
@@ -367,9 +382,9 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchTakeAlong(ToLaunch(a), axis, indices,
             ToLaunch(dst)), "tensor (cuda takeAlongAxis)");
     };
-    t.takeAlongF64 = t.takeAlongF32;
-    t.takeAlongI32 = t.takeAlongF32;
-    t.takeAlongI64 = t.takeAlongF32;
+    AliasSlot(t.takeAlongF64, t.takeAlongF32);
+    AliasSlot(t.takeAlongI32, t.takeAlongF32);
+    AliasSlot(t.takeAlongI64, t.takeAlongF32);
 
     t.assignIntoF32 = [](NativeHost* host, NativeArrayView& view,
                          NativeArrayView& values) {
@@ -382,9 +397,9 @@ TensorOps MakeCudaTable() {
                     * values.elemCellBytes,
             view.elemKind), "tensor (cuda assignInto)");
     };
-    t.assignIntoF64 = t.assignIntoF32;
-    t.assignIntoI32 = t.assignIntoF32;
-    t.assignIntoI64 = t.assignIntoF32;
+    AliasSlot(t.assignIntoF64, t.assignIntoF32);
+    AliasSlot(t.assignIntoI32, t.assignIntoF32);
+    AliasSlot(t.assignIntoI64, t.assignIntoF32);
 
     t.assignIntoSF32 = [](NativeHost* host, NativeArrayView& view,
                           double sv) {
@@ -420,14 +435,14 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchUnary(code, ToLaunch(src), ToLaunch(dst)),
             "tensor (cuda unary)");
     };
-    t.unaryF64 = t.unaryF32;
+    AliasSlot(t.unaryF64, t.unaryF32);
     t.unaryI32 = [](NativeHost* host, UnaryKernelOp op,
                     NativeArrayView& src, NativeArrayView& dst) {
         RequireCuda(host);
         CUDA_CHECK(LaunchUnary(12, ToLaunch(src), ToLaunch(dst)),
             "tensor (cuda neg)");
     };
-    t.unaryI64 = t.unaryI32;
+    AliasSlot(t.unaryI64, t.unaryI32);
 
     t.binaryF32 = [](NativeHost* host, BinaryKernelOp op,
                      NativeArrayView& a, NativeArrayView& b,
@@ -440,9 +455,9 @@ TensorOps MakeCudaTable() {
             nlang::native::Raise(host, NEXC_DivideByZero,
                 "tensor.div: integer division by zero");
     };
-    t.binaryF64 = t.binaryF32;
-    t.binaryI32 = t.binaryF32;
-    t.binaryI64 = t.binaryF32;
+    AliasSlot(t.binaryF64, t.binaryF32);
+    AliasSlot(t.binaryI32, t.binaryF32);
+    AliasSlot(t.binaryI64, t.binaryF32);
 
     t.binaryScalarF32 = [](NativeHost* host, BinaryKernelOp op,
                            NativeArrayView& a, float scalar,
@@ -504,14 +519,14 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchSumAll(ToLaunch(src), out, nullptr, false),
             "tensor (cuda sum)");
     };
-    t.sumAllF64 = t.sumAllF32;
+    AliasSlot(t.sumAllF64, t.sumAllF32);
     t.sumAllI32 = [](NativeHost* host, NativeArrayView& src,
                      int64_t* out) {
         RequireCuda(host);
         CUDA_CHECK(LaunchSumAll(ToLaunch(src), nullptr, out, true),
             "tensor (cuda sum)");
     };
-    t.sumAllI64 = t.sumAllI32;
+    AliasSlot(t.sumAllI64, t.sumAllI32);
 
     t.dotF32 = [](NativeHost* host, NativeArrayView& a,
                   NativeArrayView& b, float* out) {
@@ -533,7 +548,7 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchDot(ToLaunch(a), ToLaunch(b), nullptr,
             out, true), "tensor (cuda dot)");
     };
-    t.dotI64 = t.dotI32;
+    AliasSlot(t.dotI64, t.dotI32);
 
     t.compareF32 = [](NativeHost* host, CompareOp op, NativeArrayView& a,
                       NativeArrayView& b, NativeArrayView& dst) {
@@ -541,9 +556,9 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchCompare(op, ToLaunch(a), ToLaunch(b),
             ToLaunch(dst)), "tensor (cuda compare)");
     };
-    t.compareF64 = t.compareF32;
-    t.compareI32 = t.compareF32;
-    t.compareI64 = t.compareF32;
+    AliasSlot(t.compareF64, t.compareF32);
+    AliasSlot(t.compareI32, t.compareF32);
+    AliasSlot(t.compareI64, t.compareF32);
     //The scalar arm lands with the device compare kernel (v0.14.2 Task
     //3); named raises keep the slots callable.
     t.compareScalarF32 = [](NativeHost* host, CompareOp op,
@@ -553,7 +568,7 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchCompareScalar(op, ToLaunch(a), scalar, 0,
             ToLaunch(dst)), "tensor (cuda compare scalar)");
     };
-    t.compareScalarF64 = t.compareScalarF32;
+    AliasSlot(t.compareScalarF64, t.compareScalarF32);
     t.compareScalarI32 = [](NativeHost* host, CompareOp op,
                             NativeArrayView& a, int64_t scalar,
                             NativeArrayView& dst) {
@@ -561,7 +576,7 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchCompareScalar(op, ToLaunch(a), 0.0, scalar,
             ToLaunch(dst)), "tensor (cuda compare scalar)");
     };
-    t.compareScalarI64 = t.compareScalarI32;
+    AliasSlot(t.compareScalarI64, t.compareScalarI32);
     t.whereF32 = [](NativeHost* host, NativeArrayView& mask,
                     NativeArrayView& x, NativeArrayView& y,
                     NativeArrayView& dst, bool maskLong, bool xScalar,
@@ -620,7 +635,7 @@ TensorOps MakeCudaTable() {
                 + std::to_string(a.dims[0]));
         }
     };
-    t.scatterF64 = t.scatterF32;
+    AliasSlot(t.scatterF64, t.scatterF32);
     t.scatterI32 = [](NativeHost* host, NativeArrayView& a,
                       int32_t axis, NativeArrayView& indices,
                       NativeArrayView& values, NativeArrayView& dst,
@@ -641,7 +656,7 @@ TensorOps MakeCudaTable() {
                 + std::to_string(a.dims[0]));
         }
     };
-    t.scatterI64 = t.scatterI32;
+    AliasSlot(t.scatterI64, t.scatterI32);
 
     t.scatterAddF32 = [](NativeHost* host, NativeArrayView& a,
                          int32_t axis, NativeArrayView& indices,
@@ -666,7 +681,7 @@ TensorOps MakeCudaTable() {
                 + std::to_string(a.dims[0]));
         }
     };
-    t.scatterAddF64 = t.scatterAddF32;
+    AliasSlot(t.scatterAddF64, t.scatterAddF32);
     t.scatterAddI32 = [](NativeHost* host, NativeArrayView& a,
                          int32_t axis, NativeArrayView& indices,
                          NativeArrayView& values, NativeArrayView& dst,
@@ -688,7 +703,7 @@ TensorOps MakeCudaTable() {
                 + std::to_string(a.dims[0]));
         }
     };
-    t.scatterAddI64 = t.scatterAddI32;
+    AliasSlot(t.scatterAddI64, t.scatterAddI32);
 
     t.oneHotI32 = [](NativeHost* host, NativeArrayView& labels,
                      int32_t n, NativeArrayView& dst) {
@@ -721,7 +736,12 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchGather(ToLaunch(src), axis, ToLaunch(indices),
             ToLaunch(dst)), "tensor (cuda gather)");
     };
-    t.gatherI32 = t.gatherF32;
+    //The gather family shares one type-erased launcher (the view's
+    //elemKind picks the kernel), so the other three kinds alias this
+    //lambda — after it exists, as the design note above requires.
+    AliasSlot(t.gatherI32, t.gatherF32);
+    AliasSlot(t.gatherF64, t.gatherF32);
+    AliasSlot(t.gatherI64, t.gatherF32);
 
     t.fillF32 = [](NativeHost* host, NativeArrayView& dst, double value) {
         RequireCuda(host);
@@ -756,8 +776,8 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchArange(ToLaunch(dst), start, step, false),
             "tensor (cuda arange)");
     };
-    t.arangeI64 = t.arangeI32;
-    t.arangeF64 = t.arangeF32;
+    AliasSlot(t.arangeI64, t.arangeI32);
+    AliasSlot(t.arangeF64, t.arangeF32);
 
     t.copyF32 = [](NativeHost* host, NativeArrayView& src,
                    NativeArrayView& dst) {
@@ -807,9 +827,9 @@ TensorOps MakeCudaTable() {
         CUDA_CHECK(LaunchReduceAxis((int)op, ToLaunch(src), axis,
             ToLaunch(dst)), "tensor (cuda reduce)");
     };
-    t.reduceAxisF64 = t.reduceAxisF32;
-    t.reduceAxisI32 = t.reduceAxisF32;
-    t.reduceAxisI64 = t.reduceAxisF32;
+    AliasSlot(t.reduceAxisF64, t.reduceAxisF32);
+    AliasSlot(t.reduceAxisI32, t.reduceAxisF32);
+    AliasSlot(t.reduceAxisI64, t.reduceAxisF32);
 
     t.argmaxI32 = [](NativeHost* host, bool isMax, NativeArrayView& src,
                      int32_t axis, NativeArrayView& dst) {
