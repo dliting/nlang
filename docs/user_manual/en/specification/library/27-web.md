@@ -359,7 +359,7 @@ the request through these fields:
 | --- | --- |
 | `req`, `res` | The `HttpRequest` and `HttpResponse` of chapter 23, the pair the response helpers below write. |
 | `method` | The request method as it arrived. |
-| `path` | The raw, undecoded path **as the route table that is answering holds it**: the app's own routes see the full path, and after each mount or group hand-off the prefix-stripped one arrives here, so a branch's handler reads its own root-relative path from it while `ctx.req.url.path` keeps the full path as it arrived (§27.5). The router matches on these bytes, and decoding is the handler's own `param()` (§22, §27.5). |
+| `path` | The raw, undecoded path **as the route table that is answering holds it**: the app's own routes see the full path, and after each mount or group hand-off the prefix-stripped one arrives here, so a branch's handler reads its own root-relative path from it while `ctx.req.url.path` keeps the full path as it arrived (§27.5). The hand-off does not undo its rewrite on the way back either: once a subtree has answered — even with its own `404` or `405` — a middleware registered above the mount still reads the subtree's view from this field, and reads the full path from `ctx.req.url.path` the same way. The router matches on these bytes, and decoding is the handler's own `param()` (§22, §27.5). |
 | `query` | The raw, undecoded query string; `url.percentDecode` and the parsing faces of chapter 22 read it however the route wants. |
 | `params` | The captured segments as the router left them; a handler reads them through `param()` below. |
 
@@ -473,7 +473,12 @@ own misses the same way: `Router.serve` is the subtree's answer for a
 request it does not serve, which is what makes a miss under
 `/static/` say so with the subtree's own table (§27.7). The 405 also
 skips `setNotFound` — a path the table knows under another verb is a
-method mistake, not an unknown path.
+method mistake, not an unknown path. A direct `Router.dispatch` call
+is the one entry that answers nothing of its own: it reports whether a
+row was reached and leaves the response exactly as it found it, so the
+caller writes the `404`/`405` — `Allow` included — itself; the table
+composes `Allow` only where it answers, through `serve` or through the
+app.
 
 `mount(prefix, subtree)` hands the subtree its requests with the
 prefix stripped: under `mount("/static", ...)`, `/static/img/logo.png`

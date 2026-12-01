@@ -6,7 +6,8 @@ instead of only to the whole app, and `group` registers a mount row
 under a prefix and hands back the branch's own route table, so a
 whole API branch — its routes, its middlewares, its `:id` paths —
 is written relative to its prefix. The module format and the exit
-codes are unchanged.
+codes are unchanged, and this release lifts none of the `web`
+package's known limitations (§27.10).
 
 ### Added
 
