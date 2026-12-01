@@ -11,7 +11,9 @@
 // chain segments; a HEAD riding a group row with the group chain still expanded; the
 // two halves of a 404 (an outer miss never enters the group, an inner miss is answered
 // inside it, a wrong verb gets 405 with Allow); and a literal row the same length as a
-// mount prefix beating the group while the outer table's own chain still runs.
+// mount prefix beating the group while the outer table's own chain still runs — plus
+// what a link above the mount reads from the path field once the child table answered
+// its own miss (the hand-off's rewrite is not undone on the way back).
 import io;
 import url;
 import http;
@@ -102,6 +104,14 @@ void rewriteSub404(RequestContext ctx) {
     ctx.next();
     if (ctx.res.statusCode == 404) { ctx.text(503, "sub says no"); }
     Trace.log = Trace.log + "u";
+}
+
+// The return-half observer: once next() has returned it records both views of the path,
+// which is where a link above the mount either finds the hand-off's rewrite undone or
+// finds it still in place.
+void returnViewMw(RequestContext ctx) {
+    ctx.next();
+    Trace.log = ctx.path + "|" + ctx.req.url.path;
 }
 
 // Handlers, each marking its own letter so the mark string says who ran.
@@ -229,6 +239,7 @@ int main() {
     if (legGroup404TwoHalves() != 0) { bad = bad + 1; }
     if (legLiteralBeatsGroup() != 0) { bad = bad + 1; }
     if (legUseAfterRowStillWraps() != 0) { bad = bad + 1; }
+    if (legReturnKeepsChildView() != 0) { bad = bad + 1; }
     if (bad == 0) { io.print("ok"); }
     return bad;
 }
@@ -471,5 +482,24 @@ int legUseAfterRowStillWraps() {
     api.use(leafGroupMw);
     bad = bad + wantOffline(app, "GET", "/api/ping", 200, "ping", "丑 the row must answer");
     bad = bad + wantMark("丑 a use registered after the row still wraps through", "CHc");
+    return bad;
+}
+
+// Leg 寅: what the way back sees. The prefix hand-off rewrites ctx.path and nothing
+// restores it on the way out (D-10: no fall-back, no restore), so after the child table
+// answered its own miss a link sitting above the mount still reads the child's view of
+// the field while ctx.req.url.path kept the full path as it arrived — the two views of
+// §27.3 pinned on the return path instead of inside the branch.
+int legReturnKeepsChildView() {
+    Trace.clear();
+    int bad = 0;
+    web.App app = web.App();
+    app.use(returnViewMw);
+    web.Router api = app.group("/api");
+    api.get("/here", hHere);
+    bad = bad + wantOffline(app, "GET", "/api/missing", 404, "not found: /api/missing",
+        "寅 the child's own miss must still answer under an observing global link");
+    bad = bad + wantMark("寅 the return half reads the child's view, the wire keeps the full path",
+        "/missing|/api/missing");
     return bad;
 }
