@@ -93,15 +93,15 @@ def test_tree_without_projects_is_not_judged(tmp_path):
     runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])
 
 
-def make_repo_with_submodule(root):
+def make_repo_with_submodule(root, unit='web', submodule='static'):
     """A repo whose newest stdlib source is a dotted sub-module under
-    stdlib/web/ -- the web package's sub-module arm."""
+    stdlib/<unit>/ -- the <unit>/<name>.n form, whichever unit owns it."""
     stdlib = root / 'stdlib'
-    (stdlib / 'web').mkdir(parents=True)
-    for rel in ('util.n', 'web/static.n'):
+    (stdlib / unit).mkdir(parents=True)
+    for rel in ('util.n', '%s/%s.n' % (unit, submodule)):
         (stdlib / rel).write_text('// stub source', encoding='utf-8')
     pin(stdlib / 'util.n', OLD_SOURCE_STAMP)
-    return stdlib / 'web' / 'static.n'
+    return stdlib / unit / ('%s.n' % submodule)
 
 
 def test_submodule_source_older_than_package_passes(
@@ -129,3 +129,22 @@ def test_submodule_source_edit_stales_the_package(tmp_path, capsys,
     out = capsys.readouterr().out
     assert 'web.npkg' in out
     assert 'static.n' in out
+
+
+def test_non_web_submodule_source_joins_the_stale_set(tmp_path, capsys,
+                                                      monkeypatch):
+    #The sub-module sweep must follow the unit directory instead of one
+    #named package: editing stdlib/http/client.n bounds http.npkg the way
+    #editing web/static.n bounds web.npkg, or a sub-module edit rebuilds
+    #no package and the run reads the stale one.
+    tools = make_tree(tmp_path, ('http',))
+    client_n = make_repo_with_submodule(tmp_path / 'repo', unit='http',
+                                        submodule='client')
+    pin(client_n, NEW_SOURCE_STAMP)
+    pin(tools['ncc'], EPOCH)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path / 'repo'))
+    pin(tmp_path / 'stdlib' / 'http.npkg', PACKAGE_STAMP)
+    refuse(tools)
+    out = capsys.readouterr().out
+    assert 'http.npkg' in out
+    assert 'client.n' in out

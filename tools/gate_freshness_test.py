@@ -15,6 +15,7 @@ way:
 Verdict line: "GATE gate_freshness_selftest: PASS" (or FAIL), exit
 code follows.
 """
+import glob
 import io
 import os
 import sys
@@ -245,6 +246,21 @@ def test_submodule_stdlib_edit_stales_the_packages():
               % findings)
 
 
+def test_non_web_unit_dir_submodule_matches_the_stdlib_sweep():
+    #The sweep is directory-driven rather than package-named: a sub-module
+    #under any unit directory is a stdlib source (stdlib/http/client.n =
+    #module "http.client"), so the pattern set must reach it.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo = tmp / "repo"
+        write(repo / "stdlib" / "http" / "client.n")
+        hits = []
+        for pattern in gate_freshness.STDLIB_SOURCE_PATTERNS:
+            hits += glob.glob(str(repo / pattern))
+        check(any(os.path.basename(path) == "client.n" for path in hits),
+              "the sweep misses a non-web unit's sub-module: %r" % hits)
+
+
 def test_version_file_binds_tools_but_not_native_dlls():
     #A VERSION bump rides the version string the tools' main units
     #embed (NLANG_VERSION, from the generated header) and needs no
@@ -412,6 +428,7 @@ TESTS = [
     test_one_stale_domain_package_is_flagged_on_its_own,
     test_submodule_stdlib_copy_keeps_its_relative_path,
     test_submodule_stdlib_edit_stales_the_packages,
+    test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
     test_version_file_binds_tools_but_not_native_dlls,
     test_version_bump_stales_native_dll_through_abi_header_only,
     test_empty_input_sweep_is_a_usage_error,

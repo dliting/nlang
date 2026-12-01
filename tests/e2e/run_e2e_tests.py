@@ -324,11 +324,12 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     projects = sorted(glob.glob(os.path.join(
         build_root, 'stdlib', '*.nproj')))
     if projects:
-        #The packing step's own source globs: the top-level units and the
-        #web package's dotted sub-module arm.
+        #The packing step's own source globs: the top-level units plus every
+        #unit's own sub-module directory (stdlib/<unit>/<name>.n is module
+        #"<unit>.<name>", the D-28 package shape).
         newest_n, newest_n_name = _newest_file(
             [path
-             for pattern in ('stdlib/*.n', 'stdlib/web/*.n')
+             for pattern in ('stdlib/*.n', 'stdlib/*/*.n')
              for path in glob.glob(os.path.join(REPO_ROOT, pattern))])
         for project in projects:
             npkg = os.path.splitext(project)[0] + '.npkg'

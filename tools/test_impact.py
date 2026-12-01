@@ -6,8 +6,11 @@
 #     back to full Debug units (never "fewer tests");
 #   - a src-matched family with no unit rule is a families-file data
 #     bug and reports UNMAPPED too (loud, not silent);
-#   - tests/** test files select their own test executable (the stem
-#     IS the ctest entry name);
+#   - tests/** test files select their own test: the stem with the
+#     `test_` prefix stripped is a core substring of the ctest entry
+#     name (an entry either carries a `_tests` suffix or no suffix at
+#     all, and none starts with `test_`, so the bare stem matches
+#     nothing);
 #   - ignore globs silence paths with no test impact (docs).
 #
 # Families file format (tools/test_families.txt):
@@ -76,12 +79,15 @@ def compute_impact(changed_paths, families_text):
         path = _norm(raw_path)
         if any(fnmatch.fnmatch(path, glob) for glob in ignore_globs):
             continue
-        #tests/** test sources select their own executable: the stem
-        #IS the ctest entry name.
+        #tests/** test sources select their own test: the stem minus the
+        #`test_` prefix, the core substring of the ctest entry name (an
+        #entry carries a `_tests` suffix or none, never a `test_` prefix,
+        #so the bare stem selects zero tests and the leg passes on
+        #nothing).
         if path.startswith("tests/"):
             stem = Path(path).stem
             if stem.startswith("test_"):
-                unit_parts.add(stem)
+                unit_parts.add(stem[len("test_"):])
                 continue
         families = {name for glob, name in src_rules
                     if fnmatch.fnmatch(path, glob)}

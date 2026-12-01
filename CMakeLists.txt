@@ -282,12 +282,6 @@ file(MAKE_DIRECTORY ${NLANG_STDLIB_BUILD_DIR})
 #copy is the canonical prelude source for compile-time resolution.
 file(GLOB NLANG_STDLIB_UNIT_SOURCES CONFIGURE_DEPENDS
     ${PROJECT_SOURCE_DIR}/stdlib/*.n)
-#Dotted sub-modules of a unit: stdlib/web/<name>.n is module "web.<name>"
-#(a module path is the source path relative to the project root, dotted),
-#so their copy keeps the relative path. Globbed: web.npkg picks a
-#sub-module up without touching this file.
-file(GLOB NLANG_STDLIB_WEB_SOURCES CONFIGURE_DEPENDS
-    ${PROJECT_SOURCE_DIR}/stdlib/web/*.n)
 #<domain>.npkg -> the units making up its member table (spec D4). Named,
 #not globbed: this table is where a unit's package is decided, and it maps
 #one-to-one onto the spec's.
@@ -317,17 +311,14 @@ set(NLANG_STDLIB_PACKAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${NLANG_STDLIB_UNIT_SOURCES}
         ${NLANG_STDLIB_BUILD_DIR})
-if(NLANG_STDLIB_WEB_SOURCES)
-    list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            ${NLANG_STDLIB_BUILD_DIR}/web)
-    foreach(submodule IN LISTS NLANG_STDLIB_WEB_SOURCES)
-        get_filename_component(name "${submodule}" NAME)
-        list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${submodule} ${NLANG_STDLIB_BUILD_DIR}/web/${name})
-    endforeach()
-endif()
+#A unit's dotted sub-modules live in stdlib/<unit>/<name>.n: the module path
+#is the source path relative to the stdlib root, dotted (D-28), so the copy
+#keeps the relative path and the unit's nproj lists the unit file first, then
+#its sub-modules by name. Directory-driven: no per-package branch, so http
+#(and any third-party multi-level layout) needs no CMake edit. Depth is one
+#level (the D-28 package shape); going deeper means a recursive glob here
+#plus the same widening in the two freshness mirrors (gate_freshness.py,
+#run_e2e_tests.py) — a collection-tool extension point, not a language limit.
 foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     string(TOUPPER ${domain} DOMAIN)
     #One string argument, not two: a multi-value set() joins with ";" and
@@ -336,16 +327,26 @@ foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     set(nproj "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Project name=\"${domain}\">\n  <Sources>\n")
     foreach(unit IN LISTS NLANG_STDLIB_${DOMAIN}_UNITS)
         string(APPEND nproj "    <File path=\"${unit}.n\"/>\n")
+        file(GLOB NLANG_STDLIB_SUBMODULE_SOURCES CONFIGURE_DEPENDS
+            ${PROJECT_SOURCE_DIR}/stdlib/${unit}/*.n)
+        #The nproj paths resolve against the nproj's own dir (the build-tree
+        #stdlib dir), so the unit's copies are queued here — ahead of this
+        #domain's pack command in the target's command list.
+        if(NLANG_STDLIB_SUBMODULE_SOURCES)
+            list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    ${NLANG_STDLIB_BUILD_DIR}/${unit})
+            foreach(submodule IN LISTS NLANG_STDLIB_SUBMODULE_SOURCES)
+                get_filename_component(name "${submodule}" NAME)
+                list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                        ${submodule}
+                        ${NLANG_STDLIB_BUILD_DIR}/${unit}/${name})
+                string(APPEND nproj
+                    "    <File path=\"${unit}/${name}\"/>\n")
+            endforeach()
+        endif()
     endforeach()
-    #The web package's sources are the explicit unit plus the globbed
-    #sub-module arm: today web is the flat stdlib/web.n, so a sub-module
-    #glob alone would pack an empty package and drop the unit.
-    if(domain STREQUAL "web")
-        foreach(submodule IN LISTS NLANG_STDLIB_WEB_SOURCES)
-            get_filename_component(name "${submodule}" NAME)
-            string(APPEND nproj "    <File path=\"web/${name}\"/>\n")
-        endforeach()
-    endif()
     string(APPEND nproj "  </Sources>\n</Project>\n")
     file(WRITE ${NLANG_STDLIB_BUILD_DIR}/${domain}.nproj "${nproj}")
     list(APPEND NLANG_STDLIB_PACKAGES ${NLANG_STDLIB_BUILD_DIR}/${domain}.npkg)

@@ -150,9 +150,10 @@ def native_inputs(repo):
 
 #The sources the stdlib packages compile: the packing target's own globs
 #(CMakeLists.txt, nlang_stdlib_package), mirrored into the tree at the
-#same relative path -- the top-level units and the web package's dotted
-#sub-module arm.
-STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/web/*.n")
+#same relative path -- the top-level units plus every unit's own sub-module
+#directory (stdlib/<unit>/<name>.n is module "<unit>.<name>", the D-28
+#package shape).
+STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/*/*.n")
 
 
 def stdlib_sources(repo):

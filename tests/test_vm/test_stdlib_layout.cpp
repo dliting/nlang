@@ -11,11 +11,13 @@ prelude-embedded and never ride along in a package.
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <set>
 #include <string>
 #include <vector>
 
+#include "test_support/test_scratch.h"
 #include "nlang/core/NcuPackage.h"
 
 using namespace nlang;
@@ -62,25 +64,44 @@ std::set<std::string> PackageNames(const fs::path &dir) {
     return names;
 }
 
-//The web package's member table is "web" plus one dotted sub-module per
-//stdlib/web/<name>.n source (a module path is the dotted path relative
-//to the project root); the build mirrors those sources into the tree.
-std::set<std::string> ExpectedMembers(const std::string &domain) {
-    const std::vector<std::string> &units = kDomainUnits.at(domain);
+//Derive a domain's member table: each unit, plus one dotted sub-module per
+//.n source the build mirrored under the <root>/<unit>/ directory (the D-28
+//package shape, where the source path relative to the stdlib root is the
+//module path, dotted). Directory-driven: no per-package branch.
+std::set<std::string> DeriveMembers(const fs::path &root,
+                                    const std::vector<std::string> &units) {
     std::set<std::string> members(units.begin(), units.end());
-    if (domain == "web") {
+    for (const std::string &unit : units) {
         std::error_code ec;
-        const fs::path subDir = fs::path(STDLIB_DIR) / "web";
-        for (const auto &entry : fs::directory_iterator(subDir, ec)) {
+        for (const auto &entry : fs::directory_iterator(root / unit, ec)) {
             if (entry.path().extension() == ".n")
-                members.insert("web." + entry.path().stem().string());
+                members.insert(unit + "." + entry.path().stem().string());
         }
     }
     return members;
 }
+
+std::set<std::string> ExpectedMembers(const std::string &domain) {
+    return DeriveMembers(fs::path(STDLIB_DIR), kDomainUnits.at(domain));
+}
 } // namespace
 
 int main() {
+    //D-6: the sub-module dir follows the unit name, not a per-package branch.
+    {
+        const fs::path fixture =
+            nlang::test::ScratchDir("nlang_test_stdlib_layout");
+        fs::create_directories(fixture / "pkg_a");
+        //Empty sources suffice: the member table is derived from paths.
+        std::ofstream(fixture / "pkg_a.n").close();
+        std::ofstream(fixture / "pkg_a" / "one.n").close();
+        const std::set<std::string> got = DeriveMembers(fixture, {"pkg_a"});
+        CHECK(got.count("pkg_a.one") == 1,
+              "DeriveMembers finds pkg_a.one in a non-web unit dir");
+        CHECK(got.count("pkg_a") == 1,
+              "DeriveMembers keeps the unit member itself");
+    }
+
     const fs::path stdlibDir(STDLIB_DIR);
     const std::set<std::string> expectedPackages = DomainNames();
     const std::set<std::string> builtPackages = PackageNames(stdlibDir);

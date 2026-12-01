@@ -54,8 +54,8 @@ def test_tests_file_selects_own_test():
     impact = compute_impact(
         ["tests/test_vm/test_stabilize_copy.cpp"], FAMILIES)
     check(impact.unmapped == [], "impact: tests/ file must map")
-    check(impact.unit_regex == "test_stabilize_copy",
-          "impact: tests/ file must select its own test, got %r"
+    check(impact.unit_regex == "stabilize_copy",
+          "impact: tests/ file must select its ctest entry core, got %r"
           % impact.unit_regex)
 
 
