@@ -203,11 +203,20 @@ void VmBackend::RegisterUnitTables(SnNamespace& root) {
     //array-type pre-pass below can name interface rows
     //(BuildTypeDesc/RegisterArrayType identity tier).
     RegisterInterfaceRows(root);
+    //v0.13.16 D-3: the enum table must precede every BuildTypeDesc
+    //fill — its RTK_Enum arm slots own enums through it, and the
+    //struct/class field descs and the superclass/implements edge fills
+    //inside RegisterClasses/ResolveStructClassRefs below are all
+    //enum-leaf sites (at the old late position those fills threw
+    //"own enum missing from the unit table"). RegisterEnums is a pure
+    //layout pass over the tree, so hoisting it changes no row order;
+    //RegisterEnumMethods stays after RegisterFunctions and keeps the
+    //same walk, so the parallel tables stay parallel.
+    RegisterEnums(root);
     RegisterStructs(root);
     RegisterClasses(root);
     ResolveStructClassRefs();
     RegisterArrayTypes(root);
-    RegisterEnums(root);
     RegisterFunctions(root);
     PopulateClassMethods(root);
     PopulateStructMethods(root);

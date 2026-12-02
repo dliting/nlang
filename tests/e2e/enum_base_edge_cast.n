@@ -1,0 +1,36 @@
+//v0.13.16 D-3 (C2 lifted): an enum type argument on a generic base
+//edge keeps its identity through the wire (the RTK_Enum descriptor arm
+//rides the enumKeys row), so a `Box<Color>` base stays distinguishable
+//from `Box<int>` at cast sites — both through the substituted base
+//edge and through a direct binding edge.
+import io;
+enum Color { Red, Green, Blue }
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub : Box<Color> {
+    public Sub(Color v) { super(v); }
+}
+int main() {
+    Sub s = Sub(Color.Red);
+    Object os = s;
+    int acc = 0;
+    try {
+        Box<Color> b = os as Box<Color>;
+        acc = acc + 1;             // own instantiation matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object w = os as Box<int>;
+        acc = acc + 4;             // soundness hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Box<Color> box = Box<Color>(Color.Green);
+    Object ob = box;
+    try {
+        Object z = ob as Box<Color>;
+        acc = acc + 16;            // direct binding edge too
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    if (acc == 1 + 8 + 16) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

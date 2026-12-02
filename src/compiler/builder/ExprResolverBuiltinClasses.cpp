@@ -149,48 +149,6 @@ void EnsureImplicitObjectSuperclass(SnClassDecl &sn,
 	sn.SuperClass(pObject);
 }
 
-//v0.13.15 C2 ruling: a generic base's enum-typed argument is refused at
-//the declaration. The wire's TypeDesc enum arm degrades to RTK_Int32
-//with no index (CompiledModule has no enum name table), so the v2.27
-//superclass edge cannot carry the enum's identity — a later
-//`as Box<Color>` against such a base would compare "int" against
-//"Color" and false-negative. The descriptor channel keeps enum names
-//(BuildTypeArgOf), so non-base uses (List<Color>) stay legal; the
-//refusal is scoped to the edge channel. Recursive: a nested
-//instantiation's enum argument degrades the same way.
-namespace
-{
-void ScanEnumBaseArg(BuildEnvironment &env, SnClassDecl &sn,
-	SnClassDecl &inst)
-{
-	for (SnField *pArg : inst.GenericTypeArgs())
-	{
-		if (!pArg)
-			continue;
-		if (pArg->Kind() == NK_EnumDecl)
-		{
-			env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
-				sn.SuperName()->Location(),
-				"The generic base \"%s\" cannot take the enum type "
-				"argument \"%s\" (the superclass edge serializes enum "
-				"arguments as int32, losing the name).",
-				inst.Name().c_str(), pArg->Name().c_str());
-			return;
-		}
-		if (pArg->Kind() == NK_ClassDecl
-			&& static_cast<SnClassDecl*>(pArg)->IsGenericInstantiation())
-			ScanEnumBaseArg(env, sn, *static_cast<SnClassDecl*>(pArg));
-	}
-}
-} //namespace
-
-void RejectEnumBaseArguments(BuildEnvironment &env, SnClassDecl &sn)
-{
-	SnClassDecl *pSuper = sn.SuperClass();
-	if (pSuper && pSuper->IsGenericInstantiation() && sn.SuperName())
-		ScanEnumBaseArg(env, sn, *pSuper);
-}
-
 //v0.12.4 D1 (user ruling 2026-10-31), both directions: const classes
 //are extended by const classes only. A sealed base with a mutable
 //subclass would need per-subclass seal bookkeeping; a const subclass
@@ -226,10 +184,10 @@ void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
 //pass (ExprResolveAccessor::Access), the class pass (ResolveClassBases)
 //and the generic-instantiation completion (CompleteTemplateForInstantiation,
 //which can fire ahead of the class pass) are its three callers; one
-//authority so the face reject, the cycle refusal, the const-inheritance
-//check and the enum-argument refusal cannot drift between binding
-//sites. Face bases are rejected — the class stays baseless (faces own
-//no instances or dispatch shapes to inherit).
+//authority so the face reject, the cycle refusal and the
+//const-inheritance check cannot drift between binding sites. Face
+//bases are rejected — the class stays baseless (faces own no instances
+//or dispatch shapes to inherit).
 void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
 {
 	if (!sn.SuperName()->IsResolved())
@@ -265,11 +223,6 @@ void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
 		}
 		CheckConstInheritance(env, sn, *pSuperDecl);
 		sn.SuperClass(pSuperDecl);
-		//v0.13.15 C2: the wire-side enum degrade makes enum base
-		//arguments unspellable at a cast site — refuse them at the
-		//binding (the memoized diag keeps every re-binding pass to
-		//one report).
-		RejectEnumBaseArguments(env, sn);
 	}
 	else
 		env.LogClassLevelDiag(sn.SuperName(), CLL_Error,

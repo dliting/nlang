@@ -244,9 +244,11 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
     //v1.13: the version gate is gone — the floor subsumes 12.
     //v2.30 (v0.13.16 D-3wire): the pass now runs after the enum name
     //tables — an RTK_Enum arm bounds-checks against the enumKeys
-    //table, which is only populated there. The two read sections it
-    //was deferred behind (array types, enum tables) dereference no
-    //descriptor, so moving the verdict changes nothing else.
+    //table, which is only populated there. The deferred-behind read
+    //sections (array types, enum tables) dereference no descriptor;
+    //under double corruption the array reader's diagnostic lands
+    //first and the bounds category only after it is fixed — pass
+    //order picks the message category, not the verdict.
     {
         //v2.30: one wrapper per module — the four family table bounds ride
         //once here instead of being spelled out at each surface below.

@@ -156,10 +156,12 @@ TypeArgDesc VmExecutor::EdgeArgToTypeArg(const TypeDesc& td) const
 //The link-key arm: declared leaves through the row key (the row key IS
 //the descriptor spelling — the two-key contract's producer side),
 //nested instantiations by their template row with the argument tree
-//recursive. An RTK_Int32 edge argument spells "int": the wire has no
-//enum namespace (the TypeDescBuild enum arm degrades to int32), and
-//enum-typed base arguments are refused at the declaration — reaching
-//one here is corrupt.
+//recursive. An RTK_Int32 edge argument spells "int"; an RTK_Enum leaf
+//spells its enumKeys row name and resolves as the erased int32
+//matching the binding-side arm (v0.13.16 D-3 identity/value split:
+//the identity rides the spelling — the loader-side ResolveLinkKeyLeaf
+//enum arm builds the same pair for bound instantiations — while the
+//value layer keeps the int32 erasure).
 TypeArgDesc VmExecutor::EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const
 {
     TypeArgDesc out;
@@ -179,33 +181,33 @@ TypeArgDesc VmExecutor::EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const
             out.resolvedKind = RTK_Class;
             out.rowRef = td.typeIdx;
             return out;
+        case RTK_Enum:
+            out.spelling = m_currModule->enumKeys[td.typeIdx];
+            out.resolvedKind = RTK_Int32;
+            out.rowRef = td.typeIdx;
+            return out;
         case RTK_GenericClassInst:
         case RTK_GenericInterfaceInst:
-        {
-            const bool isClassFace = td.kind == RTK_GenericClassInst;
-            out.spelling = isClassFace
+            out.spelling = td.kind == RTK_GenericClassInst
                 ? m_currModule->classes[td.typeIdx].name
                 : m_currModule->interfaces[td.typeIdx].name;
             out.resolvedKind = RTK_Class;
-            out.rowRef = isClassFace ? td.typeIdx : -1;
+            out.rowRef = td.kind == RTK_GenericClassInst ? td.typeIdx : -1;
             for (const TypeDesc& arg : td.elems)
                 out.nested.push_back(EdgeArgToTypeArg(arg));
             return out;
-        }
         case RTK_Array:
         {
             TypeArgDesc elem = EdgeArgToTypeArg(td.elems.at(0));
-            out.spelling = ArrayArgSpelling(
-                CanonicalArgSpelling(elem), td.rank);
+            out.spelling = ArrayArgSpelling(CanonicalArgSpelling(elem), td.rank);
             out.resolvedKind = RTK_Array;
             out.rank = td.rank;
             out.nested.push_back(std::move(elem));
             return out;
         }
         default:
-            //No kind a base-argument position admits lands here (func
-            //signatures, builtin List/Dict instantiations and the
-            //NonSerialized degrade are all refused at the declaration).
+            //func/List/Dict instantiations (arms pending in the
+            //whitelist task) and the depth-cap degrade; else corrupt.
             throw std::runtime_error(
                 "NLang VM: generic base edge argument kind is not expressible");
     }

@@ -264,15 +264,9 @@ const std::vector<uint8>& GetGenericRefFlags(SnClassDecl* pClass);
 void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
 	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
 
-//v0.13.15 C2: a generic base's enum-typed argument is refused at the
-//base binding (the superclass edge serializes enum arguments as int32,
-//losing the name; a later `as` against such a base would mismatch).
-//Definition in ExprResolverBuiltinClasses.cpp.
-void RejectEnumBaseArguments(BuildEnvironment &env, SnClassDecl &sn);
-
 //The resolved SuperName's shared binding contract (face reject, const
-//inheritance, enum-argument refusal, the not-a-class diagnostic and
-//the SuperClass bind itself) — one authority for the two binding
+//inheritance, the not-a-class diagnostic and the SuperClass bind
+//itself) — one authority for the two binding
 //sites: the class pass and the generic-instantiation completion, whose
 //creation can fire ahead of the class pass. Requires a SuperName.
 //Definition in ExprResolverBuiltinClasses.cpp.

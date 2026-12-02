@@ -1,8 +1,12 @@
-//0.13.15 C2 (enum ruling): a generic base's enum-typed argument is
-//refused at the declaration. The superclass edge serializes enum
-//arguments as int32 (the TypeDesc enum arm carries no name), so a
+//v0.13.15 C2 (enum ruling) refused a generic base's enum-typed
+//argument at the declaration: the superclass edge serialized enum
+//arguments as int32 (the TypeDesc enum arm carried no name), so a
 //`Box<Color>` base could not be told apart from `Box<int>` at a later
-//cast site — the refusal names both the base and the argument.
+//cast site. v0.13.16 D-3 lifted the refusal — the wire now carries the
+//enum identity (the RTK_Enum arm rides the enumKeys row) — so this
+//formerly refused declaration compiles, runs, and reads the inherited
+//enum value back.
+import io;
 enum Color { Red, Green, Blue }
 class Box<T> {
     public T value;
@@ -12,4 +16,10 @@ class Tinted : Box<Color> {
     public Tinted(Color c) {
         super(c);
     }
+}
+int main() {
+    Tinted t = Tinted(Color.Green);
+    if (t.value != Color.Green) { return 1; }
+    io.print("ok");
+    return 0;
 }

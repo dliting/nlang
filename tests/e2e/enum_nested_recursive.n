@@ -1,0 +1,36 @@
+//v0.13.16 D-3: an enum nested inside a container inside a generic
+//value position keeps working — the recursive descriptor walk passes
+//the enum leaf through (identity tier only, the value tier stays
+//erased). The List-carrying argument stays out of the base-edge
+//position: that shape needs the List arm the whitelist task delivers.
+import io;
+enum Color { Red, Green, Blue }
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    List<Color> reds = {};
+    reds.add(Color.Red);
+    Box<List<Color>> own = Box<List<Color>>(reds);
+    Caster<Box<List<Color>>> c = Caster<Box<List<Color>>>(own);
+    int acc = 0;
+    try {
+        Object r = c.asT(own);
+        acc = acc + 1;                 // own shape passes
+    } catch (InvalidCastException ex) { acc = acc + 2; }
+    List<int> nums = {};
+    nums.add(1);
+    try {
+        Object r = c.asT(Box<List<int>>(nums));
+        acc = acc + 4;                 // cross instantiation must not pass
+    } catch (InvalidCastException ex) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}
