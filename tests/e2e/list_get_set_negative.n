@@ -1,0 +1,22 @@
+// v0.14.22: List get/set (sugar and functional spelling alike) wrap
+// negative positions — one intrinsic, one contract, no fork (D-4).
+import lang;
+
+int main() {
+    List<int> li = {};
+    li.add(10); li.add(20); li.add(30);
+    assert(li[-1] == 30);
+    assert(li.get(-1) == li[-1]);        // the two spellings stay equal
+    assert(li[-3] == li.get(0));
+    li[-1] = 99;
+    assert(li[2] == 99);
+    li.set(-2, 55);
+    assert(li[1] == 55);
+    int k = -1;
+    assert(li[k] == 99);
+    bool caught = false;
+    try { int x = li[-4]; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    return 0;
+}

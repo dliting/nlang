@@ -160,10 +160,15 @@ bool VmExecutor::ExecuteIntrinsicContainerStructural(uint16_t intrinsicId,
         std::memcpy(&idx, locals + callParamBase + kFrameSlotBytes, sizeof(idx));
         int32_t handle = ReadListHandle(callParamBase, locals, "get");
         auto& lst = m_listStore[handle - 1];
-        if (idx < 0 || static_cast<size_t>(idx) >= lst.elements.size())
+        //v0.14.22 D-4: sugar and functional spelling share one
+        //intrinsic and one wrapped domain (spec forbids the fork).
+        //The int64 result is gated whole; in-range it fits size_t.
+        const int64_t pos = WrapSubscriptIndex(
+            idx, static_cast<int64_t>(lst.elements.size()));
+        if (pos < 0 || static_cast<size_t>(pos) >= lst.elements.size())
             throw DeferredNlangRaise{m_oobExcClassIdx,
                                      "NLang VM: List index out of bounds"};
-        int32_t val = lst.elements[idx];
+        int32_t val = lst.elements[static_cast<size_t>(pos)];
         std::memcpy(pResult, &val, sizeof(val));
         return true;
     }
@@ -174,9 +179,14 @@ bool VmExecutor::ExecuteIntrinsicContainerStructural(uint16_t intrinsicId,
         std::memcpy(&value, locals + callParamBase + 2 * kFrameSlotBytes, sizeof(value));
         int32_t handle = ReadListHandle(callParamBase, locals, "set");
         auto& lst = m_listStore[handle - 1];
-        if (idx < 0 || static_cast<size_t>(idx) >= lst.elements.size())
+        //v0.14.22 D-4: the write arm shares the read arm's wrapped
+        //domain (one contract, no sugar/functional fork).
+        const int64_t pos = WrapSubscriptIndex(
+            idx, static_cast<int64_t>(lst.elements.size()));
+        if (pos < 0 || static_cast<size_t>(pos) >= lst.elements.size())
             throw DeferredNlangRaise{m_oobExcClassIdx,
                                      "NLang VM: List index out of bounds"};
+        idx = static_cast<int32_t>(pos);
         //Record stabilization (v0.13.9 phase ②; Task 6 completes the
         //boxed arm): the element's existing record is written in place —
         //struct elements deep-copy, boxed scalar/string elements take

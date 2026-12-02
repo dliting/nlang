@@ -1,6 +1,9 @@
 int main() {
+    //Lock: List get/set subscripts wrap from the end; the domain is
+    //-len..len-1, and -len-1 throws "List index out of bounds"
+    //(mirrors array_negative_index_throws).
     List<int> lst = {};
     lst.add(1);
-    int x = lst.get(-1);
+    int x = lst.get(-2);   // -len-1, outside the wrapped domain
     return 0;
 }
