@@ -1,0 +1,30 @@
+// v0.14.22: the slice-store lowering pre-resolves the store statement's
+// base and re-adopts it into the view read it builds. An already
+// resolved base must be kept as-is: a member base (`h.m[1, 0:2] = row`)
+// and an invoke base (`makeGrid()[0, 0:2] = row`) tripped the resolver's
+// per-kind entry asserts and crashed the Debug compiler, while the same
+// stores are legal programs (the assert-free build compiles and runs
+// them). Read-back pins the member store; the invoke-base store runs
+// into a temporary and is pinned by compiling and surviving alone.
+import lang;
+import tensor;
+
+class Holder {
+    public int[,] m;
+}
+
+int[,] makeGrid() {
+    return int[4, 4];
+}
+
+int main() {
+    int[] row = int[2];
+    row[0] = 7; row[1] = 8;
+    Holder h = Holder();
+    h.m = int[4, 4];
+    h.m[1, 0:2] = row;          // member base, positive coordinate
+    assert(h.m[1, 0] == 7 && h.m[1, 1] == 8);
+    assert(h.m[0, 0] == 0 && h.m[3, 3] == 0);
+    makeGrid()[0, 0:2] = row;   // invoke base
+    return 0;
+}

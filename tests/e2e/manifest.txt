@@ -2098,6 +2098,9 @@ array_slice_rank_reject compile_error array rank 65 exceeds the maximum of 64
 #indices and re-resolves them through the view read it builds — an
 #already-resolved coordinate node must survive that re-entry.
 slice_assign_compound_coord 0
+#v0.14.22 (review round): the same lowering also adopts the store's
+#already-resolved BASE — a member or invoke base must survive it too.
+slice_assign_resolved_base 0
 #v0.14.22 Task 5: negative scalar axes in mixed slices and compound
 #routes (D-5), plus the no-wrap payload pins — reduction axis rejects
 #and the rank-count compile gate.
