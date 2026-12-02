@@ -3108,3 +3108,7 @@ generic_base_enum_base_arg compile_error cannot take the enum type argument
 generic_base_ctor_closed 0 5
 generic_base_ctor_open 0 hi
 generic_base_ctor_no_super 0 0
+# v0.13.16 D-6: func-typed invoke-result member chains (subscript / List get) + guardrail legs
+func_call_chain_index 0 ok
+func_call_chain_get 0 ok
+func_call_chain_control 0 ok
