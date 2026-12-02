@@ -2,7 +2,8 @@
     EmitExprCast.cpp — 转型表达式发射：cast与as。
     从 VmBackend.cpp 抽取（2026-09-25 可维护性重构，零行为变化）；
     下标表达式已拆至EmitContainerSubscript.cpp（2026-11-09）；
-    装箱/拆箱四个发射器已拆至EmitExprCastBox.cpp（2026-12-01）。
+    the four boxing/unboxing emitters moved to EmitExprCastBox.cpp
+    (2026-12-01).
 ---*/
 #include "VmBackend.h"
 #include <nlang/compiler/BuildEnvironment.h>

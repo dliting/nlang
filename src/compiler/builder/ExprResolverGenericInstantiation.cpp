@@ -225,8 +225,9 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	FillInstanceMembers(tmpl, typeArgs, inst);
 }
 
-//SubstitutedEdgeTypeArg / FillInstanceImplementsEdges 位于
-//ExprResolverGenericEdges.cpp（尺寸守卫触发的拆分，边代换族一处）。
+//SubstitutedEdgeTypeArg / FillInstanceImplementsEdges live in
+//ExprResolverGenericEdges.cpp (a size-guard split; the edge
+//substitution family lives in one place).
 
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)
