@@ -143,6 +143,15 @@ void AssertNoRefTypeArgs(const std::vector<SnField *> &typeArgs);
 bool RejectInvalidTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
 	const std::string &baseName, bool bFirstArg);
 
+//v0.13.16 Task 5 (D-1): per-argument reject gate of the same loop — a
+//type argument of a non-func generic use cannot contain a reference
+//parameter (TypeArgDesc carries no ref bit, so the marked signature
+//would equate with its by-value twin). func's own slots keep the mark.
+//True = rejected with the named "reference parameter" diagnostic.
+//Definition in ExprResolverTypeArgs.cpp.
+bool RejectRefParamTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
+	const std::string &baseName);
+
 /*
 Phase 13: bind a pending bare-function reference (see IsUnboundFuncRef)
 to the expected func<...> type of the injection site. Validates the

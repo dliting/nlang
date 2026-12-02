@@ -1,0 +1,26 @@
+//v0.13.16 Task 5: `as func<...>[]` / `as func<...>[,]` array targets.
+//Before the grammar arms this was a syntax error at the as-family
+//`'<'` (J face2). The arms admit the spelling and the existing array
+//check op already covers the same-row roundtrip (`of` holds the
+//func<int,int>[] row; the wide face ranks apart with the catchable
+//rank-mismatch rejection). The wide face uses the OT_BracketsND
+//spelling `[,]` (rank 2) — `[][]` is the jagged form, rejected at every
+//as-target. Task 12/13 give func rows pool-signature identity for
+//cross-signature discrimination; this corpus pins the positive
+//roundtrip and the rank mismatch.
+import io;
+int twice(int x) { return x * 2; }
+int main() {
+    func<int, int>[] fs = [twice];
+    Object of = fs;
+    func<int, int>[] back = of as func<int, int>[];
+    int y = back[0](5);
+    if (y == 10) { io.print("ok"); }
+    try {
+        Object wide = of as func<int, int>[,];
+        io.print("badwide");
+    } catch (InvalidCastException e2) {
+        io.print("rejectwide");
+    }
+    return 0;
+}

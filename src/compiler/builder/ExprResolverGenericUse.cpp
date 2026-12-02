@@ -71,6 +71,13 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 		}
 		if (RejectInvalidTypeArg(m_Env, pTA, baseName, typeArgs.empty()))
 			return false;
+		//v0.13.16 Task 5 (D-1): the `&` mark rides func spellings legally,
+		//but a type-argument position cannot carry it — TypeArgDesc has no
+		//ref bit, so a marked signature would equate with its by-value
+		//twin. One throat for every arm (declared templates, synthetics,
+		//invoke heads, imported-instantiation stubs).
+		if (RejectRefParamTypeArg(m_Env, pTA, baseName))
+			return false;
 		//v0.12.2 face gate: a type argument is a type position too —
 		//face classes (`List<String>`) have no element layout. One
 		//throat for every arm: the built-in generics, the declared

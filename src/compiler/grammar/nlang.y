@@ -16,6 +16,11 @@ bison, see the ledger's 2026-11-27 entries).
 The 2026-12-01 Task 11 re-measure (three as-func target arms) stayed
 74/12: the arms ride the scan-flagged OT_TypeLt opener, so they add no
 state showdown of their own.
+The 2026-12-02 Task 5 re-measure (six func element array as-target
+arms — the three func signatures × OT_Brackets/OT_BracketsND, riding
+the scan-flagged OT_TypeLt opener like their bare twins) stayed 74/12:
+the bracket suffix tokens lead no Expression continuation set, so the
+arms join the same shift states the generic-target array twins occupy.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -3537,6 +3542,54 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$7->insert($7->begin(), pVoid);
 						$$ = new SnAsExpr($1, MakeFuncType($7, @3), @2);
+					} |
+				//v0.13.16 Task 5 (D-7): the func element arrays —
+				//`o as func<int, int>[]` and the OT_BracketsND twin.
+				//The same three signatures as the bare arms above,
+				//mirrored with the array suffix twins of the generic
+				//targets (see the IdentifierExpr OT_Brackets family
+				//below). The keyword is always scan-flagged, so the
+				//opener is OT_TypeLt only (no plain-'<' twin — the
+				//func spelling never reaches AsGenericTarget) and the
+				//scanner's keyword rule already opened the generic
+				//depth, so no mid-rule depth action belongs here.
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_Brackets	{
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(MakeFuncType($5, @3), @7), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_Brackets	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(
+								MakeFuncType(
+									new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+								@7),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_Brackets	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(MakeFuncType($7, @3), @9), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_BracketsND	{
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(MakeFuncType($5, @3), @7, $7, parser), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_BracketsND	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(
+								MakeFuncType(
+									new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+								@7, $7, parser),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_BracketsND	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(MakeFuncType($7, @3), @9, $9, parser), @2);
 					} |
 				//v0.13.1 D5: the as-target gains the generic spelling —
 				//`o as Box<int>` distinguishes instantiations of one erased
