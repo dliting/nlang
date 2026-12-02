@@ -1,0 +1,21 @@
+// v0.14.22: a compound assignment wraps its source-side subscript as
+// readily as its target-side one — a[i] += a[-1] must equal the
+// expanded a[i] = a[i] + a[-1] (guards a half implementation that only
+// wraps one route through the same interpretation point).
+import lang;
+
+int main() {
+    int[] a = int[4];
+    a[0] = 1; a[1] = 2; a[2] = 3; a[3] = 40;
+    int[] b = int[4];
+    b[0] = 1; b[1] = 2; b[2] = 3; b[3] = 40;
+    a[0] += a[-1];
+    b[0] = b[0] + b[-1];
+    assert(a[0] == b[0]);
+    assert(a[0] == 41);
+    // runtime-valued source index on the compound route
+    int k = -2;
+    a[1] += a[k];
+    assert(a[1] == 2 + 3);
+    return a[0] - 41;   // 0: the two spellings agreed on 41
+}

@@ -635,8 +635,12 @@ bitwise_precedence_eq compile_error operator '&' requires integer operands
 bitwise_not_operand_bool compile_error operator '~' requires an integer operand
 bitwise_operand_null compile_error null is not a valid bitwise operand
 bitwise_signed_unsigned compile_error no implicit common type for "Int32" and "ULong"
-# --- P3.8: lock array negative-index throws (mirrors list_negative_index_throws) ---
+# --- P3.8: lock the wrapped negative-index domain's lower bound (mirrors list_negative_index_throws) ---
 array_negative_index_throws 1
+# v0.14.22 negative-subscript wrap family (v0.14.22 plan Task 1):
+array_negative_wrap 0
+array_negative_underlow_throws 1
+compound_rhs_negative 0
 # --- Phase 8e-9b: Object.toString() protocol (class/enum/string/int/float) ---
 class_tostring_default 7
 class_tostring_override 7

@@ -42,9 +42,17 @@ void VmExecutor::OpAllocArrayN(BytecodeReader& reader, uint8_t* locals) {
     NoteGcPressure();
 }
 
+//The single wrap shared by every language-level subscript position
+//(v0.14.22 spec D-3): negative counts from the end in the object's own
+//coordinate system, one add, no clamp — the domain test stays at each
+//interpretation point (their exception classes and wordings differ).
+int64_t VmExecutor::WrapSubscriptIndex(int64_t idx, int64_t len) {
+    return idx < 0 ? idx + len : idx;
+}
+
 //Dual-shape element address shared by the element op family: per-dim
-//bounds check against the record's own dims (catchable OOB naming the
-//dimension keeps ND debugging humane), then the flat index in OWNER
+//wrap + bounds check against the record's own dims (catchable OOB
+//naming the dimension keeps ND debugging humane), then the flat index in OWNER
 //payload space. An owning record folds computed row-major strides from
 //offset 0; a view record folds its recorded strides from its recorded
 //offset (negative strides reverse, zero strides broadcast). The caller
@@ -72,11 +80,15 @@ int64_t VmExecutor::ElementFlatAddress(const std::vector<int32_t>& slot,
         int32_t idx;
         std::memcpy(&idx, locals + idxBase + d * kFrameSlotBytes,
                     sizeof(idx));
-        if (idx < 0 || idx >= dims[d])
+        //v0.14.22 D-2: the position wraps in the record's own
+        //coordinate system (a view against its own dim) before the
+        //gate; the int64 result feeds the check and the fold whole.
+        const int64_t pos = WrapSubscriptIndex(idx, dims[d]);
+        if (pos < 0 || pos >= dims[d])
             RaiseNlangException(m_oobExcClassIdx,
                 "NLang VM: array index out of bounds (dim "
                 + std::to_string(d) + ")");
-        flat += static_cast<int64_t>(idx) * strides[d];
+        flat += pos * strides[d];
     }
     return flat;
 }

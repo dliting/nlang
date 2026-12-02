@@ -960,9 +960,16 @@ private:
     //v0.12.7 Task 4: `Array(dims)` — the rank is dims.length() and the
     //extents are the dims payload, validated through AllocArrayOnHeap.
     void OpAllocArrayDyn(BytecodeReader& reader, uint8_t* locals);
+    //v0.14.22 D-2/D-3: the single coordinate normalization shared by the
+    //language's subscript positions — a negative position counts from the
+    //end (one add, never clamped: -len-1 stays negative and fails the
+    //caller's own bounds gate). int64 in/out so each site tests and
+    //addresses with the result without a narrowing step; no bounds
+    //decision lives here — exception class and wording stay per-site.
+    static int64_t WrapSubscriptIndex(int64_t idx, int64_t len);
     //Row-major element address shared by the element op family: per-dim
-    //bounds check (catchable OOB naming the dimension), then the flat
-    //index in OWNER payload space — an owning record folds computed
+    //wrap + bounds check (catchable OOB naming the dimension), then the
+    //flat index in OWNER payload space — an owning record folds computed
     //row-major strides from offset 0, a view folds its recorded strides
     //from its recorded offset. The caller has already gated
     //null/kind/rank.
