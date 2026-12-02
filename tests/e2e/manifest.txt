@@ -2842,6 +2842,8 @@ refbind_param_alias 6
 refbind_param_byval_floor 1
 refbind_local_member 9
 refbind_local_element 8
+# v0.14.22 negative-subscript wrap family (v0.14.22 plan Task 2):
+refbind_negative_bind 0
 refbind_local_chain 9
 refbind_local_rvalue 3
 # --- v0.13.9 phase 3 Task 6: container getter T& and reference returns ---
