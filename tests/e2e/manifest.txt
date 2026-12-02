@@ -391,6 +391,9 @@ boxed_struct_roundtrip 0 roundtrip-ok
 boxed_struct_independence 0 independence-ok
 boxed_struct_error_paths 7 paths
 boxed_struct_gc_survives 0 gc-ok
+# The class-field arm of the same GC trace (design R3): the boxed
+# record's class-instance handle is a root edge too.
+gc_boxed_struct_survival 0 gc-ok
 # The generic-body Object entry (design D-K) rides
 # OP_Box_ObjectTypeArg: the frame's type argument decides — scalars
 # and strings box, struct bindings box as copies, reference kinds
