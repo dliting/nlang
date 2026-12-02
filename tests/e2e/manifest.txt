@@ -1322,6 +1322,7 @@ func_void_in_list_reject compile_error
 func_ref_to_func_reject compile_error does not match the signature of
 func_elem_array_target_syntax 0 rejectwide
 func_arg_ref_reject compile_error reference parameter
+func_arg_ref_field_reject compile_error reference parameter
 func_ordering_int_reject compile_error
 func_ref_deep 2
 func_list_add 12
@@ -1451,6 +1452,7 @@ generic_key_coexist 49
 foreach_var_mismatch_reject compile_error does not match the element type
 foreach_var_widen_reject compile_error does not match the element type
 generic_arg_jagged_reject compile_error jagged arrays
+generic_arg_jagged_field_reject compile_error jagged arrays
 alias_array_typearg 0 11
 dict_identical_content_keys 30 2
 # --- String object store (Task 1): backtrace boxing + content indexOf ---

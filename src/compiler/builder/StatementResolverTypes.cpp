@@ -245,6 +245,19 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 //guard; every per-field check keeps its contract comment at its arm.
 void StatementResolveAccessor::ResolveClassFields(SnClassDecl &sn)
 {
+	//v0.13.16 (T5-triage): a class-field type expression (e.g. the
+	//`Caster<...>` of a field decl) is an SnGenericTypeExpr, which the
+	//statement walk dispatches to the generic Access(SnExpression&)
+	//arm — and that arm resolves against m_pCurrType, which only
+	//Access(SnFunction&) ever set. A field type therefore crashed the
+	//assert whenever its own diagnostic fired but the walk continued
+	//(jagged arrays, the type-argument `&` reject, unresolvable bases).
+	//The owning class IS the type context a field's expression legally
+	//resolves in (its members are mutually visible), so pin it for the
+	//field pass the same way Access(SnFunction&) pins the function.
+	//Resolve is idempotent on resolved nodes; a field whose type already
+	//resolved in the earlier ResolveDataTypes pass just re-confirms.
+	m_pCurrType = &sn;
 	for (auto &field : sn.Members())
 	{
 		if (field.Kind() == NK_ClassField)
