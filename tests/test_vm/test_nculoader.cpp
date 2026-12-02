@@ -483,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1229,6 +1229,94 @@ void TestImplementsEdgeDescBoundsRejected() {
           "bounds diagnostic present (implements edge)");
 }
 
+// --- v2.30 (v0.13.16 D-3wire): the RTK_Enum descriptor arm carries the
+// --- enum identity (a u16 enumKeys row) instead of degrading enum-typed
+// --- declarations to a bare RTK_Int32. The round-trip pins the verbatim
+// --- readback through the real wire: the storage-tier fieldTypeKinds byte
+// --- stays RTK_Int32 (the value tier erases identity) while the
+// --- descriptor leaf carries the enum row. The bounds fixture forges a
+// --- leaf naming an enum row in a module with no enums at all (an
+// --- empty-table verdict where the index 0 < bound arithmetic would
+// --- otherwise pass) — it must die at the loader like every other
+// --- family bounds miss.
+
+void TestEnumDescRoundTrip() {
+    const auto dir = scenarioDir("enum_desc_roundtrip");
+    CompiledModule cm = MakeUnit("enumdesc");
+    AddFunc(cm, "enumdesc.main", 0);
+    cm.enumNames.push_back({"Red", "Green"});
+    cm.enumKeys.push_back("enumdesc.Color");
+    cm.enumMethodIndices.push_back({});
+    cm.enumMethodAccess.push_back({});
+    cm.enumAccess.push_back(FA_Public);
+    cm.enumNames.push_back({"On", "Off"});
+    cm.enumKeys.push_back("enumdesc.Switch");
+    cm.enumMethodIndices.push_back({});
+    cm.enumMethodAccess.push_back({});
+    cm.enumAccess.push_back(FA_Public);
+    {
+        CompiledClass cc;
+        cc.name = "enumdesc.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("mode");
+        cc.fieldTypeKinds.push_back(RTK_Int32);   //storage tier: erased
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc ed;
+        ed.kind = RTK_Enum;
+        ed.typeIdx = 1;   //second enumKeys row: enumdesc.Switch
+        cc.fieldTypeDescs.push_back(ed);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm);
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "enumdesc.ncu").string(), &entryKey);
+    CHECK(loaded.enumKeys.size() == 2, "two enum rows round-trip");
+    CHECK(loaded.enumKeys[1] == "enumdesc.Switch", "enum name row survives");
+    CHECK(loaded.classes.size() == 1, "one class record loaded");
+    CHECK(loaded.classes[0].fieldTypeDescs.size() == 1,
+          "field descriptor survives");
+    CHECK(loaded.classes[0].fieldTypeDescs[0].kind == RTK_Enum,
+          "enum identity round-trips as RTK_Enum (not RTK_Int32)");
+    CHECK(loaded.classes[0].fieldTypeDescs[0].typeIdx == 1,
+          "enum row index round-trips verbatim");
+    CHECK(loaded.classes[0].fieldTypeKinds[0] == RTK_Int32,
+          "storage-tier kind stays RTK_Int32");
+}
+
+void TestEnumDescBoundsRejected() {
+    const auto dir = scenarioDir("enum_desc_bounds");
+    CompiledModule cm = MakeUnit("edesc");
+    AddFunc(cm, "edesc.main", 0);
+
+    //Forged field descriptor naming enumKeys row 0 while the module has
+    //no enums at all (enumKeys.size() == 0 is a real table, not the
+    //kNoEnumCount sentinel: the bound check must fire).
+    {
+        CompiledClass cc;
+        cc.name = "edesc.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("mode");
+        cc.fieldTypeKinds.push_back(RTK_Int32);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_Enum;
+        oob.typeIdx = 0;   //no enumKeys table exists at all
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm);
+    const FailResult fr = MustFail((dir / "edesc.ncu").string(), {});
+    CHECK(fr.failed, "enum row past an empty enum table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (enum)");
+}
+
 // --- v2.27 (0.13.15): the generic-base edge — a flagged TypeDesc after
 // --- the erased superClassIdx that carries the base's declaration shape
 // --- (an RTK_GenericClassInst leaf anchored on the template row) across
@@ -1237,7 +1325,7 @@ void TestImplementsEdgeDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1459,7 +1547,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1503,7 +1591,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- like every other descriptor surface.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 29, "format minor is 29 (v2.29)");
+    CHECK(NCU_FORMAT_MINOR == 30, "format minor is 30 (v2.30)");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1626,6 +1714,8 @@ int main() {
     TestGenericInterfaceInstDescBoundsRejected();
     TestStaticFieldDescBoundsRejected();
     TestImplementsEdgeDescBoundsRejected();
+    TestEnumDescRoundTrip();
+    TestEnumDescBoundsRejected();
     TestGenericBaseEdgeRoundTrip();
     TestGenericBaseEdgeAnchorVerdict();
     TestGenericBaseCycleChainRejected();

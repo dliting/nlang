@@ -148,78 +148,6 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
     //array-type sections.
     ReadInterfaceRecords(fs, mod);
 
-    //v1.12: descriptors reference struct/class indices of THIS module —
-    //the function records were parsed before the tables, so bounds are
-    //only checkable now. Any violation is a corrupt or hostile module.
-    //v1.13: the version gate is gone — the floor subsumes 12.
-    {
-        for (const auto& func : mod.functions) {
-            for (const auto& ptd : func.paramTypeDescs)
-                ValidateTypeDescIndices(ptd.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            ValidateTypeDescIndices(func.returnTypeDesc, mod.structs.size(),
-                mod.classes.size(), mod.interfaces.size());
-        }
-        for (const auto& st : mod.structs)
-            for (const auto& td : st.fieldTypeDescs)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        for (const auto& cc : mod.classes)
-            for (const auto& td : cc.fieldTypeDescs)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //v2.25 (0.13.14 D3): the implements edges are a descriptor
-        //surface like the field descs above. The pass is the family
-        //bounds check: a forged row dies here, while an in-range
-        //class-family leaf (edges are interface semantics only) flows
-        //into the stub rebuild and dies at the consumer's edge-name
-        //resolution with "is not an interface type" — the two stages
-        //refuse every bad edge leaf.
-        for (const auto& cc : mod.classes)
-            for (const auto& td : cc.implementsEdges)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //v2.27 (0.13.15): the generic-base edge is a descriptor surface
-        //like the implements edges above — its anchor row is already the
-        //linked row (the read verdict), but a forged INNER row (an
-        //argument leaf past a table) dies here with the family bounds
-        //diagnostic.
-        for (const auto& cc : mod.classes)
-            if (cc.superClassEdge.kind != RTK_NonSerialized)
-                ValidateTypeDescIndices(cc.superClassEdge,
-                    mod.structs.size(), mod.classes.size(),
-                    mod.interfaces.size());
-        //v2.25 (0.13.14 D3): the declared static fields are the one
-        //descriptor surface the pass never covered — a class-row or
-        //family-row leaf past the table would otherwise flow into the
-        //consumer stub silently. Same loop, same verdict.
-        for (const auto& cc : mod.classes)
-            for (const auto& sf : cc.staticFields)
-                ValidateTypeDescIndices(sf.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //0.9.10 D3: interface constant declared types carry descriptors
-        //like any other exported type. 0.9.12 (v2.7): so do the
-        //instance-method signatures (formals and return).
-        for (const auto& iface : mod.interfaces) {
-            for (const auto& constant : iface.constants)
-                ValidateTypeDescIndices(constant.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            for (const auto& sig : iface.instanceMethods) {
-                for (const auto& ptd : sig.paramTypeDescs)
-                    ValidateTypeDescIndices(ptd.type, mod.structs.size(),
-                        mod.classes.size(), mod.interfaces.size());
-                ValidateTypeDescIndices(sig.returnType, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            }
-        }
-        //v2.29 (0.13.15): the TypeDesc constant pool — bytecode-addressed
-        //descriptor surface; a forged leaf past a family table dies here
-        //like every other descriptor surface above.
-        for (const auto& td : mod.typeDescConstants)
-            ValidateTypeDescIndices(td, mod.structs.size(),
-                mod.classes.size(), mod.interfaces.size());
-    }
-
     //Array type descriptors
     uint32_t arrayTypeCount;
     fs.read(reinterpret_cast<char*>(&arrayTypeCount), sizeof(arrayTypeCount));
@@ -308,6 +236,77 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
         }
         if (!fs.good())
             throw std::runtime_error("Invalid module: truncated enum keys");
+    }
+
+    //v1.12: descriptors reference struct/class indices of THIS module —
+    //the function records were parsed before the tables, so bounds are
+    //only checkable now. Any violation is a corrupt or hostile module.
+    //v1.13: the version gate is gone — the floor subsumes 12.
+    //v2.30 (v0.13.16 D-3wire): the pass now runs after the enum name
+    //tables — an RTK_Enum arm bounds-checks against the enumKeys
+    //table, which is only populated there. The two read sections it
+    //was deferred behind (array types, enum tables) dereference no
+    //descriptor, so moving the verdict changes nothing else.
+    {
+        //v2.30: one wrapper per module — the four family table bounds ride
+        //once here instead of being spelled out at each surface below.
+        auto validateBounds = [&mod](const TypeDesc& td) {
+            ValidateTypeDescIndices(td, mod.structs.size(), mod.classes.size(),
+                mod.interfaces.size(), mod.enumKeys.size());
+        };
+        for (const auto& func : mod.functions) {
+            for (const auto& ptd : func.paramTypeDescs)
+                validateBounds(ptd.type);
+            validateBounds(func.returnTypeDesc);
+        }
+        for (const auto& st : mod.structs)
+            for (const auto& td : st.fieldTypeDescs)
+                validateBounds(td);
+        for (const auto& cc : mod.classes)
+            for (const auto& td : cc.fieldTypeDescs)
+                validateBounds(td);
+        //v2.25 (0.13.14 D3): the implements edges are a descriptor
+        //surface like the field descs above. The pass is the family
+        //bounds check: a forged row dies here, while an in-range
+        //class-family leaf (edges are interface semantics only) flows
+        //into the stub rebuild and dies at the consumer's edge-name
+        //resolution with "is not an interface type" — the two stages
+        //refuse every bad edge leaf.
+        for (const auto& cc : mod.classes)
+            for (const auto& td : cc.implementsEdges)
+                validateBounds(td);
+        //v2.27 (0.13.15): the generic-base edge is a descriptor surface
+        //like the implements edges above — its anchor row is already the
+        //linked row (the read verdict), but a forged INNER row (an
+        //argument leaf past a table) dies here with the family bounds
+        //diagnostic.
+        for (const auto& cc : mod.classes)
+            if (cc.superClassEdge.kind != RTK_NonSerialized)
+                validateBounds(cc.superClassEdge);
+        //v2.25 (0.13.14 D3): the declared static fields are the one
+        //descriptor surface the pass never covered — a class-row or
+        //family-row leaf past the table would otherwise flow into the
+        //consumer stub silently. Same loop, same verdict.
+        for (const auto& cc : mod.classes)
+            for (const auto& sf : cc.staticFields)
+                validateBounds(sf.type);
+        //0.9.10 D3: interface constant declared types carry descriptors
+        //like any other exported type. 0.9.12 (v2.7): so do the
+        //instance-method signatures (formals and return).
+        for (const auto& iface : mod.interfaces) {
+            for (const auto& constant : iface.constants)
+                validateBounds(constant.type);
+            for (const auto& sig : iface.instanceMethods) {
+                for (const auto& ptd : sig.paramTypeDescs)
+                    validateBounds(ptd.type);
+                validateBounds(sig.returnType);
+            }
+        }
+        //v2.29 (0.13.15): the TypeDesc constant pool — bytecode-addressed
+        //descriptor surface; a forged leaf past a family table dies here
+        //like every other descriptor surface above.
+        for (const auto& td : mod.typeDescConstants)
+            validateBounds(td);
     }
 
     //v2.13 (v0.12.6): the module's static slot table (see the saver's

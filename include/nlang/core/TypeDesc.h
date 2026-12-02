@@ -27,6 +27,17 @@ static constexpr uint8_t RTK_List          = 8;
 static constexpr uint8_t RTK_Dict          = 9;
 static constexpr uint8_t RTK_NonSerialized = 0xFB;
 
+//v0.13.16 (D-3wire): the enum identity kind for TypeDesc leaves. Like
+//RTK_Interface it splits identity from storage: a descriptor names the
+//enumKeys row, while every storage-tier byte (fieldTypeKinds, locals,
+//record headers) keeps the erased RTK_Int32. Numbering — the first free
+//slot after the identity block (RTK_TypeParam = 20 ..
+//RTK_GenericInterfaceInst = 28 in RuntimeTypeCodes.h; the scalar block
+//RTK_Byte..RTK_Char = 10..19 lives in PrimitiveTypes.h; 8/9 and
+//0xFB..0xFE are above); the value is a wire constant and may never be
+//renumbered.
+static constexpr uint8_t RTK_Enum = 29;
+
 //Formal-parameter descriptor flags (AST-side marks the stub rebuild
 //re-stamps so the consumer's call-site checks bind): PTDF_Ref — `T&`
 //(NF_Ref on the formal and its type node); PTDF_Const — `const T&`
@@ -46,6 +57,11 @@ static constexpr size_t kMaxTypeDescDepth = 8;
 //table skips the RTK_Interface bounds check (no table to bound against).
 static constexpr size_t kNoInterfaceCount =
 	static_cast<size_t>(-1);
+//v0.13.16 (D-3wire): same sentinel doctrine for the enumKeys table —
+//an absent table skips the RTK_Enum bounds check; an EMPTY table (size
+//0, what ModuleLoader passes) is a real table and bounds normally.
+static constexpr size_t kNoEnumCount =
+	static_cast<size_t>(-1);
 static constexpr size_t kMaxTypeDescBytes = 4096;
 
 //Per-function formal descriptor count bound (reader-side input check;
@@ -57,6 +73,10 @@ static constexpr size_t kMaxParamDescCount = 256;
 //  u8 kind
 //  RTK_Struct / RTK_Class : u16 typeIdx (index into the module's
 //                           structs / classes table)
+//  RTK_Enum (v2.30)       : u16 typeIdx (index into the module's
+//                           enumKeys table — a new arm, not extra bytes
+//                           on the scalar arm, which is a "kind byte
+//                           only" positional contract)
 //  RTK_Array              : 1 nested element descriptor, then u8 rank
 //  RTK_List               : 1 nested T descriptor
 //  RTK_Dict               : 2 nested K, V descriptors
@@ -119,26 +139,31 @@ void AppendTypeDescBytes(std::vector<uint8_t>& out, const TypeDesc& td);
 //over-deep nesting, or trailing bytes.
 TypeDesc ParseTypeDescBytes(const uint8_t* pData, size_t size);
 
-//Assert that every RTK_Struct / RTK_Class / RTK_Interface index lands
-//inside the module's tables. Function records are parsed before the
-//tables are, so this runs as a post-load pass. Throws std::runtime_error
-//on violation. interfaceCount defaults to kNoInterfaceCount (skip the
-//interface bounds check — host-built modules may have no table).
+//Assert that every RTK_Struct / RTK_Class / RTK_Interface / RTK_Enum
+//index lands inside the module's tables. Function records are parsed
+//before the tables are, so this runs as a post-load pass. Throws
+//std::runtime_error on violation. interfaceCount defaults to
+//kNoInterfaceCount and enumCount to kNoEnumCount (skip those bounds
+//checks — host-built modules may have no table).
 void ValidateTypeDescIndices(const TypeDesc& td, size_t structCount,
 	size_t classCount,
-	size_t interfaceCount = kNoInterfaceCount);
+	size_t interfaceCount = kNoInterfaceCount,
+	size_t enumCount = kNoEnumCount);
 
 //Rewrite struct/class/interface table indices from producer numbering to
 //consumer numbering (import merge). The merge maps are total over each
 //kind's producer indices (every producer index gets a dedup-or-push
 //entry), so a miss is an upstream construction bug — .at() makes it loud
 //instead of silently keeping a stale index that can alias a wrong type.
-//The interface map may be empty (no interface-typed leaves in the unit) —
-//RTK_Interface leaves are remapped only when one is provided.
+//The interface and enum maps may be empty (no interface- or enum-typed
+//leaves in the unit) — those leaves are remapped only when a map is
+//provided.
 void RemapTypeDesc(TypeDesc& td,
 	const std::unordered_map<uint32_t, uint32_t>& structMap,
 	const std::unordered_map<uint32_t, uint32_t>& classMap,
 	const std::unordered_map<uint32_t, uint32_t>& interfaceMap
+		= {},
+	const std::unordered_map<uint32_t, uint32_t>& enumMap
 		= {});
 
 //Leaf-slot resolution for the named struct/class arms of BuildTypeDesc
@@ -154,6 +179,10 @@ struct TypeLeafSlots
 	//v0.13.9 Task 12 (D14): the interfaces-table row for an interface
 	//leaf (the identity tier — same SlotFor doctrine as struct/class).
 	std::function<uint32_t(SnField&)> interfaceSlotOf;
+	//v0.13.16 (D-3wire): the enumKeys row for an enum leaf (the identity
+	//tier — same SlotFor doctrine; VmBackend::EnumSlotFor already owns
+	//the own-unit lookup and the cross-unit FindEnum dedup).
+	std::function<uint32_t(SnField&)> enumSlotOf;
 	//v0.13.1 D7: a placeholder leaf's declared parameter position (the
 	//registry-interned ordinal). Optional — a null callback yields the
 	//0xFF no-ordinal default (host tests build partial resolvers).
@@ -164,7 +193,7 @@ struct TypeLeafSlots
 //interned array token; never a raw syntactic expression). Kinds without
 //a wire form or nested past kMaxTypeDescDepth degrade to
 //RTK_NonSerialized; func signatures serialize as RTK_Func; struct,
-//class and interface leaves resolve through slots. Defined in
+//class, interface and enum leaves resolve through slots. Defined in
 //src/core/TypeDesc.cpp — core-internal, the include face forbids
 //compiler headers there.
 TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,

@@ -64,7 +64,7 @@ static void MergeTypeDescConstants(
     std::map<std::vector<uint8_t>, uint32_t>& interned) {
     for (uint32_t i = 0; i < u.typeDescConstants.size(); ++i) {
         TypeDesc td = u.typeDescConstants[i];
-        RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
         std::vector<uint8_t> bytes;
         AppendTypeDescBytes(bytes, td);
         auto it = interned.find(bytes);
@@ -108,25 +108,25 @@ static void RemapClassMetadata(CompiledModule& merged,
             cc.staticInitFuncIdx = static_cast<uint16_t>(
                 Lookup(m.functions, cc.staticInitFuncIdx));
         for (auto& td : cc.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
         //v2.27 (0.13.15): the generic-base edge rides the same recursive
         //remap machine (anchor and argument rows alike) as the erased link.
         if (cc.superClassEdge.kind != RTK_NonSerialized)
-            RemapTypeDesc(cc.superClassEdge, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(cc.superClassEdge, m.structs, m.classes, m.interfaces, m.enums);
         //v2.13 (v0.12.6): declared static fields — slotIdx addresses the
         //merged storage table, the type descriptor the merged type tables.
         for (auto& sf : cc.staticFields) {
             if (sf.slotIdx != 0xFFFF)
                 sf.slotIdx = static_cast<uint16_t>(
                     Lookup(m.slots, sf.slotIdx));
-            RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces, m.enums);
         }
         //v2.25 (0.13.14 D3): the implements edges carry unit-local
         //interface/template row indices — remap each through the same
         //recursive machine as the field descriptors (the machine walks
         //into the instantiation leaves' argument rows itself).
         for (auto& edge : cc.implementsEdges)
-            RemapTypeDesc(edge, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(edge, m.structs, m.classes, m.interfaces, m.enums);
     }
 }
 
@@ -136,7 +136,7 @@ static void RemapStaticSlotMetadata(CompiledModule& merged,
                                     const NcuOperandMaps& m,
                                     const std::vector<uint32_t>& pushed) {
     for (uint32_t idx : pushed)
-        RemapTypeDesc(merged.staticSlots[idx].type, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(merged.staticSlots[idx].type, m.structs, m.classes, m.interfaces, m.enums);
 }
 
 //默认值的字符串通道持有生产者侧下标（CompiledModule.h 的
@@ -170,7 +170,7 @@ static void RemapStructMetadata(CompiledModule& merged,
         for (auto& i : cs.constructorIndices)
             if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
         for (auto& td : cs.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
         //v2.6: field defaults carry producer-pool string indices.
         const std::string context = "struct '" + cs.name + "'";
         for (auto& dv : cs.fieldDefaults)
@@ -204,8 +204,8 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
             tb.exceptionClassIdx = static_cast<uint16_t>(
                 Lookup(m.classes, tb.exceptionClassIdx));
     for (auto& ptd : f.paramTypeDescs)
-        RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-    RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
+    RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces, m.enums);
     const std::string context = "function '" + f.name + "'";
     for (auto& dv : f.defaultValues)
         RemapDefaultValueStrings(dv, m, context);
@@ -227,7 +227,7 @@ static void RemapInterfaceMetadata(CompiledInterface& iface,
         iface.staticInitFuncIdx = static_cast<uint16_t>(
             Lookup(m.functions, iface.staticInitFuncIdx));
     for (auto& constant : iface.constants) {
-        RemapTypeDesc(constant.type, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(constant.type, m.structs, m.classes, m.interfaces, m.enums);
         //v0.12.6 Task 7 (D11): a runtime constant's slot addresses the
         //merged storage table (the class staticFields shape); folded
         //constants keep their 0xFFFF marker untouched.
@@ -238,8 +238,8 @@ static void RemapInterfaceMetadata(CompiledInterface& iface,
     }
     for (auto& sig : iface.instanceMethods) {
         for (auto& ptd : sig.paramTypeDescs)
-            RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-        RemapTypeDesc(sig.returnType, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
+        RemapTypeDesc(sig.returnType, m.structs, m.classes, m.interfaces, m.enums);
         for (auto& dv : sig.defaultValues)
             RemapDefaultValueStrings(dv, m, context);
     }

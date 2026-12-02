@@ -69,8 +69,9 @@ void AppendTypeDescBytes(std::vector<uint8_t>& out, const TypeDesc& td)
 		out.push_back(td.typeParamOrdinal);
 	}
 	//v0.13.9 Task 12 (D14): RTK_Interface carries the same u16 row index as struct/class (identity tier).
+	//v2.30 (v0.13.16 D-3wire): RTK_Enum joins with its enumKeys row (the scalar arms stay byte-only).
 	else if (td.kind == RTK_Struct || td.kind == RTK_Class
-		|| td.kind == RTK_Interface)
+		|| td.kind == RTK_Interface || td.kind == RTK_Enum)
 	{
 		out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
 		out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
@@ -224,7 +225,7 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 	{
 		case RTK_Struct:
 		case RTK_Class:
-		case RTK_Interface:
+		case RTK_Interface: case RTK_Enum:  //v2.30: enum rides this u16 row arm (enumKeys)
 			td.typeIdx = ParseTypeIndex(pData, size, pos);
 			break;
 		case RTK_GenericClassInst:

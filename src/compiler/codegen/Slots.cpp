@@ -254,6 +254,12 @@ TypeLeafSlots VmBackend::LeafSlotResolvers() {
     slots.interfaceSlotOf = [this](SnField& typeNode) {
         return InterfaceSlotFor(static_cast<SnInterfaceDecl&>(typeNode));
     };
+    //v2.30 (v0.13.16 D-3wire): the identity tier's enum row — EnumSlotFor
+    //already owns the own-table lookup and the cross-unit FindEnum dedup
+    //(the same helpers as every other table reference).
+    slots.enumSlotOf = [this](SnField& typeNode) {
+        return EnumSlotFor(static_cast<SnEnumDecl&>(typeNode));
+    };
     //v0.13.1 D7: the placeholder leaf's declared position — the same
     //registry interning the descriptor spellings use (TypeArgSpelling),
     //so the wire ordinal matches every other ordinal surface.

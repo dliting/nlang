@@ -487,6 +487,24 @@ private slots:
 
 		shapes.push_back({TypeDesc{RTK_NonSerialized}, "bare NonSerialized leaf"});
 
+		//v0.13.16 (D-3wire): the enum identity leaf carries its enumKeys
+		//row through a dedicated u16 arm — scalar arms stay "kind byte
+		//only" — and the identity rides instantiations exactly like the
+		//class/interface family rows do.
+		TypeDesc enumLeaf;
+		enumLeaf.kind = RTK_Enum;
+		enumLeaf.typeIdx = 2;
+		shapes.push_back({enumLeaf, "enum identity leaf (row 2)"});
+
+		TypeDesc listEnum;
+		listEnum.kind = RTK_GenericClassInst;
+		listEnum.typeIdx = 1;
+		TypeDesc enumElem;
+		enumElem.kind = RTK_Enum;
+		enumElem.typeIdx = 0;
+		listEnum.elems.push_back(enumElem);
+		shapes.push_back({listEnum, "enum element inside an instantiation"});
+
 		QStringList problems;
 		for (const Shape& s : shapes)
 		{

@@ -57,10 +57,19 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 	switch (pType->Kind())
 	{
 		case NK_EnumDecl:
-			//Enums are int32 at runtime; CompiledModule has no enum name
-			//table entries for parameter types, so no index is carried.
-			td.kind = RTK_Int32;
+		{
+			//v2.30 (v0.13.16 D-3wire): the enum identity rides the
+			//descriptor as the enumKeys row (slots.enumSlotOf —
+			//VmBackend::EnumSlotFor's own-table lookup or cross-unit
+			//FindEnum dedup). Identity tier only: the storage tier
+			//(locals bytes, fieldTypeKinds, record headers) keeps the
+			//erased RTK_Int32, so value comparison and GC stay kind-
+			//driven on the storage side.
+			td.kind = RTK_Enum;
+			td.typeIdx = static_cast<uint16_t>(
+				slots.enumSlotOf(*pType));
 			return td;
+		}
 		case NK_StructDecl:
 		{
 			td.kind = RTK_Struct;

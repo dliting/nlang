@@ -31,6 +31,9 @@ const char* VmExecutor::DebugKindName(uint8_t kind) {
     //v0.13.9 Task 12 (D14): identity tier's interface leaf — the row
     //names the interface (FrameStatics composes from the table).
     case RTK_Interface: return "interface";
+    //v0.13.16 (D-3wire): identity tier's enum leaf — the row names the
+    //enum (enumKeys table).
+    case RTK_Enum: return "enum";
     //v0.13.14 (D1): the instantiation leaves name the family template
     //kind (FrameStatics composes the spelling from the row).
     case RTK_GenericClassInst: return "class";

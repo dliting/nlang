@@ -63,7 +63,9 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //v1.13 (basic types): ten new scalar RTK kinds (RTK_Byte..RTK_Char,
 //10..19; 8/9 stay the TypeDesc descriptor-only kinds), generalized
 //numeric opcodes with kind immediates, bool conditions, 8-byte scalar
-//slots (long/ulong/double) and the unified 3-slot boxed record.
+//slots (long/ulong/double) and the unified 3-slot boxed record. The
+//numeric RTK_* values are defined in PrimitiveTypes.h (scalars) and
+//RuntimeTypeCodes.h (non-scalars); this log lists wire values only.
 //v1.14 (debugger): per-local declaration PC in the locals block — the
 //debug views filter locals whose declaration the paused PC has not
 //reached yet (scope visibility). A v1.13 module lacks the two bytes per
@@ -229,8 +231,16 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //on merge (RemapTypeDesc). A v2.28 executor walks the new opcodes as
 //unknown ops; a v2.28 reader takes the pool's row count for the
 //function count and misparses the rest of the image — refuse older.
+//v2.30 (0.13.16 D-3wire): the TypeDesc wire gained the RTK_Enum kind —
+//enum-typed declarations carry a u16 enumKeys row (a new arm; the
+//scalar arms keep their kind-byte-only positional contract) instead of
+//degrading to a bare RTK_Int32, and the post-load bounds pass
+//validates the row against the enumKeys table (an empty table bounds
+//normally; kNoEnumCount skips it). A v2.29 reader takes the new kind
+//byte for an unknown descriptor kind and refuses the image outright;
+//a v2.30 nvm refuses a v2.29 image at the floor — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 29;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 30;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
