@@ -164,7 +164,9 @@ applied at interpolation:
 A string is a UTF-8 **byte string**; a char is one Unicode scalar value
 (see [Primitives](primitives.md)). The bridge between them:
 
-- **Byte access**: `s[i]` returns byte i as a `ubyte` (out of range
+- **Byte access**: `s[i]` returns byte i as a `ubyte`; a negative
+  offset counts from the end of the byte sequence, so `s[-1]` is
+  the last byte (out of range
   throws the runtime error `string index out of range`).
 - **Code-point iteration**: `foreach (char c in s)` binds each complete
   code point to `c` (UTF-8 decoding advances — multi-byte characters are
@@ -187,7 +189,13 @@ errors. The empty string is `""`, named by the constant
 or field default) is the empty string. A native implementation
 (a host callback or a native binding) that returns `string` must
 hand back a real string: a null handle across the boundary is a
-host-level run-time error (§7.5, §8.1). See
+host-level run-time error (§7.5, §8.1). Byte access to the empty
+string — `s[i]` — is a catchable run-time error, and it is
+reported as a null reference, not as an out-of-range error: the
+empty string carries no bytes and shares the null reference's
+representation (chapter 8). `charAt` on the empty string reports
+its ordinary out-of-range error instead; `length`, `indexOf` and
+the rest work normally. See
 [Class](class.md) for the class null semantics.
 
 ### String methods

@@ -227,9 +227,17 @@ a catchable run-time error (§4.8, chapter 8).
 
 An array subscript `a[i1, i2, ..., ik]` carries exactly as many
 indices as the array's rank — a different count is a compile-time
-error — and each index is an integer expression. An index outside
-`0` to one less than the length of its dimension is a catchable
-run-time error, on a read and on a write alike (chapter 8). A
+error — and each index is an integer expression. Each index is
+valid from `-len` to one less than the length of its dimension,
+where `len` is that dimension's length: a negative index counts
+from the end, so `a[-1]` is the last element and `a[-len]` the
+first. An index outside this range is a catchable run-time error,
+on a read and on a write alike (chapter 8). The same law governs
+every subscript position of the language — a string subscript (§17.1),
+`List` `get`/`set` (§12), the scalar axes of a slice subscript
+(§4.10.9) — while indices that are data rather than positions
+(gather/scatter index arrays, `List.removeAt`, `charAt`,
+`substring`, a tensor function's `axis` argument) do not wrap. A
 subscript read yields the stored element; for an element of struct
 type it yields a copy (§4.10). A subscript write stores a value
 assignable to the element type (§4.4). When the array is
@@ -237,16 +245,21 @@ device-resident (§18.7), the access transfers that single element
 across the device boundary — a transparent element read or write.
 
 A string subscript `s[i]` reads the byte at byte offset `i` as a
-`ubyte`; the index must be an integer expression, and an
-out-of-range index is a catchable run-time error (chapter 8). A
+`ubyte`; the index must be an integer expression, and a negative
+offset counts from the end of the byte sequence, so `s[-1]` is
+the last byte. An index outside `-len` to `len - 1` (in bytes) is
+a catchable run-time error (chapter 8). A
 string subscript is read-only: writing through it is a
 compile-time error (§4.3). Code-point access is the `charAt`
 method (§17.2).
 
 The subscript of a `List` or `Dict` is sugar over its `get` and
 `set` methods (§12): `li[i]` reads and writes the element
-at position `i` with the same bounds error, and `d[k]` reads and
-writes the value stored under key `k` — reading a key the map
+at position `i` with the same negative-index law and bounds error
+as an array subscript, and `d[k]` reads and writes the value
+stored under key `k` — a key is an ordinary value: a negative key
+is simply a key, and the subscript-position rules do not apply to
+it. Reading a key the map
 does not hold is a catchable run-time error (§4.12, chapter 8).
 
 ### Member access

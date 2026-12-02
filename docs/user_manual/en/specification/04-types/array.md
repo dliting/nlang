@@ -128,14 +128,18 @@ name `Array` without type arguments stays a compile-time error.
 ## 4.10.5 Subscripting
 
 `a[i]` reads and writes an element; the index is an integer
-expression. A subscript may also carry slice items, which produce
-views — §4.10.9.
+expression. A negative index counts from the end — `a[-1]` is the
+last element and `a[-len]` the first — exactly as `a[a.length() -
+1]` and `a[0]` spell them; the full range and the per-surface law
+are in §4.10.6. A subscript may also carry slice items, which
+produce views — §4.10.9.
 
 ```nlang
 int[] a = int[3];
 a[0] = 9;
 a[1] = a[0] + 1;
 int x = a[a.length() - 1];
+int y = a[-1];                    // the same element as a[a.length() - 1]
 ```
 
 A numeric array's subscript can also carry an *array-valued item*:
@@ -147,7 +151,10 @@ a view: stores through it — chained (`a[indices][0] = v`) or
 through a reference bound to it — never reach `a`. The write-side
 twin is the fancy-index assignment `a[indices] = values`
 (§4.10.9, §19.5.4); the compound form `a[indices] += v` stays a
-compile error. An index outside the base raises the catchable
+compile error. The cells of `indices` are data payloads rather
+than subscript positions, so they do not follow the negative
+index law: a negative cell is out of range. An index outside the
+base raises the catchable
 `IndexOutOfBoundsException` of §4.10.6, naming the index and the
 range. Without the tensor import the subscript is a compile-time
 error that names the missing import. An array-valued item alongside
@@ -193,9 +200,16 @@ kernel instead.
 
 ## 4.10.6 Out of bounds
 
-An index outside `0` to the dimension's length minus one is a
+An index is valid from `-len` to the dimension's length minus
+one, where `len` is the length of its dimension: a negative index
+counts from the end (§4.10.5). An index outside that range is a
 catchable run-time error on both reads and writes, raised as an
-`IndexOutOfBoundsException` (chapter 8).
+`IndexOutOfBoundsException` (chapter 8). Every subscript position
+of the language shares this range and this law — string bytes,
+`List` `get`/`set`, the scalar axes of a slice — while payload
+indices (gather/scatter cells, `removeAt`, `charAt`, `substring`,
+a tensor function's `axis`) keep their own strict ranges (§12,
+§17.2, §19.5.2).
 
 *Informative:* the creation cap of §4.10.2 covers every creation
 path — `T[n]` and the tensor package's native creation alike; 100M

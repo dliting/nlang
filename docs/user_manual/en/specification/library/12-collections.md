@@ -53,10 +53,10 @@ sequence of elements of type `T`.
 | Method | Signature | Effect | Failure behavior |
 | --- | --- | --- | --- |
 | `add(value)` | `void add(T value)` | appends `value` | — |
-| `get(i)` | `T& get(int i)` | the element at position `i` — a reference-preserving read (see below) | out of range raises `IndexOutOfBoundsException` |
-| `set(i, value)` | `void set(int i, T value)` | replaces the element at `i` (a struct value is written in place into the record that position owns, §4.7.4) | out of range raises `IndexOutOfBoundsException` |
+| `get(i)` | `T& get(int i)` | the element at position `i` — a reference-preserving read (see below) | domain `-len`..`len-1`, a negative position counts from the end; out of range raises `IndexOutOfBoundsException` |
+| `set(i, value)` | `void set(int i, T value)` | replaces the element at `i` (a struct value is written in place into the record that position owns, §4.7.4) | domain `-len`..`len-1`, a negative position counts from the end; out of range raises `IndexOutOfBoundsException` |
 | `length()` | `int length()` | the element count | — |
-| `removeAt(i)` | `void removeAt(int i)` | removes the element at `i`, shifting later elements down | out of range raises `IndexOutOfBoundsException` |
+| `removeAt(i)` | `void removeAt(int i)` | removes the element at `i`, shifting later elements down | out of range raises `IndexOutOfBoundsException` (positions do not wrap) |
 | `indexOf(value)` | `int indexOf(T value)` | the first position matching `value`, `-1` if none | — |
 | `contains(value)` | `bool contains(T value)` | whether some position matches `value` | — |
 | `copy()` | `List<T> copy()` | a fresh list carrying the same element handles (shallow copy; reading a container field of a const aggregate yields this copy, §4.8.12) | — |

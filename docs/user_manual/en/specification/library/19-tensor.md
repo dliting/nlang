@@ -320,6 +320,18 @@ training and evaluation code — gathering each row's label
 logit, locating a row's winner, counting the predictions that
 match the truth.
 
+Two index worlds are easy to conflate. The language's own
+subscript positions (`a[-1]`, `s[-1]`, `li[-1]`, a slice's
+scalar axis) wrap: a negative index counts from the end
+(§4.10.6). The index cells of this package — `gather` and
+`gather1d` cells, `takeAlongAxis` and `scatter` cells,
+`oneHot` labels — are data payloads, not positions, and they
+do not wrap: a negative cell is out of range. A reduction or
+sort `axis` argument is an operation parameter rather than a
+subscript position either: its valid range is `0` to rank-1,
+so a negative axis is rejected (it does not wrap) and an axis
+at or above the rank is rejected too.
+
 - `gather(a, axis, indices)` takes one element per non-axis
   position: `indices` holds one entry per output element (its
   length equals the product of the dimensions other than
@@ -339,7 +351,8 @@ match the truth.
   a view) with the length of `indices`. The language's subscript
   read `a[indices]` resolves to exactly this call (§4.10.5).
   Out-of-range indices raise `IndexOutOfBoundsException` naming
-  the index and the range (indices do not wrap), and empty
+  the index and the range (these payload cells do not wrap), and
+  empty
   indices over a non-empty source yield the empty result — the
   `gather` family's contracts unchanged. A strided view base is
   addressed through its recorded strides while the minted result
@@ -366,7 +379,7 @@ match the truth.
   is the sorted array at every rank), and every index is
   bounds-checked: out of range raises
   `IndexOutOfBoundsException` naming the index and the range
-  (indices do not wrap).
+  (these payload cells do not wrap).
 - `unique(a)` flattens row-major (any rank) and returns the
   sorted unique values as a rank-1 array; `uniqueCounts(a)`
   returns the aligned counts — the two agree cell for cell,
@@ -424,7 +437,7 @@ int main() {
   array (its length rides the index count) or a scalar
   (broadcast to every written cell). An out-of-range index —
   negative or past the end, either bound — raises
-  `IndexOutOfBoundsException`; indices do not wrap.
+  `IndexOutOfBoundsException`; these payload cells do not wrap.
 - `scatterAdd(a, axis, indices, values)` is the accumulate
   twin: per position it adds
   `out[position][indices[i]] += values[i]`, and duplicate

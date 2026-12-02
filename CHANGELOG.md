@@ -1,3 +1,29 @@
+## [0.14.22] - 2026-12-02
+
+### Added
+
+- **Negative subscript positions count from the end** — every
+  subscript position of the language now accepts a negative
+  index: `a[-1]` is the last element, `s[-1]` the last byte,
+  `li[-1]` and `li.get(-1)` the last item, and a slice's scalar
+  axis wraps the same way (`m[-1, 0:2]` is its last row). The
+  valid range of a position is `-len` through one less than the
+  length of its dimension; below that is still the catchable
+  `IndexOutOfBoundsException`. Indices whose meaning is a data
+  payload rather than a position keep their strict ranges:
+  gather/scatter/takeAlongAxis cells, `List.removeAt`,
+  `charAt`, `substring`, and a tensor function's `axis`
+  argument do not wrap.
+
+### Fixed
+
+- A slice store whose coordinate or base is an already
+  resolved expression no longer crashes the compiler:
+  `m[1+1, 0:2] = row`, `h.m[1, 0:2] = row` and
+  `makeGrid()[0, 0:2] = row` all compile — the store
+  lowering's view read no longer re-resolves the base and
+  indices the statement has already resolved.
+
 ## [0.14.21] - 2026-12-02
 
 ### Added

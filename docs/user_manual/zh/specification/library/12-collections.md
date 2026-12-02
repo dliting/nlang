@@ -26,10 +26,10 @@
 | 方法 | 签名 | 效果 | 失败行为 |
 | --- | --- | --- | --- |
 | `add(value)` | `void add(T value)` | 追加`value` | — |
-| `get(i)` | `T& get(int i)` | 位置`i`处的元素——保引用读取（见下文） | 越界抛出`IndexOutOfBoundsException` |
-| `set(i, value)` | `void set(int i, T value)` | 替换`i`处的元素（struct值原位写入该位置已有的记录，§4.7.4） | 越界抛出`IndexOutOfBoundsException` |
+| `get(i)` | `T& get(int i)` | 位置`i`处的元素——保引用读取（见下文） | 域`-len`..`len-1`，负位置从尾计数；越界抛出`IndexOutOfBoundsException` |
+| `set(i, value)` | `void set(int i, T value)` | 替换`i`处的元素（struct值原位写入该位置已有的记录，§4.7.4） | 域`-len`..`len-1`，负位置从尾计数；越界抛出`IndexOutOfBoundsException` |
 | `length()` | `int length()` | 元素数 | — |
-| `removeAt(i)` | `void removeAt(int i)` | 移除`i`处的元素，后续元素下移 | 越界抛出`IndexOutOfBoundsException` |
+| `removeAt(i)` | `void removeAt(int i)` | 移除`i`处的元素，后续元素下移 | 越界抛出`IndexOutOfBoundsException`（位置不回绕） |
 | `indexOf(value)` | `int indexOf(T value)` | 匹配`value`的首个位置，没有则为`-1` | — |
 | `contains(value)` | `bool contains(T value)` | 是否有某个位置匹配`value` | — |
 | `copy()` | `List<T> copy()` | 新列表，元素句柄照抄（浅拷贝；const聚合容器字段的读取即返回此副本，§4.8.12） | — |

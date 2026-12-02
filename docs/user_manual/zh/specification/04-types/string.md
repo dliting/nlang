@@ -92,7 +92,7 @@ string c = "$$100";     // 字面"$100"
 
 string是UTF-8 **字节串**，char是单个Unicode标量值（见[基本类型](primitives.md)）。两者之间的桥接：
 
-- **按字节读**：`s[i]`返回第i个字节的`ubyte`（越界抛运行期错误`string index out of range`）。
+- **按字节读**：`s[i]`返回第i个字节的`ubyte`，负偏移从字节末尾计数，`s[-1]`是最后一个字节（越界抛运行期错误`string index out of range`）。
 - **按码点迭代**：`foreach (char c in s)`每次`c`是一个完整码点（UTF-8解码推进，多字节字符不会被拆开）——见[Foreach](../06-statements/loops.md)。
 - **按码点定位**：`s.charAt(i)`返回第i字节处开始的码点（`char`）；越界或非法序列抛运行期错误。
 - **计数**：`s.charCount()`返回码点数（对比`s.length()`字节数）。
@@ -100,7 +100,7 @@ string是UTF-8 **字节串**，char是单个Unicode标量值（见[基本类型]
 
 ### Null与空串
 
-null不属于string的值域：`string s = null;`、`s == null`、把null传给string形参都是编译错误。空字符串是`""`，具名常量为`string.EMPTY`（§17）。未初始化的string变量（局部与字段的默认值）就是空串。返回string的native实现（宿主回调、native绑定）必须交出真实字符串：跨边界的null句柄是宿主级执行期错误（§7.5、§8.1）。class null的语义见[类](class.md)。
+null不属于string的值域：`string s = null;`、`s == null`、把null传给string形参都是编译错误。空字符串是`""`，具名常量为`string.EMPTY`（§17）。未初始化的string变量（局部与字段的默认值）就是空串。返回string的native实现（宿主回调、native绑定）必须交出真实字符串：跨边界的null句柄是宿主级执行期错误（§7.5、§8.1）。对空串做字节访问——`s[i]`——是可在执行期捕获的错误，且报告为空引用而非越界错误：空串不携带任何字节，与空引用共享表示（第8章）；`charAt`对空串报告它惯常的越界错误，`length`、`indexOf`等照常工作。class null的语义见[类](class.md)。
 
 ### 字符串方法
 
