@@ -69,10 +69,13 @@ bool ExprResolveAccessor::LogValueHeadMiss(SnGenericTypeExpr &genType,
 		//entry-set scan the probe uses: when ANY admitted generic
 		//function carries the name, the call spelling is the
 		//actionable fix.
+		//GCC rejects mismatched conditional operands here (MSVC is lax);
+		//the probe yields a pointer, so test existence explicitly.
 		const bool bGenericExists = m_pContext
 			? FindAdmittedGenericFunctionInAncestor(baseName,
 				*m_pContext, *m_pAccessor,
 				m_Env.Registry().OwnerOfContext(*m_pContext))
+				!= nullptr
 			: static_cast<SnFunction &>(*pValueHead)
 				.IsGenericDeclaration();
 		if (bGenericExists)
