@@ -1,0 +1,26 @@
+// v0.14.22: the SCALAR axis of a mixed slice is a subscript position
+// and wraps through WrapSubscriptIndex (spec D-6: the slice ENDPOINTS
+// keep their own pre-existing from-end law in ClipSliceEndpoint).
+import lang;
+import tensor;   // slice stores are gated behind the tensor package
+
+int main() {
+    int[,] m = int[3, 2];
+    m[0, 0] = 1;  m[0, 1] = 2;
+    m[1, 0] = 3;  m[1, 1] = 4;
+    m[2, 0] = 5;  m[2, 1] = 6;
+    int[] view = m[-1, 0:2];       // last row, length-2 view
+    assert(view[0] == m[2, 0]);
+    assert(view[-1] == view[1]);   // the view keeps the wrapped law too
+    view[-1] = 77;
+    assert(m[2, 1] == 77);         // written through to the owner
+    int[] row = int[2];
+    row[0] = 8; row[1] = 9;
+    m[-1, 0:2] = row;              // the write arm shares the wrap
+    assert(m[2, 0] == 8 && m[2, 1] == 9);
+    bool caught = false;
+    try { int[] bad = m[-4, 0:2]; }   // -len-1 on the scalar axis
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    return 0;
+}

@@ -2098,6 +2098,20 @@ array_slice_rank_reject compile_error array rank 65 exceeds the maximum of 64
 #indices and re-resolves them through the view read it builds — an
 #already-resolved coordinate node must survive that re-entry.
 slice_assign_compound_coord 0
+#v0.14.22 Task 5: negative scalar axes in mixed slices and compound
+#routes (D-5), plus the no-wrap payload pins — reduction axis rejects
+#and the rank-count compile gate.
+slice_mixed_negative_axis 0
+tensor_compound_scalar_negative 0
+tensor_compound_mixed_negative 0
+tensor_compound_rank2_reject compile_error array subscript expects 2 indices, got 1.
+slice_functional_negative_endpoints 0
+tensor_axis_negative_throws 1
+#v0.14.22 D-3/D-8 pins for the manual's payload/no-wrap and empty-string
+#claims: a oneHot label cell is a payload (negative label rejected), and
+#byte access on an empty string is a null reference, not an out-of-range.
+op_tensor_onehot_negative_throws 1
+string_empty_byte_throws 1
 #Task 4 Step 0: an empty class body (marker classes) is legal.
 grammar_empty_class 0
 #thread.spawn creates instances; with-args rejects).

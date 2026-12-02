@@ -154,13 +154,18 @@ void VmExecutor::FoldSliceAxes(VmExecutor* e, uint16_t rank,
         if (bits & kSliceBitScalar) {
             //Scalar axis: the index rides the start slot and folds
             //into the offset (bounds-named, like the element loads).
+            //v0.14.22 D-5: a subscript POSITION, so it wraps through
+            //the shared helper first — the slice ENDPOINTS beside it
+            //keep their own from-end law in ClipSliceEndpoint.
             const int32_t idx = ReadSliceParam(locals, paramsBase,
                 static_cast<uint16_t>(3 * d));
-            if (idx < 0 || idx >= dims[d])
+            const int64_t pos = WrapSubscriptIndex(
+                static_cast<int64_t>(idx), static_cast<int64_t>(dims[d]));
+            if (pos < 0 || pos >= dims[d])
                 e->RaiseNlangException(e->m_oobExcClassIdx,
                     "array index out of bounds (dim "
                     + std::to_string(d) + ")");
-            st.offset += static_cast<int64_t>(idx) * strides[d];
+            st.offset += pos * strides[d];
             continue;
         }
         FoldOneSliceAxis(e, d, bits, dims, strides, locals, paramsBase,

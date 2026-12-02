@@ -1,0 +1,19 @@
+// Empty-string byte access: uncaught Exception, exit 1 by design. The
+// empty string carries no bytes and shares the null handle's
+// representation, so ANY byte access on it — offset 0 from the front,
+// no negative index involved — raises as a null reference rather than
+// an out-of-range error. The length and content checks below pin that
+// the value itself is a normal empty string whose other operations work
+// normally: the failure is the access, not the value. substring(0, 0)
+// builds a fresh runtime string, not the interned "" literal.
+import io;
+
+int main() {
+    string s = "abc";
+    string empty = s.substring(0, 0);
+    if (empty.length() != 0) { return 2; }
+    if (s.substring(0, 0) != "") { return 3; }
+    ubyte b = empty[0];
+    io.print(b);
+    return 0;
+}

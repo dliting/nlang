@@ -1,0 +1,18 @@
+// v0.14.22: the `axis` argument of the reduction family is an
+// operation parameter, not a subscript position — the shared
+// RejectAxisOutOfRange helper keeps rejecting negatives on both sides
+// (spec D-1). The guarded sane baseline reports a distinct code if the
+// axis machinery changes shape, so the intentional throw cannot mask
+// it; the negative axis exits 1 uncaught (the raise names the base
+// Exception class — the corpus needs no catch for the pinned leg).
+import tensor;
+
+int main() {
+    int[] shape2 = int[2];
+    shape2[0] = 2; shape2[1] = 3;
+    double[,] m = tensor.full(shape2, 0.0);
+    double[] axisOk = tensor.sum(m, 1);   // baseline: axis 1 is legal
+    if (axisOk.length() != 2) return 2;
+    tensor.sum(m, -1);                    // the pinned uncaught reject
+    return 0;                             // unreachable
+}
