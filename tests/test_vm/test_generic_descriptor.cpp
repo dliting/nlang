@@ -249,6 +249,58 @@ private slots:
 		QCOMPARE(pDesc->Spelling(), std::string("List<func<void,int>>"));
 	}
 
+	//v0.13.16 Task 6: interface arguments are native in both directions.
+	//The producer spells the descriptor spelling under RTK_Interface (the
+	//old RTK_Class disguise — rowless, cross-table colliding in the class
+	//arm — is retired); the loader resolves the same spelling back to
+	//RTK_Interface plus the interfaces-table row, for a bare leaf
+	//argument and for a nested instantiation head alike (ParseArgRange's
+	//head judge). One pin for one invariant: the membership arm reads the
+	//row through ClassChainImplementsFace, so a kind flip on one side
+	//only would break every as-T/serialization site at runtime.
+	void interfaceArgRoundTripsToNativeKindAndRow()
+	{
+		ModuleRegistry registry;
+		//Producer direction: rows are a load-side fact (the producer has
+		//no merged tables — a plain class argument keeps the -1 default
+		//the same way), so only the kind flips.
+		auto* pFace = new SnInterfaceDecl(
+			new std::string("IPrint"), new PtrList<SnField>(),
+			ScriptLocation());
+		const TypeArgDesc produced = BuildTypeArgOf(registry, *pFace);
+		QCOMPARE(produced.spelling, std::string("IPrint"));
+		QCOMPARE(produced.resolvedKind, uint8_t(RTK_Interface));
+		QCOMPARE(produced.rowRef, int32_t(-1));
+		//Loader direction, bare leaf: the spelling resolves through the
+		//interfaces table to the native kind and row.
+		CompiledModule module;
+		CompiledInterface printFace;
+		printFace.name = "IPrint";
+		module.interfaces.push_back(printFace);
+		auto* pDesc = InternDescriptorFromSpelling("Box<IPrint>", module);
+		QCOMPARE(pDesc->Spelling(), std::string("Box<IPrint>"));
+		QCOMPARE(pDesc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pDesc->TypeArgs().at(0).rowRef, int32_t(0));
+		//Loader direction, nested head: a generic interface template as
+		//the head of a nested argument carries its own row — the same
+		//judge the bare leaf takes.
+		CompiledInterface wrapFace;
+		wrapFace.name = "Wrap";
+		wrapFace.isTemplate = true;
+		module.interfaces.push_back(wrapFace);
+		auto* pNest = InternDescriptorFromSpelling(
+			"Box<Wrap<IPrint>>", module);
+		QCOMPARE(pNest->Spelling(), std::string("Box<Wrap<IPrint>>"));
+		QCOMPARE(pNest->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pNest->TypeArgs().at(0).rowRef, int32_t(1));
+		QCOMPARE(pNest->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pNest->TypeArgs().at(0).nested.at(0).rowRef,
+			int32_t(0));
+	}
+
 	//The whole keyword-leaf vocabulary, pinned in BOTH directions from one
 	//expected list. The producer and the load-side parser each kept their
 	//own copy of the keyword set and the copies drifted: `void` degraded to

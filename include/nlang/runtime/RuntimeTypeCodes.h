@@ -82,7 +82,10 @@ static constexpr uint8_t RTK_Promoted = 23;
 static constexpr uint8_t RTK_ByrefCell = 24;
 //v0.13.9 phase ③ Task 12: the IDENTITY-tier kind of an interface type —
 //TypeDesc channels (static-slot/param/return descriptors, field
-//descriptors) and arrayTypes element rows. It names WHICH interface the
+//descriptors), arrayTypes element rows and, since v0.13.16 Task 6,
+//instantiation descriptor arguments (TypeArgDesc's resolvedKind — the
+//as-T membership arm and the T-field serializer dispatch on it). It
+//names WHICH interface the
 //declaration carries: the type-index/elem-index cell holds the
 //interfaces-table row, so cast rows and linker merges keep interface
 //identity (a shared sentinel row would let `I[] as J[]` pass; the old

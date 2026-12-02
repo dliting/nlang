@@ -1233,10 +1233,13 @@ private:
 
     template<typename Reader, typename StreamState>
     void DeserializeClassFields(uint16_t declaredClassIdx, int32_t& outHeapIdx,
-        Reader&& read, StreamState& st, int depth);
+        Reader&& read, StreamState& st, int depth,
+        bool declaredRowIsInterface = false);
 
     //Len-prefixed string field body shared by every string arm of the
-    //serialization templates (definitions in VmExecutorSer.h).
+    //serialization templates (definitions in VmExecutorSerStruct.h —
+    //the struct half of the ser family, split from VmExecutorSer.h in
+    //v0.13.16).
     template<typename Writer>
     void WriteStringBody(const std::string& s, Writer&& write);
 
@@ -1276,6 +1279,36 @@ private:
 
     template<typename Reader, typename StreamState>
     void ReadTypeArgPayload(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //v0.13.16: the per-kind payload arms the dispatchers above route to
+    //— one small helper per arm, write and read mirroring arm by arm (the
+    //string and array arms stay inline in the dispatchers: each is one
+    //call into the shared ser functions). Definitions in
+    //VmExecutorSerInstDesc.h.
+    template<typename Writer>
+    void WriteTypeArgScalar(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgStruct(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgClass(int32_t heapIdx,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader>
+    void ReadTypeArgScalar(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgStruct(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgClass(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgInterface(const TypeArgDesc& arg, int32_t heapIdx,
         size_t cellOffset, Reader&& read, StreamState& st, int depth);
 
     //One T field's argument, resolved through the threaded substitution

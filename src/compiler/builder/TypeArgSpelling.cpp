@@ -228,9 +228,13 @@ TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
 //Interface-typed argument (0.13.1c Task 8): a nested instantiation of a
 //generic interface walks its argument tree (descriptor spelling per the
 //two-key contract); a plain interface spells its descriptor spelling.
-//This also
-//retires the "?" degrade interface arguments used to hit, whose
-//spellings collided in the intern keys of distinct interfaces.
+//This also retires the "?" degrade interface arguments used to hit,
+//whose spellings collided in the intern keys of distinct interfaces.
+//v0.13.16 Task 6: the kind is the native RTK_Interface. The rowRef
+//keeps the producer's -1 default exactly like a plain class argument —
+//rows are a load-side fact (the loader resolves the row through the
+//merged interfaces table; a compile-side row number would not survive
+//the nlink remap anyway).
 TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	const SnInterfaceDecl& iface)
 {
@@ -238,12 +242,12 @@ TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	if (iface.IsGenericInstantiation())
 	{
 		desc.spelling = DescriptorSpellingOf(reg, iface);
-		desc.resolvedKind = RTK_Class;
+		desc.resolvedKind = RTK_Interface;
 		desc.nested = BuildTypeArgsOf(reg, iface);
 		return desc;
 	}
 	desc.spelling = DescriptorSpellingOf(reg, iface);
-	desc.resolvedKind = RTK_Class;
+	desc.resolvedKind = RTK_Interface;
 	return desc;
 }
 

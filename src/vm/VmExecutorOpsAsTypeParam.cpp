@@ -127,8 +127,10 @@ void VmExecutor::RaiseAsTypeParamMismatch(const TypeArgDesc& arg,
 //v0.13.1 D6: the reference-operand arms of OP_As_TypeParam — a string
 //argument accepts the direct string reference (it IS the handle),
 //structs verify their row, classes walk the super chain and compare
-//their own instantiation against the argument's canonical form, arrays
-//verify rank and the element key.
+//their own instantiation against the argument's canonical form,
+//interfaces walk the operand's class chain for an implements edge to
+//the bound face (v0.13.16 Task 6), arrays verify rank and the element
+//key.
 bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
                                        int32_t heapIdx, size_t slot,
                                        uint8_t slotKind) {
@@ -143,6 +145,18 @@ bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
             && ClassMatchesTarget(m_structHeap[slot][0],
                 static_cast<uint16_t>(arg.rowRef))
             && ClassInstantiationMatches(heapIdx, arg);
+    if (arg.resolvedKind == RTK_Interface)
+        //The bare binding's membership arm: the operand must be a class
+        //record whose chain carries an implements edge to the bound face
+        //— the same fact OP_CheckCastInterface walks. An instantiated
+        //binding (nested arguments) keeps raising until the
+        //generic-environment walk can prove its arguments (Task 7);
+        //every non-class citizen (string/array/func records) fails as
+        //the catchable mismatch.
+        return slotKind == RTK_Class
+            && arg.nested.empty()
+            && ClassChainImplementsFace(m_structHeap[slot][0],
+                static_cast<uint16_t>(arg.rowRef));
     if (arg.resolvedKind == RTK_Array)
         return (slotKind == RTK_Array || slotKind == RTK_ArrayView)
             && m_structHeap[slot][2] == static_cast<int32_t>(arg.rank)

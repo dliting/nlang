@@ -136,7 +136,7 @@
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
   {
-    "path": "src/vm/VmExecutorSer.h",
+    "path": "src/vm/VmExecutorSerStruct.h",
     "function": "VmExecutor::DeserializeStructFields",
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
@@ -146,7 +146,7 @@
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
   {
-    "path": "src/vm/VmExecutorSer.h",
+    "path": "src/vm/VmExecutorSerStruct.h",
     "function": "VmExecutor::SerializeStructFields",
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },

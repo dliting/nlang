@@ -151,13 +151,7 @@ bool VmExecutor::ArrayElemArgMatchesTarget(int32_t heapIdx,
     if (!arg.nested.empty())
         //An instantiation element: only the stamp can prove it.
         return stamp && stamp->Spelling() == CanonicalArgSpelling(arg);
-    if (row.elemKind != arg.resolvedKind
-        //v0.13.9 Task 12 (D14): interface args file under RTK_Class on
-        //the spelling side (storage tier — InterfaceArgOf), while the
-        //row keeps the interface's identity (RTK_Interface). Bridge the
-        //tiers here; the name test below does the actual matching.
-        && !(row.elemKind == RTK_Interface
-             && arg.resolvedKind == RTK_Class))
+    if (row.elemKind != arg.resolvedKind)
         return false;
     if (row.elemKind == RTK_Struct)
         return row.elemTypeIdx < m_currModule->structs.size()

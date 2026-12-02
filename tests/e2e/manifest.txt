@@ -574,6 +574,12 @@ err_generic_t_eq_static 0
 err_generic_t_order compile_error cannot be applied to a type parameter
 err_generic_t_arith compile_error cannot be applied to a type parameter
 err_static_t_order_stays compile_error cannot be applied to a type parameter
+# --- v0.13.16 Task 6: native RTK_Interface type arguments — the as-T
+# membership arm (implementer passes, non-member raises), the null
+# pass-through, and the bare interface element binding's self-match ---
+interface_t_cast 9 ok
+interface_t_null_pass 0 ok
+iprint_array_arg_regress 0 ok
 # --- 0.13.10 Task 5: generic function values (the 0.13.1a reject retires) ---
 generic_free_func_value 0
 generic_static_func_value 0

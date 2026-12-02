@@ -124,8 +124,8 @@ struct CompiledStruct {
 };
 
 struct CompiledArrayType {
-    uint8_t  elemKind = 0;       // RTK_Int32/RTK_Float/RTK_String/RTK_Struct/RTK_Class
-    uint16_t elemTypeIdx = 0xFFFF; // struct/class index (0xFFFF for primitives)
+    uint8_t  elemKind = 0;       // scalar kinds/RTK_String/RTK_Struct/RTK_Class/RTK_Interface (0.13.9 D14)/RTK_Func
+    uint16_t elemTypeIdx = 0xFFFF; // struct/class/interface table row (0xFFFF for primitives; func rows carry no signature identity yet)
     uint8_t  rank = 1;           // stage-2: 1 for T[], 2 for T[,], ...
 };
 

@@ -1,0 +1,25 @@
+// v0.13.16 Task 6: `null as T` with an interface binding passes through
+// as null — the as-T null rule the membership arm must not disturb.
+import io;
+interface IPrint {
+    public void printIt();
+}
+class Doc implements IPrint {
+    public void printIt() { io.print("doc"); }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<IPrint> c = Caster<IPrint>(Doc());
+    Object on = null;
+    Object r = c.asT(on);
+    if (r == null) {
+        io.print("ok");
+        return 0;
+    }
+    io.print("non-null");
+    return 1;
+}

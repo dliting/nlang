@@ -237,8 +237,11 @@ bool VmExecutor::TypeArgValuesEqual(const TypeArgDesc& arg,
     case RTK_Func:
         return FuncRecordValuesEqual(lh, rh);
     case RTK_Class:
+    case RTK_Interface:
     case RTK_Array:
-        //Handle identity — the container indexOf rule.
+        //Handle identity — the container indexOf rule. An interface-
+        //typed T slot holds the implementor's handle (v0.13.16 Task 6's
+        //native interface kind lands here, not the default throw).
         return false;  //lh != rh already settled above
     default:
         throw std::runtime_error(
@@ -316,9 +319,9 @@ void VmExecutor::OpTypeArgToStr(BytecodeReader& reader,
 //The descriptor-dispatched boundary pair mirrors the compiler's boxing
 //domain (BoxingTagFor): registry scalar rows AND string (the boxed-
 //string carrier tag, RTK_String) cross via the box mechanics; every
-//reference kind (class/struct/array/func) is already stored as its
-//heap handle and passes through. Enums resolve to RTK_Int32 and ride
-//that row (the enum≡int32 convention).
+//reference kind (class/interface/struct/array/func) is already stored
+//as its heap handle and passes through. Enums resolve to RTK_Int32 and
+//ride that row (the enum≡int32 convention).
 //v0.13.15 D-K: a STRUCT binding still passes through here — the
 //erased element form of a struct T is the raw record handle, uniform
 //with the static container path (which plans no box for struct
@@ -350,7 +353,8 @@ void VmExecutor::OpUnboxTypeArg(BytecodeReader& reader, uint8_t* pResult) {
 //string bindings box through the shared mechanics, a STRUCT binding
 //boxes as an independent deep copy (the Object form of a struct is the
 //box — raw record handles are not legal Object values), and the other
-//reference kinds pass the handle through (a class instance, array or
+//reference kinds pass the handle through (a class instance, interface
+//implementor, array or
 //func handle IS its Object form). NOT the erased-container boundary:
 //that channel is OP_Box_TypeArg, where struct elements stay raw
 //records — the two sites share no runtime context, so a shared opcode
