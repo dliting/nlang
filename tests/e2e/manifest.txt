@@ -395,6 +395,9 @@ list_get_oob_throws 1
 list_set_oob_throws 1
 list_removeat_oob_throws 1
 list_negative_index_throws 1
+# v0.14.22 negative-subscript wrap family (v0.14.22 plan Task 4):
+list_get_set_negative 0
+list_removeat_negative_throws 1
 list_indexof_missing 255
 list_clear_then_reuse 2
 list_removeat_front_queue 6
@@ -1555,6 +1558,9 @@ char_string_bridge 0 xy
 char_foreach 5
 string_byte_at 0 99
 string_byte_at_oob 0 oob
+# v0.14.22 negative-subscript wrap family (v0.14.22 plan Task 3):
+string_negative_byte 0
+string_named_api_negative_throws 1
 char_escape 0
 char_escape_reject compile_error
 string_charat 0 3

@@ -128,11 +128,16 @@ void VmExecutor::OpStrByteAt(BytecodeReader& reader, uint8_t* locals) {
     std::memcpy(&handle, locals + str, sizeof(handle));
     std::memcpy(&index, locals + idx, sizeof(index));
     const std::string& s = StrVal(handle);
-    if (index < 0 || static_cast<size_t>(index) >= s.size())
+    //v0.14.22 D-2: s[i] is a subscript position — negatives count back
+    //from the end of the BYTE length (never the code-point count). The
+    //int64 result is gated whole before any narrowing.
+    const int64_t pos = WrapSubscriptIndex(
+        index, static_cast<int64_t>(s.size()));
+    if (pos < 0 || static_cast<size_t>(pos) >= s.size())
         RaiseNlangException(m_oobExcClassIdx,
                             "NLang VM: string index out of range");
     int32_t byte = static_cast<uint8_t>(
-        s[static_cast<size_t>(index)]);
+        s[static_cast<size_t>(pos)]);
     std::memcpy(locals + dst, &byte, sizeof(byte));
 }
 
