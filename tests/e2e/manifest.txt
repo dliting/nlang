@@ -2110,6 +2110,9 @@ tensor_compound_mixed_negative 0
 tensor_compound_rank2_reject compile_error array subscript expects 2 indices, got 1.
 slice_functional_negative_endpoints 0
 tensor_axis_negative_throws 1
+#the reduction family's shared gate and concat's own check raise
+#distinct exception classes — each arm pins its own raise text.
+tensor_axis_concat_negative_throws 1
 #v0.14.22 D-3/D-8 pins for the manual's payload/no-wrap and empty-string
 #claims: a oneHot label cell is a payload (negative label rejected), and
 #byte access on an empty string is a null reference, not an out-of-range.
