@@ -2094,6 +2094,10 @@ array_slice_container_reject compile_error container subscripts do not support s
 array_slice_creation_reject compile_error array creation dimensions cannot be slices
 array_slice_float_reject compile_error slice endpoints and the step must be integers
 array_slice_rank_reject compile_error array rank 65 exceeds the maximum of 64
+#v0.14.22: the slice-store lowering pre-resolves the statement's
+#indices and re-resolves them through the view read it builds — an
+#already-resolved coordinate node must survive that re-entry.
+slice_assign_compound_coord 0
 #Task 4 Step 0: an empty class body (marker classes) is legal.
 grammar_empty_class 0
 #thread.spawn creates instances; with-args rejects).

@@ -323,10 +323,17 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	if (TrySizedArrayCreation(sn))
 		return;
 
-	//Resolve every index (rank-1 subscripts hold exactly one).
+	//Resolve every index (rank-1 subscripts hold exactly one). The
+	//slice-store lowering builds this subscript over indices the store
+	//statement has ALREADY resolved (the detach-and-adopt shape);
+	//resolution is context-free, so a resolved child is kept as-is —
+	//re-entering it would trip the per-kind entry asserts (a compound
+	//coordinate crashed, the ResolveStoreIndices guard is the same
+	//caller-side idiom).
 	for (auto *pIndex : sn.Indices())
 	{
-		pIndex->Accept(*m_pVisitor);
+		if (!pIndex->IsResolved())
+			pIndex->Accept(*m_pVisitor);
 		if (!pIndex->IsResolved())
 			return;
 	}
