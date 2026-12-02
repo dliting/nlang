@@ -4,7 +4,7 @@
 
 ### 新增
 
-- **语言：泛型实例化作类基类。**`class Sub : Box<int>`在声明处钉死基类；`class Wrap<T> : Box<T>`让基类随自身的类型参数实例化，`Wrap<Dog>`的基类即`Box<Dog>`。继承成员按代入后的实参出现，`super(...)`调用代入后的基类构造器，`w as Box<Dog>`的向上转换按代入后的基类解析。基类位置的裸模板名照旧拒绝；基类实参回引所属模板（`class Wrap<T> : Box<Wrap<T>>`）构成实例化环，编译期拒绝。
+- **语言：泛型实例化作类基类。**`class Sub : Box<int>`在声明处钉死基类；`class Wrap<T> : Box<T>`让基类随自身的类型参数实例化，`Wrap<Dog>`的基类即`Box<Dog>`。继承成员按代入后的实参出现，`super(...)`调用代入后的基类构造器，`w as Box<Dog>`的向上转换按代入后的基类解析。基类位置的裸模板名照旧拒绝；基类实参回引所属模板（`class Wrap<T> : Box<Wrap<T>>`）构成实例化环，编译期拒绝；基类实参也不能是枚举——序列化的基类边只携带枚举的整数值，不携带名字。
 - **线格式：基类边跨过模块边界。**类记录序列化自己的基类实例化，针对导入模板声明的派生（`class D : lib.Box<int>`）在使用方完整重建——继承成员、构造器与转型照常可用。
 - **语言：struct、接口与函数值进入Object槽位。**struct值进入`Object`位置装箱为独立副本——盒与源不再别名，嵌套struct与string字段随记录拷贝；接口引用与函数值经句柄直通，无拷贝。`o as Point`校验盒内记录的struct身份后把记录拷出；身份不符或`null`操作数抛可捕获的`InvalidCastException`——struct拆箱没有null形态。
 - **语言：接口与函数出向转型。**`o as Greeter`沿操作数的类链——自身的implements行与每个祖先的——检查目标接口隶属；`o as func<int, int>`把函数记录的签名与目标逐位比较：参数个数、每个位置的`&`限定符、每个形参与返回类型的叶拼写。两者对一切不符操作数抛可捕获的`InvalidCastException`，`null`按`null`通过。

@@ -214,7 +214,8 @@ exceeds the limit of 16 nested instantiations.`
 
 A type argument may be a scalar primitive, `string`, an enumeration,
 a class type, an interface type, a struct type, an array type, a
-function type, or another generic instantiation. A `void` type
+function type, or another generic instantiation. The class base
+refuses an enum argument (§4.8.5). A `void` type
 argument is a compile-time error
 (§7.4). A type argument carries no `&` marker — `List<int&>` is a
 syntax error: references cannot be stored as elements (§4.7.9); the
