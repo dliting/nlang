@@ -282,6 +282,15 @@ bool VmExecutor::FuncRecordMatchesTarget(const TypeDesc& target,
     size_t declaredParams) const {
     if (target.elems.size() != declaredParams + 1)
         return false;
+    //v0.13.16 Task 9: a depth-capped position never matches, not even
+    //against another capped one. This is the one judgment whose two
+    //faces are both wire-carried (the pool row and the record's
+    //descriptors), so both sides can degrade to the same never-match
+    //sentinel spelling — the kind settles what the spelling cannot.
+    for (size_t i = 0; i < targetArgs.size(); ++i)
+        if (targetArgs[i].resolvedKind == RTK_NonSerialized
+            || gotArgs[i].resolvedKind == RTK_NonSerialized)
+            return false;
     const auto targetRefAt = [&target](size_t i) {
         return i < target.elemFlags.size()
             ? (target.elemFlags[i] & PTDF_Ref) : 0;

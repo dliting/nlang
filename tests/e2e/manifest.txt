@@ -3150,3 +3150,8 @@ enum_implements_edge_unify 3 ok
 enum_nested_recursive 9 ok
 func_cast_enum_sig_roundtrip 1 ok
 func_cast_enum_sig_mismatch 10 ok
+# v0.13.16 Task 9: func/List/Dict type arguments on generic base edges (the converter's new arms) + the depth-cap degrade answering a catchable no
+func_base_edge_cast 9 ok
+list_base_edge_cast 153 ok
+dict_base_edge_cast 153 ok
+deep_nesting_base_cast 2 ok

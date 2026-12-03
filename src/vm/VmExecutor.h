@@ -1153,10 +1153,56 @@ private:
     //table, the rest through the link-key arm. Throws on a kind no
     //base-argument position admits.
     TypeArgDesc EdgeArgToTypeArg(const TypeDesc& td) const;
-    //The link-key arm of EdgeArgToTypeArg: declared leaves through the
-    //row key (= the descriptor spelling, the two-key contract's
-    //producer side), nested instantiations recursively.
+    //The link-key arm of EdgeArgToTypeArg: a thin dispatcher over the
+    //per-kind helpers below. Declared leaves spell their row key (=
+    //the descriptor spelling, the two-key contract's producer side),
+    //nested instantiations recurse, and the func/List/Dict/NonSerialized
+    //kinds convert through their dedicated arms (v0.13.16 Task 9);
+    //anything else is a kind no base-argument position admits.
     TypeArgDesc EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const;
+    //A table-row leaf argument: the row-key spelling, its runtime kind,
+    //and the row that carries the identity (the serializer's T-field
+    //arms and the as-T membership walks read it). Interfaces file under
+    //their own kind with their row since Task 9 — the RTK_Class
+    //disguise starved those consumers of the row; enums spell their
+    //row name but resolve as the erased int32 the value layer keeps.
+    TypeArgDesc EdgeRowArgOf(const std::string& name, uint8_t kind,
+                             int32_t row) const;
+    //A nested instantiation head: the template's row name with the
+    //argument tree converted recursively. An interface head keeps its
+    //own kind and row (the loader's ResolveTemplateHead pair) — the
+    //class-kind disguise this arm used to file forged a class row out
+    //of an interface.
+    TypeArgDesc EdgeInstArgOf(const TypeDesc& td) const;
+    //An array argument: the element converts recursively and the
+    //spelling is the canonical array form (rank commas included) —
+    //the nested element is dispatch structure, never part of the
+    //render (the CanonicalArgSpelling rule).
+    TypeArgDesc EdgeArrayArgOf(const TypeDesc& td) const;
+    //A func type argument: the keyword builtin template, rowless under
+    //its native RTK_Func kind (the loader's kFuncTemplateKey pair).
+    //The wire speaks params in declaration order with the return last;
+    //the descriptor channel spells the return first (D-1), so this is
+    //the wire side's one order adaptation ([P1..Pn, R] into [R,
+    //P1..Pn]) — the bound side adapts the same seam in
+    //AsFuncMatchesArg.
+    TypeArgDesc EdgeFuncArgOf(const TypeDesc& td) const;
+    //A builtin container instantiation (List/Dict): the wire kind
+    //carries no row, so the face-class row resolves at runtime through
+    //the bare-or-unique-suffix bridge (the same lookup the loader's
+    //ResolveTemplateHead runs) and the spelling is the builtin leaf
+    //name. Elements convert recursively in wire order, which is the
+    //descriptor channel's order too (T; K, V).
+    TypeArgDesc EdgeContainerArgOf(const TypeDesc& td) const;
+    //The depth cap's degrade marker (RTK_NonSerialized): the wire
+    //dropped the argument's structure, so no position can be proven.
+    //The answer is a never-matching sentinel, not a host error — the
+    //"?" spelling is diagnostic-only (identifiers cannot carry "?", so
+    //no real argument spells it) and every comparison against a real
+    //tree fails, turning the cast sites' verdict catchable; the kind
+    //lets the wire-to-wire comparison (the func signature arm) reject
+    //the position outright.
+    TypeArgDesc EdgeNonSerializedArgOf() const;
     //Substitute one type argument against a binding environment (the
     //leaf step of the threaded substitution, v0.13.15): a parameter
     //leaf reads its ordinal's binding, a nested tree substitutes

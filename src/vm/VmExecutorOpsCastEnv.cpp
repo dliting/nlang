@@ -13,6 +13,7 @@
 #include <nlang/core/CompiledModule.h>
 #include <nlang/core/TypeArgSpelling.h>
 #include <nlang/core/TypeDesc.h>
+#include <nlang/runtime/BuiltinGenericNames.h>
 #include <stdexcept>
 
 namespace nlang
@@ -153,64 +154,133 @@ TypeArgDesc VmExecutor::EdgeArgToTypeArg(const TypeDesc& td) const
     return EdgeArgLinkKeyToTypeArg(td);
 }
 
-//The link-key arm: declared leaves through the row key (the row key IS
-//the descriptor spelling — the two-key contract's producer side),
-//nested instantiations by their template row with the argument tree
-//recursive. An RTK_Int32 edge argument spells "int"; an RTK_Enum leaf
-//spells its enumKeys row name and resolves as the erased int32
-//matching the binding-side arm (v0.13.16 D-3 identity/value split:
-//the identity rides the spelling — the loader-side ResolveLinkKeyLeaf
-//enum arm builds the same pair for bound instantiations — while the
-//value layer keeps the int32 erasure).
+//The link-key arm: a thin dispatcher over the per-kind helpers below.
+//Declared leaves spell their row key (the row key IS the descriptor
+//spelling — the two-key contract's producer side); an RTK_Int32 edge
+//argument spells "int"; an RTK_Enum leaf spells its enumKeys row name
+//and resolves as the erased int32 matching the binding-side arm
+//(v0.13.16 D-3 identity/value split: the identity rides the spelling
+//— the loader-side ResolveLinkKeyLeaf enum arm builds the same pair
+//for bound instantiations — while the value layer keeps the int32
+//erasure). Nested instantiations, arrays, func signatures, builtin
+//containers and the depth-cap degrade each convert through their own
+//arm (v0.13.16 Task 9); anything else is a kind no base-argument
+//position admits.
 TypeArgDesc VmExecutor::EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const
 {
-    TypeArgDesc out;
     switch (td.kind)
     {
         case RTK_Struct:
-            out.spelling = m_currModule->structs[td.typeIdx].name;
-            out.resolvedKind = RTK_Struct;
-            out.rowRef = td.typeIdx;
-            return out;
+            return EdgeRowArgOf(m_currModule->structs[td.typeIdx].name,
+                                RTK_Struct, td.typeIdx);
         case RTK_Interface:
-            out.spelling = m_currModule->interfaces[td.typeIdx].name;
-            out.resolvedKind = RTK_Class;
-            return out;
+            return EdgeRowArgOf(
+                m_currModule->interfaces[td.typeIdx].name,
+                RTK_Interface, td.typeIdx);
         case RTK_Class:
-            out.spelling = m_currModule->classes[td.typeIdx].name;
-            out.resolvedKind = RTK_Class;
-            out.rowRef = td.typeIdx;
-            return out;
+            return EdgeRowArgOf(m_currModule->classes[td.typeIdx].name,
+                                RTK_Class, td.typeIdx);
         case RTK_Enum:
-            out.spelling = m_currModule->enumKeys[td.typeIdx];
-            out.resolvedKind = RTK_Int32;
-            out.rowRef = td.typeIdx;
-            return out;
+            return EdgeRowArgOf(m_currModule->enumKeys[td.typeIdx],
+                                RTK_Int32, td.typeIdx);
         case RTK_GenericClassInst:
         case RTK_GenericInterfaceInst:
-            out.spelling = td.kind == RTK_GenericClassInst
-                ? m_currModule->classes[td.typeIdx].name
-                : m_currModule->interfaces[td.typeIdx].name;
-            out.resolvedKind = RTK_Class;
-            out.rowRef = td.kind == RTK_GenericClassInst ? td.typeIdx : -1;
-            for (const TypeDesc& arg : td.elems)
-                out.nested.push_back(EdgeArgToTypeArg(arg));
-            return out;
+            return EdgeInstArgOf(td);
         case RTK_Array:
-        {
-            TypeArgDesc elem = EdgeArgToTypeArg(td.elems.at(0));
-            out.spelling = ArrayArgSpelling(CanonicalArgSpelling(elem), td.rank);
-            out.resolvedKind = RTK_Array;
-            out.rank = td.rank;
-            out.nested.push_back(std::move(elem));
-            return out;
-        }
+            return EdgeArrayArgOf(td);
+        case RTK_Func:
+            return EdgeFuncArgOf(td);
+        case RTK_List:
+        case RTK_Dict:
+            return EdgeContainerArgOf(td);
+        case RTK_NonSerialized:
+            return EdgeNonSerializedArgOf();
         default:
-            //func/List/Dict instantiations (arms pending in the
-            //whitelist task) and the depth-cap degrade; else corrupt.
             throw std::runtime_error(
                 "NLang VM: generic base edge argument kind is not expressible");
     }
+}
+
+//A table-row leaf: see VmExecutor.h.
+TypeArgDesc VmExecutor::EdgeRowArgOf(const std::string& name,
+                                     uint8_t kind, int32_t row) const
+{
+    TypeArgDesc out;
+    out.spelling = name;
+    out.resolvedKind = kind;
+    out.rowRef = row;
+    return out;
+}
+
+//A nested instantiation head: see VmExecutor.h.
+TypeArgDesc VmExecutor::EdgeInstArgOf(const TypeDesc& td) const
+{
+    TypeArgDesc out;
+    if (td.kind == RTK_GenericClassInst)
+    {
+        out.spelling = m_currModule->classes[td.typeIdx].name;
+        out.resolvedKind = RTK_Class;
+    }
+    else
+    {
+        out.spelling = m_currModule->interfaces[td.typeIdx].name;
+        out.resolvedKind = RTK_Interface;
+    }
+    out.rowRef = td.typeIdx;
+    for (const TypeDesc& arg : td.elems)
+        out.nested.push_back(EdgeArgToTypeArg(arg));
+    return out;
+}
+
+//An array argument: see VmExecutor.h.
+TypeArgDesc VmExecutor::EdgeArrayArgOf(const TypeDesc& td) const
+{
+    TypeArgDesc elem = EdgeArgToTypeArg(td.elems.at(0));
+    TypeArgDesc out;
+    out.spelling = ArrayArgSpelling(CanonicalArgSpelling(elem), td.rank);
+    out.resolvedKind = RTK_Array;
+    out.rank = td.rank;
+    out.nested.push_back(std::move(elem));
+    return out;
+}
+
+//A func type argument: see VmExecutor.h. The wire carries params in
+//declaration order with the return last (TypeDesc.h's RTK_Func arm),
+//so the return rides elems.back() into the FIRST nested slot.
+TypeArgDesc VmExecutor::EdgeFuncArgOf(const TypeDesc& td) const
+{
+    if (td.elems.empty())
+        throw std::runtime_error(
+            "NLang VM: func edge argument carries no return slot");
+    TypeArgDesc out;
+    out.spelling = kBuiltinFuncTypeName;
+    out.resolvedKind = RTK_Func;
+    out.nested.push_back(EdgeArgToTypeArg(td.elems.back()));
+    for (size_t i = 0; i + 1 < td.elems.size(); ++i)
+        out.nested.push_back(EdgeArgToTypeArg(td.elems[i]));
+    return out;
+}
+
+//A builtin container instantiation: see VmExecutor.h.
+TypeArgDesc VmExecutor::EdgeContainerArgOf(const TypeDesc& td) const
+{
+    TypeArgDesc out;
+    out.spelling = td.kind == RTK_List
+        ? kBuiltinListTypeName : kBuiltinDictTypeName;
+    out.resolvedKind = RTK_Class;
+    out.rowRef = m_currModule->FindClassBareOrUniqueSuffix(out.spelling);
+    for (const TypeDesc& arg : td.elems)
+        out.nested.push_back(EdgeArgToTypeArg(arg));
+    return out;
+}
+
+//The depth cap's sentinel: see VmExecutor.h.
+TypeArgDesc VmExecutor::EdgeNonSerializedArgOf() const
+{
+    TypeArgDesc out;
+    out.spelling = "?";
+    out.resolvedKind = RTK_NonSerialized;
+    return out;
 }
 
 //The traversal proper: walk the erased chain from the leaf upward,
