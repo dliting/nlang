@@ -162,9 +162,12 @@ bool VmExecutor::ImplementsEdgeArgsResolve(
 //(OP_New's stamp — one erased row serves every instantiation, so the
 //row alone says nothing), a plain base clears the bindings, a generic
 //superclass edge substitutes its arguments into the entering row's
-//environment. The anchor edge — the one resolving to the bound face
-//row — proves the binding when its substituted arguments match per
-//position. Task 10/11/12 consume this same single-entry walk.
+//environment. EVERY anchor edge — any edge resolving to the bound
+//face row — gets its comparison: a mismatching one is no verdict (a
+//row may carry several edges to the one face and an ancestor's edge
+//may prove what a descendant's own cannot, rev-t7 F-1), so the walk
+//keeps scanning the row's remaining edges and continues up the chain.
+//Task 10/11/12 consume this same single-entry walk.
 bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
                                          const TypeArgDesc& bound) const {
     std::vector<TypeArgDesc> env;
@@ -180,9 +183,9 @@ bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
         for (const TypeDesc& edge : row.implementsEdges)
             if ((edge.kind == RTK_Interface
                  || edge.kind == RTK_GenericInterfaceInst)
-                && edge.typeIdx == faceRow)
-                return ImplementsEdgeArgsResolve(edge, env,
-                                                 bound.nested);
+                && edge.typeIdx == faceRow
+                && ImplementsEdgeArgsResolve(edge, env, bound.nested))
+                return true;   //this anchor edge proved the binding
         if (row.superClassEdge.elems.empty()
             && row.superClassEdge.kind == RTK_NonSerialized)
             env.clear();  //nothing flows across a plain base

@@ -1175,12 +1175,15 @@ private:
     //the instantiated interface binding's argument proof. The operand
     //heap record's class chain walks with the environment threaded
     //through the superclass edges (ResolveGenericEnvironment's rebind
-    //rules); the anchor edge resolving to the bound face row
+    //rules); every anchor edge resolving to the bound face row
     //substitutes its open positions through the row's environment and
-    //compares per position. The operand's own instantiation seeds from
-    //its per-object descriptor; an unresolved open position answers
-    //"no" (the wrapper raises the catchable InvalidCastException).
-    //Single entry — Task 10/11/12 consume the same walk.
+    //compares per position — a mismatching edge is no verdict (a row
+    //may carry several to the one face and an ancestor's edge may
+    //prove what a descendant's own cannot, rev-t7 F-1). The operand's
+    //own instantiation seeds from its per-object descriptor; an
+    //unresolved open position answers "no" (the wrapper raises the
+    //catchable InvalidCastException). Single entry — Task 10/11/12
+    //consume the same walk.
     bool ImplementsEdgeArgsMatch(int32_t heapIdx,
                                  const TypeArgDesc& bound) const;
     //The anchor-edge argument comparison of the walk above: one edge's
