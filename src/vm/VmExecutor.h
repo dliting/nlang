@@ -1129,8 +1129,11 @@ private:
     //v0.13.1 D6: the boxed-operand arm — tag match against the argument's
     //resolved kind, then the OP_Unbox payload extract.
     bool AsBoxedToArg(const TypeArgDesc& arg, size_t slot, uint8_t* pResult);
-    //v0.13.1 D6: the operand's own instantiation must spell the
-    //argument's canonical form when it carries a descriptor.
+    //v0.13.1 D6, v0.13.16 Task 10: the class operand's instantiation
+    //proof — a descriptor compares its spelling; a bare binding keeps
+    //the row passthrough; an instantiated binding demands the F-C1
+    //environment proof from a descriptor-less operand (the leaf anchor
+    //mirrors CheckCastLeafAnchor).
     bool ClassInstantiationMatches(int32_t heapIdx, const TypeArgDesc& arg);
     //v0.13.1 D6: the as-T diagnostics — the operand's kind spelling and
     //the catchable InvalidCastException naming both sides.

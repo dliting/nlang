@@ -105,8 +105,10 @@ void VmExecutor::CheckCastLeafAnchor(const GenericInstDescriptor& target,
     //distinguishing fact. Canonical spellings are unique per identity
     //(the intern-key property), so the string compare is the old
     //descriptor-pointer compare in string form. A leaf without a
-    //descriptor passes through (the D6 rule ClassInstantiationMatches
-    //keeps for every as-position operand).
+    //descriptor passes through — the D6 rule ClassInstantiationMatches
+    //keeps for a bare as-position binding and at this leaf anchor
+    //(v0.13.16 Task 10 narrowed the instantiated-binding case to the
+    //environment proof).
     if (leaf && leaf->Spelling() != target.Spelling())
         RaiseNlangException(m_invalidCastExcClassIdx, std::string(
             "NLang VM: invalid cast - expected `")

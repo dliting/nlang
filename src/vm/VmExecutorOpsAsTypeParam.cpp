@@ -60,16 +60,50 @@ bool VmExecutor::AsBoxedToArg(const TypeArgDesc& arg, size_t slot,
     return true;
 }
 
-//v0.13.1 D6: the class operand's own instantiation must spell the
-//argument's canonical form when the operand carries a descriptor; a
-//descriptor-less operand (a subclass of an instantiation, an erased
-//builtin row) degrades to the row check — CheckCastInstantiation's
-//shared rule.
+//v0.13.1 D6, v0.13.16 Task 10 (D-2): the class operand's instantiation
+//proof. A descriptor-carrying operand spells the argument's canonical
+//form (the D6 rule); a BARE binding (nested empty) keeps the row-check
+//passthrough for a descriptor-less operand — an ordinary subclass
+//instance's identity is its row. An INSTANTIATED binding demands a
+//positive proof from the descriptor-less shape too: an operand sitting
+//at the anchor row itself (an erased builtin instantiation) mirrors
+//CheckCastLeafAnchor — the row is the whole identity the runtime ever
+//had — and any other operand walks the v0.13.15 F-C1 threaded
+//superclass-edge environment (ResolveGenericEnvironment + BoundArgsMatch,
+//CheckCastInstantiation's chain tail), so `Sub : Box<int>` resolves its
+//closed edge to a match while `Sub : Box<string>` rejects against
+//`Box<int>`; an open position the environment cannot resolve answers
+//"no" — a catchable verdict, never a host error (the arm's stance). The
+//old `!actual` passthrough admitted every descriptor-less operand
+//against every instantiation — the review's C1 confusion hole (r6/r6b:
+//a silent admission and, through the confused reference, a silent
+//wrong-typed read).
 bool VmExecutor::ClassInstantiationMatches(int32_t heapIdx,
                                            const TypeArgDesc& arg) {
     const GenericInstDescriptor* actual = InstDescriptorOf(heapIdx);
-    return !actual
-        || actual->Spelling() == CanonicalArgSpelling(arg);
+    if (actual)
+        return actual->Spelling() == CanonicalArgSpelling(arg);
+    if (arg.nested.empty())
+        return true;  //bare binding: the row check is the identity
+    const int32_t operandRow = CastOperandClassIndex(heapIdx);
+    if (operandRow == static_cast<int32_t>(arg.rowRef))
+        return true;  //leaf anchor: an erased row is the whole identity
+    //The operand is descriptor-less (the branch above took those), so
+    //the leaf seeding is empty; the anchor row sits on the erased chain
+    //by construction (the row check passed before this helper ran).
+    const std::vector<TypeArgDesc> noLeafBindings;
+    std::vector<TypeArgDesc> anchorBindings;
+    try
+    {
+        if (!ResolveGenericEnvironment(operandRow, noLeafBindings,
+                static_cast<uint16_t>(arg.rowRef), anchorBindings))
+            return false;
+    }
+    catch (const std::runtime_error&)
+    {
+        return false;  //an open position this environment cannot resolve
+    }
+    return BoundArgsMatch(arg.nested, anchorBindings);
 }
 
 //v0.13.1 D6: the as-T operand's own spelling for the failure message —
@@ -171,7 +205,10 @@ bool VmExecutor::ImplementsEdgeArgsResolve(
 //row may carry several edges to the one face and an ancestor's edge
 //may prove what a descendant's own cannot, rev-t7 F-1), so the walk
 //keeps scanning the row's remaining edges and continues up the chain.
-//Task 10/11/12 consume this same single-entry walk.
+//Task 11/12 consume this same single-entry walk; the Task 10 class-arm
+//proof reuses the same substitution rules through the superClassEdge
+//chain instead (ResolveGenericEnvironment — the F-C1 walk, a sibling
+//traversal, not this implements-edge table).
 bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
                                          const TypeArgDesc& bound) const {
     std::vector<TypeArgDesc> env;

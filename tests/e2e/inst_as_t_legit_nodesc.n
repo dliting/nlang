@@ -1,0 +1,44 @@
+// v0.13.16 Task 10: the legit descriptor-less shape of the as-T class
+// arm — the narrowing's positive pin. A `Sub : Box<int>` instance
+// carries no construction descriptor, so the instantiated binding
+// `Caster<Box<int>>` must keep passing it: the F-C1 threaded
+// superclass-edge environment resolves the closed edge's [int] at the
+// anchor row and the comparison matches. Before the narrowing this leg
+// passed through the retired `!actual` row-only face; after it the pass
+// is earned by the walk — an over-narrowed arm turns this leg red
+// while the confusion corpus (the negative pin) stays green. The
+// second leg keeps the direct single-level green form (`o as Box<int>`)
+// beside it: the two channels answer alike on this operand.
+// GREEN (before and after the narrowing): "ok" and exit 0 (as-T
+// admission +1, direct admission +4); anything else returns 90.
+import io;
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub : Box<int> {
+    public Sub() { super(3); }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<Box<int>> c = Caster<Box<int>>(Box<int>(7));
+    Sub s = Sub();
+    Object o = s;
+    int acc = 0;
+    try {
+        Object r = c.asT(o);
+        acc = acc + 1;             // the legit descriptor-less shape passes
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object w = o as Box<int>;
+        acc = acc + 4;             // the direct channel agrees
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    io.print("acc=" + acc.toString());
+    if (acc != 1 + 4) return 90;
+    io.print("ok");
+    return 0;
+}
