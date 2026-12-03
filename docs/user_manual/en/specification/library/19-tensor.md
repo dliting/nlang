@@ -170,9 +170,9 @@ int main() {
   second argument of `max(a, bound)` above is the clamp bound,
   never an axis. The named arms are declared for all four
   element kinds, so `float` and `double` may call
-  `maxAxis(a, axis)` directly too. Like every axis arm of this
-  family (§19.5.1)
-  the arm needs rank 2 or more, and a zero-size source raises
+  `maxAxis(a, axis)` directly too. Like every axis arm of
+  this family (§19.5.1), the arm needs rank 2 or more, and a
+  zero-size source raises
   `Exception` — the scan has no first cell to start from. The
   fold seeds with the axis's first cell and replaces it only on
   a strictly greater (less) cell, so a leading NaN poisons the
@@ -561,13 +561,14 @@ length misses the target rank, whose product misses the
 element count, or whose `-1` inference divides unevenly, a
 `transpose` permutation that misses or repeats an axis, a
 `broadcastTo` target a source shape cannot fill, a `sum`,
-`sort`, `argsort`, `takeAlongAxis` or `scatterAdd` axis
-outside the array's rank, a `slice`
+`maxAxis`, `minAxis`, `argmax`, `argmin`, `sort`, `argsort`,
+`takeAlongAxis` or `scatterAdd` axis outside the array's rank,
+a `slice`
 list whose length misses
 the rank, a `concat` whose operands disagree on rank or on the
-non-axis dimensions, and `max`, `min`, `mean`, `sort`,
-`argsort`, `takeAlongAxis` or `scatterAdd` on a zero-size
-source all raise `Exception`; the shape
+non-axis dimensions, and `max`, `min`, `maxAxis`, `minAxis`,
+`argmax`, `argmin`, `mean`, `sort`, `argsort`, `takeAlongAxis`
+or `scatterAdd` on a zero-size source all raise `Exception`; the shape
 and length mismatch
 messages name both sides, and the axis messages name the axis
 and the rank. A `gather` or `takeAlongAxis` index outside the

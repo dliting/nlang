@@ -21,9 +21,10 @@
 ### Fixed
 
 - `sum(v, 0)` on a rank-1 array now raises a named `Exception`
-  pointing back at `sum(v)`, like every other axis arm of the
-  reduction family; it had leaked the scalar sum through the
-  array-typed declaration, and the value broke at first use.
+  pointing back at `sum(v)`, the same law the `max`/`min` axis
+  arms follow with `max(a)`/`min(a)`; it had leaked the scalar
+  sum through the array-typed declaration, and the value broke
+  at first use.
 - The rank-1 raise of an axis-extreme arm now names this arm's
   declared verb — `tensor.maxAxis: ...` instead of
   `tensor.max: ...` — whatever the spelling at the call site:
