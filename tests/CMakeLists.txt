@@ -686,6 +686,37 @@ target_compile_definitions(test_native_array_abi
 
 add_test(NAME native_array_abi_tests COMMAND test_native_array_abi)
 
+# 0.14.24: the pre-registered array-type row space — two-program stream
+# round trips across modules (the reader declares none of the written
+# shapes), the struct-row strictness face, and the exact whitelist-reject
+# diagnostic.
+add_executable(test_array_row_space
+    test_vm/test_array_row_space.cpp
+)
+
+target_include_directories(test_array_row_space
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_array_row_space
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+        nlang_langservice
+)
+nlang_stdlib_test(test_array_row_space)
+target_compile_definitions(test_array_row_space
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME array_row_space_tests COMMAND test_array_row_space)
+
 # v0.12.7 Task 8: RTK_ArrayView view records — layout, creation
 # validation matrix, depth-one folding, and the GC edge (direct
 # AllocViewOnHeap calls against a real executor).
