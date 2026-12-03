@@ -1,0 +1,31 @@
+// v0.14.24 lazy array type rows: this program declares no int rank-3 or
+// rank-4 shape anywhere, yet the equality masks (rank-generic native
+// outputs at the operands' rank) mint and flow through tensor.sum.
+// Pre-fix the mint raised "NLang VM: no array type registered".
+import io;
+import tensor;
+
+int main() {
+    float[,,] a = [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]];
+    float[,,] b = [[[1.0, 0.0], [0.0, 0.0]], [[0.0, 0.0], [0.0, 8.0]]];
+
+    // self-checking invariant: recount the match positions by hand
+    int ref = 0;
+    for (int i = 0; i < 2; i = i + 1) {
+        for (int j = 0; j < 2; j = j + 1) {
+            for (int k = 0; k < 2; k = k + 1) {
+                if (a[i, j, k] == b[i, j, k]) { ref = ref + 1; }
+            }
+        }
+    }
+    if (ref != 2) return 1;
+    if (tensor.sum(a == b) != ref) return 2;
+    if (tensor.sum(a != b) != 6) return 3;
+
+    // rank-4 mask: the int rank-4 row is as undeclared as rank 3's
+    float[] fa = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
+                  9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0];
+    float[,,,] d = tensor.reshape(fa, [2, 2, 2, 2]);
+    if (tensor.sum(d == d) != 16) return 4;
+    return 0;
+}
