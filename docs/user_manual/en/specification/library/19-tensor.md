@@ -158,11 +158,29 @@ int main() {
 - `sum(a)` returns the sum of all elements as the element type;
   the empty array yields the type's zero. `sum(a, axis)` sums
   along one axis and drops it from the shape: a rank-2 `(3, 4)`
-  summed on axis 0 yields `(4,)`, and the last axis of a rank-1
-  array yields the scalar.
+  summed on axis 0 yields `(4,)`. The arm needs rank 2 or more
+  (§19.5.1).
 - `max(a)` and `min(a)` return the largest and smallest element
   as the element type; the empty array raises `Exception`
   (§8.3).
+- `max(a, axis)` and `min(a, axis)` reduce along one axis and
+  drop it from the shape, the symmetric arm of `sum(a, axis)`;
+  `int` and `long` spell it `maxAxis(a, axis)` and
+  `minAxis(a, axis)`, because over an int array the scalar
+  second argument of `max(a, bound)` above is the clamp bound,
+  never an axis. The named arms are declared for all four
+  element kinds, so `float` and `double` may call
+  `maxAxis(a, axis)` directly too. Like every axis arm of this
+  family (§19.5.1)
+  the arm needs rank 2 or more, and a zero-size source raises
+  `Exception` — the scan has no first cell to start from. The
+  fold seeds with the axis's first cell and replaces it only on
+  a strictly greater (less) cell, so a leading NaN poisons the
+  result while a later NaN never challenges it: NaN loses every
+  comparison, the ordering law of §19.5.3, not numpy's
+  propagate-NaN rule. Ties keep the earlier cell — which is
+  what makes the fold agree with `argmax`'s first-wins index
+  law (§19.5.2).
 - `mean(a)` returns the arithmetic mean as a `double` for every
   element type; the empty array raises `Exception`.
 - `dot(a, b)` returns the inner product of two equal-length
@@ -218,9 +236,20 @@ with both shapes (§19.6).
 
 ## 19.4 Matrix Kernels
 
-`matmul(a, b)` returns the matrix product of two rank-2 arrays:
-`[aRows, aCols] * [bRows, bCols]` yields `[aRows, bCols]`, and
-the inner dimensions must match. The arithmetic follows the
+`matmul(a, b)` returns the matrix product of two arrays. The
+two matrix axes are the last two dimensions: `[aRows, aCols] *
+[bRows, bCols]` yields `[aRows, bCols]`, and the inner
+dimensions must match. Rank-3 operands and above are batched:
+the dimensions before the two matrix axes form a batch grid,
+and the two grids line up right-aligned the way §19.3.1 does
+— a rank-2 operand is one matrix shared across the other
+operand's batch. Batch axes must be equal, or one of them 1;
+a size-1 axis stretches to the other side's length — the zero
+corner included: a batch dimension of 0 stays empty against a
+shared rank-2 matrix, there are no rows to repeat. Any other
+pair raises `Exception` naming both shapes (§19.6). Rank-1
+operands raise `Exception` — the product of
+two vectors is `dot` (§19.3). The arithmetic follows the
 language-wide rules (§4.2): `int` and `long` wrap around,
 `float` and `double` follow IEEE. A strided operand (a
 `transpose` result, a row slice) is read through its recorded
@@ -233,6 +262,9 @@ int[,] m = [[1, 2], [3, 4]];
 int[,] t = tensor.transpose(m);      // [[1, 3], [2, 4]]
 int[] f = tensor.flatten(m);         // [1, 2, 3, 4]
 int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
+int[,,] batch = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]; // batch of 2
+int[,,] q = tensor.matmul(batch, m); // (2,2,2): q[0]=[7,10;15,22],
+                                     //       q[1]=[23,34;31,46]
 ```
 
 ## 19.5 Example Layer
@@ -308,10 +340,15 @@ int main() {
 *Known limitations.* Compound assignment on arrays
 (`a += b`) is not lowered — use the plain assignment with the
 operator form. Element kinds `byte`/`ubyte` take no array
-arithmetic. A rank-1 array with an axis arm
-(`sum(v, 0)` on rank-1) is rejected; use the full-reduction
-form. A floating-point subscript in an array store
-(`grid[3.0, j]`) is not converted — index through an `int`.
+arithmetic. A rank-1 array with an axis arm is rejected across
+the whole reduction family — `sum(v, 0)` and the
+`max`/`min`/`maxAxis`/`minAxis` spellings raise `Exception`
+pointing back at the full-reduction form (`sum(v)`, `max(v)`),
+while `argmax(v, 0)` and `argmin(v, 0)` raise `Exception`
+outright: that verb has no full-reduction form to fall back
+on. A floating-point
+subscript in an array store (`grid[3.0, j]`) is not converted —
+index through an `int`.
 
 ## 19.5.2 Index and Comparison Primitives
 
@@ -362,7 +399,10 @@ at or above the rank is rejected too.
 - `argmax(a, axis)` and `argmin(a, axis)` return the int
   index array of the axis winners over the remaining dims,
   one index per non-axis position; ties keep the first along
-  the scan.
+  the scan, and all four element kinds are declared (`long`
+  included). The winner follows the same seed-first fold as
+  `max(a, axis)` (§19.3), NaN included: a leading NaN keeps
+  its winner's index, a later NaN never takes the lead.
 - `sort(a, axis)` and `argsort(a, axis)` sort each axis line
   independently in ascending order and return a new array of
   the same shape (`sort`) or the int32 permutation that would

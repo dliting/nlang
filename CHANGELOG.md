@@ -1,3 +1,37 @@
+## [0.14.23] - 2026-12-03
+
+### Added
+
+- **`matmul` runs in batches** — a rank-3 or higher operand carries
+  its matrices in the last two dimensions, and the dimensions before
+  them form a batch grid; the two grids pair up by the right-aligned
+  broadcasting rule (§19.3.1), so one rank-2 weight matrix serves a
+  whole batch of inputs. Batch axes must be equal, or one of them 1;
+  rank-1 operands raise a named `Exception` pointing back at `dot`.
+- **Axis extrema for `int` and `long`** — `maxAxis`/`minAxis` and
+  `argmax`/`argmin` are declared for all four element kinds (the
+  `float`/`double` axis arms can also be spelled `max(a, axis)`).
+- **The reduction family's fold law, documented** — an axis-extrema
+  fold seeds with the axis's first cell and replaces it only on a
+  strictly greater (less) cell: a leading NaN poisons the result and
+  a later NaN never challenges it, and ties keep the earlier cell —
+  the index arms return that cell's index. The law is the language's
+  ordered-comparison rule, not numpy's propagate-NaN rule.
+
+### Fixed
+
+- `sum(v, 0)` on a rank-1 array now raises a named `Exception`
+  pointing back at `sum(v)`, like every other axis arm of the
+  reduction family; it had leaked the scalar sum through the
+  array-typed declaration, and the value broke at first use.
+- The rank-1 raise of an axis-extreme arm now names this arm's
+  declared verb — `tensor.maxAxis: ...` instead of
+  `tensor.max: ...` — whatever the spelling at the call site:
+  `int` and `long` arrays reach the arm through the `maxAxis`
+  spelling and read that verb back, and the message body points
+  at the full-reduction spelling (`max(a)`) a rank-1 program
+  should use.
+
 ## [0.14.22] - 2026-12-02
 
 ### Added
