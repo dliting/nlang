@@ -1,3 +1,20 @@
+## [0.14.24] - 2026-12-04
+
+### Fixed
+
+- **Runtime-minted array shapes no longer need a spelling in your
+  program** — the virtual machine now pre-registers its array-type row
+  space when a run binds, covering every element kind that can travel
+  a stream (the 12 scalar primitives and `string`) at every rank. Two
+  crash families close: a rank-generic tensor result the program never
+  spelled (an equality mask at rank 3, a broadcast view at rank 5) no
+  longer dies at creation, and `io` streams read back any written array
+  even when the reading program declared none of the writer's shapes —
+  the cross-process read that previously failed with
+  `NLang VM: no array type registered`. Arrays of `struct` or `class`
+  elements still require the reader to declare the element type, and
+  stream kinds outside that set keep their exact old diagnostics.
+
 ## [0.14.23] - 2026-12-03
 
 ### Added
