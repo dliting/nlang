@@ -237,14 +237,13 @@ void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
 //(rank-1 + axis 0 is the full reduction — the scalar return, which the
 //family routes to max(a)/min(a) with a named raise). The dispatcher
 //keeps the axis/empty/rank-1 validations; the arm mints and routes.
+//The prefix names the callable verb (the registry name — public for all four
+//element kinds since v0.14.23, same convention as the argmax arm's
+//"tensor.argmax"): the float/double max(a, axis) wrappers land here too, and
+//the rank-1 redirect points them back at max(a).
 template <typename T>
 void ExtremeAxisKernel(NativeHost* host, uint8_t* ret,
                        const uint8_t* args, bool isMax) {
-    //The prefix names the callable verb (the registry name — public for
-    //all four element kinds since v0.14.23, same convention as the
-    //argmax arm's "tensor.argmax"): the float/double max(a, axis)
-    //wrappers land here too, and the rank-1 redirect points them back
-    //at max(a).
     const char* who = isMax ? "tensor.maxAxis" : "tensor.minAxis";
     NativeArrayView v;
     ArgArray(host, args, 0, &v);

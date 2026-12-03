@@ -140,109 +140,141 @@ void Rank2Window(NativeArrayView* w, const NativeArrayView& src,
         + (src.offset + batchOffset) * src.elemCellBytes;
 }
 
-//MatMul body: shape gates, then the dense flat kernel through the
-//TensorOps slot (tier/ISA dispatch lives behind the CPU backend's
-//KernelOps; int/long wrap around per the language-wide arithmetic
-//rule, float/double follow IEEE). Operands arrive dense
-//(ContiguousOperand in the entry). rank >= 2: the last two axes carry
-//the matrix, the leading batch group broadcasts right-aligned (v0.
-//14.23) — a zero batch dim runs the loop zero times, a zero inner
-//dim k is the empty product and the dense mint's zero fill makes it
-//the all-zero plane.
-template <typename T>
-void MatMulTyped(NativeHost* host, uint8_t* ret, NativeArrayView& a,
+//The shape-mismatch raise shared by the inner-dim gate and the batch
+//pairing: the message carries both offending shapes (v0.14.23), so the
+//user never has to re-derive which side moved.
+void RaiseMatMulShapeMismatch(NativeHost* host, NativeArrayView& a,
+                              NativeArrayView& b) {
+    Raise(host, NEXC_Base, std::string("tensor.matmul: shape mismatch (")
+          + ShapeText(a) + " vs " + ShapeText(b) + ")");
+}
+
+//MatMul entry gates, in order: rank >= 2 (rank-1 pairs reduce with dot),
+//equal element kinds, same device, and the inner-dimension contract —
+//the shared k must match exactly and never broadcasts (unlike the
+//elementwise family). The language-side overloads keep the kinds equal;
+//the kind gate guards the ABI surface (a mismatched pair would read b's
+//cells through a's carrier and return garbage). Same element-mismatch
+//message shape as the elementwise family.
+void MatMulGates(NativeHost* host, NativeArrayView& a,
                  NativeArrayView& b) {
-    const int32_t ra = a.rank;
-    const int32_t rb = b.rank;
-    if (ra < 2 || rb < 2)
+    if (a.rank < 2 || b.rank < 2)
         Raise(host, NEXC_Base,
               "tensor.matmul: rank-1 operands reduce with dot, "
               "not a matmul arm");
-    //The language-side overloads keep the kinds equal; the gate guards
-    //the ABI surface (a mismatched pair would read b's cells through
-    //a's carrier and return garbage). Same message shape as the
-    //elementwise family.
     if (a.elemKind != b.elemKind)
         Raise(host, NEXC_Base, "tensor.matmul: element type mismatch");
     {
         const NativeArrayView operands[] = {a, b};
         AssertSameDevice(host, operands, 2);
     }
-    const int32_t aRows = a.dims[ra - 2];
-    const int32_t aCols = a.dims[ra - 1];
-    const int32_t bRows = b.dims[rb - 2];
-    const int32_t bCols = b.dims[rb - 1];
-    //The inner dimension is the contract of the product: it must match
-    //exactly and never broadcasts (unlike the elementwise family).
-    if (aCols != bRows) {
-        Raise(host, NEXC_Base,
-              std::string("tensor.matmul: shape mismatch (")
-                  + ShapeText(a) + " vs " + ShapeText(b) + ")");
-    }
-    //Batch-group broadcast: right-aligned, missing axes read as 1, an
-    //aligned pair must be equal or one of them 1; a size-1 side stretches
-    //to the other side's dim (NOT max — an empty batch stack stays empty
-    //against a shared rank-2 weight: 0 stretched over 1 is 0, there is
-    //nothing to repeat). BroadcastShapes is not reused here — it aligns
-    //full-rank views, takes the max (which mis-rounds the (0,1) corner)
-    //and raises the "tensor:" prefix of the elementwise family; same
-    //pairing rule, matmul prefix, batch group only.
-    const int32_t la = ra - 2;
-    const int32_t lb = rb - 2;
+    if (a.dims[a.rank - 1] != b.dims[b.rank - 2])
+        RaiseMatMulShapeMismatch(host, a, b);
+}
+
+//Batch-group broadcast: right-aligned, missing axes read as 1, an
+//aligned pair must be equal or one of them 1; a size-1 side stretches
+//to the other side's dim (NOT max — an empty batch stack stays empty
+//against a shared rank-2 weight: 0 stretched over 1 is 0, there is
+//nothing to repeat). BroadcastShapes is not reused here — it aligns
+//full-rank views, takes the max (which mis-rounds the (0,1) corner)
+//and raises the "tensor:" prefix of the elementwise family; same
+//pairing rule, matmul prefix, batch group only. Emits the leading dims
+//and the full output shape (lead group + the matrix plane) and returns
+//the leading rank.
+int32_t MatMulLeadDims(NativeHost* host, NativeArrayView& a,
+                       NativeArrayView& b, int32_t* leadDims,
+                       int32_t* outDims) {
+    const int32_t la = a.rank - 2;
+    const int32_t lb = b.rank - 2;
     const int32_t lr = la > lb ? la : lb;
-    int32_t leadDims[nlang::kMaxArrayRank];
     for (int32_t d = 0; d < lr; ++d) {
         const int32_t ax = d - (lr - la);
         const int32_t bx = d - (lr - lb);
         const int32_t ad = ax < 0 ? 1 : a.dims[ax];
         const int32_t bd = bx < 0 ? 1 : b.dims[bx];
-        if (ad != bd && ad != 1 && bd != 1) {
-            Raise(host, NEXC_Base,
-                  std::string("tensor.matmul: shape mismatch (")
-                      + ShapeText(a) + " vs " + ShapeText(b) + ")");
-        }
+        if (ad != bd && ad != 1 && bd != 1)
+            RaiseMatMulShapeMismatch(host, a, b);
         leadDims[d] = ad == 1 ? bd : ad;
     }
-    int32_t outDims[nlang::kMaxArrayRank];
     for (int32_t d = 0; d < lr; ++d)
         outDims[d] = leadDims[d];
-    outDims[lr] = aRows;
-    outDims[lr + 1] = bCols;
+    outDims[lr] = a.dims[a.rank - 2];
+    outDims[lr + 1] = b.dims[b.rank - 1];
+    return lr;
+}
+
+//Odometer strides for both batch groups: the leading axes alone go
+//through BroadcastStrides, so the matrix axes can never be mistaken for
+//leading axes. A rank-2 operand's empty batch group degrades the walk
+//to a single tick whose windows are the operands themselves.
+void MatMulLeadStrides(NativeArrayView& a, NativeArrayView& b,
+                       int32_t* sa, int32_t* sb) {
+    const int32_t la = a.rank - 2;
+    const int32_t lb = b.rank - 2;
+    const int32_t lr = la > lb ? la : lb;
+    NativeArrayView leadA;
+    leadA.rank = la;
+    leadA.dims = a.dims;
+    for (int32_t d = 0; d < la; ++d)
+        leadA.stridesInline[d] = a.strides[d];
+    leadA.strides = leadA.stridesInline;
+    BroadcastStrides(leadA, lr, sa);
+    NativeArrayView leadB;
+    leadB.rank = lb;
+    leadB.dims = b.dims;
+    for (int32_t d = 0; d < lb; ++d)
+        leadB.stridesInline[d] = b.strides[d];
+    leadB.strides = leadB.stridesInline;
+    BroadcastStrides(leadB, lr, sb);
+}
+
+//One batch tick through the existing rank-2 kernel slots: CPU tier/ISA
+//dispatch (behind the CPU backend's KernelOps) and the CUDA strided
+//launch, zero new kernels. int/long wrap around per the language-wide
+//arithmetic rule, float/double follow IEEE.
+template <typename T>
+void MatMulPlane(const TensorOps& ops, NativeHost* host,
+                 NativeArrayView& wa, NativeArrayView& wb,
+                 NativeArrayView& wo) {
+    if constexpr (std::is_same_v<T, float>) {
+        ops.matmulF32(host, wa, wb, wo);
+    } else if constexpr (std::is_same_v<T, double>) {
+        ops.matmulF64(host, wa, wb, wo);
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        ops.matmulI32(host, wa, wb, wo);
+    } else {
+        ops.matmulI64(host, wa, wb, wo);
+    }
+}
+
+//MatMul body (v0.14.23): gates, then the odometer over the broadcast
+//batch group — every tick cuts rank-2 windows out of both operands and
+//the dense output (BroadcastStrides/BroadcastAdvance above) and reuses
+//the rank-2 kernel slots. The last two axes carry the matrix, the
+//leading batch group broadcasts right-aligned; the output is dense, so
+//batch tick t starts at element t * aRows * bCols. Operands arrive
+//dense (ContiguousOperand in the entry). A zero batch dim runs the
+//odometer zero times, a zero inner dim k is the empty product and the
+//dense mint's zero fill makes it the all-zero plane.
+template <typename T>
+void MatMulTyped(NativeHost* host, uint8_t* ret, NativeArrayView& a,
+                 NativeArrayView& b) {
+    MatMulGates(host, a, b);
+    const int32_t aRows = a.dims[a.rank - 2];
+    const int32_t bCols = b.dims[b.rank - 1];
+    int32_t leadDims[nlang::kMaxArrayRank];
+    int32_t outDims[nlang::kMaxArrayRank];
+    const int32_t lr = MatMulLeadDims(host, a, b, leadDims, outDims);
     //2 + max(ra-2, rb-2) <= max(ra, rb) <= rank cap: no extra guard.
-    const int32_t handle = MintOutputLike(host, a.elemKind, lr + 2, outDims, a);
+    const int32_t handle = MintOutputLike(host, a.elemKind, lr + 2,
+                                          outDims, a);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
     const TensorOps& ops = OpsForResidency(host, a);
-
-    //Odometer over the broadcast batch group: every tick cuts rank-2
-    //windows out of both operands (leading-group strides mapped with
-    //BroadcastStrides — the batch group alone, so the matrix axes can
-    //never be mistaken for leading axes) and reuses the existing
-    //rank-2 kernel slots: CPU tier/ISA dispatch and the CUDA strided
-    //launch, zero new kernels. A rank-2 operand's empty batch group
-    //degrades this to a single tick whose windows are the operands
-    //themselves — exactly the pre-v0.14.23 single call. The output is
-    //dense, so batch tick t starts at element t * aRows * bCols; the
-    //zero-filled mint already carries the empty product when a tick
-    //count or k is zero.
     int32_t sa[nlang::kMaxArrayRank];
     int32_t sb[nlang::kMaxArrayRank];
-    {
-        NativeArrayView leadA;
-        leadA.rank = la;
-        leadA.dims = a.dims;
-        for (int32_t d = 0; d < la; ++d)
-            leadA.stridesInline[d] = a.strides[d];
-        leadA.strides = leadA.stridesInline;
-        BroadcastStrides(leadA, lr, sa);
-        NativeArrayView leadB;
-        leadB.rank = lb;
-        leadB.dims = b.dims;
-        for (int32_t d = 0; d < lb; ++d)
-            leadB.stridesInline[d] = b.strides[d];
-        leadB.strides = leadB.stridesInline;
-        BroadcastStrides(leadB, lr, sb);
-    }
+    MatMulLeadStrides(a, b, sa, sb);
     int64_t idx[nlang::kMaxArrayRank] = {0};
     int64_t addA = 0;
     int64_t addB = 0;
@@ -259,15 +291,7 @@ void MatMulTyped(NativeHost* host, uint8_t* ret, NativeArrayView& a,
         Rank2Window(&wa, a, addA);
         Rank2Window(&wb, b, addB);
         Rank2Window(&wo, out, tick * plane);
-        if constexpr (std::is_same_v<T, float>) {
-            ops.matmulF32(host, wa, wb, wo);
-        } else if constexpr (std::is_same_v<T, double>) {
-            ops.matmulF64(host, wa, wb, wo);
-        } else if constexpr (std::is_same_v<T, int32_t>) {
-            ops.matmulI32(host, wa, wb, wo);
-        } else {
-            ops.matmulI64(host, wa, wb, wo);
-        }
+        MatMulPlane<T>(ops, host, wa, wb, wo);
     }
     ReturnInt(ret, handle);
 }
