@@ -55,10 +55,10 @@ static constexpr OpCode kStrideOneWord[] = {
     //v0.13.15: OP_UnboxStruct — u16 structIdx, accumulator channel
     //(1 + 2 bytes).
     OpCode::OP_UnboxStruct,
-    //v0.13.15: the Object-slot outbound cast pair — one u16 row
-    //operand each (interface row / TypeDesc-constant row), accumulator
-    //channel like OP_CheckCast.
-    OpCode::OP_CheckCastInterface, OpCode::OP_CheckCastFunc};
+    //v0.13.15: OP_CheckCastFunc — one u16 TypeDesc-constant row,
+    //accumulator channel like OP_CheckCast. (The pair's other opcode,
+    //OP_CheckCastInterface, moved to the two-word group at v2.31.)
+    OpCode::OP_CheckCastFunc};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.
@@ -83,6 +83,10 @@ static constexpr OpCode kStrideTwoWords[] = {
     //descIdx; the descriptor row pairs the instantiation with the
     //handle (kInstDescNone sentinel when the target is non-generic).
     OpCode::OP_MakeFunc,
+    //v2.31 (0.13.16 Task 7): OP_CheckCastInterface gained its second
+    //u16 (the target's instantiation descriptor row; 0xFFFF = the bare
+    //face) — faceIdx, descIdx, the OP_CheckCast family shape.
+    OpCode::OP_CheckCastInterface,
     //v0.13.9 phase ③: the ref-value family — dst/src word pairs (RefOfLocal
     //and RefOfPromoted build the pair, RefHandle extracts the base handle).
     OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle};

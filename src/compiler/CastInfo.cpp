@@ -108,22 +108,35 @@ void TypeCastInfo::StaticInit()
 #endif
 }
 
-//v0.13.15 Task 11: does the resolved func target's argument tree still
-//carry a type parameter? The runtime signature check is concrete-only
-//this version — an open leaf has no leaf identity to compare (the
-//record would have to bind at its own instantiation, a future shape),
-//so such targets keep the generic not-allowed reject. Walks the tree
-//through nested generic instantiations.
-static bool TypeTreeHasTypeParam(const SnClassDecl* pClass)
+//v0.13.15 Task 11: does the resolved target's argument tree still
+//carry a type parameter? The runtime checks are concrete-only this
+//version — an open leaf has no leaf identity to compare (the record
+//would have to bind at its own instantiation, a future shape), so
+//such targets keep the generic not-allowed reject. Walks the tree
+//through nested generic instantiations, class and interface rows
+//alike (the interface arm joined at v0.13.16 Task 7).
+static bool TypeTreeHasTypeParam(const SnField* pNode)
 {
-	if (pClass->IsTypeParamPlaceholder())
-		return true;
-	if (pClass->IsGenericInstantiation())
-		for (const SnField* pArg : pClass->GenericTypeArgs())
-			if (pArg && pArg->Kind() == NK_ClassDecl
-				&& TypeTreeHasTypeParam(
-					static_cast<const SnClassDecl*>(pArg)))
-				return true;
+	if (!pNode)
+		return false;
+	if (pNode->Kind() == NK_ClassDecl)
+	{
+		const auto* pClass = static_cast<const SnClassDecl*>(pNode);
+		if (pClass->IsTypeParamPlaceholder())
+			return true;
+		if (pClass->IsGenericInstantiation())
+			for (const SnField* pArg : pClass->GenericTypeArgs())
+				if (TypeTreeHasTypeParam(pArg))
+					return true;
+	}
+	if (pNode->Kind() == NK_InterfaceDecl)
+	{
+		const auto* pFace = static_cast<const SnInterfaceDecl*>(pNode);
+		if (pFace->IsGenericInstantiation())
+			for (const SnField* pArg : pFace->GenericTypeArgs())
+				if (TypeTreeHasTypeParam(pArg))
+					return true;
+	}
 	return false;
 }
 
@@ -267,8 +280,7 @@ void TypeCastInfo::CalcCastKind()
 		//carries a type parameter keeps the reject below (concrete-only
 		//this version).
 		if (bTgtIsFunc && m_pSource && m_pSource->Name() == "Object"
-			&& !TypeTreeHasTypeParam(
-				static_cast<const SnClassDecl*>(m_pTarget)))
+			&& !TypeTreeHasTypeParam(m_pTarget))
 		{
 			m_Kind = TCK_Downcast;
 			return;
@@ -352,18 +364,18 @@ void TypeCastInfo::CalcCastKind()
 		m_Kind = TCK_None;
 		return;
 	}
-	//v0.13.15 Task 11: Object → interface — the explicit outbound cast
-	//(`as` only; the implicit gate rejects TCK_Downcast). The runtime
-	//walks the operand class chain's implements edges
-	//(OP_CheckCastInterface). A BARE face only: an instantiated face
-	//(`o as IBox<int>`) carries per-instantiation identity this check
-	//cannot spell, so the generic spelling keeps its reject below (the
-	//implements-walk arm cannot match an instantiation target against
-	//the declared bare edge).
+	//v0.13.16 Task 7 (D-7): Object → interface — the explicit outbound
+	//cast (`as` only; the implicit gate rejects TCK_Downcast). The
+	//runtime walks the operand class chain's implements edges, and an
+	//instantiated face (`o as Pred<int>`) additionally proves the
+	//binding's arguments through the edge-args environment walk
+	//(CheckCastInterfaceInstantiation) — the same single entry the
+	//as-T arm runs. A target whose argument tree still carries an open
+	//type parameter keeps the reject below (the direct pool row is
+	//concrete-only; frame-composed targets are the as-T channel's).
 	if (srcKind == NK_ClassDecl && tgtKind == NK_InterfaceDecl
 		&& m_pSource && m_pSource->Name() == "Object"
-		&& !static_cast<const SnInterfaceDecl*>(m_pTarget)
-			->IsGenericInstantiation())
+		&& !TypeTreeHasTypeParam(m_pTarget))
 	{
 		m_Kind = TCK_Downcast;
 		return;

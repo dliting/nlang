@@ -144,6 +144,9 @@ static void PatchDescriptorOperands(OpCode op, std::vector<uint8_t>& bc,
         case OpCode::OP_CheckCast:
             descOff = 3;  //classIdx, descIdx
             break;
+        case OpCode::OP_CheckCastInterface:
+            descOff = 3;  //faceIdx, descIdx (v2.31 — the edge-args walk)
+            break;
         case OpCode::OP_CheckArrayType:
             descOff = 7;  //dst, src, arrayTypeIdx, descIdx
             break;

@@ -382,14 +382,19 @@ enum class OpCode : uint8_t {
     //the two reference-kind targets whose checks the class-row channel
     //cannot express get one dedicated opcode each, appended at the
     //table end (append-only enum, see OP_UnboxStruct).
-    OP_CheckCastInterface,  // u16 interfaceIdx — the operand's class
-                        // row (up the super chain) must carry an
-                        // implements edge resolving to the target
-                        // interface row (bare or instantiated edge
-                        // alike — an instantiated edge implements the
-                        // bare face); null passes (an interface slot
-                        // accepts null), every non-class Object citizen
-                        // (boxed/array/func) raises the catchable
+    OP_CheckCastInterface,  // u16 interfaceIdx, u16 descIdx (v2.31) —
+                        // the operand's class row (up the super chain)
+                        // must carry an implements edge resolving to
+                        // the target interface row (bare or
+                        // instantiated edge alike — an instantiated
+                        // edge implements the bare face); an
+                        // instantiated target's descriptor row
+                        // additionally proves the bound arguments
+                        // through the edge-args environment walk
+                        // (0xFFFF = the bare face skips it); null
+                        // passes (an interface slot accepts null),
+                        // every non-class Object citizen (boxed/array/
+                        // func) raises the catchable
                         // InvalidCastException — membership is false,
                         // not a host error
     OP_CheckCastFunc,   // u16 typeDescIdx — a row in the module's

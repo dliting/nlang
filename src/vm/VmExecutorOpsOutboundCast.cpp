@@ -1,8 +1,10 @@
 /*---
     VmExecutorOpsOutboundCast.cpp — the Object-slot outbound cast pair
     (v0.13.15 Task 11): OP_CheckCastInterface (interface membership over
-    the operand class chain's implements edges) and OP_CheckCastFunc
-    (func record signature match against the TypeDesc constant pool).
+    the operand class chain's implements edges, then the bound-argument
+    proof for an instantiated target — v0.13.16 Task 7) and
+    OP_CheckCastFunc (func record signature match against the TypeDesc
+    constant pool).
     Split from VmExecutorOpsObjects.cpp at the v0.13.15 size budget.
     K8: lock-free like the parent family — the membership and signature
     walks are benign heap/table reads; the failure paths re-acquire
@@ -81,9 +83,15 @@ bool VmExecutor::ClassChainImplementsFace(int32_t classIdx,
 //not a host error; null passes (an interface slot accepts null,
 //OpCheckCast's rule); raw kinds admit no Object-slot cast and stay
 //host errors (CastOperandClassIndex's stance).
+//v2.31 (0.13.16 Task 7): an instantiated target (`o as Pred<int>`)
+//carries its descriptor row as the second operand word — membership
+//first, then the edge-args environment walk (the same single entry the
+//as-T arm runs) proves the bound arguments; a bare face keeps the
+//0xFFFF skip word.
 void VmExecutor::OpCheckCastInterface(BytecodeReader& reader,
                                       uint8_t* pResult) {
     const uint16_t faceIdx = reader.ReadUint16();
+    const uint16_t descIdx = reader.ReadUint16();
     if (faceIdx >= m_currModule->interfaces.size())
         throw std::runtime_error(
             "NLang VM: invalid interface index in OP_CheckCastInterface");
@@ -119,9 +127,35 @@ void VmExecutor::OpCheckCastInterface(BytecodeReader& reader,
         throw std::runtime_error(
             "NLang VM: invalid class index in object header");
     if (ClassChainImplementsFace(operandClassIdx, faceIdx))
+    {
+        CheckCastInterfaceInstantiation(
+            descIdx, heapIdx, faceIdx, operandClassIdx);
         return;   //member — the same handle passes through
+    }
     fail("`" + LeafNameOfKey(m_currModule->classes[
         static_cast<size_t>(operandClassIdx)].name) + "`");
+}
+
+//v2.31 (0.13.16 Task 7): the instantiated-target tail of the interface
+//membership arm — the descriptor row's bound arguments prove through
+//the implements-edge environment walk; a mismatch raises the
+//catchable InvalidCastException naming the target's full spelling
+//("Pred<int>", not the bare face name the membership failure prints).
+void VmExecutor::CheckCastInterfaceInstantiation(uint16_t descIdx,
+    int32_t heapIdx, uint16_t faceIdx, int32_t operandClassIdx) {
+    if (descIdx == 0xFFFF)
+        return;
+    GenericInstDescriptor* target = CastTargetDescriptor(descIdx);
+    TypeArgDesc bound;
+    bound.resolvedKind = RTK_Interface;
+    bound.rowRef = faceIdx;
+    bound.nested = target->TypeArgs();
+    if (!ImplementsEdgeArgsMatch(heapIdx, bound))
+    {
+        const auto instFail = OutboundCastRejectTo(target->Spelling());
+        instFail("`" + LeafNameOfKey(m_currModule->classes[
+            static_cast<size_t>(operandClassIdx)].name) + "`");
+    }
 }
 
 //v2.29 (0.13.15): the func record's erased row — a static record

@@ -1294,7 +1294,9 @@ static void test_link_superclass_edge_remapped() {
 //remap onto the same struct (app's import placeholder vs lib's own row)
 //must collapse to one, and both units' OP_CheckCastFunc operands must
 //land on it. The OP_CheckCastInterface operand rides the interface
-//table's map like any other face reference.
+//table's map like any other face reference (its v2.31 second word is
+//the 0xFFFF bare-face skip here; real descriptor rows ride the
+//descriptor map).
 static void test_link_type_desc_constants_remapped() {
     TEST(link_type_desc_constants_remapped);
 
@@ -1329,7 +1331,9 @@ static void test_link_type_desc_constants_remapped() {
             BytecodeEmitter em;
             em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(0);
             em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(1);
-            em.Emit(OpCode::OP_CheckCastInterface); em.EmitUint16(0);
+            em.Emit(OpCode::OP_CheckCastInterface);
+            em.EmitUint16(0);       //face row
+            em.EmitUint16(0xFFFF);  //v2.31: the bare-face skip word
             em.Emit(OpCode::OP_Return);
             f.bytecode = em.TakeBytes();
         }
@@ -1430,7 +1434,8 @@ static void test_link_type_desc_constants_remapped() {
           "lib pool row 0 remaps onto the stranger row 2");
     CHECK(rf.ReadOp() == OpCode::OP_CheckCastFunc && rf.ReadUint16() == 1,
           "lib pool row 1 dedups onto app's shared row 1");
-    CHECK(rf.ReadOp() == OpCode::OP_CheckCastInterface && rf.ReadUint16() == 1,
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastInterface
+              && rf.ReadUint16() == 1 && rf.ReadUint16() == 0xFFFF,
           "lib face 0 remaps onto the merged placeholder row 1");
     CHECK(rf.ReadOp() == OpCode::OP_Return && rf.Eof(), "Return terminator");
 

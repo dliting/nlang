@@ -514,7 +514,9 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         //v0.13.15 Task 11: the Object-slot outbound cast pair —
         //accumulator channel (the operand value sits in pResult, no dst
         //operand). Interface membership over the class chain's implements
-        //edges; func signature match against the TypeDesc constant pool.
+        //edges, then the bound-argument proof for an instantiated target
+        //(v0.13.16 Task 7); func signature match against the TypeDesc
+        //constant pool.
         case OpCode::OP_CheckCastInterface:
             OpCheckCastInterface(reader, pResult);
             break;

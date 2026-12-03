@@ -240,7 +240,11 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte for an unknown descriptor kind and refuses the image outright;
 //a v2.30 nvm refuses a v2.29 image at the floor — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 30;
+//v2.31 (0.13.16 Task 7): OP_CheckCastInterface gained its second u16
+//(the target's instantiation descriptor row; 0xFFFF = the bare face) —
+//a v2.30 module lacks the word and misparses at the first
+//CheckCastInterface stride — refuse older.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 31;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

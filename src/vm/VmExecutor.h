@@ -1131,6 +1131,13 @@ private:
     //row the generic-base anchor resolves against (v0.13.15 C2).
     void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
                                 uint16_t targetClassIdx);
+    //v0.13.16 Task 7: the instantiated-target tail of
+    //OpCheckCastInterface (0xFFFF skips — a bare face's identity is
+    //its row, the membership that already passed) — the descriptor
+    //row's bound arguments prove through the implements-edge
+    //environment walk, the same single entry the as-T arm runs.
+    void CheckCastInterfaceInstantiation(uint16_t descIdx,
+        int32_t heapIdx, uint16_t faceIdx, int32_t operandClassIdx);
     //One wire TypeDesc argument's runtime form for the generic-base
     //chain (v0.13.15 C2): keyword leaves through the shared vocabulary
     //table, the rest through the link-key arm. Throws on a kind no
@@ -1164,6 +1171,24 @@ private:
     //tree-complete string compare of both sides is the whole check.
     bool BoundArgsMatch(const std::vector<TypeArgDesc>& targetArgs,
                         const std::vector<TypeArgDesc>& bindings) const;
+    //v0.13.16 Task 7 (D-2④): the implements-edge environment walk —
+    //the instantiated interface binding's argument proof. The operand
+    //heap record's class chain walks with the environment threaded
+    //through the superclass edges (ResolveGenericEnvironment's rebind
+    //rules); the anchor edge resolving to the bound face row
+    //substitutes its open positions through the row's environment and
+    //compares per position. The operand's own instantiation seeds from
+    //its per-object descriptor; an unresolved open position answers
+    //"no" (the wrapper raises the catchable InvalidCastException).
+    //Single entry — Task 10/11/12 consume the same walk.
+    bool ImplementsEdgeArgsMatch(int32_t heapIdx,
+                                 const TypeArgDesc& bound) const;
+    //The anchor-edge argument comparison of the walk above: one edge's
+    //wire arguments substituted through the row's environment, then
+    //BoundArgsMatch against the bound arguments.
+    bool ImplementsEdgeArgsResolve(const TypeDesc& edge,
+        const std::vector<TypeArgDesc>& env,
+        const std::vector<TypeArgDesc>& bound) const;
     //Leaf-name rendering of one instantiation for the user-facing cast
     //message ("Box<Cat>") — the row-check arm's leaf convention
     //(LeafNameOfKey) applied to the argument tree.

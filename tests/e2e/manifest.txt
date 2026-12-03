@@ -580,6 +580,14 @@ err_static_t_order_stays compile_error cannot be applied to a type parameter
 interface_t_cast 9 ok
 interface_t_null_pass 0 ok
 iprint_array_arg_regress 0 ok
+# --- v0.13.16 Task 7: the INSTANTIATED interface binding — the
+# implements-edge environment walk (self-match passes, cross
+# instantiation raises; the open edge resolves through the operand's
+# descriptor, the two-level chain through the super edge) and the
+# instantiated interface as a direct as target ---
+interface_t_inst_cast 9 ok
+interface_t_open_edge 25 ok
+interface_as_target_inst 37 ok
 # --- 0.13.10 Task 5: generic function values (the 0.13.1a reject retires) ---
 generic_free_func_value 0
 generic_static_func_value 0

@@ -338,8 +338,9 @@ static bool DisasmCastOps(OpCode op, BytecodeReader &r,
             DisasmU16xN(1, r, out, head, " struct=%u");
             return true;
         case OpCode::OP_CheckCastInterface:
-            //v2.29: the target face row of the membership walk.
-            DisasmU16xN(1, r, out, head, " interface=%u");
+            //v2.31: the face row plus the target's instantiation
+            //descriptor row (0xFFFF = the bare face).
+            DisasmU16xN(2, r, out, head, " interface=%u desc=%u");
             return true;
         case OpCode::OP_CheckCastFunc:
             //v2.29: the target signature's row in the TypeDesc pool.

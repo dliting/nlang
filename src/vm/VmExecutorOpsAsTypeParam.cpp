@@ -2,7 +2,9 @@
     VmExecutorOpsAsTypeParam.cpp — the `as T` machinery: OP_As_TypeParam
     and its operand-matching/spelling helpers (a scalar/string binding
     unboxes its box, a struct binding deep-copies out, a reference
-    binding verifies its row/class/instantiation). Split from
+    binding verifies its row/class/instantiation, an instantiated
+    interface binding proves its edge arguments through the
+    implements-edge environment walk — v0.13.16 Task 7). Split from
     VmExecutorOpsDescriptor.cpp at the v0.13.15 size budget; zero
     behavior change — ContextTypeArgOf stays behind and is called
     across TUs.
@@ -12,6 +14,7 @@
 #include <nlang/runtime/RnTypes.h>
 #include <cstring>
 #include <exception>
+#include <stdexcept>
 
 namespace nlang {
 
@@ -124,6 +127,79 @@ void VmExecutor::RaiseAsTypeParamMismatch(const TypeArgDesc& arg,
         + AsOperandSpellingOf(heapIdx) + "`");
 }
 
+//v0.13.16 Task 7 (D-2④): the anchor-edge argument comparison of the
+//implements-edge walk — one edge's wire arguments substituted through
+//the row's environment, then compared against the bound arguments per
+//position by canonical spelling (BoundArgsMatch's channel). An open
+//position this environment cannot resolve answers "no" — a cast
+//verdict, never a host error; a kind no edge-argument position admits
+//stays the host error (EdgeArgToTypeArg's stance, the arms pending).
+bool VmExecutor::ImplementsEdgeArgsResolve(
+    const TypeDesc& edge, const std::vector<TypeArgDesc>& env,
+    const std::vector<TypeArgDesc>& bound) const {
+    std::vector<TypeArgDesc> edgeArgs;
+    edgeArgs.reserve(edge.elems.size());
+    for (const TypeDesc& arg : edge.elems)
+    {
+        TypeArgDesc leaf = EdgeArgToTypeArg(arg);
+        try
+        {
+            edgeArgs.push_back(SubstituteTypeArg(leaf, env));
+        }
+        catch (const std::runtime_error&)
+        {
+            return false;  //an unresolved open position answers "no"
+        }
+    }
+    return BoundArgsMatch(edgeArgs, bound);
+}
+
+//v0.13.16 Task 7 (D-2④/D-7r8): the implements-edge environment walk —
+//the instantiated interface binding's argument proof. Walks the
+//operand's class chain (the erased walk ClassChainImplementsFace
+//runs) threading the environment exactly like ResolveGenericEnvironment:
+//the operand's own instantiation seeds from its per-object descriptor
+//(OP_New's stamp — one erased row serves every instantiation, so the
+//row alone says nothing), a plain base clears the bindings, a generic
+//superclass edge substitutes its arguments into the entering row's
+//environment. The anchor edge — the one resolving to the bound face
+//row — proves the binding when its substituted arguments match per
+//position. Task 10/11/12 consume this same single-entry walk.
+bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
+                                         const TypeArgDesc& bound) const {
+    std::vector<TypeArgDesc> env;
+    if (const GenericInstDescriptor* own = InstDescriptorOf(heapIdx))
+        env = own->TypeArgs();
+    const uint16_t faceRow = static_cast<uint16_t>(bound.rowRef);
+    int32_t cur = m_structHeap[static_cast<size_t>(heapIdx)][0];
+    while (cur >= 0
+        && static_cast<size_t>(cur) < m_currModule->classes.size())
+    {
+        const CompiledClass& row =
+            m_currModule->classes[static_cast<size_t>(cur)];
+        for (const TypeDesc& edge : row.implementsEdges)
+            if ((edge.kind == RTK_Interface
+                 || edge.kind == RTK_GenericInterfaceInst)
+                && edge.typeIdx == faceRow)
+                return ImplementsEdgeArgsResolve(edge, env,
+                                                 bound.nested);
+        if (row.superClassEdge.elems.empty()
+            && row.superClassEdge.kind == RTK_NonSerialized)
+            env.clear();  //nothing flows across a plain base
+        else
+        {
+            std::vector<TypeArgDesc> nextEnv;
+            nextEnv.reserve(row.superClassEdge.elems.size());
+            for (const TypeDesc& arg : row.superClassEdge.elems)
+                nextEnv.push_back(
+                    SubstituteTypeArg(EdgeArgToTypeArg(arg), env));
+            env = std::move(nextEnv);
+        }
+        cur = row.superClassIdx;
+    }
+    return false;
+}
+
 //v0.13.1 D6: the reference-operand arms of OP_As_TypeParam — a string
 //argument accepts the direct string reference (it IS the handle),
 //structs verify their row, classes walk the super chain and compare
@@ -146,17 +222,19 @@ bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
                 static_cast<uint16_t>(arg.rowRef))
             && ClassInstantiationMatches(heapIdx, arg);
     if (arg.resolvedKind == RTK_Interface)
-        //The bare binding's membership arm: the operand must be a class
-        //record whose chain carries an implements edge to the bound face
-        //— the same fact OP_CheckCastInterface walks. An instantiated
-        //binding (nested arguments) keeps raising until the
-        //generic-environment walk can prove its arguments (Task 7);
-        //every non-class citizen (string/array/func records) fails as
-        //the catchable mismatch.
+        //The interface binding's membership arm: the operand must be a
+        //class record whose chain carries an implements edge to the
+        //bound face — the same fact OP_CheckCastInterface walks. A
+        //BARE binding stops at membership; an INSTANTIATED binding
+        //(nested arguments, v0.13.16 Task 7) additionally proves the
+        //edge's arguments through the implements-edge environment
+        //walk. Every non-class citizen (string/array/func records)
+        //fails as the catchable mismatch.
         return slotKind == RTK_Class
-            && arg.nested.empty()
             && ClassChainImplementsFace(m_structHeap[slot][0],
-                static_cast<uint16_t>(arg.rowRef));
+                static_cast<uint16_t>(arg.rowRef))
+            && (arg.nested.empty()
+                || ImplementsEdgeArgsMatch(heapIdx, arg));
     if (arg.resolvedKind == RTK_Array)
         return (slotKind == RTK_Array || slotKind == RTK_ArrayView)
             && m_structHeap[slot][2] == static_cast<int32_t>(arg.rank)

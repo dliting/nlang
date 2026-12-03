@@ -139,11 +139,14 @@ uint16_t VmBackend::TypeDescConstantIndexFor(const TypeDesc& td) {
     return static_cast<uint16_t>(pool.size() - 1);
 }
 
-//As arm: TCK_Downcast with a bare interface target — Object → the face.
-//OP_CheckCastInterface walks the operand class chain's implements edges
-//over the accumulator (null passes; a non-member raises the catchable
-//InvalidCastException). CastInfo admits only a BARE face here — an
-//instantiated face (`o as IBox<int>`) keeps the resolver's reject.
+//As arm: TCK_Downcast with an interface target, bare or instantiated —
+//Object → the face. OP_CheckCastInterface walks the operand class
+//chain's implements edges over the accumulator (null passes; a
+//non-member raises the catchable InvalidCastException). The second
+//word carries the target's instantiation row (v0.13.16 Task 7): the
+//runtime's edge-args walk proves the bound arguments after the
+//membership check, and a bare face emits the no-descriptor sentinel
+//(DescriptorIndexFor's rule, the OP_CheckCast family shape).
 bool VmBackend::EmitAsInterfaceDowncastOp(SnAsExpr& asExpr,
                                           BytecodeEmitter& emitter,
                                           uint16_t resultOffset) {
@@ -154,6 +157,8 @@ bool VmBackend::EmitAsInterfaceDowncastOp(SnAsExpr& asExpr,
     emitter.Emit(OpCode::OP_CheckCastInterface);
     emitter.EmitUint16(static_cast<uint16_t>(
         InterfaceSlotFor(static_cast<SnInterfaceDecl&>(*targetType))));
+    emitter.EmitUint16(DescriptorIndexFor(
+        static_cast<SnInterfaceDecl&>(*targetType)));
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
     return true;
