@@ -1,0 +1,53 @@
+// the rank-1 arm of the reduction family (closed with v0.14.23): every
+// axis arm requires rank 2 or more and answers a named redirect back at
+// the full-reduction spelling, while those full reductions keep working.
+// sum joins the law here: its rank-1 branch used to return the scalar
+// result through the Array return type, landing a scalar in an array
+// slot that then broke at first use. The exact texts are compared in
+// code, one return code per unmet expectation.
+import tensor;
+
+int main() {
+    int[] vi = [3, 4, 5];
+    long[] vl = [3, 4, 5];
+    float[] vf = [3.0f, 4.0f, 5.0f];
+    double[] vd = [3.0, 4.0, 5.0];
+
+    // the redirect points at the full-reduction forms: they must answer
+    if (tensor.sum(vi) != 12) return 1;
+    if (tensor.sum(vl) != 12) return 2;
+    if (tensor.sum(vf) != 12.0f) return 3;
+    if (tensor.sum(vd) != 12.0) return 4;
+
+    // sum's axis arm on rank-1: the named redirect for all four kinds
+    string sumMsg = "tensor.sum: rank-1 arrays reduce with sum(a), not an axis arm";
+    try { tensor.sum(vi, 0); return 5; } catch (Exception e) { if (e.message != sumMsg) return 6; }
+    try { tensor.sum(vl, 0); return 7; } catch (Exception e) { if (e.message != sumMsg) return 8; }
+    try { tensor.sum(vf, 0); return 9; } catch (Exception e) { if (e.message != sumMsg) return 10; }
+    try { tensor.sum(vd, 0); return 11; } catch (Exception e) { if (e.message != sumMsg) return 12; }
+
+    // the extreme family's two spellings answer the same law: the
+    // float/double axis arm of the max/min wrappers and the index arms
+    try {
+        tensor.max(vf, 0);
+        return 13;
+    } catch (Exception e) {
+        if (e.message != "tensor.maxAxis: rank-1 arrays reduce with max(a), not an axis arm")
+            return 14;
+    }
+    try {
+        tensor.min(vf, 0);
+        return 15;
+    } catch (Exception e) {
+        if (e.message != "tensor.minAxis: rank-1 arrays reduce with min(a), not an axis arm")
+            return 16;
+    }
+    try {
+        tensor.argmin(vi, 0);
+        return 17;
+    } catch (Exception e) {
+        if (e.message != "tensor.argmin: rank-1 arrays have no axis arm")
+            return 18;
+    }
+    return 0;
+}

@@ -197,10 +197,13 @@ void DispatchClamp(NativeHost* host, uint8_t* ret, const uint8_t* args,
     }
 }
 
-//sum(a, axis): the axis dim is eliminated, every other dim is kept
-//(rank 1 + axis 0 is the full reduction — the scalar return). The
-//dispatcher keeps the axis-range validation and the scalar-return arm;
-//the array arm mints and routes through reduceAxis.
+//sum(a, axis): the axis dim is eliminated, every other dim is kept.
+//The family law shared by the max/min and argmax/argmin arms: rank-1
+//has no axis arm — the full reduction is sum(a), and the arm routes
+//callers back there with a named raise. The static return is an Array,
+//so a rank-1 scalar result could not be carried anyway; the branch that
+//once returned the scalar leaked it into the array slot (broken at
+//first use), closed with v0.14.23.
 template <typename T>
 void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     NativeArrayView v;
@@ -208,26 +211,9 @@ void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     const int32_t axis = ArgInt(args, 1);
     RejectAxisOutOfRange(host, "tensor.sum", v, axis);
     const int32_t outRank = v.rank - 1;
-    if (outRank == 0) {
-        //Rank-1 + axis 0: the full reduction (the scalar return).
-        double acc = 0.0;
-        int64_t accI = 0;
-        const TensorOps& ops = OpsForResidency(host, v);
-        if constexpr (std::is_same_v<T, float>) {
-            ops.sumAllF32(host, v, &acc);
-            ReturnScalar(ret, static_cast<T>(acc));
-        } else if constexpr (std::is_same_v<T, double>) {
-            ops.sumAllF64(host, v, &acc);
-            ReturnScalar(ret, static_cast<T>(acc));
-        } else if constexpr (std::is_same_v<T, int32_t>) {
-            ops.sumAllI32(host, v, &accI);
-            ReturnScalar(ret, static_cast<T>(accI));
-        } else {
-            ops.sumAllI64(host, v, &accI);
-            ReturnScalar(ret, static_cast<T>(accI));
-        }
-        return;
-    }
+    if (outRank == 0)
+        Raise(host, NEXC_Base, "tensor.sum: rank-1 arrays reduce with "
+              "sum(a), not an axis arm");
     int32_t outDims[nlang::kMaxArrayRank];
     AxisRemovedDims(v, axis, outDims);
     const int32_t handle = MintOutputLike(host, v.elemKind, outRank,

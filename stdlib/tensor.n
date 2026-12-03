@@ -663,8 +663,10 @@ native long sum(Array<long> a);
 native float sum(Array<float> a);
 native double sum(Array<double> a);
 // Sum along one axis: the axis dim is eliminated and the rank drops by
-// one (a rank-1 source with axis 0 returns the scalar). An axis
-// outside [0, rank) raises the base Exception naming axis and rank.
+// one, so the arm needs rank 2 or more — a rank-1 source raises the
+// base Exception pointing back at the sum(a) spelling, the same law as
+// the maxAxis and argmax arms. An axis outside [0, rank) raises the
+// base Exception naming axis and rank.
 native Array<int> sum(Array<int> a, int axis);
 native Array<long> sum(Array<long> a, int axis);
 native Array<float> sum(Array<float> a, int axis);

@@ -45,6 +45,7 @@ stdlib_tensor_neg
 stdlib_tensor_axis_max
 stdlib_tensor_axis_max_int
 stdlib_tensor_axis_nan
+stdlib_tensor_axis_rank1
 stdlib_tensor_rsub_rdiv
 stdlib_tensor_softmax2d
 stdlib_tensor_sigmoid_tanh
