@@ -1223,11 +1223,19 @@ private:
     //view itself is untouched.
     int32_t MaterializeViewRecord(int32_t viewHeapIdx);
 
-    //General arrayTypes-row lookup by (elemKind, elemTypeIdx, rank) —
-    //the scalar finder is the elemTypeIdx==0xFFFF case. Throws when the
-    //program never declared the shape (no row to create with).
+    //General row lookup by (elemKind, elemTypeIdx, rank) in the
+    //VM-owned full row space (m_arrayTypeRows: module rows first, so
+    //declared shapes keep their compile-time indices; the pre-
+    //registered overlay tail covers undeclared scalar shapes). A miss
+    //names a shape outside the row space — for stream reads this is a
+    //legitimate reject (unknown kind, or a struct the reader never
+    //declared), and the historical diagnostic stands.
     uint16_t FindArrayTypeDef(uint8_t elemRtk, uint16_t elemTypeIdx,
                               uint8_t rank) const;
+    //Build the VM-owned full row space at run bind: copy the module
+    //rows, then append the overlay tail (m_arrayTypeRows). Throws if
+    //the total would overflow the uint16 row-index cells.
+    void BuildArrayRowSpace();
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
@@ -2310,11 +2318,10 @@ private:
                                         NativeArrayView* out);
     static uint16_t ResolveViewOwnerType(VmExecutor* e, int32_t targetHandle,
                                          uint8_t rank);
-    //Locate the scalar array-type record for (elemRtk, rank) in the linked
-    //module's arrayTypes (elemTypeIdx == 0xFFFF). Lookup-only: m_currModule
-    //is const and the stdlib TU inlining registers every declared array
-    //type at compile time — a miss is an invariant violation, not an
-    //appendable state.
+    //Locate the scalar row for (elemRtk, rank) (elemTypeIdx == 0xFFFF)
+    //through FindArrayTypeDef. Lookup-only against the immutable in-run
+    //row space: declared shapes resolve to their module rows, undeclared
+    //scalar shapes to the pre-registered overlay tail.
     uint16_t FindScalarArrayTypeIdx(uint8_t elemRtk, uint8_t rank) const;
 
     //Allocate a handle from the ByteStream side table. Returns 1-based handle.
@@ -2390,6 +2397,20 @@ private:
     //0.12.6: static slot storage for the bound module — one zeroed
     //8-byte cell per staticSlots record, rebuilt with the layout view.
     VmStaticSlots m_staticSlots;
+    //0.14.24 D3b: the VM-owned full array-type row space — the module
+    //rows copied in order (a declared shape keeps its compile-time
+    //row index, so the as-cast row-index identity holds), followed by
+    //a pre-registered overlay tail: {kind, 0xFFFF, rank} for every
+    //streamable scalar kind (12 primitives + string) x rank 1..
+    //kMaxArrayRank. Rank-generic native outputs and cross-process
+    //stream shapes the reader never declared mint through these rows;
+    //the row space itself is the stream-side accept whitelist (a kind
+    //or rank outside it misses and is rejected with the historical
+    //diagnostic). Built at run bind (BuildArrayRowSpace, the
+    //m_classLayout ownership precedent) and immutable in-run — no
+    //carrier, collector or host bridge ever races a writer. All VM
+    //row consumers read THIS member, never m_currModule->arrayTypes.
+    std::vector<CompiledArrayType> m_arrayTypeRows;
     //String objectization: runtime strings are GC-managed immutable objects.
     //An RTK_String slot holds a handle into m_stringObjs; the string domain
     //has no null (0.13.4 ruling D26) — handle 0 is the immortal, interned

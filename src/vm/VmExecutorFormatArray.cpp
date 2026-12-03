@@ -90,8 +90,8 @@ std::string VmExecutor::FormatArray(int32_t heapIdx, int depth) {
     uint16_t arrayTypeIdx = static_cast<uint16_t>(slot[1]);
     int32_t length = slot[3];
     uint8_t elemKind = RTK_Int32;
-    if (arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+    if (arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     //Stage-2 ND: rank>=2 records carry the dims in the header over one
     //flat row-major payload — the brackets nest per dim level, and a
     //zero dim still shows its nesting (int[3,0] is "[[], [], []]").
@@ -137,8 +137,8 @@ std::string VmExecutor::FormatViewArray(int32_t heapIdx, int depth) {
     const auto& view = m_structHeap[static_cast<size_t>(heapIdx)];
     uint16_t arrayTypeIdx = static_cast<uint16_t>(view[1]);
     uint8_t elemKind = RTK_Int32;
-    if (arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+    if (arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string result;
     FormatViewNDLevel(result, view,
         static_cast<uint8_t>(view[2]), 0, 0, heapIdx,

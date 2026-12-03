@@ -18,8 +18,8 @@ std::string VmExecutor::DebugViewShortTag(
     uint16_t arrayTypeIdx = static_cast<uint16_t>(view[1]);
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string tag = "<" + std::string(DebugKindName(elemKind)) + "[";
     for (int32_t d = 1; d < view[2]; ++d)
         tag += ",";
@@ -41,8 +41,8 @@ std::string VmExecutor::FormatDebugArray(int32_t heapIdx) const {
     int32_t length = slot[3];  //stage-2 header: elemCount
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string result = std::string(DebugKindName(elemKind)) + "["
         + std::to_string(length) + "]{";
     int bound = length < kMaxElementsShown ? length : kMaxElementsShown;
@@ -74,8 +74,8 @@ std::string VmExecutor::FormatDebugViewArray(int32_t heapIdx) const {
     const uint8_t rank = static_cast<uint8_t>(view[2]);
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string result = std::string(DebugKindName(elemKind)) + "[";
     for (uint8_t d = 0; d < rank; ++d)
         result += (d == 0 ? "" : ", ") + std::to_string(view[4 + d]);

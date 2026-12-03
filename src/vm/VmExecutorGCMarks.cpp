@@ -181,7 +181,7 @@ void VmExecutor::MarkArrayElements(int32_t idx,
     if (m_arrResidency[idx] == 1)
         return;
     uint16_t arrayTypeIdx = m_slotStructIdx[idx];
-    auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    auto& at = m_arrayTypeRows[arrayTypeIdx];
     //Stage-2 header: [3]=elemCount; the payload base derives from
     //the record's own rank cell.
     const size_t payloadBase = ArrayPayloadBase(m_structHeap[idx]);

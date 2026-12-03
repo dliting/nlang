@@ -29,11 +29,11 @@ void VmExecutor::OpAssembleArrayN(BytecodeReader& reader, uint8_t* locals) {
     uint16_t rowCount = reader.ReadUint16();
     //v0.13.1: the element instantiation's descriptor row (0xFFFF = none).
     uint16_t descIdx = reader.ReadUint16();
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_AssembleArrayN on invalid array type");
     const CompiledArrayType& arrayType =
-        m_currModule->arrayTypes[arrayTypeIdx];
+        m_arrayTypeRows[arrayTypeIdx];
     const uint8_t rank = arrayType.rank;
     //The emitter only produces rank>=2 assemblies with non-empty row
     //lists; anything else is a compiler invariant violation.

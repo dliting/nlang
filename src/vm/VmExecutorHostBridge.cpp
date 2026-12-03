@@ -274,7 +274,7 @@ void VmExecutor::HostArrayGetCell(int32_t heapIdx, uint32_t index,
     if (index >= HostArrayLength(heapIdx))
         throw std::runtime_error("NLang VM: host array index out of bounds");
     //Heap layout fact: [1]=arrayTypeIdx (VmExecutorAlloc.cpp:75-110).
-    const auto& at = m_currModule->arrayTypes[
+    const auto& at = m_arrayTypeRows[
         static_cast<size_t>(slot[1])];
     const int cells = ArrayElemCells(at.elemKind);
     if (m_arrResidency[static_cast<size_t>(heapIdx)] == 1) {
@@ -299,7 +299,7 @@ void VmExecutor::HostArraySetCell(int32_t heapIdx, uint32_t index,
     if (index >= HostArrayLength(heapIdx))
         throw std::runtime_error(
             "NLang VM: host array set out of bounds");
-    const auto& at = m_currModule->arrayTypes[
+    const auto& at = m_arrayTypeRows[
         static_cast<size_t>(slot[1])];
     const int cells = ArrayElemCells(at.elemKind);
     if (m_arrResidency[static_cast<size_t>(heapIdx)] == 1) {

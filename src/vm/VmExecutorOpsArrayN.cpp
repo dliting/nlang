@@ -177,11 +177,11 @@ void VmExecutor::OpLoadElementN(BytecodeReader& reader, uint8_t* locals) {
     //element copies 8 bytes — the destination frame slot is the
     //uniform 8-byte cell.
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementN on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     //v0.14.x device line: a device-resident owner transfers the one
     //element through the hooks (transparent element access, spec D2).
     const int32_t ownerIdx = kind == RTK_ArrayView
@@ -222,11 +222,11 @@ void VmExecutor::OpStoreElementN(BytecodeReader& reader, uint8_t* locals) {
     //0.7.5: mirror of OP_LoadElementN's stride read — 2-cell elements
     //copy the full 8 bytes from the source frame slot.
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_StoreElementN on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     const int32_t ownerIdx = kind == RTK_ArrayView
         ? slot[ArrayViewTargetCell(static_cast<uint8_t>(recRank))]
         : heapIdx;
@@ -279,11 +279,11 @@ void VmExecutor::OpLoadElementFlat(BytecodeReader& reader, uint8_t* locals) {
         RaiseNlangException(m_oobExcClassIdx,
                             "NLang VM: array index out of bounds");
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementFlat on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     //A view's payload is not contiguous: decode the linear index to
     //coordinates over the view's own dims, then apply the affine map.
     const int64_t addr = kind == RTK_ArrayView
@@ -367,11 +367,11 @@ void VmExecutor::OpLoadElementDyn(BytecodeReader& reader, uint8_t* locals) {
             + " indices, got " + std::to_string(nCoords)
             + " (rank " + std::to_string(recRank) + ")");
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementDyn on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     int64_t flat = ElementFlatAddress(slot, kind, nCoords, idxBase, locals);
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);
@@ -409,11 +409,11 @@ void VmExecutor::OpStoreElementDyn(BytecodeReader& reader, uint8_t* locals) {
     if (kind == RTK_ArrayView)
         RejectZeroStrideStore(slot, static_cast<uint8_t>(nCoords));
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_StoreElementDyn on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     int64_t flat = ElementFlatAddress(slot, kind, nCoords, idxBase, locals);
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);

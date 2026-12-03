@@ -65,7 +65,7 @@ void VmExecutor::HostDictClear(int32_t dictHeapIdx) {
 uint8_t VmExecutor::HostArrayElemKind(int32_t heapIdx) const {
     //Heap layout fact: [1]=arrayTypeIdx (VmExecutorAlloc.cpp:75-110).
     const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
-    return m_currModule->arrayTypes[
+    return m_arrayTypeRows[
         static_cast<size_t>(slot[1])].elemKind;
 }
 

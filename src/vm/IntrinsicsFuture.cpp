@@ -129,12 +129,12 @@ void VmExecutor::CollectSelectAnyTargets(uint16_t callParamBase,
         throw std::runtime_error(
             "NLang VM: selectAny requires a rank-1 future array");
     const uint16_t arrayTypeIdx = static_cast<uint16_t>(setSlot[1]);
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: selectAny on invalid array type");
     const size_t elemBase = ArrayHeaderCells(rank);
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[arrayTypeIdx].elemKind);
+        m_arrayTypeRows[arrayTypeIdx].elemKind);
     for (int32_t i = 0; i < count; ++i) {
         int32_t futIdx;
         std::memcpy(&futIdx, setSlot.data() + elemBase

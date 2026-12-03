@@ -72,7 +72,7 @@ struct ScalarPrimInfo
 
 //RTK codes for scalar primitives — the serialization kind AND the
 //instruction kind immediate. Defined here (runtime layer) so compiler
-//and VM share one numbering; CompiledModule.h keeps the non-scalar
+//and VM share one numbering; RuntimeTypeCodes.h keeps the non-scalar
 //RTK_* constants (String/Struct/Class/Array/Boxed/Func, plus
 //RTK_TypeParam = 20 for declared type-parameter slots), and
 //TypeDesc.h's descriptor-only RTK_List/RTK_Dict keep 8/9 — new scalars

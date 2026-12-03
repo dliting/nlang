@@ -58,9 +58,9 @@ uint8_t VmExecutor::ByrefCellKindOf(size_t h, size_t cell) const {
         if (!m_currModule || record.size() < 2)
             return kDebugKindUnresolved;
         const uint16_t arrayTypeIdx = static_cast<uint16_t>(record[1]);
-        if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+        if (arrayTypeIdx >= m_arrayTypeRows.size())
             return kDebugKindUnresolved;
-        return m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        return m_arrayTypeRows[arrayTypeIdx].elemKind;
     }
     default:
         return kDebugKindUnresolved;

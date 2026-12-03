@@ -175,6 +175,8 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
     //or backtrace from a previous run.
     m_currModule = &module;
     m_classLayout.Build(module.classes);
+    //0.14.24 D1: build the immutable array-type row space at bind.
+    BuildArrayRowSpace();
     //v0.12.6 D11: interface owners continue the owner table after the
     //classes (kind-1 gates address them through OwnerByKind).
     m_staticSlots.Build(module.staticSlots.size(), module.classes.size(),

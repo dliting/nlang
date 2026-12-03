@@ -152,9 +152,9 @@ int32_t VmExecutor::ValidateArrayDims(uint8_t rank, const int32_t* dims)
 
 int32_t VmExecutor::AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
     const int32_t* dims, ArrayResidency residency) {
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index");
-    const auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& at = m_arrayTypeRows[arrayTypeIdx];
     const int32_t size = ValidateArrayDims(rank, dims);
     //The device path skips the inline payload: the mint inside writes
     //the record's device entry (the active device — 0 until nameable).
@@ -211,7 +211,7 @@ int32_t VmExecutor::AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
 int32_t VmExecutor::ValidateViewCreation(uint16_t arrayTypeIdx,
     uint8_t rank, const int32_t* dims, const int32_t* strides,
     int32_t offset, int32_t targetIdx, int32_t& elemCountOut) {
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index");
     if (rank < 1 || rank > kMaxArrayRank)
         RaiseNlangException(m_oobExcClassIdx, "view rank out of range");
@@ -260,13 +260,13 @@ int32_t VmExecutor::ValidateViewCreation(uint16_t arrayTypeIdx,
 //carry their own row, not the owner's) and the same element as the
 //owner's row. Rank itself may differ — slicing changes it. The heap
 //cell reads happen as rvalues (no reference held across the raise,
-//which may grow the store); the arrayTypes rows live on the immutable
-//module and stay stable.
+//which may grow the store); the row space (module rows + pre-registered
+//overlay tail, 0.14.24) is built at run bind and stays stable in-run.
 void VmExecutor::ValidateViewTypeMatch(uint16_t arrayTypeIdx,
                                        uint8_t rank, int32_t ownerIdx) {
-    const auto& callerRow = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& callerRow = m_arrayTypeRows[arrayTypeIdx];
     const auto& ownerRow =
-        m_currModule->arrayTypes[static_cast<size_t>(
+        m_arrayTypeRows[static_cast<size_t>(
             static_cast<uint16_t>(
                 m_structHeap[static_cast<size_t>(ownerIdx)][1]))];
     if (callerRow.rank != rank
@@ -357,7 +357,7 @@ int32_t VmExecutor::MaterializeViewRecord(int32_t viewHeapIdx) {
     if (elemCount == 0)
         return heapIdx;
 
-    const uint8_t elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+    const uint8_t elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     const int cells = ArrayElemCells(elemKind);
     size_t ownerBase = 0;
     //v0.14.x device line: the owner's payload stages before the walk

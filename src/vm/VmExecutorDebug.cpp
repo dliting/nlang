@@ -461,8 +461,8 @@ std::string VmExecutor::FormatDebugRefShort(int32_t heapIdx) const {
         int32_t length = slot[3];  //stage-2 header: elemCount
         uint8_t elemKind = RTK_Int32;
         if (m_currModule
-            && arrayTypeIdx < m_currModule->arrayTypes.size())
-            elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+            && arrayTypeIdx < m_arrayTypeRows.size())
+            elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
         return std::string("<") + DebugKindName(elemKind) + "["
             + std::to_string(length) + "]>";
     }

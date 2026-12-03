@@ -169,9 +169,9 @@ void VmExecutor::FreeNestedStructs(int32_t heapIdx, uint16_t structIdx) {
 
 void VmExecutor::FreeOwnedArrayStructElements(int32_t heapIdx) {
     uint16_t arrayTypeIdx = m_slotStructIdx[heapIdx];
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         return;
-    auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    auto& at = m_arrayTypeRows[arrayTypeIdx];
     if (at.elemKind != RTK_Struct)
         return;
     //Stage-2 header: [3]=elemCount; the payload base derives from

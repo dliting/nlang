@@ -63,7 +63,7 @@ void VmExecutor::SerializeArrayRecord(int32_t heapIdx,
     if (m_arrResidency[static_cast<size_t>(heapIdx)] == 1) {
         stagedSlot = m_structHeap[static_cast<size_t>(heapIdx)];
         const uint16_t stageTypeIdx = static_cast<uint16_t>(stagedSlot[1]);
-        const auto& stageAt = m_currModule->arrayTypes[stageTypeIdx];
+        const auto& stageAt = m_arrayTypeRows[stageTypeIdx];
         const int stageCells = ArrayElemCells(stageAt.elemKind);
         stagedSlot.resize(ArrayPayloadBase(stagedSlot)
             + static_cast<size_t>(stagedSlot[3]) * stageCells);
@@ -76,9 +76,9 @@ void VmExecutor::SerializeArrayRecord(int32_t heapIdx,
             m_structHeap[static_cast<size_t>(heapIdx)])
         : stagedSlot;
     const uint16_t arrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index in array record write");
-    const auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& at = m_arrayTypeRows[arrayTypeIdx];
     WriteArrayHeader(at, slot, std::forward<Writer>(write));
     //No write-side allocation past this point, so the slot reference
     //stays valid through the payload walk.

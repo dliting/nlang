@@ -60,9 +60,9 @@ void VmExecutor::RaiseDeviceStatus(const TensorDeviceStatus& st) {
 //device selector records which device's context owns the pointer.
 int32_t VmExecutor::AllocDeviceArrayOnHeap(uint16_t arrayTypeIdx,
     uint8_t rank, const int32_t* dims, int32_t device) {
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index");
-    const auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& at = m_arrayTypeRows[arrayTypeIdx];
     const int32_t size = ValidateArrayDims(rank, dims);
     if (!m_tensorHooksActive)
         RaiseNlangException(m_exceptionClassIdx,
@@ -115,7 +115,7 @@ bool VmExecutor::FollowActiveDeviceMint(uint16_t arrayTypeIdx,
     if (residency != ArrayResidency::FollowActiveDevice
         || !m_tensorHooksActive)
         return false;
-    const auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& at = m_arrayTypeRows[arrayTypeIdx];
     return at.elemKind == RTK_Int32 || at.elemKind == RTK_Long
         || at.elemKind == RTK_Float || at.elemKind == RTK_Double;
 }
@@ -229,12 +229,13 @@ void VmExecutor::StageDeviceArrayForFormat(int32_t heapIdx,
     stagedSlot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t elemCount = stagedSlot[3];
     //The m_currModule guard keeps the debugger safe formatting before a
-    //module context; without a module row the RTK_Int32 fallback matches
-    //what the element readers assume anyway.
+    //module context; outside the row space (empty pre-bind, or a stale
+    //index) the RTK_Int32 fallback matches what the element readers
+    //assume anyway.
     const int stageCells = ArrayElemCells(
         m_currModule
-        && stagedSlot[1] < m_currModule->arrayTypes.size()
-            ? m_currModule->arrayTypes[
+        && stagedSlot[1] < m_arrayTypeRows.size()
+            ? m_arrayTypeRows[
                 static_cast<size_t>(stagedSlot[1])].elemKind
             : RTK_Int32);
     stagedSlot.resize(ArrayPayloadBase(stagedSlot)

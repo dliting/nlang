@@ -104,7 +104,7 @@ void VmExecutor::OpCheckArrayType(BytecodeReader& reader, uint8_t* locals) {
     }
     //Precise diagnostics: a rank mismatch names both ranks; same-rank
     //failures are element types.
-    const auto& rows = m_currModule->arrayTypes;
+    const auto& rows = m_arrayTypeRows;
     const auto gotRank = static_cast<uint8_t>(slot[2]);
     if (expectIdx < rows.size() && gotRank != rows[expectIdx].rank)
         RaiseNlangException(m_invalidCastExcClassIdx,
@@ -143,10 +143,10 @@ bool VmExecutor::ArrayElemArgMatchesTarget(int32_t heapIdx,
                                            const TypeArgDesc& arg) {
     const uint16_t rowIdx = static_cast<uint16_t>(
         m_structHeap[static_cast<size_t>(heapIdx)][1]);
-    if (rowIdx >= m_currModule->arrayTypes.size())
+    if (rowIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: array record with invalid type row");
-    const CompiledArrayType& row = m_currModule->arrayTypes[rowIdx];
+    const CompiledArrayType& row = m_arrayTypeRows[rowIdx];
     const GenericInstDescriptor* stamp = ArrayElemDescriptorOf(heapIdx);
     if (!arg.nested.empty())
         //An instantiation element: only the stamp can prove it.
@@ -186,9 +186,9 @@ std::string VmExecutor::ArrayElemSpellingOf(int32_t heapIdx) {
         return stamp->Spelling();
     const uint16_t rowIdx = static_cast<uint16_t>(
         m_structHeap[static_cast<size_t>(heapIdx)][1]);
-    if (rowIdx >= m_currModule->arrayTypes.size())
+    if (rowIdx >= m_arrayTypeRows.size())
         return "?";
-    const CompiledArrayType& row = m_currModule->arrayTypes[rowIdx];
+    const CompiledArrayType& row = m_arrayTypeRows[rowIdx];
     if (row.elemKind == RTK_String)
         return "string";
     if (int pi = ScalarPrimIndexOfRtk(row.elemKind); pi >= 0)
