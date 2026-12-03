@@ -26,7 +26,7 @@ static int g_failures = 0;
 //TestLoadsRealStdLib). A surface change updates the constant AND the
 //breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 515;
+constexpr std::size_t kStdlibSymbolPin = 521;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -44,8 +44,8 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 515 free functions across 13 packages: fs 12, gzip 4, http 6, io 22,
-    // json 1, math 26, net 56, regex 1, system 2, tensor 373, thread 7,
+    // 521 free functions across 13 packages: fs 12, gzip 4, http 6, io 22,
+    // json 1, math 26, net 56, regex 1, system 2, tensor 379, thread 7,
     // url 4, web 1. Per-package free-function surface (class methods
     // are not free functions and do not count):
     //   io 22: the console/input natives, the typed readers, the file
@@ -58,9 +58,10 @@ static void TestLoadsRealStdLib() {
     //   net 56: the script ping, the internal natives and the _tcp*/_udp*/
     //     _icmp* native families.
     //   system 2: the wall and monotonic clocks.
-    //   tensor 373: the branch's full tensor surface (broadcasting
+    //   tensor 379: the branch's full tensor surface (broadcasting
     //     elementwise, the view family, axis reductions, generic reshape,
-    //     elementwise exp/log/clamp, concat, matmul, the fancy-selection
+    //     elementwise exp/log/clamp, concat, batch matmul, the
+    //     four-kind axis extrema/index arms, the fancy-selection
     //     line gather/gather1d/scatter, the plain-NLang layer, the
     //     vector-ops layer, and the device line toDevice/toHost/
     //     backend()/deviceCount/streamCreate with device-spelled transfer).
