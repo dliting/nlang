@@ -18,8 +18,8 @@ NLang是一门类型安全语言。数组与张量的最终设计裁定（2026-1
 
 ### 1.1 范围边界（本轮不做）
 
-- 批量matmul（前导维广播）、slice下标赋值（`a[1:3] = b`）——登记roadmap；沿轴归约本轮纳入最小面`sum(Array<T>, int axis)`（对抗审核裁定2026-11-03：步长感知内核建成后它是同一泛型循环＋结果分配，「任意轴kernel族」的成本论据不再成立；批量MLP的梯度聚合直接需要。max/min沿轴仍roadmap）
-- 负标量下标（`a[-1]`）——已裁定支持、实现靠后（牵连List/string下标一致性，需全局安排实现顺序），本轮不做
+- 批量matmul（前导维广播）已随v0.14.23交付、slice下标赋值（`a[1:3] = b`）已随v0.14.17交付；沿轴归约本轮纳入最小面`sum(Array<T>, int axis)`（对抗审核裁定2026-11-03：步长感知内核建成后它是同一泛型循环＋结果分配，「任意轴kernel族」的成本论据不再成立；批量MLP的梯度聚合直接需要。max/min沿轴仍roadmap，已随v0.14.23交付）
+- 负标量下标（`a[-1]`）——已裁定支持、实现靠后（牵连List/string下标一致性，需全局安排实现顺序），本轮不做，已随v0.14.22交付
 - Range类型（`..`为此保留，本轮不引入）
 - 值泛型/const generics（`Array<int, 2>`写法，见决策D13）
 - 按class机制重实现数组运行时表示（已否决，见决策D2）
@@ -138,7 +138,7 @@ NLang侧代码事实（全部实测核验）：
 - 规则：numpy右对齐——逐维比较，相等或其一为1则相容，结果维取最大；不相容抛可捕获异常（消息带两个形状，沿用tensor既有消息风格）
 - 覆盖：逐元素族（add/sub/mul/div）的数组-数组与数组-标量两种形态（标量=零维广播，偏置加法的基础）；`broadcastTo(Array<E>, int[] shape)`显式视图接口（零步长视图，O(1)，**只读**——写穿抛可捕获错误、消息指明物化路径，见4.2）
 - 机制：视图记录允许零步长（第4.2节）；内核按有效(dims, strides, offset)读取操作数，广播维步长记0，循环按广播形状展开
-- matmul：本轮保持秩2要求（运行期校验，消息同既有）；批量matmul（前导维广播）登记roadmap
+- matmul：本轮保持秩2要求（运行期校验，消息同既有）；批量matmul（前导维广播）登记roadmap，已随v0.14.23交付
 
 ### 4.5 错误模型分档
 
@@ -159,7 +159,7 @@ rank轴由`Array<T>`承担，元素种类轴因函数无类型参数保留4条�
 - 创建：`full(int n, T v)`与`full(int[] dims, T v)`（重载）、`arange(...)`（既有）；零填充直接用构造`Array(dims)`（语言内建，无需zeros）
 - 形状：`reshape(Array<T>, int[] shape)`（视图；shape允许一个`-1`推断维，非连续源物化）、`flatten(Array<T>)`（视图，等价reshape到秩1。**命名对numpy的偏离，手册须标注**：numpy的flatten恒拷贝、ravel才是视图优先，NLang取ravel语义配flatten名字——无历史包袱下flatten更直白，非连续源照常物化，行为可预期）、`transpose(Array<T>)`（视图，轴全反转）与`transpose(Array<T>, int[] axes)`（视图，任意轴置换，axes须为0..rank-1的排列）、`slice(Array<T>, int[] starts, int[] stops, int[] steps)`（函数形式，全轴slice化，端点与步长语义同下标slice）、`broadcastTo(Array<T>, int[] shape)`（视图，只读，见4.4）
 - 逐元素：`add/sub/mul/div(Array<T>, Array<T>)`与`add/sub/mul/div(Array<T>, T)`（广播）；`max/min(Array<T>, T)`（元素级截断，relu基础）；`exp/log(Array<T>)`（激活、softmax与交叉熵基础）
-- 归约：`sum/max/min(Array<T>)`全张量（既有）＋`sum(Array<T>, int axis)`沿轴（本轮纳入——步长内核同一泛型循环＋结果分配，见§1.1；max/min沿轴登记roadmap）
+- 归约：`sum/max/min(Array<T>)`全张量（既有）＋`sum(Array<T>, int axis)`沿轴（本轮纳入——步长内核同一泛型循环＋结果分配，见§1.1；max/min沿轴登记roadmap，已随v0.14.23交付）
 - 结构：`matmul(Array<T>, Array<T>)`（秩2校验）、`concat(Array<T>, Array<T>, int axis)`（复制）
 - 配套stdlib：随机数直接用**既有math面**——`srand(int)`（带种子后序列确定）、`random()`（[0,1)）、`randomi(min,max)`（闭区间整数），`math.n`现成且刻意裸mt19937算术保证跨平台确定。对抗审核裁定2026-11-03：**不另建random.n**——原设计的`seed/nextFloat/nextInt`三函数是既有面的严格子集，属现状未核导致的重复建设
 - 组合层以nlang实现示范：`relu(a) = max(a, 0)`、`softmax(a) = exp(a) / sum(exp(a))`、交叉熵`loss = -log(softmax[y])`（纯nlang代码）——体现"高层特性归应用层"
@@ -188,7 +188,7 @@ rank轴由`Array<T>`承担，元素种类轴因函数无类型参数保留4条�
 - **D11 tensor秩轴塌缩、元素种类轴保留**：rank轴由`Array<T>`承担；元素种类轴因函数无类型参数而保留4条，是文法约束下的最小形态。
 - **D12 jagged继续拒绝**：`Array<Array<int>>`与`int[][]`（两组方括号）是数组的数组，触犯"无jagged布局"不变量（`ExprResolverTypeArgs.cpp:16`）；`List<Array<int>>`与`Array<List<int>>`放行（容器装数组引用已有`List<int[]>`先例）。
 - **D13 不做const generics**：`Array<int, 2>`需要值泛型，NLang类型实参只收类型（文法）；Rust实证——`N+1`十五年后仍未稳定（2026年10月官方博客明言不准备稳定），此路成本与收益严重不成比例。Julia的`Array{T,N}`因此不可照抄，静态秩标注+边界检查承担同等价值。
-- **D14 批量matmul、slice下标赋值登记roadmap；负标量下标已裁定支持、实现靠后（用户2026-11-01）；沿轴`sum(axis)`移入本轮（对抗审核2026-11-03）**：批量matmul要前导维广播语义、slice下标赋值要视图左值机制，递延理由独立成立；沿轴归约原以「任意轴kernel族」为由递延，本轮步长感知内核建成后该论据失效（同一泛型循环＋结果分配），`sum(axis)`移入本轮、max/min沿轴仍roadmap——独立理由：本轮无消费者（MLP梯度聚合只需sum），`ReduceAxisKernel`泛型模板随sum落地后按需开启是一小步，不预建无用面（KISS，v3.2补记）；负标量下标（`a[-1]`=`len+neg`换算）已裁定支持，因牵连List/string下标一致性，实现顺序靠后，随roadmap登记。
+- **D14 批量matmul、slice下标赋值登记roadmap；负标量下标已裁定支持、实现靠后（用户2026-11-01）；沿轴`sum(axis)`移入本轮（对抗审核2026-11-03）**：批量matmul要前导维广播语义、slice下标赋值要视图左值机制，递延理由独立成立；沿轴归约原以「任意轴kernel族」为由递延，本轮步长感知内核建成后该论据失效（同一泛型循环＋结果分配），`sum(axis)`移入本轮、max/min沿轴仍roadmap——独立理由：本轮无消费者（MLP梯度聚合只需sum），`ReduceAxisKernel`泛型模板随sum落地后按需开启是一小步，不预建无用面（KISS，v3.2补记）；负标量下标（`a[-1]`=`len+neg`换算）已裁定支持，因牵连List/string下标一致性，实现顺序靠后，随roadmap登记。销账记录（2026-12-03）：批量matmul（前导维批网格按右对齐广播规则配对）与max/min沿轴（int/long拼写`maxAxis`/`minAxis`，秩1轴臂全族具名抛出）随v0.14.23交付，slice下标赋值已随v0.14.8、负标量下标已随v0.14.22交付——D14四项全部销账。
 - **D15 验收数据集用公开数据打包子集（用户裁定）**：合成数据可验证性不足（损失下降对破损实现也可能成立，无法对拍）。取MNIST——多层感知机是MNIST的主流体基线模型（CIFAR的主流基线是卷积网络，用MLP跑CIFAR反而不主流），且体量小、3分钟时限余量大。打包子集+官方提取脚本+校验和，兼顾离线测试与可复现验证；同法可换CIFAR（仅基线数值不同）。程序命名`simple_mlp.n`——将来可能有多个MLP相关程序。
 - **D16 便利优先裁定（用户2026-11-01：不向下兼容、低成本前提下程序员便利优先）**：六项由roadmap提前——①slice与标量下标混用（降轴=offset折叠+轴剔除，视图构造零新机制）；②负步长slice（stride带符号是视图布局天然能力，逐元素与foreach寻址与符号无关）；③负端点（len+neg一条换算，slice是新语法不触碰既有标量下标规则）；④transpose轴置换参数（dims/strides重排，O(rank)）；⑤`full(int[] dims, T v)`重载；⑥reshape`-1`推断维（一次除法的量级）。仍延后者有真成本，见D14。
 
