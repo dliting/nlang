@@ -3155,3 +3155,4 @@ func_base_edge_cast 9 ok
 list_base_edge_cast 153 ok
 dict_base_edge_cast 153 ok
 deep_nesting_base_cast 2 ok
+enum_leaf_list_edge_cast 9 ok

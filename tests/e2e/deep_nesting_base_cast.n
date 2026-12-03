@@ -2,9 +2,16 @@
 // (`Box<Box<...Box<int>...>>` with eight nested instantiations). The
 // wire format degrades such an argument to RTK_NonSerialized, and the
 // converter answers a deliberate mismatch: the cast verdict is a
-// catchable InvalidCastException, never a host error. Depths below the
-// cap are a separate channel (the row-key/descriptor-key divergence)
-// and are deliberately not pinned here.
+// catchable InvalidCastException, never a host error.
+// Attribution note (rev-t9 M1): today this verdict is actually reached
+// through the pre-existing row-key/descriptor-key divergence (the edge
+// side spells the class bare, the loader side qualified, so canonical
+// comparison splits on the first character and the "?" degrade leaf
+// never takes part in the comparison — a 0.13.15-era defect, NOT this
+// task). Once that divergence is fixed, the degrade arm above becomes
+// the genuine rejector for this 9-deep shape, and depths below the cap
+// must then go green — which is why this corpus also exists as the
+// regression pin for that fix.
 // GREEN: acc=2 and "ok" (the InvalidCastException leg; the plain
 // Exception leg staying at 0 pins that the raised class is exactly
 // InvalidCastException).
