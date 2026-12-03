@@ -828,8 +828,9 @@ double crossEntropyLoss(double[] logits, double[] labels) {
 // natives directly.
 
 // Axis arms: `max(a, 3)` with an int axis reduces along that axis; the
-// float-bound overloads above keep the clamp reading. rank-1 + axis 0
-// is the full reduction (the scalar overload's value).
+// float-bound overloads above keep the clamp reading. A rank-1 source
+// raises the family redirect back at the scalar spelling max(a) —
+// the axis arm never yields a scalar (v0.14.23).
 Array<float> max(Array<float> a, int axis) {
     return maxAxis(a, axis);
 }
