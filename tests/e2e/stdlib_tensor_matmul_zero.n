@@ -1,0 +1,45 @@
+// batched matmul at the empty edges (v0.14.23): a zero batch dim makes
+// an empty stack — the batch loop runs zero times and no kernel is
+// launched; a zero inner dim k is the empty product, and the dense
+// mint's zero fill makes it the all-zero matrix the math demands
+// (never uninitialized memory).
+import io;
+import tensor;
+
+int main() {
+    int[,,] c = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
+    int[,] w = [[1, 0], [0, 1]];
+
+    // empty batch meets a rank-2 weight: the broadcast of () into (0,)
+    // gives an empty stack with the full matrix plane
+    int[,,] z = c[0:0, :, :];                 // (0,2,2)
+    int[,,] rz = tensor.matmul(z, w);
+    if (rz.rank() != 3) return 1;
+    if (rz.shape()[0] != 0) return 2;
+    if (rz.shape()[1] != 2 || rz.shape()[2] != 2) return 3;
+    if (rz.length() != 0) return 4;
+
+    // zero inner dim on rank-2 operands: (3,0) x (0,2) -> (3,2) zeros
+    int[,] m = [[1, 2], [3, 4], [5, 6]];
+    int[,] x = m[:, 0:0];                     // (3,0)
+    int[,] y = m[0:0, :];                     // (0,2)
+    int[,] r0 = tensor.matmul(x, y);
+    if (r0.shape()[0] != 3 || r0.shape()[1] != 2) return 5;
+    for (int i = 0; i < 3; i = i + 1) {
+        if (r0[i, 0] != 0 || r0[i, 1] != 0) return 6;
+    }
+
+    // zero inner dim inside a batch: (2,2,0) x (2,0,2) -> (2,2,2) zeros
+    int[,,] xb = c[:, :, 0:0];                // (2,2,0)
+    int[,,] yb = c[:, 0:0, :];                // (2,0,2)
+    int[,,] rb = tensor.matmul(xb, yb);
+    if (rb.rank() != 3) return 7;
+    if (rb.shape()[0] != 2 || rb.shape()[1] != 2 || rb.shape()[2] != 2) return 8;
+    if (rb.length() != 8) return 9;
+    for (int i = 0; i < 2; i = i + 1) {
+        for (int j = 0; j < 2; j = j + 1) {
+            if (rb[i, j, 0] != 0 || rb[i, j, 1] != 0) return 10;
+        }
+    }
+    return 0;
+}

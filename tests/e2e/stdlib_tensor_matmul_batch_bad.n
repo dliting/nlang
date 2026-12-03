@@ -1,0 +1,37 @@
+// tensor.matmul batched-shape rejections (v0.14.23): leading batch
+// dims that cannot broadcast, an inner-dim mismatch at rank > 2, and
+// the rank-1 arms that point at dot — every message is caught and
+// printed for the manifest stdout pin.
+import io;
+import tensor;
+
+int main() {
+    int[,,] a = [[[1, 2, 3], [4, 5, 6]], [[1, 0, 2], [3, 1, 4]]];
+    int[,,] b3 = [[[1, 2], [3, 4], [5, 6]],
+                  [[0, 1], [1, 0], [2, 2]],
+                  [[1, 1], [1, 1], [1, 1]]];
+    try {
+        tensor.matmul(a, b3);                 // batch dims 2 vs 3
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    int[,,] b2 = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];  // k: 3 vs 2
+    try {
+        tensor.matmul(a, b2);
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    int[] v = [1, 2, 3];
+    try {
+        tensor.matmul(v, v);                  // rank-1 x rank-1
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    int[,] m = [[1, 2, 3], [4, 5, 6]];
+    try {
+        tensor.matmul(v, m);                  // rank-1 x rank-2
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    return 0;
+}
