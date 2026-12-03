@@ -3159,3 +3159,4 @@ enum_leaf_list_edge_cast 9 ok
 # v0.13.16 Task 10: the as-T class arm's C1 confusion hole closed - a descriptor-less operand must prove an instantiated binding through the F-C1 threaded environment (the legit Sub : Box<int> shape stays green beside the reject)
 inst_as_t_confusion 26 ok
 inst_as_t_legit_nodesc 0 ok
+native_list_nodesc_cast 5 ok
