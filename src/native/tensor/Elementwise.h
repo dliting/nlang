@@ -338,7 +338,6 @@ bool ExtremeAxisFlatFastPath(const NativeArrayView& v, NativeArrayView& out,
                 ExtremeFlatByCarrier<T>(isMax, base + r * along, along,
                                         outCells + r);
             return true;
-            return true;
         }
     }
     return false;

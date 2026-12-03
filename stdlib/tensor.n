@@ -167,12 +167,17 @@ native Array<float> neg(Array<float> a);
 native Array<double> neg(Array<double> a);
 
 // Axis max/min (v0.13.7): the axis dim is eliminated — the symmetric
-// arm of the sum axis family. Overloads with the clamp bound by type.
-// int/long keep clamp-only public overloads (max(intArr, int bound)
-// predates the axis arm and owns the int-second-arg reading); their
-// axis natives stay registered below for internal composition.
+// arm of the sum axis family. All four element kinds; int/long join
+// the public spelling with v0.14.23 (the natives always served them).
+// The clamp reading stays owned by max(a, b): an int second argument
+// over an int array is a bound, never an axis — spell the axis arm by
+// name for int/long.
+native Array<int> maxAxis(Array<int> a, int axis);
+native Array<long> maxAxis(Array<long> a, int axis);
 native Array<float> maxAxis(Array<float> a, int axis);
 native Array<double> maxAxis(Array<double> a, int axis);
+native Array<int> minAxis(Array<int> a, int axis);
+native Array<long> minAxis(Array<long> a, int axis);
 native Array<float> minAxis(Array<float> a, int axis);
 native Array<double> minAxis(Array<double> a, int axis);
 
@@ -210,10 +215,14 @@ native Array<float> gather1d(Array<float> a, Array<int> indices);
 native Array<double> gather1d(Array<double> a, Array<int> indices);
 
 // Argmax/argmin along an axis: int32 indices, first-max/min tie.
+// All four element kinds (long joins the public spelling with
+// v0.14.23, like the axis max/min above).
 native Array<int> argmax(Array<int> a, int axis);
+native Array<int> argmax(Array<long> a, int axis);
 native Array<int> argmax(Array<float> a, int axis);
 native Array<int> argmax(Array<double> a, int axis);
 native Array<int> argmin(Array<int> a, int axis);
+native Array<int> argmin(Array<long> a, int axis);
 native Array<int> argmin(Array<float> a, int axis);
 native Array<int> argmin(Array<double> a, int axis);
 

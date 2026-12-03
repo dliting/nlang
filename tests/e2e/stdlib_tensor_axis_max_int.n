@@ -1,0 +1,51 @@
+// axis max/min and argmax/argmin on the int and long kinds
+// (v0.14.23): the natives have dispatched all four element kinds
+// since 0.13.7; this pins the newly public spellings — int/long ride
+// the maxAxis/minAxis verbs (the max(a, int) reading belongs to the
+// clamp overload), and argmax/argmin accept long stacks. The rank-1
+// arms raise the named redirect texts, caught and printed for the
+// exact-stdout pin.
+import io;
+import tensor;
+
+int main() {
+    // int: INT_MIN/INT_MAX corners, last axis (contiguous fast path)
+    // and axis 0 (odometer) layouts
+    int[,] a = [[-2147483647 - 1, 7, 3], [5, -1, 2147483647]];
+    int[] rMax = tensor.maxAxis(a, 1);
+    if (rMax[0] != 7 || rMax[1] != 2147483647) return 1;
+    int[] rMin = tensor.minAxis(a, 1);
+    if (rMin[0] != -2147483647 - 1 || rMin[1] != -1) return 2;
+    int[] cMax = tensor.maxAxis(a, 0);
+    if (cMax[0] != 5 || cMax[1] != 7 || cMax[2] != 2147483647) return 3;
+    int[] cMin = tensor.minAxis(a, 0);
+    if (cMin[0] != -2147483647 - 1 || cMin[1] != -1 || cMin[2] != 3) return 4;
+
+    // long: the INT64 corners plus the arg family's index law
+    long[,] l = [[9223372036854775807, -40, 4],
+                 [-9223372036854775807, -3, 9223372036854775806]];
+    long[] lMax = tensor.maxAxis(l, 1);
+    if (lMax[0] != 9223372036854775807 || lMax[1] != 9223372036854775806) return 5;
+    long[] lMin = tensor.minAxis(l, 1);
+    if (lMin[0] != -40 || lMin[1] != -9223372036854775807) return 6;
+    int[] lArg = tensor.argmax(l, 0);
+    if (lArg[0] != 0 || lArg[1] != 1 || lArg[2] != 1) return 7;
+    int[] lArgMin = tensor.argmin(l, 1);
+    if (lArgMin[0] != 1 || lArgMin[1] != 0) return 8;
+
+    // rank-1 arms: the named redirects, printed for the stdout pin
+    int[] v = [4, 9, 2];
+    try {
+        tensor.maxAxis(v, 0);
+        return 9;
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    try {
+        tensor.argmax(v, 0);
+        return 10;
+    } catch (Exception e) {
+        io.print(e.message);
+    }
+    return 0;
+}

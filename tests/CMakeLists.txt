@@ -4062,6 +4062,7 @@ add_executable(test_native_tensor
     test_native_tensor/TestElementwise.cpp
     test_native_tensor/TestReduce.cpp
     test_native_tensor/TestReduceStrided.cpp
+    test_native_tensor/TestExtremeFolds.cpp
     test_native_tensor/TestStreamHandle.cpp
 )
 target_link_libraries(test_native_tensor PRIVATE nlang_tensor_kernels)

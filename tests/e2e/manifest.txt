@@ -2673,6 +2673,8 @@ generic_iface_crossmodule 0
 generic_iface_crossmodule_stub 0
 stdlib_tensor_neg 0
 stdlib_tensor_axis_max 0
+stdlib_tensor_axis_max_int 0 tensor.maxAxis: rank-1 arrays reduce with max(a)
+stdlib_tensor_axis_nan 0
 stdlib_tensor_rsub_rdiv 0
 stdlib_tensor_softmax2d 0
 stdlib_tensor_sigmoid_tanh 0

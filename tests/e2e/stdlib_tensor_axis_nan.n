@@ -1,0 +1,74 @@
+// NaN inside the axis-extreme folds (v0.14.23): the fold seeds with
+// the axis's first cell and only a strictly greater/less cell replaces
+// it, so a leading NaN poisons the result while a later NaN never
+// challenges — the outcome is position-dependent. That is the
+// package's ordered-comparison law (NaN loses every comparison, as
+// in the comparison and clamp families), not numpy's propagate-NaN
+// rule. Axis lengths cross the SIMD vector-scan thresholds (f32
+// lanes 4/8, f64 lanes 2/4) so the pins land in both the vector-scan
+// and the scalar-tail segment on every tier; the CUDA device sweep
+// rides the double-run list.
+import tensor;
+
+int main() {
+    // NaN has no literal: the overflow chain of the comparison corpus
+    // builds a real quiet NaN (1e30 * 1e9 overflows to infinity, and
+    // inf - inf is NaN); a plain 1.0 - 1.0 would only be zero
+    float[] big = tensor.fullF(2, 1e30f);
+    big = big * 1000.0f;
+    big = big * 1000.0f;
+    big = big * 1000.0f;
+    float nan = (big - big)[0];
+    double[] bigD = tensor.fullD(2, 1e300);
+    bigD = bigD * 1000.0;
+    bigD = bigD * 1000.0;
+    bigD = bigD * 1000.0;
+    double dn = (bigD - bigD)[0];
+
+    // last axis, contiguous rows: the axis-extreme fast path
+    float[,] fast = [[9.0, 3.0, 1.0, 5.0, 2.0, 5.0, 1.0, 4.0, 2.0],
+                     [1.0, 0.0, 3.0, 5.0, 2.0, 7.0, 1.0, 4.0, 2.0]];
+    fast[0, 0] = nan;
+    fast[1, 1] = nan;
+    float[] fMax = tensor.maxAxis(fast, 1);
+    if (fMax[0] == fMax[0]) return 1;    // leading NaN poisons: NaN
+    if (fMax[1] != 7.0) return 2;        // a later NaN cannot challenge
+    float[] fMin = tensor.minAxis(fast, 1);
+    if (fMin[0] == fMin[0]) return 3;
+    if (fMin[1] != 1.0) return 4;
+
+    // mid axis: the general odometer walk, same law
+    float[,] mid = [[9.0, 9.0], [3.0, 0.0], [1.0, 5.0], [5.0, 2.0],
+                    [2.0, 7.0], [5.0, 1.0], [1.0, 4.0], [4.0, 3.0],
+                    [2.0, 6.0]];
+    mid[0, 0] = nan;
+    mid[1, 1] = nan;
+    float[] mMax = tensor.maxAxis(mid, 0);
+    if (mMax[0] == mMax[0]) return 5;    // leading NaN poisons the column
+    if (mMax[1] != 9.0) return 6;        // NaN at row 1 never wins
+    float[] mMin = tensor.minAxis(mid, 0);
+    if (mMin[0] == mMin[0]) return 7;
+    if (mMin[1] != 1.0) return 8;
+
+    // double lanes: an axis of 5 crosses both f64 vector widths
+    double[,] dd = [[1.0, 3.0, 1.0, 5.0, 2.0],
+                    [1.0, 0.0, 3.0, 7.0, 2.0]];
+    dd[0, 0] = dn;
+    dd[1, 1] = dn;
+    double[] dMax = tensor.maxAxis(dd, 1);
+    if (dMax[0] == dMax[0]) return 9;
+    if (dMax[1] != 7.0) return 10;
+    double[] dMin = tensor.minAxis(dd, 1);
+    if (dMin[0] == dMin[0]) return 11;
+    if (dMin[1] != 1.0) return 12;
+
+    // NaN buried mid-scan (index 4) and in the scalar tail (index 8)
+    float[,] late = [[3.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0, 1.0, 9.0]];
+    late[0, 4] = nan;
+    float[,] tail = [[3.0, 1.0, 2.0, 1.0, 1.0, 1.0, 2.0, 1.0, 0.0]];
+    tail[0, 8] = nan;
+    if (tensor.maxAxis(late, 1)[0] != 9.0) return 13;
+    if (tensor.maxAxis(tail, 1)[0] != 3.0) return 14;  // NaN last: seed wins
+    if (tensor.minAxis(tail, 1)[0] != 1.0) return 15;
+    return 0;
+}
