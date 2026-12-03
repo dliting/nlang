@@ -3160,3 +3160,7 @@ enum_leaf_list_edge_cast 9 ok
 inst_as_t_confusion 26 ok
 inst_as_t_legit_nodesc 0 ok
 native_list_nodesc_cast 5 ok
+# v0.13.16 Task 11: array type arguments carry the element's full canonical spelling (the class form's false negative and the interface form's cross-instantiation forgery close in one batch with the interface-element allocation stamp)
+array_t_box_inst 9 ok
+array_t_pred_inst 9 ok
+array_pred_face_cast 1 ok

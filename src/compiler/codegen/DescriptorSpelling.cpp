@@ -159,11 +159,19 @@ uint16_t VmBackend::FreeCallDescriptorIndexFor(const std::string& funcName,
 //(the erased arrayTypes row cannot tell Box<int>[] from Box<string>[];
 //the record's stamped element descriptor does). Bare type-parameter
 //elements never reach here (the resolver rejects arrays of T).
+//v0.13.16 Task 11 (D-4): the interface twin — an instantiated interface
+//element stamps through the same row core (the DescriptorIndexFor
+//interface overload), so the ArrayElemArgMatchesTarget stamp proof can
+//admit it; a bare interface element has no arguments to compare and
+//keeps kNoInstDescriptor.
 uint16_t VmBackend::ElemDescriptorIndexFor(SnField* pElemType)
 {
 	if (pElemType && pElemType->Kind() == NK_ClassDecl)
 		return DescriptorIndexFor(
 			static_cast<SnClassDecl&>(*pElemType));
+	if (pElemType && pElemType->Kind() == NK_InterfaceDecl)
+		return DescriptorIndexFor(
+			static_cast<SnInterfaceDecl&>(*pElemType));
 	return kNoInstDescriptor;
 }
 

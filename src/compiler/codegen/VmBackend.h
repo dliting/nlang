@@ -1716,7 +1716,9 @@ private:
     //time through OP_TypeNameCompose.
     uint16_t CompositionIndexFor(const SnField& operand);
     //v0.13.1: an array allocation's element-instantiation row — 0xFFFF
-    //unless the element type is a generic instantiation.
+    //unless the element type is a generic instantiation (v0.13.16 Task 11:
+    //class and interface instantiation elements both stamp; a bare
+    //interface element has no arguments and stays 0xFFFF).
     uint16_t ElemDescriptorIndexFor(SnField* pElemType);
     //v0.13.1 D6: a placeholder type's declared parameter position (the
     //ordinal the T opcodes read from the receiver descriptor);

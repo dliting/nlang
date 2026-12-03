@@ -278,16 +278,23 @@ TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	return desc;
 }
 
-//Array-typed argument: the element argument is spelled first (it may itself
-//be an array, a declared type or a keyword leaf), then wrapped in the
-//bracket spelling of its rank. The element descriptor rides `nested` for
-//the dispatch paths, which read RTK_Array plus the rank.
+//Array-typed argument: the element argument is spelled first, then wrapped
+//in the bracket spelling of its rank. The wrap takes the element's
+//CANONICAL form, not its raw spelling field (v0.13.16 Task 11, D-1): an
+//instantiation element's spelling field is only the template head (the
+//argument tree rides `nested`), so the raw field would drop the arguments
+//and forge a bare-leaf key ("Caster<Box[]>") the honest shape could never
+//match — or, worse, one a wrong shape could. Scalar and bare declared
+//elements have no nested tree, so their keys are byte-identical before and
+//after. The element descriptor rides `nested` for the dispatch paths,
+//which read RTK_Array plus the rank.
 TypeArgDesc ArrayArgOf(const ModuleRegistry& reg,
 	const SnArrayTypeToken& token)
 {
 	TypeArgDesc desc;
 	TypeArgDesc elem = BuildTypeArgOf(reg, *token.ElemTypeOf());
-	desc.spelling = ArrayArgSpelling(elem.spelling, token.Rank());
+	desc.spelling =
+		ArrayArgSpelling(CanonicalArgSpelling(elem), token.Rank());
 	desc.resolvedKind = RTK_Array;
 	desc.rank = token.Rank();
 	desc.nested.push_back(std::move(elem));
