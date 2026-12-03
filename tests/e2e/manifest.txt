@@ -594,6 +594,14 @@ interface_as_target_inst 37 ok
 # same-row double implements (the second edge is the proof) ---
 interface_t_multi_edge_chain 149 ok
 interface_t_multi_edge_row 149 ok
+# --- v0.13.16 Task 8: native RTK_Func type arguments — the as-T
+# signature arm (the operand record's erased signature matches the
+# binding's spelled signature, a wrong signature raises, null passes)
+# and the generic record's instantiation-row substitution on the
+# record side (the int row matches, the float row of the same template
+# rejects) ---
+func_t_cast 25 ok
+func_t_generic_row_subst 9 ok
 # --- 0.13.10 Task 5: generic function values (the 0.13.1a reject retires) ---
 generic_free_func_value 0
 generic_static_func_value 0

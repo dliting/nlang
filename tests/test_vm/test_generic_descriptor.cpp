@@ -301,6 +301,47 @@ private slots:
 			int32_t(0));
 	}
 
+	//v0.13.16 Task 8: func arguments are native in both directions. The
+	//producer spells the func face class under RTK_Func (the old
+	//RTK_Class rowless disguise is retired) and the loader parses the
+	//"func" template head back to the same rowless native kind — a kind
+	//flip on one side only would break the as-T signature arm and the
+	//serializer's named reject alike. Rows are a load-side non-fact for
+	//func (rev-t6 F-3): the registry has no merged func table, so both
+	//directions keep the -1 default.
+	void funcArgRoundTripsToNativeKind()
+	{
+		ModuleRegistry registry;
+		//Producer direction: the resolver's synthesized func face class
+		//(CreateShell mirrors it — the grammar's MakeFuncType shape).
+		auto* pFunc = CreateShell("func",
+			{SnBuiltinDataType::InstanceOf(NK_Int32),
+			 SnBuiltinDataType::InstanceOf(NK_Int32)});
+		const TypeArgDesc produced = BuildTypeArgOf(registry, *pFunc);
+		QCOMPARE(produced.spelling, std::string("func"));
+		QCOMPARE(produced.resolvedKind, uint8_t(RTK_Func));
+		QCOMPARE(produced.rowRef, int32_t(-1));
+		QCOMPARE(produced.nested.size(), size_t{2});
+		QCOMPARE(produced.nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+		//Loader direction: the keyword builtin template head is rowless
+		//under the same native kind (ResolveTemplateHead's func arm);
+		//no module table is involved, so an empty module is the parser.
+		CompiledModule module;
+		auto* pDesc = InternDescriptorFromSpelling(
+			"Caster<func<int,int>>", module);
+		QCOMPARE(pDesc->Spelling(),
+			std::string("Caster<func<int,int>>"));
+		QCOMPARE(pDesc->TypeArgs().at(0).spelling,
+			std::string("func"));
+		QCOMPARE(pDesc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Func));
+		QCOMPARE(pDesc->TypeArgs().at(0).rowRef, int32_t(-1));
+		QCOMPARE(pDesc->TypeArgs().at(0).nested.size(), size_t{2});
+		QCOMPARE(pDesc->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+	}
+
 	//The whole keyword-leaf vocabulary, pinned in BOTH directions from one
 	//expected list. The producer and the load-side parser each kept their
 	//own copy of the keyword set and the copies drifted: `void` degraded to

@@ -1113,9 +1113,19 @@ private:
     void OpAsTypeParam(BytecodeReader& reader, const uint8_t* locals,
                        uint8_t* pResult);
     //v0.13.1 D6: the reference-operand arms — string handle identity,
-    //struct row, class super chain + instantiation, array rank + element.
+    //struct row, class super chain + instantiation, interface
+    //implements membership (v0.13.16 Task 6), array rank + element,
+    //and the func signature arm (v0.13.16 Task 8).
     bool AsReferenceMatchesArg(const TypeArgDesc& arg, int32_t heapIdx,
                                size_t slot, uint8_t slotKind);
+    //v0.13.16 Task 8 (D-2): the func binding's arm of
+    //AsReferenceMatchesArg — the operand record's erased signature
+    //renders through its instantiation environment and compares against
+    //the bound nested tree (the return-first D-1 order adapts to the
+    //record side's params-then-return order here) through the shared
+    //judgment body FuncRecordMatchesTarget.
+    bool AsFuncMatchesArg(const TypeArgDesc& bound, int32_t heapIdx,
+                          size_t slot);
     //v0.13.1 D6: the boxed-operand arm — tag match against the argument's
     //resolved kind, then the OP_Unbox payload extract.
     bool AsBoxedToArg(const TypeArgDesc& arg, size_t slot, uint8_t* pResult);

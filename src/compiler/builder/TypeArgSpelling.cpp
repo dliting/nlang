@@ -190,7 +190,32 @@ std::string DescriptorSpellingOf(const ModuleRegistry& reg,
 
 namespace
 {
-//Class-typed argument, three shapes: a type-parameter placeholder
+//v0.13.16 Task 8 (D-1): the func-typed argument — the resolver builds a
+//synthesized builtin face class for every func<...> spelling, so the
+//kind is the native RTK_Func and the argument tree rides `nested` in
+//the func spelling order (return first, then parameters — MakeFuncType's
+//argument order). The as-T comparison arm is the single site that
+//adapts that order to the record side's declaration order (TypeDesc.h's
+//RTK_Func wire arm). rowRef keeps the producer's -1 default exactly
+//like a plain class argument (rev-t6 F-3): the registry has no merged
+//func table — functions are not classes and the erased rows live in
+//the linked module's function table — so a row number is not a
+//compile-side fact; the load side parses the "func" template head as
+//the rowless keyword builtin with the same native kind.
+TypeArgDesc FuncArgOf(const ModuleRegistry& reg,
+	const SnClassDecl& cls)
+{
+	TypeArgDesc desc;
+	desc.spelling = DescriptorSpellingOf(reg, cls);
+	desc.resolvedKind = RTK_Func;
+	desc.nested = BuildTypeArgsOf(reg, cls);
+	return desc;
+}
+
+//Class-typed argument — a func face class routes to its native arm
+//first (FuncArgOf above; the resolver synthesizes func<...> as a
+//class-shaped node, so the func spelling funnels through this class
+//dispatch), then three shapes: a type-parameter placeholder
 //(position-encoded, runtime-composable; the spelling is the parameter
 //name — diagnostic surface only, canonical keys never contain it, the
 //composition-record path replaces the argument at runtime), a nested instantiation
@@ -203,6 +228,8 @@ TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
 	const SnClassDecl& cls)
 {
 	TypeArgDesc desc;
+	if (cls.IsFuncType())
+		return FuncArgOf(reg, cls);
 	if (cls.IsTypeParamPlaceholder())
 	{
 		const size_t ordinal =

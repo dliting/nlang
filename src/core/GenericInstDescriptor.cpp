@@ -200,6 +200,38 @@ void ResolveLeafArg(const std::string& leaf, const CompiledModule& module,
 	ResolveLinkKeyLeaf(leaf, module, out);
 }
 
+//Nested-instantiation head arm: resolve the head's family and row from
+//the merged tables (0.13.8 item 8: the nested template rides the same
+//head gate and must resolve — see ValidateDescriptorHead and
+//ResolveLeafArg). A class template resolves through the
+//bare-or-unique-suffix bridge; an interface template exact with its
+//own RTK_Interface kind and row (v0.13.16 Task 6); func is the keyword
+//builtin template — rowless under its native RTK_Func kind (v0.13.16
+//Task 8: functions are not classes, the erased rows live in the
+//function table, so the signature facts ride the bound `nested` tree).
+//A silent miss forged identity, so an unresolved head stays the named
+//corrupt-spelling diagnostic.
+void ResolveTemplateHead(const std::string& head,
+	const CompiledModule& module, TypeArgDesc& out)
+{
+	out.resolvedKind = RTK_Class;
+	ValidateDescriptorHead(head, module);
+	if (int classRow = module.FindClassBareOrUniqueSuffix(head);
+		classRow >= 0)
+		out.rowRef = classRow;
+	else if (int faceRow = module.FindInterface(head); faceRow >= 0)
+	{
+		out.resolvedKind = RTK_Interface;
+		out.rowRef = faceRow;
+	}
+	else if (head == kFuncTemplateKey)
+		out.resolvedKind = RTK_Func;
+	else
+		throw std::runtime_error(
+			"corrupt descriptor spelling: unresolved template row '"
+			+ head + "'");
+}
+
 //Parse one argument substring into a TypeArgDesc: array, nested
 //instantiation (its own spelling field is the nested template's
 //descriptor spelling, 0.13.8 item 8), or leaf, in that order.
@@ -217,29 +249,7 @@ bool ParseArgRange(const std::string& s, size_t begin, size_t end,
 		if (s[end - 1] != '>')
 			return false;
 		out.spelling = s.substr(begin, less - begin);
-		//The head's family decides the kind and its row (0.13.8 item 8:
-		//the nested template rides the same head gate and must resolve —
-		//see ValidateDescriptorHead and ResolveLeafArg): a class template
-		//through the bare-or-unique-suffix bridge, an interface template
-		//exact with its own RTK_Interface kind and row (v0.13.16 Task 6),
-		//func the keyword builtin rowless — it keeps the RTK_Class
-		//disguise until its native arm (Task 8). A silent miss forged
-		//identity.
-		out.resolvedKind = RTK_Class;
-		ValidateDescriptorHead(out.spelling, module);
-		if (int classRow = module.FindClassBareOrUniqueSuffix(out.spelling);
-			classRow >= 0)
-			out.rowRef = classRow;
-		else if (int faceRow = module.FindInterface(out.spelling);
-			faceRow >= 0)
-		{
-			out.resolvedKind = RTK_Interface;
-			out.rowRef = faceRow;
-		}
-		else if (out.spelling != kFuncTemplateKey)
-			throw std::runtime_error(
-				"corrupt descriptor spelling: unresolved template row '"
-				+ out.spelling + "'");
+		ResolveTemplateHead(out.spelling, module, out);
 		for (const auto& [aBegin, aEnd] :
 			SplitTopLevelArgs(s, less + 1, end - 1))
 		{

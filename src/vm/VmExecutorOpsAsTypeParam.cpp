@@ -4,12 +4,16 @@
     unboxes its box, a struct binding deep-copies out, a reference
     binding verifies its row/class/instantiation, an instantiated
     interface binding proves its edge arguments through the
-    implements-edge environment walk — v0.13.16 Task 7). Split from
+    implements-edge environment walk — v0.13.16 Task 7, and a func
+    binding proves the operand record's signature through the shared
+    judgment body — v0.13.16 Task 8). Split from
     VmExecutorOpsDescriptor.cpp at the v0.13.15 size budget; zero
     behavior change — ContextTypeArgOf stays behind and is called
     across TUs.
 ---*/
 #include "VmExecutor.h"
+#include <nlang/core/CompiledModule.h>
+#include <nlang/core/TypeDesc.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RnTypes.h>
 #include <cstring>
@@ -203,13 +207,61 @@ bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
     return false;
 }
 
+//v0.13.16 Task 8 (D-2): the func binding's signature arm of `as T`. The
+//operand must be a func record; its erased signature renders through
+//the record's instantiation environment (a generic value carries its
+//row by the MakeFunc pairing invariant) exactly like OP_CheckCastFunc,
+//then the bound arguments compare per position through the shared
+//judgment body (FuncRecordMatchesTarget — the one throat of every
+//func-signature cast verdict). ORDER ADAPTATION happens here, and only
+//here: the descriptor channel spells the func argument RETURN FIRST
+//(D-1, MakeFuncType's order) while the record side and the TypeDesc
+//wire format speak PARAMS IN DECLARATION ORDER with the return last —
+//the bound nested tree [R, P1..Pn] reorders to [P1..Pn, R] to meet
+//the rendered record side. The synthesized target row carries the
+//arity and an empty ref-flag vector — the descriptor channel has no &
+//bits (the Task 5 gate keeps reference parameters out of type
+//arguments), so every position reads as unmarked and a by-ref record
+//honestly matches no func binding.
+bool VmExecutor::AsFuncMatchesArg(const TypeArgDesc& bound,
+                                   int32_t heapIdx, size_t slot) {
+    if (m_slotKinds[slot] != RTK_Func)
+        return false;
+    //The record: {target, this, form, instantiation row} (AllocFuncRecord).
+    const std::vector<int32_t>& rec = m_structHeap[slot];
+    const int32_t funcIdx = ResolveFuncRecordTarget(rec);
+    const CompiledFunction& erased =
+        m_currModule->functions[static_cast<size_t>(funcIdx)];
+    const std::vector<TypeArgDesc> env =
+        FuncRecordInstantiationEnv(rec, erased);
+    std::vector<TypeArgDesc> gotArgs;
+    const size_t declaredParams =
+        RenderFuncRecordArgs(erased, env, gotArgs);
+    //The arity must settle before the reorder — the reordered argument
+    //vector indexes against the synthesized target row inside the
+    //judgment body.
+    if (bound.nested.size() != declaredParams + 1)
+        return false;
+    std::vector<TypeArgDesc> targetArgs;
+    targetArgs.reserve(bound.nested.size());
+    targetArgs.insert(targetArgs.end(), bound.nested.begin() + 1,
+        bound.nested.end());
+    targetArgs.push_back(bound.nested[0]);
+    TypeDesc target;
+    target.kind = RTK_Func;
+    target.elems.resize(declaredParams + 1);
+    return FuncRecordMatchesTarget(target, targetArgs,
+        erased.paramTypeDescs, gotArgs, declaredParams);
+}
+
 //v0.13.1 D6: the reference-operand arms of OP_As_TypeParam — a string
 //argument accepts the direct string reference (it IS the handle),
 //structs verify their row, classes walk the super chain and compare
 //their own instantiation against the argument's canonical form,
 //interfaces walk the operand's class chain for an implements edge to
 //the bound face (v0.13.16 Task 6), arrays verify rank and the element
-//key.
+//key, func bindings prove the operand record's signature
+//(v0.13.16 Task 8).
 bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
                                        int32_t heapIdx, size_t slot,
                                        uint8_t slotKind) {
@@ -243,6 +295,8 @@ bool VmExecutor::AsReferenceMatchesArg(const TypeArgDesc& arg,
             && m_structHeap[slot][2] == static_cast<int32_t>(arg.rank)
             && arg.nested.size() == 1
             && ArrayElemArgMatchesTarget(heapIdx, arg.nested[0]);
+    if (arg.resolvedKind == RTK_Func)
+        return AsFuncMatchesArg(arg, heapIdx, slot);
     return false;
 }
 
