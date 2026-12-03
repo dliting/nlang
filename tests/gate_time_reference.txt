@@ -654,6 +654,6 @@ ctest-IDE mnist_ddp_compile 0.67 1 ctest-junit-serial samples 演示验收:仅�
 ctest-IDE mnist_ddp_run 0.00 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别的mnist族同族),每轮判定腿按排除集跳过,收口批排除关闭时承接;本机构成deviceCount=0<2必跳(SKIP_RETURN_CODE 90),无status=run读数可收,依表头未录规则保0.00占位;双GPU实测读数归盒子双4090构型
 ctest-IDE test_impact_selftest 0.08 1 ctest-junit-serial
 ctest-IDE tier_coverage_check_selftest 0.06 1 ctest-junit-serial
-ctest-Debug array_row_space_tests 1.93 1 ctest-junit-serial
-ctest-IDE array_row_space_tests 1.84 1 ctest-junit-serial
-ctest-ASan array_row_space_tests 8.05 1 ctest-junit-serial
+ctest-Debug array_row_space_tests 2.28 1 ctest-junit-serial
+ctest-IDE array_row_space_tests 2.32 1 ctest-junit-serial
+ctest-ASan array_row_space_tests 11.27 1 ctest-junit-serial

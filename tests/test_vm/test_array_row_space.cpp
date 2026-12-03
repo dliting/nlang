@@ -4,7 +4,9 @@
     (io FileStream intrinsics), so the reader's lookup can only succeed
     through the pre-registered overlay rows. Pins the rendering arms
     that such arrays first make reachable (nested ints, quoted strings,
-    bool words) and both reject faces: a stream kind outside the
+    bool words), the row-index identity law (a reader that spells a
+    shape resolves to its compile-time module row, not the overlay
+    entry) and both reject faces: a stream kind outside the
     overlay whitelist keeps the exact historical diagnostic, and struct
     element rows stay strict (overlay covers scalar kinds + string
     only). Mirrors test_native_array_abi.cpp's in-process compile +
@@ -249,6 +251,49 @@ void test_struct_element_row_stays_strict()
     PASS();
 }
 
+//--- declared spelling wins the lookup: row-index identity ---------------
+
+//The reader spells int[,,] — the local declaration and the `as` target
+//each register that row at compile time (codegen's expression-side lazy
+//registration), so the row space opens with the module row at its
+//compile-time index. The stream mint must resolve to THAT row (the
+//prefix scan hits it before the pre-registered tail): OP_CheckArrayType
+//compares row indices, so an overlay row would turn the cast into an
+//InvalidCastException. Reading a cell back pins the identity end to end.
+void test_stream_read_declared_spelling_cast_identity()
+{
+    TEST(stream_read_declared_spelling_cast_identity);
+    const std::string file = fileLiteral("rows_cast_identity.bin");
+
+    const std::string writer =
+        "int main() {\n"
+        "    FileStream fs = FileStream(\"" + file + "\", \"w\");\n"
+        "    int[,,] m = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];\n"
+        "    fs.writeObject(m);\n"
+        "    fs.close();\n"
+        "    return 0;\n"
+        "}\n";
+    const RunResult w = runProgram("rows_cast_writer", writer);
+    CHECK(!w.threw, ("writer must succeed: " + w.message).c_str());
+    CHECK(w.rc == 0, "writer main must return 0");
+
+    const std::string reader =
+        "int main() {\n"
+        "    FileStream fs = FileStream(\"" + file + "\", \"r\");\n"
+        "    Object m = fs.readArray();\n"
+        "    int[,,] t = m as int[,,];\n"
+        "    fs.close();\n"
+        "    if (t[1, 1, 0] != 7) return 1;\n"
+        "    return 0;\n"
+        "}\n";
+    const RunResult r = runProgram("rows_cast_reader", reader);
+    CHECK(!r.threw, ("reader's declared spelling must own the row: "
+                     + r.message).c_str());
+    CHECK(r.rc == 0, ("cast identity must hold, got "
+                      + std::to_string(r.rc)).c_str());
+    PASS();
+}
+
 //--- stream kind outside the whitelist: exact historical diagnostic --------
 
 //Hand-crafted record (tag 3, kind 0xEE, rank 1, one zero dim) — the
@@ -287,6 +332,7 @@ int main()
     try {
         test_stream_read_undeclared_shapes();
         test_struct_element_row_stays_strict();
+        test_stream_read_declared_spelling_cast_identity();
         test_stream_kind_outside_whitelist_exact_message();
     } catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";

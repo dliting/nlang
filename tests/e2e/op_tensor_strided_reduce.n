@@ -52,11 +52,11 @@ int main() {
 
     // rank-17 dense regression: a truncated DevView fill let IsDense/
     // FlatAddress read the dims/strides past the 16th axis and misroute a
-    // dense rank-17 source to the strided kernel. The literal registers
-    // the rank-17 array type (full(dims, value) cannot mint it: no tensor
-    // signature names a rank-17 row, so the type table has no entry).
-    // Shape [1]*16 + [2] keeps the payload two cells; the exact int sum
-    // pins the dense path.
+    // dense rank-17 source to the strided kernel. The literal spells the
+    // rank-17 type at the use site and registers its row at compile time
+    // (since 0.14.24 the VM's pre-registered row space would also cover a
+    // rank-generic native output at this rank). Shape [1]*16 + [2] keeps
+    // the payload two cells; the exact int sum pins the dense path.
     int[,,,,,,,,,,,,,,,,] big17 =
         [[[[[[[[[[[[[[[[[ 3, 3 ]]]]]]]]]]]]]]]]];
     if (tensor.sum(big17) != 6) return 15;

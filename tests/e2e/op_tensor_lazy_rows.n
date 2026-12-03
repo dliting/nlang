@@ -1,7 +1,9 @@
-// v0.14.24 lazy array type rows: this program declares no int rank-3 or
-// rank-4 shape anywhere, yet the equality masks (rank-generic native
-// outputs at the operands' rank) mint and flow through tensor.sum.
-// Pre-fix the mint raised "NLang VM: no array type registered".
+// v0.14.24 pre-registered array-type rows: this program declares no int
+// rank-3/4/6 or float rank-5 shape anywhere, yet the equality masks
+// (rank-generic native outputs at the operands' rank) and the rank-5/6
+// broadcast views (native view mints on those operands) all resolve
+// through the VM's row space and flow on. Pre-fix every mint here raised
+// "NLang VM: no array type registered".
 import io;
 import tensor;
 
@@ -27,5 +29,15 @@ int main() {
                   9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0];
     float[,,,] d = tensor.reshape(fa, [2, 2, 2, 2]);
     if (tensor.sum(d == d) != 16) return 4;
+
+    // view-mint face: broadcastTo adds leading stride-0 axes, so the
+    // float rank-5 and int rank-6 view rows are declared nowhere (this
+    // program spells float only at rank 1/3/4, and no merged unit spells
+    // int past rank 4 — the masks above are minted, never spelled); the
+    // rank-6 view sits on a record that itself came from the row space
+    // (the undeclared mask). Size-1 broadcast axes keep the sums.
+    if (tensor.sum(tensor.broadcastTo(a, [1, 1, 2, 2, 2])) != 36.0) return 5;
+    if (tensor.sum(tensor.broadcastTo(a == b, [1, 1, 1, 2, 2, 2])) != 2)
+        return 6;
     return 0;
 }
