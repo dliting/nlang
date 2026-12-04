@@ -8,8 +8,12 @@
 //as-target. Task 12/13 give func rows pool-signature identity for
 //cross-signature discrimination; this corpus pins the positive
 //roundtrip, the rank mismatch, and the Task 13 cross-signature
-//verdicts through the direct as-target: cross=24 (+8 the
-//cross-signature rejection, +16 the other signature's self-match).
+//verdicts through the direct as-target. cross=24 accumulates the
+//Task 13 verdicts (+8 the cross-signature rejection, +16 the other
+//signature's self-match) and the exit code folds in the other two:
+//26 = cross 24 + roundtrip 1 + rank 1 (a broken roundtrip carries
+//weight 8 and an admitted wide cast weight 2 — every failure total
+//differs from 26).
 import io;
 int twice(int x) { return x * 2; }
 string tag(int x) { return "tag" + x.toString(); }
@@ -19,9 +23,11 @@ int main() {
     func<int, int>[] back = of as func<int, int>[];
     int y = back[0](5);
     if (y == 10) { io.print("ok"); }
+    int rankWeight = 1;
     try {
         Object wide = of as func<int, int>[,];
         io.print("badwide");
+        rankWeight = 2;    // the rank mismatch was admitted
     } catch (InvalidCastException e2) {
         io.print("rejectwide");
     }
@@ -46,5 +52,7 @@ int main() {
         cross = cross + 32;
     }
     io.print("cross=" + cross.toString());
-    return 0;
+    int roundtripWeight = 1;
+    if (y != 10) { roundtripWeight = 8; }
+    return cross + roundtripWeight + rankWeight;
 }

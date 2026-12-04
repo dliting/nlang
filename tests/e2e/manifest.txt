@@ -1349,7 +1349,7 @@ err_new_removed compile_error Error: syntax error
 func_new_void_syntax compile_error
 func_void_in_list_reject compile_error
 func_ref_to_func_reject compile_error does not match the signature of
-func_elem_array_target_syntax 0 cross=24
+func_elem_array_target_syntax 26 cross=24
 func_arg_ref_reject compile_error reference parameter
 func_arg_ref_field_reject compile_error reference parameter
 func_ordering_int_reject compile_error
