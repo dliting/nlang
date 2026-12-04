@@ -1,0 +1,35 @@
+// v0.13.16 Task 15: cross-unit interface binding as-T, entry unit — the
+// interface_t_cast single-unit binding mirrored across the .ncu
+// boundary. The consumer defines the Caster<T> binding class and
+// instantiates it for the IMPORTED interface, so `o as T` resolves
+// membership against the provider's implements edges after the nlink
+// merge: the member leg (+1) needs the imported edge, and the
+// non-member leg (+8) pins that a class with no implements clause
+// still cannot pass.
+import io;
+import lib;
+
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    IPrint dp = lib.makeDoc();
+    Plain p = lib.makePlain();
+    Caster<IPrint> c = Caster<IPrint>(dp);
+    Object od = dp;
+    Object op = p;
+    int acc = 0;
+    try {
+        Object r = c.asT(od);
+        acc = acc + 1;             // member through the imported edge
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(op);
+        acc = acc + 4;             // non-member hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

@@ -1,0 +1,17 @@
+// v0.13.16 Task 15: cross-unit interface binding as-T, provider unit.
+// The interface and its implementing / non-implementing classes live
+// here; the consumer binds the IMPORTED interface as a generic type
+// argument, so the binding's membership arm must walk the implements
+// edge that crossed the .ncu boundary — the nlink merge has to join the
+// consumer's binding row with this unit's edge records, and a lost or
+// mispaired edge would reject the member leg instead of admitting it.
+public interface IPrint {
+    string tag();
+}
+public class Doc implements IPrint {
+    string tag() { return "doc"; }
+}
+public class Plain {
+}
+public IPrint makeDoc() { return Doc(); }
+public Plain makePlain() { return Plain(); }

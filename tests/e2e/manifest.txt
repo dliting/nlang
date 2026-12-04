@@ -3170,3 +3170,7 @@ array_t_func_inst 153 ok
 func_row_identity 153 ok
 func_object_slot_roundtrip 71 ok
 generic_base_iface_cast_regress 9 ok
+# v0.13.16 Task 15: the cross-unit acceptance faces - the generic as-T binding
+# and the interface-element array stamp across the .ncu boundary (sealed layout: the provider's implements edges and element stamps reach the consumer's binding rows only through the nlink merge)
+generic_t_cross_unit 9 ok
+array_elem_cross_unit 9 ok
