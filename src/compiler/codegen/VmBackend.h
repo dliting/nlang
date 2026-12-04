@@ -1714,7 +1714,17 @@ private:
     //v0.13.1: composition record row for a typeName operand containing a type
     //parameter (see DescriptorSpelling.cpp); the row composes at run
     //time through OP_TypeNameCompose.
-    uint16_t CompositionIndexFor(const SnField& operand);
+    uint16_t CompositionIndexFor(SnField& operand);
+    //v0.13.16 Task 15: record the provider dependency for the declared-
+    //kind leaves baked into a descriptor row (DescriptorSpelling.cpp):
+    //a row's spelling resolves against the MERGED tables at load, so a
+    //lazy-kind leaf (class/struct/enum) whose producer unit is not in
+    //the nlink merge set turns the load into the "unresolved link key"
+    //diagnostic. Slotting the leaves through the standard resolvers
+    //appends the deduped placeholder + import record - only merge-set
+    //membership is added, the row identity is untouched. Interface
+    //heads ride the eager placeholder rows and take no head slot here.
+    void RecordDescriptorArgImports(SnField& arg);
     //v0.13.1: an array allocation's element-instantiation row — 0xFFFF
     //unless the element type is a generic instantiation (v0.13.16 Task 11:
     //class and interface instantiation elements both stamp; a bare

@@ -210,8 +210,11 @@ void VmBackend::RegisterUnitTables(SnNamespace& root) {
     //enum-leaf sites (at the old late position those fills threw
     //"own enum missing from the unit table"). RegisterEnums is a pure
     //layout pass over the tree, so hoisting it changes no row order;
-    //RegisterEnumMethods stays after RegisterFunctions and keeps the
-    //same walk, so the parallel tables stay parallel.
+    //RegisterEnumMethods stays after RegisterFunctions (its walk
+    //filters by the m_funcIndexMap that pass builds) and rebuilds the
+    //own-enum prefix in front of the placeholder tail rows the passes
+    //above appended through EnumSymbolSlot, so the five tables stay
+    //parallel (see RegisterEnums.cpp).
     RegisterEnums(root);
     RegisterStructs(root);
     RegisterClasses(root);

@@ -2,7 +2,9 @@
     DescriptorSpelling.cpp — 描述符表行生产：实例化静态行
     （DescriptorIndexFor）与typeName拼接记录行（CompositionIndexFor）。实参分类
     与规范拼写在编译器侧共享词汇（builder/TypeArgSpelling.*）；
-    本文件只负责编码与表去重。
+    本文件负责编码与表去重，并记录描述符实参叶子的提供者依赖（Task 15：
+    行拼写按限定链接键在加载侧对合并表解析，惰性种类的叶子必须经标准
+    槽位解析器进入nlink合并集）。
 ---*/
 #include "VmBackend.h"
 #include <nlang/core/TypeArgSpelling.h>
@@ -13,6 +15,8 @@
 #include <nlang/core/CompiledModuleRecords.h>
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SnMisc.h>
+#include <nlang/compiler/SyntaxTree.h>
+#include <nlang/compiler/SnArrayTypeToken.h>
 #include <string>
 #include <vector>
 
@@ -77,6 +81,64 @@ void AppendArgComposition(std::vector<uint8_t>& out, const TypeArgDesc& arg)
 }
 } //namespace
 
+//v0.13.16 Task 15: the provider-dependency recording for one descriptor
+//argument tree. A descriptor row's spelling is resolved against the
+//MERGED tables at load (ResolveLinkKeyLeaf), so a lazy-kind leaf
+//(class/struct/enum) whose producer unit is not in the nlink merge set
+//turns the load into "corrupt descriptor spelling: unresolved link key"
+//- the compile phase never touches the leaf's module tables, because
+//BuildTypeArgOf spells declared kinds from the AST alone. Slotting the
+//leaves through the standard resolvers (the same machinery a field or
+//signature type uses) appends the placeholder + import record, deduped
+//against own rows and earlier placeholders, so only merge-set membership
+//is added: the row itself stays rowless and its spelling is untouched.
+//The structural walk mirrors BuildTypeArgOf's dispatch (TypeArgSpelling):
+//an instantiation head slots through its template (ClassSlotFor recurses
+//to the erasure row its head spelling resolves against), func types own
+//no row of their own (the builtin template is own in every image; their
+//signature leaves recurse), type parameters and keyword leaves own no
+//table row at all, and arrays recurse into the element. Interface heads
+//ride the eager import stubs (the zero-reference probe pinned that
+//channel), so only their argument leaves recurse here.
+void VmBackend::RecordDescriptorArgImports(SnField& arg) {
+	switch (arg.Kind()) {
+	case NK_StructDecl:
+		StructSlotFor(static_cast<SnStructDecl&>(arg));
+		return;
+	case NK_EnumDecl:
+		EnumSlotFor(static_cast<SnEnumDecl&>(arg));
+		return;
+	case NK_ClassDecl: {
+		auto& cls = static_cast<SnClassDecl&>(arg);
+		//Mirror ClassArgOf's dispatch order: the func face first, then
+		//the type-parameter placeholder (no table row), then the class.
+		if (cls.IsFuncType()) {
+			for (SnField* pArg : cls.GenericTypeArgs())
+				RecordDescriptorArgImports(*pArg);
+			return;
+		}
+		if (cls.IsTypeParamPlaceholder())
+			return;
+		ClassSlotFor(cls);
+		for (SnField* pArg : cls.GenericTypeArgs())
+			RecordDescriptorArgImports(*pArg);
+		return;
+	}
+	case NK_InterfaceDecl: {
+		auto& iface = static_cast<SnInterfaceDecl&>(arg);
+		for (SnField* pArg : iface.GenericTypeArgs())
+			RecordDescriptorArgImports(*pArg);
+		return;
+	}
+	case NK_ArrayTypeToken:
+		RecordDescriptorArgImports(
+			*static_cast<SnArrayTypeToken&>(arg).ElemTypeOf());
+		return;
+	default:
+		return;
+	}
+}
+
 //0.13.1c Task 8: the shared row core. Two row families, one per argument
 //shape, deduped by their exact bytes:
 //- composition record row (empty spelling) when an argument carries a type parameter
@@ -122,6 +184,9 @@ uint16_t VmBackend::DescriptorIndexFor(SnClassDecl& inst)
 {
 	if (!inst.IsGenericInstantiation())
 		return kNoInstDescriptor;
+	//Task 15: the row's argument leaves (and an imported template head)
+	//must reach the merge set before the image is written.
+	RecordDescriptorArgImports(inst);
 	const std::vector<TypeArgDesc> args = BuildTypeArgsOf(*m_pRegistry, inst);
 	return DescriptorRowIndexFor(DescriptorSpellingOf(*m_pRegistry, inst),
 		args);
@@ -135,6 +200,9 @@ uint16_t VmBackend::DescriptorIndexFor(SnInterfaceDecl& inst)
 {
 	if (!inst.IsGenericInstantiation())
 		return kNoInstDescriptor;
+	//Task 15: the interface head rides the eager import stubs; only its
+	//argument leaves need the recording (see RecordDescriptorArgImports).
+	RecordDescriptorArgImports(inst);
 	const std::vector<TypeArgDesc> args = BuildTypeArgsOf(*m_pRegistry, inst);
 	return DescriptorRowIndexFor(DescriptorSpellingOf(*m_pRegistry, inst),
 		args);
@@ -147,6 +215,10 @@ uint16_t VmBackend::DescriptorIndexFor(SnInterfaceDecl& inst)
 uint16_t VmBackend::FreeCallDescriptorIndexFor(const std::string& funcName,
     const std::vector<SnField*>& typeArgs)
 {
+    //Task 15: the free-function head is referenced by the call site's
+    //own function slot, so only the inferred argument leaves record.
+    for (SnField* pArg : typeArgs)
+        RecordDescriptorArgImports(*pArg);
     std::vector<TypeArgDesc> args;
     args.reserve(typeArgs.size());
     for (const SnField* pArg : typeArgs)
@@ -182,8 +254,11 @@ uint16_t VmBackend::ElemDescriptorIndexFor(SnField* pElemType)
 //embedding one. Rows stay self-describing by leading tag — an argument
 //encoding never starts with 0, so these never alias the instantiation
 //rows and byte-identical rows still merge.
-uint16_t VmBackend::CompositionIndexFor(const SnField& operand)
+uint16_t VmBackend::CompositionIndexFor(SnField& operand)
 {
+	//Task 15: a composition row embeds its concrete leaves as ARG_CONST
+	//spelling, so the load-side parse needs the same merge-set carrying.
+	RecordDescriptorArgImports(operand);
 	const TypeArgDesc arg = BuildTypeArgOf(*m_pRegistry, operand);
 	std::vector<uint8_t> composition;
 	AppendArgComposition(composition, arg);

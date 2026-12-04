@@ -383,6 +383,11 @@ boxed_func_entry 0
 boxed_interface_roundtrip 3 iface-ok
 boxed_func_roundtrip 0 func-roundtrip-ok
 boxed_func_sig_reject 5 sig-reject-ok
+# v0.13.16 Task 15 (probe K residual): the enum target rung of the
+# same outbound family - a boxed enum unboxes back (the int32-row
+# semantics), and a boxed int admits against the enum target because
+# the target's runtime kind is int32.
+boxed_enum_direct_cast 80 ok
 struct_arg_class_reject compile_error has type "struct Point"; "class Thing" expected
 # --- 0.13.15: struct values into Object slots (the runtime box arm) —
 # every entry boxes an independent copy, the outbound `as` unboxes it
@@ -3174,3 +3179,10 @@ generic_base_iface_cast_regress 9 ok
 # and the interface-element array stamp across the .ncu boundary (sealed layout: the provider's implements edges and element stamps reach the consumer's binding rows only through the nlink merge)
 generic_t_cross_unit 9 ok
 array_elem_cross_unit 9 ok
+# The enum base-edge face (the registration-phase enum placeholder rows
+# must survive the method-table rebuild, and a descriptor-only enum
+# leaf must still reach the merge set) and the lazy-kind argument faces
+# (class and struct leaves appearing only in instantiation spellings
+# and as targets - the provider dependency rides the descriptor row).
+enum_base_cross_unit 101 ok
+generic_kind_arg_cross_unit 153 ok

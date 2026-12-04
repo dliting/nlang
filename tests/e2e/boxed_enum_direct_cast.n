@@ -1,0 +1,32 @@
+// v0.13.16 Task 15 (probe K residual): the direct `as` channel on an
+// enum target - the two faces the K probe measured and no e2e row
+// pinned. A boxed enum value unboxes back through the target (the
+// int32-row semantics keep the roundtrip), and a boxed int admits
+// against the same target because an enum's runtime kind IS int32 -
+// the kind-level rule the direct channel and the generic as-T arm
+// share (generic_as_type_param pins the binding arm's enum leg).
+import io;
+
+enum Color { Red, Green }
+
+int main() {
+    Color c0 = Color.Red;
+    Object oc = c0;
+    int five = 5;
+    Object of = five;
+    int acc = 0;
+    // Face 2: a boxed enum keeps its identity through a direct cast.
+    try {
+        Color back = oc as Color;
+        acc = acc + 16;
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    // Face 3: a boxed int admits too - the enum target's runtime kind
+    // is int32, so the unbox compares kinds, not declared types.
+    try {
+        Color wrong = of as Color;
+        acc = acc + 64;
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 16 + 64) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}
