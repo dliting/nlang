@@ -110,9 +110,11 @@ bool VmExecutor::ClassInstantiationMatches(int32_t heapIdx,
 //message — the same chain AsFuncMatchesArg renders through
 //(ResolveFuncRecordTarget -> instantiation env -> RenderFuncRecordArgs),
 //rotated to the user-facing order so the binding arm's "got" side is
-//byte-identical with the direct OP_CheckCastFunc channel's. Bounds and
-//corrupt rows are host errors on the matching path already; the message
-//path only renders records that matched (or arity-failed) once.
+//byte-identical with the direct OP_CheckCastFunc channel's. A non-func
+//binding can reject a func record before any comparison chain ran, so
+//the safety claim lives here: this renderer re-walks the guarded chain
+//itself, and a corrupt record stays a host error on the message path
+//exactly like on the matching path.
 std::string VmExecutor::FuncRecordSpellingOf(
     const std::vector<int32_t>& rec) {
     const int32_t funcIdx = ResolveFuncRecordTarget(rec);
