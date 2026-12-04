@@ -281,6 +281,7 @@ jagged_param_reject compile_error jagged arrays
 jagged_field_reject compile_error jagged arrays
 jagged_for_reject compile_error jagged arrays
 jagged_foreach_reject compile_error jagged arrays
+err_as_target_jagged compile_error syntax error
 # --- pResult accumulator refresh (string pool dedup bug fix) ---
 string_concat_inline_arith 7
 tostring_inline_arith 7
@@ -1348,7 +1349,7 @@ err_new_removed compile_error Error: syntax error
 func_new_void_syntax compile_error
 func_void_in_list_reject compile_error
 func_ref_to_func_reject compile_error does not match the signature of
-func_elem_array_target_syntax 0 rejectwide
+func_elem_array_target_syntax 0 cross=24
 func_arg_ref_reject compile_error reference parameter
 func_arg_ref_field_reject compile_error reference parameter
 func_ordering_int_reject compile_error

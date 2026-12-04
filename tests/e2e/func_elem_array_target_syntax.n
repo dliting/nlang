@@ -7,9 +7,12 @@
 //spelling `[,]` (rank 2) — `[][]` is the jagged form, rejected at every
 //as-target. Task 12/13 give func rows pool-signature identity for
 //cross-signature discrimination; this corpus pins the positive
-//roundtrip and the rank mismatch.
+//roundtrip, the rank mismatch, and the Task 13 cross-signature
+//verdicts through the direct as-target: cross=24 (+8 the
+//cross-signature rejection, +16 the other signature's self-match).
 import io;
 int twice(int x) { return x * 2; }
+string tag(int x) { return "tag" + x.toString(); }
 int main() {
     func<int, int>[] fs = [twice];
     Object of = fs;
@@ -22,5 +25,26 @@ int main() {
     } catch (InvalidCastException e2) {
         io.print("rejectwide");
     }
+    //Task 13: the pool-row signature identity must also discriminate
+    //through the direct as-target (Task 5 pinned the roundtrip and the
+    //rank mismatch only). cross accumulates the two verdicts: +8 the
+    //cross-signature rejection, +16 the other signature's self-match
+    //(the wrong arms +4/+32 skew the total) — the honest total is 24.
+    func<string, int>[] ss = [tag];
+    Object oss = ss;
+    int cross = 0;
+    try {
+        func<string, int>[] wrong = of as func<string, int>[];
+        cross = cross + 4;     // cross-signature must not pass
+    } catch (InvalidCastException e3) {
+        cross = cross + 8;
+    }
+    try {
+        func<string, int>[] backss = oss as func<string, int>[];
+        cross = cross + 16;    // the other signature self-matches
+    } catch (InvalidCastException e4) {
+        cross = cross + 32;
+    }
+    io.print("cross=" + cross.toString());
     return 0;
 }
