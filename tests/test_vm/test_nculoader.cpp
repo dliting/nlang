@@ -1685,6 +1685,93 @@ void TestOutboundCastPoolRoundTrip() {
     }
 }
 
+// --- v0.13.16 Task 12 (D-4): a func-element arrayTypes row references
+// --- its signature's TypeDesc pool row, so the family bounds pass extends
+// --- to the array-type table. A forged func row dies at load like every
+// --- other descriptor surface; the 0xFFFF sentinel stays legal only for
+// --- the kinds with no named element (a bare func element is not
+// --- expressible — the grammar always spells func<...>, so every legal
+// --- func row carries its pool row).
+
+void TestArrayTypeFuncRowsValidated() {
+    //Forged arm: the sentinel — a func row with no pool reference.
+    {
+        const auto dir = scenarioDir("array_func_sentinel");
+        CompiledModule cm = MakeUnit("afsent");
+        AddFunc(cm, "afsent.main", 0);
+        cm.arrayTypes.push_back({RTK_Func, 0xFFFF, 1});
+        WriteUnit(dir, cm, "afsent.main");
+        const FailResult fr = MustFail((dir / "afsent.ncu").string(), {});
+        CHECK(fr.failed, "func row without its pool row is refused");
+        CHECK(Contains(fr.msg, "array type func row"),
+              "func row diagnostic present");
+    }
+    //Forged arm: a pool row index past the table.
+    {
+        const auto dir = scenarioDir("array_func_bounds");
+        CompiledModule cm = MakeUnit("afbounds");
+        AddFunc(cm, "afbounds.main", 0);
+        cm.arrayTypes.push_back({RTK_Func, 3, 1});   //the pool is empty
+        WriteUnit(dir, cm, "afbounds.main");
+        const FailResult fr = MustFail((dir / "afbounds.ncu").string(), {});
+        CHECK(fr.failed, "func row past the pool is refused");
+        CHECK(Contains(fr.msg, "array type func row"),
+              "func row diagnostic present");
+    }
+    //Forged arm: a valid pool index that names a non-func row — the
+    //runtime func arm rebuilds its comparison target from the row, so
+    //anything but a func signature is corrupt here. The pool row itself
+    //is a valid scalar leaf: the func row's kind is the only reason to
+    //refuse the image.
+    {
+        const auto dir = scenarioDir("array_func_kind");
+        CompiledModule cm = MakeUnit("afkind");
+        AddFunc(cm, "afkind.main", 0);
+        cm.typeDescConstants.push_back(TypeDesc{RTK_Int32});
+        cm.arrayTypes.push_back({RTK_Func, 0, 1});
+        WriteUnit(dir, cm, "afkind.main");
+        const FailResult fr = MustFail((dir / "afkind.ncu").string(), {});
+        CHECK(fr.failed, "func row naming a leaf row is refused");
+        CHECK(Contains(fr.msg, "does not name a func signature"),
+              "func-signature diagnostic present");
+    }
+    //Clean control: a legal func row round-trips with its pool ref.
+    {
+        const auto dir = scenarioDir("array_func_row_ok");
+        CompiledModule cm = MakeUnit("afok");
+        AddFunc(cm, "afok.main", 0);
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        cm.typeDescConstants.push_back(std::move(sig));
+        cm.arrayTypes.push_back({RTK_Func, 0, 1});
+        WriteUnit(dir, cm, "afok.main");
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "afok.ncu").string(), &entryKey);
+        CHECK(loaded.arrayTypes.size() == 1, "the func array row loads");
+        CHECK(loaded.arrayTypes[0].elemKind == RTK_Func
+                  && loaded.arrayTypes[0].elemTypeIdx == 0
+                  && loaded.arrayTypes[0].rank == 1,
+              "the func array row round-trips");
+    }
+    //Sentinel pin: the kinds with no named element keep 0xFFFF — the
+    //new arm must not reach past func rows.
+    {
+        const auto dir = scenarioDir("array_scalar_sentinel_ok");
+        CompiledModule cm = MakeUnit("assent");
+        AddFunc(cm, "assent.main", 0);
+        cm.arrayTypes.push_back({RTK_Int32, 0xFFFF, 1});
+        WriteUnit(dir, cm, "assent.main");
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "assent.ncu").string(), &entryKey);
+        CHECK(loaded.arrayTypes.size() == 1
+                  && loaded.arrayTypes[0].elemTypeIdx == 0xFFFF,
+              "the scalar sentinel row still loads");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1726,6 +1813,7 @@ int main() {
     TestGenericBaseCycleChainRejected();
     TestUnboxStructOpcodeVersionFloor();
     TestOutboundCastPoolRoundTrip();
+    TestArrayTypeFuncRowsValidated();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

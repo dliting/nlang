@@ -32,11 +32,13 @@ static void MergeArrayTypes(const CompiledModule& u, CompiledModule& merged,
     for (uint32_t i = 0; i < u.arrayTypes.size(); ++i) {
         CompiledArrayType at = u.arrayTypes[i];
         //Row-identity remap: the element's named table picks the map;
-        //interface rows (Task 12 D14 identity tier) dedup after it.
+        //interface rows (Task 12 D14 identity tier) and func rows
+        // (v0.13.16 D-4, riding the TypeDesc pool map) dedup after it.
         if (at.elemTypeIdx != 0xFFFF) {
             const auto* rowMap = at.elemKind == RTK_Struct ? &m.structs
                 : at.elemKind == RTK_Class ? &m.classes
-                : at.elemKind == RTK_Interface ? &m.interfaces : nullptr;
+                : at.elemKind == RTK_Interface ? &m.interfaces
+                : at.elemKind == RTK_Func ? &m.typeDescs : nullptr;
             if (rowMap)
                 at.elemTypeIdx = static_cast<uint16_t>(
                     Lookup(*rowMap, at.elemTypeIdx));
@@ -253,11 +255,16 @@ void FinalizeUnits(const std::vector<CompiledModule>& units,
                    const std::vector<UnitPushes>& pushes) {
     std::map<std::vector<uint8_t>, uint32_t> internedTypeDescs;
     for (size_t ui = 0; ui < units.size(); ++ui) {
-        MergeArrayTypes(units[ui], merged, maps[ui]);
-        //v2.29: the pool merge must precede the function loop — the
-        //bytecode patch below reads maps.typeDescs for this unit.
+        //v0.13.16 Task 12 (D-4): the pool merge must precede the array
+        // merge — a func-element row carries its signature's POOL index,
+        // so the row dedup reads maps.typeDescs, and that map only
+        // exists after this unit's pool rows merge (remap-first, the
+        // pool's own discipline). The v2.29 contract survives the swap:
+        // both merges still precede the function-bytecode loop below,
+        // whose patches read both maps.
         MergeTypeDescConstants(units[ui], merged, maps[ui],
                                internedTypeDescs);
+        MergeArrayTypes(units[ui], merged, maps[ui]);
         RemapClassMetadata(merged, maps[ui], pushes[ui].classes);
         RemapStructMetadata(merged, maps[ui], pushes[ui].structs);
         RemapEnumMethodIndices(merged, maps[ui], pushes[ui].enums);

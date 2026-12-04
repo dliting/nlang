@@ -148,21 +148,9 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
     //array-type sections.
     ReadInterfaceRecords(fs, mod);
 
-    //Array type descriptors
-    uint32_t arrayTypeCount;
-    fs.read(reinterpret_cast<char*>(&arrayTypeCount), sizeof(arrayTypeCount));
-    if (!fs.good() || arrayTypeCount > (1u << 24))
-        throw std::runtime_error("Invalid module: bad array type count");
-    mod.arrayTypes.resize(arrayTypeCount);
-    for (uint32_t i = 0; i < arrayTypeCount; ++i) {
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemKind),
-                sizeof(mod.arrayTypes[i].elemKind));
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemTypeIdx),
-                sizeof(mod.arrayTypes[i].elemTypeIdx));
-        //Stage-2: rank rides the record (v2.10).
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].rank),
-                sizeof(mod.arrayTypes[i].rank));
-    }
+    //Array type descriptors (per-field parser in ModuleLoaderRecords.cpp;
+    //the v0.13.16 D-4 func-row pool-reference validation rides it).
+    ReadArrayTypeRecords(fs, mod);
 
     //Phase 8e-9b: enum name tables.
     {

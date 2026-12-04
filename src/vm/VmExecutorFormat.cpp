@@ -219,6 +219,9 @@ std::string VmExecutor::FormatArrayElemScalar(int32_t elemVal,
     //v0.13.9 Task 12 (D14): interface elements hold class-instance
     //handles — the heap renderer, same as RTK_Class.
     case RTK_Interface:
+    //v0.13.16 Task 12 (D-4): func elements hold function-handle
+    //records — the heap renderer's func arm (the census display gap).
+    case RTK_Func:
     case RTK_Boxed:
     case RTK_Array:
         return FormatHeapValue(elemVal, depth);

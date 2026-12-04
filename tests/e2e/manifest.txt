@@ -3164,3 +3164,5 @@ native_list_nodesc_cast 5 ok
 array_t_box_inst 9 ok
 array_t_pred_inst 9 ok
 array_pred_face_cast 1 ok
+array_t_func_inst 153 ok
+func_row_identity 153 ok

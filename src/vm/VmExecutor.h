@@ -1079,6 +1079,8 @@ private:
     //v0.13.1 D6: the argument-descriptor form of the element check —
     //the as-T array arm dispatches without a face-target descriptor row.
     bool ArrayElemArgMatchesTarget(int32_t heapIdx, const TypeArgDesc& arg);
+    bool FuncArrayRowMatchesSignature(const CompiledArrayType& row,
+                                      const std::vector<TypeArgDesc>& nested);
     //v0.13.1 D5: the record's element type spelling for cast diagnostics.
     std::string ArrayElemSpellingOf(int32_t heapIdx);
     //v0.13.1 D5: the element-instantiation tail of a matching

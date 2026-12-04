@@ -1442,6 +1442,133 @@ static void test_link_type_desc_constants_remapped() {
     PASS();
 }
 
+//v0.13.16 Task 12 (D-4): a func-element array row references its
+//signature's TypeDesc pool row, so the link pass must remap that pool
+//reference through the unit's typeDescs map before the row-key dedup —
+//the pool merge first, the array merge second (the mirror of the
+//remap-first discipline the pool itself applies). Two units registering
+//the same two signatures in OPPOSITE pool orders pin the remap: without
+//the func arm each row would keep its raw producer index and the second
+//unit's rows would pair with the wrong signatures while still deduping
+//(the silent mispairing the inverted order exists to expose).
+static void test_link_array_func_rows_remapped() {
+    TEST(link_array_func_rows_remapped);
+
+    //The two signatures: func<int,int> and func<int,string> (one param,
+    //return last on the wire — TypeDesc.h's RTK_Func arm).
+    auto sigIntInt = []() {
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        return sig;
+    };
+    auto sigIntString = []() {
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_String}};
+        return sig;
+    };
+
+    //app: pool order [int,string; int,int]; rows reference them raw;
+    //main allocates from its own row 1 (the func<int,int> row).
+    auto makeApp = [&]() {
+        CompiledModule app = MakeUnit("app");
+        app.typeDescConstants.push_back(sigIntString());  //pool row 0
+        app.typeDescConstants.push_back(sigIntInt());    //pool row 1
+        app.arrayTypes.push_back({RTK_Func, 0, 1});      //func<int,string>[]
+        app.arrayTypes.push_back({RTK_Func, 1, 1});      //func<int,int>[]
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_AllocArrayN);
+            em.EmitUint16(0);    //dst
+            em.EmitUint16(1);    //type: app's func<int,int> row
+            em.EmitUint16(1);    //rank
+            em.EmitUint16(0);    //dimsBase
+            em.EmitUint16(0xFFFF);   //no element descriptor
+            em.Emit(OpCode::OP_Return);
+            mainf.bytecode = em.TakeBytes();
+        }
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    //lib: the OPPOSITE pool order [int,int; int,string] — its row 0 is
+    //func<int,int>, whose merged pool index is 1, not 0.
+    auto makeLib = [&]() {
+        CompiledModule lib = MakeUnit("lib");
+        lib.typeDescConstants.push_back(sigIntInt());    //pool row 0
+        lib.typeDescConstants.push_back(sigIntString());  //pool row 1
+        lib.arrayTypes.push_back({RTK_Func, 0, 1});      //func<int,int>[]
+        lib.arrayTypes.push_back({RTK_Func, 1, 1});      //func<int,string>[]
+        CompiledFunction f = MakeFunc("lib.f", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_AllocArrayN);
+            em.EmitUint16(0);    //dst
+            em.EmitUint16(0);    //type: lib's func<int,int> row
+            em.EmitUint16(1);    //rank
+            em.EmitUint16(0);    //dimsBase
+            em.EmitUint16(0xFFFF);   //no element descriptor
+            em.Emit(OpCode::OP_Return);
+            f.bytecode = em.TakeBytes();
+        }
+        lib.functions.push_back(std::move(f));
+        return lib;
+    };
+
+    std::vector<CompiledModule> units;
+    units.push_back(makeApp());
+    units.push_back(makeLib());
+    CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+
+    //The pool: byte-identical signatures across units collapse to one
+    //row each, in app's order (app row 0 = func<int,string>, row 1 =
+    //func<int,int>).
+    CHECK(merged.typeDescConstants.size() == 2,
+          "the two signatures dedup to two pool rows");
+    CHECK(merged.typeDescConstants[0].kind == RTK_Func
+              && merged.typeDescConstants[0].elems.size() == 2
+              && merged.typeDescConstants[0].elems[1].kind == RTK_String,
+          "merged pool row 0 is func<int,string>");
+    CHECK(merged.typeDescConstants[1].kind == RTK_Func
+              && merged.typeDescConstants[1].elems.size() == 2
+              && merged.typeDescConstants[1].elems[1].kind == RTK_Int32,
+          "merged pool row 1 is func<int,int>");
+
+    //The array rows: app's two rows land first; lib's remap through the
+    //pool map and fold onto them (no third or fourth row).
+    CHECK(merged.arrayTypes.size() == 2,
+          "the func array rows dedup across units");
+    CHECK(merged.arrayTypes[0].elemKind == RTK_Func
+              && merged.arrayTypes[0].elemTypeIdx == 0
+              && merged.arrayTypes[0].rank == 1,
+          "merged array row 0 references pool row 0 (func<int,string>)");
+    CHECK(merged.arrayTypes[1].elemKind == RTK_Func
+              && merged.arrayTypes[1].elemTypeIdx == 1
+              && merged.arrayTypes[1].rank == 1,
+          "merged array row 1 references pool row 1 (func<int,int>)");
+
+    //app.main: the operand already addresses merged row 1.
+    BytecodeReader rm(merged.functions[0].bytecode.data(),
+                      merged.functions[0].bytecode.size());
+    CHECK(rm.ReadOp() == OpCode::OP_AllocArrayN
+              && rm.ReadUint16() == 0 && rm.ReadUint16() == 1,
+          "app's func<int,int> operand stays merged row 1");
+
+    //lib.f: the pin — lib's raw row 0 (func<int,int>) must land on
+    //merged row 1, proving the elemTypeIdx remapped through the pool
+    //map (a kept-raw 0 would silently allocate the func<int,string>
+    //row instead).
+    BytecodeReader rf(merged.functions[1].bytecode.data(),
+                      merged.functions[1].bytecode.size());
+    CHECK(rf.ReadOp() == OpCode::OP_AllocArrayN
+              && rf.ReadUint16() == 0 && rf.ReadUint16() == 1,
+          "lib's func<int,int> row remaps onto merged row 1");
+
+    PASS();
+}
+
 //0.12.6 (v2.13): the lazy static-initialization channel — a class's
 //staticInitFuncIdx (and an interface's reserved twin) addresses the
 //merged FUNCTION table, and OP_ClassInitGate/Done/Fail carry a merged
@@ -1876,6 +2003,11 @@ int main() {
         g_fail++;
     }
     try { test_link_type_desc_constants_remapped(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_array_func_rows_remapped(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;
