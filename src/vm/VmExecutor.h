@@ -1032,6 +1032,14 @@ private:
     size_t RenderFuncRecordArgs(const CompiledFunction& erased,
         const std::vector<TypeArgDesc>& env,
         std::vector<TypeArgDesc>& gotArgs) const;
+    //v0.13.16 Task 14: the display-only order rotation of a func
+    //signature — the wire order (params in declaration order, return
+    //last) becomes the user-facing order (return first, the order the
+    //descriptor channel spells and users declare). Comparison sites
+    //keep the wire order as their contract; only diagnostics rotate.
+    //An empty vector is returned unchanged (the arm's defense).
+    static std::vector<TypeArgDesc> FuncArgsUserFacingOrder(
+        const std::vector<TypeArgDesc>& wireArgs);
     void RejectNonFuncOperand(
         int32_t heapIdx, uint8_t slotKind,
         const std::function<void(const std::string&)>& fail) const;
@@ -1137,6 +1145,11 @@ private:
     //environment proof from a descriptor-less operand (the leaf anchor
     //mirrors CheckCastLeafAnchor).
     bool ClassInstantiationMatches(int32_t heapIdx, const TypeArgDesc& arg);
+    //v0.13.16 Task 14: the func operand's own spelling — the record's
+    //signature rendered through the AsFuncMatchesArg chain in the
+    //user-facing order, so the binding arm's "got" side matches the
+    //direct OP_CheckCastFunc channel byte for byte.
+    std::string FuncRecordSpellingOf(const std::vector<int32_t>& rec);
     //v0.13.1 D6: the as-T diagnostics — the operand's kind spelling and
     //the catchable InvalidCastException naming both sides.
     std::string AsOperandSpellingOf(int32_t heapIdx);

@@ -324,6 +324,27 @@ std::vector<TypeArgDesc> VmExecutor::FuncRecordInstantiationEnv(
     return env;
 }
 
+//v0.13.16 Task 14: the display-only order rotation — the wire side (the
+//TypeDesc pool row and RenderFuncRecordArgs) speaks PARAMS IN
+//DECLARATION ORDER with the return last, while users declare a
+//signature RETURN FIRST (func<string,int> = f(int) -> string, the
+//D-1 descriptor-channel order). Every func diagnostic site rotates so
+//both cast channels name one signature the same way; the comparison
+//sites keep the wire order untouched — AsFuncMatchesArg's ORDER
+//ADAPTATION note documents the same duality for the compare direction,
+//and the two notes are each other's mirror. An empty vector passes
+//through unchanged (the func arm's defense).
+std::vector<TypeArgDesc> VmExecutor::FuncArgsUserFacingOrder(
+    const std::vector<TypeArgDesc>& wireArgs) {
+    if (wireArgs.empty())
+        return {};
+    std::vector<TypeArgDesc> userArgs;
+    userArgs.reserve(wireArgs.size());
+    userArgs.push_back(wireArgs.back());  //the return slot leads
+    userArgs.insert(userArgs.end(), wireArgs.begin(), wireArgs.end() - 1);
+    return userArgs;
+}
+
 //v2.29 (0.13.15): the func signature arm. The target row comes from
 //the TypeDesc constant pool (the emitter registers only concrete
 //RTK_Func rows — the descriptor spelling channel cannot carry the &
@@ -331,8 +352,10 @@ std::vector<TypeArgDesc> VmExecutor::FuncRecordInstantiationEnv(
 //resolves its erased signature and a generic record substitutes its T
 //leaves through the instantiation descriptor the MakeFunc pairing
 //invariant carries. Every mismatch raises the catchable
-//InvalidCastException with both signatures spelled (LeafSpellingOfArgs);
-//null passes; raw kinds stay host errors.
+//InvalidCastException with both signatures spelled (LeafSpellingOfArgs)
+//in the USER-FACING order — return first, the declaration order — via
+//FuncArgsUserFacingOrder's display-only rotation; null passes; raw
+//kinds stay host errors.
 void VmExecutor::OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult) {
     const uint16_t typeDescIdx = reader.ReadUint16();
     if (typeDescIdx >= m_currModule->typeDescConstants.size())
@@ -355,8 +378,8 @@ void VmExecutor::OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult) {
     targetArgs.reserve(target.elems.size());
     for (const TypeDesc& leaf : target.elems)
         targetArgs.push_back(EdgeArgToTypeArg(leaf));
-    const auto fail =
-        OutboundCastRejectTo(LeafSpellingOfArgs("func", targetArgs));
+    const auto fail = OutboundCastRejectTo(LeafSpellingOfArgs("func",
+        FuncArgsUserFacingOrder(targetArgs)));
     const uint8_t slotKind = m_slotKinds[static_cast<size_t>(heapIdx)];
     if (slotKind != RTK_Func)
     {
@@ -378,7 +401,8 @@ void VmExecutor::OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult) {
         RenderFuncRecordArgs(erased, env, gotArgs);
     if (!FuncRecordMatchesTarget(target, targetArgs,
             erased.paramTypeDescs, gotArgs, declaredParams))
-        fail("`" + LeafSpellingOfArgs("func", gotArgs) + "`");
+        fail("`" + LeafSpellingOfArgs("func",
+            FuncArgsUserFacingOrder(gotArgs)) + "`");
     //Match — the same handle passes through.
 }
 

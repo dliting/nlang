@@ -106,10 +106,30 @@ bool VmExecutor::ClassInstantiationMatches(int32_t heapIdx,
     return BoundArgsMatch(arg.nested, anchorBindings);
 }
 
+//v0.13.16 Task 14: the func operand's own spelling for the as-T failure
+//message — the same chain AsFuncMatchesArg renders through
+//(ResolveFuncRecordTarget -> instantiation env -> RenderFuncRecordArgs),
+//rotated to the user-facing order so the binding arm's "got" side is
+//byte-identical with the direct OP_CheckCastFunc channel's. Bounds and
+//corrupt rows are host errors on the matching path already; the message
+//path only renders records that matched (or arity-failed) once.
+std::string VmExecutor::FuncRecordSpellingOf(
+    const std::vector<int32_t>& rec) {
+    const int32_t funcIdx = ResolveFuncRecordTarget(rec);
+    const CompiledFunction& erased =
+        m_currModule->functions[static_cast<size_t>(funcIdx)];
+    const std::vector<TypeArgDesc> env =
+        FuncRecordInstantiationEnv(rec, erased);
+    std::vector<TypeArgDesc> gotArgs;
+    RenderFuncRecordArgs(erased, env, gotArgs);
+    return LeafSpellingOfArgs("func", FuncArgsUserFacingOrder(gotArgs));
+}
+
 //v0.13.1 D6: the as-T operand's own spelling for the failure message —
 //boxed tags and the string kind through the scalar registry, struct/
 //class records through their leaf names, arrays through the element
-//spelling (ArrayElemSpellingOf).
+//spelling (ArrayElemSpellingOf), func records through their rendered
+//signature (FuncRecordSpellingOf, v0.13.16 Task 14).
 std::string VmExecutor::AsOperandSpellingOf(int32_t heapIdx) {
     const size_t slot = static_cast<size_t>(heapIdx);
     const uint8_t kind = m_slotKinds[slot];
@@ -152,6 +172,11 @@ std::string VmExecutor::AsOperandSpellingOf(int32_t heapIdx) {
     }
     if (kind == RTK_Array || kind == RTK_ArrayView)
         return ArrayElemSpellingOf(heapIdx) + "[]";
+    //v0.13.16 Task 14: a func record spells its rendered signature in
+    //the user-facing order; a boxed func tag keeps the "?" fall (D-7:
+    //func never boxes, so the arm above stays unguarded).
+    if (kind == RTK_Func)
+        return FuncRecordSpellingOf(m_structHeap[slot]);
     return "?";
 }
 
@@ -255,7 +280,11 @@ bool VmExecutor::ImplementsEdgeArgsMatch(int32_t heapIdx,
 //(D-1, MakeFuncType's order) while the record side and the TypeDesc
 //wire format speak PARAMS IN DECLARATION ORDER with the return last —
 //the bound nested tree [R, P1..Pn] reorders to [P1..Pn, R] to meet
-//the rendered record side. The synthesized target row carries the
+//the rendered record side. The diagnostic sites rotate the same
+//duality the other way for display only (FuncArgsUserFacingOrder:
+//expected/got spell in the user's declaration order) — the compare
+//keeps the wire order, the message keeps the user's. The synthesized
+//target row carries the
 //arity and an empty ref-flag vector — the descriptor channel has no &
 //bits (the Task 5 gate keeps reference parameters out of type
 //arguments), so every position reads as unmarked and a by-ref record

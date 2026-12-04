@@ -1,0 +1,42 @@
+//v0.13.16 Task 14: promotion of probe C2
+//(temp/g16/probe_c2_iface_base_cast) into a regression corpus — the
+//interface-typed base argument's cast semantics. `class Use : Box<IPrint>`
+//compiles (probe C's admission), and this pins what the threaded cast
+//comparison does with the interface argument: a Use instance passes
+//`as Box<IPrint>` (the base edge's argument proves itself through the
+//environment walk) while `as Box<Doc>` rejects catchably (a different
+//argument is no identity match). Weights follow the probe verbatim:
+//+1 the self-argument cast, +8 the cross-argument rejection — 9 is
+//the only green total.
+import io;
+interface IPrint {
+    void show();
+}
+class Doc implements IPrint {
+    public void show() { io.print("doc"); }
+}
+class Box<T> {
+    public Box() { }
+}
+class Use : Box<IPrint> {
+    public Use() { super(); }
+}
+int main() {
+    Use u = Use();
+    Object ou = u;
+    int acc = 0;
+    try {
+        Box<IPrint> b = ou as Box<IPrint>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        acc = acc + 2;
+    }
+    try {
+        Box<Doc> bd = ou as Box<Doc>;
+        acc = acc + 4;
+    } catch (InvalidCastException e) {
+        acc = acc + 8;
+    }
+    if (acc == 9) { io.print("ok"); }
+    return acc;
+}

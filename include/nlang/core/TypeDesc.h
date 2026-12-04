@@ -73,6 +73,9 @@ static constexpr size_t kMaxParamDescCount = 256;
 //  u8 kind
 //  RTK_Struct / RTK_Class : u16 typeIdx (index into the module's
 //                           structs / classes table)
+//  RTK_Interface          : u16 typeIdx (index into the module's
+//                           interfaces table — the identity tier,
+//                           same u16 family as struct/class/enum)
 //  RTK_Enum (v2.30)       : u16 typeIdx (index into the module's
 //                           enumKeys table — a new arm, not extra bytes
 //                           on the scalar arm, which is a "kind byte
@@ -100,7 +103,8 @@ static constexpr size_t kMaxParamDescCount = 256;
 //  every scalar kind (RTK_Int32/RTK_Float plus RTK_Byte..RTK_Char) /
 //  RTK_String / RTK_Boxed / RTK_Void / RTK_NonSerialized : kind byte only
 //RTK_NonSerialized is the "type present but not expressible" sentinel
-//(interface types, defensive lookup misses, depth-cap escapes) —
+//(defensive lookup misses, depth-cap escapes; interface types stopped
+//degrading here when the identity tier made them a native wire kind) —
 //consumers degrade to the int32 placeholder for those, matching the
 //pre-v1.12 stub behavior.
 struct TypeDesc

@@ -131,7 +131,8 @@ void VmExecutor::WriteArrayElements(const CompiledArrayType& at,
             SerializeStructFields(slot[base + static_cast<size_t>(i)],
                 at.elemTypeIdx, std::forward<Writer>(write), st, depth);
     } else {
-        //Class/func element kinds have no wire form — loud failure, the
+        //Bare-record element kinds (class/interface/func, the D-5
+        //dispatch table) have no wire form — loud failure, the
         //func-field precedent (a silent skip desynchronizes the stream).
         throw std::runtime_error(
             "NLang VM: WriteObject does not support array element kind ("
