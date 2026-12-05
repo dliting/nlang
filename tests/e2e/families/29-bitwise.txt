@@ -1,0 +1,10 @@
+# --- v0.13.7: bitwise & ^ | ~ operand gates (integer-only, null, enum var, precedence, signed/unsigned) ---
+bitwise_operand_float compile_error operator '&' requires integer operands
+bitwise_operand_bool compile_error operator '^' requires integer operands
+bitwise_operand_char compile_error operator '|' requires integer operands
+bitwise_operand_string compile_error operator '&' requires integer operands
+bitwise_operand_enum_var compile_error requires integer operands, got "enum E"
+bitwise_precedence_eq compile_error operator '&' requires integer operands
+bitwise_not_operand_bool compile_error operator '~' requires an integer operand
+bitwise_operand_null compile_error null is not a valid bitwise operand
+bitwise_signed_unsigned compile_error no implicit common type for "Int32" and "ULong"

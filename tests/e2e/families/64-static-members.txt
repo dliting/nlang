@@ -1,0 +1,177 @@
+# --- v0.12.6 static members and static locals (Task 1: grammar + contracts) ---
+err_static_generic_field compile_error cannot declare static fields
+err_static_struct_field compile_error
+err_static_enum_field compile_error
+err_static_bare_const_field compile_error must be static or static const
+err_static_virtual_field compile_error must be static or static const
+err_static_local_toplevel 1
+err_static_local_generic_method compile_error cannot be declared inside a generic class
+err_static_const_no_init compile_error must have an initializer
+static_field_decl_only 0
+static_field_share 2
+static_field_bare_name 42
+static_field_inherited 66
+static_field_compound 6
+static_field_lazy_init 51
+static_init_parent_first 122
+static_init_fail_retry 72
+static_init_first_touch_matrix 0
+static_init_concurrent_once 0
+static_init_owner_death 92
+err_static_fwd_ref_bare compile_error is referenced before its
+err_static_fwd_ref_qualified compile_error is referenced before its
+static_read_before_init_cycle 0
+# v0.13.13b D-1: file-level variables become module variables
+module_var_with_main 1
+module_var_static_spelling 1
+module_var_script_shape 4
+module_var_forward_shared 1
+module_var_const 5
+module_var_class_type 10
+module_var_lazy_once 15
+module_var_init_throw 20
+module_var_init_cycle compile_error is referenced before its
+module_var_private_same 5
+module_var_protected_same 7
+module_var_type_coexist 6
+module_var_struct_copy 10
+module_var_const_assign_reject compile_error is a constant and cannot be assigned
+module_var_func_conflict compile_error conflicts with an existing definition
+module_var_dup_conflict compile_error conflicts with an existing definition
+module_var_block_static compile_error Static local variables must be declared inside a function
+# v0.13.13b D-1: cross-unit module variables
+module_var_cross 5
+module_var_cross_write 11
+module_var_lib_import 5
+module_var_type_name_cross 11
+module_var_private_cross_reject compile_error is not a member of package
+module_var_decl_only_entry_missing 1
+const_local_fold_regression 42
+err_static_instance_access compile_error must be accessed through its class
+static_qualified_in_class 41
+err_ctor_shadow_tostring compile_error must be called through a receiver object
+static_const_class_folded 42
+static_const_class_runtime 1
+static_const_interface_runtime 2
+static_const_iface_method_trigger 21
+static_const_iface_no_impl_trigger 0
+static_const_local 2
+static_local_loop 13
+static_local_method 13
+static_local_recursion_read 0
+static_slot_gc_survive 0
+static_struct_value 0
+static_struct_default 0
+static_local_struct 0
+static_const_struct 0
+struct_field_store_value 0
+cross_mod_static_struct 0
+err_static_const_assign compile_error cannot be assigned
+err_static_iface_const_assign compile_error cannot be assigned
+static_const_iface_class 9
+static_const_iface_array 7
+static_const_iface_enum 2
+static_const_iface_list 2
+cross_mod_static_iface_const 5
+err_static_const_out compile_error out parameters are retired
+err_static_local_sized compile_error sized array
+err_iface_mutable_static compile_error must be static const
+array_generic_face 0
+array_generic_face_neg compile_error is a generic declaration
+array_annotation_identity 0
+array_jagged_typearg compile_error jagged arrays
+array_rank_boundary 0
+array_rank_boundary_xmodule 42
+as_null_downcast 0
+array_dynamic_subscript 0
+array_dynamic_dims compile_error dims argument
+array_object_integration 0
+array_size_call_expr 0 ok
+stdlib_io_bytes_roundtrip 0 ok
+stdlib_net_tcp_bind_probe 0 ok
+stdlib_io_park_now 0 ok
+stdlib_net_tcp_echo 0 ok
+stdlib_net_tcp_connect_refused 0 ok
+stdlib_net_tcp_read_timeout 0 ok
+stdlib_net_tcp_localhost 0 ok
+stdlib_net_tcp_close_wakes_reader 0 ok
+stdlib_net_tcp_concurrent_reader 0 ok
+stdlib_net_tcp_write_closed 0 ok
+stdlib_net_tcp_write_timeout 0 ok
+stdlib_net_tcp_ipv6 0 ok
+stdlib_net_tcp_options 0 ok
+stdlib_net_tcp_readline 0 ok
+stdlib_net_udp_echo 0 ok
+stdlib_net_udp_connected 0 ok
+stdlib_net_udp_send_park 0 ok
+stdlib_net_udp_multicast 0 ok
+stdlib_net_ping_loopback 0 ok
+stdlib_net_icmp_raw 0 ok
+stdlib_net_conc_echo 0 ok
+stdlib_net_parked_recv_gc 0 ok
+stdlib_net_tcp_stream_integrity 0 ok
+stdlib_net_ping_stress 0 ok
+stdlib_net_count_guard 0 ok
+stdlib_net_udp_ttl 0 ok
+stdlib_net_numeric_only 0 ok
+stdlib_net_last_error_text 0 ok
+stdlib_net_closed_slot_setters 0 ok
+stdlib_net_tcp_zero_read 0 ok
+stdlib_net_conc_bytes 0 ok
+stdlib_io_park_guard 0 ok
+#0.12.9 net adversarial-review fix pass: UDP truncation (WSAEMSGSIZE),
+#connection-reset poisoning disabled, empty-buffer argument guard,
+#SocketException.errorCode, resolver failure text, listen backlog knob,
+#count-past-length argument family.
+stdlib_net_udp_truncate 0 ok
+stdlib_net_udp_connreset 0 ok
+stdlib_net_udp_empty_buf 0 ok
+stdlib_net_error_code 0 ok
+stdlib_net_resolve_text 0 ok
+stdlib_net_bind_backlog 0 ok
+#Round-2 review fix pass: bind error captured before the cleanup
+#close on every path, connected recv truncates like recvFrom, and
+#ping failures carry the resolver's phrase.
+stdlib_net_udp_bind_code 0 ok
+stdlib_net_udp_recv_truncate 0 ok
+stdlib_net_ping_error_text 0 ok
+#Final whole-branch review fix pass: GC tracing of arrays in Object slots,
+#view-receiver protocol dispatch, catchable class-target casts on array and
+#boxed values, bounded shape-list collection (tensor.full stride-aware),
+#array back-references in serialization (cycles), Object-field value forms.
+tensor_shape_len_guard 3
+object_slot_array_gc 7
+view_object_protocol 7
+array_cast_class_target 7
+array_serialize_cycle 3
+object_field_value_ser 7
+stdlib_probe_funcclass 0
+stdlib_system_clock 0
+stdlib_str_indexof_from 0
+stdlib_str_toint_radix 0
+stdlib_str_equalsignore_case 0
+stdlib_io_base64 0
+stdlib_system_datetime 0
+stdlib_url_percent 0
+stdlib_url_parse 0
+stdlib_url_resolve 0
+stdlib_url_query 0
+stdlib_gzip_roundtrip 0
+stdlib_http_frame 0
+stdlib_http_chunked 0
+stdlib_http_server 0
+stdlib_http_headers 0
+stdlib_http_harden 0
+stdlib_http_timeout 0
+stdlib_http_client 0
+stdlib_http_redirect 0
+stdlib_http_stream 0
+stdlib_http_cancel 0
+stdlib_http_conc 0
+stdlib_http_pool 0
+#v0.13.6 net fix pass: readExactly stops at the requested byte count and
+#leaves the rest of the segment in the socket; readLine's contract is pinned
+#for a buffered reader.
+stdlib_net_tcp_readline_utf8 0
+stdlib_net_tcp_read_exactly_split 0
+stdlib_net_window 0

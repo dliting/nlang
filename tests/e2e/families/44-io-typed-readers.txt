@@ -1,0 +1,76 @@
+# --- io input symmetry: hasInput/readToken/readChar + typed readers ---
+io_hasinput_loop 0 done
+io_read_int_pair 0 ok
+io_read_int_crossline 0 ok
+io_readline_remainder 0 ok
+io_readline_trailing_partial 0 ok
+io_readline_empty_final_line 0 ok
+io_hasinput_empty_input 0 empty
+io_read_token_eof_throws 1
+io_read_int_eof_throws 1
+io_read_int_bad_format_throws 1
+io_read_char_literal 0 ok
+io_read_bool 0 ok
+stdlib_str_substring 0
+stdlib_str_substring_oob_throws 1
+stdlib_str_indexof 0
+stdlib_str_starts_ends_contains 0
+stdlib_str_case_trim 0
+stdlib_str_split 0
+stdlib_str_split_empty_sep_throws 1
+stdlib_str_replace 0
+stdlib_str_replace_empty_old_throws 1
+stdlib_str_parse 0
+stdlib_str_parse_throws 1
+stdlib_str_parse_caught 0
+stdlib_str_byte_len 0
+stdlib_str_relational_adversarial 0
+stdlib_str_relational_mixed_compile_error compile_error
+stdlib_str_relational_int_float_promoted 0
+stdlib_str_relational_utf8 0
+stdlib_str_relational_null_enum_class_sentinel 0
+stdlib_str_relational_crossmod 0
+stdlib_str_substring_binary_operand 0
+stdlib_str_substring_oob_caught 0
+stdlib_str_split_empty_sep_caught 0
+stdlib_str_replace_empty_old_caught 0
+stdlib_string_empty 0
+stdlib_string_default 0
+stdlib_fs_exists_type 0
+stdlib_fs_size 0
+stdlib_fs_listfiles 0
+stdlib_fs_mkdirs_remove 0
+stdlib_fs_join 0
+stdlib_fs_remove_nonempty_throws 1
+stdlib_fs_remove_nonempty_caught 0
+stdlib_fs_size_missing_caught 0
+# --- byte write/read pair and file mtime (static-file ETag, upload save) ---
+stdlib_fs_write_time 0
+switch_multi_case 40
+switch_multi_case_enum 0
+switch_multi_three 0
+switch_multi_call_label 10
+switch_no_fallthrough_dup 0
+switch_empty_body 0
+switch_string_computed 0
+switch_string_computed_label 0
+switch_float 0
+switch_float_neg_zero 0
+switch_class_discriminant compile_error
+switch_array_discriminant_int compile_error
+switch_array_discriminant_string compile_error
+switch_label_mismatch_string_int compile_error
+switch_label_mismatch_int_float compile_error
+switch_label_mismatch_float_int compile_error
+switch_null_label compile_error
+switch_dup_label_across compile_error
+switch_dup_label_within compile_error
+switch_dup_label_enum_int compile_error
+switch_dup_label_string compile_error
+switch_dup_label_float compile_error
+switch_dup_label_neg_zero compile_error
+switch_string_adversarial 0
+switch_dup_not_rejected_calls 0
+switch_fwd_enum_ok 0
+switch_dup_not_rejected_enum 0
+switch_float_nan 0

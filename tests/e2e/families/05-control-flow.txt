@@ -1,0 +1,19 @@
+# --- for loop ---
+for_loop 45
+for_break 10
+for_continue 25
+for_assign_init 45
+for_empty_init_fini 45
+# --- while + break/continue ---
+while_break 10
+while_continue 25
+# --- nested loops ---
+nested_loop_break 15
+# --- switch/case ---
+switch_basic 20
+switch_default 30
+switch_break 10
+switch_no_default 0
+switch_in_loop 60
+switch_with_block 15
+switch_continue 9

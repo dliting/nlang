@@ -12,6 +12,7 @@
 # test). Entry point: gate_time_check_test.py (its main() calls run()).
 # Stdlib only; run with -I.
 
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -127,16 +128,28 @@ def _carrier(tmp):
     e2e = base / "e2e"
     e2e.mkdir()
     (e2e / "run_e2e_tests.py").write_text("# stub\n", encoding="utf-8")
-    (e2e / "manifest.txt").write_text("#stub manifest\nsmoke_one 0\n"
-                                      "e2e_stub_demo 3\n",
-                                      encoding="utf-8")
+    # The main manifest's one physical layout is the families bundle
+    # (the default-resolution legs read it); the full-sweep leg takes
+    # the batch's DERIVED single file through NLANG_E2E_MANIFEST, so
+    # the fixture seeds one under work/ -- named manifest.txt so the
+    # scope rows pair by basename, exactly like the tier materializes.
+    families = e2e / "families"
+    families.mkdir()
+    (families / "01-main.txt").write_text("#stub manifest\nsmoke_one 0\n"
+                                          "e2e_stub_demo 3\n",
+                                          encoding="utf-8")
+    work = base / "work"
+    work.mkdir()
+    (work / "manifest.txt").write_text(
+        (families / "01-main.txt").read_text(encoding="utf-8"),
+        encoding="utf-8")
     (e2e / "examples_manifest.txt").write_text("#stub examples\n"
                                                "examples_demo 1\n",
                                                encoding="utf-8")
     # Slash-wise like the bash-recorded commands: unquoted env tokens
     # (NLANG_E2E_MANIFEST=...) would lose native backslashes to shlex.
     p["e2e_script"] = (e2e / "run_e2e_tests.py").as_posix()
-    p["e2e_manifest"] = (e2e / "manifest.txt").as_posix()
+    p["e2e_manifest"] = (work / "manifest.txt").as_posix()
     p["rec"] = str(base / "leg_commands.tsv")
     p["lines"] = _carrier_lines(p)
     _write_records(Path(p["rec"]), p["lines"])
@@ -307,9 +320,55 @@ def test_check_carrier_calibration_sentinels_need_no_leg():
 
 
 
+def test_check_carrier_families_bundle_pairs_by_logical_name():
+    # Task 16 split: the main manifest is physically a families/
+    # directory. A default-resolution leg (no NLANG_E2E_MANIFEST) must
+    # read the bundle's entries as one run set and pair the scope rows
+    # under the LOGICAL name manifest.txt -- a family file's own
+    # basename (01-main.txt) is not a scope -- while the examples pass
+    # keeps its own name. The full-sweep leg keeps the production shape
+    # of taking the batch's DERIVED single file (the tier materializes
+    # one manifest.txt from the bundle), so its pairing rides the
+    # manifest.txt basename as before. Pricing a manifest.txt scope row
+    # under e2e-Release and dropping the release leg then leaves BOTH
+    # its scope rows unpaired, proving the bundle's carrier is the
+    # logical name and not a family basename that happens to read the
+    # same entries. A default-resolution leg whose families layout is
+    # broken is the leg's own finding, never a checker crash.
+    with tempfile.TemporaryDirectory() as tmp:
+        p = _carrier(tmp)
+        table = Path(p["table"])
+        table.write_text(
+            table.read_text(encoding="utf-8")
+            + "e2e-Release manifest.txt 100.00 1 e2e-runner-serial - "
+            "families bundle carried by the release e2e leg\n",
+            encoding="utf-8")
+        rc, out = _carrier_run(p, p["lines"])
+        check(rc == 0 and "GATE gate_time_check: PASS" in out,
+              "guard eleven: the families bundle's entries and its "
+              "logical manifest.txt scope must pair through the "
+              "default-resolution leg, got rc=%r out=%r" % (rc, out))
+        rc, out = _carrier_run(p, [kv for kv in p["lines"]
+                                   if kv[0] != "T2-release-e2e"])
+        check(rc == 1 and "CARRIER e2e-Release manifest.txt:" in out
+              and "CARRIER e2e-Release examples_manifest.txt:" in out,
+              "guard eleven: without the release leg both of its scope "
+              "rows (the bundle's logical name and the examples pass) "
+              "must go unpaired, got rc=%r out=%r" % (rc, out))
+        e2e = Path(p["e2e_script"]).parent
+        shutil.rmtree(e2e / "families")
+        rc, out = _carrier_run(p, p["lines"])
+        check(rc == 1 and "CARRIER T2-release-e2e:" in out
+              and "families" in out and "Traceback" not in out,
+              "guard eleven: a broken families layout must be the "
+              "release leg's named finding, never a checker crash, "
+              "got rc=%r out=%r" % (rc, out))
+
+
 def run():
     test_check_carrier_pairs_every_guarded_row_with_its_config()
     test_check_carrier_refuses_mispaired_configs()
     test_check_carrier_named_refusals_on_missing_inputs()
     test_check_carrier_tolerates_every_perf_roster_spelling()
     test_check_carrier_calibration_sentinels_need_no_leg()
+    test_check_carrier_families_bundle_pairs_by_logical_name()

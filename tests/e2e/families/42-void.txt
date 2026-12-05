@@ -1,0 +1,96 @@
+# --- Void function support ---
+void_basic 8
+void_method 22
+void_interface 112
+# void call result cannot be assigned
+void_assign_reject compile_error
+# void function cannot return a value
+void_return_value_reject compile_error
+# bare return; only allowed in void functions
+void_bare_return_in_int compile_error
+# void call result cannot be used as an operand
+void_binary_reject compile_error
+# multi-flag (AccessType NodeFlags KT_Void) void method variant
+void_multi_flag 42
+# --- Cross-module void exports (stub carries RTK_Void) ---
+cross_mod_void 5
+# consuming the result of an imported void function is rejected
+cross_mod_void_reject compile_error
+list_subscript_read 5
+list_subscript_write 42
+list_subscript_struct_read 7
+list_subscript_struct_write 3
+list_subscript_member_write 94
+list_subscript_nested 5
+list_subscript_nested_write 147
+list_subscript_deep_member 8
+list_array_elem 6
+dict_subscript 7
+dict_subscript_missing_throws 1
+list_subscript_oob_throws 1
+array_of_list 65
+init_struct_ordinal_arg 42
+init_class_positional_reject compile_error
+native_basic 77
+native_args 42
+native_float 7
+native_unregistered_throws 1
+native_body_reject compile_error
+native_crossmod 77
+native_crossmod_default 0
+unresolved_import_call compile_error
+native_out_reject compile_error out parameters are retired
+native_method 77
+native_tostring_throws 1
+native_default 0
+boxing_zero_sentinel 7
+audit_9c_defaults_matrix 0
+audit_9d_exception_matrix 0
+audit_9e_void_out_matrix 0
+audit_vm_listinit_staging 0
+audit_vm_subassign_staging 0
+audit_vm_memberwrite_staging 0
+audit_vm_compound_staging 0
+audit_vm_deep_nesting 0
+audit_vm_memberwrite_plain_staging 0
+audit_vm_selfref_get 0
+audit_vm_binary_depth 0
+audit_vm_assign_alias 0
+audit_vm_initvalue_staging 0
+audit_vm_cond_staging 0
+compile_error_recursive_default compile_error
+audit_vm_walker_gaps 0
+audit_vm_staging2 0
+string_equals_var_args 0
+compile_error_named_arg_builtin compile_error
+compile_error_equals_arity compile_error
+compile_error_nodecl_method compile_error
+compile_error_generic_method_arity compile_error
+compile_error_ctor_arity compile_error
+compile_error_outarg_builtin compile_error the out argument marker is retired
+# Phase 11 stdlib (math/io/fs namespaces + string methods).
+stdlib_sqrt_canary 0
+stdlib_reserved_names 2
+stdlib_array_arg compile_error
+delegate_result_arg_reject compile_error has type "Int32[]"
+cross_mod_stdlib_array_arg compile_error
+cross_mod_array_return 0
+cross_mod_array_member 0
+cross_mod_static_class 12
+cross_mod_interface_static 42
+cross_mod_static_disambiguation 32
+cross_mod_static_inherited 7
+cross_mod_staticness_overload 42
+cross_mod_static_lazy 0
+cross_mod_static_src_inline 106
+cross_mod_prelude_static 0
+call_result_get_positive 7
+call_result_length_positive 2
+stdlib_math_trig 0
+stdlib_math_pow_exp_log 0
+stdlib_math_rounding 0
+stdlib_math_int_helpers 0
+stdlib_math_random_deterministic 0
+stdlib_math_randomi_range 0
+stdlib_math_randomi_minmax_throws 1
+stdlib_math_clamp_lo_gt_hi_throws 1

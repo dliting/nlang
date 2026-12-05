@@ -1,0 +1,9 @@
+# --- v1.12 type descriptors: true imported param/return types ---
+# widen call above becomes an exact match (b keeps 2.5 -> rc 3)
+cross_mod_array_return_elem_ok 7
+cross_mod_arrayelem_mismatch_reject compile_error an array value only converts to the same array type
+cross_mod_float_param_value 42
+cross_mod_out_param 5
+cross_mod_chain_struct_remap 42
+cross_mod_list_param_roundtrip 42
+cross_mod_dict_param_roundtrip 42

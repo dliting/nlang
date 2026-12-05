@@ -1,0 +1,5 @@
+# --- P3.7: lock integer overflow behavior (C-style two's complement wrap) ---
+int_overflow_wrap 1
+# --- P3.7: lock float div-by-zero behavior (NLang throws, not IEEE 754
+#     inf; both zero signs raise, spec 5.2) ---
+float_div_zero_throws 0

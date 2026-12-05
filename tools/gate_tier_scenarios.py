@@ -115,6 +115,78 @@ def run_mapped_round(bash, sandbox):
               "the mapped T0 round")
 
 
+def run_content_round(bash, sandbox):
+    # Task 16b: the e2e-uses channel through a whole T0 batch. The
+    # casting family carries no name rule, so its corpus can only ride
+    # the content channel: the mapper blanks the corpus code, the
+    # as-cast match assembles the anchored name, derive-e2e-subset
+    # lands it in the derived subset, and the schedule guard carries
+    # the assembled selector as --e2e-mapping.
+    before = snapshot_runs(sandbox)
+    t0 = run_tier(bash, sandbox, "T0",
+                  "--master-tree",
+                  (sandbox / "trees" / "master").as_posix(),
+                  "--paths", "src/compiler/CastInfo.cpp")
+    t0_out = t0.stdout + t0.stderr
+    check(t0.returncode == 0,
+          f"content T0 batch exited rc={t0.returncode}; output:\n{t0_out}")
+    run_dir = new_run_dir(sandbox, before)
+    check(run_dir is not None,
+          "the content T0 batch left no run directory (died before "
+          "creating its log dir?)")
+    if run_dir is None:
+        return
+    for leg in ("T0-unit", "T0-unit-budget", "T0-unit-timeouts",
+                "T0-e2e"):
+        check(f"GATE {leg}: PASS" in t0_out,
+              f"no PASS verdict for {leg}; output:\n{t0_out}")
+    t0_unit = run_dir / "T0-unit.invocations"
+    if t0_unit.exists():
+        body = t0_unit.read_text()
+        check("-R 'cast_tests'" in body,
+              "the casting unit selector must ride T0-unit's -R: "
+              f"{body!r}")
+        check("-E 'e2e_runner_timing_gate|mainwindow_tests|"
+              "mnist_mlp_compile|perf_stub_compile|perf_stub_run'"
+              in body,
+              "the content round maps no slow name back, so its -E "
+              f"must keep the whole slow set: {body!r}")
+        check("--claim" not in body,
+              "a plain-tree T0 leg must not declare the nide-gui "
+              f"claim: {body!r}")
+    else:
+        check(False, "stub gate.sh never received the content round's "
+              "T0-unit")
+    subset = sandbox / "temp" / "tier" / "t0_subset.txt"
+    check(subset.exists(), "the content round derived no e2e subset")
+    if subset.exists():
+        lines = [line for line in subset.read_text(
+            encoding="utf-8").splitlines() if line.strip()]
+        check(lines == ["stdlib_stub_size 5", "content_as_target 7"],
+              "the content channel must land its corpus in the derived "
+              "subset next to the explicit-row entry, in manifest "
+              f"order, got {lines!r}")
+    t0_sched = run_dir / "T-schedule.invocations"
+    if t0_sched.exists():
+        lines = [ln for ln in t0_sched.read_text(
+            encoding="utf-8").splitlines()
+            if "check-schedule" in ln]
+        check(len(lines) >= 1,
+              "the content T0 batch never added its T-schedule "
+              f"invocation: {lines!r}")
+        if lines:
+            sched_line = lines[-1]
+            for token in ("--mapping cast_tests",
+                          "--e2e-mapping ^(?:content_as_target)$",
+                          "--derived-e2e", "t0_subset.txt"):
+                check(token in sched_line,
+                      f"the content round's schedule guard lost "
+                      f"{token!r}: {sched_line!r}")
+    else:
+        check(False, "stub gate.sh never received T-schedule in the "
+              "content round")
+
+
 def run_conservative_round(bash, sandbox):
     before = snapshot_runs(sandbox)
     # R-53: the unmapped conservative round. test_impact.py answers an

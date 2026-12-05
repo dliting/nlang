@@ -1,0 +1,18 @@
+# --- Phase 8e-9a: primitive → string coercion ---
+string_concat_int_right 2
+string_concat_int_left 2
+string_concat_float 5
+string_concat_chain 7
+string_concat_int_assign 2
+string_concat_negative_int 3
+# --- Phase 8e-9a boundary coverage (P3.3) ---
+string_concat_int_float_promotion 4
+string_concat_negative_float 6
+string_concat_float_left 4
+string_assign_float 3
+# --- Phase 8e-9a documented edge cases (P3.4) ---
+string_concat_null compile_error
+string_concat_enum 4
+# --- P3.6: int32 boundary formatting ---
+string_concat_int_max 11
+string_concat_int_min 12

@@ -7,7 +7,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | `test_*/` | C++单元测试源码,每个测试可执行文件一个子目录(`test_nide`为Qt/QTest的IDE测试,`test_support`为共享测试工具) |
-| `e2e/` | 端到端(end-to-end,下称e2e)测试:`run_e2e_tests.py`运行器、`manifest.txt`测试清单、`examples_manifest.txt`示例清单、`env_gates.txt`逐条目环境开关,其余为`.n`语料与跨模块包目录 |
+| `e2e/` | 端到端(end-to-end,下称e2e)测试:`run_e2e_tests.py`运行器、`families/`测试清单目录(族文件按文件名排序拼接即整份清单)、`examples_manifest.txt`示例清单、`env_gates.txt`逐条目环境开关,其余为`.n`语料与跨模块包目录 |
 | `check_*.py` | 仓库级检查脚本(字节码确定性、工具链行为、GC压力等),同样注册为ctest条目 |
 | `bench/`、`packaging/`、`fixtures/` | 性能测试、打包检查与共享测试资源 |
 | `CMakeLists.txt` | ctest唯一注册点:每个条目自动获得专属临时目录与构建树令牌 |
@@ -98,6 +98,6 @@ tools/gate_tier.sh T1 --master-tree build --asan-tree build-asan --ide-tree buil
 
 - 走测试驱动开发,用真实组件:编译器真实编译`.n`,虚拟机真实执行字节码,不用mock。
 - 单元测试:源码放进对应的`test_*/`子目录,在`CMakeLists.txt`注册条目;然后给`gate_time_reference.txt`补上该条目在每个构型的参考行——先真实跑一遍,再用`tools/gate_time_check.py record --config <构型> --from-junit <junit文件>`回填,`check-complete`守卫要求每个条目都有行。演示验收类条目(如`mnist_mlp_*`)在`哨兵`列标`samples`——按性质退出每轮判定腿,收口批承接,详见`docs/dev/gate_timing_design.md`的D-20。
-- e2e测试:语料`.n`放进`tests/e2e/`,在`manifest.txt`加一行`<名称> <预期退出码>`;每条清单行都必须至少被一个分层选择器选中(`tools/gate_tiers.txt`的覆盖守卫会检查)。
+- e2e测试:语料`.n`放进`tests/e2e/`,在`families/`下主题相符的族文件里加一行`<名称> <预期退出码>`(全新主题则新建带下一个两位序号前缀的族文件,零填充保证按文件名排序就是清单的章节顺序);每条清单行都必须至少被一个分层选择器选中(`tools/gate_tiers.txt`的覆盖守卫会检查)。
 - 断言不得依赖挂钟时间;确定性结论归单元测试,e2e只断言无条件成立的性质。
 - 单项超过30秒的慢测试只在提交前的门禁批次里跑,开发轮次用`ctest -E <名称正则>`排除。

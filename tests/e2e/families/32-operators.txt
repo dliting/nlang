@@ -1,0 +1,16 @@
+# --- Phase 9a: compound assignment (+=, -=, *=, /=, %=) ---
+compound_assign_int 7
+compound_assign_float 7
+compound_assign_string 7
+compound_assign_struct_field 7
+compound_assign_class_field 7
+# --- Phase 9a: assert(cond) statement ---
+assert_pass 7
+assert_false_throws 1
+# --- Phase 9a: const local variables ---
+const_local 7
+const_local_compound 7
+const_shallow_member_mut 7
+# --- v0.13.0 D5: const functions rejected by name (both spellings) ---
+err_const_fn_toplevel compile_error const is not allowed on functions
+err_const_fn_public compile_error const is not allowed on functions

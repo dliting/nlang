@@ -2,8 +2,11 @@
 # unit cases for the reference timing table module (gate_time_table.py):
 # the work factor scales the watchdog cap together with the budget, short
 # references stay pinned at the watchdog floor, the MIN_CAP_S budget floor
-# never inverts the clamp, the seven-column row shape round-trips, and the
-# slow membership follows the baseline-row seconds rule (D-16/D-17). Entry
+# never inverts the clamp, the seven-column row shape round-trips, the
+# slow membership follows the baseline-row seconds rule (D-16/D-17), and
+# the main manifest resolves to the families bundle -- name-sorted
+# members, an absent or hollow families directory refused by name (Task
+# 16 split). Entry
 # point: gate_time_check_test.py (its main() calls run()). Stdlib only;
 # run with -I.
 
@@ -13,7 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_time_table import (ANY_MANIFEST, SLOW_MIN_REF_S, caps, load_table,
-                             resolve_scoped_row, row_line)
+                             main_manifest_files, resolve_scoped_row,
+                             row_line)
 # slow_names is the schedule axis' one fast/slow judgment site (D-17);
 # this module's table-shape tests exercise it as the table's consumer.
 from gate_time_schedule import slow_names
@@ -256,6 +260,44 @@ def test_load_table_rejects_unknown_sentinel_token():
                       % bad)
 
 
+def test_main_manifest_files_resolves_families_and_refuses_the_rest():
+    # Task 16 split: the main manifest is physically a families/
+    # directory -- its *.txt members in name order (the zero-padded
+    # family numbers make name order the manifest's phase order); the
+    # bundle IS the layout, so an absent or hollow families directory
+    # is a broken tree refused by name (the retired single-file
+    # manifest survives only through the NLANG_E2E_MANIFEST override
+    # contract) and a stray non-file member never resolves.
+    with tempfile.TemporaryDirectory() as tmp:
+        bundled = Path(tmp) / "bundled"
+        families = bundled / "families"
+        families.mkdir(parents=True)
+        for name in ("02-second.txt", "10-ten.txt", "01-first.txt"):
+            (families / name).write_text(name + "\n", encoding="utf-8")
+        (families / "nested").mkdir()
+        resolved = [p.name for p in main_manifest_files(bundled)]
+        check(resolved == ["01-first.txt", "02-second.txt", "10-ten.txt"],
+              "main_manifest_files must sort the family files by name "
+              "(the zero-padded numbers carry the phase order) and skip "
+              "non-files, got %r" % (resolved,))
+        for label, shape in (
+                ("no families directory", lambda root: None),
+                ("hollow families directory",
+                 lambda root: (root / "families").mkdir())):
+            broken = Path(tmp) / label.replace(" ", "_")
+            broken.mkdir()
+            shape(broken)
+            try:
+                main_manifest_files(broken)
+            except ValueError as exc:
+                check("families" in str(exc),
+                      "main_manifest_files: the %s must be refused naming "
+                      "the families bundle, got %r" % (label, str(exc)))
+            else:
+                check(False, "main_manifest_files: the %s must be "
+                      "refused, not resolved" % label)
+
+
 def run():
     test_caps_work_factor_two_doubles_cap_and_budget()
     test_caps_floor_entry_watchdog_pinned_at_120()
@@ -265,3 +307,4 @@ def run():
     test_load_table_names_the_deleted_category_column()
     test_load_table_rejects_unknown_sentinel_token()
     test_row_line_prints_the_seven_columns()
+    test_main_manifest_files_resolves_families_and_refuses_the_rest()

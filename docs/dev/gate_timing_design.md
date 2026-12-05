@@ -219,7 +219,7 @@ claim必须在**腿组装层**声明，不能指望从命令行推导：四条ct
 
 ## 八、可程序化守卫
 
-全部落在`tools/tier_coverage_check.py`（扩到ctest与参考表两个宇宙）、新脚本`tools/gate_time_check.py`与`tools/gate_tier_test.py`的腿命令串桩断言，语料与既有条目同形、注册进ctest：
+全部落在`tools/gate_time_guards.py`（守卫一、二、四、七及其派生输入）、`tools/gate_time_schedule.py`（守卫六、八、九的排期与影响映射接线）、`tools/gate_time_check.py`及其预算、TIMEOUT、载体模块（守卫三、五、十、十一）与`tools/tier_coverage_check.py`（e2e清单跨层覆盖不变量）；各腿命令串的桩断言落在`tools/gate_tier_test.py`的沙盒烟雾（ctest条目`gate_tier_smoke`），语料与既有条目同形、注册进ctest：
 
 1. **参考完备性**：三树`ctest --show-only=json-v1`的每个条目、两份清单的每条条目，在所用构型下必须有参考（`default`行或例外行）；缺即红。「所用构型」不是声明，从消费腿集合派生：ctest条目按消费它的腿的构型各登记一套行（三棵判定树对应`ctest-Debug`、`ctest-IDE`、`ctest-ASan`三套；`T2-perf`对应发布扫荡树的`ctest-Release`构型，它除该腿`-R`结果（perf名集合）外还有第二个消费者——开跑前的标量校准（D-4的哨兵集合），故按两个集合的并集登记行，D-3）；清单行按真正消费它的e2e腿的构型登记——`examples_manifest.txt`的行只在`e2e-Release`登记（唯一消费腿是`T2-release-e2e`，D-7载体段），其余清单行在`e2e-Debug`、`e2e-ASan`、`e2e-Release`都登记。构型键一律带宇宙前缀（D-3），两侧的行不会因条目与清单行将来撞名而互当多余或缺失；与该派生集合不符的多余行同样判红。派生集合里的「D-4的哨兵集合」以参考表`哨兵`列的标记为输入，每个参与标量校准的构型必须有5–8条标记行（D-4的选型规模），缺即红——否则清空`哨兵`列就让并集收缩成perf名集合、差集依旧为空，本守卫会真空放过「该构型根本没有哨兵行」的退化态，把校准腿的缺输入留到运行期才暴露。
 2. **孤儿行**：参考表里不得有清单/树里已不存在的条目名（改名即失效可见，与`tier_coverage_check`的dead selector同型）；perf条目的存在性按`NLANG_PERF_TESTS=ON`形态的枚举核对（守卫八差分的ON侧），不得按三棵判定树的枚举判孤儿——那三套清单里本就没有它们。

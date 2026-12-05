@@ -16,9 +16,10 @@
 # sets come from the tree's ctest --show-only enumeration filtered by
 # the leg's own -R/-E, from the perf differential file ∩ -R for the
 # perf legs (whose ON-cache window has closed before this checker
-# runs), and from the manifest files an e2e leg reads plus those
-# files' BASENAMES (a scope row pairs against the file name, never an
-# entry line). A row without its config's carrier, a mispaired leg
+# runs), and from the manifest files an e2e leg reads plus the SCOPE
+# names those files carry (a scope row pairs against the manifest's
+# logical name -- the families bundle prices as manifest.txt -- never
+# an entry line). A row without its config's carrier, a mispaired leg
 # config and a missing input are all ordinary findings naming what is
 # wrong. Reached through gate_time_schedule's hooks (R-28: the entry
 # maps names, schedule owns the registration, this module owns the
@@ -31,7 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_time_guards import read_perf_names
-from gate_time_table import SENTINEL_MARK, load_table
+from gate_time_table import SENTINEL_MARK, load_table, main_manifest_files
 from gate_time_timeouts import read_timeouts, show_only_json
 
 # The --config= values an e2e leg may spell out (the e2e config keys
@@ -188,11 +189,16 @@ def _e2e_leg(name, tokens, findings):
     explicit --config= VALUE: the ASan sweep runs instrumented-Debug
     binaries while its rows sit under e2e-ASan, so a tool-path prefix
     pairs no config and an absent flag has no key to pair against. The
-    run set is what the runner reads -- the NLANG_E2E_MANIFEST file,
-    else the script directory's manifest.txt plus examples_manifest.txt
-    (the examples file's absence is tolerated exactly as the runner
-    tolerates it) -- entry names plus each manifest file's BASENAME,
-    which is what guard eleven's scope rows pair against."""
+    run set is what the runner reads: the NLANG_E2E_MANIFEST file
+    (pairing under its own basename), else the runner's default
+    resolution -- the families-bundle main manifest
+    plus examples_manifest.txt (the examples file's absence is
+    tolerated exactly as the runner tolerates it; a broken families
+    layout is the leg's own finding, never a checker crash). The main
+    manifest pairs under its LOGICAL scope name manifest.txt whatever
+    its physical files -- a family file's basename is not a scope --
+    entry names plus those scope names, which is what guard eleven's
+    scope rows pair against."""
     config = None
     for token in tokens:
         if not token.startswith("--config="):
@@ -215,16 +221,28 @@ def _e2e_leg(name, tokens, findings):
     env = next((t for t in tokens
                 if t.startswith("NLANG_E2E_MANIFEST=")), None)
     if env is not None:
-        paths = [Path(_native_form(env.split("=", 1)[1]))]
+        path = Path(_native_form(env.split("=", 1)[1]))
+        pairs = [(path, path.name)]
     else:
         script_dir = Path(_native_form(script)).parent if script else None
-        paths = ([script_dir / "manifest.txt",
-                  script_dir / "examples_manifest.txt"] if script_dir
-                 else [])
+        if script_dir is None:
+            pairs = []
+        else:
+            try:
+                # The families bundle IS the main manifest's layout; a
+                # tree whose families directory is absent or hollow is
+                # this leg's finding, never a checker crash.
+                pairs = [(main_path, "manifest.txt")
+                         for main_path in main_manifest_files(script_dir)]
+            except ValueError as exc:
+                findings.append("CARRIER %s: %s" % (name, exc))
+                pairs = []
+            pairs.append((script_dir / "examples_manifest.txt",
+                          "examples_manifest.txt"))
     names = set()
-    for path in paths:
+    for path, scope in pairs:
         if not path.is_file():
-            if path.name == "examples_manifest.txt":
+            if scope == "examples_manifest.txt":
                 continue
             findings.append("CARRIER %s: manifest %s does not exist -- "
                             "the e2e run set is exactly what the runner "
@@ -234,7 +252,7 @@ def _e2e_leg(name, tokens, findings):
             line = line.strip()
             if line and not line.startswith("#"):
                 names.add(line.split()[0])
-        names.add(path.name)
+        names.add(scope)
     return config, names
 
 
