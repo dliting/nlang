@@ -30,9 +30,13 @@ namespace
 //only template keyed by a reserved word, so the bare name is unambiguous).
 constexpr const char* kFuncTemplateKey = "func";
 
-//Split [begin, end) on top-level commas (depth counts <> pairs; the
-//array bracket run never contains a comma at array-argument level —
-//rank commas live inside the trailing [] group).
+//Split [begin, end) on top-level commas. Depth counts <> pairs AND
+//bracket groups: a rank>=2 element argument ("int[,]") carries rank
+//commas inside its trailing [] group, so brackets count toward depth
+//the same way — the group's commas are rank separators, never
+//argument separators. Every spelling here is a producer's
+//CanonicalSpelling output, so brackets are balanced by construction
+//(the array arm below re-derives the group's rank from them).
 std::vector<std::pair<size_t, size_t>> SplitTopLevelArgs(
 	const std::string& s, size_t begin, size_t end)
 {
@@ -42,9 +46,9 @@ std::vector<std::pair<size_t, size_t>> SplitTopLevelArgs(
 	for (size_t i = begin; i < end; ++i)
 	{
 		const char c = s[i];
-		if (c == '<')
+		if (c == '<' || c == '[')
 			++depth;
-		else if (c == '>')
+		else if (c == '>' || c == ']')
 			--depth;
 		else if (c == ',' && depth == 0)
 		{

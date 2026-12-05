@@ -623,6 +623,59 @@ private slots:
 		QVERIFY2(problems.isEmpty(), qPrintable(problems.join(" | ")));
 	}
 
+	//M-1 (roadmap 6): rank>=2 array arguments load without corruption.
+	//The splitter must count the bracket group's rank commas as
+	//in-group, not top-level separators — "Caster<int[,]>" used to
+	//split at the rank comma and the fragments died as "unresolved
+	//link key 'int['" (the array-argument arm never ran).
+	void rankTwoArrayArgumentsInternCleanly()
+	{
+		CompiledModule module;
+		CompiledClass caster;
+		caster.name = "Caster";
+		caster.isTemplate = true;
+		module.classes.push_back(caster);
+		//Scalar rank-2 argument: the RED face (the rank comma split it).
+		auto* pScalar = InternDescriptorFromSpelling(
+			"Caster<int[,]>", module);
+		QCOMPARE(pScalar->Spelling(), std::string("Caster<int[,]>"));
+		QCOMPARE(pScalar->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Array));
+		QCOMPARE(pScalar->TypeArgs().at(0).rank, uint8_t(2));
+		QCOMPARE(pScalar->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+		//Instantiated element rank-2 argument: same split, nested head.
+		CompiledClass box;
+		box.name = "Box";
+		box.isTemplate = true;
+		module.classes.push_back(box);
+		auto* pElem = InternDescriptorFromSpelling(
+			"Caster<Box<int>[,]>", module);
+		QCOMPARE(pElem->Spelling(), std::string("Caster<Box<int>[,]>"));
+		QCOMPARE(pElem->TypeArgs().at(0).rank, uint8_t(2));
+		QCOMPARE(pElem->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Class));
+		QCOMPARE(pElem->TypeArgs().at(0).nested.at(0).rowRef,
+			int32_t(1));
+		//Func signature with a rank-2 parameter: only the top-level
+		//comma splits (canonical no-space form, return first).
+		auto* pFunc = InternDescriptorFromSpelling(
+			"func<void,int[,]>", module);
+		QCOMPARE(pFunc->Spelling(), std::string("func<void,int[,]>"));
+		QCOMPARE(pFunc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Void));
+		QCOMPARE(pFunc->TypeArgs().at(1).resolvedKind,
+			uint8_t(RTK_Array));
+		QCOMPARE(pFunc->TypeArgs().at(1).rank, uint8_t(2));
+		//Controls (green before and after): rank-1 and bracket-less.
+		auto* pRank1 = InternDescriptorFromSpelling(
+			"Caster<Box<int>[]>", module);
+		QCOMPARE(pRank1->Spelling(), std::string("Caster<Box<int>[]>"));
+		auto* pPlain = InternDescriptorFromSpelling(
+			"Caster<Box<int>>", module);
+		QCOMPARE(pPlain->Spelling(), std::string("Caster<Box<int>>"));
+	}
+
 private:
 	std::unique_ptr<BuildEnvironment> m_upEnv;
 };
