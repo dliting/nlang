@@ -26,3 +26,5 @@ interface_t_multi_edge_row 149 ok
 # rejects) ---
 func_t_cast 25 ok
 func_t_generic_row_subst 9 ok
+# Rank-two array arguments must survive descriptor loading and casts.
+multi_rank_typearg_cast 25 ok

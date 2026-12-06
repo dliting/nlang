@@ -69,3 +69,8 @@ array_elem_cross_unit 9 ok
 # and as targets — the provider dependency rides the descriptor row).
 enum_base_cross_unit 101 ok
 generic_kind_arg_cross_unit 201 ok
+# Nested descriptor arguments retain their identity across base edges.
+generic_nested_base_selfmatch 1 ok
+generic_nested_base_array_elem 1 ok
+generic_nested_iface_head 1 ok
+generic_nested_base_xmodule 1 ok

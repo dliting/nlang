@@ -1,0 +1,24 @@
+// An array of instantiated elements retains its descriptor on base edges.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T item) { value = item; }
+}
+class Use : Box<Box<int>[]> {
+    public Use(Box<int>[] items) { super(items); }
+}
+int main() {
+    Box<int>[] items = [Box<int>(1), Box<int>(2)];
+    Use value = Use(items);
+    Object objectValue = value;
+    int acc = 0;
+    try {
+        Object matched = objectValue as Box<Box<int>[]>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        acc = acc + 2;
+    }
+    io.print("acc=" + acc.toString());
+    if (acc == 1) io.print("ok");
+    return acc;
+}
