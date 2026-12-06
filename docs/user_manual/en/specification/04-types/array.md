@@ -74,6 +74,10 @@ int f[100] = [7, 8];      // declaration position, partial init: rest zero-fille
   `[1, 2, 3]` is the collection-literal form; the brace form
   `{...}` is reserved for collection, struct and class initializers
   and is rejected for array targets (§4.10.8).
+- The creation head's element type may be a generic instantiation —
+  `List<int>[2]` creates an array of `List<int>` elements, at any
+  rank (`List<int>[1, 2]`), with a qualified imported head
+  (`lib.Box<int>[2]`) working alike (§4.12.5).
 - In **declaration position**, `int d[3];` declares a fixed-length
   array directly; with an initializer, elements not listed keep
   their defaults. Every declarator of a comma-separated list may

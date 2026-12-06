@@ -214,13 +214,15 @@ exceeds the limit of 16 nested instantiations.`
 
 A type argument may be a scalar primitive, `string`, an enumeration,
 a class type, an interface type, a struct type, an array type, a
-function type, or another generic instantiation. The class base
-refuses an enum argument (§4.8.5). A `void` type
+function type, or another generic instantiation. A `void` type
 argument is a compile-time error
-(§7.4). A type argument carries no `&` marker — `List<int&>` is a
-syntax error: references cannot be stored as elements (§4.7.9); the
-`&` spelling appears only in the type arguments of function types
-(§7.4).
+(§7.4). A type argument carries no `&` marker: `List<int&>` is a
+syntax error — references cannot be stored as elements (§4.7.9) —
+and a function type with a `&` formal is refused in the argument
+position alike — `Caster<func<int, int&>>` is a compile-time error
+(`a type argument of "Caster" cannot contain a reference
+parameter.`). The `&` spelling appears only in a function type
+declared directly (§7.4).
 
 Function type arguments are admitted too: a function value is one
 heap handle, exactly like a class value — assignment, argument
@@ -248,9 +250,12 @@ compile-time error wherever the type is written. An unannotated
 `Array<T>` is a plain type argument: `List<Array<T>>` inside a
 generic class declares a list of arrays of the type parameter.
 
-An instantiation works as an element type in the declaration-site
-array form — `List<int> arr[2];` — while the creation form
-`List<int>[2]` in an expression is a syntax error (§4.10.2). A type
+An instantiation works as an element type in both array forms: the
+declaration-site form — `List<int> arr[2];` — and the creation form
+in an expression — `List<int>[2]` creates an array of two
+`List<int>` elements, at any rank (`List<int>[1, 2]` creates a
+rank-2 array), with a qualified imported head working alike
+(`lib.Box<int>[2]`, §4.10.2). A type
 alias may name an instantiation (§3.4): after `using IL =
 List<int>;`, `IL` works as a type and as a construction target.
 
@@ -441,7 +446,10 @@ An `as` cast whose target is a type parameter — `o as T` —
 dispatches on the kind of the receiver's argument into the existing
 cast runtimes: boxed scalars and `string` unbox, structs row-check,
 classes walk the superclass chain and compare the argument's own
-instantiation, arrays go by element type, enums by the integer
+instantiation, interfaces walk the implements rows along the class
+chain and compare the interface edge's arguments, functions compare
+signatures position by position, arrays go by element type, enums by
+the integer
 value. A mismatched target raises a catchable `InvalidCastException`
 whose message names the target spelling; a `null` operand passes
 through. Casts distinguish instantiations: an instance of

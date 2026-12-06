@@ -160,10 +160,7 @@ survives across modules (§4.8.11). The base position takes no bare
 template name — `class Sub : Box` is rejected by the general
 generic-use rule (§4.12) — and a base argument that refers back to
 the owning template — `class Wrap<T> : Box<Wrap<T>>` — forms an
-instantiation cycle, rejected at compile time too. A base argument
-cannot be an enumeration either — `class Sub : Box<Color>` is
-refused at the declaration, because the serialized base edge
-carries the enum as its integer value without the name (§28.4).
+instantiation cycle, rejected at compile time too.
 
 *Informative:* the object's memory layout is `[typeId,
 ancestor_fields..., parent_fields..., own_fields...]`. The type ID

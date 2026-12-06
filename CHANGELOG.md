@@ -1,3 +1,39 @@
+## [0.13.16] - 2026-12-06
+
+The descriptor argument-kind model: type arguments now carry their
+full runtime identity through generic descriptors — interface,
+function, enum, array and built-in-container arguments discriminate
+instantiations in `as` casts, on base edges and across modules —
+and generic heads gained the expression-position sized creation
+form.
+
+### Added
+
+- **Language: interface type arguments discriminate.** An interface argument inside an instantiation is compared by membership and by its own arguments: `o as Pred<int>` walks the operand's implements edges — its own row and every ancestor's — and a `Pred<long>` edge is a different face. An argument instantiated on an implements edge resolves through the environment threaded from the binding site, unifying with the class's own instantiation context.
+- **Language: function type arguments discriminate by signature.** A func argument in an instantiation compares by its full signature — leaf spellings leaf by leaf, an instantiated head (`func<Box<int>, Box<int>>`) recursing into its arguments, cross-module through the wire-carried qualified spellings. Arrays of functions gained as-targets: `o as func<int, int>[]` and `o as func<int, int>[,]` compare the element signatures; the jagged `[][]` form is rejected at every as-target.
+- **Language: enum, func and built-in-container type arguments on generic base edges.** `class Sub : Box<Color>` is legal now — the edge converter carries the enum kind, and an enum leaf that appears only in a spelling still reaches the consumer's binding rows across units. Func, `List`, `Dict` and `Set` arguments bind on base edges alike; a `Box<func<int, int>>` base edge casts by the embedded signature.
+- **Language: array type arguments carry the element's full spelling.** The class form once dropped an array argument's rank from its spelling — `Box<int[]>` and `Box<int[,]>` answered as one instantiation — and the interface form stamped no element identity, letting cross-instantiation forgeries pass. Both now carry the element's canonical spelling, and an interface-element array carries the same allocation stamp as a class-element array.
+- **Language: sized allocations on generic receivers.** `List<int>[2]` creates an array of two `List<int>` elements in an expression, at any rank (`List<int>[1, 2]`), qualified imported heads alike (`lib.Box<int>[2]`). The declaration-only entry in Known Limitations is lifted.
+- **Wire: qualified head spellings on instantiation descriptor arms.** A generic instantiation's descriptor row carries the instantiated template's qualified name — declared templates with their package prefix, built-in containers bare — as a u16 length-prefixed field between the argument count and the nested arguments. The class rows stay erasure-bare, so the wire is the only channel that can rebuild the qualified key; a consumer uses it to rebuild declared derivations and compare cast targets across units. The writer refuses to emit an empty spelling; the loader rejects a zero-length spelling as a corrupt image.
+
+### Changed
+
+- **Behavior: reference parameters are refused in type arguments.** `Caster<func<int, int&>>` was accepted before; it is a compile-time error now (`a type argument of "Caster" cannot contain a reference parameter.`). The `&` spelling survives only in a function type declared directly.
+- **Behavior: enum type arguments are admitted on class bases.** `class Sub : Box<Color>` was refused at the declaration before; the serialized edge now carries the enum's row identity, so the derivation links and casts like any other argument kind.
+- **Behavior: the as-T class arm demands positive proof for instantiated bindings.** A descriptor-less operand whose row reached the template once passed `o as T` while the direct channel `o as Box<int>` rejected the same operand — a `SubStr : Box<string>` instance passed `T = Box<int>`. The as-T leg now resolves the threaded superclass-edge environment and compares, so both channels answer the same verdict.
+- **Wire: NCU format version 2.32.** Three in-version bumps: v2.30 adds the enum kind to the descriptor vocabulary (a u16 enum-table row per leaf, bounds-checked after load), v2.31 widens the OP_CheckCastInterface instruction with its second u16 (the target's instantiation descriptor row), and v2.32 adds the qualified head spelling to the generic-instantiation arms. A func-element array type row now names its element signature through the type-descriptor pool — the loader rejects the `0xFFFF` sentinel, a past-the-pool index, or a row that is not a func descriptor. Older images are refused with the recompile diagnosis; there is no migration.
+- **Manual: casts, generics, inheritance, arrays, known limitations and the `.ncu` format synced.** The cast list (§4.5) describes the recursion of nested instantiation targets, the interface and function arms distinguishing by arguments, and the generic/function element array targets; generics (§4.12.5, §4.12.9) admit enum arguments, refuse the `&` shape everywhere in the argument position, and describe both array forms; class inheritance (§4.8.5) drops the stale enum refusal; the array chapter (§4.10.2) lists the generic creation head; the declaration-only entry leaves both Known Limitations trees; the format chapter (§28) documents the 2.32 layout, the enum kind, the head-spelling field and the func-row pool validation. Both language trees stay in sync.
+
+### Fixed
+
+- **Func-typed invoke results chain as calls.** A func value pulled out by subscript or `List.get` was parsed as a value, not a call site — `li[0](5)` reported a member-chain error; the receiver now parses as the invoked expression.
+- **A field-pass type argument resolves in its owning class.** A type argument appearing in a field's declared type resolved against the pass site's context, mis-scoping templates declared elsewhere; the owning class is the resolve context now.
+- **A base-edge argument mismatch no longer aborts the walk.** One edge's argument mismatch stopped the whole cast walk, rejecting derivations that a later edge proved; the walk continues through the remaining edges and the super chain.
+- **Rank-2 array type arguments load.** The descriptor argument splitter counted brackets once, so a rank-2 signature (`func<void, int[,]>`) aborted at load as a corrupt descriptor spelling; bracket-group depth is counted now and the argument interns cleanly.
+- **A row-0 subclass walks its whole super chain.** The OP_CheckCast row walk treated class row 0 as the sentinel and skipped the superclass chain for a subclass declared before the builtins — a plain cross-module downcast always rejected; the walk starts at row 0 now.
+- **Func cast rejections render their signatures.** A func-cast rejection once spelled the operand as `?` and the expected signature in the wire's parameter-first order; both channels now render byte-exact messages in the user-facing return-first order (`invalid cast - expected \`func<string,int>\`, got \`func<int,int>\``).
+- **Descriptor-argument providers record their imports.** An enum leaf or a class used only inside an instantiation spelling did not record the provider import its descriptor row needed, so a consumer module linked stale rows; the provider dependency rides the row and the enum placeholder rows stay in lockstep.
+
 ## [0.13.15] - 2026-12-02
 
 Generics completion, part two: generic bases and the full Object

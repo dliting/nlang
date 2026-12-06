@@ -70,10 +70,6 @@ This page collects the language-level limitations visible to user programs, with
   `int b[100] = [7, 8];` zero-fills the remainder; the brace form at a
   sized declaration (`int b[100] = {7, 8};`) is a syntax error.
 
-- **Generic-element fixed arrays are declaration-only**:
-  `List<int> a[2];` declares the array; there is no expression-position
-  counterpart.
-
 - **`using` alias declarations belong to the file prologue**: a `using`
   placed after another top-level declaration is a syntax error.
 

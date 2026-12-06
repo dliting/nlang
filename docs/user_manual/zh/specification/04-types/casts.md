@@ -18,10 +18,10 @@ expr as TypeName
 - **数值↔char**：`c as int`取码点；`65 as char`显式构造char，运行期校验标量值合法性（代理区或超过U+10FFFF抛运行期错误`value is not a valid Unicode scalar value`）。
 - **拆箱**：`o as int` / `o as long` / `o as string`等——解开一个装箱基本类型，全部12个标量都可拆。若`o`为null或装箱类型标签不匹配，抛宿主级运行期错误——不是可捕获的nlang异常（与下文类向下强转不同）。
 - **struct拆箱**：`o as Point`——校验盒内记录的struct身份，通过后把记录作为新副本拷出（§4.11.3）。身份不符或`null`操作数抛可捕获的`InvalidCastException`——struct拆箱没有null形态，`null`没有struct身份可校验。
-- **类向下强转**：`o as SubClass`——校验`o`的运行期类是`SubClass`或其子类；目标可以是泛型实例化，`o as Box<int>`按实例化后的类校验。不匹配则抛`InvalidCastException`——可被`catch`捕获，`message`形如`NLang VM: invalid cast - expected X, got Y`（X/Y为目标/实际类叶名）；未捕获时进程以非零码退出。`o as Object`是无操作（为对称性允许）；向上转换同样可用`as`明示——`w as Box<Dog>`把`Wrap<Dog>`实例显式提升到它代入后的基类（§4.8.5）。
-- **接口目标**：`o as Greeter`——把进入`Object`槽位的接口句柄读回：运行期沿操作数的类链——自身的implements行与每个祖先的——检查它是否实现目标接口，不符抛可捕获的`InvalidCastException`；`null`按`null`通过（§4.11.4）。
-- **函数目标**：`o as func<int, int>`——把操作数的函数记录签名与目标逐位比较：参数个数、每个位置的`&`限定符、每个形参与返回类型的叶拼写；不符——或操作数根本不是函数值——抛可捕获的`InvalidCastException`；`null`按`null`通过（§4.11.4）。
-- **数组目标**：`o as int[]`把数组值从`Object`里读回（§4.11）；`a as int[,]`把无括号`Array<T>`值的秩承诺明示出来——两者运行同一个执行期检查，一次同时校验秩与元素类型。不符抛出可捕获的`InvalidCastException`（带预期/实际秩的`array rank mismatch`，或`array element type mismatch`）；`null`按`null`通过。两个方括号拼写之间的不符——`x`为`int[]`时写`x as int[,]`——在编译期拒绝：两边都已承诺各自的秩（§4.10.7）。
+- **类向下强转**：`o as SubClass`——校验`o`的运行期类是`SubClass`或其子类；目标可以是泛型实例化，`o as Box<int>`按实例化后的类校验，实参比较递归进行：嵌套实例化（`o as Box<Box<int>>`）逐头比较嵌套实参，跨模块的实例化边按线上携带的限定拼写对名（§4.12.8）。不匹配则抛`InvalidCastException`——可被`catch`捕获，`message`形如`NLang VM: invalid cast - expected X, got Y`（X/Y为目标/实际类叶名）；未捕获时进程以非零码退出。`o as Object`是无操作（为对称性允许）；向上转换同样可用`as`明示——`w as Box<Dog>`把`Wrap<Dog>`实例显式提升到它代入后的基类（§4.8.5）。
+- **接口目标**：`o as Greeter`——把进入`Object`槽位的接口句柄读回：运行期沿操作数的类链——自身的implements行与每个祖先的——检查它是否实现目标接口；目标可以是泛型实例化——`o as Pred<int>`按接口边的实参区分，`Pred<long>`不覆写同一接口则拒；不符抛可捕获的`InvalidCastException`；`null`按`null`通过（§4.11.4）。
+- **函数目标**：`o as func<int, int>`——把操作数的函数记录签名与目标逐位比较：参数个数、每个位置的`&`限定符、每个形参与返回类型——叶拼写逐叶比较，实例化头（`func<Box<int>, Box<int>>`）按实参递归比较，跨模块同样按限定拼写对名；不符——或操作数根本不是函数值——抛可捕获的`InvalidCastException`；`null`按`null`通过（§4.11.4）。
+- **数组目标**：`o as int[]`把数组值从`Object`里读回（§4.11）；`a as int[,]`把无括号`Array<T>`值的秩承诺明示出来——两者运行同一个执行期检查，一次同时校验秩与元素类型。元素类型可以是泛型实例化——`o as Box<int>[]`、`o as Box<int>[,]`——按实例化后的元素类型校验；也可以是函数类型——`o as func<int, int>[]`按元素签名比较。不符抛出可捕获的`InvalidCastException`（带预期/实际秩的`array rank mismatch`，或`array element type mismatch`）；`null`按`null`通过。两个方括号拼写之间的不符——`x`为`int[]`时写`x as int[,]`——在编译期拒绝：两边都已承诺各自的秩（§4.10.7）；锯齿形`[][]`在as目标位一律被拒（§4.10.1）。
 
 `as`既覆盖矩阵不放行的转换对，也是矩阵本来就隐式放行的**标量基本类型之间**转换的显式写法——`l as double`、`i as float`、`b as int`（§4.4）。运算符是这一族的无警告形式：其中有损的两条用隐式写法会报`implicit conversion from 'Long' to 'Double' loses precision`（§4.4），写`as`就是程序声明这份损失是有意的。`as`仍然拒绝的是通往非标量类型的隐式边：`n as string`是编译错误（`` `as` cannot perform implicit conversion `Int32` → `String` ``）——那一族转换是渲染文本（§4.4），不转换值本身；经`as`进入`string`的途径仍是拆箱（盒里装着`string`）与§5.5的函数值渲染。
 

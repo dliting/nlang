@@ -12,7 +12,7 @@ states the loading contract.
 ## 28.1 Scope and Version
 
 **Format version.** This chapter describes format version
-**2.29**, recorded in the header as major `2`, minor `29`
+**2.32**, recorded in the header as major `2`, minor `32`
 (§28.2). A conforming loader accepts exactly this version and
 rejects every other: an older image with a "recompile"
 diagnostic, a newer image with an "upgrade the toolchain"
@@ -30,8 +30,8 @@ loading contract (§28.8).
 
 **What it does not fix.** The encoding of the instructions
 inside a function's bytecode array: the array is an opaque byte
-string here. It is pinned to the same format version — a 2.29
-image carries the instruction set of the 2.29 toolchain — but
+string here. It is pinned to the same format version — a 2.32
+image carries the instruction set of the 2.32 toolchain — but
 the opcode values and instruction forms are not part of this
 specification. The native calling convention is §30.4; the
 archive that packs images is chapter 29.
@@ -58,7 +58,7 @@ IEEE 754 binary32 and binary64 encodings (§4.2).
 |---|---|---|
 | magic | 8 bytes | `NLANGCU` followed by a zero byte |
 | version major | u16 | `2` |
-| version minor | u16 | `29` |
+| version minor | u16 | `32` |
 | module path | u16 length + bytes | the package path of the unit (§3.9.1) |
 | name | u32 length + bytes | the unit name: the same string as the module path in every image the current toolchain writes |
 | entry key | u16 length + bytes | the qualified key (§3.6) of the entry function (§9.3); empty for a library image (§3.9.1) |
@@ -311,8 +311,13 @@ record's trailing field.
 
 **Array types.** One record per distinct array type the unit
 uses: the element kind (u8, §28.5), the element type index
-(u16; `0xFFFF` for a primitive element), and the rank (u8,
-§4.10).
+(u16), and the rank (u8, §4.10). The element type index points
+into the owning table for the element's kind: a struct element
+names a struct-table row, a class element a class-table row, an
+interface element an interface-table row, and a function element
+a type-descriptor-pool row (§28.2.2) that carries the element's
+function-signature descriptor; a primitive element has no named
+row and the index is `0xFFFF`.
 
 **Enums.** The enum section is four tables in parallel, one
 row per enumeration, in declaration order. First the member
@@ -370,10 +375,25 @@ The descriptor bytes are a kind code followed by a payload:
 | `10`–`19` | `byte` `ubyte` `short` `ushort` `uint` `long` `ulong` `double` `bool` `char` | none |
 | `20` | a type parameter | u8 ordinal: the parameter's declared position; the consumer names the leaf from the owning record's type-parameter names (§4.12.3) |
 | `25` | an interface | u16 interface-table index |
-| `27` | a generic class instantiation | u16 class-table index of the template row, a u8 argument count, then that many nested argument descriptors (§4.12) |
-| `28` | a generic interface instantiation | u16 interface-table index of the template row, a u8 argument count, then that many nested argument descriptors (§4.12.11) |
+| `27` | a generic class instantiation | u16 class-table index of the template row, a u8 argument count, a u16 length-prefixed head spelling, then that many nested argument descriptors (§4.12) |
+| `28` | a generic interface instantiation | u16 interface-table index of the template row, a u8 argument count, a u16 length-prefixed head spelling, then that many nested argument descriptors (§4.12.11) |
+| `29` | an enumeration | u16 enum-table row index (§4.6) |
 | `0xFB` | not serializable | none |
 | `0xFE` | `void` | none |
+
+**Instantiation head spellings.** The head spelling of kinds `27`
+and `28` is the instantiated template's qualified name: a
+declared template carries its owning package path as the prefix
+and the built-in containers stay bare — the same spelling
+convention as the template-table head token (§28.2.1). The
+spelling is a required field, not an annotation: a generic
+instantiation's table-row key is the erased bare name, and the
+two keys do not derive from each other, so when a consumer
+rebuilds a declared derivation across units or compares an
+instantiation cast target, the spelling is the qualified key's
+only channel on the wire (§4.8.5, §4.12.8). The writer refuses to
+emit a row with an empty spelling; the loader rejects a
+zero-length spelling as a corrupt image.
 
 **Ceilings.** A descriptor nests at most 8 levels deep and
 spans at most 4096 bytes; a parameter descriptor list carries
@@ -500,8 +520,8 @@ rejected image never runs in part. The rejection sites:
 
 - **magic.** Header bytes other than the magic → reject.
 - **truncation.** A stream that ends mid-record → reject.
-- **version.** Below 2.29 → reject with a "recompile with the
-  current compiler" diagnostic; above 2.29 → reject with an
+- **version.** Below 2.32 → reject with a "recompile with the
+  current compiler" diagnostic; above 2.32 → reject with an
   "upgrade the toolchain" diagnostic (§28.1).
 - **access bytes.** A function-record or type-level access byte
   of `0` or above `3` → reject as a corrupt image (§28.4).
@@ -516,8 +536,9 @@ rejected image never runs in part. The rejection sites:
   source-file paths and handle-mask bytes. A larger value is
   rejected before allocation.
 - **descriptor indices.** After the type tables are read, every
-  table index carried by a type descriptor — the struct, class and
-  interface indices of the row-bearing kinds, and the template-row
+  table index carried by a type descriptor — the struct, class,
+  interface and enum indices of the row-bearing kinds, and the
+  template-row
   index of each generic-instantiation leaf against its own family's
   table — in function parameter and return descriptors, field
   descriptors, the class record's declared static field types,
@@ -525,6 +546,11 @@ rejected image never runs in part. The rejection sites:
   interface instance-method signatures, the class record's
   implements edges and base edge, and the rows of the
   type-descriptor pool — must address an existing table entry.
+- **array type rows.** An array type row with a function element
+  must carry an element type index addressing an existing
+  type-descriptor-pool row: the `0xFFFF` sentinel, an index past
+  the pool table, or an index naming a non-function row → reject
+  as a corrupt image (§28.4).
 - **owner kind.** An import slot with an owner kind above `2` →
   reject.
 - **import tails.** An import count larger than its table's own

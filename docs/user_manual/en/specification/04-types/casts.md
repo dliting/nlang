@@ -51,7 +51,10 @@ conversion are supported:
 - **Class downcast**: `o as SubClass` — verify the runtime class of `o` is
   `SubClass` or a subclass thereof; the target can be a generic
   instantiation, `o as Box<int>` verifying against the instantiated
-  class. A mismatch raises
+  class, and the argument comparison recurses: a nested instantiation
+  target (`o as Box<Box<int>>`) compares the nested heads argument by
+  argument, and a cross-module instantiation edge matches against the
+  qualified spellings carried on the wire (§4.12.8). A mismatch raises
   `InvalidCastException` — catchable with `catch`, its `message` reading
   `NLang VM: invalid cast - expected X, got Y` (X/Y the target/actual
   class leaf names); uncaught, the process exits with a non-zero code.
@@ -62,25 +65,36 @@ conversion are supported:
 - **Interface target**: `o as Greeter` — read the interface handle back
   out of its `Object` slot: the run time walks the operand's class
   chain — its own implements row and every ancestor's — checking
-  whether it implements the target interface, and raises a catchable
+  whether it implements the target interface; the target can be a
+  generic instantiation — `o as Pred<int>` distinguishes by the
+  interface edge's arguments, a `Pred<long>` that is not the same
+  edge is rejected; a mismatch raises a catchable
   `InvalidCastException` otherwise; `null` passes through as `null`
   (§4.11.4).
 - **Function target**: `o as func<int, int>` — compare the operand's
   function-record signature against the target position by position:
-  the parameter count, the per-position `&` qualifier, and the leaf
-  spelling of every formal and the return; a mismatch — or an operand
+  the parameter count, the per-position `&` qualifier, and every
+  formal and the return — leaf spellings compare leaf by leaf,
+  instantiated heads (`func<Box<int>, Box<int>>`) compare their
+  arguments recursively, cross-module alike through the wire-carried
+  qualified spellings; a mismatch — or an operand
   that is no function value at all — raises a catchable
   `InvalidCastException`; `null` passes through as `null` (§4.11.4).
 - **Array target**: `o as int[]` reads an array value back out of an
   `Object` (§4.11), and `a as int[,]` states the rank promise of a
   bracket-free `Array<T>` value explicitly — both run the same
   run-time check, which verifies the rank and the element type
-  together. A mismatch raises a catchable `InvalidCastException`
+  together. The element type may be a generic instantiation —
+  `o as Box<int>[]`, `o as Box<int>[,]` — verifying against the
+  instantiated element type, or a function type —
+  `o as func<int, int>[]` compares the element signatures. A
+  mismatch raises a catchable `InvalidCastException`
   (`array rank mismatch` with the expected and actual ranks, or
   `array element type mismatch`); `null` passes through as `null`.
   A mismatch between two bracket spellings — `x as int[,]` where
   `x` is `int[]` — is rejected at compile time: both sides have
-  already promised their rank (§4.10.7).
+  already promised their rank (§4.10.7); the jagged form `[][]` is
+  rejected at every as-target (§4.10.1).
 
 `as` covers the pairs the matrix does not admit, and it is also the
 explicit spelling of a conversion between two scalar primitives that the
