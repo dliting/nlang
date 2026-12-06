@@ -218,8 +218,15 @@ bool VmExecutor::ClassMatchesTarget(int32_t actualClassIdx,
                                     uint16_t targetClassIdx) const {
     if (actualClassIdx == static_cast<int32_t>(targetClassIdx))
         return true;
+    //Row 0 is a legitimate class row (a user class declared before the
+    //builtins is the unit's first own row), so the walk must start
+    //there — the >= 0 discipline every other superclass-chain walk
+    //(IsInstanceOrSubclass, ResolveGenericEnvironment, the interface
+    //membership walks) already carries. A `cur > 0` sentinel here
+    //skipped the whole chain for a row-0 subclass and falsely rejected
+    //every as-cast to its base.
     int32_t cur = actualClassIdx;
-    while (cur > 0)
+    while (cur >= 0)
     {
         if (static_cast<size_t>(cur) >= m_currModule->classes.size())
             break;

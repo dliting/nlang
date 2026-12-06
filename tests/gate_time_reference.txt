@@ -640,3 +640,6 @@ ctest-IDE field_init_fold_tests 2.87 1 ctest-junit-serial
 ctest-IDE module_var_tests 3.67 1 ctest-junit-serial
 ctest-IDE null_actual_tests 2.14 1 ctest-junit-serial
 ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
+ctest-IDE cast_chain_tests 0.60 1 ctest-junit-serial
+ctest-Debug cast_chain_tests 0.76 1 ctest-junit-serial
+ctest-ASan cast_chain_tests 3.28 1 ctest-junit-serial
