@@ -11,6 +11,7 @@
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/SnExtraTypes.h>
 #include <nlang/compiler/SyntaxTree.h>
+#include <nlang/core/TypeArgSpelling.h>
 #include "builder/ModuleRegistry.h"
 #include <stdexcept>
 #include <string>
@@ -265,6 +266,14 @@ TypeLeafSlots VmBackend::LeafSlotResolvers() {
     //so the wire ordinal matches every other ordinal surface.
     slots.typeParamOrdinalOf = [this](SnField& typeNode) {
         return TypeParamOrdinalOfType(typeNode);
+    };
+    //v0.13.16 (M-1): the generic-instantiation arm's qualified head —
+    //DescriptorSpellingOf is the descriptor space's sole producer
+    //(two-key contract: the row keys stay erasure-bare, the descriptor
+    //vocabulary is qualified), so the wire spelling speaks the same
+    //vocabulary the loader's edge converter reads.
+    slots.genericHeadSpellingOf = [this](SnField& typeNode) {
+        return DescriptorSpellingOf(*m_pRegistry, typeNode);
     };
     return slots;
 }

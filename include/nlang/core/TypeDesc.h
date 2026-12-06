@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -95,7 +96,12 @@ static constexpr size_t kMaxParamDescCount = 256;
 //  RTK_GenericClassInst /
 //  RTK_GenericInterfaceInst (v2.24): u16 template-row index (classes /
 //                           interfaces table per family), then u8
-//                           argument count, then that many nested
+//                           argument count, then u16 spelling-length +
+//                           that many head-spelling bytes (v2.32 — the
+//                           qualified head spelling in the descriptor
+//                           vocabulary; the class rows are erasure-bare
+//                           by the two-key contract, so the row alone
+//                           cannot rebuild it), then that many nested
 //                           argument descriptors. The count rides the
 //                           wire because the parser is wire-only — it
 //                           has no table context to derive it from
@@ -124,6 +130,15 @@ struct TypeDesc
 	//`T&` position; a signature without qualifiers keeps the vector
 	//empty (wire readers then read all-zero flag bytes, v2.21).
 	std::vector<uint8_t> elemFlags;
+	//RTK_GenericClassInst / RTK_GenericInterfaceInst arm only (v2.32):
+	//the qualified head spelling in the descriptor vocabulary (e.g.
+	//"pkg.Box") — deliberately NOT the erasure-bare row key (the
+	//two-key contract keeps row keys bare, so the row name cannot
+	//rebuild it). The cast edge converter reads it to speak the
+	//loader's spelling. Empty on every other kind and on the
+	//depth-cap degrade; the loader refuses an instantiation arm
+	//whose carried spelling is empty (a producer always writes one).
+	std::string headSpelling;
 };
 
 //Per-formal descriptor: the parameter's type plus its serialized flags.
@@ -191,6 +206,13 @@ struct TypeLeafSlots
 	//registry-interned ordinal). Optional — a null callback yields the
 	//0xFF no-ordinal default (host tests build partial resolvers).
 	std::function<uint8_t(SnField&)> typeParamOrdinalOf;
+	//v0.13.16 (M-1): the qualified head spelling for a generic
+	//instantiation's descriptor arm (the descriptor vocabulary — the
+	//row keys stay erasure-bare by the two-key contract). Required
+	//whenever a generic-instantiation arm is built; a null callback
+	//throws writer-side rather than emitting an empty spelling the
+	//loader would refuse.
+	std::function<std::string(SnField&)> genericHeadSpellingOf;
 };
 
 //Build the descriptor for one resolved type (a declaration field or an

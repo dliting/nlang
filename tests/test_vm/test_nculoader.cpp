@@ -483,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1127,6 +1127,7 @@ void TestGenericInstDescBoundsRejected() {
         TypeDesc oob;
         oob.kind = RTK_GenericClassInst;
         oob.typeIdx = 5;   //no row 5: one class, indices 0..0
+        oob.headSpelling = "ginst.Box";
         oob.elems.push_back(TypeDesc{RTK_Int32});
         cc.fieldTypeDescs.push_back(oob);
         cm.classes.push_back(std::move(cc));
@@ -1157,6 +1158,7 @@ void TestGenericInterfaceInstDescBoundsRejected() {
         TypeDesc oob;
         oob.kind = RTK_GenericInterfaceInst;
         oob.typeIdx = 0;   //no interfaces table exists at all
+        oob.headSpelling = "giface.Wrap";
         oob.elems.push_back(TypeDesc{RTK_Int32});
         cc.fieldTypeDescs.push_back(oob);
         cm.classes.push_back(std::move(cc));
@@ -1325,7 +1327,7 @@ void TestEnumDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1352,6 +1354,7 @@ void TestGenericBaseEdgeRoundTrip() {
         sub.superClassIdx = 0;
         sub.superClassEdge.kind = RTK_GenericClassInst;
         sub.superClassEdge.typeIdx = 0;
+        sub.superClassEdge.headSpelling = "gbedge.Box";
         sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
         cm.classes.push_back(std::move(sub));
     }
@@ -1381,6 +1384,129 @@ void TestGenericBaseEdgeRoundTrip() {
     const FailResult fr = MustFail((dir / "gbedge.ncu").string(), {});
     CHECK(fr.failed, "v2.26 image is refused");
     CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
+// --- v2.32 (0.13.16 M-1): the generic-instantiation arms carry the
+// --- qualified head spelling (a u16 length prefix after the argument
+// --- count) — class rows are erasure-bare by the two-key contract, so
+// --- the cast edge converter can no longer rebuild the descriptor key
+// --- from the row name alone. Round-trips for both families; a v2.31
+// --- image misreads the first nested descriptor's kind byte as the
+// --- length prefix's low byte, so the floor refuses it.
+
+void TestGenericInstHeadSpellingRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    const auto dir = scenarioDir("ginst_head_spelling");
+    CompiledModule cm = MakeUnit("spmod");
+    AddFunc(cm, "spmod.main", 0);
+
+    //Row 0: the class template; row 1: a subclass whose generic base
+    //edge is the class-family arm with one scalar argument.
+    {
+        CompiledClass box;
+        box.name = "spmod.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    {
+        CompiledClass sub;
+        sub.name = "spmod.Sub";
+        sub.superClassIdx = 0;
+        sub.superClassEdge.kind = RTK_GenericClassInst;
+        sub.superClassEdge.typeIdx = 0;
+        sub.superClassEdge.headSpelling = "spmod.Box";
+        sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+        cm.classes.push_back(std::move(sub));
+    }
+    //The interface family rides a field descriptor: an instantiated
+    //interface face with one argument on the second class's field.
+    {
+        CompiledInterface wrap;
+        wrap.name = "spmod.Wrap";
+        wrap.isTemplate = true;
+        wrap.typeParamNames = {"T"};
+        cm.interfaces.push_back(std::move(wrap));
+    }
+    {
+        CompiledClass host;
+        host.name = "spmod.Host";
+        host.fieldCount = 1;
+        host.fieldNames.push_back("shape");
+        host.fieldTypeKinds.push_back(RTK_GenericInterfaceInst);
+        host.fieldStructIndices.push_back(0xFFFF);
+        host.fieldClassIndices.push_back(0xFFFF);
+        host.fieldAccess.push_back(FA_Public);
+        TypeDesc ifaceInst;
+        ifaceInst.kind = RTK_GenericInterfaceInst;
+        ifaceInst.typeIdx = 0;
+        ifaceInst.headSpelling = "spmod.Wrap";
+        ifaceInst.elems.push_back(TypeDesc{RTK_Int32});
+        host.fieldTypeDescs.push_back(ifaceInst);
+        cm.classes.push_back(std::move(host));
+    }
+    WriteUnit(dir, cm, "spmod.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "spmod.ncu").string(), &entryKey);
+    const TypeDesc& edge = loaded.classes[1].superClassEdge;
+    CHECK(edge.kind == RTK_GenericClassInst,
+          "class-family edge survives the boundary");
+    CHECK(edge.headSpelling == "spmod.Box",
+          "class-family head spelling round-trips");
+    CHECK(edge.elems.size() == 1 && edge.elems[0].kind == RTK_Int32,
+          "edge argument round-trips behind the spelling");
+    const TypeDesc& field = loaded.classes[2].fieldTypeDescs[0];
+    CHECK(field.kind == RTK_GenericInterfaceInst,
+          "interface-family descriptor survives the boundary");
+    CHECK(field.headSpelling == "spmod.Wrap",
+          "interface-family head spelling round-trips");
+    CHECK(field.elems.size() == 1 && field.elems[0].kind == RTK_Int32,
+          "interface argument round-trips behind the spelling");
+
+    //Version floor: a v2.31 image predates the spelling field.
+    PatchMinorVersion(dir / "spmod.ncu", 31);
+    const FailResult floorFr =
+        MustFail((dir / "spmod.ncu").string(), {});
+    CHECK(floorFr.failed, "v2.31 image is refused");
+    CHECK(Contains(floorFr.msg, "outdated"),
+          "floor diagnostic present");
+}
+
+// --- The carried spelling is a hard requirement, and the writer is the
+// --- first gate: an instantiation arm with an empty spelling throws at
+// --- serialization time by name (the loader's zero-length refusal is
+// --- the backstop for images no ncc wrote).
+
+void TestGenericInstEmptyHeadSpellingRefusedByWriter() {
+    const auto dir = scenarioDir("ginst_empty_spelling");
+    CompiledModule cm = MakeUnit("esmod");
+    AddFunc(cm, "esmod.main", 0);
+    {
+        CompiledClass box;
+        box.name = "esmod.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    CompiledClass sub;
+    sub.name = "esmod.Sub";
+    sub.superClassIdx = 0;
+    sub.superClassEdge.kind = RTK_GenericClassInst;
+    sub.superClassEdge.typeIdx = 0;
+    //No headSpelling: the writer must refuse the arm by name.
+    sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+    cm.classes.push_back(std::move(sub));
+
+    std::ofstream out(dir / "esmod.ncu", std::ios::binary);
+    bool threw = false;
+    try {
+        WriteCompiledModule(out, cm, "esmod.main");
+    } catch (const std::exception& e) {
+        threw = Contains(e.what(), "head spelling is empty");
+    }
+    CHECK(threw, "writer refuses an empty head spelling by name");
 }
 
 // --- v2.27 loader verdict: the flagged edge must anchor the SAME row
@@ -1413,6 +1539,7 @@ void TestGenericBaseEdgeAnchorVerdict() {
             sub.superClassIdx = 0;
             sub.superClassEdge.kind = RTK_GenericClassInst;
             sub.superClassEdge.typeIdx = 1;   //not the linked row
+            sub.superClassEdge.headSpelling = "gbanchor.Box";
             sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
             cm.classes.push_back(std::move(sub));
         }
@@ -1440,6 +1567,7 @@ void TestGenericBaseEdgeAnchorVerdict() {
             sub.superClassIdx = -1;
             sub.superClassEdge.kind = RTK_GenericClassInst;
             sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gborphan.Box";
             sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
             cm.classes.push_back(std::move(sub));
         }
@@ -1479,6 +1607,7 @@ void TestGenericBaseCycleChainRejected() {
             sub.superClassIdx = 0;
             sub.superClassEdge.kind = RTK_GenericClassInst;
             sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gbcycle_self.Box";
             sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
             cm.classes.push_back(std::move(sub));
         }
@@ -1513,6 +1642,7 @@ void TestGenericBaseCycleChainRejected() {
             sub.superClassIdx = 0;
             sub.superClassEdge.kind = RTK_GenericClassInst;
             sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gbcycle_mutual.Box";
             sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
             cm.classes.push_back(std::move(sub));
         }
@@ -1547,7 +1677,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1594,7 +1724,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- so a v2.30 executor now misstrides it too — the floor covers both.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 31, "format minor is 31 (v2.31)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1809,6 +1939,8 @@ int main() {
     TestEnumDescRoundTrip();
     TestEnumDescBoundsRejected();
     TestGenericBaseEdgeRoundTrip();
+    TestGenericInstHeadSpellingRoundTrip();
+    TestGenericInstEmptyHeadSpellingRefusedByWriter();
     TestGenericBaseEdgeAnchorVerdict();
     TestGenericBaseCycleChainRejected();
     TestUnboxStructOpcodeVersionFloor();

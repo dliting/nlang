@@ -42,20 +42,38 @@ void AppendFuncElems(std::vector<uint8_t>& out, const TypeDesc& td)
 
 //v2.24 (0.13.14 D1) instantiation-leaf body: the u16 template row
 //(classes or interfaces table per family), then an explicit u8 argument
-//count and that many nested argument descriptors. The count rides the
-//wire because the parser is wire-only — it cannot derive the count
-//from the row. A row's declared parameter list is u16-wide, so a
-//template with more than 255 parameters is not representable here — a
-//clear writer-side throw instead of a silently truncated count byte.
+//count, then the v2.32 head-spelling run (u16 length + bytes), then
+//that many nested argument descriptors. The counts ride the wire
+//because the parser is wire-only — it cannot derive them from the row.
+//A row's declared parameter list is u16-wide, so a template with more
+//than 255 parameters is not representable here — a clear writer-side
+//throw instead of a silently truncated count byte.
 void AppendGenericInstBytes(std::vector<uint8_t>& out, const TypeDesc& td)
 {
 	if (td.elems.size() > 0xFF)
 		throw std::runtime_error(
 			"type descriptor arity violation: a generic instantiation "
 			"cannot carry more than 255 type arguments on the wire");
+	//v2.32: the qualified head spelling in the descriptor vocabulary —
+	//the class rows are erasure-bare (two-key contract), so the wire
+	//is the only channel that can rebuild the key. Required, not
+	//optional: the writer is the first gate (the loader's zero-length
+	//refusal is the backstop for images no ncc wrote), so an empty
+	//spelling is a construction bug that throws here by name.
+	if (td.headSpelling.empty())
+		throw std::runtime_error(
+			"type descriptor arity violation: a generic instantiation's "
+			"head spelling is empty");
+	if (td.headSpelling.size() > 0xFFFF)
+		throw std::runtime_error(
+			"type descriptor arity violation: a generic instantiation's "
+			"head spelling exceeds the u16 length prefix");
 	out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
 	out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
 	out.push_back(static_cast<uint8_t>(td.elems.size()));
+	out.push_back(static_cast<uint8_t>(td.headSpelling.size()));
+	out.push_back(static_cast<uint8_t>(td.headSpelling.size() >> 8));
+	out.insert(out.end(), td.headSpelling.begin(), td.headSpelling.end());
 	for (const auto& arg : td.elems)
 		AppendTypeDescBytes(out, arg);
 }
@@ -198,8 +216,9 @@ void ParseDictBody(TypeDesc& td, const uint8_t* pData, size_t size,
 }
 
 //v2.24 (0.13.14 D1) instantiation-leaf body: the u16 template row,
-//then the explicit u8 argument count and that many nested argument
-//descriptors (mirror of AppendGenericInstBytes).
+//then the explicit u8 argument count, the v2.32 head-spelling run
+//(u16 length + bytes) and that many nested argument descriptors
+//(mirror of AppendGenericInstBytes).
 void ParseGenericInstBody(TypeDesc& td, const uint8_t* pData, size_t size,
 	size_t& pos, size_t depth)
 {
@@ -208,6 +227,24 @@ void ParseGenericInstBody(TypeDesc& td, const uint8_t* pData, size_t size,
 		throw std::runtime_error(
 			"Invalid module: truncated type descriptor");
 	const uint8_t argCount = pData[pos++];
+	//v2.32: the qualified head spelling — u16 length, then the bytes.
+	//A producer always writes one (the writer throws on empty), so a
+	//zero-length run here is a hand-forged image; refuse it by name.
+	if (size - pos < 2)
+		throw std::runtime_error(
+			"Invalid module: truncated type descriptor");
+	const uint16_t spellingLen = static_cast<uint16_t>(pData[pos])
+		| (static_cast<uint16_t>(pData[pos + 1]) << 8);
+	pos += 2;
+	if (spellingLen == 0)
+		throw std::runtime_error(
+			"Invalid module: generic instantiation head spelling is empty");
+	if (size - pos < spellingLen)
+		throw std::runtime_error(
+			"Invalid module: truncated type descriptor");
+	td.headSpelling.assign(
+		reinterpret_cast<const char*>(pData + pos), spellingLen);
+	pos += spellingLen;
 	for (uint8_t arg = 0; arg < argCount; ++arg)
 		td.elems.push_back(ParseOne(pData, size, pos, depth + 1));
 }

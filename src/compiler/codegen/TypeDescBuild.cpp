@@ -96,6 +96,18 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 				td.kind = RTK_GenericInterfaceInst;
 				td.typeIdx = static_cast<uint16_t>(
 					slots.interfaceSlotOf(*pIface));
+				//v0.13.16 (M-1): the arm carries the qualified head
+				//spelling for parity with the class family — the cast
+				//edge reads the carried spelling for both families (an
+				//interface row is already qualified, so the spelling
+				//equals the row name here; carrying it keeps the
+				//converter single-armed).
+				if (!slots.genericHeadSpellingOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"instantiation head requires the head-spelling "
+						"slot");
+				td.headSpelling = slots.genericHeadSpellingOf(*pIface);
 				for (const auto& arg : pIface->GenericTypeArgs())
 					td.elems.push_back(
 						BuildTypeDesc(arg, slots, depth + 1));
@@ -243,6 +255,16 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 				td.kind = RTK_GenericClassInst;
 				td.typeIdx = static_cast<uint16_t>(
 					slots.classSlotOf(*pClass));
+				//v0.13.16 (M-1): the arm carries the qualified head
+				//spelling — the cast edge reads it instead of the
+				//erasure-bare row name (the two-key contract keeps the
+				//row bare; the spelling is the loader-side vocabulary).
+				if (!slots.genericHeadSpellingOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"instantiation head requires the head-spelling "
+						"slot");
+				td.headSpelling = slots.genericHeadSpellingOf(*pClass);
 				for (const auto& arg : args)
 					td.elems.push_back(
 						BuildTypeDesc(arg, slots, depth + 1));

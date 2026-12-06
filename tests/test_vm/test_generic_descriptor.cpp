@@ -530,6 +530,7 @@ private slots:
 			|| a.rank != b.rank
 			|| a.typeParamOrdinal != b.typeParamOrdinal
 			|| a.elemFlags != b.elemFlags
+			|| a.headSpelling != b.headSpelling
 			|| a.elems.size() != b.elems.size())
 			return false;
 		for (size_t i = 0; i < a.elems.size(); ++i)
@@ -546,18 +547,21 @@ private slots:
 		TypeDesc boxInt;
 		boxInt.kind = RTK_GenericClassInst;
 		boxInt.typeIdx = 3;
+		boxInt.headSpelling = "pkg.Box";
 		boxInt.elems.push_back(TypeDesc{RTK_Int32});
 		shapes.push_back({boxInt, "class-family Box<int>"});
 
 		TypeDesc wrapIface;
 		wrapIface.kind = RTK_GenericInterfaceInst;
 		wrapIface.typeIdx = 1;
+		wrapIface.headSpelling = "pkg.Wrap";
 		wrapIface.elems.push_back(TypeDesc{RTK_String});
 		shapes.push_back({wrapIface, "interface-family Wrapper<string>"});
 
 		TypeDesc openT;
 		openT.kind = RTK_GenericClassInst;
 		openT.typeIdx = 0;
+		openT.headSpelling = "pkg.Box";
 		TypeDesc tArg;
 		tArg.kind = RTK_TypeParam;
 		tArg.typeParamOrdinal = 0;
@@ -567,12 +571,14 @@ private slots:
 		TypeDesc nested;
 		nested.kind = RTK_GenericClassInst;
 		nested.typeIdx = 5;
+		nested.headSpelling = "pkg.Outer";
 		nested.elems.push_back(boxInt);
 		shapes.push_back({nested, "nested two-level instantiation"});
 
 		TypeDesc multi;
 		multi.kind = RTK_GenericInterfaceInst;
 		multi.typeIdx = 2;
+		multi.headSpelling = "pkg.Wrap";
 		multi.elems.push_back(TypeDesc{RTK_Float});
 		multi.elems.push_back(TypeDesc{RTK_NonSerialized});
 		shapes.push_back(
@@ -592,6 +598,7 @@ private slots:
 		TypeDesc listEnum;
 		listEnum.kind = RTK_GenericClassInst;
 		listEnum.typeIdx = 1;
+		listEnum.headSpelling = "pkg.Box";
 		TypeDesc enumElem;
 		enumElem.kind = RTK_Enum;
 		enumElem.typeIdx = 0;

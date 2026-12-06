@@ -218,16 +218,17 @@ TypeArgDesc VmExecutor::EdgeRowArgOf(const std::string& name,
 TypeArgDesc VmExecutor::EdgeInstArgOf(const TypeDesc& td) const
 {
     TypeArgDesc out;
+    //v2.32: the wire arm carries the qualified head spelling — the
+    //class rows are deliberately erasure-bare (two-key contract), so
+    //the row name cannot rebuild the descriptor key. Reading the
+    //carried spelling puts the edge side in the loader's vocabulary;
+    //interface rows were already qualified, so their behavior is
+    //unchanged (spelling == row name there).
+    out.spelling = td.headSpelling;
     if (td.kind == RTK_GenericClassInst)
-    {
-        out.spelling = m_currModule->classes[td.typeIdx].name;
         out.resolvedKind = RTK_Class;
-    }
     else
-    {
-        out.spelling = m_currModule->interfaces[td.typeIdx].name;
         out.resolvedKind = RTK_Interface;
-    }
     out.rowRef = td.typeIdx;
     for (const TypeDesc& arg : td.elems)
         out.nested.push_back(EdgeArgToTypeArg(arg));

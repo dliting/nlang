@@ -1234,6 +1234,7 @@ static void test_link_superclass_edge_remapped() {
         TypeDesc edge;
         edge.kind = RTK_GenericClassInst;
         edge.typeIdx = edgeRow;
+        edge.headSpelling = "lib.Box";
         edge.elems.push_back(TypeDesc{RTK_Int32});
         sub.superClassEdge = edge;
         lib.classes.push_back(std::move(sub));
@@ -1268,6 +1269,7 @@ static void test_link_superclass_edge_remapped() {
         const TypeDesc& edge = merged.classes[subIdx].superClassEdge;
         CHECK(edge.kind == RTK_GenericClassInst
            && edge.typeIdx == static_cast<uint16_t>(boxIdx)
+           && edge.headSpelling == "lib.Box"
            && edge.elems.size() == 1
            && edge.elems[0].kind == RTK_Int32,
               "the generic-base edge survives the merge remapped");

@@ -244,7 +244,15 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //(the target's instantiation descriptor row; 0xFFFF = the bare face) —
 //a v2.30 module lacks the word and misparses at the first
 //CheckCastInterface stride — refuse older.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 31;
+//v2.32 (0.13.16 M-1): the generic-instantiation descriptor arms carry
+//the qualified head spelling — a u16 length + bytes between the
+//argument count and the nested arguments. The class rows stay
+//erasure-bare (two-key contract), so the wire is the only channel that
+//can rebuild the descriptor vocabulary's head. A v2.31 module lacks
+//the field: its first nested descriptor's kind byte is misread as the
+//length prefix's low byte and everything after misparses — refuse
+//older. Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 32;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
