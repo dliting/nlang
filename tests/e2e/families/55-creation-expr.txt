@@ -30,7 +30,7 @@ err_partial_init_overflow compile_error more than the declared size
 decl_sized_sibling 9
 err_func_anchor_ctor compile_error func types cannot be constructed
 err_bare_generic_ctor compile_error cannot be constructed by bare name
-err_sized_generic_expr compile_error syntax error
+err_sized_generic_expr compile_error Incompatible type
 shadow_type_second_decl compile_error cannot be used as a variable name
 shadow_type_init_form compile_error cannot be used as a variable name
 shadow_type_init_two_decls compile_error cannot be used as a variable name

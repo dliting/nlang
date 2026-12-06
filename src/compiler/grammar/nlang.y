@@ -21,6 +21,9 @@ arms — the three func signatures × OT_Brackets/OT_BracketsND, riding
 the scan-flagged OT_TypeLt opener like their bare twins) stayed 74/12:
 the bracket suffix tokens lead no Expression continuation set, so the
 arms join the same shift states the generic-target array twins occupy.
+The 2026-12-06 M-1 re-measure (the sized-allocation '[' continuation on
+QualifiedGenericReceiver) stayed 74/12; the 86 bracketed conflict entries
+have the same tokens and productions as the preceding grammar.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -3739,15 +3742,15 @@ AsGenericTarget:	IdentifierExpr '<' {
 					} ;
 
 //0.13.1a Task 3: expression-position generic spelling on a declared
-//generic name — `Pair<int, string>.sig()` (static member call) and
-//`Hold<int>(5)` (constructor call). The opener is the dedicated
-//OT_TypeLt created by the scanner's spelling probe (an identifier
-//followed by a balanced <...> whose terminator is exactly '.' or '(' —
-//the C# "grammar ambiguities" resolution), so this nonterminal never
-//competes with the plain-'<' comparison arms (same Expression-position
-//discipline as the 0.10.8 anchored literal arm). Base + args create like
-//the as-target arms; continuations live in MemberExpr ('.') and the
-//Expression constructor arm ('(').
+//generic name — `Pair<int, string>.sig()` (static member call),
+//`Hold<int>(5)` (constructor call), and `Box<int>[2]` (sized array
+//creation). The opener is the dedicated OT_TypeLt created by the
+//scanner's spelling probe (an identifier followed by a balanced <...>
+//whose terminator is '.', '(' or '[' — the C# "grammar ambiguities"
+//resolution), so this nonterminal never competes with the plain-'<'
+//comparison arms. Base + args create like the as-target arms;
+//continuations live in MemberExpr ('.'), the Expression constructor
+//arm ('('), and the SubscriptExpr array-creation arm ('[').
 QualifiedGenericReceiver:
 				IdentifierExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
@@ -3761,12 +3764,11 @@ QualifiedGenericReceiver:
 				//module-anchored qualified base (MakeQualifiedChainBase,
 				//the HeadType arms' helper), so the receiver resolves
 				//through the same template lookup as the type positions;
-				//the three existing continuations — the Expression
-				//constructor arm and the MemberExpr static arms — carry
-				//the qualified base unchanged. OT_TypeLt is the probe's
-				//dedicated token (the balanced body terminates on '.' or
-				//'('), so this arm never competes with the comparison
-				//'<'.
+				//the constructor, static member, and sized-allocation
+				//continuations carry the qualified base unchanged.
+				//OT_TypeLt is the probe's dedicated token (the balanced
+				//body terminates on '.', '(' or '['), so this arm never
+				//competes with the comparison '<'.
 				MemberExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
 						MakeQualifiedChainBase($1, @1), $3, @1);
@@ -3827,7 +3829,19 @@ IdentifierExpr:	TT_Identifier	{ $$ = new SnIdentifierExpr($1, @1);			} |
 //subscript forms (which rode ConcreteParamList and were rejected by the
 //resolver) are now parse errors — the diagnosis moved from resolve to
 //parse time (ledger note in the accepted-conflict ledger above).
+//v0.13.16 (M-1): sized allocation on a generic head — `Box<int>[2]`
+//and the qualified `lib.Box<int>[2]`. The probe arms '<' on '[' for
+//this arm (the receiver successor set); the node is the SAME
+//SnSubscriptExpr the plain arm builds, so the resolver's existing
+//TrySizedArrayCreation channel takes it unchanged — zero resolver
+//change. Ambiguity pin: `a < b > [1]` also takes the type-argument
+//reading; the comparison reading's right side is an array literal the
+//array-comparison gate rejects anyway (C# §6.2.5 resolution — the
+//resolver names the non-generic head).
 SubscriptExpr:	Expression '[' SubscriptItemList ']' {
+					$$ = new SnSubscriptExpr($1, $3, @1);
+				} |
+				QualifiedGenericReceiver '[' SubscriptItemList ']' {
 					$$ = new SnSubscriptExpr($1, $3, @1);
 				} ;
 
