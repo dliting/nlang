@@ -46,6 +46,8 @@ list_base_edge_cast 153 ok
 dict_base_edge_cast 153 ok
 deep_nesting_base_cast 2 ok
 enum_leaf_list_edge_cast 9 ok
+# v0.13.16 M-1: instantiated heads embedded in a func signature on a base edge
+func_inst_head_edge_cast 9 ok
 # v0.13.16 Task 10: the as-T class arm's C1 confusion hole closed - a descriptor-less operand must prove an instantiated binding through the F-C1 threaded environment (the legit Sub : Box<int> shape stays green beside the reject)
 inst_as_t_confusion 26 ok
 inst_as_t_legit_nodesc 0 ok
