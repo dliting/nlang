@@ -85,14 +85,16 @@ endif()
 # Flex/Bison paths (override with -DFLEX_EXE=... -DBISON_EXE=...)
 # On Windows, find_package(FLEX/BISON) often fails because win_flex_bison
 # is not on PATH. Users can set these cache variables explicitly.
-set(FLEX_EXE "" CACHE FILEPATH "Path to flex executable")
-set(BISON_EXE "" CACHE FILEPATH "Path to bison executable")
-if(NOT FLEX_EXE)
-    find_program(FLEX_EXE NAMES flex win_flex)
-endif()
-if(NOT BISON_EXE)
-    find_program(BISON_EXE NAMES bison win_bison)
-endif()
+#find_program owns the cache: pre-seeding an empty `set(... CACHE)` entry
+#shadows the whole search on a fresh configure (probe-pinned 2026-12-07:
+#PROBE-FLEX_EXE=[] while the control arm finds /usr/bin/flex), so a bare
+#PATH install is never found on Linux despite the error text promising
+#it. An explicit -D still wins because find_program skips set cache vars.
+#win_flex/win_bison lead on Windows so a GnuWin32-era flex (too old for
+#--header) cannot shadow a real win_flex; on Linux the win_* names are
+#absent and the plain spellings resolve.
+find_program(FLEX_EXE NAMES win_flex flex)
+find_program(BISON_EXE NAMES win_bison bison)
 if(FLEX_EXE)
     message(STATUS "Flex: ${FLEX_EXE}")
 endif()
@@ -386,11 +388,16 @@ option(NLANG_BUILD_DOCS
 #dropped the pytest-based ctest entries at configure time (the runner
 #timing-gate entry was never registered on a whole machine class, so
 #its defects had no gate exposure). An explicit cache value still wins.
-if(NLANG_DOCS_PYTHON STREQUAL "")
+#Bare names inside if() that are undefined expand to the literal token,
+#not to "", so `if(NLANG_DOCS_PYTHON STREQUAL "")` is false on a fresh
+#cache and the interpreter stayed unset (the docs probe then ran an
+#empty command line). Quoted expansion dereferences undefined to "".
+if("${NLANG_DOCS_PYTHON}" STREQUAL "")
     set(NLANG_DOCS_PYTHON "${PYTHON3_EXECUTABLE}" CACHE STRING
         "Python interpreter for the docs target (py313's python.exe)"
         FORCE)
-elseif(NLANG_DOCS_PYTHON STREQUAL "python" AND PYTHON3_EXECUTABLE)
+elseif("${NLANG_DOCS_PYTHON}" STREQUAL "python" AND
+        NOT "${PYTHON3_EXECUTABLE}" STREQUAL "")
     set(NLANG_DOCS_PYTHON "${PYTHON3_EXECUTABLE}" CACHE STRING
         "Python interpreter for the docs target (py313's python.exe)"
         FORCE)
