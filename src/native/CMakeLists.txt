@@ -225,8 +225,18 @@ if(NLANG_CUDA_ROOT)
                 -Xcompiler "-fPIC,-O3,-std=c++17")
             #Dynamic cudart: the CUDA runtime loads with the plugin .so
             #(RTLD_LOCAL, no interposing into the host).
+            #The bare `cuda` token assumed a driver-installed unversioned
+            #libcuda.so, which WSL does not ship (the Windows driver there
+            #provides only libcuda.so.1 through /usr/lib/wsl/lib). Resolve
+            #the link face explicitly: the toolkit's stub carries the same
+            #libcuda.so.1 soname, so the real driver still satisfies the
+            #plugin at load time; find_library caches NOTFOUND cleanly when
+            #nothing matches and the link fails loudly there.
+            find_library(NLANG_CUDA_DRIVER_LIB NAMES cuda
+                HINTS "${NLANG_CUDA_ROOT}/lib64/stubs" /usr/lib/wsl/lib)
             set(NLANG_CUDA_LINK_LIBS
-                "${NLANG_CUDA_ROOT}/lib64/libcudart.so" cuda)
+                "${NLANG_CUDA_ROOT}/lib64/libcudart.so"
+                "${NLANG_CUDA_DRIVER_LIB}")
             set(NLANG_CUDA_LINK_FLAGS "")
         endif()
         add_custom_command(
