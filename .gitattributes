@@ -4,3 +4,8 @@
 # and break the byte-parity gate.
 docs/user_manual/zh/stylesheets/*.css text eol=lf
 docs/user_manual/en/stylesheets/*.css text eol=lf
+
+# Shell scripts run under WSL/bash: a CRLF smudge from a Windows-side
+# autocrlf checkout breaks them at execution time, so pin LF for the
+# whole tree.
+*.sh text eol=lf
