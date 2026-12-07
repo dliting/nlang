@@ -34,24 +34,45 @@
 #             under the lock directory, and released in the reverse order
 #             they were taken; a leg that holds several claims takes them in
 #             ascending key order, which is what keeps two such legs from
-#             deadlock. The stale rule is age only: a remnant older than
+#             deadlock. The stale rule has two paths: a remnant older than
 #             LOCK_STALE_S is taken over whether or not its holder is still
-#             alive, and the holder's pid= line is written for a human to
-#             read — nothing checks it, because an MSYS pid says nothing
-#             about liveness across a reboot. A directory claimed by a leg
-#             that was killed therefore still waits out that same threshold;
-#             when that is too long, the waiting line prints the holder (its
-#             path= names the directory), the claim can be removed by hand,
-#             or NLANG_GATE_STALE_S lowers the threshold. A gate that derives
-#             no writable directory and names no claim prints a warning and
-#             runs unlocked, and one whose digest tool printed no hash for a
-#             directory it did derive warns the same way rather than claiming
-#             a lock under an unusable name.
+#             alive, and a holder the liveness probe (holder_alive) can
+#             POSITIVELY confirm dead is taken over at the first sweep
+#             instead of waiting out the threshold. The positive proofs,
+#             in order: a start epoch predating the system boot (no
+#             process outlives the reboot that cleared the pid table),
+#             an MSYS pid with no row in the ps table (same-domain
+#             death proof), and a ps row whose WINPID no longer matches
+#             the recorded one (the pid was recycled). The holder file
+#             records pid=, winpid= and started= for that probe; the
+#             ps proof presumes holder and waiter share one pid
+#             namespace (one msys runtime), which every launch path on
+#             this machine does. Uncertainty — a holder with no pid
+#             line, a zero pid (any spelling: 0, 00), a pid at or
+#             above 2^31 (ps reads ids as 32-bit signed and dumps its
+#             whole table for one, which would read like a mismatch),
+#             a recycled pid
+#             with no winpid to disambiguate, a ps that printed
+#             nothing at all (missing binary, fork failure, crashed
+#             probe), or a ps row with no WINPID column to read
+#             (malformed output) — counts as alive, so the probe
+#             can never steal a lock from a live holder through a probe
+#             error, and the age cap remains the only path for a
+#             holder whose death is not positively confirmed. The
+#             waiting line prints the holder (its path= names the
+#             directory); a hand-removed claim stays available, or
+#             NLANG_GATE_STALE_S lowers the threshold. A gate that
+#             derives no writable directory and names no claim prints
+#             a warning and runs unlocked, and one whose digest tool
+#             printed no hash for a directory it did derive warns the
+#             same way rather than claiming a lock under an unusable
+#             name.
 #
 #   Claim lock: --claim <resource> (repeatable) takes a named-resource lock
 #             at $lock_dir/claim/<resource>/, with the same two-step
-#             atomic-mkdir-then-holder shape and the same age-based takeover
-#             as the write-directory lock. It serializes gates that must not
+#             atomic-mkdir-then-holder shape and the same two-path takeover
+#             (age cap + liveness probe) as the write-directory lock. It
+#             serializes gates that must not
 #             run beside each other but share no write directory — today the
 #             nide-gui claim over the ctest legs of trees that register
 #             window-launching tests (gate timing design D-11), where ctest's
@@ -263,10 +284,16 @@ gate_cmd="$*"
 
 # One line per holder: who, since when, where, doing what. Read back
 # verbatim when someone has to wait or when a stale lock is taken over.
+# The winpid line records the Windows pid of this MSYS shell (read with
+# the read builtin — $(cat) would report cat's own winpid), so a later
+# holder_alive probe can tell a live holder from a recycled pid.
 write_holder() {
+    local holder_winpid
+    read -r holder_winpid < /proc/self/winpid 2>/dev/null || holder_winpid=""
     {
         printf 'name=%s\n' "$name"
         printf 'pid=%s\n' "$$"
+        printf 'winpid=%s\n' "$holder_winpid"
         printf 'started=%s\n' "$(date +%s)"
         printf 'dir=%s\n' "$PWD"
         printf 'cmd=%s\n' "$gate_cmd"
@@ -293,9 +320,21 @@ holder_text() {
     fi
 }
 
+# One anchored field read, shared by every consumer of a holder file:
+# the FIRST line that matches "<name>=<digits>" exactly, digits only, so
+# a corrupted or absent field reads as absent rather than as a
+# takeover-grade value. One recipe in one place: holder_alive and
+# holder_age_s used to carry separate copies of it, which had already
+# drifted (every-match there, first-match here) — two reads of one file
+# that could have disagreed about the same holder.
+holder_field() { # <holder-info-file> <field-name> -> value, or empty
+    sed -n "s/^$2=\([0-9][0-9]*\)$/\1/p" "$1" 2>/dev/null | head -1
+}
+
 # Seconds a holder file has been open, or 0 when it says nothing useful.
 holder_age_s() {
-    started=$(sed -n 's/^started=\([0-9][0-9]*\)$/\1/p' "$1" 2>/dev/null)
+    local started
+    started=$(holder_field "$1" started)
     if [ -n "${started:-}" ]; then
         echo $(( $(date +%s) - started ))
     else
@@ -336,15 +375,147 @@ holder_age_or_mtime_s() {
     fi
 }
 
+# Whether the holder a lock file names is positively dead. The holder
+# records its MSYS pid and winpid (write_holder) and its start epoch;
+# the verdicts, in order:
+#   no readable holder file, no pid= line, a non-numeric field, or a
+#       zero pid (any spelling: 0, 00) read as unreadable
+#       -> uncertainty, counts as ALIVE (the age cap stays the only
+#          takeover path — the probe must never steal a lock through a
+#          read error; the anchored numeric reads below make a
+#          corrupted field read as absent, which lands here rather
+#          than in a takeover verdict);
+#   started= predates the system boot (/proc/uptime)
+#       -> DEAD: a process cannot outlive the reboot that cleared the
+#          pid table, so no pid-domain evidence can override this. The
+#          2026-12-06 power-loss incident left exactly this shape;
+#   ps -p shows no row for the pid
+#       -> DEAD: the msys pid table enumerates every live process in
+#          the shared namespace, so an absent row is a same-domain
+#          death proof (kill -0 was rejected in the original ruling
+#          for answering in the wrong domain; ps -p answers in the
+#          same domain the pid= line was written in). The proof
+#          presumes holder and waiter share one pid namespace — every
+#          launch path on this machine runs under the same msys
+#          runtime; a holder launched from a separate MSYS install
+#          would be invisible here;
+#   a row is present but the holder has no winpid= line
+#       -> uncertainty, counts as ALIVE: the pid may have been
+#          recycled onto an unrelated live process, and without the
+#          identity field that cannot be told apart (pre-fix remnants
+#          keep the original bounded-wait-for-rare-collision tradeoff);
+#   a row with no WINPID column to read (short or spaces-only)
+#       -> uncertainty, counts as ALIVE: malformed output is not
+#          evidence, and reading its empty fourth column as a mismatch
+#          would take a live holder's lock on the first sweep;
+#   the row's WINPID matches the recorded winpid
+#       -> alive; differs -> the pid was recycled, DEAD.
+# A ps that produces NO output at all counts as ALIVE too: a missing
+# binary, a fork failure under load or a crashed probe prints nothing,
+# while a ps that ran prints its header even when the pid has no row
+# (measured: header-only, rc=1) — so "no output" is a probe error and
+# "header without a data row" is the death proof.
+holder_alive() { # <holder-info-file> -> "yes"/"no"
+    local file="$1" pid winpid started table row row_winpid boot
+    pid=$(holder_field "$file" pid)
+    # The length gate runs first for a reason: a value too wide for the
+    # shell to even compare (test: "integer expression expected") would
+    # fall through a compare-only guard, and 10 digits already spans
+    # every pid ps can probe (2^31-1 has 10).
+    if [ -n "$pid" ] && { [ "${#pid}" -gt 10 ] || [ "$pid" -eq 0 ] || [ "$pid" -ge 2147483648 ]; }; then
+        # ps -p 0 (measured, same as a non-numeric argument) dumps the
+        # whole table, and so does any zero spelling of it (00, 000) and
+        # any pid at or above 2^31 (ps reads ids as 32-bit signed: at
+        # 2147483648 it dumps, at 2147483647 the normal header-only
+        # stands), while write_holder never writes any of these ($$ >= 1,
+        # no leading zeros, far below the ceiling); read every such value
+        # as unreadable, which lands in the uncertainty arm below.
+        pid=""
+    fi
+    winpid=$(holder_field "$file" winpid)
+    started=$(holder_field "$file" started)
+    if [ -z "$pid" ]; then
+        echo yes
+        return
+    fi
+    if [ -n "$started" ] && [ -r /proc/uptime ]; then
+        # boot = now - uptime. A clock stepped forward after boot (NTP
+        # correction, dual-boot RTC skew) pushes the derived boot later
+        # than the real one by the step size; a holder started inside
+        # that window would be misjudged dead. The window is one clock
+        # step, and the age cap still backstops any mistake.
+        boot=$(( $(date +%s) - $(cut -d. -f1 /proc/uptime) ))
+        if [ "$boot" -gt 0 ] && [ "$started" -lt "$boot" ]; then
+            echo no
+            return
+        fi
+    fi
+    table=$(ps -p "$pid" 2>/dev/null)
+    if [ -z "$table" ]; then
+        echo yes
+        return
+    fi
+    # Split the table with builtins only: every fork is one more probe
+    # that can fail silently under load, and a failed split must never
+    # read as a death proof. The first review round closed the capture
+    # itself (empty output = probe error = alive); the second closed
+    # the two awk splits, which used to turn a missing awk into "no
+    # row" and into a winpid mismatch. Command substitution strips ALL
+    # trailing newlines, so the header-only table a real ps leaves for
+    # a dead pid (measured: header, rc=1) arrives as one bare header
+    # line with no newline in it at all, and ${table#*$'\n'} returns
+    # such a string unchanged — the row-equals-table comparison is what
+    # catches it. A table that does carry a newline has a remainder
+    # line: when it is blank the output is malformed, not a row — not
+    # adjudicable, counts as alive.
+    row=${table#*$'\n'}
+    if [ "$row" = "$table" ]; then
+        echo no
+        return
+    fi
+    row=${row%%$'\n'*}
+    if [ -z "$row" ]; then
+        echo yes
+        return
+    fi
+    if [ -z "$winpid" ]; then
+        echo yes
+        return
+    fi
+    # Column 4 of the row is WINPID, taken with the read builtin — the
+    # one fork left between the capture and the verdict is ps itself. A
+    # short or spaces-only row assigns an empty string to the fourth
+    # variable: that is a row with no WINPID column to read, malformed
+    # output rather than evidence, so it counts as alive.
+    read -r _ _ _ row_winpid _ <<< "$row"
+    if [ -z "$row_winpid" ]; then
+        echo yes
+        return
+    fi
+    if [ "$row_winpid" = "$winpid" ]; then
+        echo yes
+    else
+        echo no
+    fi
+}
+
 # Take over a directory lock whose gate is gone. The fallback half of the age
 # source is not a detail here: the flag directory is created before its holder
 # is written, so a gate killed between those two steps leaves a flag with no
 # started= line at all, which on started= alone would stay zero seconds old
-# forever and keep everyone else waiting.
+# forever and keep everyone else waiting. A positively dead holder (the
+# liveness probe) is taken over at the first sweep, not after LOCK_STALE_S;
+# the takeover line names the path — the probe path carries the
+# "(holder not alive)" suffix, the age-cap path keeps the historical
+# suffix-free line — so an audit can tell the two apart.
 sweep_stale_wdir() { # <key> <normalized-dir>
-    local age
+    local age verdict
     age=$(holder_age_or_mtime_s "$wdir_dir/$1/holder.info" "$wdir_dir/$1")
-    if [ "$age" -gt "$LOCK_STALE_S" ]; then
+    verdict=$(holder_alive "$wdir_dir/$1/holder.info")
+    if [ "$verdict" = no ]; then
+        echo "LOCK $name: taking over the write-directory lock on $2 held ${age}s by $(holder_text "$wdir_dir/$1/holder.info") (holder not alive)"
+        rm -rf "$wdir_dir/$1"
+    elif [ "$age" -gt "$LOCK_STALE_S" ]; then
         echo "LOCK $name: taking over the write-directory lock on $2 held ${age}s by $(holder_text "$wdir_dir/$1/holder.info")"
         rm -rf "$wdir_dir/$1"
     fi
@@ -353,11 +524,17 @@ sweep_stale_wdir() { # <key> <normalized-dir>
 # Take over a claim whose gate is gone. The same two-step shape as the
 # directory lock (the claim directory is created before its holder is
 # written), so the same fallback age source is what stops a claim killed
-# between those two steps from keeping everyone else waiting.
+# between those two steps from keeping everyone else waiting. The same
+# liveness probe short-circuits the wait for a positively dead holder,
+# with the same two takeover lines (probe path suffixed, age path not).
 sweep_stale_claim() { # <claim-name>
-    local age
+    local age verdict
     age=$(holder_age_or_mtime_s "$claim_root/$1/holder.info" "$claim_root/$1")
-    if [ "$age" -gt "$LOCK_STALE_S" ]; then
+    verdict=$(holder_alive "$claim_root/$1/holder.info")
+    if [ "$verdict" = no ]; then
+        echo "LOCK $name: taking over the claim $1 held ${age}s by $(holder_text "$claim_root/$1/holder.info") (holder not alive)"
+        rm -rf "$claim_root/$1"
+    elif [ "$age" -gt "$LOCK_STALE_S" ]; then
         echo "LOCK $name: taking over the claim $1 held ${age}s by $(holder_text "$claim_root/$1/holder.info")"
         rm -rf "$claim_root/$1"
     fi

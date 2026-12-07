@@ -36,7 +36,11 @@ set -u
 # One global budget, spent once. Per-case timeouts would let the cases sum to
 # many minutes and hit the ctest TIMEOUT for this entry before the sentinel
 # could print who holds the lock — the one clue the sentinel exists to print.
-SELFTEST_SENTINEL_S=120
+# 200s gives the measured ~110s floor (the four deliberate-wait cases add a
+# fixed 46s of timeout windows) a ~1.8x margin on a slower machine; a hung
+# case is cut by its own timeout window, so the sentinel only bounds how
+# long later cases can still start, never how long a hung one runs.
+SELFTEST_SENTINEL_S=200
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 GATE_SH=${NLANG_GATE_SH:-$REPO/tools/gate.sh}
@@ -944,9 +948,23 @@ case_a15_claim_stale_takeover() {
     # no holder file at all — killed between the mkdir and the write, with
     # the creation time left on the directory. A fresh leg naming both has
     # to take each over with its named line and run without waiting.
-    local resA=a15-dead resB=a15-noholder name=a15 stem=a15 rc waits
+    # resA carries no pid line at all: the liveness probe returns ALIVE
+    # before it ever reaches the boot arm or the ps table — the boot arm
+    # sits EARLIER in holder_alive than the identity check and fires on
+    # started= alone, so on a machine up for less than 300s a started=
+    # of now-300 predates the derived boot and flips the takeover to
+    # the probe path with the suffix (a clock-dependent false red the
+    # first fix's live-identity rewrite still had: the boot arm never
+    # consults the identity fields). No pid line makes the verdict
+    # uptime-independent, so the takeover can only come from the age
+    # path — which is what keeps this case pinned on the started= age
+    # computation (a parsing regression there turns this red instead of
+    # silently routing through the probe). Both takeovers are age-cap
+    # takeovers of live-verdict holders, so neither line may carry the
+    # probe's "(holder not alive)" suffix.
+    local resA=a15-dead resB=a15-noholder name=a15 stem=a15 rc waits suffix_lines
     mkdir -p "$WS/lock/claim/$resA" "$WS/lock/claim/$resB"
-    printf 'name=dead-gate\npid=1\nstarted=%s\ndir=/nowhere\ncmd=sleep 999999\n' \
+    printf 'name=dead-gate\nstarted=%s\ndir=/nowhere\ncmd=sleep 999999\n' \
         "$(( $(date +%s) - 300 ))" > "$WS/lock/claim/$resA/holder.info"
     touch -t 202001010000 "$WS/lock/claim/$resB"
     # NLANG_GATE_STALE_S rides this one call only (the same per-command
@@ -969,6 +987,11 @@ case_a15_claim_stale_takeover() {
         fail "$case_name" "no unknown-holder takeover for the holderless flag: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
         return
     fi
+    suffix_lines=$(grep -c "taking over the claim .* not alive" "$stem.console")
+    if [ "$suffix_lines" -ne 0 ]; then
+        fail "$case_name" "age-cap takeovers carry the not-alive suffix (the suffix belongs to the probe path only): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
     # Took over, did not queue: no claim wait line at all, and both claims
     # went out through the release wording again.
     waits=$(count_lines "$stem.console" "waiting for the claim")
@@ -981,6 +1004,345 @@ case_a15_claim_stale_takeover() {
         fail "$case_name" "taken-over claims not released in order: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
         return
     fi
+    pass "$case_name"
+}
+
+# holder_alive probe contract (the 2026-12-06 power-loss incident): a lock
+# whose holder is provably dead must not wait out the full LOCK_STALE_S.
+# The seven cases below pin the probe outcomes separately so the fail-safe
+# direction (uncertainty counts as alive) stays testable on its own. The
+# dead-holder cases set NLANG_GATE_STALE_S=999999 so ONLY the liveness
+# path can take over — under the pre-fix protocol the takeover never
+# fires and the case times out at the deadline (RED), after the fix it
+# fires within two poll cycles.
+make_wdir_lock() { # make_wdir_lock <key> <holder-info-file-text>
+    mkdir -p "$WS/lock/wdir/$1"
+    printf '%s' "$2" > "$WS/lock/wdir/$1/holder.info"
+}
+# The lock key is the hash of the NORMALIZED directory spelling, and the
+# normalization recipe (cygpath, case) belongs to gate.sh alone — a second
+# copy here would drift and hand the case a key the leg never consults.
+# --print-write-dirs prints gate.sh's own key for the directory, so the
+# fabricated holder lands exactly where the waiting leg will look.
+# Returns two tokens — "<hex-key> path" — cut from gate.sh's own
+# "key <hex> path <dir>" line (the "path" token is gate.sh's literal
+# word, not the directory; callers take the key with ${key%% *}).
+wdir_key_via_gate() { # wdir_key_via_gate <dir> -> "<hex-key> path"
+    local out
+    out=$(NLANG_GATE_WRITE_DIR="$1" bash "$GATE_SH" --print-write-dirs true 2>/dev/null)
+    printf '%s\n' "$out" | awk '/^key /{print $2" "$3; exit}'
+}
+
+case_a21_dead_holder_taken_over() {
+    # A holder file whose pid is not in the pid table (dead process, the
+    # shape a machine reboot or a hard kill leaves) is taken over by the
+    # second poll cycle even with LOCK_STALE_S effectively disabled.
+    local dir="$WS/t21" key stem=a21 name=a21-takeover rc waits
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    make_wdir_lock "$key" \
+"name=dead-leg
+pid=99999
+winpid=99998
+started=$(date +%s)
+dir=$dir
+cmd=killed by power loss
+path=$dir
+"
+    # Bounded window: under the pre-fix protocol no takeover path can
+    # fire (the age cap is disabled), so the leg would wait forever; the
+    # 30s hard ceiling turns "never taken over" into a bounded red.
+    NLANG_GATE_STALE_S=999999 NLANG_GATE_WRITE_DIR=$dir \
+        timeout 30 bash "$GATE_SH" "$name" "$stem" bash -c 'exit 0' \
+        > "$stem.console" 2>&1
+    rc=$?
+    if [ "$rc" -eq 124 ]; then
+        fail "$case_name" "dead holder never taken over within 30s (liveness probe missing): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 0 ]; then
+        fail "$case_name" "takeover leg exited rc=$rc: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if ! grep -F -q -- "taking over the write-directory lock on" "$stem.console" || \
+       ! grep -F -q -- "(holder not alive)" "$stem.console"; then
+        fail "$case_name" "no not-alive takeover line for the dead holder: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    waits=$(count_lines "$stem.console" "still waiting")
+    if [ "$waits" -ne 0 ]; then
+        fail "$case_name" "dead holder was waited on instead of taken over: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    pass "$case_name"
+}
+
+case_a22_live_holder_not_stolen() {
+    # A holder whose pid IS the running selftest shell itself ($$ + the
+    # shell's true winpid, read with the read builtin — $(cat) would
+    # record cat's own winpid) must never be taken over by the liveness
+    # path — the false-kill guard. LOCK_STALE_S stays at the shipped 3h
+    # value on purpose: no takeover path may fire at all.
+    local dir="$WS/t22" key stem=a22 name=a22-live rc holder_winpid
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    read -r holder_winpid < /proc/self/winpid 2>/dev/null || holder_winpid=""
+    make_wdir_lock "$key" \
+"name=live-leg
+pid=$$
+winpid=$holder_winpid
+started=$(date +%s)
+dir=$PWD
+cmd=this very selftest shell
+path=$dir
+"
+    # The leg must queue, not take over: run it under a hard 10s ceiling
+    # (the shell timeout command, not a gate knob) and require that it
+    # never printed a takeover line within that window. The holder is
+    # removed after the probe so the workspace stays clean.
+    NLANG_GATE_WRITE_DIR=$dir timeout 10 \
+        bash "$GATE_SH" "$name" "$stem" \
+        bash -c 'exit 0' > "$stem.console" 2>&1
+    rc=$?
+    if grep -F -q -- "taking over the write-directory lock on" "$stem.console"; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "live holder was taken over (false kill): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 124 ]; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "leg exited rc=$rc (the 10s window must cut it off still waiting): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    rm -rf "$WS/lock/wdir/$key"
+    pass "$case_name"
+}
+
+case_a23_reused_pid_taken_over() {
+    # A holder row whose pid exists but with a different winpid is a
+    # REUSED pid (the original holder died long ago): taken over like a
+    # dead one, by the identity check, with the age cap still disabled.
+    local dir="$WS/t23" key stem=a23 name=a23-reused rc waits
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    make_wdir_lock "$key" \
+"name=reused-leg
+pid=$$
+winpid=1
+started=$(date +%s)
+dir=$PWD
+cmd=pid recycled by the OS
+path=$dir
+"
+    NLANG_GATE_STALE_S=999999 NLANG_GATE_WRITE_DIR=$dir \
+        timeout 30 bash "$GATE_SH" "$name" "$stem" bash -c 'exit 0' \
+        > "$stem.console" 2>&1
+    rc=$?
+    if [ "$rc" -eq 124 ]; then
+        fail "$case_name" "reused-pid holder never taken over within 30s (identity check missing): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 0 ]; then
+        fail "$case_name" "takeover leg exited rc=$rc: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if ! grep -F -q -- "taking over the write-directory lock on" "$stem.console" || \
+       ! grep -F -q -- "(holder not alive)" "$stem.console"; then
+        fail "$case_name" "no not-alive takeover line for the reused-pid holder: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    waits=$(count_lines "$stem.console" "still waiting")
+    if [ "$waits" -ne 0 ]; then
+        fail "$case_name" "reused-pid holder was waited on instead of taken over: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    pass "$case_name"
+}
+
+case_a24_boot_proof_overrides_identity() {
+    # The boot proof outranks a convincing live identity: a holder whose
+    # pid and winpid both belong to THIS running shell but whose started=
+    # predates the system boot is dead — no process outlives the reboot
+    # that cleared the pid table. This is the terminal shape the
+    # 2026-12-06 power-loss incident can leave (a dead pid recycled into
+    # a fully convincing live identity), so the boot arm must fire even
+    # when the identity check would say alive.
+    # started=1 (1970-01-01) predates any machine's boot, taken without
+    # the test deriving the boot epoch itself — no /proc/uptime read, no
+    # copy of the probe's recipe (the key-hash discipline: a second copy
+    # would drift). The takeover line's age is now-1 seconds, which also
+    # passes the disabled threshold — so if the boot arm were deleted,
+    # the age path would take over WITHOUT the suffix and this case's
+    # suffix assertion is what turns red, pinning that the boot arm made
+    # the call (and, in the fixed code, that the probe path outranks the
+    # age path in the sweep branches).
+    local dir="$WS/t24" key stem=a24 name=a24-preboot rc waits
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    read -r holder_winpid < /proc/self/winpid 2>/dev/null || holder_winpid=""
+    make_wdir_lock "$key" \
+"name=preboot-leg
+pid=$$
+winpid=$holder_winpid
+started=1
+dir=$PWD
+cmd=started before any machine's boot
+path=$dir
+"
+    NLANG_GATE_STALE_S=999999 NLANG_GATE_WRITE_DIR=$dir \
+        timeout 30 bash "$GATE_SH" "$name" "$stem" bash -c 'exit 0' \
+        > "$stem.console" 2>&1
+    rc=$?
+    if [ "$rc" -eq 124 ]; then
+        fail "$case_name" "pre-boot holder never taken over within 30s (boot proof missing or ranked below the identity check): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 0 ]; then
+        fail "$case_name" "takeover leg exited rc=$rc: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if ! grep -F -q -- "taking over the write-directory lock on" "$stem.console" || \
+       ! grep -F -q -- "(holder not alive)" "$stem.console"; then
+        fail "$case_name" "no not-alive takeover line for the pre-boot holder: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    waits=$(count_lines "$stem.console" "still waiting")
+    if [ "$waits" -ne 0 ]; then
+        fail "$case_name" "pre-boot holder was waited on instead of taken over: console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    pass "$case_name"
+}
+
+case_a25_legacy_holder_no_winpid_waits() {
+    # A pre-fix remnant whose pid row IS present but that carries no
+    # winpid= line is not adjudicable: the pid may have been recycled
+    # onto this unrelated live process. Uncertainty counts as ALIVE —
+    # the age cap stays its only takeover path (with the age cap
+    # disabled here, that means no takeover at all).
+    local dir="$WS/t25" key stem=a25 name=a25-legacy rc
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    make_wdir_lock "$key" \
+"name=legacy-leg
+pid=$$
+started=$(date +%s)
+dir=$PWD
+cmd=pre-fix remnant on a possibly recycled pid
+path=$dir
+"
+    NLANG_GATE_STALE_S=999999 NLANG_GATE_WRITE_DIR=$dir \
+        timeout 12 bash "$GATE_SH" "$name" "$stem" bash -c 'exit 0' \
+        > "$stem.console" 2>&1
+    rc=$?
+    if grep -F -q -- "taking over the write-directory lock on" "$stem.console"; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "unadjudicable holder was taken over (uncertainty must count as alive): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 124 ]; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "leg exited rc=$rc (the 12s window must cut it off still waiting): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    rm -rf "$WS/lock/wdir/$key"
+    pass "$case_name"
+}
+
+case_a26_probe_failure_counts_alive() {
+    # A probe that produces no output is a probe ERROR, not a death
+    # proof: the leg runs with a ps that prints nothing at all (the
+    # missing-binary / fork-failure / crashed-probe shapes), and the
+    # live holder must still not be taken over. Pins the fail-safe
+    # direction against the case where "ps said nothing" is mistaken
+    # for "ps found no row" — with the age cap disabled, that mistake
+    # would take over on the first sweep.
+    local dir="$WS/t26" key stem=a26 name=a26-probeerr rc stub_dir holder_winpid
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    read -r holder_winpid < /proc/self/winpid 2>/dev/null || holder_winpid=""
+    make_wdir_lock "$key" \
+"name=live-under-broken-probe
+pid=$$
+winpid=$holder_winpid
+started=$(date +%s)
+dir=$PWD
+cmd=this very selftest shell
+path=$dir
+"
+    stub_dir="$WS/t26-stub"
+    mkdir -p "$stub_dir"
+    printf '#!/bin/sh\nexit 0\n' > "$stub_dir/ps"
+    chmod +x "$stub_dir/ps"
+    PATH="$stub_dir:$PATH" NLANG_GATE_STALE_S=999999 \
+        NLANG_GATE_WRITE_DIR=$dir timeout 12 bash "$GATE_SH" "$name" "$stem" \
+        bash -c 'exit 0' > "$stem.console" 2>&1
+    rc=$?
+    if grep -F -q -- "taking over the write-directory lock on" "$stem.console"; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "live holder taken over under a failed probe (probe error must count as alive): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 124 ]; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "leg exited rc=$rc (the 12s window must cut it off still waiting): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    rm -rf "$WS/lock/wdir/$key"
+    pass "$case_name"
+}
+
+case_a27_malformed_row_counts_alive() {
+    # A ps data row with no WINPID column to read (a short or a
+    # spaces-only row — malformed output, not evidence) is not
+    # adjudicable: the read builtin assigns an empty string to the
+    # remaining variables on such a row, and that empty string must
+    # count as ALIVE, never fall into the winpid mismatch arm and read
+    # as a death proof. The holder here is this very selftest shell
+    # under its true live identity, so a takeover is a false kill; the
+    # age cap stays disabled, so any takeover within the window is the
+    # probe path firing on the malformed row alone.
+    local dir="$WS/t27" key stem=a27 name=a27-malformed rc stub_dir holder_winpid
+    mkdir -p "$dir"
+    key=$(wdir_key_via_gate "$dir")
+    key=${key%% *}
+    read -r holder_winpid < /proc/self/winpid 2>/dev/null || holder_winpid=""
+    make_wdir_lock "$key" \
+"name=live-under-malformed-ps
+pid=$$
+winpid=$holder_winpid
+started=$(date +%s)
+dir=$PWD
+cmd=this very selftest shell
+path=$dir
+"
+    # The stub prints a header plus a data row of only three columns: a
+    # row is present, but column 4 — WINPID — is not there to read.
+    stub_dir="$WS/t27-stub"
+    mkdir -p "$stub_dir"
+    printf '#!/bin/sh\nprintf "PID PPID PGID WINPID TTY UID STIME COMMAND\\n1234 p g\\n"\n' > "$stub_dir/ps"
+    chmod +x "$stub_dir/ps"
+    PATH="$stub_dir:$PATH" NLANG_GATE_STALE_S=999999 \
+        NLANG_GATE_WRITE_DIR=$dir timeout 12 bash "$GATE_SH" "$name" "$stem" \
+        bash -c 'exit 0' > "$stem.console" 2>&1
+    rc=$?
+    if grep -F -q -- "taking over the write-directory lock on" "$stem.console"; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "live holder taken over on a malformed ps row (a row without a WINPID column is not a death proof): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    if [ "$rc" -ne 124 ]; then
+        rm -rf "$WS/lock/wdir/$key"
+        fail "$case_name" "leg exited rc=$rc (the 12s window must cut it off still waiting): console=[$(tr '\n' ';' < "$stem.console" 2>/dev/null)]"
+        return
+    fi
+    rm -rf "$WS/lock/wdir/$key"
     pass "$case_name"
 }
 
@@ -1446,6 +1808,21 @@ run_case a15-claim-stale-takeover case_a15_claim_stale_takeover
 run_case a16-env-vs-build-token case_a16_env_vs_build_token
 run_case a17-removed-option-rejected case_a17_removed_option_rejected
 run_case a18-nested-namespace-strip case_a18_nested_namespace_strip
+# A21-A27 pin the holder-liveness probe (the 2026-12-06 power-loss
+# incident) on gate.sh itself, so they sit with the other locking cases,
+# before the assembler cases (spec 八.3 run-order rule): dead holders
+# must be taken over without waiting out LOCK_STALE_S, live holders must
+# never be stolen, reused pids count as dead, the boot proof outranks a
+# convincing live identity, unadjudicable remnants stay with the age
+# cap, a failed probe counts as alive, and so does a malformed ps row
+# — one with no WINPID column to read.
+run_case a21-dead-holder-taken-over case_a21_dead_holder_taken_over
+run_case a22-live-holder-not-stolen case_a22_live_holder_not_stolen
+run_case a23-reused-pid-taken-over case_a23_reused_pid_taken_over
+run_case a24-boot-proof-overrides-identity case_a24_boot_proof_overrides_identity
+run_case a25-legacy-holder-no-winpid-waits case_a25_legacy_holder_no_winpid_waits
+run_case a26-probe-failure-counts-alive case_a26_probe_failure_counts_alive
+run_case a27-malformed-row-counts-alive case_a27_malformed_row_counts_alive
 # A10 drives the batch assembler rather than gate.sh itself, so it comes after the
 # locking cases, which own the run order spec 八.3 fixes for gate.sh.
 run_case a10-gate-tier-batch case_a10_gate_tier_batch

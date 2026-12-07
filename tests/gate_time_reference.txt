@@ -162,7 +162,7 @@ ctest-Debug net_slots_tests 0.01 1 ctest-junit-serial
 ctest-Debug nlang_c_inline 0.63 1 ctest-junit-serial
 ctest-Debug nlang_cli_rejects 0.37 1 ctest-junit-serial
 ctest-Debug nlang_docs_pytest 20.44 1 ctest-junit-serial - R-123:双线合并timing-slim改名后新注册条目,本批ctest单条目实测record(py313)
-ctest-Debug nlang_gate_selftest 64.28 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
+ctest-Debug nlang_gate_selftest 108.71 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
 ctest-Debug nlang_run_script 1.19 1 ctest-junit-serial
 ctest-Debug no_builtin_stdlib 1.86 1 ctest-junit-serial
 ctest-Debug nproj_utf8 0.47 1 ctest-junit-serial
@@ -333,7 +333,7 @@ ctest-IDE nide_deploy_check 5.73 1 ctest-junit-serial
 ctest-IDE nlang_c_inline 0.46 1 ctest-junit-serial
 ctest-IDE nlang_cli_rejects 0.26 1 ctest-junit-serial
 ctest-IDE nlang_docs_pytest 16.08 1 ctest-junit-serial
-ctest-IDE nlang_gate_selftest 32.76 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
+ctest-IDE nlang_gate_selftest 106.92 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
 ctest-IDE nlang_run_script 0.92 1 ctest-junit-serial
 ctest-IDE no_builtin_stdlib 1.43 1 ctest-junit-serial
 ctest-IDE nproj_utf8 0.31 1 ctest-junit-serial
@@ -494,7 +494,7 @@ ctest-ASan net_scheduler_tests 0.78 1 ctest-junit-serial
 ctest-ASan net_slots_tests 0.09 1 ctest-junit-serial
 ctest-ASan nlang_c_inline 2.34 1 ctest-junit-serial
 ctest-ASan nlang_cli_rejects 1.11 1 ctest-junit-serial
-ctest-ASan nlang_gate_selftest 59.53 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
+ctest-ASan nlang_gate_selftest 106.70 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
 ctest-ASan nlang_run_script 4.81 1 ctest-junit-serial
 ctest-ASan no_builtin_stdlib 1.79 1 ctest-junit-serial
 ctest-ASan nproj_utf8 1.41 1 ctest-junit-serial
