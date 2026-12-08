@@ -27,7 +27,7 @@
 - `git add`逐文件点名pathspec，绝不整体add；提交全部只落本地（含Task 9的master侧提交），推送/tag/cpack/`d:/dev/nlang`部署留发布时点另行确认。
 - 门禁判决只认`tools/gate_tier.sh`／`tools/gate.sh`的判决行与退出码，管道tail读门禁＝假绿；长跑后台任务挂看门狗盯日志判活。
 - Python用`D:/dev/miniconda3/envs/py313/python.exe`；含转义脚本一律Write落文件再跑，不走heredoc；产物全部进`temp/`，命名前缀`t37_`。
-- 手册面：中英成对、无独立`EN`字样、无缩略语违规、中文与英文间不加空格；诊断措辞复用诊断不变片段；被引节先核对确实陈述该事实。
+- 手册面：中英成对、版本面只用「中文版/英文版」表述、无缩略语违规、中文与英文间不加空格；诊断措辞复用诊断不变片段；被引节先核对确实陈述该事实。
 - `VERSION`写`0.13.17`；NCU线格式取master的**2.32**（`NCU_FORMAT_MAJOR = 2`/`NCU_FORMAT_MINOR = 32`，dev自分叉未动该头文件、仍为23）；宿主ABI无独立裁决。
 - 注释与提交信息用英文，Conventional Commits风格，提交信息末尾加`Co-Authored-By: Claude Code <noreply@anthropic.com>`。
 
