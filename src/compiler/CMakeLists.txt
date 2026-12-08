@@ -108,6 +108,7 @@ add_library(nlang_compiler
     SnStatementsFlow.cpp
     SnExtraTypes.cpp
     SnMisc.cpp
+    SnClassDecls.cpp
     SnTypeDecls.cpp
     Utils.cpp
     builder/ExprResolver.cpp

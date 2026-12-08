@@ -481,6 +481,15 @@ public:
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
 
+	//v0.13.19 (D-1): the constraints of the type parameters, index-
+	//aligned with TypeParamNames() (names[i] <-> constraints[i]); every
+	//parameter contributes one entry (kind None when no constraint is
+	//spelled). Carried from the grammar for the constraint checks of
+	//the later tasks; the resolver does not read them yet.
+	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+
 private:
 	SnFieldExpr *m_pSuper;
 	SnClassDecl *m_pSuperClass;
@@ -495,6 +504,7 @@ private:
 	std::vector<uint8_t> m_genericRefFlags;  //func<...> & marks
 	std::string m_baseName;  //e.g. "List" (without <T>) for generic instances
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
+	std::vector<SnTypeConstraint> m_typeParamConstraints;
 };
 
 //An interface type declaration (e.g. interface IPrintable { void Print(); }).
@@ -530,6 +540,12 @@ public:
 	{ return m_typeParamNames; }
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
+	//v0.13.19 (D-1): the type parameters' constraints, index-aligned
+	//with TypeParamNames(), mirror of the class side. Carried from the
+	//grammar for the constraint checks of the later tasks.
+	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
 	//Instantiated-shell markers, mirror of the class side: set by the
 	//interface create; GenericTypeArgs carries the resolved arguments and
 	//BaseName the erasure identity (the shell shares the template's
@@ -552,6 +568,7 @@ public:
 
 private:
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
+	std::vector<SnTypeConstraint> m_typeParamConstraints;
 	bool m_bIsGenericInst = false;
 	std::vector<SnField*> m_genericTypeArgs;
 	std::string m_baseName;

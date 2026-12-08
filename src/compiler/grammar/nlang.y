@@ -6,8 +6,9 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-11-30 merged-grammar
-re-measure, bison 3.8.2: 74 shift/reduce + 12 reduce/reduce; the dev
+/*The grammar carries accepted conflicts (2026-12-08 v0.13.19 Task 1
+re-measure, bison 3.8.2: 74 shift/reduce + 38 reduce/reduce; the
+2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
 line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
 2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
 62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
@@ -24,6 +25,15 @@ arms join the same shift states the generic-target array twins occupy.
 The 2026-12-06 M-1 re-measure (the sized-allocation '[' continuation on
 QualifiedGenericReceiver) stayed 74/12; the 86 bracketed conflict entries
 have the same tokens and productions as the preceding grammar.
+The 2026-12-08 v0.13.19 Task 1 re-measure (the type-parameter constraint
+position: ConstraintOpt/TypeConstraint with the number/ordered family
+arms, the nominal ConstraintName family, and the 14 type-keyword
+rejection arms) moved the totals to 74 s/r + 38 r/r (+26 r/r, zero
+s/r): each of the 13 type keywords that also leads an IdentifierExpr
+arm shows `TypeConstraint: KT_* .` vs `IdentifierExpr: KT_* .` on the
+two lookaheads that close the constraint position (',' and '>'), and
+bison's r/r declaration-order rule takes the rejection arm (the
+ledger's 2026-12-08 entry has the full analysis).
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -89,6 +99,12 @@ class ScriptParser;
 //The %union stores ImportSpec pointers; the full definition is in
 //TranslationUnit.h, included by the parser prologue below.
 struct ImportSpec;
+
+//Same treatment: the union stores TypeParamElem and SnTypeConstraint
+//pointers; the full definitions are in the parser prologue below
+//(TypeParamElem) and in SnData.h (SnTypeConstraint, reached through
+//SyntaxTree.h's include chain).
+struct TypeParamElem;
 
 } //namespace nlang
 
@@ -451,6 +467,67 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 	return pQ;
 }
 
+namespace nlang
+{
+
+//v0.13.19 (D-1): one parsed type parameter as the declaration's list
+//collects it — the parameter name plus its optional constraint. The
+//list stays index-aligned by construction (every element carries both
+//halves); the declaration actions split it into the AST's parallel
+//names/constraints channels.
+struct TypeParamElem
+{
+	std::string name;
+	SnTypeConstraint constraint;
+};
+
+} //namespace nlang
+
+//v0.13.19 (D-1): the constraint position rejects the 14 type keywords
+//with a named diagnostic. Grammar fact (p23 probe): 13 of them (12
+//scalars plus string) would otherwise flow through the
+//IdentifierExpr -> NameExpr -> TypeName chain into the nominal arm
+//and mis-place the diagnosis — the implements-position twin reports
+//"Int32" is not an interface type. — and void has no IdentifierExpr
+//arm at all, so it would be a bare syntax error. Each keyword arm of
+//TypeConstraint routes here; the arm still reduces (a None-kind
+//constraint) so the parse recovers past the declaration and the
+//build fails on the diagnostic.
+static SnTypeConstraint* RejectTypeKeywordConstraint(
+	ScriptParser &parser, ISourceLocation &loc)
+{
+	parser.Log(CLL_Error, loc,
+		"a type keyword cannot name a constraint; use \"number\"/"
+		"\"ordered\" or a class or interface name.");
+	return new SnTypeConstraint();
+}
+
+//v0.13.19 (D-1): split one parsed type-parameter list into the
+//declaration's parallel AST channels — the names vector and the
+//index-aligned constraints vector. Every declaration arm with a
+//type-parameter slot routes through here so the split stays
+//single-sourced; a null list (the omitted optional bracket) touches
+//nothing, which keeps the unconstrained path unchanged.
+template<typename TDecl>
+static void ApplyTypeParams(TDecl *pDecl,
+	std::vector<nlang::TypeParamElem> *pParams)
+{
+	if (pParams == nullptr)
+		return;
+	std::vector<std::string> names;
+	std::vector<nlang::SnTypeConstraint> constraints;
+	names.reserve(pParams->size());
+	constraints.reserve(pParams->size());
+	for (auto &elem : *pParams)
+	{
+		names.push_back(std::move(elem.name));
+		constraints.push_back(elem.constraint);
+	}
+	delete pParams;
+	pDecl->SetTypeParamNames(std::move(names));
+	pDecl->SetTypeParamConstraints(std::move(constraints));
+}
+
 %}
 
 /*data value union */
@@ -465,7 +542,9 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
     nlang::SnUsing *						v_pUsing;
     nlang::PtrList<nlang::SnUsing> *		v_pUsingList;
     std::vector<nlang::ImportSpec> *		v_pImportList;
-    std::vector<std::string> *				v_pStrList;
+	nlang::TypeParamElem *					v_pTypeParamElem;
+	std::vector<nlang::TypeParamElem> *		v_pTypeParamList;
+	nlang::SnTypeConstraint *				v_pTypeConstraint;
     nlang::ImportSpec *						v_pImportSpec;
     nlang::SnFunction  *      				v_pFunction;
 	nlang::PtrList<nlang::SnFormalParam> *	v_pFormalParamList;
@@ -547,7 +626,7 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 %type <v_NodeFlags>    			NodeFlag
 %type <v_NodeFlags>				NodeFlagsNonEmpty
 %type <v_pNameExpr>				NameExpr
-%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName BaseName
+%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName BaseName ConstraintName
 %type <v_pFieldExpr>				AsGenericTarget
 %type <v_pFieldExpr>				QualifiedGenericReceiver
 %type <v_pFieldExpr>				TypeRef FuncTypeArg
@@ -604,7 +683,9 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 %type <v_pStructMemberList>	StructMemberList
 %type <v_pClassDecl>		ClassDecl
 %type <v_pClassDecl>		ClassDeclCore
-%type <v_pStrList>			TypeParamsOpt TypeParams TypeParamRests
+%type <v_pTypeParamList>		TypeParamsOpt TypeParams TypeParamRests
+%type <v_pTypeParamElem>		TypeParam
+%type <v_pTypeConstraint>	ConstraintOpt TypeConstraint
 %type <v_pInterfaceDecl>	InterfaceDecl
 %type <v_pInterfaceDecl>	InterfaceDeclCore
 %type <v_pNameExprList>		ImplementsOpt NameList
@@ -662,6 +743,8 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 %token KT_Long
 %token KT_Native
 %token KT_Null
+%token KT_Number
+%token KT_Ordered
 %token KT_Out
 %token KT_Private
 %token KT_Protected
@@ -962,32 +1045,27 @@ TopBareFunc:	TopBareHeader Paragraph {
 //spellings like `f<T>(`) have no competing derivation in this state.
 TopGenericBareHeader:	HeadType TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, $5, @1);
-							$$->SetTypeParamNames(std::move(*$3));
-							delete $3;
+							ApplyTypeParams($$, $3);
 						} |
 						HeadType TT_Identifier TypeParams '(' ')' {
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, new PtrList<SnFormalParam>(), @1);
-							$$->SetTypeParamNames(std::move(*$3));
-							delete $3;
+							ApplyTypeParams($$, $3);
 						} |
 						//v0.13.9 phase 3: `T& pick<T>(...)` — the '&' mark rides
 						//the return-type node (same convention as the out mark).
 						HeadType '&' TT_Identifier TypeParams '(' FormalParamList ')' {
 							$1->AddFlags(NF_Ref);
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, $6, @1);
-							$$->SetTypeParamNames(std::move(*$4));
-							delete $4;
+							ApplyTypeParams($$, $4);
 						} |
 						HeadType '&' TT_Identifier TypeParams '(' ')' {
 							$1->AddFlags(NF_Ref);
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, new PtrList<SnFormalParam>(), @1);
-							$$->SetTypeParamNames(std::move(*$4));
-							delete $4;
+							ApplyTypeParams($$, $4);
 						} |
 						KT_Void TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction(FA_Default, NF_NONE | NF_ExplicitVoid, nullptr, $2, $5, @1);
-							$$->SetTypeParamNames(std::move(*$3));
-							delete $3;
+							ApplyTypeParams($$, $3);
 						} ;
 
 TopBareHeader:	HeadType TT_Identifier '(' FormalParamList ')' {
@@ -1036,51 +1114,42 @@ TopModFunc:	TopModHeader FunctionBodyOrSemi {
 //KT_Void keeps no twin: `void&` is structurally meaningless.
 TopGenericModHeader:	AccessTypeNonEmpty HeadType TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, NF_NONE, $2, $3, $6, @2);
-							$$->SetTypeParamNames(std::move(*$4));
-							delete $4;
+							ApplyTypeParams($$, $4);
 						} |
 						AccessTypeNonEmpty HeadType '&' TT_Identifier TypeParams '(' FormalParamList ')' {
 							$2->AddFlags(NF_Ref);
 							$$ = new SnFunction($1, NF_NONE, $2, $4, $7, @2);
-							$$->SetTypeParamNames(std::move(*$5));
-							delete $5;
+							ApplyTypeParams($$, $5);
 						} |
 						AccessTypeNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, NF_NONE | NF_ExplicitVoid, nullptr, $3, $6, @2);
-							$$->SetTypeParamNames(std::move(*$4));
-							delete $4;
+							ApplyTypeParams($$, $4);
 						} |
 						AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, $2, $3, $4, $7, @3);
-							$$->SetTypeParamNames(std::move(*$5));
-							delete $5;
+							ApplyTypeParams($$, $5);
 						} |
 						AccessTypeEmpty NodeFlagsNonEmpty HeadType '&' TT_Identifier TypeParams '(' FormalParamList ')' {
 							$3->AddFlags(NF_Ref);
 							$$ = new SnFunction($1, $2, $3, $5, $8, @3);
-							$$->SetTypeParamNames(std::move(*$6));
-							delete $6;
+							ApplyTypeParams($$, $6);
 						} |
 						AccessTypeEmpty NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @3);
-							$$->SetTypeParamNames(std::move(*$5));
-							delete $5;
+							ApplyTypeParams($$, $5);
 						} |
 						AccessTypeNonEmpty NodeFlagsNonEmpty HeadType TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, $2, $3, $4, $7, @3);
-							$$->SetTypeParamNames(std::move(*$5));
-							delete $5;
+							ApplyTypeParams($$, $5);
 						} |
 						AccessTypeNonEmpty NodeFlagsNonEmpty HeadType '&' TT_Identifier TypeParams '(' FormalParamList ')' {
 							$3->AddFlags(NF_Ref);
 							$$ = new SnFunction($1, $2, $3, $5, $8, @3);
-							$$->SetTypeParamNames(std::move(*$6));
-							delete $6;
+							ApplyTypeParams($$, $6);
 						} |
 						AccessTypeNonEmpty NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @3);
-							$$->SetTypeParamNames(std::move(*$5));
-							delete $5;
+							ApplyTypeParams($$, $5);
 						} ;
 
 TopModHeader:	AccessTypeNonEmpty HeadType TT_Identifier '(' FormalParamList ')' {
@@ -2263,9 +2332,7 @@ ClassDeclCore:	KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOp
 					if ($5)
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
-					if ($3)
-						pClass->SetTypeParamNames(std::move(*$3));
-					delete $3;
+					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
 			//Empty body (marker classes): the separate alternative is the
@@ -2277,9 +2344,7 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					if ($5)
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
-					if ($3)
-						pClass->SetTypeParamNames(std::move(*$3));
-					delete $3;
+					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
 			//v0.12.4 D1: const-aggregate prefix (const class) — same two
@@ -2290,9 +2355,7 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					if ($6)
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
-					if ($4)
-						pClass->SetTypeParamNames(std::move(*$4));
-					delete $4;
+					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;
 				} |
@@ -2301,16 +2364,15 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					if ($6)
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
-					if ($4)
-						pClass->SetTypeParamNames(std::move(*$4));
-					delete $4;
+					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;
 				} ;
 
 //Type parameter names of a generic class declaration: `class Name<T, U>`
-//— names only, no bounds. Declaration context only (right after
-//`class <name>`), so the leading '<' has no competing production;
+//— and since v0.13.19 each parameter may carry one inline constraint
+//(`class Sum<T: number>`, spec D-1). Declaration context only (right
+//after `class <name>`), so the leading '<' has no competing production;
 //measured conflict delta goes in the ledger.
 TypeParamsOpt:	TypeParams { $$ = $1; } |
 				{ $$ = nullptr; } ;
@@ -2330,12 +2392,12 @@ TypeParamsOpt:	TypeParams { $$ = $1; } |
 //`class C<K` the parser needed '>' to reduce the base arm, so the ','
 //had no action (0.11.0 shipped single-parameter-only; the spec's
 //TypeParams EBNF always described the list).
-TypeParams:	'<' TT_Identifier TypeParamRests '>' {
+TypeParams:	'<' TypeParam TypeParamRests '>' {
 					$$ = $3;
 					$$->insert($$->begin(), *$2);
 					delete $2;
 				} |
-				OT_TypeLt TT_Identifier TypeParamRests '>' {
+				OT_TypeLt TypeParam TypeParamRests '>' {
 					/*0.13.1a: the probe-matched spelling. A generic
 					 *FUNCTION declaration `f<T>(...)` scans as OT_TypeLt —
 					 *the forward probe sees identifier '<' ids '>' '(' and
@@ -2350,14 +2412,118 @@ TypeParams:	'<' TT_Identifier TypeParamRests '>' {
 				} ;
 
 TypeParamRests:	{
-					$$ = new std::vector<std::string>;
+					$$ = new std::vector<nlang::TypeParamElem>;
 				} |
-				TypeParamRests ',' TT_Identifier {
+				TypeParamRests ',' TypeParam {
 					$$ = $1;
 					$$->push_back(*$3);
 					delete $3;
 				} ;
 
+//One type parameter: its name plus the optional constraint slot
+//(`T`, `T: number`, `T: Pred`, `T: Comparable<T>`). An absent
+//ConstraintOpt leaves the default None-kind constraint, so the
+//declaration's constraints stay index-aligned with the names without a
+//sparse side channel.
+TypeParam:	TT_Identifier ConstraintOpt {
+					$$ = new nlang::TypeParamElem();
+					$$->name = std::move(*$1);
+					delete $1;
+					if ($2 != nullptr)
+					{
+						$$->constraint = *$2;
+						delete $2;
+					}
+				} ;
+
+//The optional constraint slot of one type parameter. The ':' state is
+//closed (the class-base ':' sits behind the closing '>', in a
+//different state), so the epsilon/shift decision is deterministic on
+//the ','/'>'/':' lookaheads.
+ConstraintOpt:	{ $$ = nullptr; } |
+				':' TypeConstraint { $$ = $2; } ;
+
+/*
+The constraint itself (v0.13.19 spec D-1): one of the two built-in
+kind-family keywords (spec D-3) or a nominal target — a class or
+interface name, bare/qualified/instantiated — through ConstraintName.
+The 14 type-keyword arms are the named rejection (spec section six
+errata, p23): 13 keywords (12 scalars plus string) ride the
+IdentifierExpr -> NameExpr -> TypeName chain into ConstraintName's
+bare arm and would silently become the nominal target (the
+implements-position twin mis-fires as `"Int32" is not an interface
+type.`), and void has no IdentifierExpr arm so it would be a bare
+syntax error. The arms reduce through RejectTypeKeywordConstraint, so
+the parse continues and the build fails on the named diagnostic.
+LALR consequence — each keyword arm with an IdentifierExpr twin is a
+reduce/reduce on the shared lookaheads before ','/'>' , resolved by
+declaration order — these arms sit far above IdentifierExpr (near
+this grammar's end), so the rejection wins; see the ledger entry in
+the header.
+*/
+TypeConstraint:	KT_Number {
+						$$ = new nlang::SnTypeConstraint{
+							nlang::TypeParamConstraintKind::Family,
+							nlang::TypeParamConstraintFamily::Number,
+							nullptr};
+					} |
+					KT_Ordered {
+						$$ = new nlang::SnTypeConstraint{
+							nlang::TypeParamConstraintKind::Family,
+							nlang::TypeParamConstraintFamily::Ordered,
+							nullptr};
+					} |
+					ConstraintName {
+						$$ = new nlang::SnTypeConstraint{
+							nlang::TypeParamConstraintKind::Nominal,
+							nlang::TypeParamConstraintFamily::Number,
+							$1};
+					} |
+					KT_Int { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Byte { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Ubyte { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Short { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Ushort { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Uint { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Long { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_ULong { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Float { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Double { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_String { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Bool { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Char { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Void { $$ = RejectTypeKeywordConstraint(parser, @1); }
+				;
+
+/*
+The nominal constraint target: a mirror of BaseName's arm set (bare /
+qualified / instantiated, both angle spellings — the position-local
+discipline the ClassInheritOpt comment below records, with the
+position-local generic arms and their own mid-rule depth increment).
+After the constraint ':' a '<' following a type head can only open
+type arguments, so `class FBound<T: Comparable<T>>` closes on the
+scanner's glued-">>" split — the mid-rule IncGenericDepth below feeds
+it exactly like the base-position twin.
+*/
+ConstraintName:	TypeName { $$ = $1; } |
+				IdentifierExpr OT_TypeLt TypeList '>' {
+					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+						$3, @1);
+				} |
+				IdentifierExpr '<' {
+						parser.Scanner().IncGenericDepth();
+						} TypeList '>' {
+						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+							$4, @1);
+					} |
+				QualifiedType OT_TypeLt TypeList '>' {
+					$$ = new SnGenericTypeExpr($1, $3, @1);
+				} |
+				QualifiedType '<' {
+						parser.Scanner().IncGenericDepth();
+						} TypeList '>' {
+						$$ = new SnGenericTypeExpr($1, $4, @1);
+					} ;
 
 /*
 Optional ": Base" clause. Since 0.13.15 the base may also be a generic
@@ -2503,17 +2669,13 @@ InterfaceDecl:	AccessTypeNonEmpty InterfaceDeclCore {
 
 InterfaceDeclCore:	KT_Interface TT_Identifier TypeParamsOpt '{' InterfaceMemberList '}' {
 					auto* pIface = new SnInterfaceDecl($2, $5, @1);
-					if ($3)
-						pIface->SetTypeParamNames(std::move(*$3));
-					delete $3;
+					ApplyTypeParams(pIface, $3);
 					$$ = pIface;
 				} |
 				KT_Interface TT_Identifier TypeParamsOpt '{' '}' {
 					auto* pIface = new SnInterfaceDecl($2,
 						new PtrList<SnField>(), @1);
-					if ($3)
-						pIface->SetTypeParamNames(std::move(*$3));
-					delete $3;
+					ApplyTypeParams(pIface, $3);
 					$$ = pIface;
 				} ;
 
@@ -3105,6 +3267,38 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //spelling (the parser reported a syntax error on the '<' while the
 //tables looked armed; the .output's per-state goto exposed it).
 //TypeName remains un-armed, so the as-position families are untouched.
+//Re-measured 2026-12-08 (v0.13.19 Task 1, bison 3.8.2): the type-
+//parameter constraint position — `TypeParam: TT_Identifier ConstraintOpt`,
+//`ConstraintOpt: ':' TypeConstraint`, TypeConstraint's kind-family arms
+//(KT_Number/KT_Ordered), the nominal ConstraintName family (a verbatim
+//mirror of the BaseName arm set, plain-'<' arm included with the mid-rule
+//depth increment) and the 14 type-keyword rejection arms — moves the
+//totals 74/12 -> 74/38 (+26 rr, zero sr). The 26 new rr rows, each read
+//from the state tables: after ':' the closure of the ConstraintOpt item
+//spans the whole type-name chain down to `IdentifierExpr: KT_* .`, so
+//each of the 13 type keywords that also leads an IdentifierExpr arm
+//(the 12 scalar kinds + KT_String; KT_Void leads no expression arm, so
+//it keeps a conflict-free single-item state) puts both reduces into one
+//state, and they collide on exactly the two lookaheads that close a
+//constraint — ',' (a next parameter follows) and '>' (the list ends).
+//Bison resolves r/r by declaration order and the TypeConstraint arms
+//sit above the expression grammar at this file's bottom, so the
+//rejection arm wins on both closers: `class Bad<T: int>` reports the
+//constraint diagnostic instead of silently reading the keyword as a
+//nominal target (which resolved into a wrong-position class error).
+//Isolation: the merged state is reachable only through the ConstraintOpt
+//item — the type-argument spellings (`Array<int>`, `f<int>(...)`) and
+//every expression spelling shift the keywords from their own states and
+//keep the IdentifierExpr reductions, so no other position sees the
+//resolution and the unconstrained generic path is untouched. The
+//ConstraintOpt epsilon and the family arms add zero sr: after ':' in
+//the parameter position no expression continuation is reachable (the
+//same ':'-arm-body isolation the 2026-11-30 v0.13.15 entry records for
+//BaseName), and the number/ordered keywords lead no IdentifierExpr arm,
+//so they reduce by default with no rival reading. Pinned by
+//tests/e2e/generic_constraint_decl_ok.n (all three declaration surfaces
+//parse and run) and tests/e2e/err_generic_constraint_type_keyword.n
+//(the rejection diagnostic).
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).

@@ -33,13 +33,15 @@ __all__ = ["NLangLexer"]
 #double family added "double"/"long" to the type words; 0.8.3 made
 #"func" a scanner keyword, so the docs side moved it from NLANG_TYPES
 #to NLANG_KEYWORDS; 0.13.1c added the width-explicit primitive
-#aliases (int8..int64, uint8..uint64, fp32/fp64) to the type words.)
+#aliases (int8..int64, uint8..uint64, fp32/fp64) to the type words;
+#0.13.19 added the type-parameter constraint family words
+#"number"/"ordered" to the keywords.)
 NLANG_KEYWORDS = frozenset(
     "as assert break case catch class const continue default do else "
     "enum finally for foreach func if implements import in "
-    "interface native out private protected public return "
-    "static struct super switch this throw try typeName using virtual "
-    "while".split())
+    "interface native number ordered out private protected public "
+    "return static struct super switch this throw try typeName using "
+    "virtual while".split())
 NLANG_TYPES = frozenset(
     "bool byte char double float int long short string ubyte uint "
     "ulong ushort void fp32 fp64 int8 int16 int32 int64 uint8 uint16 "
