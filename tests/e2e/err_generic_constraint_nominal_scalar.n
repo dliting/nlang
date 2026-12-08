@@ -1,0 +1,14 @@
+// (4) Task 3: a scalar argument cannot satisfy a nominal constraint —
+// the instantiation throat refuses it with the named satisfy-family
+// diagnostic once the nominal arm lands.
+interface IPrint {
+    public void printIt();
+}
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    Wrap<int> w = Wrap<int>(3);
+    return 0;
+}

@@ -160,6 +160,16 @@ bool SnClassDecl::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 			return true;
 		}
 	}
+	//The nominal constraint targets are the same kind of cached view.
+	for (auto &constraint : m_typeParamConstraints)
+	{
+		if (constraint.pTarget == pOld)
+		{
+			ResetChild(constraint.pTarget,
+				static_cast<SnFieldExpr *>(pNew));
+			return true;
+		}
+	}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
@@ -295,6 +305,22 @@ void SnInterfaceDecl::SetTypeParamConstraints(
 SnField *SnInterfaceDecl::EvalDataType() const
 {
 	return const_cast<SnInterfaceDecl*>(this);
+}
+
+//The nominal constraint targets are cached views beside the children
+//list (the class side's splice contract): keep them in sync on splice.
+bool SnInterfaceDecl::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
+{
+	for (auto &constraint : m_typeParamConstraints)
+	{
+		if (constraint.pTarget == pOld)
+		{
+			ResetChild(constraint.pTarget,
+				static_cast<SnFieldExpr *>(pNew));
+			return true;
+		}
+	}
+	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
 SnField *SnInterfaceDecl::FindField(const std::string& sName) const

@@ -1,0 +1,11 @@
+// (4) Task 3: Object is the one built-in class name admitted as a
+// constraint target (spec D-1) — its judgment is "the argument must be a
+// class", so a scalar argument is refused.
+class Box<T: Object> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+int main() {
+    Box<int> b = Box<int>(3);
+    return 0;
+}

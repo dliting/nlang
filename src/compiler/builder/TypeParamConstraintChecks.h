@@ -1,12 +1,18 @@
 /*---
     TypeParamConstraintChecks.h — v0.13.19 (spec D-2/D-3): the
-    kind-family constraint checks at the argument points. One judgment
-    serves the two consumption sites: the instantiation creation throat
-    (the class and interface twins — every creation path, stub rebuilds
+    type-parameter constraints at the argument points. Three exported
+    pieces serve the two consumption sites: the combined position walk
+    (family kinds and nominal targets in one pass) behind the
+    instantiation creation throats' gates (RejectViolatedClassTypeArgs /
+    RejectViolatedInterfaceTypeArgs — every creation path, stub rebuilds
     included, funnels there, so there is no second checkpoint) and the
-    generic free function's inference completion (a free function has
-    no creation throat; the shared invoke success tail is its single
-    checkpoint).
+    generic free function's two argument points (the invoke inference
+    completion and the func-value reference channels, both behind the
+    one func gate, RejectViolatedFuncTypeArgs);
+    the nominal satisfaction primitive (Task 5's open-position checks
+    consume the same judgment); and the declaration-side target
+    resolution that binds each nominal constraint to its class or
+    interface declaration before any argument ever reaches the walk.
 ---*/
 #pragma once
 #include <nlang/compiler/SnData.h>
@@ -19,10 +25,12 @@ namespace nlang
 {
 
 class BuildEnvironment;
+class ExprResolveAccessor;
 class ISourceLocation;
-class ModuleRegistry;
+class SnClassDecl;
 class SnField;
 class SnFunction;
+class SnInterfaceDecl;
 
 //v0.13.19 (spec D-3): family membership of one kind byte — the single
 //judgment behind every family refusal. Out-of-family kinds
@@ -32,49 +40,112 @@ class SnFunction;
 bool KindInFamily(uint8_t rtk, TypeParamConstraintFamily family);
 
 //One violating argument position, in the shape the named refusal
-//needs.
-struct FamilyConstraintViolation
+//needs. The constraint's spelling is the family's keyword or the
+//nominal target's canonical spelling — the refusal message quotes
+//whichever the parameter declared.
+struct ConstraintViolation
 {
 	size_t ordinal = 0;
-	std::string argSpelling;   //canonical spelling of the argument
+	std::string argSpelling;        //canonical spelling of the argument
+	std::string constraintSpelling; //the constraint as the refusal names it
 	std::string paramName;
-	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
 };
 
 //Position-walk the declared constraints against the argument list.
-//True = a family-constrained position carries an out-of-family
-//argument; `violation` is filled with the first one. False = every
-//checked position holds. The unchecked positions: nominal constraints
-//(the next task's argument-point arm) and OPEN positions — an
-//unconstrained-placeholder argument is the open-position checks'
-//domain, never this walk's.
-bool FindFamilyConstraintViolation(const ModuleRegistry &reg,
+//True = a constrained position carries an argument its constraint
+//refuses (a family position out of its kind family, or a nominal
+//position an argument of no matching face reaches); `violation` is
+//filled with the first one. False = every checked position holds.
+//The unchecked positions: OPEN positions — an argument that is the
+//owning template's placeholder flowing through is the open-position
+//checks' domain (Task 5), never this walk's — and nominal constraints
+//whose target never resolved (the declaration pass already logged the
+//unresolvable target; the wire's constraint block is a later task).
+bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
 	const std::vector<SnTypeConstraint> &constraints,
-	const std::vector<SnField*> &typeArgs,
-	FamilyConstraintViolation &violation);
+	const std::vector<SnField*> &typeArgs, ConstraintViolation &violation);
 
 //The named refusal (spec D-2's shape): the argument, the constraint,
 //the parameter and the owning declaration, in the double-quote
 //diagnostic family's spelling.
-void LogFamilyConstraintViolation(BuildEnvironment &env,
+void LogConstraintViolation(BuildEnvironment &env,
 	const ISourceLocation *pLoc,
-	const FamilyConstraintViolation &violation,
+	const ConstraintViolation &violation,
 	const std::string &ownerName);
 
-//v0.13.19 (spec D-2's argument-point arms): the family gate over a
+//v0.13.19 (spec D-2's judgment face): does one CONCRETE argument
+//satisfy a nominal constraint? A class argument walks its implements
+//edges against an interface target and its superclass chain against a
+//class target; an interface argument satisfies an interface target by
+//identity alone (NLang interfaces have no inheritance slot) and a
+//class target never; every other kind (scalar, enum, struct, array,
+//func) carries no face a nominal constraint can unlock. An
+//instantiated target spelled over the owner's own parameters (the
+//F-bounded shape) is canonicalized against ownerTypeArgs before the
+//comparison, so the judgment the argument faces is the constraint the
+//owner's arguments make of it. Comparison is canonical node identity:
+//every creation funnels through the mint throat's (template, arguments)
+//cache, so identity is the compiled form of comparing the canonical
+//spellings position by position. Task 5's open-position checks consume
+//the same primitive.
+bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
+	SnField &arg, const SnTypeConstraint &constraint,
+	const std::vector<SnField*> &ownerTypeArgs);
+
+//v0.13.19 (spec D-2's argument-point arms): the constraint gate over a
 //generic free function's bound type arguments — the one gate behind
 //BOTH argument points of a free function (it has no mint throat): the
 //invoke channel runs it at the inference completion (the shared
 //success tail), and the func-value reference channel runs it right
 //after the signature unification fills the arguments (the bare
 //BindFuncRefToExpected and the module-qualified UnifyFreeGenericStaticRef
-//stamp through the same gate). True = refused: the named diagnostic is
+//stamp through the same gate). The gate resolves the function's
+//nominal targets first — binding writes the constraint vector, hence
+//the non-const signature (a reference from an earlier declaration runs
+//ahead of the function's own declaration pass — the v0.13.15 eager
+//base-binding discipline). True = refused: the named diagnostic is
 //logged at pLoc and the caller leaves the call or the reference
 //unresolved (the sibling gates' contract). No memo — each site is its
 //own defect, reported at its own location.
 bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
-	const ISourceLocation *pLoc, const SnFunction &func,
+	const ISourceLocation *pLoc, SnFunction &func,
 	const std::vector<SnField*> &typeArgs);
+
+//v0.13.19 (spec D-2/D-3): the two creation throats' argument-point gates
+//— the class and interface twins of the func gate above, one position
+//walk for family kinds and nominal targets. Refusal happens BEFORE the
+//two-phase publish, so nothing caches: the refusal is memoed against the
+//(template, arguments) key and logged once, and a later reference to
+//the same pair does not repeat the identical diagnostic (the depth
+//guard's one-defect-one-diagnostic discipline). True = refused; the
+//creation returns null.
+bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
+	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs);
+bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
+	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs);
+
+//Resolve every nominal constraint target of a declaration against the
+//declaration's own scope, bind the resolved class or interface
+//declaration into the constraint (pTargetDecl), and enforce the
+//constraint-target face (spec D-2): a class or interface name binds; a
+//struct, an enum or another type parameter's name is refused with the
+//constraint-position diagnostic; a bare generic declaration name rides
+//the existing provide-type-args family; a builtin face class — bare or
+//instantiated — is refused (a face class joins no user class chain and
+//its only satisfier would be itself, the single-point primitive
+//constraint the spec rules out); Object binds like any other class
+//(D-1's ruling: the one builtin exception). An unresolvable name
+//reports through the existing not-found family. Idempotent: an already
+//bound target never re-resolves, so the declaration pass and the
+//creation-time completion can both run it (the implements names'
+//contract). The three overloads cover every declaration that carries
+//type-parameter constraints.
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnClassDecl &owner);
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnInterfaceDecl &owner);
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnFunction &owner);
 
 } //namespace nlang

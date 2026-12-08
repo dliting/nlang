@@ -1,0 +1,21 @@
+// (4) Task 3: a non-target interface argument is refused — NLang
+// interfaces have no inheritance position, so an interface argument
+// satisfies an interface constraint only by identity.
+interface IPrint {
+    public void printIt();
+}
+interface OtherIface {
+    public void other();
+}
+class OtherImpl implements OtherIface {
+    public void other() { }
+}
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    OtherImpl o = OtherImpl();
+    Wrap<OtherIface> w = Wrap<OtherIface>(o);
+    return 0;
+}

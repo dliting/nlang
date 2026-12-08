@@ -1,0 +1,14 @@
+// (4) Task 3: a func-type argument cannot satisfy a nominal constraint —
+// the func kind never enters the class-chain walk.
+interface IPrint {
+    public void printIt();
+}
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int addOne(int x) { return x + 1; }
+int main() {
+    Wrap<func<int,int>> w = Wrap<func<int,int>>(addOne);
+    return 0;
+}

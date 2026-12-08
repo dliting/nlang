@@ -138,12 +138,18 @@ enum class TypeParamConstraintFamily : uint8_t
 //expression (a class or interface name — bare, qualified or
 //instantiated) is owned by the parent declaration's children list,
 //exactly like the implements names; pTarget is a view, never a second
-//owner.
+//owner. pTargetDecl is the RESOLVED view of that expression (the class
+//or interface declaration the name binds to, an instantiated spelling
+//binding to its canonical instantiation node) — a resolution-side view
+//filled once by ResolveTypeParamConstraintTargets and consumed by the
+//argument-point nominal checks; the wire rebuilds it from the TypeDesc
+//block, never from this pointer.
 struct SnTypeConstraint
 {
 	TypeParamConstraintKind kind = TypeParamConstraintKind::None;
 	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
 	SnFieldExpr *pTarget = nullptr;
+	SnField *pTargetDecl = nullptr;
 };
 
 //A syntax node of function declaration.
@@ -218,6 +224,10 @@ public:
 	//read at the free-function call's inference completion
 	//(TypeParamConstraintChecks.cpp, Task 2).
 	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	//The resolution side binds the nominal targets' pTargetDecl views
+	//in place (ResolveTypeParamConstraintTargets).
+	std::vector<SnTypeConstraint>& TypeParamConstraints()
 	{ return m_typeParamConstraints; }
 	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
 

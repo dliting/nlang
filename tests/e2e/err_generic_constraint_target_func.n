@@ -1,0 +1,10 @@
+// (4) Task 3: a func-shaped constraint TARGET never reaches the
+// constraint-name arms — the grammar rejects the spelling outright.
+// This leg pins that existing refusal as a regression guard.
+class Wrap<T: func<int,int>> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

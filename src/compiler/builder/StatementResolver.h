@@ -326,6 +326,11 @@ private:
 	//for plain class members. Logs all diagnostics; never mutates the AST.
 	//Definition in StatementResolverDeclCtor.cpp.
 	void CheckCtorDeclarationContract(SnFunction &sn);
+	//Phase 9c: the parameter-count sanity ceiling at declaration time —
+	//the VM frame layout sizes callParamBase dynamically per caller, so
+	//kMaxFuncParams only caps unreasonably large frames. Definition in
+	//StatementResolverDecls.cpp.
+	void CheckFunctionParamCeiling(SnFunction &sn);
 	//v0.13.0 D5: the modifier contract — NF_Const has no meaning on a
 	//function (functions are not rebindable; const-aggregates are a type
 	//concept). Names the rule for every created function (public spellings,

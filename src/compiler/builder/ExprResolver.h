@@ -551,6 +551,18 @@ public:
 	Definition in ExprResolverGenericRewrite.cpp.
 	*/
 	bool MaybeRewriteGenericFunctionCall(SnNewExpr &newExpr);
+
+	//One type argument substituted against a creation's argument
+	//vector: a placeholder maps to the creation's concrete arg, a
+	//nested instantiation re-creates with substituted arguments (the
+	//class and interface registry channels both carry the
+	//instance→template reverse lookup), a concrete argument passes
+	//through. v0.13.19 (spec D-2): public — the nominal-constraint
+	//satisfaction primitive (TypeParamConstraintChecks.cpp) rides the
+	//same canonicalization the implements edges do, so an F-bounded
+	//target and an implements edge judge one canonical node.
+	SnField* SubstitutedEdgeTypeArg(SnField* pArg,
+		const std::vector<SnField*>& typeArgs);
 private:
 	explicit ExprResolveAccessor(BuildEnvironment &env) : m_Env(env),
 		m_pVisitor(nullptr), m_pContext(nullptr), m_pAccessor(nullptr)
@@ -1701,15 +1713,9 @@ private:
 	//are module-global and copied directly.
 	void FillInstanceImplementsEdges(SnClassDecl& tmpl,
 		const std::vector<SnField*>& typeArgs, SnClassDecl& inst);
-	//One implements-edge type argument substituted against the creation's
-	//argument vector: a placeholder maps to the creation's concrete arg, a
-	//nested instantiation re-creates with substituted arguments (the
-	//class and interface registry channels both carry the
-	//instance→template reverse lookup), a concrete argument passes
-	//through.
-	SnField* SubstitutedEdgeTypeArg(SnField* pArg,
-		const std::vector<SnField*>& typeArgs);
-	//Template-completion preamble of the creation: signatures resolved and
+	//SubstitutedEdgeTypeArg moved to the public section (v0.13.19: the
+	//constraint walk is its second consumer). Template-completion
+	//preamble of the creation: signatures resolved and
 	//the implicit Object superclass linked before any cloning (the
 	//depth claim must span this — completing a self-referential
 	//template re-enters the creation from here).

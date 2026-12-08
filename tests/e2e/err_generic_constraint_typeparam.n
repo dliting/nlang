@@ -1,0 +1,14 @@
+// (4) Task 3: another type parameter cannot be a constraint TARGET —
+// a placeholder class hanging off another placeholder class is the
+// combinatorial explosion v1 refuses (spec D-2's target face).
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Wrap<T: U, U> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

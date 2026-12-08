@@ -1,0 +1,19 @@
+// (4) Task 3: an instantiated interface ARGUMENT with wrong arguments
+// against an instantiated interface target — the substitution comparison
+// must see Comparable<string> != Comparable<int>, not the shared erased
+// name Comparable.
+interface Comparable<T> {
+    public bool less(T other);
+}
+class NumBox<T: Comparable<int>> {
+    public T f;
+    public NumBox(T v) { f = v; }
+}
+class StrCmp implements Comparable<string> {
+    public bool less(string other) { return false; }
+}
+int main() {
+    StrCmp s = StrCmp();
+    NumBox<Comparable<string>> n = NumBox<Comparable<string>>(s);
+    return 0;
+}

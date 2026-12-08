@@ -1,0 +1,21 @@
+// (4) Task 3: the F-bounded substitution leg — Doc implements
+// Comparable<string>, so under the constraint T: Comparable<T> the
+// substituted target for Fb<Doc> is Comparable<Doc>, which Doc does not
+// implement. An identity comparison on the erased name (Comparable ==
+// Comparable) would pass this leg wrongly; the substitution is
+// load-bearing (spec acceptance lattice).
+interface Comparable<T> {
+    public bool less(T other);
+}
+class Doc implements Comparable<string> {
+    public bool less(string other) { return false; }
+}
+class Fb<T: Comparable<T>> {
+    public T f;
+    public Fb(T v) { f = v; }
+}
+int main() {
+    Doc d = Doc();
+    Fb<Doc> b = Fb<Doc>(d);
+    return 0;
+}

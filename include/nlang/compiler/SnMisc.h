@@ -489,6 +489,10 @@ public:
 	//(TypeParamConstraintChecks.cpp, Task 2).
 	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
 	{ return m_typeParamConstraints; }
+	//The resolution side binds the nominal targets' pTargetDecl views
+	//in place (ResolveTypeParamConstraintTargets).
+	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	{ return m_typeParamConstraints; }
 	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
 
 private:
@@ -531,6 +535,7 @@ public:
 	SnField *FindField(const std::string&) const override;
 	void Accept(ISyntaxNodeVisitor&) override;
 	std::string ToString() const override;
+	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override;
 
 	//0.13.1c: generic-declaration surface, mirror of the class side.
 	//The names are the type parameters written on the declaration
@@ -546,6 +551,10 @@ public:
 	//grammar; the family constraints are read at the instantiation
 	//creation throat (TypeParamConstraintChecks.cpp, Task 2).
 	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	//The resolution side binds the nominal targets' pTargetDecl views
+	//in place (ResolveTypeParamConstraintTargets).
+	std::vector<SnTypeConstraint>& TypeParamConstraints()
 	{ return m_typeParamConstraints; }
 	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
 	//Instantiated-shell markers, mirror of the class side: set by the
