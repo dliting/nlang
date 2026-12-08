@@ -234,7 +234,7 @@ def test_sampling_failure_names_what_the_child_said():
         try:
             e2e = raised_message(
                 lambda: measure.sample_e2e("e2e-Release", "build-dev",
-                                           {"sentinel_entry"}, manifest))
+                                           {"sentinel_entry"}, [manifest]))
             ctest = raised_message(
                 lambda: measure.sample_ctest("ctest-Debug", "build-dev",
                                              {"sentinel_entry"}))
@@ -266,7 +266,7 @@ def test_sampling_failure_tail_is_bounded():
         try:
             message = raised_message(
                 lambda: measure.sample_e2e("e2e-Release", "build-dev",
-                                           {"sentinel_entry"}, manifest))
+                                           {"sentinel_entry"}, [manifest]))
         finally:
             restore()
     if message is None:
