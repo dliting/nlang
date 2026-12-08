@@ -137,6 +137,7 @@ add_library(nlang_compiler
     builder/ExprResolverValues.cpp
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
+    builder/TypeParamConstraintChecks.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp

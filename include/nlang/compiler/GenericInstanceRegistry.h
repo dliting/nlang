@@ -166,6 +166,24 @@ public:
 		return m_depthLimitReportedTmpls.insert(pTemplate).second;
 	}
 
+	//v0.13.19 (spec D-3): family-refusal diagnostic bookkeeping — the
+	//MarkDepthLimitReported discipline applied to the argument-point
+	//family check. A refused instantiation never caches (the check sits
+	//before the two-phase publish), so every later reference to the
+	//same (template, arguments) re-trips the creation throat and would
+	//repeat the identical named diagnostic. True on the FIRST refusal
+	//of this key — the caller logs then; later trips stay silent.
+	//Presentation-only dedup — never gates the refusal itself, which is
+	//the null return either way. Per-build state; the key is node
+	//identity, and the class and interface templates share the set
+	//through implicit upcast (m_depthLimitReportedTmpls' doctrine).
+	bool MarkFamilyRefusalReported(const SyntaxNode* pTemplate,
+		const std::vector<const SnField*>& typeArgs)
+	{
+		return m_familyRefusalReported.insert(
+			FamilyRefusalKey{pTemplate, typeArgs}).second;
+	}
+
 private:
 	//Pointer-identity key: the template node plus the interned type-
 	//argument fields (interned tokens keep identity per element type).
@@ -200,6 +218,26 @@ private:
 			return name < rhs.name;
 		}
 	};
+	//v0.13.19: the family-refusal memo's key — the template node plus
+	//the refused argument identity (InstanceKey's comparison shape,
+	//SyntaxNode-typed so the class and interface channels share one
+	//set).
+	struct FamilyRefusalKey
+	{
+		const SyntaxNode* pTemplate;
+		std::vector<const SnField*> typeArgs;
+		bool operator<(const FamilyRefusalKey& rhs) const
+		{
+			if (pTemplate != rhs.pTemplate)
+				return pTemplate < rhs.pTemplate;
+			if (typeArgs.size() != rhs.typeArgs.size())
+				return typeArgs.size() < rhs.typeArgs.size();
+			for (size_t i = 0; i < typeArgs.size(); ++i)
+				if (typeArgs[i] != rhs.typeArgs[i])
+					return typeArgs[i] < rhs.typeArgs[i];
+			return false;
+		}
+	};
 
 	std::map<PlaceholderKey, SnField*> m_placeholders;
 	std::map<const SnField*, size_t> m_placeholderIndex;
@@ -217,6 +255,7 @@ private:
 	std::map<const SnField*, const SnInterfaceDecl*> m_ifaceCloneInstantiation;
 	int m_iGenericInstantiationDepth = 0;
 	std::set<const SyntaxNode*> m_depthLimitReportedTmpls;
+	std::set<FamilyRefusalKey> m_familyRefusalReported;
 };
 
 } //namespace nlang

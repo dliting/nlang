@@ -5,6 +5,7 @@
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
 #include "GenericMemberClone.hpp"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnData.h"
@@ -240,6 +241,24 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	//Depth guard (rationale on InstantiationDepthLimitReached).
 	if (InstantiationDepthLimitReached(tmpl))
 		return nullptr;
+	//v0.13.19 (spec D-2/D-3): the argument-point family check. This is
+	//the single creation throat — explicit spellings, stub rebuilds,
+	//class-side inference and nested creations inside the fill window
+	//all funnel here, so there is no second checkpoint. The refusal
+	//returns null BEFORE the two-phase publish: nothing caches, so the
+	//memo keeps a later reference to the same (template, arguments)
+	//from repeating the identical diagnostic (the depth guard's
+	//one-defect-one-diagnostic discipline).
+	FamilyConstraintViolation violation;
+	if (FindFamilyConstraintViolation(m_Env.Registry(),
+		tmpl.TypeParamNames(), tmpl.TypeParamConstraints(), typeArgs,
+		violation))
+	{
+		if (generics.MarkFamilyRefusalReported(&tmpl, keyArgs))
+			LogFamilyConstraintViolation(m_Env, tmpl.Location(), violation,
+				tmpl.Name());
+		return nullptr;
+	}
 	//The claim spans EVERYTHING below the guard, not just the member
 	//cloning: completing the template below resolves its member types,
 	//and a self-referential member type re-enters the creation from there —

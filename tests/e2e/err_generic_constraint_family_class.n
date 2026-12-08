@@ -1,0 +1,14 @@
+// (4) Task 2: a class argument does not satisfy the number family
+// constraint — class kinds are outside every family, so the
+// instantiation is refused at the mint throat.
+class Doc {
+    public int page;
+}
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+int main() {
+    Sum<Doc> s = Sum<Doc>(Doc());
+    return 0;
+}

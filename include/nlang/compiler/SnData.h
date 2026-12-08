@@ -214,8 +214,9 @@ public:
 	//v0.13.19 (D-1): the constraints of the type parameters, index-
 	//aligned with TypeParamNames() (names[i] <-> constraints[i]); every
 	//parameter contributes one entry (kind None when no constraint is
-	//spelled). Carried from the grammar for the constraint checks of
-	//the later tasks; the resolver does not read them yet.
+	//spelled). Carried from the grammar; the family constraints are
+	//read at the free-function call's inference completion
+	//(TypeParamConstraintChecks.cpp, Task 2).
 	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
 	{ return m_typeParamConstraints; }
 	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);

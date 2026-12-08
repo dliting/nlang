@@ -7,6 +7,7 @@
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
 #include "GenericMemberClone.hpp"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "TemplateSignatureLeaves.h"
@@ -88,6 +89,19 @@ SnInterfaceDecl* ExprResolveAccessor::GetDeclaredGenericInterfaceDecl(
 	//Depth guard (rationale on InstantiationDepthLimitReached).
 	if (InstantiationDepthLimitReached(tmpl))
 		return nullptr;
+	//v0.13.19 (spec D-2/D-3): the argument-point family check — the
+	//class creation's contract verbatim (single throat, refusal before
+	//the publish, memo against repeat diagnostics).
+	FamilyConstraintViolation violation;
+	if (FindFamilyConstraintViolation(m_Env.Registry(),
+		tmpl.TypeParamNames(), tmpl.TypeParamConstraints(), typeArgs,
+		violation))
+	{
+		if (generics.MarkFamilyRefusalReported(&tmpl, keyArgs))
+			LogFamilyConstraintViolation(m_Env, tmpl.Location(), violation,
+				tmpl.Name());
+		return nullptr;
+	}
 	//The claim spans everything below the guard, the class creation's
 	//contract: the template completion below resolves member types,
 	//and a self-referential member type re-enters the creation from there.
