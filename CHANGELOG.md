@@ -89,6 +89,7 @@ move to v0.13.18.
   and the argument splitter counts bracket groups, so a rank-2
   signature in a type argument (`func<void, int[,]>`) loads instead
   of aborting as a corrupted spelling.
+
 ## [0.13.16] - 2026-12-06
 
 The descriptor argument-kind model: type arguments now carry their
@@ -305,6 +306,7 @@ expected type through inference.
   (`"x" conflicts with an existing definition of the same name.`)
   for such variable pairs, alongside the existing
   module-variable-versus-function arm.
+
 ## [0.13.13c] - 2026-12-01
 
 Middleware scope and route branches for the `web` package: a

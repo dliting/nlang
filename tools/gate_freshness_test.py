@@ -3,10 +3,11 @@ preflight (tools/gate_freshness.py): the per-class input rules (tools
 carry the full src/include sweep; test executables presence-only; the
 native DLL rule's cases live in gate_freshness_native_test.py), the
 stdlib package-copy rule (dotted sub-modules by relative path), the
-per-domain stdlib package rules (a generated <domain>.nproj must have
-its package, and the package must be as new as source and ncc) live in
-gate_freshness_package_test.py, the VERSION-file bound, the empty-sweep refusals, the exact-filename
-required-tool check and the tree-spec parsing. Stub repos and trees
+VERSION-file bound, the empty-sweep refusals, the exact-filename
+required-tool check and the tree-spec parsing; the per-domain stdlib
+package rules (a generated <domain>.nproj must have its package, and
+the package must be as new as source and ncc) live in
+gate_freshness_package_test.py. Stub repos and trees
 with pinned mtimes (gate_freshness_testutil.py) keep the corpus
 hermetic: no third-party imports, no build, no network. Run either
 way:
@@ -44,7 +45,7 @@ from gate_freshness_package_test import (  # noqa: E402
     test_submodule_stdlib_edit_stales_the_packages)
 from gate_freshness_testutil import (  # noqa: E402
     REPO_INPUTS, check, expect_usage_error, make_repo, make_tree,
-    run_check, set_mtime, write, write_package, write_package_project)
+    run_check, set_mtime, write)
 
 
 def test_fresh_tree_passes():
