@@ -150,6 +150,16 @@ struct SnTypeConstraint
 	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
 	SnFieldExpr *pTarget = nullptr;
 	SnField *pTargetDecl = nullptr;
+	//One bind attempt per target, ever: set when the declaration-side
+	//binding first tries this target (whether it refused the face or
+	//the name never resolved), so the creation throats' eager re-binds
+	//skip it instead of repeating the identical refusal once per
+	//distinct instantiation key. A failed first attempt never becomes
+	//resolvable later (top-level names all register before any body
+	//pass resolves), so the marker cannot freeze a legitimate forward
+	//reference — those bind on the first attempt. The splice arms
+	//reset it with the fresh target expression.
+	bool bBindAttempted = false;
 };
 
 //A syntax node of function declaration.

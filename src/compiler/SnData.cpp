@@ -205,6 +205,8 @@ bool SnFunction::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 		{
 			ResetChild(constraint.pTarget,
 				static_cast<SnFieldExpr *>(pNew));
+			//A fresh target expression starts its bind life over.
+			constraint.bBindAttempted = false;
 			return true;
 		}
 	}

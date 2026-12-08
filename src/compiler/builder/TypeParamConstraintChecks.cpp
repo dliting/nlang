@@ -403,8 +403,14 @@ void BindConstraintTargetExprs(BuildEnvironment &env, SnField &owner,
 	for (auto &constraint : constraints)
 	{
 		if (constraint.kind != TypeParamConstraintKind::Nominal
-			|| constraint.pTargetDecl || !constraint.pTarget)
+			|| constraint.pTargetDecl || !constraint.pTarget
+			|| constraint.bBindAttempted)
 			continue;
+		//The attempt happens exactly once per target: the marker the
+		//struct field documents — a refusal or a not-found stays final
+		//(no later channel makes the name resolvable), so the throats'
+		//eager re-binds never repeat the identical diagnostic.
+		constraint.bBindAttempted = true;
 		resolver.Resolve(*constraint.pTarget, owner, owner, ERF_None);
 		if (!constraint.pTarget->IsResolved())
 			//The resolver's own diagnostic reported this name
