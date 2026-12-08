@@ -133,6 +133,7 @@ add_library(nlang_compiler
     builder/ExprResolverTypedSpawn.cpp
     builder/ExprResolverFuncRef.cpp
     builder/ExprResolverFuncRefGeneric.cpp
+    builder/ExprResolverFuncRefUnify.cpp
     builder/ExprResolverLambda.cpp
     builder/ExprResolverValues.cpp
     builder/TypeArgSpelling.cpp

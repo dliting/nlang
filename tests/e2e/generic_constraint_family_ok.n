@@ -17,6 +17,11 @@ int main() {
     Ord<string> os = Ord<string>("s");
     string r = nameOf(7);
     if (si.f != 3) { return 1; }
+    //The value-binding channel with an in-family T: func<string, int>
+    //unifies T = int, which satisfies the number constraint, so the
+    //binding (and the call through it) must stay legal.
+    func<string, int> h = nameOf;
+    if (h(1) != "n") { return 2; }
     io.print("ok");
     return 0;
 }

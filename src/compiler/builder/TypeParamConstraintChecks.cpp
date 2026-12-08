@@ -5,8 +5,9 @@
     (DeclaredTypeKindOf — the IDENTITY tier, where an enum is RTK_Enum,
     unlike the storage tier that erases it to RTK_Int32), the position
     walk + named refusal shared by the creation throats and the
-    free-function inference completion, and the call-site gate
-    (RejectViolatedCallConstraints) the invoke success tail runs.
+    free-function inference completion, and the type-argument gate
+    (RejectViolatedFuncTypeArgs) the invoke success tail and the
+    func-value reference channel run.
 ---*/
 #include "TypeParamConstraintChecks.h"
 #include "BuildEnvironment.h"
@@ -153,16 +154,16 @@ void LogFamilyConstraintViolation(BuildEnvironment &env,
 		violation.paramName.c_str(), ownerName.c_str());
 }
 
-bool RejectViolatedCallConstraints(BuildEnvironment &env,
-	const SnInvokeExpr &invoke, const SnFunction &func)
+bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
+	const ISourceLocation *pLoc, const SnFunction &func,
+	const std::vector<SnField*> &typeArgs)
 {
 	FamilyConstraintViolation violation;
 	if (!FindFamilyConstraintViolation(env.Registry(),
-		func.TypeParamNames(), func.TypeParamConstraints(),
-		invoke.InferredTypeArgs(), violation))
+		func.TypeParamNames(), func.TypeParamConstraints(), typeArgs,
+		violation))
 		return false;
-	LogFamilyConstraintViolation(env, invoke.Location(), violation,
-		func.Name());
+	LogFamilyConstraintViolation(env, pLoc, violation, func.Name());
 	return true;
 }
 

@@ -412,7 +412,8 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	//the binding commit (the sibling gates' contract): a refusal leaves
 	//the call unresolved.
 	if (func.IsGenericDeclaration() && !invoke.InferredTypeArgs().empty()
-		&& RejectViolatedCallConstraints(m_Env, invoke, func))
+		&& RejectViolatedFuncTypeArgs(m_Env, invoke.Location(), func,
+			invoke.InferredTypeArgs()))
 		return false;
 
 	if (match == FFR_ApproximateMatch)

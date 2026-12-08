@@ -23,7 +23,6 @@ class ISourceLocation;
 class ModuleRegistry;
 class SnField;
 class SnFunction;
-class SnInvokeExpr;
 
 //v0.13.19 (spec D-3): family membership of one kind byte — the single
 //judgment behind every family refusal. Out-of-family kinds
@@ -63,14 +62,19 @@ void LogFamilyConstraintViolation(BuildEnvironment &env,
 	const FamilyConstraintViolation &violation,
 	const std::string &ownerName);
 
-//v0.13.19 (spec D-2's inference-point arm): the generic free
-//function's argument-point family check at the inference completion —
-//a free function has no mint throat, so the shared invoke success tail
-//is its single checkpoint. True = refused (the named diagnostic is
-//logged; the caller leaves the call unresolved, the ref-bind gate's
-//contract). No memo here — each call site is its own defect, reported
-//at its own location.
-bool RejectViolatedCallConstraints(BuildEnvironment &env,
-	const SnInvokeExpr &invoke, const SnFunction &func);
+//v0.13.19 (spec D-2's argument-point arms): the family gate over a
+//generic free function's bound type arguments — the one gate behind
+//BOTH argument points of a free function (it has no mint throat): the
+//invoke channel runs it at the inference completion (the shared
+//success tail), and the func-value reference channel runs it right
+//after the signature unification fills the arguments (the bare
+//BindFuncRefToExpected and the module-qualified UnifyFreeGenericStaticRef
+//stamp through the same gate). True = refused: the named diagnostic is
+//logged at pLoc and the caller leaves the call or the reference
+//unresolved (the sibling gates' contract). No memo — each site is its
+//own defect, reported at its own location.
+bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
+	const ISourceLocation *pLoc, const SnFunction &func,
+	const std::vector<SnField*> &typeArgs);
 
 } //namespace nlang

@@ -3,6 +3,7 @@
     从 ExprResolver.cpp 抽取（2026-09-26 可维护性重构，零行为变化）。
 ---*/
 #include "ExprResolver.h"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
@@ -153,6 +154,14 @@ bool BindFuncRefToExpected(BuildEnvironment &env, SnIdentifierExpr &idExpr,
 				idExpr.Name().c_str(), pFuncDecl->Name().c_str());
 			return false;
 		}
+		//v0.13.19 (review Important 1, spec D-2's argument-point arm):
+		//the unified arguments answer the same declared constraints the
+		//invoke channel checks at its inference completion — a violated
+		//binding is refused before the stamp binds it (the call-refuses-
+		//but-assignment-passes funnel closed).
+		if (RejectViolatedFuncTypeArgs(env, idExpr.Location(), *pFunc,
+				inferredArgs))
+			return false;
 		idExpr.SetInferredTypeArgs(std::move(inferredArgs));
 	}
 	//Bound state is structural: EvalDataType becomes the func declaration
