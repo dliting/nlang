@@ -1,0 +1,10 @@
+// generic_fn_explicit_args.n — 0.13.14: explicit type arguments on a
+// generic free-function call bind T from the spelling — `wide<int>(7)`
+// calls wide with T = int (inference from actuals stays the default,
+// §4.12.10; the spelling overrides it).
+T wide<T>(T v) {
+    return v;
+}
+int main() {
+    return wide<int>(7);
+}

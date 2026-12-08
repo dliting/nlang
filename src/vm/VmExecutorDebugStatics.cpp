@@ -102,9 +102,20 @@ std::string VmExecutor::FormatDebugStaticCell(uint8_t kind,
         return FormatDebugStringIdx(lo);
     case RTK_Struct:
     case RTK_Class:
+    //v0.13.14 (D1): a static slot typed by a generic instantiation holds
+    //a class-instance handle — render from the heap exactly like
+    //RTK_Class (kind-only routing here; the typeIdx names the template
+    //row and is not dereferenced).
+    case RTK_GenericClassInst:
+    case RTK_GenericInterfaceInst:
     case RTK_Array:
     case RTK_Func:
         return FormatDebugHeapValue(lo);
+    case RTK_Enum:
+        //v0.13.16 (D-3wire): the identity kind renders through the
+        //erased RTK_Int32 row — the cell itself is an int32 (value
+        //tier), so the static view keeps showing the ordinal.
+        return FormatScalarValue(RTK_Int32, lo, hi);
     default:
         if (ScalarPrimIndexOfRtk(kind) >= 0)
             return FormatScalarValue(kind, lo, hi);

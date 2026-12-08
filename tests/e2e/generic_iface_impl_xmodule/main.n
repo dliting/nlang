@@ -1,0 +1,14 @@
+import lib;
+
+//v0.13.14 (T4): the instantiated edge's `as` proof. The cast target
+//spells the instantiation over the bare template name (the qualified
+//spelling lib.Wrapper<int> arrives with the T5 grammar arms); the
+//receiver keeps the qualified form. A null result (or the pre-fix
+//compile rejection) means the instantiated implements edge did not
+//survive the .ncu boundary.
+int main() {
+    lib.Impl i = lib.makeImpl();
+    Wrapper<int> w = i as Wrapper<int>;
+    if (w == null) { return 1; }
+    return w.get();
+}

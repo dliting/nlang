@@ -1,0 +1,22 @@
+import lib;
+
+//v0.13.14 (T3 S5): the identity boundary of the anti-shadow story —
+//the lib Box<int> shell (rebuilt from makeBox's return descriptor)
+//and this unit's own Box<int> instantiation come from two template
+//rows, and template identity is nominal (each declaration instantiates
+//its own family, the C# namespace-qualified rule). Assigning the lib
+//shell to the local Box<int> local must therefore be REJECTED: if the
+//rows ever silently unified, this would compile and run — the whole
+//shadow-coexistence story would have regressed into name-merging.
+class Box<T>
+{
+    public T other;
+    public void fill(T v) { other = v; }
+    public T fetch() { return other; }
+}
+
+int main()
+{
+    Box<int> mine = lib.makeBox(3);
+    return mine.fetch();
+}

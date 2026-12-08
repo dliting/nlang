@@ -1,0 +1,15 @@
+//0.13.15: a func handle enters an Object slot as a passthrough (the slot
+//stores the closure reference directly, GC-visible — boxed_func_entry pins
+//the admit), but every other class target stays a type error: a func type
+//converts to nothing.
+class Thing {
+    public int v;
+}
+
+int bar(int x) { return x; }
+
+int main() {
+    func<int, int> f = bar;
+    Thing t = f;
+    return 0;
+}

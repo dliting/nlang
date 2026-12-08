@@ -87,8 +87,12 @@ bool IsTypeMember(const SyntaxNode& node);
 //form is always derived through CanonicalArgSpelling (reversibility
 //per Rust RFC 2603: the structure defines the spelling, so feeding a
 //descriptor's stored fields back in reproduces the same key).
-//`rowRef` carries the class/interface row index for class-typed
-//arguments and the struct row for struct-typed ones, -1 otherwise.
+//`rowRef` carries the resolved table row once the loader fills it: the
+//class/interface row for class- and interface-typed arguments, the
+//struct row for struct-typed ones, the enumKeys row for enum-typed
+//ones (D-3's identity tier). Rows are a load-side fact — producers
+//have no merged tables, so their leaf arguments keep the -1 default
+//(only the type-parameter placeholder encoding writes another base).
 //`rank` is the array rank for RTK_Array arguments (the spelling carries
 //the same fact for display; runtime array checks read the field).
 struct TypeArgDesc
@@ -105,6 +109,13 @@ struct TypeArgDesc
 //from its nested tree. Intern keys and Spelling() go through this —
 //never join the raw spelling fields of nested arguments.
 std::string CanonicalArgSpelling(const TypeArgDesc& arg);
+
+//Array-argument spelling: element spelling + one bracket pair whose
+//inner comma count encodes the rank ("int[]", "int[,]"). Shared with
+//the runtime-side TypeDesc consumers so both sides of a comparison
+//render the same string — any side inventing its own bracket form
+//drifts from the others (the drift this header exists to prevent).
+std::string ArrayArgSpelling(const std::string& elemSpelling, uint8_t rank);
 
 //Type-parameter arguments are runtime-composable: rowRef encodes the
 //parameter POSITION the argument reads from the receiver object's

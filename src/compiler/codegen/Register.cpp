@@ -90,7 +90,10 @@ bool VmBackend::IsOwnUnit(const SnField& member) const {
     //source-of-truth design §6.7): each prelude unit is a library TU
     //and never generates, so its declared records ride each project
     //image — the declared mirror of the ownerless-builtin semantics
-    //above.
+    //above. The mirror channel is class-only today: the v2.26 marker
+    //and the stub builder's skip exist only on class rows, so a
+    //prelude package declaring a struct or interface would re-create
+    //the re-attribution defect for that kind.
     return owner == m_currentUnitIdx || owner == ModuleRegistry::NO_OWNER
         || m_pRegistry->IsPreludeModule(owner);
 }
@@ -200,11 +203,23 @@ void VmBackend::RegisterUnitTables(SnNamespace& root) {
     //array-type pre-pass below can name interface rows
     //(BuildTypeDesc/RegisterArrayType identity tier).
     RegisterInterfaceRows(root);
+    //v0.13.16 D-3: the enum table must precede every BuildTypeDesc
+    //fill — its RTK_Enum arm slots own enums through it, and the
+    //struct/class field descs and the superclass/implements edge fills
+    //inside RegisterClasses/ResolveStructClassRefs below are all
+    //enum-leaf sites (at the old late position those fills threw
+    //"own enum missing from the unit table"). RegisterEnums is a pure
+    //layout pass over the tree, so hoisting it changes no row order;
+    //RegisterEnumMethods stays after RegisterFunctions (its walk
+    //filters by the m_funcIndexMap that pass builds) and rebuilds the
+    //own-enum prefix in front of the placeholder tail rows the passes
+    //above appended through EnumSymbolSlot, so the five tables stay
+    //parallel (see RegisterEnums.cpp).
+    RegisterEnums(root);
     RegisterStructs(root);
     RegisterClasses(root);
     ResolveStructClassRefs();
     RegisterArrayTypes(root);
-    RegisterEnums(root);
     RegisterFunctions(root);
     PopulateClassMethods(root);
     PopulateStructMethods(root);

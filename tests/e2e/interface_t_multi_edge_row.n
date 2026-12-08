@@ -1,0 +1,44 @@
+// v0.13.16 Task 7 fix (rev-t7 F-1): the same-row double implements —
+// C implements Pred<int> AND Pred<string> on ONE row (the phantom-T
+// face keeps the two instantiations' contracts one method). The args
+// walk must try EVERY edge of the row: `c as Pred<string>` anchors
+// the Pred<int> edge first, and the proof is the SECOND edge.
+// GREEN: acc=149 and "ok" (first-edge member +1, second-edge member
+// +4, direct as-target +16, no-edge reject +128).
+import io;
+interface Pred<T> {
+    public bool ping();
+}
+class C implements Pred<int>, Pred<string> {
+    public bool ping() { return true; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<Pred<int>> ci = Caster<Pred<int>>(C());
+    Caster<Pred<string>> cs = Caster<Pred<string>>(C());
+    Object c = C();
+    int acc = 0;
+    try {
+        Object r = ci.asT(c);
+        acc = acc + 1;             // the first edge — passes either way
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = cs.asT(c);
+        acc = acc + 4;             // the SECOND edge — past the first miss
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    try {
+        Pred<string> ps = c as Pred<string>;
+        acc = acc + 16;            // the direct target rides the same walk
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Pred<double> pd = c as Pred<double>;
+        acc = acc + 64;            // hole if hit: no edge proves double
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 4 + 16 + 128) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

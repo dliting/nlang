@@ -1,0 +1,27 @@
+//v0.13.14 (T2): a generic interface instantiation in a parameter's
+//type position. The function record's parameter descriptor anchors the
+//template interface row, and the concrete implementer crosses the
+//interface-typed boundary to dispatch.
+interface Wrapper<T>
+{
+    T get();
+}
+
+class Impl implements Wrapper<int>
+{
+    public int v;
+    public int get() { return v; }
+}
+
+int use(Wrapper<int> w)
+{
+    return w.get();
+}
+
+int main()
+{
+    Impl i = Impl();
+    i.v = 9;
+    assert(use(i) == 9);
+    return use(i);
+}

@@ -1,0 +1,19 @@
+//0.13.15: super(...) position-matches the generic base's substituted
+//constructor — the closed form. Box<int>'s ctor signature reads as
+//Box<int>(int) after the shell substitution, and super(5) binds by
+//position; the base field lands its argument value.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(5);
+    }
+}
+int main() {
+    Sub s = Sub();
+    io.print(s.value);
+    return 0;
+}

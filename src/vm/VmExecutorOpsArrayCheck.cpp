@@ -148,16 +148,18 @@ bool VmExecutor::ArrayElemArgMatchesTarget(int32_t heapIdx,
             "NLang VM: array record with invalid type row");
     const CompiledArrayType& row = m_currModule->arrayTypes[rowIdx];
     const GenericInstDescriptor* stamp = ArrayElemDescriptorOf(heapIdx);
-    if (!arg.nested.empty())
+    if (!arg.nested.empty()) {
+        //v0.13.16 Task 12 (D-4): a func argument's identity lives in the
+        //row — the element kind is the native RTK_Func and the row's
+        //pool signature IS the full instantiation, unlike class and
+        //interface elements, where the erased row cannot subdivide and
+        //only the stamp proves the match.
+        if (arg.resolvedKind == RTK_Func)
+            return FuncArrayRowMatchesSignature(row, arg.nested);
         //An instantiation element: only the stamp can prove it.
         return stamp && stamp->Spelling() == CanonicalArgSpelling(arg);
-    if (row.elemKind != arg.resolvedKind
-        //v0.13.9 Task 12 (D14): interface args file under RTK_Class on
-        //the spelling side (storage tier — InterfaceArgOf), while the
-        //row keeps the interface's identity (RTK_Interface). Bridge the
-        //tiers here; the name test below does the actual matching.
-        && !(row.elemKind == RTK_Interface
-             && arg.resolvedKind == RTK_Class))
+    }
+    if (row.elemKind != arg.resolvedKind)
         return false;
     if (row.elemKind == RTK_Struct)
         return row.elemTypeIdx < m_currModule->structs.size()
@@ -175,6 +177,37 @@ bool VmExecutor::ArrayElemArgMatchesTarget(int32_t heapIdx,
             && row.elemTypeIdx < m_currModule->classes.size()
             && m_currModule->classes[row.elemTypeIdx].name == arg.spelling;
     return true;  //scalars/string/array-of leaves: RTK granularity
+}
+
+//v0.13.16 Task 12 (D-4): the func-element array's proof — the row's
+//pool signature versus the binding argument's nested tree, through the
+//one throat of every func-signature cast verdict (FuncRecordMatchesTarget).
+//ORDER ADAPTATION mirrors AsFuncMatchesArg: the binding's nested tree
+//spells the func argument RETURN FIRST (D-1, MakeFuncType's order)
+//while the pool row speaks PARAMS IN DECLARATION ORDER with the return
+//last, so the argument reorders before the comparison. The binding
+//channel carries no & bits, so the zero-flag synthesis makes a by-ref
+//pool signature honestly match no binding (every position reads as
+//unmarked on the argument side).
+bool VmExecutor::FuncArrayRowMatchesSignature(const CompiledArrayType& row,
+    const std::vector<TypeArgDesc>& nested) {
+    //Loader-validated invariants; the bounds/kind checks keep a forged
+    //short-pool image from turning into an out-of-range read here.
+    if (row.elemTypeIdx >= m_currModule->typeDescConstants.size())
+        return false;
+    const TypeDesc& sig = m_currModule->typeDescConstants[row.elemTypeIdx];
+    if (sig.kind != RTK_Func)
+        return false;
+    const size_t declaredParams = nested.size() - 1;
+    std::vector<TypeArgDesc> targetArgs;
+    targetArgs.reserve(sig.elems.size());
+    for (const TypeDesc& leaf : sig.elems)
+        targetArgs.push_back(EdgeArgToTypeArg(leaf));
+    std::vector<TypeArgDesc> gotArgs(nested.begin() + 1, nested.end());
+    gotArgs.push_back(nested[0]);
+    const std::vector<ParamTypeDesc> noRefs(declaredParams);
+    return FuncRecordMatchesTarget(sig, targetArgs, noRefs, gotArgs,
+                                   declaredParams);
 }
 
 //v0.13.1 D5: the record's element type spelling for cast diagnostics —

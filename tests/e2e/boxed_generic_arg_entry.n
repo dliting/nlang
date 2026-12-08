@@ -1,0 +1,33 @@
+//0.13.15: the argument entry inside a generic body — passing a
+//placeholder-typed value to an Object formal compiles now (the
+//overload ladder's kDistToBox rung, design D-K; before this version
+//it was a compile error) and boxes per the runtime binding kind: the
+//scalar case unboxes back to the value, the struct case is an
+//independent copy the callee can unbox.
+import io;
+struct Point {
+    int x;
+}
+int Take(Object o) {
+    return o as int;
+}
+int Inspect(Object o) {
+    Point q = o as Point;
+    return q.x;
+}
+class Wrap<T> {
+    public T v;
+    public Wrap(T x) { v = x; }
+    public int send() { return Take(v); }
+    public int peek() { return Inspect(v); }
+}
+int main() {
+    Wrap<int> w = Wrap(3);
+    assert(w.send() == 3);
+    Point p;
+    p.x = 4;
+    Wrap<Point> q = Wrap(p);
+    assert(q.peek() == 4);
+    io.print("arg-ok");
+    return 0;
+}

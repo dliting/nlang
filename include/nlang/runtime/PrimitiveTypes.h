@@ -72,11 +72,13 @@ struct ScalarPrimInfo
 
 //RTK codes for scalar primitives — the serialization kind AND the
 //instruction kind immediate. Defined here (runtime layer) so compiler
-//and VM share one numbering; CompiledModule.h keeps the non-scalar
-//RTK_* constants (String/Struct/Class/Array/Boxed/Func, plus
-//RTK_TypeParam = 20 for declared type-parameter slots), and
-//TypeDesc.h's descriptor-only RTK_List/RTK_Dict keep 8/9 — new scalars
-//start at 10 to stay clear of both (2026-09-27 review finding).
+//and VM share one numbering; the non-scalar RTK_* constants live in
+//RuntimeTypeCodes.h (String..Func, TypeParam = 20 ..
+//GenericInterfaceInst = 28), and TypeDesc.h keeps the descriptor-only
+//RTK_List/RTK_Dict (8/9) plus the RTK_Enum = 29 identity arm — new
+//scalars start at 10 to stay clear of both (2026-09-27 review
+//finding; true-source pointers corrected in the v0.13.16 kind-model
+//pass).
 static constexpr uint8_t RTK_Int32  = 0;   // legacy wire values, do not renumber
 static constexpr uint8_t RTK_Float  = 1;   // legacy wire values, do not renumber
 static constexpr uint8_t RTK_Byte   = 10;

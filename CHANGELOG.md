@@ -1,3 +1,157 @@
+## [0.13.17] - 2026-12-08
+
+The fourth merge of the master line into the dev line: the master
+line's v0.13.14, v0.13.15 and v0.13.16 — the generics completion
+trilogy — enter the dev line as one release, together with the
+`http` server-teardown fix and the `web` cookie-value check the dev
+tree lacked, and the e2e suite's physical split into family files.
+The three master sections below carry the trilogy's full detail;
+this section records the merge itself. The v0.13.16 number and its
+release stay with the master line — this release contains the same
+work face — and the items this version had been scheduled to carry
+move to v0.13.18.
+
+### Added
+
+- **Generic bases with an inheritance-cycle guard.** A class
+  derives from a generic instantiation — closed (`class Sub :
+  Box<int>`) or open (`class Wrap<T> : Box<T>`) — and it holds
+  across modules: inherited members appear under the substituted
+  arguments, `super(...)` calls the substituted base's constructor,
+  and the upcast resolves against it; a base argument referring
+  back to the owning template (`class Wrap<T> : Box<Wrap<T>>`) is
+  an instantiation cycle, rejected at compile time (§4.8.5,
+  §4.12.1).
+- **Qualified generic spellings and cross-module type signatures.**
+  A qualified name carries type arguments in every type and
+  expression position — `lib.Box<int>(5)`, `lib.Box<int>.tag()`,
+  `lib.identity<int>(7)` — a generic declared in one module is
+  fully usable from another (construction, member calls, `as`
+  checks, interface casts), and a generic call can spell its type
+  arguments while a lambda argument to a `func<T, ...>` formal
+  infers through it (§4.12, §3.9, §7.4).
+- **Imported same-named types no longer vanish.** When an imported
+  module declares a type whose name the consumer's scope already
+  knows — a package root's namesake of a sub-module class, a
+  sibling package's type — the imported type now rides the image
+  owner-tagged and answers through its qualified spelling instead of
+  being skipped; the dotted `p.<sub>.<Type>` spelling the
+  qualified-miss note advises binds as well, so the note's remedy
+  walks end to end (§3.9.3).
+- **The argument-kind model v2.** Type arguments carry full runtime
+  identity across casts, base edges and module boundaries:
+  interface arguments compare by membership along the operand's
+  implements walk, function arguments by full signature (leaf
+  spellings, nested instantiation heads, per-position `&`
+  qualifiers), enum, func and builtin-container arguments bind on
+  generic base edges, and array arguments carry their element's
+  full spelling so `Box<int[]>` and `Box<int[,]>` stay distinct
+  (§4.5, §4.12.5, §4.12.9).
+- **Struct, interface and function values in `Object` slots.** A
+  struct value boxes as an independent copy; an interface reference
+  and a function value pass by handle; `as` reads each back — by
+  struct identity, interface membership or function signature — and
+  boxes carry `equals`/`getHashCode`/`toString` with value
+  semantics (§4.11, §4.5).
+- **Sized allocation on type-argument heads.** `List<int>[2]`
+  creates an array of two `List<int>` elements in expression
+  position, any rank (`List<int>[1, 2]`), qualified import heads
+  included (§4.10.2).
+- **Tooling: the e2e manifest is physically split into family
+  files.** `tests/e2e/manifest.txt` is gone; the suite lives in
+  `tests/e2e/families/`, one file per family, and the gate tools
+  address entries through the family set.
+
+### Changed
+
+- **Wire: the module format rises from NCU v2.23 to v2.32.** Nine
+  in-version bumps across the trilogy: the generic-instantiation
+  descriptor leaves, the class record's implements edge and the
+  prelude-mirror marker, the generic-base edge, the boxing opcodes,
+  the interface/function cast pair plus the TypeDesc constant pool,
+  the enum argument kind, the widened interface-cast operand, and
+  the qualified head spelling on instantiation arms. Older images
+  are refused with the recompile diagnosis; there is no migration
+  (§28).
+- **web/http: server teardown cancels a parked streaming response,
+  and `setCookie` validates its value.** `drain()` and `close()`
+  close the body channel with the socket, so a pump parked on its
+  producer wakes with the response already declared dead instead of
+  hanging; a cookie value the Set-Cookie line cannot carry (`;`
+  above all) is rejected instead of smuggling its own attributes
+  (§23, §27).
+
+### Fixed
+
+- **Nested descriptor keys and the rank-2 split.** The descriptor
+  channel's nested key space is unified — an instantiation's key
+  rebuilds the same identity on both sides of a module boundary —
+  and the argument splitter counts bracket groups, so a rank-2
+  signature in a type argument (`func<void, int[,]>`) loads instead
+  of aborting as a corrupted spelling.
+## [0.13.16] - 2026-12-06
+
+The descriptor argument-kind model: type arguments now carry their
+full runtime identity through generic descriptors — interface,
+function, enum, array and built-in-container arguments discriminate
+instantiations in `as` casts, on base edges and across modules —
+and generic heads gained the expression-position sized creation
+form.
+
+### Added
+
+- **Language: interface type arguments discriminate.** An interface argument inside an instantiation is compared by membership and by its own arguments: `o as Pred<int>` walks the operand's implements edges — its own row and every ancestor's — and a `Pred<long>` edge is a different face. An argument instantiated on an implements edge resolves through the environment threaded from the binding site, unifying with the class's own instantiation context.
+- **Language: function type arguments discriminate by signature.** A func argument in an instantiation compares by its full signature — leaf spellings leaf by leaf, an instantiated head (`func<Box<int>, Box<int>>`) recursing into its arguments, cross-module through the wire-carried qualified spellings. Arrays of functions gained as-targets: `o as func<int, int>[]` and `o as func<int, int>[,]` compare the element signatures; the jagged `[][]` form is rejected at every as-target.
+- **Language: enum, func and built-in-container type arguments on generic base edges.** `class Sub : Box<Color>` is legal now — the edge converter carries the enum kind, and an enum leaf that appears only in a spelling still reaches the consumer's binding rows across units. Func, `List`, `Dict` and `Set` arguments bind on base edges alike; a `Box<func<int, int>>` base edge casts by the embedded signature.
+- **Language: array type arguments carry the element's full spelling.** The class form once dropped an array argument's rank from its spelling — `Box<int[]>` and `Box<int[,]>` answered as one instantiation — and the interface form stamped no element identity, letting cross-instantiation forgeries pass. Both now carry the element's canonical spelling, and an interface-element array carries the same allocation stamp as a class-element array.
+- **Language: sized allocations on generic receivers.** `List<int>[2]` creates an array of two `List<int>` elements in an expression, at any rank (`List<int>[1, 2]`), qualified imported heads alike (`lib.Box<int>[2]`). The declaration-only entry in Known Limitations is lifted.
+- **Wire: qualified head spellings on instantiation descriptor arms.** A generic instantiation's descriptor row carries the instantiated template's qualified name — declared templates with their package prefix, built-in containers bare — as a u16 length-prefixed field between the argument count and the nested arguments. The class rows stay erasure-bare, so the wire is the only channel that can rebuild the qualified key; a consumer uses it to rebuild declared derivations and compare cast targets across units. The writer refuses to emit an empty spelling; the loader rejects a zero-length spelling as a corrupt image.
+
+### Changed
+
+- **Behavior: reference parameters are refused in type arguments.** `Caster<func<int, int&>>` was accepted before; it is a compile-time error now (`a type argument of "Caster" cannot contain a reference parameter.`). The `&` spelling survives only in a function type declared directly.
+- **Behavior: enum type arguments are admitted on class bases.** `class Sub : Box<Color>` was refused at the declaration before; the serialized edge now carries the enum's row identity, so the derivation links and casts like any other argument kind.
+- **Behavior: the as-T class arm demands positive proof for instantiated bindings.** A descriptor-less operand whose row reached the template once passed `o as T` while the direct channel `o as Box<int>` rejected the same operand — a `SubStr : Box<string>` instance passed `T = Box<int>`. The as-T leg now resolves the threaded superclass-edge environment and compares, so both channels answer the same verdict.
+- **Wire: NCU format version 2.32.** Three in-version bumps: v2.30 adds the enum kind to the descriptor vocabulary (a u16 enum-table row per leaf, bounds-checked after load), v2.31 widens the OP_CheckCastInterface instruction with its second u16 (the target's instantiation descriptor row), and v2.32 adds the qualified head spelling to the generic-instantiation arms. A func-element array type row now names its element signature through the type-descriptor pool — the loader rejects the `0xFFFF` sentinel, a past-the-pool index, or a row that is not a func descriptor. Older images are refused with the recompile diagnosis; there is no migration.
+- **Manual: casts, generics, inheritance, arrays, known limitations and the `.ncu` format synced.** The cast list (§4.5) describes the recursion of nested instantiation targets, the interface and function arms distinguishing by arguments, and the generic/function element array targets; generics (§4.12.5, §4.12.9) admit enum arguments, refuse the `&` shape everywhere in the argument position, and describe both array forms; class inheritance (§4.8.5) drops the stale enum refusal; the array chapter (§4.10.2) lists the generic creation head; the declaration-only entry leaves both Known Limitations trees; the format chapter (§28) documents the 2.32 layout, the enum kind, the head-spelling field and the func-row pool validation. Both language trees stay in sync.
+
+### Fixed
+
+- **Func-typed invoke results chain as calls.** A func value pulled out by subscript or `List.get` was parsed as a value, not a call site — `li[0](5)` reported a member-chain error; the receiver now parses as the invoked expression.
+- **A field-pass type argument resolves in its owning class.** A type argument appearing in a field's declared type resolved against the pass site's context, mis-scoping templates declared elsewhere; the owning class is the resolve context now.
+- **A base-edge argument mismatch no longer aborts the walk.** One edge's argument mismatch stopped the whole cast walk, rejecting derivations that a later edge proved; the walk continues through the remaining edges and the super chain.
+- **Rank-2 array type arguments load.** The descriptor argument splitter counted brackets once, so a rank-2 signature (`func<void, int[,]>`) aborted at load as a corrupt descriptor spelling; bracket-group depth is counted now and the argument interns cleanly.
+- **A row-0 subclass walks its whole super chain.** The OP_CheckCast row walk treated class row 0 as the sentinel and skipped the superclass chain for a subclass declared before the builtins — a plain cross-module downcast always rejected; the walk starts at row 0 now.
+- **Func cast rejections render their signatures.** A func-cast rejection once spelled the operand as `?` and the expected signature in the wire's parameter-first order; both channels now render byte-exact messages in the user-facing return-first order (`invalid cast - expected \`func<string,int>\`, got \`func<int,int>\``).
+- **Descriptor-argument providers record their imports.** An enum leaf or a class used only inside an instantiation spelling did not record the provider import its descriptor row needed, so a consumer module linked stale rows; the provider dependency rides the row and the enum placeholder rows stay in lockstep.
+
+## [0.13.15] - 2026-12-02
+
+Generics completion, part two: generic bases and the full Object
+boxing face. A class can derive from a generic instantiation —
+closed (`class Sub : Box<int>`) or open (`class Wrap<T> : Box<T>`)
+— with inherited members appearing under the substituted
+arguments, across modules. Struct, interface and function values
+now enter `Object` slots: structs box as independent copies,
+interfaces and functions pass through by handle, and `as` reads
+each back — by struct identity, interface membership or function
+signature.
+
+### Added
+
+- **Language: a generic instantiation as a class base.** `class Sub : Box<int>` pins the base at the declaration; `class Wrap<T> : Box<T>` follows the class's own parameters, so `Wrap<Dog>` bases on `Box<Dog>`. Inherited members appear under the substituted arguments, `super(...)` calls the substituted base's constructor, and the upcast `w as Box<Dog>` resolves against the substituted base. A bare template name in the base position stays rejected, and a base argument referring back to the owning template (`class Wrap<T> : Box<Wrap<T>>`) is an instantiation cycle, rejected at compile time. An enum argument is refused there too — the serialized base edge carries it as its integer value without the name.
+- **Wire: the generic-base edge crosses the module boundary.** A class record serializes its base instantiation, so a derivation declared against an imported template (`class D : lib.Box<int>`) rebuilds in the consumer with inherited members, constructors and casts intact.
+- **Language: struct, interface and function values in Object slots.** A struct value entering an `Object` position boxes as an independent copy — the box and the source no longer alias, and nested structs and string fields copy with the record. An interface reference and a function value enter by handle, no copy. `o as Point` checks the record's struct identity and copies the record out; a mismatched identity or a `null` operand raises a catchable `InvalidCastException` — a struct unbox has no null form.
+- **Language: interface and function outbound casts.** `o as Greeter` walks the operand's class chain — its own implements row and every ancestor's — for the target face; `o as func<int, int>` compares the function record's signature against the target: parameter count, per-position `&` qualifiers, leaf spellings of every formal and the return. Both raise the catchable `InvalidCastException` for every wrong operand and let `null` pass.
+- **Language: boxed values carry the Object protocol with value semantics.** `equals` compares the payload — struct boxes field by field, nested structs recursing, strings by content, boxes of different kinds never equal — `getHashCode` hashes the payload so equal boxes hash equal, and `toString` renders the payload: a struct box as `Name{field=value, ...}`, a string box as the content, a boxed scalar by the →string rules. Class, array and function values keep identity semantics.
+
+### Changed
+
+- **Behavior: boxed scalar `equals` compares by value.** Two boxes holding the same scalar compared identity before — two `5`-boxes were `equals` `0`; they compare `1` now, and `getHashCode` hashes the payload so the equals-implies-hash contract holds.
+- **Behavior: a generic body's Object entry boxes struct bindings.** `Object o = tValue;` with `T` bound to a struct passed the record handle through before, so the box aliased the source; it now boxes as an independent copy, matching the scalar-bound entry on the same syntax face.
+- **Wire: NCU format version 2.29.** Three in-version bumps: v2.27 adds the class record's generic-base edge, v2.28 the OP_UnboxStruct / OP_Box_ObjectTypeArg opcodes, v2.29 the OP_CheckCastInterface / OP_CheckCastFunc pair and the TypeDesc constant pool — a u32 row count plus one length-prefixed descriptor per row, written between the template table and the function section, its rows remapped by the linker on merge. Older images are refused with the recompile diagnosis; there is no migration.
+- **Manual: Object, casts, inheritance, generics and the `.ncu` format synced.** The Object chapter (§4.11) gains the boxing and read-back faces and corrects two stale claims — an explicit `Object` base is legal, and array values are assignable to `Object`; the cast list (§4.5) grows struct unboxing, interface and function targets; class inheritance (§4.8.5) and generics (§4.12.1) describe instantiation bases; the format chapter (§28) documents the 2.29 layout, the new pool section and the base-edge row. Both language trees stay in sync.
+
 ## [0.13.14d] - 2026-12-01
 
 The `http` package's client face moves into a submodule of its own:
@@ -54,6 +208,103 @@ is. The module format and the exit codes are unchanged.
   §3.9.3). Widening `protected` to the other modules of its package is
   future work.
 
+## [0.13.14] - 2026-11-30
+
+Generics completion, part one: cross-module type signatures and
+qualified generic spellings. A generic declared in one module is now
+fully usable from another — construction, member calls, type checks,
+interface casts — and the spellings that name an imported template
+(`lib.Box<int>`) work in every position a local one does. Call sites
+can spell a generic function's type arguments (`pick<int>(3, 7)`),
+and a lambda argument to a `func<T, ...>` formal receives its
+expected type through inference.
+
+### Added
+
+- **Language: qualified generic spellings.** A qualified name can
+  carry type arguments in every type position — declarations, `as`
+  casts, `implements` clauses — and in the expression positions that
+  name a type: construction (`lib.Box<int>(5)`), static access on an
+  instantiation (`lib.Box<int>.tag()`), and generic calls with
+  spelled type arguments (`lib.identity<int>(7)`). Naming a module
+  this file does not import reports the import remedy instead of a
+  resolution failure. A consumer may declare its own same-name
+  template: the bare spelling binds its own, the qualified spelling
+  names the imported one, and the two never convert (nominal
+  identity).
+- **Language: explicit type arguments on generic calls.**
+  `pick<int>(3, 7)` binds `T` from the spelling; spelled arguments
+  and inference coexist on one call (spelled first, the rest from
+  the actuals). Wrong arity reports how many the function expects;
+  the same shape on a non-generic function says so, and on a `func`
+  value says the handle takes no type arguments at all.
+- **Language: lambda arguments infer through generic formals.** A
+  lambda passed to a `func<T, ...>` formal receives its expected
+  type after the call binds the type arguments from its non-lambda
+  actuals: `runTwice((x) -> x + 1, 20)` types the lambda against
+  `func<int, int>`. A call whose every argument is a lambda (with no
+  spelling) reports the named remedy instead of cascading lambda
+  errors.
+- **Language: a generic interface instantiation is a type.**
+  `Pair<int, string>` works in every type position — fields,
+  formals, returns, locals — and a class can implement a qualified
+  instantiation (`class Impl implements lib.Pair<int, string>`).
+  The bare template name is not a type: the diagnostic names the
+  interface family and the fix.
+- **Wire: implements edges cross the module boundary.** A class
+  record serializes its `implements` clause — bare or instantiated —
+  so an imported class's instances cast with `as` to the imported
+  interface and dispatch through it, exactly as in the declaring
+  unit.
+
+### Changed
+
+- **Wire: NCU format version 2.26.** Three in-version bumps:
+  v2.24 adds the generic-instantiation descriptor leaves (class and
+  interface families), v2.25 the class record's implements-edge
+  tail, v2.26 the prelude-mirror marker on prelude-declared rows.
+  Older images are refused with the recompile diagnosis; there is
+  no migration.
+- **Manual: generics and function-value chapters synced.** The
+  generics chapter (§4.12), packages (§3.9), function values
+  (§7.4), the known-limitations page and the `.ncu` format chapter
+  (§28) describe the new spellings, the inference chain, the wire
+  version and the one deferred shape — a typed lambda parameter
+  still cannot spell a user generic instantiation (`(Box<int> b)`;
+  the bare entry `(b) -> b.get()` covers it). Both language trees
+  stay in sync.
+
+### Fixed
+
+- **Wire: a public generic class no longer poisons the import.**
+  Importing a module that declared a public generic class corrupted
+  the whole image read: the descriptor channel had no encoding for
+  a user generic instantiation, so the consumer's stub synthesized
+  a bare class name that tripped the bare-use guard. Instantiations
+  now ride their own descriptor leaves, and signatures naming them
+  (`Box<int>` parameters, returns, fields) carry across the
+  boundary with the declaring unit's exact types.
+- **Compiler: a struct's `func` field call is a delegate invoke.**
+  Calling a function-typed field on a struct value silently dropped
+  the invoke; the call now goes through the field's handle.
+- **Compiler: a bare generic interface name is diagnosed.** The
+  bare spelling used to slip through where a type was expected; it
+  now reports that the interface is a generic declaration.
+- **Compiler: the type-parameter cap covers interface declarations
+  too.** `interface I<T1, ..., T256>` used to slip past the
+  declaration-side cap that classes and generic free functions
+  enforce; it now reports the same diagnostic (`The declaration "I"
+  declares 256 type parameters; at most 255 are supported (the
+  runtime reserves the top ordinal as a marker).`).
+- **Compiler: same-pool module variable redefinition is reported.**
+  Each unit of one build carries its own `$mod_` holder class, so
+  the per-holder duplicate check never saw two same-named module
+  variables whose units share an unqualified-name pool: the pair
+  merged silently and a bare read bound whichever holder registered
+  first. The build now reports the standard conflict wording
+  (`"x" conflicts with an existing definition of the same name.`)
+  for such variable pairs, alongside the existing
+  module-variable-versus-function arm.
 ## [0.13.13c] - 2026-12-01
 
 Middleware scope and route branches for the `web` package: a
@@ -223,6 +474,34 @@ lines' release days; read them together with this one.
   package joins the specification's library reference as chapter
   27, and the format references on NCU, NPKG and ABI move to
   chapters 28/29/30. Both language trees stay in sync.
+- **web: `setCookie` rejects a value a cookie cannot carry.** The
+  value faces handler code, and one byte outside the range RFC 6265
+  lets a cookie carry — a `;` above all — would smuggle its own
+  attributes into the Set-Cookie line, so an unshippable value now
+  throws a named exception at the call site instead of shipping a
+  malformed line. The full printable-ASCII edge table and the
+  double-quoted form ship as written.
+- **web: error messages follow the package's naming convention.**
+  `RequestContext.next` and `form.Form` now spell their diagnostics
+  with the `web.<class>.<method>:` prefix the rest of the package
+  already uses.
+
+### Fixed
+
+- **web: a failed chain no longer ships its half-open stream.** A
+  middleware that opened a streaming answer and then threw left the
+  body channel behind, so the writer shipped the orphan stream
+  instead of the rebuilt error body. The error stage now closes the
+  channel first — a producer parked on it wakes with
+  `ChannelClosedException` — and the plain rebuilt body is what
+  ships.
+- **http: server teardown cancels a parked streaming response.**
+  `drain()` and `close()` closed only the socket of a connection
+  whose pump was parked on its body channel — the one shape a socket
+  close cannot wake — so the producer kept pushing frames into a
+  response already declared dead. The teardown now closes the channel
+  with the socket, and the pump and the producer both wake with
+  `ChannelClosedException`.
 
 ## [0.13.12a] - 2026-11-25
 

@@ -11,6 +11,7 @@
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/SnExtraTypes.h>
 #include <nlang/compiler/SyntaxTree.h>
+#include <nlang/core/TypeArgSpelling.h>
 #include "builder/ModuleRegistry.h"
 #include <stdexcept>
 #include <string>
@@ -254,11 +255,25 @@ TypeLeafSlots VmBackend::LeafSlotResolvers() {
     slots.interfaceSlotOf = [this](SnField& typeNode) {
         return InterfaceSlotFor(static_cast<SnInterfaceDecl&>(typeNode));
     };
+    //v2.30 (v0.13.16 D-3wire): the identity tier's enum row — EnumSlotFor
+    //already owns the own-table lookup and the cross-unit FindEnum dedup
+    //(the same helpers as every other table reference).
+    slots.enumSlotOf = [this](SnField& typeNode) {
+        return EnumSlotFor(static_cast<SnEnumDecl&>(typeNode));
+    };
     //v0.13.1 D7: the placeholder leaf's declared position — the same
     //registry interning the descriptor spellings use (TypeArgSpelling),
     //so the wire ordinal matches every other ordinal surface.
     slots.typeParamOrdinalOf = [this](SnField& typeNode) {
         return TypeParamOrdinalOfType(typeNode);
+    };
+    //v0.13.16 (M-1): the generic-instantiation arm's qualified head —
+    //DescriptorSpellingOf is the descriptor space's sole producer
+    //(two-key contract: the row keys stay erasure-bare, the descriptor
+    //vocabulary is qualified), so the wire spelling speaks the same
+    //vocabulary the loader's edge converter reads.
+    slots.genericHeadSpellingOf = [this](SnField& typeNode) {
+        return DescriptorSpellingOf(*m_pRegistry, typeNode);
     };
     return slots;
 }

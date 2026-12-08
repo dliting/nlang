@@ -29,6 +29,7 @@ add_library(nlang_core
     NcuLinkerRemap.cpp
     NcuLinkerSlots.cpp
     NcuLinkerInterfaces.cpp
+    NcuLinkerRecords.cpp
     Disassembler.cpp
     DisassemblerPrim.cpp
     DisassemblerWalk.cpp

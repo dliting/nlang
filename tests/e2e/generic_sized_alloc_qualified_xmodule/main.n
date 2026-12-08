@@ -1,0 +1,17 @@
+// A qualified generic element type also heads sized array creation.
+import io;
+import lib;
+int main() {
+    int acc = 0;
+    lib.Box<int>[] boxes = lib.Box<int>[2];
+    boxes[0] = lib.Box<int>(7);
+    if (boxes[0].value == 7) acc = acc + 1;
+    lib.Box<int> first = lib.Box<int>[2][0];
+    if (first == null) acc = acc + 2;
+    lib.Box<int>[,] matrix = lib.Box<int>[1, 1];
+    matrix[0, 0] = lib.Box<int>(11);
+    if (matrix[0, 0].value == 11) acc = acc + 4;
+    io.print("acc=" + acc.toString());
+    if (acc == 7) io.print("ok");
+    return acc;
+}

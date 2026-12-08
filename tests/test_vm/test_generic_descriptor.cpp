@@ -8,6 +8,7 @@ included), structure passthrough, and array-argument rank marks.
 #include <QtTest/QtTest>
 #include <nlang/core/GenericInstDescriptor.h>
 #include <nlang/core/TypeArgSpelling.h>
+#include <nlang/core/TypeDesc.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/Runtime.h>
 #include <nlang/compiler/SnTypes.h>
@@ -248,6 +249,99 @@ private slots:
 		QCOMPARE(pDesc->Spelling(), std::string("List<func<void,int>>"));
 	}
 
+	//v0.13.16 Task 6: interface arguments are native in both directions.
+	//The producer spells the descriptor spelling under RTK_Interface (the
+	//old RTK_Class disguise — rowless, cross-table colliding in the class
+	//arm — is retired); the loader resolves the same spelling back to
+	//RTK_Interface plus the interfaces-table row, for a bare leaf
+	//argument and for a nested instantiation head alike (ParseArgRange's
+	//head judge). One pin for one invariant: the membership arm reads the
+	//row through ClassChainImplementsFace, so a kind flip on one side
+	//only would break every as-T/serialization site at runtime.
+	void interfaceArgRoundTripsToNativeKindAndRow()
+	{
+		ModuleRegistry registry;
+		//Producer direction: rows are a load-side fact (the producer has
+		//no merged tables — a plain class argument keeps the -1 default
+		//the same way), so only the kind flips.
+		auto* pFace = new SnInterfaceDecl(
+			new std::string("IPrint"), new PtrList<SnField>(),
+			ScriptLocation());
+		const TypeArgDesc produced = BuildTypeArgOf(registry, *pFace);
+		QCOMPARE(produced.spelling, std::string("IPrint"));
+		QCOMPARE(produced.resolvedKind, uint8_t(RTK_Interface));
+		QCOMPARE(produced.rowRef, int32_t(-1));
+		//Loader direction, bare leaf: the spelling resolves through the
+		//interfaces table to the native kind and row.
+		CompiledModule module;
+		CompiledInterface printFace;
+		printFace.name = "IPrint";
+		module.interfaces.push_back(printFace);
+		auto* pDesc = InternDescriptorFromSpelling("Box<IPrint>", module);
+		QCOMPARE(pDesc->Spelling(), std::string("Box<IPrint>"));
+		QCOMPARE(pDesc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pDesc->TypeArgs().at(0).rowRef, int32_t(0));
+		//Loader direction, nested head: a generic interface template as
+		//the head of a nested argument carries its own row — the same
+		//judge the bare leaf takes.
+		CompiledInterface wrapFace;
+		wrapFace.name = "Wrap";
+		wrapFace.isTemplate = true;
+		module.interfaces.push_back(wrapFace);
+		auto* pNest = InternDescriptorFromSpelling(
+			"Box<Wrap<IPrint>>", module);
+		QCOMPARE(pNest->Spelling(), std::string("Box<Wrap<IPrint>>"));
+		QCOMPARE(pNest->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pNest->TypeArgs().at(0).rowRef, int32_t(1));
+		QCOMPARE(pNest->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Interface));
+		QCOMPARE(pNest->TypeArgs().at(0).nested.at(0).rowRef,
+			int32_t(0));
+	}
+
+	//v0.13.16 Task 8: func arguments are native in both directions. The
+	//producer spells the func face class under RTK_Func (the old
+	//RTK_Class rowless disguise is retired) and the loader parses the
+	//"func" template head back to the same rowless native kind — a kind
+	//flip on one side only would break the as-T signature arm and the
+	//serializer's named reject alike. Rows are a load-side non-fact for
+	//func (rev-t6 F-3): the registry has no merged func table, so both
+	//directions keep the -1 default.
+	void funcArgRoundTripsToNativeKind()
+	{
+		ModuleRegistry registry;
+		//Producer direction: the resolver's synthesized func face class
+		//(CreateShell mirrors it — the grammar's MakeFuncType shape).
+		auto* pFunc = CreateShell("func",
+			{SnBuiltinDataType::InstanceOf(NK_Int32),
+			 SnBuiltinDataType::InstanceOf(NK_Int32)});
+		const TypeArgDesc produced = BuildTypeArgOf(registry, *pFunc);
+		QCOMPARE(produced.spelling, std::string("func"));
+		QCOMPARE(produced.resolvedKind, uint8_t(RTK_Func));
+		QCOMPARE(produced.rowRef, int32_t(-1));
+		QCOMPARE(produced.nested.size(), size_t{2});
+		QCOMPARE(produced.nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+		//Loader direction: the keyword builtin template head is rowless
+		//under the same native kind (ResolveTemplateHead's func arm);
+		//no module table is involved, so an empty module is the parser.
+		CompiledModule module;
+		auto* pDesc = InternDescriptorFromSpelling(
+			"Caster<func<int,int>>", module);
+		QCOMPARE(pDesc->Spelling(),
+			std::string("Caster<func<int,int>>"));
+		QCOMPARE(pDesc->TypeArgs().at(0).spelling,
+			std::string("func"));
+		QCOMPARE(pDesc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Func));
+		QCOMPARE(pDesc->TypeArgs().at(0).rowRef, int32_t(-1));
+		QCOMPARE(pDesc->TypeArgs().at(0).nested.size(), size_t{2});
+		QCOMPARE(pDesc->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+	}
+
 	//The whole keyword-leaf vocabulary, pinned in BOTH directions from one
 	//expected list. The producer and the load-side parser each kept their
 	//own copy of the keyword set and the copies drifted: `void` degraded to
@@ -421,6 +515,172 @@ private slots:
 		auto* pDesc = InternDescriptor("Grid", {rank2});
 		QCOMPARE(pDesc->Spelling(), std::string("Grid<int[,]>"));
 		QCOMPARE(pDesc->TypeArgs().at(0).rank, uint8_t(2));
+	}
+
+//v0.13.14 T1 (plan S1): the v2.24 instantiation leaves round-trip through
+//the wire grammar — class family (template row of the classes table) and
+//interface family (interfaces table), each carrying u8 argument count +
+//nested argument descriptors (scalar, TypeParam, nested instantiation),
+//plus the NonSerialized degraded leaf the depth cap produces (only its
+//encoding is in scope here; the cap behavior itself is a compiled-corpus
+//test in T2).
+	bool SameDesc(const TypeDesc& a, const TypeDesc& b)
+	{
+		if (a.kind != b.kind || a.typeIdx != b.typeIdx
+			|| a.rank != b.rank
+			|| a.typeParamOrdinal != b.typeParamOrdinal
+			|| a.elemFlags != b.elemFlags
+			|| a.headSpelling != b.headSpelling
+			|| a.elems.size() != b.elems.size())
+			return false;
+		for (size_t i = 0; i < a.elems.size(); ++i)
+			if (!SameDesc(a.elems[i], b.elems[i]))
+				return false;
+		return true;
+	}
+
+	void wireInstantiationLeavesRoundTrip()
+	{
+		struct Shape { TypeDesc td; const char* what; };
+		std::vector<Shape> shapes;
+
+		TypeDesc boxInt;
+		boxInt.kind = RTK_GenericClassInst;
+		boxInt.typeIdx = 3;
+		boxInt.headSpelling = "pkg.Box";
+		boxInt.elems.push_back(TypeDesc{RTK_Int32});
+		shapes.push_back({boxInt, "class-family Box<int>"});
+
+		TypeDesc wrapIface;
+		wrapIface.kind = RTK_GenericInterfaceInst;
+		wrapIface.typeIdx = 1;
+		wrapIface.headSpelling = "pkg.Wrap";
+		wrapIface.elems.push_back(TypeDesc{RTK_String});
+		shapes.push_back({wrapIface, "interface-family Wrapper<string>"});
+
+		TypeDesc openT;
+		openT.kind = RTK_GenericClassInst;
+		openT.typeIdx = 0;
+		openT.headSpelling = "pkg.Box";
+		TypeDesc tArg;
+		tArg.kind = RTK_TypeParam;
+		tArg.typeParamOrdinal = 0;
+		openT.elems.push_back(tArg);
+		shapes.push_back({openT, "open-T argument leaf"});
+
+		TypeDesc nested;
+		nested.kind = RTK_GenericClassInst;
+		nested.typeIdx = 5;
+		nested.headSpelling = "pkg.Outer";
+		nested.elems.push_back(boxInt);
+		shapes.push_back({nested, "nested two-level instantiation"});
+
+		TypeDesc multi;
+		multi.kind = RTK_GenericInterfaceInst;
+		multi.typeIdx = 2;
+		multi.headSpelling = "pkg.Wrap";
+		multi.elems.push_back(TypeDesc{RTK_Float});
+		multi.elems.push_back(TypeDesc{RTK_NonSerialized});
+		shapes.push_back(
+			{multi, "interface-family multi-arg with degraded leaf"});
+
+		shapes.push_back({TypeDesc{RTK_NonSerialized}, "bare NonSerialized leaf"});
+
+		//v0.13.16 (D-3wire): the enum identity leaf carries its enumKeys
+		//row through a dedicated u16 arm — scalar arms stay "kind byte
+		//only" — and the identity rides instantiations exactly like the
+		//class/interface family rows do.
+		TypeDesc enumLeaf;
+		enumLeaf.kind = RTK_Enum;
+		enumLeaf.typeIdx = 2;
+		shapes.push_back({enumLeaf, "enum identity leaf (row 2)"});
+
+		TypeDesc listEnum;
+		listEnum.kind = RTK_GenericClassInst;
+		listEnum.typeIdx = 1;
+		listEnum.headSpelling = "pkg.Box";
+		TypeDesc enumElem;
+		enumElem.kind = RTK_Enum;
+		enumElem.typeIdx = 0;
+		listEnum.elems.push_back(enumElem);
+		shapes.push_back({listEnum, "enum element inside an instantiation"});
+
+		QStringList problems;
+		for (const Shape& s : shapes)
+		{
+			std::vector<uint8_t> bytes;
+			try {
+				AppendTypeDescBytes(bytes, s.td);
+			} catch (const std::exception& e) {
+				problems << QString(s.what) + ": append threw \""
+					+ QString::fromLatin1(e.what()) + "\"";
+				continue;
+			}
+			try {
+				const TypeDesc back =
+					ParseTypeDescBytes(bytes.data(), bytes.size());
+				if (!SameDesc(s.td, back))
+					problems << QString(s.what)
+						+ ": round-trip changed the structure";
+			} catch (const std::exception& e) {
+				problems << QString(s.what) + ": parse threw \""
+					+ QString::fromLatin1(e.what()) + "\"";
+			}
+		}
+		QVERIFY2(problems.isEmpty(), qPrintable(problems.join(" | ")));
+	}
+
+	//M-1 (roadmap 6): rank>=2 array arguments load without corruption.
+	//The splitter must count the bracket group's rank commas as
+	//in-group, not top-level separators — "Caster<int[,]>" used to
+	//split at the rank comma and the fragments died as "unresolved
+	//link key 'int['" (the array-argument arm never ran).
+	void rankTwoArrayArgumentsInternCleanly()
+	{
+		CompiledModule module;
+		CompiledClass caster;
+		caster.name = "Caster";
+		caster.isTemplate = true;
+		module.classes.push_back(caster);
+		//Scalar rank-2 argument: the RED face (the rank comma split it).
+		auto* pScalar = InternDescriptorFromSpelling(
+			"Caster<int[,]>", module);
+		QCOMPARE(pScalar->Spelling(), std::string("Caster<int[,]>"));
+		QCOMPARE(pScalar->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Array));
+		QCOMPARE(pScalar->TypeArgs().at(0).rank, uint8_t(2));
+		QCOMPARE(pScalar->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Int32));
+		//Instantiated element rank-2 argument: same split, nested head.
+		CompiledClass box;
+		box.name = "Box";
+		box.isTemplate = true;
+		module.classes.push_back(box);
+		auto* pElem = InternDescriptorFromSpelling(
+			"Caster<Box<int>[,]>", module);
+		QCOMPARE(pElem->Spelling(), std::string("Caster<Box<int>[,]>"));
+		QCOMPARE(pElem->TypeArgs().at(0).rank, uint8_t(2));
+		QCOMPARE(pElem->TypeArgs().at(0).nested.at(0).resolvedKind,
+			uint8_t(RTK_Class));
+		QCOMPARE(pElem->TypeArgs().at(0).nested.at(0).rowRef,
+			int32_t(1));
+		//Func signature with a rank-2 parameter: only the top-level
+		//comma splits (canonical no-space form, return first).
+		auto* pFunc = InternDescriptorFromSpelling(
+			"func<void,int[,]>", module);
+		QCOMPARE(pFunc->Spelling(), std::string("func<void,int[,]>"));
+		QCOMPARE(pFunc->TypeArgs().at(0).resolvedKind,
+			uint8_t(RTK_Void));
+		QCOMPARE(pFunc->TypeArgs().at(1).resolvedKind,
+			uint8_t(RTK_Array));
+		QCOMPARE(pFunc->TypeArgs().at(1).rank, uint8_t(2));
+		//Controls (green before and after): rank-1 and bracket-less.
+		auto* pRank1 = InternDescriptorFromSpelling(
+			"Caster<Box<int>[]>", module);
+		QCOMPARE(pRank1->Spelling(), std::string("Caster<Box<int>[]>"));
+		auto* pPlain = InternDescriptorFromSpelling(
+			"Caster<Box<int>>", module);
+		QCOMPARE(pPlain->Spelling(), std::string("Caster<Box<int>>"));
 	}
 
 private:

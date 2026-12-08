@@ -7,11 +7,13 @@
 #     dispatcher) stays OUT so T0 falls back to full Debug units;
 #   - every family with a src rule MUST declare a unit rule (the mapper
 #     treats its absence as a data bug and falls back);
-#   - an e2e rule is optional (some families are unit-only).
+#   - an e2e rule is optional (some families are unit-only); an e2e-uses
+#     rule selects corpus names by code content and never feeds unit tests.
 #
 #   family <name> src <glob>      (glob over repo-relative paths)
 #   family <name> unit <ctest -R regex fragment>
 #   family <name> e2e <manifest-name regex fragment>
+#   family <name> e2e-uses <code-only source regex>
 #   ignore <glob>
 
 family serialization src src/vm/IntrinsicsByteStream.cpp
@@ -19,11 +21,14 @@ family serialization src src/vm/IntrinsicsFileStream.cpp
 family serialization src src/vm/VmExecutorSer.h
 family serialization src src/vm/VmExecutorSerArray.h
 family serialization src src/vm/VmExecutorSerInstDesc.h
+family serialization src src/vm/VmExecutorSerStruct.h
 family serialization unit bs_|serial|ncu_package|stdlib|file_
 family serialization e2e ^(bs_|file_|stdlib_)
 
 family stabilizer src src/vm/VmExecutorAlloc.cpp
 family stabilizer src src/vm/VmExecutorOpsObjects.cpp
+family stabilizer src src/vm/VmExecutorOpsBox.cpp
+family stabilizer src src/vm/VmExecutorOpsOutboundCast.cpp
 family stabilizer src src/vm/VmExecutorContainers.cpp
 family stabilizer src src/compiler/codegen/EmitStmtAssign.cpp
 family stabilizer src src/compiler/codegen/EmitStmtStore.cpp
@@ -104,6 +109,65 @@ family tensor src src/native/tensor/**
 family tensor src stdlib/tensor.n
 family tensor src examples/mnist_mlp/**
 family tensor unit native_tensor|mnist_mlp
+
+# v0.13.16 (Task 16): the `as`-cast pipeline end to end -- the cast
+# decision table, the resolver-side acceptance family, the box/unbox
+# emission and the VM's cast op families (as T, the generic-base
+# substitution environment, the array downcast check, the outbound
+# interface/func casts). The boxing VM ops also live in the stabilizer
+# family: a box-op edit selects BOTH families' units and corpora (the
+# union is the conservative direction). The cast matrix/table unit
+# tests own the semantics; the boxing and cast corpora own the faces.
+# A cast is a cross-cutting construct: its corpora are named after
+# whichever feature casts that round, so no name list can enumerate
+# them. The e2e rule carries the construct's own keywords instead --
+# `cast`, and `as` as a name word (^as_, _as_, _as$) -- plus the
+# boxing kinds and the cast target kinds (array, interface, func, the
+# generic base). A corpus that casts under an unrelated name stays
+# outside the T0 subset; T1's full sweep carries it.
+family cast src src/compiler/CastInfo.cpp
+family cast src src/compiler/builder/ExprResolverCast*.cpp
+family cast src src/compiler/codegen/EmitExprCast*.cpp
+family cast src src/compiler/codegen/EmitPrimOps.h
+family cast src src/vm/VmExecutorOpsAsTypeParam.cpp
+family cast src src/vm/VmExecutorOpsCastEnv.cpp
+family cast src src/vm/VmExecutorOpsArrayCheck.cpp
+family cast src src/vm/VmExecutorOpsBox.cpp
+family cast src src/vm/VmExecutorOpsOutboundCast.cpp
+family cast unit primops|primitivetypes|array_token|array_flags|ref_ops|ref_params
+family cast e2e cast|_as_|_as$|^as_|^(box_|boxed_|unbox_|gc_boxed)|scalar_widen|ctor_arg_implicit|enum_leaf_list_edge|native_list_nodesc|array_pred_face|array_target|interface_t_|func_t_|generic_base
+family cast e2e-uses \bas\s+[A-Za-z_]
+
+# v0.13.16 (Task 16): the generic-instantiation descriptor pipeline --
+# type-argument spelling, classification and inference, canonical
+# spellings, descriptor row production and the runtime descriptor ops.
+# The wire TypeDesc grammar (TypeDesc.cpp) and the descriptor index
+# pool (TypeDescIndices.cpp) stay UNMAPPED: they are shared
+# cross-module throats, so their edits fall back to the full Debug
+# unit suite; the registration/slot resolution family and the module
+# loader stay out the same way.
+family generic_instantiation src src/compiler/builder/ExprResolverGenericUse.cpp
+family generic_instantiation src src/compiler/builder/ExprResolverTypeArgs.cpp
+family generic_instantiation src src/compiler/builder/TypeArgInference.cpp
+family generic_instantiation src src/compiler/builder/TypeArgSpelling.cpp
+family generic_instantiation src src/core/CanonicalArgSpelling.cpp
+family generic_instantiation src src/core/GenericInstDescriptor.cpp
+family generic_instantiation src src/core/GenericInstSpelling.cpp
+family generic_instantiation src src/compiler/codegen/DescriptorSpelling.cpp
+family generic_instantiation src src/vm/VmExecutorOpsDescriptor.cpp
+family generic_instantiation unit generic_runtime_info|func_records|proj_generic|generic_hint|interface_rtk_gc
+family generic_instantiation e2e generic|cross_unit|array_t_|func_row_identity|func_object_slot|func_call_chain|enum_implements_edge|enum_nested_recursive|iprint_array
+# Content rule one: the adjacent head `Name<arg`. Generic function
+# definitions are not uses, so a `func` head stays out; the first
+# argument may be a qualified name, a primitive keyword, `out` or a
+# nested func.
+family generic_instantiation e2e-uses \b(?:(?!func\b)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)<\s*(?:out\s+)?(?:[A-Z_][A-Za-z0-9_]*|func\b|bool|byte|char|double|float|fp32|fp64|int|int8|int16|int32|int64|long|short|string|ubyte|uint|uint8|uint16|uint32|uint64|ulong|ushort|void|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\b
+# Content rule two: the whitespace head `Name <arg ... >`. The closing
+# bracket is the discriminator that keeps comparison operators out --
+# every real instantiation closes its argument list, none of the
+# current comparison sites does. Nested type arguments inside the
+# bracket list are covered by their own inner adjacent match.
+family generic_instantiation e2e-uses \b(?:(?!func\b)[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s+<\s*(?:out\s+)?(?:[A-Z_][A-Za-z0-9_]*|func\b|bool|byte|char|double|float|fp32|fp64|int|int8|int16|int32|int64|long|short|string|ubyte|uint|uint8|uint16|uint32|uint64|ulong|ushort|void|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)(?:\s*,\s*(?:[A-Z_][A-Za-z0-9_]*|func\b|bool|byte|char|double|float|fp32|fp64|int|int8|int16|int32|int64|long|short|string|ubyte|uint|uint8|uint16|uint32|uint64|ulong|ushort|void|[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+))*\s*>
 
 ignore docs/**
 ignore temp/**

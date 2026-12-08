@@ -1,0 +1,167 @@
+# --- three read faces against peer EOF vs timeout, and the isEof()/isClosed()
+#quadrants that keep the two sides apart ---
+stdlib_net_eof_contrast 0
+stdlib_http_big_head 0
+stdlib_http_single_write 0
+stdlib_http_date_cache 0
+stdlib_http_reject503 0
+# --- HttpServer graceful shutdown: drain returns 0 once its in-flight count
+#settles, force-closes an idle keep-alive wait, reports the residual count when
+#the grace window runs out, resets so the same instance can start again, refuses
+#a second start, and stays idempotent across repeated drain/close calls ---
+stdlib_http_drain_close 0
+#v0.13.6 closed-handle pin: after close() every method of a net handle
+#raises SocketException, close is idempotent, isClosed reports true, and
+#after shutdownWrite() writes raise while reads work until end of stream.
+stdlib_net_closed_state 0
+bitwise_compound 0
+stdlib_regex_quote 0
+stdlib_regex_literal 0
+stdlib_regex_basic 0
+stdlib_regex_class 0
+stdlib_regex_repeat 0
+stdlib_regex_size 0
+stdlib_regex_anchor 0
+stdlib_regex_capture 0
+stdlib_regex_flags 0
+stdlib_regex_escape 0
+stdlib_regex_matches 0
+stdlib_regex_split 0
+stdlib_regex_template 0
+stdlib_regex_diff 0
+stdlib_regex_conc 0
+identifiers_former_keywords 0
+err_catch_generic_type compile_error cannot tell instantiations apart
+err_generic_static_infer_mismatch compile_error has type
+err_generic_static_infer_unbound compile_error cannot infer type argument
+generic_qualified_static_func_value 0
+err_generic_static_ctor 0
+generic_cast_distinguish 0
+array_cast_generic_elem 0
+generic_typename_fold 0
+generic_typename_runtime 0
+err_typename_static_context 0
+generic_serialize_roundtrip 0
+generic_static_infer 0
+generic_static_intra 0
+generic_qualified_static 0
+generic_free_fn 0
+generic_free_fn_infer 0
+# v0.13.14 (T6, D7): two-stage call-site inference — the lambda actual
+# is deferred (typed only against the chosen formal), so T binds from
+# the non-lambda actuals first (stage 1) and the bound argument is
+# substituted into the func<T, T> formal before the lambda's expected
+# type publishes (stage 2).
+generic_free_fn_lambda 22
+generic_fn_calls_fn 0
+generic_pkg_free_fn 0
+err_generic_free_infer_conflict compile_error conflicting type arguments for T
+err_generic_free_infer_unbound compile_error T appears only in the return type
+# 0.13.1b I1: one canonical bare-T default message on both paths.
+err_generic_free_t_default compile_error has no concrete kind
+err_generic_member_t_default compile_error has no concrete kind
+# 0.13.1b I2: declaration-time cap, 255 type parameters (the top ordinal
+# is reserved as the no-ordinal marker).
+err_generic_param_count compile_error at most 255
+err_generic_param_count_fn compile_error at most 255
+# 0.13.1b M2: the spelling probe is a shape rule (the C# one) — a call
+# whose comparison arguments collide with the shape gets a diagnostic
+# naming the parenthesized fix; the parenthesized form itself runs.
+err_spelling_collision_names_the_fix compile_error resolves to a value, not a generic type
+generic_spelling_collision_paren_comparisons 0
+# a live non-generic type with type arguments says so directly.
+err_nongeneric_type_args compile_error is not generic
+# 0.13.14 (T6): explicit type arguments on a generic free-function call
+# bind T from the spelling (inference from actuals stays the default,
+# §4.12.10); the count must match the declaration, and a func-typed
+# value shadowing the name cannot take them — the spelling means the
+# generic function.
+generic_fn_explicit_args 7
+err_generic_fn_arity compile_error expects 1 type argument
+generic_fn_explicit_delegate_shadow compile_error cannot take type arguments
+# a non-generic function head under the same shape says so directly
+# (the function arm mirrors the type arm's is-not-generic text).
+err_nongeneric_fn_type_args compile_error The function "twice" is not generic
+# 0.13.14 (T6): the same spelling at STATEMENT position. InvokeStmt gains
+# the QualifiedGenericReceiver arm, so the discarded-result call runs
+# (a void generic function with no inferable parameter has no other call
+# form); the construction shape under the same arm resolves as a
+# discarded construction (the shape split is the resolver's, not the
+# grammar's).
+generic_fn_explicit_stmt 2
+generic_qualified_call_stmt_xmodule 1
+generic_ctor_stmt_discard 0
+# 0.13.14 (T6, D7 two-stage inference): the lambda channel across the
+# module boundary (the imported stub joins stage 1), the zero-source
+# all-lambda call naming the function and the type variable it cannot
+# infer, and the mixed face — the explicit spelling seeds stage 1 and
+# the lambda binds through the stage-2 substitution.
+generic_fn_lambda_xmodule 22
+err_generic_fn_all_lambda compile_error cannot infer the type argument T for the function "runTwice"
+generic_fn_explicit_lambda_mix 4
+# 0.13.14 (T6 review F1): a legal mixed overload set (generic +
+# non-generic, same name) under the explicit spelling binds the
+# generic — plain-first order, generic-first order, and through the
+# module boundary (the detached stub's signature must resolve like an
+# attached one's, or the imported generic row silently refuses every
+# call: its T leaf binds no placeholder and inference fails).
+generic_fn_mixed_overload_fwd 6
+generic_fn_mixed_overload_rev 6
+generic_fn_mixed_overload_xmodule 6
+# The same family with a plain pair: the detached row's struct-typed
+# formal leaf must resolve to the struct stub, or the struct actual
+# never matches the overload.
+overload_struct_formal_xmodule 21
+# The detached generic row with a NESTED INSTANTIATION formal — the
+# List<T> leaf pair resolves through the generic-template lookup in
+# the stub's signature context (this shape crashed the compiler when
+# the detached scope was misread as a bare-pool scope).
+generic_fn_list_formal_xmodule 6
+# 0.13.14 (T7, M4): struct func fields invoked ON the receiver —
+# structs have no methods, so the invoke IS a delegate invoke; the
+# emitter's struct arm silently dropped it (a stale frame slot ran in
+# place of the result) across every receiver spelling: bare local,
+# field chain, array element, and `this` inside the struct
+# constructor. The pins keep the always-healthy paths (field write,
+# read-into-local, class field single- and cross-module) green while
+# the struct arms gain the shared delegate tail.
+struct_func_field_invoke 42
+struct_func_field_chain_invoke 42
+struct_func_field_subscript_invoke 42
+struct_func_field_ctor_invoke 42
+struct_func_field_write_pin 7
+struct_func_field_via_local 42
+class_func_field_public_invoke 42
+class_func_field_xmodule 42
+# 0.13.14 (T9, acceptance sweep): the remaining M-family/G-family public
+# health pins (spec §六 lambda-family row) — the g13m probe shapes whose
+# bare-member readings were access-modifier artifacts. m2p: a public
+# method's func formal receives a lambda (40 = 31+9). m3p: public func
+# field + public sibling method both used (26 = 20+5+1). g0p: a public
+# static method binds as a receiverless function value (42 = 14*3).
+# Together with class_func_field_public_invoke/xmodule above, the whole
+# func-member face of the M family is pinned against regression.
+func_member_param_lambda 40
+func_member_sibling_health 26
+static_method_func_value_health 42
+# 0.13.14 (T9): the interface instantiation as a generic class's type
+# argument (spec §六 interface-family row) — the probe shape's runtime
+# half, dispatching through the nested Box<Wrapper<int>> shell
+# (9 = 4+5). The zero-use compile-only probe shape is subsumed: the
+# field type anchors the same nested descriptor either way.
+ifinst_typearg 9
+# 0.13.14 (T9, Info-13): the unimported-module generic type — the
+# qualified spelling names a module the TU never imports, so the D1c
+# arm's Module-kind wording must land (not an internal error, not a
+# bare syntax error): the diagnostic names the module and the import
+# remedy. Wording pinned by substring.
+err_unimported_module_generic_type compile_error Module 'nomod' is not imported. Add 'import nomod;' at the top of this file before using type 'Box'.
+err_generic_native_fn compile_error cannot declare type parameters
+reserved_words_removed 55
+err_typeparam_array_expr compile_error Cannot create an array of the type parameter
+generic_instantiation_array_ok 10
+alias_primitive_keywords 10
+err_alias_reserved compile_error syntax error
+spelling_rescue_comparisons 10
+spelling_rescue_nested 10
+err_rescue_semantic_type compile_error bool values cannot be ordered

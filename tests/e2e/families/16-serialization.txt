@@ -1,0 +1,34 @@
+# --- Phase 8b: struct serialization ---
+bs_struct_simple 30
+bs_struct_string 1
+bs_struct_long_field 0 ok
+bs_struct_nested 13
+bs_struct_float_field 4
+bs_struct_class_field 0
+bs_struct_eos 1
+tensor_view_operand_reads 0
+view_singleton_slice_store 187
+fs_read_bytes_floats 0
+fs_struct_roundtrip 30
+# --- array redesign B Task 5: array-field kind fix ---
+write_object_class_elem_throws 1
+write_struct_func_field_throws 1
+class_array_field_tostring 0
+# --- Phase 8c: class field serialization ---
+bs_struct_class_simple 42
+bs_struct_class_null 1
+bs_struct_class_shared_ref 1
+bs_struct_class_cycle 1
+bs_struct_class_inherit 5
+bs_struct_class_string_field 1
+bs_struct_class_deep_chain 60
+fs_struct_class_roundtrip 42
+# --- Phase 8d: top-level class serialization + polymorphism ---
+bs_object_simple 42
+bs_object_null 1
+bs_object_shared_ref 1
+bs_object_polymorphism 4
+bs_object_field_polymorphism 4
+bs_object_deep_hierarchy 1
+fs_object_roundtrip 42
+fs_object_polymorphism 4

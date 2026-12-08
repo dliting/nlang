@@ -16,6 +16,7 @@
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <nlang/runtime/StackDump.h>
 
 namespace nlang {
 
@@ -181,6 +182,16 @@ void VmBackend::RegisterClassDecl(SnClassDecl& sn,
     //v2.12 (v0.12.4): the declared own bit rides the record — the
     //chain query derives from superClassIdx at the consumer.
     cc.isConstAggregate = sn.IsDeclaredConstAggregate();
+    //v2.26 (0.13.14): the prelude-mirror marker — a prelude member's
+    //record rides every project image (IsOwnUnit's prelude arm), and
+    //the consumer's stub builder must be able to tell it from this
+    //unit's own declarations (it skips mirror rows: its own prelude
+    //injection is the same declaration). The owner context is the
+    //writer's exact knowledge; the consumer cannot re-derive it from
+    //the bare row key (a user generic shadowing a prelude name keys
+    // erased-bare too).
+    cc.isPreludeMirror =
+        m_pRegistry->IsPreludeModule(m_pRegistry->OwnerOfContext(sn));
     CollectOwnClassFields(sn, cc);
     cc.fieldCount = static_cast<uint16_t>(cc.fieldNames.size());
     declMap[cc.name] = &sn;   //key = the qualified name just written
@@ -253,6 +264,39 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
     }
 }
 
+//v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
+//deferred sibling of the field/static desc fills (same index-discipline:
+//BuildTypeDesc's leaf slots can append import placeholders mid-loop).
+//A bare edge leaf is RTK_Interface, an instantiated edge the
+//RTK_GenericInterfaceInst leaf; open-T argument positions recurse as
+//RTK_TypeParam with the owning row's ordinal (the D2 ruling).
+void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
+    size_t classIdx) {
+    for (SnInterfaceDecl* pIface : pDecl->ImplementsList()) {
+        if (!pIface)
+            continue;
+        TypeDesc td = BuildTypeDesc(pIface, LeafSlotResolvers());
+        m_compiledModule.classes[classIdx].implementsEdges.push_back(
+            std::move(td));
+    }
+}
+
+//v2.27 (0.13.15): the generic-base edge — the superclass's declaration
+//shape when the base is a generic instantiation, closed (Box<int>) or
+//open (Box<T> with the class's own parameter as an RTK_TypeParam leaf).
+//A plain base (or the implicit Object) keeps the empty desc — the wire
+//writes just the flag byte. The erased link (superClassIdx, set above)
+//rides the same ClassSlotFor row the descriptor anchors, so the
+//loader's anchor==link verdict sees a matched pair by construction.
+void VmBackend::BuildClassSuperclassEdge(SnClassDecl* pDecl,
+    size_t classIdx) {
+    SnClassDecl* pSuper = pDecl->SuperClass();
+    if (!pSuper || !pSuper->IsGenericInstantiation())
+        return;
+    m_compiledModule.classes[classIdx].superClassEdge =
+        BuildTypeDesc(pSuper, LeafSlotResolvers());
+}
+
 //Resolve superClassIdx and fieldClassIndices (requires all classes registered).
 void VmBackend::ResolveClassMetadata(
     std::unordered_map<std::string, SnClassDecl*>& declMap) {
@@ -275,11 +319,18 @@ void VmBackend::ResolveClassMetadata(
             //through the own branch as before.
             int16_t superIdx = static_cast<int16_t>(
                 ClassSlotFor(*pDecl->SuperClass()));
+            //C1 (0.13.15 generic bases): an explicit base — a plain
+            //decl or an erased generic-instantiation shell reduced to
+            //its template row — always slots to a real class record;
+            //only the baseless/implicit-Object arm keeps -1.
+            NLANG_ASSERT(superIdx >= 0);
             m_compiledModule.classes[ci].superClassIdx = superIdx;
         }
         ResolveClassFieldRefs(pDecl, ci);
         BuildClassFieldTypeDescs(pDecl, ci);
         BuildStaticFieldTypeDescs(pDecl, ci);
+        BuildClassSuperclassEdge(pDecl, ci);
+        BuildClassImplementsEdges(pDecl, ci);
     }
 }
 

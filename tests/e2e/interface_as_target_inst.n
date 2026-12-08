@@ -1,0 +1,38 @@
+// v0.13.16 Task 7 (D-7): the instantiated interface as a DIRECT as
+// target — `o as Pred<int>` (the resolver used to reject it). The
+// self instantiation passes both directions (an int implementer as
+// Pred<int>, a string implementer as Pred<string>); the cross
+// instantiation (an int implementer as Pred<string>) must raise the
+// catchable InvalidCastException.
+// GREEN: acc=37 and "ok" (int member +1, string member +4,
+// cross-instantiation reject +32).
+import io;
+interface Pred<T> {
+    public bool test(T v);
+}
+class EvenPred implements Pred<int> {
+    public bool test(int v) { return v % 2 == 0; }
+}
+class StrPred implements Pred<string> {
+    public bool test(string v) { return v.length() > 0; }
+}
+int main() {
+    Object oe = EvenPred();
+    Object os = StrPred();
+    int acc = 0;
+    try {
+        Pred<int> pi = oe as Pred<int>;
+        acc = acc + 1;             // the direct instantiated target
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Pred<string> ps = os as Pred<string>;
+        acc = acc + 4;             // the string self instantiation
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    try {
+        Pred<string> pc = oe as Pred<string>;
+        acc = acc + 16;            // cross instantiation hole if hit
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    if (acc == 1 + 4 + 32) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

@@ -794,16 +794,21 @@ private:
                                          BytecodeEmitter& emitter,
                                          uint16_t resultOffset,
                                          bool bRawRefResult = false);
-    bool EmitMemberSubscriptElementRead(SnMemberExpr& member,
-                                        SnFieldExpr* inner,
-                                        BytecodeEmitter& emitter,
-                                        uint16_t resultOffset);
+    //Struct-receiver member emission: field read, or delegate invoke on
+    //a func-typed field (structs have no methods — a non-delegate invoke
+    //here is an internal error, not a silent no-op).
+    void EmitStructMemberAccess(SnMemberExpr& member,
+                                SnStructDecl& structDecl,
+                                BytecodeEmitter& emitter,
+                                uint16_t resultOffset,
+                                bool bRawRefResult);
     void EmitMemberStringMethodTail(SnMemberExpr& member, SnFieldExpr* inner,
                                     SnField* outerType,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset);
-    //Field read tails: offset lookup + OP_LoadField into resultOffset,
-    //shared by the direct and arr[i].field read paths.
+    //Field read tails: offset lookup + OP_LoadField into resultOffset
+    //(arr[i].field arrives through the typed dispatch like pt.x — the
+    //receiver expression is the subscript, its type the element type).
     void EmitStructFieldLoad(SnStructDecl& structDecl,
                              const std::string& fieldName,
                              BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -841,7 +846,7 @@ private:
     //Emits OP_CheckArrayRank in place on the staged slot; no-op when the
     //target is not an annotated token or the value already carries the
     //annotation (same-rank annotated flow is compile-checked, mismatched
-    //annotated flow is a compile error). Definition in EmitExprCast.cpp.
+    //annotated flow is a compile error). Definition in EmitArrayBoundary.cpp.
     void EmitArrayRankBoundary(const SnField* targetType,
                                const SnExpression* pSource,
                                uint16_t slot, BytecodeEmitter& emitter);
@@ -894,8 +899,11 @@ private:
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    bool bRawRefResult = false);
+    //Delegate invoke on a receiver-held func field: caller-computed
+    //field offset (class/struct layouts solve differently), receiver
+    //heap index already at resultOffset.
     void EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
-                                  SnClassDecl& classDecl,
+                                  int fieldOffset,
                                   BytecodeEmitter& emitter,
                                   uint16_t resultOffset,
                                   bool bRawRefResult);
@@ -1706,9 +1714,21 @@ private:
     //v0.13.1: composition record row for a typeName operand containing a type
     //parameter (see DescriptorSpelling.cpp); the row composes at run
     //time through OP_TypeNameCompose.
-    uint16_t CompositionIndexFor(const SnField& operand);
+    uint16_t CompositionIndexFor(SnField& operand);
+    //v0.13.16 Task 15: record the provider dependency for the declared-
+    //kind leaves baked into a descriptor row (DescriptorSpelling.cpp):
+    //a row's spelling resolves against the MERGED tables at load, so a
+    //lazy-kind leaf (class/struct/enum) whose producer unit is not in
+    //the nlink merge set turns the load into the "unresolved link key"
+    //diagnostic. Slotting the leaves through the standard resolvers
+    //appends the deduped placeholder + import record - only merge-set
+    //membership is added, the row identity is untouched. Interface
+    //heads ride the eager placeholder rows and take no head slot here.
+    void RecordDescriptorArgImports(SnField& arg);
     //v0.13.1: an array allocation's element-instantiation row — 0xFFFF
-    //unless the element type is a generic instantiation.
+    //unless the element type is a generic instantiation (v0.13.16 Task 11:
+    //class and interface instantiation elements both stamp; a bare
+    //interface element has no arguments and stays 0xFFFF).
     uint16_t ElemDescriptorIndexFor(SnField* pElemType);
     //v0.13.1 D6: a placeholder type's declared parameter position (the
     //ordinal the T opcodes read from the receiver descriptor);
@@ -1770,6 +1790,15 @@ private:
     //wait for the all-classes-registered phase, like the sibling above.
     void AllocateStaticFieldSlot(SnClassField& cf, CompiledClass& cc);
     void BuildStaticFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx);
+    //v2.25 (0.13.14 D3): the implements edges' deferred TypeDesc fill —
+    //one descriptor per ImplementsList entry, same all-classes-registered
+    //phase as the siblings above (interface slots resolve then).
+    void BuildClassImplementsEdges(SnClassDecl* pDecl, size_t classIdx);
+    //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
+    //the superclass's descriptor when the base is a generic
+    //instantiation, same all-classes-registered phase as the sibling
+    //above.
+    void BuildClassSuperclassEdge(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
     TypeLeafSlots LeafSlotResolvers();
@@ -2039,6 +2068,12 @@ private:
     //func/class/array), and the numeric/primitive-string conversions.
     void EmitCastBoxOp(SnCastExpr& cast, BytecodeEmitter& emitter,
                        uint16_t resultOffset);
+    //v0.13.15: the dynamic box arm shared by EmitCastBoxOp (implicit
+    //flows) and EmitAsBoxOp (`as`) — a placeholder source emits
+    //OP_Box_ObjectTypeArg + the frame ordinal; false = concrete source,
+    //the caller emits the static OP_Box + tag.
+    bool EmitCastBoxDynamic(SnField* sourceType, BytecodeEmitter& emitter,
+                            uint16_t resultOffset);
     bool EmitCastToStringOp(SnCastExpr& cast, NodeKind srcKind,
                             NodeKind dstKind, SnField* sourceType,
                             BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -2074,6 +2109,21 @@ private:
                        uint16_t resultOffset);
     void EmitAsDowncastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
+    //v0.13.15 Task 11: the Object-slot outbound pair — an interface
+    //target walks the operand class chain's implements edges
+    //(OP_CheckCastInterface); a func target registers its signature in
+    //the TypeDesc constant pool and matches the record against the row
+    //(OP_CheckCastFunc). Both ride the accumulator channel; both are
+    //self-testing intercepts (false = target is not theirs).
+    bool EmitAsInterfaceDowncastOp(SnAsExpr& asExpr,
+                                   BytecodeEmitter& emitter,
+                                   uint16_t resultOffset);
+    bool EmitAsFuncDowncastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
+                              uint16_t resultOffset);
+    //v2.29: registers a TypeDesc row in the module's typeDescConstants
+    //pool — byte-identity (AppendTypeDescBytes) is row identity, the
+    //same discipline the linker merge applies across units.
+    uint16_t TypeDescConstantIndexFor(const TypeDesc& td);
     bool EmitAsPrimCastOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
     bool EmitAsFuncToString(SnAsExpr& asExpr, BytecodeEmitter& emitter,

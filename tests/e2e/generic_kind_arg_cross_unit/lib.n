@@ -1,0 +1,12 @@
+// v0.13.16 Task 15: cross-unit lazy-kind argument acceptance, provider
+// unit. The class, the struct and the enum are exported with no
+// factories: the consumer's only provider interactions are the three
+// leaves riding generic instantiation descriptors, so this corpus
+// pins the descriptor-argument provider dependency in isolation - a
+// factory or constructor import would pull the provider into the
+// nlink merge set through the function channel and mask the face
+// under test.
+public class Doc {
+}
+public struct Pt { int x; int y; }
+public enum Color { Red, Green }

@@ -1,0 +1,45 @@
+//v0.13.14 (T3 S5, review M-4): the nested two-level cross-module corpus,
+//lib side. Every signature position that mentions Box<Wrapper<int>>
+//serializes a v2.24 leaf nesting two instantiation levels; the
+//consumer must rebuild both levels from the leaf and dispatch through
+//them (makeBoxedWrapper: return position; Holder.payload: field
+//position). Construction stays inside the lib — the qualified
+//construction spelling arrives with the T5 grammar arms.
+public class Box<T>
+{
+    public T item;
+    public void set(T v) { item = v; }
+    public T get() { return item; }
+}
+public class Wrapper<T>
+{
+    public T inner;
+    public void put(T v) { inner = v; }
+    public T take() { return inner; }
+}
+public class Holder
+{
+    public Box<Wrapper<int>> payload;
+    public void load(int v)
+    {
+        Wrapper<int> w = Wrapper<int>();
+        w.put(v * 5);
+        Box<Wrapper<int>> b = Box<Wrapper<int>>();
+        b.set(w);
+        payload = b;
+    }
+}
+public Box<Wrapper<int>> makeBoxedWrapper(int v)
+{
+    Wrapper<int> w = Wrapper<int>();
+    w.put(v * 10);
+    Box<Wrapper<int>> b = Box<Wrapper<int>>();
+    b.set(w);
+    return b;
+}
+public Holder makeHolder(int v)
+{
+    Holder h = Holder();
+    h.load(v);
+    return h;
+}

@@ -38,7 +38,10 @@ def _parent_parsers():
                               "print-perf-names, i.e. the NLANG_PERF_TESTS "
                               "ON/OFF registration difference, not the "
                               "full ON enumeration (R-61)")
-    derived.add_argument("--manifest", help="e2e manifest list file")
+    derived.add_argument("--manifest",
+                         help="pin the main e2e manifest to this one file "
+                              "(default the repo's main manifest files: "
+                              "tests/e2e/families/*.txt in name order)")
     derived.add_argument("--examples-manifest",
                          help="e2e examples manifest list file")
     return table_arg, derived
@@ -124,8 +127,10 @@ def _add_derive_parsers(sub):
                                              "configs)")
     calibrate_p.add_argument("--manifest", help="e2e manifest the sentinel "
                                                 "subset derives from "
-                                                "(default tests/e2e/"
-                                                "manifest.txt)")
+                                                "(default the repo's main "
+                                                "manifest files: "
+                                                "tests/e2e/families/*.txt "
+                                                "in name order)")
     budget_p = sub.add_parser("check-budget", parents=[table_arg],
                               help="guard three post-hoc: judge a finished "
                                    "ctest leg's budgets from its junit "

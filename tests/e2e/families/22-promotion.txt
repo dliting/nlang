@@ -1,0 +1,9 @@
+# --- Phase 8e-8: binary symmetric type promotion ---
+mixed_int_float_add 3
+mixed_float_int_add_symmetric 3
+mixed_int_float_mul 7
+mixed_nested_promotion 5
+mixed_assignment_chain 7
+# --- P3.6: binary promotion coverage for sub/div (was missing) ---
+mixed_int_float_sub 9
+mixed_int_float_div 7

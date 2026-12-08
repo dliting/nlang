@@ -138,6 +138,19 @@ bool WriteCompiledModule(std::ostream& fs, const CompiledModule& mod,
                      compositionLen);
     }
 
+    //v2.29 (0.13.15): the TypeDesc constant pool — bytecode-addressed
+    //type shapes (first consumer: OP_CheckCastFunc's target signature).
+    //One length-prefixed TypeDesc per row through the shared wire form
+    //WriteLenPrefixedTypeDesc (len==0 = the NonSerialized default — a
+    //row is never empty in practice, the emitter registers real
+    //signatures only). Rows dedup by serialized bytes at registration.
+    uint32_t typeDescCount =
+        static_cast<uint32_t>(mod.typeDescConstants.size());
+    fs.write(reinterpret_cast<const char*>(&typeDescCount),
+             sizeof(typeDescCount));
+    for (const auto& td : mod.typeDescConstants)
+        WriteLenPrefixedTypeDesc(fs, td);
+
     // Functions (wire layout in ModuleSaverRecordsFuncs.cpp —
     // one table per TU)
     WriteFunctionRecords(fs, mod);

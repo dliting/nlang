@@ -1,0 +1,6 @@
+//v0.13.14 (T5, position 3 of 6): the generic interface the consumer
+//class implements through its qualified instantiation.
+public interface Pair<A, B> {
+    A first();
+    B second();
+}

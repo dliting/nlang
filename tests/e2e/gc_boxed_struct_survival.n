@@ -1,0 +1,43 @@
+//gc_boxed_struct_survival.n — the class-field arm of the boxed-struct
+//GC trace (design R3, D-I). MarkBoxedPayload's struct arm enqueues the
+//box's record copy; MarkStructFields must then trace the record's
+//class-field handle too, not just its nested-struct indices and string
+//handles — a class instance held inside a boxed struct's record is a GC
+//root edge like any other field. This corpus boxes a struct holding a
+//class instance, churns class-instance garbage until real collections
+//fire (no --gc-stress flag: the allocator's own thresholds drive the
+//cycle, and boxing the garbage each iteration keeps the arm itself
+//under load), then unboxes and reads through both the record's own
+//fields and the class field's chain. Without the trace arm the sweep
+//frees the kept Dog and its name while the record still points at
+//them — the unbox then reads a dangling instance.
+import io;
+class Dog {
+    public string name;
+    public Dog(string n) { name = n; }
+}
+struct Pet {
+    Dog d;
+    string tag;
+}
+int main() {
+    Dog rex = Dog("payload-keep");
+    Pet p;
+    p.d = rex;
+    p.tag = "k9";
+    Object o = p;               //struct boxing: the record copy carries the class handle
+    int i = 0;
+    while (i < 2000) {
+        Dog garbage = Dog("churn-" + i);   //class garbage — same heap cells the arm must keep alive
+        Pet scratch;
+        scratch.d = garbage;
+        scratch.tag = "waste";
+        Object b = scratch;     //box garbage too — pressure on the trace arm
+        i = i + 1;
+    }
+    Pet back = o as Pet;        //unbox copies the record out; the class handle rides along
+    assert(back.d.name == "payload-keep");
+    assert(back.tag == "k9");
+    io.print("gc-ok");
+    return 0;
+}

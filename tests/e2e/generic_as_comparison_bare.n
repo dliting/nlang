@@ -1,0 +1,16 @@
+//v0.13.14 (T5 negative pin 1 of 3): the bare as-target followed by `<`
+//— the generic reading the bare arm opens cannot close, and the
+//statement dies waiting for `>` at the `;`. The T5 qualified arms must
+//keep this diagnostic at the SAME position (the spec pins the `;`
+//landing; 2026-11-24 probe temp/g13m_probe/asltz/, re-verified
+//2026-11-28).
+class Widget {
+    public int v;
+}
+int main() {
+    Widget w = Widget();
+    int z = 5;
+    bool r = w as Widget < z;
+    if (r) { return 1; }
+    return 0;
+}

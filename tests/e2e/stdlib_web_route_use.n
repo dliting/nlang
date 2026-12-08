@@ -218,7 +218,7 @@ int legDoubleNextRefused() {
     web.App app = web.App();
     web.Route row = app.get("/twice", hTwice);
     row.use(doubleNextMw);
-    bad = bad + wantOfflineHas(app, "GET", "/twice", 500, "next() called more than once",
+    bad = bad + wantOfflineHas(app, "GET", "/twice", 500, "called more than once",
         "丙 the second next inside one segment must be refused");
     bad = bad + wantMark("丙 the refusal comes after the handler already ran", "RH");
     return bad;

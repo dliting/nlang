@@ -82,7 +82,10 @@ static constexpr uint8_t RTK_Promoted = 23;
 static constexpr uint8_t RTK_ByrefCell = 24;
 //v0.13.9 phase ③ Task 12: the IDENTITY-tier kind of an interface type —
 //TypeDesc channels (static-slot/param/return descriptors, field
-//descriptors) and arrayTypes element rows. It names WHICH interface the
+//descriptors), arrayTypes element rows and, since v0.13.16 Task 6,
+//instantiation descriptor arguments (TypeArgDesc's resolvedKind — the
+//as-T membership arm and the T-field serializer dispatch on it). It
+//names WHICH interface the
 //declaration carries: the type-index/elem-index cell holds the
 //interfaces-table row, so cast rows and linker merges keep interface
 //identity (a shared sentinel row would let `I[] as J[]` pass; the old
@@ -100,6 +103,22 @@ static constexpr uint8_t RTK_Interface = 25;
 //the offset is never a handle. Since the base can name different record
 //families, the class mark phase scans both domains conservatively.
 static constexpr uint8_t RTK_ByrefBase = 26;
+//v0.13.14 (D1): the TypeDesc leaves of a generic instantiation — the
+//class family (27) anchors the template row of the classes table, the
+//interface family (28) the template row of the interfaces table; the
+//leaf then carries the instantiation's argument descriptors (wire form
+//in TypeDesc.h: u16 row, u8 argument count, that many nested records).
+//Identity tier only, mirroring RTK_Interface's doctrine: a slot or
+//field typed by an instantiation still HOLDS a class-instance handle,
+//and the storage erasure (RuntimeTypeKind for array element rows,
+//boxing, heap record headers) keeps filing those RTK_Class, so these
+//kinds never appear in locals-table bytes, field kind bytes or record
+//headers — only in signature / field / static-slot descriptors (and
+//the implements-edge records). GC routing: a value under either kind
+//is a heap reference exactly like RTK_Class (MarkStaticSlotRoots's
+//plain heap arm).
+static constexpr uint8_t RTK_GenericClassInst = 27;
+static constexpr uint8_t RTK_GenericInterfaceInst = 28;
 //Descriptor-only kinds RTK_List / RTK_Dict / RTK_NonSerialized live in
 //TypeDesc.h (they appear inside TypeDesc, never in these legacy bytes).
 static constexpr uint8_t RTK_Null   = 0xFD;  //Option B: null default value (any reference type)

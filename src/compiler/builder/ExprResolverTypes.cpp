@@ -123,17 +123,28 @@ void ExprResolveAccessor::BindModuleQualifiedType(
 void ExprResolveAccessor::RejectUnimportedQualifiedType(
 	SnQualifiedTypeExpr &qtype, const std::string &nsPath)
 {
+	RejectUnimportedModuleForType(qtype.Location(), nsPath,
+		qtype.TypeName());
+}
+
+//v0.13.14 (D1c): the shared wording behind the qualified-type miss —
+//the generic qualified-base arm (FindModuleAnchoredGenericTemplate)
+//judges a different node shape, but the module-path facts and the
+//import remedy are the same.
+void ExprResolveAccessor::RejectUnimportedModuleForType(
+	const ISourceLocation *pLoc, const std::string &nsPath,
+	const std::string &typeName)
+{
 	//Single-segment: "Package" for a library package, "Module" for an
 	//external .ncu; a dotted (nested) path is always a module.
 	const char *pKind = "Module";
 	if (nsPath.find('.') == std::string::npos
 		&& KnowsLibraryModule(nsPath))
 		pKind = "Package";
-	m_Env.Log(CLL_Error, qtype.Location(),
+	m_Env.Log(CLL_Error, pLoc,
 		"%s '%s' is not imported. Add 'import %s;' at the top of this "
 		"file before using type '%s'.",
-		pKind, nsPath.c_str(), nsPath.c_str(),
-		qtype.TypeName().c_str());
+		pKind, nsPath.c_str(), nsPath.c_str(), typeName.c_str());
 }
 
 //Rule 1's m12 tie (ruling 45) reaches the declaration position as a hard
@@ -419,23 +430,11 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		sn.SuperName()->Accept(*m_pVisitor);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-				sn.SuperClass(static_cast<SnClassDecl*>(pSuperField));
-			else
-				m_Env.Log(CLL_Error, sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		//One binding authority (face reject, cycle refusal, const and
+		//enum checks): this pass binds first and the statement pass
+		//re-binds idempotently — a duplicated inline binding here is
+		//how a cycle could bypass the guard's throat.
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	//Resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
 	for (auto *pName : sn.ImplementsNames())
@@ -447,7 +446,7 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 			if (pField && pField->Kind() == NK_InterfaceDecl)
 				sn.AddImplements(static_cast<SnInterfaceDecl*>(pField));
 			else
-				m_Env.Log(CLL_Error, pName->Location(),
+				m_Env.LogClassLevelDiag(pName, CLL_Error, pName->Location(),
 					"\"%s\" is not an interface type.",
 					pName->ToString().c_str());
 		}

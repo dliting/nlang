@@ -1,0 +1,49 @@
+// v0.13.16 Task 11: the instantiated INTERFACE element inside an array
+// type argument (review defect 2, probe P). The raw-head wrap made the
+// binding's key "Caster<Pred[]>", a nested-empty argument the
+// row-granularity path matched by row NAME — the binding admitted a
+// Pred<string>[] array too (acc=5, a cross-instantiation soundness
+// hole). The canonical wrap alone would flip the form into a permanent
+// reject: the nested-non-empty stamp proof has nothing to compare while
+// interface elements allocate without a stamp (review defect 10), so
+// the spelling fix and ElemDescriptorIndexFor's interface arm land in
+// one batch — the allocation stamps the element instantiation and the
+// stamp is the self-match's proof.
+// GREEN: acc=9 and "ok" (own shape admitted +1, the Pred<string>[] array
+// rejected +8); the pre-fix shape: acc=5 (both legs admit) without "ok".
+import io;
+interface Pred<T> {
+    public bool test(T v);
+}
+class EvenPred implements Pred<int> {
+    public bool test(int v) { return v % 2 == 0; }
+}
+class StrPred implements Pred<string> {
+    public bool test(string v) { return v == "x"; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    EvenPred ep = EvenPred();
+    StrPred sp = StrPred();
+    Pred<int>[] pi = [ep];
+    Pred<string>[] ps = [sp];
+    Caster<Pred<int>[]> c = Caster(pi);
+    Object opi = pi;
+    Object ops = ps;
+    int acc = 0;
+    try {
+        Object r = c.asT(opi);
+        acc = acc + 1;             // own shape: the element stamp proves it
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(ops);
+        acc = acc + 4;             // wrong: a cross-instantiation must not pass
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

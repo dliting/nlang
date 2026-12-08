@@ -17,6 +17,7 @@
 #include "ModuleRegistry.h"
 #include <algorithm>
 #include <map>
+#include <memory>
 #include <set>
 #include <vector>
 #include <nlang/runtime/StackDump.h>
@@ -325,8 +326,13 @@ bool ExprResolveAccessor::BindArgFuncRefs(
 //chain, one hop shallower. v0.13.13a D-2(b): \p argsOwner is the node
 //owning the actual-argument children (SnInvokeExpr, SnNewExpr — the
 //constructor binding tails share this channel too).
+//v0.13.14 (T6, D7) stage 2: pCallee non-null and generic publishes the
+//SUBSTITUTED formal type to the deferred argument — the call's bound
+//type arguments substitute into the formal's type tree (the invoke
+//paths pass the chosen function; the constructor paths pass null).
 bool ExprResolveAccessor::ResolveDeferredArgs(
-	SyntaxNode &argsOwner, std::vector<FormalBinding> &bindings)
+	SyntaxNode &argsOwner, std::vector<FormalBinding> &bindings,
+	SnFunction *pCallee)
 {
 	SyntaxNode *pSavedContext = m_pContext;
 	const bool bParentOnly = ContainFlags(ERF_SearchInParentOnly);
@@ -337,10 +343,11 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 	{
 		if (b.kind == FormalBinding::B_Default || !b.pCallerExpr)
 			continue;
+		SnField *pTarget = SubstitutedFormalTarget(b, argsOwner, pCallee);
 		if (auto *pInitList = UntypedInitListOf(*b.pCallerExpr))
-			pInitList->InferredTarget(b.pFormal);
+			pInitList->InferredTarget(pTarget);
 		else if (auto *pLambda = UntypedLambdaOf(*b.pCallerExpr))
-			pLambda->InferredTarget(b.pFormal);
+			pLambda->InferredTarget(pTarget);
 		else
 			continue;
 		//0.9.13 B2: named arguments (`name = {...}`) bind through their
@@ -371,6 +378,39 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 	if (bParentOnly)
 		AddFlags(ERF_SearchInParentOnly);
 	return bOK;
+}
+
+//v0.13.14 (T6, D7) stage 2: the deferred argument's target formal —
+//a generic callee's formal with the call's bound type arguments
+//substituted in (the SubstituteInvokeReturnType discipline: a transient
+//copy whose resolved field is registry-owned and outlives it); an
+//unresolved substitution falls back to the raw formal (the
+//declaration's own diagnostic already fired; re-resolving the name here
+//would consult the wrong scope). Substitution applies only to the
+//invoke shape — argsOwner an SnInvokeExpr with bound InferredTypeArgs
+//and a non-null generic callee; every other owner returns the raw
+//formal.
+SnField *ExprResolveAccessor::SubstitutedFormalTarget(
+	const FormalBinding &b, SyntaxNode &argsOwner, SnFunction *pCallee)
+{
+	SnField *pTarget = b.pFormal;
+	if (pCallee && pCallee->IsGenericDeclaration()
+		&& argsOwner.Kind() == NK_InvokeExpr)
+	{
+		auto &invoke = static_cast<SnInvokeExpr&>(argsOwner);
+		if (!invoke.InferredTypeArgs().empty())
+		{
+			if (auto *pFormalType = b.pFormal->Type())
+			{
+				std::unique_ptr<SnFieldExpr> pSubstituted(
+					SubstituteTypeExpr(*pFormalType,
+						invoke.InferredTypeArgs()));
+				if (pSubstituted && pSubstituted->IsResolved())
+					pTarget = pSubstituted->Field();
+			}
+		}
+	}
+	return pTarget;
 }
 
 } //namespace nlang

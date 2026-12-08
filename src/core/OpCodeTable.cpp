@@ -115,6 +115,10 @@ static const char* s_OpCodeNames[] = {
     "load_ref_t",
     "store_ref",
     "store_ref_t",
+    "unbox_struct",
+    "box_object_type_arg",
+    "check_cast_interface",
+    "check_cast_func",
 };
 
 const char* OpCodeName(OpCode op) {

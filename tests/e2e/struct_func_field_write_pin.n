@@ -1,0 +1,11 @@
+//v0.13.14 (T7, M4): the WRITE path pin — assigning the struct func
+//field (never reading it) was always healthy; the emitter fix must
+//keep it so. Exit 7 is the constant the body returns.
+struct W4 {
+    func<int, int> h;
+}
+int main() {
+    W4 w;
+    w.h = (v) -> v * 3;
+    return 7;
+}

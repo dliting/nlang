@@ -1,0 +1,5 @@
+# --- GC ---
+gc_loop_alloc 190
+gc_reuse 57
+gc_chain 21
+gc_stress_over_threshold 7

@@ -348,6 +348,72 @@ enum class OpCode : uint8_t {
                         // place, identity kinds rebind the slot alone
                         // (T&≡T, design D9)
 
+    // === v0.13.15: struct unboxing (design D-G/D-H) ===
+    //A boxed struct record stores [RTK_Struct, structIdx, copyHandle];
+    //the out-cast needs the target struct row to verify identity and
+    //deep-copy the payload out — one u16 cannot ride OP_Unbox's single
+    //tag byte, so this fixed-shape opcode mirrors OP_CheckArrayType's
+    //dedicated-row precedent. Appended at the table end (the enum is
+    //append-only — mid-table rows would renumber every later opcode and
+    //break every stored image).
+    OP_UnboxStruct,     // u16 structIdx, accumulator channel — identity
+                        // check + deep copy-out into the accumulator;
+                        // null, non-boxed slot, scalar/string payload or
+                        // wrong struct row raises the catchable
+                        // InvalidCastException (a struct unbox has no
+                        // null form, D-H)
+
+    // === v0.13.15: the generic-body Object entry (design D-K) ===
+    //A T-typed value (the frame's own placeholder) flowing into an
+    //Object slot normalizes here: scalar/string bindings box, a struct
+    //binding boxes as an independent deep copy, reference bindings pass
+    //the handle through. NOT the erased-container boundary — OP_Box_
+    //TypeArg keeps that channel (struct elements stay raw records
+    //there, uniform with the static container path); the two sites
+    //share no runtime context, so they need separate opcodes.
+    OP_Box_ObjectTypeArg,  // u8 paramOrdinal — the frame's ordinal-th
+                        // type argument decides the normalization;
+                        // emitted by the cast-table TCK_Box arms
+                        // (implicit flows and `as`) when the source
+                        // type is a placeholder
+
+    // === v0.13.15: the Object-slot outbound casts (design §四 M3) ===
+    //A value that entered an Object slot comes back through `o as T`;
+    //the two reference-kind targets whose checks the class-row channel
+    //cannot express get one dedicated opcode each, appended at the
+    //table end (append-only enum, see OP_UnboxStruct).
+    OP_CheckCastInterface,  // u16 interfaceIdx, u16 descIdx (v2.31) —
+                        // the operand's class row (up the super chain)
+                        // must carry an implements edge resolving to
+                        // the target interface row (bare or
+                        // instantiated edge alike — an instantiated
+                        // edge implements the bare face); an
+                        // instantiated target's descriptor row
+                        // additionally proves the bound arguments
+                        // through the edge-args environment walk
+                        // (0xFFFF = the bare face skips it); null
+                        // passes (an interface slot accepts null),
+                        // every non-class Object citizen (boxed/array/
+                        // func) raises the catchable
+                        // InvalidCastException — membership is false,
+                        // not a host error
+    OP_CheckCastFunc,   // u16 typeDescIdx — a row in the module's
+                        // typeDescConstants pool: the target func
+                        // signature as an RTK_Func TypeDesc (elems =
+                        // params then return, elemFlags = the ref
+                        // qualifiers). The operand must be a func
+                        // record whose resolved signature (the erased
+                        // row's, substituted through the record's
+                        // instantiation descriptor when it has one)
+                        // matches param-for-param; null passes, a
+                        // non-func operand or a signature mismatch
+                        // raises the catchable InvalidCastException.
+                        // The signature rides a TypeDesc pool row, not
+                        // the descriptor table: the spelling channel is
+                        // qualifier-blind (func<int&,int> and
+                        // func<int,int> would intern to one row) and
+                        // the fixed-stride model rules out inline bytes
+
     OP_Count
 };
 

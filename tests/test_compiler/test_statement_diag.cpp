@@ -238,6 +238,71 @@ private slots:
         QVERIFY(spellingMember.logger->errorsText().empty());
     }
 
+    //M-1 (roadmap 7): a generic head with a sized-allocation suffix —
+    //"Box<int>[2]" is a sized allocation, not a comparison chain. The
+    //pre-fix probe dis-arms '<' on '[' (not in the successor set), so
+    //the shape parses as comparisons and dies at the array-comparison
+    //gate ("array values support identity comparison only").
+    void TestGenericReceiverSizedAllocationParses() {
+        auto sized = compileOne(
+            "class Box<T> {\n"
+            "    public T v;\n"
+            "    public Box(T x) { v = x; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int>[] a = Box<int>[2];\n"
+            "    a[0] = Box<int>(1);\n"
+            "    a[0].v = 1;\n"
+            "    return a[0].v;\n"
+            "}\n");
+        QVERIFY(sized.ok);
+
+        //The rank-2 creation spelling rides the same arm — the comma
+        //dimension list is the creation twin T[2, 3].
+        auto multiRank = compileOne(
+            "class Box<T> {\n"
+            "    public T v;\n"
+            "    public Box(T x) { v = x; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int>[,] b = Box<int>[1, 1];\n"
+            "    b[0, 0] = Box<int>(1);\n"
+            "    b[0, 0].v = 1;\n"
+            "    return b[0, 0].v;\n"
+            "}\n");
+        QVERIFY(multiRank.ok);
+
+        //The allocation result also supports an immediate subscript.
+        auto chained = compileOne(
+            "class Box<T> { public T v; }\n"
+            "int main() {\n"
+            "    Box<int> first = Box<int>[2][0];\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(chained.ok);
+
+        //Ambiguity pin: `a < b > [1]` takes the type-argument reading
+        //(C# §6.2.5 keeps '[' a type-argument successor) — the receiver
+        //arms admit '[', so the shape is a subscript on a non-generic
+        //receiver and the RESOLVER rejects it; the comparison reading's
+        //right side is an array literal the array-comparison gate
+        //rejects anyway, so the type-argument reading is the only
+        //meaningful reduction. Pin the reject is the semantic
+        //not-a-generic diagnosis, not the comparison-gate wording and
+        //not a syntax error.
+        auto ambiguity = compileOne(
+            "int main() {\n"
+            "    int a = 1;\n"
+            "    int b = 2;\n"
+            "    int x = a < b > [1];\n"
+            "    return x;\n"
+            "}\n");
+        QVERIFY(!ambiguity.ok);
+        QCOMPARE(countErrorsContaining(ambiguity, "syntax error"), 0);
+        QCOMPARE(countErrorsContaining(
+                     ambiguity, "resolves to a value, not a generic type"), 1);
+    }
+
     //v0.13.13a D-3: a call on a non-function value is a value call the
     //resolver rejects with the typed not-callable diagnosis — wording
     //pinned verbatim, statement position (the postfix-call statement

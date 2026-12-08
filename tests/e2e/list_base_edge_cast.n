@@ -1,0 +1,52 @@
+// v0.13.16 Task 9: a builtin-container instantiation as a generic base
+// edge argument (`Sub : Box<List<int>>`). The converter's container arm
+// resolves the face-class row through the bare-name bridge (the wire
+// kind carries no row) and converts the element tree recursively, so
+// the synthesized argument is the descriptor channel's List<int> form.
+// The value-position Caster face is the regression pin: the loader
+// side of the same argument must keep answering as before.
+// GREEN: acc=153 and "ok" (base self-match +1, base cross-instantiation
+// reject +8, value self-match +16, value cross-instantiation reject
+// +128).
+import io;
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+class Use : Box<List<int>> {
+    public Use(List<int> v) { super(v); }
+}
+int main() {
+    List<int> li = [1, 2, 3];
+    Use u = Use(li);
+    Object ou = u;
+    int acc = 0;
+    try {
+        Object got = ou as Box<List<int>>;
+        acc = acc + 1;             // own base form matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object got2 = ou as Box<List<string>>;
+        acc = acc + 4;             // cross-instantiation hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Caster<List<int>> c = Caster<List<int>>(li);
+    Object ol = li;
+    List<string> ls = ["a"];
+    Object ols = ls;
+    try {
+        Object r = c.asT(ol);
+        acc = acc + 16;            // the loader-side binding matches
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Object r = c.asT(ols);
+        acc = acc + 64;            // loader-side cross hole if hit
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 8 + 16 + 128) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

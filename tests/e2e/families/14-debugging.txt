@@ -1,0 +1,3 @@
+# --- debugging (backtrace) ---
+debug_backtrace_throws 1
+debug_class_method_throws 1

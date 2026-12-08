@@ -1,6 +1,6 @@
 # 标准库大文件多模块拆分概要设计
 
-状态：待评审。目标版本：v0.13.17（编号按roadmap现状提议：v0.13.15/v0.13.16已被泛型两版占用，本波与其无语义依赖，交付序可由用户改排）。日期：2026-12-02。
+状态：待评审。目标版本：v0.13.18（2026-12-02排期时提议为v0.13.17，该号位随2026-12-08第四次双线合并成版被占用，按版本顺延惯例改列）。日期：2026-12-02。
 
 关联材料：
 - `docs/dev/http_pkg_split_design.md`：v0.13.14d「点分多模块包」能力落地的概要设计，本spec沿用其约束（模块＝文件、环硬拒、无re-export、谁移出谁改import）并只在其解锁的空间里裁决。
@@ -52,7 +52,7 @@ stdlib现在没有任何`private`顶层声明：跨模块共用的名字今天�
 1. **模块图无环**：导入环是编译错误（诊断文本形如`import cycle detected: pa.m -> pb.m -> pa.m`，见`tests/test_compiler/test_module_import.cpp:5161`）。
 2. **每个模块文件≤500行**。
 3. **移出包根的每个公开名都落到新的限定拼写**：这就是用户可见的迁移清单（roadmap四笔代价的第一笔）。
-4. **移出名不被包根同名件遮蔽**：roadmap四笔代价里的第四笔（v0.13.14d登记的D-10缺陷，现由测试`qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday`钉住）。本轮七个包的布局实测**零同名冲突**（含与既有兄弟文件`web/form.n`、`web/static.n`、`http/client.n`的对拍）。
+4. **移出名不被包根同名件遮蔽**：v0.13.14d登记时这是编译器硬障碍（D-10缺陷：包根占同名叶子时点分拼写绑不上，`qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday`钉位）。2026-12-08双线合并（v0.13.17）并入master线0.13.14的v2.26导入碰撞策略——同名类型桩按属主共存于根作用域，点分拼写经属主过滤直达子模块——硬障碍随之消除（钉位改写为`qualifiedSubModuleTypeBindsPastRootNamesake`，含运行期身份臂），roadmap四笔代价里的第四笔随之清偿。本条就此保留为**布局可读性约束**而非编译器约束：同名叶子逼消费者记住哪枚属主胜出，布局避开它零成本；本轮七个包的布局实测**零同名冲突**（含与既有兄弟文件`web/form.n`、`web/static.n`、`http/client.n`的对拍）。
 
 ### 2.3 包根的内容下限规则
 
@@ -283,7 +283,7 @@ tensor.n只有530行却背着50枚纯用户API改名与50份语料（2.6节）�
 - **打包与构建**：npkg按模块路径键、按域分包（v0.13.14d之后没有单一`stdlib.npkg`）。一层子目录`stdlib/<unit>/*.n`今天自动进包；`web/form/`这一嵌套层需要D-8的四处位置放宽（`CMakeLists.txt:330-331`的子模块glob与:340-346的落点/nproj登记、`tools/gate_freshness.py:156`与`tests/e2e/run_e2e_tests.py:402`两处pattern，见2.8节）。`tools/test_families.txt`的stdlib族映射按一层通配收（`stdlib/http/*.n`、`stdlib/web/*.n`，见:82-83、:94-95），其匹配走`tools/test_impact.py`的`fnmatch.fnmatch`、`*`跨分隔符，故嵌套层已被覆盖，只有新建包根才需要新族条目（2.8节实测）。`.n`不在工具源后缀之列（`tests/e2e/run_e2e_tests.py:269`），所以stdlib改动不触发陈旧工具守卫，但复跑语料前必须重打该树的stdlib包，防旧包假红假绿；宿主注册ns改动（D-6）会触发该守卫，按既有配方清旧exe重建。
 - **宿主**：`src/native/net/net_native.cpp`、`src/native/tensor/tensor_native.cpp`的注册ns字符串；`include/`公共头无改动（可见性门与注册键都是实现细节），故README与ABI说明不动，但`kStdlibSymbolPin=340`与`Packages()`位置钉要按新布局重算。`hexEncode`降同包可见还不在上述两钉之内：三枚测试按「每包公开自由函数清单」钉形（`tests/test_langservice/test_symbol_index.cpp:77`、:137与`tests/test_compiler/test_library_index.cpp:92`都写着「web 1（`hexEncode`）」），降级后web那一格按既有的http先例掉出清单——`http`的六枚自由函数搬进`http/client.n`之后，`Packages()`里那一格拼成`http.client`、光秃秃的`http`就不在清单里了（`tests/test_compiler/test_library_index.cpp:84-87`的注释自陈这一先例）。json的`parse`与regex的`quoteMeta`同理换成`json.parse`、`regex.error`那一格。
 - **IDE**：符号索引的库目录装载已是递归遍历（`src/langservice/SymbolIndex.cpp:297-330`，注释把「嵌套目录是包段」写明），嵌套模块无需改动索引代码，预期零代码改动；仍按门禁策略在版本收口批跑IDE树全量ctest（含Qt族），并按验收2核嵌套模块在符号索引里可见。
-- **版本与记录**：`VERSION`次版本提升（v0.13.17），`CHANGELOG.md`记录；`docs/user_manual/SYNC_BASELINE`随手册提交刷新，漂移清零。
+- **版本与记录**：`VERSION`次版本提升（v0.13.18），`CHANGELOG.md`记录；`docs/user_manual/SYNC_BASELINE`随手册提交刷新，漂移清零。
 - **roadmap**：第五笔代价（原生注册键）、「顶层`protected`放宽到同包」条目结案、tensor拆分包的排序结论一并登记。
 
 ## 六、验收标准

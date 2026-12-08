@@ -13,7 +13,7 @@ from producer to consumer numbering. The descriptor grammar itself
 namespace nlang {
 
 void ValidateTypeDescIndices(const TypeDesc& td, size_t structCount,
-	size_t classCount, size_t interfaceCount)
+	size_t classCount, size_t interfaceCount, size_t enumCount)
 {
 	if (td.kind == RTK_Struct)
 	{
@@ -36,15 +36,38 @@ void ValidateTypeDescIndices(const TypeDesc& td, size_t structCount,
 			throw std::runtime_error(
 				"Invalid module: type descriptor interface index out of range");
 	}
+	//v2.24 (0.13.14 D1): the instantiation leaves anchor template rows
+	//of their own family's table — the class family rides the classes
+	//table, the interface family the interfaces table (same
+	//no-table default as RTK_Interface for host-built modules).
+	else if (td.kind == RTK_GenericClassInst)
+	{
+		if (td.typeIdx >= classCount)
+			throw std::runtime_error(
+				"Invalid module: type descriptor generic class index out of range");
+	}
+	else if (td.kind == RTK_GenericInterfaceInst
+		&& interfaceCount != kNoInterfaceCount)
+	{
+		if (td.typeIdx >= interfaceCount)
+			throw std::runtime_error(
+				"Invalid module: type descriptor generic interface index out of range");
+	}
+	//v2.30 (v0.13.16 D-3wire): the enum identity leaf bounds against the
+	//enumKeys table (kNoEnumCount skips; an empty table bounds normally).
+	else if (td.kind == RTK_Enum && enumCount != kNoEnumCount &&
+		td.typeIdx >= enumCount)
+		throw std::runtime_error("Invalid module: type descriptor enum index out of range");
 	for (const auto& elem : td.elems)
 		ValidateTypeDescIndices(elem, structCount, classCount,
-			interfaceCount);
+			interfaceCount, enumCount);
 }
 
 void RemapTypeDesc(TypeDesc& td,
 	const std::unordered_map<uint32_t, uint32_t>& structMap,
 	const std::unordered_map<uint32_t, uint32_t>& classMap,
-	const std::unordered_map<uint32_t, uint32_t>& interfaceMap)
+	const std::unordered_map<uint32_t, uint32_t>& interfaceMap,
+	const std::unordered_map<uint32_t, uint32_t>& enumMap)
 {
 	//The merge maps are total over each kind's producer indices (see the
 	//note in TypeDesc.h) — a miss is an upstream construction bug, so
@@ -59,8 +82,22 @@ void RemapTypeDesc(TypeDesc& td,
 	//units without interface tables pass the empty default.
 	else if (td.kind == RTK_Interface && !interfaceMap.empty())
 		td.typeIdx = static_cast<uint16_t>(interfaceMap.at(td.typeIdx));
+	//v2.24 (0.13.14 D1): instantiation leaves remap through their own
+	//family's map — class rows through classMap (total, so .at()), the
+	//interface family through interfaceMap when one is provided (same
+	//empty-default doctrine as RTK_Interface above).
+	else if (td.kind == RTK_GenericClassInst)
+		td.typeIdx = static_cast<uint16_t>(classMap.at(td.typeIdx));
+	else if (td.kind == RTK_GenericInterfaceInst && !interfaceMap.empty())
+		td.typeIdx = static_cast<uint16_t>(interfaceMap.at(td.typeIdx));
+	//v2.30 (v0.13.16 D-3wire): the enum identity leaf remaps through the
+	//enums merge map when the caller provides one (MergeEnums rows plus
+	//the import-placeholder tail make m.enums total, so .at() is the
+	//loud-miss doctrine; units without enums pass the empty default).
+	else if (td.kind == RTK_Enum && !enumMap.empty())
+		td.typeIdx = static_cast<uint16_t>(enumMap.at(td.typeIdx));
 	for (auto& elem : td.elems)
-		RemapTypeDesc(elem, structMap, classMap, interfaceMap);
+		RemapTypeDesc(elem, structMap, classMap, interfaceMap, enumMap);
 }
 
 } //namespace nlang

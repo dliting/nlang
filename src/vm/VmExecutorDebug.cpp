@@ -31,6 +31,13 @@ const char* VmExecutor::DebugKindName(uint8_t kind) {
     //v0.13.9 Task 12 (D14): identity tier's interface leaf — the row
     //names the interface (FrameStatics composes from the table).
     case RTK_Interface: return "interface";
+    //v0.13.16 (D-3wire): identity tier's enum leaf — the row names the
+    //enum (enumKeys table).
+    case RTK_Enum: return "enum";
+    //v0.13.14 (D1): the instantiation leaves name the family template
+    //kind (FrameStatics composes the spelling from the row).
+    case RTK_GenericClassInst: return "class";
+    case RTK_GenericInterfaceInst: return "interface";
     case RTK_Array:  return "array";
     case RTK_Boxed:  return "boxed";
     case RTK_Func:   return "func";
@@ -291,8 +298,13 @@ std::string VmExecutor::FormatDebugStringIdx(int32_t idx) const {
 //Boxed payload cells [1, 2] carry the value at the tag's registry
 //width — the tag doubles as the declared kind, so the stride-aware
 //field renderer reads it directly (0.7.5: boxed long/ulong render the
-//combined 8 bytes instead of the old "<unknown>").
+//combined 8 bytes instead of the old "<unknown>"). 0.13.15 (Task 12):
+//a boxed struct renders its payload record through the struct instance
+//formatter (cell 2 holds the independent copy's handle) — the old
+//single path misread cell 1 (the structIdx) as a heap handle.
 std::string VmExecutor::FormatDebugBoxed(const std::vector<int32_t>& slot) const {
+    if (slot[0] == RTK_Struct)
+        return FormatDebugStructInstance(slot[2]);
     return FormatDebugField(slot, 1, static_cast<uint16_t>(slot[0]));
 }
 

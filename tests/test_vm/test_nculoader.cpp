@@ -7,6 +7,7 @@
 #include "test_support/test_scratch.h"
 #include "NcuLoader.h"
 #include <nlang/core/ModuleLoader.h>
+#include "nlang/core/BytecodeOps.h"
 #include "nlang/core/CompiledModule.h"
 #include "nlang/core/NcuPackage.h"
 
@@ -467,7 +468,7 @@ void TestMinorAboveFloorRejected() {
     CompiledModule old = MakeUnit("old");
     AddFunc(old, "old.f", 0);
     WriteUnit(dir, old);
-    PatchMinorVersion(dir / "old.ncu", 24);  //one above the v2.23 current
+    PatchMinorVersion(dir / "old.ncu", NCU_FORMAT_MINOR + 1);  //above the current floor
 
     const FailResult fr = MustFail((dir / "main.ncu").string(),
                                    { dir.string() });
@@ -482,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -556,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -600,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 23, "format minor is 23 (v2.23)");
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1097,6 +1098,812 @@ void TestNativeMembersNeverAnswer() {
 
 } // namespace
 
+// --- v2.24 (0.13.14 T1/S3): the generic-instance TypeDesc leaves carry
+// --- template-table row references, so the post-load bounds pass must own
+// --- them per family (class rows vs interface rows), and the static-field
+// --- descriptors — the one descriptor surface the validation pass never
+// --- covered — join it in the same batch. A row past the table is writable
+// --- by the real saver (bounds are a load-side contract), so the fixtures
+// --- go through the genuine WriteCompiledModule / ModuleLoader::Load path.
+
+namespace {
+
+void TestGenericInstDescBoundsRejected() {
+    const auto dir = scenarioDir("ginst_bounds");
+    CompiledModule cm = MakeUnit("ginst");
+    AddFunc(cm, "ginst.main", 0);
+
+    //One class whose field descriptor is a class-family instantiation leaf
+    //pointing past the classes table (the module has exactly one class).
+    {
+        CompiledClass cc;
+        cc.name = "ginst.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("boxed");
+        cc.fieldTypeKinds.push_back(RTK_GenericClassInst);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_GenericClassInst;
+        oob.typeIdx = 5;   //no row 5: one class, indices 0..0
+        oob.headSpelling = "ginst.Box";
+        oob.elems.push_back(TypeDesc{RTK_Int32});
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "ginst.main");
+    const FailResult fr = MustFail((dir / "ginst.ncu").string(), {});
+    CHECK(fr.failed, "class-family instantiation row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (class family)");
+}
+
+void TestGenericInterfaceInstDescBoundsRejected() {
+    const auto dir = scenarioDir("ginst_iface_bounds");
+    CompiledModule cm = MakeUnit("giface");
+    AddFunc(cm, "giface.main", 0);
+
+    //One class with an interface-family instantiation leaf whose row index
+    //names no interfaces-table row (the module has no interfaces at all).
+    {
+        CompiledClass cc;
+        cc.name = "giface.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("shape");
+        cc.fieldTypeKinds.push_back(RTK_GenericInterfaceInst);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_GenericInterfaceInst;
+        oob.typeIdx = 0;   //no interfaces table exists at all
+        oob.headSpelling = "giface.Wrap";
+        oob.elems.push_back(TypeDesc{RTK_Int32});
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "giface.main");
+    const FailResult fr = MustFail((dir / "giface.ncu").string(), {});
+    CHECK(fr.failed, "interface-family instantiation row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (interface family)");
+}
+
+void TestStaticFieldDescBoundsRejected() {
+    const auto dir = scenarioDir("sfdesc_bounds");
+    CompiledModule cm = MakeUnit("sfdesc");
+    AddFunc(cm, "sfdesc.main", 0);
+
+    //A static field whose descriptor names a class row that does not
+    //exist. Before the validation pass covered static-field descriptors
+    //this loaded silently; the bounds pass must refuse it like every
+    //other descriptor surface.
+    CompiledClass cc;
+    cc.name = "sfdesc.Host";
+    CompiledStaticField bad;
+    bad.name = "shared";
+    TypeDesc oob;
+    oob.kind = RTK_Class;
+    oob.typeIdx = 9;   //no row 9: the only class is sfdesc.Host at 0
+    bad.type = oob;
+    bad.access = FA_Public;
+    bad.slotIdx = 0xFFFF;               //compile-time-folded arm
+    bad.foldedValue.tag = RTK_Int32;
+    bad.foldedValue.intValue = 42;
+    cc.staticFields.push_back(bad);
+    cc.staticInitFuncIdx = 0xFFFF;
+    cm.classes.push_back(std::move(cc));
+    WriteUnit(dir, cm, "sfdesc.main");
+    const FailResult fr = MustFail((dir / "sfdesc.ncu").string(), {});
+    CHECK(fr.failed, "static-field descriptor row past the table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (static field)");
+}
+
+//v0.13.14 (T8): the implements-edge tail is the one descriptor surface
+//whose rejection had no fixture — the v2.24 validation arm joined the
+//surface pass in T1, and this pins its verdict for the wire-forgery
+//family (D5): a forged edge row must die at the loader with the family
+//bounds diagnostic, never flow into the consumer's stub rebuild.
+void TestImplementsEdgeDescBoundsRejected() {
+    const auto dir = scenarioDir("impl_edge_bounds");
+    CompiledModule cm = MakeUnit("iedge");
+    AddFunc(cm, "iedge.main", 0);
+
+    //One class whose implements edge names an interface row past the
+    //table (the module has no interfaces at all). The edge is the
+    //record's true tail — the saver writes it unvalidated, so the
+    //bounds contract lives entirely on this side.
+    {
+        CompiledClass cc;
+        cc.name = "iedge.Host";
+        TypeDesc edge;
+        edge.kind = RTK_Interface;
+        edge.typeIdx = 2;   //no interfaces table exists at all
+        cc.implementsEdges.push_back(edge);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm, "iedge.main");
+    const FailResult fr = MustFail((dir / "iedge.ncu").string(), {});
+    CHECK(fr.failed, "implements-edge row past the interface table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (implements edge)");
+}
+
+// --- v2.30 (v0.13.16 D-3wire): the RTK_Enum descriptor arm carries the
+// --- enum identity (a u16 enumKeys row) instead of degrading enum-typed
+// --- declarations to a bare RTK_Int32. The round-trip pins the verbatim
+// --- readback through the real wire: the storage-tier fieldTypeKinds byte
+// --- stays RTK_Int32 (the value tier erases identity) while the
+// --- descriptor leaf carries the enum row. The bounds fixture forges a
+// --- leaf naming an enum row in a module with no enums at all (an
+// --- empty-table verdict where the index 0 < bound arithmetic would
+// --- otherwise pass) — it must die at the loader like every other
+// --- family bounds miss.
+
+void TestEnumDescRoundTrip() {
+    const auto dir = scenarioDir("enum_desc_roundtrip");
+    CompiledModule cm = MakeUnit("enumdesc");
+    AddFunc(cm, "enumdesc.main", 0);
+    cm.enumNames.push_back({"Red", "Green"});
+    cm.enumKeys.push_back("enumdesc.Color");
+    cm.enumMethodIndices.push_back({});
+    cm.enumMethodAccess.push_back({});
+    cm.enumAccess.push_back(FA_Public);
+    cm.enumNames.push_back({"On", "Off"});
+    cm.enumKeys.push_back("enumdesc.Switch");
+    cm.enumMethodIndices.push_back({});
+    cm.enumMethodAccess.push_back({});
+    cm.enumAccess.push_back(FA_Public);
+    {
+        CompiledClass cc;
+        cc.name = "enumdesc.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("mode");
+        cc.fieldTypeKinds.push_back(RTK_Int32);   //storage tier: erased
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc ed;
+        ed.kind = RTK_Enum;
+        ed.typeIdx = 1;   //second enumKeys row: enumdesc.Switch
+        cc.fieldTypeDescs.push_back(ed);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm);
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "enumdesc.ncu").string(), &entryKey);
+    CHECK(loaded.enumKeys.size() == 2, "two enum rows round-trip");
+    CHECK(loaded.enumKeys[1] == "enumdesc.Switch", "enum name row survives");
+    CHECK(loaded.classes.size() == 1, "one class record loaded");
+    CHECK(loaded.classes[0].fieldTypeDescs.size() == 1,
+          "field descriptor survives");
+    CHECK(loaded.classes[0].fieldTypeDescs[0].kind == RTK_Enum,
+          "enum identity round-trips as RTK_Enum (not RTK_Int32)");
+    CHECK(loaded.classes[0].fieldTypeDescs[0].typeIdx == 1,
+          "enum row index round-trips verbatim");
+    CHECK(loaded.classes[0].fieldTypeKinds[0] == RTK_Int32,
+          "storage-tier kind stays RTK_Int32");
+}
+
+void TestEnumDescBoundsRejected() {
+    const auto dir = scenarioDir("enum_desc_bounds");
+    CompiledModule cm = MakeUnit("edesc");
+    AddFunc(cm, "edesc.main", 0);
+
+    //Forged field descriptor naming enumKeys row 0 while the module has
+    //no enums at all (enumKeys.size() == 0 is a real table, not the
+    //kNoEnumCount sentinel: the bound check must fire).
+    {
+        CompiledClass cc;
+        cc.name = "edesc.Host";
+        cc.fieldCount = 1;
+        cc.fieldNames.push_back("mode");
+        cc.fieldTypeKinds.push_back(RTK_Int32);
+        cc.fieldStructIndices.push_back(0xFFFF);
+        cc.fieldClassIndices.push_back(0xFFFF);
+        cc.fieldAccess.push_back(FA_Public);
+        TypeDesc oob;
+        oob.kind = RTK_Enum;
+        oob.typeIdx = 0;   //no enumKeys table exists at all
+        cc.fieldTypeDescs.push_back(oob);
+        cm.classes.push_back(std::move(cc));
+    }
+    WriteUnit(dir, cm);
+    const FailResult fr = MustFail((dir / "edesc.ncu").string(), {});
+    CHECK(fr.failed, "enum row past an empty enum table is refused");
+    CHECK(Contains(fr.msg, "out of range"),
+          "bounds diagnostic present (enum)");
+}
+
+// --- v2.27 (0.13.15): the generic-base edge — a flagged TypeDesc after
+// --- the erased superClassIdx that carries the base's declaration shape
+// --- (an RTK_GenericClassInst leaf anchored on the template row) across
+// --- the .ncu boundary. The round-trip pins the verbatim read-back for
+// --- a closed edge and the empty default for a plain base; a v2.26
+// --- image refuses at the floor.
+
+void TestGenericBaseEdgeRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    const auto dir = scenarioDir("generic_base_edge");
+    CompiledModule cm = MakeUnit("gbedge");
+    AddFunc(cm, "gbedge.main", 0);
+
+    //Row 0: the Box template; row 1: a plain-base subclass; row 2: the
+    //closed generic base (Box<int>) — the edge anchors the Box row with
+    //one scalar argument.
+    {
+        CompiledClass box;
+        box.name = "gbedge.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    {
+        CompiledClass plain;
+        plain.name = "gbedge.Plain";
+        plain.superClassIdx = 0;
+        cm.classes.push_back(std::move(plain));
+    }
+    {
+        CompiledClass sub;
+        sub.name = "gbedge.Sub";
+        sub.superClassIdx = 0;
+        sub.superClassEdge.kind = RTK_GenericClassInst;
+        sub.superClassEdge.typeIdx = 0;
+        sub.superClassEdge.headSpelling = "gbedge.Box";
+        sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+        cm.classes.push_back(std::move(sub));
+    }
+    WriteUnit(dir, cm, "gbedge.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "gbedge.ncu").string(), &entryKey);
+    CHECK(loaded.classes.size() == 3, "three class rows");
+    CHECK(loaded.classes[1].superClassIdx == 0, "plain base row link");
+    CHECK(loaded.classes[1].superClassEdge.kind == RTK_NonSerialized,
+          "plain base carries no edge");
+    CHECK(loaded.classes[2].superClassIdx == 0, "generic base row link");
+    CHECK(loaded.classes[2].superClassEdge.kind == RTK_GenericClassInst,
+          "generic base edge survives the boundary");
+    CHECK(loaded.classes[2].superClassEdge.typeIdx == 0,
+          "edge anchors the template row");
+    CHECK(loaded.classes[2].superClassEdge.elems.size() == 1
+              && loaded.classes[2].superClassEdge.elems[0].kind
+                  == RTK_Int32,
+          "edge argument round-trips");
+
+    //Version floor: a v2.26 image predates the flagged edge — its
+    //reader would take the flag byte for the const-aggregate marker of
+    //the next record and misparse from the first generic-base class.
+    PatchMinorVersion(dir / "gbedge.ncu", 26);
+    const FailResult fr = MustFail((dir / "gbedge.ncu").string(), {});
+    CHECK(fr.failed, "v2.26 image is refused");
+    CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
+// --- v2.32 (0.13.16 M-1): the generic-instantiation arms carry the
+// --- qualified head spelling (a u16 length prefix after the argument
+// --- count) — class rows are erasure-bare by the two-key contract, so
+// --- the cast edge converter can no longer rebuild the descriptor key
+// --- from the row name alone. Round-trips for both families; a v2.31
+// --- image misreads the first nested descriptor's kind byte as the
+// --- length prefix's low byte, so the floor refuses it.
+
+void TestGenericInstHeadSpellingRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    const auto dir = scenarioDir("ginst_head_spelling");
+    CompiledModule cm = MakeUnit("spmod");
+    AddFunc(cm, "spmod.main", 0);
+
+    //Row 0: the class template; row 1: a subclass whose generic base
+    //edge is the class-family arm with one scalar argument.
+    {
+        CompiledClass box;
+        box.name = "spmod.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    {
+        CompiledClass sub;
+        sub.name = "spmod.Sub";
+        sub.superClassIdx = 0;
+        sub.superClassEdge.kind = RTK_GenericClassInst;
+        sub.superClassEdge.typeIdx = 0;
+        sub.superClassEdge.headSpelling = "spmod.Box";
+        sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+        cm.classes.push_back(std::move(sub));
+    }
+    //The interface family rides a field descriptor: an instantiated
+    //interface face with one argument on the second class's field.
+    {
+        CompiledInterface wrap;
+        wrap.name = "spmod.Wrap";
+        wrap.isTemplate = true;
+        wrap.typeParamNames = {"T"};
+        cm.interfaces.push_back(std::move(wrap));
+    }
+    {
+        CompiledClass host;
+        host.name = "spmod.Host";
+        host.fieldCount = 1;
+        host.fieldNames.push_back("shape");
+        host.fieldTypeKinds.push_back(RTK_GenericInterfaceInst);
+        host.fieldStructIndices.push_back(0xFFFF);
+        host.fieldClassIndices.push_back(0xFFFF);
+        host.fieldAccess.push_back(FA_Public);
+        TypeDesc ifaceInst;
+        ifaceInst.kind = RTK_GenericInterfaceInst;
+        ifaceInst.typeIdx = 0;
+        ifaceInst.headSpelling = "spmod.Wrap";
+        ifaceInst.elems.push_back(TypeDesc{RTK_Int32});
+        host.fieldTypeDescs.push_back(ifaceInst);
+        cm.classes.push_back(std::move(host));
+    }
+    WriteUnit(dir, cm, "spmod.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "spmod.ncu").string(), &entryKey);
+    const TypeDesc& edge = loaded.classes[1].superClassEdge;
+    CHECK(edge.kind == RTK_GenericClassInst,
+          "class-family edge survives the boundary");
+    CHECK(edge.headSpelling == "spmod.Box",
+          "class-family head spelling round-trips");
+    CHECK(edge.elems.size() == 1 && edge.elems[0].kind == RTK_Int32,
+          "edge argument round-trips behind the spelling");
+    const TypeDesc& field = loaded.classes[2].fieldTypeDescs[0];
+    CHECK(field.kind == RTK_GenericInterfaceInst,
+          "interface-family descriptor survives the boundary");
+    CHECK(field.headSpelling == "spmod.Wrap",
+          "interface-family head spelling round-trips");
+    CHECK(field.elems.size() == 1 && field.elems[0].kind == RTK_Int32,
+          "interface argument round-trips behind the spelling");
+
+    //Version floor: a v2.31 image predates the spelling field.
+    PatchMinorVersion(dir / "spmod.ncu", 31);
+    const FailResult floorFr =
+        MustFail((dir / "spmod.ncu").string(), {});
+    CHECK(floorFr.failed, "v2.31 image is refused");
+    CHECK(Contains(floorFr.msg, "outdated"),
+          "floor diagnostic present");
+}
+
+// --- The carried spelling is a hard requirement, and the writer is the
+// --- first gate: an instantiation arm with an empty spelling throws at
+// --- serialization time by name (the loader's zero-length refusal is
+// --- the backstop for images no ncc wrote).
+
+void TestGenericInstEmptyHeadSpellingRefusedByWriter() {
+    const auto dir = scenarioDir("ginst_empty_spelling");
+    CompiledModule cm = MakeUnit("esmod");
+    AddFunc(cm, "esmod.main", 0);
+    {
+        CompiledClass box;
+        box.name = "esmod.Box";
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        cm.classes.push_back(std::move(box));
+    }
+    CompiledClass sub;
+    sub.name = "esmod.Sub";
+    sub.superClassIdx = 0;
+    sub.superClassEdge.kind = RTK_GenericClassInst;
+    sub.superClassEdge.typeIdx = 0;
+    //No headSpelling: the writer must refuse the arm by name.
+    sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+    cm.classes.push_back(std::move(sub));
+
+    std::ofstream out(dir / "esmod.ncu", std::ios::binary);
+    bool threw = false;
+    try {
+        WriteCompiledModule(out, cm, "esmod.main");
+    } catch (const std::exception& e) {
+        threw = Contains(e.what(), "head spelling is empty");
+    }
+    CHECK(threw, "writer refuses an empty head spelling by name");
+}
+
+// --- v2.27 loader verdict: the flagged edge must anchor the SAME row
+// --- the erased superClassIdx names (the C1 wire invariant — the edge
+// --- is the declaration-shape witness OF that link), and only on a
+// --- linked record. A forged pair dies at load.
+
+void TestGenericBaseEdgeAnchorVerdict() {
+    //Shape 1: the edge names a different in-range row than the erased
+    //link (row 1 while superClassIdx says row 0).
+    {
+        const auto dir = scenarioDir("generic_base_edge_cross_anchor");
+        CompiledModule cm = MakeUnit("gbanchor");
+        AddFunc(cm, "gbanchor.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbanchor.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass other;
+            other.name = "gbanchor.Other";
+            cm.classes.push_back(std::move(other));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbanchor.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 1;   //not the linked row
+            sub.superClassEdge.headSpelling = "gbanchor.Box";
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        WriteUnit(dir, cm, "gbanchor.main");
+        const FailResult fr = MustFail((dir / "gbanchor.ncu").string(), {});
+        CHECK(fr.failed, "edge anchored on a foreign row is refused");
+        CHECK(Contains(fr.msg, "base edge"),
+              "anchor diagnostic present");
+    }
+    //Shape 2: an edge on a record with no superclass link at all.
+    {
+        const auto dir = scenarioDir("generic_base_edge_orphan");
+        CompiledModule cm = MakeUnit("gborphan");
+        AddFunc(cm, "gborphan.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gborphan.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gborphan.Sub";
+            sub.superClassIdx = -1;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gborphan.Box";
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        WriteUnit(dir, cm, "gborphan.main");
+        const FailResult fr = MustFail((dir / "gborphan.ncu").string(), {});
+        CHECK(fr.failed, "edge without a superclass link is refused");
+        CHECK(Contains(fr.msg, "base edge"),
+              "orphan diagnostic present");
+    }
+}
+
+// --- v0.13.15 D-F loader-side pin: the second level under the
+// --- compile-time template graph. The generic-base wire shape lands
+// --- superClassIdx links the compiler proved acyclic; a forged image
+// --- whose chain loops must still die at load in the depth-bounded
+// --- superclass walk — the v2.27 edge machinery must not bypass it.
+// --- Each shape carries one healthy generic-base row (linked record
+// --- with a consistent edge) so the refusal is the chain walk's, not
+// --- the anchor verdict's.
+
+void TestGenericBaseCycleChainRejected() {
+    //Shape 1: a self-loop — a plain row names itself as superclass.
+    {
+        const auto dir = scenarioDir("generic_base_cycle_self");
+        CompiledModule cm = MakeUnit("gbcycle_self");
+        AddFunc(cm, "gbcycle_self.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbcycle_self.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbcycle_self.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gbcycle_self.Box";
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        {
+            CompiledClass loop;
+            loop.name = "gbcycle_self.Loop";
+            loop.superClassIdx = 2;   //names itself
+            cm.classes.push_back(std::move(loop));
+        }
+        WriteUnit(dir, cm, "gbcycle_self.main");
+        const FailResult fr = MustFail(
+            (dir / "gbcycle_self.ncu").string(), {});
+        CHECK(fr.failed, "self-loop superclass chain is refused");
+        CHECK(Contains(fr.msg, "corrupt class superclass chain"),
+              "chain diagnostic present");
+    }
+    //Shape 2: a mutual loop across two rows.
+    {
+        const auto dir = scenarioDir("generic_base_cycle_mutual");
+        CompiledModule cm = MakeUnit("gbcycle_mutual");
+        AddFunc(cm, "gbcycle_mutual.main", 0);
+        {
+            CompiledClass box;
+            box.name = "gbcycle_mutual.Box";
+            box.isTemplate = true;
+            box.typeParamNames = {"T"};
+            cm.classes.push_back(std::move(box));
+        }
+        {
+            CompiledClass sub;
+            sub.name = "gbcycle_mutual.Sub";
+            sub.superClassIdx = 0;
+            sub.superClassEdge.kind = RTK_GenericClassInst;
+            sub.superClassEdge.typeIdx = 0;
+            sub.superClassEdge.headSpelling = "gbcycle_mutual.Box";
+            sub.superClassEdge.elems.push_back(TypeDesc{RTK_Int32});
+            cm.classes.push_back(std::move(sub));
+        }
+        {
+            CompiledClass loopA;
+            loopA.name = "gbcycle_mutual.LoopA";
+            loopA.superClassIdx = 3;
+            cm.classes.push_back(std::move(loopA));
+        }
+        {
+            CompiledClass loopB;
+            loopB.name = "gbcycle_mutual.LoopB";
+            loopB.superClassIdx = 2;
+            cm.classes.push_back(std::move(loopB));
+        }
+        WriteUnit(dir, cm, "gbcycle_mutual.main");
+        const FailResult fr = MustFail(
+            (dir / "gbcycle_mutual.ncu").string(), {});
+        CHECK(fr.failed, "mutual superclass chain is refused");
+        CHECK(Contains(fr.msg, "corrupt class superclass chain"),
+              "chain diagnostic present");
+    }
+}
+
+// --- v2.28 (0.13.15): the opcode set grew OP_UnboxStruct (u16 structIdx,
+// --- accumulator channel — the struct out-cast) and OP_Box_ObjectTypeArg
+// --- (u8 ordinal — the generic-body Object entry's descriptor-dispatched
+// --- box). No record layout moved; the hazard is the walk: a v2.27
+// --- executor takes the new opcodes for unknown ops and misstrides
+// --- mid-stream, so the floor refuses older images instead of decoding
+// --- them. The round-trip pins that the new instructions' bytes survive
+// --- the boundary verbatim.
+
+void TestUnboxStructOpcodeVersionFloor() {
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    const auto dir = scenarioDir("unbox_struct_floor");
+    CompiledModule cm = MakeUnit("ubfloor");
+    AddFunc(cm, "ubfloor.main", 0);
+    //One OP_UnboxStruct (struct row 0) + one OP_Box_ObjectTypeArg
+    // (ordinal 0) + OP_Return — the image a v2.27 nvm could not walk.
+    const uint8_t op = static_cast<uint8_t>(OpCode::OP_UnboxStruct);
+    const uint8_t opEntry =
+        static_cast<uint8_t>(OpCode::OP_Box_ObjectTypeArg);
+    cm.functions[0].bytecode = {op, 0x00, 0x00,
+                                opEntry, 0x00,
+                                static_cast<uint8_t>(OpCode::OP_Return)};
+    WriteUnit(dir, cm, "ubfloor.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "ubfloor.ncu").string(), &entryKey);
+    CHECK(loaded.functions.size() == 1, "one function row");
+    CHECK(loaded.functions[0].bytecode.size() == 6,
+          "the six instruction bytes survive the boundary");
+    CHECK(!loaded.functions[0].bytecode.empty()
+              && loaded.functions[0].bytecode[0] == op,
+          "OP_UnboxStruct's byte round-trips verbatim");
+    CHECK(loaded.functions[0].bytecode[3] == opEntry,
+          "OP_Box_ObjectTypeArg's byte round-trips verbatim");
+
+    //Version floor: stamp the same image v2.27 — its executor would take
+    //the new opcodes for unknown ops and misstride mid-stream; the
+    //floor refuses it up front instead.
+    PatchMinorVersion(dir / "ubfloor.ncu", 27);
+    const FailResult fr = MustFail((dir / "ubfloor.ncu").string(), {});
+    CHECK(fr.failed, "v2.27 image is refused");
+    CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+}
+
+// --- v2.29 (0.13.15): the Object-slot outbound cast pair joins the
+// --- opcode set — OP_CheckCastInterface (u16 interfaceIdx, accumulator
+// --- channel) and OP_CheckCastFunc (u16 typeDescIdx into the new TypeDesc
+// --- constant pool). A v2.28 executor takes either for an unknown op and
+// --- misstrides mid-stream, so the floor refuses older images; the pool's
+// --- rows join the family bounds pass, so a forged leaf dies at load
+// --- like every other descriptor surface.
+// --- v2.31 (0.13.16 Task 7): OP_CheckCastInterface carries a second u16
+// --- (the target's instantiation descriptor row; 0xFFFF = the bare face)
+// --- so a v2.30 executor now misstrides it too — the floor covers both.
+
+void TestOutboundCastPoolRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    {
+        const auto dir = scenarioDir("outbound_cast_pool");
+        CompiledModule cm = MakeUnit("obpool");
+        AddFunc(cm, "obpool.main", 0);
+        //One interface row + one struct row so the pool leaves validate.
+        {
+            CompiledInterface gi;
+            gi.name = "obpool.Greeter";
+            cm.interfaces.push_back(std::move(gi));
+        }
+        {
+            CompiledStruct pt;
+            pt.name = "obpool.Point";
+            cm.structs.push_back(std::move(pt));
+        }
+        //Row 0: a func signature (one int param, int return — wire order
+        //is params first, return last, qualifier flags ride after every
+        //element; param 0 carries the v2.21 ref mark). Row 1: a struct
+        //leaf anchored on row 0.
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        sig.elemFlags = {PTDF_Ref, 0};
+        cm.typeDescConstants.push_back(std::move(sig));
+        TypeDesc leaf;
+        leaf.kind = RTK_Struct;
+        leaf.typeIdx = 0;
+        cm.typeDescConstants.push_back(std::move(leaf));
+        //The image a v2.28 nvm could not walk: the two new accumulator
+        //ops addressing interface row 0 and pool row 0 (the 0xFFFF
+        //word is the v2.31 bare-face skip).
+        const uint8_t opFace =
+            static_cast<uint8_t>(OpCode::OP_CheckCastInterface);
+        const uint8_t opFunc =
+            static_cast<uint8_t>(OpCode::OP_CheckCastFunc);
+        cm.functions[0].bytecode = {opFace, 0x00, 0x00, 0xFF, 0xFF,
+                                    opFunc, 0x00, 0x00,
+                                    static_cast<uint8_t>(OpCode::OP_Return)};
+        WriteUnit(dir, cm, "obpool.main");
+
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "obpool.ncu").string(), &entryKey);
+        CHECK(loaded.typeDescConstants.size() == 2, "two pool rows");
+        CHECK(loaded.typeDescConstants[0].kind == RTK_Func,
+              "func row kind round-trips");
+        CHECK(loaded.typeDescConstants[0].elems.size() == 2
+                  && loaded.typeDescConstants[0].elems[0].kind == RTK_Int32
+                  && loaded.typeDescConstants[0].elems[1].kind == RTK_Int32,
+              "func row signature round-trips");
+        CHECK(loaded.typeDescConstants[0].elemFlags.size() == 2
+                  && loaded.typeDescConstants[0].elemFlags[0] == PTDF_Ref,
+              "func row ref mark round-trips");
+        CHECK(loaded.typeDescConstants[1].kind == RTK_Struct
+                  && loaded.typeDescConstants[1].typeIdx == 0,
+              "struct leaf row round-trips");
+        CHECK(loaded.functions[0].bytecode.size() == 9,
+              "the nine instruction bytes survive the boundary");
+        CHECK(loaded.functions[0].bytecode[0] == opFace,
+              "OP_CheckCastInterface's byte round-trips verbatim");
+        CHECK(loaded.functions[0].bytecode[5] == opFunc,
+              "OP_CheckCastFunc's byte round-trips verbatim");
+
+        //Version floor: stamp the same image v2.28 — its executor would
+        //take the new opcodes for unknown ops and misstride mid-stream;
+        //the floor refuses it up front instead (a v2.30 executor now
+        //misstrides the v2.31 desc word — the floor's job either way).
+        PatchMinorVersion(dir / "obpool.ncu", 28);
+        const FailResult fr = MustFail((dir / "obpool.ncu").string(), {});
+        CHECK(fr.failed, "v2.28 image is refused");
+        CHECK(Contains(fr.msg, "outdated"), "floor diagnostic present");
+    }
+    //Forged-leaf arm: a pool row naming a struct row past the table
+    //dies at the family bounds pass like every other descriptor surface.
+    {
+        const auto dir = scenarioDir("outbound_cast_pool_bounds");
+        CompiledModule cm = MakeUnit("obbounds");
+        AddFunc(cm, "obbounds.main", 0);
+        TypeDesc leaf;
+        leaf.kind = RTK_Struct;
+        leaf.typeIdx = 3;   //the struct table is empty
+        cm.typeDescConstants.push_back(std::move(leaf));
+        WriteUnit(dir, cm, "obbounds.main");
+        const FailResult fr = MustFail((dir / "obbounds.ncu").string(), {});
+        CHECK(fr.failed, "forged pool leaf is refused");
+        CHECK(Contains(fr.msg, "struct index out of range"),
+              "family bounds diagnostic present");
+    }
+}
+
+// --- v0.13.16 Task 12 (D-4): a func-element arrayTypes row references
+// --- its signature's TypeDesc pool row, so the family bounds pass extends
+// --- to the array-type table. A forged func row dies at load like every
+// --- other descriptor surface; the 0xFFFF sentinel stays legal only for
+// --- the kinds with no named element (a bare func element is not
+// --- expressible — the grammar always spells func<...>, so every legal
+// --- func row carries its pool row).
+
+void TestArrayTypeFuncRowsValidated() {
+    //Forged arm: the sentinel — a func row with no pool reference.
+    {
+        const auto dir = scenarioDir("array_func_sentinel");
+        CompiledModule cm = MakeUnit("afsent");
+        AddFunc(cm, "afsent.main", 0);
+        cm.arrayTypes.push_back({RTK_Func, 0xFFFF, 1});
+        WriteUnit(dir, cm, "afsent.main");
+        const FailResult fr = MustFail((dir / "afsent.ncu").string(), {});
+        CHECK(fr.failed, "func row without its pool row is refused");
+        CHECK(Contains(fr.msg, "array type func row"),
+              "func row diagnostic present");
+    }
+    //Forged arm: a pool row index past the table.
+    {
+        const auto dir = scenarioDir("array_func_bounds");
+        CompiledModule cm = MakeUnit("afbounds");
+        AddFunc(cm, "afbounds.main", 0);
+        cm.arrayTypes.push_back({RTK_Func, 3, 1});   //the pool is empty
+        WriteUnit(dir, cm, "afbounds.main");
+        const FailResult fr = MustFail((dir / "afbounds.ncu").string(), {});
+        CHECK(fr.failed, "func row past the pool is refused");
+        CHECK(Contains(fr.msg, "array type func row"),
+              "func row diagnostic present");
+    }
+    //Forged arm: a valid pool index that names a non-func row — the
+    //runtime func arm rebuilds its comparison target from the row, so
+    //anything but a func signature is corrupt here. The pool row itself
+    //is a valid scalar leaf: the func row's kind is the only reason to
+    //refuse the image.
+    {
+        const auto dir = scenarioDir("array_func_kind");
+        CompiledModule cm = MakeUnit("afkind");
+        AddFunc(cm, "afkind.main", 0);
+        cm.typeDescConstants.push_back(TypeDesc{RTK_Int32});
+        cm.arrayTypes.push_back({RTK_Func, 0, 1});
+        WriteUnit(dir, cm, "afkind.main");
+        const FailResult fr = MustFail((dir / "afkind.ncu").string(), {});
+        CHECK(fr.failed, "func row naming a leaf row is refused");
+        CHECK(Contains(fr.msg, "does not name a func signature"),
+              "func-signature diagnostic present");
+    }
+    //Clean control: a legal func row round-trips with its pool ref.
+    {
+        const auto dir = scenarioDir("array_func_row_ok");
+        CompiledModule cm = MakeUnit("afok");
+        AddFunc(cm, "afok.main", 0);
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        cm.typeDescConstants.push_back(std::move(sig));
+        cm.arrayTypes.push_back({RTK_Func, 0, 1});
+        WriteUnit(dir, cm, "afok.main");
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "afok.ncu").string(), &entryKey);
+        CHECK(loaded.arrayTypes.size() == 1, "the func array row loads");
+        CHECK(loaded.arrayTypes[0].elemKind == RTK_Func
+                  && loaded.arrayTypes[0].elemTypeIdx == 0
+                  && loaded.arrayTypes[0].rank == 1,
+              "the func array row round-trips");
+    }
+    //Sentinel pin: the kinds with no named element keep 0xFFFF — the
+    //new arm must not reach past func rows.
+    {
+        const auto dir = scenarioDir("array_scalar_sentinel_ok");
+        CompiledModule cm = MakeUnit("assent");
+        AddFunc(cm, "assent.main", 0);
+        cm.arrayTypes.push_back({RTK_Int32, 0xFFFF, 1});
+        WriteUnit(dir, cm, "assent.main");
+        std::string entryKey;
+        CompiledModule loaded = ModuleLoader::Load(
+            (dir / "assent.ncu").string(), &entryKey);
+        CHECK(loaded.arrayTypes.size() == 1
+                  && loaded.arrayTypes[0].elemTypeIdx == 0xFFFF,
+              "the scalar sentinel row still loads");
+    }
+}
+
+} // namespace
+
 int main() {
     std::fprintf(stderr, "=== NcuLoader Closure Tests ===\n");
     TestSiblingDiscoveredFromDir();
@@ -1125,6 +1932,20 @@ int main() {
     TestEntryMemberFailureOneShot();
     TestMalformedModulePathRefused();
     TestNativeMembersNeverAnswer();
+    TestGenericInstDescBoundsRejected();
+    TestGenericInterfaceInstDescBoundsRejected();
+    TestStaticFieldDescBoundsRejected();
+    TestImplementsEdgeDescBoundsRejected();
+    TestEnumDescRoundTrip();
+    TestEnumDescBoundsRejected();
+    TestGenericBaseEdgeRoundTrip();
+    TestGenericInstHeadSpellingRoundTrip();
+    TestGenericInstEmptyHeadSpellingRefusedByWriter();
+    TestGenericBaseEdgeAnchorVerdict();
+    TestGenericBaseCycleChainRejected();
+    TestUnboxStructOpcodeVersionFloor();
+    TestOutboundCastPoolRoundTrip();
+    TestArrayTypeFuncRowsValidated();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

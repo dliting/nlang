@@ -6,11 +6,24 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-11-29 D-1 re-measure,
-bison 3.8.2: 70 shift/reduce + 12 reduce/reduce; the 2026-11-27 Task 5
-state was 62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
+/*The grammar carries accepted conflicts (2026-11-30 merged-grammar
+re-measure, bison 3.8.2: 74 shift/reduce + 12 reduce/reduce; the dev
+line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
+2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
+62 s/r + 12 r/r, the 2026-11-17 state 35 s/r + 12 r/r — the
 2026-11-20 entry recorded 50/12 for the lambda cover arm without running
 bison, see the ledger's 2026-11-27 entries).
+The 2026-12-01 Task 11 re-measure (three as-func target arms) stayed
+74/12: the arms ride the scan-flagged OT_TypeLt opener, so they add no
+state showdown of their own.
+The 2026-12-02 Task 5 re-measure (six func element array as-target
+arms — the three func signatures × OT_Brackets/OT_BracketsND, riding
+the scan-flagged OT_TypeLt opener like their bare twins) stayed 74/12:
+the bracket suffix tokens lead no Expression continuation set, so the
+arms join the same shift states the generic-target array twins occupy.
+The 2026-12-06 M-1 re-measure (the sized-allocation '[' continuation on
+QualifiedGenericReceiver) stayed 74/12; the 86 bracketed conflict entries
+have the same tokens and productions as the preceding grammar.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -409,6 +422,35 @@ static bool CollectQualifiedSegments(
 	return true;
 }
 
+//v0.13.14 (T5): shared tail for the deferred qualified chains — the
+//plain MemberExpr arms (HeadType/ParenHeadType) and the new generic
+//instance arms (`lib.Box<int> b;`). Converts the point-chain to an
+//SnQualifiedTypeExpr when every link is an identifier; otherwise keeps
+//a typed malformed node so the resolver owns the diagnostic. Consumes
+//the chain either way.
+static SnQualifiedTypeExpr* MakeQualifiedChainBase(
+	SnExpression *pChain, const ISourceLocation &loc)
+{
+	std::vector<std::string> segs;
+	SnQualifiedTypeExpr* pQ = nullptr;
+	if (CollectQualifiedSegments(pChain, segs) && segs.size() >= 2)
+	{
+		pQ = new SnQualifiedTypeExpr(segs[0], segs[1], loc);
+		for (size_t k = 2; k < segs.size(); ++k)
+			pQ->AppendSegment(segs[k]);
+	}
+	else
+	{
+		//Not an identifier chain (a call, a subscript, a parenthesised
+		//outer). Keep a typed, unresolved node on the tree so the
+		//resolver owns the diagnostic.
+		pQ = new SnQualifiedTypeExpr(std::string(), std::string(), loc);
+		pQ->MarkMalformed();
+	}
+	delete pChain;
+	return pQ;
+}
+
 %}
 
 /*data value union */
@@ -505,7 +547,7 @@ static bool CollectQualifiedSegments(
 %type <v_NodeFlags>    			NodeFlag
 %type <v_NodeFlags>				NodeFlagsNonEmpty
 %type <v_pNameExpr>				NameExpr
-%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName
+%type <v_pFieldExpr>				Type TypeArg QualifiedType HeadType ParenHeadType TypeName ImplementsName BaseName
 %type <v_pFieldExpr>				AsGenericTarget
 %type <v_pFieldExpr>				QualifiedGenericReceiver
 %type <v_pFieldExpr>				TypeRef FuncTypeArg
@@ -1399,7 +1441,37 @@ ReturnStmt: KT_Return Expression ';' {
 				} ;
 
 InvokeStmt: InvokeExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
-				MemberExpr ';' { $$ = new SnInvokeStmt($1, @1); } ;
+				MemberExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
+				//v0.13.14 (T6): the generic-receiver statement arm —
+				//`wide<int>(7);` and `lib.identity<int>(7);` at statement
+				//scope. The shape is the constructor-call spelling the
+				//Expression arm parses (SnNewExpr carrying the explicit
+				//type-argument head and the span bytes); the resolver's
+				//generic-call pre-pass rewrites it to the invoke the user
+				//wrote, and a declined rewrite resolves as a discarded
+				//construction — the shape split is the resolver's, not
+				//the grammar's. A void generic function with no
+				//inferable parameter has no other call form, so the
+				//statement spelling must parse.
+				//LALR: zero conflicts. The ';' shift stands alone in
+				//the statement receiver state: every expression
+				//context (return, conditions, argument lists) enters
+				//the receiver spine through a core without the
+				//InvokeStmt item, so its ';' lookaheads ride a
+				//different spine; and within this spine no statement
+				//rule puts ';' directly after the completed
+				//Expression (InvokeStmt takes InvokeExpr and
+				//MemberExpr, never a bare Expression), so the
+				//Expression reduce never fires on ';'.
+				QualifiedGenericReceiver '(' ConcreteParamList ')' ';' {
+					auto *pNew = new SnNewExpr($1, $3, @1);
+					//The span bytes cover the constructor shape exactly
+					//like the Expression arm (through ')') — the
+					//comparison rescue and the rewrite probe both read
+					//them.
+					pNew->SpanText(parser.CaptureSpanText(@1, @4));
+					$$ = new SnInvokeStmt(pNew, @1);
+				} ;
 
 /*
 Local variable declaration statement.
@@ -2287,8 +2359,54 @@ TypeParamRests:	{
 				} ;
 
 
-ClassInheritOpt:	':' TypeName { $$ = $2; } |
+/*
+Optional ": Base" clause. Since 0.13.15 the base may also be a generic
+instantiation spelling (`Sub : Box<int>`, `Wrap<T> : Box<T>`). The four
+generic arms live on the ':' arm's body nonterminal (BaseName below),
+NOT on TypeName and NOT as ClassInheritOpt alternatives: TypeName is
+shared with the as-expression position (arming it would widen the '<'
+shift-default to every as-target spelling at once), and ClassInheritOpt
+alternatives never close over the ':' state — after ':' only the
+':'-arm body is live, so alternatives hanging beside the ':' arm are
+reachable solely through the TypeParamsOpt state, arming a bogus
+colon-less base spelling instead of the intended one. The base position
+is unambiguous (after ':' a '<' following a type head can only open
+type arguments), so the dual angle spellings follow the Type rule's
+own discipline: OT_TypeLt for scan-flagged names, plain '<' (with the
+mid-rule
+depth increment) for user-declared generics. Both create the same
+SnGenericTypeExpr the type path builds, so the base resolves through
+the one generic-use path and the class binds the INSTANTIATED base
+(the 0.13.15 spec's D-C mapping).
+*/
+ClassInheritOpt:	':' BaseName { $$ = $2; } |
 					{ $$ = nullptr; } ;
+
+/*
+The ':'-arm body: a type name plus the generic instantiation spellings
+of the base position. Same arm shape as ImplementsName — see the
+ClassInheritOpt comment above for why the arms live position-local
+here.
+*/
+BaseName:	TypeName { $$ = $1; } |
+			IdentifierExpr OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+					$3, @1);
+			} |
+			IdentifierExpr '<' {
+					parser.Scanner().IncGenericDepth();
+				} TypeList '>' {
+					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
+						$4, @1);
+				} |
+			QualifiedType OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr($1, $3, @1);
+			} |
+			QualifiedType '<' {
+					parser.Scanner().IncGenericDepth();
+				} TypeList '>' {
+					$$ = new SnGenericTypeExpr($1, $4, @1);
+				} ;
 
 //A type spelled at a position that has a unique leading token (':' after a
 //class name, `as`, `implements`): the dotted chain may be reduced freely,
@@ -2314,17 +2432,23 @@ ImplementsOpt:	KT_Implements NameList {
 
 /*
 One implements-clause entry: a plain type name, or the generic
-spelling `I<Args>` (0.13.1c). The generic arms live HERE, not on
-TypeName: TypeName is shared with the `as`-expression position, where
-`x as y < z` is a legal comparison today — the merged LALR state would
-resolve the '<' shift-default for BOTH and silently break that
-spelling. The implements position is unambiguous (a '<' after an
-entry's head can only open type arguments), so the dual angle spellings
-follow the Type rule exactly: OT_TypeLt for scan-flagged names, plain
-'<' (with the scan-time depth increment) for user-declared generics.
-Both create the same SnGenericTypeExpr the type path builds, so the
-clause resolves through the one generic-use path and the class binds
-the INSTANTIATED interface.
+spelling `I<Args>` (0.13.1c; the qualified `lib.I<Args>` twin arrived
+with v0.13.14 T5). The generic arms live HERE, not on TypeName:
+TypeName is shared with the `as`-expression position, and arming it
+would widen the '<' shift-default to every as-target spelling at
+once. The bare as-position comparison already dies through
+AsGenericTarget's shift-default (the accepted state-353 conflict);
+the qualified `x as lib.y < z` was the one legal comparison left
+there, and the v0.13.14 qualified as-arms narrow it by design (the
+generic_as_comparison_qualified e2e pin). Keeping the generic arms
+position-local is what leaves the remaining non-generic as-targets
+untouched. The implements position is unambiguous (a '<' after an
+entry's head can only open type arguments), so the dual angle
+spellings follow the Type rule exactly: OT_TypeLt for scan-flagged
+names, plain '<' (with the mid-rule depth increment) for user-declared
+generics. Both create the same SnGenericTypeExpr the type path builds,
+so the clause resolves through the one generic-use path and the class
+binds the INSTANTIATED interface.
 */
 ImplementsName:	TypeName { $$ = $1; } |
 				IdentifierExpr OT_TypeLt TypeList '>' {
@@ -2336,6 +2460,17 @@ ImplementsName:	TypeName { $$ = $1; } |
 					} TypeList '>' {
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 							$4, @1);
+					} |
+				//v0.13.14 (T5): the qualified twin —
+				//`implements lib.Pair<int, string>`. Same dual angle
+				//spellings as the bare arms above.
+				QualifiedType OT_TypeLt TypeList '>' {
+					$$ = new SnGenericTypeExpr($1, $3, @1);
+				} |
+				QualifiedType '<' {
+						parser.Scanner().IncGenericDepth();
+					} TypeList '>' {
+						$$ = new SnGenericTypeExpr($1, $4, @1);
 					} ;
 
 /*
@@ -2685,17 +2820,15 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //Accepted-conflict ledger (re-measured 2026-10-28, bison 3.8.2, on the
 //0.11 merge grammar): 30 shift/reduce, 3 reduce/reduce. Re-measured
 //unchanged 2026-10-29 (v0.12.1, bison 3.8.2): the Type arm's mid-rule
-//depth marker adds one state and renumbers only the ClassMember family
-//(677→678); every other state number holds. Re-measured 2026-11-02
+//depth marker adds one state; the totals hold. Re-measured 2026-11-02
 //(v0.12.6, bison 3.8.2): the two static local statement arms add ONE
 //shift/reduce — the second conflict of the top-level boundary state —
-//moving the totals to 31/3; every conflicted state renumbered, and
-//the whole list below re-derived from the current .output. Re-measured
-//2026-11-05 (v0.12.7 Task 11, bison 3.8.2): unifying the two subscript
+//moving the totals to 31/3. Re-measured 2026-11-05 (v0.12.7 Task 11,
+//bison 3.8.2): unifying the two subscript
 //arms into SubscriptItemList REMOVES the two `ConcreteParam: Expression
 //.' shift/reduce conflicts — ConcreteParam no longer lives in the
 //bracket context — moving the totals to 29/3; every other conflict is
-//unchanged in kind (rule renumbering only, 364→375 family). Re-measured
+//unchanged in kind. Re-measured
 //2026-11-13 (v0.13.7 dead-token teardown, bison 3.8.2): removing the
 //KT_Elseif/KT_State/OT_INC/OT_DEC/OT_AEQ declarations and their
 //precedence entries — no production ever consumed them — holds the
@@ -2719,9 +2852,10 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //these numbers: the build passes -Wno-conflicts-sr/-Wno-conflicts-rr to
 //stay silent, and the counts are guarded by re-measuring (the
 //conflicts: lines of a `bison -v` .output) on every grammar edit —
-//compare against this ledger and never bump it silently. State numbers
-//are those of the current .output; they shift with every grammar
-//change, so the whole list is re-derived at each re-measure.
+//compare against this ledger and never bump it silently. Conflicts are
+//identified by their productions and resolution, never by automaton
+//state number: state numbers shift with every grammar change, while a
+//production-named row stays findable in any .output (grep the item).
 //Re-measured 2026-11-15 (cross-module completion Task 2, bison 3.8.2).
 //Two corrections first, both found while verifying this re-measure:
 //(1) the true merge (14e824dd, 2026-11-14) moved the totals 29/3 to
@@ -2740,95 +2874,89 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //change — the access-prefix wrapper layer on the four top-level
 //type-decl families — adds ZERO conflicts (32/5 before, 32/5 after,
 //identical conflict-shape multiset): AccessTypeNonEmpty's reduce sits
-//in an isolated single-item state (state 55), so it reduces by
-//default before any continuation token is ever seen; every
-//continuation lives in the GOTO states on AccessTypeNonEmpty (87
-//top-level, 467 struct-body) where only shifts compete; and since an
-//elaborated type spelling after an access prefix (`private Box<int>`)
-//is not in the language, no '<' FOLLOW ever reaches those states.
-//- state 12 (2): the top-level boundary vs AccessTypeEmpty's epsilon
-//  reduce. v0.9.1's `const` member: `const int x = 5;` lives (shift
+//in an isolated single-item state, so it reduces by default before
+//any continuation token is ever seen; every continuation lives in the
+//GOTO states on AccessTypeNonEmpty (top-level and struct-body) where
+//only shifts compete; and since an elaborated type spelling after an
+//access prefix (`private Box<int>`) is not in the language, no '<'
+//FOLLOW ever reaches those states.
+//- the top-level boundary vs AccessTypeEmpty's epsilon reduce (2 sr):
+//  v0.9.1's `const` member: `const int x = 5;` lives (shift
 //  opens the statement) and `const int f(){}` is rejected. v0.12.6's
 //  `static` twin is the same trade one keyword later: `static int x =
 //  1;` parses as a top-level statement (the resolver's static-local
 //  placement contract then rejects it), while a `static`-flagged
 //  top-level function header is unparseable — the pre-declared cost
 //  of putting KT_Static in FIRST(Statement), zero corpus hits.
-//- states 124/144 (1 each): the '<' shapes in head position — an
-//  explicit generic type head (`Box<int> b;`) and the void-return func
-//  spellings, on the plain-'<' arms. Shift keeps the generic reading;
-//  the comparison reading loses only in these head states — never in
-//  pure expression states (the anchored literal holds OT_TypeLt).
-//- state 325 (2): catch/finally after a nested `try` statement — the
+//- the '<' shapes in head position (1 sr each) — an explicit generic
+//  type head (`Box<int> b;`) and the void-return func spellings, on
+//  the plain-'<' arms. Shift keeps the generic reading; the comparison
+//  reading loses only in these head states — never in pure expression
+//  states (the anchored literal holds OT_TypeLt).
+//- catch/finally after a nested `try` statement (2 sr) — the
 //  dangling-clause shape; shift binds the clause to the innermost try.
-//- states 344/441 (1 sr + 2 rr each): after `T name(` — and, one
-//  keyword earlier, after `const T name(` — ')' shifts to the explicit
-//  empty-parens arm, and FormalParamList's vs ConcreteParamList's empty
-//  productions both reduce on ')' and ',' — the function header wins
-//  (earlier-declared rule), so a bodyless bare `T name();` is always a
-//  construction, never a declaration; forward declarations carry the
-//  explicit `func` marker for that reason. The 441 twin arrived with
-//  the merge (master's const-flagged top-level header arms).
-//- states 350/351 (1 each, added with TypeName): ':' / `as` followed by
-//  a dotted type name — '.' shifts to continue the chain, the default
-//  reduces TypeName. Nothing may follow a type name with '.', so the
-//  default is the intended reading.
-//- state 353 (1): '<' in `as` position — NameExpr vs the AsGenericTarget
+//- after `T name(` and its `const T name(` twin (1 sr + 2 rr each) —
+//  ')' shifts to the explicit empty-parens arm, and FormalParamList's
+//  vs ConcreteParamList's empty productions both reduce on ')' and ','
+//  — the function header wins (earlier-declared rule), so a bodyless
+//  bare `T name();` is always a construction, never a declaration;
+//  forward declarations carry the explicit `func` marker for that
+//  reason. The const twin arrived with the merge (master's
+//  const-flagged top-level header arms).
+//- ':' / `as` followed by a dotted type name (1 sr each, added with
+//  TypeName) — '.' shifts to continue the chain, the default reduces
+//  TypeName. Nothing may follow a type name with '.', so the default
+//  is the intended reading.
+//- '<' in `as` position (1 sr) — NameExpr vs the AsGenericTarget
 //  plain-'<' arm; shift keeps the generic-cast reading. Arrived with
-//  the merge, when the as-generic family split out of the state 504
-//  parent.
-//- states 445/458 (1 each, added with 0.9.15): the empty-parens shape
-//  on the body-context first declarator (`T name();` inside a body)
-//  and the top-level header alone — ')' shifts to the explicit empty
-//  arm; same reading as the state 344 family.
-//- state 504 (1 sr + 1 rr): NameExpr vs Expression on '.'/'<' after a
-//  top-level direct-init first argument — NameExpr wins, so
-//  `T name(a.b);` fails cleanly on the type path; the workaround is
+//  the merge, when the as-generic family split out of the direct-init
+//  family.
+//- the empty-parens shape on the body-context first declarator
+//  (`T name();` inside a body) and the top-level header alone (1 sr
+//  each, added with 0.9.15) — ')' shifts to the explicit empty arm;
+//  same reading as the `T name(` family above.
+//- NameExpr vs Expression on '.'/'<' after a top-level direct-init
+//  first argument (1 sr + 1 rr) — NameExpr wins, so `T name(a.b);`
+//  fails cleanly on the type path; the workaround is
 //  `T name = T(a.b);`. Function bodies are unaffected.
-//- states 508/648 (1 each): the same empty-parens shape on a generic
-//  header (`f<T>(` — arrived with the merge's declared-generics line)
-//  and on a continuation declarator (added with 0.10.7 D1) — after
-//  `T a, b(`, ')' shifts to the explicit empty-parens continuation
-//  arm; `T a, b();` is a zero-argument construction, same reading as
-//  the first arm.
-//- state 826 (16, renumbered 677→678→698 by v0.12.1/v0.12.6 and again
-//  here): ClassMember's
-//  NodeFlag-singular vs
-//  NodeFlagsNonEmpty-plural productions overlap on the flag/type first
-//  tokens — both derivations parse the same member; shift keeps reading
-//  flags. The v0.9.1 epsilon-layer removal deleted the NodeFlags empty
-//  arm, taking this family from 20 down to 16.
+//- the same empty-parens shape on a generic header (`f<T>(` — arrived
+//  with the merge's declared-generics line) and on a continuation
+//  declarator (1 sr each, added with 0.10.7 D1) — after `T a, b(`,
+//  ')' shifts to the explicit empty-parens continuation arm;
+//  `T a, b();` is a zero-argument construction, same reading as the
+//  first arm.
+//- ClassMember's NodeFlag-singular vs NodeFlagsNonEmpty-plural
+//  productions overlap on the flag/type first tokens (16 sr) — both
+//  derivations parse the same member; shift keeps reading flags. The
+//  v0.9.1 epsilon-layer removal deleted the NodeFlags empty arm,
+//  taking this family from 20 down to 16.
 //Re-measured 2026-11-17 (v0.13.9 phase 3 Task 1, bison 3.8.2): the
 //reference-'&' declarator grammar (the v3 shape — inline
 //`HeadType '&' ...` arms on every declarator consumer, no wrapper
-//nonterminals) moves the totals 32/5 → 35/12. Every conflicted state
-//renumbered; the old list above keeps its 2026-11-15 numbers, whose
-//new homes are: 12→12, 124→125, 144→145, 325→331, 344→351, 350→359,
-//351→360, 353→362, 441→453, 445→473, 458→458, 504→523, 508→527,
-//648→681, 826→878. Each new conflict was read from the state tables
-//and resolves as intended:
-//- states 122/143 (1 rr each, new): `HeadType: MemberExpr .` vs
-//  `Expression: MemberExpr .` over '&' — HeadType wins (earlier rule),
-//  so `ns.Point& r = ...;` routes into the declarator arms; the
-//  ';'/assign/compound-assign shifts in the statement-head twin (122)
-//  are untouched.
-//- states 125/145 (1 sr + 1 rr each, renumbered from 124/144): the same
-//  '&' reduce/reduce on the identifier spellings — HeadType wins, so
-//  `Point& r = p;` and `Box<int>& r = q;` reach the declarator route
-//  while every expression continuation keeps its shift. The sr row is
-//  the pre-existing generic-head '<' family.
-//- state 523 (1 sr + 2 rr, renumbered from 504): '&' joins the
-//  NameExpr-vs-Expression family in the top-level direct-init argument
-//  position — NameExpr wins, so `T name(a & b);` fails cleanly on the
-//  type path exactly like `T name(a.b);` already did; the workaround
-//  is the init form `T name = T(a & b);`, whose context holds no
-//  HeadType/NameExpr-type items and keeps the bitwise reading.
-//- states 528/620/679 (new; 528 adds 1 sr + 2 rr, 620/679 add 1 sr
-//  each): the '&'-header empty-parens family — after `int& f(` and its
+//nonterminals) moves the totals 32/5 → 35/12. Each new conflict was
+//read from the state tables and resolves as intended:
+//- `HeadType: MemberExpr .` vs `Expression: MemberExpr .` over '&'
+//  (1 rr each, new) — HeadType wins (earlier rule), so
+//  `ns.Point& r = ...;` routes into the declarator arms; the
+//  ';'/assign/compound-assign shifts in the statement-head twin are
+//  untouched.
+//- the same '&' reduce/reduce on the identifier spellings (1 sr + 1 rr
+//  each) — HeadType wins, so `Point& r = p;` and `Box<int>& r = q;`
+//  reach the declarator route while every expression continuation
+//  keeps its shift. The sr row is the pre-existing generic-head '<'
+//  family.
+//- '&' joins the NameExpr-vs-Expression family in the top-level
+//  direct-init argument position (1 sr + 2 rr) — NameExpr wins, so
+//  `T name(a & b);` fails cleanly on the type path exactly like
+//  `T name(a.b);` already did; the workaround is the init form
+//  `T name = T(a & b);`, whose context holds no HeadType/NameExpr-type
+//  items and keeps the bitwise reading.
+//- the '&'-header empty-parens family (new; the plain arm adds 1 sr +
+//  2 rr, the two generic twins 1 sr each) — after `int& f(` and its
 //  generic twin `int& f<T>(`, ')' shifts to the explicit empty arm;
-//  528's two rr rows are FormalParamList's vs ConcreteParamList's
-//  epsilon reduces, the exact accepted 344-family shape on the new
-//  arm.
+//  the plain arm's two rr rows are FormalParamList's vs
+//  ConcreteParamList's epsilon reduces, the accepted `T name(` shape
+//  on the new arm.
 //Route note: '&' never shifts in any expression-completion state. The
 //statement-head/init-context bitwise readings reduce through
 //Expression-only states (no HeadType items), and the three bitwise
@@ -2848,81 +2976,135 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //without a bison run: the lambda cover commit itself measures 56/12
 //— its parent 92b07199 measures 35/12, and neither later grammar edit
 //(5ec27b96, 892901c3) moved the counts. The +21 sits entirely in the
-//new lambda-body extension state 404, not +15; the header's mechanism
+//new lambda-body extension state, not +15; the header's mechanism
 //note held throughout, only its counts were wrong. Full census
-//re-derived from the current .output, every family identity verified
-//from its state-table items; the 2026-11-17 numbers' new homes:
-//- state 12 (2 sr, stays 12): the top-level boundary vs the
-//  AccessTypeEmpty epsilon reduce.
-//- states 124/145 (1 rr each, were 122/143): `HeadType: MemberExpr .`
-//  vs `Expression: MemberExpr .` over '&' (statement-head and
-//  expression twins).
-//- states 127/147 (1 sr + 1 rr each, were 125/145): the same '&' rr on
-//  the identifier spellings; the sr row is the generic-head '<'.
-//- state 340 (2 sr, was 331): catch/finally after a nested try.
-//- state 366 (1 sr + 2 rr, was 351): the `T name(` empty-parens family.
-//- states 374/375 (1 sr each, were 359/360): '.' continuation after a
-//  dotted type name (TypeName vs QualifiedType, both spellings).
-//- state 377 (1 sr, was 362): '<' in `as` position (AsGenericTarget).
-//- state 404 (21 sr, NEW — the lambda cover): `LambdaExpr: ParenPrefix
-//  OT_Arrow Expression .` vs every Expression continuation lookahead
+//re-derived from the then-current .output, every family identity
+//verified from its state-table items; the 2026-11-17 families' homes:
+//- the top-level boundary vs the AccessTypeEmpty epsilon reduce (2 sr).
+//- `HeadType: MemberExpr .` vs `Expression: MemberExpr .` over '&'
+//  (1 rr each, statement-head and expression twins).
+//- the same '&' rr on the identifier spellings, plus the generic-head
+//  '<' sr row (1 sr + 1 rr each).
+//- catch/finally after a nested try (2 sr).
+//- the `T name(` empty-parens family (1 sr + 2 rr).
+//- '.' continuation after a dotted type name (TypeName vs
+//  QualifiedType, both spellings; 1 sr each).
+//- '<' in `as` position (AsGenericTarget; 1 sr).
+//- the lambda cover (21 sr, NEW): `LambdaExpr: ParenPrefix OT_Arrow
+//  Expression .` vs every Expression continuation lookahead
 //  (arithmetic, relational, bitwise, `as`, '.', '[' — 21 tokens; the
 //  body terminators ',' ')' ';' ']' are not continuations and stay
 //  conflict-free); shift extends the body greedily (TestGreedyBody).
-//- state 470 (1 sr + 2 rr, was 453): the const-flagged twin of 366.
-//- state 475 (1 sr, was 473): the empty-parens body-context first
-//  declarator (LocalDeclList).
-//- state 490 (1 sr, was 458): the empty-parens top-level header alone.
-//- state 545 (1 sr + 2 rr, was 523): NameExpr vs Expression in the
-//  top-level direct-init argument ('&'/'.'/'<').
-//- state 549 (1 sr, was 527): the empty-parens generic header `f<T>(`.
-//- state 550 (1 sr + 2 rr, was 528): the '&'-header empty-parens
-//  family (epsilon rr pair).
-//- states 642/707 (1 sr each, were 620/679): the '&'-header and
-//  '&'-generic-header empty-parens alones.
-//- state 709 (1 sr, was 681): the empty-parens continuation
-//  declarator (`T a, b(`).
-//- state 910 (16 sr, was 878): ClassMember's NodeFlag-singular vs
-//  NodeFlagsNonEmpty-plural overlap.
-//Sums: 56 sr + 12 rr exactly; nothing new was accepted beyond state
-//404's already-described family.
+//- the const-flagged twin of the empty-parens family (1 sr + 2 rr).
+//- the empty-parens body-context first declarator (LocalDeclList; 1 sr).
+//- the empty-parens top-level header alone (1 sr).
+//- NameExpr vs Expression in the top-level direct-init argument
+//  ('&'/'.'/'<'; 1 sr + 2 rr).
+//- the empty-parens generic header `f<T>(` (1 sr).
+//- the '&'-header empty-parens family (epsilon rr pair; 1 sr + 2 rr).
+//- the '&'-header and '&'-generic-header empty-parens alones (1 sr
+//  each).
+//- the empty-parens continuation declarator (`T a, b(`; 1 sr).
+//- ClassMember's NodeFlag-singular vs NodeFlagsNonEmpty-plural
+//  overlap (16 sr).
+//Sums: 56 sr + 12 rr exactly; nothing new was accepted beyond the
+//lambda cover's already-described family.
 //Re-measured 2026-11-27 (v0.13.13a Task 5, bison 3.8.2): the postfix-
 //call arms — `Expression: Expression '(' ConcreteParamList ')'` and the
 //`Statement: Expression ';'` wrapper — move the totals 56/12 → 62/12.
-//Every conflicted state renumbered as listed; the 2026-11-27 Task 4
-//numbers' new homes: 12→12, 124→124, 127→127, 145→145, 147→147,
-//340→342, 366→368, 374→376, 375→377, 377→379, 404→407, 470→473,
-//475→478, 490→493, 545→548, 549→552, 550→553, 642→646, 707→711,
-//709→713, 910→914. The six new shift/reduce conflicts, each read from
-//the state tables and resolved as intended:
-//- states 34/289/313 (1 each, new): '(' after a bare identifier in the
-//  plain expression-head, the named-argument and the arm-restricted
-//  identifier contexts — `InvokeExpr: TT_Identifier . '('` shifts
-//  against the `IdentifierExpr: TT_Identifier .` default reduce (the
-//  reduce's lookahead gained '(' from the new postfix arm). Shift keeps
-//  the named-call name shape, so `mk(1)` never degrades into the
+//The six new shift/reduce conflicts, each read from the state tables
+//and resolved as intended:
+//- '(' after a bare identifier in the plain expression-head, the
+//  named-argument and the arm-restricted identifier contexts —
+//  `InvokeExpr: TT_Identifier . '('` shifts against the
+//  `IdentifierExpr: TT_Identifier .` default reduce (the reduce's
+//  lookahead gained '(' from the new postfix arm). Shift keeps the
+//  named-call name shape, so `mk(1)` never degrades into the
 //  callee-expression shape. Pinned by the ToString shape legs in
 //  tests/test_compiler/test_lambda_parse.cpp TestPostfixCallShapes
 //  (the `mk(1)` name shape vs the `(cb)(1)` parenthesized callee
 //  shape) and by every e2e named-call leg.
-//- state 124 (was 1 rr, now 1 sr + 1 rr): ';' after a MemberExpr in
-//  statement position — `InvokeStmt: MemberExpr . ';'` shifts against
-//  `Expression: MemberExpr .`. Shift keeps the member-statement shape,
-//  so `d.set(1, 10);` stays an InvokeStmt(MemberExpr) instead of
-//  falling into the new expression-statement arm's diagnostic. Pinned
-//  by every member-call statement leg — e.g. the `d.set(1, 10);`
-//  statements of tests/e2e/dict_int_int_basic.n.
-//- state 126 (1 sr, new): ';' after an InvokeExpr — `InvokeStmt:
-//  InvokeExpr . ';'` shifts against `Expression: InvokeExpr .`. Both
-//  readings build the same SnInvokeStmt; the shift just keeps the
-//  existing shorter path. Pinned by every call-statement leg, e.g.
-//  the `fns[0](7);` leg of tests/e2e/lang_value_call_chain.n.
-//- state 407 (21 sr → 22, was 404): '(' joins the lambda-body
-//  extension set — the greedy body absorbs a call suffix instead of
-//  closing the lambda: `(int n) -> fns[0](n)` calls `fns[0]` inside the
-//  body. Pinned by the call-suffix leg added to TestGreedyBody in
-//  tests/test_compiler/test_lambda_parse.cpp.
+//- ';' after a MemberExpr in statement position — `InvokeStmt:
+//  MemberExpr . ';'` shifts against `Expression: MemberExpr .`. Shift
+//  keeps the member-statement shape, so `d.set(1, 10);` stays an
+//  InvokeStmt(MemberExpr) instead of falling into the new
+//  expression-statement arm's diagnostic. Pinned by every member-call
+//  statement leg — e.g. the `d.set(1, 10);` statements of
+//  tests/e2e/dict_int_int_basic.n.
+//- ';' after an InvokeExpr — `InvokeStmt: InvokeExpr . ';'` shifts
+//  against `Expression: InvokeExpr .`. Both readings build the same
+//  SnInvokeStmt; the shift just keeps the existing shorter path.
+//  Pinned by every call-statement leg, e.g. the `fns[0](7);` leg of
+//  tests/e2e/lang_value_call_chain.n.
+//- '(' joins the lambda-body extension set — the greedy body absorbs
+//  a call suffix instead of closing the lambda: `(int n) -> fns[0](n)`
+//  calls `fns[0]` inside the body. Pinned by the call-suffix leg
+//  added to TestGreedyBody in tests/test_compiler/test_lambda_parse.cpp.
 //Sums: 62 sr + 12 rr exactly.
+//Re-measured 2026-11-28 (v0.13.14 Task 5, bison 3.8.2): the qualified
+//generic spellings move the totals 56/12 -> 59/12 (+3 sr, +0 rr).
+//Correction first, found while verifying this re-measure: the
+//2026-11-20 header entry had misrecorded the lambda cover grammar as
+//+15 sr (50/12); regenerating the .output commit-by-commit measures
+//042d4100 (the lambda cover commit) at +21 sr (56/12) — the greedy-body
+//state alone carries 21 operator lookaheads, so the prose above stood
+//and only the two counts were wrong. The three new conflicts, all sr,
+//all resolved by bison's shift default to the generic reading:
+//- the statement-head member-chain states (1 sr each, joining their
+//  pre-existing '&' rr) — HeadType's new `MemberExpr '<'` arms shift
+//  against Expression's comparison reduce, so `lib.Box<int> b;` parses
+//  as a declaration. The member-chain twin of the identifier states'
+//  pre-existing generic-head '<' family; bare comparison statements
+//  were already rejected outright, so the narrowing is zero — only
+//  dead spellings become declarations.
+//- the as-position TypeName state (1 sr, joining the pre-existing '.'
+//  sr) — the qualified AsGenericTarget twin and the as-family OT_TypeLt
+//  arm shift '<' against the TypeName reduce, the qualified twin of
+//  the bare family. This is the generic_as_comparison_qualified flip
+//  pin: the last comparison-shaped `as` spelling turns red by design.
+//The qualified receiver arm (QualifiedGenericReceiver's MemberExpr
+//member, the call/construction/static-continuation spellings) adds
+//ZERO conflicts — OT_TypeLt never competes with a comparison reduce
+//(the conflict-identity multiset is unchanged, verified by diffing the
+//[reduce using rule N (Name)] marks of both revisions).
+//Re-measured 2026-11-30 (dual-line merge closeout, bison 3.8.2): the
+//union of both lines' accepted families measures 74 sr + 12 rr —
+//one more sr than the arithmetic of the two ledgers (73). The extra
+//conflict is a genuine cross-line interaction, not a family drift: in
+//statement position, a QUALIFIED generic receiver postfix call
+//(`lib.mk<int>(1);`) now holds `InvokeStmt: QualifiedGenericReceiver
+//'(' ConcreteParamList ')' ';'` shifting ';' against
+//`Expression: QualifiedGenericReceiver '(' ConcreteParamList ')' .` —
+//dev's expression-statement wrapper (the postfix-call statement arm)
+//meeting the master line's qualified receiver arm; neither grammar
+//alone reaches the state (the master line's receiver arm measured zero
+//because the Expression-statement wrapper did not exist there, and dev
+//has no QualifiedGenericReceiver at all). Shift resolves to the
+//InvokeStmt reading, the same discipline as the unqualified InvokeExpr
+//';' twin. Everything else is the two ledgers' documented families
+//landing in shared cores — the statement-head MemberExpr core now
+//carries dev's ';' and the master line's '<' over the same Expression
+//reduce, and the as-position TypeName '<' keeps its single qualified
+//twin. Sums verified from the regenerated .output by token-level
+//multiset diff against both parent revisions: +2 '<' and +1 TypeName
+//(master's qualified-generic families) and +1 ';' (the interaction)
+//over the dev line; rr unchanged at 12.
+//Re-measured 2026-11-30 (v0.13.15 Task 1, bison 3.8.2): the generic
+//base spellings — four arms on the ':' arm's body nonterminal BaseName
+//(mirroring the ImplementsName family: `: Name<Args>` /
+//`: lib.Name<Args>`, both angle spellings, plain-'<' with the mid-rule
+//depth increment) — add ZERO conflicts: the totals hold at 74 sr + 12
+//rr. After ':' a '<' following a type head has no competing production
+//(no comparison or lambda continuation is reachable in the base
+//position), so bison's shift default never faces a rival reading.
+//Placement lesson from the first attempt: the arms must hang on the
+//':' arm's BODY, not beside it as ClassInheritOpt alternatives —
+//after ':' the state's closure contains only the ':'-arm item, so
+//sibling alternatives are reachable solely through the
+//TypeParamsOpt-preceding state and arm a bogus colon-less base
+//spelling (the parser reported a syntax error on the '<' while the
+//tables looked armed; the .output's per-state goto exposed it).
+//TypeName remains un-armed, so the as-position families are untouched.
 NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
@@ -2944,6 +3126,17 @@ Type:	NameExpr		{ $$ = $1; } |
 				QualifiedType	{ $$ = $1; } |
 				IdentifierExpr OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1); } |
 				IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1); } |
+				//v0.13.14 (T5): the qualified-instance spellings —
+				//`lib.Box<int>` at type positions (fields, params,
+				//return types, type arguments). The base rides
+				//QualifiedType, so the generic use resolves through the
+				//module-anchored template lookup; both angle spellings
+				//mirror the bare arms above (OT_TypeLt covers a
+				//scan-flagged member name such as a module's own List,
+				//plain '<' with the mid-rule depth increment covers
+				//declared templates).
+				QualifiedType OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $3, @1); } |
+				QualifiedType '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $4, @1); } |
 				//Phase 13: void in the first type-arg slot (func's return
 				//slot). KT_Void never derives Type, so the void spellings
 				//need their own sister productions; the void node must be a
@@ -3047,8 +3240,13 @@ HeadType:	IdentifierExpr {
 			IdentifierExpr OT_TypeLt TypeList '>' {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
 			} |
-			IdentifierExpr '<' TypeList '>' {
-				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
+			//v0.13.14 (T5): the missing mid-rule depth increment —
+			//without it a nested user-declared generic at a statement
+			//head (`Box<Box<int>> x;`) never splits the closing ">>"
+			//and dies on OT_RSH. The Type rule's plain arm has carried
+			//the increment since v0.12.1; this bare twin now matches.
+			IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
+				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1);
 			} |
 			IdentifierExpr OT_TypeLt KT_Void '>' {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
@@ -3071,25 +3269,21 @@ HeadType:	IdentifierExpr {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 			} |
 			MemberExpr {
-				std::vector<std::string> segs;
-				SnQualifiedTypeExpr* pQ = nullptr;
-				if (CollectQualifiedSegments($1, segs) && segs.size() >= 2)
-				{
-					pQ = new SnQualifiedTypeExpr(segs[0], segs[1], @1);
-					for (size_t k = 2; k < segs.size(); ++k)
-						pQ->AppendSegment(segs[k]);
-				}
-				else
-				{
-					//Not an identifier chain (a call, a subscript, a
-					//parenthesised outer). Keep a typed, unresolved node on
-					//the tree so the resolver owns the diagnostic.
-					pQ = new SnQualifiedTypeExpr(
-						std::string(), std::string(), @1);
-					pQ->MarkMalformed();
-				}
-				$$ = pQ;
-				delete $1;
+				$$ = MakeQualifiedChainBase($1, @1);
+			} |
+			//v0.13.14 (T5): the qualified-instance declaration —
+			//`lib.Box<int> b;`. The dot chain rides MemberExpr like the
+			//arm above, and both angle spellings then wrap the qualified
+			//base in the generic node. Statement-head comparison shapes
+			//are unaffected: a bare comparison is not a legal statement
+			//form (probed 2026-11-28: `3 < z;` dies at the statement
+			//rule), so these arms only turn dead spellings into
+			//declarations.
+			MemberExpr OT_TypeLt TypeList '>' {
+				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $3, @1);
+			} |
+			MemberExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
+				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $4, @1);
 			} |
 			//0.8.3: func is a keyword; its generic spellings mirror
 			//the IdentifierExpr ones above but start from KT_Func and
@@ -3137,7 +3331,13 @@ HeadType:	IdentifierExpr {
 //the LambdaExpr action reinterprets it once the arrow confirms the
 //parameter reading (FoldBareIdentifierParams). User-declared generics
 //spelled with plain '<' cannot head a group parameter — OT_TypeLt
-//(scan-flagged builtin names) still can.
+//(scan-flagged builtin names) still can. v0.13.14 T5 (D6): the
+//qualified instance spellings are deferred at this position in both
+//angle forms — the plain spelling is the one the probe cannot arm
+//here (the parameter-name identifier follows the '>'), and admitting
+//an OT_TypeLt MemberExpr arm would disturb the twin's conflict-free
+//identifier state for an exotic shape (a scan-flagged member name in
+//a qualified chain as a group-parameter type).
 ParenHeadType:	IdentifierExpr {
 					$$ = new SnNameExpr($1, @1);
 				} |
@@ -3155,25 +3355,7 @@ ParenHeadType:	IdentifierExpr {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 				} |
 				MemberExpr {
-					std::vector<std::string> segs;
-					SnQualifiedTypeExpr* pQ = nullptr;
-					if (CollectQualifiedSegments($1, segs) && segs.size() >= 2)
-					{
-						pQ = new SnQualifiedTypeExpr(segs[0], segs[1], @1);
-						for (size_t k = 2; k < segs.size(); ++k)
-							pQ->AppendSegment(segs[k]);
-					}
-					else
-					{
-						//Not an identifier chain (a call, a subscript, a
-						//parenthesised outer). Keep a typed, unresolved node on
-						//the tree so the resolver owns the diagnostic.
-						pQ = new SnQualifiedTypeExpr(
-							std::string(), std::string(), @1);
-						pQ->MarkMalformed();
-					}
-					$$ = pQ;
-					delete $1;
+					$$ = MakeQualifiedChainBase($1, @1);
 				} |
 				KT_Func OT_TypeLt FuncTypeList '>' {
 					$$ = MakeFuncType($3, @1);
@@ -3342,6 +3524,76 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				'!' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_LogicalNot, $2, @1); } |
 				'~' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitNot, $2, @1); } |
 				Expression KT_As TypeName		{ $$ = new SnAsExpr($1, $3, @2); } |
+				//v0.13.15 Task 11: the as-target gains the func spellings —
+				//`o as func<int, int>` binds the target signature into the
+				//TypeDesc constant pool (OP_CheckCastFunc). The keyword is
+				//always scan-flagged, so only the OT_TypeLt spelling exists
+				//(the Type-context func arms' rule); the node is the same
+				//MakeFuncType generic spelling the type positions build, and
+				//the resolver's builtin-generic dispatch resolves it.
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>'	{
+						$$ = new SnAsExpr($1, MakeFuncType($5, @3), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>'	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							MakeFuncType(
+								new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>'	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1, MakeFuncType($7, @3), @2);
+					} |
+				//v0.13.16 Task 5 (D-7): the func element arrays —
+				//`o as func<int, int>[]` and the OT_BracketsND twin.
+				//The same three signatures as the bare arms above,
+				//mirrored with the array suffix twins of the generic
+				//targets (see the IdentifierExpr OT_Brackets family
+				//below). The keyword is always scan-flagged, so the
+				//opener is OT_TypeLt only (no plain-'<' twin — the
+				//func spelling never reaches AsGenericTarget) and the
+				//scanner's keyword rule already opened the generic
+				//depth, so no mid-rule depth action belongs here.
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_Brackets	{
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(MakeFuncType($5, @3), @7), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_Brackets	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(
+								MakeFuncType(
+									new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+								@7),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_Brackets	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1,
+							new SnArrayTypeExpr(MakeFuncType($7, @3), @9), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_BracketsND	{
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(MakeFuncType($5, @3), @7, $7, parser), @2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_BracketsND	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(
+								MakeFuncType(
+									new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
+								@7, $7, parser),
+							@2);
+					} |
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_BracketsND	{
+						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
+						$7->insert($7->begin(), pVoid);
+						$$ = new SnAsExpr($1,
+							MakeArrayTypeND(MakeFuncType($7, @3), @9, $9, parser), @2);
+					} |
 				//v0.13.1 D5: the as-target gains the generic spelling —
 				//`o as Box<int>` distinguishes instantiations of one erased
 				//template row (the descriptor check joins OP_CheckCast).
@@ -3351,6 +3603,14 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				Expression KT_As IdentifierExpr OT_TypeLt TypeList '>'	{
 						$$ = new SnAsExpr($1,
 							new SnGenericTypeExpr(new SnNameExpr($3, @3), $5, @3), @2);
+					} |
+				//v0.13.14 (T5): the qualified twin —
+				//`h as lib.Pair<string, int>`. The OT_TypeLt spelling
+				//arms here; the plain-'<' twin rides AsGenericTarget
+				//below so the bracket variants inherit it too.
+				Expression KT_As QualifiedType OT_TypeLt TypeList '>'	{
+						$$ = new SnAsExpr($1,
+							new SnGenericTypeExpr($3, $5, @3), @2);
 					} |
 				//v0.13.1 D5: the plain-'<' generic target routes through
 				//AsGenericTarget (one mid-rule depth increment for the
@@ -3469,22 +3729,49 @@ AsGenericTarget:	IdentifierExpr '<' {
 					} TypeList '>'	{
 						$$ = new SnGenericTypeExpr(
 							new SnNameExpr($1, @1), $4, @1);
+					} |
+					//v0.13.14 (T5): the qualified twin — plain-'<'
+					//spelling only (the OT_TypeLt one arms directly in
+					//the as-family). A qualified base routes the generic
+					//use through the module-anchored template lookup, and
+					//the as-family's bracket variants inherit this arm.
+					QualifiedType '<' {
+						parser.Scanner().IncGenericDepth();
+					} TypeList '>'	{
+						$$ = new SnGenericTypeExpr($1, $4, @1);
 					} ;
 
 //0.13.1a Task 3: expression-position generic spelling on a declared
-//generic name — `Pair<int, string>.sig()` (static member call) and
-//`Hold<int>(5)` (constructor call). The opener is the dedicated
-//OT_TypeLt created by the scanner's spelling probe (an identifier
-//followed by a balanced <...> whose terminator is exactly '.' or '(' —
-//the C# "grammar ambiguities" resolution), so this nonterminal never
-//competes with the plain-'<' comparison arms (same Expression-position
-//discipline as the 0.10.8 anchored literal arm). Base + args create like
-//the as-target arms; continuations live in MemberExpr ('.') and the
-//Expression constructor arm ('(').
+//generic name — `Pair<int, string>.sig()` (static member call),
+//`Hold<int>(5)` (constructor call), and `Box<int>[2]` (sized array
+//creation). The opener is the dedicated OT_TypeLt created by the
+//scanner's spelling probe (an identifier followed by a balanced <...>
+//whose terminator is '.', '(' or '[' — the C# "grammar ambiguities"
+//resolution), so this nonterminal never competes with the plain-'<'
+//comparison arms. Base + args create like the as-target arms;
+//continuations live in MemberExpr ('.'), the Expression constructor
+//arm ('('), and the SubscriptExpr array-creation arm ('[').
 QualifiedGenericReceiver:
 				IdentifierExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
 						new SnNameExpr($1, @1), $3, @1);
+				} |
+				//v0.13.14 (T5): the qualified-chain twin — the explicit
+				//type-argument spelling on a member chain: the call
+				//`lib.identity<int>(7)`, the construction
+				//`lib.Box<int>(5)` and the static continuation
+				//`lib.Box<int>.tag()`. The member chain converts to the
+				//module-anchored qualified base (MakeQualifiedChainBase,
+				//the HeadType arms' helper), so the receiver resolves
+				//through the same template lookup as the type positions;
+				//the constructor, static member, and sized-allocation
+				//continuations carry the qualified base unchanged.
+				//OT_TypeLt is the probe's dedicated token (the balanced
+				//body terminates on '.', '(' or '['), so this arm never
+				//competes with the comparison '<'.
+				MemberExpr OT_TypeLt TypeList '>'	{
+					$$ = new SnGenericTypeExpr(
+						MakeQualifiedChainBase($1, @1), $3, @1);
 				} ;
 
 MemberExpr:	Expression '.' InvokeExpr		{
@@ -3542,7 +3829,19 @@ IdentifierExpr:	TT_Identifier	{ $$ = new SnIdentifierExpr($1, @1);			} |
 //subscript forms (which rode ConcreteParamList and were rejected by the
 //resolver) are now parse errors — the diagnosis moved from resolve to
 //parse time (ledger note in the accepted-conflict ledger above).
+//v0.13.16 (M-1): sized allocation on a generic head — `Box<int>[2]`
+//and the qualified `lib.Box<int>[2]`. The probe arms '<' on '[' for
+//this arm (the receiver successor set); the node is the SAME
+//SnSubscriptExpr the plain arm builds, so the resolver's existing
+//TrySizedArrayCreation channel takes it unchanged — zero resolver
+//change. Ambiguity pin: `a < b > [1]` also takes the type-argument
+//reading; the comparison reading's right side is an array literal the
+//array-comparison gate rejects anyway (C# §6.2.5 resolution — the
+//resolver names the non-generic head).
 SubscriptExpr:	Expression '[' SubscriptItemList ']' {
+					$$ = new SnSubscriptExpr($1, $3, @1);
+				} |
+				QualifiedGenericReceiver '[' SubscriptItemList ']' {
 					$$ = new SnSubscriptExpr($1, $3, @1);
 				} ;
 

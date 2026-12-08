@@ -63,7 +63,9 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //v1.13 (basic types): ten new scalar RTK kinds (RTK_Byte..RTK_Char,
 //10..19; 8/9 stay the TypeDesc descriptor-only kinds), generalized
 //numeric opcodes with kind immediates, bool conditions, 8-byte scalar
-//slots (long/ulong/double) and the unified 3-slot boxed record.
+//slots (long/ulong/double) and the unified 3-slot boxed record. The
+//numeric RTK_* values are defined in PrimitiveTypes.h (scalars) and
+//RuntimeTypeCodes.h (non-scalars); this log lists wire values only.
 //v1.14 (debugger): per-local declaration PC in the locals block — the
 //debug views filter locals whose declaration the paused PC has not
 //reached yet (scope visibility). A v1.13 module lacks the two bytes per
@@ -193,8 +195,64 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //instantiation descriptor row) and function records carry the isLambda
 //flag — a v2.22 module lacks both and misparses at the first MakeFunc
 //stride — refuse older.
+//v2.24 (0.13.14): TypeDesc gained the two generic-instantiation leaves
+//(RTK_GenericClassInst / RTK_GenericInterfaceInst — u16 template row, u8
+//argument count, nested arguments); a v2.23 reader rejects the new kinds
+//at the descriptor parser. No record-layout shift otherwise — refuse
+//older.
+//v2.25 (0.13.14 D3): the class record grew the implements-edge tail —
+//u16 count + one length-prefixed TypeDesc per edge after the access
+//byte. A v2.24 reader stops at the record's old tail and misparses the
+//following records; a v2.25 reader reading a v2.24 image sees count
+//bytes from the next record — refuse older.
+//v2.26 (0.13.14): the class record gained the prelude-mirror marker —
+//one u8 flag after the implements-edge tail. A v2.25 reader stops one
+//byte short of every class record and misparses the following records;
+//refuse older. The marker names the prelude's declared records riding
+//the image (never the image's own declarations); the consumer's stub
+//builder skips them.
+//v2.27 (0.13.15): the class record gained the generic-base edge — a u8
+//presence flag (+ a length-prefixed TypeDesc when set) right after the
+//superClassIdx. A v2.26 reader takes the flag byte for the const-
+//aggregate marker of the first generic-base record and misparses the
+//rest; refuse older.
+//v2.28 (0.13.15): the opcode set grew OP_UnboxStruct (u16 structIdx,
+//accumulator channel — the struct out-cast) and OP_Box_ObjectTypeArg
+//(u8 ordinal — the generic-body Object entry's descriptor-dispatched
+//box). A v2.27 executor walks those opcodes as unknown ops and dies
+//mid-stream; a v2.28 nvm refuses a v2.27 stdlib package at load
+//instead.
+//v2.29 (0.13.15): the opcode set grew the Object-slot outbound pair
+//OP_CheckCastInterface (u16 interfaceIdx) and OP_CheckCastFunc (u16
+//typeDescIdx), and the module gained the typeDescConstants pool — a
+//u32 row count + one length-prefixed TypeDesc per row, written between
+//the descriptor table and the function section. Bytecode addresses
+//rows by index; the linker remaps every row's row-referencing leaves
+//on merge (RemapTypeDesc). A v2.28 executor walks the new opcodes as
+//unknown ops; a v2.28 reader takes the pool's row count for the
+//function count and misparses the rest of the image — refuse older.
+//v2.30 (0.13.16 D-3wire): the TypeDesc wire gained the RTK_Enum kind —
+//enum-typed declarations carry a u16 enumKeys row (a new arm; the
+//scalar arms keep their kind-byte-only positional contract) instead of
+//degrading to a bare RTK_Int32, and the post-load bounds pass
+//validates the row against the enumKeys table (an empty table bounds
+//normally; kNoEnumCount skips it). A v2.29 reader takes the new kind
+//byte for an unknown descriptor kind and refuses the image outright;
+//a v2.30 nvm refuses a v2.29 image at the floor — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 23;
+//v2.31 (0.13.16 Task 7): OP_CheckCastInterface gained its second u16
+//(the target's instantiation descriptor row; 0xFFFF = the bare face) —
+//a v2.30 module lacks the word and misparses at the first
+//CheckCastInterface stride — refuse older.
+//v2.32 (0.13.16 M-1): the generic-instantiation descriptor arms carry
+//the qualified head spelling — a u16 length + bytes between the
+//argument count and the nested arguments. The class rows stay
+//erasure-bare (two-key contract), so the wire is the only channel that
+//can rebuild the descriptor vocabulary's head. A v2.31 module lacks
+//the field: its first nested descriptor's kind byte is misread as the
+//length prefix's low byte and everything after misparses — refuse
+//older. Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 32;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
@@ -343,6 +401,14 @@ struct CompiledModule {
     //between the string-constant and function sections. Bytecode
     //addresses rows by index (OP_New's descIdx operand).
     std::vector<DescriptorEntry> descriptorTable;
+    //v2.29 (0.13.15): TypeDesc constant rows addressed by bytecode —
+    //the third constant pool after stringConstants and descriptorTable.
+    //First consumer: OP_CheckCastFunc's target signature (an RTK_Func
+    //desc with the ref qualifiers in elemFlags — the descriptor table's
+    //spelling channel cannot carry them). Rows serialize through the
+    //shared TypeDesc wire form (AppendTypeDescBytes, the implementsEdges
+    //channel) and remap on link (RemapTypeDesc per row).
+    std::vector<TypeDesc> typeDescConstants;
     std::vector<CompiledStruct> structs;
     std::vector<CompiledClass> classes;
     //0.9.10 (v2.4): interface statics, keyed like enumKeys (qualified).

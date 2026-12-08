@@ -1,7 +1,10 @@
 /*---
     ExprResolverInvokeReceiver.cpp — 调用头接收者分类与命名空间过滤
     （0.9.10 D2.4 家族）。从 ExprResolverInvokeMatch.cpp 抽取
-    （2026-10-30 source-size 拆分，零行为变化）。
+    （2026-10-30 source-size 拆分，零行为变化）；调用形态拒绝三闸
+    （bare 方法调用 / 类型名实例调用 / 跨命名空间调用）自
+    ExprResolverInvoke.cpp 迁入（2026-11-29 source-size 拆分，零行为
+    变化——三闸皆按接收者形态判定，与分类家族同主题）。
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -231,6 +234,99 @@ InvokeReceiverForm ClassifyInvokeReceiver(const SnInvokeExpr &invoke)
 	}
 	return ReceiverNamesType(pOuter)
 		? InvokeReceiverForm::TypeName : InvokeReceiverForm::Value;
+}
+
+//Phase 12 (D9): a bare (receiver-less) invoke that binds to a METHOD
+//is a frame-shift bug — codegen's bare-invoke path emits OP_CallStatic
+//with slotBase 0 while the callee's frame expects `this` at slot 0,
+//so the first argument is read as the receiver (enum methods return
+//silent garbage; class methods fail with a field-access error — the
+//class side pre-dates Phase 12). The grammar only produces method
+//calls as the Inner of a MemberExpr (`c.f()`, `this.f()`); an invoke
+//in any other position (statement, nested argument, outer of a member
+//access) that binds to a method is bare. Free functions (parent
+//namespace) are unaffected. True = rejected (diagnostic logged).
+bool ExprResolveAccessor::RejectBareMethodCall(SnInvokeExpr &snInvoke,
+	SnFunction *pCallee)
+{
+	if (!pCallee)
+		return false;
+	//0.9.10: a static callee has no receiver expectation — the bare form
+	//emits OP_CallStatic slotBase 0 against a frame with no __this slot.
+	if (pCallee->ContainFlags(NF_Static))
+		return false;
+	auto *pInvokeParent = snInvoke.Parent();
+	bool bIsMethodCallShape = pInvokeParent
+		&& pInvokeParent->Kind() == NK_MemberExpr
+		&& static_cast<SnMemberExpr*>(pInvokeParent)->Inner() == &snInvoke;
+	if (bIsMethodCallShape)
+		return false;
+	auto *pCalleeParent = pCallee->Parent();
+	if (pCalleeParent && (pCalleeParent->Kind() == NK_ClassDecl
+		|| pCalleeParent->Kind() == NK_InterfaceDecl
+		|| pCalleeParent->Kind() == NK_EnumDecl))
+	{
+		m_Env.Log(CLL_Error, snInvoke.Location(),
+			"method \"%s\" must be called through a receiver "
+			"(e.g. this.%s(...)).",
+			pCallee->Name().c_str(), pCallee->Name().c_str());
+		return true;
+	}
+	return false;
+}
+
+//0.9.10: an instance method cannot be reached through the type name —
+//`Util.inst()` has no receiver value (before this gate the shape slipped
+//through the resolver and crashed the backend's receiver emission).
+//A bare enum name is the same shape (`Color.rank()`); the enum VALUE
+//receiver (`Color.Blue.rank()`) has a MemberExpr outer and is unaffected.
+//True = rejected (diagnostic logged).
+bool ExprResolveAccessor::RejectTypeNameInstanceCall(SnInvokeExpr &snInvoke,
+	SnFunction *pCallee)
+{
+	if (!pCallee || pCallee->ContainFlags(NF_Static))
+		return false;
+	auto *pInvokeParent = snInvoke.Parent();
+	if (!(pInvokeParent && pInvokeParent->Kind() == NK_MemberExpr
+		&& static_cast<SnMemberExpr*>(pInvokeParent)->Inner() == &snInvoke))
+		return false;
+	auto *pOuter = static_cast<SnMemberExpr*>(pInvokeParent)->Outer();
+	if (!(pOuter && pOuter->Kind() == NK_IdentifierExpr))
+		return false;
+	auto *pOuterField = static_cast<SnIdentifierExpr*>(pOuter)->Field();
+	if (!(pOuterField && (pOuterField->Kind() == NK_ClassDecl
+		|| pOuterField->Kind() == NK_InterfaceDecl
+		|| pOuterField->Kind() == NK_EnumDecl)))
+		return false;
+	m_Env.Log(CLL_Error, snInvoke.Location(),
+		"the instance method \"%s\" must be called through a receiver "
+		"object.",
+		pCallee->Name().c_str());
+	return true;
+}
+
+//0.9.10 D2.4: the namespace-filtered search found no callee, but the
+//other namespace holds a same-name member on the receiver's chain — the
+//call form is wrong, not the name. Keeps the pre-existing type-name
+//wording and mirrors it for a static reached through an object.
+bool ExprResolveAccessor::RejectCrossNamespaceCall(SnInvokeExpr &snInvoke)
+{
+	const InvokeReceiverForm form = ClassifyInvokeReceiver(snInvoke);
+	if (form == InvokeReceiverForm::Bare)
+		return false;
+	const bool bTypeName = form == InvokeReceiverForm::TypeName;
+	if (!FindMethodInNamespace(m_pContext, snInvoke.CalleeName(), !bTypeName))
+		return false;
+	if (bTypeName)
+		m_Env.Log(CLL_Error, snInvoke.Location(),
+			"the instance method \"%s\" must be called through a receiver "
+			"object.",
+			snInvoke.CalleeName().c_str());
+	else
+		m_Env.Log(CLL_Error, snInvoke.Location(),
+			"the static method \"%s\" must be called through the type name.",
+			snInvoke.CalleeName().c_str());
+	return true;
 }
 
 } //namespace nlang

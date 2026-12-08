@@ -1,0 +1,9 @@
+import lib;
+
+//v0.13.14 (T5, position 4 of 6): the CALL position — explicit type
+//arguments on the qualified generic function, the spelling the
+//call-site inference channel coexists with. Exit 7.
+int main() {
+    int r = lib.identity<int>(7);
+    return r;
+}

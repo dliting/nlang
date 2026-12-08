@@ -699,6 +699,36 @@ target_compile_definitions(test_generic_runtime_info
 
 add_test(NAME generic_runtime_info_tests COMMAND test_generic_runtime_info)
 
+# OP_CheckCast's superclass-chain walk: a subclass declared before the
+# builtins lands on class row 0 and must still walk to its base — the
+# row-0 sentinel pin (plain and generic bases, plus the control leg).
+add_executable(test_cast_chain
+    test_vm/test_cast_chain.cpp
+)
+
+target_include_directories(test_cast_chain
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_cast_chain
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+        nlang_langservice
+)
+nlang_stdlib_test(test_cast_chain)
+target_compile_definitions(test_cast_chain
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME cast_chain_tests COMMAND test_cast_chain)
+
 # lambda/closure plan Task 5: 4-slot function records + the MakeFunc
 # descIdx pairing (NCU v2.23), compile+execute in-process; the heap
 # stays inspectable so the record cells pin the ABI.

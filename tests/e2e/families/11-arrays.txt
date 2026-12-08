@@ -1,0 +1,34 @@
+# --- arrays ---
+array_basic 60
+array_length 7
+array_loop 45
+array_runtime_size 15
+array_param 99
+array_float 0
+array_string 0
+array_class 42
+array_nested 4
+array_null 1
+array_bounds 1
+array_class_gc 1
+# --- Phase 9d-3: array-of-struct eager materialization ---
+array_struct 3
+array_struct_zero_default 0
+array_struct_distinct 1
+array_struct_nested 6
+array_struct_foreach 6
+array_struct_gc 7
+array_struct_empty 0
+# --- Phase 9d-3 audit: array fields + struct-array boundaries ---
+array_struct_param 7
+foreach_struct_copy 1
+field_array_struct 7
+field_array_struct_gc 7
+field_array_class_gc 7
+# --- array redesign B: jagged declaration rejection ---
+jagged_decl_reject compile_error jagged arrays
+jagged_param_reject compile_error jagged arrays
+jagged_field_reject compile_error jagged arrays
+jagged_for_reject compile_error jagged arrays
+jagged_foreach_reject compile_error jagged arrays
+err_as_target_jagged compile_error syntax error

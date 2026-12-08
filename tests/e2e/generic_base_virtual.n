@@ -1,0 +1,24 @@
+//0.13.15: virtual override dispatch through the instantiated base —
+//the override lands on the shared template row's dispatch shape.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+    public virtual string Describe() {
+        return "box";
+    }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(5);
+    }
+    public string Describe() {
+        return "sub-of-box";
+    }
+}
+int main() {
+    Box<int> b = Sub();
+    io.print(b.Describe());
+    io.print(b.value);
+    return 0;
+}

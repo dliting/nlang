@@ -122,7 +122,7 @@ import依赖图必须无环：一个模块不能直接或经传递链import回�
 
 ### 限定类型上的泛型
 
-内建泛型容器支持类型实参（`List<int>`、`Dict<string, int>`）。带类型实参的限定**用户**类型（`alib.Box<int>`）不是语言的一部分：解析器以syntax error拒绝该形状。
+限定名可以携带类型实参：`alib.Box<int>`、`gfx.Pipe<int, string>`。限定实例化在一切可拼写类型的位上可用——字段、形参、返回与局部类型、`as`转型目标、`implements`子句——也在指名类型的表达式位上可用：构造（`alib.Box<int>(5)`）、实例化上的静态成员访问（`alib.Box<int>.tag()`）、带拼写类型实参的泛型函数调用（`alib.identity<int>(7)`）。模块仍须先导入；限定拼写指名本文件未导入的模块时，报指名导入补救措施的编译错误（`Module 'alib' is not imported. Add 'import alib;' ...`）。拼写规则及与本地同名模板的并存关系见§4.12.8。
 
 ## 3.9.4 标准库引导
 

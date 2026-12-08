@@ -287,10 +287,19 @@ same module layout, because the reader looks the key up directly.
 
 ### Generics on qualified types
 
-Type arguments are supported on the built-in generic containers
-(`List<int>`, `Dict<string, int>`). A qualified **user** type with
-type arguments (`alib.Box<int>`) is not part of the language: the
-parser rejects the shape with a syntax error.
+A qualified name may carry type arguments: `alib.Box<int>`,
+`gfx.Pipe<int, string>`. The qualified instantiation works
+everywhere a type is spelled — field, parameter, return and local
+types, `as` cast targets, the `implements` clause — and in the
+expression positions that name a type: construction
+(`alib.Box<int>(5)`), a static member access on an instantiation
+(`alib.Box<int>.tag()`), and a generic function call with spelled
+type arguments (`alib.identity<int>(7)`). The module must be
+imported first; a qualified spelling that names a module this file
+does not import is a compile error naming the import remedy
+(`Module 'alib' is not imported. Add 'import alib;' ...`). The
+spelling rules and the same-name coexistence with a local template
+are §4.12.8.
 
 ## 3.9.4 Standard Library Bootstrap
 

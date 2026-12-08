@@ -99,7 +99,8 @@ TypeName        = NameExpr | QualifiedType ;
 NameExpr        = IdentifierExpr ;
 QualifiedType   = NameExpr "." <identifier> { "." <identifier> } ;
 NameList        = ImplementsName { "," ImplementsName } ;
-ImplementsName  = TypeName | <identifier> "<" TypeList ">" ;
+ImplementsName  = TypeName | TypeName "<" TypeList ">" ;
+BaseName        = TypeName | TypeName "<" TypeList ">" ;
 HeadType        = ( IdentifierExpr [ "<" TypeArgs ">" ]
                   | "func" "<" FuncTypeArgs ">" | MemberExpr )
                   { "[]" | "[,,]" } ;
@@ -131,7 +132,7 @@ ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
 TypeParams      = "<" <identifier> { "," <identifier> } ">" ;
-ClassInheritOpt = [ ":" TypeName ] ;
+ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;
 ClassMember     = [ AccessType ]

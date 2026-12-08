@@ -51,15 +51,20 @@ void ExprResolveAccessor::ResolveFieldExprAs(SnFieldExpr &expr, SnField *pField)
 }
 
 //Module import visibility (D1/D7): THE single authority for "this scope
-//is part of the bare pool" — the merged tree root (null parent) and every
-//namespace. Every consumer of the narrowing rule (FindFieldInAncestor's
-//filter gate, FindFuncByInvoke's scope walk, FindOwnedFunctionElsewhere's
-//scan surface) must ask THIS predicate, so Tasks 7/9 can evolve the rule
+//is part of the bare pool" — the merged tree root (a namespace itself:
+//Runtime::GlobalNamespace's mirror) and every namespace. Every consumer
+//of the narrowing rule (FindFieldInAncestor's filter gate,
+//FindFuncByInvoke's scope walk, FindOwnedFunctionElsewhere's scan
+//surface) must ask THIS predicate, so Tasks 7/9 can evolve the rule
 //in one place. (Same-source discipline as the EvalDataType dispatch-order
-//bug family: several sites, one definition.)
+//bug family: several sites, one definition.) Kind, not parentage: a
+//parentless node is NOT necessarily the root — an R10-1 detached import
+//stub also has no parent, and treating one as a pool scope would hand
+//it to FindTypeInPoolScope's SnFunctionParentField cast, a sibling
+//class of SnFunction (v0.13.14 T6 review F1).
 bool IsBarePoolScope(const SyntaxNode &scope)
 {
-	return scope.Parent() == nullptr || scope.Kind() == NK_Namespace;
+	return scope.Kind() == NK_Namespace;
 }
 
 SnField *ExprResolveAccessor::FindFieldInAncestor(const std::string &sName,

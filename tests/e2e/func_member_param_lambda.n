@@ -1,0 +1,15 @@
+//v0.13.14 (T9): the M2 public shape as a health regression pin — a
+//public method taking a func formal receives a lambda argument through
+//the ordinary expected-function-type channel. The g13m "locals break"
+//reading was an access-modifier artifact (bare class members default
+//private); the public shape has always been healthy and this pins it
+//against future regressions. Exit 40 = 31 + 9.
+class Box2 {
+    public int apply(func<int, int> g, int x) {
+        return g(x);
+    }
+}
+int main() {
+    Box2 b = Box2();
+    return b.apply((v) -> v + 9, 31);
+}

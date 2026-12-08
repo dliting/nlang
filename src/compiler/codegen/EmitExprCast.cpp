@@ -1,7 +1,9 @@
 /*---
     EmitExprCast.cpp — 转型表达式发射：cast与as。
     从 VmBackend.cpp 抽取（2026-09-25 可维护性重构，零行为变化）；
-    下标表达式已拆至EmitContainerSubscript.cpp（2026-11-09）。
+    下标表达式已拆至EmitContainerSubscript.cpp（2026-11-09）；
+    the four boxing/unboxing emitters moved to EmitExprCastBox.cpp
+    (2026-12-01).
 ---*/
 #include "VmBackend.h"
 #include <nlang/compiler/BuildEnvironment.h>
@@ -20,24 +22,6 @@
 #include <unordered_set>
 
 namespace nlang {
-
-
-//Cast arm: primitive → Object implicit boxing — OP_Box with the source's
-//type tag so the VM knows what to wrap.
-void VmBackend::EmitCastBoxOp(SnCastExpr& cast, BytecodeEmitter& emitter,
-                              uint16_t resultOffset) {
-    //0.7.5: registry-driven tag (string/enum/int32-carrier/scalar rows).
-    //0xFF would mean a non-boxable kind reached boxing — the executor
-    //raises a named error on it rather than boxing garbage.
-    auto* sourceType = cast.Source()->EvalDataType();
-    uint8_t typeTag = sourceType ? BoxTypeTagOfKind(sourceType->Kind())
-                                 : RTK_Int32;
-    EmitPResultRefresh(emitter, resultOffset);
-    emitter.Emit(OpCode::OP_Box);
-    emitter.EmitByte(typeTag);
-    emitter.Emit(OpCode::OP_Assign);
-    emitter.EmitUint16(resultOffset);
-}
 
 //Cast arm: enum → string emits OP_Enum_to_str (preserves enum identity
 //for name lookup). Returns true when it fired.
@@ -264,42 +248,6 @@ void VmBackend::Access(SnCastExpr& expr) {
         return;
 }
 
-//As arm: TCK_Box — primitive → Object boxing, symmetric to NK_CastExpr's
-//TCK_Box path. The null literal is exempt — boxing it would allocate a
-//boxed 0 and destroy the null identity downstream
-//(`oa[0] = null as Object` then compares unequal to null).
-//Access(SnAsExpr) propagates NF_NullLiteral onto the as-expr
-//for exactly this test. Same exemption as FixupExprType's
-//null-literal skip and the element-store boxing guards.
-void VmBackend::EmitAsBoxOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
-                            uint16_t resultOffset) {
-    if (asExpr.ContainFlags(NF_NullLiteral))
-        return;
-    //0.7.5: registry-driven tag (see EmitCastBoxOp).
-    auto* sourceType = asExpr.Operand()->EvalDataType();
-    uint8_t typeTag = sourceType ? BoxTypeTagOfKind(sourceType->Kind())
-                                 : RTK_Int32;
-    EmitPResultRefresh(emitter, resultOffset);
-    emitter.Emit(OpCode::OP_Box);
-    emitter.EmitByte(typeTag);
-    emitter.Emit(OpCode::OP_Assign);
-    emitter.EmitUint16(resultOffset);
-}
-
-//As arm: TCK_Unbox — target type is primitive, derive RTK_* from target.
-void VmBackend::EmitAsUnboxOp(SnAsExpr& asExpr, BytecodeEmitter& emitter,
-                              uint16_t resultOffset) {
-    //0.7.5: registry-driven tag (see EmitCastBoxOp).
-    auto* targetType = asExpr.ResolvedTarget();
-    uint8_t typeTag = targetType ? BoxTypeTagOfKind(targetType->Kind())
-                                 : RTK_Int32;
-    EmitPResultRefresh(emitter, resultOffset);
-    emitter.Emit(OpCode::OP_Unbox);
-    emitter.EmitByte(typeTag);
-    emitter.Emit(OpCode::OP_Assign);
-    emitter.EmitUint16(resultOffset);
-}
-
 //As arm: TCK_Downcast — target is a subclass, emit OP_CheckCast classIdx.
 //v0.13.1: a generic-instantiation target also names its descriptor row
 //(the row check alone cannot tell Box<int> from Box<string> — one erased
@@ -407,6 +355,13 @@ bool VmBackend::EmitAsCastKindOp(SnAsExpr& asExpr, TypeCastKind kind,
         //v0.12.7 Task 5: array token target checks type identity.
         if (EmitAsArrayDowncastOp(asExpr.ResolvedTarget(),
                                   resultOffset, emitter))
+            return true;
+        //v0.13.15 Task 11: the Object-slot outbound pair — an
+        //interface target walks the chain's implements edges; a func
+        //target matches the record against the TypeDesc constant pool.
+        if (EmitAsInterfaceDowncastOp(asExpr, emitter, resultOffset))
+            return true;
+        if (EmitAsFuncDowncastOp(asExpr, emitter, resultOffset))
             return true;
         EmitAsDowncastOp(asExpr, emitter, resultOffset);
         return true;

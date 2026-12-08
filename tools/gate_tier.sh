@@ -421,10 +421,36 @@ ctest_leg() { # ctest_leg <name> <tree> <config-key> [-R <regex>] [-E <regex>]
     --tree "$tree" --table "$REF_TABLE"
 }
 
+#The full e2e manifest as ONE file for every consumer that takes a
+#manifest path (the legs' NLANG_E2E_MANIFEST token, the ASan subset
+#grep, the schedule guard's --e2e-manifest): the repository's manifest
+#is physically the families directory's name-sorted concatenation since
+#the Task 16 split, so the batch materializes it once into its scratch
+#-- the same derived-artifact rule as asan_subset_derived.txt, never
+#stored -- keeping the manifest.txt BASENAME so the runner prices the
+#sweep through the manifest.txt scope rows and the carrier pairs the
+#leg under its logical name. The zero-padded family numbers make the
+#plain glob order the Phase order; the families bundle is the one
+#layout, so a tree without it is a named derivation failure.
+derive_full_manifest() {
+  local families="$REPO/tests/e2e/families"
+  mkdir -p "$WORK" || return 1
+  if ls "$families"/*.txt >/dev/null 2>&1; then
+    cat "$families"/*.txt > "$FULL_MANIFEST" || return 1
+  else
+    echo "derive_full_manifest: no *.txt manifest files under $families" >&2
+    return 1
+  fi
+  [ -s "$FULL_MANIFEST" ] || {
+    echo "derive_full_manifest: derived manifest is empty" >&2
+    return 1
+  }
+}
+FULL_MANIFEST="$WORK/manifest.txt"
+
 e2e_leg() { # e2e_leg <name> <tree> <config> <ref-key> [manifest] [timeout]
   local name="$1" tree="$2" config="$3" refkey="$4" manifest="$5" timeout="$6"
   timeout=${timeout:-120}
-  manifest=${manifest:-$REPO/tests/e2e/manifest.txt}
   local scale env_args=(env)
   scale=$(leg_scale "$refkey" --tools "$tree") || { leg_uncalibrated "$name"; return; }
   env_args+=("NLANG_GATE_MACHINE_SCALE=$scale" "$PY_IO_ENCODING")
@@ -462,7 +488,7 @@ derive_asan_subset() {
   selector=$(sed -n 's/^tier T1-asan-subset selector //p' \
       "$REPO/tools/gate_tiers.txt")
   [ -n "$selector" ] || { echo "T1-asan-subset selector missing" >&2; return 1; }
-  grep -E "$selector" "$REPO/tests/e2e/manifest.txt" \
+  grep -E "$selector" "$FULL_MANIFEST" \
       > "$WORK/asan_subset_derived.txt"
   if [ ! -s "$WORK/asan_subset_derived.txt" ]; then
     #A selector matching zero manifest rows is a mapping/table
@@ -604,7 +630,7 @@ guard_legs() {
     --table "$REF_TABLE" --config ctest-Debug \
     --perf-names "$WORK/perf_names.txt" \
     --e2e-config e2e-Debug \
-    --e2e-manifest "$REPO/tests/e2e/manifest.txt" "$@"
+    --e2e-manifest "$FULL_MANIFEST" "$@"
 }
 
 t1_legs() { # t1_legs <slow-e on|off>
@@ -631,11 +657,14 @@ t1_legs() { # t1_legs <slow-e on|off>
     excl_asan=$(exclusion_regex ctest-ASan) || return 2
   fi
   ctest_leg T1-debug-unit "$MASTER_TREE" ctest-Debug "" "$excl_unit"
-  # T1's e2e legs are the full scan: the whole manifest, examples pass
-  # included (the manifest default is spelled out for the pin), and the
-  # slow e2e entries are excluded from T0 rounds only.
+  # T1's e2e legs are the full scan: the whole manifest (the batch's
+  # derived concatenation, spelled out so the env override pins the
+  # judging universe to the full tour; the examples pass is the
+  # T2-release leg's default resolution, an override replaces the
+  # whole pass list), and the slow e2e entries are excluded from T0
+  # rounds only.
   e2e_leg T1-debug-e2e "$MASTER_TREE" Debug e2e-Debug \
-      "$REPO/tests/e2e/manifest.txt" 120
+      "$FULL_MANIFEST" 120
   ctest_leg T1-ide-ctest "$IDE_TREE" ctest-IDE "" "$excl_ide"
   ctest_leg T1-asan-unit "$ASAN_TREE" ctest-ASan "" "$excl_asan"
   # R-101 subset absorption: with the close-out's T2-asan-e2e-full leg
@@ -708,6 +737,7 @@ t0() {
   [ ${#impact_args[@]} -gt 0 ] || { echo "T0: no changed paths"; return 2; }
   local map rc unit_regex e2e_regex keep_regex="" sched_extra=()
   map=$("$PY" -I "$REPO/tools/test_impact.py" \
+      --e2e-dir "$REPO/tests/e2e" \
       "$REPO/tools/test_families.txt" "${impact_args[@]}")
   rc=$?
   unit_regex=$(awk '$1=="unit"{print $2}' <<<"$map")
@@ -718,7 +748,9 @@ t0() {
   elif [ $rc -ne 0 ]; then
     echo "T0: impact mapping failed rc=$rc"; return 2
   else
-    keep_regex="$unit_regex"
+    if [ "$unit_regex" != "." ]; then
+      keep_regex="$unit_regex"
+    fi
   fi
   if [ -n "$unit_regex" ]; then
     # Slow-set exclusion (D-7): print-slow owns the membership and the
@@ -786,7 +818,7 @@ t0() {
     local subset
     subset=$("$PY" -I "$REPO/tools/gate_time_check.py" derive-e2e-subset \
         e2e-Debug --table "$REF_TABLE" \
-        --manifest "$REPO/tests/e2e/manifest.txt" \
+        --manifest "$FULL_MANIFEST" \
         --mapping "$e2e_regex") \
         || { echo "T0: derive-e2e-subset failed"; return 2; }
     printf '%s\n' "$subset" | grep -v '^GATE ' > "$WORK/t0_subset.txt"
@@ -817,7 +849,7 @@ t2() {
   ASAN_SUBSET_ABSORBED=1  # R-101: the full ASan sweep below carries the subset
   t1_legs off  # the close-out sweep runs the slow entries itself (D-7)
   e2e_leg T2-asan-e2e-full "$ASAN_TREE" Debug e2e-ASan \
-      "$REPO/tests/e2e/manifest.txt" 180
+      "$FULL_MANIFEST" 180
   # The sweep tree is named only inside the -c script (both here and in
   # the two perf legs below), so the write directory is declared at the
   # leg layer: the Release rebuild and the Debug decision legs share
@@ -897,13 +929,18 @@ t2_lite() {
   PERF_E=$(perf_names) || { leg T-perf-names false; return 2; }
   ctest_leg T2-lite-debug-unit "$MASTER_TREE" ctest-Debug "" ""
   e2e_leg T2-asan-e2e-full "$ASAN_TREE" Debug e2e-ASan \
-      "$REPO/tests/e2e/manifest.txt" 180
+      "$FULL_MANIFEST" 180
   leg T2-release-build --gate-env "NLANG_GATE_WRITE_DIR=$MASTER_TREE" \
       bash -c "cmake --build '$MASTER_TREE' --config Release"
   e2e_leg T2-release-e2e "$MASTER_TREE" Release e2e-Release "" 120
   guard_legs
   docs_legs
 }
+
+# The batch's one materialization of the full manifest, before any leg
+# can ask for it: a red derivation aborts the assembly up front (the
+# verdict loop below never sees a leg, and the exit code is non-zero).
+derive_full_manifest || { echo "gate batch aborted: full manifest derivation failed"; exit 2; }
 
 case "$TIER" in
   T0) t0 ;;

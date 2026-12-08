@@ -6,12 +6,16 @@ Usage:
         [--timeout=SEC] [--config=Debug|ASan|Release] [--table=FILE]
         [--record-out FILE]
 
-Reads manifest.txt (name + expected_exit_code [+ optional expected stdout
-substring]), compiles each <name>.n, runs the .ncu, and reports results.
-Every entry of a pass runs with that pass's fixed CWD (manifest.txt:
-tests/e2e/, examples_manifest.txt: its own scratch dir), so a corpus that
-writes files must address them under ../temp/, which .gitignore keeps out
-of the repository — never next to the corpora.
+Reads the main e2e manifest (name + expected_exit_code [+ optional
+expected stdout substring]) — physically the families/ directory's
+*.txt files concatenated in name order since the Task 16 split; a
+single manifest file runs through the NLANG_E2E_MANIFEST override —
+compiles each <name>.n, runs the .ncu, and reports
+results. Every entry of a pass runs with that pass's fixed CWD (the
+main manifest: tests/e2e/, examples_manifest.txt: its own scratch
+dir), so a corpus that writes files must address them under ../temp/,
+which .gitignore keeps out of the repository — never next to the
+corpora.
 NLANG_E2E_SCRATCH_TAG=<name> namespaces this run's scratch under
 ../temp/<name>/ and moves the manifest pass's run CWD into it, so several
 runners can work one manifest at the same time (the shard tool gives each
@@ -82,6 +86,8 @@ import shutil
 import shlex
 import time
 import re
+import contextlib
+import itertools
 from collections import namedtuple
 
 #The startup notice, kill notes and advisory lines are Chinese (project
@@ -101,7 +107,6 @@ DEFAULT_NCC = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'ncc', 'Release', 'ncc.exe')
 DEFAULT_NVM = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'nvm', 'Release', 'nvm.exe')
-MANIFEST = os.path.join(SCRIPT_DIR, 'manifest.txt')
 #Kill cap for an entry with no gate-time table row; --timeout=SEC
 #overrides it per invocation (see the module docstring). Row-backed
 #entries take their kill from the table instead: the old flat 30 s cap
@@ -420,18 +425,26 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
                     sys.exit(2)
 
 
-def _manifest_configs():
-    """(manifest, sources_dir, out_dir) triples to run in order.
-    NLANG_E2E_MANIFEST=<path> selects ONLY that manifest — the tiered
-    gate's subset leg runs a family file in place of the full tour (the
-    orphan-sidecar check is meaningless for a subset and is skipped,
-    see main)."""
+def _manifest_configs(main_files):
+    """(files, scope, sources_dir, out_dir) passes to run in order. The
+    main manifest is its physical files — the families directory's
+    name-sorted bundle, resolved once by main() — presented under the
+    logical scope name "manifest.txt" (the gate-time table's scope rows
+    price the whole sweep whatever the physical shape); the examples
+    pass follows when present.
+    NLANG_E2E_MANIFEST=<path> selects ONLY that manifest file — the
+    tiered gate's subset leg runs one slice in place of the full
+    tour (the orphan-sidecar check is meaningless for a subset and is
+    skipped, see main)."""
     override = os.environ.get('NLANG_E2E_MANIFEST')
     if override:
-        return [(os.path.abspath(override), SCRIPT_DIR, SCRIPT_DIR)]
-    configs = [(MANIFEST, SCRIPT_DIR, SCRIPT_DIR)]
+        path = os.path.abspath(override)
+        return [([path], os.path.basename(path), SCRIPT_DIR, SCRIPT_DIR)]
+    configs = [(main_files, 'manifest.txt', SCRIPT_DIR, SCRIPT_DIR)]
     if os.path.isfile(EXAMPLES_MANIFEST):
-        configs.append((EXAMPLES_MANIFEST, EXAMPLES_DIR, EXAMPLES_TMP))
+        configs.append(([EXAMPLES_MANIFEST],
+                        os.path.basename(EXAMPLES_MANIFEST),
+                        EXAMPLES_DIR, EXAMPLES_TMP))
     return configs
 
 #Environment gating: an entry whose live-success premise needs a
@@ -908,8 +921,14 @@ def main():
               f"参考秒数{short_ref:g}对应旧Debug平帽90s；处置是经门禁跑完成校准，"
               f"或导出NLANG_GATE_MACHINE_SCALE")
 
-    if not os.path.isfile(MANIFEST):
-        print(f"ERROR: manifest.txt not found at {MANIFEST}")
+    #The main manifest's physical files, resolved once through the
+    #gate-time table module (the families bundle) and shared by every
+    #consumer below; a tree whose families directory is absent or hollow
+    #is a broken layout and a startup error.
+    try:
+        main_files = gate_table.main_manifest_files(SCRIPT_DIR)
+    except ValueError as e:
+        print(f"ERROR: {e}")
         sys.exit(1)
 
     env_gates = {}
@@ -935,12 +954,13 @@ def main():
     #the orphan check would flag every other family's sidecar — suite
     #coverage is a full-tour invariant, skip it here.
     known_names = set()
-    for manifest_path, _, _ in _manifest_configs():
-        with open(manifest_path, encoding='utf-8') as mf:
-            for line in mf:
-                line = line.strip()
-                if line and not line.startswith('#'):
-                    known_names.add(line.split(None, 1)[0])
+    for manifest_files, _, _, _ in _manifest_configs(main_files):
+        for manifest_path in manifest_files:
+            with open(manifest_path, encoding='utf-8') as mf:
+                for line in mf:
+                    line = line.strip()
+                    if line and not line.startswith('#'):
+                        known_names.add(line.split(None, 1)[0])
     if not os.environ.get('NLANG_E2E_MANIFEST'):
         for orphan in _orphan_run_stderr_sidecars(known_names):
             #Not a per-entry run: no entry work happened, so this FAIL
@@ -960,22 +980,28 @@ def main():
     record_file = (open(record_out, 'w', encoding='utf-8')
                    if record_out else None)
 
-    for manifest_path, sources_dir, out_dir in _manifest_configs():
+    for manifest_files, manifest_scope, sources_dir, out_dir in _manifest_configs(main_files):
       #The coarse scope that owns this pass's entries: one of the two
-      #committed manifests, recognized by file name; a subset or
+      #committed manifests, recognized by its LOGICAL name — the
+      #families bundle prices under "manifest.txt"; a subset or
       #override manifest (NLANG_E2E_MANIFEST) has no scope row of its
-      #own, so its entries price through their own row or the
-      #`default` row only.
-      manifest_scope = os.path.basename(manifest_path)
+      #own, so its entries price through their own row or the `default`
+      #row only.
       if manifest_scope not in gate_table.MANIFEST_SCOPES:
           manifest_scope = None
-      with open(manifest_path, 'r', encoding='utf-8') as f:
-        #Scratch dir for the examples pass: reset once before its lines
-        #(each example writes distinct files, so per-entry reset is not
-        #needed); the manifest pass never creates it.
-        if out_dir == EXAMPLES_TMP:
-            reset_scratch_dir(EXAMPLES_TMP)
-        for line in f:
+      #Scratch dir for the examples pass: reset once before its lines
+      #(each example writes distinct files, so per-entry reset is not
+      #needed); the manifest pass never creates it.
+      if out_dir == EXAMPLES_TMP:
+          reset_scratch_dir(EXAMPLES_TMP)
+      with contextlib.ExitStack() as manifest_stack:
+        #One pass, one line stream: the pass's files open lazily in
+        #order (the families bundle reads as the concatenation) and all
+        #close at the block exit.
+        for line in itertools.chain.from_iterable(
+                manifest_stack.enter_context(
+                    open(path, 'r', encoding='utf-8'))
+                for path in manifest_files):
             line = line.strip()
             if not line or line.startswith('#'):
                 continue

@@ -1,0 +1,28 @@
+//v0.13.14 (T9): a generic interface instantiation as the type argument
+//of a generic class — Box<Wrapper<int>> in a field's type position.
+//The nested leaf must anchor the template interface row on the write
+//side (the T2 arm) and survive as a composed descriptor; the runtime
+//side holds the shell without dispatching through it (dispatch faces
+//are ifinst_field/param/ret). Exit 9 = 4 + 5 pins the nested shell
+//construction.
+public interface Wrapper<T> {
+    T get();
+}
+public class Box<T> {
+    public T v;
+}
+public class Impl implements Wrapper<int> {
+    public int v;
+    public int get() { return v; }
+}
+public class Holder {
+    public Box<Wrapper<int>> b;
+}
+int main() {
+    Impl i = Impl();
+    i.v = 4;
+    Holder h = Holder();
+    h.b = Box<Wrapper<int>>();
+    h.b.v = i;
+    return h.b.v.get() + 5;
+}

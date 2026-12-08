@@ -1,0 +1,30 @@
+//0.13.15: a cross-module closed generic instantiation as a class base.
+//The import stub rebuilds the base from the v2.27 wire edge (the name
+//channel would flatten Box<int> to plain Box), so `Sub : lib.Box<int>`
+//inherits the lib row's value field; the consumer's own same-name
+//Box<T> (the 0.13.14 D1c shadow discipline) must not be bound instead.
+//The sealed layout resolves the import against lib.ncu — the full
+//stub/external-binding pipeline, not source inlining.
+import lib;
+
+//The same-name shadow: the bare name keeps answering the consumer's own
+//unit; a member surface the lib's Box lacks tells the two apart.
+class Box<T> {
+    public int shadow;
+    public Box(int f) { shadow = f; }
+}
+
+class Sub : lib.Box<int> {
+    public Sub() {
+        super(41);
+    }
+}
+
+int main() {
+    Sub s = Sub();
+    if (s.value != 41) { return 1; }        //inherited through the lib base
+    if (s.origin() != "lib") { return 2; }  //the lib row answered, not the shadow
+    Box<int> own = Box<int>(9);
+    if (own.shadow != 9) { return 3; }      //the shadow stays independent
+    return 0;
+}

@@ -1,0 +1,159 @@
+# --- Phase 13 Step 1: func type + free function references ---
+func_ref_basic 0
+func_ref_store 0
+func_ref_native 77
+func_ref_eq 0
+func_ref_null 1
+func_ref_tostring 0 func func_ref_tostring.bar
+func_tostring_member 0
+func_tostring_cast 0
+func_ref_void_return 41
+func_ref_list_store 0
+func_ref_list_void 0
+func_array_subscript_store 25
+null_overload_ambiguity_reject compile_error ambiguous
+# fitted-constant overload scoring: a fitting literal reaches an
+# overload the raw verdict gates off (relu-shaped call)
+fitted_constant_overload 0
+func_sig_mismatch compile_error
+func_no_expected_type compile_error requires an expected function type
+func_ordering_reject compile_error
+func_void_param_position compile_error
+func_defaults_reject compile_error
+func_class_entry_reject compile_error Incompatible type "f"
+func_named_arg_reject compile_error
+func_switch_discriminant compile_error
+func_out_in_list_reject compile_error the out type marker is retired
+err_new_removed compile_error Error: syntax error
+func_new_void_syntax compile_error
+func_void_in_list_reject compile_error
+func_ref_to_func_reject compile_error does not match the signature of
+func_elem_array_target_syntax 26 cross=24
+func_cast_reject_message 3 msgs=3
+func_arg_ref_reject compile_error reference parameter
+func_arg_ref_field_reject compile_error reference parameter
+func_ordering_int_reject compile_error
+func_ref_deep 2
+func_list_add 12
+func_dict_set 5
+func_gc_basic 44
+func_bound_basic 7
+func_bound_virtual 30
+func_bound_interface 42
+func_bound_field_store 11
+func_bound_null_receiver_throws 1
+func_bound_null_virtual_throws 1
+func_out_basic 10
+func_out_bound 45
+func_out_second_position 18
+func_gc_stress 14
+func_gc_collect 9
+func_array_store 115
+func_dict_value 10
+func_cross_mod_internal 7
+func_enum_method_reject compile_error cannot reference the enum method
+func_iface_decl_ref_reject compile_error Incompatible type
+func_cross_module_bare 2
+kl_func_dict_key 0
+kl_func_list_contains 0
+func_cross_mod_consumer_arg 2
+cross_mod_func_value 9
+cross_mod_func_value_mismatch compile_error no parameter signature matches
+io_func_chain_member_error compile_error is not a member of package
+func_bound_native_reject compile_error cannot reference the native method
+func_bound_iface_native_reject compile_error cannot reference the native method
+func_bound_defaults_reject compile_error default parameters cannot be referenced
+func_out_return_reject compile_error the out type marker is retired
+func_bound_virtual_out_reject compile_error the out type marker is retired
+func_compare_operand_reject compile_error only be compared with a function value or null
+func_bare_method_reject compile_error without a receiver
+# v0.13.13a D-3: a call is a postfix operation on any function-typed value
+lang_value_call_chain 132
+value_call_not_callable compile_error is not callable
+array_length_elem_get 0
+array_length_elem_subscript 0
+array_length_call_result 0
+array_length_elem_param 0
+array_length_elem_field 0
+array_length_elem_dict 0
+array_length_args_reject compile_error array.length expects 0 argument(s)
+array_length_property_reject compile_error is a method
+array_method_call_reject compile_error methods cannot be called on an array
+array_elem_switch_get_reject compile_error switch discriminant must be int, float, string, or enum
+array_elem_switch_sub_reject compile_error switch discriminant must be int, float, string, or enum
+array_elem_arg_reject compile_error has type "Float[]"
+func_ret_array_switch_reject compile_error switch discriminant must be int, float, string, or enum
+array_elem_positive 2
+func_ret_array_positive 0
+array_elem_tostring_reject compile_error methods cannot be called on an array
+array_elem_dict_value_switch_reject compile_error switch discriminant must be int, float, string, or enum
+array_elem_pow_sub_reject compile_error has type "Float[]"
+array_elem_switch_method_reject compile_error switch discriminant must be int, float, string, or enum
+multi_decl_order 10
+multi_decl_mixed 40
+multi_decl_composite 20
+for_multi_decl 18
+local_decl_unbraced_reject compile_error use braces
+multi_decl_fwd_reject compile_error Cannot resolve the field: b
+foreach_src_get_reject 30
+foreach_src_sub_reject 30
+foreach_src_invoke_reject 60
+foreach_src_dict_reject 30
+foreach_src_newarray_reject 0
+foreach_src_member_array 145
+foreach_src_this_member 5
+foreach_src_member_invoke_reject 60
+foreach_src_single_eval 1
+foreach_src_dict_sub_reject 30
+foreach_noncontainer_reject compile_error the foreach source must be an array, List, Dict, or string
+# Module import visibility (Task 10): single-file error matrix. Column 3
+# pins the exact rejection sentence from spec section 7; the project-mode
+# (.nproj) half of the matrix is gated by ctest (proj_* entries).
+import_io_missing compile_error Package 'io' is not imported. Add 'import io;' at the top of this file.
+import_dotted_singlefile compile_error Module 'utils.helper' not found. Check the project Sources list or -I import path.
+import_not_found compile_error Module 'nosuch' not found. Check the project Sources list or -I import path.
+import_string_form compile_error String import is removed. Use 'import <module>;' with an identifier path.
+# Getting-started FAQ pins. The process exit code IS main's return value,
+# verbatim (nvm ExitProcess(UINT), 32-bit preserved): the runner compares
+# the full Windows exit code, so 300 is expected here. POSIX shells show
+# only the low 8 bits (300 -> 44) -- see docs/user_manual/en/
+# specification/09-execution-model/exit-codes.md for the two-view table.
+exit_code_full_passthrough 300
+dbg_break_continue 42 Breakpoint 1, dbg_break_continue.main (dbg_break_continue.n:9)
+dbg_step_semantics 0 Stopped: dbg_step_semantics.inner (dbg_step_semantics.n:3)
+dbg_bt_locals 0 Point{x=2, y=3}
+dbg_exit_code 42 Program exited with code 42.
+dbg_multifile_break 0 Breakpoint 1, mathutil.triple (mathutil.n:3)
+dbg_quit_eof 0 Breakpoint 1, dbg_quit_eof.main (dbg_quit_eof.n:4)
+dbg_source_list 0 ->   10
+dbg_disasm 0 >>  00
+dbg_catch_throw 3 Throw: dbg_catch_throw.main (dbg_catch_throw.n:4)
+dbgm_basic 42 local total int
+dbgm_breakthrow 0 stopped throw
+dbgm_frame_locals 7 this class Point{x=2, y=5}
+dbgm_array_view 0 view(strides=[4, 1], offset=4)
+dbgm_stdin_roundtrip 0 Hi Alice
+dbgm_readline_eof 0
+dbgm_io_eprint 0 boom
+dbgm_locals_scope 2 local late int 2
+dbg_threads 9 parked-chan-recv
+dbgm_contexts 9 context 0 parked-chan-recv -1 dbgm_contexts.main
+verbose_search_path 7 (-I)
+dbg_verbose_search 7 (-I)
+dbgm_verbose_search 7 exited 7
+verbose_short_flag 7 (-I)
+dbg_verbose_short 7 (-I)
+generic_key_cross_assign_reject compile_error Incompatible type
+func_generic_coexist 0 8
+func_bind_array_mismatch_reject compile_error does not match the signature
+gc_survive_list_int_array 0 81
+gc_survive_list_point_array 0 23
+dict_value_array_roundtrip 0 4.5
+list_string_array_roundtrip 0 abc
+initlist_array_elem 0 7
+foreach_array_var_list 0 10
+foreach_array_var_member 0 10
+foreach_dict_array_key 0 10
+forinit_array_local 0 1
+keys_explicit_typed 0 9
+generic_key_coexist 49

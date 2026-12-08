@@ -1,0 +1,47 @@
+//0.13.15 C2 (third-round pin): the template-on-template composite —
+//`Sub2<Q> : Wrap<Q>` over `Wrap<T> : Box<T>`. The leaf descriptor seeds
+//Q=Dog; Sub2's edge binds Wrap's parameter; Wrap's edge binds Box's.
+//One mechanism threads two hops, and the wrong-argument form still
+//raises with the target spelling in the message.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Wrap<T> : Box<T> {
+    public Wrap(T v) {
+        super(v);
+    }
+}
+class Sub2<Q> : Wrap<Q> {
+    public Sub2(Q v) {
+        super(v);
+    }
+}
+class Dog {
+    public int age = 7;
+}
+class Cat {
+    public int age = 3;
+}
+int main() {
+    Sub2<Dog> s = Sub2<Dog>(Dog());
+    Object o = s;
+    int acc = 0;
+    try {
+        Box<Dog> b = o as Box<Dog>;
+        if (b.value.age != 7) { return 1; }
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        return 2;
+    }
+    try {
+        Box<Cat> wrong = o as Box<Cat>;
+        return 3;
+    } catch (InvalidCastException e) {
+        if (e.message.indexOf("Box<Cat>") < 0) { return 4; }
+        acc = acc + 2;
+    }
+    if (acc != 3) { return 5; }
+    return 0;
+}

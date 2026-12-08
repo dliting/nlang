@@ -40,7 +40,10 @@ static constexpr OpCode kStrideByteTag[] = {
     OpCode::OP_TypeArg_to_str, OpCode::OP_As_TypeParam,
     //0.13.1a Task 5: the container-boundary normalization pair — one
     //ordinal byte each.
-    OpCode::OP_Box_TypeArg, OpCode::OP_Unbox_TypeArg};
+    //v0.13.15: the generic-body Object entry — one ordinal byte (the
+    //descriptor channel the TCK_Box placeholder arms emit).
+    OpCode::OP_Box_TypeArg, OpCode::OP_Unbox_TypeArg,
+    OpCode::OP_Box_ObjectTypeArg};
 static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_Jump, OpCode::OP_Case, OpCode::OP_ConstString,
     OpCode::OP_AssertFail, OpCode::OP_VarLocal, OpCode::OP_Assign,
@@ -48,7 +51,14 @@ static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_DebugInfo, OpCode::OP_NullCheck,
     OpCode::OP_Throw, OpCode::OP_MakeBoundFunc,
     OpCode::OP_MakeVFunc,
-    OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail};
+    OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail,
+    //v0.13.15: OP_UnboxStruct — u16 structIdx, accumulator channel
+    //(1 + 2 bytes).
+    OpCode::OP_UnboxStruct,
+    //v0.13.15: OP_CheckCastFunc — one u16 TypeDesc-constant row,
+    //accumulator channel like OP_CheckCast. (The pair's other opcode,
+    //OP_CheckCastInterface, moved to the two-word group at v2.31.)
+    OpCode::OP_CheckCastFunc};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.
@@ -73,6 +83,10 @@ static constexpr OpCode kStrideTwoWords[] = {
     //descIdx; the descriptor row pairs the instantiation with the
     //handle (kInstDescNone sentinel when the target is non-generic).
     OpCode::OP_MakeFunc,
+    //v2.31 (0.13.16 Task 7): OP_CheckCastInterface gained its second
+    //u16 (the target's instantiation descriptor row; 0xFFFF = the bare
+    //face) — faceIdx, descIdx, the OP_CheckCast family shape.
+    OpCode::OP_CheckCastInterface,
     //v0.13.9 phase ③: the ref-value family — dst/src word pairs (RefOfLocal
     //and RefOfPromoted build the pair, RefHandle extracts the base handle).
     OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle};

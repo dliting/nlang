@@ -1,0 +1,18 @@
+// v0.13.16 Task 15: cross-unit interface element array binding,
+// provider unit. The generic interface and the implementers of its two
+// instantiations live here; the consumer builds interface-typed ELEMENT
+// ARRAYS from the factory results and binds `Pred<int>[]` as a generic
+// type argument. The element allocation stamp carries the imported
+// instantiation's identity, so after the nlink pool merge the own array
+// must still prove itself and the cross instantiation must still fail.
+public interface Pred<T> {
+    bool test(T v);
+}
+public class EvenPred implements Pred<int> {
+    bool test(int v) { return v % 2 == 0; }
+}
+public class StrPred implements Pred<string> {
+    bool test(string v) { return v == "x"; }
+}
+public Pred<int> mkEven() { return EvenPred(); }
+public Pred<string> mkStr() { return StrPred(); }

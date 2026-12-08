@@ -1,0 +1,6 @@
+//v0.13.14 (T7, M4): the cross-module class func-field pin — the
+//class arrives through the import stub, so the delegate-invoke
+//offset computation runs against the wire-rebuilt class layout.
+public class Box6 {
+    public func<int, int> h;
+}

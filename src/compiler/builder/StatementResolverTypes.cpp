@@ -12,39 +12,6 @@
 namespace nlang
 {
 
-namespace
-{
-
-//v0.12.4 D1 (user ruling 2026-10-31), both directions: const classes
-//are extended by const classes only. A sealed base with a mutable
-//subclass would need per-subclass seal bookkeeping; a const subclass
-//of a mutable base is sealed in name only — the base's own
-//constructors and methods keep writing the inherited fields. Object
-//is the exempt hierarchy root: it declares no fields, and every const
-//class reaches it. Fires on the first binding only (PreResolveClassBases
-//re-runs with SuperClass still unbound; the != guard holds either way).
-void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
-	SnClassDecl &super)
-{
-	if (super.IsConstAggregate()
-		&& !sn.IsDeclaredConstAggregate()
-		&& sn.SuperClass() != &super)
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the const class \"%s\": "
-			"subclasses of a const class must be const too.",
-			sn.Name().c_str(), super.Name().c_str());
-	else if (sn.IsDeclaredConstAggregate()
-		&& !super.IsConstAggregate()
-		&& sn.SuperClass() != &super
-		&& &super != FindPreludeClassDecl(env.Registry(), "Object"))
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the mutable class \"%s\": "
-			"a const class may extend const classes only.",
-			sn.Name().c_str(), super.Name().c_str());
-}
-
-} //namespace
-
 //0.9.0 semantic restriction gate: a variable-style declaration — local,
 //formal parameter, catch parameter, loop variable, or class/struct
 //field — may not reuse the name of a type visible at that scope. The
@@ -115,6 +82,10 @@ void StatementResolveAccessor::Access(SnStructField &sn)
 {
 }
 
+//The SuperName arm of ResolveClassBases (BindSuperclassIfClass) moved
+//to ExprResolverBuiltinClasses.cpp: the generic-instantiation
+//completion is a second binding site and shares the contract.
+
 //Resolve super class reference using ExprResolver (not the
 //StatementResolver visitor, which lacks Access(SnNameExpr&)), then
 //resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
@@ -123,33 +94,7 @@ void StatementResolveAccessor::ResolveClassBases(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		m_ExprResolver.Resolve(*sn.SuperName(), sn, sn, ERF_None);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-			{
-				auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
-				//v0.12.4 D1 (user ruling 2026-10-31): const classes are
-				//extended by const classes only — a mixed hierarchy
-				//(sealed base, mutable subclass) would need per-subclass
-				//seal bookkeeping later. PreResolveClassBases re-runs this
-				//binding in order, so the diagnostic fires on the first
-				//binding only (SuperClass is still unbound then).
-				CheckConstInheritance(m_Env, sn, *pSuperDecl);
-				sn.SuperClass(pSuperDecl);
-			}
-			else
-				m_Env.Log(CLL_Error, sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	for (auto *pName : sn.ImplementsNames())
 	{
@@ -160,7 +105,7 @@ void StatementResolveAccessor::ResolveClassBases(SnClassDecl &sn)
 			if (pField && pField->Kind() == NK_InterfaceDecl)
 				sn.AddImplements(static_cast<SnInterfaceDecl*>(pField));
 			else
-				m_Env.Log(CLL_Error, pName->Location(),
+				m_Env.LogClassLevelDiag(pName, CLL_Error, pName->Location(),
 					"\"%s\" is not an interface type.",
 					pName->ToString().c_str());
 		}
@@ -300,6 +245,19 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 //guard; every per-field check keeps its contract comment at its arm.
 void StatementResolveAccessor::ResolveClassFields(SnClassDecl &sn)
 {
+	//v0.13.16 (T5-triage): a class-field type expression (e.g. the
+	//`Caster<...>` of a field decl) is an SnGenericTypeExpr, which the
+	//statement walk dispatches to the generic Access(SnExpression&)
+	//arm — and that arm resolves against m_pCurrType, which only
+	//Access(SnFunction&) ever set. A field type therefore crashed the
+	//assert whenever its own diagnostic fired but the walk continued
+	//(jagged arrays, the type-argument `&` reject, unresolvable bases).
+	//The owning class IS the type context a field's expression legally
+	//resolves in (its members are mutually visible), so pin it for the
+	//field pass the same way Access(SnFunction&) pins the function.
+	//Resolve is idempotent on resolved nodes; a field whose type already
+	//resolved in the earlier ResolveDataTypes pass just re-confirms.
+	m_pCurrType = &sn;
 	for (auto &field : sn.Members())
 	{
 		if (field.Kind() == NK_ClassField)

@@ -217,7 +217,7 @@ void VmExecutor::MarkPhase() {
         if (m_slotKinds[idx] == RTK_Func) {
             MarkFuncReceiver(idx, worklist);
         } else if (m_slotKinds[idx] == RTK_Boxed) {
-            MarkBoxedPayload(idx);
+            MarkBoxedPayload(idx, worklist);
         } else if (m_slotKinds[idx] == RTK_Class) {
             MarkClassFields(idx, worklist);
             MarkListElements(idx, worklist);

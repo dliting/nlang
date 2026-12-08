@@ -1,7 +1,9 @@
 /*---
-    ModuleLoaderRecords.cpp — .ncu 复合记录表解析（functions / structs
-    两段），从 ModuleLoader.cpp 逐字搬移（源尺寸守卫拆分，零行为
-    变化）。段间顺序、字段序、错误措辞与原实现完全一致；classes 段见
+    ModuleLoaderRecords.cpp — .ncu 复合记录表解析（functions / structs /
+    array types 三段），前两段从 ModuleLoader.cpp 逐字搬移（源尺寸守卫
+    拆分，零行为变化）；array types 段随 v0.13.16 D-4 func 行池引用校验
+    迁入（2026-12-04 同因拆分）。段间顺序、字段序、错误措辞与原实现
+    完全一致；classes 段见
     ModuleLoaderRecordsClasses.cpp（2026-10-22 并发线合并后拆分，一表
     一 TU）。ReadTypeDesc / ReadDefaultValueDesc 是各段共用的流级
     适配器（u16 长度前缀 + TypeDesc.cpp 的字节层解析），0.9.12 (v2.7)
@@ -411,6 +413,43 @@ void ReadStructRecords(std::istream& fs, CompiledModule& mod)
             throw std::runtime_error(
                 "Invalid module: bad struct access byte");
     }
+}
+
+//Array type rows (elemKind/elemTypeIdx/rank); v0.13.16 (D-4) func rows
+//validate their TypeDesc pool reference here — the pool section loads
+//before this call, so the three forged shapes die at load like every
+//other descriptor surface: the sentinel (a bare func element is not
+//expressible — the grammar always spells func<...>), a pool index past
+//the table, and a valid index naming a non-func row. The sentinel stays
+//legal for the kinds with no named element.
+void ReadArrayTypeRecords(std::istream& fs, CompiledModule& mod)
+{
+    uint32_t arrayTypeCount;
+    fs.read(reinterpret_cast<char*>(&arrayTypeCount), sizeof(arrayTypeCount));
+    if (!fs.good() || arrayTypeCount > (1u << 24))
+        throw std::runtime_error("Invalid module: bad array type count");
+    mod.arrayTypes.resize(arrayTypeCount);
+    for (uint32_t i = 0; i < arrayTypeCount; ++i) {
+        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemKind),
+                sizeof(mod.arrayTypes[i].elemKind));
+        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemTypeIdx),
+                sizeof(mod.arrayTypes[i].elemTypeIdx));
+        //Stage-2: rank rides the record (v2.10).
+        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].rank),
+                sizeof(mod.arrayTypes[i].rank));
+    }
+    for (const CompiledArrayType& at : mod.arrayTypes)
+        if (at.elemKind == RTK_Func) {
+            if (at.elemTypeIdx == 0xFFFF)
+                throw std::runtime_error(
+                    "Invalid module: array type func row without its pool row");
+            if (at.elemTypeIdx >= mod.typeDescConstants.size())
+                throw std::runtime_error(
+                    "Invalid module: array type func row past the pool");
+            if (mod.typeDescConstants[at.elemTypeIdx].kind != RTK_Func)
+                throw std::runtime_error(
+                    "Invalid module: array type func row does not name a func signature");
+        }
 }
 
 } // namespace nlang

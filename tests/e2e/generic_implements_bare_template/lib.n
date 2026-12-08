@@ -1,0 +1,6 @@
+//v0.13.14 (T5 negative pin 3 of 3): the imported generic interface
+//whose bare name the consumer's implements clause spells without type
+//arguments.
+public interface Wrapper<T> {
+    T get();
+}

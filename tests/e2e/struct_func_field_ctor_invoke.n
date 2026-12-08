@@ -1,0 +1,16 @@
+//v0.13.14 (T7, M4): the delegate invoke on `this` inside the struct
+//constructor body — the ctor assigns the field, then invokes it and
+//stores the result; under the silent-drop defect the result field
+//kept a stale value (exit 2). Exit 42 (14*3).
+struct W4 {
+    func<int, int> h;
+    int r;
+    W4() {
+        h = (v) -> v * 3;
+        r = this.h(14);
+    }
+}
+int main() {
+    W4 w = W4();
+    return w.r;
+}

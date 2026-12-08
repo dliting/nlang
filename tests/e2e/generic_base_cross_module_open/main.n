@@ -1,0 +1,18 @@
+//0.13.15: the open-base full chain across modules (spec §五F-M2). The
+//stub rebuild synthesizes Wrap's base from the wire edge — Box<T@0>
+//with the parameter-name leaf bound through the stub's typeParamNames —
+//and instantiating lib.Wrap<Dog> substitutes the open position, so the
+//inherited value field reads Dog.age through the whole chain.
+import io;
+import lib;
+
+class Dog {
+    public int age = 7;
+}
+
+int main() {
+    lib.Wrap<Dog> w = lib.Wrap<Dog>(Dog());
+    if (w.value.age != 7) { return 1; }
+    io.print(w.value.age);
+    return 0;
+}

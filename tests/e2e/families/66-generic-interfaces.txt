@@ -1,0 +1,112 @@
+# --- 0.13.1c: generic interface declarations. `interface I<T>` declares
+# the template; `implements I<Args>` binds the class to the INSTANTIATED
+# interface (the completeness check reads the substituted signatures), and
+# dispatch through an instantiated-interface-typed value reaches the
+# implementing class. Diagnostics: a T-typed interface constant, a
+# T-typed formal default, an arity miss, and a missing obligation against
+# the instantiation. ---
+generic_iface_basic 0
+generic_iface_impl_param 0
+generic_iface_two_params 0
+# 0.13.14 T2: generic interface instantiation in the three descriptor
+# type positions (field / parameter / return) — the write side anchors
+# the template interface row, previously "interface without a table
+# index". Distinct nonzero exits pin that dispatch really ran.
+ifinst_field 7
+ifinst_param 9
+ifinst_ret 3
+# T2 pins: the writer-side depth cap on the user-generic arms (ten-level
+# chain, degrade-not-reject) and the GC mutual lock — a static slot typed
+# by an instantiation must stay rooted through a churn (gc-stress flag).
+generic_inst_desc_depth_degrade 6
+generic_static_field_gc_survive 0
+# 0.13.14 T3: the read side. generic_class_xmodule_ret — the consumer
+# rebuilds Box<int> from the v2.24 leaf in makeBox's return descriptor
+# and dispatches through the instantiation (R4 smoke). generic_import_
+# zero_use — a module exporting a public generic class the consumer
+# never names must not poison its other members' stubs (the v0.13.14
+# pre-fix shape: the whole import died on the Box stub).
+generic_class_xmodule_ret 5
+generic_import_zero_use 3
+# T3 S4: the anti-shadow pin — the consumer's own same-named Box<T> and
+# the imported one coexist; the bare spelling binds the local template
+# (fetch) and the synthesized return shell keeps the lib shape (get),
+# so 73 needs both bindings live. Either mis-binding direction dies at
+# a member lookup instead of reaching the exit.
+generic_shadow_coexist 73
+# T3 S5: the identity boundary — the lib Box<int> shell and the
+# consumer's own Box<int> come from two template rows, and template
+# identity is nominal (each declaration instantiates its own family,
+# the C# namespace-qualified rule), so the cross-row assignment must
+# be rejected. A silent row unification would compile this corpus and
+# turn shadow-coexistence into name-merging.
+generic_shadow_cross_assign compile_error Incompatible type "lib.makeBox(3)"
+# T3 S5: the bare-use guard's interface arm — a bare generic interface
+# name in a type position is rejected naming the interface family
+# (defect 7b: silently passed before the arm existed).
+ifinst_bare_tmpl compile_error The interface "Wrapper" is a generic declaration
+# T3 S5 (review M-4): the nested two-level cross-module round trip —
+# lib mentions Box<Wrapper<int>> in a return position and a field
+# position; the consumer writes the same nested instantiation in
+# source, so the rebuilt shells must equal it (same template rows,
+# same argument fields) and the member chain dispatches through both
+# levels. makeBoxedWrapper scales by ten, Holder.load by five:
+# 70 + 15 = 85.
+generic_nested_xmodule 85
+err_generic_iface_const compile_error cannot have the type parameter "T" as its type
+err_generic_iface_default compile_error has no concrete kind, so no default value exists
+err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)
+err_generic_iface_implements_missing compile_error does not implement the method "get(Int32): Int32" required by interface "Container"
+# 0.13.1c Task 8: generic interface DISPATCH. T8-1 (same unit): instance
+# calls through an instantiated-interface-typed receiver across two
+# argument orders, plus a static call spelled through the instantiation
+# (the template-row record + call-site descriptor). T8-2 (cross module):
+# the producer exports the generic interface; the consumer instantiates
+# it against a local implementing class (stub rebuild = the v2.19
+# generic-declaration tail) and calls through the imported factory's
+# row, then repeats with a consumer-local implementation of the imported
+# template (the stub's IsGenericDeclaration arm). ---
+generic_iface_boxing 0
+generic_iface_crossmodule 0
+generic_iface_crossmodule_stub 0
+stdlib_tensor_neg 0
+stdlib_tensor_axis_max 0
+stdlib_tensor_rsub_rdiv 0
+stdlib_tensor_softmax2d 0
+stdlib_tensor_sigmoid_tanh 0
+stdlib_tensor_relugrad 0
+op_array_arithmetic 0
+op_array_rsub_rdiv 0
+op_array_positions 0
+op_array_nesting 0
+op_array_foreach_lowered 0 9
+op_array_match_fail_reject compile_error no matching tensor primitive
+op_array_compound_reject compile_error compound assignment is not supported on arrays
+op_array_compound_assign_source compile_error not supported on this target
+op_array_callarg_initlist 42
+op_array_foreach_decl_valuesem 42
+op_array_store_deepcopy 42
+op_array_empty_initlist_add 42
+op_array_initlist_store 42
+op_tensor_gather_zero_axis 42
+op_tensor_gather 0
+op_tensor_reduce2 0
+op_tensor_gather_throw 1
+op_tensor_gather_empty 1
+op_tensor_reduce_empty 1
+tensor_import_required compile_error Package 'tensor' is not imported
+stdlib_tensor_uniform 0
+stdlib_tensor_uniform_throw 1
+array_struct_identity 4
+stabilize_local_assign 42
+stabilize_field_store 42
+stabilize_nested_field 42
+stabilize_array_store 42
+stabilize_array_oob 1
+xacc_fn_private compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.
+xacc_ok_public 28
+stdlib_json_parse_basic 0
+stdlib_json_parse_reject 0
+stdlib_json_token_construction 0
+stdlib_json_numbers 0

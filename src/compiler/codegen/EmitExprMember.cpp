@@ -84,9 +84,12 @@ void VmBackend::Access(SnMemberExpr& expr) {
     if (EmitMemberTypedReceiverDispatch(member, outerType, emitter,
                                         resultOffset))
         return;
+    //v0.13.14 (T7): the former EmitMemberSubscriptElementRead phase is
+    //gone — it read sub.EvalDataType(), the SAME value the typed
+    //dispatch above already consumed, so both of its arms were
+    //unreachable (the typed ladder runs earlier in this function);
+    //arr[i].field reads route through the typed arms alike.
     auto* inner = member.Inner();
-    if (EmitMemberSubscriptElementRead(member, inner, emitter, resultOffset))
-        return;
     EmitMemberStringMethodTail(member, inner, outerType, emitter,
                                resultOffset);
 }
@@ -292,26 +295,58 @@ bool VmBackend::EmitMemberBuiltinDispatch(SnMemberExpr& member,
     return false;
 }
 
-//Typed-receiver phase: struct field read, class field read or method call,
-//interface method call. Returns true when the receiver type matched.
-//bRawRefResult (Task 6) threads to the class-method dispatch tail: the
-//MakeRef &-return arm drives this entry directly with true.
+//Struct-receiver member emission (v0.13.14 T7, M4): the receiver
+//evaluates to its heap record index at resultOffset, then a plain
+//member name reads the field, and an invoke inner is a delegate
+//invoke on a func-typed field — the struct twin of the class arm's
+//delegate route. A not-delegate invoke is an internal error, not a
+//silent no-op: structs have no methods, so no legitimate non-delegate
+//invoke can reach here (the interface arm's no-bound-method throw is
+//the precedent; the silent skip was the defect itself).
+void VmBackend::EmitStructMemberAccess(SnMemberExpr& member,
+                                       SnStructDecl& structDecl,
+                                       BytecodeEmitter& emitter,
+                                       uint16_t resultOffset,
+                                       bool bRawRefResult) {
+    //Evaluate outer expression to resultOffset (gets heap index)
+    EmitExpression(*member.Outer(), emitter, resultOffset);
+    auto* inner = member.Inner();
+    if (inner && inner->Kind() == NK_IdentifierExpr) {
+        auto fieldName = static_cast<SnIdentifierExpr*>(inner)->Name();
+        EmitStructFieldLoad(structDecl, fieldName, emitter, resultOffset);
+        return;
+    }
+    if (inner && inner->Kind() == NK_InvokeExpr) {
+        auto& invoke = static_cast<SnInvokeExpr&>(*inner);
+        if (!IsDelegateInvoke(invoke))
+            throw std::runtime_error(
+                "NLang backend: struct receiver invoke without a "
+                "func-typed field: " + invoke.CalleeName());
+        int off = FindFieldOffset(structDecl, invoke.CalleeName());
+        if (off < 0)
+            throw std::runtime_error(
+                "NLang backend: struct field offset not found: "
+                + invoke.CalleeName());
+        EmitMemberDelegateInvoke(invoke, off, emitter, resultOffset,
+                                 bRawRefResult);
+    }
+}
+
+//Typed-receiver phase: struct field read or delegate invoke, class
+//field read or method call, interface method call. Returns true when
+//the receiver type matched. bRawRefResult (Task 6) threads to the
+//dispatch tails: the MakeRef &-return arm drives this entry directly
+//with true.
 bool VmBackend::EmitMemberTypedReceiverDispatch(SnMemberExpr& member,
                                                 SnField* outerType,
                                                 BytecodeEmitter& emitter,
                                                 uint16_t resultOffset,
                                                 bool bRawRefResult) {
-    //Struct field access (e.g. pt.x, pt.inner.x)
+    //Struct member access (e.g. pt.x, pt.inner.x, w.h(14))
     if (outerType && outerType->Kind() == NK_StructDecl) {
-        auto* structDecl = static_cast<SnStructDecl*>(outerType);
-        //Evaluate outer expression to resultOffset (gets heap index)
-        EmitExpression(*member.Outer(), emitter, resultOffset);
-        //Find the field's offset within the struct
-        auto* inner = member.Inner();
-        if (inner && inner->Kind() == NK_IdentifierExpr) {
-            auto fieldName = static_cast<SnIdentifierExpr*>(inner)->Name();
-            EmitStructFieldLoad(*structDecl, fieldName, emitter, resultOffset);
-        }
+        EmitStructMemberAccess(member,
+                               *static_cast<SnStructDecl*>(outerType),
+                               emitter, resultOffset, bRawRefResult);
         return true;
     }
     //Class field access / method call (e.g. obj.x, obj.foo())
@@ -337,43 +372,6 @@ bool VmBackend::EmitMemberTypedReceiverDispatch(SnMemberExpr& member,
     if (outerType && outerType->Kind() == NK_InterfaceDecl) {
         EmitMemberInterfaceCall(member, emitter, resultOffset);
         return true;
-    }
-    return false;
-}
-
-//Array element field access: arr[i].field for struct/class element types.
-//Returns true when the outer was a subscript of either element kind.
-bool VmBackend::EmitMemberSubscriptElementRead(SnMemberExpr& member,
-                                               SnFieldExpr* inner,
-                                               BytecodeEmitter& emitter,
-                                               uint16_t resultOffset) {
-    if (member.Outer()->Kind() == NK_SubscriptExpr) {
-        auto& sub = static_cast<SnSubscriptExpr&>(*member.Outer());
-        auto* subElemType = sub.EvalDataType();
-        if (subElemType && subElemType->Kind() == NK_StructDecl) {
-            auto* structDecl = static_cast<SnStructDecl*>(subElemType);
-            //Evaluate array ref + index, load element heap index
-            EmitExpression(sub, emitter, resultOffset);
-            if (inner && inner->Kind() == NK_IdentifierExpr) {
-                auto fieldName = static_cast<SnIdentifierExpr*>(inner)->Name();
-                EmitStructFieldLoad(*structDecl, fieldName, emitter,
-                                    resultOffset);
-            }
-            return true;
-        }
-        //Class element field access: arr[i].field (class element)
-        if (subElemType && subElemType->Kind() == NK_ClassDecl) {
-            auto* classDecl = static_cast<SnClassDecl*>(subElemType);
-            EmitExpression(sub, emitter, resultOffset);
-            emitter.Emit(OpCode::OP_NullCheck);
-            emitter.EmitUint16(resultOffset);
-            if (inner && inner->Kind() == NK_IdentifierExpr) {
-                auto fieldName = static_cast<SnIdentifierExpr*>(inner)->Name();
-                EmitClassFieldLoad(*classDecl, fieldName, emitter,
-                                   resultOffset);
-            }
-            return true;
-        }
     }
     return false;
 }

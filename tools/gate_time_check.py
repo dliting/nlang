@@ -90,7 +90,7 @@ from gate_time_measure import (apply_record, calibrate_scale, junit_cases,
 from gate_time_table import (CONFIG_KEYS, CTEST_CONFIGS, DECISION_TREES,
                              DEFAULT_TABLE, REPO_ROOT, SCALE_BAND_MAX,
                              SCALE_BAND_MIN, caps, effective_rows,
-                             emit_cmake, read_claims)
+                             emit_cmake, main_manifest_files, read_claims)
 from gate_time_timeouts import (check_timeouts, expected_watchdogs,
                                 override_site, read_timeouts,
                                 show_only_json, threshold_inputs,
@@ -126,9 +126,17 @@ def _inputs(args, repo):
         perf_names = read_perf_names(args.perf_names)
     elif "ctest-Release" in overrides:
         perf_names = read_name_set(overrides["ctest-Release"])
+    # The dict KEYS are the logical scope names the guards consume
+    # ("manifest.txt"/"examples_manifest.txt"); the main manifest's
+    # value is the union over its physical files -- the families
+    # bundle, the one layout since the Task 16 split -- while an
+    # explicit --manifest stays the one file it names (tests and the
+    # tier hand derived single files).
+    main_files = ([Path(args.manifest)] if args.manifest
+                  else main_manifest_files(repo / "tests" / "e2e"))
     manifests = {
-        "manifest.txt": read_name_set(
-            args.manifest or repo / "tests" / "e2e" / "manifest.txt"),
+        "manifest.txt": set().union(
+            *(read_name_set(path) for path in main_files)),
         "examples_manifest.txt": read_name_set(
             args.examples_manifest
             or repo / "tests" / "e2e" / "examples_manifest.txt"),
@@ -224,10 +232,14 @@ def _run_calibrate(args, table):
     if is_ctest:
         measurements = sample_ctest(args.config, args.tree, names)
     else:
-        manifest = (args.manifest
-                    or str(REPO_ROOT / "tests" / "e2e" / "manifest.txt"))
+        # The sampling subset derives from the FULL main manifest --
+        # its physical files (the families bundle) when --manifest is
+        # absent, the one named file when it is present.
+        manifest_files = ([args.manifest] if args.manifest
+                          else main_manifest_files(
+                              REPO_ROOT / "tests" / "e2e"))
         measurements = sample_e2e(args.config, args.tools, names,
-                                  manifest)
+                                  manifest_files)
     for row in sent:
         reading = measurements.get(row.entry)
         if reading is not None and row.ref_s > 0.0:

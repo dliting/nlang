@@ -55,6 +55,26 @@ DECISION_TREES = {"ctest-Debug": "build",
                   "ctest-IDE": "build-ide",
                   "ctest-ASan": "build-asan"}
 
+
+def main_manifest_files(e2e_dir):
+    """The main e2e manifest's physical files, in run order (Task 16's
+    split layout): every *.txt member of <e2e_dir>/families sorted by
+    name -- the zero-padded family numbers keep name order the
+    manifest's Phase order. An absent or hollow families directory is
+    a broken tree, refused by name (the single-file layout the split
+    retired survives only as the NLANG_E2E_MANIFEST override contract).
+    Whatever the physical files, the bundle's LOGICAL scope name stays
+    "manifest.txt" (MANIFEST_SCOPES): scope rows price the whole sweep,
+    never one family file."""
+    families = Path(e2e_dir) / "families"
+    files = sorted(path for path in families.glob("*.txt")
+                   if path.is_file())
+    if not files:
+        raise ValueError(
+            "the main e2e manifest is the families bundle -- no *.txt "
+            "files under %s" % families)
+    return files
+
 # One line of the claim roster (D-11): `claim <resource-name> <ctest
 # entry>...` in tools/gate_tiers.txt. The resource-name charset is the
 # one tools/gate.sh enforces at acquisition, so the lock directory name

@@ -9,7 +9,7 @@ error guidance. For a guided introduction to the language, see
 informative and links here for the rules it summarizes. The English
 text is normative.
 
-The specification describes NLang 0.13.14d. It is a living document:
+The specification describes NLang 0.13.17. It is a living document:
 it always describes the current language, and its version history is
 the repository history — a tag such as `v0.11.5` pins the whole tree
 at one point of the language's evolution.
@@ -92,7 +92,7 @@ before they land here.
 - [24. The gzip Package](library/24-gzip.md)
 - [25. The regex Package](library/25-regex.md)
 - [26. The json Package](library/26-json.md)
-- [27. The Web Package](library/27-web.md)
+- [27. The web Package](library/27-web.md)
 
 ### Part III — Binary Formats
 

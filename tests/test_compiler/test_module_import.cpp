@@ -227,6 +227,53 @@ bool writeSourceFile(const std::filesystem::path& file, const char* szBody)
     return stream.good();
 }
 
+//v0.13.14 (T8): the forged-wire fixture channel (D5) — serialize one
+//unit (a real compile product, possibly with struct-level surgery on
+//its record fields: both byte values of the template flag and every
+//in-bounds ordinal are legal wire bytes the genuine writer emits
+//unchanged) and load it back through the genuine loader, so every
+//consumer verdict below observes the real wire path, not the in-memory
+//struct. Returns false with the loader diagnostic when the load refuses.
+bool loadUnitThroughWire(const std::string& tag, const CompiledModule& unit,
+    CompiledModule& loadedOut, std::string& errorOut)
+{
+    const auto dir = nlang::test::ScratchDir("nlang_module_import_tests");
+    std::error_code fsError;
+    std::filesystem::create_directories(dir, fsError);
+    const std::filesystem::path file = dir / (tag + ".ncu");
+    {
+        std::ofstream out(file, std::ios::binary);
+        if (!out)
+        {
+            errorOut = "wire write failed";
+            return false;
+        }
+        WriteCompiledModule(out, unit, "");
+    }
+    try
+    {
+        loadedOut = ModuleLoader::Load(file.string());
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        errorOut = e.what();
+        return false;
+    }
+}
+
+//Index of the class row whose key leaf is szLeaf (LinkKeyOf keeps
+//package-qualified keys; prelude/erased rows key bare — the leaf matches
+//both); -1 when no such row.
+int findClassRowByLeaf(const std::vector<CompiledClass>& classes,
+    const char* szLeaf)
+{
+    for (size_t i = 0; i < classes.size(); ++i)
+        if (LeafNameOfKey(classes[i].name) == szLeaf)
+            return static_cast<int>(i);
+    return -1;
+}
+
 //Compile one standalone source into <outDir>/<name>.ncu (single-file
 //mode): stage 1 of the gate scaffold below, and the unit-file fixtures.
 //Returns the build's errors (empty on success).
@@ -382,11 +429,15 @@ bool buildSplitTwoSubPackage(const std::filesystem::path& pkgOut)
 //(qualifiedMissOnPrivateRootNamesakeStillAdvises). A root declaration and a
 //sub-module declaration of one name pack side by side (probed: a private
 //`Gear` in `q.n` beside a public `Gear` in `q/parts.n` packs rc=0), while two
-//sub-modules of one project may not share a top-level name. Packing is not the
-//same as binding, though: while the root owns the leaf name, the consumer
-//cannot bind the sub-module's *type* through the dotted spelling
-//(qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday), and the
-//same namesake on the free-function table binds (probed: `temp/d9_probe10/`
+//sub-modules of one project may not share a top-level name. Packing and
+//binding were once different here: while the root owned the leaf name, the
+//consumer could not bind the sub-module's *type* through the dotted spelling
+//(the dev line's R10-1 nameExistsInRoot stub skip). The 0.13.14 v2.26
+//import-collision policy — same-named type stubs coexist in root, owner-
+//tagged — merged into the dev line at 0.13.17 and closed that gap: the
+//dotted spelling binds past the root namesake and resolves to the sub-
+//module's class (qualifiedSubModuleTypeBindsPastRootNamesake), and the same
+//namesake on the free-function table always bound (probed: `temp/d9_probe10/`
 //case D packs a private `fn` in `pd.n` beside a public `fn` in `pd/inner.n` and
 //the consumer's `pd.inner.fn()` compiles rc=0).
 //Importing the sub-module admits
@@ -1760,10 +1811,12 @@ private slots:
     //can point at, and pointing there is what the note is for. Silencing it
     //would trade an actionable line for the silent miss the feature exists to
     //remove. Whether the advised spelling itself binds is a separate question,
-    //pinned beside this test rather than folded into it: in this shape it does
-    //not, until the root-namesake reachability gap is fixed (the roadmap's
-    //long-term multi-module-package entry records the fourth split cost, and
-    //docs/dev/http_pkg_split_design.md D-10 the measurements).
+    //pinned beside this test rather than folded into it: the 0.13.14 v2.26
+    //import-collision policy — merged into the dev line at 0.13.17 — binds the
+    //dotted `pv.inner.Hidden` to the sub-module's class, so the note's remedy
+    //walks end to end (qualifiedSubModuleTypeBindsPastRootNamesake; the dev
+    //line's measurements from before that policy landed are recorded in
+    //docs/dev/http_pkg_split_design.md D-10).
 
     //Compiles `body` against the private-member package `pv`, so a shadowing
     //pin spells out only the body it is about. `fixtureOk` reports whether the
@@ -1810,47 +1863,56 @@ private slots:
              "errors: " + joinErrors(miss.errors)).c_str());
     }
 
-    //The note's remedy for the namesake miss, applied verbatim, does not bind
-    //today: the consumer-side type stub skip (CompiledModuleNodeBuilder's
-    //nameExistsInRoot guard, //R10-1) keeps the sub-module's class out of the
-    //consumer's scope for as long as the package root owns that leaf name, so
-    //the dotted spelling answers with the same miss and no candidate of its
-    //own. The skip predates the note and reaches further than the namesake —
-    //two sibling packages that declare one type name also lose the second one
-    //in a single TU (`temp/d9_probe12/` case K: `ka.Shared` binds, `kb.Shared`
-    //reports the miss) — while the free-function table, which resolves through
-    //the package-qualified table keys instead of the shared root scope, is
-    //unaffected either way. docs/roadmap.md carries the fix; a change here is
-    //that fix, not this task.
-    void qualifiedSubModuleTypeShadowedByRootNamesakeStaysUnreachableToday()
+    //The dotted spelling across a root namesake. The dev line pinned this
+    //shape as unreachable: the consumer-side type-stub skip
+    //(CompiledModuleNodeBuilder's nameExistsInRoot guard, //R10-1) kept the
+    //sub-module's class out of the consumer's scope while the package root
+    //owned the leaf name, and the skip reached past the namesake — two
+    //sibling packages declaring one type name also lost the second one in a
+    //single TU (`temp/d9_probe12/` case K: `ka.Shared` binds, `kb.Shared`
+    //reports the miss) — while the free-function table, resolving through the
+    //package-qualified table keys instead of the shared root scope, was
+    //unaffected either way. The 0.13.14 v2.26 import-collision policy that
+    //arrived with the 0.13.17 merge removes that skip: same-named type stubs
+    //coexist in root, owner-tagged by RegisterExternalStubs, and
+    //FindModuleType's owner-filtered scan resolves the dotted spelling to the
+    //sub-module's class. The runtime leg below is the contract: the dotted
+    //ctor-invoke constructs and the dotted declaration dispatches to the
+    //sub-module's Hidden (h() = 6), not the root's private namesake
+    //(h() = 5, and a private foreign type would not even admit the ctor).
+    //The bare spelling's rules (own unit wins,
+    //foreign-only collisions go ambiguous) ride that same 0.13.14 wire work
+    //and are not this pin's face.
+    void qualifiedSubModuleTypeBindsPastRootNamesake()
     {
         bool fixtureOk = true;
-        const GateResult shadowed = compileOnPrivateMemberPackage(
+        GateProjectOptions opts;
+        opts.szMainBody =
             "import pv;\n"
             "import pv.inner;\n"
             "int main()\n"
-            "{\n    pv.inner.Hidden m;\n"
-            "    return 0;\n"
-            "}\n", fixtureOk);
+            "{\n    pv.inner.Hidden m = pv.inner.Hidden();\n"
+            "    return m.h();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        const GateRunResult run = runGateProject(opts);
         QVERIFY2(fixtureOk,
             "the private-member package fixture could not be built");
-        QVERIFY2(shadowed.builder != nullptr,
-            ("gate scaffold failed before the gate stage; errors: "
-             + joinErrors(shadowed.errors)).c_str());
-        QVERIFY2(!shadowed.ok, ("today's compiler leaves a sub-module type "
-            "shadowed by a root namesake unbound; errors: "
-            + joinErrors(shadowed.errors)).c_str());
-        QVERIFY2(containsError(shadowed.errors,
-            "Type 'Hidden' is not a member of package 'pv.inner'."),
-            ("the shadowed spelling must report the module-qualified miss "
-             "verbatim; errors: " + joinErrors(shadowed.errors)).c_str());
-        QVERIFY2(!containsError(shadowed.errors, "provided by module"),
-            ("the second miss names no candidate, which is why the note cannot "
-             "point past it; errors: "
-             + joinErrors(shadowed.errors)).c_str());
+        QVERIFY2(run.ok, runFailureText(run,
+            "the dotted spelling must bind past the root namesake").c_str());
+        QVERIFY2(run.runtimeError.empty(), runFailureText(run,
+            "execution must be clean").c_str());
+        QVERIFY2(run.exitValue == 6, runFailureText(run,
+            "the dotted spelling must dispatch to the sub-module's Hidden "
+            "(h() = 6), not the root's private namesake (h() = 5)").c_str());
 
         //The control: the same dotted spelling, on a name the root does not
-        //own, binds — so the miss above is about the namesake, not about the
+        //own, binds — so the leg above is about the namesake, not about the
         //dotted form or the import.
         bool controlFixtureOk = true;
         const GateResult unshadowed = compileOnPrivateMemberPackage(
@@ -4154,6 +4216,290 @@ private slots:
         QVERIFY2(pFieldId != nullptr,
             "the field's name leaf must wrap an identifier");
         QCOMPARE(pFieldId->Name(), std::string("T"));
+    }
+
+    //v0.13.14 (T8, D5 shape: templateFlag cleared on a template row):
+    //both flag bytes are legal wire bytes, so the loader must accept the
+    //forged image and the consumer must behave DEFINED on it — the stub
+    //rebuilds a plain class (no generic declaration), every T leaf in
+    //the member signatures degrades to the int32 pre-bound placeholder
+    //(the null typeParamNames arm of the stub synthesizer), and the
+    //loader stamps no member record generic (the stamping loop follows
+    //the flag, so no function value demands an instantiation row).
+    void forgedTemplateFlagClearedDegradesMembers()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_flag_clear";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Box<T> {\n"
+               "    public T item;\n"
+               "    public Box(T v) { item = v; }\n"
+               "    public T get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_flag_clear",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery on the real product: clear the template flag. The
+        //type-parameter names ride the tail unconditionally and stay.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int boxIdx = findClassRowByLeaf(forged.classes, "Box");
+        QVERIFY2(boxIdx >= 0, "the Box row must exist in the product");
+        QVERIFY2(forged.classes[boxIdx].isTemplate,
+            "the genuine product must carry the template flag set");
+        forged.classes[boxIdx].isTemplate = false;
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_flag_clear", forged,
+                    loaded, loadError),
+            "the loader must accept the cleared flag (a legal byte)");
+        const int loadedBox = findClassRowByLeaf(loaded.classes, "Box");
+        QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
+        QVERIFY(!loaded.classes[loadedBox].isTemplate);
+
+        //Stub rebuild over the loaded module (global tree, same reason
+        //as importedTemplateStubCarriesTypeParams).
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pBox =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+        QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
+        const auto& box = static_cast<const SnClassDecl&>(*pBox);
+        QVERIFY2(!box.IsGenericDeclaration(),
+            "the cleared flag must rebuild a plain class");
+
+        //Every T leaf degrades to the int32 pre-bound placeholder: the
+        //field type and the get() return are bare nodes of kind NK_Int32,
+        //not the parser-canonical name shape the intact row rebuilds.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : box.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the T field type must degrade to the int32 placeholder");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        QVERIFY2(pGet->ReturnType()->Kind() == NK_IdentifierExpr
+              && pGet->ReturnType()->Field() != nullptr
+              && pGet->ReturnType()->Field()->Kind() == NK_Int32,
+            "the T return must degrade to the int32 placeholder");
+
+        //No member record loses its genericity: the function table
+        //carries isGeneric per record (the v2.17 byte, stamped by the
+        //producer's FillGenericRecordMeta) — a channel independent of
+        //the class-row flag this surgery touched. The cleared row only
+        //changes the STUB shape; a function value from the row still
+        //demands an instantiation descriptor at the VM (a refusal, not
+        //corruption).
+        for (uint16_t idx : loaded.classes[loadedBox].methodIndices)
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "member records keep their own serialized generic flag");
+        for (uint16_t idx : loaded.classes[loadedBox].constructorIndices)
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "ctor records keep their own serialized generic flag");
+    }
+
+    //v0.13.14 (T8, D5 shape: templateFlag set on a non-template row):
+    //the forged row impersonates a template — the stub rebuilds a
+    //generic declaration over the phantom parameter (the consumer treats
+    //the row exactly as a template row), and the loader stamps every
+    //member record generic with the phantom names (so any function value
+    //from the row demands an instantiation row — a refusal, not
+    //corruption). The concrete member signatures rebuild unchanged.
+    void forgedTemplateFlagSetStampsPhantomTemplate()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_flag_set";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Plain {\n"
+               "    public int item;\n"
+               "    public int get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_flag_set",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery: raise the template flag and plant the phantom
+        //parameter name — the tail a real template row carries.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int plainIdx = findClassRowByLeaf(forged.classes, "Plain");
+        QVERIFY2(plainIdx >= 0, "the Plain row must exist in the product");
+        QVERIFY2(!forged.classes[plainIdx].isTemplate,
+            "the genuine product must carry the template flag clear");
+        forged.classes[plainIdx].isTemplate = true;
+        forged.classes[plainIdx].typeParamNames = {"T"};
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_flag_set", forged,
+                    loaded, loadError),
+            "the loader must accept the raised flag (a legal byte)");
+        const int loadedPlain = findClassRowByLeaf(loaded.classes, "Plain");
+        QVERIFY2(loadedPlain >= 0, "the forged row must survive the wire");
+
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pPlain =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Plain");
+        QVERIFY2(pPlain != nullptr, "Plain stub must reach the consumer root");
+        const auto& plain = static_cast<const SnClassDecl&>(*pPlain);
+        QVERIFY2(plain.IsGenericDeclaration(),
+            "the forged row must rebuild as a generic declaration");
+        QCOMPARE(plain.TypeParamNames().size(), size_t(1));
+        QCOMPARE(plain.TypeParamNames().front(), std::string("T"));
+
+        //The concrete signatures stay concrete: int leaves rebuild as
+        //the pre-bound int32, no phantom substitution.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : plain.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the int field type must stay the pre-bound int32");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        QVERIFY2(pGet->ReturnType()->Kind() == NK_IdentifierExpr
+              && pGet->ReturnType()->Field() != nullptr
+              && pGet->ReturnType()->Field()->Kind() == NK_Int32,
+            "the int return must stay the pre-bound int32");
+
+        //Every member record carries the generic stamp with the phantom
+        //names — the runtime consequence of the impersonation.
+        for (uint16_t idx : loaded.classes[loadedPlain].methodIndices)
+        {
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "the raised flag must stamp member records generic");
+            QCOMPARE(loaded.functions[idx].typeParamNames.size(), size_t(1));
+        }
+        for (uint16_t idx : loaded.classes[loadedPlain].constructorIndices)
+        {
+            QVERIFY2(loaded.functions[idx].isGeneric,
+                "the raised flag must stamp ctor records generic");
+            QCOMPARE(loaded.functions[idx].typeParamNames.size(), size_t(1));
+        }
+    }
+
+    //v0.13.14 (T8, D5 shape: bad type-parameter ordinal): an ordinal
+    //byte past the declared parameter count is a legal wire byte the
+    //loader cannot reject (ordinal validity is consumer context), so the
+    //stub synthesizer's bounds arm owns the verdict — the forged leaf
+    //degrades to the int32 pre-bound placeholder while every intact
+    //leaf of the same row keeps the parser-canonical name shape.
+    void forgedTypeParamOrdinalDegradesLeafToPlaceholder()
+    {
+        auto dir = std::filesystem::temp_directory_path()
+            / "nlang_stub_forge_ordinal";
+        std::filesystem::create_directories(dir);
+        std::ofstream(dir / "lib.n", std::ios::binary)
+            << "class Box<T> {\n"
+               "    public T item;\n"
+               "    public Box(T v) { item = v; }\n"
+               "    public T get() { return item; }\n"
+               "}\n";
+        const auto outcome = compile("stub_forge_ordinal",
+            {(dir / "lib.n").string()}, dir.string());
+        QVERIFY2(outcome.ok, "producer lib must build clean");
+        QCOMPARE(outcome.units.size(), size_t(1));
+
+        //Surgery: push the item field's T leaf ordinal past the row's
+        //one declared parameter.
+        CompiledModule forged = std::move(outcome.units[0]);
+        const int boxIdx = findClassRowByLeaf(forged.classes, "Box");
+        QVERIFY2(boxIdx >= 0, "the Box row must exist in the product");
+        const CompiledClass& boxRow = forged.classes[boxIdx];
+        size_t itemSlot = boxRow.fieldNames.size();
+        for (size_t i = 0; i < boxRow.fieldNames.size(); ++i)
+            if (boxRow.fieldNames[i] == "item")
+                itemSlot = i;
+        QVERIFY2(itemSlot < boxRow.fieldNames.size(),
+            "the item field must exist in the product");
+        QVERIFY2(itemSlot < boxRow.fieldTypeDescs.size()
+              && boxRow.fieldTypeDescs[itemSlot].kind == RTK_TypeParam
+              && boxRow.fieldTypeDescs[itemSlot].typeParamOrdinal == 0,
+            "the genuine product must carry the T leaf at ordinal 0");
+        forged.classes[boxIdx].fieldTypeDescs[itemSlot].typeParamOrdinal = 7;
+
+        CompiledModule loaded;
+        std::string loadError;
+        QVERIFY2(loadUnitThroughWire("stub_forge_ordinal", forged,
+                    loaded, loadError),
+            "the loader must accept the forged ordinal (a legal byte)");
+        const int loadedBox = findClassRowByLeaf(loaded.classes, "Box");
+        QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
+
+        BuildParams params;
+        MemLogger logger;
+        BuildEnvironment env(params, logger);
+        TheAST().Clear();
+        TheAST().BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        stubBuilder.BuildFromCompiledModule(loaded);
+
+        const SnField* pBox =
+            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+        QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
+        const auto& box = static_cast<const SnClassDecl&>(*pBox);
+        QVERIFY2(box.IsGenericDeclaration(),
+            "the intact row must still rebuild as a generic declaration");
+
+        //Per-leaf degrade: the forged item leaf falls to the int32
+        //placeholder while the intact get() return keeps the
+        //parser-canonical T name shape.
+        const SnClassField* pItem = nullptr;
+        const SnFunction* pGet = nullptr;
+        for (const auto& member : box.Members())
+        {
+            if (member.Kind() == NK_ClassField && member.Name() == "item")
+                pItem = static_cast<const SnClassField*>(&member);
+            if (member.Kind() == NK_Function && member.Name() == "get")
+                pGet = static_cast<const SnFunction*>(&member);
+        }
+        QVERIFY2(pItem != nullptr, "the item stub must rebuild");
+        QVERIFY2(pItem->Type()->Kind() == NK_IdentifierExpr
+              && pItem->Type()->Field() != nullptr
+              && pItem->Type()->Field()->Kind() == NK_Int32,
+            "the forged-ordinal leaf must degrade to the int32 placeholder");
+        QVERIFY2(pGet != nullptr, "the get() stub must rebuild");
+        const auto* pRetName =
+            dynamic_cast<const SnNameExpr*>(pGet->ReturnType());
+        QVERIFY2(pRetName != nullptr,
+            "the intact T return must keep the parser-canonical name shape");
+        const auto* pRetId =
+            dynamic_cast<const SnIdentifierExpr*>(pRetName->Expr());
+        QVERIFY2(pRetId != nullptr,
+            "the name leaf must wrap an identifier");
+        QCOMPARE(pRetId->Name(), std::string("T"));
     }
 
     //The template-signature leaf contract, enforced by assertion at the

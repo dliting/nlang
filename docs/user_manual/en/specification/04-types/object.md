@@ -4,7 +4,7 @@
 
 `Object` is the root class. Every class that declares no parent
 implicitly derives from `Object`; naming `Object` as the parent
-explicitly is a compile-time error. A value of type `Object` is a
+explicitly is equivalent to the implicit derivation (§4.8.5). A value of type `Object` is a
 reference to any class instance — including a `List` or `Dict`
 instance — or `null`. `Object` is a reference type: assignment and
 parameter passing copy the reference, and the default value is
@@ -12,11 +12,14 @@ parameter passing copy the reference, and the default value is
 
 Array values are references into `Object` too: an `Array<T>` value
 — bracket spelling or generic spelling — is assignable to `Object`
-without allocation, and comes back with `as` (§4.11.4). Struct,
-interface and function values have no path into `Object`: they are
-not assignable to it and not convertible to it with `as` (§4.4).
-A scalar primitive, `string` or enumeration value enters `Object`
-only through boxing (§4.11.3).
+without allocation, and comes back with `as` (§4.11.4).
+
+An interface reference and a function value enter `Object`
+without copying: the slot carries the same handle, and the value
+read back is the original — the same instance under its interface
+face, the same function value (§4.11.3, §4.11.4). A struct value
+enters through boxing, like a scalar primitive, `string` or an
+enumeration value (§4.11.3).
 
 *Informative:* `Object` is the only class without a parent, and the
 built-in classes — `List`, `Dict`, the stream classes and
@@ -82,6 +85,18 @@ array implementations whenever the receiver's static type leaves
 the value's array-ness visible: `Object`, `Array<T>`, or a bracket
 spelling (§4.10.1).
 
+A boxed value entering `Object` carries the protocol with value
+semantics: `equals` compares the payload — a boxed struct walks
+its fields, nested structs recursing and strings by content, and
+boxes of different kinds are never equal; `getHashCode` hashes
+the payload, so equal boxes hash equal; `toString` renders the
+payload — a boxed struct renders `Name{field=value, ...}`, a boxed
+`string` yields the content itself, a boxed scalar follows the
+→string formatting rules (§4.5). Function values keep identity
+semantics: two function values evaluated separately — even when
+they denote the same function — are not `equals`; a function
+value is `equals` with itself.
+
 `==` on class references is unaffected by an `equals` override: it
 compares identity (§4.8.10), and value equality requires an
 explicit `equals` call.
@@ -116,19 +131,85 @@ position: an `int` local or arithmetic stays a raw value. `null` is
 not boxed — `Object o = null` allocates no heap object; the null
 reference is the value 0 itself.
 
+A struct value entering an `Object` position is boxed the same
+way, and the box is an *independent copy*: boxing copies the
+whole record, so later changes to the source variable do not
+reach the box, nor the other way around; nested structs and
+string fields copy with the record. An interface reference and a
+function value enter `Object` without copying — the slot carries
+the same handle, the interface value's box is the original
+instance, and the function value's box is the original function
+value.
+
+```nlang
+struct Point {
+    int x;
+    int y;
+}
+int main() {
+    Point p;
+    p.x = 4;
+    p.y = 2;
+    Object box = p;          // struct boxing: an independent copy
+    p.x = 9;                 // the source change never reaches the box
+    Point q = box as Point;  // unboxing copies out: q.x is 4
+    if (q.x == 4 && q.y == 2) { return 7; }
+    return 1;
+}
+```
+
 *Informative:* the runtime representation is a tagged boxed slot
-(first slot the type tag, second slot the value bits). Boxed slots
-hold no references and are skipped by the garbage collection mark
-phase.
+(first slot the type tag, the remaining slots the payload). A
+scalar boxed slot holds no references; every reference field of a
+boxed struct's record — nested struct indices, string, class,
+array and function handles — and the payload of a boxed `string`
+are traced by the garbage collector as usual.
 
 ## 4.11.4 Unboxing and downcasting
 
 Reading a boxed value back out requires the `as` operator: `as`
 unboxes a primitive from `Object` and downcasts an `Object` to a
-class type (§4.5). An enumeration read back from `Object` yields
+class type — a generic-instantiation target included, as in
+`o as Box<int>` (§4.5). An enumeration read back from `Object` yields
 the `int` it boxed. An array read back from `Object` uses the same
 operator with an array target — `o as int[]` verifies the rank and
 the element type together and raises a catchable
-`InvalidCastException` on a mismatch (§4.5). The full `as` rules —
-unboxing, class and array downcasts and the conversions that are
-compile-time errors — are on [Type Casts](casts.md).
+`InvalidCastException` on a mismatch (§4.5).
+
+A boxed struct reads back with the struct's name: `as` checks the
+record's struct identity inside the box and copies the record out
+as a fresh copy; a mismatched identity or a `null` operand both
+raise a catchable `InvalidCastException` — a struct unbox has no
+null form (§4.5). An interface target and a function target read
+the handle back out: `o as Greeter` walks the operand's class
+chain checking whether it implements the target interface, and
+`o as func<int, int>` compares the function record's signature
+against the target position by position — the parameter count, the
+per-position `&` qualifier, and the leaf spelling of every formal
+and the return — raising the same catchable
+`InvalidCastException` on a mismatch; both let `null` pass as
+`null`. The full `as` rules — unboxing, struct unboxing, class
+and array downcasts, interface and function targets, and the
+conversions that are compile-time errors — are on
+[Type Casts](casts.md).
+
+```nlang
+interface Greeter {
+    string Hello();
+}
+class En implements Greeter {
+    public string Hello() { return "hi"; }
+}
+int Twice(int v) { return v * 2; }
+int main() {
+    Greeter g = En();                     // an interface reference
+    Object o = g;                        // handle pass-through: the box is the instance
+    func<int, int> f = Twice;
+    Object of = f;                       // handle pass-through: the box is the function value
+    if ((o as Greeter).Hello() == "hi"
+            && (of as func<int, int>)(21) == 42) {
+        return 8;
+    }
+    return 1;
+}
+```

@@ -1,0 +1,13 @@
+//v0.13.16 Task 13: the jagged form is rejected at the as-target
+//position too — `[][]` is the array-of-array spelling and every
+//as-target refuses it (the OT_BracketsND twin arm admits `[,]` only).
+//Pinned at decl/field/param/for/foreach/type-arg positions already;
+//this closes the as-target position. The Object receiver keeps the
+//rejection attributable to the as-target arm alone.
+int neg(int x) { return -x; }
+int main() {
+    func<int, int>[] fs = [neg];
+    Object o = fs;
+    func<int, int>[][] jag = o as func<int, int>[][];
+    return 0;
+}

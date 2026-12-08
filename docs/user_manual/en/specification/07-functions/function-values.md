@@ -161,7 +161,10 @@ arguments (constructor calls and formal default-value positions
 included, §4.8.4, §7.2), array elements, and brace entries.
 Every lambda is checked against an
 expected function type; a lambda with no expected function type is a
-compile-time error.
+compile-time error. The expectation may arrive through inference: a
+lambda argument to a generic function's `func<T, ...>` formal
+receives its expected type after the call binds the type arguments
+(§4.12.10).
 
 **First lambdas.** The parameter list names the parameters; the arrow
 `->` separates it from the body. An expression body's value is the
@@ -365,6 +368,8 @@ A closure's `toString` renders as `"lambda"`; the `==`/`!=` and
 - **Bare identifier** — `f(x)`. A `func`-typed local/parameter/field
   **shadows** any same-named function.
 - **Member field** — `obj.cb(x)` where `cb` is a `func`-typed field.
+  A struct receiver works the same way: structs have no methods, so
+  the field call is a delegate invoke on the struct value's field.
 - **Static field** — `Cfg.dbl(x)` where `dbl` is a `func`-typed static
   field; the type name qualifies, no receiver exists, and the field's
   current handle is invoked.

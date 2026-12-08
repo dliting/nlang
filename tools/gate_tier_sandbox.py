@@ -108,6 +108,7 @@ MANIFEST = """\
 #header
 smoke_one 42
 stdlib_stub_size 5
+content_as_target 7
 """
 
 STUB_GATE = """\
@@ -191,11 +192,16 @@ e2e-Debug stdlib_stub_size 30.0 1 e2e-runner-serial - stub reason
 # Stub family file: the tensor family as D-7 specifies it, so a changed
 # src/native/tensor/ path maps unit "mnist_mlp_compile|mnist_mlp_run"
 # and e2e "smoke_" -- the T0-unit -E must subtract the mapped slow name
-# while T1's -E carries the full slow set.
+# while T1's -E carries the full slow set. The casting family has no
+# name rule at all: its manifest corpus rides only the e2e-uses content
+# channel, which the content round exercises end to end.
 FAMILIES = """\
 family tensor src src/native/tensor/**
 family tensor unit mnist_mlp_compile|mnist_mlp_run
 family tensor e2e smoke_
+family casting src src/compiler/CastInfo.cpp
+family casting unit cast_tests
+family casting e2e-uses \\bas\\s+[A-Za-z_]
 """
 
 # gate_tier.sh assembles the schedule-axis exclusions by calling
@@ -279,7 +285,16 @@ def build_sandbox(sandbox):
             encoding="ascii")
     write_lf(sandbox / "tools" / "gate_tiers.txt", TIERS)
     write_lf(sandbox / "tools" / "test_families.txt", FAMILIES)
-    write_lf(sandbox / "tests" / "e2e" / "manifest.txt", MANIFEST)
+    # The main manifest's one physical layout is the families bundle;
+    # the stub seeds one family file, and the tier derives the batch's
+    # single manifest.txt from it exactly like the real tree.
+    (sandbox / "tests" / "e2e" / "families").mkdir(parents=True)
+    write_lf(sandbox / "tests" / "e2e" / "families" / "01-main.txt",
+             MANIFEST)
+    # The content family's corpus: its name rides no static selector, so
+    # only the e2e-uses code-content match can select it.
+    (sandbox / "tests" / "e2e" / "content_as_target.n").write_text(
+        "value as Target\n", encoding="utf-8")
     write_lf(sandbox / "tests" / "gate_time_reference.txt",
              REF_TABLE)
     for module in TOOLS_MODULES:

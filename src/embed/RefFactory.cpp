@@ -47,6 +47,13 @@ Value DecodeBoxedElement(VmExecutor& exec, int32_t boxIdx) {
         return Value(bits != 0);
     case RTK_Char:
         return Value(static_cast<char32_t>(bits));
+    case RTK_Struct:
+        //0.13.15 (Task 12): a boxed struct transparently unboxes to its
+        //payload record — a rooted Struct-kind value (HostBoxedRead hands
+        //the record handle as the payload); v1 keeps the struct kind
+        //observable and passes it through marshalling verbatim.
+        return detail::RefFactory::MakeRooted(exec,
+            static_cast<int32_t>(bits), Value::Kind::Struct);
     default:
         throw BadValue("unsupported boxed element tag "
             + std::to_string(tag));

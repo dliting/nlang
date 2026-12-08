@@ -1,0 +1,13 @@
+//v0.13.16 D-6: the List-get twin of func_call_chain_index — a member
+//access chained on a func-typed `get` invoke result
+//(`fs2.get(0)(5).toString()`) takes the same expression-receiver
+//classification as the subscript form.
+import io;
+int twice(int x) { return x * 2; }
+int main() {
+    List<func<int, int>> fs2 = [twice];
+    int y = fs2.get(0)(5);
+    string s = fs2.get(0)(5).toString();
+    if (y == 10 && s == "10") { io.print("ok"); }
+    return 0;
+}

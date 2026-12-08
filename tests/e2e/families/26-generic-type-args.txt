@@ -1,0 +1,30 @@
+# --- v0.13.16 Task 6: native RTK_Interface type arguments — the as-T
+# membership arm (implementer passes, non-member raises), the null
+# pass-through, and the bare interface element binding's self-match ---
+interface_t_cast 9 ok
+interface_t_null_pass 0 ok
+iprint_array_arg_regress 0 ok
+# --- v0.13.16 Task 7: the INSTANTIATED interface binding — the
+# implements-edge environment walk (self-match passes, cross
+# instantiation raises; the open edge resolves through the operand's
+# descriptor, the two-level chain through the super edge) and the
+# instantiated interface as a direct as target ---
+interface_t_inst_cast 9 ok
+interface_t_open_edge 25 ok
+interface_as_target_inst 37 ok
+# --- v0.13.16 Task 7 fix (rev-t7 F-1): the args walk must try every
+# anchor edge and keep walking the super chain — the chain-duplicate
+# face (B's own edge misses, A's edge one row up proves) and the
+# same-row double implements (the second edge is the proof) ---
+interface_t_multi_edge_chain 149 ok
+interface_t_multi_edge_row 149 ok
+# --- v0.13.16 Task 8: native RTK_Func type arguments — the as-T
+# signature arm (the operand record's erased signature matches the
+# binding's spelled signature, a wrong signature raises, null passes)
+# and the generic record's instantiation-row substitution on the
+# record side (the int row matches, the float row of the same template
+# rejects) ---
+func_t_cast 25 ok
+func_t_generic_row_subst 9 ok
+# Rank-two array arguments must survive descriptor loading and casts.
+multi_rank_typearg_cast 25 ok

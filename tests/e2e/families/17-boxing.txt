@@ -1,0 +1,61 @@
+# --- Phase 8e-1: Object base + hashing/equality + implicit boxing ---
+object_default_equals 1
+object_default_gethashcode 1
+object_inherited_by_subclass 1
+object_gethashcode_override 1
+string_gethashcode 7
+string_equals 7
+box_primitive 0
+# §4.11.3 names three entry points into an Object position; the argument one
+# needs its own rung in the overload ladder, so both directions are pinned —
+# scalars/string/enum box on the way in, and 0.13.15 opens the same rung to
+# structs, while interface and func handles pass through unchanged.
+boxed_arg_object 0
+boxed_interface_entry 0
+boxed_func_entry 0
+# --- 0.13.15: the Object-slot outbound casts — an interface target
+# walks the operand class chain's implements edges, a func target
+# matches the handle's record signature against the TypeDesc constant
+# pool; every mismatch raises the catchable InvalidCastException,
+# including a non-class operand against an interface target and a
+# non-func operand against a func target.
+boxed_interface_roundtrip 3 iface-ok
+boxed_func_roundtrip 0 func-roundtrip-ok
+boxed_func_sig_reject 5 sig-reject-ok
+# v0.13.16 Task 15 (probe K residual): the enum target rung of the
+# same outbound family — a boxed enum unboxes back (the int32-row
+# semantics), and a boxed int admits against the enum target because
+# the target's runtime kind is int32.
+boxed_enum_direct_cast 80 ok
+struct_arg_class_reject compile_error has type "struct Point"; "class Thing" expected
+# --- 0.13.15: struct values into Object slots (the runtime box arm) —
+# every entry boxes an independent copy, the outbound `as` unboxes it
+# back after an identity check, and the box payload is GC-traced.
+boxed_struct_entry 0 entry-ok
+boxed_struct_roundtrip 0 roundtrip-ok
+boxed_struct_independence 0 independence-ok
+boxed_struct_error_paths 7 paths
+boxed_struct_gc_survives 0 gc-ok
+# The class-field arm of the same GC trace (design R3): the boxed
+# record's class-instance handle is a root edge too.
+gc_boxed_struct_survival 0 gc-ok
+# The generic-body Object entry (design D-K) rides
+# OP_Box_ObjectTypeArg: the frame's type argument decides — scalars
+# and strings box, struct bindings box as copies, reference kinds
+# pass the handle through at identity.
+boxed_generic_scalar_entry 0 scalar-ok
+boxed_generic_class_handle 0 handle-ok
+boxed_generic_arg_entry 0 arg-ok
+# --- 0.13.15: the Object protocol face over boxed values — equals and
+# getHashCode go by value (the equals => hash contract), toString
+# renders the payload; func values in Object slots keep identity.
+boxed_protocol 0 boxed-protocol-ok
+# Boxed struct/scalar keys in Dict<Object, ...> match by value.
+boxed_dict_key 0 boxed-dict-key-ok
+# --- Phase 8e-1.5: explicit unbox/downcast via `expr as T` ---
+unbox_primitive 5
+unbox_type_mismatch_throws 1
+class_downcast_valid 1
+class_downcast_invalid_throws 1
+object_equals_override 1
+unbox_float_and_string 1

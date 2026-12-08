@@ -216,6 +216,15 @@ void StatementResolveAccessor::Access(SnInterfaceDecl &sn)
 	//resolve here (call sites bind against them).
 	if (!sn.ContainFlags(NF_Imported))
 	{
+		//0.13.14 (final review): the declaration-time type-parameter
+		//cap rides every declaring pass — classes
+		//(CheckGenericDeclContract) and free functions have theirs;
+		//the interface pass was the last arm without it, and its
+		//absence let the ordinal's uint8_t casts wrap silently (the
+		//boxing gate's "cap keeps the ordinal at 254 or below"
+		//premise holds only when every declaring pass checks).
+		CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
+			sn.Location(), m_Env);
 		//Enforce the member contract at the single point every own
 		//interface declaration passes through.
 		for (auto &field : sn.Members())

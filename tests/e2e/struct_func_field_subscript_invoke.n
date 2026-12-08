@@ -1,0 +1,11 @@
+//v0.13.14 (T7, M4): the same delegate invoke through a subscript
+//receiver — the array element arms are defensive copies of the member
+//arms and carried the same silent shape. Exit 42 (14*3).
+struct W4 {
+    func<int, int> h;
+}
+int main() {
+    W4[] arr = W4[1];
+    arr[0].h = (v) -> v * 3;
+    return arr[0].h(14);
+}

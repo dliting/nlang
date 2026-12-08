@@ -23,22 +23,6 @@
 namespace nlang
 {
 
-namespace
-{
-//Array spelling: element spelling + one bracket pair whose inner comma
-//count encodes the rank ("int[]", "int[,]"), matching SnArrayTypeToken's
-//display form.
-std::string ArraySpelling(const std::string& elemSpelling, uint8_t rank)
-{
-	std::string spelling = elemSpelling;
-	spelling += "[";
-	for (uint8_t i = 1; i < rank; ++i)
-		spelling += ",";
-	spelling += "]";
-	return spelling;
-}
-} //namespace
-
 //--- VM row keys -------------------------------------------------------
 
 bool IsTypeMember(const SyntaxNode& node) {
@@ -206,7 +190,32 @@ std::string DescriptorSpellingOf(const ModuleRegistry& reg,
 
 namespace
 {
-//Class-typed argument, three shapes: a type-parameter placeholder
+//v0.13.16 Task 8 (D-1): the func-typed argument — the resolver builds a
+//synthesized builtin face class for every func<...> spelling, so the
+//kind is the native RTK_Func and the argument tree rides `nested` in
+//the func spelling order (return first, then parameters — MakeFuncType's
+//argument order). The as-T comparison arm is the single site that
+//adapts that order to the record side's declaration order (TypeDesc.h's
+//RTK_Func wire arm). rowRef keeps the producer's -1 default exactly
+//like a plain class argument (rev-t6 F-3): the registry has no merged
+//func table — functions are not classes and the erased rows live in
+//the linked module's function table — so a row number is not a
+//compile-side fact; the load side parses the "func" template head as
+//the rowless keyword builtin with the same native kind.
+TypeArgDesc FuncArgOf(const ModuleRegistry& reg,
+	const SnClassDecl& cls)
+{
+	TypeArgDesc desc;
+	desc.spelling = DescriptorSpellingOf(reg, cls);
+	desc.resolvedKind = RTK_Func;
+	desc.nested = BuildTypeArgsOf(reg, cls);
+	return desc;
+}
+
+//Class-typed argument — a func face class routes to its native arm
+//first (FuncArgOf above; the resolver synthesizes func<...> as a
+//class-shaped node, so the func spelling funnels through this class
+//dispatch), then three shapes: a type-parameter placeholder
 //(position-encoded, runtime-composable; the spelling is the parameter
 //name — diagnostic surface only, canonical keys never contain it, the
 //composition-record path replaces the argument at runtime), a nested instantiation
@@ -219,6 +228,8 @@ TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
 	const SnClassDecl& cls)
 {
 	TypeArgDesc desc;
+	if (cls.IsFuncType())
+		return FuncArgOf(reg, cls);
 	if (cls.IsTypeParamPlaceholder())
 	{
 		const size_t ordinal =
@@ -244,9 +255,13 @@ TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
 //Interface-typed argument (0.13.1c Task 8): a nested instantiation of a
 //generic interface walks its argument tree (descriptor spelling per the
 //two-key contract); a plain interface spells its descriptor spelling.
-//This also
-//retires the "?" degrade interface arguments used to hit, whose
-//spellings collided in the intern keys of distinct interfaces.
+//This also retires the "?" degrade interface arguments used to hit,
+//whose spellings collided in the intern keys of distinct interfaces.
+//v0.13.16 Task 6: the kind is the native RTK_Interface. The rowRef
+//keeps the producer's -1 default exactly like a plain class argument —
+//rows are a load-side fact (the loader resolves the row through the
+//merged interfaces table; a compile-side row number would not survive
+//the nlink remap anyway).
 TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	const SnInterfaceDecl& iface)
 {
@@ -254,25 +269,32 @@ TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	if (iface.IsGenericInstantiation())
 	{
 		desc.spelling = DescriptorSpellingOf(reg, iface);
-		desc.resolvedKind = RTK_Class;
+		desc.resolvedKind = RTK_Interface;
 		desc.nested = BuildTypeArgsOf(reg, iface);
 		return desc;
 	}
 	desc.spelling = DescriptorSpellingOf(reg, iface);
-	desc.resolvedKind = RTK_Class;
+	desc.resolvedKind = RTK_Interface;
 	return desc;
 }
 
-//Array-typed argument: the element argument is spelled first (it may itself
-//be an array, a declared type or a keyword leaf), then wrapped in the
-//bracket spelling of its rank. The element descriptor rides `nested` for
-//the dispatch paths, which read RTK_Array plus the rank.
+//Array-typed argument: the element argument is spelled first, then wrapped
+//in the bracket spelling of its rank. The wrap takes the element's
+//CANONICAL form, not its raw spelling field (v0.13.16 Task 11, D-1): an
+//instantiation element's spelling field is only the template head (the
+//argument tree rides `nested`), so the raw field would drop the arguments
+//and forge a bare-leaf key ("Caster<Box[]>") the honest shape could never
+//match — or, worse, one a wrong shape could. Scalar and bare declared
+//elements have no nested tree, so their keys are byte-identical before and
+//after. The element descriptor rides `nested` for the dispatch paths,
+//which read RTK_Array plus the rank.
 TypeArgDesc ArrayArgOf(const ModuleRegistry& reg,
 	const SnArrayTypeToken& token)
 {
 	TypeArgDesc desc;
 	TypeArgDesc elem = BuildTypeArgOf(reg, *token.ElemTypeOf());
-	desc.spelling = ArraySpelling(elem.spelling, token.Rank());
+	desc.spelling =
+		ArrayArgSpelling(CanonicalArgSpelling(elem), token.Rank());
 	desc.resolvedKind = RTK_Array;
 	desc.rank = token.Rank();
 	desc.nested.push_back(std::move(elem));

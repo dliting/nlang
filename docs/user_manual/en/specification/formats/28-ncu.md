@@ -12,7 +12,7 @@ states the loading contract.
 ## 28.1 Scope and Version
 
 **Format version.** This chapter describes format version
-**2.23**, recorded in the header as major `2`, minor `23`
+**2.32**, recorded in the header as major `2`, minor `32`
 (§28.2). A conforming loader accepts exactly this version and
 rejects every other: an older image with a "recompile"
 diagnostic, a newer image with an "upgrade the toolchain"
@@ -22,15 +22,16 @@ chapter wholesale; the specification describes only the current
 version.
 
 **What this chapter fixes.** The container layout (§28.2), the
-template table (§28.2.1), the function records (§28.3), the type
+template table (§28.2.1), the type-descriptor pool (§28.2.2),
+the function records (§28.3), the type
 records (§28.4), the type descriptors (§28.5), the default values
 and default expressions (§28.6), the import slots (§28.7) and the
 loading contract (§28.8).
 
 **What it does not fix.** The encoding of the instructions
 inside a function's bytecode array: the array is an opaque byte
-string here. It is pinned to the same format version — a 2.23
-image carries the instruction set of the 2.23 toolchain — but
+string here. It is pinned to the same format version — a 2.32
+image carries the instruction set of the 2.32 toolchain — but
 the opcode values and instruction forms are not part of this
 specification. The native calling convention is §30.4; the
 archive that packs images is chapter 29.
@@ -57,12 +58,12 @@ IEEE 754 binary32 and binary64 encodings (§4.2).
 |---|---|---|
 | magic | 8 bytes | `NLANGCU` followed by a zero byte |
 | version major | u16 | `2` |
-| version minor | u16 | `23` |
+| version minor | u16 | `32` |
 | module path | u16 length + bytes | the package path of the unit (§3.9.1) |
 | name | u32 length + bytes | the unit name: the same string as the module path in every image the current toolchain writes |
 | entry key | u16 length + bytes | the qualified key (§3.6) of the entry function (§9.3); empty for a library image (§3.9.1) |
 
-**Sections.** The header is followed by fourteen sections in a
+**Sections.** The header is followed by fifteen sections in a
 fixed order. Each section is a u32 entry count followed by that
 many records:
 
@@ -70,18 +71,19 @@ many records:
 |---|---|---|
 | 1 | string constants | u32 length + bytes |
 | 2 | template table | §28.2.1 |
-| 3 | functions | §28.3 |
-| 4 | structs | §28.4 |
-| 5 | classes | §28.4 |
-| 6 | interfaces | §28.4 |
-| 7 | array types | §28.4 |
-| 8 | enums | §28.4 |
-| 9 | static slots | §28.4 |
-| 10 | function imports | §28.7 |
-| 11 | class imports | §28.7 |
-| 12 | struct imports | §28.7 |
-| 13 | enum imports | §28.7 |
-| 14 | static-slot imports | §28.7 |
+| 3 | type-descriptor pool | §28.2.2 |
+| 4 | functions | §28.3 |
+| 5 | structs | §28.4 |
+| 6 | classes | §28.4 |
+| 7 | interfaces | §28.4 |
+| 8 | array types | §28.4 |
+| 9 | enums | §28.4 |
+| 10 | static slots | §28.4 |
+| 11 | function imports | §28.7 |
+| 12 | class imports | §28.7 |
+| 13 | struct imports | §28.7 |
+| 14 | enum imports | §28.7 |
+| 15 | static-slot imports | §28.7 |
 
 **Names.** Every function, class, struct, interface and
 enumeration is recorded under its qualified key
@@ -141,6 +143,21 @@ list, or that does not rebuild to the string it was interned under,
 means a corrupt image: the run aborts with a `corrupt descriptor
 spelling` diagnostic instead of landing on the same-named row of
 another package (§4.12.9).
+
+### 28.2.2 The Type-Descriptor Pool
+
+The type-descriptor pool holds type shapes addressed by index
+from the bytecode; the first consumer is the target signature of
+an `as func` cast (§4.5). One descriptor per row:
+
+| Field | Width | Content |
+|---|---|---|
+| descriptor | u16 length + descriptor | a type descriptor (§28.5); a count of `0` is the not-serializable default — a row is never empty in practice, the writer registers real signatures only |
+
+The writer registers rows by serialized bytes: two shapes that
+serialize identically occupy one row, and the instructions
+referencing them share it. The loader validates every row as a
+descriptor surface (§28.8).
 
 ## 28.3 Function Records
 
@@ -245,6 +262,7 @@ allocation (§4.7.2).
 | name | u32 length + bytes | the qualified key (§3.6) |
 | field count | u16 | the fields this class declares |
 | super index | i16 | the class-table index of the superclass; `-1` for none |
+| base edge | u8 + descriptor | the generic-base edge: a u8 presence flag — `1` when the base is a generic instantiation, followed by one length-prefixed type descriptor (§28.5) recording it; plain inheritance carries the flag byte `0` only. The erased super index stays the runtime chain; the edge lets a consumer rebuild the declared inheritance shape across units (§4.8.5) |
 | const marker | u8 | `1` for a const class (§4.8.12), `0` otherwise |
 | field names | u32 length + bytes each | |
 | field kinds | u16 each | |
@@ -260,7 +278,9 @@ allocation (§4.7.2).
 | static field count | u16 | each entry: a u32-length name, a length-prefixed type descriptor, an access byte, a const flag (`1` = `const`), and a u16 slot index into the static slot table — `0xFFFF` marks a compile-time-folded constant, which carries its folded value as a default value record (§28.6) instead |
 | static-initializer index | u16 | the function-table index of the class's static initializer (§4.8.8); `0xFFFF` = none |
 | generic declaration tail | u8 + u16 + names | a u8 template flag (`1` marks the template declaration) followed, for a template class, by a u16 type-parameter count and that many u32-length-prefixed type-parameter names (§4.12.3) |
-| class access | u8 | the declared access of the class type itself (§4.8.2), the record's trailing field |
+| class access | u8 | the declared access of the class type itself (§4.8.2) |
+| implements edges | u16 + descriptors | the implements tail: a u16 count followed by one length-prefixed type descriptor per edge (§28.5). A bare edge is the interface kind with the interfaces-table row of the implemented interface; an instantiated edge is the interface-instantiation leaf, its argument positions carrying the type-parameter leaf where the clause names the class's own parameters. The consumer rebuilds the implements list from them, so the contract check and `as` casts survive the unit boundary (§4.12.8). `0` edges = the class implements nothing |
+| prelude-mirror marker | u8 | `1` marks a row that mirrors a prelude member's declared record riding this image — the prelude units are library translation units that never generate, so their declared records ride every project image — not a declaration of this unit. The consumer's stub builder skips mirror rows (its own prelude injection is the same declaration); the row stays in the table because the runtime and the linker need one row per image (§3.9.4) |
 
 The field list carries only the fields this class declares:
 the full instance layout is derived at load time by walking the
@@ -291,8 +311,13 @@ record's trailing field.
 
 **Array types.** One record per distinct array type the unit
 uses: the element kind (u8, §28.5), the element type index
-(u16; `0xFFFF` for a primitive element), and the rank (u8,
-§4.10).
+(u16), and the rank (u8, §4.10). The element type index points
+into the owning table for the element's kind: a struct element
+names a struct-table row, a class element a class-table row, an
+interface element an interface-table row, and a function element
+a type-descriptor-pool row (§28.2.2) that carries the element's
+function-signature descriptor; a primitive element has no named
+row and the index is `0xFFFF`.
 
 **Enums.** The enum section is four tables in parallel, one
 row per enumeration, in declaration order. First the member
@@ -323,8 +348,10 @@ addresses a slot by its index into this table:
 
 A *type descriptor* is the recursive encoding of one declared
 type. Descriptors appear as field descriptors, parameter
-descriptors, return descriptors, interface constant types and
-interface instance-method signatures (§28.3, §28.4). On the
+descriptors, return descriptors, static-slot types, interface
+constant types, interface instance-method signatures, the class
+record's implements edges and base edge, and as rows of the
+type-descriptor pool (§28.2.2, §28.3, §28.4). On the
 wire a descriptor is a u16 byte count followed by that many
 descriptor bytes; a count of `0` records
 a type not expressible in this grammar, and a consumer
@@ -346,8 +373,27 @@ The descriptor bytes are a kind code followed by a payload:
 | `8` | `List` | one nested element descriptor (§4.12) |
 | `9` | `Dict` | two nested descriptors: the key type, then the value type (§4.12) |
 | `10`–`19` | `byte` `ubyte` `short` `ushort` `uint` `long` `ulong` `double` `bool` `char` | none |
+| `20` | a type parameter | u8 ordinal: the parameter's declared position; the consumer names the leaf from the owning record's type-parameter names (§4.12.3) |
+| `25` | an interface | u16 interface-table index |
+| `27` | a generic class instantiation | u16 class-table index of the template row, a u8 argument count, a u16 length-prefixed head spelling, then that many nested argument descriptors (§4.12) |
+| `28` | a generic interface instantiation | u16 interface-table index of the template row, a u8 argument count, a u16 length-prefixed head spelling, then that many nested argument descriptors (§4.12.11) |
+| `29` | an enumeration | u16 enum-table row index (§4.6) |
 | `0xFB` | not serializable | none |
 | `0xFE` | `void` | none |
+
+**Instantiation head spellings.** The head spelling of kinds `27`
+and `28` is the instantiated template's qualified name: a
+declared template carries its owning package path as the prefix
+and the built-in containers stay bare — the same spelling
+convention as the template-table head token (§28.2.1). The
+spelling is a required field, not an annotation: a generic
+instantiation's table-row key is the erased bare name, and the
+two keys do not derive from each other, so when a consumer
+rebuilds a declared derivation across units or compares an
+instantiation cast target, the spelling is the qualified key's
+only channel on the wire (§4.8.5, §4.12.8). The writer refuses to
+emit a row with an empty spelling; the loader rejects a
+zero-length spelling as a corrupt image.
 
 **Ceilings.** A descriptor nests at most 8 levels deep and
 spans at most 4096 bytes; a parameter descriptor list carries
@@ -474,8 +520,8 @@ rejected image never runs in part. The rejection sites:
 
 - **magic.** Header bytes other than the magic → reject.
 - **truncation.** A stream that ends mid-record → reject.
-- **version.** Below 2.23 → reject with a "recompile with the
-  current compiler" diagnostic; above 2.23 → reject with an
+- **version.** Below 2.32 → reject with a "recompile with the
+  current compiler" diagnostic; above 2.32 → reject with an
   "upgrade the toolchain" diagnostic (§28.1).
 - **access bytes.** A function-record or type-level access byte
   of `0` or above `3` → reject as a corrupt image (§28.4).
@@ -490,10 +536,21 @@ rejected image never runs in part. The rejection sites:
   source-file paths and handle-mask bytes. A larger value is
   rejected before allocation.
 - **descriptor indices.** After the type tables are read, every
-  struct and class index carried by a type descriptor — in
-  function parameter and return descriptors, field descriptors,
-  interface constant types and interface instance-method
-  signatures — must address an existing table entry.
+  table index carried by a type descriptor — the struct, class,
+  interface and enum indices of the row-bearing kinds, and the
+  template-row
+  index of each generic-instantiation leaf against its own family's
+  table — in function parameter and return descriptors, field
+  descriptors, the class record's declared static field types,
+  static-slot types, interface constant types,
+  interface instance-method signatures, the class record's
+  implements edges and base edge, and the rows of the
+  type-descriptor pool — must address an existing table entry.
+- **array type rows.** An array type row with a function element
+  must carry an element type index addressing an existing
+  type-descriptor-pool row: the `0xFFFF` sentinel, an index past
+  the pool table, or an index naming a non-function row → reject
+  as a corrupt image (§28.4).
 - **owner kind.** An import slot with an owner kind above `2` →
   reject.
 - **import tails.** An import count larger than its table's own

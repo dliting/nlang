@@ -1,0 +1,14 @@
+import lib;
+
+//v0.13.14 (T4): the consumer instantiates Holder<string, int> from the
+//imported template row; the rebuilt open-T edge must substitute the
+//instantiation's arguments positionally — first() returns "ab" (length
+//2) and second() returns 3, so the exit code is 23. A null cast result
+//(exit 1) means the edge's T/U leaves did not survive the .ncu
+//boundary with their ordinals intact.
+int main() {
+    Holder<string, int> h = lib.makeH("ab", 3);
+    Pair<string, int> p = h as Pair<string, int>;
+    if (p == null) { return 1; }
+    return p.first().length() * 10 + p.second();
+}

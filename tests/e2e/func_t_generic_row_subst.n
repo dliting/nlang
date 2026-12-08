@@ -1,0 +1,35 @@
+// v0.13.16 Task 8: the record side of a GENERIC function value carries
+// its instantiation row (the MakeFunc pairing invariant), so the as-T
+// signature arm renders the erased template signature through that
+// row's substitution. The int row substitutes to a match against the
+// func<int, int, int> binding; the float row of the same template
+// rejects — the substitution, not the raw template, decides.
+// GREEN: acc=9 and "ok" (the int row +1, the float row +8).
+import io;
+T pick<T>(T a, T b) {
+    return b;
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    func<int, int, int> f = pick;
+    func<float, float, float> g = pick;
+    Caster<func<int, int, int>> c = Caster<func<int, int, int>>(f);
+    Object of = f;
+    Object og = g;
+    int acc = 0;
+    try {
+        Object r = c.asT(of);
+        acc = acc + 1;             // the int row substitutes to a match
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(og);
+        acc = acc + 4;             // the float row would be the hole
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

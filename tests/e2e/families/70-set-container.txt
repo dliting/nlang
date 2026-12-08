@@ -1,0 +1,21 @@
+# --- v0.13.13a: Set<T> as the third base container (spec D-6) — the
+# source-level prelude class over Dict keys: first/duplicate add, the
+# contains/remove tri-states, the insertion-ordered values() snapshot
+# surviving a duplicate add, copy independence in both directions, the
+# values()-format toString, the string element type riding Dict key
+# equality, and the bare generic spelling (typeName "Set<int>" plus a
+# round-trip identity cast) of a prelude source class; every leg ORs
+# one bit, all legs holding returns 255.
+set_container_matrix 255
+generic_param_shadow_capture 0
+# Cross-module carrying of the expanded default subset: free-
+# function by-name defaults, static field reads, static method calls
+# and static method references as function values; explicit-arg legs
+# prove the import carries them, omitted legs prove they evaluate.
+crossmod_default_forms 0
+# Export-side guards for default lambdas in library compilations (no
+# entry candidate): the scope sentence for a plain lambda default, the
+# capture sentence when the lambda reaches 'this' or an instance member.
+crossmod_default_lambda_reject compile_error lambda expressions are supported in default values of non-exported declarations
+method_default_lambda_export_reject compile_error a default lambda that captures 'this' or an instance member cannot be exported
+

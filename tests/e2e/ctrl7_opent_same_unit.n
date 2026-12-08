@@ -1,0 +1,24 @@
+//v0.13.14 (T4): the open-T edge's same-unit control — the identical
+//Holder/Pair shapes with no wire boundary. If the cross-module corpus
+//fails while this passes, the defect is in the edge's wire transport;
+//if both fail, the native substitution path itself regressed.
+interface Pair<A, B> {
+    A first();
+    B second();
+}
+
+class Holder<T, U> implements Pair<T, U> {
+    public T a;
+    public U b;
+    public T first() { return a; }
+    public U second() { return b; }
+}
+
+int main() {
+    Holder<string, int> h = Holder<string, int>();
+    h.a = "ab";
+    h.b = 3;
+    Pair<string, int> p = h as Pair<string, int>;
+    if (p == null) { return 1; }
+    return p.first().length() * 10 + p.second();
+}

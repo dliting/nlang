@@ -14,9 +14,9 @@ endif()
 
 add_custom_command(
     OUTPUT ${GENERATED_DIR}/nlang.tab.cpp ${GENERATED_DIR}/nlang.tab.h
-    #The grammar carries accepted conflicts (2026-11-29 re-measure: 70
-    #s/r + 12 r/r, see the header ledger in nlang.y), and deterministic
-    #parsers cannot
+    #The grammar carries accepted conflicts (2026-11-30 merged-grammar
+    #re-measure: the counts live in the header ledger in nlang.y), and
+    #deterministic parsers cannot
     #use %expect alongside any r/r conflict, so the conflict notices are
     #silenced here; the counts are pinned by the accepted-conflict ledger
     #in nlang.y and its re-measurement gate.
@@ -77,6 +77,7 @@ add_library(nlang_compiler
     Utf8.cpp
     BuildEnvironment.cpp
     ModuleBuilder.cpp
+    ModuleBuilderScriptEntries.cpp
     ModuleBuilderImports.cpp
     ModuleBuilderExternalImports.cpp
     ModuleBuilderArtifactCache.cpp
@@ -88,6 +89,8 @@ add_library(nlang_compiler
     builder/BindingTable.cpp
     builder/ExprResolverTypeArgs.cpp
     builder/ExprResolverGenericUse.cpp
+    builder/ExprResolverGenericMiss.cpp
+    builder/ExprResolverGenericRewrite.cpp
     ModuleBuilderStaticNamespace.cpp
     ModuleBuilderUnits.cpp
     ModuleBuilderOwnerTags.cpp
@@ -120,6 +123,7 @@ add_library(nlang_compiler
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
     builder/ExprResolverGenericInstantiation.cpp
+    builder/ExprResolverGenericEdges.cpp
     builder/ExprResolverGenericInstantiationIface.cpp
     builder/ExprResolverGenericDefaults.cpp
     builder/ExprResolverBuiltinClasses.cpp
@@ -215,6 +219,7 @@ add_library(nlang_compiler
     codegen/EmitExprDelegate.cpp
     codegen/EmitExprIdent.cpp
     codegen/EmitExprCast.cpp
+    codegen/EmitExprCastBox.cpp
     codegen/EmitExprSubscript.cpp
     codegen/EmitExprBinary.cpp
     codegen/EmitExprNew.cpp

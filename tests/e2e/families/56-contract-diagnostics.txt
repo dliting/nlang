@@ -1,0 +1,129 @@
+# --- 0.9.4: override-signature / interface-contract diagnostics (ovsig) ---
+ovsig_return_mismatch compile_error claims the virtual dispatch slot
+ovsig_param_type_mismatch compile_error claims the virtual dispatch slot
+ovsig_param_count_mismatch compile_error claims the virtual dispatch slot
+ovsig_midchain_mismatch compile_error claims the virtual dispatch slot
+ovsig_override_plus_overload compile_error claims the virtual dispatch slot
+ovsig_static_shadow compile_error claims the virtual dispatch slot
+ovsig_out_mismatch compile_error out parameters are retired
+ovsig_iface_param_mismatch compile_error with a different signature
+ovsig_iface_return_mismatch compile_error with a different signature
+ovsig_iface_missing compile_error does not implement the method
+ovsig_iface_sibling_overload compile_error claims the virtual dispatch slot
+ovsig_iface_two_contracts compile_error with a different signature
+ovsig_iface_inherited_shadow compile_error with a different signature
+ovsig_equals_mismatch compile_error claims the virtual dispatch slot of "Object.equals
+ovsig_tostring_overload compile_error claims the virtual dispatch slot of "Object.toString
+ovsig_ok_exact_override 42
+ovsig_ok_class_overload 7
+ovsig_ok_nonvirtual_hide 9
+ovsig_ok_iface_impl 42
+ovsig_ok_iface_parent_impl 42
+ovsig_ok_iface_grandparent_impl 44
+ovsig_ok_iface_private_impl 43
+ovsig_ok_protocol_overrides 0
+ovsig_ok_default_params 6
+ovsig_ok_parent_later 42
+ovsig_ok_builtin_base 0
+ovsig_xm_stub_skip 30
+# --- 0.9.7: same-class virtual-name overload uniformity (vovld) ---
+vovld_mixed_virtual_second compile_error claims the virtual dispatch slot
+vovld_two_virtuals compile_error claims the virtual dispatch slot
+vovld_virtual_first compile_error claims the virtual dispatch slot
+vovld_static_virtual_mix 44
+vovld_ok_conversion_ranking 2
+vovld_ok_nonvirtual_parent_virtual_child 10
+class_static_calls 57
+interface_static_calls 50
+static_this_expr compile_error this is not available in a static method
+static_implicit_this compile_error this is not available in a static method
+type_name_instance_call compile_error must be called through a receiver object
+# --- 0.9.10: static/instance namespace separation (D2.4/D2.5) ---
+interface_static_contract 58
+ovsig_ok_static_overload 23
+static_instance_collision compile_error conflicts with an existing definition
+static_instance_collision_iface compile_error conflicts with an existing definition
+static_ctor_name 73
+static_ctor_name_reversed 73
+instance_call_skips_static 24
+type_name_static_inherited 27
+static_via_object_reject compile_error must be called through the type name
+static_protocol_name 71
+static_protocol_name_reject compile_error must be called through a receiver object
+static_ctor_initlist_order 74
+static_ctor_initlist_reject compile_error requires a no-arg constructor
+static_super_arity 7
+static_super_arity_reject compile_error no constructor of class "A" matches the argument list
+static_enum_tostring_reject compile_error must be called through a receiver object
+static_native_func_ref 6
+static_funcref_value_shadow 6
+static_funcref_via_object_reject compile_error the static method "f" must be called through the type name
+static_funcref_typename 10
+static_funcref_typename_instance_reject compile_error must be called through a receiver object
+# --- 0.9.10: interface static const constants (D3) ---
+interface_constants 206
+interface_constants_types 231
+interface_constants_bool_char 15
+cross_mod_interface_constant 43
+cross_mod_interface_constant_bool_char 3
+interface_constants_implements 9
+interface_constant_missing_static compile_error must be static const
+interface_constant_missing_const compile_error must be static const
+interface_constant_extra_flag compile_error cannot be virtual
+interface_constant_private compile_error must be public
+interface_constant_runtime_expr 3
+interface_constant_type_mismatch compile_error has incompatible type "Double"; expected "Int32"
+interface_constant_type_mismatch_string compile_error has incompatible type "String"; expected "Int32"
+interface_constant_out_of_range compile_error constant 300 out of range for 'byte'
+interface_constant_protected compile_error must be public
+interface_constant_native compile_error cannot be native
+interface_constant_array compile_error Incompatible value "1"
+interface_constant_runtime_enum 1
+interface_constant_runtime_call 4
+interface_constant_name_clash compile_error ambiguous with the method of the same name
+interface_constant_assign compile_error is a constant and cannot be assigned
+interface_constant_bare_name compile_error is an interface constant
+class_field_init_nonconst compile_error the initializer of field "x" must be a constant expression
+class_field_init_array compile_error cannot have an initializer: only scalar and string fields support compile-time defaults
+class_field_init_base_field_error compile_error the initializer of field "x" must be a constant expression
+class_field_init_super_mid_error compile_error field initializers require super() to be the first statement of the constructor
+class_field_init_native_ctor_error compile_error class field initializers cannot be applied to native or bodyless constructors
+class_field_init_bodyless_ctor_error compile_error class field initializers cannot be applied to native or bodyless constructors
+class_field_init_basic 75
+class_field_init_brace_form 6
+class_field_init_super_first 7
+class_field_init_with_args 7
+err_struct_field_init_nonconst compile_error the initializer of field "x" must be a constant expression
+err_struct_field_init_array compile_error cannot have an initializer: only scalar and string fields support compile-time defaults
+struct_field_init_basic 31
+struct_field_init_deepcopy 0
+struct_field_init_array 7
+struct_field_init_nested 7
+# v0.13.13b D-3: foldable member refs in field initializers
+fold_init_class_bare 16
+fold_init_class_qualified 16
+fold_init_class_cross 16
+fold_init_struct_qualified 10
+fold_init_enum 3
+fold_init_cross_unit 10
+fold_init_module_qualified 10
+fold_init_lazy_reject compile_error must be a constant expression
+fold_init_static_nonconst_reject compile_error must be a constant expression
+fold_init_chain_lazy_reject compile_error must be a constant expression
+fold_init_member_compound_reject compile_error must be a constant expression
+fold_init_literal_arith_reject compile_error must be a constant expression
+fold_init_cross_private_reject compile_error Cannot resolve the field: S.
+cross_mod_struct_ctor 12
+cross_mod_class_ctor 42
+ctor_overload_class 0
+ctor_overload_struct 0
+ctor_overload_defaults 0
+ctor_overload_ambiguous compile_error ambiguous constructor call to class "W"
+ctor_overload_ambiguous_struct compile_error ambiguous constructor call to struct "W"
+ctor_overload_no_match compile_error no constructor of class "U" matches the argument list
+ctor_overload_no_match_struct compile_error no constructor of struct "U" matches the argument list
+ctor_overload_super 0
+err_super_ambiguous compile_error ambiguous constructor call to class "P"
+ctor_overload_initlist 0
+cross_mod_ctor_overload 42
+cross_mod_ctor_overload_struct 42

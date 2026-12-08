@@ -1,0 +1,22 @@
+//0.13.15: two-level inheritance through a generic base
+//(SubSub : Sub : Box<int>) — the chain reaches the inherited field.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(5);
+    }
+}
+class SubSub : Sub {
+    public SubSub() {
+        super();
+    }
+}
+int main() {
+    SubSub s = SubSub();
+    io.print(s.value);
+    return 0;
+}

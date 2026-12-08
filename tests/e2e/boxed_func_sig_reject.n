@@ -1,0 +1,47 @@
+//0.13.15: the func outbound cast's reject arms — every signature
+//mismatch raises the catchable InvalidCastException. The compare is
+//count-then-position: param count first, then the per-position ref
+//qualifier and leaf spelling. The target rows ride the TypeDesc
+//constant pool (v2.29); a non-func operand (a boxed scalar, a class
+//instance) rejects with the same exception — the citizen arms below.
+import io;
+int Twice(int v) {
+    return v * 2;
+}
+class En {
+    public int age = 7;
+}
+int main() {
+    func<int, int> f = Twice;
+    Object o = f;
+    int acc = 0;
+    try {
+        func<int> zeroParams = o as func<int>;
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;   //param count: target has none, record takes one
+    }
+    try {
+        func<int, string> wrongLeaf = o as func<int, string>;
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;   //param leaf spelling: int vs string
+    }
+    try {
+        func<int, int&> byRefParam = o as func<int, int&>;
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;   //ref qualifier: by-ref target, by-value record
+    }
+    Object boxed = 5;
+    try {
+        func<int, int> h = boxed as func<int, int>;
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;   //non-func operand: a boxed scalar is no func record
+    }
+    Object inst = En();
+    try {
+        func<int, int> h = inst as func<int, int>;
+    } catch (InvalidCastException ex) {
+        acc = acc + 1;   //non-func operand: a class instance is no func record
+    }
+    io.print("sig-reject-ok");
+    return acc;
+}

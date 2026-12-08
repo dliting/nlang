@@ -195,6 +195,28 @@ inline void BuildClassCtorStubs(const CompiledClass &cc,
 	}
 }
 
+//v2.25 (0.13.14 D3): rebuild the implements edges — each wire edge
+//becomes a synthesized type expression in ImplementsNames(), the
+//same shape the parser emits for a hand-written implements clause,
+//and the consumer's ResolveClassBases binds them through the
+//standard channel (bare edges to the peer interface stub,
+//instantiated edges through the Task 3 read side). An open-T edge's
+//argument leaves name the row's own parameters — typeParamNames,
+//the same binding the member signatures above use, so the stub's
+//edge rebuilds as Pair<T, U> and the consumer's instantiation
+//substitutes positionally; without it the leaves degrade to the
+//int32 placeholder. Without the rebuild at all the edges vanish at
+//the boundary: `as` casts and the implements contract check fail
+//with "not allowed"/"does not implement" (defect 2).
+inline void AppendClassImplementsEdgeStubs(const CompiledClass &cc,
+	const CompiledModule &cm, const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames, SnClassDecl *pDecl)
+{
+	for (const auto &edge : cc.implementsEdges)
+		pDecl->AddImplementsName(
+			SynthTypeExprFromDesc(edge, cm, loc, typeParamNames));
+}
+
 //Build a SnClassDecl stub for an imported CompiledClass. 0.9.12 (v2.7):
 //the stub carries the class's full member surface — own fields (private
 //included: the consumer's offset walk counts every slot along the stub
@@ -234,6 +256,7 @@ inline SnClassDecl *CreateClassStub(const CompiledClass &cc,
 
 	auto *pDecl = new SnClassDecl(pName, nullptr, pMembers, loc);
 	pDecl->AddFlags(NF_Imported);   //R6-2
+	AppendClassImplementsEdgeStubs(cc, cm, loc, typeParamNames, pDecl);
 	//v2.20 (0.13.8 item 5): the type-level declared access rides the
 	//record tail — the stub carries it for the consumer's gate.
 	pDecl->AccessType(static_cast<FieldAccessType>(cc.access));
@@ -428,11 +451,28 @@ inline SnEnumDecl *CreateEnumStub(const std::string &qualifiedKey,
 //imported exception subclass) falls back to the consumer root's entry;
 //a consumer-owned class of the same name is NOT hijacked. registry may
 //be null in hosts without one (the prelude arm is skipped).
+//v2.27 (0.13.15): edge priority — a generic-instantiation base (closed
+//or open) carries its declaration shape in the wire edge and never
+//reaches the name channel: that channel keys the ERASED template row
+//and would flatten `Box<int>` to plain Box. Rebuild the base from the
+//edge; an open position's RTK_TypeParam leaf names this row's own
+//parameter (typeParamNames). The loader's anchor verdict guarantees
+//the erased link names the row the edge anchors.
 inline void LinkSuperclassStub(SnClassDecl &stub, const CompiledClass &cc,
 	const CompiledModule &cm,
 	const std::unordered_map<std::string, SnClassDecl*> &peerStubs,
-	SnNamespace &root, const ModuleRegistry *registry)
+	SnNamespace &root, const ModuleRegistry *registry,
+	const ISourceLocation &loc)
 {
+	if (cc.superClassEdge.kind != RTK_NonSerialized)
+	{
+		const std::vector<std::string> *typeParamNames =
+			cc.isTemplate ? &cc.typeParamNames : nullptr;
+		stub.SuperName(
+			SynthTypeExprFromDesc(cc.superClassEdge, cm, loc,
+				typeParamNames));
+		return;
+	}
 	if (cc.superClassIdx < 0
 		|| cc.superClassIdx >= static_cast<int16_t>(cm.classes.size()))
 		return;

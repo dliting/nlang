@@ -1,0 +1,171 @@
+# --- 0.10.14: the struct stub rebuilds its field members from the wire,
+# so cross-module field read/write, array and nested struct fields, and
+# named brace init resolve against the stub; a missing field still reports
+# the standard unresolved-field error. ---
+imported_struct_field_read 7
+imported_struct_field_write 10
+imported_struct_field_array 23
+imported_struct_field_nested 5
+imported_struct_init_named 12
+err_imported_struct_field_missing compile_error Cannot resolve the field
+# --- 0.10.14: the enum stub rebuilds value members (sparse explicit-value
+# gaps included), member methods with their declared access, and the
+# toString channel; qualified switch labels constant-fold against the stub.
+# A private method stays inaccessible and a missing member keeps the
+# standard unresolved-field error. ---
+imported_enum_type 1
+imported_enum_value 11
+imported_enum_switch 10
+imported_enum_tostring 5
+imported_enum_method 0
+err_imported_enum_method_private compile_error The function "hidden" does not exist or is not accessible.
+err_imported_enum_member_missing compile_error Cannot resolve the field
+# 0.10.14: namespace-level slot records carry the producer function-table index, so same-name same-arity overloads link to their own record instead of reporting ambiguity.
+import_overload_free 102
+import_overload_iface_static 202
+imported_enum_method_overload 103
+stdlib_tensor_creation 0
+stdlib_tensor_elementwise 0
+stdlib_tensor_length_mismatch_throws 1
+stdlib_tensor_dot_length_mismatch 0 tensor: length mismatch (3 vs 8)
+stdlib_tensor_null_npe_throws 1
+stdlib_tensor_string_reject compile_error
+stdlib_tensor_reductions 0
+stdlib_tensor_empty_max_throws 1
+stdlib_tensor_gc_race 0
+blocking_native_roots 0
+int_min_div_wrap 0
+array_alloc_bound 0
+ndarray_basic 0
+ndarray_oob 0
+ndarray_negdim 0
+ndarray_zerodim 0
+ndarray_foreach 0
+ndarray_gc 0
+ndarray_members 0
+ndarray_initlist 0 2x2 12,34 2.5 4 [[[1, 2]], [[3, 4]]]
+ndarray_initlist_empty compile_error empty initializer
+ndarray_initlist_jagged compile_error equal width
+ndarray_crossmod 0 10 8
+ndarray_tostring 0 [[1, 2], [3, 4]] 1
+ndarray_initlist_listleaf 9
+ndarray_zerodim_tostring 7
+ndarray_highrank 0 12 9
+ndarray_rank65 compile_error exceeds the maximum of 64
+stdlib_tensor_transpose 0
+stdlib_tensor_reshape 0
+stdlib_tensor_matmul 0
+stdlib_tensor_matmul_bad 0 tensor.matmul: shape mismatch
+stdlib_tensor_nd2 0
+ndarray_initlist_exprrows 0
+ndarray_initlist_mixed 0
+ndarray_initlist_rowlen_throws 1
+ndarray_initlist_nullrow_throws 1
+stdlib_tensor_reshape_negdim 0
+#Task 6: the collapsed tensor surface — full(dims), exp/log, clamp,
+#generic reshape with -1 inference, concat, math-face PRNG composition.
+tensor_surface_v2 0
+array_serialize_roundtrip 0
+array_view_serialize 0
+tensor_views_broadcast 0
+array_abi_v10 0
+array_view_ops 0
+#v0.12.7 Task 11: slice subscripts — colon items producing views
+#(the reject rows pin each diagnostic family).
+array_slice_syntax 0
+array_slice_lvalue_reject compile_error slice assignment is not supported yet
+array_slice_string_reject compile_error string indexing does not support slices
+array_slice_container_reject compile_error container subscripts do not support slices
+array_slice_creation_reject compile_error array creation dimensions cannot be slices
+array_slice_float_reject compile_error slice endpoints and the step must be integers
+array_slice_rank_reject compile_error array rank 65 exceeds the maximum of 64
+#Task 4 Step 0: an empty class body (marker classes) is legal.
+grammar_empty_class 0
+#thread.spawn creates instances; with-args rejects).
+thread_decl_zeroarg 0
+thread_decl_ctorargs compile_error
+#A user class shadowing Thread does not break typed spawn —
+#the creation resolves the prelude record by bare name
+#(parity with pre-migration behavior).
+thread_spawn_shadow compile_error conflicts with an existing definition
+thread_fail_unjoined 0 main-done
+thread_fail_joined_quiet 0 caught
+thread_fail_late_join 0 late-caught
+thread_failure_probe 0 probe-boom
+thread_failure_observed 0
+object_baseref_dispatch 7
+object_static_protocol_reject compile_error claims the virtual dispatch slot of "Object.toString
+object_tostring_arity compile_error
+naming_reserved_prelude compile_error names a type
+alias_clash_prelude compile_error cannot be used as a type alias
+alias_clash_prelude_lang compile_error cannot be used as a type alias
+alias_clash_package_root compile_error cannot be used as a type alias
+concurrent_channel_park_gcwindow 0 churn done
+concurrent_gate_hammer 17 peak inside the section: 2 (limit 2), total: 40000
+exception_two_catches_same_var 0 AoopB7
+duplicate_local_same_scope compile_error already declared
+local_shadow_catch_var compile_error already declared
+exception_user_thrown_backtrace 0 code=7 bt=0
+user_shadow_semaphore 7
+sync_method_arity_reject compile_error
+imported_exception_subclass 49
+promise_basic 0 false
+user_shadow_promise compile_error
+promise_complete 0 42
+promise_double_complete 0 true false 1
+promise_complete_exceptional 0 promise exploded
+promise_reentrant_complete 0 re true 7
+promise_ref_gc 0 kept-7
+selectany_race 0 1 20 10
+selectany_decided 0 0 1
+selectany_failed 0 0 boom
+selectany_empty 1
+selectany_null 1
+selectany_ceiling 1
+selectany_selfref 1
+selectany_dup 0 0 7
+selectany_late_failure 0 0 5
+selectany_wake_late_failure 0 0 6
+builtin_channel_ctor_forms 0
+builtin_bare_ctor_legal 0
+builtin_reserved_type_names compile_error
+builtin_named_args 0
+builtin_object_face 0
+builtin_static_face_selectany 0
+builtin_full_surface_smoke 0
+declared_generic_nested_shift_pin 0
+nested_generic_stmt_head 0
+nested_generic_param_field 0
+nested_generic_triple 7
+nested_generic_anchor_runtime 10
+nested_generic_mixed_anchor 0
+nested_closer_shift_regression 4
+nested_closer_chain_stmthead_err compile_error resolves to a value, not a generic type
+window_suspend 0 w[slow-ok]|done
+string_substring_two_args 0
+string_equals_int_reject compile_error
+string_substring_3args_reject compile_error
+string_toupper_spelling_reject compile_error
+string_null_local_reject compile_error null is not a string value
+string_null_assign_reject compile_error null is not a string value
+string_null_return_reject compile_error null is not a string value
+string_null_initlist_reject compile_error null is not a string value
+string_null_compare_reject compile_error cannot compare string with a non-string operand
+string_null_arg_user_reject compile_error cannot be null
+string_null_arg_face_reject compile_error cannot be null
+string_null_default_reject compile_error cannot be null
+string_null_static_const_reject compile_error cannot be null
+string_null_field_reject compile_error cannot be null
+print_null_reject compile_error cannot be null
+string_null_as_reject compile_error cannot perform implicit conversion
+string_null_case_reject compile_error null is not a valid case label
+string_null_concat_reject compile_error null is not a valid arithmetic operand
+string_face_shadow_nonhijack 0
+array_face_shape_crossmod 0
+string_face_shadow_missing_reject compile_error
+face_type_string_reject compile_error
+face_type_array_reject compile_error
+face_extend_reject compile_error
+face_newctor_reject compile_error
+face_ascast_reject compile_error
+face_generic_arg_reject compile_error

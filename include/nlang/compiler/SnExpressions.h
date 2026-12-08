@@ -468,6 +468,8 @@ struct FormalBinding
 	SnFormalParam  *pFormal;      //always non-null
 };
 
+class SnGenericTypeExpr;
+
 //The syntax node of a function call.
 class NLANG_COMPILER_API SnInvokeExpr : public SnCompoundFieldExpr
 {
@@ -577,6 +579,22 @@ public:
 	{
 		m_inferredTypeArgs = std::move(args);
 	}
+	//v0.13.14 (T6): the explicit type-argument head of a rewritten
+	//generic-receiver call (`wide<int>(7)`) — the pre-pass detached the
+	//whole SnGenericTypeExpr from the misread SnNewExpr and parked it
+	//here; MatchInvokeAgainst resolves its arguments into the accessor's
+	//seed. The head is a self-contained subtree (base + argument
+	//children) owned by this node, out of the child list — the same
+	//detached-emission ownership the tensor plan call uses. Null for
+	//ordinary invokes.
+	SnGenericTypeExpr *ExplicitTypeArgHead() const
+	{
+		return m_upExplicitTypeArgHead.get();
+	}
+	void SetExplicitTypeArgHead(SnGenericTypeExpr *pHead)
+	{
+		m_upExplicitTypeArgHead.reset(pHead);
+	}
 private:
 	std::unique_ptr<std::string> m_upCalleeName;
 	SnInvokeParamList* m_pParams;
@@ -589,6 +607,7 @@ private:
 	SnFunction *m_pCtorFunction = nullptr;
 	SnClassDecl *m_pArrayDynCtor = nullptr;
 	std::vector<SnField*> m_inferredTypeArgs;
+	std::unique_ptr<SnGenericTypeExpr> m_upExplicitTypeArgHead;
 };
 
 //The postfix callee child is excluded from the Params() view; an

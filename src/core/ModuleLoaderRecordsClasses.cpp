@@ -37,6 +37,33 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
         fs.read(reinterpret_cast<char*>(&cc.superClassIdx),
                 sizeof(cc.superClassIdx));
 
+        //v2.27 (0.13.15): the generic-base edge (see the saver). A set
+        //flag's descriptor must be a class instantiation leaf anchored
+        //on the SAME row the erased link names, on a record that has a
+        //link at all (the C1 wire invariant — the edge is the
+        //declaration-shape witness OF that link); anything else is a
+        //forged image. The anchor row's range rides the superclass
+        //chain walk below; the descriptor's inner rows ride the
+        //descriptor-surface pass.
+        {
+            uint8_t baseEdgeFlag = 0;
+            fs.read(reinterpret_cast<char*>(&baseEdgeFlag),
+                    sizeof(baseEdgeFlag));
+            if (!fs.good() || baseEdgeFlag > 1)
+                throw std::runtime_error(
+                    "Invalid module: bad class base-edge flag");
+            if (baseEdgeFlag) {
+                cc.superClassEdge = ReadTypeDesc(fs);
+                if (cc.superClassIdx < 0
+                    || cc.superClassEdge.kind != RTK_GenericClassInst
+                    || static_cast<int16_t>(cc.superClassEdge.typeIdx)
+                        != cc.superClassIdx)
+                    throw std::runtime_error(
+                        "Invalid module: class base edge does not "
+                        "anchor the superclass row");
+            }
+        }
+
         //v2.12 (v0.12.4): const-aggregate marker (see CompiledClass).
         fs.read(reinterpret_cast<char*>(&cc.isConstAggregate),
                 sizeof(cc.isConstAggregate));
@@ -253,6 +280,30 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
         if (!fs.good() || cc.access == FA_Default || cc.access > FA_Public)
             throw std::runtime_error(
                 "Invalid module: bad class access byte");
+
+        //v2.25 (0.13.14 D3): the implements edges — u16 count + one
+        //TypeDesc per edge, the record's true tail. Row indices are
+        //validated in the surface pass below (they must name interface
+        //rows), mirroring the field-desc surface discipline.
+        uint16_t edgeCount = 0;
+        fs.read(reinterpret_cast<char*>(&edgeCount), sizeof(edgeCount));
+        if (!fs.good())
+            throw std::runtime_error(
+                "Invalid module: truncated implements-edge count");
+        cc.implementsEdges.resize(edgeCount);
+        for (uint16_t e = 0; e < edgeCount; ++e)
+            cc.implementsEdges[e] = ReadTypeDesc(fs);
+
+        //v2.26 (0.13.14): the prelude-mirror marker (see the saver). A
+        //wild flag is a corrupt image — the marker decides the consumer
+        //stub policy, so a garbage byte would silently drop or phantom
+        //every class row.
+        uint8_t mirrorFlag = 0;
+        fs.read(reinterpret_cast<char*>(&mirrorFlag), sizeof(mirrorFlag));
+        if (!fs.good() || mirrorFlag > 1)
+            throw std::runtime_error(
+                "Invalid module: bad class prelude-mirror flag");
+        cc.isPreludeMirror = (mirrorFlag != 0);
     }
 
     //0.9.12 (v2.7): the class records carry OWN fields and join their

@@ -1,0 +1,20 @@
+// A cross-module nested base argument keeps its qualified spelling.
+import io;
+import lib;
+class Use : lib.Box<lib.Box<int>> {
+    public Use(lib.Box<int> item) { super(item); }
+}
+int main() {
+    Use value = Use(lib.Box<int>(41));
+    Object objectValue = value;
+    int acc = 0;
+    try {
+        Object matched = objectValue as lib.Box<lib.Box<int>>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        acc = acc + 2;
+    }
+    io.print("acc=" + acc.toString());
+    if (acc == 1) io.print("ok");
+    return acc;
+}

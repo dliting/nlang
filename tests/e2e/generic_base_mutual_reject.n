@@ -1,0 +1,15 @@
+//0.13.15: the mutual generic cycle whose base arguments embed the
+//owner — each instantiation level composes a fresh nested key, so the
+//creation cascade alone never terminates and only a cycle-refused
+//binding starves it. The binding-time template-graph guard refuses the
+//second edge, both template bases stay unlinked, and the build fails
+//with the shared circular-inheritance diagnostic.
+class A<T> : B<A<T>>
+{
+}
+class B<T> : A<B<T>>
+{
+}
+int main() {
+    return 0;
+}

@@ -30,9 +30,13 @@ namespace
 //only template keyed by a reserved word, so the bare name is unambiguous).
 constexpr const char* kFuncTemplateKey = "func";
 
-//Split [begin, end) on top-level commas (depth counts <> pairs; the
-//array bracket run never contains a comma at array-argument level —
-//rank commas live inside the trailing [] group).
+//Split [begin, end) on top-level commas. Depth counts <> pairs AND
+//bracket groups: a rank>=2 element argument ("int[,]") carries rank
+//commas inside its trailing [] group, so brackets count toward depth
+//the same way — the group's commas are rank separators, never
+//argument separators. Every spelling here is a producer's
+//CanonicalSpelling output, so brackets are balanced by construction
+//(the array arm below re-derives the group's rank from them).
 std::vector<std::pair<size_t, size_t>> SplitTopLevelArgs(
 	const std::string& s, size_t begin, size_t end)
 {
@@ -42,9 +46,9 @@ std::vector<std::pair<size_t, size_t>> SplitTopLevelArgs(
 	for (size_t i = begin; i < end; ++i)
 	{
 		const char c = s[i];
-		if (c == '<')
+		if (c == '<' || c == '[')
 			++depth;
-		else if (c == '>')
+		else if (c == '>' || c == ']')
 			--depth;
 		else if (c == ',' && depth == 0)
 		{
@@ -164,13 +168,14 @@ void ResolveLinkKeyLeaf(const std::string& leaf,
 		out.resolvedKind = RTK_Int32;
 		out.rowRef = idx;
 	}
-	else if (module.FindInterface(leaf) >= 0)
+	else if (int idx = module.FindInterface(leaf); idx >= 0)
 	{
-		//Admitted rowless: consumers are class-row scoped — an interface
-		//row index would cross-table collide in ClassMatchesTarget
-		//(descriptor arg kind model v2, roadmap 0.13.8). The exact hit
-		//is the admission fact.
-		out.resolvedKind = RTK_Class;
+		//The interface's own kind and row (v0.13.16 Task 6): the as-T
+		//membership arm reads the row through ClassChainImplementsFace,
+		//so the RTK_Class disguise this arm used to file — rowless, a
+		//cross-table collision in ClassMatchesTarget — is retired.
+		out.resolvedKind = RTK_Interface;
+		out.rowRef = idx;
 	}
 	else
 		throw std::runtime_error(
@@ -199,6 +204,38 @@ void ResolveLeafArg(const std::string& leaf, const CompiledModule& module,
 	ResolveLinkKeyLeaf(leaf, module, out);
 }
 
+//Nested-instantiation head arm: resolve the head's family and row from
+//the merged tables (0.13.8 item 8: the nested template rides the same
+//head gate and must resolve — see ValidateDescriptorHead and
+//ResolveLeafArg). A class template resolves through the
+//bare-or-unique-suffix bridge; an interface template exact with its
+//own RTK_Interface kind and row (v0.13.16 Task 6); func is the keyword
+//builtin template — rowless under its native RTK_Func kind (v0.13.16
+//Task 8: functions are not classes, the erased rows live in the
+//function table, so the signature facts ride the bound `nested` tree).
+//A silent miss forged identity, so an unresolved head stays the named
+//corrupt-spelling diagnostic.
+void ResolveTemplateHead(const std::string& head,
+	const CompiledModule& module, TypeArgDesc& out)
+{
+	out.resolvedKind = RTK_Class;
+	ValidateDescriptorHead(head, module);
+	if (int classRow = module.FindClassBareOrUniqueSuffix(head);
+		classRow >= 0)
+		out.rowRef = classRow;
+	else if (int faceRow = module.FindInterface(head); faceRow >= 0)
+	{
+		out.resolvedKind = RTK_Interface;
+		out.rowRef = faceRow;
+	}
+	else if (head == kFuncTemplateKey)
+		out.resolvedKind = RTK_Func;
+	else
+		throw std::runtime_error(
+			"corrupt descriptor spelling: unresolved template row '"
+			+ head + "'");
+}
+
 //Parse one argument substring into a TypeArgDesc: array, nested
 //instantiation (its own spelling field is the nested template's
 //descriptor spelling, 0.13.8 item 8), or leaf, in that order.
@@ -216,23 +253,7 @@ bool ParseArgRange(const std::string& s, size_t begin, size_t end,
 		if (s[end - 1] != '>')
 			return false;
 		out.spelling = s.substr(begin, less - begin);
-		out.resolvedKind = RTK_Class;
-		//0.13.8 item 8: the nested template rides the same head gate and
-		//must resolve (see ValidateDescriptorHead and ResolveLeafArg) —
-		//classes via the bare-or-unique-suffix bridge, interfaces exact
-		//(KeyOf spellings), func the keyword builtin rowless. A silent
-		//miss forged identity. Non-class hits keep rowRef -1: consumers
-		//are class-row scoped (descriptor arg kind model v2, roadmap).
-		ValidateDescriptorHead(out.spelling, module);
-		if (int classRow =
-				module.FindClassBareOrUniqueSuffix(out.spelling);
-			classRow >= 0)
-			out.rowRef = classRow;
-		else if (out.spelling != kFuncTemplateKey
-			&& module.FindInterface(out.spelling) < 0)
-			throw std::runtime_error(
-				"corrupt descriptor spelling: unresolved template row '"
-				+ out.spelling + "'");
+		ResolveTemplateHead(out.spelling, module, out);
 		for (const auto& [aBegin, aEnd] :
 			SplitTopLevelArgs(s, less + 1, end - 1))
 		{

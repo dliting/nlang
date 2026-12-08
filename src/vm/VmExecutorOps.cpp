@@ -460,7 +460,10 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         //Phase 8e-1: primitive → Object boxing.
         //Layout: heap slot with m_slotKinds[idx] == RTK_Boxed, slot[0]=typeTag,
         //slot[1]=value bits. Type tag tells OP_Unbox how to unwrap and tells
-        //GC not to trace (boxed slots hold no references).
+        //GC what to trace: scalar/string payloads carry no child handles
+        //(string: the store handle — MarkBoxedPayload marks it), while the
+        //v0.13.15 struct payload ([RTK_Struct, structIdx, copyHandle]) traces
+        //its record handle.
         case OpCode::OP_Box:
             OpBox(reader, pResult);
             break;
@@ -484,12 +487,42 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpUnboxTypeArg(reader, pResult);
             break;
 
+        //v0.13.15: the struct unbox — identity check against the
+        //operand's struct row, then a deep copy-out into the
+        //accumulator; every mismatch raises the catchable
+        //InvalidCastException (design D-H — no null form).
+        case OpCode::OP_UnboxStruct:
+            OpUnboxStruct(reader, pResult);
+            break;
+
+        //v0.13.15 D-K: the generic-body Object entry — the frame
+        //context's type-argument kind decides (scalar/string box,
+        //struct boxes as an independent copy, reference kinds pass
+        //through).
+        case OpCode::OP_Box_ObjectTypeArg:
+            OpBoxObjectTypeArg(reader, pResult);
+            break;
+
         //Phase 8e-1.5: class downcast check.
         //Reads the target classIdx operand. Verifies the heap object's
         //runtime class is operand-classIdx or a subclass thereof. Throws
         //on mismatch. Pushes the same heap idx back to pResult on success.
         case OpCode::OP_CheckCast:
             OpCheckCast(reader, locals, pResult);
+            break;
+
+        //v0.13.15 Task 11: the Object-slot outbound cast pair —
+        //accumulator channel (the operand value sits in pResult, no dst
+        //operand). Interface membership over the class chain's implements
+        //edges, then the bound-argument proof for an instantiated target
+        //(v0.13.16 Task 7); func signature match against the TypeDesc
+        //constant pool.
+        case OpCode::OP_CheckCastInterface:
+            OpCheckCastInterface(reader, pResult);
+            break;
+
+        case OpCode::OP_CheckCastFunc:
+            OpCheckCastFunc(reader, pResult);
             break;
 
         case OpCode::OP_Throw:

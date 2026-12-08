@@ -124,8 +124,8 @@ struct CompiledStruct {
 };
 
 struct CompiledArrayType {
-    uint8_t  elemKind = 0;       // RTK_Int32/RTK_Float/RTK_String/RTK_Struct/RTK_Class
-    uint16_t elemTypeIdx = 0xFFFF; // struct/class index (0xFFFF for primitives)
+    uint8_t  elemKind = 0;       // scalar kinds/RTK_String/RTK_Struct/RTK_Class/RTK_Interface (0.13.9 D14)/RTK_Func
+    uint16_t elemTypeIdx = 0xFFFF; // struct/class/interface table row (0xFFFF for primitives; func rows carry no signature identity yet)
     uint8_t  rank = 1;           // stage-2: 1 for T[], 2 for T[,], ...
 };
 
@@ -333,6 +333,39 @@ struct CompiledClass {
     //members'). FA_Public default keeps records created outside the AST
     //capture pass (intrinsics, test forges) valid.
     uint8_t access = FA_Public;
+    //v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge —
+    //a bare interface edge is RTK_Interface (typeIdx = the interface
+    //row), an instantiated edge is an RTK_GenericInterfaceInst leaf
+    //(open-T argument positions carry RTK_TypeParam with the owning
+    //row's ordinal, the D2 ruling). The consumer stub re-creates the
+    //AST edge list from them (AddImplements), so the implements
+    //contract check and `as` casts survive the .ncu boundary. Written
+    //as a u16 count + the descs after the access byte (the record's
+    //true tail); carried through the merge remap (RemapTypeDesc per
+    //edge). Empty = no edges (the pre-v2.25 shape).
+    std::vector<TypeDesc> implementsEdges;
+    //v2.27 (0.13.15): the generic-base edge — the superclass's
+    //declaration shape when the base is a generic instantiation (an
+    //RTK_GenericClassInst leaf anchored on the template row, open-T
+    //argument positions as RTK_TypeParam). The erased superClassIdx
+    //stays the runtime chain link; the edge is the wire's witness of
+    //that link's instantiation shape, and the consumer's stub rebuild
+    //re-creates the base expression from it (LinkSuperclassStub).
+    //Non-instantiation base = the default desc (empty); the loader
+    //refuses a set edge that does not anchor the superClassIdx row.
+    TypeDesc superClassEdge;
+    //v2.26 (0.13.14): the prelude-mirror marker — this row is a prelude
+    //member's declared record riding the image (IsOwnUnit's prelude
+    //arm: each prelude unit is a library TU that never generates, so
+    //its records ride every project image), NOT the image's own
+    //declaration. The consumer's stub builder skips mirror rows: its
+    //own prelude injection is the same declaration, and an
+    //owner-tagged stub would collide with it in the bare pool. The
+    //row itself stays in the wire tables — the runtime needs one row
+    //per image and the linker dedups peers by key. Clear for every
+    //genuinely-owned row (a user class that merely shares a prelude
+    //class name keeps its stub).
+    bool isPreludeMirror = false;
 };
 
 //0.9.12 (v2.7): one exported interface instance-method signature. The

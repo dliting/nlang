@@ -57,10 +57,19 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 	switch (pType->Kind())
 	{
 		case NK_EnumDecl:
-			//Enums are int32 at runtime; CompiledModule has no enum name
-			//table entries for parameter types, so no index is carried.
-			td.kind = RTK_Int32;
+		{
+			//v2.30 (v0.13.16 D-3wire): the enum identity rides the
+			//descriptor as the enumKeys row (slots.enumSlotOf —
+			//VmBackend::EnumSlotFor's own-table lookup or cross-unit
+			//FindEnum dedup). Identity tier only: the storage tier
+			//(locals bytes, fieldTypeKinds, record headers) keeps the
+			//erased RTK_Int32, so value comparison and GC stay kind-
+			//driven on the storage side.
+			td.kind = RTK_Enum;
+			td.typeIdx = static_cast<uint16_t>(
+				slots.enumSlotOf(*pType));
 			return td;
+		}
 		case NK_StructDecl:
 		{
 			td.kind = RTK_Struct;
@@ -69,6 +78,41 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 			return td;
 		}
 		case NK_InterfaceDecl:
+		{
+			auto* pIface = static_cast<SnInterfaceDecl*>(pType);
+			//v0.13.14 (D1): an instantiation shell anchors the
+			//template's interfaces-table row (InterfaceSlotFor rides
+			//the template) and carries the argument subtree — the
+			//consumer rebuilds the instantiation from the row (T3).
+			//Depth cap mirrors the container arms: the arguments nest
+			//one level per instantiation.
+			if (pIface->IsGenericInstantiation())
+			{
+				if (depth >= kMaxTypeDescDepth)
+				{
+					td.kind = RTK_NonSerialized;
+					return td;
+				}
+				td.kind = RTK_GenericInterfaceInst;
+				td.typeIdx = static_cast<uint16_t>(
+					slots.interfaceSlotOf(*pIface));
+				//v0.13.16 (M-1): the arm carries the qualified head
+				//spelling for parity with the class family — the cast
+				//edge reads the carried spelling for both families (an
+				//interface row is already qualified, so the spelling
+				//equals the row name here; carrying it keeps the
+				//converter single-armed).
+				if (!slots.genericHeadSpellingOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"instantiation head requires the head-spelling "
+						"slot");
+				td.headSpelling = slots.genericHeadSpellingOf(*pIface);
+				for (const auto& arg : pIface->GenericTypeArgs())
+					td.elems.push_back(
+						BuildTypeDesc(arg, slots, depth + 1));
+				return td;
+			}
 			//v0.13.9 Task 12 (D14): the identity tier — name the
 			//interface itself (RTK_Interface + interfaces-table row) so
 			//static-slot roots, cast-row keys and linker merges keep
@@ -79,6 +123,7 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 			td.typeIdx = static_cast<uint16_t>(
 				slots.interfaceSlotOf(*pType));
 			return td;
+		}
 		case NK_ClassDecl:
 		{
 			auto* pClass = static_cast<SnClassDecl*>(pType);
@@ -194,8 +239,36 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 					td.elems.push_back(BuildTypeDesc(args[0], slots, depth + 1));
 					return td;
 				}
-				//Any other instantiation is unexpected (func took the
-				//exit above) — fall through to the plain-class path.
+				//v0.13.14 (D1): any other instantiation is a user
+				//generic one — anchor the template's class-table row
+				//(ClassSlotFor already rides the template row for
+				//shells) and carry the argument subtree; the consumer
+				//rebuilds the instantiation from the row (T3). The
+				//template declaration itself never takes this arm
+				//(IsGenericDeclaration without IsGenericInstantiation)
+				//and keeps the plain RTK_Class tier below.
+				if (depth >= kMaxTypeDescDepth)
+				{
+					td.kind = RTK_NonSerialized;
+					return td;
+				}
+				td.kind = RTK_GenericClassInst;
+				td.typeIdx = static_cast<uint16_t>(
+					slots.classSlotOf(*pClass));
+				//v0.13.16 (M-1): the arm carries the qualified head
+				//spelling — the cast edge reads it instead of the
+				//erasure-bare row name (the two-key contract keeps the
+				//row bare; the spelling is the loader-side vocabulary).
+				if (!slots.genericHeadSpellingOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"instantiation head requires the head-spelling "
+						"slot");
+				td.headSpelling = slots.genericHeadSpellingOf(*pClass);
+				for (const auto& arg : args)
+					td.elems.push_back(
+						BuildTypeDesc(arg, slots, depth + 1));
+				return td;
 			}
 			td.kind = RTK_Class;
 			td.typeIdx = static_cast<uint16_t>(

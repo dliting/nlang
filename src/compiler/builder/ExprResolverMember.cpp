@@ -141,7 +141,20 @@ void ExprResolveAccessor::RebindCtorShadowedQualifier(
 void ExprResolveAccessor::SwitchContextToReceiver(SnMemberExpr &snMember)
 {
 	RebindCtorShadowedQualifier(snMember);
-	if (snMember.Outer()->IsDataExpr())
+	//v0.13.16 D-6: a postfix invoke on a func-typed value (fs[0](5),
+	//fs.get(0)(5)) binds no callee field — codegen evaluates the callee
+	//expression itself, so ResolveCalleeExprInvoke closes the call with
+	//a null value field — and the field-based IsDataExpr() test below
+	//asserted on that null. A call result is a data value by
+	//construction: name-shape invokes already reach the data branch
+	//through their function field (a function is a data value), so an
+	//invoke receiver takes the expression-receiver path directly. The
+	//non-data arm owns type/namespace/enum receivers, which a call
+	//never is (module-qualified calls are consumed at the chain head),
+	//and a void call result keeps leaving EvalDataType null so the
+	//void-receiver guard in Access names it.
+	if (snMember.Outer()->Kind() == NK_InvokeExpr
+		|| snMember.Outer()->IsDataExpr())
 		m_pContext = snMember.Outer()->EvalDataType();
 	else
 	{

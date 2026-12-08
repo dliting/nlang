@@ -32,7 +32,7 @@ A change is done when the suites below pass, not when it compiles.
 | Suite | Command | What it covers |
 |---|---|---|
 | Unit tests | `ctest --test-dir build -C Release` | Compiler, VM, runtime, IDE logic |
-| End-to-end | `python tests/e2e/run_e2e_tests.py <ncc> <nvm>` | Real `.n` programs, real bytecode execution (`tests/e2e/manifest.txt`) |
+| End-to-end | `python tests/e2e/run_e2e_tests.py <ncc> <nvm>` | Real `.n` programs, real bytecode execution (`tests/e2e/families/`) |
 | Docs pipeline | `pytest tools/nlang-docs/tests` | Docs-site build tooling |
 | Packaging | `python tests/packaging/verify_package.py <release_dir>` | Release zip/installer layout + smoke run |
 

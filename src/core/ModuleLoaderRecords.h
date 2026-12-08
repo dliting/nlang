@@ -26,6 +26,11 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod);
 //0.9.10 v2.4: parse the interface statics section. Same failure contract.
 void ReadInterfaceRecords(std::istream& fs, CompiledModule& mod);
 
+//Parse the array-type section (elemKind/elemTypeIdx/rank rows); the
+//v0.13.16 D-4 func rows validate their TypeDesc pool reference here.
+//Same failure contract.
+void ReadArrayTypeRecords(std::istream& fs, CompiledModule& mod);
+
 //Stream-level adapters shared by the record TUs (defined in
 //ModuleLoaderRecords.cpp): one length-prefixed type descriptor and one
 //fixed default-value record. Same failure contract.

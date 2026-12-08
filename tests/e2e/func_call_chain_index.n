@@ -1,0 +1,14 @@
+//v0.13.16 D-6: a member access chained on a func-typed subscript
+//invoke result (`fs[0](5).toString()`) — the receiver context switch
+//must classify the postfix call result as an expression receiver, not
+//route it through the field-based classification (assertion crash on
+//the unbound callee field of the postfix invoke).
+import io;
+int twice(int x) { return x * 2; }
+int main() {
+    func<int, int>[] fs = [twice];
+    int y = fs[0](5);
+    string s = fs[0](5).toString();
+    if (y == 10 && s == "10") { io.print("ok"); }
+    return 0;
+}

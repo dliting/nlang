@@ -987,6 +987,73 @@ private:
                                uint8_t rank);
     void OpBox(BytecodeReader& reader, uint8_t* pResult);
     void OpUnbox(BytecodeReader& reader, uint8_t* pResult);
+    //v0.13.15: the struct box/unbox pair (design D-G/D-H/D-K). The box
+    //resolves the struct row from the source record's own stamp and
+    //deep-copies into an independent [RTK_Struct, structIdx, copy]
+    //record; the unbox verifies identity against the operand's struct
+    //row and deep-copies the payload out, raising the catchable
+    //InvalidCastException on every mismatch (no null form, D-H).
+    void OpUnboxStruct(BytecodeReader& reader, uint8_t* pResult);
+    void BoxStructAccumulator(uint8_t* pResult);
+    void UnboxStructFromSlot(uint16_t structIdx, uint8_t* pResult);
+    //v0.13.15 Task 11: the Object-slot outbound cast pair (accumulator
+    //channel like the box family). The interface arm walks the operand
+    //class chain's implements edges — an edge resolving to the target
+    //face row admits, bare or instantiated alike (an interface's extends
+    //closure is itself: NLang interfaces declare no extends clause), and
+    //every non-class Object citizen (boxed/array/func) fails as a
+    //catchable InvalidCastException, membership being false rather than
+    //a host error; null passes. The func arm matches the func record's
+    //resolved signature (the erased row's, substituted through the
+    //record's instantiation descriptor) against the TypeDesc constant
+    //pool's target — param count, per-position ref flags, then leaves
+    //by canonical spelling; null passes, anything else raises the
+    //catchable family.
+    void OpCheckCastInterface(BytecodeReader& reader, uint8_t* pResult);
+    void OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult);
+    //v2.29 (0.13.15): the outbound pair's shared helpers — the
+    //catchable-raise construction (both spellings ride one
+    //InvalidCastException), the protocol-citizen reject both arms
+    //print the same way, the class-chain membership walk, the func
+    //record's erased-row resolution and instantiation environment, the
+    //record's user-facing signature render (declared formals — the
+    //this slot is not a formal), the non-func operand reject, and the
+    //count/ref/spelling compare.
+    std::function<void(const std::string&)> OutboundCastRejectTo(
+        const std::string& expectedSpelling);
+    void RaiseProtocolCitizenReject(
+        int32_t heapIdx,
+        const std::function<void(const std::string&)>& fail) const;
+    bool ClassChainImplementsFace(int32_t classIdx, uint16_t faceIdx) const;
+    int32_t ResolveFuncRecordTarget(
+        const std::vector<int32_t>& rec) const;
+    std::vector<TypeArgDesc> FuncRecordInstantiationEnv(
+        const std::vector<int32_t>& rec, const CompiledFunction& erased);
+    size_t RenderFuncRecordArgs(const CompiledFunction& erased,
+        const std::vector<TypeArgDesc>& env,
+        std::vector<TypeArgDesc>& gotArgs) const;
+    //v0.13.16 Task 14: the display-only order rotation of a func
+    //signature — the wire order (params in declaration order, return
+    //last) becomes the user-facing order (return first, the order the
+    //descriptor channel spells and users declare). Comparison sites
+    //keep the wire order as their contract; only diagnostics rotate.
+    //An empty vector is returned unchanged (the arm's defense).
+    static std::vector<TypeArgDesc> FuncArgsUserFacingOrder(
+        const std::vector<TypeArgDesc>& wireArgs);
+    void RejectNonFuncOperand(
+        int32_t heapIdx, uint8_t slotKind,
+        const std::function<void(const std::string&)>& fail) const;
+    bool FuncRecordMatchesTarget(const TypeDesc& target,
+        const std::vector<TypeArgDesc>& targetArgs,
+        const std::vector<ParamTypeDesc>& paramDescs,
+        const std::vector<TypeArgDesc>& gotArgs,
+        size_t declaredParams) const;
+    //v0.13.15: the generic-body Object entry's descriptor-dispatched box
+    //— the frame's ordinal-th type argument decides the normalization
+    //(scalar/string box, struct boxes as an independent copy, reference
+    //kinds pass the handle through). NOT the container boundary: struct
+    //elements stay raw records there, uniform with the static path.
+    void OpBoxObjectTypeArg(BytecodeReader& reader, uint8_t* pResult);
     //0.13.1a Task 5: the descriptor-dispatched container-boundary
     //normalization pair (the uniform-T-representation invariant) —
     //the executing frame's ordinal-th type argument decides whether
@@ -1020,6 +1087,8 @@ private:
     //v0.13.1 D6: the argument-descriptor form of the element check —
     //the as-T array arm dispatches without a face-target descriptor row.
     bool ArrayElemArgMatchesTarget(int32_t heapIdx, const TypeArgDesc& arg);
+    bool FuncArrayRowMatchesSignature(const CompiledArrayType& row,
+                                      const std::vector<TypeArgDesc>& nested);
     //v0.13.1 D5: the record's element type spelling for cast diagnostics.
     std::string ArrayElemSpellingOf(int32_t heapIdx);
     //v0.13.1 D5: the element-instantiation tail of a matching
@@ -1054,21 +1123,162 @@ private:
     void OpAsTypeParam(BytecodeReader& reader, const uint8_t* locals,
                        uint8_t* pResult);
     //v0.13.1 D6: the reference-operand arms — string handle identity,
-    //struct row, class super chain + instantiation, array rank + element.
+    //struct row, class super chain + instantiation, interface
+    //implements membership (v0.13.16 Task 6), array rank + element,
+    //and the func signature arm (v0.13.16 Task 8).
     bool AsReferenceMatchesArg(const TypeArgDesc& arg, int32_t heapIdx,
                                size_t slot, uint8_t slotKind);
+    //v0.13.16 Task 8 (D-2): the func binding's arm of
+    //AsReferenceMatchesArg — the operand record's erased signature
+    //renders through its instantiation environment and compares against
+    //the bound nested tree (the return-first D-1 order adapts to the
+    //record side's params-then-return order here) through the shared
+    //judgment body FuncRecordMatchesTarget.
+    bool AsFuncMatchesArg(const TypeArgDesc& bound, int32_t heapIdx,
+                          size_t slot);
     //v0.13.1 D6: the boxed-operand arm — tag match against the argument's
     //resolved kind, then the OP_Unbox payload extract.
     bool AsBoxedToArg(const TypeArgDesc& arg, size_t slot, uint8_t* pResult);
-    //v0.13.1 D6: the operand's own instantiation must spell the
-    //argument's canonical form when it carries a descriptor.
+    //v0.13.1 D6, v0.13.16 Task 10: the class operand's instantiation
+    //proof — a descriptor compares its spelling; a bare binding keeps
+    //the row passthrough; an instantiated binding demands the F-C1
+    //environment proof from a descriptor-less operand (the leaf anchor
+    //mirrors CheckCastLeafAnchor).
     bool ClassInstantiationMatches(int32_t heapIdx, const TypeArgDesc& arg);
+    //v0.13.16 Task 14: the func operand's own spelling — the record's
+    //signature rendered through the AsFuncMatchesArg chain in the
+    //user-facing order, so the binding arm's "got" side matches the
+    //direct OP_CheckCastFunc channel byte for byte.
+    std::string FuncRecordSpellingOf(const std::vector<int32_t>& rec);
     //v0.13.1 D6: the as-T diagnostics — the operand's kind spelling and
     //the catchable InvalidCastException naming both sides.
     std::string AsOperandSpellingOf(int32_t heapIdx);
     void RaiseAsTypeParamMismatch(const TypeArgDesc& arg, int32_t heapIdx);
     //The instantiation-matching tail of OpCheckCast (0xFFFF skips).
-    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx);
+    //targetClassIdx is the already-passed row-check target — the erased
+    //row the generic-base anchor resolves against (v0.13.15 C2).
+    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
+                                uint16_t targetClassIdx);
+    //v0.13.16 Task 7: the instantiated-target tail of
+    //OpCheckCastInterface (0xFFFF skips — a bare face's identity is
+    //its row, the membership that already passed) — the descriptor
+    //row's bound arguments prove through the implements-edge
+    //environment walk, the same single entry the as-T arm runs.
+    void CheckCastInterfaceInstantiation(uint16_t descIdx,
+        int32_t heapIdx, uint16_t faceIdx, int32_t operandClassIdx);
+    //One wire TypeDesc argument's runtime form for the generic-base
+    //chain (v0.13.15 C2): keyword leaves through the shared vocabulary
+    //table, the rest through the link-key arm. Throws on a kind no
+    //base-argument position admits.
+    TypeArgDesc EdgeArgToTypeArg(const TypeDesc& td) const;
+    //The link-key arm of EdgeArgToTypeArg: a thin dispatcher over the
+    //per-kind helpers below. Declared leaves spell their row key (=
+    //the descriptor spelling, the two-key contract's producer side),
+    //nested instantiations recurse, and the func/List/Dict/NonSerialized
+    //kinds convert through their dedicated arms (v0.13.16 Task 9);
+    //anything else is a kind no base-argument position admits.
+    TypeArgDesc EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const;
+    //A table-row leaf argument: the row-key spelling, its runtime kind,
+    //and the row that carries the identity (the serializer's T-field
+    //arms and the as-T membership walks read it). Interfaces file under
+    //their own kind with their row since Task 9 — the RTK_Class
+    //disguise starved those consumers of the row; enums spell their
+    //row name but resolve as the erased int32 the value layer keeps.
+    TypeArgDesc EdgeRowArgOf(const std::string& name, uint8_t kind,
+                             int32_t row) const;
+    //A nested instantiation head: the template's row name with the
+    //argument tree converted recursively. An interface head keeps its
+    //own kind and row (the loader's ResolveTemplateHead pair) — the
+    //class-kind disguise this arm used to file forged a class row out
+    //of an interface.
+    TypeArgDesc EdgeInstArgOf(const TypeDesc& td) const;
+    //An array argument: the element converts recursively and the
+    //spelling is the canonical array form (rank commas included) —
+    //the nested element is dispatch structure, never part of the
+    //render (the CanonicalArgSpelling rule).
+    TypeArgDesc EdgeArrayArgOf(const TypeDesc& td) const;
+    //A func type argument: the keyword builtin template, rowless under
+    //its native RTK_Func kind (the loader's kFuncTemplateKey pair).
+    //The wire speaks params in declaration order with the return last;
+    //the descriptor channel spells the return first (D-1), so this is
+    //the wire side's one order adaptation ([P1..Pn, R] into [R,
+    //P1..Pn]) — the bound side adapts the same seam in
+    //AsFuncMatchesArg.
+    TypeArgDesc EdgeFuncArgOf(const TypeDesc& td) const;
+    //A builtin container instantiation (List/Dict): the wire kind
+    //carries no row, so the face-class row resolves at runtime through
+    //the bare-or-unique-suffix bridge (the same lookup the loader's
+    //ResolveTemplateHead runs) and the spelling is the builtin leaf
+    //name. Elements convert recursively in wire order, which is the
+    //descriptor channel's order too (T; K, V).
+    TypeArgDesc EdgeContainerArgOf(const TypeDesc& td) const;
+    //The depth cap's degrade marker (RTK_NonSerialized): the wire
+    //dropped the argument's structure, so no position can be proven.
+    //The answer is a never-matching sentinel, not a host error — the
+    //"?" spelling is diagnostic-only (identifiers cannot carry "?", so
+    //no real argument spells it) and every comparison against a real
+    //tree fails, turning the cast sites' verdict catchable; the kind
+    //lets the wire-to-wire comparison (the func signature arm) reject
+    //the position outright.
+    TypeArgDesc EdgeNonSerializedArgOf() const;
+    //Substitute one type argument against a binding environment (the
+    //leaf step of the threaded substitution, v0.13.15): a parameter
+    //leaf reads its ordinal's binding, a nested tree substitutes
+    //recursively, everything else passes through. An open position with
+    //no binding raises — the compiler refuses every shape that could
+    //reach one. Shared by the generic-base chain and the func-record
+    //signature check (Task 11).
+    static TypeArgDesc SubstituteTypeArg(const TypeArgDesc& arg,
+                                        const std::vector<TypeArgDesc>& env);
+    //The threaded substitution environment (v0.13.15 C2, spec D-E): the
+    //leaf row's parameter bindings seed from the operand's own
+    //descriptor, each v2.27 superclass edge rebinds the row it enters
+    //with the accumulated environment substituted in, and the anchor
+    //row's bindings come out in outBindings. The anchor row sits on the
+    //erased chain by construction (the row check passed), so false
+    //means corrupt state — the caller raises the host error.
+    bool ResolveGenericEnvironment(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t targetClassIdx, std::vector<TypeArgDesc>& outBindings);
+    //Per-argument identity of the anchor bindings against the target's
+    //arguments: canonical spellings are unique per identity, so a
+    //tree-complete string compare of both sides is the whole check.
+    bool BoundArgsMatch(const std::vector<TypeArgDesc>& targetArgs,
+                        const std::vector<TypeArgDesc>& bindings) const;
+    //v0.13.16 Task 7 (D-2④): the implements-edge environment walk —
+    //the instantiated interface binding's argument proof. The operand
+    //heap record's class chain walks with the environment threaded
+    //through the superclass edges (ResolveGenericEnvironment's rebind
+    //rules); every anchor edge resolving to the bound face row
+    //substitutes its open positions through the row's environment and
+    //compares per position — a mismatching edge is no verdict (a row
+    //may carry several to the one face and an ancestor's edge may
+    //prove what a descendant's own cannot, rev-t7 F-1). The operand's
+    //own instantiation seeds from its per-object descriptor; an
+    //unresolved open position answers "no" (the wrapper raises the
+    //catchable InvalidCastException). Single entry — Task 10/11/12
+    //consume the same walk.
+    bool ImplementsEdgeArgsMatch(int32_t heapIdx,
+                                 const TypeArgDesc& bound) const;
+    //The anchor-edge argument comparison of the walk above: one edge's
+    //wire arguments substituted through the row's environment, then
+    //BoundArgsMatch against the bound arguments.
+    bool ImplementsEdgeArgsResolve(const TypeDesc& edge,
+        const std::vector<TypeArgDesc>& env,
+        const std::vector<TypeArgDesc>& bound) const;
+    //Leaf-name rendering of one instantiation for the user-facing cast
+    //message ("Box<Cat>") — the row-check arm's leaf convention
+    //(LeafNameOfKey) applied to the argument tree.
+    static std::string LeafSpellingOfArgs(
+        const std::string& templateName,
+        const std::vector<TypeArgDesc>& args);
+    //The leaf==anchor arm of the cast tail: the erasure model gives
+    //same-named generic templates of different packages one shared row,
+    //so the leaf descriptor's qualified head spelling is the
+    //distinguishing fact; raises on a mismatch, passes through without
+    //a descriptor (the D6 ClassInstantiationMatches rule).
+    void CheckCastLeafAnchor(const GenericInstDescriptor& target,
+                             const GenericInstDescriptor* leaf);
     //The class a checked-cast operand dispatches on: a class record's
     //own header; boxed values and arrays (owned or view) resolve their
     //protocol roots (Object / the Array face — spec 4.1, final-review
@@ -1125,10 +1335,13 @@ private:
 
     template<typename Reader, typename StreamState>
     void DeserializeClassFields(uint16_t declaredClassIdx, int32_t& outHeapIdx,
-        Reader&& read, StreamState& st, int depth);
+        Reader&& read, StreamState& st, int depth,
+        bool declaredRowIsInterface = false);
 
     //Len-prefixed string field body shared by every string arm of the
-    //serialization templates (definitions in VmExecutorSer.h).
+    //serialization templates (definitions in VmExecutorSerStruct.h —
+    //the struct half of the ser family, split from VmExecutorSer.h in
+    //v0.13.16).
     template<typename Writer>
     void WriteStringBody(const std::string& s, Writer&& write);
 
@@ -1148,13 +1361,64 @@ private:
         GenericInstDescriptor*& instDescOut, const CompiledModule& module);
 
     template<typename Writer, typename StreamState>
-    void SerializeTypeArgField(const GenericInstDescriptor* instDesc,
-        uint16_t ordinal, const std::vector<int32_t>& slot,
+    void SerializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, const std::vector<int32_t>& slot,
         size_t cellOffset, Writer&& write, StreamState& st, int depth);
 
     template<typename Reader, typename StreamState>
     void DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, size_t cellOffset, Reader&& read,
+        StreamState& st, int depth);
+
+    //v0.13.15 D-E2: the per-kind payload switches the field wrappers
+    //delegate to after the environment resolves the field's argument —
+    //one write, one read, mirroring each other arm by arm (definitions
+    //in VmExecutorSerInstDesc.h).
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgPayload(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgPayload(const TypeArgDesc& arg, int32_t heapIdx,
         size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //v0.13.16: the per-kind payload arms the dispatchers above route to
+    //— one small helper per arm, write and read mirroring arm by arm (the
+    //string and array arms stay inline in the dispatchers: each is one
+    //call into the shared ser functions). Definitions in
+    //VmExecutorSerInstDesc.h.
+    template<typename Writer>
+    void WriteTypeArgScalar(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgStruct(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgClass(int32_t heapIdx,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader>
+    void ReadTypeArgScalar(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgStruct(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgClass(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgInterface(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //One T field's argument, resolved through the threaded substitution
+    //environment from the receiver's row up to the field's declaring row
+    //(see VmExecutorOpsCastEnv.cpp).
+    bool ResolveTFieldArg(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t declaringRowIdx, uint16_t ordinal, TypeArgDesc& outArg);
 
     //v0.12.7 Task 13: array content serialization — writeObject's array
     //arm and the array fields of struct/class graphs. Tag 3 in the
@@ -1192,12 +1456,24 @@ private:
 
     //Final-review C4: boxed values in Object-typed positions — tag 4 in
     //the class-ref tag space. Payload: the wrapped kind byte, then a
-    //string (length-prefixed) or a scalar at the registry width. Boxes
-    //are immutable values: no back-reference, each read creates fresh.
-    template<typename Writer>
-    void WriteBoxedRecord(int32_t heapIdx, Writer&& write);
-    template<typename Reader>
-    int32_t ReadBoxedRecord(Reader&& read);
+    //string (length-prefixed), a scalar at the registry width, or a
+    //boxed struct (0.13.15: the struct table key by name, mirroring the
+    //array header's struct elements, then the payload record through
+    //the struct field channel; nested references resolve through the
+    //caller's back-ref tables). Boxes are immutable values: the box
+    //itself never takes a back-reference, each read creates fresh.
+    template<typename Writer, typename StreamState>
+    void WriteBoxedRecord(int32_t heapIdx, Writer&& write,
+        StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedRecord(Reader&& read, StreamState& st, int depth);
+    //0.13.15 (Task 12): the boxed-struct read half of the pair above —
+    //the name-keyed row resolution, the payload's deep allocation, the
+    //struct field read and the fresh box wrap (extracted for the size
+    //budget).
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedStructRecord(Reader&& read, StreamState& st,
+        int depth);
 
     //Materialize a view record into a fresh owning record of the view's
     //dims (per-element affine copy). Returns the new heap index; the
@@ -1234,6 +1510,21 @@ private:
     //Returns the formatted result; throws on depth overflow.
     std::string QuoteString(const std::string& s) const;
     std::string FormatHeapValue(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): one boxed record's toString contribution —
+    //strings quoted, scalars through the canonical renderer, struct
+    //payloads through RenderStructValue. FormatHeapValue's boxed arm
+    //delegates here; both live with the box family
+    //(VmExecutorOpsBox.cpp) — every render consumer of the box layout
+    //sits in one TU.
+    std::string FormatBoxedRecord(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): a struct record rendered as its user-facing
+    //value — LeafName{field=value, ...}, nested struct fields recursing
+    //(the same depth cap as FormatHeapValue), strings quoted, reference-
+    //shaped fields through FormatHeapValue (a class field's user
+    //toString override runs — the execution half makes this non-const,
+    //like FormatHeapValue). Shared by the boxed struct's toString
+    //(INTR_Object_toString) and the collection/element display.
+    std::string RenderStructValue(int32_t structHeapIdx, int depth);
     //0.7.5: canonical scalar renderer — one value in little-endian cell
     //form (lo cell + hi cell; narrow rows ignore hi), formatted through
     //the registry's RnBuiltinDataType row, the same single source
@@ -1388,7 +1679,10 @@ private:
     //handle vs heap idx); a cross-domain hit can only over-mark.
     void TestRootValue(int32_t val, std::vector<int32_t>& worklist);
     void MarkFuncReceiver(int32_t idx, std::vector<int32_t>& worklist);
-    void MarkBoxedPayload(int32_t idx);
+    //v0.13.15: the worklist parameter — a boxed struct record's payload
+    //cell[2] is a traceable record (the independent copy), so the mark
+    //arms must enqueue it like every other reference edge.
+    void MarkBoxedPayload(int32_t idx, std::vector<int32_t>& worklist);
     void MarkClassFields(int32_t idx, std::vector<int32_t>& worklist);
     //Pre-guard field-root routing: declared kinds whose cell holds
     //something other than a plain struct-heap index (string handle,
@@ -2018,6 +2312,10 @@ private:
     //OP_Box: slot[0]=tag, slot[1]=value bits). Shared by OP_Box and the
     //string split / fs.listFiles intrinsics.
     int32_t AllocBoxedValue(uint8_t typeTag, int64_t val);
+    //v0.13.15: allocate one boxed-struct heap slot — [0]=RTK_Struct,
+    //[1]=structIdx, [2]=the independent copy's record handle; the
+    //same RTK_Boxed slot kind as every box (design D-I).
+    int32_t AllocBoxedStruct(uint16_t structIdx, int32_t copyHeapIdx);
 
     //Phase 13: allocate one function-handle heap record (4 slots:
     //[0]=target, [1]=this, [2]=form, [3]=descriptor row (v2.23;
@@ -2251,6 +2549,18 @@ private:
     //copy path stores. Cell-granularity — no record-level lock (see the
     //m_slotKinds block).
     bool StructValuesEqual(int32_t a, int32_t b) const;
+
+    //v0.13.15 (Task 12): the hash twins of the two comparators above —
+    //INTR_Object_GetHashCode routes every RTK_Boxed receiver here so
+    //the protocol keeps its equals => hash contract (value-equal boxes
+    //hash equal). BoxedValueHashCode mirrors BoxedValuesEqual's arms
+    //(string by content, the same std::hash the String face uses;
+    //scalar by payload at the row's width; struct through the recursive
+    //field walk); StructValueHashCode mirrors StructValuesEqual field
+    //for field. Reference kinds never enter — the caller keeps their
+    //identity hash.
+    int32_t BoxedValueHashCode(int32_t a) const;
+    int32_t StructValueHashCode(uint16_t typeIdx, int32_t recordIdx) const;
 
     //v0.13.0 D4: content equality for two RTK_Func records — the
     //OpFuncEquality triple (target, receiver, form) lifted into a const

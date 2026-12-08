@@ -1,0 +1,31 @@
+# --- v0.12.3 Task 1: mixed-member generic template compiles (declaration face) ---
+generic_mixed_members_compile 0
+# --- v0.12.3 Task 5: the registration flip — bodied members execute ---
+generic_mixed_members_run 1
+generic_two_instantiations 0
+generic_nested_instantiation 0
+generic_arg_domain 0
+# --- 0.13.8 item 8 / D8.4: source-inline library + qualified generic
+# --- cast/new family (the shape proj_generic_cross_unit never covers).
+xgen_source_inline 10
+kl_generic_struct_arg 0
+kl_generic_struct_independence 0
+kl_generic_struct_transfer_corner 0
+generic_func_arg 14
+generic_gc_tslot_survives 0
+# Task 1's transient window gates flip with instance execution:
+generic_body_method_call 1
+generic_bodied_ctor_args 0
+generic_type_param_array 0
+# Sized T declarator = array creation (new T[3] family): stays rejected.
+generic_sized_type_param_array compile_error Cannot create an array of the type parameter
+generic_method_value_binding 1
+generic_invoke_default_degrade compile_error not compatible with the declaration
+# Concrete-typed field initializers now execute with instance construction
+# (T-typed ones stay rejected by the declaration contract).
+generic_field_init_window 5
+generic_depth_limit compile_error instantiation depth
+# --- v0.12.3 Task 2: two-phase create — fixed-key self-reference compiles (growing key stays rejected above) ---
+generic_selfref 0
+generic_mutual_pair 0
+

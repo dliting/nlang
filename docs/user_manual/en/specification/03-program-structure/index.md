@@ -272,3 +272,10 @@ follows §3.5.
   under their qualified paths (§3.9). A function name and a
   type name that collide anywhere in the program conflict,
   whatever pools they live in.
+- Within a generic declaration, a type parameter shadows a visible
+  outer type declaration of the same name (class, interface, struct,
+  or enum): bare type positions inside that declaration's body bind
+  the type parameter, the same discipline as a formal shadowing a
+  same-named outer variable (§4.12.2). A type parameter names no
+  value — value positions (functions, fields, enum members) are
+  unaffected by this shadowing.

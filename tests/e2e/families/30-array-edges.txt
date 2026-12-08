@@ -1,0 +1,2 @@
+# --- P3.8: lock array negative-index throws (mirrors list_negative_index_throws) ---
+array_negative_index_throws 1

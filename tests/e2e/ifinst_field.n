@@ -1,0 +1,31 @@
+//v0.13.14 (T2): a generic interface instantiation in a field's type
+//position. The field descriptor previously died at the write side
+//("interface without a table index") because the instantiation shell
+//had no interfaces-table row; the write side now anchors the template
+//interface row, so the field holds and dispatches the implementer like
+//the non-generic interface_field_member shape.
+interface Wrapper<T>
+{
+    T get();
+}
+
+class Impl implements Wrapper<int>
+{
+    public int v;
+    public int get() { return v; }
+}
+
+class Holder
+{
+    public Wrapper<int> w;
+}
+
+int main()
+{
+    Impl i = Impl();
+    i.v = 7;
+    Holder h = Holder();
+    h.w = i;
+    assert(h.w.get() == 7);
+    return h.w.get();
+}

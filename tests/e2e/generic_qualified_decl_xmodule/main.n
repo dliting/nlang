@@ -1,0 +1,20 @@
+import lib;
+
+//v0.13.14 (T5, position 1 of 6): the DECLARATION position — the
+//qualified generic spelling `lib.Box<int>` in type slots. The spec's
+//R1 matrix lists Type and HeadType as separate positions, so the
+//corpus covers both: refill's return slot (a top-level header, the
+//HeadType member-chain arm) and its parameter slot (the Type rule's
+//qualified arm, where fields/formal params/class-member returns
+//live), plus the local declaration at a statement head. The
+//initializer rides the existing bare-spelling factory, so the corpus
+//isolates the new type-position arms; exit 5 when the qualified
+//instantiation names the same template row the factory filled.
+lib.Box<int> refill(lib.Box<int> src) {
+    return lib.makeBox(src.get());
+}
+int main() {
+    lib.Box<int> b = lib.makeBox(5);
+    lib.Box<int> r = refill(b);
+    return r.get();
+}

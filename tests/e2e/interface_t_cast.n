@@ -1,0 +1,36 @@
+// v0.13.16 Task 6: `as T` with T bound to an interface — the bare
+// binding's membership arm. The implementer passes as T; a class with
+// no implements clause raises the catchable InvalidCastException.
+// GREEN: acc=9 and "ok" (member +1, non-member reject +8).
+import io;
+interface IPrint {
+    public void printIt();
+}
+class Doc implements IPrint {
+    public void printIt() { io.print("doc"); }
+}
+class Plain {
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Doc d = Doc();
+    Caster<IPrint> c = Caster<IPrint>(d);
+    Object od = d;
+    Object op = Plain();
+    int acc = 0;
+    try {
+        Object r = c.asT(od);
+        acc = acc + 1;             // member matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(op);
+        acc = acc + 4;             // non-member hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

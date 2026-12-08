@@ -21,12 +21,16 @@ class SnField;
 //call site names the parameter and points at the fix); Mismatched
 //means shapes conflicted (the ordinary binding path's per-argument
 //notes are the precise report — unless two formals disagreed on one
-//placeholder, which is the named conflict case below).
+//placeholder, which is the named conflict case below). ArityMismatch
+//(v0.13.14 T6) declines before unification: the call spelled more or
+//fewer explicit type arguments than the template declares
+//(spelledTypeArgCount carries the spelled side).
 enum class TypeArgInferenceResult
 {
 	Bound,
 	Unbound,
 	Mismatched,
+	ArityMismatch,
 };
 
 //Named-diagnostic detail for a Mismatched outcome where two formals
@@ -44,29 +48,57 @@ struct TypeArgConflict
 //One candidate's full unification outcome for the sweep and its
 //diagnostics. bindings is indexed by placeholder ordinal (nullptr =
 //unbound; drives the unbound diagnostic); bReturnOnlyUnbound marks an
-//unbound ordinal whose placeholder the return-type tree mentions
-//(drives the return-position hint). Fields are the registry's own
-//entries, ready for GetDeclaredGenericClassDecl.
+//unbound ordinal whose only tree mention is the return type (drives
+//the return-position hint); bMentionedInDeferredFormal (v0.13.14 T6,
+//D7 stage 1) marks an unbound ordinal a skipped deferred argument's
+//formal mentions — the deferred-binding shape: the formal does mention
+//the parameter, so the return-position hint would misdirect; the
+//diagnosis names the function and the parameter instead. Fields are
+//the registry's own entries, ready for GetDeclaredGenericClassDecl.
 struct TypeArgInferenceOutcome
 {
 	TypeArgInferenceResult result = TypeArgInferenceResult::Mismatched;
 	std::vector<SnField*> bindings;
 	TypeArgConflict conflict;
 	bool bReturnOnlyUnbound = false;
+	bool bMentionedInDeferredFormal = false;
+	//v0.13.14 (T6): the spelled side of an ArityMismatch (the declared
+	//side is the template's own type-parameter count).
+	size_t spelledTypeArgCount = 0;
 };
 
-//Unify one template-row member's formal signature against the resolved
-//actual types of a call. Every type-parameter placeholder in the
-//signature binds to the actual type field at its position — a direct
-//leaf formal binds the whole actual, an array/array or instantiation/
-//instantiation formal recurses position-wise. Placeholders still
-//unbound after the formals unify against pExpectedType (the assign-
-//published expected type; null when the call has none) through the
-//return-type tree. outcome.bindings on Bound is indexed by placeholder
-//ordinal and sized to the template's type-parameter count.
+//The template's type-parameter count: a free function names its own
+//parameters on the declaration; a template-row member inherits the
+//owning class's. Zero = nothing to infer. v0.13.14 (T6): public for
+//the candidate sweep's explicit-spelling arity check.
+size_t TemplateTypeParamArity(const SnFunction& tmplMember);
+
+//Unify one template-row member's formal signature against the call's
+//actual types. Every type-parameter placeholder in the signature binds
+//to the actual type field at its position — a direct leaf formal binds
+//the whole actual, an array/array or instantiation/instantiation formal
+//recurses position-wise. v0.13.14 (T6, D7) stage 1: a deferred actual
+//(bare brace list, lambda — the IsDeferredInvokeActual roster) has no
+//type until the chosen formal publishes one, so its slot SKIPS the
+//unification while every other actual keeps its positional alignment;
+//the placeholder it would bind must come from the non-deferred actuals
+//(stage 2 substitutes the bound argument into the deferred formal).
+//Placeholders still unbound after the formals unify against
+//pExpectedType (the assign-published expected type; null when the call
+//has none) through the return-type tree. outcome.bindings on Bound is
+//indexed by placeholder ordinal and sized to the template's
+//type-parameter count. v0.13.14 (T6): pExplicitTypeArgs pre-fills the
+//bindings with the call's SPELLED type arguments before formal
+//unification — UnifyFormalLeaf's exact-match check then validates the
+//actuals against the seed (a disagreement is the existing named
+//conflict), a seeded ordinal can never be unbound, and the
+//return-position scratch-copy discipline keeps a conflicting expected
+//type from overwriting the seed. Null / empty = inference from actuals
+//only (the default).
 TypeArgInferenceOutcome InferTypeArgsForCall(
     const GenericInstanceRegistry& generics, const SnFunction& tmplMember,
     const std::vector<SnExpression*>& actuals,
-    const SnField* pExpectedType = nullptr);
+    const SnField* pExpectedType = nullptr,
+    const std::vector<SnField*>* pExplicitTypeArgs = nullptr);
 
 } //namespace nlang

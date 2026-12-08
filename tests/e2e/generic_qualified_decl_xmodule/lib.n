@@ -1,0 +1,9 @@
+//v0.13.14 (T5, position 1 of 6): the generic class the declaration
+//position instantiates; makeBox returns the bare spelling so the lib
+//itself stays on existing arms.
+public class Box<T> {
+    public T v;
+    public Box(T x) { v = x; }
+    public T get() { return v; }
+}
+public Box<int> makeBox(int x) { return Box<int>(x); }

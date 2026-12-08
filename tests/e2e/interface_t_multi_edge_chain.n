@@ -1,0 +1,49 @@
+// v0.13.16 Task 7 fix (rev-t7 F-1): the chain-duplicate face — A
+// implements Pred<int>, B : A implements Pred<string>. The face's
+// methods never mention T (the admissible multi-instantiation shape —
+// a T-carrying signature would conflict across the instantiations),
+// so B carries two anchored edges: its own Pred<string> and A's
+// Pred<int> one row up. The args walk must try EVERY anchor edge and
+// keep walking the chain: `b as Pred<int>` anchors B's own edge first
+// (its args say string) and the proof lives on A's edge.
+// GREEN: acc=149 and "ok" (chain-up member +1, own-edge member +4,
+// direct as-target +16, no-edge reject +128).
+import io;
+interface Pred<T> {
+    public bool ping();
+}
+class A implements Pred<int> {
+    public bool ping() { return true; }
+}
+class B : A implements Pred<string> {
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<Pred<int>> ci = Caster<Pred<int>>(A());
+    Caster<Pred<string>> cs = Caster<Pred<string>>(B());
+    Object b = B();
+    int acc = 0;
+    try {
+        Object r = ci.asT(b);
+        acc = acc + 1;             // through A's edge, past B's own miss
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = cs.asT(b);
+        acc = acc + 4;             // B's own edge still proves it
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    try {
+        Pred<int> pi = b as Pred<int>;
+        acc = acc + 16;            // the direct target rides the same walk
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Pred<double> pd = b as Pred<double>;
+        acc = acc + 64;            // hole if hit: no edge proves double
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 4 + 16 + 128) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

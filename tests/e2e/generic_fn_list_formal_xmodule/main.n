@@ -1,0 +1,9 @@
+import lib;
+
+//The qualified explicit spelling binds the generic row through its
+//nested-instantiation formal; the first element reaches the return.
+//Exit 6.
+int main() {
+    List<int> xs = [6];
+    return lib.wide<int>(xs);
+}

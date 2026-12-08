@@ -1,0 +1,12 @@
+// generic_fn_explicit_delegate_shadow.n — 0.13.14: a func-typed local
+// shadows the generic function's name (value-first lookup), but the
+// spelled type arguments mean the generic function — a func value
+// cannot take type arguments, so the call is the named error, not a
+// delegate call.
+T wide<T>(T v) {
+    return v;
+}
+int main() {
+    func<int, int> wide = (x) -> x + 1;
+    return wide<int>(7);
+}

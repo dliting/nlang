@@ -128,11 +128,49 @@ static SnClassDecl *CreateInstanceShell(const SnClassDecl &tmpl,
 //before the template's own class pass applies the implicit Object
 //chain — a cached instance would keep the null super forever and
 //every inheritance-distance check (an equals(Object) argument
-//binding) would reject it.
+//binding) would reject it. v0.13.14 (T4): the implements clause is
+//part of the same completion — the creation also fires from signature
+//resolution that precedes the class pass entirely (an imported stub's
+//member signature at import load, a return type at TU merge), and
+//FillInstanceImplementsEdges reads the template's ImplementsList in
+//the window: an unresolved clause leaves the cached instance edge-less
+//forever and every `as` cast against the edge rejects. The names
+//resolve through the same expr channel the class pass uses; the
+//pass's AddImplements is pointer-idempotent, and a name that still
+//fails to resolve reports through the class pass's own diagnostics.
+//v0.13.15 (F-NEW-1): the base binding rides the same contract. A
+//creation can fire from a signature ahead of the template's class
+//pass (a ctor parameter typed Wrap<int> inside SubNested :
+//Box<Wrap<int>> resolves the Wrap<int> instantiation while Wrap's own
+//base is still unbound); FillInstanceWindow then substitutes from
+//tmpl.SuperClass() — null — and bakes a superclass-less shell into
+//the two-phase cache, whose hits never re-fill (the derived class's
+//inherited-member chain died at the shell). Resolve + bind the
+//SuperName here through the same BindSuperclassIfClass contract the
+//class pass runs; the pass's own later binding is idempotent and the
+//class-level diagnostics are memoized per build.
 void ExprResolveAccessor::CompleteTemplateForInstantiation(SnClassDecl& tmpl)
 {
 	ExprResolver templateCompleter(m_Env);
 	templateCompleter.ResolveDataTypes(tmpl, tmpl);
+	if (tmpl.SuperName() && !tmpl.SuperClass())
+	{
+		templateCompleter.Resolve(*tmpl.SuperName(), tmpl, tmpl, ERF_None);
+		BindSuperclassIfClass(m_Env, tmpl);
+	}
+	for (auto* pName : tmpl.ImplementsNames())
+	{
+		if (!pName || pName->IsResolved())
+			continue;
+		templateCompleter.Resolve(*pName, tmpl, tmpl, ERF_None);
+		if (pName->IsResolved())
+		{
+			auto* pField = pName->Field();
+			if (pField && pField->Kind() == NK_InterfaceDecl)
+				tmpl.AddImplements(
+					static_cast<SnInterfaceDecl*>(pField));
+		}
+	}
 	EnsureImplicitObjectSuperclass(tmpl, m_Env.Registry());
 }
 
@@ -168,13 +206,14 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	const std::vector<SnField*>& typeArgs, SnClassDecl& inst)
 {
 	CompleteTemplateForInstantiation(tmpl);
-	//The shell snapshotted tmpl.SuperClass() before completion: the
-	//create can fire ahead of the template's own class pass, when the
-	//implicit Object chain is not linked yet, and a published instance
-	//keeps whatever it snapshotted forever. Refresh from the completed
-	//template so inheritance-distance checks (an equals(Object)
-	//argument binding) see the chain.
-	inst.SuperClass(tmpl.SuperClass());
+	//Refresh from the completed template (the create can fire ahead of
+	//the class pass). v0.13.15 open bases: re-create an instantiation
+	//base against the creation's arguments (implements-edge channel);
+	//plain/closed bases and a null base carry through unchanged.
+	inst.SuperClass(tmpl.SuperClass()
+		? static_cast<SnClassDecl *>(SubstitutedEdgeTypeArg(
+			tmpl.SuperClass(), typeArgs))
+		: nullptr);
 	//The template's implements edges were resolved against its own
 	//placeholders; the instantiation re-creates them against its concrete
 	//arguments (Box<X> implements Wrapper<X> makes Box<string> a
@@ -186,85 +225,9 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	FillInstanceMembers(tmpl, typeArgs, inst);
 }
 
-//One implements-edge type argument, substituted against the creation's
-//argument vector (contract on the declaration in ExprResolver.h).
-SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
-	const std::vector<SnField*>& typeArgs)
-{
-	auto& generics = m_Env.Registry().DeclaredGenerics();
-	if (generics.IsPlaceholder(pArg))
-		return typeArgs[generics.PlaceholderIndex(pArg)];
-	//A nested instantiation whose arguments embed placeholders
-	//(`Wrapper<Box<X>>` as an edge argument): re-create it substituted —
-	//the same registry channels the use-site resolution reaches, so
-	//both paths land on one canonical node.
-	if (pArg->Kind() == NK_InterfaceDecl)
-	{
-		auto* pNested = static_cast<SnInterfaceDecl*>(pArg);
-		auto* pNestedTmpl = generics.InstanceOfInterface(pNested);
-		if (!pNestedTmpl)
-			return pArg;
-		std::vector<SnField*> nestedArgs;
-		nestedArgs.reserve(pNested->GenericTypeArgs().size());
-		for (auto* pNestedArg : pNested->GenericTypeArgs())
-			nestedArgs.push_back(
-				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
-		if (auto* pCreated = GetDeclaredGenericInterfaceDecl(
-				*pNestedTmpl, nestedArgs))
-			return pCreated;
-		return pArg;
-	}
-	if (pArg->Kind() == NK_ClassDecl)
-	{
-		auto* pNested = static_cast<SnClassDecl*>(pArg);
-		auto* pNestedTmpl = generics.InstanceOf(pNested);
-		if (!pNestedTmpl)
-			return pArg;
-		std::vector<SnField*> nestedArgs;
-		nestedArgs.reserve(pNested->GenericTypeArgs().size());
-		for (auto* pNestedArg : pNested->GenericTypeArgs())
-			nestedArgs.push_back(
-				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
-		if (auto* pCreated = GetDeclaredGenericClassDecl(
-				*pNestedTmpl, nestedArgs))
-			return pCreated;
-		return pArg;
-	}
-	return pArg;
-}
-
-//The creation's implements-edge substitution (contract on the declaration
-//in ExprResolver.h).
-void ExprResolveAccessor::FillInstanceImplementsEdges(SnClassDecl& tmpl,
-	const std::vector<SnField*>& typeArgs, SnClassDecl& inst)
-{
-	auto& generics = m_Env.Registry().DeclaredGenerics();
-	for (auto* pEdge : tmpl.ImplementsList())
-	{
-		if (!pEdge->IsGenericInstantiation())
-		{
-			//Bare interface: module-global node, shared directly.
-			inst.AddImplements(pEdge);
-			continue;
-		}
-		auto* pEdgeTmpl = generics.InstanceOfInterface(pEdge);
-		if (!pEdgeTmpl)
-		{
-			//Defensive: an unresolved edge cannot be substituted —
-			//share it and let the template's own contract check speak.
-			inst.AddImplements(pEdge);
-			continue;
-		}
-		std::vector<SnField*> substitutedArgs;
-		substitutedArgs.reserve(pEdge->GenericTypeArgs().size());
-		for (auto* pArg : pEdge->GenericTypeArgs())
-			substitutedArgs.push_back(
-				SubstitutedEdgeTypeArg(pArg, typeArgs));
-		if (auto* pSubstituted = GetDeclaredGenericInterfaceDecl(
-				*pEdgeTmpl, substitutedArgs))
-			inst.AddImplements(pSubstituted);
-	}
-}
+//SubstitutedEdgeTypeArg / FillInstanceImplementsEdges live in
+//ExprResolverGenericEdges.cpp (a size-guard split; the edge
+//substitution family lives in one place).
 
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)

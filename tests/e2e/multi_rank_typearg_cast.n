@@ -1,0 +1,39 @@
+// Rank commas within generic arguments belong to the array type.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T item) { value = item; }
+}
+class Caster<T> {
+    public T value;
+    public Caster(T item) { value = item; }
+    public Object cast(Object item) { return item as T; }
+}
+// The loader must parse instantiated elements of rank-two array arguments.
+void probeBoxRankTwo() {
+    Caster<Box<int>[,]> caster = Caster(null);
+}
+int main() {
+    int[,] matrix = int[2, 2];
+    int[] vector = [1, 2];
+    Object matrixValue = matrix;
+    Object vectorValue = vector;
+    int acc = 0;
+    Caster<int[,]> matrixCaster = Caster(matrix);
+    try {
+        Object matched = matrixCaster.cast(matrixValue);
+        acc = acc + 1;
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object mismatched = matrixCaster.cast(vectorValue);
+        acc = acc + 4;
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Caster<int[]> vectorCaster = Caster(vector);
+    try {
+        Object matched = vectorCaster.cast(vectorValue);
+        acc = acc + 16;
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    io.print("acc=" + acc.toString());
+    if (acc == 25) io.print("ok");
+    return acc;
+}
