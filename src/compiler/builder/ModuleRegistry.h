@@ -280,20 +280,60 @@ public:
 	//"current TU" for a resolver context (spec F18); NO_OWNER at root.
 	uint32_t OwnerOfContext(const SyntaxNode& context) const;
 
+	//The one shape test behind both foreign-namespace verdicts below: is
+	//member a top-level (namespace-level) declaration? A direct child of a
+	//namespace (the root is a namespace, so root-pushed stubs pass), a null
+	//parent (detached stubs), or a field of the hidden module-holder class
+	//all answer yes — module variables are top-level declarations stored
+	//on a per-unit $mod_ holder, storage and not scope (§3.9.3). Members
+	//written inside a class / struct / interface / enum body answer false
+	//and keep the geometric AllowAccess rules.
+	bool IsNamespaceLevelMember(const SnField& member) const;
+
 	//0.13.8 item 5 (Task 4): the registry-aware foreign-namespace access
 	//verdict — true when member is owned by a FOREIGN module (NO_OWNER —
 	//builtin decls — is explicitly admitted), sits at namespace level BY
-	//KIND, and carries a non-public declared access. The kind test is the
-	//Parent() shape, not IsField(): namespaces carry NF_Field
-	//(RnMisc.h s_DefaultFlags), so the legacy-flags proxy never
-	//identifies the root level. Protected's package rule (spec D5.2:
-	//this module + same-package sibling modules) registers here — with
-	//package == module today a foreign accessor always denies; dotted
-	//multi-module packages will compare packages instead. An ownerless
-	//accessor context follows the registry's NO_OWNER-never-passes
-	//doctrine.
+	//KIND, and carries a non-public declared access. The kind test is
+	//IsNamespaceLevelMember (module variables count as namespace level
+	//through their holder, §3.9.3); IsField() is not the proxy —
+	//namespaces carry NF_Field (RnMisc.h s_DefaultFlags), so the
+	//legacy-flags proxy never identifies the root level. Protected's
+	//package rule (spec D5.2, realized by spec D-2 in 0.13.18) registers
+	//here: an accessor whose module shares the owner's package is admitted
+	//(SamePackagePaths); private stays owner-only and public crosses as
+	//before. An ownerless accessor context follows the registry's
+	//NO_OWNER-never-passes doctrine.
 	bool ForeignNamespaceAccessDenied(const SnField& member,
 		uint32_t accessorModule) const;
+
+	//The positive half of the same shape test, for the admission chain:
+	//true when member sits at namespace level BY KIND (see
+	//IsNamespaceLevelMember — module variables included) under a FOREIGN
+	//owner — the module tier (public, or protected within one package) is
+	//then the complete access rule and the geometric AllowAccess rules
+	//describe only class-body members (spec D-2: the relaxation holds for
+	//namespace-level members, class members keep the geometry). Call this
+	//only after ForeignNamespaceAccessDenied returned false: the shape
+	//test does not re-read the access level, so a denied member would
+	//still answer true here. Own-module and ownerless members answer
+	//false — their verdict stays with the geometry exactly as before D-2.
+	bool ForeignNamespaceTierAdmits(const SnField& member,
+		uint32_t accessorModule) const;
+
+	//True when two dotted module paths name the SAME package: their first
+	//FULL segments are equal — "web.app" and "web.form.multipart" are both
+	//package web, while "net" and "network.x" share only a string prefix
+	//and are not. A single-segment path is its own package root. An empty
+	//path names no package and matches nothing. The string layer is
+	//deliberate: the candidate-advertisement arm in BuildEnvironment has
+	//paths (candidate + accessor) but no module indexes to compare.
+	static bool SamePackagePaths(const std::string& left,
+		const std::string& right);
+
+	//SamePackagePaths over the two modules' registered paths. NO_OWNER
+	//and stale indexes name no package, so either side being one makes
+	//the verdict false (NO_OWNER-never-passes).
+	bool SamePackage(uint32_t left, uint32_t right) const;
 
 	//Declared-generic placeholder/instantiation state for this build
 	//(both the resolver and the VM backend reach it through here).

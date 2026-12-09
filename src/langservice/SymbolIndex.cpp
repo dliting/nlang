@@ -115,6 +115,33 @@ SymbolInfo BuildSymbol(const std::smatch& m,
     return sym;
 }
 
+// Build a SymbolInfo from a type-header regex match (spec D-2): a type
+// record carries kind, name, tier and the native flag — no return type
+// and no parameters, because a type declaration spells neither. The
+// spelled keyword rides returnType as the record's header word (a type
+// has no return type, and the display faces that read returnType filter
+// Function records out first); the tier reuses StripDeclarationMarkers,
+// fed the marker group followed by the keyword, exactly as the function
+// arm peels its type text.
+SymbolInfo BuildTypeSymbol(const std::smatch& m,
+                           const std::string& package,
+                           const std::vector<std::string>& pendingDoc,
+                           const std::string& path, int lineNo) {
+    SymbolInfo sym;
+    sym.pkg = package;
+    sym.kind = SymbolKind::Type;
+    sym.name = m[4].str();
+    sym.native = m[1].matched;
+    std::string markers = m[2].str() + m[3].str();
+    bool nativeAgain = sym.native;
+    sym.access = StripDeclarationMarkers(markers, nativeAgain);
+    sym.returnType = m[3].str();
+    sym.doc = pendingDoc;
+    sym.filePath = path;
+    sym.line = lineNo;
+    return sym;
+}
+
 // The symbol's package = the file's path made relative to the library root
 // and dotted ("net/http.n" -> "net.http"), falling back to the file stem
 // outside any root — the same rule as the compiler's DeriveModulePath, so
@@ -146,7 +173,10 @@ std::string PackageFromFilePath(const fs::path& file, const fs::path& root) {
 // literals, after a '//' comment and inside /* ... */ block comments
 // (the block state carries across lines through inBlockComment), so a
 // '}' written in text or a comment does not change the body depth.
-int NetBraces(const std::string& line, bool& inBlockComment) {
+// The pair is a parameter so the I1 join guard below counts parentheses
+// with the same literal/comment awareness.
+int NetPairs(const std::string& line, bool& inBlockComment,
+    char open, char close) {
     int net = 0;
     bool inLiteral = false;
     char quote = 0;
@@ -169,10 +199,46 @@ int NetBraces(const std::string& line, bool& inBlockComment) {
             if (line[i + 1] == '/') break;
             if (line[i + 1] == '*') { inBlockComment = true; ++i; continue; }
         }
-        if (ch == '{') ++net;
-        else if (ch == '}') --net;
+        if (ch == open) ++net;
+        else if (ch == close) --net;
     }
     return net;
+}
+
+int NetBraces(const std::string& line, bool& inBlockComment) {
+    return NetPairs(line, inBlockComment, '{', '}');
+}
+
+//What a text spells, if anything: a function header — ending at ';' or
+//at the body's opening '{', or carrying a compact one-line body with no
+//nested braces — or a type declaration header (spec D-2: optional
+//'native', optional access markers, one of the four type keywords, and
+//the name; a generic argument tail and everything after the name stay
+//outside the match). Shared by ConsumeIndexLine's arms and the join
+//guard in LoadFileWithPackage, so the join and the match can never
+//disagree about what completes a declaration.
+enum class DeclMatch { None, Function, Type };
+DeclMatch MatchDeclaration(const std::string& text, std::smatch& rMatch) {
+    static const std::regex kDecl(
+        R"(^\s*(native\s+)?(.+?)\s+([A-Za-z_]\w*)\s*\((.*)\)\s*(?:\{[^{}]*\}|[;{])\s*$)");
+    if (std::regex_match(text, rMatch, kDecl))
+        return DeclMatch::Function;
+    static const std::regex kTypeDecl(
+        R"(^\s*(native\s+)?((?:(?:public|protected|private)\s+)*)(class|struct|enum|interface)\s+([A-Za-z_]\w*))");
+    if (std::regex_search(text, rMatch, kTypeDecl))
+        return DeclMatch::Type;
+    return DeclMatch::None;
+}
+
+//True when the line already reads as the beginning of a function header
+//(marker words, a type token, a name, and an opening parenthesis): the
+//I1 join is only considered for such lines, so an ordinary top-level
+//line — a module variable with an initializer, a stray expression —
+//never enters it.
+bool OpensDeclaration(const std::string& text) {
+    static const std::regex kOpen(
+        R"(^\s*(native\s+)?(?:(?:public|protected|private)\s+)*[A-Za-z_][\w<>\[\]]*\s+[A-Za-z_]\w*\s*\(.*$)");
+    return std::regex_match(text, kOpen);
 }
 
 //Consume one source line during indexing: a body's braces, doc comments,
@@ -200,12 +266,15 @@ bool ConsumeIndexLine(const std::string& line, const std::string& trimmed,
         pendingDoc.push_back(Trim(trimmed.substr(2)));
         return false;
     }
-    static const std::regex kDecl(
-        R"(^\s*(native\s+)?(.+?)\s+([A-Za-z_]\w*)\s*\((.*)\)\s*[;{]\s*$)");
     std::smatch m;
-    if (std::regex_match(line, m, kDecl)) {
+    const DeclMatch kind = MatchDeclaration(line, m);
+    if (kind == DeclMatch::Function) {
         symbols.push_back(
             BuildSymbol(m, package, pendingDoc, path, lineNo));
+        pendingDoc.clear();
+    } else if (kind == DeclMatch::Type) {
+        symbols.push_back(
+            BuildTypeSymbol(m, package, pendingDoc, path, lineNo));
         pendingDoc.clear();
     } else if (!trimmed.empty()) {
         pendingDoc.clear();
@@ -345,18 +414,65 @@ void SymbolIndex::LoadFileWithPackage(const std::string& path,
     //first-match rule when two layers declare one package.
     m_packageFiles.emplace(package, path);
     std::vector<std::string> pendingDoc;
-    std::string line;
-    int lineNo = 0;
+    //The I1 shapes (a wrapped parameter list, a brace written on its own
+    //line) put one declaration across several physical lines, so the
+    //file is read whole and the loop may join continuations ahead of the
+    //match instead of consuming one line at a time.
+    std::vector<std::string> lines;
+    {
+        std::string line;
+        while (std::getline(in, line))
+            lines.push_back(line);
+    }
     //Brace depth inside the function body currently being scanned, so a
     //body's '}' is not mistaken for a declaration boundary. 0 = top level,
     //where declarations are recognized. inBlockComment carries the
     //unterminated /* state across lines of one file.
     int bodyDepth = 0;
     bool inBlockComment = false;
-    while (std::getline(in, line)) {
-        ++lineNo;
-        ConsumeIndexLine(line, Trim(line), package, pendingDoc, bodyDepth,
-            inBlockComment, path, lineNo, m_symbols);
+    for (size_t idx = 0; idx < lines.size(); ++idx) {
+        std::string logical = lines[idx];
+        const std::string firstTrimmed = Trim(lines[idx]);
+        //The record's line stays the header's first physical line even
+        //when the join below consumes more of it.
+        const size_t headerLine = idx;
+        std::smatch probe;
+        //Join guard: only a top-level line that opens a function header
+        //and does not already complete one (no ';', no body brace, no
+        //compact body) absorbs following lines. While parentheses are
+        //open, every line is a parameter-list continuation; once they
+        //balance, only a bare '{' line continues the header (the allman
+        //shape) — anything else ends the attempt without consuming, so
+        //an ordinary line can never swallow its neighbour.
+        if (bodyDepth == 0 && !inBlockComment && !firstTrimmed.empty()
+            && firstTrimmed.compare(0, 2, "//") != 0
+            && OpensDeclaration(firstTrimmed)
+            && MatchDeclaration(firstTrimmed, probe) == DeclMatch::None) {
+            std::string joined = firstTrimmed;
+            for (size_t k = idx + 1; k < lines.size(); ++k) {
+                const std::string cont = Trim(lines[k]);
+                if (cont.empty() || cont.compare(0, 2, "//") == 0)
+                    break;
+                //Throwaway comment state: the probe must not advance the
+                //file's block-comment flag before ConsumeIndexLine reads
+                //the same text.
+                bool probeComment = inBlockComment;
+                if (NetPairs(joined, probeComment, '(', ')') <= 0
+                    && cont != "{")
+                    break;
+                const std::string cand = joined + " " + cont;
+                std::smatch jm;
+                if (MatchDeclaration(cand, jm) == DeclMatch::Function) {
+                    logical = cand;
+                    idx = k;
+                    break;
+                }
+                joined = cand;
+            }
+        }
+        ConsumeIndexLine(logical, Trim(logical), package, pendingDoc,
+            bodyDepth, inBlockComment, path,
+            static_cast<int>(headerLine) + 1, m_symbols);
     }
 }
 

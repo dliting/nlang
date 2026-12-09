@@ -318,7 +318,8 @@ bool ExprResolveAccessor::MaybeLogSubmoduleHint(
 	std::vector<std::string> unadmitted;
 	std::vector<std::string> admitted;
 	for (const std::string &candidate
-		: m_Env.SubModulesDeclaringMember(packagePath, memberName))
+		: m_Env.SubModulesDeclaringMember(packagePath, memberName,
+			curModule))
 	{
 		if (curModule != ModuleRegistry::NO_OWNER
 			&& m_Env.Registry().ImportGateAllows(curModule, candidate))

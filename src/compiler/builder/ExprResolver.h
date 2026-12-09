@@ -47,9 +47,18 @@ typedef uint8 ExprResolveFlagSet;
 inline bool AccessAdmitted(const ModuleRegistry &reg,
 	const SnField &member, const SnField &accessor)
 {
-	if (reg.ForeignNamespaceAccessDenied(member,
-		reg.OwnerOfContext(accessor)))
+	const uint32_t accessorModule = reg.OwnerOfContext(accessor);
+	if (reg.ForeignNamespaceAccessDenied(member, accessorModule))
 		return false;
+	//D-2: a foreign namespace-level member is fully decided by the module
+	//tier the denial test just cleared — the geometric AllowAccess rules
+	//describe class members, and re-applying them to a namespace member
+	//would re-reject what the package rule admitted (a namespace-level
+	//protected declaration never passes AllowProtectedAccess's class-kind
+	//test). Own-module and ownerless members still answer through the
+	//geometry.
+	if (reg.ForeignNamespaceTierAdmits(member, accessorModule))
+		return true;
 	return member.AllowAccess(accessor);
 }
 

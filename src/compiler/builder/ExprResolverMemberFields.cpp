@@ -456,7 +456,15 @@ bool ExprResolveAccessor::MaybeLogVisibilityHint(const std::string &name,
 		static_cast<SnNamespace &>(*pRoot), name,
 		[this, curModule](SnFunction &func)
 		{
-			return IsBareVisible(func, curModule);
+			if (!IsBareVisible(func, curModule))
+				return false;   //no channel: stays hidden, today's arm
+			//D-2: a protected provider outside the accessor's package is
+			//access-rejected even when the bare-pool channel admits it;
+			//it must reach the hint set so the diagnosis names it (the
+			//wording fork below).
+			auto &reg = m_Env.Registry();
+			return !(func.AccessType() == FA_Protected
+				&& !reg.SamePackage(reg.OwnerOf(func), curModule));
 		}, hidden);
 	if (hidden.empty())
 		return false;
@@ -473,14 +481,54 @@ bool ExprResolveAccessor::MaybeLogVisibilityHint(const std::string &name,
 	}
 	const std::string firstModule = m_Env.Registry().ModulePathOf(
 		m_Env.Registry().OwnerOf(*hidden.front()));
+	//D-2 wording fork (spec D-2): split the hidden set by verdict cause —
+	//a protected provider the package rule refused (per-candidate
+	//re-check over the candidates' own records). A SOLE such candidate
+	//gets the named explanation instead of the import advice: an import
+	//cannot fix the refusal — only the owning package's modules may use
+	//the name unqualified. The two slots stay separate (M4): the full
+	//module path and the first segment as the package root.
+	auto &reg = m_Env.Registry();
+	bool anyTierRejected = false;
+	for (auto *pFunc : hidden)
+	{
+		//The fork's set is exactly the filter's new arm: bare channel
+		//open AND package-refused protected. A channel-less protected
+		//candidate (reached only through a wildcard, which never admits
+		//bare names) is refused by the channel, not the tier — the
+		//import-advice sentence stays the honest wording for it.
+		if (IsBareVisible(*pFunc, curModule)
+			&& pFunc->AccessType() == FA_Protected
+			&& !reg.SamePackage(reg.OwnerOf(*pFunc), curModule))
+		{
+			anyTierRejected = true;
+			break;
+		}
+	}
+	if (hidden.size() == 1 && anyTierRejected)
+	{
+		const size_t pkgEnd = firstModule.find('.');
+		m_Env.Log(CLL_Error, pLoc,
+			"Function '%s' lives in module '%s' but is not public "
+			"there; only modules of package '%s' may use it "
+			"unqualified.",
+			name.c_str(), firstModule.c_str(),
+			firstModule.substr(0, pkgEnd).c_str());
+		return true;
+	}
+	//Private candidates and channel-less ones keep today's sentences (the
+	//spec ruled only the protected fork — a private refusal's import
+	//advice is imperfect for the same reason, but out of this ruling's
+	//scope). A multi-provider list never carries the import advice: with
+	//any tier-rejected candidate in the set that advice can never work,
+	//and one sentence shape per list keeps the wording honest.
 	m_Env.Log(CLL_Error, pLoc,
 		hidden.size() == 1
 			? "Function '%s' is not visible here. It lives in module "
 			  "%s. Add an explicit import ('import %s;') or qualify "
 			  "the call ('%s.%s')."
 			: "Function '%s' is not visible here. It lives in modules: "
-			  "%s. Add an explicit import ('import %s;') or qualify "
-			  "the call ('%s.%s').",
+			  "%s. Qualify the call ('%s.%s').",
 		name.c_str(), modules.c_str(), firstModule.c_str(),
 		firstModule.c_str(), name.c_str());
 	return true;

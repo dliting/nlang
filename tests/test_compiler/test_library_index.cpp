@@ -30,10 +30,11 @@ static int g_failures = 0;
 #define STDLIB_DIR "."
 #endif
 
-//Pin for the stdlib free-function surface (per-package breakdown in
-//TestLoadsStdLib); the printer turns any future drift into a
+//Pin for the stdlib declaration surface: the free-function face plus the
+//top-level type headers the scanner records since spec D-2 (per-package
+//breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 340;
+constexpr std::size_t kStdlibSymbolPin = 404;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -60,11 +61,12 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 340 functions: io 22 (13 natives + 5 typed-reader wrappers + the
-    // 4 base64 codecs; the v11 clock/park natives and the byte helpers
-    // moved from net), math 26 (the v0.13.12 CSPRNG byte surface
-    // randomBytes), fs 12 (the binary read pair readBytes/readFloats,
-    // plus the v0.13.12 writeBytes and modifiedTimeMs),
+    // 404 records: the free-function surface — io 22 (13 natives + 5
+    // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
+    // natives and the byte helpers moved from net), math 26 (the
+    // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
+    // pair readBytes/readFloats, plus the v0.13.12 writeBytes and
+    // modifiedTimeMs),
     // thread 7 (the K3 materialized package plus
     // the P2-2 failure probes), tensor 200 (the v0.12.7 surface:
     // broadcasting elementwise with scalar arms, the view family
@@ -77,22 +79,25 @@ static void TestLoadsStdLib()
     // net 54 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
     // _throwNet/_ping/resolveList, the _tcp* natives incl. the option
     // setters and the internal _toBytes/_fromBytes, the 20 _udp*
-    // natives and the 5 _icmp* natives; class methods are not free
-    // functions), system 2 (the wall and monotonic clocks), url 4 (the
-    // percent and form codecs; the Url class members are not free
-    // functions), gzip 4 (the compress/decompress wrappers and the two
-    // native codec declarations), http.client 6 (the buffered
+    // natives and the 5 _icmp* natives), system 2 (the wall and
+    // monotonic clocks), url 4 (the percent and form codecs),
+    // gzip 4 (the compress/decompress wrappers and the
+    // two native codec declarations), http.client 6 (the buffered
     // convenience calls get/post/put/del/request plus the lazy
-    // defaultClient, all in the http/client.n sub-module; the Http*
-    // class members, which stay in http.n, are not free functions),
-    // regex 1 (the quoteMeta
-    // escaping helper; the Regex/Match classes and the engine classes
-    // are not free functions), json 1 (the parse entry point; the
-    // JsonValue class family and the parser classes are not free
-    // functions), web 1 (hexEncode, the byte-to-hex helper behind the
-    // session id, with web/form.n's multipart boundary to come; the App,
-    // Router, Session and MemorySessionStore class members are not free
-    // functions).
+    // defaultClient, all in the http/client.n sub-module),
+    // regex 1 (the quoteMeta escaping helper),
+    // json 1 (the parse entry point),
+    // web 1 (hexEncode, the byte-to-hex helper behind the session id)
+    // — plus the 64 top-level type headers spec D-2 added: io 2
+    // (ByteStream, FileStream), json 10 (the JsonKind enum and the
+    // nine Json* classes), net 4, thread 3, regex 5 (the Regex/Match
+    // and engine classes), web 11 (the App, Router, Session and store
+    // classes), http 9 (the Http* classes of http.n — a package that
+    // declared only classes and gained its whole face), http.client 1
+    // (HttpClient), concurrent 6 (the handle classes), containers 3
+    // (List, Dict, Set), lang 3, web.form 5, web.sse 1, web.static 1
+    // (the last four are type-only packages that now appear on the
+    // list). Methods inside a body are indexed on neither face.
     // The index counts declaration lines; each symbol's package comes
     // from the file's path under the library root, dotted for
     // sub-directories (stdlib/http/client.n indexes as http.client),

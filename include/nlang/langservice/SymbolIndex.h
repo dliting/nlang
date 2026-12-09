@@ -46,8 +46,19 @@ std::string NameOfTypeKind(TypeKind kind);
 //Spelling no access clause means Public — the language's own default.
 enum class DeclAccess : uint8_t {
     Public,     // `public`, or no access clause
-    Protected,  // `protected`: denied to every foreign module today
+    Protected,  // `protected`: this module, and — spec D-2 — the other
+                // modules of the same package (dotted path's first segment)
     Private,    // `private`: the declaring module only
+};
+
+//Record shape of a symbol: a function header, or a type declaration header
+//(`class`/`struct`/`enum`/`interface`, recorded with its tier but without
+//return type or parameters). The candidate walk feeds on both kinds; the
+//IDE completion and hover faces filter Function to keep their surfaces
+//function-only.
+enum class SymbolKind : uint8_t {
+    Function,
+    Type,
 };
 
 struct ParamInfo {
@@ -59,6 +70,9 @@ struct ParamInfo {
 struct SymbolInfo {
     std::string pkg;
     std::string name;
+    //Record shape (Function by default — every pre-D-2 consumer spells
+    //function records; the scanner's type-header arm sets Type).
+    SymbolKind kind = SymbolKind::Function;
     std::string returnType;
     TypeKind returnKind = TypeKind::Unknown;
     std::vector<ParamInfo> params;
