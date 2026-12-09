@@ -189,20 +189,26 @@ OpenPositionVerdict PromiseSatisfiesRequirement(
 //the defect is declaration-level, so every repeat trip stays silent —
 //then name the REFERENCING declaration's parameter, the violated
 //constraint, and the parameter and template it belongs to, at the
-//referencing declaration's own location. The constraint's spelling is
-//the family keyword or the requirement's canonicalized target (the
+//referencing declaration's own location. The two indices never
+//conflate (the fix-round pin): the named parameter is the owner's own
+//at the placeholder's index in its owning template (ownerParamIndex),
+//while the violated constraint and the parameter it belongs to sit at
+//the referenced template's argument position (requirementPosition —
+//only the referenced face reads that one). The constraint's spelling
+//is the family keyword or the requirement's canonicalized target (the
 //closed walk's F-bounded discipline: quote what must be satisfied).
 void LogOpenPositionViolation(BuildEnvironment &env,
 	SyntaxNode &referenced, const DeclaredConstraintFace &refFace,
-	size_t position, SyntaxNode &owner,
-	const DeclaredConstraintFace &ownerFace,
+	size_t requirementPosition, size_t ownerParamIndex,
+	SyntaxNode &owner, const DeclaredConstraintFace &ownerFace,
 	const std::vector<SnField*> &typeArgs)
 {
 	auto &generics = env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
 	if (!generics.MarkConstraintRefusalReported(&referenced, keyArgs))
 		return;
-	const SnTypeConstraint &requirement = (*refFace.pConstraints)[position];
+	const SnTypeConstraint &requirement =
+		(*refFace.pConstraints)[requirementPosition];
 	std::string constraintSpelling;
 	if (requirement.kind == TypeParamConstraintKind::Family)
 		constraintSpelling = FamilySpellingOf(requirement.family);
@@ -217,9 +223,9 @@ void LogOpenPositionViolation(BuildEnvironment &env,
 	env.Log(CLL_Error, owner.Location(),
 		"the type parameter \"%s\" of \"%s\" does not satisfy the "
 		"constraint \"%s\" of the type parameter \"%s\" of \"%s\".",
-		(*ownerFace.pParamNames)[position].c_str(),
+		(*ownerFace.pParamNames)[ownerParamIndex].c_str(),
 		ownerFace.pName->c_str(), constraintSpelling.c_str(),
-		(*refFace.pParamNames)[position].c_str(),
+		(*refFace.pParamNames)[requirementPosition].c_str(),
 		refFace.pName->c_str());
 }
 
@@ -256,18 +262,18 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 			//An owner without a readable constraint block promises
 			//nothing judgeable — never refuse on the wire's shape.
 			continue;
-		const size_t position = generics.PlaceholderIndex(pArg);
+		const size_t ownerParamIndex = generics.PlaceholderIndex(pArg);
 		NLANG_ASSERT(ownerFace.pParamNames->size()
 			== ownerFace.pConstraints->size());
-		if (position >= ownerFace.pConstraints->size())
+		if (ownerParamIndex >= ownerFace.pConstraints->size())
 			continue;
 		BindOwnerConstraintTargets(env, *pOwner);
 		if (PromiseSatisfiesRequirement(resolver.Accessor(),
-				(*ownerFace.pConstraints)[position], requirement,
+				(*ownerFace.pConstraints)[ownerParamIndex], requirement,
 				typeArgs) != OpenPositionVerdict::Violates)
 			continue;
-		LogOpenPositionViolation(env, referenced, refFace, i, *pOwner,
-			ownerFace, typeArgs);
+		LogOpenPositionViolation(env, referenced, refFace, i,
+			ownerParamIndex, *pOwner, ownerFace, typeArgs);
 		return true;
 	}
 	return false;

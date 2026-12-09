@@ -1,0 +1,15 @@
+//v0.13.19 Task 5 fix round: the same-argument-twice shape - A flows
+//into both of Pair2's positions, so argument position 1 (the
+//number-constrained Y) judges the promise of A's own index 0; the
+//refusal names "A" of Sub against "Y" of Pair2, and the walk must
+//stay in range (the owner's one-element parameter list indexed with
+//the argument position read past its end and aborted the compiler
+//before the fix - the crash-regression pin of the two-index fix).
+class Pair2<X, Y: number> {
+    public Y f;
+    public Pair2(Y v) { f = v; }
+}
+class Sub<A> : Pair2<A, A> {
+    public Sub(A v) { super(v); }
+}
+int main() { return 0; }
