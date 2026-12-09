@@ -140,9 +140,10 @@ static void TestCompletion() {
     //spec D-2 the scanner also records top-level type headers, so the
     //type-only packages — concurrent, containers, plain http, lang, and
     //web's form/sse/static sub-modules — join the free-function packages
-    //on the sorted list.
+    //on the sorted list. The json split adds json.parse (the parse free
+    //function plus the JsonParser type header).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 20);
+    CHECK(namespaces.size() == 21);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
@@ -151,18 +152,19 @@ static void TestCompletion() {
     CHECK(namespaces[5] == "http.client");
     CHECK(namespaces[6] == "io");
     CHECK(namespaces[7] == "json");
-    CHECK(namespaces[8] == "lang");
-    CHECK(namespaces[9] == "math");
-    CHECK(namespaces[10] == "net");
-    CHECK(namespaces[11] == "regex");
-    CHECK(namespaces[12] == "system");
-    CHECK(namespaces[13] == "tensor");
-    CHECK(namespaces[14] == "thread");
-    CHECK(namespaces[15] == "url");
-    CHECK(namespaces[16] == "web");
-    CHECK(namespaces[17] == "web.form");
-    CHECK(namespaces[18] == "web.sse");
-    CHECK(namespaces[19] == "web.static");
+    CHECK(namespaces[8] == "json.parse");
+    CHECK(namespaces[9] == "lang");
+    CHECK(namespaces[10] == "math");
+    CHECK(namespaces[11] == "net");
+    CHECK(namespaces[12] == "regex");
+    CHECK(namespaces[13] == "system");
+    CHECK(namespaces[14] == "tensor");
+    CHECK(namespaces[15] == "thread");
+    CHECK(namespaces[16] == "url");
+    CHECK(namespaces[17] == "web");
+    CHECK(namespaces[18] == "web.form");
+    CHECK(namespaces[19] == "web.sse");
+    CHECK(namespaces[20] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");

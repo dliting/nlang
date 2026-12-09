@@ -261,11 +261,6 @@
     "reason": "pre-split baseline cap (v0.13.18), lowered when the net split lands"
   },
   {
-    "path": "stdlib/json.n",
-    "maxLines": 726,
-    "reason": "pre-split baseline cap (v0.13.18), lowered when the json split lands"
-  },
-  {
     "path": "stdlib/tensor.n",
     "maxLines": 530,
     "reason": "pre-split baseline cap (v0.13.18), lowered when the tensor split lands"

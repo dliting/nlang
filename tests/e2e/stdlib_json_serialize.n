@@ -2,25 +2,26 @@
 // minimal escaping (D-7), toString = serialize (D-9), non-finite guard.
 import io;
 import json;
+import json.parse;
 
 int main() {
     int bad = 0;
     string compact = "{\"a\":1,\"b\":[2,3],\"c\":\"x\\ny\"}";
-    if (json.parse(compact).serialize() != compact) { bad = bad + 1; }
+    if (json.parse.parse(compact).serialize() != compact) { bad = bad + 1; }
     // Two-space indent: key-value separator gains a space, each level is
     // indented by exactly 2 spaces (D-8).
     string indentTwo = "{\n  \"a\": 1,\n  \"b\": [\n    2,\n    3\n  ],\n  \"c\": \"x\\ny\"\n}";
-    if (json.parse(compact).serialize(2) != indentTwo) { bad = bad + 1; }
+    if (json.parse.parse(compact).serialize(2) != indentTwo) { bad = bad + 1; }
     string objThree = "{\n   \"a\": 1,\n   \"b\": [\n      2,\n      3\n   ],\n   \"c\": \"x\\ny\"\n}";
-    if (json.parse(compact).serialize(3) != objThree) { bad = bad + 1; }
+    if (json.parse.parse(compact).serialize(3) != objThree) { bad = bad + 1; }
     string arrTwo = "[\n  1,\n  2\n]";
-    if (json.parse("[1,2]").serialize(2) != arrTwo) { bad = bad + 1; }
+    if (json.parse.parse("[1,2]").serialize(2) != arrTwo) { bad = bad + 1; }
     // spaces <= 0 renders compact (D-8); serialize() is serialize(0).
-    if (json.parse(compact).serialize(-4) != compact) { bad = bad + 1; }
-    if (json.parse(compact).serialize(0) != compact) { bad = bad + 1; }
+    if (json.parse.parse(compact).serialize(-4) != compact) { bad = bad + 1; }
+    if (json.parse.parse(compact).serialize(0) != compact) { bad = bad + 1; }
     // Empty containers stay on one line under any spaces value (D-8).
-    if (json.parse("{}").serialize(4) != "{}") { bad = bad + 1; }
-    if (json.parse("[]").serialize(2) != "[]") { bad = bad + 1; }
+    if (json.parse.parse("{}").serialize(4) != "{}") { bad = bad + 1; }
+    if (json.parse.parse("[]").serialize(2) != "[]") { bad = bad + 1; }
     // Builder documents keep insertion order; toString and concatenation
     // both go through serialize (D-9; "at " + p precedent in class_basic).
     JsonObject root = JsonObject();
@@ -37,7 +38,7 @@ int main() {
     // The control-character escape set round-trips unchanged (D-7 minimal
     // set: named pairs for the five, \u00xx lowercase for the rest).
     string escText = "\"\\b\\f\\n\\r\\t\\u0000\\u001f\\\"\\\\\"";
-    if (json.parse(escText).serialize() != escText) { bad = bad + 1; }
+    if (json.parse.parse(escText).serialize() != escText) { bad = bad + 1; }
     // Non-finite doubles raise the fixed message instead of emitting
     // nan/inf/-inf (D-7; literal form pinned by probe_b P6).
     double posInf = 1e400;

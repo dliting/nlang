@@ -1,11 +1,12 @@
 // v0.13.11 json: core grammar acceptance, DOM reads through kind(), error wording.
 import io;
 import json;
+import json.parse;
 
 // Returns 0 when parse(text) rejects with JsonException, 1 when it accepts.
 int checkReject(string text) {
     try {
-        JsonValue doc = json.parse(text);
+        JsonValue doc = json.parse.parse(text);
         return 1;
     } catch (JsonException e) {
         return 0;
@@ -14,7 +15,7 @@ int checkReject(string text) {
 
 int main() {
     int bad = 0;
-    JsonValue doc = json.parse("{\"name\": \"nlang\", \"port\": 8080, \"debug\": true, \"tags\": [\"a\", \"b\"], \"db\": {\"host\": \"localhost\"}, \"nothing\": null}");
+    JsonValue doc = json.parse.parse("{\"name\": \"nlang\", \"port\": 8080, \"debug\": true, \"tags\": [\"a\", \"b\"], \"db\": {\"host\": \"localhost\"}, \"nothing\": null}");
     if (doc.kind() != JsonKind.Object) { bad = bad + 1; }
     JsonObject root = doc.getObject();
     if (root.get("name").getString() != "nlang") { bad = bad + 1; }

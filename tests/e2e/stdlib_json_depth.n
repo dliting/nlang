@@ -3,6 +3,7 @@
 // VM's 1000-frame host-level fault (201 levels use about 402 frames).
 import io;
 import json;
+import json.parse;
 
 // n nested arrays: "[[...[]...]]" with exactly n opening brackets.
 string chain(int n) {
@@ -47,7 +48,7 @@ int countArrayChain(JsonValue doc) {
 int expectParseFail(string text, string want) {
     string got = "";
     try {
-        json.parse(text);
+        json.parse.parse(text);
     } catch (JsonException e) {
         got = e.message;
     }
@@ -74,7 +75,7 @@ int main() {
     // Parse side: the 201st bracket is at offset 200 (one byte per level).
     string deepParse = "json: nesting deeper than 200 at byte offset 200";
     string deepSerialize = "json: nesting deeper than 200";
-    JsonValue ok200 = json.parse(chain(200));
+    JsonValue ok200 = json.parse.parse(chain(200));
     if (countArrayChain(ok200) != 199) { bad = bad + 1; }
     if (ok200.serialize() != chain(200)) { bad = bad + 1; }
     if (expectParseFail(chain(201), deepParse) != 0) { bad = bad + 1; }
@@ -93,7 +94,7 @@ int main() {
         i = i + 1;
     }
     string objDoc200 = objOpen200 + "1" + objClose200;
-    JsonValue okObj = json.parse(objDoc200);
+    JsonValue okObj = json.parse.parse(objDoc200);
     if (okObj.serialize() != objDoc200) { bad = bad + 1; }
     string objDoc201 = objOpen200 + "{\"a\":" + "1" + "}" + objClose200;
     if (expectParseFail(objDoc201, "json: nesting deeper than 200 at byte offset 1000") != 0) { bad = bad + 1; }
