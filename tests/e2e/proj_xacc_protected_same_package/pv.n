@@ -1,0 +1,24 @@
+// v0.13.18 D-2: top-level protected members of a package-internal module
+// reach a same-package sibling module on both spellings — qualified
+// through the opened gate, bare through the unqualified-name pool the
+// exact import opens (§3.9.3). Every arm self-checks before the sentinel
+// print, so a wrong value never passes the run regex.
+import io;
+import pv.inner;
+
+int main() {
+    // Qualified arm: the exact import opens pv.inner in this unit's gate.
+    pv.inner.PGuard a = pv.inner.PGuard();
+    if (a.g() != 7) return 1;
+    if (pv.inner.pmake() != 11) return 2;
+    if (pv.inner.secret != 13) return 3;
+    // Bare arm: the same import admits the module's members to this
+    // unit's unqualified-name pool, and the protected tier no longer
+    // refuses a same-package caller on any member form.
+    PGuard b = PGuard();
+    if (b.g() != 7) return 4;
+    if (pmake() != 11) return 5;
+    if (secret != 13) return 6;
+    io.print("protected-same-package-ok");
+    return 0;
+}

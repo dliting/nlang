@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="proj_xacc_protected_same_package">
+  <Sources>
+    <File path="pv.n"/>
+    <File path="pv/inner.n"/>
+  </Sources>
+</Project>

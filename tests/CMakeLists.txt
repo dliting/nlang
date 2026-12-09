@@ -3239,6 +3239,22 @@ set_tests_properties(proj_bare_import_sub_run PROPERTIES
     DEPENDS proj_bare_import_sub_compile
     PASS_REGULAR_EXPRESSION "bare-after-import")
 
+#v0.13.18 D-2: top-level protected members of a package-internal module
+#(pv.inner) resolve for a same-package sibling module (pv) on the
+#qualified and the unqualified spelling alike, and the load-time linker
+#runs their bodies across the boundary. The fixture self-checks every
+#value before printing the sentinel, so the regex cannot pass on a wrong
+#one (the match overrides the exit code).
+add_test(NAME proj_xacc_protected_same_package_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_xacc_protected_same_package/proj_xacc_protected_same_package.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_xacc_protected_same_package.npkg)
+add_test(NAME proj_xacc_protected_same_package_run
+    COMMAND nvm ${CMAKE_BINARY_DIR}/e2e_out/proj_xacc_protected_same_package.npkg)
+set_tests_properties(proj_xacc_protected_same_package_run PROPERTIES
+    DEPENDS proj_xacc_protected_same_package_compile
+    PASS_REGULAR_EXPRESSION "protected-same-package-ok")
+
 #v0.12.7 V4: two explicitly imported modules provide the same-shape bare
 #name — an equal-distance tie is a use-site ambiguity error naming BOTH
 #providers and the qualified escape, never a silent pick.

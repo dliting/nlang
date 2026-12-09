@@ -1,0 +1,11 @@
+// Package-internal module: every top-level member is protected, so a
+// foreign unit outside package pv must resolve none of them (§3.9.3).
+protected class PGuard {
+    public int g() {
+        return 7;
+    }
+}
+protected int pmake() {
+    return 11;
+}
+protected int secret = 13;
