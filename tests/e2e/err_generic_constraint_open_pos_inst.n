@@ -1,0 +1,17 @@
+// (4) Task 5: the instantiation point — a direct Sub<string> cannot
+// repair the missing restatement: the open-position check refuses
+// Sub's declaration before any instantiation runs (the same defect
+// the superclass leg pins), and the substituted superclass
+// Box<string> keeps the argument-point refusal of the instantiation
+// funnel.
+class Box<T: number> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub<T> : Box<T> {
+    public Sub(T v) { super(v); }
+}
+int main() {
+    Sub<string> s = Sub<string>("x");
+    return 0;
+}

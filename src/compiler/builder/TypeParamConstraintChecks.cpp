@@ -3,8 +3,11 @@
     of v0.13.19 (spec D-2/D-3): the named refusal shared by the creation
     throats (RejectViolatedClassTypeArgs / RejectViolatedInterfaceTypeArgs)
     and the free-function inference completion
-    (RejectViolatedFuncTypeArgs), and the declaration-side target
-    resolution that binds each nominal constraint to its class or
+    (RejectViolatedFuncTypeArgs), the open-position walk behind the same
+    three gates (CheckOpenPositionTypeArgs, Task 5 — the transitive
+    judgment that names a referencing declaration's missing
+    restatement at its own declaration point), and the declaration-side
+    target resolution that binds each nominal constraint to its class or
     interface declaration. The judgment primitives behind the
     argument-point walk — family membership, the identity-tier kind
     classification, nominal satisfaction, the placeholder target lookup
@@ -17,6 +20,8 @@
 #include "ExprResolver.h"
 #include "SnMisc.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
+#include <nlang/core/TypeArgSpelling.h>
+#include <nlang/runtime/StackDump.h>
 #include <vector>
 
 namespace nlang
@@ -55,28 +60,255 @@ void RefuseInstanceTypeArgs(BuildEnvironment &env,
 
 } //namespace
 
+namespace
+{
+
+//v0.13.19 Task 5: the constraint face of one generic declaration — its
+//name, its parameter names and its constraint list, read through the
+//kind switch every owner consumer uses (NominalTargetOfPlaceholder's
+//shape). The vector views are the declaration's own storage; a nominal
+//target bind writes ELEMENTS in place, so a view held across
+//BindOwnerConstraintTargets below sees the bind.
+struct DeclaredConstraintFace
+{
+	const std::string *pName = nullptr;
+	const std::vector<std::string> *pParamNames = nullptr;
+	const std::vector<SnTypeConstraint> *pConstraints = nullptr;
+};
+
+//False = a node that is not one of the three generic-declaration kinds
+//(no open-position owner or referenced template ever is).
+bool ReadDeclaredConstraintFace(SyntaxNode &node,
+	DeclaredConstraintFace &face)
+{
+	switch (node.Kind())
+	{
+	case NK_Function:
+	{
+		auto &fn = static_cast<SnFunction&>(node);
+		face.pName = &fn.Name();
+		face.pParamNames = &fn.TypeParamNames();
+		face.pConstraints = &fn.TypeParamConstraints();
+		return true;
+	}
+	case NK_ClassDecl:
+	{
+		auto &cls = static_cast<SnClassDecl&>(node);
+		face.pName = &cls.Name();
+		face.pParamNames = &cls.TypeParamNames();
+		face.pConstraints = &cls.TypeParamConstraints();
+		return true;
+	}
+	case NK_InterfaceDecl:
+	{
+		auto &iface = static_cast<SnInterfaceDecl&>(node);
+		face.pName = &iface.Name();
+		face.pParamNames = &iface.TypeParamNames();
+		face.pConstraints = &iface.TypeParamConstraints();
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+
+//The eager owner-target bind (the RejectViolatedFuncTypeArgs
+//discipline): the reference can resolve ahead of the owner's own
+//declaration pass — a class owner's base clause fires the creation
+//throats BEFORE its constraint targets bind — so the walk binds the
+//referencing declaration's nominal targets before it reads them.
+//Idempotent and exactly-once (bBindAttempted); the F-bounded
+//self-reference is mid-bind already and stays a no-op here, which is
+//the skip the unbound discipline then gives it.
+void BindOwnerConstraintTargets(BuildEnvironment &env, SyntaxNode &owner)
+{
+	switch (owner.Kind())
+	{
+	case NK_Function:
+		ResolveTypeParamConstraintTargets(env,
+			static_cast<SnFunction&>(owner));
+		break;
+	case NK_ClassDecl:
+		ResolveTypeParamConstraintTargets(env,
+			static_cast<SnClassDecl&>(owner));
+		break;
+	case NK_InterfaceDecl:
+		ResolveTypeParamConstraintTargets(env,
+			static_cast<SnInterfaceDecl&>(owner));
+		break;
+	default:
+		break;
+	}
+}
+
+//v0.13.19 Task 5 (spec D-2's transitive judgment): does the
+//referencing declaration's own constraint on one parameter (its
+//promise) satisfy what the referenced template requires there? The
+//promise faces: none satisfies nothing (the restatement the C# shape
+//demands is missing); a family promise satisfies a family requirement
+//iff its family sits inside the required one (FamilySatisfiesFamily),
+//never a nominal requirement; a nominal promise satisfies a nominal
+//requirement through the same walk a closed argument faces — the
+//promise's bound target judged against the requirement's target,
+//canonicalized against the OPEN argument list (F-bounded spellings
+//compare like for like) — never a family requirement. An unbindable
+//promise or requirement skips: the unbound discipline of the closed
+//walk — the owning declaration's refusal already spoke.
+enum class OpenPositionVerdict { Satisfies, Violates, Skip };
+
+OpenPositionVerdict PromiseSatisfiesRequirement(
+	ExprResolveAccessor &accessor, const SnTypeConstraint &promise,
+	const SnTypeConstraint &requirement,
+	const std::vector<SnField*> &typeArgs)
+{
+	if (requirement.kind == TypeParamConstraintKind::Nominal
+		&& !requirement.pTargetDecl)
+		return OpenPositionVerdict::Skip;
+	if (promise.kind == TypeParamConstraintKind::None)
+		return OpenPositionVerdict::Violates;
+	if (promise.kind == TypeParamConstraintKind::Family)
+	{
+		if (requirement.kind != TypeParamConstraintKind::Family)
+			return OpenPositionVerdict::Violates;
+		return FamilySatisfiesFamily(promise.family, requirement.family)
+			? OpenPositionVerdict::Satisfies
+			: OpenPositionVerdict::Violates;
+	}
+	if (requirement.kind != TypeParamConstraintKind::Nominal)
+		return OpenPositionVerdict::Violates;
+	if (!promise.pTargetDecl)
+		return OpenPositionVerdict::Skip;
+	return ArgSatisfiesNominalConstraint(accessor, *promise.pTargetDecl,
+		requirement, typeArgs)
+		? OpenPositionVerdict::Satisfies
+		: OpenPositionVerdict::Violates;
+}
+
+//The declaration-point refusal tail (spec D-2's shape, Task 5's
+//location): memo the (referenced template, argument identity) key —
+//the defect is declaration-level, so every repeat trip stays silent —
+//then name the REFERENCING declaration's parameter, the violated
+//constraint, and the parameter and template it belongs to, at the
+//referencing declaration's own location. The constraint's spelling is
+//the family keyword or the requirement's canonicalized target (the
+//closed walk's F-bounded discipline: quote what must be satisfied).
+void LogOpenPositionViolation(BuildEnvironment &env,
+	SyntaxNode &referenced, const DeclaredConstraintFace &refFace,
+	size_t position, SyntaxNode &owner,
+	const DeclaredConstraintFace &ownerFace,
+	const std::vector<SnField*> &typeArgs)
+{
+	auto &generics = env.Registry().DeclaredGenerics();
+	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
+	if (!generics.MarkConstraintRefusalReported(&referenced, keyArgs))
+		return;
+	const SnTypeConstraint &requirement = (*refFace.pConstraints)[position];
+	std::string constraintSpelling;
+	if (requirement.kind == TypeParamConstraintKind::Family)
+		constraintSpelling = FamilySpellingOf(requirement.family);
+	else
+	{
+		ExprResolver resolver(env);
+		SnField *pJudged = resolver.Accessor().SubstitutedEdgeTypeArg(
+			requirement.pTargetDecl, typeArgs);
+		constraintSpelling = CanonicalArgSpelling(
+			BuildTypeArgOf(env.Registry(), *pJudged));
+	}
+	env.Log(CLL_Error, owner.Location(),
+		"the type parameter \"%s\" of \"%s\" does not satisfy the "
+		"constraint \"%s\" of the type parameter \"%s\" of \"%s\".",
+		(*ownerFace.pParamNames)[position].c_str(),
+		ownerFace.pName->c_str(), constraintSpelling.c_str(),
+		(*refFace.pParamNames)[position].c_str(),
+		refFace.pName->c_str());
+}
+
+} //namespace
+
+bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
+	SyntaxNode &referenced, const std::vector<SnField*> &typeArgs)
+{
+	DeclaredConstraintFace refFace;
+	//The wire shape (names rebuilt, the constraint block not yet) walks
+	//nothing — the closed walk's imported-stub discipline: a refusal
+	//here would false-positive on every imported template.
+	if (!ReadDeclaredConstraintFace(referenced, refFace)
+		|| refFace.pConstraints->empty())
+		return false;
+	NLANG_ASSERT(refFace.pParamNames->size()
+		== refFace.pConstraints->size());
+	auto &generics = env.Registry().DeclaredGenerics();
+	ExprResolver resolver(env);
+	for (size_t i = 0; i < typeArgs.size()
+		&& i < refFace.pConstraints->size()
+		&& i < refFace.pParamNames->size(); ++i)
+	{
+		auto *pArg = typeArgs[i];
+		if (!pArg || !generics.IsPlaceholder(pArg))
+			continue;
+		const SnTypeConstraint &requirement = (*refFace.pConstraints)[i];
+		if (requirement.kind == TypeParamConstraintKind::None)
+			continue;
+		DeclaredConstraintFace ownerFace;
+		auto *pOwner = generics.OwningTemplateOfPlaceholder(pArg);
+		if (!pOwner || !ReadDeclaredConstraintFace(*pOwner, ownerFace)
+			|| ownerFace.pConstraints->empty())
+			//An owner without a readable constraint block promises
+			//nothing judgeable — never refuse on the wire's shape.
+			continue;
+		const size_t position = generics.PlaceholderIndex(pArg);
+		NLANG_ASSERT(ownerFace.pParamNames->size()
+			== ownerFace.pConstraints->size());
+		if (position >= ownerFace.pConstraints->size())
+			continue;
+		BindOwnerConstraintTargets(env, *pOwner);
+		if (PromiseSatisfiesRequirement(resolver.Accessor(),
+				(*ownerFace.pConstraints)[position], requirement,
+				typeArgs) != OpenPositionVerdict::Violates)
+			continue;
+		LogOpenPositionViolation(env, referenced, refFace, i, *pOwner,
+			ownerFace, typeArgs);
+		return true;
+	}
+	return false;
+}
+
 bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
 	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs)
 {
 	ConstraintViolation violation;
-	if (!FindConstraintViolation(env, tmpl.TypeParamNames(),
+	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
 			tmpl.TypeParamConstraints(), typeArgs, violation))
-		return false;
-	RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
-		tmpl.Name(), typeArgs);
-	return true;
+	{
+		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
+			tmpl.Name(), typeArgs);
+		return true;
+	}
+	//v0.13.19 Task 5 (spec D-2's open arm): the transitive walk over
+	//the OPEN positions. It never gates the creation — the open
+	//argument keeps flowing through exactly as before (the restated
+	//declarations of the ok shape must instantiate); the named error
+	//at the referencing declaration IS the refusal.
+	CheckOpenPositionTypeArgs(env, tmpl, typeArgs);
+	return false;
 }
 
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
 	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs)
 {
 	ConstraintViolation violation;
-	if (!FindConstraintViolation(env, tmpl.TypeParamNames(),
+	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
 			tmpl.TypeParamConstraints(), typeArgs, violation))
-		return false;
-	RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
-		tmpl.Name(), typeArgs);
-	return true;
+	{
+		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
+			tmpl.Name(), typeArgs);
+		return true;
+	}
+	//v0.13.19 Task 5: the interface throat's open arm, the class
+	//gate's contract verbatim (the implements-edge channel funnels a
+	//referencing class's own parameter through here).
+	CheckOpenPositionTypeArgs(env, tmpl, typeArgs);
+	return false;
 }
 
 namespace
@@ -200,11 +432,18 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 	//discipline): bind the nominal targets before the walk reads them.
 	ResolveTypeParamConstraintTargets(env, func);
 	ConstraintViolation violation;
-	if (!FindConstraintViolation(env, func.TypeParamNames(),
+	if (FindConstraintViolation(env, func.TypeParamNames(),
 			func.TypeParamConstraints(), typeArgs, violation))
-		return false;
-	LogConstraintViolation(env, pLoc, violation, func.Name());
-	return true;
+	{
+		LogConstraintViolation(env, pLoc, violation, func.Name());
+		return true;
+	}
+	//v0.13.19 Task 5 (spec D-2's open arm): an inferred argument that
+	//is another generic declaration's own type parameter walks the
+	//transitive judgment — the defect (a missing restatement) is that
+	//declaration's, diagnosed at ITS declaration point; the refusal
+	//keeps the sibling gates' contract: the call stays unresolved.
+	return CheckOpenPositionTypeArgs(env, func, typeArgs);
 }
 
 void ResolveTypeParamConstraintTargets(BuildEnvironment &env,

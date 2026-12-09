@@ -1,7 +1,7 @@
 /*---
     TypeParamConstraintChecks.h — v0.13.19 (spec D-2/D-3): the
-    type-parameter constraints at the argument points. Three exported
-    pieces serve the two consumption sites: the combined position walk
+    type-parameter constraints at the argument points. Four exported
+    pieces serve the consumption sites: the combined position walk
     (family kinds and nominal targets in one pass) behind the
     instantiation creation throats' gates (RejectViolatedClassTypeArgs /
     RejectViolatedInterfaceTypeArgs — every creation path, stub rebuilds
@@ -9,10 +9,14 @@
     generic free function's two argument points (the invoke inference
     completion and the func-value reference channels, both behind the
     one func gate, RejectViolatedFuncTypeArgs);
-    the nominal satisfaction primitive (Task 5's open-position checks
-    consume the same judgment); and the declaration-side target
+    the open-position walk (CheckOpenPositionTypeArgs, Task 5) over the
+    argument lists' OPEN positions — an argument that is the referencing
+    template's own type parameter, judged transitively against that
+    parameter's own declared constraint;
+    the nominal satisfaction primitive (the same judgment the
+    open-position checks consume); and the declaration-side target
     resolution that binds each nominal constraint to its class or
-    interface declaration before any argument ever reaches the walk.
+    interface declaration before any argument ever reaches the walks.
 ---*/
 #pragma once
 #include <nlang/compiler/SnData.h>
@@ -39,6 +43,20 @@ class SnInterfaceDecl;
 //and the wire of the later tasks of this version.
 bool KindInFamily(uint8_t rtk, TypeParamConstraintFamily family);
 
+//v0.13.19 (spec D-3): the constraint's diagnostic spelling for a family
+//constraint: the family's own keyword ("number", "ordered"). Shared by
+//the family refusal (the closed walk) and the open-position refusal
+//(the restatement diagnosis names the same keyword).
+const char *FamilySpellingOf(TypeParamConstraintFamily family);
+
+//v0.13.19 Task 5 (spec D-2's transitive judgment): does one declared
+//FAMILY constraint satisfy another — the kind tables' inclusion, number
+//⊆ ordered and nothing else. The open-position walk judges a
+//referencing declaration's own family promise against the referenced
+//template's family requirement with this primitive.
+bool FamilySatisfiesFamily(TypeParamConstraintFamily ownerFamily,
+	TypeParamConstraintFamily requiredFamily);
+
 //One violating argument position, in the shape the named refusal
 //needs. The constraint's spelling is the family's keyword or the
 //nominal target's canonical spelling — the refusal message quotes
@@ -57,14 +75,55 @@ struct ConstraintViolation
 //position an argument of no matching face reaches); `violation` is
 //filled with the first one. False = every checked position holds.
 //The unchecked positions: OPEN positions — an argument that is the
-//owning template's placeholder flowing through is the open-position
-//checks' domain (Task 5), never this walk's — and nominal constraints
-//whose target never resolved (the declaration pass already logged the
-//unresolvable target; the wire's constraint block is a later task).
+//owning template's placeholder flowing through is
+//CheckOpenPositionTypeArgs' domain (the open-position walk below),
+//never this walk's — and nominal constraints whose target never
+//resolved (the declaration pass already logged the unresolvable
+//target; the wire's constraint block is a later task).
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
 	const std::vector<SnTypeConstraint> &constraints,
 	const std::vector<SnField*> &typeArgs, ConstraintViolation &violation);
+
+//v0.13.19 Task 5 (spec D-2's open-position arm): the transitive walk
+//over one reference's OPEN argument positions. An argument that is
+//the REFERENCING template's own type parameter (an interned
+//placeholder) is never judged as a closed position — the placeholder
+//carries no face of its own; the judged subject is that parameter's
+//own declared constraint, which must promise at least as much as the
+//referenced template requires on that position (the C# shape: the
+//derived declaration must restate the constraint):
+//- an unconstrained position satisfies nothing (refused);
+//- a family constraint satisfies a family requirement only when its
+//  family is inside it (FamilySatisfiesFamily: number is inside
+//  ordered);
+//- a nominal constraint satisfies a nominal requirement through the
+//  same judgment a closed argument faces (ArgSatisfiesNominal-
+//  Constraint, the requirement's target canonicalized against the
+//  OPEN argument list, so F-bounded spellings compare like for like);
+//  a family promise never satisfies a nominal requirement nor the
+//  other way around.
+//A referenced position with no constraint walks nothing —
+//unconstrained nested references stay green; an unbindable promise or
+//requirement (nominal, target never resolved) skips the position — the
+//unbound discipline of the closed walk, the owning declaration's own
+//refusal already spoke. Violations are named at the REFERENCING
+//template's declaration point (its own location), one named
+//diagnostic per defect, memoed per (referenced template, argument
+//identity) — the RefuseInstanceTypeArgs discipline: the defect is
+//declaration-level, so every repeat trip (creation retries, a func
+//body's second call) stays silent while the true return keeps
+//refusing them. Consumption contract: the free-function gate treats
+//true as a refusal (the sibling gates' contract — the call stays
+//unresolved); the two creation throats take the diagnostic WITHOUT
+//refusing the creation — the open argument keeps flowing through
+//exactly as before (an open position is never judged as a closed
+//position, and the ok leg's restated declarations must instantiate),
+//so the named error at the referencing declaration IS the refusal:
+//no instantiation of the shape can slip through a later point (the
+//funnel this task closes). True = a violation was found.
+bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
+	SyntaxNode &referenced, const std::vector<SnField*> &typeArgs);
 
 //The named refusal (spec D-2's shape): the argument, the constraint,
 //the parameter and the owning declaration, in the double-quote

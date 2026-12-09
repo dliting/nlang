@@ -1,7 +1,9 @@
 /*---
     TypeParamConstraintJudgments.cpp — the constraint judgment primitives
     of v0.13.19 (spec D-2/D-3): kind-byte family membership (KindInFamily),
-    the identity-tier kind classification (DeclaredTypeKindOf — where an
+    the family-inclusion judgment one declared family constraint makes of
+    another (FamilySatisfiesFamily — Task 5's transitive arm), the
+    identity-tier kind classification (DeclaredTypeKindOf — where an
     enum is RTK_Enum, unlike the storage tier that erases it to RTK_Int32),
     the nominal satisfaction walks (ArgSatisfiesNominalConstraint and its
     implements/base-chain helpers), the placeholder's nominal-target lookup
@@ -9,8 +11,8 @@
     member-unlock face), and the combined position walk
     (FindConstraintViolation) behind the creation throats' gates. Split
     from TypeParamConstraintChecks.cpp (2026-12-09 source-size split, zero
-    behavior change); the creation gates and the declaration-side target
-    binding stay there.
+    behavior change); the creation gates, the open-position walk and the
+    declaration-side target binding stay there.
 ---*/
 #include "TypeParamConstraintChecks.h"
 #include "BuildEnvironment.h"
@@ -43,6 +45,24 @@ bool KindInFamily(uint8_t rtk, TypeParamConstraintFamily family)
 		return false;
 	}
 	return false;
+}
+
+//v0.13.19 Task 5 (spec D-2's transitive judgment): does one declared
+//FAMILY constraint satisfy another? The kind tables' inclusion is the
+//whole answer — number ⊆ ordered (every numeric kind is ordered), and
+//nothing else — so a "number" promise satisfies an "ordered"
+//requirement, while an "ordered" promise never satisfies a "number"
+//requirement (char and string are ordered but not numbers). The
+//open-position walk judges a referencing declaration's own family
+//constraint against the referenced template's requirement with this
+//primitive; same-family promises satisfy trivially.
+bool FamilySatisfiesFamily(TypeParamConstraintFamily ownerFamily,
+	TypeParamConstraintFamily requiredFamily)
+{
+	if (ownerFamily == requiredFamily)
+		return true;
+	return ownerFamily == TypeParamConstraintFamily::Number
+		&& requiredFamily == TypeParamConstraintFamily::Ordered;
 }
 
 namespace
@@ -90,8 +110,13 @@ uint8_t DeclaredTypeKindOf(const SnField &declType)
 	}
 }
 
+} //namespace
+
 //The constraint's diagnostic spelling for a family constraint: the
-//family's own keyword.
+//family's own keyword. Exported (Task 5): the open-position refusal
+//names the same keyword the closed walk's refusal names — the
+//restatement diagnosis quotes the constraint the referencing
+//declaration failed to restate.
 const char *FamilySpellingOf(TypeParamConstraintFamily family)
 {
 	switch (family)
@@ -106,8 +131,6 @@ const char *FamilySpellingOf(TypeParamConstraintFamily family)
 	NLANG_ASSERT(false && "corrupt constraint family byte");
 	return "";
 }
-
-} //namespace
 
 namespace
 {
