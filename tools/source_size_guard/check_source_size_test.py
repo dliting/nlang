@@ -63,8 +63,9 @@ def check(condition, message):
     the AssertionError into a red test, and the __main__ block at the
     bottom folds the same exceptions into the failure list the sentinel
     is computed from. The legacy expect()/expect_absent() corpus blocks
-    (1-11 below) predate this shape and record silently at import,
-    which pytest would never see."""
+    (1-11 below) run at import; on failure their sys.exit aborts the
+    session during collection, so under pytest they surface only as a
+    collection error, never as per-test red."""
     if not condition:
         raise AssertionError(message)
 
