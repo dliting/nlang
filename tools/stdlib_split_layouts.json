@@ -1,0 +1,358 @@
+{
+  "json": {
+    "path": "stdlib/json.n",
+    "root": "json",
+    "moves": {
+      "JsonParser": "json.parse",
+      "parse": "json.parse"
+    },
+    "breaks": [
+      [
+        "JsonNumber",
+        "JsonParser"
+      ]
+    ]
+  },
+  "json_no_breaks": {
+    "path": "stdlib/json.n",
+    "root": "json",
+    "moves": {
+      "JsonParser": "json.parse",
+      "parse": "json.parse"
+    },
+    "breaks": []
+  },
+  "json_exception_stays_public": {
+    "path": "stdlib/json.n",
+    "root": "json",
+    "moves": {
+      "JsonParser": "json.parse",
+      "parse": "json.parse",
+      "JsonText": "json.parse"
+    },
+    "breaks": []
+  },
+  "net": {
+    "path": "stdlib/net.n",
+    "root": "net",
+    "moves": {
+      "_tcpBind": "net.tcp",
+      "_tcpLocalAddress": "net.tcp",
+      "_tcpLocalPort": "net.tcp",
+      "_tcpClose": "net.tcp",
+      "_tcpAccept": "net.tcp",
+      "_tcpConnectTry": "net.tcp",
+      "_tcpRead": "net.tcp",
+      "_tcpWrite": "net.tcp",
+      "_tcpShutdownWrite": "net.tcp",
+      "_tcpIsClosed": "net.tcp",
+      "_tcpPeerAddress": "net.tcp",
+      "_tcpPeerPort": "net.tcp",
+      "_tcpSetNoDelay": "net.tcp",
+      "_tcpSetKeepAlive": "net.tcp",
+      "_tcpSetSendBufferSize": "net.tcp",
+      "_tcpSetRecvBufferSize": "net.tcp",
+      "TcpListener": "net.tcp",
+      "TcpStream": "net.tcp",
+      "_udpBind": "net.udp",
+      "_udpSendTo": "net.udp",
+      "_udpConnect": "net.udp",
+      "_udpSend": "net.udp",
+      "_udpRecv": "net.udp",
+      "_udpRecvFrom": "net.udp",
+      "_udpLastRecvAddress": "net.udp",
+      "_udpLastRecvPort": "net.udp",
+      "_udpSetBroadcast": "net.udp",
+      "_udpJoinMulticast": "net.udp",
+      "_udpLeaveMulticast": "net.udp",
+      "_udpSetMulticastTtl": "net.udp",
+      "_udpSetTtl": "net.udp",
+      "_udpSetSendBufferSize": "net.udp",
+      "_udpSetRecvBufferSize": "net.udp",
+      "_udpLocalAddress": "net.udp",
+      "_udpLocalPort": "net.udp",
+      "_udpPeerAddress": "net.udp",
+      "_udpPeerPort": "net.udp",
+      "_udpClose": "net.udp",
+      "UdpSocket": "net.udp"
+    },
+    "breaks": [],
+    "protected": [
+      "_tcpAccept",
+      "_tcpBind",
+      "_tcpClose",
+      "_tcpConnectTry",
+      "_tcpIsClosed",
+      "_tcpLocalAddress",
+      "_tcpLocalPort",
+      "_tcpPeerAddress",
+      "_tcpPeerPort",
+      "_tcpRead",
+      "_tcpSetKeepAlive",
+      "_tcpSetNoDelay",
+      "_tcpSetRecvBufferSize",
+      "_tcpSetSendBufferSize",
+      "_tcpShutdownWrite",
+      "_tcpWrite",
+      "_udpBind",
+      "_udpClose",
+      "_udpConnect",
+      "_udpJoinMulticast",
+      "_udpLastRecvAddress",
+      "_udpLastRecvPort",
+      "_udpLeaveMulticast",
+      "_udpLocalAddress",
+      "_udpLocalPort",
+      "_udpPeerAddress",
+      "_udpPeerPort",
+      "_udpRecv",
+      "_udpRecvFrom",
+      "_udpSend",
+      "_udpSendTo",
+      "_udpSetBroadcast",
+      "_udpSetMulticastTtl",
+      "_udpSetRecvBufferSize",
+      "_udpSetSendBufferSize",
+      "_udpSetTtl"
+    ]
+  },
+  "web": {
+    "path": "stdlib/web.n",
+    "root": "web",
+    "siblings": [
+      "stdlib/web/form.n",
+      "stdlib/web/static.n"
+    ],
+    "moves": {
+      "Router": "web.router",
+      "App": "web.app",
+      "hexEncode": "web.session",
+      "ValueBag": "web.session",
+      "Session": "web.session",
+      "SessionStore": "web.session",
+      "MemorySessionStore": "web.session"
+    },
+    "breaks": [
+      [
+        "Route",
+        "Router"
+      ],
+      [
+        "RequestContext",
+        "App"
+      ]
+    ]
+  },
+  "web_no_breaks": {
+    "path": "stdlib/web.n",
+    "root": "web",
+    "siblings": [
+      "stdlib/web/form.n",
+      "stdlib/web/static.n"
+    ],
+    "moves": {
+      "Router": "web.router",
+      "App": "web.app",
+      "hexEncode": "web.session",
+      "ValueBag": "web.session",
+      "Session": "web.session",
+      "SessionStore": "web.session",
+      "MemorySessionStore": "web.session"
+    },
+    "breaks": []
+  },
+  "form": {
+    "path": "stdlib/web/form.n",
+    "root": "form",
+    "siblings": [
+      "stdlib/web.n",
+      "stdlib/web/static.n"
+    ],
+    "moves": {
+      "MultipartBody": "form.multipart",
+      "Form": "form.body"
+    },
+    "breaks": []
+  },
+  "regex": {
+    "path": "stdlib/regex.n",
+    "root": "regex",
+    "moves": {
+      "RegexException": "regex.error",
+      "quoteMeta": "regex.error",
+      "RENode": "regex.ir",
+      "REBuilder": "regex.ir",
+      "REProg": "regex.ir",
+      "REParser": "regex.parse",
+      "RECompile": "regex.compile",
+      "RESim": "regex.vm"
+    },
+    "breaks": [],
+    "protected": [
+      "RENode",
+      "REBuilder",
+      "REProg",
+      "REParser",
+      "RECompile",
+      "RESim"
+    ]
+  },
+  "regex_exception_in_root": {
+    "path": "stdlib/regex.n",
+    "root": "regex",
+    "moves": {
+      "RENode": "regex.ir",
+      "REBuilder": "regex.ir",
+      "REProg": "regex.ir",
+      "REParser": "regex.parse",
+      "RECompile": "regex.compile",
+      "RESim": "regex.vm"
+    },
+    "breaks": []
+  },
+  "regex_exception_moved": {
+    "path": "stdlib/regex.n",
+    "root": "regex",
+    "moves": {
+      "RegexException": "regex.error",
+      "quoteMeta": "regex.error",
+      "Regex": "regex.re",
+      "Match": "regex.re",
+      "RENode": "regex.ir",
+      "REBuilder": "regex.ir",
+      "REProg": "regex.ir",
+      "REParser": "regex.parse",
+      "RECompile": "regex.compile",
+      "RESim": "regex.vm"
+    },
+    "breaks": []
+  },
+  "http": {
+    "path": "stdlib/http.n",
+    "root": "http",
+    "siblings": [
+      "stdlib/http/client.n"
+    ],
+    "moves": {
+      "HttpParser": "http.wire",
+      "HttpConn": "http.conn",
+      "HttpBodyReader": "http.conn",
+      "HttpServer": "http.server",
+      "HttpPool": "http.pool"
+    },
+    "breaks": [
+      [
+        "HttpBodyReader",
+        "HttpConn"
+      ],
+      [
+        "HttpBodyReader",
+        "HttpPool"
+      ],
+      [
+        "HttpConn",
+        "HttpServer"
+      ],
+      [
+        "HttpRequest",
+        "HttpBodyReader"
+      ],
+      [
+        "HttpResponse",
+        "HttpBodyReader"
+      ]
+    ]
+  },
+  "http_no_breaks": {
+    "path": "stdlib/http.n",
+    "root": "http",
+    "moves": {
+      "HttpParser": "http.wire",
+      "HttpConn": "http.conn",
+      "HttpBodyReader": "http.conn",
+      "HttpServer": "http.server",
+      "HttpPool": "http.pool"
+    },
+    "breaks": []
+  },
+  "tensor": {
+    "path": "stdlib/tensor.n",
+    "root": "tensor",
+    "moves": {
+      "fullI": "tensor.kernel",
+      "fullL": "tensor.kernel",
+      "fullF": "tensor.kernel",
+      "fullD": "tensor.kernel",
+      "fullDimsI": "tensor.kernel",
+      "fullDimsL": "tensor.kernel",
+      "fullDimsF": "tensor.kernel",
+      "fullDimsD": "tensor.kernel",
+      "arangeI": "tensor.kernel",
+      "arangeL": "tensor.kernel",
+      "arangeF": "tensor.kernel",
+      "arangeD": "tensor.kernel",
+      "strideViewI": "tensor.kernel",
+      "viewSumI": "tensor.kernel",
+      "addScalar": "tensor.kernel",
+      "subScalar": "tensor.kernel",
+      "mulScalar": "tensor.kernel",
+      "divScalar": "tensor.kernel",
+      "rsubScalar": "tensor.kernel",
+      "rdivScalar": "tensor.kernel",
+      "maxAxis": "tensor.kernel",
+      "minAxis": "tensor.kernel",
+      "reluGrad": "tensor.kernel",
+      "gather": "tensor.kernel",
+      "argmax": "tensor.kernel",
+      "argmin": "tensor.kernel",
+      "eq": "tensor.kernel",
+      "oneHot": "tensor.kernel",
+      "uniformF": "tensor.kernel",
+      "uniformD": "tensor.kernel",
+      "neg": "tensor.kernel",
+      "tanh": "tensor.kernel",
+      "exp": "tensor.kernel",
+      "log": "tensor.kernel",
+      "add": "tensor.kernel",
+      "sub": "tensor.kernel",
+      "mul": "tensor.kernel",
+      "div": "tensor.kernel",
+      "sum": "tensor.kernel",
+      "max": "tensor.kernel",
+      "min": "tensor.kernel",
+      "mean": "tensor.kernel",
+      "dot": "tensor.kernel",
+      "transpose": "tensor.kernel",
+      "flatten": "tensor.kernel",
+      "slice": "tensor.kernel",
+      "broadcastTo": "tensor.kernel",
+      "reshape": "tensor.kernel",
+      "concat": "tensor.kernel",
+      "matmul": "tensor.kernel"
+    },
+    "breaks": []
+  },
+  "regex_error_into_ir": {
+    "path": "stdlib/regex.n",
+    "root": "regex",
+    "moves": {
+      "RegexException": "regex.ir",
+      "quoteMeta": "regex.ir",
+      "RENode": "regex.ir",
+      "REBuilder": "regex.ir",
+      "REProg": "regex.ir",
+      "REParser": "regex.parse",
+      "RECompile": "regex.compile",
+      "RESim": "regex.vm"
+    },
+    "breaks": [],
+    "protected": [
+      "RENode",
+      "REBuilder",
+      "REProg",
+      "REParser",
+      "RECompile",
+      "RESim"
+    ]
+  }
+}
