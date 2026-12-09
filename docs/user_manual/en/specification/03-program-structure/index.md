@@ -198,9 +198,14 @@ At program scope, visibility depends on what the name denotes:
   unqualified-visible; the diagnostic names the module that declares it.
   Visibility admits the name to lookup, not the function to the caller:
   a foreign unit's declared access still gates the use (§7.1, §4.8.2) — a
-  `private` or `protected` foreign function is denied on the
-  unqualified and the qualified path alike, with the standard
-  not-found diagnostic.
+  `private` foreign function is denied on the unqualified and the
+  qualified path alike, with the standard not-found diagnostic; a
+  `protected` foreign function is denied to a caller outside its
+  owning package — the qualified path reports the standard not-found
+  diagnostic, and a bare name that opened its visibility channel gets
+  the explanation naming the member and its package (§4.8.2) — while a
+  module of the owning package reaches it through an opened channel
+  (§7.1).
 - a *module variable* is visible by unqualified name under exactly
   the same conditions as a top-level function of the same declaring
   unit: the rule above governs its visibility and the foreign
@@ -241,8 +246,10 @@ access (§4.8.2) applies on top of the gate: a foreign `private`
 member never resolves — a type reads as not a member of that
 package, a function as the standard not-found diagnostic; a
 foreign `protected` class member resolves only inside the body of
-a subclass, and a `protected` top-level declaration never leaves
-its own unit (§3.9.3). §3.9 defines module
+a subclass; and a `protected` top-level declaration resolves for
+the modules of its owning package — the first segment of the
+module path decides package membership — staying unresolved
+outside it (§4.8.2, §3.9.3). §3.9 defines module
 naming, path resolution and the gate in full.
 
 Overload selection among same-named functions is defined in

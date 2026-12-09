@@ -42,8 +42,10 @@ Visibility:
 - Unqualified-name resolution covers the own file, same-directory files, and
   every module this file imports by its exact path: after
   `import lib;` the unqualified `f()` and the qualified `lib.f()` are both
-  admissible. A wildcard import contributes no unqualified names — it admits
-  qualified calls only. Ownerless symbols (root built-ins such as the
+  admissible. A wildcard import contributes no unqualified names for free
+  functions — it admits qualified calls only; type names are not bound by
+  that limit, once a module is loaded its types are reachable by their
+  unqualified names (§3.9.3). Ownerless symbols (root built-ins such as the
   `Exception` class family, native host bindings) stay globally
   unqualified-visible.
 - Wildcard `import utils.*;` is a **recursive prefix match** in module

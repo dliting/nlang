@@ -227,9 +227,10 @@ the directory's unqualified-name pool without any import.
 Each member's declared access applies on top of the gate.
 `private` confines a member to its own unit; `protected` opens a
 class member to the bodies of its subclasses, foreign subclasses
-included (§4.8.2, §4.8.11), and adds nothing over `private` for a
-top-level declaration — a sibling module of the same package is a
-foreign unit there too (§7.1);
+included (§4.8.2, §4.8.11), and opens a top-level declaration to
+the other modules of its owning package — the first segment of the
+module path decides package membership (§4.8.2, §7.1) — while
+`private` stays inside the declaring unit there too;
 `public` — the default for top-level functions and types — admits
 every gated unit. A denied member is invisible to lookup rather
 than rejected after the fact: a foreign private type does not
