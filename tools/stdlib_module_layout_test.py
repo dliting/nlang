@@ -2,13 +2,14 @@
 # (tools/stdlib_module_layout.py, docs/dev/stdlib_module_split_design.md D-5).
 # Pins the two verdict surfaces:
 #   --layout   the json and net layouts' per-module line counts and VERDICT
-#              (split("\n") 口径 -- the checker's own accounting, one line
-#              above the guard's splitlines 口径 for newline-terminated
-#              files), and the json_no_breaks cycle verdict;
+#              (split("\n") counting convention -- the checker's own
+#              accounting, one line above the guard's splitlines convention
+#              for newline-terminated files), and the json_no_breaks cycle
+#              verdict;
 #   --tree     the real-tree invariants on synthetic stubs: an acyclic tree
 #              passes, a submodule cycle fails, an over-cap file fails unless
-#              a source-size-guard pin lifts the effective cap (the 只准降
-#              pins are what let per-package close-out batches run --tree on
+#              a source-size-guard pin lifts the effective cap (the only-ever-
+#              downward pins are what let per-package close-out batches run --tree on
 #              a half-split tree), and same-package namesakes fail while the
 #              check stays scoped to the package (cross-package duplicates
 #              like math.exp/tensor.exp are legitimate qualified spellings).
@@ -52,7 +53,8 @@ def tree_text(root, allowlist=None):
 
 
 # 1. --layout: the json layout is splittable and its module line accounting
-# is pinned (the split("\n") 口径 the spec surveys used; a layout edit that
+# is pinned (the split("\n") counting convention the spec surveys used; a
+# layout edit that
 # changes what moves must move these numbers, not silently resize a module).
 def test_layout_json_lines_and_verdict():
     out = layout_output("json")

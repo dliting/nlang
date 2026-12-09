@@ -1,5 +1,6 @@
 # stdlib_split_census_test.py -- self-test for the split census
-# (tools/stdlib_split_census.py). Pins the migration-surface 口径: a file is
+# (tools/stdlib_split_census.py). Pins the migration-surface counting
+# convention: a file is
 # on the surface only if an import that admits the package is present AND it
 # spells a moved name, reported in three separate columns -- qualified
 # `pkg.name` spellings, of those the ones inside string literals (pinned

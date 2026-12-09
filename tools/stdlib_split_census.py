@@ -3,8 +3,8 @@
 # two review-phase prototypes (temp/t15_import_census.py import-shape counts,
 # temp/t36_corpus_lists.py importer-filtered lists) under one definition each.
 #
-# 口径 (state it before comparing numbers -- spec 2.6 quotes "importer file
-# counts", a different and larger count):
+# Counting convention (state it before comparing numbers -- spec 2.6 quotes
+# "importer file counts", a different and larger count):
 #   migration surface = files that BOTH carry an import admitting the package
 #     (root exact `import pkg;`, root wildcard `import pkg.*;`, any submodule
 #     exact/wildcard, or the ancestor wildcard `web.*` admitting `web.form`)
@@ -21,8 +21,8 @@
 #                 unqualified uses need the new import.
 # The package's own source file is excluded from its own census. Areas
 # scanned: stdlib/ and tests/ under --root. Moved names read the "moves"
-# dicts of tools/stdlib_split_layouts.json (the layout 真源), never a
-# hard-coded list.
+# dicts of tools/stdlib_split_layouts.json (the layout source of truth),
+# never a hard-coded list.
 # Run:
 #   python -I -X utf8 tools/stdlib_split_census.py                 (all seven)
 #   python -I -X utf8 tools/stdlib_split_census.py --package json  (per file)

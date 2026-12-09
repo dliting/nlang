@@ -17,8 +17,9 @@
 #      such a name is only written by modules inside the package, so it changes
 #      no user spelling;
 #   4. no moved name is shadowed by a root namesake (leaf-name collision).
-# Line counts here use the checker's own split("\n") 口径: one line above the
-# source-size guard's splitlines 口径 for newline-terminated files.
+# Line counts here use the checker's own split("\n") counting convention: one
+# line above the source-size guard's splitlines convention for
+# newline-terminated files.
 #
 # --tree mode checks the invariants of the stdlib tree as it stands (what the
 # per-package close-out batches of the split run):
@@ -29,7 +30,7 @@
 #      source-size guard's maxLines pin for that file when one exists -- the
 #      same only-ever-downward pins check_source_size.py enforces, so a half-
 #      split tree passes between close-outs while unsplit files stay fenced;
-#      the tree 口径 is splitlines, aligned with the guard;
+#      the tree counting convention is splitlines, aligned with the guard;
 #   3. no two files of the same package (same first module-path segment)
 #      declare the same top-level name -- the layout condition 4 at tree
 #      scope. Cross-package duplicates (math.exp vs tensor.exp) resolve
@@ -275,8 +276,9 @@ def check(name, spec):
 
 
 def modulePathOf(path, root):
-    """Dotted module name of a stdlib file relative to `root` (the layout 真源
-    convention): stdlib/web/form.n under stdlib/ -> "web.form"."""
+    """Dotted module name of a stdlib file relative to `root` (the layout
+    source-of-truth convention): stdlib/web/form.n under stdlib/ ->
+    "web.form"."""
     rel = path.relative_to(root)
     return ".".join(rel.with_suffix("").parts)
 
@@ -340,7 +342,8 @@ def check_tree(root, allowlist=None):
         {k: {t: [] for t in v} for k, v in edges.items()}, sorted(names))
         if len(c) > 1]
 
-    # splitlines 口径, aligned with the source-size guard (see header).
+    # splitlines counting convention, aligned with the source-size guard
+    # (see header).
     lengths = {modulePathOf(p, root):
                len(p.read_text(encoding="utf-8", errors="replace")
                    .splitlines()) for p in modules}
