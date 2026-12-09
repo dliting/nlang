@@ -1,18 +1,32 @@
 r"""check_source_size.py -- repository source-size guard.
 
-Rules (spec 2026-09-25 maintainability refactor):
-  * every scanned file is <= 500 lines;
+Rules (spec 2026-09-25 maintainability refactor; the stdlib arm and the
+maxLines pin: spec 2026-12-09 stdlib module split, D-4):
+  * every scanned file is <= 500 lines, or <= the per-file "maxLines"
+    pin registered in the allowlist when one exists (pins only ever go
+    down);
   * every C++ function definition is <= 50 lines, where a definition
     starts at a column-0 signature line and ends at the next column-0
     "}".
 
-Scan roots: src/ and include/ (*.cpp/*.h) plus tools/ (*.py, file
-length only -- see the documented limits below).
-Excluded from scanning: src/compiler/generated/, src/3rdparty/.
+Scan roots: src/ and include/ (*.cpp/*.h) plus tools/ (*.py) and
+stdlib/ (*.n, both levels: stdlib/*.n and stdlib/*/*.n -- the shape of
+gate_freshness.STDLIB_SOURCE_PATTERNS, the sources the stdlib packages
+compile). tools/ and stdlib/ carry the file-length rule only -- see
+the documented limits below.
+Excluded from scanning: src/compiler/generated/, src/3rdparty/, and
+the tests/ e2e corpus (a corpus file's length is a property of the
+test's content, not maintainability debt).
 Allowlist (allowlist.json, same directory): entries
   {"path": "src/vm/VmExecutor.cpp", "function": "ExecuteFunction", "reason": "..."}
-skips one function's span rule, or without "function" skips the whole
-file's both rules. Every entry MUST carry a non-empty reason.
+skip one function's span rule; entries without BOTH "function" and
+"maxLines" skip the whole file's both rules; an integer
+  {"path": "stdlib/http.n", "maxLines": 2106, "reason": "..."}
+instead pins that file's length ceiling (over the pin is a finding
+naming the length and the pin). Pins are only ever lowered or retired
+-- the pre-split stdlib baselines sit at the measured file sizes and
+each package split lowers its entry, so "split done" stays a
+gate-checkable fact. Every entry MUST carry a non-empty reason.
 
 Detection heuristics (documented limits): signatures that end with
 "= default;" / "= delete;" / ";" before any "{" are skipped; one-line
@@ -27,10 +41,12 @@ to the next col-0 "}" (overcount), and a signature whose "{" sits more
 than 4 lines down is measured from the 4th line (short by the
 difference). The allowlist is the escape hatch for both directions,
 and reasons keep it honest. check_source_size_test.py pins the
-separator rule. The heuristic is C++-shaped, so Python files are
+separator rule. The heuristic is C++-shaped, so .py and .n files are
 file-length-checked only -- a Python signature regex is out of scope,
 which check_source_size_test.py block 11 pins (a .py full of
-brace-shaped text must still yield only the file-line violation).
+brace-shaped text must still yield only the file-line violation), and
+a .n member function may span hundreds of lines by design, which the
+stdlib tests pin the same way.
 
 Overloads: spans are yielded in order of appearance, so each overload
 of a repeated name (e.g. the Access family) is measured separately; an
@@ -45,6 +61,10 @@ from pathlib import Path
 
 FILE_MAX_LINES = 500
 FUNC_MAX_LINES = 50
+# The function-span rule's suffix scope: the col-0 brace heuristic is
+# C++-shaped, so only C++ suffixes enter it (.py and .n files stop at
+# the file-length check in check_file).
+FUNC_RULE_SUFFIXES = (".cpp", ".h", ".hpp")
 SKIP_DIRS = ("generated", "3rdparty")
 KEYWORDS = ("if", "for", "while", "switch", "return", "else", "namespace",
             "class", "struct", "enum", "using", "throw", "new", "delete",
@@ -67,6 +87,17 @@ def scanned_files(repo: Path):
             yield p
     # tools/ Python files carry the file-length rule only (check_file).
     for p in sorted((repo / "tools").rglob("*.py")):
+        parts = p.relative_to(repo).parts
+        if any(d in SKIP_DIRS for d in parts):
+            continue
+        yield p
+    # stdlib .n sources carry the file-length rule only: the two-level
+    # sweep the stdlib packages compile (gate_freshness's
+    # STDLIB_SOURCE_PATTERNS shape -- top-level units plus each unit's
+    # own sub-module directory). The function-span rule never applies to
+    # .n, which check_file's suffix gate enforces.
+    for p in sorted((repo / "stdlib").glob("*.n")) \
+           + sorted((repo / "stdlib").glob("*/*.n")):
         parts = p.relative_to(repo).parts
         if any(d in SKIP_DIRS for d in parts):
             continue
@@ -120,17 +151,22 @@ def function_spans(lines):
 def check_file(p: Path, repo: Path, by_file):
     """Violations for one scanned file: the file-length rule for every
     scanned suffix, plus the function-span rule for C++ only (the
-    column-0 brace heuristic is not a Python parser, so .py files stop
-    after the file-length check). An allowlist entry without "function"
-    exempts both rules for that file."""
+    column-0 brace heuristic is not a Python or .n parser, so .py and
+    .n files stop after the file-length check). An allowlist entry
+    without BOTH "function" and "maxLines" exempts the whole file from
+    both rules; an integer "maxLines" instead pins a per-file length
+    ceiling (the strictest pin wins if a file ever carries two)."""
     rel = p.relative_to(repo).as_posix()
     entries = by_file.get(rel, [])
-    file_exempt = any("function" not in e for e in entries)
+    file_exempt = any("function" not in e and "maxLines" not in e
+                      for e in entries)
     lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
     out = []
-    if not file_exempt and len(lines) > FILE_MAX_LINES:
-        out.append(f"{rel}: file has {len(lines)} lines (> {FILE_MAX_LINES})")
-    if file_exempt or p.suffix == ".py":
+    cap = min((e["maxLines"] for e in entries if "maxLines" in e),
+              default=FILE_MAX_LINES)
+    if not file_exempt and len(lines) > cap:
+        out.append(f"{rel}: file has {len(lines)} lines (> {cap})")
+    if file_exempt or p.suffix not in FUNC_RULE_SUFFIXES:
         return out
     exempt_funcs = {e["function"] for e in entries if "function" in e}
     for name, start, length in function_spans(lines):
