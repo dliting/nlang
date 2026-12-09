@@ -171,12 +171,14 @@ def native_inputs(repo):
     return include_closure(repo, native_sources(repo))[0]
 
 
-#The sources the stdlib packages compile: the packing target's own globs
-#(CMakeLists.txt, nlang_stdlib_package), mirrored into the tree at the
-#same relative path -- the top-level units plus every unit's own sub-module
-#directory (stdlib/<unit>/<name>.n is module "<unit>.<name>", the D-28
-#package shape).
-STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/*/*.n")
+#The sources the stdlib packages compile: the packing target's own glob
+#(CMakeLists.txt, nlang_stdlib_package -- recursive under every unit's
+#directory), mirrored here as one pattern per depth because glob.glob's
+#"*" does not cross path separators. Three arms cover the deepest shape
+#the split wave lays down (stdlib/<unit>/<sub>/<name>.n is module
+#"<unit>.<sub>.<name>"); a deeper package needs a fourth arm here and in
+#the runner's inline copy (tests/e2e/run_e2e_tests.py).
+STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/*/*.n", "stdlib/*/*/*.n")
 
 
 def stdlib_sources(repo):

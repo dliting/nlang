@@ -399,12 +399,14 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     projects = sorted(glob.glob(os.path.join(
         build_root, 'stdlib', '*.nproj')))
     if projects:
-        #The packing step's own source globs: the top-level units plus every
-        #unit's own sub-module directory (stdlib/<unit>/<name>.n is module
-        #"<unit>.<name>", the D-28 package shape).
+        #The packing step's own source glob (recursive under every unit's
+        #directory), spelled out one pattern per depth because glob's "*"
+        #does not cross separators; three arms cover the deepest shape the
+        #split wave lays down (the mirror set lives in
+        #tools/gate_freshness.py).
         newest_n, newest_n_name = _newest_file(
             [path
-             for pattern in ('stdlib/*.n', 'stdlib/*/*.n')
+             for pattern in ('stdlib/*.n', 'stdlib/*/*.n', 'stdlib/*/*/*.n')
              for path in glob.glob(os.path.join(REPO_ROOT, pattern))])
         for project in projects:
             npkg = os.path.splitext(project)[0] + '.npkg'

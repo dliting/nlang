@@ -3,10 +3,12 @@ rules of the freshness self-test corpus. A generated <domain>.nproj
 must have its package in the tree, and the package must be as new as
 its newest stdlib source (sub-module sources included, dotted copies
 judged at their relative path) and as new as the ncc beside it;
-each domain package is judged on its own stamp, and one case proves
-the directory-driven source sweep reaches a non-web unit's
-sub-module. Entry point: gate_freshness_test.py (its TESTS list names
-these cases). Stdlib only.
+each domain package is judged on its own stamp, one case proves the
+directory-driven source sweep reaches a non-web unit's sub-module,
+and two prove the sweep and the copy rule reach a two-level-deep
+sub-module (D-8 recursive packaging). Entry point:
+gate_freshness_test.py (its TESTS list names these cases). Stdlib
+only.
 """
 import glob
 import os
@@ -127,3 +129,41 @@ def test_non_web_unit_dir_submodule_matches_the_stdlib_sweep():
         check(any(os.path.basename(path) == "client.n" for path in hits),
               "the sweep misses a non-web unit's sub-module: %r" % hits)
 
+
+def test_two_levels_deep_submodule_matches_the_stdlib_sweep():
+    #stdlib/web/form/body.n is a package source today (D-8 recursive
+    #packaging): the freshness sweep must see it, and a stale one reds.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "stdlib" / "web" / "form" / "body.n"), 500)
+        hits = [path
+                for pattern in gate_freshness.STDLIB_SOURCE_PATTERNS
+                for path in glob.glob(str(repo / pattern))]
+        check(any(os.path.basename(path) == "body.n" for path in hits),
+              "the sweep misses the two-level sub-module: %r" % hits)
+        write_package(tree, mtime=250)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("io.npkg" in f and "body.n" in f for f in findings),
+              "no finding names the package and the deep source: %r"
+              % findings)
+
+
+def test_deep_submodule_copy_keeps_its_relative_path():
+    #The tree copy of stdlib/web/form/body.n lands at
+    #<tree>/stdlib/web/form/body.n, not flattened one level up: the
+    #rule must demand the copy at the deep relative path, and a fresh
+    #copy placed there satisfies it.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "stdlib" / "web" / "form" / "body.n"), 100)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        deep_copy = str(tree / "stdlib" / "web" / "form" / "body.n")
+        check(any("MISSING" in f and deep_copy in f for f in findings),
+              "no finding demands the copy at %s: %r"
+              % (deep_copy, findings))
+        set_mtime(write(tree / "stdlib" / "web" / "form" / "body.n"), 400)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "body.n" in f] == [],
+              "a fresh deep copy must not be flagged: %r" % findings)

@@ -35,6 +35,7 @@ from gate_freshness_native_test import (  # noqa: E402
     test_stale_native_dll_is_flagged,
     test_unreached_public_header_edit_keeps_native_dlls_fresh)
 from gate_freshness_package_test import (  # noqa: E402
+    test_deep_submodule_copy_keeps_its_relative_path,
     test_fresh_stdlib_package_is_not_flagged,
     test_missing_stdlib_package_is_flagged,
     test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
@@ -42,7 +43,8 @@ from gate_freshness_package_test import (  # noqa: E402
     test_stale_stdlib_package_vs_source_is_flagged,
     test_stdlib_package_older_than_ncc_is_flagged,
     test_submodule_stdlib_copy_keeps_its_relative_path,
-    test_submodule_stdlib_edit_stales_the_packages)
+    test_submodule_stdlib_edit_stales_the_packages,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep)
 from gate_freshness_testutil import (  # noqa: E402
     REPO_INPUTS, check, expect_usage_error, make_repo, make_tree,
     run_check, set_mtime, write)
@@ -368,6 +370,8 @@ TESTS = [
     test_submodule_stdlib_copy_keeps_its_relative_path,
     test_submodule_stdlib_edit_stales_the_packages,
     test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep,
+    test_deep_submodule_copy_keeps_its_relative_path,
     test_version_file_binds_tools_but_not_native_dlls,
     test_version_bump_stales_native_dll_through_abi_header_only,
     test_empty_input_sweep_is_a_usage_error,

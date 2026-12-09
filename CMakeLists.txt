@@ -311,14 +311,16 @@ set(NLANG_STDLIB_PACKAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${NLANG_STDLIB_UNIT_SOURCES}
         ${NLANG_STDLIB_BUILD_DIR})
-#A unit's dotted sub-modules live in stdlib/<unit>/<name>.n: the module path
-#is the source path relative to the stdlib root, dotted (D-28), so the copy
-#keeps the relative path and the unit's nproj lists the unit file first, then
-#its sub-modules by name. Directory-driven: no per-package branch, so http
-#(and any third-party multi-level layout) needs no CMake edit. Depth is one
-#level (the D-28 package shape); going deeper means a recursive glob here
-#plus the same widening in the two freshness mirrors (gate_freshness.py,
-#run_e2e_tests.py) — a collection-tool extension point, not a language limit.
+#A unit's dotted sub-modules live at any depth under stdlib/<unit>/: the
+#module path is the source path relative to the stdlib root, dotted, so the
+#copy lands at that relative path and the nproj registers it (D-8 widened
+#the old one-level shape: stdlib/web/form/body.n is module "web.form.body").
+#Directory-driven: no per-package branch, so http (and any third-party
+#multi-level layout) needs no CMake edit. The two freshness mirrors
+#(gate_freshness.py, run_e2e_tests.py) spell the depth out in patterns
+#because glob's "*" does not cross separators — a new deepest shape needs
+#one more arm there, a collection-tool extension point, not a language
+#limit.
 foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     string(TOUPPER ${domain} DOMAIN)
     #One string argument, not two: a multi-value set() joins with ";" and
@@ -327,25 +329,26 @@ foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     set(nproj "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Project name=\"${domain}\">\n  <Sources>\n")
     foreach(unit IN LISTS NLANG_STDLIB_${DOMAIN}_UNITS)
         string(APPEND nproj "    <File path=\"${unit}.n\"/>\n")
-        file(GLOB NLANG_STDLIB_SUBMODULE_SOURCES CONFIGURE_DEPENDS
+        file(GLOB_RECURSE NLANG_STDLIB_SUBMODULE_SOURCES CONFIGURE_DEPENDS
             ${PROJECT_SOURCE_DIR}/stdlib/${unit}/*.n)
         #The nproj paths resolve against the nproj's own dir (the build-tree
         #stdlib dir), so the unit's copies are queued here — ahead of this
-        #domain's pack command in the target's command list.
-        if(NLANG_STDLIB_SUBMODULE_SOURCES)
+        #domain's pack command in the target's command list. make_directory
+        #is idempotent, so one command per file covers every depth without
+        #queueing a directory nobody copies into.
+        foreach(submodule IN LISTS NLANG_STDLIB_SUBMODULE_SOURCES)
+            file(RELATIVE_PATH rel "${PROJECT_SOURCE_DIR}/stdlib"
+                "${submodule}")
+            get_filename_component(dest_dir
+                "${NLANG_STDLIB_BUILD_DIR}/${rel}" DIRECTORY)
             list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-                COMMAND ${CMAKE_COMMAND} -E make_directory
-                    ${NLANG_STDLIB_BUILD_DIR}/${unit})
-            foreach(submodule IN LISTS NLANG_STDLIB_SUBMODULE_SOURCES)
-                get_filename_component(name "${submodule}" NAME)
-                list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-                    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                        ${submodule}
-                        ${NLANG_STDLIB_BUILD_DIR}/${unit}/${name})
-                string(APPEND nproj
-                    "    <File path=\"${unit}/${name}\"/>\n")
-            endforeach()
-        endif()
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${dest_dir}
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${submodule}
+                    ${NLANG_STDLIB_BUILD_DIR}/${rel})
+            string(APPEND nproj
+                "    <File path=\"${rel}\"/>\n")
+        endforeach()
     endforeach()
     string(APPEND nproj "  </Sources>\n</Project>\n")
     file(WRITE ${NLANG_STDLIB_BUILD_DIR}/${domain}.nproj "${nproj}")
