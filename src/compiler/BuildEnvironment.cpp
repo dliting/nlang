@@ -209,7 +209,19 @@ bool OwnRangePubliclyDeclares(const std::vector<Row> &rows,
 //name as well), which leaves that miss with the wording it had before the
 //package split. Methods key bare too - they belong to their class, not to
 //the module - and a foreign row in a table carries its producer's own
-//module prefix, so neither can answer for the candidate either.
+//module prefix, so neither can answer for the candidate either. The enum
+//access byte lives in its own parallel table, and a row without one
+//predates that table: an unspelled access at namespace level means
+//public, exactly as the consumer's stub rebuild reads it
+//(CompiledModuleNodeBuilder's enum arm). Interfaces are the one table
+//with no import list: a foreign interface's row is a contentless
+//placeholder keyed with its producer's module path
+//(VmBackend::RegisterForeignInterfacePlaceholders), so the whole table
+//still spells only this module's own members; such a placeholder never
+//claims a candidate either, because its access byte is the unset
+//FA_Default, which the tier tests refuse, while an own interface's row
+//carries the access the producer declared
+//(VmBackend::RegisterInterfaceRows).
 bool ImageDeclaresMember(const CompiledModule &image,
 	const std::string &tableKey, const std::string &accessorPath,
 	const std::string &candidatePath)
@@ -240,23 +252,10 @@ bool ImageDeclaresMember(const CompiledModule &image,
 			accessorPath, candidatePath,
 			[](const std::string &key) -> const std::string &
 			{ return key; },
-			//The enum access byte lives in its own parallel table, and a
-			//row without one predates that table: an unspelled access at
-			//namespace level means public, exactly as the consumer's stub
-			//rebuild reads it (CompiledModuleNodeBuilder's enum arm).
 			[&image](const std::string &, size_t i)
 			{ return i < image.enumAccess.size()
 				? image.enumAccess[i]
 				: static_cast<uint8_t>(FA_Public); })
-		//Interfaces are the one table with no import list: a foreign
-		//interface's row is a contentless placeholder keyed with its
-		//producer's module path
-		//(VmBackend::RegisterForeignInterfacePlaceholders), so the whole
-		//table still spells only this module's own members. Such a
-		//placeholder never claims a candidate either: its access byte is
-		//the unset FA_Default, which the tier tests below refuse, while an
-		//own interface's row carries the access the producer declared
-		//(VmBackend::RegisterInterfaceRows).
 		|| OwnRangePubliclyDeclares(image.interfaces, 0, tableKey,
 			accessorPath, candidatePath,
 			[](const CompiledInterface &iface) -> const std::string &

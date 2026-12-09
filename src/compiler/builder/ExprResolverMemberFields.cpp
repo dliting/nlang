@@ -1,6 +1,7 @@
 /*---
-    ExprResolverMemberFields.cpp — 字段路径解析：ResolveFieldExprAs / 祖先与 using 查找 / 裸池可见性与诊断提示。
-    从 ExprResolver.cpp 抽取（2026-09-25 可维护性重构，零行为变化）。
+    ExprResolverMemberFields.cpp — 字段路径解析：ResolveFieldExprAs / 祖先与 using 查找 / 裸池可见性。
+    从 ExprResolver.cpp 抽取（2026-09-25 可维护性重构，零行为变化）；
+    可见性诊断提示另入 ExprResolverVisibilityDiag.cpp。
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -409,129 +410,6 @@ SnField *ExprResolveAccessor::FindFieldInUsings(std::string &sName,
 			return pField;
 	}
 	return nullptr;
-}
-
-//Every same-name function the bare pool scan would hide: name-dict
-//range order within a scope, then child namespaces in insertion order.
-//v0.12.7 V4: the full provider set (was: an arbitrary first hit) — the
-//collision hint must name every module so the escape is actionable.
-static void CollectOwnedFunctionsElsewhere(SnFunctionParentField &scope,
-	const std::string &name,
-	const std::function<bool(SnFunction &)> &isVisible,
-	std::vector<SnFunction*> &rOut)
-{
-	auto range = scope.Members().NameDict().equal_range(name);
-	for (auto iField = range.first; iField != range.second; ++iField)
-	{
-		if (iField->second->Kind() != NK_Function)
-			continue;
-		auto *pFunc = static_cast<SnFunction *>(iField->second);
-		if (!isVisible(*pFunc))
-			rOut.push_back(pFunc);
-	}
-	for (auto &member : scope.Members())
-	{
-		if (!IsBarePoolScope(member))
-			continue;
-		CollectOwnedFunctionsElsewhere(
-			static_cast<SnNamespace &>(member), name, isVisible, rOut);
-	}
-}
-
-bool ExprResolveAccessor::MaybeLogVisibilityHint(const std::string &name,
-	const ISourceLocation *pLoc, uint32_t curModule)
-{
-	//Method-call context: a same-named global function was never reachable
-	//through member resolution, so suggesting it would mislead.
-	if (ContainFlags(ERF_SearchInParentOnly))
-		return false;
-
-	//Walk up to the merged tree root, then scan the bare pool's surface.
-	auto *pRoot = m_pContext;
-	while (pRoot->Parent())
-		pRoot = pRoot->Parent();
-	NLANG_ASSERT(IsBarePoolScope(*pRoot));
-	std::vector<SnFunction*> hidden;
-	CollectOwnedFunctionsElsewhere(
-		static_cast<SnNamespace &>(*pRoot), name,
-		[this, curModule](SnFunction &func)
-		{
-			if (!IsBareVisible(func, curModule))
-				return false;   //no channel: stays hidden, today's arm
-			//D-2: a protected provider outside the accessor's package is
-			//access-rejected even when the bare-pool channel admits it;
-			//it must reach the hint set so the diagnosis names it (the
-			//wording fork below).
-			auto &reg = m_Env.Registry();
-			return !(func.AccessType() == FA_Protected
-				&& !reg.SamePackage(reg.OwnerOf(func), curModule));
-		}, hidden);
-	if (hidden.empty())
-		return false;
-	//v0.12.7: name EVERY provider and give both fixes — an explicit
-	//import admits bare use too (V1), and the qualified spelling always
-	//works once the module is admissible.
-	std::string modules;
-	for (auto *pFunc : hidden)
-	{
-		if (!modules.empty())
-			modules += ", ";
-		modules += "'" + m_Env.Registry().ModulePathOf(
-			m_Env.Registry().OwnerOf(*pFunc)) + "'";
-	}
-	const std::string firstModule = m_Env.Registry().ModulePathOf(
-		m_Env.Registry().OwnerOf(*hidden.front()));
-	//D-2 wording fork (spec D-2): split the hidden set by verdict cause —
-	//a protected provider the package rule refused (per-candidate
-	//re-check over the candidates' own records). A SOLE such candidate
-	//gets the named explanation instead of the import advice: an import
-	//cannot fix the refusal — only the owning package's modules may use
-	//the name unqualified. The two slots stay separate (M4): the full
-	//module path and the first segment as the package root.
-	auto &reg = m_Env.Registry();
-	bool anyTierRejected = false;
-	for (auto *pFunc : hidden)
-	{
-		//The fork's set is exactly the filter's new arm: bare channel
-		//open AND package-refused protected. A channel-less protected
-		//candidate (reached only through a wildcard, which never admits
-		//bare names) is refused by the channel, not the tier — the
-		//import-advice sentence stays the honest wording for it.
-		if (IsBareVisible(*pFunc, curModule)
-			&& pFunc->AccessType() == FA_Protected
-			&& !reg.SamePackage(reg.OwnerOf(*pFunc), curModule))
-		{
-			anyTierRejected = true;
-			break;
-		}
-	}
-	if (hidden.size() == 1 && anyTierRejected)
-	{
-		const size_t pkgEnd = firstModule.find('.');
-		m_Env.Log(CLL_Error, pLoc,
-			"Function '%s' lives in module '%s' but is not public "
-			"there; only modules of package '%s' may use it "
-			"unqualified.",
-			name.c_str(), firstModule.c_str(),
-			firstModule.substr(0, pkgEnd).c_str());
-		return true;
-	}
-	//Private candidates and channel-less ones keep today's sentences (the
-	//spec ruled only the protected fork — a private refusal's import
-	//advice is imperfect for the same reason, but out of this ruling's
-	//scope). A multi-provider list never carries the import advice: with
-	//any tier-rejected candidate in the set that advice can never work,
-	//and one sentence shape per list keeps the wording honest.
-	m_Env.Log(CLL_Error, pLoc,
-		hidden.size() == 1
-			? "Function '%s' is not visible here. It lives in module "
-			  "%s. Add an explicit import ('import %s;') or qualify "
-			  "the call ('%s.%s')."
-			: "Function '%s' is not visible here. It lives in modules: "
-			  "%s. Qualify the call ('%s.%s').",
-		name.c_str(), modules.c_str(), firstModule.c_str(),
-		firstModule.c_str(), name.c_str());
-	return true;
 }
 
 } //namespace nlang

@@ -120,6 +120,7 @@ add_library(nlang_compiler
     builder/ExprResolverMemberProtocol.cpp
     builder/ExprResolverMemberFunc.cpp
     builder/ExprResolverMemberFields.cpp
+    builder/ExprResolverVisibilityDiag.cpp
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
     builder/ExprResolverGenericInstantiation.cpp
@@ -185,6 +186,7 @@ add_library(nlang_compiler
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
     builder/ModuleRegistryModuleVars.cpp
+    builder/ModuleRegistryVisibility.cpp
     builder/ImportCycleCheck.cpp
 
     #Bytecode codegen backend (moved from src/vm/backend
