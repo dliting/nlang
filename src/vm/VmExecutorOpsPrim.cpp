@@ -188,7 +188,9 @@ int64_t VmExecutor::ReadScalarAsInt64(int row, const uint8_t* p) const
 //float kinds test IEEE equality with zero, which also catches −0.0
 //(the legacy OP_Div_f32 raised on b == 0.0f — true for −0.0 — and the
 //language has no IEEE infinities, so −0.0 must raise like +0.0).
-static bool SlotIsZeroDivisor(int primIdx, const uint8_t* p)
+//v0.13.19 D-3: shared with the kind-dispatched T division arms
+//(declared in VmPrimOps.h).
+bool SlotIsZeroDivisor(int primIdx, const uint8_t* p)
 {
     const auto& row = kScalarPrims[primIdx];
     if (row.category == PC_Float)

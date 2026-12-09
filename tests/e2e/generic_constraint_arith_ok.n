@@ -1,0 +1,44 @@
+// (4) Task 6: kind-dispatched arithmetic on a number-constrained T.
+// Result type is T: narrow kinds wrap in-domain (100+28 and 100*100
+// wrap in byte; -128 / -1 wraps to -128), matching the existing
+// `as byte` narrowing semantics. Div-by-zero keeps the existing
+// exception path.
+import io;
+class Sum<T: number> {
+    public T a;
+    public T b;
+    public Sum(T x, T y) { a = x; b = y; }
+    public T add() { return a + b; }
+    public T neg() { return -a; }
+    public T div() { return a / b; }
+    public T mul() { return a * b; }
+    public T rem() { return a % b; }
+}
+int main() {
+    Sum<int> si = Sum<int>(7, 3);
+    if (si.add() != 10) { return 1; }
+    if (si.neg() != -7) { return 2; }
+    if (si.div() != 2) { return 3; }
+    if (si.rem() != 1) { return 4; }
+    Sum<byte> sa = Sum<byte>(100, 28);
+    if (sa.add() != -128) { return 5; }       // 128 wraps in byte domain
+    Sum<byte> sb = Sum<byte>(100, 100);
+    if (sb.mul() != 16) { return 6; }          // 10000 wraps in byte domain
+    Sum<byte> se = Sum<byte>(-128, -1);
+    if (se.div() != -128) { return 7; }       // signed-min / -1 wraps
+    Sum<short> ss = Sum<short>(-32768, -1);
+    if (ss.div() != -32768) { return 8; }
+    Sum<double> sd = Sum<double>(1.5, 0.5);
+    if (sd.add() != 2.0) { return 9; }
+    Sum<uint32> su = Sum<uint32>(5, 1);
+    if (su.neg() != 4294967291) { return 10; } // modular unary minus (rev11)
+    int acc = 0;
+    try {
+        Sum<int> sz = Sum<int>(1, 0);
+        sz.div();
+        acc = acc + 1;
+    } catch (Exception e) { acc = acc + 2; }
+    if (acc != 2) { return 11; }               // div-by-zero: existing semantics
+    io.print("ok");
+    return 0;
+}

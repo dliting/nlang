@@ -345,6 +345,19 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpAsTypeParam(reader, locals, pResult);
             break;
 
+        //v0.13.19 D-3 (Task 6): the kind-dispatched arithmetic arms on a
+        //number-constrained T (same TU).
+        case OpCode::OP_Add_T:
+        case OpCode::OP_Sub_T:
+        case OpCode::OP_Mul_T:
+        case OpCode::OP_Div_T:
+        case OpCode::OP_Mod_T:
+            OpTypeParamArithmetic(reader, locals, op);
+            break;
+        case OpCode::OP_Neg_T:
+            OpTypeParamNegate(reader, locals);
+            break;
+
         case OpCode::OP_CallMethodDirect:
             if (OpCallMethodDirect(reader, locals, pResult))
                 frameDone = true;

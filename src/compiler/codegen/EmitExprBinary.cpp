@@ -28,13 +28,19 @@ static bool IsTypeParamType(SnField* pType)
 
 //Unary arm: evaluate operand to resultOffset, then negate or bit-complement
 //in-place (kind immediate keys on the operand's EvalDataType); LogicalNot
-//normalizes to {0,1}.
+//normalizes to {0,1}. v0.13.19 D-3 (Task 6): a placeholder operand routes
+//to OP_Neg_T — the kind rides the frame's descriptor cell, so no kind
+//immediate exists to key on.
 void VmBackend::EmitUnaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
                             uint16_t resultOffset) {
     auto op = bin.Op();
     EmitExpression(*bin.Left(), emitter, resultOffset);
     if (op == SnBinaryExpr::OP_Neg) {
         auto* evalType = bin.Left()->EvalDataType();
+        if (IsTypeParamType(evalType)) {
+            EmitTypeParamNegateOp(bin, emitter, resultOffset);
+            return;
+        }
         EmitNeg(emitter, BinNumericKindOf(
             evalType ? evalType->Kind() : NK_Int32), resultOffset);
     } else if (op == SnBinaryExpr::OP_BitNot) {
@@ -203,6 +209,26 @@ void VmBackend::EmitBinaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
 
 //Opcode dispatch on the resolved left-operand kind; the family emitters
 //below hold the arm bodies. Unsupported operators are an internal error.
+//v0.13.19 D-3 (Task 6): the arithmetic case's dispatch split — a
+//placeholder operand lifts to the kind-dispatched T arithmetic
+//(OP_Add_T..OP_Mod_T; the body in EmitExprTypeParamArith.cpp). The
+//resolver admits this shape only as a both-placeholder pair of one
+//number-constrained parameter — the string-side + never reaches here
+//as a placeholder: the resolver's concat admission wraps the T side
+//in a cast-to-string node, so evalType is concrete by emission and
+//this branch never hijacks the concat arm.
+void VmBackend::EmitArithmeticCase(SnBinaryExpr& bin, NodeKind numKind,
+                                    bool isString, bool isTypeParam,
+                                    BytecodeEmitter& emitter,
+                                    uint16_t resultOffset,
+                                    uint16_t rightSlot) {
+    if (isTypeParam)
+        EmitTypeParamArithmeticOp(bin, emitter, resultOffset, rightSlot);
+    else
+        EmitBinaryArithmeticOp(bin, numKind, isString, emitter,
+                               resultOffset, rightSlot);
+}
+
 void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
                                  bool isString, bool isFunc, bool isStruct,
                                  bool isTypeParam, BytecodeEmitter& emitter,
@@ -214,8 +240,8 @@ void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
     case SnBinaryExpr::OP_Mul:
     case SnBinaryExpr::OP_Div:
     case SnBinaryExpr::OP_Mod:
-        EmitBinaryArithmeticOp(bin, numKind, isString, emitter,
-                               resultOffset, rightSlot);
+        EmitArithmeticCase(bin, numKind, isString, isTypeParam, emitter,
+                           resultOffset, rightSlot);
         break;
     case SnBinaryExpr::OP_Less:
     case SnBinaryExpr::OP_LessEqual:

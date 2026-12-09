@@ -267,6 +267,52 @@ SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
 	return constraint.pTargetDecl;
 }
 
+//v0.13.19 Task 6 (spec D-3): the placeholder's declared FAMILY
+//constraint — the resolver-side admission face of the kind-dispatched
+//T opcodes. The same registry walk NominalTargetOfPlaceholder takes
+//(owner kind switch, index-aligned constraint list, the position from
+//the reverse map); only the constraint category differs. The parameter
+//spelling the refusal messages quote rides the placeholder node
+//itself (PlaceholderFor interns it as the node name), so this walk
+//carries the family byte alone.
+bool FamilyConstraintOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder, TypeParamConstraintFamily &family)
+{
+	GenericInstanceRegistry& generics = env.Registry().DeclaredGenerics();
+	if (!generics.IsPlaceholder(&placeholder))
+		return false;
+	SyntaxNode* pTmpl = generics.OwningTemplateOfPlaceholder(&placeholder);
+	if (!pTmpl)
+		return false;
+	const std::vector<SnTypeConstraint>* pConstraints = nullptr;
+	switch (pTmpl->Kind())
+	{
+	case NK_Function:
+		pConstraints = &static_cast<SnFunction&>(*pTmpl)
+			.TypeParamConstraints();
+		break;
+	case NK_ClassDecl:
+		pConstraints = &static_cast<SnClassDecl&>(*pTmpl)
+			.TypeParamConstraints();
+		break;
+	case NK_InterfaceDecl:
+		pConstraints = &static_cast<SnInterfaceDecl&>(*pTmpl)
+			.TypeParamConstraints();
+		break;
+	default:
+		//Only the three generic-declaration kinds intern placeholders.
+		return false;
+	}
+	const size_t position = generics.PlaceholderIndex(&placeholder);
+	if (position >= pConstraints->size())
+		return false;
+	const SnTypeConstraint& constraint = (*pConstraints)[position];
+	if (constraint.kind != TypeParamConstraintKind::Family)
+		return false;
+	family = constraint.family;
+	return true;
+}
+
 namespace
 {
 

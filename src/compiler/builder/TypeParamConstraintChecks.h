@@ -167,6 +167,20 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder);
 
+//v0.13.19 Task 6 (spec D-3): the FAMILY constraint a type-parameter
+//placeholder carries — the resolver-side admission face of the
+//kind-dispatched T opcodes (the arithmetic arm this task lands; Task
+//7's relational arm reuses the same read). The same registry walk
+//NominalTargetOfPlaceholder takes: the owner's constraint list read at
+//the placeholder's own parameter position. Returns true with the
+//declared family when the constraint is a family constraint; false
+//answers every other shape — not a placeholder, an unconstrained or
+//nominal position, or an imported declaration whose wire constraint
+//block is not rebuilt this version (the admission then treats the
+//parameter as unconstrained, like every other constraint consumer).
+bool FamilyConstraintOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder, TypeParamConstraintFamily &family);
+
 //v0.13.19 (spec D-2's argument-point arms): the constraint gate over a
 //generic free function's bound type arguments — the one gate behind
 //BOTH argument points of a free function (it has no mint throat): the

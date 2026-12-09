@@ -13,6 +13,7 @@
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
+#include "TypeParamConstraintChecks.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 
 namespace nlang
@@ -145,8 +146,31 @@ static bool IsTypeParamType(SnField *pType)
 //v0.13.1 D6: does this operator on type-parameter operands belong to a
 //family lifted onto runtime kind dispatch? Equality admits T==T (same
 //parameter) and T against the null literal; + admits string
-//concatenation with one T side. Everything else stays kind-dependent.
-static bool IsKindDispatchedOp(SnBinaryExpr &sn,
+//concatenation with one T side. v0.13.19 D-3 (Task 6) adds the
+//arithmetic face: a NUMBER-family-constrained parameter carries its
+//kind family on the declaration, so + - * / % and unary minus dispatch
+//on the frame's descriptor cell like equality does. Everything else
+//stays kind-dependent.
+//v0.13.19 D-3 (Task 6): the arithmetic face's spelling set. Shifts and
+//the bitwise family stay outside it — the number constraint promises
+//numeric KINDS, not every integer-only operator.
+static bool IsArithmeticFaceOp(SnBinaryExpr::Operator op)
+{
+	switch (op)
+	{
+	case SnBinaryExpr::OP_Add:
+	case SnBinaryExpr::OP_Sub:
+	case SnBinaryExpr::OP_Mul:
+	case SnBinaryExpr::OP_Div:
+	case SnBinaryExpr::OP_Mod:
+	case SnBinaryExpr::OP_Neg:
+		return true;
+	default:
+		return false;
+	}
+}
+
+static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 	SnBinaryExpr::Operator op, bool lT, bool rT)
 {
 	const bool lNull = sn.Left()->ContainFlags(NF_NullLiteral);
@@ -158,10 +182,58 @@ static bool IsKindDispatchedOp(SnBinaryExpr &sn,
 	{
 		SnField *pLT = sn.Left()->EvalDataType();
 		SnField *pRT = sn.Right() ? sn.Right()->EvalDataType() : nullptr;
-		return (lT && pRT && pRT->Kind() == NK_String)
-			|| (rT && pLT && pLT->Kind() == NK_String);
+		if ((lT && pRT && pRT->Kind() == NK_String)
+			|| (rT && pLT && pLT->Kind() == NK_String))
+			return true;
+		//No string side: a T + T falls through to the arithmetic arm
+		//below (addition and concatenation share the one spelling;
+		//the string side decides, the constraint admits).
 	}
-	return false;
+	if (!IsArithmeticFaceOp(op))
+		return false;
+	//The unary minus shape keys on the left placeholder alone (no
+	//right operand); a right operand must be a placeholder too — a
+	//concrete operand's kind is already fixed, so the pair has no
+	//single dispatch (the v1 deferral the spec's D-3 names). Different
+	//placeholders are admitted here and refused by the cross-parameter
+	//arm below (the existing message pins it). Ordered stays outside
+	//this face — char and string are ordered, and `+` there is
+	//concatenation, not a registry row; Task 7's relational arm
+	//extends the family face on its own ruling.
+	SnField *pKey = sn.Left()->EvalDataType();
+	if (!IsTypeParamType(pKey) || (sn.Right() && !rT))
+		return false;
+	TypeParamConstraintFamily family;
+	return FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& family == TypeParamConstraintFamily::Number;
+}
+
+//v0.13.19 D-3 (Task 6): the message arm split. An operator IN
+//the arithmetic face refused by SHAPE (a concrete operand mixes
+//in, or the parameter is unconstrained) keeps the historical
+//text byte-identical — the dispatch defect is the shape or the
+//unknown kind. An operator OUTSIDE the face on a
+//FAMILY-constrained parameter names the constraint instead:
+//the kind family IS known at the declaration point; what is
+//missing is the capability.
+static void LogTypeParamOperandRefusal(BuildEnvironment &env,
+	SnBinaryExpr &sn, SnBinaryExpr::Operator op, SnField *pKey)
+{
+	TypeParamConstraintFamily family;
+	if (!IsArithmeticFaceOp(op)
+		&& FamilyConstraintOfPlaceholder(env, *pKey, family))
+	{
+		env.Log(CLL_Error, sn.Location(),
+			"operator \"%s\" is not available for the type parameter "
+			"\"%s\" under its constraint.",
+			SnBinaryExpr::OperatorSymbol(op),
+			static_cast<SnClassDecl *>(pKey)->Name().c_str());
+		return;
+	}
+	env.Log(CLL_Error, sn.Location(),
+		"operator '%s' cannot be applied to a type parameter: "
+		"the operand kind is not known until the instantiation.",
+		SnBinaryExpr::OperatorSymbol(op));
 }
 
 bool ExprResolveAccessor::RejectTypeParamOperand(SnBinaryExpr &sn,
@@ -173,12 +245,9 @@ bool ExprResolveAccessor::RejectTypeParamOperand(SnBinaryExpr &sn,
 	const bool rT = IsTypeParamType(pRT);
 	if (!lT && !rT)
 		return false;
-	if (!IsKindDispatchedOp(sn, op, lT, rT))
+	if (!IsKindDispatchedOp(m_Env, sn, op, lT, rT))
 	{
-		m_Env.Log(CLL_Error, sn.Location(),
-			"operator '%s' cannot be applied to a type parameter: "
-			"the operand kind is not known until the instantiation.",
-			SnBinaryExpr::OperatorSymbol(op));
+		LogTypeParamOperandRefusal(m_Env, sn, op, lT ? pLT : pRT);
 		return true;
 	}
 	//Both admitted families read the executing frame's descriptor cell

@@ -1,0 +1,12 @@
+// (4) Task 6: a bitwise op on a number-constrained T is outside the
+// family's face (the constraint unlocks arithmetic and relations only),
+// so the refusal names the constraint, not the unknown kind — the kind
+// family IS known at the declaration point; what is missing is the
+// capability.
+class Bits<T: number> {
+    public T a;
+    public T b;
+    public Bits(T x, T y) { a = x; b = y; }
+    public T both() { return a & b; }
+}
+int main() { Bits<int> bi = Bits<int>(3, 1); return bi.both(); }

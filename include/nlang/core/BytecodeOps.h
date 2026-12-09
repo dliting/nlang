@@ -414,6 +414,37 @@ enum class OpCode : uint8_t {
                         // func<int,int> would intern to one row) and
                         // the fixed-stride model rules out inline bytes
 
+    // === v0.13.19 D-3 (Task 6): kind-dispatched arithmetic on a
+    // number-constrained T ===
+    //The generic body's T op T / unary-minus lift: the resolver admits
+    //these shapes only when the operand placeholder's own declared
+    //constraint is the number family, and the executing frame's
+    //descriptor cell (paramOrdinal) names the kind each arm computes
+    //under — the same channel OP_Eq_T reads. Each kind mirrors its
+    //dedicated opcode's semantics exactly (the shared registry row
+    //impls): narrow rows wrap in-domain, the signed-min / -1 division
+    //point keeps its concrete behavior, and unary minus on the
+    //unsigned rows is modular. Div/Mod keep the concrete zero-divisor
+    //exception. dst is a T-typed slot: the resolver keeps the
+    //placeholder as the result type (no compile-time unification — a
+    //body compiled once cannot name a promoted type, spec D-3).
+    OP_Add_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // locals[dst] = locals[lhs] + locals[rhs] under
+                       // the ordinal-th type argument's kind
+    OP_Sub_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // subtraction under the same dispatch
+    OP_Mul_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // multiplication under the same dispatch
+    OP_Div_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // division; a zero divisor raises the same
+                       // catchable exception as the concrete op
+    OP_Mod_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // remainder (fmod on the float rows); a zero
+                       // divisor raises the same catchable exception
+    OP_Neg_T,          // u16 dst, u16 paramOrdinal, u16 lhs — unary
+                       // minus: locals[dst] = -locals[lhs] under the
+                       // kind (modular on the unsigned rows)
+
     OP_Count
 };
 

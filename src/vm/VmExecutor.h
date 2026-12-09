@@ -1114,6 +1114,16 @@ private:
     //(0xFFFF marks the null-literal side).
     void OpTypeParamEquality(BytecodeReader& reader, uint8_t* locals,
                              OpCode op);
+    //v0.13.19 D-3 (Task 6): OP_Add_T/OP_Sub_T/OP_Mul_T/OP_Div_T/
+    //OP_Mod_T — the kind-dispatched arithmetic on a number-constrained
+    //T (the resolver admits the shape only under that constraint); each
+    //kind's arm is its dedicated opcode's registry row impl, the div/
+    //mod zero-divisor exception included.
+    void OpTypeParamArithmetic(BytecodeReader& reader, uint8_t* locals,
+                               OpCode op);
+    //v0.13.19 D-3 (Task 6): OP_Neg_T — the unary-minus arm of the
+    //family above (no rhs operand).
+    void OpTypeParamNegate(BytecodeReader& reader, uint8_t* locals);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,

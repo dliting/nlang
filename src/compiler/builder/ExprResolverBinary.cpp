@@ -146,6 +146,43 @@ bool ExprResolveAccessor::CheckCompareOperands(SnBinaryExpr &sn,
 	return true;
 }
 
+//v0.13.19 D-3 (Task 6): the placeholder check the T result arms below
+//key on — the node's own flag (the same shape as the type-gates file's
+//IsTypeParamType wrapper).
+static bool IsPlaceholderTypeNode(SnField *pType)
+{
+	return pType && pType->Kind() == NK_ClassDecl
+		&& static_cast<SnClassDecl *>(pType)->IsTypeParamPlaceholder();
+}
+
+//v0.13.19 D-3 (Task 6): the type-parameter arms of the arithmetic
+//result selection. The unary shape keys on the operand alone (numeric
+//or placeholder); a both-placeholder pair keeps the placeholder as the
+//result type — the shared body is compiled once, so no promoted
+//concrete kind can be named; the opcode reads the kind per
+//instantiation and writes the T slot. Only the resolver-admitted
+//shapes reach here (both operands of one number-constrained
+//parameter, or the unary minus on one), so the operand wraps in
+//ResolveArithmeticBinary stay TCK_Same no-ops and codegen's left-keyed
+//dispatch sees the placeholder. Returns true with T_result set when
+//an arm spoke.
+static bool SelectTypeParamResultArm(SnField *L, SnField *R,
+	SnField *&T_result)
+{
+	if (!R && (PrimKindIsNumeric(L ? L->Kind() : NK_Int32)
+		|| IsPlaceholderTypeNode(L)))
+	{
+		T_result = L;
+		return true;
+	}
+	if (IsPlaceholderTypeNode(L) && IsPlaceholderTypeNode(R))
+	{
+		T_result = L;
+		return true;
+	}
+	return false;
+}
+
 //T_result selection for the arithmetic branch: string + OP_Add
 //(concat; Phase 8e-9a) beats the numeric family beats int. Null = op
 //not supported on a string operand, or no implicit common numeric type
@@ -177,8 +214,10 @@ SnField* ExprResolveAccessor::SelectArithmeticResultType(SnBinaryExpr &sn,
 	//is the negated 2^63 ulong literal (the only lexical form of long
 	//min since the 0.7.5 sign retirement); it resolves ulong-typed and
 	//the assignment-side constant-fit gate folds it to long INT64_MIN.
-	if (!R && PrimKindIsNumeric(lk))
-		return L;
+	//The v0.13.19 D-3 placeholder shapes ride the same arm.
+	SnField* T_typeParam = nullptr;
+	if (SelectTypeParamResultArm(L, R, T_typeParam))
+		return T_typeParam;
 	//0.7.5: both operands numeric → the registry-derived common type;
 	//a null common type (int + ulong) is a compile error, not a silent
 	//int truncation. Non-numeric leftovers (enum arithmetic, void)

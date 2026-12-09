@@ -2215,6 +2215,12 @@ private:
                                 bool isString,
                                 BytecodeEmitter& emitter, uint16_t resultOffset,
                                 uint16_t rightSlot);
+    //v0.13.19 D-3 (Task 6): the arithmetic case's dispatch split —
+    //placeholder operand lifts to the kind-dispatched T arithmetic.
+    void EmitArithmeticCase(SnBinaryExpr& bin, NodeKind numKind,
+                            bool isString, bool isTypeParam,
+                            BytecodeEmitter& emitter, uint16_t resultOffset,
+                            uint16_t rightSlot);
     void EmitBinaryRelationalOp(SnBinaryExpr& bin, NodeKind numKind,
                                 bool isString,
                                 BytecodeEmitter& emitter, uint16_t resultOffset,
@@ -2233,6 +2239,17 @@ private:
     void EmitTypeParamEqualityOp(SnBinaryExpr& bin,
                                  BytecodeEmitter& emitter,
                                  uint16_t resultOffset, uint16_t rightSlot);
+    //v0.13.19 D-3 (Task 6): the kind-dispatched T arithmetic emission
+    //(OP_Add_T..OP_Mod_T; dst and lhs alias on resultOffset, the
+    //binary-tail convention) and the unary-minus arm (OP_Neg_T; same
+    //aliasing, no rhs). Emission lives in EmitExprTypeParamArith.cpp.
+    void EmitTypeParamArithmeticOp(SnBinaryExpr& bin,
+                                   BytecodeEmitter& emitter,
+                                   uint16_t resultOffset,
+                                   uint16_t rightSlot);
+    void EmitTypeParamNegateOp(SnBinaryExpr& bin,
+                               BytecodeEmitter& emitter,
+                               uint16_t resultOffset);
 
     //New-object emission, shared by the SnNewExpr arm and the 0.9.0
     //ctor-invoke twin (`Foo(args)` without new, invoke.CtorClass()):

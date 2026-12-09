@@ -1,0 +1,9 @@
+// (4) Task 6 regression pin (spec acceptance face, the p13 literal
+// form promoted into the corpus): the string-literal-side + on an
+// unconstrained T rides the pre-existing concatenation unlock — the
+// T side converts through the runtime kind's own toString path. The
+// arithmetic lift must not disturb this arm: a literal string side is
+// a concat, never a T arithmetic.
+import io;
+class Tag<T> { public string tag(T v) { return "x" + v; } }
+int main() { Tag<int> t = Tag<int>(); io.print(t.tag(7)); return 0; }

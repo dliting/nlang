@@ -9,6 +9,7 @@
     budget); the boundary pair and OP_Box_ObjectTypeArg stay here.
 ---*/
 #include "VmExecutor.h"
+#include "VmPrimOps.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RnTypes.h>
 #include <cstring>
@@ -282,6 +283,89 @@ void VmExecutor::OpTypeParamEquality(BytecodeReader& reader,
     }
     const int32_t r = ((bEqual != bNeg) ? 1 : 0);
     std::memcpy(locals + dst, &r, sizeof(r));
+}
+
+//v0.13.19 D-3 (Task 6): OP_Add_T/OP_Sub_T/OP_Mul_T/OP_Div_T/OP_Mod_T —
+//the kind-dispatched arithmetic on a number-constrained T. Each kind's
+//arm IS its dedicated opcode's registry row impl (same-value by
+//construction: narrow rows wrap in-domain, DivImpl routes the
+//signed-min / -1 point through the unsigned carrier, ModInt answers
+//MIN % -1 = 0), so a T arithmetic always agrees with the same
+//expression written on the instantiated type. The row impls fold
+//dst = dst <op> rhs, so the lhs rides the whole-slot copy first
+//(dst and lhs alias on the emitted shape — the guard keeps the copy
+//legal); narrow rows re-extend the low cell afterwards, the T-slot
+//representation TypeArgValuesEqual and the box family read (the
+//concrete casts re-read just the carrier byte, so the extension is
+//invisible outside T slots). Div/Mod keep the concrete catchable
+//zero-divisor exception; a kind outside the numeric registry rows
+//cannot reach a body the resolver admitted (the number constraint
+//holds at every instantiation) — a corrupt image, the host-level
+//named failure like the equality family's default arm.
+void VmExecutor::OpTypeParamArithmetic(BytecodeReader& reader,
+                                       uint8_t* locals, OpCode op) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const uint16_t rhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    PrimBinFn fn = nullptr;
+    if (row >= 0) {
+        switch (op) {
+        case OpCode::OP_Add_T: fn = kAddTable[row]; break;
+        case OpCode::OP_Sub_T: fn = kSubTable[row]; break;
+        case OpCode::OP_Mul_T: fn = kMulTable[row]; break;
+        case OpCode::OP_Div_T: fn = kDivTable[row]; break;
+        case OpCode::OP_Mod_T: fn = kModTable[row]; break;
+        default: break;
+        }
+    }
+    if (!fn)
+        throw std::runtime_error(
+            "NLang VM: arithmetic on an unsupported type argument");
+    if ((op == OpCode::OP_Div_T || op == OpCode::OP_Mod_T)
+            && SlotIsZeroDivisor(row, locals + rhs))
+        RaiseNlangException(m_divZeroExcClassIdx,
+            op == OpCode::OP_Div_T
+                ? "NLang VM: division by zero"
+                : "NLang VM: modulo by zero");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst, locals + rhs);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
+}
+
+//v0.13.19 D-3 (Task 6): OP_Neg_T — the unary-minus arm of the family
+//above: kNegTable's row impl (signed rows route through the unsigned
+//carrier — INT_MIN wraps to itself; the unsigned rows are the plain
+//modular negation, rev11), the operand rides the whole-slot copy, and
+//narrow rows re-extend the low cell. No rhs, no zero-divisor point.
+void VmExecutor::OpTypeParamNegate(BytecodeReader& reader,
+                                  uint8_t* locals) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    const PrimNegFn fn = (row >= 0) ? kNegTable[row] : nullptr;
+    if (!fn)
+        throw std::runtime_error(
+            "NLang VM: negation on an unsupported type argument");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
 }
 
 //v0.13.1 D6: the kind's own to-string on the accumulator's T value —
