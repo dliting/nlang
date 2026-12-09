@@ -350,6 +350,14 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 	//computed once and shared by the lookup filter and the hint below.
 	const uint32_t curModule = m_Env.Registry().OwnerOfContext(*m_pContext);
 	SnField *pField = FindBareValueField(idExpr, curModule);
+	//v0.13.19 Task 4 (spec D-4): a constrained type-parameter receiver's
+	//field name resolves against the constraint target's chain — the
+	//side-lookup answers only after the plain walk missed, and an
+	//unconstrained placeholder answers nothing there, so the not-found
+	//fallback below stands unchanged (pinned byte-identical by the err
+	//legs).
+	if (!pField)
+		pField = FindConstraintTargetField(idExpr);
 	if (!pField)
 	{
 		TryResolveBuiltinNameFallback(idExpr, curModule);

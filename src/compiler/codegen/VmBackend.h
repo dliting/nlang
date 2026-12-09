@@ -727,6 +727,19 @@ private:
     //null otherwise; the caller dispatches the offset helper by the
     //field's kind.
     static SnField* OwningTypeOfMemberField(SnField* pField);
+    //v0.13.19 Task 4 (spec D-4): the compile-time layout face of a member
+    //receiver. A constrained type-parameter placeholder carries no
+    //members of its own; the nominal constraint target's flattened
+    //layout is the face the argument-point check guarantees the actual
+    //argument descends from, so every member-face consumer — the typed
+    //read dispatch throat (field loads, method dispatch), the &-return
+    //storage-shape gate, the plain field store and the compound-assign
+    //offsets — solves on the substituted target. Every other receiver
+    //type — a real class, a struct, an instantiation, an unconstrained
+    //or family-constrained placeholder — passes through unchanged (the
+    //unconstrained shape is pinned byte-identical by the err legs; the
+    //resolver refuses those member uses first).
+    SnField* ConstraintLayoutOfClassReceiver(SnField* pType);
 
     //--- Member-expression emission helpers (definitions in
     //EmitExprMember*.cpp, split by responsibility: reads and

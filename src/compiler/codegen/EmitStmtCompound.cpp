@@ -154,7 +154,7 @@ void VmBackend::EmitCompoundAssignMemberField(SnCompoundAssignStmt& ca,
             memberExpr.EvalDataType(), op, emitter);
         return;
     }
-    auto* outerType = memberExpr.Outer()->EvalDataType();
+    auto* outerType = ConstraintLayoutOfClassReceiver(memberExpr.Outer()->EvalDataType());
     if (!outerType) return;
     auto* inner = memberExpr.Inner();
     if (inner->Kind() != NK_IdentifierExpr) return;

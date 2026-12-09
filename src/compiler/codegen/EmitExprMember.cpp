@@ -4,6 +4,7 @@
 ---*/
 #include "VmBackend.h"
 #include "builder/FieldInitializerChecks.hpp"
+#include "builder/TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/compiler/SnData.h>
@@ -46,6 +47,21 @@ SnField* VmBackend::OwningTypeOfMemberField(SnField* pField)
         && pParent->Kind() == NK_StructDecl)
         return static_cast<SnStructDecl*>(pParent);
     return nullptr;
+}
+
+//v0.13.19 Task 4 (spec D-4): the layout face of a member receiver — see
+//the header declaration. The placeholder itself has an empty member
+//table, so an offset solved "on the placeholder" always misses; the
+//constraint target's flattened layout is the face the argument shares.
+//A null m_pEnv (the in-process test host drives the backend without a
+//full environment) passes the receiver through unchanged.
+SnField* VmBackend::ConstraintLayoutOfClassReceiver(SnField* pType) {
+    if (!m_pEnv || !pType || pType->Kind() != NK_ClassDecl)
+        return pType;
+    if (!static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder())
+        return pType;
+    SnField* pTarget = NominalTargetOfPlaceholder(*m_pEnv, *pType);
+    return pTarget ? pTarget : pType;
 }
 
 //Member-expression entry: snapshots the emission context, then walks the
@@ -342,6 +358,17 @@ bool VmBackend::EmitMemberTypedReceiverDispatch(SnMemberExpr& member,
                                                 BytecodeEmitter& emitter,
                                                 uint16_t resultOffset,
                                                 bool bRawRefResult) {
+    //v0.13.19 Task 4: a placeholder class receiver adopts the nominal
+    //constraint target's member face at this throat — the single point
+    //every read-side member emission flows through. Field offsets then
+    //solve on the target's flattened layout (the argument-point check
+    //guarantees the argument shares it) and method calls dispatch on
+    //the target's own arms: interface targets ride the by-name arm,
+    //class targets ride NLang's own dispatch (virtual methods by name,
+    //non-virtual by slot — an override can only exist when the base
+    //method is virtual, so the slot arm has no override to miss).
+    //Unconstrained or family-constrained placeholders pass through.
+    outerType = ConstraintLayoutOfClassReceiver(outerType);
     //Struct member access (e.g. pt.x, pt.inner.x, w.h(14))
     if (outerType && outerType->Kind() == NK_StructDecl) {
         EmitStructMemberAccess(member,

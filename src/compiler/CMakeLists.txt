@@ -121,6 +121,7 @@ add_library(nlang_compiler
     builder/ExprResolverMemberProtocol.cpp
     builder/ExprResolverMemberFunc.cpp
     builder/ExprResolverMemberFields.cpp
+    builder/ExprResolverTypeNameLookup.cpp
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
     builder/ExprResolverGenericInstantiation.cpp
@@ -139,6 +140,7 @@ add_library(nlang_compiler
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
     builder/TypeParamConstraintChecks.cpp
+    builder/TypeParamConstraintJudgments.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
@@ -156,6 +158,7 @@ add_library(nlang_compiler
     builder/ExprResolverInvokeNamed.cpp
     builder/ExprResolverInvokeDiag.cpp
     builder/ExprResolverInvokeMatch.cpp
+    builder/ExprResolverInvokeScopes.cpp
     builder/ExprResolverInvokeReceiver.cpp
     builder/ExprResolverDelegate.cpp
     builder/ExprResolverCast.cpp

@@ -93,6 +93,21 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 	SnField &arg, const SnTypeConstraint &constraint,
 	const std::vector<SnField*> &ownerTypeArgs);
 
+//v0.13.19 Task 4 (spec D-4): the nominal constraint target a
+//type-parameter placeholder carries — the shared side-lookup of the
+//member-unlock face, read by the resolution arm (candidate and field
+//lookups) and the backend (layout and dispatch) alike. The placeholder
+//node itself stays empty — the unconstrained shape is pinned
+//byte-identical by the err legs — so the owner's constraint list is
+//read through the registry's reverse map at the placeholder's own
+//parameter position. Returns the bound class or interface target;
+//null when the type is not a placeholder, the position is unconstrained
+//or family-constrained, or the target never bound (that declaration
+//already logged its refusal; an imported declaration's constraint
+//block rebuilds as empty this version).
+SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder);
+
 //v0.13.19 (spec D-2's argument-point arms): the constraint gate over a
 //generic free function's bound type arguments — the one gate behind
 //BOTH argument points of a free function (it has no mint throat): the

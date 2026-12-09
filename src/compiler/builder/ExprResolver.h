@@ -932,9 +932,26 @@ private:
 	void SearchEnumScope(SnEnumDecl &enumDecl,
 		const std::string &sFuncName, InvokeReceiverForm form,
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch);
+	//v0.13.19 Task 4 (spec D-4): the constraint-target side-lookup of the
+	//method channel — the member-unlock arm of CollectInvokeCandidates.
+	//Definition in ExprResolverInvokeScopes.cpp.
+	void SearchConstraintTargetScope(SyntaxNode &context,
+		const std::string &sFuncName, uint32_t curModule,
+		InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
+		bool &rbImportedMatch);
 	bool CollectInvokeCandidates(SnInvokeExpr &invoke, bool bSearchInAncestor,
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch,
 		bool &rbVisibilityHintLogged);
+	/*
+	The plain scope-chain walk of candidate collection — the loop half
+	split out of CollectInvokeCandidates (2026-12-09 source-size split,
+	zero behavior change): every function-parent and enum scope from the
+	resolution context upward, each searched through the shared primitives
+	above. Definition in ExprResolverInvokeScopes.cpp.
+	*/
+	void WalkScopeChainForCandidates(const std::string &sFuncName,
+		uint32_t curModule, InvokeReceiverForm form, bool bSearchInAncestor,
+		std::vector<SnFunction*> &candidates, bool &rbImportedMatch);
 	bool TryBindDelegateCall(SnInvokeExpr &snInvoke);
 
 	/*
@@ -2012,6 +2029,10 @@ private:
 	//usings fallback. Null = not found (the caller reports it).
 	SnField *FindBareValueField(SnIdentifierExpr &idExpr,
 		uint32_t curModule);
+	//v0.13.19 Task 4 (spec D-4): the field channel's constraint-target
+	//side-lookup — the member-unlock arm of Access(SnIdentifierExpr&).
+	//Definition in ExprResolverMemberFields.cpp.
+	SnField *FindConstraintTargetField(const SnIdentifierExpr &idExpr);
 	//v0.13.13b D-1: the cross-unit half of the module-variable bare arm
 	//(FindBareValueField's usings branch): a module variable of a unit
 	//whose bare name space the accessor shares — exact-imported or same

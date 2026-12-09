@@ -67,6 +67,14 @@ public:
 	//template's TypeParamNames()). Precondition: IsPlaceholder.
 	size_t PlaceholderIndex(const SnField* pPlaceholder) const;
 
+	//v0.13.19 Task 4: the template that interned this placeholder; null
+	//when the field is not a placeholder. The resolution arm and the
+	//backend read the owner's constraint list from here — the placeholder
+	//node itself stays empty (unconstrained placeholders must remain
+	//byte-identical, pinned by the err legs).
+	SyntaxNode* OwningTemplateOfPlaceholder(
+		const SnField* pPlaceholder) const;
+
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.
 	SnClassDecl* InstanceOf(const SnClassDecl* pInstance) const;
@@ -242,6 +250,7 @@ private:
 
 	std::map<PlaceholderKey, SnField*> m_placeholders;
 	std::map<const SnField*, size_t> m_placeholderIndex;
+	std::map<const SnField*, SyntaxNode*> m_placeholderTemplate;
 	std::map<InstanceKey<SnClassDecl>, SnClassDecl*> m_instances;
 	std::map<const SnClassDecl*, const SnClassDecl*> m_instanceTemplate;
 	//0.13.1c interface channel, parallel to the class maps (kept exact

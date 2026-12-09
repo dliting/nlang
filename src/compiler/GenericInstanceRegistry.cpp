@@ -44,6 +44,7 @@ SnField* GenericInstanceRegistry::PlaceholderFor(SyntaxNode& tmpl,
 	pPlaceholder->SetTypeParamPlaceholder();
 	m_placeholders[key] = pPlaceholder;
 	m_placeholderIndex[pPlaceholder] = position;
+	m_placeholderTemplate[pPlaceholder] = &tmpl;
 	return pPlaceholder;
 }
 
@@ -58,6 +59,13 @@ size_t GenericInstanceRegistry::PlaceholderIndex(
 	auto it = m_placeholderIndex.find(pPlaceholder);
 	NLANG_ASSERT(it != m_placeholderIndex.end());
 	return it->second;
+}
+
+SyntaxNode* GenericInstanceRegistry::OwningTemplateOfPlaceholder(
+	const SnField* pPlaceholder) const
+{
+	auto it = m_placeholderTemplate.find(pPlaceholder);
+	return it != m_placeholderTemplate.end() ? it->second : nullptr;
 }
 
 SnClassDecl* GenericInstanceRegistry::InstanceOf(
