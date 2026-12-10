@@ -89,6 +89,7 @@ err_generic_t_add_both compile_error cannot be applied to a type parameter
 err_generic_constraint_eq_mixed compile_error cannot be applied to a type parameter
 err_generic_constraint_mixed_operand compile_error cannot be applied to a type parameter
 err_generic_constraint_cross_param compile_error values of different type parameters cannot be compared
+err_generic_constraint_cross_param_relational compile_error values of different type parameters cannot be compared
 err_generic_member_call_field compile_error does not exist or is not accessible
 err_generic_member_call_free compile_error does not exist or is not accessible
 err_generic_member_call_param compile_error does not exist or is not accessible

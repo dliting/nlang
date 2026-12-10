@@ -9,6 +9,7 @@ class Sum<T: number> {
     public T b;
     public Sum(T x, T y) { a = x; b = y; }
     public T add() { return a + b; }
+    public T sub() { return a - b; }
     public T neg() { return -a; }
     public T div() { return a / b; }
     public T mul() { return a * b; }
@@ -39,6 +40,13 @@ int main() {
         acc = acc + 1;
     } catch (Exception e) { acc = acc + 2; }
     if (acc != 2) { return 11; }               // div-by-zero: existing semantics
+    if (si.sub() != 4) { return 12; }          // OP_Sub_T: signed domain
+    Sum<byte> sf = Sum<byte>(5, 10);
+    if (sf.sub() != -5) { return 13; }        // OP_Sub_T: narrow in-domain
+    Sum<byte> sg = Sum<byte>(100, -50);
+    if (sg.sub() != -106) { return 14; }      // 150 wraps in byte domain
+    Sum<double> sh = Sum<double>(2.5, 0.5);
+    if (sh.sub() != 2.0) { return 15; }       // OP_Sub_T: float domain
     io.print("ok");
     return 0;
 }
