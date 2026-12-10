@@ -1,0 +1,159 @@
+/* ------------------------------------------------------------------
+ * multipart.n -- the multipart message builder (module web.form.multipart):
+ * MultipartBody assembles request bodies byte-exactly (spec 6.9, D-21);
+ * boundary randomness rides web.session's hexEncode (D-2).
+ * ------------------------------------------------------------------ */
+import io;
+import math;
+import web.session;
+
+// The multipart message under construction (spec 6.9, D-21): addField and
+// addFile register parts, contentType() answers the request's content
+// type and toBytes() assembles the wire bytes — the body opens on
+// "--boundary" with no leading break, every later part and the closing
+// line carry their own break before the delimiter, one blank line follows
+// every header block, and a zero-part body is the closing line alone (the
+// shape Go's multipart writer emits and Task 11's parser accepts). The
+// storage representation is boundary-independent header blocks rather
+// than one assembled blob: a boundary re-roll only rewrites delimiter
+// lines and can never leave an already-built header block naming the old
+// boundary (ruling 37), and contentType() and toBytes() answer from one
+// m_bnd field. The boundary is 40 lower-case hex characters from
+// math.randomBytes — D-21's hex-only subset dodges the punctuation Blink
+// strips in form upload tests. resolveBoundary() re-rolls while some part
+// body carries "--boundary" at a line start (RFC 2046), scanning bodies
+// only: no header block can hit a 40-hex delimiter at a line start once
+// escapeParam has run (ruling 37). escapeParam covers exactly the two
+// quoted parameter values — quote, CR and LF percent-escaped, nothing
+// else, because D-21 forbids any other escapes — while the Content-Type
+// value rides unescaped and CR/LF inside it is rejected outright (a
+// newline there would invent a header line). addFile copies its data at
+// registration so the caller may reuse the buffer for the next message
+// (ruling 39); addField needs no copy because io.toBytes already
+// allocates. All three precondition verdicts are judged before anything
+// registers, the empty-field one first (ruling 38), so a rejected add
+// leaves no half part behind.
+class MultipartBody {
+    private static const string MP_PREFIX = "multipart/form-data; boundary=";
+    private static const int DEFAULT_BOUNDARY_BYTES = 20;
+    private static const int DEFAULT_BOUNDARY_TRIES = 8;
+    private List<string> m_heads;              // per-part header block (boundary-independent, blank line included)
+    private List<byte[]> m_bodies;
+    private string m_bnd;                      // the current boundary candidate
+
+    public MultipartBody() {
+        m_heads = {};
+        m_bodies = {};
+        m_bnd = hexEncode(math.randomBytes(DEFAULT_BOUNDARY_BYTES));
+    }
+
+    // The content type a request carrying toBytes() must send; both this
+    // and toBytes() resolve the same boundary field, so they can never
+    // disagree.
+    public string contentType() { return MP_PREFIX + this.resolveBoundary(); }
+
+    // Register a field part: no Content-Type and no filename parameter
+    // (the HTML encoding omits both for non-file fields, D-21).
+    public void addField(string name, string value) {
+        if (name.length() == 0) {
+            throw Exception("web.form.multipart.MultipartBody.addField: name must not be empty.");
+        }
+        m_heads.add("Content-Disposition: form-data; name=\"" + MultipartBody.escapeParam(name) + "\"\r\n\r\n");
+        m_bodies.add(io.toBytes(value));
+    }
+
+    // Register a file part. The verdict order is ruling 38's: the empty
+    // field first, then a Content-Type carrying CR or LF (it is not
+    // escaped, only rejected); an empty Content-Type fills the
+    // application/octet-stream default (RFC 7578 §4.4) and an explicit
+    // empty filename is sent as filename="" (ruling 38 iii). The data
+    // array is copied here and nowhere else (ruling 39).
+    public void addFile(string field, string filename, string contentType, byte[] data) {
+        if (field.length() == 0) {
+            throw Exception("web.form.multipart.MultipartBody.addFile: field must not be empty.");
+        }
+        if (contentType.contains("\r") || contentType.contains("\n")) {
+            throw Exception("web.form.multipart.MultipartBody.addFile: contentType must not contain CR or LF.");
+        }
+        string mime = contentType;
+        if (mime.length() == 0) { mime = "application/octet-stream"; }
+        m_heads.add("Content-Disposition: form-data; name=\"" + MultipartBody.escapeParam(field) + "\"; filename=\"" + MultipartBody.escapeParam(filename) + "\"\r\nContent-Type: " + mime + "\r\n\r\n");
+        m_bodies.add(MultipartBody.copyBytes(data));
+    }
+
+    // Assemble the message. The per-cell copy into List<byte> is the
+    // language's only growable byte sequence at work (stdlib/http.n
+    // 321-322); there is no appendBytes to borrow.
+    public byte[] toBytes() {
+        string bnd = this.resolveBoundary();
+        List<byte> acc = {};
+        for (int i = 0; i < m_heads.length(); i = i + 1) {
+            if (i > 0) { HttpParser.appendAscii(acc, "\r\n"); }
+            HttpParser.appendAscii(acc, "--" + bnd + "\r\n");
+            HttpParser.appendAscii(acc, m_heads[i]);
+            byte[] body = m_bodies[i];
+            for (int j = 0; j < body.length(); j = j + 1) { acc.add(body[j]); }
+        }
+        if (m_heads.length() == 0) {
+            HttpParser.appendAscii(acc, "--" + bnd + "--\r\n");
+        } else {
+            HttpParser.appendAscii(acc, "\r\n--" + bnd + "--\r\n");
+        }
+        return HttpParser.toByteArray(acc);
+    }
+
+    // The D-21 escape subset for the two quoted parameter values. The
+    // three replacement texts hold no quote, CR or LF, so the full
+    // non-overlapping replaces commute in any order; everything else —
+    // backslash and percent included — stays verbatim.
+    private static string escapeParam(string raw) {
+        return raw.replace("\"", "%22").replace("\r", "%0D").replace("\n", "%0A");
+    }
+
+    // Hand out a boundary no part body carries at a line start, re-rolling
+    // m_bnd in place so every later call sees the same winner (the write-
+    // back is what lets toBytes() re-roll first and contentType() still
+    // agree). Exhausting the tries is constructible only by 40-hex
+    // coincidence, but it must surface as a named verdict rather than a
+    // silent colliding value.
+    private string resolveBoundary() {
+        for (int t = 0; t < DEFAULT_BOUNDARY_TRIES; t = t + 1) {
+            if (!MultipartBody.bodiesContainAtLineStart(m_bodies, m_bnd)) { return m_bnd; }
+            m_bnd = hexEncode(math.randomBytes(DEFAULT_BOUNDARY_BYTES));
+        }
+        throw Exception("web.form.multipart.MultipartBody: cannot pick a boundary that the part bodies do not contain at a line start.");
+    }
+
+    // RFC 2046's line-start delimiter rule: a body line beginning with
+    // "--boundary" would end the message early. A line starts at index 0
+    // or right after a CR (13) or an LF (10) — the same pair findDelimiter
+    // above accepts, so a part body cannot dodge this precheck by spelling
+    // its collision after a bare CR; bodies are compared byte-wise, and
+    // header blocks are exempt because their only line starts are the two
+    // fixed prefixes, their parameter values escape-clean and the candidate
+    // is 40 hex.
+    private static bool bodiesContainAtLineStart(List<byte[]> bodies, string bnd) {
+        byte[] line = io.toBytes("--" + bnd);
+        for (int p = 0; p < bodies.length(); p = p + 1) {
+            byte[] body = bodies[p];
+            for (int i = 0; i + line.length() <= body.length(); i = i + 1) {
+                if (i > 0 && (body[i - 1] & 0xFF) != 13
+                    && (body[i - 1] & 0xFF) != 10) { continue; }
+                bool hit = true;
+                for (int k = 0; k < line.length(); k = k + 1) {
+                    if (body[i + k] != line[k]) { hit = false; break; }
+                }
+                if (hit) { return true; }
+            }
+        }
+        return false;
+    }
+
+    // The ruling 39 copy: a registered body must not alias a caller
+    // buffer that keeps being written.
+    private static byte[] copyBytes(byte[] src) {
+        byte[] dst = byte[src.length()];
+        for (int i = 0; i < src.length(); i = i + 1) { dst[i] = src[i]; }
+        return dst;
+    }
+}

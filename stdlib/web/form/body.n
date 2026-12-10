@@ -1,0 +1,290 @@
+/* ------------------------------------------------------------------
+ * body.n -- the request-body form parser (module web.form.body): Form
+ * runs the five steps ruling 18 pins over the urlencoded and multipart
+ * channels; the delimiter scan lives in web.multipart_scan and the media
+ * type scanner in web.media_type (v0.13.18 module split, D-2).
+ * ------------------------------------------------------------------ */
+import io;
+import http;
+import url;
+import web;
+import web.media_type;
+import web.multipart_scan;
+
+// The parse entry point of spec 6.9: the one-argument shape rides the
+// default options, the two-argument shape treats a null opts the same.
+class Form {
+    // D-19's name budget (ruling 30 ii): a disposition name parameter
+    // never runs past DEFAULT_MAX_FIELD_NAME_BYTES bytes, a named 400
+    // whose text composes its number from the constant, so the limit is
+    // written exactly once in this module. The part header block's budget
+    // is spent and enforced in web.multipart_scan, where its constant now
+    // lives.
+    private static const int DEFAULT_MAX_FIELD_NAME_BYTES = 100;
+
+
+    public static FormData parse(RequestContext ctx) {
+        return Form.parse(ctx, FormOptions());
+    }
+
+    public static FormData parse(RequestContext ctx, FormOptions opts) {
+        // Step 1: a null opts rides the defaults (spec 6.9).
+        if (opts == null) {
+            opts = FormOptions();
+        }
+
+        // Step 2 (ruling 18 i): an empty request body answers an empty
+        // form before the content type is consulted, without reading a
+        // single byte. The framing facts come from the http layer's own
+        // parse (stdlib/http.n framingOf): MODE_NONE covers GET and any
+        // bodyless request, MODE_LENGTH ∧ framingLength == 0 is the
+        // hand-written Content-Length: 0 arm the client never spells by
+        // itself for an empty body.
+        if (ctx.req.framingMode == HttpParser.MODE_NONE
+            || (ctx.req.framingMode == HttpParser.MODE_LENGTH
+                && ctx.req.framingLength == 0)) {
+            return FormData();
+        }
+
+        // Step 3: the content type gate. The first flat-table cell is
+        // bound to a local before it is compared (ruling 12). The 415
+        // stays the else arm of the dispatch rather than an early
+        // return so the verdict lands before a single body byte is
+        // read (the http layer drains the unread body and the
+        // connection stays reusable). A multipart header also carries
+        // the boundary parameter, taken here before the body is
+        // touched: a header spelling the boundary parameter more than
+        // once is a named 400, judged before the missing-or-empty
+        // verdict (D-19, ruling 30 i: leg B4 pins that a second empty
+        // value still answers multiple-boundary, and leg H4 the count
+        // check before any body byte is read).
+        string header = ctx.req.headers.get("Content-Type");
+        List<string> mt = readMediaType(header);
+        string type = mt[0];
+        bool isUrl = type.equalsIgnoreCase("application/x-www-form-urlencoded");
+        bool isMultipart = type.equalsIgnoreCase("multipart/form-data");
+        if (!isUrl && !isMultipart) {
+            throw http.HttpException(
+                "web.form.body.Form.parse: unsupported content type for form parsing.", 415);
+        }
+        string boundary = "";
+        if (isMultipart) {
+            int bndCount = 0;
+            boundary = mediaTypeParam(header, "boundary", bndCount);
+            if (bndCount > 1) {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: multiple boundary parameters in content type.", 400);
+            }
+            if (bndCount == 0 || boundary.length() == 0) {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: missing boundary parameter.", 400);
+            }
+        }
+
+        // Step 4: the read, then the web-layer cap (the http layer's
+        // own body cap sits far above at 16 MiB, stdlib/http.n),
+        // shared by both arms.
+        byte[] raw = ctx.req.bodyReader.readAll();
+        if (raw.length() > opts.maxBytes) {
+            throw http.HttpException(
+                "web.form.body.Form.parse: form body exceeds maxBytes (" + opts.maxBytes + " bytes).", 413);
+        }
+
+        // Step 5: the arm dispatch. The urlencoded side keeps the raw
+        // '&' split with the first '=' as the name/value border: an
+        // empty segment carries no field, a segment without '=' is a
+        // bare name with an empty value (D-17).
+        if (isUrl) {
+            string text = io.fromBytes(raw);
+            List<string> pairs = text.split("&");
+            FormData fd = FormData();
+            for (int i = 0; i < pairs.length(); i = i + 1) {
+                string pair = pairs[i];
+                if (pair.length() == 0) {
+                    continue;
+                }
+                string name = pair;
+                string value = "";
+                int eq = pair.indexOf("=");
+                if (eq >= 0) {
+                    name = pair.substring(0, eq);
+                    value = pair.substring(eq + 1);
+                }
+                string decodedName = Form.decodeField(name);
+                string decodedValue = Form.decodeField(value);
+                fd.addField(decodedName, decodedValue);
+            }
+            return fd;
+        }
+        return Form.parseMultipart(raw, boundary, opts);
+    }
+
+    // '+' to space and %XX with the decoded bytes taken as UTF-8 —
+    // url.formDecode's own contract. A truncated or non-hexadecimal
+    // escape raises url.UrlException, whose message echoes the
+    // offending client text; ruling 18 ii wants the 400 body to quote
+    // no request byte, so the message is replaced wholesale here.
+    private static string decodeField(string s) {
+        try {
+            return url.formDecode(s);
+        } catch (url.UrlException e) {
+            throw http.HttpException("web.form.body.Form: malformed percent escape in form body.", 400);
+        }
+    }
+
+    // The multipart arm (D-19): the body is walked as bytes with the
+    // delimiter anchored to line starts, preamble and epilogue fall out
+    // of that scan for free, and every part between two delimiter lines
+    // registers through the shared FormData loaders. The opts budgets
+    // gate the walk: maxParts is checked before each part's headers are
+    // scanned, maxPartBytes right after the scan (ruling 30 i), so the
+    // count verdict outranks every part-level verdict. A
+    // body whose first delimiter line already closes the form is the
+    // empty form (leg I); a scan that runs out of delimiter candidates
+    // before a closing line is the named 400 (D-19, ruling 30 i: the
+    // early-return arm in front of the loop keeps the closing-only body
+    // the empty form, while the loop's missing-closing verdict judges
+    // every other part first). The byte
+    // values compared inside the scanners (13, 10, 45 …) are protocol
+    // constants inlined in the stdlib/http.n style, and every byte
+    // read goes through & 0xFF because HttpParser.byteAt is a private
+    // static of another class (ruling 14).
+    private static FormData parseMultipart(byte[] raw, string boundary, FormOptions opts) {
+        byte[] bnd = io.toBytes(boundary);
+        bool firstClosing = false;
+        int start = findDelimiter(raw, 0, bnd, firstClosing);
+        if (start < 0) {
+            throw http.HttpException(
+                "web.form.body.Form.parse: no boundary delimiter in multipart body.", 400);
+        }
+        int lineEnd = matchDelimiter(raw, start, bnd, firstClosing);
+        if (firstClosing) {
+            return FormData();
+        }
+        FormData fd = FormData();
+        while (true) {
+            bool closing = false;
+            int next = findDelimiter(raw, lineEnd, bnd, closing);
+            if (next < 0) {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: missing closing boundary delimiter.", 400);
+            }
+            int nextEnd = matchDelimiter(raw, next, bnd, closing);
+            // The break before the delimiter line belongs to the
+            // delimiter line, not to the span above it (D-19: leg A's
+            // value carries no \r\n), and floor stops a zero-length
+            // body from eating the previous part's bytes (legs C, F).
+            int spanEnd = trimPrecedingBreak(raw, next, lineEnd);
+            // The count budget judges the next part before its headers
+            // are even scanned (ruling 30 i): a part over the cap
+            // answers the named 413 even when its own headers would
+            // also fail a 400. The compare is >= because partCount is
+            // what has registered so far — a cap of n allows exactly n
+            // parts, and the closing-only body never reaches here.
+            if (fd.partCount() >= opts.maxParts) {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: form exceeds maxParts (" + opts.maxParts + " parts).", 413);
+            }
+            http.HttpHeaders hd = http.HttpHeaders();
+            int bodyStart = lineEnd;
+            scanPartHeaders(raw, lineEnd, spanEnd, hd, bodyStart);
+            if (bodyStart > spanEnd) {
+                bodyStart = spanEnd;
+            }
+            // The single-part body budget (ruling 30 i): the clamp
+            // above pins the span, so the subtraction cannot go
+            // negative; the header block is not counted here — it
+            // belongs to scanPartHeaders' grammar budget — and a body
+            // of exactly maxPartBytes bytes still parses (the compare
+            // is >).
+            if (spanEnd - bodyStart > opts.maxPartBytes) {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: part exceeds maxPartBytes (" + opts.maxPartBytes + " bytes).", 413);
+            }
+            byte[] body = raw[bodyStart:spanEnd];
+            // Part registration: a part without a form-data content-
+            // disposition, without a name parameter or with a name past
+            // the byte budget raises its own named 400 here, before
+            // anything registers — one violation rejects the whole form
+            // (D-19; ruling 30 i: the header budget already ran inside
+            // scanPartHeaders, and the closing-line verdict only judges
+            // the part after this one). readMediaType lowercases the
+            // disposition type so the form-data check is
+            // case-insensitive, while the name parameter keeps the
+            // client's spelling (leg D).
+            string cd = hd.get("content-disposition");
+            List<string> cdt = readMediaType(cd);
+            if (cd.length() == 0 || cdt.length() == 0 || cdt[0] != "form-data") {
+                throw http.HttpException(
+                    "web.form.body.Form.parse: part missing form-data content-disposition.", 400);
+            }
+            int nameCount = 0;
+            string name = mediaTypeParam(cd, "name", nameCount);
+            if (name.length() == 0) {
+                // A missing parameter and an empty value share this arm:
+                // mediaTypeParam answers "" when it finds no value.
+                throw http.HttpException(
+                    "web.form.body.Form.parse: part content-disposition has no name parameter.", 400);
+            }
+            if (name.length() > DEFAULT_MAX_FIELD_NAME_BYTES) {
+                // string.length() is the byte count (temp/pf19.n), so
+                // the budget measures bytes, not characters (leg G).
+                throw http.HttpException("web.form.body.Form.parse: field name exceeds "
+                    + DEFAULT_MAX_FIELD_NAME_BYTES.toString() + " bytes.", 400);
+            }
+            int fnCount = 0;
+            string filename = mediaTypeParam(cd, "filename", fnCount);
+            if (fnCount > 0) {
+                // A filename parameter that exists is a file part even
+                // with an empty value (D-19: the channel split rides the
+                // parameter's existence, not its content); the data
+                // field keeps the view slice, never a string roundtrip.
+                FormFile f = FormFile();
+                f.field = name;
+                f.filename = Form.stripPath(filename);
+                string ct = hd.get("content-type");
+                if (ct.length() == 0) {
+                    ct = "text/plain";
+                }
+                f.contentType = ct;
+                f.data = body;
+                fd.addFile(f);
+            } else {
+                // The field channel decodes the body as UTF-8 and does
+                // nothing else — percent escapes stay as written, unlike
+                // the urlencoded arm (D-19).
+                fd.addField(name, io.fromBytes(body));
+            }
+            if (closing) {
+                break;
+            }
+            // Without this advance the scan would match the very same
+            // delimiter line forever.
+            lineEnd = nextEnd;
+        }
+        return fd;
+    }
+
+    // The filename parameter's last path segment: browsers send a full
+    // path and both separators count (D-20 quotes the browser's
+    // "C:\fakepath\x.png"), while everything else stays untouched — no
+    // percent decoding, no dot-segment handling, duties of
+    // FormFile.safeName() (Task 14, and that method carries its own
+    // tailOf because cross-class privates do not reach, ruling 31).
+    // The walk runs over bytes because charAt throws when an index
+    // lands inside a UTF-8 sequence, which a backwards charAt scan
+    // would hit on a non-ASCII filename such as "报告.txt" (probes
+    // pf19, pf22); substring takes byte indexes and both separators
+    // are ASCII, so the cut always lands on a character boundary.
+    private static string stripPath(string name) {
+        byte[] b = io.toBytes(name);
+        for (int i = b.length() - 1; i >= 0; i = i - 1) {
+            int v = b[i] & 0xFF;
+            if (v == 47 || v == 92) {
+                return name.substring(i + 1);
+            }
+        }
+        return name;
+    }
+
+}

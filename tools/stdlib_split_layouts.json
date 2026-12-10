@@ -166,11 +166,19 @@
     "root": "form",
     "siblings": [
       "stdlib/web.n",
-      "stdlib/web/static.n"
+      "stdlib/web/static.n",
+      "stdlib/web/multipart_scan.n",
+      "stdlib/web/media_type.n"
     ],
     "moves": {
       "MultipartBody": "form.multipart",
-      "Form": "form.body"
+      "Form": "form.body",
+      "matchDelimiter": "multipart_scan",
+      "findDelimiter": "multipart_scan",
+      "scanPartHeaders": "multipart_scan",
+      "trimPrecedingBreak": "multipart_scan",
+      "readMediaType": "media_type",
+      "mediaTypeParam": "media_type"
     },
     "breaks": []
   },

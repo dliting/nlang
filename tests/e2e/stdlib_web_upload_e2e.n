@@ -68,7 +68,7 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
 
 // One file-part upload under field "doc", message built by MultipartBody.
 http.HttpResponse uploadFile(string urlText, string filename, byte[] data) {
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addFile("doc", filename, "application/octet-stream", data);
     return askMp(urlText, mp.contentType(), mp.toBytes());
 }

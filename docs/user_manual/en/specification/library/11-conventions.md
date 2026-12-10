@@ -8,8 +8,8 @@ The standard library is fourteen packages — `math`, `io`, `fs`,
 called by their fully qualified names — plus the `string` methods,
 dispatched on the receiver.
 Two of them carry submodules of their own: `http.client` holds the
-client face (chapter 23), and `web` adds `web.form`, `web.sse` and
-`web.static` (chapter 27). A submodule is a module of its own and
+client face (chapter 23), and `web` adds the submodules chapter 27
+walks, with the full list in §3.9.4. A submodule is a module of its own and
 reaches scope under its own module name: after `import http.client;`
 both the qualified and the unqualified spelling answer. `import http.*;`
 loads every submodule, and there a free function answers under the

@@ -2,11 +2,11 @@
 
 # 27. web包
 
-`web`包是建立在`http`包（第23章）之上的应用层：洋葱式的中间件链、每个请求一个上下文并携带处理器所需的全部应答帮手、一张路由表、会话、挂载的静态文件服务、服务器推送事件（SSE），以及对浏览器两种发送编码的表单解析。它不自持套接字——`App`包装一个`HttpServer`，传输层的框架（正文上限、超时、连接复用）仍归第23章记载。这个包用NLang本身写成，分八个模块：核心在`stdlib/web.n`，路由表在`stdlib/web/router.n`，段匹配帮手表在`stdlib/web/pattern.n`，会话与存储面在`stdlib/web/session.n`，门面在`stdlib/web/app.n`，静态文件在`stdlib/web/static.n`，事件流在`stdlib/web/sse.n`，表单在`stdlib/web/form.n`。它不声明自己的异常类：被拒的请求以第23章的`HttpException`到来，传输故障以第21章的`SocketException`到来，框架误用则以普通`Exception`（第8章）到来。
+`web`包是建立在`http`包（第23章）之上的应用层：洋葱式的中间件链、每个请求一个上下文并携带处理器所需的全部应答帮手、一张路由表、会话、挂载的静态文件服务、服务器推送事件（SSE），以及对浏览器两种发送编码的表单解析。它不自持套接字——`App`包装一个`HttpServer`，传输层的框架（正文上限、超时、连接复用）仍归第23章记载。这个包用NLang本身写成，分十二个模块：核心在`stdlib/web.n`，路由表在`stdlib/web/router.n`，段匹配帮手表在`stdlib/web/pattern.n`，会话与存储面在`stdlib/web/session.n`，门面在`stdlib/web/app.n`，静态文件在`stdlib/web/static.n`，事件流在`stdlib/web/sse.n`，表单数据模型在`stdlib/web/form.n`，正文解析器在`stdlib/web/form/body.n`，multipart组装器在`stdlib/web/form/multipart.n`，解析器背后的分隔行匹配表与媒体类型扫描在`stdlib/web/multipart_scan.n`与`stdlib/web/media_type.n`。它不声明自己的异常类：被拒的请求以第23章的`HttpException`到来，传输故障以第21章的`SocketException`到来，框架误用则以普通`Exception`（第8章）到来。
 
-八个模块拼成一个包。`import web;`只把包级模块绑定到名字`web`上；住在子模块里的类型还需要各自的导入——`import web.app;`、`import web.router;`、`import web.session;`、`import web.static;`、`import web.sse;`或`import web.form;`——或者一条`import web.*;`，它把包模块与其全部子模块合并，下面的导览用的正是这条。模块一旦进入作用域，其类型成员两种写法都应答：`Form.parse(ctx)`与`web.form.Form.parse(ctx)`是同一个调用，程序按可读性取舍即可（自由函数不同，只有按自己的模块名导入才裸用，§3.9.3）。当一个模块里拼写的类型出现在另一模块书写的名字里——处理器签名写下`web.form.FormData`——模块限定要留在名字上。名为`web`的用户包与标准库相撞，被重复包规则拒绝（§11.1）。
+十二个模块拼成一个包。`import web;`只把包级模块绑定到名字`web`上；住在子模块里的类型还需要各自的导入——`import web.app;`、`import web.router;`、`import web.session;`、`import web.static;`、`import web.sse;`、`import web.form;`、`import web.form.body;`或`import web.form.multipart;`——或者一条`import web.*;`，它把包模块与其全部子模块合并，下面的导览用的正是这条。模块一旦进入作用域，其类型成员两种写法都应答：`Form.parse(ctx)`与`web.form.body.Form.parse(ctx)`是同一个调用，程序按可读性取舍即可（自由函数不同，只有按自己的模块名导入才裸用，§3.9.3）。当一个模块里拼写的类型出现在另一模块书写的名字里——处理器签名写下`web.form.FormData`——模块限定要留在名字上。名为`web`的用户包与标准库相撞，被重复包规则拒绝（§11.1）。
 
-一切塑造应答形态的东西在其第一个请求被处理的那一刻定型：`use`、`useSessions`、`group`与路由注册都在§27.2与§27.5里点名了那条拒绝。两个各只占一个槽位的钩子——`onError`与`setNotFound`——任何时刻都可更换，因为晚写一次只意味着此前的请求以另一种形态得到回答。包里还携带若干框架内部帮手（会话id与上传名共用的十六进制拼写、会话与属性之下的值袋、`use`背后的函数适配器）；它们在源码里可见，但不属于本章。
+一切塑造应答形态的东西在其第一个请求被处理的那一刻定型：`use`、`useSessions`、`group`与路由注册都在§27.2与§27.5里点名了那条拒绝。两个各只占一个槽位的钩子——`onError`与`setNotFound`——任何时刻都可更换，因为晚写一次只意味着此前的请求以另一种形态得到回答。包里还携带若干框架内部帮手（会话id与上传名共用的十六进制拼写、会话与属性之下的值袋、`use`背后的函数适配器、表单解析背后的分隔行匹配表与媒体类型扫描）；它们在源码里可见，但不属于本章。
 
 这个包声明：
 
@@ -18,7 +18,7 @@
 - `web.session.Session`、`SessionStore`与`MemorySessionStore`（§27.6）；
 - `web.static.StaticFiles`，挂载的文件处理器（§27.7）；
 - `web.sse.Sse`，事件流帮手（§27.8）；
-- `web.form.Form`、`FormOptions`、`FormData`、`FormFile`与`MultipartBody`，表单面（§27.9）。
+- `web.form.body.Form`、`web.form.FormOptions`、`web.form.FormData`、`web.form.FormFile`与`web.form.multipart.MultipartBody`，表单面（§27.9）。
 
 ## 27.1 导览
 
@@ -440,18 +440,18 @@ void feed(web.RequestContext ctx) {
 
 ## 27.9 表单与上传
 
-`web.form`模块既能读浏览器发送的两种编码，也能在客户端这一侧组装multipart消息。入口是`Form.parse(ctx)`；`FormOptions`携带三道预算——`maxBytes`（正文总量8 MiB，两种编码通用）、`maxParts`（1000）与`maxPartBytes`（单个4 MiB）——`Form.parse(ctx, opts)`则在自定义预算下运行。步骤按固定顺序落地：空正文在咨询内容类型之前就回答空表单；既非`application/x-www-form-urlencoded`亦非`multipart/form-data`的内容类型在没读一个正文字节的情况下回答`415`的`web.form.Form.parse: unsupported content type for form parsing.`（http层随后排空正文、连接得以复用，§23.4）；畸形的boundary参数与每种文法越限各自回答自己那句名点名的`400`或`413`：
+`web.form.body`模块能读浏览器发送的两种编码，`web.form.multipart`模块在客户端这一侧组装multipart消息，而`web.form`模块承载两者交接的数据模型。入口是`Form.parse(ctx)`；`FormOptions`携带三道预算——`maxBytes`（正文总量8 MiB，两种编码通用）、`maxParts`（1000）与`maxPartBytes`（单个4 MiB）——`Form.parse(ctx, opts)`则在自定义预算下运行。步骤按固定顺序落地：空正文在咨询内容类型之前就回答空表单；既非`application/x-www-form-urlencoded`亦非`multipart/form-data`的内容类型在没读一个正文字节的情况下回答`415`的`web.form.body.Form.parse: unsupported content type for form parsing.`（http层随后排空正文、连接得以复用，§23.4）；畸形的boundary参数与每种文法越限各自回答自己那句名点名的`400`或`413`：
 
 | 判决 | 消息形态 |
 | --- | --- |
-| 正文越预算（413） | `web.form.Form.parse: form body exceeds maxBytes (<n> bytes).` |
-| 部件数越限（413） | `web.form.Form.parse: form exceeds maxParts (<n> parts).` |
-| 单部件正文越限（413） | `web.form.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
-| `boundary`参数缺失、为空或重复（400） | `web.form.Form.parse: missing boundary parameter.` / `web.form.Form.parse: multiple boundary parameters in content type.` |
-| 没有分隔行，或正文迟迟不收尾（400） | `web.form.Form.parse: no boundary delimiter in multipart body.` / `web.form.Form.parse: missing closing boundary delimiter.` |
-| 部件没有`form-data`处置行、没有`name`，或名字超100字节（400） | `web.form.Form.parse: part missing form-data content-disposition.` / `web.form.Form.parse: part content-disposition has no name parameter.` / `web.form.Form.parse: field name exceeds 100 bytes.` |
-| 部件头部块超16384字节（400） | `web.form.Form.parse: part headers exceed 16384 bytes.` |
-| urlencoded值里有坏掉的`%`转义（400） | `web.form.Form: malformed percent escape in form body.` |
+| 正文越预算（413） | `web.form.body.Form.parse: form body exceeds maxBytes (<n> bytes).` |
+| 部件数越限（413） | `web.form.body.Form.parse: form exceeds maxParts (<n> parts).` |
+| 单部件正文越限（413） | `web.form.body.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
+| `boundary`参数缺失、为空或重复（400） | `web.form.body.Form.parse: missing boundary parameter.` / `web.form.body.Form.parse: multiple boundary parameters in content type.` |
+| 没有分隔行，或正文迟迟不收尾（400） | `web.form.body.Form.parse: no boundary delimiter in multipart body.` / `web.form.body.Form.parse: missing closing boundary delimiter.` |
+| 部件没有`form-data`处置行、没有`name`，或名字超100字节（400） | `web.form.body.Form.parse: part missing form-data content-disposition.` / `web.form.body.Form.parse: part content-disposition has no name parameter.` / `web.form.body.Form.parse: field name exceeds 100 bytes.` |
+| 部件头部块超16384字节（400） | `web.form.body.Form.parse: part headers exceed 16384 bytes.` |
+| urlencoded值里有坏掉的`%`转义（400） | `web.form.body.Form: malformed percent escape in form body.` |
 
 这些全都是`HttpException`（§23.8），因此应用就以那个状态与那句消息作答；计数预算凌驾于单部件判决之上——部件越过`maxParts`时即便它自己的头部也会撞出一句`400`，回答仍是那记`413`。
 
@@ -470,7 +470,7 @@ void feed(web.RequestContext ctx) {
 `MultipartBody`是同一条消息从构建者一侧的样子，供向这类端点投递的客户端使用：
 
 ```nlang
-web.form.MultipartBody mp = web.form.MultipartBody();
+web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
 mp.addField("note", "hello web");
 mp.addFile("doc", "report.txt", "text/plain", io.toBytes(text));
 req.headers.set("Content-Type", mp.contentType());
@@ -481,9 +481,9 @@ req.body = mp.toBytes();
 
 | 调用 | 拒绝 |
 | --- | --- |
-| `addField`名字为空 | `web.form.MultipartBody.addField: name must not be empty.` |
-| `addFile`字段为空 | `web.form.MultipartBody.addFile: field must not be empty.` |
-| `addFile`的`contentType`带CR或LF | `web.form.MultipartBody.addFile: contentType must not contain CR or LF.` |
+| `addField`名字为空 | `web.form.multipart.MultipartBody.addField: name must not be empty.` |
+| `addFile`字段为空 | `web.form.multipart.MultipartBody.addFile: field must not be empty.` |
+| `addFile`的`contentType`带CR或LF | `web.form.multipart.MultipartBody.addFile: contentType must not contain CR or LF.` |
 
 两个带引号的参数值（`name`与`filename`）里，构建者恰好只转义引号与两个换行字符——`"`成`%22`、CR成`%0D`、LF成`%0A`——其余一切原样，反斜杠与百分号也在其列。解析器不会撤销这些转义，因此经由`MultipartBody`与`Form.parse`的往返只有在值不含`"`/CR/LF时才原样返回；含有其一的，到达时以`%`拼写现身。
 
@@ -514,7 +514,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
+http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -536,7 +536,7 @@ int main() {
 
     // A browser sends the whole path as filename; the server echoes only the
     // last segment and writes the file under an even safer name.
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
     io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
@@ -562,7 +562,7 @@ int main() {
     ok = ok && (io.fromBytes(fs.readBytes(disk)) == text);
 
     // A form with nothing but a field: the handler's "no file" branch.
-    web.form.MultipartBody onlyField = web.form.MultipartBody();
+    web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
     io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");

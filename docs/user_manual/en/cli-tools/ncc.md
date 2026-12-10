@@ -72,8 +72,8 @@ load-and-link path and behave identically.
   `http.npkg`, `url.npkg`, `system.npkg`, `gzip.npkg`, `regex.npkg`,
   `json.npkg` and `web.npkg`, each built around a module of the
   package's own name — `http.npkg` also carries the submodule
-  `http.client`, and `web.npkg` also carries `web.form`, `web.sse`
-  and `web.static`.
+  `http.client`, and `web.npkg` also carries the eleven submodules
+  listed in §3.9.4.
 
 A missing dependency is reported in one shot, listing every directory
 searched:

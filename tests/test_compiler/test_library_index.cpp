@@ -34,7 +34,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 413;
+constexpr std::size_t kStdlibSymbolPin = 419;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -61,7 +61,7 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 413 records: the free-function surface — io 22 (13 natives + 5
+    // 419 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
     // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
@@ -89,7 +89,10 @@ static void TestLoadsStdLib()
     // regex 1 (the quoteMeta escaping helper),
     // json 1 (the parse entry point),
     // web.session 1 (hexEncode, the byte-to-hex helper behind the
-    // session id) and web.pattern 9 (the segment matching helpers)
+    // session id), web.pattern 9 (the segment matching helpers),
+    // web.multipart_scan 4 (the delimiter matching and part-header walk
+    // behind the multipart parser) and web.media_type 2 (the content-type
+    // header readers behind both form arms)
     // — plus the 64 top-level type headers spec D-2 added: io 2
     // (ByteStream, FileStream), json 10 (the JsonKind enum and the
     // nine Json* classes), net 1 (IcmpSocket), net.tcp 2 (TcpListener,
@@ -99,8 +102,10 @@ static void TestLoadsStdLib()
     // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1
     // (HttpClient), concurrent 6 (the handle classes), containers 3
-    // (List, Dict, Set), lang 3, web.form 5, web.sse 1, web.static 1
-    // (the last four are type-only packages that now appear on the
+    // (List, Dict, Set), lang 3, web.form 3 (the form data model),
+    // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
+    // web.sse 1, web.static 1
+    // (the last six are type-only packages that now appear on the
     // list). Methods inside a body are indexed on neither face.
     // The index counts declaration lines; each symbol's package comes
     // from the file's path under the library root, dotted for

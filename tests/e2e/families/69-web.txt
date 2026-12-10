@@ -47,7 +47,7 @@ stdlib_web_static_files 0
 # first, a feeder on another thread that outlives its handler, and one UTF-8
 # frame checked byte by byte.
 stdlib_web_sse_frames 0
-# --- v0.13.12: urlencoded forms through web.form.Form.parse — the raw '&'
+# --- v0.13.12: urlencoded forms through web.form.body.Form.parse — the raw '&'
 # split with the first '=' as the name/value border, '+' and %XX decoding over
 # UTF-8 bytes, same-name values in arrival order behind a first-seen name,
 # empty values and bare names as empty-value fields, empty segments skipped

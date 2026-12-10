@@ -20,7 +20,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
+http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -42,7 +42,7 @@ int main() {
 
     // A browser sends the whole path as filename; the server echoes only the
     // last segment and writes the file under an even safer name.
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
     io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
@@ -68,7 +68,7 @@ int main() {
     ok = ok && (io.fromBytes(fs.readBytes(disk)) == text);
 
     // A form with nothing but a field: the handler's "no file" branch.
-    web.form.MultipartBody onlyField = web.form.MultipartBody();
+    web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
     io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");

@@ -1,0 +1,143 @@
+/* ------------------------------------------------------------------
+ * media_type.n -- the media type header scanner (module web.media_type):
+ * readMediaType splits a Content-Type header into its case-folded cells,
+ * mediaTypeParam reads one parameter (D-17; moved out of web.form.Form as
+ * package-protected free functions, D-2).
+ * ------------------------------------------------------------------ */
+import io;
+
+// The octets the media type scanner compares (byte domain).
+protected const int OCTET_TAB = 9;
+protected const int OCTET_SEMICOLON = 59;
+protected const int OCTET_EQUALS = 61;
+protected const int OCTET_SPACE = 32;
+protected const int OCTET_QUOTE = 34;
+
+// The flat media type table of D-17: [type, name1, value1, name2,
+// value2, …], parameters in order and repeated names left unmerged
+// so a caller can count how often one appeared. A quoted-string
+// value keeps its ';' and blanks verbatim — the spelling
+// boundary="…;…" needs. The walk runs over bytes: the token domain
+// is ASCII and a stray non-ASCII octet must not cut a multi-byte
+// character mid-scan. A missing Content-Type arrives here as ""
+// (the http header table's answer for an absent name), which
+// simply yields the one empty type cell. The table stops at the
+// first spelling the grammar cannot complete — a trailing ';', a
+// parameter without '=', junk after a closing quote, an
+// unterminated quote — because a malformed header is the client's
+// syntax error and this scanner refuses nothing: the 415/400
+// verdicts fall out of the dispatch anyway.
+protected List<string> readMediaType(string header) {
+    List<string> cells = {};
+    byte[] src = io.toBytes(header);
+    int n = src.length();
+
+    // The type segment runs up to the first ';' (or to the end),
+    // then loses its surrounding blanks and folds case (media type
+    // names are ASCII, and toLower() is an ASCII-only builtin).
+    int typeEnd = n;
+    for (int k = 0; k < n; k = k + 1) {
+        if ((src[k] & 0xFF) == OCTET_SEMICOLON) {
+            typeEnd = k;
+            break;
+        }
+    }
+    string type = io.fromBytes(src[0:typeEnd]);
+    type = type.trim();
+    type = type.toLower();
+    cells.add(type);
+
+    // Parameter segments: ';' OWS name '=' OWS value OWS, value
+    // quoted or bare. D-19 (RFC 2046 §5.1) strips the horizontal
+    // whitespace padding a value on both sides: here before the
+    // quoted-versus-bare decision, and after a closing quote
+    // before the ';' requirement (the bare arm's trim() already
+    // covers its trailing side).
+    int i = typeEnd;
+    while (i < n) {
+        i = i + 1;
+        while (i < n && ((src[i] & 0xFF) == OCTET_SPACE
+                         || (src[i] & 0xFF) == OCTET_TAB)) {
+            i = i + 1;
+        }
+        if (i >= n) {
+            break;
+        }
+        int nameStart = i;
+        while (i < n && (src[i] & 0xFF) != OCTET_EQUALS
+               && (src[i] & 0xFF) != OCTET_SEMICOLON) {
+            i = i + 1;
+        }
+        if (i >= n || (src[i] & 0xFF) != OCTET_EQUALS) {
+            break;
+        }
+        string pname = io.fromBytes(src[nameStart:i]);
+        pname = pname.trim();
+        pname = pname.toLower();
+        i = i + 1;
+        while (i < n && ((src[i] & 0xFF) == OCTET_SPACE
+                         || (src[i] & 0xFF) == OCTET_TAB)) {
+            i = i + 1;
+        }
+        string pvalue = "";
+        if (i < n && (src[i] & 0xFF) == OCTET_QUOTE) {
+            i = i + 1;
+            int quotedStart = i;
+            bool closed = false;
+            while (i < n) {
+                if ((src[i] & 0xFF) == OCTET_QUOTE) {
+                    closed = true;
+                    break;
+                }
+                i = i + 1;
+            }
+            if (!closed) {
+                break;
+            }
+            pvalue = io.fromBytes(src[quotedStart:i]);
+            i = i + 1;
+            while (i < n && ((src[i] & 0xFF) == OCTET_SPACE
+                             || (src[i] & 0xFF) == OCTET_TAB)) {
+                i = i + 1;
+            }
+            if (i < n && (src[i] & 0xFF) != OCTET_SEMICOLON) {
+                break;
+            }
+        } else {
+            int bareStart = i;
+            while (i < n && (src[i] & 0xFF) != OCTET_SEMICOLON) {
+                i = i + 1;
+            }
+            pvalue = io.fromBytes(src[bareStart:i]);
+            pvalue = pvalue.trim();
+        }
+        cells.add(pname);
+        cells.add(pvalue);
+    }
+    return cells;
+}
+
+// The first value of one parameter plus how often that parameter
+// appeared: the multipart arm reads its boundary through it and
+// rejects a repeated, missing or empty parameter through the count,
+// the repeated verdict first (D-17, D-19, ruling 30 i). count is a
+// reference formal (the out marker is retired on this toolchain), so callers
+// bind a declared local: mediaTypeParam(h, "boundary", cnt).
+// The name compare is case-sensitive and readMediaType lowercases
+// the stored parameter names, so callers pass lowercase spellings.
+protected string mediaTypeParam(string header, string name, int& count) {
+    List<string> cells = readMediaType(header);
+    string first = "";
+    count = 0;
+    for (int i = 1; i + 1 < cells.length(); i = i + 2) {
+        string pname = cells[i];
+        string pvalue = cells[i + 1];
+        if (pname == name) {
+            count = count + 1;
+            if (count == 1) {
+                first = pvalue;
+            }
+        }
+    }
+    return first;
+}

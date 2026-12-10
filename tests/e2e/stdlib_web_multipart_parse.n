@@ -1,4 +1,4 @@
-// stdlib_web_multipart_parse — the multipart half of web.form.Form.parse
+// stdlib_web_multipart_parse — the multipart half of web.form.body.Form.parse
 // (spec 6.9, D-19, D-20): line-anchored delimiter matching (preamble and
 // epilogue ignored, trailing horizontal whitespace on delimiter lines
 // tolerated, quoted boundaries, horizontal whitespace around a media
@@ -484,7 +484,7 @@ int legI(string base) {
 // with a non-empty body so the empty-body short circuit cannot shadow it.
 int legJ(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: missing boundary parameter.";
+    string wantText = "web.form.body.Form.parse: missing boundary parameter.";
     string[] cts = [
         "multipart/form-data",
         "multipart/form-data; boundary=",
@@ -506,7 +506,7 @@ int legJ(string base) {
 // type name and parameter names fold case, parameter values stay verbatim).
 int legK(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: no boundary delimiter in multipart body.";
+    string wantText = "web.form.body.Form.parse: no boundary delimiter in multipart body.";
     http.HttpResponse res = http.client.post(base + "/mp", "just some text",
         "multipart/form-data; boundary=Bx");
     bad = bad + want400(res, "leg K1 a body with no delimiter", wantText);

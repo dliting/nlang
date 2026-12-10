@@ -123,7 +123,7 @@ bool BuildEnvironment::HasLibrarySource(const std::string& name) const
 	if (iFound != m_LibrarySourceProbes.end())
 		return iFound->second;
 	//Existence only: the resolver asks knowability per chain segment, so
-	//a legal deep chain (web.form.Form.post) probes each prefix once per
+	//a legal deep chain (web.form.body.Form.post) probes each prefix once per
 	//build instead of once per use.
 	const bool present =
 		!FindLibrarySourceMatches(m_Params, name).empty();

@@ -27,7 +27,7 @@ static int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 413;
+constexpr std::size_t kStdlibSymbolPin = 419;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -45,7 +45,7 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 404 records: the free-function surface — io 22 (13 natives + 5
+    // 419 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
@@ -60,10 +60,11 @@ static void TestLoadsRealStdLib() {
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 54 (the script ping plus the internal _nowMs/_lastErrorText/
-    // _lastErrorCode/_throwNet/_ping/resolveList, the _tcp* natives
-    // incl. the option setters and the internal _toBytes/_fromBytes,
-    // the 20 _udp* natives and the 5 _icmp* natives), system 2 (the
+    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/
+    // _lastErrorCode/_throwNet/_ping/resolveList, the 4 _tcpResolve*
+    // natives that stay in the root, the internal _toBytes/_fromBytes,
+    // and the 5 _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
+    // option setters), net.udp 20 (the _udp* natives), system 2 (the
     // wall and monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the
     // two native codec declarations), http.client 6 (the buffered
@@ -72,17 +73,23 @@ static void TestLoadsRealStdLib() {
     // regex 1 (the quoteMeta escaping helper),
     // json 1 (the parse entry point),
     // web.session 1 (hexEncode, the byte-to-hex helper behind the
-    // session id) and web.pattern 9 (the segment matching helpers)
+    // session id), web.pattern 9 (the segment matching helpers),
+    // web.multipart_scan 4 (the delimiter matching and part-header walk
+    // behind the multipart parser) and web.media_type 2 (the content-type
+    // header readers behind both form arms)
     // — plus the 64 top-level type headers spec D-2 added: io 2
     // (ByteStream, FileStream), json 10 (the JsonKind enum and the
-    // nine Json* classes), net 4, thread 3, regex 5 (the Regex/Match
+    // nine Json* classes), net 1 (IcmpSocket), net.tcp 2 (TcpListener,
+    // TcpStream), net.udp 1 (UdpSocket), thread 3, regex 5 (the Regex/Match
     // and engine classes), web 5 (the chain links, RequestContext and Route), web.router 1
     // (Router), web.session 4 (ValueBag, Session and the store classes),
     // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1
     // (HttpClient), concurrent 6 (the handle classes), containers 3
-    // (List, Dict, Set), lang 3, web.form 5, web.sse 1, web.static 1
-    // (the last four are type-only packages that now appear on the
+    // (List, Dict, Set), lang 3, web.form 3 (the form data model),
+    // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
+    // web.sse 1, web.static 1
+    // (the last six are type-only packages that now appear on the
     // list). Methods inside a body are indexed on neither face.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
@@ -147,9 +154,11 @@ static void TestCompletion() {
     //net.tcp (TcpListener and TcpStream) and net.udp (UdpSocket); the
     //web split adds web.app, web.pattern, web.router and web.session
     //(the facade, the matching helpers, the route table and the session
-    //layer).
+    //layer); the form split adds web.form.body, web.form.multipart,
+    //web.media_type and web.multipart_scan (the request-body parser, the
+    //multipart builder, the content-type readers and the delimiter walk).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 27);
+    CHECK(namespaces.size() == 31);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
@@ -172,11 +181,15 @@ static void TestCompletion() {
     CHECK(namespaces[19] == "web");
     CHECK(namespaces[20] == "web.app");
     CHECK(namespaces[21] == "web.form");
-    CHECK(namespaces[22] == "web.pattern");
-    CHECK(namespaces[23] == "web.router");
-    CHECK(namespaces[24] == "web.session");
-    CHECK(namespaces[25] == "web.sse");
-    CHECK(namespaces[26] == "web.static");
+    CHECK(namespaces[22] == "web.form.body");
+    CHECK(namespaces[23] == "web.form.multipart");
+    CHECK(namespaces[24] == "web.media_type");
+    CHECK(namespaces[25] == "web.multipart_scan");
+    CHECK(namespaces[26] == "web.pattern");
+    CHECK(namespaces[27] == "web.router");
+    CHECK(namespaces[28] == "web.session");
+    CHECK(namespaces[29] == "web.sse");
+    CHECK(namespaces[30] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");

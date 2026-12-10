@@ -1,5 +1,5 @@
 // stdlib_web_multipart_reject — the 400 rejection matrix of
-// web.form.Form.parse on multipart bodies (spec 6.9, D-19, ruling 30): the
+// web.form.body.Form.parse on multipart bodies (spec 6.9, D-19, ruling 30): the
 // five Content-Type spellings that leave the boundary parameter missing or
 // empty (re-pinned to complete the D-19 list), more than one boundary
 // parameter, a part without a form-data content-disposition, a disposition
@@ -132,7 +132,7 @@ void rjHandler(web.RequestContext ctx) {
 // complete the D-19 list.
 int legA(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: missing boundary parameter.";
+    string wantText = "web.form.body.Form.parse: missing boundary parameter.";
     string[] cts = [
         "multipart/form-data",
         "multipart/form-data; boundary=",
@@ -165,7 +165,7 @@ int legA(string base) {
 int legB(string base) {
     int bad = 0;
     string wantText =
-        "web.form.Form.parse: multiple boundary parameters in content type.";
+        "web.form.body.Form.parse: multiple boundary parameters in content type.";
     string msg = onePart("Content-Disposition: form-data; name=\"k\"\r\n\r\n");
     string[] cts = [
         "multipart/form-data; boundary=A; boundary=Bx",
@@ -199,7 +199,7 @@ int legB(string base) {
 int legC(string base) {
     int bad = 0;
     string wantText =
-        "web.form.Form.parse: part missing form-data content-disposition.";
+        "web.form.body.Form.parse: part missing form-data content-disposition.";
     string[] labels = [
         "only a Content-Type header",
         "an empty header block",
@@ -238,7 +238,7 @@ int legC(string base) {
 int legD(string base) {
     int bad = 0;
     string wantText =
-        "web.form.Form.parse: part content-disposition has no name parameter.";
+        "web.form.body.Form.parse: part content-disposition has no name parameter.";
     string[] labels = [
         "no disposition parameters",
         "name=",
@@ -280,7 +280,7 @@ int legD(string base) {
 // (the guard against the new 400 overreaching).
 int legE(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: missing closing boundary delimiter.";
+    string wantText = "web.form.body.Form.parse: missing closing boundary delimiter.";
     string open = partNoFinal("Content-Disposition: form-data; name=\"k\"\r\n\r\n");
     string e1 = open + "\r\n--Bx--x";
     string e2 = open + "\r\n--Bx --\r\n";
@@ -328,7 +328,7 @@ int legE(string base) {
 // of these parts.
 int legF(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: part headers exceed 16384 bytes.";
+    string wantText = "web.form.body.Form.parse: part headers exceed 16384 bytes.";
     string cdLine = "Content-Disposition: form-data; name=\"k\"";
     http.HttpResponse r1 = http.client.post(base + "/rj", onePart(headBlock(cdLine, 16384)),
         "multipart/form-data; boundary=Bx");
@@ -378,7 +378,7 @@ int legF(string base) {
 // name parameter, whether the part carries a field or a file.
 int legG(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: field name exceeds 100 bytes.";
+    string wantText = "web.form.body.Form.parse: field name exceeds 100 bytes.";
     string g1 = "Content-Disposition: form-data; name=\"" + nameOf(100) + "\"\r\n\r\n";
     string g2 = "Content-Disposition: form-data; name=\"" + nameOf(101) + "\"\r\n\r\n";
     string g3 = "Content-Disposition: form-data; name=\"" + cjkName(34) + "\"\r\n\r\n";
@@ -436,14 +436,14 @@ int legH(string base) {
     int bad = 0;
     http.HttpResponse r1 = http.client.post(base + "/rj", "x=1", "text/plain");
     if (r1.statusCode != 415
-        || r1.bodyText() != "web.form.Form.parse: unsupported content type for form parsing.") {
+        || r1.bodyText() != "web.form.body.Form.parse: unsupported content type for form parsing.") {
         io.print("H1 the media type gate must answer 415, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r2 = http.client.post(base + "/rj", "no delimiter here",
         "multipart/form-data");
-    if (!ok400(r2, "web.form.Form.parse: missing boundary parameter.")) {
+    if (!ok400(r2, "web.form.body.Form.parse: missing boundary parameter.")) {
         io.print("H2 a missing boundary must answer before the body is read, "
             + "answered " + r2.statusCode.toString() + " body ["
             + r2.bodyText() + "]");
@@ -456,7 +456,7 @@ int legH(string base) {
         io.toBytes("2"), false);
     http.HttpResponse r3 = http.client.post(base + "/rj", io.fromBytes(b3.toBytes()),
         "multipart/form-data; boundary=Bx");
-    if (!ok400(r3, "web.form.Form.parse: part missing form-data content-disposition.")) {
+    if (!ok400(r3, "web.form.body.Form.parse: part missing form-data content-disposition.")) {
         io.print("H3 the part verdict must outrank the closing verdict, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
@@ -467,7 +467,7 @@ int legH(string base) {
     putFinal(b4, "\r\n", "A", "");
     http.HttpResponse r4 = http.client.post(base + "/rj", io.fromBytes(b4.toBytes()),
         "multipart/form-data; boundary=A; boundary=Bx");
-    if (!ok400(r4, "web.form.Form.parse: multiple boundary parameters in content type.")) {
+    if (!ok400(r4, "web.form.body.Form.parse: multiple boundary parameters in content type.")) {
         io.print("H4 the count check must precede parsing the body, answered "
             + r4.statusCode.toString() + " body [" + r4.bodyText() + "]");
         bad = bad + 1;

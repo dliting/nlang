@@ -1,0 +1,193 @@
+/* ------------------------------------------------------------------
+ * multipart_scan.n -- the multipart delimiter and part-header scan
+ * (module web.multipart_scan): line-anchored delimiter matching and the
+ * header-block walk behind web.form.body's multipart channel (D-19; moved
+ * out of web.form.body.Form as package-protected free functions, D-2).
+ * ------------------------------------------------------------------ */
+import io;
+import http;
+
+// D-19's header-block budget (ruling 30 ii): a part's header block never
+// runs past DEFAULT_MAX_PART_HEADER_BYTES bytes, a named 400 whose text
+// composes its number from the constant, so the limit is written exactly
+// once in this module.
+protected const int DEFAULT_MAX_PART_HEADER_BYTES = 16384;
+
+// Whether p opens a delimiter line, answered with the index after
+// that line or -1. The two dashes and, for the closing shape, the
+// trailing "--" must hug the boundary — Go's match likewise, so
+// "--Bx --" stays body text while "--Bx-- " matches — and after
+// optional horizontal whitespace only CR, LF, CRLF or the body end
+// may follow, which is what drops the lookalikes "--Bx-" and
+// "--BxY" back into the body (D-19, leg E6). The boundary bytes
+// compare case-sensitively: only the media type name and parameter
+// names fold case, never a parameter value (leg K3). closing
+// reports the "--boundary--" spelling.
+protected int matchDelimiter(byte[] raw, int p, byte[] bnd, bool& closing) {
+    closing = false;
+    int n = raw.length();
+    if (p + 2 + bnd.length() > n) {
+        return -1;
+    }
+    if ((raw[p] & 0xFF) != 45 || (raw[p + 1] & 0xFF) != 45) {
+        return -1;
+    }
+    for (int i = 0; i < bnd.length(); i = i + 1) {
+        if ((raw[p + 2 + i] & 0xFF) != (bnd[i] & 0xFF)) {
+            return -1;
+        }
+    }
+    int j = p + 2 + bnd.length();
+    if (j + 1 < n && (raw[j] & 0xFF) == 45 && (raw[j + 1] & 0xFF) == 45) {
+        closing = true;
+        j = j + 2;
+    }
+    while (j < n && ((raw[j] & 0xFF) == 32 || (raw[j] & 0xFF) == 9)) {
+        j = j + 1;
+    }
+    if (j >= n) {
+        return j;
+    }
+    int v = raw[j] & 0xFF;
+    if (v == 13) {
+        if (j + 1 < n && (raw[j + 1] & 0xFF) == 10) {
+            return j + 2;
+        }
+        return j + 1;
+    }
+    if (v == 10) {
+        return j + 1;
+    }
+    return -1;
+}
+
+// The next delimiter line at or after from, reported by its line
+// start; closing is the successful match's answer. A candidate is
+// any line start: index 0 (only reachable when from == 0) or any
+// position whose previous byte is CR or LF. The preamble is
+// therefore ignored without special casing (D-19), and neither an
+// indented delimiter line nor a boundary string mid-line ever
+// matches (legs K2, E9). The match's answer travels through a
+// local because a reference formal cannot be handed straight to
+// another reference formal (this toolchain rejects the binding).
+protected int findDelimiter(byte[] raw, int from, byte[] bnd, bool& closing) {
+    closing = false;
+    int n = raw.length();
+    for (int i = from; i < n; i = i + 1) {
+        bool lineStart = (i == 0) || ((raw[i - 1] & 0xFF) == 13)
+            || ((raw[i - 1] & 0xFF) == 10);
+        if (!lineStart) {
+            continue;
+        }
+        bool hitClosing = false;
+        int lineEnd = matchDelimiter(raw, i, bnd, hitClosing);
+        if (lineEnd >= 0) {
+            closing = hitClosing;
+            return i;
+        }
+    }
+    return -1;
+}
+
+// The header block of one part, scanned from up to the span's end:
+// a blank (zero-length) line ends the block and bodyStart opens the
+// body right after that line, while a block that reaches spanEnd
+// with no blank line leaves bodyStart == spanEnd — the header eats
+// the whole span and the body is empty, never the next part's
+// bytes. Line breaks tolerate all three shapes (D-19). A line
+// starting with a space or tab is an obs-fold continuation: its
+// leading horizontal whitespace is stripped and it joins the
+// previous logical header's value with one space (RFC 7230 3.2.4,
+// D-19, leg E5). Every other line splits on its first colon — a
+// line without one is ignored (ruling 29 iii, leg D) — with the
+// name and the value each losing their surrounding horizontal
+// whitespace (RFC 7230 OWS); the header table's own lowercased
+// keys take care of the name's case (D-19) and a repeated name
+// overwrites (HttpHeaders.set). D-19's header budget lives in this
+// method alone: the block runs from the from index, past the
+// first delimiter line and its own break (neither is counted), and
+// every line — the obs-fold continuations and the terminating
+// blank line included —
+// adds its content bytes and its line break to the running total
+// before the blank-line exit can fire, so a block cannot escape the
+// budget through its closing line (ruling 30 ii; leg F2 is that
+// order's witness).
+protected void scanPartHeaders(byte[] raw, int from, int spanEnd,
+                                    http.HttpHeaders hd, int& bodyStart) {
+    string prev = "";
+    int consumed = 0;
+    int i = from;
+    while (i < spanEnd) {
+        int e = i;
+        while (e < spanEnd && (raw[e] & 0xFF) != 13 && (raw[e] & 0xFF) != 10) {
+            e = e + 1;
+        }
+        int after = e;
+        if (e < spanEnd) {
+            after = e + 1;
+            if ((raw[e] & 0xFF) == 13 && e + 1 < spanEnd
+                && (raw[e + 1] & 0xFF) == 10) {
+                after = e + 2;
+            }
+        }
+        consumed = consumed + (e - i) + (after - e);
+        if (consumed > DEFAULT_MAX_PART_HEADER_BYTES) {
+            throw http.HttpException("web.form.body.Form.parse: part headers exceed "
+                + DEFAULT_MAX_PART_HEADER_BYTES.toString() + " bytes.", 400);
+        }
+        if (e == i) {
+            bodyStart = after;
+            return;
+        }
+        if ((raw[i] & 0xFF) == 32 || (raw[i] & 0xFF) == 9) {
+            // obs-fold: nothing to fold into before the first
+            // logical header line, so such a stray is dropped.
+            if (prev.length() > 0) {
+                int t = i;
+                while (t < e && ((raw[t] & 0xFF) == 32 || (raw[t] & 0xFF) == 9)) {
+                    t = t + 1;
+                }
+                string tail = io.fromBytes(raw[t:e]);
+                string joined = hd.get(prev) + " " + tail;
+                hd.set(prev, joined);
+            }
+            i = after;
+            continue;
+        }
+        int colon = -1;
+        for (int k = i; k < e; k = k + 1) {
+            if ((raw[k] & 0xFF) == 58) {
+                colon = k;
+                break;
+            }
+        }
+        if (colon >= 0) {
+            string name = io.fromBytes(raw[i:colon]);
+            name = name.trim();
+            string value = io.fromBytes(raw[colon + 1:e]);
+            value = value.trim();
+            hd.set(name, value);
+            prev = name;
+        }
+        i = after;
+    }
+    bodyStart = spanEnd;
+}
+
+// Backs one line-break shape off the delimiter line at p so the
+// break the delimiter line owns is not counted as the end of the
+// span above it (D-19: the CRLF before a delimiter line belongs to
+// the delimiter line). floor is the span's start: a zero-length
+// body starts at the span's end and has nothing to give back.
+protected int trimPrecedingBreak(byte[] raw, int p, int floor) {
+    int q = p;
+    if (q > floor && (raw[q - 1] & 0xFF) == 10) {
+        q = q - 1;
+        if (q > floor && (raw[q - 1] & 0xFF) == 13) {
+            q = q - 1;
+        }
+    } else if (q > floor && (raw[q - 1] & 0xFF) == 13) {
+        q = q - 1;
+    }
+    return q;
+}

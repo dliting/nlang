@@ -7,25 +7,30 @@ sessions, mounted static-file serving, server-sent events (SSE) and
 form parsing for both encodings a browser sends. It owns no sockets
 of its own — `App` wraps an `HttpServer`, and the transport frame
 (body caps, timeouts, connection pooling) stays exactly where chapter
-23 documents it. The package is pure NLang source in eight modules: `stdlib/web.n` for the
-core, `stdlib/web/router.n` for the route table, `stdlib/web/pattern.n`
-for the segment matching helpers, `stdlib/web/session.n` for sessions and
-the store face, `stdlib/web/app.n` for the facade, `stdlib/web/static.n`
-for static files, `stdlib/web/sse.n` for event streams and
-`stdlib/web/form.n` for forms. It declares no exception classes of its own: a refused request
+23 documents it. The package is pure NLang source in twelve
+modules: `stdlib/web.n` for the core, `stdlib/web/router.n` for the
+route table, `stdlib/web/pattern.n` for the segment matching helpers,
+`stdlib/web/session.n` for sessions and the store face,
+`stdlib/web/app.n` for the facade, `stdlib/web/static.n` for static
+files, `stdlib/web/sse.n` for event streams, `stdlib/web/form.n` for
+the form data model, `stdlib/web/form/body.n` for the request-body
+parser, `stdlib/web/form/multipart.n` for the multipart builder, and
+`stdlib/web/multipart_scan.n` and `stdlib/web/media_type.n` for the
+scanners behind that parser. It declares no exception classes of its own: a refused request
 arrives as the `HttpException` of chapter 23, a transport failure as
 the `SocketException` of chapter 21, and a framework misuse as a
 plain `Exception` (chapter 8).
 
-The eight modules spell one package. `import web;` binds the
+The twelve modules spell one package. `import web;` binds the
 package-level module under the name `web`; a type that lives in a
 submodule needs that submodule imported too — `import web.app;`, `import
 web.router;`, `import web.session;`, `import web.static;`, `import
-web.sse;` or `import web.form;` — or one `import web.*;`,
+web.sse;`, `import web.form;`, `import web.form.body;` or `import
+web.form.multipart;` — or one `import web.*;`,
 which merges the package module with all of its submodules and is
 what the tour below uses. Once a module is in scope its type members
 answer in both spellings: `Form.parse(ctx)` and
-`web.form.Form.parse(ctx)` are the same call, and a program may pick
+`web.form.body.Form.parse(ctx)` are the same call, and a program may pick
 whichever reads better. Free functions behave differently — a bare one
 needs its own module imported (§3.9.3).
 When a type spelled in one module appears in a name written in
@@ -42,8 +47,9 @@ replaced at any time, because a late write only means the requests
 before it were answered in the other shape. The package also carries
 a few framework-internal helpers (the hex spelling shared by session
 ids and upload names, the value bag under sessions and attributes, the
-function adapter behind `use`); they are visible in the source but are
-not part of this chapter.
+function adapter behind `use`, the delimiter matcher and the media
+type scanner behind form parsing); they are visible in the source but
+are not part of this chapter.
 
 The package declares:
 
@@ -55,8 +61,9 @@ The package declares:
 - `web.session.Session`, `SessionStore` and `MemorySessionStore` (§27.6);
 - `web.static.StaticFiles`, the mounted file handler (§27.7);
 - `web.sse.Sse`, the event-stream helper (§27.8);
-- `web.form.Form`, `FormOptions`, `FormData`, `FormFile` and
-  `MultipartBody`, the form face (§27.9).
+- `web.form.body.Form`, `web.form.FormOptions`, `web.form.FormData`,
+  `web.form.FormFile` and `web.form.multipart.MultipartBody`, the form
+  face (§27.9).
 
 ## 27.1 A tour
 
@@ -734,8 +741,10 @@ handler writes events instead of bytes.
 
 ## 27.9 Forms and uploads
 
-The `web.form` module reads both encodings a browser sends and builds
-the multipart one on the client side. `Form.parse(ctx)` is the entry
+The `web.form.body` module reads both encodings a browser sends,
+`web.form.multipart` builds the multipart one on the client side, and
+the `web.form` module carries the data model the two hand back and
+forth. `Form.parse(ctx)` is the entry
 point; `FormOptions` carries the three budgets — `maxBytes` (8 MiB of
 body, both encodings), `maxParts` (1000) and `maxPartBytes` (4 MiB
 each) — and `Form.parse(ctx, opts)` runs under a custom set. The
@@ -743,21 +752,21 @@ steps land in a fixed order: an empty body answers an empty form
 before the content type is even consulted; a content type that is
 neither `application/x-www-form-urlencoded` nor
 `multipart/form-data` answers `415`
-`web.form.Form.parse: unsupported content type for form parsing.`
+`web.form.body.Form.parse: unsupported content type for form parsing.`
 without reading a body byte (the http layer drains it and the
 connection stays reusable, §23.4); a malformed boundary parameter and
 each grammar overrun answer their own named `400` or `413`:
 
 | Verdict | Message shape |
 | --- | --- |
-| 413 over the body budget | `web.form.Form.parse: form body exceeds maxBytes (<n> bytes).` |
-| 413 over the part count | `web.form.Form.parse: form exceeds maxParts (<n> parts).` |
-| 413 over one part's body | `web.form.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
-| 400 missing, empty or repeated `boundary` parameter | `web.form.Form.parse: missing boundary parameter.` / `web.form.Form.parse: multiple boundary parameters in content type.` |
-| 400 no delimiter line, or a body that never closes | `web.form.Form.parse: no boundary delimiter in multipart body.` / `web.form.Form.parse: missing closing boundary delimiter.` |
-| 400 a part without a `form-data` disposition, without a `name`, or with a name past 100 bytes | `web.form.Form.parse: part missing form-data content-disposition.` / `web.form.Form.parse: part content-disposition has no name parameter.` / `web.form.Form.parse: field name exceeds 100 bytes.` |
-| 400 a part's header block past 16384 bytes | `web.form.Form.parse: part headers exceed 16384 bytes.` |
-| 400 a urlencoded value with a broken `%` escape | `web.form.Form: malformed percent escape in form body.` |
+| 413 over the body budget | `web.form.body.Form.parse: form body exceeds maxBytes (<n> bytes).` |
+| 413 over the part count | `web.form.body.Form.parse: form exceeds maxParts (<n> parts).` |
+| 413 over one part's body | `web.form.body.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
+| 400 missing, empty or repeated `boundary` parameter | `web.form.body.Form.parse: missing boundary parameter.` / `web.form.body.Form.parse: multiple boundary parameters in content type.` |
+| 400 no delimiter line, or a body that never closes | `web.form.body.Form.parse: no boundary delimiter in multipart body.` / `web.form.body.Form.parse: missing closing boundary delimiter.` |
+| 400 a part without a `form-data` disposition, without a `name`, or with a name past 100 bytes | `web.form.body.Form.parse: part missing form-data content-disposition.` / `web.form.body.Form.parse: part content-disposition has no name parameter.` / `web.form.body.Form.parse: field name exceeds 100 bytes.` |
+| 400 a part's header block past 16384 bytes | `web.form.body.Form.parse: part headers exceed 16384 bytes.` |
+| 400 a urlencoded value with a broken `%` escape | `web.form.body.Form: malformed percent escape in form body.` |
 
 Every one of these is an `HttpException` (§23.8), so the app answers
 it with exactly that status and message; the count budget outranks the
@@ -807,7 +816,7 @@ A file part is a `FormFile`: `field`, `filename`, `contentType` and
 client posting to such an endpoint:
 
 ```nlang
-web.form.MultipartBody mp = web.form.MultipartBody();
+web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
 mp.addField("note", "hello web");
 mp.addFile("doc", "report.txt", "text/plain", io.toBytes(text));
 req.headers.set("Content-Type", mp.contentType());
@@ -825,9 +834,9 @@ behind:
 
 | Call | Rejection |
 | --- | --- |
-| `addField` with an empty name | `web.form.MultipartBody.addField: name must not be empty.` |
-| `addFile` with an empty field | `web.form.MultipartBody.addFile: field must not be empty.` |
-| `addFile` with a `contentType` carrying CR or LF | `web.form.MultipartBody.addFile: contentType must not contain CR or LF.` |
+| `addField` with an empty name | `web.form.multipart.MultipartBody.addField: name must not be empty.` |
+| `addFile` with an empty field | `web.form.multipart.MultipartBody.addFile: field must not be empty.` |
+| `addFile` with a `contentType` carrying CR or LF | `web.form.multipart.MultipartBody.addFile: contentType must not contain CR or LF.` |
 
 In the two quoted parameter values (`name` and `filename`) the
 builder escapes exactly the quote and the two newline characters —
@@ -881,7 +890,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
+http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -903,7 +912,7 @@ int main() {
 
     // A browser sends the whole path as filename; the server echoes only the
     // last segment and writes the file under an even safer name.
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
     io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
@@ -929,7 +938,7 @@ int main() {
     ok = ok && (io.fromBytes(fs.readBytes(disk)) == text);
 
     // A form with nothing but a field: the handler's "no file" branch.
-    web.form.MultipartBody onlyField = web.form.MultipartBody();
+    web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
     io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");

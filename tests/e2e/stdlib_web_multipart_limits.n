@@ -1,5 +1,5 @@
 // stdlib_web_multipart_limits — the three budget overruns of
-// web.form.Form.parse on multipart bodies answer 413 and name the budget
+// web.form.body.Form.parse on multipart bodies answer 413 and name the budget
 // they hit (spec 6.9, D-18, ruling 30 i steps ① and ③): maxBytes bounds
 // the whole request body on the multipart arm too (step ④ is shared by
 // both arms), maxParts bounds the registered part count, and maxPartBytes
@@ -195,7 +195,7 @@ int legA(string base) {
     string msg = "--Bxy--\r\n";   // exactly 9 bytes, boundary Bxy
     http.HttpResponse r1 = http.client.post(base + "/lmA1", msg,
         "multipart/form-data; boundary=Bxy");
-    if (!ok413(r1, "web.form.Form.parse: form body exceeds maxBytes (8 bytes).")) {
+    if (!ok413(r1, "web.form.body.Form.parse: form body exceeds maxBytes (8 bytes).")) {
         io.print("A1 maxBytes 8 must answer the web 413, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
@@ -220,7 +220,7 @@ int legA(string base) {
 // parameter names maxParts, not the missing name (step ① before step ⑤).
 int legB(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: form exceeds maxParts (2 parts).";
+    string wantText = "web.form.body.Form.parse: form exceeds maxParts (2 parts).";
     string ct = "multipart/form-data; boundary=Bx";
     http.HttpResponse r1 = http.client.post(base + "/lmB1", threeFieldMsg(), ct);
     if (!ok413(r1, wantText)) {
@@ -257,7 +257,7 @@ int legB(string base) {
 // body only — the header block belongs to the 16384-byte grammar budget.
 int legC(string base) {
     int bad = 0;
-    string wantText = "web.form.Form.parse: part exceeds maxPartBytes (8 bytes).";
+    string wantText = "web.form.body.Form.parse: part exceeds maxPartBytes (8 bytes).";
     string ct = "multipart/form-data; boundary=Bx";
     http.HttpResponse r1 = http.client.post(base + "/lmC1", fieldMsg(filler(9)), ct);
     if (!ok413(r1, wantText)) {
@@ -311,7 +311,7 @@ int legD(string base, web.app.App app) {
     srv.maxBodyBytes = 128;
     http.HttpResponse r2 = http.client.post(base + "/lmD2", sizedMsg(22),
         "multipart/form-data; boundary=Bx");   // 40 bytes total
-    if (!ok413(r2, "web.form.Form.parse: form body exceeds maxBytes (32 bytes).")) {
+    if (!ok413(r2, "web.form.body.Form.parse: form body exceeds maxBytes (32 bytes).")) {
         io.print("D2 the web layer must answer under its 32-byte cap, answered "
             + r2.statusCode.toString() + " body [" + r2.bodyText() + "]");
         bad = bad + 1;

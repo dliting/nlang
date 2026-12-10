@@ -1,4 +1,4 @@
-// stdlib_web_multipart_roundtrip — the building side of web.form.MultipartBody
+// stdlib_web_multipart_roundtrip — the building side of web.form.multipart.MultipartBody
 // (spec 6.9, D-21, rulings 37/38/39): the contentType() shape (a 40-character
 // lower-case hex boundary, distinct per object), the exact wire spelling of
 // toBytes() (the body opens on "--boundary" with no leading break, one blank
@@ -106,7 +106,7 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
 // lower-case hex characters, and two fresh objects never pick the same one.
 int legA(string base) {
     int f = 0;
-    web.form.MultipartBody mpA = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mpA = web.form.multipart.MultipartBody();
     string ctA = mpA.contentType();
     string bndA = boundaryOf(ctA);
     f = f | want(ctA.startsWith(mpPrefix()), "leg A the content type prefix",
@@ -121,7 +121,7 @@ int legA(string base) {
     }
     f = f | want(nonHex == 0, "leg A every boundary cell is lower-case hex",
         "nonHex=" + nonHex.toString() + " in [" + bndA + "]");
-    string twin = boundaryOf(web.form.MultipartBody().contentType());
+    string twin = boundaryOf(web.form.multipart.MultipartBody().contentType());
     f = f | want(twin != bndA, "leg A two objects pick different boundaries",
         "both were " + bndA);
     return f;
@@ -134,13 +134,13 @@ int legA(string base) {
 // Task 11 leg I on the receive side.
 int legB(string base) {
     int f = 0;
-    web.form.MultipartBody e = web.form.MultipartBody();
+    web.form.multipart.MultipartBody e = web.form.multipart.MultipartBody();
     e.addField("note", "hello");
     string ebnd = boundaryOf(e.contentType());
     string emsg = io.fromBytes(e.toBytes());
     f = f | want(emsg == "--" + ebnd + "\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\nhello\r\n--" + ebnd + "--\r\n",
         "leg B the single-field message end to end", "got [" + emsg + "]");
-    web.form.MultipartBody z = web.form.MultipartBody();
+    web.form.multipart.MultipartBody z = web.form.multipart.MultipartBody();
     byte[] zb = z.toBytes();
     string zmsg = io.fromBytes(zb);
     f = f | want(zmsg == "--" + boundaryOf(z.contentType()) + "--\r\n",
@@ -161,7 +161,7 @@ int legB(string base) {
 // builder-made twin of Task 11 leg A's hand-built one.
 int legC(string base) {
     int f = 0;
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("title", "中文标题");
     mp.addFile("doc", "报告.txt", "text/plain; charset=utf-8", io.toBytes("BODY12345"));
     string ct = mp.contentType();
@@ -180,7 +180,7 @@ int legC(string base) {
 // because 0x00/0xFF must not route through a string (D-19).
 int legD(string base) {
     int f = 0;
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     int[] seeds = [0x41, 0xFF, 0x00, 0x80, 0x7F];
     byte[] raw = byte[seeds.length()];
     for (int i = 0; i < seeds.length(); i = i + 1) { raw[i] = seeds[i] as byte; }
@@ -218,7 +218,7 @@ int legD(string base) {
 // a zero-length body as a legal upload.
 int legE(string base) {
     int f = 0;
-    web.form.MultipartBody m1 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m1 = web.form.multipart.MultipartBody();
     m1.addFile("doc", "", "text/plain", io.toBytes("x"));
     string ct1 = m1.contentType();
     string msg1 = io.fromBytes(m1.toBytes());
@@ -227,7 +227,7 @@ int legE(string base) {
     http.HttpResponse res = http.client.post(base + "/rt", msg1, ct1);
     f = f | want(res.bodyText() == "parts=1/fields=0/files=1|doc=@;text/plain;1",
         "leg E1 the empty-filename roundtrip digest", "body was [" + res.bodyText() + "]");
-    web.form.MultipartBody m2 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m2 = web.form.multipart.MultipartBody();
     m2.addFile("e", "e.bin", "", byte[0]);
     string ct2 = m2.contentType();
     string msg2 = io.fromBytes(m2.toBytes());
@@ -246,7 +246,7 @@ int legE(string base) {
 // leg I.
 int legF(string base) {
     int f = 0;
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "n1");
     mp.addField("tag", "t1");
     mp.addFile("doc", "a.txt", "text/plain", io.toBytes("abc"));
@@ -273,20 +273,20 @@ int legF(string base) {
 // The three precondition verdicts, each caught once with its verbatim text,
 // including the ordering pin (an empty field outranks the malformed content
 // type in the same call, ruling 38).
-int addVerdicts(web.form.MultipartBody x) {
+int addVerdicts(web.form.multipart.MultipartBody x) {
     int f = 0;
     try {
         x.addField("", "v");
         f = f | want(false, "leg G an empty field name must throw", "no throw");
     } catch (Exception ex) {
-        f = f | want(ex.message == "web.form.MultipartBody.addField: name must not be empty.",
+        f = f | want(ex.message == "web.form.multipart.MultipartBody.addField: name must not be empty.",
             "leg G the empty field name verdict text", "got [" + ex.message + "]");
     }
     try {
         x.addFile("", "x.bin", "a\r\nb", io.toBytes("z"));
         f = f | want(false, "leg G an empty file field must throw", "no throw");
     } catch (Exception ex) {
-        f = f | want(ex.message == "web.form.MultipartBody.addFile: field must not be empty.",
+        f = f | want(ex.message == "web.form.multipart.MultipartBody.addFile: field must not be empty.",
             "leg G the empty field verdict outranks the malformed content type",
             "got [" + ex.message + "]");
     }
@@ -294,7 +294,7 @@ int addVerdicts(web.form.MultipartBody x) {
         x.addFile("f3", "y.bin", "text\rlatin", io.toBytes("w"));
         f = f | want(false, "leg G a CR in the content type must throw", "no throw");
     } catch (Exception ex) {
-        f = f | want(ex.message == "web.form.MultipartBody.addFile: contentType must not contain CR or LF.",
+        f = f | want(ex.message == "web.form.multipart.MultipartBody.addFile: contentType must not contain CR or LF.",
             "leg G the content type verdict text", "got [" + ex.message + "]");
     }
     return f;
@@ -306,7 +306,7 @@ int addVerdicts(web.form.MultipartBody x) {
 // add registers nothing" pin.
 int legG(string base) {
     int f = 0;
-    web.form.MultipartBody m1 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m1 = web.form.multipart.MultipartBody();
     m1.addField("a\"b", "v");
     string ct1 = m1.contentType();
     string msg1 = io.fromBytes(m1.toBytes());
@@ -316,22 +316,22 @@ int legG(string base) {
     f = f | want(res.bodyText() == "parts=1/fields=1/files=0|a%22b=<v>",
         "leg G the receive side never decodes (ruling 32)",
         "body was [" + res.bodyText() + "]");
-    web.form.MultipartBody m2 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m2 = web.form.multipart.MultipartBody();
     m2.addFile("f", "l\rf\nm", "text/plain", io.toBytes("x"));
     string msg2 = io.fromBytes(m2.toBytes());
     f = f | want(msg2.contains("filename=\"l%0Df%0Am\""), "leg G CR and LF percent-escape",
         "got [" + msg2 + "]");
-    web.form.MultipartBody m3 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m3 = web.form.multipart.MultipartBody();
     m3.addField("pa\\th", "v");
     string msg3 = io.fromBytes(m3.toBytes());
     f = f | want(msg3.contains("name=\"pa\\th\""), "leg G the backslash stays verbatim",
         "got [" + msg3 + "]");
-    web.form.MultipartBody m4 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m4 = web.form.multipart.MultipartBody();
     m4.addFile("f2", "x.bin", "text/plain\"x", io.toBytes("y"));
     string msg4 = io.fromBytes(m4.toBytes());
     f = f | want(msg4.contains("Content-Type: text/plain\"x"),
         "leg G the content type value rides unescaped", "got [" + msg4 + "]");
-    web.form.MultipartBody x = web.form.MultipartBody();
+    web.form.multipart.MultipartBody x = web.form.multipart.MultipartBody();
     f = f | addVerdicts(x);
     f = f | want(io.fromBytes(x.toBytes()) == "--" + boundaryOf(x.contentType()) + "--\r\n",
         "leg G a rejected add registers no part",
@@ -350,13 +350,13 @@ int legG(string base) {
 // reparse silently truncates the part at that CR.
 int legH(string base) {
     int f = 0;
-    web.form.MultipartBody c1m = web.form.MultipartBody();
+    web.form.multipart.MultipartBody c1m = web.form.multipart.MultipartBody();
     c1m.addField("k", "v");
     string s1 = c1m.contentType();
     string s2 = c1m.contentType();
     f = f | want(s1 == s2, "leg H contentType() is stable without a conflict",
         "got [" + s1 + "] then [" + s2 + "]");
-    web.form.MultipartBody m2 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m2 = web.form.multipart.MultipartBody();
     string bndA = boundaryOf(m2.contentType());
     m2.addField("sneak", "\r\n--" + bndA + "\r\n");
     string msg = io.fromBytes(m2.toBytes());
@@ -376,13 +376,13 @@ int legH(string base) {
         "answered " + res.statusCode.toString());
     f = f | want(res.bodyText() == "parts=1/fields=1/files=0|sneak=<\r\n--" + bndA + "\r\n>",
         "leg H the colliding body roundtrips intact", "body was [" + res.bodyText() + "]");
-    web.form.MultipartBody m3 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m3 = web.form.multipart.MultipartBody();
     m3.addField("h3", "v");
     string msg3 = io.fromBytes(m3.toBytes());
     f = f | want(msg3.substring(2, msg3.indexOf("\r\n")) == boundaryOf(m3.contentType()),
         "leg H the wire and contentType() share one boundary field",
         "wire [" + msg3.substring(2, msg3.indexOf("\r\n")) + "]");
-    web.form.MultipartBody m4 = web.form.MultipartBody();
+    web.form.multipart.MultipartBody m4 = web.form.multipart.MultipartBody();
     string bndC = boundaryOf(m4.contentType());
     m4.addField("crsneak", "\r--" + bndC + "\r\n");
     string msg4 = io.fromBytes(m4.toBytes());
@@ -409,7 +409,7 @@ int legH(string base) {
 // from Task 11, restated so no reader expects wire order).
 int legI(string base) {
     int f = 0;
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("doc", "v");
     mp.addFile("doc", "a.txt", "text/plain", io.toBytes("aaa"));
     mp.addFile("doc", "b.txt", "text/plain", io.toBytes("bbb"));

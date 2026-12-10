@@ -66,8 +66,8 @@ bool ExprResolveAccessor::KnowsLibraryModule(const std::string &name) const
 
 //D-29 rule 3 (ruling 45): the module path a diagnostic may blame as
 //unimported. A chain that overshoots a LIBRARY module the build knows
-//(`web.form.Form.f` with only `import web;`) is blamed on that deepest
-//importable prefix — `import web.form.Form;` would itself be refused, and a
+//(`web.form.body.Form.f` with only `import web;`) is blamed on that deepest
+//importable prefix — `import web.form.body.Form;` would itself be refused, and a
 //remedy the user cannot apply is worse than none. A project child path that
 //is not registered cannot be told from a typo here, so it keeps its exact
 //name: its import then honestly answers `not found. Check the project
@@ -137,8 +137,8 @@ bool ExprResolveAccessor::RejectUnimportedModuleCall(
 	auto &reg = m_Env.Registry();
 	const uint32_t owner = reg.OwnerOfContext(*m_pContext);
 	//The chain's own module path can overshoot the module the user has to
-	//import (`web.form.Form.f` with `import web;` — the class is a member of
-	//the library module `web.form`, not of a module named `web.form.Form`),
+	//import (`web.form.body.Form.f` with `import web;` — the class is a member of
+	//the library module `web.form.body`, not of a module named `web.form.body.Form`),
 	//so the gate question and the blamed name are the folded prefix. A
 	//prefix that is in fact imported means the import is right and the
 	//member is wrong: decline and let the member lookup name it.

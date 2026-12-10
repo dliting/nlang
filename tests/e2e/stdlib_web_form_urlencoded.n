@@ -1,4 +1,4 @@
-// stdlib_web_form_urlencoded — the urlencoded half of web.form.Form.parse
+// stdlib_web_form_urlencoded — the urlencoded half of web.form.body.Form.parse
 // (spec 6.9, D-17, ruling 18): the raw '&' split with the first '=' as the
 // name/value border, '+' and %XX decoding with the decoded bytes taken as
 // UTF-8, same-name values kept in appearance order behind a first-seen
@@ -111,7 +111,7 @@ int want415(http.HttpResponse res, string what) {
         "answered " + res.statusCode.toString());
     bad = bad + want(res.reasonPhrase == "Unsupported Media Type",
         what + " reason phrase", "got " + res.reasonPhrase);
-    bad = bad + want(res.bodyText() == "web.form.Form.parse: unsupported content type for form parsing.",
+    bad = bad + want(res.bodyText() == "web.form.body.Form.parse: unsupported content type for form parsing.",
         what + " must carry the fixed 415 text", "body was [" + res.bodyText() + "]");
     return bad;
 }
@@ -257,7 +257,7 @@ int legG(string base) {
             "answered " + res.statusCode.toString());
         bad = bad + want(res.reasonPhrase == "Bad Request", "leg G " + body + " reason phrase",
             "got " + res.reasonPhrase);
-        bad = bad + want(res.bodyText() == "web.form.Form: malformed percent escape in form body.",
+        bad = bad + want(res.bodyText() == "web.form.body.Form: malformed percent escape in form body.",
             "leg G " + body + " must carry the fixed 400 text", "body was [" + res.bodyText() + "]");
         bad = bad + want(res.bodyText().indexOf("%") < 0,
             "leg G " + body + " the 400 must not echo the request bytes",
@@ -299,7 +299,7 @@ int legI(string base) {
         "answered " + res.statusCode.toString());
     bad = bad + want(res.reasonPhrase == "Content Too Large", "leg I the 413 reason phrase",
         "got " + res.reasonPhrase);
-    bad = bad + want(res.bodyText() == "web.form.Form.parse: form body exceeds maxBytes (8 bytes).",
+    bad = bad + want(res.bodyText() == "web.form.body.Form.parse: form body exceeds maxBytes (8 bytes).",
         "leg I the 413 must quote the cap it enforced", "body was [" + res.bodyText() + "]");
     return bad;
 }
