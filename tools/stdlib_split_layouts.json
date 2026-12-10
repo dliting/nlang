@@ -188,10 +188,10 @@
     "moves": {
       "RegexException": "regex.error",
       "quoteMeta": "regex.error",
-      "RENode": "regex.ir",
-      "REBuilder": "regex.ir",
-      "REProg": "regex.ir",
-      "REParser": "regex.parse",
+      "RENode": "regex.nodes",
+      "REBuilder": "regex.nodes",
+      "REProg": "regex.nodes",
+      "REParser": "regex.parser",
       "RECompile": "regex.compile",
       "RESim": "regex.vm"
     },

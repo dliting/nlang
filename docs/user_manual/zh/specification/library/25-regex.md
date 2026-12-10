@@ -76,9 +76,10 @@ ok
 各自独立）。`RegexException`派生自`IOException`——`UrlException`与
 `HttpException`也是如此——因为模式常来自配置文件、捕获文本来自
 I/O，一个`catch (IOException e)`能把坏模式与读失败一起兜住。自由函数
-`regex.quoteMeta(s)`转义参数里的每个元字符，使结果按字面匹配这段
-文本——`quoteMeta("a.b*c")`得到`a\.b\*c`——这是把不可信文本拼进模式
-的工具。
+`regex.error.quoteMeta(s)`转义参数里的每个元字符，使结果按字面匹配这
+段文本——`regex.error.quoteMeta("a.b*c")`得到`a\.b\*c`——这是把不可信
+文本拼进模式的工具。这个函数住在`regex.error`子模块里：调用它的程序
+除了`import regex;`还要写`import regex.error;`，并保持限定拼写。
 
 ## 25.3 Match类
 

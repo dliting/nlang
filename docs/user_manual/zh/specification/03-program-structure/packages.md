@@ -126,7 +126,7 @@ import依赖图必须无环：一个模块不能直接或经传递链import回�
 
 ## 3.9.4 标准库引导
 
-标准库以两种形态随工具链分发：`.n`源码，经标准库目录发现并在编译期用于声明分析，以及十三个库包，运行期从该目录装载。这些包合计包含二十九个库单元：
+标准库以两种形态随工具链分发：`.n`源码，经标准库目录发现并在编译期用于声明分析，以及十三个库包，运行期从该目录装载。这些包合计包含三十五个库单元：
 
 | 包档案 | 模块成员 |
 | --- | --- |
@@ -140,7 +140,7 @@ import依赖图必须无环：一个模块不能直接或经传递链import回�
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |
-| `regex.npkg` | `regex` |
+| `regex.npkg` | `regex`、`regex.charset`、`regex.compile`、`regex.error`、`regex.nodes`、`regex.parser`、`regex.vm` |
 | `json.npkg` | `json`、`json.parse` |
 | `web.npkg` | `web`、`web.app`、`web.form`、`web.form.body`、`web.form.multipart`、`web.media_type`、`web.multipart_scan`、`web.pattern`、`web.router`、`web.session`、`web.sse`、`web.static` |
 

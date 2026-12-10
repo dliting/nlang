@@ -1,0 +1,502 @@
+/* ------------------------------------------------------------------
+ * parser.n -- the recursive-descent pattern parser (module
+ * regex.parser): REParser turns pattern text into the regex.nodes
+ * syntax tree; bracket-class member scanning lives beside it in
+ * regex.charset (v0.13.18 module split, D-2).
+ * ------------------------------------------------------------------ */
+import io;
+import regex.charset;
+import regex.error;
+import regex.nodes;
+
+// Recursive-descent pattern parser: alternation at the top, sequences
+// inside that, atoms with repetition suffixes innermost. Literals,
+// escapes, groups and the repetition operators are recognized here;
+// bracket-class member scanning lives beside this module in
+// regex.charset. Nesting height (groups plus repeat wraps) is bounded
+// so the parser's own recursion stays far inside the VM's call limit.
+protected class REParser {
+
+    private string mText;             // pattern text, for diagnostics
+    private List<int> mCps;           // pattern decoded to code points
+    private List<int> mCpByte;        // parallel byte offset of each code point
+    private int mPos;                 // cursor, in code points
+    private int mCpCount;
+    private int mPatternBytes;        // byte length of the pattern text
+    private int mHeight;
+    private int mFlags;               // inline flags in effect (kFlag* bits)
+    private int mNumCaptures;         // next group index (0 = whole match)
+    private Dict<string, int> mNames; // group name -> group index
+
+    public REParser(string pattern) {
+        mText = pattern;
+        byte[] raw = io.toBytes(pattern);
+        mCps = {};
+        mCpByte = {};
+        decodeUtf8(raw, mCps, mCpByte);
+        mCpCount = mCps.length();
+        mPatternBytes = raw.length();
+        mPos = 0;
+        mHeight = 0;
+        mFlags = 0;
+        mNumCaptures = 1;             // group 0 is the whole match
+        mNames = {};
+    }
+
+    public RENode parse() {
+        RENode root = this.parseAlt();
+        if (mPos < mCpCount) {
+            // Only a stray ')' can end the top-level alternation early.
+            this.errAt(mPos, "missing opening (");
+        }
+        return root;
+    }
+
+    // Total group count once parse() has run: 1 (the whole match) plus
+    // one per capturing parenthesis.
+    public int groupCount() { return mNumCaptures; }
+
+    // Group name -> group index, filled while parsing.
+    public Dict<string, int> names() { return mNames; }
+
+    public void errAt(int cpPos, string reason) {
+        regex.nodes.errAt(mCpByte, mPatternBytes, mCpCount, cpPos, reason);
+    }
+
+    public void err(string reason) {
+        throw RegexException("regex: " + reason);
+    }
+
+    // Every recursive production calls enterLevel; 120 keeps the
+    // recursion far inside the VM's RECURSE_LIMIT (1000).
+    public void enterLevel() {
+        mHeight = mHeight + 1;
+        if (mHeight > kMaxNestHeight) {
+            this.err("pattern nesting too deep (max " + kMaxNestHeight + ")");
+        }
+    }
+
+    public void leaveLevel() { mHeight = mHeight - 1; }
+
+    // Alternation: left-associative pairs, so the leftmost branch is
+    // the first Alt exit at every level (leftmost-first, D2).
+    private RENode parseAlt() {
+        RENode left = this.parseConcat();
+        while (mPos < mCpCount && mCps[mPos] == kCpPipe) {
+            mPos = mPos + 1;
+            RENode right = this.parseConcat();
+            RENode n = RENode(RENode.kAlt);
+            n.children.add(left);
+            n.children.add(right);
+            left = n;
+        }
+        return left;
+    }
+
+    // A sequence of atoms, stopping at '|' (next branch) or ')' (end
+    // of group). Each repetition applied to an atom adds one tree
+    // level, counted here so chains of quantifiers cannot hide depth.
+    private RENode parseConcat() {
+        RENode n = RENode(RENode.kConcat);
+        int wraps = 0;
+        while (mPos < mCpCount) {
+            int cp = mCps[mPos];
+            if (cp == kCpPipe || cp == kCpRParen) { break; }
+            RENode item = this.parseRepeat(this.parseAtom());
+            if (item.kind == RENode.kRepeat) {
+                this.enterLevel();
+                wraps = wraps + 1;
+            }
+            n.children.add(item);
+        }
+        for (int i = 0; i < wraps; i = i + 1) { this.leaveLevel(); }
+        return n;
+    }
+
+    private RENode parseAtom() {
+        int cp = mCps[mPos];
+        if (cp == kCpStar || cp == kCpPlus || cp == kCpQuestion) {
+            this.errAt(mPos, "nothing to repeat");
+        }
+        if (cp == kCpDot) {
+            mPos = mPos + 1;
+            RENode n = RENode(RENode.kAny);
+            n.anyNotNewline = 1;          // '.' excludes newline until (?s)
+            if ((mFlags & kFlagDot) != 0) { n.anyNotNewline = 0; }
+            return n;
+        }
+        if (cp == kCpCaret) {
+            mPos = mPos + 1;
+            // The flag is baked into the instruction kind here, where
+            // it is known (Go's parser does the same rewrite).
+            if ((mFlags & kFlagLine) != 0) {
+                return RENode.makeAnchor(REProg.kOpBeginLine, 0);
+            }
+            return RENode.makeAnchor(REProg.kOpBeginText, 0);
+        }
+        if (cp == kCpDollar) {
+            mPos = mPos + 1;
+            // Without (?m): end of text, or just before a final
+            // newline (Perl-family majority reading; Go/JS strict
+            // end-of-text is the registered differential).
+            if ((mFlags & kFlagLine) != 0) {
+                return RENode.makeAnchor(REProg.kOpEndLine, 0);
+            }
+            return RENode.makeAnchor(REProg.kOpEndTextNl, 0);
+        }
+        if (cp == kCpLParen) { return this.parseGroup(); }
+        if (cp == kCpBracketOpen) {
+            int pos = mPos;
+            RENode n = parseClass(mCps, mCpByte, mPatternBytes, mText, pos);
+            mPos = pos;
+            // The fold is baked in here, where the flag is known (Go
+            // rewrites each rune and class the same way).
+            n.fold = mFlags & kFlagFold;
+            return n;
+        }
+        if (cp == REProg.kCpBackslash) {
+            // '\Q' opens a quoted span: parseAtom swallows the whole run
+            // so metacharacters inside it never reach the parser.
+            if (mPos + 1 < mCpCount && mCps[mPos + 1] == kChUpperQ) {
+                int pos = mPos;
+                RENode span = parseQuotedSpan(mCps, mFlags, pos);
+                mPos = pos;
+                return span;
+            }
+            return this.parseEscape();
+        }
+        mPos = mPos + 1;
+        RENode lit = RENode.makeChar(cp);
+        lit.fold = mFlags & kFlagFold;
+        return lit;
+    }
+
+    // '(' opens a capture group, '(?:' a non-capturing one, and
+    // '(?P<name>' or '(?<name>' a named capture (the two spellings Go
+    // accepts). Group numbers follow opening-paren order, nesting
+    // included. '(?=' '(?!' '(?<=' '(?<!' are look-around, which a
+    // thread-set engine cannot run (Go/RE2 exclude them too): rejected
+    // at compile time. Flag forms '(?flags)' (and their '(?-flags)'
+    // clearings) change the flags from where they appear to the
+    // enclosing group's ')'; '(?flags:re)' scopes them to its own body.
+    // Either way this frame restores the flags it saved at its '('.
+    private RENode parseGroup() {
+        int open = mPos;
+        int savedFlags = mFlags;
+        mPos = mPos + 1;                  // '('
+        int index = 0;                    // 0: non-capturing or flag form
+        if (mPos < mCpCount && mCps[mPos] == kCpQuestion) {
+            mPos = mPos + 1;              // '?'
+            index = this.parseGroupTail(open);
+            if (index < 0) {              // complete '(?flags)' marker
+                return RENode(RENode.kEmpty);
+            }
+        } else {
+            index = this.nextCaptureIndex();
+        }
+        this.enterLevel();
+        RENode body = this.parseAlt();
+        this.leaveLevel();
+        if (mPos >= mCpCount || mCps[mPos] != kCpRParen) {
+            this.errAt(open, "missing closing )");
+        }
+        mPos = mPos + 1;                  // ')'
+        mFlags = savedFlags;              // the flags end with the group
+        if (index == 0) { return body; }
+        RENode cap = RENode(RENode.kCapture);
+        cap.index = index;
+        cap.children.add(body);
+        return cap;
+    }
+
+    // The text between '(?' and the group body: returns the capture
+    // index the form opens (0 for non-capturing), or -1 when the form
+    // was a complete '(?flags)' flag marker.
+    private int parseGroupTail(int open) {
+        if (mPos >= mCpCount) {
+            this.errAt(open, "missing closing )");
+            return 0;                     // unreachable: errAt throws
+        }
+        int cp = mCps[mPos];
+        if (cp == kCpColon) {
+            mPos = mPos + 1;              // ':'
+            return 0;
+        }
+        if (cp == kCpEqual || cp == kCpExcl) {
+            this.errAt(open, "look-around is not supported");   // (?= (?!
+            return 0;
+        }
+        if (cp == kCpLess) {
+            if (mPos + 1 < mCpCount
+                && (mCps[mPos + 1] == kCpEqual || mCps[mPos + 1] == kCpExcl)) {
+                this.errAt(open, "look-around is not supported"); // (?<= (?<!
+            } else {
+                mPos = mPos + 1;          // '<'
+                return this.parseGroupName(open);
+            }
+            return 0;
+        }
+        if (cp == kChUpperP && mPos + 1 < mCpCount
+            && mCps[mPos + 1] == kCpLess) {
+            mPos = mPos + 2;              // 'P<'
+            return this.parseGroupName(open);
+        }
+        // Flag segment: 'i' 'm' 's' letters, optionally after a '-',
+        // up to ')' or ':' -- Go doc.go's three flag forms (set, clear,
+        // 'xy-z'). A repeated letter, a second '-' or a '-' with no
+        // letter after it is rejected with the raw text; a set-only or
+        // clear-only segment is fine ('(?-i)' clears, Go parity).
+        int setBits = 0;
+        int clearBits = 0;
+        bool negative = false;
+        bool bad = false;
+        while (mPos < mCpCount && mCps[mPos] != kCpRParen
+            && mCps[mPos] != kCpColon) {
+            int f = mCps[mPos];
+            if (f == kCpMinus) {
+                if (negative) { bad = true; break; }
+                negative = true;
+                mPos = mPos + 1;
+                continue;
+            }
+            int bit = REParser.flagBit(f);
+            if (bit == 0 || ((setBits | clearBits) & bit) != 0) {
+                bad = true;
+                break;
+            }
+            if (negative) { clearBits = clearBits | bit; }
+            else { setBits = setBits | bit; }
+            mPos = mPos + 1;
+        }
+        int term = -1;
+        if (mPos < mCpCount) { term = mCps[mPos]; }
+        if (bad || term < 0 || (setBits | clearBits) == 0
+            || (negative && clearBits == 0)) {
+            this.errAt(open, "invalid flag \"" + this.flagSegment() + "\"");
+            return 0;                     // unreachable: errAt throws
+        }
+        // clearBits only ever holds bits from kAllFlags, so subtracting
+        // it from kAllFlags yields the mask of the bits to keep.
+        mFlags = (mFlags & (kAllFlags - clearBits)) | setBits;
+        if (term == kCpColon) {
+            mPos = mPos + 1;              // '(?flags:' -- body follows in scope
+            return 0;
+        }
+        mPos = mPos + 1;                  // ')' of '(?flags)'
+        return -1;                        // flag marker: no group body follows
+    }
+
+    // The flag letter's bit, or 0 when the letter is not a recognized
+    // flag; the invalid-flag diagnostic reports the segment verbatim.
+    private static int flagBit(int cp) {
+        if (cp == kChLowerI) { return kFlagFold; }
+        if (cp == kChM) { return kFlagLine; }
+        if (cp == kChLowerS) { return kFlagDot; }
+        return 0;
+    }
+
+    // A group name between '<' and '>': letters, digits and '_' with a
+    // non-digit first (Go's name shape). Duplicate names are a compile
+    // error; numbering was decided by paren order, so registration
+    // only records the alias.
+    private int parseGroupName(int open) {
+        int start = mPos;
+        if (mPos < mCpCount && this.isDigit(mCps[mPos])) {
+            this.errAt(open, "invalid named capture");
+        }
+        while (mPos < mCpCount && REParser.isNameCp(mCps[mPos])) { mPos = mPos + 1; }
+        if (mPos == start || mPos >= mCpCount || mCps[mPos] != kCpGreater) {
+            this.errAt(open, "invalid named capture");
+        }
+        mPos = mPos + 1;                  // '>'
+        string name = mText.substring(this.byteOfCp(start),
+            this.byteOfCp(mPos - 1));
+        if (mNames.containsKey(name)) {
+            this.err("duplicate group name \"" + name + "\"");
+        }
+        int index = this.nextCaptureIndex();
+        mNames.set(name, index);
+        return index;
+    }
+
+    // Hands out the next group number; parse order is the numbering
+    // order, so an outer group always precedes its inner ones.
+    private int nextCaptureIndex() {
+        int idx = mNumCaptures;
+        mNumCaptures = mNumCaptures + 1;
+        return idx;
+    }
+
+    // Name character domain: letters, digits and '_'. The non-digit
+    // first-character rule is checked by the caller.
+    public static bool isNameCp(int cp) {
+        if (isAlnumCp(cp)) { return true; }
+        return cp == kCpUnderscore;
+    }
+
+    // Repetition suffixes: * + ? and {n} {n,} {n,m}, each optionally
+    // followed by '?' to prefer fewer repetitions (lazy). A '{' that
+    // does not open a valid count stays a literal for the next atom,
+    // matching Go's leniency ("a{b" is the literal run a, {, b).
+    private RENode parseRepeat(RENode atom) {
+        while (mPos < mCpCount) {
+            int cp = mCps[mPos];
+            if (cp == kCpStar || cp == kCpPlus || cp == kCpQuestion) {
+                // An operator on an operator (Go's reading of "a*+")
+                // gets its own message; a missing operand stays
+                // "nothing to repeat" (caught in parseAtom).
+                if (atom.kind == RENode.kRepeat) {
+                    this.errAt(mPos, "invalid nested repetition operator");
+                }
+                mPos = mPos + 1;
+                int lazy = 0;
+                if (mPos < mCpCount && mCps[mPos] == kCpQuestion) {
+                    lazy = 1;
+                    mPos = mPos + 1;
+                }
+                atom = this.makeUnbounded(atom, cp, lazy);
+            } else if (cp == kCpBraceOpen) {
+                RENode rep = this.tryParseCounted(atom);
+                if (rep == null) { return atom; }
+                atom = rep;
+            } else {
+                break;
+            }
+        }
+        return atom;
+    }
+
+    private RENode makeUnbounded(RENode atom, int op, int lazy) {
+        RENode n = RENode(RENode.kRepeat);
+        n.min = 0;
+        n.max = -1;
+        if (op == kCpPlus) { n.min = 1; }
+        if (op == kCpQuestion) { n.max = 1; }
+        n.lazy = lazy;
+        n.children.add(atom);
+        return n;
+    }
+
+    // Try to read {lo}, {lo,} or {lo,hi} at the cursor; returns null
+    // (cursor unmoved) when the braces do not hold a valid count, so
+    // the caller can fall back to a literal '{'. Counts beyond the
+    // repeat ceiling are rejected, and the accumulation stops
+    // multiplying past it so long digit runs cannot overflow.
+    private RENode tryParseCounted(RENode atom) {
+        int brace = mPos;
+        int p = mPos + 1;
+        int lo = 0;
+        int hi = 0;
+        bool ok = false;
+        if (p < mCpCount && this.isDigit(mCps[p])) {
+            while (p < mCpCount && this.isDigit(mCps[p])) {
+                if (lo <= kMaxRepeatCount) {
+                    lo = lo * 10 + (mCps[p] - kCpZero);
+                }
+                p = p + 1;
+            }
+            hi = lo;
+            if (p < mCpCount && mCps[p] == kCpComma) {
+                p = p + 1;
+                hi = -1;
+                if (p < mCpCount && this.isDigit(mCps[p])) {
+                    hi = 0;
+                    while (p < mCpCount && this.isDigit(mCps[p])) {
+                        if (hi <= kMaxRepeatCount) {
+                            hi = hi * 10 + (mCps[p] - kCpZero);
+                        }
+                        p = p + 1;
+                    }
+                }
+            }
+            if (p < mCpCount && mCps[p] == kCpBraceClose) {
+                p = p + 1;
+                ok = true;
+            }
+        }
+        if (!ok) { return null; }
+        if (hi >= 0 && hi < lo) { this.errAt(brace, "invalid repeat count"); }
+        if (lo > kMaxRepeatCount
+            || hi > kMaxRepeatCount) {
+            this.errAt(brace,
+                "repeat count too large (max " + kMaxRepeatCount + ")");
+        }
+        if (atom.kind == RENode.kRepeat) {
+            this.errAt(brace, "invalid nested repetition operator");
+        }
+        int lazy = 0;
+        if (p < mCpCount && mCps[p] == kCpQuestion) {
+            p = p + 1;
+            lazy = 1;
+        }
+        mPos = p;
+        RENode n = RENode(RENode.kRepeat);
+        n.min = lo;
+        n.max = hi;
+        n.lazy = lazy;
+        n.children.add(atom);
+        return n;
+    }
+
+    // Backslash escapes: Perl class letters (\d \D \s \S \w \W) become
+    // class nodes, octal/hex escapes and control letters become code
+    // points, and escaped punctuation becomes a literal.
+    private RENode parseEscape() {
+        int esc = mPos;
+        mPos = mPos + 1;
+        if (mPos >= mCpCount) { this.errAt(esc, "trailing \\ in pattern"); }
+        int e = mCps[mPos];
+        mPos = mPos + 1;
+        if (e >= kCpZero && e <= kCpNine) {
+            int pos = mPos;
+            int dv = digitEscapeValue(mCps, mCpByte, mPatternBytes, pos);
+            mPos = pos;
+            RENode n = RENode.makeChar(dv);
+            n.fold = mFlags & kFlagFold;
+            return n;
+        }
+        if (e == kChX) {
+            int pos = mPos;
+            int hv = parseHexEscape(mCps, mCpByte, mPatternBytes, esc, pos);
+            mPos = pos;
+            RENode n = RENode.makeChar(hv);
+            n.fold = mFlags & kFlagFold;
+            return n;
+        }
+        // \A and \z are the explicit position anchors, unaffected by
+        // (?m); \b \B test word membership (ASCII only, D4). \b inside
+        // a class stays the backspace character (classAtom owns that path).
+        if (e == kChUpperA) { return RENode.makeAnchor(REProg.kOpBeginText, 0); }
+        if (e == kChZ) { return RENode.makeAnchor(REProg.kOpEndText, 0); }
+        if (e == kChB) { return RENode.makeAnchor(REProg.kOpWordBoundary, 1); }
+        if (e == kChUpperB) { return RENode.makeAnchor(REProg.kOpWordBoundary, 0); }
+        if (isPerlClassLetter(e)) {
+            RENode n = RENode(RENode.kClass);
+            addPerlRanges(n, e);     // uppercase letter = complement
+            return n;
+        }
+        int lit = controlValue(e);
+        if (lit >= 0) { return RENode.makeChar(lit); }
+        if (isAlnumCp(e)) {
+            this.errAt(mPos - 1, "invalid escape sequence");
+        }
+        return RENode.makeChar(e);
+    }
+
+    // The raw pattern text of the flag segment at the cursor, up to
+    // ')' or ':' or the end, for the invalid-flag diagnostic.
+    private string flagSegment() {
+        int i = mPos;
+        while (i < mCpCount && mCps[i] != kCpRParen && mCps[i] != kCpColon) {
+            i = i + 1;
+        }
+        return mText.substring(this.byteOfCp(mPos), this.byteOfCp(i));
+    }
+
+    private bool isDigit(int cp) { return cp >= kCpZero && cp <= kCpNine; }
+
+    private int byteOfCp(int cpPos) {
+        return regex.nodes.byteOfCp(mCpByte, mPatternBytes, mCpCount, cpPos);
+    }
+
+}

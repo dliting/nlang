@@ -86,10 +86,13 @@ itself). `RegexException` derives from `IOException` — as
 `UrlException` and `HttpException` do — because patterns commonly
 come from configuration files and captured text from I/O, and one
 `catch (IOException e)` covers bad patterns together with read
-failures. The free function `regex.quoteMeta(s)` escapes every
+failures. The free function `regex.error.quoteMeta(s)` escapes every
 metacharacter of its argument so that the result matches that text
-literally — `quoteMeta("a.b*c")` gives `a\.b\*c` — the tool for
-splicing untrusted text into a pattern.
+literally — `regex.error.quoteMeta("a.b*c")` gives `a\.b\*c` — the
+tool for splicing untrusted text into a pattern. That function lives
+in the `regex.error` submodule, so alongside `import regex;` a program
+calling it also writes `import regex.error;` and keeps the qualified
+spelling.
 
 ## 25.3 The Match class
 

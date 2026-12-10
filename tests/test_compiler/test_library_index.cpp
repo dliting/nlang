@@ -34,7 +34,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 419;
+constexpr std::size_t kStdlibSymbolPin = 439;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -61,7 +61,7 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 419 records: the free-function surface — io 22 (13 natives + 5
+    // 439 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
     // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
@@ -86,18 +86,24 @@ static void TestLoadsStdLib()
     // two native codec declarations), http.client 6 (the buffered
     // convenience calls get/post/put/del/request plus the lazy
     // defaultClient, all in the http/client.n sub-module),
-    // regex 1 (the quoteMeta escaping helper),
-    // json 1 (the parse entry point),
+    // regex.charset 14 (the character-class atoms and range builders the
+    // v0.13.18 regex split freed from the engine classes), regex.error 1
+    // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
+    // and error-position helpers),
+    // json.parse 1 (the parse entry point, resident in json/parse.n),
     // web.session 1 (hexEncode, the byte-to-hex helper behind the
     // session id), web.pattern 9 (the segment matching helpers),
     // web.multipart_scan 4 (the delimiter matching and part-header walk
     // behind the multipart parser) and web.media_type 2 (the content-type
     // header readers behind both form arms)
     // — plus the 64 top-level type headers spec D-2 added: io 2
-    // (ByteStream, FileStream), json 10 (the JsonKind enum and the
-    // nine Json* classes), net 1 (IcmpSocket), net.tcp 2 (TcpListener,
-    // TcpStream), net.udp 1 (UdpSocket), thread 3, regex 5 (the Regex/Match
-    // and engine classes), web 5 (the chain links, RequestContext and Route), web.router 1
+    // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
+    // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
+    // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
+    // regex.nodes 2 (RENode, REBuilder), regex.compile 1 (RECompile),
+    // regex.parser 1 (REParser) and regex.vm 1 (RESim) — the engine
+    // classes the v0.13.18 regex split moved out of the root,
+    // web 5 (the chain links, RequestContext and Route), web.router 1
     // (Router), web.session 4 (ValueBag, Session and the store classes),
     // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1
@@ -106,7 +112,11 @@ static void TestLoadsStdLib()
     // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
     // web.sse 1, web.static 1
     // (the last six are type-only packages that now appear on the
-    // list). Methods inside a body are indexed on neither face.
+    // list). Methods inside a body are indexed on neither face, and the
+    // scanner's type-header rule reads no `const class` head — so the
+    // const Regex/Match classes of the regex root and the const
+    // RegexException of regex.error stay off the index, as every
+    // const-class stdlib type always has.
     // The index counts declaration lines; each symbol's package comes
     // from the file's path under the library root, dotted for
     // sub-directories (stdlib/http/client.n indexes as http.client),

@@ -27,7 +27,7 @@ static int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 419;
+constexpr std::size_t kStdlibSymbolPin = 439;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -45,7 +45,7 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 419 records: the free-function surface — io 22 (13 natives + 5
+    // 439 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
@@ -70,18 +70,25 @@ static void TestLoadsRealStdLib() {
     // two native codec declarations), http.client 6 (the buffered
     // convenience calls get/post/put/del/request plus the lazy
     // defaultClient, all in the http/client.n sub-module),
-    // regex 1 (the quoteMeta escaping helper),
-    // json 1 (the parse entry point),
+    // regex.charset 14 (the character-class atoms and range builders the
+    // v0.13.18 regex split freed from the engine classes), regex.error 1
+    // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
+    // and error-position helpers),
+    // json.parse 1 (the parse entry point, resident in json/parse.n since
+    // the json split),
     // web.session 1 (hexEncode, the byte-to-hex helper behind the
     // session id), web.pattern 9 (the segment matching helpers),
     // web.multipart_scan 4 (the delimiter matching and part-header walk
     // behind the multipart parser) and web.media_type 2 (the content-type
     // header readers behind both form arms)
     // — plus the 64 top-level type headers spec D-2 added: io 2
-    // (ByteStream, FileStream), json 10 (the JsonKind enum and the
-    // nine Json* classes), net 1 (IcmpSocket), net.tcp 2 (TcpListener,
-    // TcpStream), net.udp 1 (UdpSocket), thread 3, regex 5 (the Regex/Match
-    // and engine classes), web 5 (the chain links, RequestContext and Route), web.router 1
+    // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
+    // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
+    // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
+    // regex.nodes 2 (RENode, REBuilder), regex.compile 1 (RECompile),
+    // regex.parser 1 (REParser) and regex.vm 1 (RESim) — the engine
+    // classes the v0.13.18 regex split moved out of the root,
+    // web 5 (the chain links, RequestContext and Route), web.router 1
     // (Router), web.session 4 (ValueBag, Session and the store classes),
     // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1
@@ -90,7 +97,11 @@ static void TestLoadsRealStdLib() {
     // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
     // web.sse 1, web.static 1
     // (the last six are type-only packages that now appear on the
-    // list). Methods inside a body are indexed on neither face.
+    // list). Methods inside a body are indexed on neither face, and the
+    // scanner's type-header rule reads no `const class` head — so the
+    // const Regex/Match classes of the regex root and the const
+    // RegexException of regex.error stay off the index, as every
+    // const-class stdlib type always has.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
@@ -156,9 +167,14 @@ static void TestCompletion() {
     //(the facade, the matching helpers, the route table and the session
     //layer); the form split adds web.form.body, web.form.multipart,
     //web.media_type and web.multipart_scan (the request-body parser, the
-    //multipart builder, the content-type readers and the delimiter walk).
+    //multipart builder, the content-type readers and the delimiter walk);
+    //the regex split replaces the bare regex entry with regex.charset,
+    //regex.compile, regex.error, regex.nodes, regex.parser and regex.vm
+    //(the root keeps only the const Regex/Match classes, which the
+    //scanner's type-header rule skips, so no record stays under the bare
+    //name).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 31);
+    CHECK(namespaces.size() == 36);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
@@ -173,23 +189,28 @@ static void TestCompletion() {
     CHECK(namespaces[11] == "net");
     CHECK(namespaces[12] == "net.tcp");
     CHECK(namespaces[13] == "net.udp");
-    CHECK(namespaces[14] == "regex");
-    CHECK(namespaces[15] == "system");
-    CHECK(namespaces[16] == "tensor");
-    CHECK(namespaces[17] == "thread");
-    CHECK(namespaces[18] == "url");
-    CHECK(namespaces[19] == "web");
-    CHECK(namespaces[20] == "web.app");
-    CHECK(namespaces[21] == "web.form");
-    CHECK(namespaces[22] == "web.form.body");
-    CHECK(namespaces[23] == "web.form.multipart");
-    CHECK(namespaces[24] == "web.media_type");
-    CHECK(namespaces[25] == "web.multipart_scan");
-    CHECK(namespaces[26] == "web.pattern");
-    CHECK(namespaces[27] == "web.router");
-    CHECK(namespaces[28] == "web.session");
-    CHECK(namespaces[29] == "web.sse");
-    CHECK(namespaces[30] == "web.static");
+    CHECK(namespaces[14] == "regex.charset");
+    CHECK(namespaces[15] == "regex.compile");
+    CHECK(namespaces[16] == "regex.error");
+    CHECK(namespaces[17] == "regex.nodes");
+    CHECK(namespaces[18] == "regex.parser");
+    CHECK(namespaces[19] == "regex.vm");
+    CHECK(namespaces[20] == "system");
+    CHECK(namespaces[21] == "tensor");
+    CHECK(namespaces[22] == "thread");
+    CHECK(namespaces[23] == "url");
+    CHECK(namespaces[24] == "web");
+    CHECK(namespaces[25] == "web.app");
+    CHECK(namespaces[26] == "web.form");
+    CHECK(namespaces[27] == "web.form.body");
+    CHECK(namespaces[28] == "web.form.multipart");
+    CHECK(namespaces[29] == "web.media_type");
+    CHECK(namespaces[30] == "web.multipart_scan");
+    CHECK(namespaces[31] == "web.pattern");
+    CHECK(namespaces[32] == "web.router");
+    CHECK(namespaces[33] == "web.session");
+    CHECK(namespaces[34] == "web.sse");
+    CHECK(namespaces[35] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");

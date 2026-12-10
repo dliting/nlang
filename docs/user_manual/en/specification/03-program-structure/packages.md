@@ -312,7 +312,7 @@ are §4.12.8.
 The standard library ships with the toolchain in two forms: `.n`
 sources, discovered through the standard-library directory for
 compile-time declaration analysis, and thirteen library packages,
-loaded at run time from that directory. The packages contain twenty-nine
+loaded at run time from that directory. The packages contain thirty-five
 library units:
 
 | Package archive | Module members |
@@ -327,7 +327,7 @@ library units:
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |
-| `regex.npkg` | `regex` |
+| `regex.npkg` | `regex`, `regex.charset`, `regex.compile`, `regex.error`, `regex.nodes`, `regex.parser`, `regex.vm` |
 | `json.npkg` | `json`, `json.parse` |
 | `web.npkg` | `web`, `web.app`, `web.form`, `web.form.body`, `web.form.multipart`, `web.media_type`, `web.multipart_scan`, `web.pattern`, `web.router`, `web.session`, `web.sse`, `web.static` |
 
