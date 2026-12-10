@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from check_source_size import check_file, function_spans, scanned_files, SIG_RE
+from check_source_size import check_file, function_spans, scanned_files
 
 
 def make_unit(signature, body_lines):

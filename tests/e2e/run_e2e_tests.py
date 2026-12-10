@@ -353,8 +353,9 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     it takes as an input; a false alarm costs one build, a miss costs a
     misdiagnosed gate.
 
-    Each artifact is compared against its own inputs only. stdlib/*.n
-    is not a tool input (the tools compile it, they do not embed it),
+    Each artifact is compared against its own inputs only. stdlib .n
+    sources at any depth are not a tool input (the tools compile them,
+    they do not embed them),
     so it belongs to the package check below — keeping it in the tool
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe

@@ -28,7 +28,8 @@ judged by no rule. Test executables are presence-only: their
 per-target input graph is the build system's, which no mtime sweep
 replicates, and an over-approximation there is unactionable -- the
 rebuild the finding demands is the one the build system just judged
-unnecessary. stdlib/*.n is NOT a tool input (the tools compile it as
+unnecessary. stdlib .n sources at any depth are NOT a tool input (the
+tools compile them as
 data -- mixing it in pressured no-op tool rebuilds and once invited a
 timestamp-forging touch); it belongs to the per-tree package-copy
 check, and the compiled stdlib packages are judged by the runner's
