@@ -2509,6 +2509,75 @@ private slots:
              "outsider; errors: " + joinErrors(res.errors)).c_str());
     }
 
+    //0.13.18 (regex split): the member forms the stdlib engine-face split
+    //needs from a protected top-level class — a free function's return
+    //type spelled with the class (own unit and a same-package sibling's),
+    //and the class's static face qualified from a class body (own unit
+    //and a same-package sibling's). §3.9.3 promises the protected tier
+    //reaches a same-package consumer on every member form; these shapes
+    //were still refused: the return type resolved with the root namespace
+    //(NO_OWNER) as accessor context, so no module-tier arm could admit
+    //the type, and the qualified static read re-judged the type's tier
+    //through AllowPublicAccess's parent-chain class geometry. Red before
+    //the paired fix (ExprResolver.cpp ResolveDataTypes return arm,
+    //ExprResolver.h AccessAdmitted enclosing-type arm), green after.
+    void protectedClassReachesReturnTypeAndStaticQualifierFormsSamePackage()
+    {
+        const CompileOutcome res = compilePackageProject("tier_forms", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n",
+                "protected class PGuard {\n"
+                "    public static const int KTIER = 21;\n"
+                "    public int g() { return 7; }\n"
+                "}\n"
+                "protected class PStatic {\n"
+                "    public static const int KC = 9;\n"
+                "    public static int stat() { return 23; }\n"
+                "}\n"
+                "protected PGuard pmk() {\n    return PGuard();\n}\n"
+                "class PUsec {\n"
+                "    public int readC() { return PStatic.KC; }\n"
+                "}\n"},
+            {"pv/peer.n",
+                "import pv.inner;\n"
+                "PGuard wrap() { return pmk(); }\n"
+                "class PConsumer {\n"
+                "    public int tier() { return PGuard.KTIER; }\n"
+                "    public int callStat() { return PStatic.stat(); }\n"
+                "}\n"
+                "int useTier() { return PGuard.KTIER; }\n"
+                "int readGuard() { return wrap().g(); }\n"},
+        });
+        QVERIFY2(res.ok, ("every protected-class member form must reach a "
+            "same-package consumer (return types and qualified statics "
+            "included); errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //The outsider control of the same arms: a package-outside consumer's
+    //protected return type stays a miss (the type's tier is decided by the
+    //module rule, and a foreign package fails the protected tier), with
+    //the not-found wording the miss has always carried. Green before and
+    //after the fix — it pins that the enclosing-type arm does not widen
+    //the tier for outsiders.
+    void protectedClassReturnTypeStaysDeniedToPackageOutsider()
+    {
+        const CompileOutcome res = compilePackageProject("tier_forms_out", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"consumer/main.n",
+                "import pv.inner;\n"
+                "PGuard wrap() { return PGuard(); }\n"},
+        }, true);
+        QVERIFY2(!res.ok, ("a package-outside return type of a protected "
+            "class stays a miss; errors: "
+            + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "Cannot resolve the field: PGuard."),
+            ("the protected foreign type must keep the not-found "
+             "wording at the return-type position; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
     //The bare-name face of the same relaxation. Admission stays exactly
     //four channels (no owner / own module / exact import / same-directory
     //pool) — D-2 moves only the access tier behind them, so the import

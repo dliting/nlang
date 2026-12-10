@@ -6,6 +6,23 @@
 import io;
 import pv.inner;
 
+// §3.9.3 protected-package arms: the sibling's protected class
+// as this unit's free-function return type (the stdlib engine-face
+// spelling), and the sibling's protected classes qualified as static
+// receivers from this unit's class bodies.
+PGuard wrap() {
+    return pmk();
+}
+
+class PConsumer {
+    public int tier() {
+        return PGuard.KTIER;
+    }
+    public int callStat() {
+        return PStatic.stat();
+    }
+}
+
 int main() {
     // Qualified arm: the exact import opens pv.inner in this unit's gate.
     pv.inner.PGuard a = pv.inner.PGuard();
@@ -19,6 +36,18 @@ int main() {
     if (b.g() != 7) return 4;
     if (pmake() != 11) return 5;
     if (secret != 13) return 6;
+    // §3.9.3 protected-package arms: the protected class as a return
+    // type (own spelling and consumer-spelled), and its static face
+    // qualified from function and class bodies, bare and qualified.
+    if (pv.inner.pmk().g() != 7) return 7;
+    if (pmk().g() != 7) return 8;
+    if (wrap().g() != 7) return 9;
+    if (PUsec().readC() != 9) return 10;
+    if (pv.inner.PGuard.KTIER != 21) return 11;
+    if (PGuard.KTIER != 21) return 12;
+    if (PStatic.stat() != 23) return 13;
+    if (PConsumer().tier() != 21) return 14;
+    if (PConsumer().callStat() != 23) return 15;
     io.print("protected-same-package-ok");
     return 0;
 }

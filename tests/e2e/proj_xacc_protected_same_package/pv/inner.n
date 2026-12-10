@@ -1,6 +1,7 @@
 // Package-internal module: every top-level member is protected, so a
 // foreign unit outside package pv must resolve none of them (§3.9.3).
 protected class PGuard {
+    public static const int KTIER = 21;
     public int g() {
         return 7;
     }
@@ -9,3 +10,22 @@ protected int pmake() {
     return 11;
 }
 protected int secret = 13;
+
+// §3.9.3 package-reach arms of the protected tier: the class named
+// as a free function's return type, its static face qualified from a
+// class body, and a second protected class as the qualifier — the shapes
+// the v0.13.18 stdlib engine-face split leans on.
+protected PGuard pmk() {
+    return PGuard();
+}
+protected class PStatic {
+    public static const int KC = 9;
+    public static int stat() {
+        return 23;
+    }
+}
+class PUsec {
+    public int readC() {
+        return PStatic.KC;
+    }
+}

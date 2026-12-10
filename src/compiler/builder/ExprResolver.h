@@ -74,6 +74,36 @@ inline bool AccessAdmitted(const ModuleRegistry &reg,
 		&& reg.OwnerOf(member) == accessorModule
 		&& reg.IsNamespaceLevelMember(member))
 		return true;
+	//0.13.18 (regex split): a public member of a namespace-level type is
+	//reachable wherever the type itself is. The type's tier is a module
+	//question (spec D-2, §3.9.3: same-unit consumers reach every tier,
+	//same-package consumers reach protected), but AllowPublicAccess
+	//answers a member's parent chain with class geometry, which reads a
+	//top-level protected class as unreachable outside its subclass chain
+	//and silently dropped the type's whole static face from every
+	//class-body consumer (the regex split's RENode.makeChar and
+	//REProg.kOpAlt shapes; free functions survived only through the
+	//private-sibling arm of the same walk — the asymmetry the corpus
+	//pins away). Asking the enclosing type through this same verdict is
+	//where its package admission lives: the walk climbs enclosing type
+	//through enclosing namespace up to the root namespace, whose absent
+	//parent ends the recursion and whose public-access verdict admits.
+	//Members nested
+	//one type deeper keep the full geometry (the module tier never
+	//speaks for a class-scope declaration), and the member's own
+	//protected/private access still rides the geometry below.
+	if (member.AccessType() == FA_Public)
+	{
+		const SyntaxNode *pParent = member.Parent();
+		if (pParent != nullptr && pParent->IsField())
+		{
+			const SnField &enclosing =
+				static_cast<const SnField &>(*pParent);
+			if (reg.IsNamespaceLevelMember(enclosing)
+				&& AccessAdmitted(reg, enclosing, accessor))
+				return true;
+		}
+	}
 	return member.AllowAccess(accessor);
 }
 
@@ -2468,7 +2498,8 @@ public:
 	}
 private:
 
-	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType);
+	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType,
+		SnField *pAccessor = nullptr);
 
 	bool ResolveChildFields(SnField & sn);
 	ExprResolveAccessor m_Accessor;
