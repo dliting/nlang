@@ -1,0 +1,11 @@
+// (4) Task 3: a built-in face class name cannot be a constraint TARGET
+// — face classes never enter the user class-chain walk and admit no
+// member-unlock face; admitting one would equal a single-point
+// primitive constraint (ruled out in spec D-5).
+class Wrap<T: String> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

@@ -1,14 +1,16 @@
 #pragma once
 /*---
-    CompiledModuleStubMembers.hpp — 类型桩（class/struct/interface）的
-    AST 重建（0.9.12 D3）。从 CompiledModuleNodeBuilder.hpp 拆出
-    （源尺寸守卫）；函数记录桩（自由函数与构造器/实例方法两种布局）住在
-    CompiledModuleCtorStub.hpp（0.13.1a 起自由函数布局也在此），类型/默认
+    CompiledModuleStubMembers.hpp — 类与接口类型桩的 AST 重建
+    （0.9.12 D3）。从 CompiledModuleNodeBuilder.hpp 拆出（源尺寸
+    守卫）；struct 桩住在 CompiledModuleStructStubs.hpp，函数记录桩
+    （自由函数与构造器/实例方法两种布局）住在 CompiledModuleCtorStub.hpp
+    （0.13.1a 起自由函数布局也在此），类型/默认
     值合成助手住在同族支持头文件里。类型桩——不触碰 builder 状态。
 ---*/
 #include "CompiledModuleCtorStub.hpp"
 #include "CompiledModuleDefaultSupport.hpp"
 #include "CompiledModuleStaticFieldStubs.hpp"
+#include "CompiledModuleStructStubs.hpp"
 #include "CompiledModuleStubSupport.hpp"
 #include "SymbolSlots.hpp"
 #include "ModuleRegistry.h"
@@ -25,85 +27,6 @@
 
 namespace nlang
 {
-
-//Struct field members in wire order = producer declaration order — the
-//order FindFieldOffset counts, so stub offsets match the runtime
-//layout. Type synthesis mirrors the class stub's field loop (descriptor
-//first, NonSerialized sentinel falls back to the parallel kind table).
-//Struct members are always public (the declaration contract rejects a
-//non-public modifier — e2e err_struct_field_private), so no wire access
-//byte is needed.
-inline void BuildStructFieldStubs(const CompiledStruct &cs,
-	const CompiledModule &cm, const ISourceLocation &loc,
-	PtrList<SnField> *pMembers)
-{
-	for (uint16_t fi = 0; fi < cs.fieldCount
-		&& fi < cs.fieldNames.size(); ++fi)
-	{
-		TypeDesc td;
-		if (fi < cs.fieldTypeDescs.size())
-			td = cs.fieldTypeDescs[fi];
-		if (td.kind == RTK_NonSerialized && fi < cs.fieldTypeKinds.size())
-			td.kind = cs.fieldTypeKinds[fi];
-		auto *pField = new SnStructField(
-			SynthTypeExprFromDesc(td, cm, loc),
-			new std::string(cs.fieldNames[fi]), FA_Public, loc);
-		pMembers->push_back(pField);
-	}
-}
-
-//Constructors rebuild from constructorIndices (declaration order) — a
-//cross-module `pkg.Vec(3,4)` needs member declarations to bind
-//against; the call itself emits an imported function slot, never local
-//bytecode. Each constructor stub carries its declared access
-//(constructorAccess) — a private struct ctor stays private at the
-//consumer.
-inline void BuildStructCtorStubs(const CompiledStruct &cs,
-	const CompiledModule &cm, const ISourceLocation &loc,
-	PtrList<SnField> *pMembers)
-{
-	for (size_t ci = 0; ci < cs.constructorIndices.size(); ++ci)
-	{
-		//Out-of-range is a corrupt image — the loader validated the
-		//counts, the bound check keeps stub creation defensive.
-		const uint16_t idx = cs.constructorIndices[ci];
-		if (idx >= cm.functions.size())
-			continue;
-		const FieldAccessType access = ci < cs.constructorAccess.size()
-			? static_cast<FieldAccessType>(cs.constructorAccess[ci])
-			: FA_Public;
-		pMembers->push_back(CreateMethodStub(cm.functions[idx], cm, loc,
-			access, ProducerIdxClamp(idx)));
-	}
-}
-
-//0.10.14: build a SnStructDecl stub for an imported struct. Own fields
-//AND constructors rebuild from the wire (the field data has been
-//serialized since v1.12); external field access resolves through the
-//stub members exactly like the class stub's.
-inline SnStructDecl *CreateStructStub(const CompiledStruct &cs,
-	const CompiledModule &cm, const ISourceLocation &loc)
-{
-	//Field info stays in the loaded CompiledModule, which rides along
-	//to the load-time linker as a peer image.
-	//SnStructDecl takes UniquePtrList<SnField> by value; pass a raw
-	//PtrList* whose ownership is transferred via the implicit
-	//inner_collection* constructor.
-	auto *pMembers = new PtrList<SnField>();
-	BuildStructFieldStubs(cs, cm, loc, pMembers);
-	BuildStructCtorStubs(cs, cm, loc, pMembers);
-	auto pName = new std::string(LeafNameOfKey(cs.name));
-	auto *pDecl = new SnStructDecl(pName, pMembers, loc);
-	pDecl->AddFlags(NF_Imported);   //R6-2
-	//v2.20 (0.13.8 item 5): the type-level declared access rides the
-	//record tail — the stub carries it for the consumer's gate.
-	pDecl->AccessType(static_cast<FieldAccessType>(cs.access));
-	//v2.12 (v0.12.4): the const marker survived the wire — rebuild it so
-	//the store gate and ctor exemption hold against imported structs.
-	if (cs.isConstAggregate)
-		pDecl->SetConstAggregate();
-	return pDecl;
-}
 
 //Own fields only (the wire carries own-only since v2.7). Private fields
 //are rebuilt too — FindClassFieldOffset counts every slot along the
@@ -264,8 +187,15 @@ inline SnClassDecl *CreateClassStub(const CompiledClass &cc,
 	//parameter names make IsGenericDeclaration() true, so the consumer's
 	//resolver creates instantiations and binds T signatures against the
 	//stub (BindTypeParamPlaceholderIfAny walks it).
-	if (cc.isTemplate)
+	//v2.33 (v0.13.19 Task 8): the constraint block rides the same
+	//rebuild — the consumer's creation throat re-checks the declared
+	//constraints against the stub, exactly as a same-module row.
+	if (cc.isTemplate) {
 		pDecl->SetTypeParamNames(cc.typeParamNames);
+		if (!cc.typeParamConstraints.empty())
+			pDecl->SetTypeParamConstraints(RebuildTypeParamConstraints(
+				cc.typeParamConstraints, cm, loc, &cc.typeParamNames));
+	}
 	//v2.12 (v0.12.4): the const marker survived the wire — rebuild the
 	//own bit so the store gate, ctor exemption, and copy-on-read seal
 	//hold against imported classes (the chain query re-derives from the
@@ -393,8 +323,14 @@ inline SnInterfaceDecl *CreateInterfaceStub(const CompiledInterface &ci,
 	//so the consumer's resolver creates instantiations and binds T
 	//signatures against the stub (BindTypeParamPlaceholderIfAny's
 	//NK_InterfaceDecl arm walks it).
-	if (ci.isTemplate)
+	//v2.33 (v0.13.19 Task 8): the constraint block — the class-row
+	//rebuild's shape (the interface is the second template row kind).
+	if (ci.isTemplate) {
 		pDecl->SetTypeParamNames(ci.typeParamNames);
+		if (!ci.typeParamConstraints.empty())
+			pDecl->SetTypeParamConstraints(RebuildTypeParamConstraints(
+				ci.typeParamConstraints, cm, loc, &ci.typeParamNames));
+	}
 	return pDecl;
 }
 

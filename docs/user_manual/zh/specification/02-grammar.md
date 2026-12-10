@@ -49,7 +49,7 @@ TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
                 | "const" HeadType <identifier> [ "=" Expression ] ";" ;
 ```
 
-顶层函数不带访问修饰符且不带标志时即为*裸函数*（第7章）；`TopModHeader`要求二者至少居其一，这正是区分两种形式的判据。两个泛型变体在函数名与形参表之间带类型参数名表（`TypeParams`，与泛型类的声明一致），声明泛型自由函数。
+顶层函数不带访问修饰符且不带标志时即为*裸函数*（第7章）；`TopModHeader`要求二者至少居其一，这正是区分两种形式的判据。两个泛型变体在函数名与形参表之间带类型参数表（`TypeParams`，与泛型类的声明一致），声明泛型自由函数。表中每个参数可在名字后携带一个内联约束（`T: number`、`T: Pred`）；该位接受的拼写由`TypeConstraint`（§2.4）定义。
 
 写在文件作用域的变量声明是*模块变量*（§3.1）：其编译单元的顶层成员，而非语句。访问修饰符可选；`static`修饰符被接受且冗余——它指称同一份单元所属的存储——`const`加上常量约束（§6.1）。关键字顺序固定：`static const T x = e;`被接受，`const static`是语法错误。`native`与`virtual`标志在模块变量上被拒绝：`The "native" modifier is not allowed on module variables.`，同一句把名字换成`virtual`。`&`声明符、定长声明符与逗号分隔的多声明符表没有模块变量形式：写在文件作用域时它们仍是语句（§2.5），进脚本体（§3.2）。
 
@@ -93,7 +93,11 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" <identifier> { "," <identifier> } ">" ;
+TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParam       = <identifier> ConstraintOpt ;
+ConstraintOpt   = [ ":" TypeConstraint ] ;
+TypeConstraint  = "number" | "ordered" | ConstraintName ;
+ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
 ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;

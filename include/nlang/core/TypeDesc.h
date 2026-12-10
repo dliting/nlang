@@ -39,6 +39,28 @@ static constexpr uint8_t RTK_NonSerialized = 0xFB;
 //renumbered.
 static constexpr uint8_t RTK_Enum = 29;
 
+//v0.13.19 (spec D-1/D-4): the category of one type parameter's
+//constraint. The values are the wire block's category bytes (0 none /
+//1 nominal / 2 family) so the module serializer casts without a
+//mapping table. Single definition — the AST side (SnData.h) and the
+//module records include it from here; a second definition would drift.
+enum class TypeParamConstraintKind : uint8_t
+{
+	None = 0,
+	Nominal = 1,
+	Family = 2
+};
+
+//The built-in kind-family vocabulary of the constraint position (spec
+//D-3): number = the ten numeric kinds, ordered = number plus char and
+//string. The values are the wire block's family bytes (0/1).
+enum class TypeParamConstraintFamily : uint8_t
+{
+	Number = 0,
+	Ordered = 1
+};
+
+
 //Formal-parameter descriptor flags (AST-side marks the stub rebuild
 //re-stamps so the consumer's call-site checks bind): PTDF_Ref — `T&`
 //(NF_Ref on the formal and its type node); PTDF_Const — `const T&`
@@ -146,6 +168,21 @@ struct ParamTypeDesc
 {
 	TypeDesc type;
 	uint8_t flags = 0;  //PTDF_*
+};
+
+//v2.33 (v0.13.19 Task 8): one type parameter's constraint as the module
+//record carries it — the wire form of SnTypeConstraint minus the AST
+//views. Dense and index-aligned with the owning row's typeParamNames
+//when non-empty (entry i names parameter i); the wire block writes one
+//u8 entry count first, so a row may carry NO block (member function
+//records name the OWNER's parameters and keep an empty vector — the
+//owner row's block is the authority). Nominal entries carry the target
+//descriptor; Family entries the family byte; None entries neither.
+struct TypeParamConstraintDesc
+{
+	TypeParamConstraintKind kind = TypeParamConstraintKind::None;
+	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
+	TypeDesc target;   //Nominal only; empty desc otherwise
 };
 
 //Append the wire form of td to out. Throws std::runtime_error on an

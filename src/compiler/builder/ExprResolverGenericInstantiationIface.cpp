@@ -7,6 +7,7 @@
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
 #include "GenericMemberClone.hpp"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "TemplateSignatureLeaves.h"
@@ -89,9 +90,26 @@ SnInterfaceDecl* ExprResolveAccessor::GetDeclaredGenericInterfaceDecl(
 	if (InstantiationDepthLimitReached(tmpl))
 		return nullptr;
 	//The claim spans everything below the guard, the class creation's
-	//contract: the template completion below resolves member types,
-	//and a self-referential member type re-enters the creation from there.
+	//contract: the completion below resolves member types, and a
+	//self-referential member type re-enters the creation from there.
+	//The nominal arm adds the same reach (an instantiated target
+	//canonicalized against these arguments creates nested
+	//instantiations inside the walk below).
 	InstantiationDepthClaim depthClaim(generics);
+
+	//v0.13.19 (spec D-2): bind the nominal constraint targets before
+	//the walk reads them (the eager discipline — the creation can fire
+	//ahead of the template's own declaration pass). Target resolution
+	//reads the constraint spelling only, never the members — the
+	//member-signature completion stays AFTER the publish for exactly
+	//that reason (ResolveDataTypes below).
+	ResolveTypeParamConstraintTargets(m_Env, tmpl);
+
+	//v0.13.19 (spec D-2/D-3): the argument-point check, the class
+	//creation's contract verbatim (the memoed gate; refused before
+	//the publish, so nothing caches).
+	if (RejectViolatedInterfaceTypeArgs(m_Env, tmpl, typeArgs))
+		return nullptr;
 
 	//Two-phase construction: the shell is published in the interface
 	//cache BEFORE the recursive window (the class creation's fixed-key
@@ -100,9 +118,9 @@ SnInterfaceDecl* ExprResolveAccessor::GetDeclaredGenericInterfaceDecl(
 	generics.AdoptInterfaceInstance(pInstance, &tmpl, keyArgs);
 
 	//Template completion at the same chokepoint invariant (clone
-	//SIGNATURE-COMPLETE templates only): ResolveDataTypes is
-	//idempotent and flag-guarded. No implicit-Object super to link —
-	//interfaces carry no superclass chain.
+	//SIGNATURE-COMPLETE templates only): ResolveDataTypes is idempotent
+	//and flag-guarded. No implicit-Object super to link — interfaces
+	//carry no superclass chain.
 	ExprResolver templateCompleter(m_Env);
 	templateCompleter.ResolveDataTypes(tmpl, tmpl);
 

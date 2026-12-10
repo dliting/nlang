@@ -1,0 +1,108 @@
+# --- 0.13.19: type-parameter constraints. The declaration position
+# --- gains `<T: number|ordered|Name>`: family keywords gate the
+# --- number/ordered operator faces, a class/interface name gates
+# --- member access at the instantiation throat. Families are
+# --- checked at the mint and at the free-function call-site
+# --- inference; nominal targets bind once per declaration; open
+# --- positions (an owner's own parameter as an argument) check
+# --- at every template reference. Cross-module legs ride the
+# --- NCU 2.33 constraint blocks (Task 8).
+
+# Grammar & keyword gate: the constraint position rejects every
+# type keyword with a named diagnostic (Task 1).
+err_generic_constraint_type_keyword compile_error a type keyword cannot name a constraint
+
+# Constraint target face: declaration-side rejections, one leg per
+# malformed target shape (Task 2).
+err_generic_constraint_target_notfound compile_error Cannot resolve the field: NoSuch
+err_generic_constraint_target_enum compile_error is not a class or an interface; a constraint names
+err_generic_constraint_target_struct compile_error is not a class or an interface; a constraint names
+err_generic_constraint_target_typeparam compile_error is not a class or an interface; a constraint names
+err_generic_constraint_target_repeat_bind compile_error is not a class or an interface; a constraint names
+err_generic_constraint_target_face compile_error is a builtin face class; it cannot name a constraint
+err_generic_constraint_target_face_inst compile_error is a builtin face class; it cannot name a constraint
+err_generic_constraint_target_baregeneric compile_error provide type arguments (like Box<int>)
+err_generic_constraint_target_array compile_error syntax error
+err_generic_constraint_target_func compile_error syntax error
+err_generic_constraint_nominal_array_arg compile_error syntax error
+
+# Family unlock: the positive matrix plus its boundary legs (the
+# number family unlocks + - * / %, ordered adds < <= > >=;
+# Tasks 3-7).
+generic_constraint_decl_ok 0 ok
+generic_constraint_family_ok 0 ok
+generic_constraint_arith_ok 0 ok
+generic_constraint_order_ok 0 ok
+
+# Family violation: argument verdicts, including the free
+# function's call-site inference position (Tasks 3-5).
+err_generic_constraint_family_string compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_bool compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_class compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_enum compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_free compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_funcref compile_error does not satisfy the constraint "number"
+err_generic_constraint_ordered_add compile_error is not available for the type parameter "T" under its constraint
+err_generic_constraint_op_disallowed compile_error is not available for the type parameter "T" under its constraint
+
+# Nominal unlock: member access on a constrained T (method, field,
+# F-bounded self-type, identity, Object) - Tasks 5-6.
+generic_constraint_member_ok 0 ok
+generic_constraint_member_field_ok 0 ok
+generic_constraint_member_fbounded_ok 0 ok
+generic_constraint_nominal_ok 0
+
+# Nominal violation: the argument verdict over every argument
+# kind, plus instantiation-shape mismatches and the Object
+# constraint's scalar refusal.
+err_generic_constraint_nominal_scalar compile_error does not satisfy the constraint "err_generic_constraint_nominal_scalar.IPrint"
+err_generic_constraint_nominal_struct compile_error does not satisfy the constraint "err_generic_constraint_nominal_struct.IPrint"
+err_generic_constraint_nominal_enum_arg compile_error does not satisfy the constraint "err_generic_constraint_nominal_enum_arg.IPrint"
+err_generic_constraint_nominal_func_arg compile_error does not satisfy the constraint "err_generic_constraint_nominal_func_arg.IPrint"
+err_generic_constraint_nominal_iface_arg compile_error does not satisfy the constraint "err_generic_constraint_nominal_iface_arg.IPrint"
+err_generic_constraint_nominal_plain compile_error does not satisfy the constraint "err_generic_constraint_nominal_plain.IPrint"
+err_generic_constraint_nominal_iface_vs_base compile_error does not satisfy the constraint "err_generic_constraint_nominal_iface_vs_base.Base"
+err_generic_constraint_object_scalar compile_error does not satisfy the constraint "Object"
+err_generic_constraint_base_inst compile_error does not satisfy the constraint "err_generic_constraint_base_inst.GBox<int>"
+err_generic_constraint_iface_inst_mismatch compile_error does not satisfy the constraint "err_generic_constraint_iface_inst_mismatch.Comparable<int>"
+err_generic_constraint_fbounded_subst compile_error does not satisfy the constraint "err_generic_constraint_fbounded_subst.Comparable<err_generic_constraint_fbounded_subst.Doc>"
+
+# Open position: an owner's own parameter standing in for an
+# argument checks at every template reference, class or function,
+# instantiation or call, same-name or reordered (Task 7). The ok
+# leg pins the satisfying shape first (a number-constrained
+# parameter flowing into a number-constrained argument).
+generic_constraint_open_pos_ok 0 ok
+err_generic_constraint_open_pos compile_error does not satisfy the constraint "number"
+err_generic_constraint_open_pos_inst compile_error does not satisfy the constraint "number"
+err_generic_constraint_open_pos_call compile_error does not satisfy the constraint "number"
+err_generic_constraint_open_pos_iface compile_error does not satisfy the constraint "number"
+err_generic_constraint_open_pos_reorder compile_error does not satisfy the constraint "number"
+err_generic_constraint_open_pos_same_arg compile_error does not satisfy the constraint "number"
+
+# Regression guardrails: the unconstrained-T operator channels and
+# member-call gates the constraint feature must not disturb - the
+# dual-T addition, mixed-operand and equality refusals, the
+# cross-parameter comparison ban, the four member-call err legs
+# and the two concat legs stay green beside the new families.
+err_generic_t_add_both compile_error cannot be applied to a type parameter
+err_generic_constraint_eq_mixed compile_error cannot be applied to a type parameter
+err_generic_constraint_mixed_operand compile_error cannot be applied to a type parameter
+err_generic_constraint_cross_param compile_error values of different type parameters cannot be compared
+err_generic_member_call_field compile_error does not exist or is not accessible
+err_generic_member_call_free compile_error does not exist or is not accessible
+err_generic_member_call_param compile_error does not exist or is not accessible
+err_generic_member_call_tostring compile_error does not exist or is not accessible
+generic_concat_literal_ok 0 x7
+generic_concat_variable_ok 0 y7
+
+# Cross-module: the three template row kinds carry their constraint
+# blocks on the wire (Task 8, NCU 2.33) - the ok leg pins the
+# positive path over all three; the three err legs pin one violating
+# row kind each (free function, class, interface), promoted from
+# Task 8's mutation probes: the ok shapes stay green through a
+# stub-arm regression, only the violating arguments catch it.
+generic_constraint_cross_module_ok 0
+err_generic_constraint_cross_module compile_error does not satisfy the constraint "number" of the type parameter "T" of "nameOf"
+err_generic_constraint_cross_module_class compile_error does not satisfy the constraint "number" of the type parameter "T" of "C"
+err_generic_constraint_cross_module_iface compile_error does not satisfy the constraint "number" of the type parameter "T" of "I"

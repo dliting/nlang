@@ -1,0 +1,14 @@
+// (4) Task 3: a BARE generic declaration name as the constraint target
+// rides the existing provide-type-args diagnostic family (the mature
+// base-position precedent) — zero new copy.
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Wrap<T: Box> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

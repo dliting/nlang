@@ -1,0 +1,20 @@
+// (4) Task 3: an instantiated BASE-class constraint with wrong edge
+// arguments — the load-bearing substitution leg: StrBox's erased name
+// is GBox, so an erasure-name comparison would pass it wrongly; the
+// judgment must substitute the edge arguments before comparing
+// (StrBox : GBox<string> does not satisfy T: GBox<int>).
+class GBox<T> {
+    public T f;
+    public GBox(T v) { f = v; }
+}
+class StrBox : GBox<string> {
+    public StrBox(string s) { super(s); }
+}
+class Keep<T: GBox<int>> {
+    public T f;
+    public Keep(T v) { f = v; }
+}
+int main() {
+    Keep<StrBox> k = Keep<StrBox>(StrBox("x"));
+    return 0;
+}

@@ -1,0 +1,10 @@
+// (4) Task 3: an enum name cannot be a constraint TARGET — enums are
+// not a class or interface name and carry no member-unlock face.
+enum Color { Red, Green, Blue }
+class Wrap<T: Color> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

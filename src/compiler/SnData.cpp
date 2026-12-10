@@ -147,6 +147,19 @@ void SnFunction::Init()
 		AddChild(m_pReturnType);
 }
 
+//v0.13.19 (D-1): the nominal constraint targets join the children list
+//so the tree owns them (the AddImplementsName discipline); the
+//constraint structs' pointers stay views. Out-of-line for the same
+//layout-bearing reason as the other setters.
+void SnFunction::SetTypeParamConstraints(
+	std::vector<SnTypeConstraint> constraints)
+{
+	for (auto &constraint : constraints)
+		if (constraint.pTarget)
+			AddChild(constraint.pTarget);
+	m_typeParamConstraints = std::move(constraints);
+}
+
 void SnFunction::Accept(ISyntaxNodeVisitor &v)
 {
 	v.Visit(*this);
@@ -183,6 +196,19 @@ bool SnFunction::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 		//parsed return type.
 		m_pReturnType->Checker(&SnFieldExpr::DataTypeChecker());
 		return true;
+	}
+	//The nominal constraint targets are cached views beside the children
+	//list (the class side's splice contract): keep them in sync.
+	for (auto &constraint : m_typeParamConstraints)
+	{
+		if (constraint.pTarget == pOld)
+		{
+			ResetChild(constraint.pTarget,
+				static_cast<SnFieldExpr *>(pNew));
+			//A fresh target expression starts its bind life over.
+			constraint.bBindAttempted = false;
+			return true;
+		}
 	}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }

@@ -69,6 +69,11 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(reinterpret_cast<const char*>(&tpLen), sizeof(tpLen));
             fs.write(tpName.c_str(), tpLen);
         }
+        //v2.33 (v0.13.19 Task 8): the record's OWN constraint block —
+        //only generic FREE functions carry one (Round 1 Critical-1: a
+        //consumer's call-site inference reads exactly this row); member
+        //records name the owner's parameters and write the lone 0.
+        WriteTypeParamConstraintBlock(fs, func.typeParamConstraints);
 
         //Option B v1.3: per-formal default-value descriptors. Always
         //emitted (count first) so reader can skip even when no defaults.

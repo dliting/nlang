@@ -5,6 +5,7 @@
 #include "StatementResolver.h"
 #include "FieldInitializerChecks.hpp"
 #include "ConstAggregateSurface.hpp"
+#include "TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/runtime/StackDump.h>
@@ -222,6 +223,11 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 	//live before PropagateVirtualOverrides walks the ancestors.
 	EnsureImplicitObjectSuperclass(sn, m_Env.Registry());
 	ResolveClassBases(sn);
+	//v0.13.19 (spec D-2): bind this declaration's nominal constraint
+	//targets right after its bases — the target names resolve through
+	//the same scope channel, and the argument-point checks (the mint
+	//throat, the free-function gate) read the bound views.
+	ResolveTypeParamConstraintTargets(m_Env, sn);
 	PropagateVirtualOverrides(sn);
 	//0.13.1c: abstract declaration contracts. Imported stubs passed the
 	//contract at the producer. Runs before member resolution so the

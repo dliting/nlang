@@ -57,6 +57,8 @@
 | `long` |
 | `native` |
 | `null` |
+| `number` |
+| `ordered` |
 | `out` |
 | `private` |
 | `protected` |
@@ -87,6 +89,8 @@
 | `while` |
 
 `func`既是保留字，也是函数类型的关键字拼写（第4章）；它的类型实参行为在§1.6中规定。
+
+`number`与`ordered`两个词命名类型参数约束位的内建种类族（`class Sum<T: number>`）；它们所在的语法形态由§2.4定义。
 
 数值基本类型关键字有按宽度命名的固定别名拼写：
 

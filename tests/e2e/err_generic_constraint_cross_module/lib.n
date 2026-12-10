@@ -1,0 +1,8 @@
+//0.13.19 cross-module type-parameter constraints (err): the
+//free-function form is the dangerous one (Round 1 Critical-1) — the
+//constraint block lives on the function record itself, the row a
+//consumer's call-site inference reads. Before NCU 2.33 the block did
+//not exist, so the violating call below compiled and ran (the hole this
+//leg pins): the consumer's throat must refuse it with the satisfy
+//diagnostic, exactly as a same-module call does.
+string nameOf<T: number>(T v) { return "num"; }

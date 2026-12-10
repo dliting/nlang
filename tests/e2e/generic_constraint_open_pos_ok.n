@@ -1,0 +1,32 @@
+// (4) Task 5: the restated open positions all pass — Sub, Impl and f
+// each restate the constraint the referenced template requires, so
+// the transitive judgment holds at every open position and the
+// instantiation runs.
+import io;
+class Box<T: number> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub<T: number> : Box<T> {
+    public Sub(T v) { super(v); }
+}
+interface Ord<T: number> {
+    public int cmp(T other);
+}
+class Impl<T: number> implements Ord<T> {
+    public T v;
+    public Impl(T x) { v = x; }
+    public int cmp(T other) { return 0; }
+}
+int g<T: number>(T v) { return 1; }
+int f<T: number>(T x) { return g(x); }
+int main() {
+    Sub<int> s = Sub<int>(7);
+    Impl<int> i = Impl<int>(3);
+    int r = f(5);
+    if (s.f != 7) { return 3; }
+    if (i.cmp(2) != 0) { return 4; }
+    if (r != 1) { return 5; }
+    io.print("ok");
+    return 0;
+}

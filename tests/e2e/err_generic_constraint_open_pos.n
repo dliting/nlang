@@ -1,0 +1,11 @@
+// (4) Task 5: a template referencing a constrained template must
+// satisfy the constraint at its own declaration point — Sub's T has
+// no constraint, so Box<T: number>'s requirement is violated here.
+class Box<T: number> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub<T> : Box<T> {
+    public Sub(T v) { super(v); }
+}
+int main() { return 0; }

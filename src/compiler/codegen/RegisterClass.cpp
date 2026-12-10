@@ -4,6 +4,8 @@
     从 Register.cpp 拆出（2026-09-25 可维护性重构，零行为变化）。
     0.9.12 (v2.7)：字段列表改为仅自有字段，继承字段由运行期沿
     superClassIdx 链拼接（VmClassLayout），线格式不再重复携带。
+    三个延迟 wire 描述符填充（implements 边/类型参数约束/泛型基类
+    超类边）住在 RegisterClassEdges.cpp（源尺寸守卫拆分，零行为变化）。
 ---*/
 #include "VmBackend.h"
 #include "builder/ModuleRegistry.h"
@@ -264,39 +266,6 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
     }
 }
 
-//v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
-//deferred sibling of the field/static desc fills (same index-discipline:
-//BuildTypeDesc's leaf slots can append import placeholders mid-loop).
-//A bare edge leaf is RTK_Interface, an instantiated edge the
-//RTK_GenericInterfaceInst leaf; open-T argument positions recurse as
-//RTK_TypeParam with the owning row's ordinal (the D2 ruling).
-void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
-    size_t classIdx) {
-    for (SnInterfaceDecl* pIface : pDecl->ImplementsList()) {
-        if (!pIface)
-            continue;
-        TypeDesc td = BuildTypeDesc(pIface, LeafSlotResolvers());
-        m_compiledModule.classes[classIdx].implementsEdges.push_back(
-            std::move(td));
-    }
-}
-
-//v2.27 (0.13.15): the generic-base edge — the superclass's declaration
-//shape when the base is a generic instantiation, closed (Box<int>) or
-//open (Box<T> with the class's own parameter as an RTK_TypeParam leaf).
-//A plain base (or the implicit Object) keeps the empty desc — the wire
-//writes just the flag byte. The erased link (superClassIdx, set above)
-//rides the same ClassSlotFor row the descriptor anchors, so the
-//loader's anchor==link verdict sees a matched pair by construction.
-void VmBackend::BuildClassSuperclassEdge(SnClassDecl* pDecl,
-    size_t classIdx) {
-    SnClassDecl* pSuper = pDecl->SuperClass();
-    if (!pSuper || !pSuper->IsGenericInstantiation())
-        return;
-    m_compiledModule.classes[classIdx].superClassEdge =
-        BuildTypeDesc(pSuper, LeafSlotResolvers());
-}
-
 //Resolve superClassIdx and fieldClassIndices (requires all classes registered).
 void VmBackend::ResolveClassMetadata(
     std::unordered_map<std::string, SnClassDecl*>& declMap) {
@@ -331,6 +300,17 @@ void VmBackend::ResolveClassMetadata(
         BuildStaticFieldTypeDescs(pDecl, ci);
         BuildClassSuperclassEdge(pDecl, ci);
         BuildClassImplementsEdges(pDecl, ci);
+        //v2.33 (v0.13.19 Task 8): the constraint block — deferred with
+        //the siblings above so a nominal target declared later in the
+        //unit slots after every row is registered. The local-then-move
+        //shape keeps the element reference clear of the placeholder
+        //appends the descriptor build can make mid-call.
+        if (pDecl->IsGenericDeclaration()) {
+            auto constraints = BuildTypeParamConstraintDescs(
+                pDecl->TypeParamConstraints());
+            m_compiledModule.classes[ci].typeParamConstraints =
+                std::move(constraints);
+        }
     }
 }
 

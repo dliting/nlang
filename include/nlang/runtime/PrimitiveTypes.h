@@ -7,6 +7,7 @@
 #define NLANG_RUNTIME_PRIMITIVE_TYPES_H
 
 #include "NodeConsts.h"
+#include "RuntimeTypeCodes.h"  // RTK_String for the ordered family set below
 #include "TypeDef.h"   // repo int8/uint8/int32/... typedefs (no _t suffix, same idiom as RnTypes)
 
 #include <cstdint>
@@ -94,6 +95,24 @@ static constexpr uint8_t RTK_Char   = 19;
 //Range is non-dense (0,1 scalars; 2..7 legacy non-scalars; 8,9
 //descriptor-only; 10..19 scalars) — membership tests go through
 //ScalarPrimIndexOfRtk, never a range compare.
+
+//v0.13.19 (spec D-3): the kind-byte sets of the constraint families —
+//number = the ten numeric kinds, ordered = number plus char and
+//string. The FAMILY VALUES (wire bytes 0/1) live in
+//TypeParamConstraintFamily (SnData.h) — one definition, reused by the
+//wire; these arrays are the membership truth the argument-point check
+//scans (KindInFamily, TypeParamConstraintChecks.cpp). The RTK range
+//is non-dense, so no range compare could serve here either.
+static constexpr uint8_t kNumberFamilyKinds[] =
+{
+    RTK_Int32, RTK_Float, RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort,
+    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double
+};
+static constexpr uint8_t kOrderedFamilyKinds[] =
+{
+    RTK_Int32, RTK_Float, RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort,
+    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double, RTK_Char, RTK_String
+};
 
 //Registry access. Index order == SCALAR_PRIMITIVE_DECL order.
 extern const ScalarPrimInfo kScalarPrims[];

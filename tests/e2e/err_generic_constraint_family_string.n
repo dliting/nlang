@@ -1,0 +1,10 @@
+// (4) Task 2: a string argument does not satisfy the number family
+// constraint — a named compile-time refusal at the instantiation.
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+int main() {
+    Sum<string> s = Sum<string>("x");
+    return 0;
+}

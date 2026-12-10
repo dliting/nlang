@@ -67,6 +67,14 @@ public:
 	//template's TypeParamNames()). Precondition: IsPlaceholder.
 	size_t PlaceholderIndex(const SnField* pPlaceholder) const;
 
+	//v0.13.19 Task 4: the template that interned this placeholder; null
+	//when the field is not a placeholder. The resolution arm and the
+	//backend read the owner's constraint list from here — the placeholder
+	//node itself stays empty (unconstrained placeholders must remain
+	//byte-identical, pinned by the err legs).
+	SyntaxNode* OwningTemplateOfPlaceholder(
+		const SnField* pPlaceholder) const;
+
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.
 	SnClassDecl* InstanceOf(const SnClassDecl* pInstance) const;
@@ -166,6 +174,25 @@ public:
 		return m_depthLimitReportedTmpls.insert(pTemplate).second;
 	}
 
+	//v0.13.19 (spec D-2/D-3): constraint-refusal diagnostic bookkeeping —
+	//the MarkDepthLimitReported discipline applied to the argument-point
+	//check (family and nominal constraints alike). A refused
+	//instantiation never caches (the check sits before the two-phase
+	//publish), so every later reference to the same (template,
+	//arguments) re-trips the creation throat and would repeat the
+	//identical named diagnostic. True on the FIRST refusal of this key
+	//— the caller logs then; later trips stay silent.
+	//Presentation-only dedup — never gates the refusal itself, which is
+	//the null return either way. Per-build state; the key is node
+	//identity, and the class and interface templates share the set
+	//through implicit upcast (m_depthLimitReportedTmpls' doctrine).
+	bool MarkConstraintRefusalReported(const SyntaxNode* pTemplate,
+		const std::vector<const SnField*>& typeArgs)
+	{
+		return m_constraintRefusalReported.insert(
+			ConstraintRefusalKey{pTemplate, typeArgs}).second;
+	}
+
 private:
 	//Pointer-identity key: the template node plus the interned type-
 	//argument fields (interned tokens keep identity per element type).
@@ -200,9 +227,30 @@ private:
 			return name < rhs.name;
 		}
 	};
+	//v0.13.19: the constraint-refusal memo's key — the template node plus
+	//the refused argument identity (InstanceKey's comparison shape,
+	//SyntaxNode-typed so the class and interface channels share one
+	//set).
+	struct ConstraintRefusalKey
+	{
+		const SyntaxNode* pTemplate;
+		std::vector<const SnField*> typeArgs;
+		bool operator<(const ConstraintRefusalKey& rhs) const
+		{
+			if (pTemplate != rhs.pTemplate)
+				return pTemplate < rhs.pTemplate;
+			if (typeArgs.size() != rhs.typeArgs.size())
+				return typeArgs.size() < rhs.typeArgs.size();
+			for (size_t i = 0; i < typeArgs.size(); ++i)
+				if (typeArgs[i] != rhs.typeArgs[i])
+					return typeArgs[i] < rhs.typeArgs[i];
+			return false;
+		}
+	};
 
 	std::map<PlaceholderKey, SnField*> m_placeholders;
 	std::map<const SnField*, size_t> m_placeholderIndex;
+	std::map<const SnField*, SyntaxNode*> m_placeholderTemplate;
 	std::map<InstanceKey<SnClassDecl>, SnClassDecl*> m_instances;
 	std::map<const SnClassDecl*, const SnClassDecl*> m_instanceTemplate;
 	//0.13.1c interface channel, parallel to the class maps (kept exact
@@ -217,6 +265,7 @@ private:
 	std::map<const SnField*, const SnInterfaceDecl*> m_ifaceCloneInstantiation;
 	int m_iGenericInstantiationDepth = 0;
 	std::set<const SyntaxNode*> m_depthLimitReportedTmpls;
+	std::set<ConstraintRefusalKey> m_constraintRefusalReported;
 };
 
 } //namespace nlang

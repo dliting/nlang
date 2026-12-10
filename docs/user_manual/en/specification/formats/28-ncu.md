@@ -12,7 +12,7 @@ states the loading contract.
 ## 28.1 Scope and Version
 
 **Format version.** This chapter describes format version
-**2.32**, recorded in the header as major `2`, minor `32`
+**2.33**, recorded in the header as major `2`, minor `33`
 (§28.2). A conforming loader accepts exactly this version and
 rejects every other: an older image with a "recompile"
 diagnostic, a newer image with an "upgrade the toolchain"
@@ -30,8 +30,8 @@ loading contract (§28.8).
 
 **What it does not fix.** The encoding of the instructions
 inside a function's bytecode array: the array is an opaque byte
-string here. It is pinned to the same format version — a 2.32
-image carries the instruction set of the 2.32 toolchain — but
+string here. It is pinned to the same format version — a 2.33
+image carries the instruction set of the 2.33 toolchain — but
 the opcode values and instruction forms are not part of this
 specification. The native calling convention is §30.4; the
 archive that packs images is chapter 29.
@@ -58,7 +58,7 @@ IEEE 754 binary32 and binary64 encodings (§4.2).
 |---|---|---|
 | magic | 8 bytes | `NLANGCU` followed by a zero byte |
 | version major | u16 | `2` |
-| version minor | u16 | `32` |
+| version minor | u16 | `33` |
 | module path | u16 length + bytes | the package path of the unit (§3.9.1) |
 | name | u32 length + bytes | the unit name: the same string as the module path in every image the current toolchain writes |
 | entry key | u16 length + bytes | the qualified key (§3.6) of the entry function (§9.3); empty for a library image (§3.9.1) |
@@ -176,7 +176,7 @@ constructor of the unit, in registration order. Each record:
 | static flag | u8 | `1` for a static member (§4.8.8) |
 | instance-method flag | u8 | `1` for a non-static member of a class, struct or enum (instance methods and constructors, §4.8.7); its frame carries the slot-0 receiver, and the native call bridge locates the receiver handle through it (§30.5) |
 | abstract flag | u8 | `1` for a body-less abstract method declaration (§4.8.10); the record then carries the signature only, so consumer stubs see the obligation |
-| generic flag | u8 | `1` for a generic record; a generic record then also carries a u16 type-parameter count followed by that many length-prefixed type-parameter names (§4.12.3) |
+| generic flag | u8 | `1` for a generic record; a generic record then also carries a u16 type-parameter count, that many length-prefixed type-parameter names, and the type-parameter constraint block (§28.4). A free function's record carries the constraints its own declaration spells; a member function's type parameters belong to the owner's declaration, so its block is a lone `0` byte (§4.12.3) |
 | lambda flag | u8 | `1` for a function synthesized from a lambda expression; `toString` renders such a closure as `"lambda"` off this flag (§7.4), not off the synthetic name shape |
 | default count | u16 | followed by that many default value records (§28.6) |
 | bytecode size | u32 | followed by that many instruction bytes |
@@ -278,7 +278,7 @@ allocation (§4.7.2).
 | constructor access | u8 each | |
 | static field count | u16 | each entry: a u32-length name, a length-prefixed type descriptor, an access byte, a const flag (`1` = `const`), and a u16 slot index into the static slot table — `0xFFFF` marks a compile-time-folded constant, which carries its folded value as a default value record (§28.6) instead |
 | static-initializer index | u16 | the function-table index of the class's static initializer (§4.8.8); `0xFFFF` = none |
-| generic declaration tail | u8 + u16 + names | a u8 template flag (`1` marks the template declaration) followed, for a template class, by a u16 type-parameter count and that many u32-length-prefixed type-parameter names (§4.12.3) |
+| generic declaration tail | u8 + u16 + names | a u8 template flag (`1` marks the template declaration) followed, for a template class, by a u16 type-parameter count, that many u32-length-prefixed type-parameter names, and the type-parameter constraint block (end of this section) (§4.12.3) |
 | class access | u8 | the declared access of the class type itself (§4.8.2) |
 | implements edges | u16 + descriptors | the implements tail: a u16 count followed by one length-prefixed type descriptor per edge (§28.5). A bare edge is the interface kind with the interfaces-table row of the implemented interface; an instantiated edge is the interface-instantiation leaf, its argument positions carrying the type-parameter leaf where the clause names the class's own parameters. The consumer rebuilds the implements list from them, so the contract check and `as` casts survive the unit boundary (§4.12.8). `0` edges = the class implements nothing |
 | prelude-mirror marker | u8 | `1` marks a row that mirrors a prelude member's declared record riding this image — the prelude units are library translation units that never generate, so their declared records ride every project image — not a declaration of this unit. The consumer's stub builder skips mirror rows (its own prelude injection is the same declaration); the row stays in the table because the runtime and the linker need one row per image (§3.9.4) |
@@ -287,6 +287,22 @@ The field list carries only the fields this class declares:
 the full instance layout is derived at load time by walking the
 superclass chain base-first (§4.8.5). Constructors also appear
 in the method list; the constructor table selects them.
+
+**Type-parameter constraint block.** The three template row
+kinds — the class, interface and function records — all carry
+the same constraint block after their type-parameter name
+lists. The block opens with a u8 entry count: `0` means the
+row carries no constraints of its own; any other count must
+equal the record's type-parameter count (a partial block is
+rejected as a corrupt image), entry i constraining parameter i
+in declaration order. Each entry opens with a u8 category
+byte: `0` unconstrained, `1` nominal, `2` kind-family. A
+nominal entry is followed by a length-prefixed type descriptor
+(§28.5) naming the constraint target — a class-table or
+interface-table row, and that index joins the bounds pass of
+§28.8 like the implements edges. A kind-family entry is
+followed by a u8 family value: `0` = the `number` family,
+`1` = the `ordered` family (§1.4).
 
 **Interfaces.** One record per interface, in declaration order:
 
@@ -297,7 +313,7 @@ in the method list; the constructor table selects them.
 | constant count | u16 | each entry: a u16-length name, a length-prefixed type descriptor, a default value record (§28.6), and a u16 slot index into the static slot table — `0xFFFF` marks a compile-time-folded constant (the value record carries it), anything else is a runtime-initialized constant (§4.9.3) |
 | signature count | u16 | each entry: a u16-length name, a u16 parameter count, per formal a flags byte (the parameter-descriptor flag encoding of §28.3) and a length-prefixed type descriptor, a length-prefixed return descriptor, and a u16 default count followed by that many default value records |
 | static-initializer index | u16 | the function-table index of the interface's static initializer; `0xFFFF` = none |
-| generic declaration tail | u8 + u16 + names | the generic-interface template marker, the class-record shape: a u8 template flag (`1` marks the template declaration) followed, for template interfaces, by a u16 type-parameter count and that many length-prefixed type-parameter names (§4.12.11) |
+| generic declaration tail | u8 + u16 + names | the generic-interface template marker, the class-record shape: a u8 template flag (`1` marks the template declaration) followed, for template interfaces, by a u16 type-parameter count, that many length-prefixed type-parameter names, and the type-parameter constraint block (the class-record shape) (§4.12.11) |
 | interface access | u8 | the declared access of the interface type itself (§4.8.2), the record's trailing field; its members stay implicitly public, so this byte gates the type name alone |
 
 Interface constants are scalar or string (§4.9.3); their default
@@ -521,8 +537,8 @@ rejected image never runs in part. The rejection sites:
 
 - **magic.** Header bytes other than the magic → reject.
 - **truncation.** A stream that ends mid-record → reject.
-- **version.** Below 2.32 → reject with a "recompile with the
-  current compiler" diagnostic; above 2.32 → reject with an
+- **version.** Below 2.33 → reject with a "recompile with the
+  current compiler" diagnostic; above 2.33 → reject with an
   "upgrade the toolchain" diagnostic (§28.1).
 - **access bytes.** A function-record or type-level access byte
   of `0` or above `3` → reject as a corrupt image (§28.4).
@@ -545,13 +561,20 @@ rejected image never runs in part. The rejection sites:
   descriptors, the class record's declared static field types,
   static-slot types, interface constant types,
   interface instance-method signatures, the class record's
-  implements edges and base edge, and the rows of the
+  implements edges and base edge, the nominal targets inside
+  the class, interface and function records' constraint
+  blocks, and the rows of the
   type-descriptor pool — must address an existing table entry.
 - **array type rows.** An array type row with a function element
   must carry an element type index addressing an existing
   type-descriptor-pool row: the `0xFFFF` sentinel, an index past
   the pool table, or an index naming a non-function row → reject
   as a corrupt image (§28.4).
+- **constraint block.** A constraint block whose entry count is
+  neither `0` nor the record's type-parameter count → reject; a
+  category byte above `2`, a family value above `1`, or a
+  nominal entry without a real target descriptor → reject as a
+  corrupt image (§28.4).
 - **owner kind.** An import slot with an owner kind above `2` →
   reject.
 - **import tails.** An import count larger than its table's own

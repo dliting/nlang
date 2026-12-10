@@ -40,4 +40,11 @@ extern const PrimCmpFn kCmpTable[6][SPR_Count];
 //branch-free).
 PrimCastFn PrimCastCell(int srcRow, int dstRow);
 
+//Zero-divisor test (VmExecutorOpsPrim.cpp): the integer kinds test all
+//width bytes zero; the float kinds test IEEE equality with zero, which
+//also catches -0.0 (the language has no IEEE infinities, so -0.0 must
+//raise like +0.0). Shared by OP_Div/OP_Mod and the v0.13.19 D-3
+//kind-dispatched OP_Div_T/OP_Mod_T arms (VmExecutorOpsDescriptor.cpp).
+bool SlotIsZeroDivisor(int primIdx, const uint8_t* p);
+
 } // namespace nlang

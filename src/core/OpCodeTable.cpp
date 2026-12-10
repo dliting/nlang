@@ -119,6 +119,16 @@ static const char* s_OpCodeNames[] = {
     "box_object_type_arg",
     "check_cast_interface",
     "check_cast_func",
+    "add_t",
+    "sub_t",
+    "mul_t",
+    "div_t",
+    "mod_t",
+    "neg_t",
+    "lt_t",
+    "le_t",
+    "gt_t",
+    "ge_t",
 };
 
 const char* OpCodeName(OpCode op) {

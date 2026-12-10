@@ -1,0 +1,15 @@
+// (4) Task 6: arithmetic across two type parameters stays refused
+// even when both carry the number family constraint — one opcode reads
+// ONE frame ordinal's kind, and two parameters are two ordinals, so no
+// single dispatch could serve the shape. The diagnostic keeps the
+// existing cross-parameter family (the refusal predates the lift).
+class Mix<K: number, V: number> {
+    public K k;
+    public V v;
+    public Mix(K x, V y) { k = x; v = y; }
+    public K both() { return k + v; }
+}
+int main() {
+    Mix<int, int> m = Mix<int, int>(3, 4);
+    return m.both();
+}

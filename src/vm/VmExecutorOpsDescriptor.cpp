@@ -1,156 +1,22 @@
 /*---
-    VmExecutorOpsDescriptor.cpp — v0.13.1 运行时实例化描述符拼接记录合成
-    与typeName操作码（编码契约见CompiledModule.h DescriptorEntry；
-    存放位置与OpNew的写入位在VmExecutorOpsObjects.cpp）。
+    VmExecutorOpsDescriptor.cpp — v0.13.1 运行时实例化描述符通道的
+    T操作分派臂（D6的==/!=、to-string；Task 6的算术五臂与一元负；
+    Task 7的关系四臂）与容器边界归一化对（0.13.1a Task 5）。
+    编码契约见CompiledModule.h DescriptorEntry；描述符的组合记录
+    拼写族与typeName操作码在VmExecutorOpsCompose.cpp，`as T`机制
+    在VmExecutorOpsAsTypeParam.cpp（均为source-size守卫驱动的
+    粒度拆分，零行为变化）。
     K8: the arms run lock-free — descriptor reads are benign heap reads
     and CreateNewString takes the intern table's domain lock internally.
-    v0.13.15: the `as T` machinery (OP_As_TypeParam + its matching/
-    spelling helpers) moved to VmExecutorOpsAsTypeParam.cpp (size
-    budget); the boundary pair and OP_Box_ObjectTypeArg stay here.
 ---*/
 #include "VmExecutor.h"
+#include "VmPrimOps.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RnTypes.h>
 #include <cstring>
 #include <exception>
 
 namespace nlang {
-
-namespace
-{
-//Little-endian u16 read at pos, advancing it (composition record's wire order).
-uint16_t CompositionU16(const std::vector<uint8_t>& composition, size_t& pos)
-{
-    if (pos + 2 > composition.size())
-        throw std::runtime_error("NLang VM: truncated composition record");
-    const uint16_t v = static_cast<uint16_t>(composition[pos])
-        | (static_cast<uint16_t>(composition[pos + 1]) << 8);
-    pos += 2;
-    return v;
-}
-} //namespace
-
-//v0.13.1 D3, 0.13.1a: compose this execution's descriptor from a
-//composition record row — ARG_CONTEXT reads the executing frame's descriptor cell
-//(instance frames carry the receiver's head descriptor; static/free
-//frames carry the call-site's). OP_New rows are TEMPLATE_HEAD-led
-//instantiation compositions; the composed canonical name round-trips
-//through the parser, so structure and leaf kinds resolve in one place;
-//the intern pool folds repeated compositions into one descriptor.
-GenericInstDescriptor* VmExecutor::ComposeInstDescriptor(
-    const std::vector<uint8_t>& composition) {
-    size_t pos = 0;
-    const std::string spelling =
-        ComposeRecordSpelling(composition, pos, composition.size());
-    return InternDescriptorFromSpelling(spelling, *m_currModule);
-}
-
-//v0.13.1: one whole composition record row's spelling, no interning — typeName
-//renders the string; only object stamping (OP_New) needs a descriptor.
-//Rows are self-describing by leading tag: 0 walks the TEMPLATE_HEAD
-//instantiation form, anything else is a single argument encoding
-//(typeName of T[] rides ARG_ARRAY).
-std::string VmExecutor::ComposeRecordRowSpelling(
-    const std::vector<uint8_t>& composition) {
-    size_t pos = 0;
-    if (!composition.empty() && composition[0] == 0)
-        return ComposeRecordSpelling(composition, pos, composition.size());
-    return ComposeArgSpelling(composition, pos);
-}
-
-//One argument encoding's canonical name (see DescriptorEntry).
-std::string VmExecutor::ComposeArgSpelling(
-    const std::vector<uint8_t>& composition, size_t& pos)
-{
-    if (pos >= composition.size())
-        throw std::runtime_error("NLang VM: truncated composition record");
-    const uint8_t tag = composition[pos++];
-    if (tag == 1) {  //ARG_CONST: the complete leaf form
-        const uint16_t len = CompositionU16(composition, pos);
-        if (pos + len > composition.size())
-            throw std::runtime_error("NLang VM: truncated composition record");
-        std::string s(composition.begin() + static_cast<long>(pos),
-                      composition.begin() + static_cast<long>(pos + len));
-        pos += len;
-        return s;
-    }
-    if (tag == 2) {  //ARG_CONTEXT: the frame context's argument
-        const uint8_t paramIdx = composition[pos++];
-        const GenericInstDescriptor* ctx = ContextInstDescOf();
-        if (!ctx || paramIdx >= ctx->TypeArgs().size())
-            throw std::runtime_error(
-                "NLang VM: generic operation without an instance context");
-        return CanonicalArgSpelling(ctx->TypeArgs()[paramIdx]);
-    }
-    if (tag == 3) {  //ARG_ARRAY: element spelling + the bracket run
-        const uint8_t rank = composition[pos++];
-        std::string s = ComposeArgSpelling(composition, pos);
-        s += "[";
-        for (uint8_t i = 1; i < rank; ++i) s += ",";
-        s += "]";
-        return s;
-    }
-    if (tag == 4) {  //ARG_NESTED: a complete child composition record range
-        const uint16_t len = CompositionU16(composition, pos);
-        const size_t childEnd = pos + len;
-        if (childEnd > composition.size())
-            throw std::runtime_error("NLang VM: truncated composition record");
-        return ComposeRecordSpelling(composition, pos, childEnd);
-    }
-    throw std::runtime_error("NLang VM: unknown composition record tag");
-}
-
-//One composition range's canonical name: TEMPLATE_HEAD, then argument
-//encodings until end.
-std::string VmExecutor::ComposeRecordSpelling(
-    const std::vector<uint8_t>& composition, size_t& pos, size_t end)
-{
-    if (pos >= end || composition[pos] != 0)
-        throw std::runtime_error("NLang VM: malformed composition record");
-    ++pos;
-    const uint16_t nameLen = CompositionU16(composition, pos);
-    if (pos + nameLen > end)
-        throw std::runtime_error("NLang VM: truncated composition record");
-    std::string spelling(composition.begin() + static_cast<long>(pos),
-                         composition.begin() + static_cast<long>(pos + nameLen));
-    pos += nameLen;
-    spelling += "<";
-    bool first = true;
-    while (pos < end) {
-        if (!first) spelling += ",";
-        spelling += ComposeArgSpelling(composition, pos);
-        first = false;
-    }
-    spelling += ">";
-    return spelling;
-}
-
-//v0.13.1, 0.13.1a: typeName(T) — read the executing frame's context
-//descriptor and take the ordinal-th type argument's canonical name.
-//A missing descriptor is a corrupt image (the resolver rejects T reads
-//outside generic records), not a user error.
-void VmExecutor::OpTypeNameArg(BytecodeReader& reader, uint8_t* locals) {
-    uint16_t dst = reader.ReadUint16();
-    uint8_t ordinal = reader.ReadByte();
-    const TypeArgDesc& arg = ContextTypeArgOf(ordinal);
-    const int32_t handle = CreateNewString(CanonicalArgSpelling(arg));
-    std::memcpy(locals + dst, &handle, sizeof(handle));
-}
-
-//v0.13.1: typeName(Hold<T>) / typeName(T[]) — compose the composition record row's
-//spelling against the receiver's instantiation (ARG_THIS steps read
-//this) and create the canonical string. No descriptor is interned: only
-//object stamping (OP_New) needs one.
-void VmExecutor::OpTypeNameCompose(BytecodeReader& reader, uint8_t* locals) {
-    uint16_t dst = reader.ReadUint16();
-    uint16_t compositionIdx = reader.ReadUint16();
-    if (compositionIdx >= m_currModule->descriptorTable.size())
-        throw std::runtime_error(
-            "NLang VM: invalid descriptor index in typeName");
-    const int32_t handle = CreateNewString(ComposeRecordRowSpelling(
-        m_currModule->descriptorTable[compositionIdx].composition));
-    std::memcpy(locals + dst, &handle, sizeof(handle));
-}
 
 //v0.13.1 D5: stamp an array allocation's element instantiation
 //descriptor on the record's heap slot — the array opcodes' shared tail.
@@ -282,6 +148,145 @@ void VmExecutor::OpTypeParamEquality(BytecodeReader& reader,
     }
     const int32_t r = ((bEqual != bNeg) ? 1 : 0);
     std::memcpy(locals + dst, &r, sizeof(r));
+}
+
+//v0.13.19 D-3 (Task 6): OP_Add_T/OP_Sub_T/OP_Mul_T/OP_Div_T/OP_Mod_T —
+//the kind-dispatched arithmetic on a number-constrained T. Each kind's
+//arm IS its dedicated opcode's registry row impl (same-value by
+//construction: narrow rows wrap in-domain, DivImpl routes the
+//signed-min / -1 point through the unsigned carrier, ModInt answers
+//MIN % -1 = 0), so a T arithmetic always agrees with the same
+//expression written on the instantiated type. The row impls fold
+//dst = dst <op> rhs, so the lhs rides the whole-slot copy first
+//(dst and lhs alias on the emitted shape — the guard keeps the copy
+//legal); narrow rows re-extend the low cell afterwards, the T-slot
+//representation TypeArgValuesEqual and the box family read (the
+//concrete casts re-read just the carrier byte, so the extension is
+//invisible outside T slots). Div/Mod keep the concrete catchable
+//zero-divisor exception; a kind outside the numeric registry rows
+//cannot reach a body the resolver admitted (the number constraint
+//holds at every instantiation) — a corrupt image, the host-level
+//named failure like the equality family's default arm.
+void VmExecutor::OpTypeParamArithmetic(BytecodeReader& reader,
+                                       uint8_t* locals, OpCode op) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const uint16_t rhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    PrimBinFn fn = nullptr;
+    if (row >= 0) {
+        switch (op) {
+        case OpCode::OP_Add_T: fn = kAddTable[row]; break;
+        case OpCode::OP_Sub_T: fn = kSubTable[row]; break;
+        case OpCode::OP_Mul_T: fn = kMulTable[row]; break;
+        case OpCode::OP_Div_T: fn = kDivTable[row]; break;
+        case OpCode::OP_Mod_T: fn = kModTable[row]; break;
+        default: break;
+        }
+    }
+    if (!fn)
+        throw std::runtime_error(
+            "NLang VM: arithmetic on an unsupported type argument");
+    if ((op == OpCode::OP_Div_T || op == OpCode::OP_Mod_T)
+            && SlotIsZeroDivisor(row, locals + rhs))
+        RaiseNlangException(m_divZeroExcClassIdx,
+            op == OpCode::OP_Div_T
+                ? "NLang VM: division by zero"
+                : "NLang VM: modulo by zero");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst, locals + rhs);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
+}
+
+//v0.13.19 D-3 (Task 6): OP_Neg_T — the unary-minus arm of the family
+//above: kNegTable's row impl (signed rows route through the unsigned
+//carrier — INT_MIN wraps to itself; the unsigned rows are the plain
+//modular negation, rev11), the operand rides the whole-slot copy, and
+//narrow rows re-extend the low cell. No rhs, no zero-divisor point.
+void VmExecutor::OpTypeParamNegate(BytecodeReader& reader,
+                                  uint8_t* locals) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    const PrimNegFn fn = (row >= 0) ? kNegTable[row] : nullptr;
+    if (!fn)
+        throw std::runtime_error(
+            "NLang VM: negation on an unsupported type argument");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
+}
+
+//v0.13.19 D-3 (Task 7): OP_Lt_T/OP_Le_T/OP_Gt_T/OP_Ge_T — the
+//kind-dispatched relational comparison on an ordered-family-
+//constrained T (the number family's kinds are inside ordered, so
+//number-constrained bodies dispatch here too). The arm indexes the
+//CONCRETE comparison primitives by the resolved kind — same-value by
+//construction: scalar and char rows through OP_Cmp's kCmpTable rows
+//(char by its uint32 code point, the float rows keeping the concrete
+//NaN order), string through the OP_Less_str family's comparison
+//(StrVal byte order; a null handle reads "" like the concrete
+//handlers). The verdict is the concrete bool pattern (int32 0/1)
+//written to dst — a FRESH slot: the handler reads lhs/rhs read-only,
+//no in-place fold (the arithmetic family's dst==lhs alias machinery
+//does not apply). A kind outside the ordered face at runtime (bool
+//carries no relational row; class/struct/array/func are not scalars)
+//cannot reach a body the resolver admitted (the family constraint
+//holds at every instantiation) — a corrupt image, the host-level
+//named failure like the equality family's default arm.
+void VmExecutor::OpTypeParamRelational(BytecodeReader& reader,
+                                       uint8_t* locals, OpCode op) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const uint16_t rhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    int32_t r;
+    if (arg.resolvedKind == RTK_String) {
+        int32_t hA, hB;
+        std::memcpy(&hA, locals + lhs, sizeof(hA));
+        std::memcpy(&hB, locals + rhs, sizeof(hB));
+        const std::string& sA = StrVal(hA);
+        const std::string& sB = StrVal(hB);
+        switch (op) {
+        case OpCode::OP_Lt_T: r = sA <  sB ? 1 : 0; break;
+        case OpCode::OP_Le_T: r = sA <= sB ? 1 : 0; break;
+        case OpCode::OP_Gt_T: r = sA >  sB ? 1 : 0; break;
+        default:              r = sA >= sB ? 1 : 0; break;
+        }
+    } else {
+        //kCmpTable's row layout: 0 <, 1 <=, 2 >, 3 >= — OP_Cmp's rows.
+        const int cmpOp = op == OpCode::OP_Lt_T ? 0
+            : op == OpCode::OP_Le_T ? 1
+            : op == OpCode::OP_Gt_T ? 2 : 3;
+        const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+        const PrimCmpFn fn = (row >= 0) ? kCmpTable[cmpOp][row]
+                                        : nullptr;
+        if (!fn)
+            throw std::runtime_error(
+                "NLang VM: relational comparison on an unsupported "
+                "type argument");
+        r = fn(locals + lhs, locals + rhs);
+    }
+    const int32_t verdict = r ? 1 : 0;
+    std::memcpy(locals + dst, &verdict, sizeof(verdict));
 }
 
 //v0.13.1 D6: the kind's own to-string on the accumulator's T value —

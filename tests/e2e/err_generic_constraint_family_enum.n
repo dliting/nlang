@@ -1,0 +1,13 @@
+// (4) Task 2: an enum argument does not satisfy the number family
+// constraint — an enum's declared kind is RTK_Enum (identity tier),
+// outside both families, so the instantiation is refused without a
+// special-case branch (spec D-3).
+enum Color { Red, Green, Blue }
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+int main() {
+    Sum<Color> s = Sum<Color>(Color.Red);
+    return 0;
+}

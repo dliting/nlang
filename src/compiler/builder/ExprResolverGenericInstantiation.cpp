@@ -5,6 +5,7 @@
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
 #include "GenericMemberClone.hpp"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnData.h"
@@ -229,6 +230,17 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 //ExprResolverGenericEdges.cpp (a size-guard split; the edge
 //substitution family lives in one place).
 
+//The mint throat's two-phase publish contract (Clang's
+//InstantiatingSpecializations technique): the shell — name, erasure
+//markers, type arguments — is published in the cache BEFORE the
+//recursive window. A fixed-key self-reference (Node<T> inside Node<T>)
+//re-enters the creation for the same key while this frame is still
+//filling its shell; the cache hit binds the member to the very
+//instance being created and the recursion terminates at depth one.
+//Publishing after the window — the previous shape — left every
+//re-entry creating a fresh instance: the stack overflow, the
+//fixed-key rejection and the exponential diagnostic cascade were all
+//that one defect.
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)
 {
@@ -242,20 +254,33 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 		return nullptr;
 	//The claim spans EVERYTHING below the guard, not just the member
 	//cloning: completing the template below resolves its member types,
-	//and a self-referential member type re-enters the creation from there —
-	//the recursion point the guard exists to cut.
+	//and a self-referential member type re-enters the creation from
+	//there — the recursion point the guard exists to cut. The nominal
+	//arm adds the same reach: canonicalizing an instantiated target
+	//against these arguments creates nested instantiations inside the
+	//walk below, so the check must sit behind the claim exactly like
+	//the fill window does.
 	InstantiationDepthClaim depthClaim(generics);
 
-	//Two-phase construction (Clang's InstantiatingSpecializations
-	//technique): the shell — name, erasure markers, type arguments — is
-	//published in the cache BEFORE the recursive window. A fixed-key
-	//self-reference (Node<T> inside Node<T>) re-enters the creation for the
-	//same key while this frame is still filling its shell; the cache
-	//hit binds the member to the very instance being created and the
-	//recursion terminates at depth one. Publishing after the window —
-	//the previous shape — left every re-entry creating a fresh instance:
-	//the stack overflow, the fixed-key rejection and the exponential
-	//diagnostic cascade were all that one defect.
+	//v0.13.19 (spec D-2): bind the nominal constraint targets before
+	//the walk reads them — the creation can fire ahead of the
+	//template's own declaration pass (the eager discipline). Target
+	//resolution reads the constraint spelling only, never the members;
+	//template COMPLETION stays in the fill window on purpose — a
+	//self-referential member re-enters this creation, and that
+	//re-entry terminates on the published shell, so completion must
+	//never run before the publish.
+	ResolveTypeParamConstraintTargets(m_Env, tmpl);
+
+	//v0.13.19 (spec D-2/D-3): the argument-point check — the single
+	//creation throat, so every path (explicit spellings, stub
+	//rebuilds, class-side inference, nested creations inside the fill
+	//window) funnels through this one gate.
+	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs))
+		return nullptr;
+
+	//Two-phase construction: publish the shell BEFORE the recursive
+	//window (the contract comment above).
 	auto* pInstance = CreateInstanceShell(tmpl, typeArgs);
 	generics.AdoptInstance(pInstance, &tmpl, keyArgs);
 	FillInstanceWindow(tmpl, typeArgs, *pInstance);

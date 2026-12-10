@@ -256,7 +256,9 @@ static bool DisasmStringOps(OpCode op, BytecodeReader &r,
 //v0.13.1: the runtime type-argument opcodes — typeName arms (dst is a
 //frame offset; the ordinal is the declared type-parameter position, the
 //composition index a descriptor-table row) and the D6 kind-dispatched T
-//operations (0xFFFF marks the null-literal side of an equality).
+//operations (0xFFFF marks the null-literal side of an equality). The
+//v0.13.19 D-3 arithmetic arms share the equality pair's operand layout
+//(dst, ordinal, lhs, rhs); the unary minus arm drops rhs.
 static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
     std::ostringstream &out, const std::string &head) {
     switch (op) {
@@ -272,6 +274,26 @@ static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
             return true;
         case OpCode::OP_Eq_T:
         case OpCode::OP_Ne_T:
+            DisasmU16xN(4, r, out, head,
+                " dst=%u ordinal=%u lhs=%u rhs=%u");
+            return true;
+        case OpCode::OP_Add_T:
+        case OpCode::OP_Sub_T:
+        case OpCode::OP_Mul_T:
+        case OpCode::OP_Div_T:
+        case OpCode::OP_Mod_T:
+            DisasmU16xN(4, r, out, head,
+                " dst=%u ordinal=%u lhs=%u rhs=%u");
+            return true;
+        case OpCode::OP_Neg_T:
+            DisasmU16xN(3, r, out, head, " dst=%u ordinal=%u lhs=%u");
+            return true;
+        case OpCode::OP_Lt_T:
+        case OpCode::OP_Le_T:
+        case OpCode::OP_Gt_T:
+        case OpCode::OP_Ge_T:
+            //v0.13.19 D-3 (Task 7): the kind-dispatched T relational —
+            //the arithmetic family's operand layout.
             DisasmU16xN(4, r, out, head,
                 " dst=%u ordinal=%u lhs=%u rhs=%u");
             return true;

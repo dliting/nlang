@@ -116,7 +116,10 @@ static constexpr OpCode kStrideThreeWords[] = {
     OpCode::OP_ClassInitGate, OpCode::OP_CheckArrayRank,
     OpCode::OP_CopyStructInPlace,
     //v0.13.9 phase ③: the field/element ref builders — three word operands.
-    OpCode::OP_RefOfField, OpCode::OP_RefOfElement};
+    OpCode::OP_RefOfField, OpCode::OP_RefOfElement,
+    //v0.13.19 D-3 (Task 6): OP_Neg_T — dst, ordinal, lhs (the unary-minus
+    //arm of the T arithmetic family below; no rhs).
+    OpCode::OP_Neg_T};
 static constexpr OpCode kStrideFourWords[] = {
     OpCode::OP_LoadElementN, OpCode::OP_StoreElementN,
     OpCode::OP_LoadElementDyn, OpCode::OP_StoreElementDyn,
@@ -128,6 +131,14 @@ static constexpr OpCode kStrideFourWords[] = {
     //null-literal side).
     OpCode::OP_CheckArrayType, OpCode::OP_AllocArrayDyn,
     OpCode::OP_Eq_T, OpCode::OP_Ne_T,
+    //v0.13.19 D-3 (Task 6): the kind-dispatched T arithmetic five — the
+    //equality pair's extent exactly (dst, ordinal, lhs, rhs).
+    OpCode::OP_Add_T, OpCode::OP_Sub_T, OpCode::OP_Mul_T,
+    OpCode::OP_Div_T, OpCode::OP_Mod_T,
+    //v0.13.19 D-3 (Task 7): the kind-dispatched T relational four — the
+    //same extent (dst, ordinal, lhs, rhs).
+    OpCode::OP_Lt_T, OpCode::OP_Le_T, OpCode::OP_Gt_T,
+    OpCode::OP_Ge_T,
     OpCode::OP_StrForeachStep};
 static constexpr OpCode kStrideFiveWords[] = {
     //v0.13.1: the array allocators gained their descIdx word —

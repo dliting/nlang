@@ -5,6 +5,7 @@
 #include "StatementResolver.h"
 #include "ExprResolverCastFit.hpp"
 #include "ModuleBuilderChecks.h"
+#include "TypeParamConstraintChecks.h"
 #include <vector>
 #include <nlang/runtime/StackDump.h>
 
@@ -20,23 +21,19 @@ void StatementResolveAccessor::Access(SnFunction &sn)
 	NLANG_ASSERT(m_pVisitor);
 	m_pCurrType = &sn;
 
-	//Phase 9c: enforce the parameter count sanity ceiling at
-	//declaration time. The VM frame layout now sizes callParamBase
-	//dynamically per caller, so there is no fixed 8-slot cap.
-	//kMaxFuncParams is a sanity ceiling to prevent unreasonably
-	//large frames.
-	if (sn.Params().size() > kMaxFuncParams) {
-		m_Env.Log(CLL_Error, sn.Location(),
-			"function \"%s\" has %zu parameters; limit is %zu.",
-			sn.Name().c_str(),
-			sn.Params().size(),
-			kMaxFuncParams);
-	}
+	CheckFunctionParamCeiling(sn);
 
 	//0.13.1b: the type-parameter cap rides the same declaration pass
 	//(class side: CheckGenericDeclContract; free-function side: here).
 	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
 		sn.Location(), m_Env);
+
+	//v0.13.19 (spec D-2): the free function's own nominal constraint
+	//targets bind at its declaration pass — the argument-point gate
+	//(RejectViolatedFuncTypeArgs) binds them eagerly for a reference
+	//from an earlier declaration, and this pass is the common no-op for
+	//every other function.
+	ResolveTypeParamConstraintTargets(m_Env, sn);
 
 	CheckCtorDeclarationContract(sn);
 	CheckFunctionModifierContract(sn);
@@ -64,6 +61,18 @@ void StatementResolveAccessor::Access(SnFunction &sn)
 
 	for (auto &stmt : sn.Body()->Statements())
 		stmt.Accept(*m_pVisitor);
+}
+
+//Phase 9c: the parameter-count sanity ceiling at declaration time —
+//the VM frame layout sizes callParamBase dynamically per caller, so
+//kMaxFuncParams only caps unreasonably large frames.
+void StatementResolveAccessor::CheckFunctionParamCeiling(SnFunction &sn)
+{
+	if (sn.Params().size() > kMaxFuncParams) {
+		m_Env.Log(CLL_Error, sn.Location(),
+			"function \"%s\" has %zu parameters; limit is %zu.",
+			sn.Name().c_str(), sn.Params().size(), kMaxFuncParams);
+	}
 }
 
 //v0.13.0 D5: NF_Const on a function has no meaning — functions are not

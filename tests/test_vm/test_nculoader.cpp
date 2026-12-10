@@ -483,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1327,7 +1327,7 @@ void TestEnumDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1395,7 +1395,7 @@ void TestGenericBaseEdgeRoundTrip() {
 // --- length prefix's low byte, so the floor refuses it.
 
 void TestGenericInstHeadSpellingRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     const auto dir = scenarioDir("ginst_head_spelling");
     CompiledModule cm = MakeUnit("spmod");
     AddFunc(cm, "spmod.main", 0);
@@ -1677,7 +1677,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1724,7 +1724,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- so a v2.30 executor now misstrides it too — the floor covers both.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 32, "format minor is 32 (v2.32)");
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1902,6 +1902,178 @@ void TestArrayTypeFuncRowsValidated() {
     }
 }
 
+// --- v2.33 (0.13.19 Task 8): the type-parameter constraint block rides
+// --- all three template row kinds — classes, interfaces, free
+// --- functions. The block is one u8 entry count (0 = the row carries no
+// --- constraints of its own; member function records stay 0 — the
+// --- owner row's block is the authority) + per-entry bytes (u8 kind;
+// --- Nominal -> length-prefixed TypeDesc; Family -> u8 family). The
+// --- round-trip reads the entries back field-by-field on all three
+// --- row kinds; four forged corruptions die at the loader or the
+// --- family bounds pass.
+
+void TestTypeParamConstraintBlockRoundTrip() {
+    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    const auto dir = scenarioDir("tp_constraints");
+    CompiledModule cm = MakeUnit("tpmod");
+    AddFunc(cm, "tpmod.main", 0);
+
+    //Row 0: the nominal target row. Row 1: the template class — three
+    //parameters exercising all three entry kinds (family, nominal,
+    //unconstrained), index-aligned with the declared names.
+    {
+        CompiledClass marker;
+        marker.name = "tpmod.Marker";
+        cm.classes.push_back(std::move(marker));
+    }
+    {
+        CompiledClass tmpl;
+        tmpl.name = "tpmod.Holder";
+        tmpl.isTemplate = true;
+        tmpl.typeParamNames = {"T", "U", "V"};
+        TypeParamConstraintDesc family;
+        family.kind = TypeParamConstraintKind::Family;
+        family.family = TypeParamConstraintFamily::Number;
+        tmpl.typeParamConstraints.push_back(family);
+        TypeParamConstraintDesc nominal;
+        nominal.kind = TypeParamConstraintKind::Nominal;
+        nominal.target.kind = RTK_Class;
+        nominal.target.typeIdx = 0;
+        tmpl.typeParamConstraints.push_back(nominal);
+        tmpl.typeParamConstraints.emplace_back();  //None
+        cm.classes.push_back(std::move(tmpl));
+    }
+    //The interface row: one ordered-family entry.
+    {
+        CompiledInterface tmpl;
+        tmpl.name = "tpmod.IHolder";
+        tmpl.isTemplate = true;
+        tmpl.typeParamNames = {"T"};
+        TypeParamConstraintDesc family;
+        family.kind = TypeParamConstraintKind::Family;
+        family.family = TypeParamConstraintFamily::Ordered;
+        tmpl.typeParamConstraints.push_back(family);
+        cm.interfaces.push_back(std::move(tmpl));
+    }
+    //The free function row: a nominal entry targeting the interface
+    //row — the record that OWNS its parameters (the dangerous Round 1
+    //Critical-1 row: a missing block silently drops the consumer's
+    //call-site check).
+    AddFunc(cm, "tpmod.nameOf", 1);
+    {
+        CompiledFunction& f = cm.functions.back();
+        f.isGeneric = true;
+        f.typeParamNames = {"T"};
+        TypeParamConstraintDesc nominal;
+        nominal.kind = TypeParamConstraintKind::Nominal;
+        nominal.target.kind = RTK_Interface;
+        nominal.target.typeIdx = 0;
+        f.typeParamConstraints.push_back(nominal);
+    }
+    WriteUnit(dir, cm, "tpmod.main");
+
+    std::string entryKey;
+    CompiledModule loaded = ModuleLoader::Load(
+        (dir / "tpmod.ncu").string(), &entryKey);
+    CHECK(loaded.classes.size() == 2, "both class rows load");
+    const auto& classBlock = loaded.classes[1].typeParamConstraints;
+    CHECK(classBlock.size() == 3,
+          "class block keeps dense index alignment");
+    CHECK(classBlock[0].kind == TypeParamConstraintKind::Family
+              && classBlock[0].family == TypeParamConstraintFamily::Number,
+          "family entry round-trips");
+    CHECK(classBlock[1].kind == TypeParamConstraintKind::Nominal
+              && classBlock[1].target.kind == RTK_Class
+              && classBlock[1].target.typeIdx == 0,
+          "nominal entry round-trips with its target");
+    CHECK(classBlock[2].kind == TypeParamConstraintKind::None,
+          "unconstrained entry round-trips");
+    CHECK(loaded.interfaces.size() == 1
+              && loaded.interfaces[0].typeParamConstraints.size() == 1
+              && loaded.interfaces[0].typeParamConstraints[0].kind
+                  == TypeParamConstraintKind::Family
+              && loaded.interfaces[0].typeParamConstraints[0].family
+                  == TypeParamConstraintFamily::Ordered,
+          "interface block round-trips");
+    CHECK(loaded.functions.size() == 2
+              && loaded.functions.back().typeParamConstraints.size() == 1
+              && loaded.functions.back().typeParamConstraints[0].kind
+                  == TypeParamConstraintKind::Nominal
+              && loaded.functions.back().typeParamConstraints[0].target
+                  .kind == RTK_Interface
+              && loaded.functions.back().typeParamConstraints[0].target
+                  .typeIdx == 0,
+          "free-function block round-trips");
+    CHECK(loaded.classes[0].typeParamConstraints.empty()
+              && loaded.functions.front().typeParamConstraints.empty(),
+          "non-template and non-generic rows keep empty blocks");
+}
+
+void TestTypeParamConstraintCorruptionRejected() {
+    const auto dir = scenarioDir("tp_constraints_bad");
+    //One template class row with the given names/constraints; the
+    //corruption is what the caller forges into the entries.
+    const auto forge = [&](std::vector<std::string> names,
+                           std::vector<TypeParamConstraintDesc> constraints) {
+        CompiledModule cm = MakeUnit("tpbad");
+        AddFunc(cm, "tpbad.main", 0);
+        CompiledClass tmpl;
+        tmpl.name = "tpbad.Holder";
+        tmpl.isTemplate = true;
+        tmpl.typeParamNames = std::move(names);
+        tmpl.typeParamConstraints = std::move(constraints);
+        cm.classes.push_back(std::move(tmpl));
+        WriteUnit(dir, cm, "tpbad.main");
+    };
+
+    //Bad category byte — the loader rejects anything past Family(2).
+    {
+        TypeParamConstraintDesc bad;
+        bad.kind = static_cast<TypeParamConstraintKind>(3);
+        forge({"T"}, {bad});
+        const FailResult fr = MustFail((dir / "tpbad.ncu").string(), {});
+        CHECK(fr.failed, "wild category byte is refused");
+        CHECK(Contains(fr.msg, "bad type-parameter constraint category"),
+              "category diagnostic present");
+    }
+    //Bad family byte — Number(0)/Ordered(1) is the whole domain.
+    {
+        TypeParamConstraintDesc bad;
+        bad.kind = TypeParamConstraintKind::Family;
+        bad.family = static_cast<TypeParamConstraintFamily>(9);
+        forge({"T"}, {bad});
+        const FailResult fr = MustFail((dir / "tpbad.ncu").string(), {});
+        CHECK(fr.failed, "wild family byte is refused");
+        CHECK(Contains(fr.msg, "bad type-parameter constraint family"),
+              "family diagnostic present");
+    }
+    //Nominal target row out of the module's tables — the family bounds
+    //pass (ValidateTypeDescIndices) is the reject site.
+    {
+        TypeParamConstraintDesc bad;
+        bad.kind = TypeParamConstraintKind::Nominal;
+        bad.target.kind = RTK_Class;
+        bad.target.typeIdx = 999;
+        forge({"T"}, {bad});
+        const FailResult fr = MustFail((dir / "tpbad.ncu").string(), {});
+        CHECK(fr.failed, "out-of-range nominal target is refused");
+        CHECK(Contains(fr.msg,
+                    "type descriptor class index out of range"),
+              "bounds diagnostic present");
+    }
+    //Entry count disagreeing with the declared parameters — a dense
+    //block must be all-or-none (0, or exactly one per parameter).
+    {
+        TypeParamConstraintDesc none;
+        forge({"T"}, {none, none});
+        const FailResult fr = MustFail((dir / "tpbad.ncu").string(), {});
+        CHECK(fr.failed, "partial dense block is refused");
+        CHECK(Contains(fr.msg,
+                    "type-parameter constraint entry count does not match"),
+              "count-mismatch diagnostic present");
+    }
+}
+
 } // namespace
 
 int main() {
@@ -1946,6 +2118,8 @@ int main() {
     TestUnboxStructOpcodeVersionFloor();
     TestOutboundCastPoolRoundTrip();
     TestArrayTypeFuncRowsValidated();
+    TestTypeParamConstraintBlockRoundTrip();
+    TestTypeParamConstraintCorruptionRejected();
     std::fprintf(stderr, "=== Results: %d passed, %d failed ===\n",
                  g_pass, g_fail);
     return g_fail > 0 ? 1 : 0;

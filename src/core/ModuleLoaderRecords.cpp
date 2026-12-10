@@ -8,6 +8,9 @@
     一 TU）。ReadTypeDesc / ReadDefaultValueDesc 是各段共用的流级
     适配器（u16 长度前缀 + TypeDesc.cpp 的字节层解析），0.9.12 (v2.7)
     起经头文件跨 TU 共享给接口段 ModuleLoaderRecordsInterfaces.cpp。
+    v2.33 (v0.13.19 Task 8) 起约束块解析
+    ReadTypeParamConstraintBlock 同因共享，独立成
+    ModuleLoaderRecordsConstraints.cpp。
     0.9.12 (v2.7)：结构记录尾部读构造器访问。
 ---*/
 #include "ModuleLoaderRecords.h"
@@ -36,6 +39,11 @@ TypeDesc ReadTypeDesc(std::istream& fs)
             "Invalid module: truncated type descriptor");
     return ParseTypeDescBytes(bytes.data(), bytes.size());
 }
+
+//v2.33 (v0.13.19 Task 8): one template row's constraint block — the
+//function rows wire it in right after the typeParamNames loop; classes
+//and interfaces share it from their own records TUs. The definition
+//lives in ModuleLoaderRecordsConstraints.cpp (source-size split).
 
 //Option B v1.3 fixed default-value record (see the saver's
 //WriteDefaultValueDesc for the layout). Shared by the formal-default
@@ -152,6 +160,13 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                 throw std::runtime_error(
                     "Invalid module: truncated type-parameter names");
         }
+
+        //v2.33 (v0.13.19 Task 8): the record's OWN constraint block —
+        //generic free functions carry it dense with their names;
+        //member records (which name the owner's parameters) read the
+        //lone 0 byte.
+        func.typeParamConstraints =
+            ReadTypeParamConstraintBlock(fs, fnTypeParamCount);
 
         //Option B v1.3: per-formal default-value descriptors.
         uint16_t defaultCount = 0;

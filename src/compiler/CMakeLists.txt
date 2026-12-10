@@ -108,6 +108,7 @@ add_library(nlang_compiler
     SnStatementsFlow.cpp
     SnExtraTypes.cpp
     SnMisc.cpp
+    SnClassDecls.cpp
     SnTypeDecls.cpp
     Utils.cpp
     builder/ExprResolver.cpp
@@ -120,6 +121,7 @@ add_library(nlang_compiler
     builder/ExprResolverMemberProtocol.cpp
     builder/ExprResolverMemberFunc.cpp
     builder/ExprResolverMemberFields.cpp
+    builder/ExprResolverTypeNameLookup.cpp
     builder/ExprResolverVisibilityDiag.cpp
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
@@ -133,10 +135,13 @@ add_library(nlang_compiler
     builder/ExprResolverTypedSpawn.cpp
     builder/ExprResolverFuncRef.cpp
     builder/ExprResolverFuncRefGeneric.cpp
+    builder/ExprResolverFuncRefUnify.cpp
     builder/ExprResolverLambda.cpp
     builder/ExprResolverValues.cpp
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
+    builder/TypeParamConstraintChecks.cpp
+    builder/TypeParamConstraintJudgments.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
@@ -154,6 +159,7 @@ add_library(nlang_compiler
     builder/ExprResolverInvokeNamed.cpp
     builder/ExprResolverInvokeDiag.cpp
     builder/ExprResolverInvokeMatch.cpp
+    builder/ExprResolverInvokeScopes.cpp
     builder/ExprResolverInvokeReceiver.cpp
     builder/ExprResolverDelegate.cpp
     builder/ExprResolverCast.cpp
@@ -204,6 +210,7 @@ add_library(nlang_compiler
     codegen/Slots.cpp
     codegen/RegisterArrayTypes.cpp
     codegen/RegisterClass.cpp
+    codegen/RegisterClassEdges.cpp
     codegen/ResolveBareIdentifier.cpp
     codegen/EmitStaticInit.cpp
     codegen/RegisterInterfaces.cpp
@@ -224,6 +231,7 @@ add_library(nlang_compiler
     codegen/EmitExprCastBox.cpp
     codegen/EmitExprSubscript.cpp
     codegen/EmitExprBinary.cpp
+    codegen/EmitExprTypeParamArith.cpp
     codegen/EmitExprNew.cpp
     codegen/EmitExprInitList.cpp
     codegen/EmitExprInitListND.cpp

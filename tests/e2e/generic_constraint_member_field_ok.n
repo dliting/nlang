@@ -1,0 +1,30 @@
+// (4) Task 4: a base-class constraint unlocks field reads and writes
+// on a T-typed parameter — the offset is computed on the constraint
+// base's flattened layout, which the argument-point check guarantees
+// the actual argument shares.
+import io;
+class Base {
+    public int v;
+    public Base() { v = 3; }
+}
+class Der : Base {
+    public Der() { }
+}
+class Holder<T: Base> {
+    public T f;
+    public Holder(T v) { f = v; }
+    public int read(T x) { return x.v; }
+    public int write(T x) { x.v = 5; return x.v; }
+}
+int main() {
+    Der d = Der();
+    d.v = 4;
+    Holder<Der> h = Holder<Der>(d);
+    int r1 = h.read(d);
+    if (r1 != 4) { return 2; }
+    int r2 = h.write(d);
+    if (r2 != 5) { return 3; }
+    if (d.v != 5) { return 4; }
+    io.print("ok");
+    return 0;
+}

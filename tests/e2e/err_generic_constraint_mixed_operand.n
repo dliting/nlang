@@ -1,0 +1,17 @@
+// (4) Task 6: a T operand mixed with a concrete operand stays
+// refused under the number constraint — the kind dispatch reads one
+// frame ordinal, and the concrete side's kind is already fixed, so the
+// pair has no single dispatch (the v1 deferral of the spec's D-3).
+// The in-family operator keeps the pre-existing type-parameter
+// refusal family: the lift admits T-op-T shapes only, and a wrong
+// "constrained T admits any T arithmetic" lift condition flips this
+// leg.
+class Half<T: number> {
+    public T a;
+    public Half(T x) { a = x; }
+    public T plusOne() { return a + 1; }
+}
+int main() {
+    Half<int> h = Half<int>(3);
+    return h.plusOne();
+}

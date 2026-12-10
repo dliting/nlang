@@ -37,4 +37,13 @@ void ReadArrayTypeRecords(std::istream& fs, CompiledModule& mod);
 TypeDesc ReadTypeDesc(std::istream& fs);
 DefaultValueDesc ReadDefaultValueDesc(std::istream& fs);
 
+//v2.33 (v0.13.19 Task 8): parse one template row's constraint block —
+//the count byte must be 0 or exactly the row's declared parameter
+//count (the block is dense, entry i naming parameter i). Rejects a
+//wild category or family byte and a nominal entry without a target
+//descriptor; the target's row bounds join the family bounds pass.
+//Same failure contract.
+std::vector<TypeParamConstraintDesc> ReadTypeParamConstraintBlock(
+    std::istream& fs, uint16_t typeParamCount);
+
 } // namespace nlang

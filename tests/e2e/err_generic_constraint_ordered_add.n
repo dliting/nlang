@@ -1,0 +1,17 @@
+// (4) Task 6 fix round 1: arithmetic belongs to the number family's
+// face alone — on an ordered-constrained parameter the capability is
+// genuinely absent (ordered unlocks relations, not addition), so the
+// refusal names the constraint instead of the unknown kind. Expected:
+// operator "+" is not available for the type parameter "T" under its
+// constraint.
+class Ord<T: ordered> {
+    public T a;
+    public T b;
+    public Ord(T x, T y) { a = x; b = y; }
+    public T plus() { return a + b; }
+}
+int main() {
+    Ord<char> o = Ord<char>('a', 'b');
+    if (o.a != o.b) { return 2; }
+    return 0;
+}

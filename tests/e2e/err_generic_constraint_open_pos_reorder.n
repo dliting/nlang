@@ -1,0 +1,15 @@
+//v0.13.19 Task 5 fix round: an open argument at a REORDERED position
+//names the OWNER's own parameter the argument is - B flows into
+//Pair's number-constrained X (argument position 0, B's own index 1),
+//so the refusal names "B" of Sub against "X" of Pair; the argument
+//position indexes the referenced template's lists only, never the
+//owner's (the one-index conflation this leg pins survived the corpus
+//because every committed leg had argument position == owner index).
+class Pair<X: number, Y> {
+    public X f;
+    public Pair(X v) { f = v; }
+}
+class Sub<A, B> : Pair<B, A> {
+    public Sub(A a, B b) { super(b); }
+}
+int main() { return 0; }

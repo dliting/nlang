@@ -1,0 +1,27 @@
+// (4) Task 2: in-family arguments pass the family check at the mint
+// throat; bodies carry no T operations yet (op arms land in Task 6).
+import io;
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+class Ord<T: ordered> {
+    public T f;
+    public Ord(T v) { f = v; }
+}
+string nameOf<T: number>(T v) { return "n"; }
+int main() {
+    Sum<int> si = Sum<int>(3);
+    Sum<double> sd = Sum<double>(1.5);
+    Ord<char> oc = Ord<char>('x');
+    Ord<string> os = Ord<string>("s");
+    string r = nameOf(7);
+    if (si.f != 3) { return 1; }
+    //The value-binding channel with an in-family T: func<string, int>
+    //unifies T = int, which satisfies the number constraint, so the
+    //binding (and the call through it) must stay legal.
+    func<string, int> h = nameOf;
+    if (h(1) != "n") { return 2; }
+    io.print("ok");
+    return 0;
+}

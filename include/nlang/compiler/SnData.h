@@ -3,6 +3,7 @@
 #include "SnExpressions.h"
 #include "SnStatements.h"
 #include <nlang/runtime/RnData.h>
+#include <nlang/core/TypeDesc.h>
 #include <memory>
 #include <vector>
 
@@ -112,6 +113,42 @@ private:
 	SnClassField *m_pDisplayField = nullptr;
 };
 
+//v0.13.19 (spec D-1/D-4): TypeParamConstraintKind/TypeParamConstraintFamily
+//— the constraint position's category and family bytes — live in
+//nlang/core/TypeDesc.h (single definition: their values are the wire
+//block's bytes, and the module records read them without a compiler
+//include).
+
+//One type parameter's constraint as the AST carries it (v0.13.19 spec
+//D-1): at most one constraint per parameter, spelled inline at the
+//declaration (`class Sum<T: number>`). A nominal constraint's target
+//expression (a class or interface name — bare, qualified or
+//instantiated) is owned by the parent declaration's children list,
+//exactly like the implements names; pTarget is a view, never a second
+//owner. pTargetDecl is the RESOLVED view of that expression (the class
+//or interface declaration the name binds to, an instantiated spelling
+//binding to its canonical instantiation node) — a resolution-side view
+//filled once by ResolveTypeParamConstraintTargets and consumed by the
+//argument-point nominal checks; the wire rebuilds it from the TypeDesc
+//block, never from this pointer.
+struct SnTypeConstraint
+{
+	TypeParamConstraintKind kind = TypeParamConstraintKind::None;
+	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
+	SnFieldExpr *pTarget = nullptr;
+	SnField *pTargetDecl = nullptr;
+	//One bind attempt per target, ever: set when the declaration-side
+	//binding first tries this target (whether it refused the face or
+	//the name never resolved), so the creation throats' eager re-binds
+	//skip it instead of repeating the identical refusal once per
+	//distinct instantiation key. A failed first attempt never becomes
+	//resolvable later (top-level names all register before any body
+	//pass resolves), so the marker cannot freeze a legitimate forward
+	//reference — those bind on the first attempt. The splice arms
+	//reset it with the fresh target expression.
+	bool bBindAttempted = false;
+};
+
 //A syntax node of function declaration.
 class NLANG_COMPILER_API SnFunction : public SnCompoundField
 {
@@ -177,6 +214,20 @@ public:
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
 
+	//v0.13.19 (D-1): the constraints of the type parameters, index-
+	//aligned with TypeParamNames() (names[i] <-> constraints[i]); every
+	//parameter contributes one entry (kind None when no constraint is
+	//spelled). Carried from the grammar; the family constraints are
+	//read at the free-function call's inference completion
+	//(TypeParamConstraintChecks.cpp, Task 2).
+	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	//The resolution side binds the nominal targets' pTargetDecl views
+	//in place (ResolveTypeParamConstraintTargets).
+	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	{ return m_typeParamConstraints; }
+	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+
 	//Does this function have an implementation a call can run? True when
 	//it carries a body (source), the native flag (a host-table binding),
 	//or the imported flag (a foreign unit's registration). A body-less,
@@ -234,6 +285,7 @@ private:
 	std::unique_ptr<ParamList> m_upParams;
 	SnParagraph *m_pBody;
 	std::vector<std::string> m_typeParamNames;
+	std::vector<SnTypeConstraint> m_typeParamConstraints;
 };
 
 } //namespace nlang

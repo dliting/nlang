@@ -64,9 +64,11 @@ TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
 A top-level function is *bare* when it carries no access modifier and
 no flags (chapter 7); `TopModHeader` requires at least one of the
 two, which is what separates the two forms. The two generic variants
-carry a type-parameter name list (`TypeParams`, the declaration shape
+carry a type-parameter list (`TypeParams`, the declaration shape
 a generic class uses) between the function name and the formal list,
-declaring a generic free function.
+declaring a generic free function. Each parameter in the list may
+carry one inline constraint after its name (`T: number`, `T: Pred`);
+`TypeConstraint` (§2.4) defines the spellings the position accepts.
 
 A variable declaration written at file scope is a *module variable*
 (§3.1): a top-level member of its compilation unit, not a statement.
@@ -131,7 +133,11 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" <identifier> { "," <identifier> } ">" ;
+TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParam       = <identifier> ConstraintOpt ;
+ConstraintOpt   = [ ":" TypeConstraint ] ;
+TypeConstraint  = "number" | "ordered" | ConstraintName ;
+ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
 ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;

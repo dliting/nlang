@@ -1,0 +1,9 @@
+//0.13.19 cross-module type-parameter constraints (err, interface row):
+//the template interface row's constraint block rides its own record
+//(NCU 2.33); the consumer's interface-stub rebuild is the arm that
+//re-arms the check at the implements edge. Mutation evidence
+//(Task 8): disabling the interface stub arm let the violating edge
+//below compile — this leg pins that arm's green path permanently.
+interface I<T: number> {
+    string tag();
+}

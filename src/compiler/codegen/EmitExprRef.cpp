@@ -392,7 +392,7 @@ void VmBackend::EmitMakeRefOfMemberCall(uint16_t dstOffset,
                 && pCallee->ReturnType()->ContainFlags(NF_Ref))
             : DelegateKeyHasRefReturn(invoke);
         if (bRawRefPair) {
-            auto* pOuterType = member.Outer()->EvalDataType();
+            auto* pOuterType = ConstraintLayoutOfClassReceiver(member.Outer()->EvalDataType());
             NLANG_ASSERT(pOuterType != nullptr);
             if (pOuterType->Kind() != NK_ClassDecl)
                 throw std::runtime_error(

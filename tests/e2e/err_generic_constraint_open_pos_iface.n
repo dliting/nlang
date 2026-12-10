@@ -1,0 +1,13 @@
+// (4) Task 5: the implements-edge position — Ord requires number and
+// Impl's T carries no constraint, so the open position Ord<T> of the
+// implements clause is refused at Impl's declaration point (the
+// restated spelling Impl<T: number> is the ok leg's shape).
+interface Ord<T: number> {
+    public int cmp(T other);
+}
+class Impl<T> implements Ord<T> {
+    public T v;
+    public Impl(T x) { v = x; }
+    public int cmp(T other) { return 0; }
+}
+int main() { return 0; }

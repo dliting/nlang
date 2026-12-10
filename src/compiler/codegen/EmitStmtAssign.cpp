@@ -174,7 +174,11 @@ void VmBackend::EmitAssignMemberField(SnAssignStmt& assign,
     //the D11 interface-constant discriminator).
     if (EmitAssignStaticClassField(assign, memberExpr.Field(), emitter))
         return;
-    auto* outerType = memberExpr.Outer()->EvalDataType();
+    //Task 4: the store arm adopts the constraint target's member face
+    //— offsets and the declared-type queries solve on the target's
+    //layout (mechanism note in VmBackend.h).
+    auto* outerType = ConstraintLayoutOfClassReceiver(
+        memberExpr.Outer()->EvalDataType());
     if (outerType && outerType->Kind() == NK_ClassDecl) {
         EmitAssignClassField(assign, memberExpr,
             static_cast<SnClassDecl*>(outerType), emitter);

@@ -9,6 +9,7 @@
 ---*/
 #include "ExprResolver.h"
 #include "RefBindJudgment.h"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
@@ -402,6 +403,17 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	//— the SAME judgment as a &-binding initializer, on raw argument
 	//types (before the approximate cast fixup), with promotion marking.
 	if (!::nlang::RejectRefBindCallArgs(m_Env, bindings))
+		return false;
+
+	//v0.13.19 (spec D-2's inference-point arm): the family gate at the
+	//inference completion — a generic free function has no mint throat,
+	//so this shared success tail (bare, module-qualified, explicitly
+	//spelled calls alike) is its single checkpoint. The gate precedes
+	//the binding commit (the sibling gates' contract): a refusal leaves
+	//the call unresolved.
+	if (func.IsGenericDeclaration() && !invoke.InferredTypeArgs().empty()
+		&& RejectViolatedFuncTypeArgs(m_Env, invoke.Location(), func,
+			invoke.InferredTypeArgs()))
 		return false;
 
 	if (match == FFR_ApproximateMatch)

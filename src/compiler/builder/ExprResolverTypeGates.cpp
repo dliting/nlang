@@ -13,6 +13,7 @@
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
+#include "TypeParamConstraintChecks.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 
 namespace nlang
@@ -145,8 +146,99 @@ static bool IsTypeParamType(SnField *pType)
 //v0.13.1 D6: does this operator on type-parameter operands belong to a
 //family lifted onto runtime kind dispatch? Equality admits T==T (same
 //parameter) and T against the null literal; + admits string
-//concatenation with one T side. Everything else stays kind-dependent.
-static bool IsKindDispatchedOp(SnBinaryExpr &sn,
+//concatenation with one T side. v0.13.19 D-3 (Task 6) adds the
+//arithmetic face: a NUMBER-family-constrained parameter carries its
+//kind family on the declaration, so + - * / % and unary minus dispatch
+//on the frame's descriptor cell like equality does. Everything else
+//stays kind-dependent.
+//v0.13.19 D-3 (Task 6): the arithmetic face's spelling set. Shifts and
+//the bitwise family stay outside it — the number constraint promises
+//numeric KINDS, not every integer-only operator.
+static bool IsArithmeticFaceOp(SnBinaryExpr::Operator op)
+{
+	switch (op)
+	{
+	case SnBinaryExpr::OP_Add:
+	case SnBinaryExpr::OP_Sub:
+	case SnBinaryExpr::OP_Mul:
+	case SnBinaryExpr::OP_Div:
+	case SnBinaryExpr::OP_Mod:
+	case SnBinaryExpr::OP_Neg:
+		return true;
+	default:
+		return false;
+	}
+}
+
+//v0.13.19 Task 6 fix round 1: the family-aware capability key behind
+//the refusal-message arm split. A constraint-face message is honest
+//only when the operator sits OUTSIDE the parameter's declared family
+//face — a genuine capability gap the constraint cannot fix. Operators
+//INSIDE the face are refused by shape (a mixed operand, a not-yet-
+//wired dispatch) and keep the historical text. The face map:
+//- the six comparisons are inside EVERY family's face: equality rides
+//  the D6 lift for every parameter regardless of constraint, and both
+//  families (Number, Ordered) declare ordered kinds, so the relations
+//  sit in the declared face even ahead of the dispatch wiring — a
+//  pre-wiring refusal must not claim the constraint forbids them.
+//- the arithmetic set is the number family's face alone: on an
+//  ordered-constrained parameter the capability is genuinely absent
+//  (ordered unlocks relations, not addition — the plan's open
+//  question ①).
+//- everything else (shifts, bitwise, logical) is outside every
+//  family's face.
+static bool OpOutsideFamilyFace(SnBinaryExpr::Operator op,
+	TypeParamConstraintFamily family)
+{
+	switch (op)
+	{
+	case SnBinaryExpr::OP_Equal:
+	case SnBinaryExpr::OP_NotEqual:
+	case SnBinaryExpr::OP_Less:
+	case SnBinaryExpr::OP_LessEqual:
+	case SnBinaryExpr::OP_Greater:
+	case SnBinaryExpr::OP_GreaterEqual:
+		return false;
+	case SnBinaryExpr::OP_Add:
+	case SnBinaryExpr::OP_Sub:
+	case SnBinaryExpr::OP_Mul:
+	case SnBinaryExpr::OP_Div:
+	case SnBinaryExpr::OP_Mod:
+	case SnBinaryExpr::OP_Neg:
+		return family != TypeParamConstraintFamily::Number;
+	default:
+		return true;
+	}
+}
+
+//v0.13.19 D-3 (Task 7): the relational face's admission test — a
+//both-placeholder pair of ONE parameter whose declared family is
+//number or ordered (the number kinds are inside ordered, so both
+//family constraints unlock the same four opcodes; the executing
+//frame's descriptor cell picks the kind at runtime). Everything else
+//keeps the refusal: a concrete operand or the null literal has a
+//fixed or reference kind, an unconstrained or nominal parameter
+//promises no order, and a non-relational operator answers false so
+//the caller falls through to the arithmetic arm. Distinct parameters
+//pass the family test here only to be refused by the cross-parameter
+//arm downstream (the existing message).
+static bool RelationalFaceAdmits(BuildEnvironment &env, SnBinaryExpr &sn,
+	SnBinaryExpr::Operator op, bool rT)
+{
+	if (op != SnBinaryExpr::OP_Less && op != SnBinaryExpr::OP_LessEqual
+		&& op != SnBinaryExpr::OP_Greater
+		&& op != SnBinaryExpr::OP_GreaterEqual)
+		return false;
+	SnField *pKey = sn.Left()->EvalDataType();
+	if (!IsTypeParamType(pKey) || !rT)
+		return false;
+	TypeParamConstraintFamily family;
+	return FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& (family == TypeParamConstraintFamily::Number
+			|| family == TypeParamConstraintFamily::Ordered);
+}
+
+static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 	SnBinaryExpr::Operator op, bool lT, bool rT)
 {
 	const bool lNull = sn.Left()->ContainFlags(NF_NullLiteral);
@@ -158,10 +250,64 @@ static bool IsKindDispatchedOp(SnBinaryExpr &sn,
 	{
 		SnField *pLT = sn.Left()->EvalDataType();
 		SnField *pRT = sn.Right() ? sn.Right()->EvalDataType() : nullptr;
-		return (lT && pRT && pRT->Kind() == NK_String)
-			|| (rT && pLT && pLT->Kind() == NK_String);
+		if ((lT && pRT && pRT->Kind() == NK_String)
+			|| (rT && pLT && pLT->Kind() == NK_String))
+			return true;
+		//No string side: a T + T falls through to the arithmetic arm
+		//below (addition and concatenation share the one spelling;
+		//the string side decides, the constraint admits).
 	}
-	return false;
+	//v0.13.19 D-3 (Task 7): the relational face — the ordered family's
+	//own capability (number's kinds are inside ordered). A false
+	//verdict for a relational operator falls through to the refusal
+	//arms below (relational never reaches the arithmetic face).
+	if (RelationalFaceAdmits(env, sn, op, rT))
+		return true;
+	if (!IsArithmeticFaceOp(op))
+		return false;
+	//The unary minus shape keys on the left placeholder alone (no
+	//right operand); a right operand must be a placeholder too — a
+	//concrete operand's kind is already fixed, so the pair has no
+	//single dispatch (the v1 deferral the spec's D-3 names). Different
+	//placeholders are admitted here and refused by the cross-parameter
+	//arm below (the existing message pins it). Ordered stays outside
+	//this face — char and string are ordered, and `+` there is
+	//concatenation, not a registry row; Task 7's relational arm
+	//extends the family face on its own ruling.
+	SnField *pKey = sn.Left()->EvalDataType();
+	if (!IsTypeParamType(pKey) || (sn.Right() && !rT))
+		return false;
+	TypeParamConstraintFamily family;
+	return FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& family == TypeParamConstraintFamily::Number;
+}
+
+//v0.13.19 D-3 (Task 6): the message arm split, keyed by
+//OpOutsideFamilyFace. An operator INSIDE the family face refused by
+//SHAPE (a concrete operand mixes in, or the parameter is
+//unconstrained) keeps the historical text byte-identical — the
+//dispatch defect is the shape or the unknown kind. An operator OUTSIDE
+//the face on a FAMILY-constrained parameter names the constraint
+//instead: the kind family IS known at the declaration point; what is
+//missing is the capability.
+static void LogTypeParamOperandRefusal(BuildEnvironment &env,
+	SnBinaryExpr &sn, SnBinaryExpr::Operator op, SnField *pKey)
+{
+	TypeParamConstraintFamily family;
+	if (FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& OpOutsideFamilyFace(op, family))
+	{
+		env.Log(CLL_Error, sn.Location(),
+			"operator \"%s\" is not available for the type parameter "
+			"\"%s\" under its constraint.",
+			SnBinaryExpr::OperatorSymbol(op),
+			static_cast<SnClassDecl *>(pKey)->Name().c_str());
+		return;
+	}
+	env.Log(CLL_Error, sn.Location(),
+		"operator '%s' cannot be applied to a type parameter: "
+		"the operand kind is not known until the instantiation.",
+		SnBinaryExpr::OperatorSymbol(op));
 }
 
 bool ExprResolveAccessor::RejectTypeParamOperand(SnBinaryExpr &sn,
@@ -173,12 +319,9 @@ bool ExprResolveAccessor::RejectTypeParamOperand(SnBinaryExpr &sn,
 	const bool rT = IsTypeParamType(pRT);
 	if (!lT && !rT)
 		return false;
-	if (!IsKindDispatchedOp(sn, op, lT, rT))
+	if (!IsKindDispatchedOp(m_Env, sn, op, lT, rT))
 	{
-		m_Env.Log(CLL_Error, sn.Location(),
-			"operator '%s' cannot be applied to a type parameter: "
-			"the operand kind is not known until the instantiation.",
-			SnBinaryExpr::OperatorSymbol(op));
+		LogTypeParamOperandRefusal(m_Env, sn, op, lT ? pLT : pRT);
 		return true;
 	}
 	//Both admitted families read the executing frame's descriptor cell

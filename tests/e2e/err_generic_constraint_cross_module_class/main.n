@@ -1,0 +1,11 @@
+//0.13.19: the violating instantiation — the type argument string goes
+//against the imported class row's "number" constraint. The import's
+//class stub carries the rebuilt constraint block, so the compile must
+//fail with the satisfy diagnostic (rc 1); a silent success is the
+//class-arm hole the Task 8 mutation run demonstrated.
+import lib;
+
+int main() {
+    lib.C<string> c = lib.C<string>("x");
+    return 0;
+}

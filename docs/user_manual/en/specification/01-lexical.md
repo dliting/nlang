@@ -68,6 +68,8 @@ identifiers:
 | `long` |
 | `native` |
 | `null` |
+| `number` |
+| `ordered` |
 | `out` |
 | `private` |
 | `protected` |
@@ -100,6 +102,10 @@ identifiers:
 `func` is both a reserved word and the keyword spelling of the
 function type (chapter 4); its type-argument behavior is specified
 in §1.6.
+
+The words `number` and `ordered` name the built-in kind families of
+the type-parameter constraint position (`class Sum<T: number>`); §2.4
+defines the grammar shape they appear in.
 
 The numeric primitive keywords have fixed alias spellings that name
 the type by its width:
