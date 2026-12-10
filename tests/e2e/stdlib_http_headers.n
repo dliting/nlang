@@ -9,6 +9,7 @@
 // non-ASCII value reaches the wire as its UTF-8 bytes.
 import io;
 import net;
+import net.tcp;
 import http;
 import concurrent;
 

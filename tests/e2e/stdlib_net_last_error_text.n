@@ -1,12 +1,15 @@
+// rewritten for the v0.13.18 net split (class-API form; see ledger T6):
+// `_tcpBind` became a package-protected internal of net.tcp, so the
+// failure is now triggered through the public TcpListener.bind. The
+// contract stays External-review-M10's: the platform error text is
+// per-context; the failing context's _throwNet consumes it (splicing the
+// text and the OS error number into the SocketException), and a context
+// that never failed (or already consumed its own) reads an empty string —
+// a co-context's failure must never surface as this context's error text.
 import io;
 import thread;
 import net;
-
-// External review M10: the platform error text is per-context. The
-// failing native records it, the failing context's _throwNet consumes
-// it, and a context that never failed (or already consumed its own)
-// reads an empty string — a co-context's failure must never surface
-// as this context's error text.
+import net.tcp;
 
 class Binder {
     public int port = 0;
@@ -20,17 +23,28 @@ int main() {
     TcpListener srv = TcpListener.bind("127.0.0.1", 0);
     int port = srv.localPort();
 
-    // Own failure: the raw native records the text, this context reads it.
-    if (net._tcpBind("127.0.0.1", port, 512) != -4) { return 1; }
-    if (net._lastErrorText() == "") { return 2; }
-
     // Another context fails (and consumes its text through _throwNet);
-    // this context's next probe must be empty — never the other's.
+    // this context's probe must stay empty — never the other's.
     Binder b = Binder();
     b.port = port;
     Thread t = thread.spawn(b.run);
     thread.join(t);
     if (net._lastErrorText() != "") { return 3; }
+
+    // Own failure: binding the taken port records the platform text and
+    // the OS error number in THIS context, and _throwNet splices both
+    // into the SocketException it throws — the message must not end at
+    // "failed: " (spliced text follows) and errorCode carries the OS
+    // number — then consumes the text, so the next probe reads empty.
+    try {
+        TcpListener dup = TcpListener.bind("127.0.0.1", port);
+        dup.close();
+        return 1;
+    } catch (SocketException e) {
+        if (e.errorCode == 0) { return 2; }
+        if (e.message.endsWith("failed: ")) { return 2; }
+    }
+    if (net._lastErrorText() != "") { return 4; }
 
     srv.close();
     io.print("ok");

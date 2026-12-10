@@ -30,6 +30,7 @@
 ```nlang
 import io;
 import net;
+import net.udp;
 
 int main() {
     UdpSocket srv = UdpSocket.bind("127.0.0.1", 0);

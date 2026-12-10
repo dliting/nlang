@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 // External review Rec 2: a genuinely multi-carrier concurrency case
 // (the sibling .flags file pins --carriers=4). 16 connections each

@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 int main() {
     UdpSocket a = UdpSocket.bind("127.0.0.1", 0);

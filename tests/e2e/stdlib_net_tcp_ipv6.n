@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     //Bind the IPv6 loopback, not the "::" wildcard: a wildcard listen

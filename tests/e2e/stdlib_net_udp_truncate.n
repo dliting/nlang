@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 // 0.12.9 net pass I-2: a datagram longer than the receive buffer is
 // truncated to the buffer length — the prefix arrives, the excess is

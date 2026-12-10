@@ -1,30 +1,44 @@
+// rewritten for the v0.13.18 net split (class-API form; see ledger T6):
+// the `_tcp*`/`_udp*` natives are package-protected internals of net.tcp/
+// net.udp now, so this corpus pins the same Important-2 contract from the
+// user side: the root ICMP native still rejects a host name with -5 before
+// any handle lookup, host names travel through the resolve job (an
+// unresolvable name throws before any socket opens, naming the host), and a
+// numeric endpoint reaches the socket untouched. The public surface keeps
+// accepting host names, unchanged.
 import io;
 import net;
-
-// External review Important 2: host-name resolution runs only on the
-// resolver pool, never on a carrier. The five natives that take a
-// host string therefore accept a numeric endpoint only — a host name
-// is rejected with -5 (the argument error _throwNet maps) before any
-// handle lookup or socket work — and the script methods resolve host
-// names through the resolve job (parking, no carrier blocked). The
-// public surface keeps accepting host names, unchanged.
+import net.tcp;
+import net.udp;
 
 int main() {
     byte[] d = byte[4];
     d[0] = 65;
 
-    // The natives reject host names. The check precedes the handle
-    // lookup, so the UDP/ICMP calls are pinned with an invalid
-    // handle (no admin rights needed for the ICMP one).
-    if (net._tcpBind("localhost", 0, 512) != -5) { return 1; }
-    if (net._udpBind("localhost", 0) != -5) { return 2; }
-    if (net._udpConnect(0, "localhost", 9) != -5) { return 3; }
-    if (net._udpSendTo(0, d, 4, "localhost", 9, 0) != -5) { return 4; }
-    if (net._icmpSendTo(0, d, "localhost") != -5) { return 5; }
-    // A numeric endpoint still passes the guard untouched.
-    int h = net._tcpBind("127.0.0.1", 0, 512);
-    if (h < 0) { return 6; }
-    net._tcpClose(h);
+    // ICMP stays a public root native: a host name is rejected with -5
+    // before the handle lookup, so the guard order is pinned with an
+    // invalid handle (no admin rights needed).
+    if (net._icmpSendTo(0, d, "localhost") != -5) { return 1; }
+
+    // Host names run on the resolver pool: an unresolvable name throws
+    // before any socket opens, and the message names the host. The
+    // failure surfaces under bind's own context (the per-context error
+    // store of stdlib_net_last_error_text: the resolve job's text is
+    // never spliced into another context's message).
+    try {
+        TcpListener bad = TcpListener.bind("no.such.host.invalid", 0);
+        bad.close();
+        return 2;
+    } catch (SocketException e) {
+        if (!e.message.startsWith("net: bind no.such.host.invalid")) {
+            return 2;
+        }
+    }
+
+    // A numeric endpoint still passes the guard untouched (no resolve).
+    TcpListener probe = TcpListener.bind("127.0.0.1", 0);
+    if (probe.localPort() <= 0) { return 6; }
+    probe.close();
 
     // The public surface resolves host names (on the pool): TCP.
     TcpListener srv = TcpListener.bind("localhost", 0);

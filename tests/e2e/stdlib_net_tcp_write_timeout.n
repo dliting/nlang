@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     // write must honor timeoutMs (external review I4): a peer that

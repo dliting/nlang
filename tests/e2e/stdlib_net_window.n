@@ -5,6 +5,7 @@
 // out of order; the empty view is the EOF signal.
 import io;
 import net;
+import net.tcp;
 import system;
 import thread;
 

@@ -42,12 +42,18 @@ namespace fs = std::filesystem;
 // port*8 + handle so the test can read both back. A shared (static)
 // slot table would hand the second executor handle 2; independent
 // per-executor tables hand both executors handle 1.
+// v0.13.18 net split: the `_tcp*` natives became package-protected
+// internals of net.tcp (spec D-2 — same-package reach = the module
+// path's first segment), so the probe unit is built as `net.probe`:
+// a sibling inside the "net" package, mirroring how stdlib units
+// consume each other. The handle number — the per-executor-table
+// discriminator — is not exposed on the public class face.
 const char* kProbeSource =
-    "import net;\n"
+    "import net.tcp;\n"
     "int main() {\n"
-    "  int h = net._tcpBind(\"127.0.0.1\", 0, 512);\n"
+    "  int h = net.tcp._tcpBind(\"127.0.0.1\", 0, 512);\n"
     "  if (h < 1) return -1;\n"
-    "  int p = net._tcpLocalPort(h);\n"
+    "  int p = net.tcp._tcpLocalPort(h);\n"
     "  if (p < 1) return -2;\n"
     "  return p * 8 + h;\n"
     "}\n";
@@ -57,7 +63,7 @@ const char* kProbeSource =
 // face, and close cleanly.
 std::string fixedBindSource(int port) {
     const std::string p = std::to_string(port);
-    return std::string("import net;\n"
+    return std::string("import net.tcp;\n"
         "int main() {\n"
         "  TcpListener l = TcpListener.bind(\"127.0.0.1\", ")
         + p + ");\n"
@@ -68,19 +74,22 @@ std::string fixedBindSource(int port) {
         "}\n";
 }
 
-// Compile main.n (the given source) in a fresh scenario dir against
+// Compile the probe source as the unit `net/probe.n` (module
+// `net.probe` — inside the "net" package, so net.tcp's package-
+// protected natives are reachable) in a fresh scenario dir against
 // the built stdlib package; returns the linked image. Throws on a
 // build or load/link failure so the caller reports a failed CHECK
 // instead of crashing the binary.
 CompiledModule buildModule(const fs::path& dir, const std::string& source) {
     fs::remove_all(dir);
-    fs::create_directories(dir);
+    fs::create_directories(dir / "net");
+    const fs::path unitPath = dir / "net" / "probe.n";
     {
-        std::ofstream out(dir / "main.n", std::ios::binary);
+        std::ofstream out(unitPath, std::ios::binary);
         out << source;
     }
     BuildParams params;
-    params.m_SourceFiles.push_back((dir / "main.n").string());
+    params.m_SourceFiles.push_back(unitPath.string());
     params.m_sProjectDir = dir.string();
     params.m_sOutputModule = dir.filename().string();
     params.m_sOutputDir = dir.string();

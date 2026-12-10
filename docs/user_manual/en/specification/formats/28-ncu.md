@@ -88,9 +88,10 @@ many records:
 **Names.** Every function, class, struct, interface and
 enumeration is recorded under its qualified key
 `<package>.<name>`, where `<package>` is the header's module
-path (§3.6, §3.9.3). An external artifact is found under a
-single-segment package path (§3.9.2), so its images carry
-single-segment module paths.
+path (§3.6, §3.9.3). Artifact lookup follows one rule for both
+single-segment and dotted module paths (§3.9.2), so an image
+carries exactly the module path of the module it provides,
+single-segment or dotted.
 
 **String constants.** The pool holds the unit's string
 literals; the bytecode and the default values of §28.6

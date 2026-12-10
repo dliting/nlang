@@ -7,6 +7,7 @@
 // isEof() reports the peer side only, isClosed() the local side only.
 import io;
 import net;
+import net.tcp;
 
 // A leg needs a fresh connection pair, and a function returns one value, so a
 // class carries both ends.

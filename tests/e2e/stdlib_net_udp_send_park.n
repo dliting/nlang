@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.udp;
 
 class UdpReader {
     public UdpSocket rx;

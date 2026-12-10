@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 // 0.12.9 net round-2 M-1: the OS error is captured before the
 // cleanup close on every bind path — a successful closesocket

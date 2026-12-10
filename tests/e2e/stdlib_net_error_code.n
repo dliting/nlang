@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 // 0.12.9 net pass I-5: SocketException.errorCode carries the OS
 // error number — a stable, locale-independent handle programs can

@@ -6,6 +6,7 @@
  * ------------------------------------------------------------------ */
 import io;
 import net;
+import net.tcp;
 import concurrent;
 import thread;
 import system;

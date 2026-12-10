@@ -23,6 +23,7 @@ import io;
 import http;
 import http.client;
 import net;
+import net.tcp;
 import thread;
 import concurrent;
 

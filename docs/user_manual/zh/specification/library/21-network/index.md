@@ -6,7 +6,7 @@
 
 ## 21.1 net包
 
-`net`是标准库包（§3.9.4）：`import net;`把它带入作用域。包名是单段的（§3.3）。它的声明是标准库位于`stdlib/net.n`的`.n`源码；它的`native`成员（§7.5）由随工具链发布的原生模块`nlang_net`实现——与`tensor`的内核（§19.1）同一种第三方机制——在首次调用时惰性加载（§7.5）。虚拟机本身不依赖该模块：从不触碰套接字的程序从不加载它。该包声明类`TcpListener`、`TcpStream`、`UdpSocket`与`IcmpSocket`，自由函数`ping`，以及异常子类`SocketException`与`TimeoutException`（§8.3）；各类经这次导入以普通类的身份进入作用域，`ping`以全限定名调用（`net.ping(host)`）。名为`net`的用户包会与标准库撞名，被重复包规则（§11.1）拒绝。
+`net`是标准库包（§3.9.4）。`import net;`把包根带入作用域：自由函数`ping`、类`IcmpSocket`与异常子类`SocketException`、`TimeoutException`（§8.3）声明于`stdlib/net.n`，`ping`以全限定名调用（`net.ping(host)`）。TCP类在子模块`net.tcp`（`TcpListener`与`TcpStream`，`stdlib/net/tcp.n`），UDP数据报套接字在子模块`net.udp`（`UdpSocket`，`stdlib/net/udp.n`）；用到它们就再点名导入对应的子模块（§3.9.2：`import net.tcp;`、`import net.udp;`）。该包的`native`成员（§7.5）由随工具链发布的原生模块`nlang_net`实现——与`tensor`的内核（§19.1）同一种第三方机制——在首次调用时按声明模块惰性解析（§7.5）。虚拟机本身不依赖该模块：从不触碰套接字的程序从不加载它。名为`net`的用户包会与标准库撞名，被重复包规则（§11.1）拒绝。
 
 该包的表面：
 
@@ -38,6 +38,7 @@
 
 ```nlang
 import net;
+import net.tcp;
 
 int main() {
     TcpListener srv = TcpListener.bind("127.0.0.1", 0);

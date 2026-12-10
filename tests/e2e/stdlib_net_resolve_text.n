@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 // 0.12.9 net pass M-2: a name-resolution failure carries a real
 // phrase ("host not found"), not an empty tail — the resolver worker

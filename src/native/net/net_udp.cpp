@@ -446,26 +446,26 @@ void NetUdpClose(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 //module has no non-blocking native, so reg goes unused.
 void NetRegisterUdpNatives(void* registry, [[maybe_unused]] RegisterNativeFn reg,
     RegisterNativeBlockingFn regBlocking) {
-    regBlocking(registry, "net", "_udpBind", &NetUdpBind);
-    regBlocking(registry, "net", "_udpSendTo", &NetUdpSendTo);
-    regBlocking(registry, "net", "_udpConnect", &NetUdpConnect);
-    regBlocking(registry, "net", "_udpSend", &NetUdpSend);
-    regBlocking(registry, "net", "_udpRecv", &NetTcpRead);
-    regBlocking(registry, "net", "_udpRecvFrom", &NetUdpRecvFrom);
-    regBlocking(registry, "net", "_udpLastRecvAddress", &NetUdpLastRecvAddress);
-    regBlocking(registry, "net", "_udpLastRecvPort", &NetUdpLastRecvPort);
-    regBlocking(registry, "net", "_udpSetBroadcast", &NetUdpSetBroadcast);
-    regBlocking(registry, "net", "_udpJoinMulticast", &NetUdpJoinMulticast);
-    regBlocking(registry, "net", "_udpLeaveMulticast", &NetUdpLeaveMulticast);
-    regBlocking(registry, "net", "_udpSetMulticastTtl", &NetUdpSetMulticastTtl);
-    regBlocking(registry, "net", "_udpSetTtl", &NetUdpSetTtl);
-    regBlocking(registry, "net", "_udpSetSendBufferSize", &NetUdpSetSendBufferSize);
-    regBlocking(registry, "net", "_udpSetRecvBufferSize", &NetUdpSetRecvBufferSize);
-    regBlocking(registry, "net", "_udpLocalAddress", &NetUdpLocalAddress);
-    regBlocking(registry, "net", "_udpLocalPort", &NetUdpLocalPort);
-    regBlocking(registry, "net", "_udpPeerAddress", &NetUdpPeerAddress);
-    regBlocking(registry, "net", "_udpPeerPort", &NetUdpPeerPort);
-    regBlocking(registry, "net", "_udpClose", &NetUdpClose);
+    regBlocking(registry, "net.udp", "_udpBind", &NetUdpBind);
+    regBlocking(registry, "net.udp", "_udpSendTo", &NetUdpSendTo);
+    regBlocking(registry, "net.udp", "_udpConnect", &NetUdpConnect);
+    regBlocking(registry, "net.udp", "_udpSend", &NetUdpSend);
+    regBlocking(registry, "net.udp", "_udpRecv", &NetTcpRead);
+    regBlocking(registry, "net.udp", "_udpRecvFrom", &NetUdpRecvFrom);
+    regBlocking(registry, "net.udp", "_udpLastRecvAddress", &NetUdpLastRecvAddress);
+    regBlocking(registry, "net.udp", "_udpLastRecvPort", &NetUdpLastRecvPort);
+    regBlocking(registry, "net.udp", "_udpSetBroadcast", &NetUdpSetBroadcast);
+    regBlocking(registry, "net.udp", "_udpJoinMulticast", &NetUdpJoinMulticast);
+    regBlocking(registry, "net.udp", "_udpLeaveMulticast", &NetUdpLeaveMulticast);
+    regBlocking(registry, "net.udp", "_udpSetMulticastTtl", &NetUdpSetMulticastTtl);
+    regBlocking(registry, "net.udp", "_udpSetTtl", &NetUdpSetTtl);
+    regBlocking(registry, "net.udp", "_udpSetSendBufferSize", &NetUdpSetSendBufferSize);
+    regBlocking(registry, "net.udp", "_udpSetRecvBufferSize", &NetUdpSetRecvBufferSize);
+    regBlocking(registry, "net.udp", "_udpLocalAddress", &NetUdpLocalAddress);
+    regBlocking(registry, "net.udp", "_udpLocalPort", &NetUdpLocalPort);
+    regBlocking(registry, "net.udp", "_udpPeerAddress", &NetUdpPeerAddress);
+    regBlocking(registry, "net.udp", "_udpPeerPort", &NetUdpPeerPort);
+    regBlocking(registry, "net.udp", "_udpClose", &NetUdpClose);
 }
 
 }  //namespace nlang

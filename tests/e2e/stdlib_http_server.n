@@ -6,6 +6,7 @@
 // echo (D7). Review Focus 2 (server side).
 import io;
 import net;
+import net.tcp;
 import http;
 
 HttpResponse echoHandler(HttpRequest req) {

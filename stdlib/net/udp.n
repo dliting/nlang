@@ -1,0 +1,194 @@
+// Standard library source for the "net.udp" module of the "net"
+// package: the UDP datagram socket. The exception types, timeout
+// helper and name resolution live in the package root and are
+// reached through the import below; the native registrations follow
+// this module's namespace. Blocking methods park on the virtual
+// thread; timeoutMs=0 means wait forever.
+import net;
+
+protected native int _udpBind(string host, int port);
+protected native int _udpSendTo(int handle, byte[] data, int count, string host, int port, long deadlineMs);
+protected native int _udpConnect(int handle, string host, int port);
+protected native int _udpSend(int handle, byte[] data, int count, long deadlineMs);
+protected native int _udpRecv(int handle, byte[] buf, long deadlineMs);
+protected native int _udpRecvFrom(int handle, byte[] buf, long deadlineMs);
+protected native string _udpLastRecvAddress(int handle);
+protected native int _udpLastRecvPort(int handle);
+protected native int _udpSetBroadcast(int handle, bool on);
+protected native int _udpJoinMulticast(int handle, string group);
+protected native int _udpLeaveMulticast(int handle, string group);
+protected native int _udpSetMulticastTtl(int handle, int ttl);
+protected native int _udpSetTtl(int handle, int ttl);
+protected native int _udpSetSendBufferSize(int handle, int bytes);
+protected native int _udpSetRecvBufferSize(int handle, int bytes);
+protected native string _udpLocalAddress(int handle);
+protected native int _udpLocalPort(int handle);
+protected native string _udpPeerAddress(int handle);
+protected native int _udpPeerPort(int handle);
+protected native int _udpClose(int handle);
+
+// UDP datagram socket. Connectionless; send/recv need a prior
+// connect, sendTo/recvFrom do not.
+class UdpSocket {
+    private int m_handle;
+    public UdpSocket(int handle) { m_handle = handle; }
+
+    // Binds host:port; port=0 is system-assigned, read back via
+    // localPort(). host may be a name: it is resolved on the resolver
+    // pool (parking) and the addresses are tried in order.
+    public static UdpSocket bind(string host = "0.0.0.0", int port = 0) {
+        string ctx = "bind " + host + ":" + port.toString();
+        List<string> addrs = resolveList(host, port);
+        int lastErr = 0;
+        for (int i = 0; i < addrs.length(); i = i + 1) {
+            int h = _udpBind(addrs[i], port);
+            if (h >= 0) { return UdpSocket(h); }
+            lastErr = h;                 //try the next endpoint
+        }
+        _throwNet(lastErr, ctx);
+        return UdpSocket(0);             //unreachable (the throw above)
+    }
+    // count defaults to -1 (send the whole array); >=0 sends only the
+    // first count bytes (R3, used to echo back a received buffer).
+    // timeoutMs > 0 bounds the send — resolution included (I-4) —
+    // and a full send buffer parks this context on write interest
+    // until the datagram is handed over. Resolved addresses are tried
+    // in order (M-8): on a v6-first stack an unreachable v6 address
+    // falls back to v4, like connect and bind.
+    public int sendTo(byte[] data, string host, int port, int count = -1,
+                      int timeoutMs = 0) {
+        int n = data.length();
+        if (count > n) {
+            throw SocketException(
+                "net: sendTo: count " + count.toString() + " > length " + n.toString());
+        }
+        if (count >= 0) { n = count; }
+        long deadline = 0;
+        if (timeoutMs > 0) { deadline = _nowMs() + timeoutMs; }
+        List<string> addrs = resolveList(host, port, deadline);
+        int lastErr = 0;
+        for (int i = 0; i < addrs.length(); i = i + 1) {
+            int r = _udpSendTo(m_handle, data, n, addrs[i], port, deadline);
+            if (r >= 0) { return r; }
+            lastErr = r;                 //try the next endpoint
+            if (r == -2) { break; }      //deadline passed: stop trying
+        }
+        _throwNet(lastErr, "sendTo");
+        return 0;                        //unreachable (the throw above)
+    }
+    // Receives one datagram; the source address/port come back via
+    // reference formals. Parks until data arrives or the deadline passes.
+    public int recvFrom(byte[] buf, string& peerAddress, int& peerPort,
+                        int timeoutMs = 0) {
+        long deadline = 0;
+        if (timeoutMs > 0) { deadline = _nowMs() + timeoutMs; }
+        int n = _udpRecvFrom(m_handle, buf, deadline);
+        if (n < 0) { _throwNet(n, "recvFrom"); }
+        peerAddress = _udpLastRecvAddress(m_handle);
+        peerPort = _udpLastRecvPort(m_handle);
+        return n;
+    }
+    // Associates a peer: afterwards send/recv only exchange datagrams
+    // with that address. host may be a name: it is resolved on the
+    // resolver pool (parking) and the addresses are tried in order.
+    public void connect(string host, int port) {
+        string ctx = "connect " + host + ":" + port.toString();
+        List<string> addrs = resolveList(host, port);
+        int lastErr = 0;
+        for (int i = 0; i < addrs.length(); i = i + 1) {
+            int r = _udpConnect(m_handle, addrs[i], port);
+            if (r >= 0) { return; }
+            lastErr = r;                 //try the next endpoint
+        }
+        _throwNet(lastErr, ctx);
+    }
+    // Sends after connect; throws SocketException when not connected.
+    // timeoutMs > 0 bounds the send: a full send buffer parks this
+    // context on write interest until the datagram is handed over.
+    public int send(byte[] data, int count = -1, int timeoutMs = 0) {
+        int n = data.length();
+        if (count > n) {
+            throw SocketException(
+                "net: send: count " + count.toString() + " > length " + n.toString());
+        }
+        if (count >= 0) { n = count; }
+        long deadline = 0;
+        if (timeoutMs > 0) { deadline = _nowMs() + timeoutMs; }
+        int r = _udpSend(m_handle, data, n, deadline);
+        if (r < 0) { _throwNet(r, "send"); }
+        return r;
+    }
+    // Receives after connect; returns the datagram size
+    // (0 = empty datagram, not EOF).
+    public int recv(byte[] buf, int timeoutMs = 0) {
+        long deadline = 0;
+        if (timeoutMs > 0) { deadline = _nowMs() + timeoutMs; }
+        int n = _udpRecv(m_handle, buf, deadline);
+        if (n < 0) { _throwNet(n, "recv"); }
+        return n;
+    }
+    // Allows sending to broadcast addresses (SO_BROADCAST).
+    public void setBroadcast(bool on) {
+        int r = _udpSetBroadcast(m_handle, on);
+        if (r < 0) { _throwNet(r, "setBroadcast"); }
+    }
+    // Joins/leaves a multicast group (the interface is the socket's
+    // bound address; the wildcard address means the default interface).
+    public void joinMulticast(string group) {
+        int r = _udpJoinMulticast(m_handle, group);
+        if (r < 0) { _throwNet(r, "joinMulticast"); }
+    }
+    public void leaveMulticast(string group) {
+        int r = _udpLeaveMulticast(m_handle, group);
+        if (r < 0) { _throwNet(r, "leaveMulticast"); }
+    }
+    // TTL for multicast datagrams (IP_MULTICAST_TTL; 1 = local link only).
+    public void setMulticastTtl(int ttl) {
+        int r = _udpSetMulticastTtl(m_handle, ttl);
+        if (r < 0) { _throwNet(r, "setMulticastTtl"); }
+    }
+    // TTL for unicast datagrams (IP_TTL).
+    public void setTtl(int ttl) {
+        int r = _udpSetTtl(m_handle, ttl);
+        if (r < 0) { _throwNet(r, "setTtl"); }
+    }
+    // Sets the send buffer size (SO_SNDBUF); the kernel may clamp it.
+    public void setSendBufferSize(int bytes) {
+        int r = _udpSetSendBufferSize(m_handle, bytes);
+        if (r < 0) { _throwNet(r, "setSendBufferSize"); }
+    }
+    // Sets the receive buffer size (SO_RCVBUF); the kernel may clamp it.
+    public void setRecvBufferSize(int bytes) {
+        int r = _udpSetRecvBufferSize(m_handle, bytes);
+        if (r < 0) { _throwNet(r, "setRecvBufferSize"); }
+    }
+    public string localAddress() {
+        //the native boundary reports failure as the empty string
+        //(address text is never empty; string has no null value)
+        string s = _udpLocalAddress(m_handle);
+        if (s == "") { _throwNet(-4, "localAddress"); }
+        return s;
+    }
+    public int localPort() {
+        int p = _udpLocalPort(m_handle);
+        if (p < 0) { _throwNet(p, "localPort"); }
+        return p;
+    }
+    // The connected peer (throws SocketException when not connected).
+    public string peerAddress() {
+        //the native boundary reports failure as the empty string
+        //(address text is never empty; string has no null value)
+        string s = _udpPeerAddress(m_handle);
+        if (s == "") { _throwNet(-4, "peerAddress"); }
+        return s;
+    }
+    public int peerPort() {
+        int p = _udpPeerPort(m_handle);
+        if (p < 0) { _throwNet(p, "peerPort"); }
+        return p;
+    }
+    public void close() {
+        int r = _udpClose(m_handle);
+        if (r < 0) { _throwNet(r, "close"); }
+    }
+}

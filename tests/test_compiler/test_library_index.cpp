@@ -76,10 +76,11 @@ static void TestLoadsStdLib()
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 54 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
-    // _throwNet/_ping/resolveList, the _tcp* natives incl. the option
-    // setters and the internal _toBytes/_fromBytes, the 20 _udp*
-    // natives and the 5 _icmp* natives), system 2 (the wall and
+    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
+    // _throwNet/_ping/resolveList, the 4 _tcpResolve* natives that stay
+    // in the root, the internal _toBytes/_fromBytes, and the 5 _icmp*
+    // natives), net.tcp 16 (the _tcp* natives incl. the option setters),
+    // net.udp 20 (the _udp* natives), system 2 (the wall and
     // monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the
     // two native codec declarations), http.client 6 (the buffered
@@ -90,7 +91,8 @@ static void TestLoadsStdLib()
     // web 1 (hexEncode, the byte-to-hex helper behind the session id)
     // — plus the 64 top-level type headers spec D-2 added: io 2
     // (ByteStream, FileStream), json 10 (the JsonKind enum and the
-    // nine Json* classes), net 4, thread 3, regex 5 (the Regex/Match
+    // nine Json* classes), net 1 (IcmpSocket), net.tcp 2 (TcpListener,
+    // TcpStream), net.udp 1 (UdpSocket), thread 3, regex 5 (the Regex/Match
     // and engine classes), web 11 (the App, Router, Session and store
     // classes), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1

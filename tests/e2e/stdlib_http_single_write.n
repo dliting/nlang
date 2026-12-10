@@ -5,6 +5,7 @@
 // flaky.
 import io;
 import net;
+import net.tcp;
 import http;
 
 // The path shapes the response: "/b<n>" = 200 with a body of n zero bytes,

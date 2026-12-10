@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 import thread;
 
 // 0.12.9 net pass I-3: on Windows a UDP socket that sends to a dead

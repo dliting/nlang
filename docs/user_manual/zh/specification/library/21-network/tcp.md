@@ -65,6 +65,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 class Echo {
     public TcpStream conn;

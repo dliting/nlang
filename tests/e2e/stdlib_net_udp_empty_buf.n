@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 import thread;
 
 // 0.12.9 net pass M-1: an empty receive buffer is an argument error

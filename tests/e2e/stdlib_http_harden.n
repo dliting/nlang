@@ -3,6 +3,7 @@
 // get 400 (not a hang); unknown version gets 505. Review Focus 2.
 import io;
 import net;
+import net.tcp;
 import http;
 
 HttpResponse okHandler(HttpRequest req) {

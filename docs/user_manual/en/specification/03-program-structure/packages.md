@@ -312,7 +312,7 @@ are §4.12.8.
 The standard library ships with the toolchain in two forms: `.n`
 sources, discovered through the standard-library directory for
 compile-time declaration analysis, and thirteen library packages,
-loaded at run time from that directory. The packages contain nineteen
+loaded at run time from that directory. The packages contain twenty-one
 library units:
 
 | Package archive | Module members |
@@ -322,7 +322,7 @@ library units:
 | `math.npkg` | `math` |
 | `fs.npkg` | `fs` |
 | `tensor.npkg` | `tensor` |
-| `net.npkg` | `net` |
+| `net.npkg` | `net`, `net.tcp`, `net.udp` |
 | `http.npkg` | `http`, `http.client` |
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |

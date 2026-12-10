@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 int main() {
     //Bind loopback: joinMulticast takes the socket's bound address as

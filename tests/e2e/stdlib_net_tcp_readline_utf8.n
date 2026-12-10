@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 // What readLine() owes the caller, in the cases a buffered reader could break:
 // a line of multi-byte characters comes back whole, including when one
