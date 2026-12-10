@@ -480,10 +480,12 @@ void TestMinorAboveFloorRejected() {
 // --- v2.9 (0.10.14): the per-enum member-method tables survive the
 // --- saver/loader round-trip — indices, access bytes, and the empty
 // --- table of a method-less enum (Review Focus #4). Also pins the
-// --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
+// --- format-minor constant at this feature's floor (spec §7
+// --- "NCU_FORMAT_MINOR constant check") — a relative form, so later
+// --- bumps never touch it.
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 9, "enum member-method tables need wire v2.9");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +559,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 15, "the descriptor table needs wire v2.15");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +603,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 20, "declaration access bytes need wire v2.20");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1327,7 +1329,7 @@ void TestEnumDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 27, "the generic-base edge desc needs wire v2.27");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1395,7 +1397,7 @@ void TestGenericBaseEdgeRoundTrip() {
 // --- length prefix's low byte, so the floor refuses it.
 
 void TestGenericInstHeadSpellingRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 32, "generic-instantiation head spellings need wire v2.32");
     const auto dir = scenarioDir("ginst_head_spelling");
     CompiledModule cm = MakeUnit("spmod");
     AddFunc(cm, "spmod.main", 0);
@@ -1677,7 +1679,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 28, "OP_UnboxStruct and OP_Box_ObjectTypeArg need wire v2.28");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1724,7 +1726,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- so a v2.30 executor now misstrides it too — the floor covers both.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 31, "the outbound cast pool with its v2.31 CheckCastInterface row needs wire v2.31");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1913,7 +1915,7 @@ void TestArrayTypeFuncRowsValidated() {
 // --- family bounds pass.
 
 void TestTypeParamConstraintBlockRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR >= 33, "the type-parameter constraint block needs wire v2.33");
     const auto dir = scenarioDir("tp_constraints");
     CompiledModule cm = MakeUnit("tpmod");
     AddFunc(cm, "tpmod.main", 0);
