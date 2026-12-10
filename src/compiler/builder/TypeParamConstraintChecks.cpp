@@ -235,9 +235,10 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 	SyntaxNode &referenced, const std::vector<SnField*> &typeArgs)
 {
 	DeclaredConstraintFace refFace;
-	//The wire shape (names rebuilt, the constraint block not yet) walks
-	//nothing — the closed walk's imported-stub discipline: a refusal
-	//here would false-positive on every imported template.
+	//A declaration with no declared constraints walks nothing — an
+	//unconstrained template, source or imported: the stub rebuilds the
+	//constraint block from the wire on all three row kinds, so empty
+	//here means genuinely unconstrained, not an import gap.
 	if (!ReadDeclaredConstraintFace(referenced, refFace)
 		|| refFace.pConstraints->empty())
 		return false;

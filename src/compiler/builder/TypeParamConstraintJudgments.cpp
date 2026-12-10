@@ -251,13 +251,14 @@ SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
 		//Only the three generic-declaration kinds intern placeholders.
 		return nullptr;
 	}
-	//Names and constraints are index-aligned on every owner kind, and the
-	//declaration pass binds every nominal target before the body that
-	//references the parameter resolves — so a bound target read here is
-	//final. Null answers every other shape: not a placeholder, no
-	//constraint (an imported declaration's constraint block rebuilds as
-	//empty this version), a family constraint, or a target that never
-	//bound (that declaration already logged its refusal).
+	//Names and constraints are index-aligned on every owner kind, and
+	//the binding pass resolves every nominal target before any walk
+	//reads it (source declarations at their declaration pass, an
+	//imported stub lazily at the referencing throat) — so a bound
+	//target read here is final. Null answers every other shape: not a
+	//placeholder, an unconstrained position, a family constraint, or a
+	//target that never bound (its one binding attempt already logged
+	//the refusal or not-found).
 	const size_t position = generics.PlaceholderIndex(&placeholder);
 	if (position >= pConstraints->size())
 		return nullptr;
@@ -336,11 +337,13 @@ void RecordRefusal(BuildEnvironment &env, size_t ordinal,
 
 //Two legal shapes reach this walk: a source declaration, whose grammar
 //fill keeps names and constraints index-aligned (names[i] <->
-//constraints[i]), and an imported or synthesized declaration, which
-//rebuilds the names only — the wire's constraint block is a later
-//task of this version (an empty vector walks nothing; the loop bound
-//already keeps it safe). A PARTIAL fill is a divergent shape, so the
-//assert trips it before any misaligned index is read.
+//constraints[i]), and an imported or synthesized declaration, whose
+//stub rebuild restores BOTH lists from the wire — the constraint
+//block rides all three template row kinds (NCU 2.33), index-aligned
+//with the names; an empty vector means genuinely unconstrained and
+//walks nothing (the loop bound already keeps it safe). A PARTIAL fill
+//is a divergent shape, so the assert trips it before any misaligned
+//index is read.
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
 	const std::vector<SnTypeConstraint> &constraints,

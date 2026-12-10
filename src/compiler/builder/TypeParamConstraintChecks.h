@@ -39,8 +39,10 @@ class SnInterfaceDecl;
 //v0.13.19 (spec D-3): family membership of one kind byte — the single
 //judgment behind every family refusal. Out-of-family kinds
 //(interface/struct/enum/array/func/class) fail this membership test
-//alone; there are no special-case branches. Exported for the op arms
-//and the wire of the later tasks of this version.
+//alone; there are no special-case branches. The closed walk below is
+//the one consumer: the op arms dispatch by the operand kind's own
+//primitive tables and the loader bounds-checks the family byte
+//itself, so neither goes through this predicate.
 bool KindInFamily(uint8_t rtk, TypeParamConstraintFamily family);
 
 //v0.13.19 (spec D-3): the constraint's diagnostic spelling for a family
@@ -78,8 +80,9 @@ struct ConstraintViolation
 //owning template's placeholder flowing through is
 //CheckOpenPositionTypeArgs' domain (the open-position walk below),
 //never this walk's — and nominal constraints whose target never
-//resolved (the declaration pass already logged the unresolvable
-//target; the wire's constraint block is a later task).
+//bound (the one binding attempt already logged its refusal or
+//not-found; source and imported declarations share the same lazy
+//binding pass, the wire rebuilding the block on all three row kinds).
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
 	const std::vector<SnTypeConstraint> &constraints,
@@ -161,9 +164,11 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 //read through the registry's reverse map at the placeholder's own
 //parameter position. Returns the bound class or interface target;
 //null when the type is not a placeholder, the position is unconstrained
-//or family-constrained, or the target never bound (that declaration
-//already logged its refusal; an imported declaration's constraint
-//block rebuilds as empty this version).
+//or family-constrained, or the target never bound (its one binding
+//attempt already logged the refusal or not-found — imported
+//declarations included: the stub rebuilds the constraint block from
+//the wire and the same lazy binding pass resolves the synthesized
+//target against the consumer's scope).
 SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder);
 
@@ -174,10 +179,10 @@ SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
 //NominalTargetOfPlaceholder takes: the owner's constraint list read at
 //the placeholder's own parameter position. Returns true with the
 //declared family when the constraint is a family constraint; false
-//answers every other shape — not a placeholder, an unconstrained or
-//nominal position, or an imported declaration whose wire constraint
-//block is not rebuilt this version (the admission then treats the
-//parameter as unconstrained, like every other constraint consumer).
+//answers every other shape — not a placeholder, or an unconstrained
+//or nominal position (an imported declaration's family constraints
+//rebuild from the wire on all three row kinds, so the admission
+//judges imported templates exactly like source ones).
 bool FamilyConstraintOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder, TypeParamConstraintFamily &family);
 
