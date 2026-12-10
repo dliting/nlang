@@ -1,3 +1,26 @@
+## [0.13.19] - 2026-12-10
+
+Type-parameter constraints: a generic class, interface or free
+function may constrain each type parameter after its name —
+`class Sum<T: number>` — with a family keyword (`number`,
+`ordered`) or a class/interface name. The constraint gates the
+instantiation (and the free function's call-site inference), and
+inside the body it unlocks what the unconstrained parameter never
+had: the family's operators and the target's members.
+
+### Added
+
+- **Language: family constraints.** `number` admits the ten numeric scalar kinds and unlocks `+ - * / %` and unary `-` on the `T op T` shape; `ordered` admits those plus `char` and `string` and unlocks `< <= > >=`. The result of `T op T` is `T`: the shared body compiles once, so the parameter itself is the only nameable result type. Wide kinds compute exactly like the concrete form; the narrow kinds (byte/ubyte/short/ushort) fold in their own domain where the concrete form promotes to int — `Sum<byte>(100, 28).add()` is -128, and the signed-minimum ÷ −1 point wraps alike. Mixed operands, cross-parameter forms and out-of-family operators keep their refusals, the latter with a new constraint wording (`operator "&" is not available for the type parameter "T" under its constraint.`); `ordered` does not unlock `+`, and concatenation and equality keep their existing channels untouched.
+- **Language: nominal constraints.** A class or interface name bounds the parameter and unlocks member access — a method call resolves against the target's signatures and dispatches by name onto the argument's implementation, a field access compiles against the target's flattened-layout offset; the unlock works through parameters, fields and locals, instance and static bodies alike. An argument satisfies the target by reaching it: derived classes under a class target, implementing classes under an interface target; an interface argument never enters a class-chain walk; instantiated targets compare by substitution (`T: Comparable<int>`); the parameter may appear inside its own target (`class Ord<T: Comparable<T>>`); `T: Object` demands a class argument.
+- **Language: the constraint target face.** The position names a class, an interface or a family keyword. A type keyword is refused with a named fix (`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`); a struct, enum or another type parameter of the declaration is refused with the class-or-interface wording; a bare generic declaration name rides the provide-type-arguments family while the instantiated form is legal; the builtin face classes (`String`, `Array<int>`) cannot be named, `Object` excepted.
+- **Language: open positions.** A template's own parameter may stand in for another template's constrained argument — base edges, implements clauses, forwarded calls — and the referencing declaration proves the requirement with its own constraint: a family promise proves a family requirement it sits inside (number proves ordered), a nominal promise proves a nominal requirement through the same reach an argument walks, and an unconstrained parameter satisfies nothing. The verdict names the owner's own parameter.
+- **Wire: NCU format version 2.33.** All three template row kinds — free functions, classes, interfaces — carry a constraint block after their type-parameter names: a u8 entry count (0 = none, else equal to the parameter count, a mismatch rejected as a corrupt image) and one entry per parameter (a u8 category — 1 nominal with a length-prefixed type-descriptor target, 2 family with a u8 family byte). The consumer's stub rebuild replays the constraints, so an imported template's arguments are re-judged at the consumer's own instantiation throat. Older images are refused with the recompile diagnosis; there is no migration.
+
+### Changed
+
+- **Manual: generics chapter gains §4.12.12 and the format chapter reaches 2.33.** The new section covers the spelling, both families with their kind lists and operator faces, the T-op-T result-type ruling with the narrow-kind wrap semantics, the nominal lattice, the target face, open positions and the cross-module replay, in both language trees. Two stale statements left over from the 4-slot function records (0.13.10) are corrected in passing: a generic class's functions and a generic free function reference as `func` values (through the instantiation spelling, or through the bare name when the signature mentions every parameter), with a constraint violation refused at the binding exactly as at a call.
+- **Behavior: `number` and `ordered` are reserved words.** They cannot be used as identifiers (§1.4); the constraint position is their only use site today.
+
 ## [0.13.16] - 2026-12-06
 
 The descriptor argument-kind model: type arguments now carry their

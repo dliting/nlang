@@ -141,9 +141,14 @@ int main() {
 A call that leaves a type parameter without a supplying actual is a
 compile-time error naming the fix (`cannot infer type argument for
 "K, V" in "Pair.eq(...)"; spell the instantiation: Pair<K, V>(...)`).
-A function of a generic class cannot be referenced as a `func` value
-through either spelling — the handle record has no slot for the
-instantiation context; call it directly.
+A function of a generic class references as a `func` value through
+the instantiation spelling (`func<int> f = Box<int>.tag;`) or, when
+the signature alone mentions every parameter, through the bare name
+with the expected type supplying the arguments (`func<int> f =
+Box.pick;`, the rules of §7.4) — the value denotes that one
+instantiation (§4.12.9). A constrained parameter keeps its gate on
+this channel too: a violated binding is refused at the reference
+exactly as at a call.
 
 *Informative:* a default argument on a generic member carries into
 instantiations only in constant-expression shapes — a literal, an
@@ -585,9 +590,12 @@ string label<T>(T v) { return typeName(T); }
 // composes over its result
 ```
 
-A generic free function cannot be referenced as a `func` value — the
-handle record has no slot for the instantiation context, like a
-generic class's functions (§4.12.2); call it directly. Across
+A generic free function references as a `func` value when a
+function type is expected (`func<int, int> h = twice;`): the type
+arguments are inferred from the expected function type like a
+generic class's functions (§4.12.2), a family constraint gates the
+binding like the call site, and the value denotes that one
+instantiation (§7.4). Across
 compile units, an imported generic free function is fully usable
 from the importing unit: inference, forwarding and `typeName`
 dispatch work through the imported signature exactly as within one
@@ -669,3 +677,163 @@ compile units the imported template is usable exactly as within
 one unit (§4.12.8): after `import lib;`, `Pipe<int>.echo(21)`
 calls the imported interface's static with the call site's
 instantiation.
+
+## 4.12.12 Type-parameter constraints
+
+A type parameter may declare a constraint after its name, inside the
+angle brackets of any of the three declaration kinds — a class
+(§4.12.2), an interface (§4.12.11) or a generic free function
+(§4.12.10). Each parameter carries at most one constraint, and every
+parameter may carry its own:
+
+```nlang
+class Sum<T: number> {
+    public T a;
+    public T b;
+    public Sum(T x, T y) { a = x; b = y; }
+    public T add() { return a + b; }
+}
+interface Measurer<T: number> { public T scale(T v); }
+T pick<T: Pred>(T x, T y) { return x; }
+```
+
+A constraint is either a family keyword — `number` or `ordered`, both
+reserved words (§1.4) — or the name of a class or an interface. A
+family constraint admits only argument kinds of the family and
+unlocks the family's operators on the parameter inside the body; a
+nominal constraint admits every argument that reaches the named
+class or interface and unlocks member access on the parameter.
+
+**Family constraints.** `number` admits the ten numeric scalar kinds
+— `byte`, `ubyte`, `short`, `ushort`, `int`, `uint`, `long`,
+`ulong`, `float` and `double`. `ordered` admits those ten plus
+`char` and `string`. No other kind enters either family: `bool`, an
+enumeration, a struct, a class, an interface, an array and a
+function type are all refused, and the verdict names every party:
+
+`the type argument "string" does not satisfy the constraint "number" of the type parameter "T" of "Sum".`
+
+The check runs where the argument becomes concrete — the
+instantiation of a class or interface (§4.12.1) and the call-site
+inference of a free function (§4.12.10). Inside the body, `number`
+unlocks `+`, `-`, `*`, `/`, `%` and unary `-`; `ordered` unlocks
+`<`, `<=`, `>` and `>=`. Both apply to the `T op T` shape: two
+operands of the same constrained parameter.
+
+The result of `T op T` is `T` — the body compiles once for every
+instantiation, so the parameter itself is the only result type the
+shared body can name, and `T s = a + b;` type-checks. Each
+instantiation then computes in its argument's own kind. The wide
+kinds behave exactly like the concrete form — `Sum<int>(7, 3).add()`
+is 10, `Sum<uint>(5, 1).neg()` is 4294967291 (unsigned unary minus
+is modular, as it is on `uint` directly), and division by zero
+raises the same catchable exception. The narrow kinds — `byte`,
+`ubyte`, `short`, `ushort` — fold in the argument's own domain,
+where the same expression written on the concrete kind promotes to
+`int`: `Sum<byte>(100, 28).add()` is -128, and the signed-minimum
+÷ −1 point wraps alike — `Sum<byte>(-128, -1).div()` is -128, not
+the mathematical 128. Narrow-domain arithmetic that must not wrap
+instantiates with `int`.
+
+Only the `T op T` shape unlocks. A mixed operand (`a + 1`) keeps
+the type-parameter refusal of §4.12.2, and so do cross-parameter
+forms (`k + v` in `class Mix<K: number, V: number>`): one operator
+binds one parameter. An operator outside the family's face reports
+the constraint wording — `operator "&" is not available for the
+type parameter "T" under its constraint.` — and `ordered` does not
+unlock `+`: the family promises the relational face, and `+` has
+no one meaning across it (addition for numbers, concatenation for
+strings). Concatenation keeps its existing channel (§4.12.2):
+`"" + a + b` folds the `T` values through the instantiation's
+string form as it always did. The equality channel is likewise
+untouched — `==` and `!=` dispatch on the instantiation kind for
+every parameter, constrained or not.
+
+The families nest: `number` sits inside `ordered`, so a
+`number`-constrained parameter satisfies an `ordered`-constrained
+argument position (open positions below); the reverse never holds —
+`char` and `string` are ordered but not numbers.
+
+**Nominal constraints.** A class or interface name in the constraint
+position bounds the parameter: the target binds once per declaration,
+and member expressions on the parameter resolve against the target —
+a method call resolves against the target's declared signatures and
+dispatches at runtime by name onto the argument's implementation, a
+field access compiles against the target's flattened-layout offset.
+The unlock follows the parameter through parameters, fields and
+locals, in instance and `static` bodies alike:
+
+```nlang
+interface Pred {
+    public int hit();
+}
+class Doc implements Pred {
+    public int hit() { return 7; }
+}
+class Wrap<T: Pred> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public int call(T v) { return v.hit(); }
+}
+int main() {
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    if (w.call(Doc()) == 7) { return 2; }
+    return 1;
+}
+```
+
+An argument satisfies a nominal target by reaching it: a class
+target accepts the target class and every class derived from it; an
+interface target accepts every implementing class. An interface
+argument satisfies the same interface target — `Caster<IPrint>`
+under `T: IPrint` — but never enters a class-chain walk, so `T:
+Base` refuses an interface argument. An instantiated target compares
+by substitution: `T: Comparable<int>` wants an argument implementing
+`Comparable<int>` and refuses one implementing
+`Comparable<string>` (§4.12.11); the parameter may appear inside its
+own target — `class Ord<T: Comparable<T>>` — and the argument then
+implements the interface at its own type. `Object` names the class
+root (§4.11.1): `T: Object` demands a class argument — scalars,
+structs, arrays and `string` are all refused. A missed target names
+the argument and the constraint:
+
+`the type argument "Point" does not satisfy the constraint "demo.IPrint" of the type parameter "T" of "Wrap".`
+
+**The constraint target.** The position names a class, an interface,
+`number` or `ordered`; everything else is refused with a message
+that names the fix. A type keyword — `T: int` — reports
+`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`
+A struct or enum name, or another type parameter of the declaration,
+reports `"Point" is not a class or an interface; a constraint names a class, an interface, or a family keyword.`
+A bare generic declaration name rides the provide-type-arguments
+family (§4.12.1) — `T: Box` against a generic `Box` reports
+`The class "Box" is a generic declaration; provide type arguments (like Box<int>) at every use.`
+— while the instantiated `T: Box<int>` is a legal constraint. The
+builtin face classes (§4.10.4) cannot be named — `T: String` and
+`T: Array<int>` both report `"String" is a builtin face class; it
+cannot name a constraint.` — and an unresolved name takes the
+ordinary not-found diagnostic. `Object` is the exception among the
+builtin names: as the root of the class chain it names a real
+bound — the class-argument constraint above.
+
+**Open positions.** A template's own parameter may stand in for
+another template's constrained argument — a base edge (`class Sub<T>
+: Box<T>`), an implements clause (`class Impl<T> : Ord<T>`), a
+forwarded call. The check runs at every template reference, and the
+referencing declaration must prove the requirement with its own
+constraint on that parameter — an unconstrained parameter satisfies
+nothing. A family promise proves a family requirement when it sits
+inside it (`number` proves `ordered`); a nominal promise proves a
+nominal requirement through the same reach an argument walks (a
+`Pred` promise proves a `Pred` requirement); no family promise
+proves a nominal requirement, and no nominal promise proves a
+family one. A missed proof names the owner's own parameter:
+
+`the type parameter "T" of "Sub" does not satisfy the constraint "number" of the type parameter "T" of "Box".`
+
+**Across compile units.** The declared constraints travel with the
+template on the wire (§28.3, §28.4), and the consumer's stub rebuild
+replays them, so an imported template's arguments are judged at the
+consumer's own instantiation throat exactly as inside the producer
+(§4.12.8).
+

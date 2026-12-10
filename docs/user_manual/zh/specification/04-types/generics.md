@@ -58,7 +58,7 @@ int main() {
 }
 ```
 
-让某个类型参数没有供给实参的调用是编译期错误，错误信息点名修法（`cannot infer type argument for "K, V" in "Pair.eq(...)"; spell the instantiation: Pair<K, V>(...)`）。泛型类的函数经两种拼写都不能引用为`func`值——句柄记录没有携带实例化上下文的槽位；直接调用。
+让某个类型参数没有供给实参的调用是编译期错误，错误信息点名修法（`cannot infer type argument for "K, V" in "Pair.eq(...)"; spell the instantiation: Pair<K, V>(...)`）。泛型类的函数可以引用为`func`值——经实例化拼写（`func<int> f = Box<int>.tag;`），或当签名提及每个类型参数时经裸名由期望类型供给实参（`func<int> f = Box.pick;`，规则见§7.4）——该值指代这一个实例化（§4.12.9）。受约束的类型参数在这条通道上同样设门：违例的绑定在引用处被拒，与调用处一致。
 
 *资料性：*泛型成员上的默认实参只在常量表达式形态下随实例化携带——字面量、常量之上的运算符树，或对常量、形参、字段、枚举成员的引用。其他形态——调用表达式或转换——不被携带：经实例化的调用省略这类实参时按缺少实参报错。
 
@@ -256,7 +256,7 @@ string label<T>(T v) { return typeName(T); }
 // label(twice(9)) == "int"：内层调用先推断，外层在其结果上组合
 ```
 
-泛型自由函数不能引用为`func`值——句柄记录没有实例化上下文的槽位，与泛型类的函数一致（§4.12.2）；直接调用它。跨编译单元时，导入的泛型自由函数在导入方完全可用：推断、转发与`typeName`分派经由导入的签名进行，与声明单元内一致；模块限定调用同样接受拼写类型实参——`lib.identity<int>(7)`——规则相同（§4.12.8）。
+泛型自由函数在期望函数类型处可以引用为`func`值（`func<int, int> h = twice;`）：类型实参从期望的函数类型推断，与泛型类的函数一致（§4.12.2）；族约束与调用点同样设门；该值指代这一个实例化（§7.4）。跨编译单元时，导入的泛型自由函数在导入方完全可用：推断、转发与`typeName`分派经由导入的签名进行，与声明单元内一致；模块限定调用同样接受拼写类型实参——`lib.identity<int>(7)`——规则相同（§4.12.8）。
 
 ## 4.12.11 泛型接口
 
@@ -293,3 +293,66 @@ Pair<string, int>.echo("z")   // T = string，返回"z"
 ```
 
 静态面保持普通规则：常量只能取具体类型——常量不能以类型参数为类型，实例化之前不存在值域；`T`类型形参不携带默认值（§4.12.2）。跨编译单元时，导入的模板与同单元内完全可用（§4.12.8）：`import lib;`之后，`Pipe<int>.echo(21)`以调用点的实例化调用导入接口的静态方法。
+
+## 4.12.12 类型参数约束
+
+类型参数可以在名字后声明约束，写在三类声明——类（§4.12.2）、接口（§4.12.11）或泛型自由函数（§4.12.10）——的尖括号内。每个类型参数至多携带一个约束，各参数都可以各带各的：
+
+```nlang
+class Sum<T: number> {
+    public T a;
+    public T b;
+    public Sum(T x, T y) { a = x; b = y; }
+    public T add() { return a + b; }
+}
+interface Measurer<T: number> { public T scale(T v); }
+T pick<T: Pred>(T x, T y) { return x; }
+```
+
+约束要么是族关键词——`number`或`ordered`，两者都是保留字（§1.4）——要么是类或接口的名字。族约束只接纳族内的实参种类，并在体内解锁该族的运算符；名义约束接纳一切到达所指类或接口的实参，并解锁类型参数上的成员访问。
+
+**族约束。**`number`接纳十个数值标量种类——`byte`、`ubyte`、`short`、`ushort`、`int`、`uint`、`long`、`ulong`、`float`与`double`；`ordered`在这十个之外再接纳`char`与`string`。没有其他种类进入任何一族：`bool`、枚举、结构体、类、接口、数组与函数类型都被拒，判决指名每一方：
+
+`the type argument "string" does not satisfy the constraint "number" of the type parameter "T" of "Sum".`
+
+检查在实参变为具体之处运行——类或接口的实例化点（§4.12.1）与自由函数的调用点推断（§4.12.10）。体内，`number`解锁`+`、`-`、`*`、`/`、`%`与一元`-`；`ordered`解锁`<`、`<=`、`>`与`>=`。两者都作用于`T op T`形态：同一受约束类型参数的两个操作数。
+
+`T op T`的结果类型是`T`——方法体对所有实例化只编译一次，共享的方法体能写出的唯一静态结果类型就是类型参数本身，`T s = a + b;`类型检查通过。每个实例化随后按自身实参的种类计算。宽种类与具体形态完全一致——`Sum<int>(7, 3).add()`是10，`Sum<uint>(5, 1).neg()`是4294967291（无符号一元负按模语义，与直接写在`uint`上一样），除零抛出与具体形态相同的可捕获异常。窄种类——`byte`、`ubyte`、`short`、`ushort`——按实参自身域折叠，而同一表达式写在具体种类上会提升入`int`：`Sum<byte>(100, 28).add()`是-128，有符号最小值÷−1单点同样回绕——`Sum<byte>(-128, -1).div()`是-128，不是数学商128。不许回绕的窄域算术用`int`实例化。
+
+只有`T op T`形态解锁。混合操作数（`a + 1`）保持§4.12.2的类型参数拒绝，跨参数形态（`class Mix<K: number, V: number>`里的`k + v`）同样如此：一个运算符绑定一个类型参数。族能力之外的运算符换约束面文案——`operator "&" is not available for the type parameter "T" under its constraint.`——而`ordered`不解锁`+`：族的承诺是关系面，`+`在族内没有统一语义（对数值是加法，对字符串是拼接）。拼接保持既有通道（§4.12.2）：`"" + a + b`照旧把`T`值经实例化的字符串形态并入结果。判等通道同样不动——`==`与`!=`对一切类型参数按实例化种类分派，受不受约束都一样。
+
+两族嵌套：`number`位于`ordered`之内，`number`约束的类型参数满足`ordered`约束的实参位（见开放位）；反向永不成立——`char`与`string`有序但无数值语义。
+
+**名义约束。**约束位写类或接口的名字时，类型参数成为有界成员面：目标在声明处绑定一次，类型参数上的成员表达式按目标解析——方法调用按目标声明的签名解析，运行期按名字分派到实参的实现者；字段访问按目标扁平布局的偏移编译。解锁随类型参数贯穿形参、字段与局部，实例体与`static`体一致：
+
+```nlang
+interface Pred {
+    public int hit();
+}
+class Doc implements Pred {
+    public int hit() { return 7; }
+}
+class Wrap<T: Pred> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public int call(T v) { return v.hit(); }
+}
+int main() {
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    if (w.call(Doc()) == 7) { return 2; }
+    return 1;
+}
+```
+
+实参通过到达目标来满足名义约束：类目标接纳目标类及其每个派生类；接口目标接纳每个实现类。接口实参满足同一接口目标——`T: IPrint`下`Caster<IPrint>`合法——但永不进入类链行走，所以`T: Base`拒绝接口实参。实例化目标按代换比较：`T: Comparable<int>`要求实参实现`Comparable<int>`，实现`Comparable<string>`的被拒（§4.12.11）；类型参数可以出现在自身目标内——`class Ord<T: Comparable<T>>`——实参随后按自身类型实现该接口。`Object`指名类根（§4.11.1）：`T: Object`要求类实参——标量、结构体、数组与`string`全部被拒。未命中的目标把实参与约束一并指名：
+
+`the type argument "Point" does not satisfy the constraint "demo.IPrint" of the type parameter "T" of "Wrap".`
+
+**约束目标。**约束位指名类、接口、`number`或`ordered`；其余一切都被拒，消息指名修法。类型关键词——`T: int`——报`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`。结构体或枚举名，或声明的另一个类型参数，报`"Point" is not a class or an interface; a constraint names a class, an interface, or a family keyword.`。裸泛型声明名走provide-type-arguments族（§4.12.1）——对泛型`Box`写`T: Box`报`The class "Box" is a generic declaration; provide type arguments (like Box<int>) at every use.`——而实例化形`T: Box<int>`是合法约束。内建面类（§4.10.4）不能指名——`T: String`与`T: Array<int>`都报`"String" is a builtin face class; it cannot name a constraint.`——未解析的名字走普通not-found诊断。`Object`是内建名字中的例外：作为类链之根它指名一个真实的有界目标——即上面的类实参约束。
+
+**开放位。**模板自身的类型参数可以顶替另一个模板的受约束实参位——基类边（`class Sub<T> : Box<T>`）、implements子句（`class Impl<T> : Ord<T>`）、转发调用。检查在每处模板引用运行，引用方声明必须用该类型参数自身的约束证明要求——无约束类型参数什么也不满足。族承诺证明族要求当且仅当它位于要求之内（`number`证明`ordered`）；名义承诺经实参同款的到达行走证明名义要求（`Pred`承诺证明`Pred`要求）；族承诺不证明名义要求，名义承诺也不证明族要求。未证成的承诺指名使用方自身的类型参数：
+
+`the type parameter "T" of "Sub" does not satisfy the constraint "number" of the type parameter "T" of "Box".`
+
+**跨编译单元。**声明的约束随模板走线格式（§28.3、§28.4），导入方按其重建声明，实例化咽喉照生产方内部的规则再审导入模板的实参（§4.12.8）。
+
