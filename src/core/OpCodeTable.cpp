@@ -125,6 +125,10 @@ static const char* s_OpCodeNames[] = {
     "div_t",
     "mod_t",
     "neg_t",
+    "lt_t",
+    "le_t",
+    "gt_t",
+    "ge_t",
 };
 
 const char* OpCodeName(OpCode op) {

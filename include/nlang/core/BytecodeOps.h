@@ -445,6 +445,28 @@ enum class OpCode : uint8_t {
                        // minus: locals[dst] = -locals[lhs] under the
                        // kind (modular on the unsigned rows)
 
+    // === v0.13.19 D-3 (Task 7): kind-dispatched relational comparison
+    // on an ordered-family-constrained T ===
+    //The number family's kinds are inside ordered, so both family
+    //constraints unlock the same four opcodes. The arm indexes the
+    //CONCRETE comparison primitives by the executing frame's descriptor
+    //cell (paramOrdinal) — scalar rows through OP_Cmp's kCmpTable rows
+    //(char by code point, the float rows keeping the concrete NaN
+    //order), string through the OP_Less_str family's comparison
+    //(bytewise; a null handle reads "") — so same-value by construction.
+    //The verdict is the concrete bool pattern (int32 0/1) in dst: a
+    //FRESH slot, no in-place fold (unlike the arithmetic family, whose
+    //row impls alias dst on lhs). A kind outside the ordered face at
+    //runtime cannot reach a body the resolver admitted (the family
+    //constraint holds at every instantiation) — the corrupt-image
+    //named failure.
+    OP_Lt_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                      // locals[dst] = locals[lhs] < locals[rhs] under
+                      // the ordinal-th type argument's kind
+    OP_Le_T,          // ... the same dispatch, <=
+    OP_Gt_T,          // ... the same dispatch, >
+    OP_Ge_T,          // ... the same dispatch, >=
+
     OP_Count
 };
 

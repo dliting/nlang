@@ -37,6 +37,7 @@ add_library(nlang_vm
     VmExecutorOpsOutboundCast.cpp
     VmExecutorOpsRef.cpp
     VmExecutorOpsDescriptor.cpp
+    VmExecutorOpsCompose.cpp
     VmExecutorOpsAsTypeParam.cpp
     VmExecutorOpsStaticInit.cpp
     VmExecutorGC.cpp

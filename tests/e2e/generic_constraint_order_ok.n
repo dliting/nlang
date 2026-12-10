@@ -1,0 +1,46 @@
+// (4) Task 7: kind-dispatched relational ops on an ordered-constrained
+// T. Each kind's comparison must agree with the same expression
+// written on the instantiated type — string bytewise (the existing
+// OP_Less_str family semantics), char by code point, numerics by
+// kind — so the shared body dispatches on the frame's descriptor
+// cell like the arithmetic family does.
+import io;
+class Ord<T: ordered> {
+    public T a;
+    public T b;
+    public Ord(T x, T y) { a = x; b = y; }
+    public bool lt() { return a < b; }
+    public bool le() { return a <= b; }
+    public bool gt() { return a > b; }
+    public bool ge() { return a >= b; }
+}
+int main() {
+    Ord<int> i1 = Ord<int>(1, 2);
+    if (!i1.lt()) { return 1; }               // 1 < 2
+    Ord<int> i2 = Ord<int>(2, 2);
+    if (!i2.le()) { return 2; }               // 2 <= 2 (boundary equal)
+    Ord<int> i3 = Ord<int>(3, 2);
+    if (!i3.gt()) { return 3; }               // 3 > 2
+    Ord<int> i4 = Ord<int>(2, 3);
+    if (i4.ge()) { return 4; }                // 2 >= 3 is false
+    Ord<char> c1 = Ord<char>('a', 'b');
+    if (!c1.lt()) { return 5; }               // 'a' < 'b' (code point)
+    Ord<char> c2 = Ord<char>('b', 'b');
+    if (!c2.le()) { return 6; }               // 'b' <= 'b'
+    Ord<char> c3 = Ord<char>('c', 'b');
+    if (!c3.gt()) { return 7; }               // 'c' > 'b'
+    Ord<char> c4 = Ord<char>('a', 'b');
+    if (c4.ge()) { return 8; }                // 'a' >= 'b' is false
+    Ord<string> s1 = Ord<string>("a", "b");
+    if (!s1.lt()) { return 9; }                // "a" < "b" (byte order)
+    Ord<string> s2 = Ord<string>("b", "b");
+    if (!s2.le()) { return 10; }              // "b" <= "b"
+    Ord<string> s3 = Ord<string>("c", "b");
+    if (!s3.gt()) { return 11; }              // "c" > "b"
+    Ord<string> s4 = Ord<string>("a", "b");
+    if (s4.ge()) { return 12; }               // "a" >= "b" is false
+    Ord<double> d1 = Ord<double>(1.5, 2.5);
+    if (!d1.lt()) { return 13; }              // 1.5 < 2.5
+    io.print("ok");
+    return 0;
+}

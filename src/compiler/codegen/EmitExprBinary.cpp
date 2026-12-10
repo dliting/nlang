@@ -247,8 +247,8 @@ void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
     case SnBinaryExpr::OP_LessEqual:
     case SnBinaryExpr::OP_Greater:
     case SnBinaryExpr::OP_GreaterEqual:
-        EmitBinaryRelationalOp(bin, numKind, isString, emitter,
-                               resultOffset, rightSlot);
+        EmitRelationalCase(bin, numKind, isString, isTypeParam, emitter,
+                           resultOffset, rightSlot);
         break;
     case SnBinaryExpr::OP_Equal:
     case SnBinaryExpr::OP_NotEqual:

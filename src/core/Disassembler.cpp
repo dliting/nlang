@@ -288,6 +288,15 @@ static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
         case OpCode::OP_Neg_T:
             DisasmU16xN(3, r, out, head, " dst=%u ordinal=%u lhs=%u");
             return true;
+        case OpCode::OP_Lt_T:
+        case OpCode::OP_Le_T:
+        case OpCode::OP_Gt_T:
+        case OpCode::OP_Ge_T:
+            //v0.13.19 D-3 (Task 7): the kind-dispatched T relational —
+            //the arithmetic family's operand layout.
+            DisasmU16xN(4, r, out, head,
+                " dst=%u ordinal=%u lhs=%u rhs=%u");
+            return true;
         case OpCode::OP_TypeArg_to_str:
         case OpCode::OP_As_TypeParam:
             EmitU8Tag(r, out, head, "ordinal");

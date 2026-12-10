@@ -211,6 +211,33 @@ static bool OpOutsideFamilyFace(SnBinaryExpr::Operator op,
 	}
 }
 
+//v0.13.19 D-3 (Task 7): the relational face's admission test — a
+//both-placeholder pair of ONE parameter whose declared family is
+//number or ordered (the number kinds are inside ordered, so both
+//family constraints unlock the same four opcodes; the executing
+//frame's descriptor cell picks the kind at runtime). Everything else
+//keeps the refusal: a concrete operand or the null literal has a
+//fixed or reference kind, an unconstrained or nominal parameter
+//promises no order, and a non-relational operator answers false so
+//the caller falls through to the arithmetic arm. Distinct parameters
+//pass the family test here only to be refused by the cross-parameter
+//arm downstream (the existing message).
+static bool RelationalFaceAdmits(BuildEnvironment &env, SnBinaryExpr &sn,
+	SnBinaryExpr::Operator op, bool rT)
+{
+	if (op != SnBinaryExpr::OP_Less && op != SnBinaryExpr::OP_LessEqual
+		&& op != SnBinaryExpr::OP_Greater
+		&& op != SnBinaryExpr::OP_GreaterEqual)
+		return false;
+	SnField *pKey = sn.Left()->EvalDataType();
+	if (!IsTypeParamType(pKey) || !rT)
+		return false;
+	TypeParamConstraintFamily family;
+	return FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& (family == TypeParamConstraintFamily::Number
+			|| family == TypeParamConstraintFamily::Ordered);
+}
+
 static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 	SnBinaryExpr::Operator op, bool lT, bool rT)
 {
@@ -230,6 +257,12 @@ static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 		//below (addition and concatenation share the one spelling;
 		//the string side decides, the constraint admits).
 	}
+	//v0.13.19 D-3 (Task 7): the relational face — the ordered family's
+	//own capability (number's kinds are inside ordered). A false
+	//verdict for a relational operator falls through to the refusal
+	//arms below (relational never reaches the arithmetic face).
+	if (RelationalFaceAdmits(env, sn, op, rT))
+		return true;
 	if (!IsArithmeticFaceOp(op))
 		return false;
 	//The unary minus shape keys on the left placeholder alone (no

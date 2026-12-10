@@ -2250,6 +2250,19 @@ private:
     void EmitTypeParamNegateOp(SnBinaryExpr& bin,
                                BytecodeEmitter& emitter,
                                uint16_t resultOffset);
+    //v0.13.19 D-3 (Task 7): the relational case's dispatch split —
+    //placeholder operand lifts to the kind-dispatched T relational —
+    //and the OP_Lt_T..OP_Ge_T emission (dst is the fresh verdict
+    //slot; lhs/rhs read-only). Both live in EmitExprTypeParamArith.cpp
+    //(the EmitExprBinary.cpp file cap forced the case body's TU).
+    void EmitRelationalCase(SnBinaryExpr& bin, NodeKind numKind,
+                            bool isString, bool isTypeParam,
+                            BytecodeEmitter& emitter,
+                            uint16_t resultOffset, uint16_t rightSlot);
+    void EmitTypeParamRelationalOp(SnBinaryExpr& bin,
+                                   BytecodeEmitter& emitter,
+                                   uint16_t resultOffset,
+                                   uint16_t rightSlot);
 
     //New-object emission, shared by the SnNewExpr arm and the 0.9.0
     //ctor-invoke twin (`Foo(args)` without new, invoke.CtorClass()):

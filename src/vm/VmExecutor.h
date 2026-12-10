@@ -1124,6 +1124,13 @@ private:
     //v0.13.19 D-3 (Task 6): OP_Neg_T — the unary-minus arm of the
     //family above (no rhs operand).
     void OpTypeParamNegate(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.19 D-3 (Task 7): OP_Lt_T/OP_Le_T/OP_Gt_T/OP_Ge_T — the
+    //kind-dispatched relational comparison on an ordered-family-
+    //constrained T (the number family's kinds are inside ordered). The
+    //verdict (the concrete bool pattern) writes dst — a FRESH slot, no
+    //in-place fold; lhs/rhs are read-only.
+    void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
+                               OpCode op);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,
