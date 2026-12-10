@@ -1127,8 +1127,9 @@ private:
     //v0.13.19 D-3 (Task 7): OP_Lt_T/OP_Le_T/OP_Gt_T/OP_Ge_T — the
     //kind-dispatched relational comparison on an ordered-family-
     //constrained T (the number family's kinds are inside ordered). The
-    //verdict (the concrete bool pattern) writes dst — a FRESH slot, no
-    //in-place fold; lhs/rhs are read-only.
+    //caller emits the precedented binary-tail shape (dst == lhs): the
+    //handler reads both operands in full before writing the verdict,
+    //so the alias never observes a half-written result.
     void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
                                OpCode op);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the

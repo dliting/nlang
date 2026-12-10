@@ -243,9 +243,10 @@ void VmExecutor::OpTypeParamNegate(BytecodeReader& reader,
 //NaN order), string through the OP_Less_str family's comparison
 //(StrVal byte order; a null handle reads "" like the concrete
 //handlers). The verdict is the concrete bool pattern (int32 0/1)
-//written to dst — a FRESH slot: the handler reads lhs/rhs read-only,
-//no in-place fold (the arithmetic family's dst==lhs alias machinery
-//does not apply). A kind outside the ordered face at runtime (bool
+//written to dst — the precedented binary-tail shape (the caller emits
+//dst == lhs): the handler reads lhs/rhs in full before writing the
+//verdict, so the alias never observes a half-written result (no
+//in-place fold). A kind outside the ordered face at runtime (bool
 //carries no relational row; class/struct/array/func are not scalars)
 //cannot reach a body the resolver admitted (the family constraint
 //holds at every instantiation) — a corrupt image, the host-level

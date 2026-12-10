@@ -1,9 +1,12 @@
 /*---
-    ModuleLoaderRecordsConstraints.cpp — .ncu 模板行约束块解析（v2.33，
-    v0.13.19 Task 8），从 ModuleLoaderRecords.cpp 逐字搬移（源尺寸守卫
-    拆分，零行为变化）。函数、类、接口三段共用（每段的 typeParamNames
-    循环后接线）；装载校验四臂与原实现完全一致。声明经
-    ModuleLoaderRecords.h 跨 TU 共享。
+    ModuleLoaderRecordsConstraints.cpp — .ncu template-row constraint
+    block parsing (v2.33, v0.13.19 Task 8). Born in this version's wire
+    commit and split into its own TU in the same version's source-size
+    guard pass (zero behavior change). The function, class and interface
+    sections share the block (each wires it after its typeParamNames
+    loop); the loader validation arms (entry count, category value,
+    family byte, descriptor bounds) match the wire design exactly. The
+    declaration is shared across TUs via ModuleLoaderRecords.h.
 ---*/
 #include "ModuleLoaderRecords.h"
 #include <nlang/core/TypeDesc.h>

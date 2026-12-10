@@ -86,11 +86,12 @@ void VmBackend::EmitRelationalCase(SnBinaryExpr& bin, NodeKind numKind,
 
 //v0.13.19 D-3 (Task 7): the relational emission of the kind-dispatched
 //T comparison. Like the arithmetic emission the left operand parks in
-//resultOffset and the right in rightSlot, but the verdict is the
-//concrete bool pattern written to dst — a FRESH slot: the handler
-//reads lhs/rhs read-only, so the arithmetic family's dst==lhs alias
-//machinery does not apply. The ordinal comes from the LEFT operand's
-//placeholder (the resolver admits one-parameter pairs only).
+//resultOffset and the right in rightSlot, and dst == lhs — the
+//precedented binary-tail shape (the codegen below spells resultOffset
+//twice). The handler reads both operands in full before writing the
+//verdict, so the alias never observes a half-written result. The
+//ordinal comes from the LEFT operand's placeholder (the resolver
+//admits one-parameter pairs only).
 void VmBackend::EmitTypeParamRelationalOp(SnBinaryExpr& bin,
                                           BytecodeEmitter& emitter,
                                           uint16_t resultOffset,
