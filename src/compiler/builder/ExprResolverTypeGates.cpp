@@ -170,6 +170,47 @@ static bool IsArithmeticFaceOp(SnBinaryExpr::Operator op)
 	}
 }
 
+//v0.13.19 Task 6 fix round 1: the family-aware capability key behind
+//the refusal-message arm split. A constraint-face message is honest
+//only when the operator sits OUTSIDE the parameter's declared family
+//face — a genuine capability gap the constraint cannot fix. Operators
+//INSIDE the face are refused by shape (a mixed operand, a not-yet-
+//wired dispatch) and keep the historical text. The face map:
+//- the six comparisons are inside EVERY family's face: equality rides
+//  the D6 lift for every parameter regardless of constraint, and both
+//  families (Number, Ordered) declare ordered kinds, so the relations
+//  sit in the declared face even ahead of the dispatch wiring — a
+//  pre-wiring refusal must not claim the constraint forbids them.
+//- the arithmetic set is the number family's face alone: on an
+//  ordered-constrained parameter the capability is genuinely absent
+//  (ordered unlocks relations, not addition — the plan's open
+//  question ①).
+//- everything else (shifts, bitwise, logical) is outside every
+//  family's face.
+static bool OpOutsideFamilyFace(SnBinaryExpr::Operator op,
+	TypeParamConstraintFamily family)
+{
+	switch (op)
+	{
+	case SnBinaryExpr::OP_Equal:
+	case SnBinaryExpr::OP_NotEqual:
+	case SnBinaryExpr::OP_Less:
+	case SnBinaryExpr::OP_LessEqual:
+	case SnBinaryExpr::OP_Greater:
+	case SnBinaryExpr::OP_GreaterEqual:
+		return false;
+	case SnBinaryExpr::OP_Add:
+	case SnBinaryExpr::OP_Sub:
+	case SnBinaryExpr::OP_Mul:
+	case SnBinaryExpr::OP_Div:
+	case SnBinaryExpr::OP_Mod:
+	case SnBinaryExpr::OP_Neg:
+		return family != TypeParamConstraintFamily::Number;
+	default:
+		return true;
+	}
+}
+
 static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 	SnBinaryExpr::Operator op, bool lT, bool rT)
 {
@@ -208,20 +249,20 @@ static bool IsKindDispatchedOp(BuildEnvironment &env, SnBinaryExpr &sn,
 		&& family == TypeParamConstraintFamily::Number;
 }
 
-//v0.13.19 D-3 (Task 6): the message arm split. An operator IN
-//the arithmetic face refused by SHAPE (a concrete operand mixes
-//in, or the parameter is unconstrained) keeps the historical
-//text byte-identical — the dispatch defect is the shape or the
-//unknown kind. An operator OUTSIDE the face on a
-//FAMILY-constrained parameter names the constraint instead:
-//the kind family IS known at the declaration point; what is
+//v0.13.19 D-3 (Task 6): the message arm split, keyed by
+//OpOutsideFamilyFace. An operator INSIDE the family face refused by
+//SHAPE (a concrete operand mixes in, or the parameter is
+//unconstrained) keeps the historical text byte-identical — the
+//dispatch defect is the shape or the unknown kind. An operator OUTSIDE
+//the face on a FAMILY-constrained parameter names the constraint
+//instead: the kind family IS known at the declaration point; what is
 //missing is the capability.
 static void LogTypeParamOperandRefusal(BuildEnvironment &env,
 	SnBinaryExpr &sn, SnBinaryExpr::Operator op, SnField *pKey)
 {
 	TypeParamConstraintFamily family;
-	if (!IsArithmeticFaceOp(op)
-		&& FamilyConstraintOfPlaceholder(env, *pKey, family))
+	if (FamilyConstraintOfPlaceholder(env, *pKey, family)
+		&& OpOutsideFamilyFace(op, family))
 	{
 		env.Log(CLL_Error, sn.Location(),
 			"operator \"%s\" is not available for the type parameter "
