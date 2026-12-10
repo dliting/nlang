@@ -1,0 +1,15 @@
+//0.13.19: the violating implements edge — the type argument string goes
+//against the imported interface row's "number" constraint. The import's
+//interface stub carries the rebuilt constraint block, so the compile
+//must fail with the satisfy diagnostic naming "I" (rc 1); a silent
+//success is the interface-arm hole the Task 8 mutation run demonstrated.
+import lib;
+
+class K implements lib.I<string> {
+    public string tag() { return "k"; }
+}
+
+int main() {
+    K k = K();
+    return 0;
+}

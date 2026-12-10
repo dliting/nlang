@@ -81,6 +81,31 @@ static void MergeTypeDescConstants(
     }
 }
 
+//v2.33 (v0.13.19 Task 8): the constraint block's nominal targets are
+//unit-local rows — remap each like the edges. Shared by the class,
+//function and interface metadata arms.
+static void RemapConstraintTargets(
+    std::vector<TypeParamConstraintDesc>& constraints,
+    const NcuOperandMaps& m)
+{
+    for (auto& constraint : constraints)
+        if (constraint.kind == TypeParamConstraintKind::Nominal)
+            RemapTypeDesc(constraint.target, m.structs, m.classes,
+                m.interfaces, m.enums);
+}
+
+//v2.13 (v0.12.6): declared static fields — slotIdx addresses the merged
+//storage table, the type descriptor the merged type tables.
+static void RemapStaticFieldRecords(
+    std::vector<CompiledStaticField>& fields, const NcuOperandMaps& m)
+{
+    for (auto& sf : fields) {
+        if (sf.slotIdx != 0xFFFF)
+            sf.slotIdx = static_cast<uint16_t>(Lookup(m.slots, sf.slotIdx));
+        RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces, m.enums);
+    }
+}
+
 static void RemapClassMetadata(CompiledModule& merged,
                                const NcuOperandMaps& m,
                                const std::vector<uint32_t>& pushed) {
@@ -115,20 +140,16 @@ static void RemapClassMetadata(CompiledModule& merged,
         //remap machine (anchor and argument rows alike) as the erased link.
         if (cc.superClassEdge.kind != RTK_NonSerialized)
             RemapTypeDesc(cc.superClassEdge, m.structs, m.classes, m.interfaces, m.enums);
-        //v2.13 (v0.12.6): declared static fields — slotIdx addresses the
-        //merged storage table, the type descriptor the merged type tables.
-        for (auto& sf : cc.staticFields) {
-            if (sf.slotIdx != 0xFFFF)
-                sf.slotIdx = static_cast<uint16_t>(
-                    Lookup(m.slots, sf.slotIdx));
-            RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces, m.enums);
-        }
+        //v2.13 (v0.12.6): declared static fields (RemapStaticFieldRecords).
+        RemapStaticFieldRecords(cc.staticFields, m);
         //v2.25 (0.13.14 D3): the implements edges carry unit-local
         //interface/template row indices — remap each through the same
         //recursive machine as the field descriptors (the machine walks
         //into the instantiation leaves' argument rows itself).
         for (auto& edge : cc.implementsEdges)
             RemapTypeDesc(edge, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.33 (v0.13.19 Task 8): the constraint block (RemapConstraintTargets).
+        RemapConstraintTargets(cc.typeParamConstraints, m);
     }
 }
 
@@ -211,6 +232,9 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
     const std::string context = "function '" + f.name + "'";
     for (auto& dv : f.defaultValues)
         RemapDefaultValueStrings(dv, m, context);
+    //v2.33 (v0.13.19 Task 8): a generic free function's own constraint
+    //block carries unit-local target rows — remap like the param descs.
+    RemapConstraintTargets(f.typeParamConstraints, m);
 }
 
 //0.9.10 v2.4: interface static indices are function-table indices —
@@ -245,6 +269,9 @@ static void RemapInterfaceMetadata(CompiledInterface& iface,
         for (auto& dv : sig.defaultValues)
             RemapDefaultValueStrings(dv, m, context);
     }
+    //v2.33 (v0.13.19 Task 8): the interface row's constraint block —
+    //remap the nominal targets like the constants above.
+    RemapConstraintTargets(iface.typeParamConstraints, m);
 }
 
 } //namespace

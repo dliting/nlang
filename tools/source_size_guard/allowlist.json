@@ -218,6 +218,11 @@
     "reason": "per-tag default-expression dispatcher; each arm is a short handler (same shape as the per-intrinsic switches)"
   },
   {
+    "path": "src/compiler/builder/CompiledModuleStubMembers.hpp",
+    "function": "CreateClassStub",
+    "reason": "one imported class row's member-surface assembly in wire order; every member family already delegates to its own family helper, and each block's version comment is a consumer contract — the assembly order is the record"
+  },
+  {
     "path": "src/compiler/builder/ClassFieldInitializerInjection.cpp",
     "function": "CloneConstantInitializer",
     "reason": "per-fold-kind dispatcher; each arm rebuilds one constant family through the grammar's own literal shape"

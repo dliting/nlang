@@ -127,9 +127,10 @@ void VmBackend::GenerateBytecodeRecursive(SnField& parent) {
     m_pCurrInterface = prevInterface;
 }
 
-//The signature-fill helpers (HasThisReceiver, ThisReceiverKind,
-//FillGenericRecordMeta — private static members) and the body-less
-//record family (CollectSignatureTypeDescs, FillSignatureOnlyRecord,
+//The signature-fill helpers (HasThisReceiver and ThisReceiverKind —
+//private static members; FillGenericRecordMeta — an instance member
+//since v2.33, its free-function arm builds a constraint block) and the
+//body-less record family (CollectSignatureTypeDescs, FillSignatureOnlyRecord,
 //FillNativeFunctionRecord, FillAbstractFunctionRecord) live in
 //VmBackendSignatures.cpp (0.13.1c Task 8 source-size split).
 

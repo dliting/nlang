@@ -40,4 +40,12 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod);
 void WriteLenPrefixedTypeDesc(std::ostream& fs, const TypeDesc& td);
 void WriteDefaultValueDesc(std::ostream& fs, const DefaultValueDesc& dv);
 
+//v2.33 (v0.13.19 Task 8): the type-parameter constraint block shared by
+//all three template row kinds — one u8 entry count (0 = the row owns no
+//constraints of its own; member function records stay 0), then per
+//entry a u8 kind byte, a length-prefixed TypeDesc for Nominal, or a u8
+//family byte for Family. Defined in ModuleSaver.cpp.
+void WriteTypeParamConstraintBlock(std::ostream& fs,
+    const std::vector<TypeParamConstraintDesc>& constraints);
+
 } // namespace nlang

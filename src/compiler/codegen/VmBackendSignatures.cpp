@@ -73,6 +73,13 @@ void VmBackend::FillGenericRecordMeta(const SnFunction& func,
     {
         compiledFunc.isGeneric = true;
         compiledFunc.typeParamNames = func.TypeParamNames();
+        //v2.33 (v0.13.19 Task 8): the record's OWN constraint block —
+        //the third template row kind (a consumer's call-site inference
+        //reads exactly this row). Member records keep the empty vector:
+        //their parameters belong to the owner row, whose own block is
+        //the authority.
+        compiledFunc.typeParamConstraints = BuildTypeParamConstraintDescs(
+            func.TypeParamConstraints());
     }
     //0.13.10 Task 7: the lambda bit — a $lambda_N synthetic method's
     //parent is its $disp_N display class, and display classes are the

@@ -1,0 +1,11 @@
+//0.13.19 cross-module type-parameter constraints (err, class row): the
+//template class row's constraint block rides its own record (NCU 2.33);
+//the consumer's class-stub rebuild is the arm that re-arms the check.
+//Mutation evidence (Task 8): disabling the class stub arm let the
+//violating instantiation below compile — this leg pins that arm's
+//green path permanently: the throat must refuse it with the satisfy
+//diagnostic naming "C", exactly as a same-module instantiation does.
+class C<T: number> {
+    public T value;
+    public C(T v) { value = v; }
+}

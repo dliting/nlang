@@ -178,6 +178,11 @@ static void ReadInterfaceGenericTail(std::istream& fs,
             throw std::runtime_error(
                 "Invalid module: truncated type-parameter names");
     }
+
+    //v2.33 (v0.13.19 Task 8): the constraint block, the class-record
+    //shape and position.
+    ci.typeParamConstraints =
+        ReadTypeParamConstraintBlock(fs, typeParamCount);
 }
 
 //0.9.10 v2.4: interface statics table — per interface a u16-length-

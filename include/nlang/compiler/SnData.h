@@ -3,6 +3,7 @@
 #include "SnExpressions.h"
 #include "SnStatements.h"
 #include <nlang/runtime/RnData.h>
+#include <nlang/core/TypeDesc.h>
 #include <memory>
 #include <vector>
 
@@ -112,25 +113,11 @@ private:
 	SnClassField *m_pDisplayField = nullptr;
 };
 
-//v0.13.19 (spec D-1/D-4): the category of one type parameter's
-//constraint. The values are the wire block's category bytes (0 none /
-//1 nominal / 2 family) so the module serializer casts without a
-//mapping table.
-enum class TypeParamConstraintKind : uint8_t
-{
-	None = 0,
-	Nominal = 1,
-	Family = 2
-};
-
-//The built-in kind-family vocabulary of the constraint position (spec
-//D-3): number = the ten numeric kinds, ordered = number plus char and
-//string. The values are the wire block's family bytes (0/1).
-enum class TypeParamConstraintFamily : uint8_t
-{
-	Number = 0,
-	Ordered = 1
-};
+//v0.13.19 (spec D-1/D-4): TypeParamConstraintKind/TypeParamConstraintFamily
+//— the constraint position's category and family bytes — live in
+//nlang/core/TypeDesc.h (single definition: their values are the wire
+//block's bytes, and the module records read them without a compiler
+//include).
 
 //One type parameter's constraint as the AST carries it (v0.13.19 spec
 //D-1): at most one constraint per parameter, spelled inline at the

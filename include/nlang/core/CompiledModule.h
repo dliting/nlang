@@ -252,7 +252,14 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //the field: its first nested descriptor's kind byte is misread as the
 //length prefix's low byte and everything after misparses — refuse
 //older. Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 32;
+//v2.33 (0.13.19 Task 8): all three template row kinds — classes,
+//interfaces, free functions — carry a type-parameter constraint block
+//after the declared names (u8 entry count + per-entry bytes). A v2.32
+//module lacks the block: its first following byte (the class access
+//byte) would be misread as the entry count, so a wrong-count or
+//misaligned image dies at the loader's validation instead of silently
+//dropping the consumer's constraint check — refuse older.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 33;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

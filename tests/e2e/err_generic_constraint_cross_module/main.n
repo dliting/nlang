@@ -1,0 +1,11 @@
+//0.13.19: the violating call — T infers to string against the
+//imported row's "number" constraint. The import stub carries the
+//constraint block, so the compile must fail with the satisfy
+//diagnostic (rc 1); a silent success is the pre-wire hole.
+import lib;
+
+int main() {
+    string s = lib.nameOf("x");
+    if (s != "num") { return 1; }
+    return 0;
+}

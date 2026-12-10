@@ -167,6 +167,14 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	auto *pFunc = new SnFunction(access, NF_Data, pRetType, pName,
 		pParams, loc);
 	ApplyStubFunctionFlags(pFunc, cf, producerIdx, typeParamNames);
+	//v2.33 (v0.13.19 Task 8): a generic FREE function's own constraint
+	//block — the third template row kind, dense with the names above.
+	//Member records (the method/ctor/static stub arms) carry no block:
+	//their parameters belong to the owner row, whose own stub is the
+	//authority.
+	if (!cf.typeParamConstraints.empty())
+		pFunc->SetTypeParamConstraints(RebuildTypeParamConstraints(
+			cf.typeParamConstraints, cm, loc, typeParamNames));
 	return pFunc;
 }
 

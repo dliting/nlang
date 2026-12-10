@@ -192,6 +192,12 @@ struct CompiledFunction {
     //stub rebuild matches these to bind placeholder leaves in
     //signatures, mirroring CompiledClass::typeParamNames.
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the record's OWN constraint block —
+    //filled only for generic FREE functions (the third template row
+    //kind; FillGenericRecordMeta's own-parameters arm). Member records
+    //of a generic class/interface name the OWNER's parameters and keep
+    //this empty; the owner row's block carries the constraints.
+    std::vector<TypeParamConstraintDesc> typeParamConstraints;
     //Option B: per-formal default values. Free functions: size ==
     //paramCount. Methods and constructors: paramCount counts the
     //implicit __this slot (locals[0], isParam), so size == paramCount-1
@@ -327,6 +333,11 @@ struct CompiledClass {
     //the defaults.
     bool isTemplate = false;
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the row's constraint block, dense and
+    //index-aligned with typeParamNames when non-empty — the consumer
+    //stub rebuild re-creates the declaration's constraints from it, so
+    //the instantiation throat re-checks what the producer declared.
+    std::vector<TypeParamConstraintDesc> typeParamConstraints;
     //v2.20 (0.13.8 item 5): the CLASS's declared access (FA_*), the
     //record's trailing wire byte — the consumer stub rebuilds the type
     //declaration's visibility from it (the member tables above carry the
@@ -421,6 +432,11 @@ struct CompiledInterface {
     //packages stay instantiable. Non-template rows carry the defaults.
     bool isTemplate = false;
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the row's constraint block — mirrors
+    //CompiledClass::typeParamConstraints (the interface is the second
+    //template row kind; the stub rebuild re-creates the declaration's
+    //constraints from it).
+    std::vector<TypeParamConstraintDesc> typeParamConstraints;
     //v2.20 (0.13.8 item 5): the INTERFACE's declared access (FA_*), the
     //record's trailing wire byte. Members are implicitly public by the
     //declaration contract (see CompiledInterfaceMethod), so this byte

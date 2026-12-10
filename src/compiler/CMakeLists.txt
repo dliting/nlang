@@ -208,6 +208,7 @@ add_library(nlang_compiler
     codegen/Slots.cpp
     codegen/RegisterArrayTypes.cpp
     codegen/RegisterClass.cpp
+    codegen/RegisterClassEdges.cpp
     codegen/ResolveBareIdentifier.cpp
     codegen/EmitStaticInit.cpp
     codegen/RegisterInterfaces.cpp

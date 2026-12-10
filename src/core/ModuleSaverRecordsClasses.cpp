@@ -171,6 +171,13 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(tp.c_str(), tpLen);
         }
 
+        //v2.33 (v0.13.19 Task 8): the constraint block follows the
+        //names — dense with them when the row declares constraints, a
+        //lone 0 byte otherwise. The consumer's stub rebuild re-creates
+        //the declaration's constraints from it, so the instantiation
+        //throat re-checks what the producer declared.
+        WriteTypeParamConstraintBlock(fs, cc.typeParamConstraints);
+
         //v2.20 (0.13.8 item 5): the class's declared access (the member
         //tables above carry the members').
         fs.write(reinterpret_cast<const char*>(&cc.access),

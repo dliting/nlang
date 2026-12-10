@@ -991,11 +991,13 @@ private:
     //AllocParamsAndDefaults (defined in VmBackendSignatures.cpp):
     //slot-0 `this` predicate, the receiver's GC kind, and the generic-
     //record metadata stamp (0.13.1c Task 8: class, interface and free-
-    //function owners).
+    //function owners). v2.33: no longer static — the free-function arm
+    //builds its own constraint block, which needs the leaf-slot
+    //resolvers (both call sites are instance methods).
     static bool HasThisReceiver(const SnFunction& func);
     static uint8_t ThisReceiverKind(const SnFunction& func);
-    static void FillGenericRecordMeta(const SnFunction& func,
-                                      CompiledFunction& compiledFunc);
+    void FillGenericRecordMeta(const SnFunction& func,
+                               CompiledFunction& compiledFunc);
     //Allocate the `this` + formal slots, then collect foldable defaults.
     void AllocParamsAndDefaults(SnFunction& func, FuncContext& ctx,
                                 CompiledFunction& compiledFunc);
@@ -1807,6 +1809,14 @@ private:
     //one descriptor per ImplementsList entry, same all-classes-registered
     //phase as the siblings above (interface slots resolve then).
     void BuildClassImplementsEdges(SnClassDecl* pDecl, size_t classIdx);
+    //v2.33 (v0.13.19 Task 8): one template row's constraint block — the
+    //AST's dense SnTypeConstraint list to the wire descriptors (a
+    //nominal entry's target through BuildTypeDesc on the resolved decl,
+    //the implements-edge discipline). Shared by the class, interface
+    //and free-function fills; rows that own no parameters pass an
+    //empty list and take the empty vector.
+    std::vector<TypeParamConstraintDesc> BuildTypeParamConstraintDescs(
+        const std::vector<SnTypeConstraint>& constraints);
     //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
     //the superclass's descriptor when the base is a generic
     //instantiation, same all-classes-registered phase as the sibling

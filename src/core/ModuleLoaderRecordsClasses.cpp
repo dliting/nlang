@@ -272,6 +272,11 @@ void ReadClassRecords(std::istream& fs, CompiledModule& mod)
                     "Invalid module: truncated type-parameter names");
         }
 
+        //v2.33 (v0.13.19 Task 8): the constraint block, dense with the
+        //names above (the saver writes it in the same position).
+        cc.typeParamConstraints =
+            ReadTypeParamConstraintBlock(fs, typeParamCount);
+
         //v2.20 (0.13.8 item 5): the class's declared access, the record's
         //trailing byte (same corrupt-image rule as the function record's —
         //FA_Default never reaches the wire, above-FA_Public is not an

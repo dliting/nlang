@@ -196,6 +196,11 @@ void VmBackend::RegisterInterfaces(SnNamespace& root) {
         if (sn.IsGenericDeclaration()) {
             ci.isTemplate = true;
             ci.typeParamNames = sn.TypeParamNames();
+            //v2.33 (v0.13.19 Task 8): the row's constraint block — this
+            //late pass runs after every type and function row
+            //registered, so nominal targets slot cleanly.
+            ci.typeParamConstraints = BuildTypeParamConstraintDescs(
+                sn.TypeParamConstraints());
         }
     });
 }

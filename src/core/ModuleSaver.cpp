@@ -31,6 +31,29 @@ void WriteLenPrefixedTypeDesc(std::ostream& fs, const TypeDesc& td)
         fs.write(reinterpret_cast<const char*>(bytes.data()), len);
 }
 
+//v2.33 (v0.13.19 Task 8): the constraint block of one template row —
+//the entry count byte is the block's whole framing, so a row without
+//own constraints (every member function record names the OWNER's
+//parameters) writes a single 0 and the reader stays position-aligned.
+void WriteTypeParamConstraintBlock(std::ostream& fs,
+    const std::vector<TypeParamConstraintDesc>& constraints)
+{
+    const uint8_t count = static_cast<uint8_t>(constraints.size());
+    fs.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    for (const auto& constraint : constraints) {
+        const uint8_t kind = static_cast<uint8_t>(constraint.kind);
+        fs.write(reinterpret_cast<const char*>(&kind), sizeof(kind));
+        if (constraint.kind == TypeParamConstraintKind::Nominal)
+            WriteLenPrefixedTypeDesc(fs, constraint.target);
+        else if (constraint.kind == TypeParamConstraintKind::Family) {
+            const uint8_t family =
+                static_cast<uint8_t>(constraint.family);
+            fs.write(reinterpret_cast<const char*>(&family),
+                     sizeof(family));
+        }
+    }
+}
+
 //Option B v1.3 fixed default-value record: tag + both 4-byte channels +
 //the 8-byte channels (v1.13) + the always-present u16 expr length with
 //its v2.3 payload. Shared by the formal-default and 0.9.10 interface-

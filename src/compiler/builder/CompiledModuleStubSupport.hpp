@@ -328,4 +328,34 @@ inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 	return PreboundLeafExpr(NK_Int32, loc);
 }
 
+//v2.33 (v0.13.19 Task 8): rebuild one template row's constraint list
+//from its wire descriptors — the stub-arm mirror of the producer's
+//BuildTypeParamConstraintDescs. A family entry copies its byte; a
+//nominal entry synthesizes the target expression through the shared
+//descriptor channel above (the row's own typeParamNames bind nested
+//RTK_TypeParam leaves of an instantiated target); the entries stay
+//dense and index-aligned with the names. The caller's SetTypeParam-
+//Constraints takes the pTarget exprs into the children list (the
+//AddImplementsName discipline), and the consumer's resolver binds
+//pTargetDecl on first use — the fresh entries' bBindAttempted is
+//false by construction.
+inline std::vector<SnTypeConstraint> RebuildTypeParamConstraints(
+	const std::vector<TypeParamConstraintDesc>& constraints,
+	const CompiledModule &cm, const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames)
+{
+	std::vector<SnTypeConstraint> out;
+	out.reserve(constraints.size());
+	for (const auto& constraint : constraints) {
+		SnTypeConstraint rebuilt;
+		rebuilt.kind = constraint.kind;
+		rebuilt.family = constraint.family;
+		if (constraint.kind == TypeParamConstraintKind::Nominal)
+			rebuilt.pTarget = SynthTypeExprFromDesc(constraint.target,
+				cm, loc, typeParamNames);
+		out.push_back(rebuilt);
+	}
+	return out;
+}
+
 } //namespace nlang
