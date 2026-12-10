@@ -21,8 +21,8 @@ NLang moves code in four kinds of file.
   ships as thirteen domain packages, including `io.npkg` and
   `math.npkg` (§3.9.4). The format is chapter 29.
 - **Native host library.** The host dynamic library that carries
-  `native` implementations, named from the declaring module, which
-  is necessarily single-segment (§7.5).
+  `native` implementations, named from the module path's first
+  segment — one rule for single-segment and dotted modules (§7.5).
 
 A module path comes from that one source — the path under a search
 root — and nothing else:
@@ -41,9 +41,14 @@ package: importable by other builds, not runnable.
 
 *Informative:* a `native` declaration's host dynamic-link library
 (DLL) is named from the module path's first segment
-(`nlang_<segment>.dll`), so `native` inside a multi-segment module
-(`gfx.color.deep`) cannot name a host library and is a
-compile-time diagnostic.
+(`nlang_<segment>.dll`). Members resolve by their **fully qualified
+key** (the module path plus the member name, e.g.
+`net.tcp._tcpBind`) at call time: the VM first checks the registered
+members, loads the named host library on a miss and retries, and
+reports the missing member when that fails too. Resolution is
+lazy — declaring a `native` never requires the host to be registered
+ahead, and a multi-segment module is exactly the case here as a
+single-segment one.
 
 ## 3.9.2 Import Resolution
 
@@ -307,7 +312,7 @@ are §4.12.8.
 The standard library ships with the toolchain in two forms: `.n`
 sources, discovered through the standard-library directory for
 compile-time declaration analysis, and thirteen library packages,
-loaded at run time from that directory. The packages contain eighteen
+loaded at run time from that directory. The packages contain nineteen
 library units:
 
 | Package archive | Module members |
@@ -323,7 +328,7 @@ library units:
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |
 | `regex.npkg` | `regex` |
-| `json.npkg` | `json` |
+| `json.npkg` | `json`, `json.parse` |
 | `web.npkg` | `web`, `web.form`, `web.sse`, `web.static` |
 
 The standard-library directory is a system-default search entry

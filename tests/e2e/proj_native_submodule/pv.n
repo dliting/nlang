@@ -1,0 +1,12 @@
+// v0.13.18 (net split W1/W2) root module: entry point drives the
+// sub-directory module's self-check; the sentinel prints only on the
+// right value (the run regex must not pass on a wrong one).
+// CNat(20) accumulates shift(scale(20)) = 41 and get() adds one more
+// shift -> nativecheck() == 42.
+import io;
+import pv.inner;
+int main() {
+    if (nativecheck() != 42) { return 1; }
+    io.print("native-submodule-ok");
+    return 0;
+}

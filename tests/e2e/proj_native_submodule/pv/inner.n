@@ -1,0 +1,35 @@
+// v0.13.18 (net split W1): a package sub-directory module declares
+// native members (public and protected) although no host module registers
+// their fully qualified keys — declarations only, never called, because
+// the loader resolves a native by its full key at call time and picks the
+// host DLL nlang_<first segment>.dll on a miss. W2 rides along through
+// the dotted module-qualified spelling inside the class body (M4: the
+// bare and the qualified spelling share one admission predicate).
+// The self-import adds this module's own path to its own import gate —
+// the qualified spelling `pv.inner.…` needs the gate like any other —
+// while the import-cycle pass drops the self edge (importing the parent
+// `pv` instead would close the real cycle pv -> pv.inner -> pv).
+import pv.inner;
+
+public native int qprobe(int a);
+protected native int sprobe(int a);
+
+private int scale(int v) {
+    return v * 2;
+}
+protected int shift(int v) {
+    return v + 1;
+}
+class CNat {
+    private int acc;
+    public CNat(int v) {
+        acc = shift(scale(v));
+    }
+    public int get() {
+        return pv.inner.shift(acc);
+    }
+}
+public int nativecheck() {
+    CNat c = CNat(20);
+    return c.get();
+}

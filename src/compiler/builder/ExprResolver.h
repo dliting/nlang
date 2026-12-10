@@ -59,6 +59,21 @@ inline bool AccessAdmitted(const ModuleRegistry &reg,
 	//geometry.
 	if (reg.ForeignNamespaceTierAdmits(member, accessorModule))
 		return true;
+	//0.13.18 (net split W2): a namespace-level member of the accessor's
+	//OWN unit is reachable at every tier from that unit's class bodies
+	//too (§3.9.3: within its own unit every member is reachable
+	//regardless of access level) — the resolver used to fall through to
+	//AllowAccess's class geometry here, which describes class-body
+	//members and wrongly rejected the same unit's private/protected
+	//free functions and module variables from method/constructor bodies.
+	//The owner tag is the only unit-precise discriminator: namespaces
+	//inline across units, so a parent-chain comparison (the geometry)
+	//cannot tell the units apart. NO_OWNER never passes — ownerless
+	//members keep the geometric verdict they always had.
+	if (accessorModule != ModuleRegistry::NO_OWNER
+		&& reg.OwnerOf(member) == accessorModule
+		&& reg.IsNamespaceLevelMember(member))
+		return true;
 	return member.AllowAccess(accessor);
 }
 

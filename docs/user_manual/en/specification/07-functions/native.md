@@ -11,10 +11,10 @@ A free native function is keyed by `<package>.<name>`, where
 and `<name>` is its name. A class-member native keeps its bare
 name; for an instance method the receiver is the first host
 argument. On the first call the host loads the implementation for
-the package; for a free native of a single-segment package the
-loader searches for `nlang_<package>.dll` on the host search path.
-A unit whose package name has more than one segment may not
-declare native functions: a compile-time error. A native function
+the package; the loader searches for `nlang_<first-segment>.dll`
+on the host search path — the segment before the first dot of the
+declaring module path — one rule for single-segment and dotted
+packages alike. A native function
 has no reference parameters (§7.2).
 
 If the host cannot find the implementation, the call raises a
@@ -46,20 +46,23 @@ int main() {
 
 *Informative:* the declaration compiles to a function record that
 carries only its signature (no bytecode). At the call site the VM
-first consults the host-registered native table; on a miss for a
-qualified key, the loader locates `nlang_<package>.dll` on the
-search path and lets it register (the load triggers lazily, on the
-first call); only a further miss throws. On a hit the native is
+first consults the host-registered native table; on a miss for the
+fully qualified key, the loader locates `nlang_<first-segment>.dll`
+on the search path and lets it register (the load triggers lazily,
+on the first call); only a further miss throws. On a hit the native is
 invoked directly with the caller's staged argument cells.
 
 - The value layout — one eight-byte cell per argument, the receiver
   slot of a method, and the return cell — is §30.4 (see also
   [Stack Frame Layout](../../vm-architecture/stack-frame-layout.md)).
 - Resolution failures throw at the call site — never silent garbage: a
-  missing `nlang_<package>.dll` reports `cannot find native module
-  'nlang_<package>.dll' for package '<package>'` (followed by the
-  searched directories); a loaded module that never registers the name
-  reports `native function not registered: <name>`.
+  missing `nlang_<first-segment>.dll` reports `cannot find native
+  module 'nlang_<first-segment>.dll' for package '<first-segment>'`
+  (the package the message names is that first segment; followed by
+  the searched directories); a loaded module that never registers the
+  name reports `native function not registered: <key>` — for a
+  qualified declaration the key is the full name, e.g.
+  `net.tcp._tcpBind`.
 - Default parameters work (filled at the call site before dispatch),
   including across module imports (defaults are serialized into the
   module file alongside the native flag).
@@ -82,10 +85,11 @@ invoked directly with the caller's staged argument cells.
   for matching the declared signature; a mismatch (e.g. declaring
   `native string` over an int native) yields garbage output, not a type
   error.
-- **A multi-segment package (containing `.`) may not declare natives** —
-  the host dynamic-link library (DLL) is named by the package segment
-  before the first dot, so a dotted package cannot name one; compile
-  error.
+- **The host library is named by the first segment** —
+  a native member's host dynamic-link library (DLL) is named by the
+  segment before the first dot of the declaring module path
+  (`nlang_<first-segment>.dll`), and loading follows exactly that
+  rule; a dotted module is the same case as a single-segment one.
 - Cross-module: a module importing a `.ncu` containing natives calls
   them through the same table (the native flag survives the module merge).
 - Class-member `native` methods work: dispatch reaches the native through

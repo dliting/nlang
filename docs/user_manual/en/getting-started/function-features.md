@@ -74,8 +74,9 @@ Output: none — this snippet shows the declaration side only (it must
 compile; actually calling the native needs a host-side implementation).
 A `native` function has no body — the host process supplies the
 implementation: a free native is keyed `<package>.<name>`, and the
-command-line tools locate `nlang_<package>.dll` on the search path by
-that package, while an embedding host registers implementations by name.
+command-line tools locate `nlang_<segment>.dll` on the search path —
+`segment` being the part of `<package>` before the first dot (§7.5)
+— while an embedding host registers implementations by name.
 The standard library's `io.print` is exactly such a native (declared
 `native void print(string)` in `stdlib/io.n`, implemented in
 `nlang_io.dll`). The call goes straight to the built-in implementation without a

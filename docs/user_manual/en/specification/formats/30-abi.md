@@ -45,9 +45,11 @@ host function table (§30.5).
 ## 30.2 Module Discovery and Loading
 
 **Module file.** The module that implements namespace `<ns>`
-is a shared library named `nlang_<ns>.dll` on Windows,
-`libnlang_<ns>.dylib` on macOS and `libnlang_<ns>.so` on other
-POSIX systems.
+is a shared library named `nlang_<segment>.dll` on Windows,
+`libnlang_<segment>.dylib` on macOS and `libnlang_<segment>.so`
+on other POSIX systems — the segment is the part of `<ns>`
+before the first dot (§7.5), so every namespace under one first
+segment shares one module file.
 
 **Lazy loading.** On the first call whose key `<ns>.<name>` is
 not already registered, the host loads the module for the

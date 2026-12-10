@@ -1877,17 +1877,6 @@ private:
     //set is judged as a whole here. Returns true (after logging) when the
     //build must fail.
     bool RejectAmbiguousUnitEntries(SnNamespace& root);
-    //Phase 5 D5, per declaration: returns true (after logging) when a
-    //native's package is multi-segment — the host DLL is chosen by the
-    //first dot segment (phase 6 lifts this). The per-unit driver calls it
-    //through the whole-tree walk below.
-    bool RejectMultiSegmentNativePackage(SnFunction& func);
-    //Phase 6 per-unit driver pre-check: RejectMultiSegmentNativePackage
-    //for every function in the tree. The walk (not per-function codegen)
-    //is the call site because library TUs never reach codegen — an
-    //inlined library declaring a dotted native must still be refused at
-    //compile time, not surface as a load-time failure.
-    bool RejectMultiSegmentNatives(SnNamespace& root);
 
     //Recursively visit every declaration node under a function-parent
     //(namespace/class/interface) at any depth; enum methods are visited as

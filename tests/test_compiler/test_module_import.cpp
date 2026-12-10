@@ -5568,6 +5568,103 @@ private slots:
             "admitted");
     }
 
+    //v0.13.18 W2: WITHIN its own unit every namespace-scope member is
+    //reachable from a class body at its declared tier (manual §3.9.3) —
+    //the geometric sibling fallback used to refuse the private and the
+    //protected sibling from ctor/method bodies (free bodies always
+    //passed). The qualified spelling shares the one admission predicate
+    //once a self-import opens the gate (the self edge drops in the cycle
+    //pass); the module-variable carrier ($mod_) rides the same arm.
+    //Witness: temp/g19/t6/probe_inline (compile rc=0 AND nvm rc=0 on the
+    //exact spellings below).
+    void sourceInlineOwnTiersFromClassBodyAdmitted()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_ownbody");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "import xlib;\n"
+               "private int hiddenHelper() { return 1; }\n"
+               "protected int familyHelper() { return 2; }\n"
+               "int counter = 0;\n"
+               "public class Probe {\n"
+               "    private int acc;\n"
+               "    public Probe() { acc = hiddenHelper(); }\n"
+               "    public int bump() {\n"
+               "        counter = counter + 1;\n"
+               "        return acc + familyHelper() + "
+               "xlib.familyHelper() + counter;\n"
+               "    }\n"
+               "}\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "int main() { Probe p = Probe(); return p.bump(); }\n";
+        const auto outcome = compile("access_inline_ownbody",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(outcome.ok, joinErrors(outcome.errors).c_str());
+    }
+
+    //W2 must not widen the foreign side: the geometric-merge trap the
+    //OwnerOf discriminator exists for — a source-inline sibling's class
+    //body sees the merged root namespace, but OwnerOf says the units
+    //differ, so the foreign private stays refused with the classic
+    //not-accessible wording (the free-site twin at the top of this block
+    //pins the same verdict from a top-level body).
+    void sourceInlineForeignPrivateFromClassBodyRejected()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_forpriv");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "private int hiddenHelper() { return 1; }\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "public class Probe {\n"
+               "    public int m() { return hiddenHelper(); }\n"
+               "}\n"
+               "int main() { Probe p = Probe(); return p.m(); }\n";
+        const auto outcome = compile("access_inline_forpriv",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(!outcome.ok,
+            "a foreign unit's class body must not reach the private");
+        QVERIFY2(containsError(outcome.errors, "hiddenHelper"),
+            joinErrors(outcome.errors).c_str());
+        QVERIFY2(containsError(outcome.errors,
+            "does not exist or is not accessible"),
+            joinErrors(outcome.errors).c_str());
+    }
+
+    //The foreign protected class-body site keeps the D-2 tier wording
+    //unchanged (the e2e pin xacc_classbody_foreign_protected covers the
+    //package shape; this arm keeps the source-inline shape honest).
+    void sourceInlineForeignProtectedFromClassBodyRejected()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_forprot");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "protected int familyHelper() { return 2; }\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "public class Probe {\n"
+               "    public int m() { return familyHelper(); }\n"
+               "}\n"
+               "int main() { Probe p = Probe(); return p.m(); }\n";
+        const auto outcome = compile("access_inline_forprot",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(!outcome.ok,
+            "a foreign unit's class body must not reach the protected "
+            "bare");
+        QVERIFY2(containsError(outcome.errors,
+            "Function 'familyHelper' lives in module 'xlib' but is not "
+            "public there; only modules of package 'xlib' may use it "
+            "unqualified."),
+            joinErrors(outcome.errors).c_str());
+    }
+
     //Case 1 (external): `import xlib;` admits the names to the bare
     //pool today via the exact-import branch - the gate must still
     //refuse a non-public one.

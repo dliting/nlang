@@ -72,8 +72,9 @@ the `.n` declarations under `stdlib/` shipped with the toolchain and
 reach the compiler and editor (completion, hover, go-to-definition)
 through the language service's symbol index (§3.9.4). The shape is
 the one a third-party library uses: the `.n` source declares the
-surface, the `native` members are implemented in `nlang_<ns>.dll`
-and reached through the host application binary interface (ABI) at
+surface, the `native` members are implemented in
+`nlang_<first segment>.dll` — the segment before the first dot
+(§7.5) — and reached through the host application binary interface (ABI) at
 run time. The `thread` and `concurrent` packages are the exception:
 their `native` declarations are implemented inside the virtual
 machine itself and dispatched on the intrinsic channel. A qualified

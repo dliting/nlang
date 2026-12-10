@@ -1,0 +1,28 @@
+// v0.13.18 (net split W2): a unit's OWN class bodies reach its own
+// namespace-scope members at every access tier — the private and the
+// protected free function are called bare from a constructor body and a
+// method body (manual §3.9.3: 在自身单元内，每个成员不论访问级别都可达 /
+// within its own unit every member is reachable regardless of access
+// level). The class accumulates halfSecret(10)+bump(10)=16 and the
+// method returns bump(16)=17; main returns 0 only when both the ctor
+// and the method-body arm computed right, so a wrong value never exits 0.
+private int halfSecret(int v) {
+    return v / 2;
+}
+protected int bump(int v) {
+    return v + 1;
+}
+class TierProbe {
+    private int acc;
+    public TierProbe(int v) {
+        acc = halfSecret(v) + bump(v);
+    }
+    public int doubled() {
+        return bump(acc);
+    }
+}
+int main() {
+    TierProbe p = TierProbe(10);
+    if (p.doubled() != 17) { return 1; }
+    return 0;
+}

@@ -37,9 +37,9 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     CollectSignatureTypeDescs(func, compiledFunc);
 
     if (func.ContainFlags(NF_Native) || func.ContainFlags(NF_Abstract)) {
-        //Body-less records (native Phase 9f / abstract 0.13.1c): the
-        //multi-segment native refusal already happened in the whole-tree
-        //pre-check, and the signature descriptors are collected above.
+        //Body-less records (native Phase 9f / abstract 0.13.1c). A
+        //dotted module's native is admitted since 0.13.18: the loader
+        //resolves the qualified key at call time, host DLL = first segment.
         EmitBodylessFunctionRecord(func, compiledFunc);
         m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
         return;
@@ -223,11 +223,12 @@ uint8_t VmBackend::EmitGateRankOf(const SnExpression& expr)
 
 VmBackend::UnitBuildResult VmBackend::GenerateUnits(
     SnNamespace& root, const std::vector<uint32_t>& unitIdxs) {
-    //Whole-tree pre-checks, before any image is built: both concerns
-    //span units, so neither is judgeable from inside the per-unit loop
-    //(library TUs never reach codegen, and each unit's entry scan only
-    //sees its own candidates). Either refusal logs and fails the build.
-    if (RejectAmbiguousUnitEntries(root) || RejectMultiSegmentNatives(root))
+    //Whole-tree pre-check, before any image is built: the ambiguity
+    //concern spans units, so it is not judgeable from inside the
+    //per-unit loop (library TUs never reach codegen, and each unit's
+    //entry scan only sees its own candidates). The refusal logs and
+    //fails the build.
+    if (RejectAmbiguousUnitEntries(root))
         return {};
     //Whole-tree, once: which prelude unqualified names a foreign declaration
     //claims (spec §6.8) — the registration walks below consult the set.

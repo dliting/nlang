@@ -107,6 +107,18 @@ xacc_fn_private_qualified compile_error The function "hiddenHelper" does not exi
 xacc_fn_private_unqualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.
 xacc_ok_public 28
+# 0.13.18 (net split W2): own-unit class bodies reach their own unit's
+# namespace-scope members at every tier (§3.9.3 — within its own unit
+# every member is reachable regardless of access level): the constructor
+# body bare-calls the private halfSecret and the protected bump, the
+# method body bare-calls bump. main exits 0 only when both arms computed
+# right, so a wrong value never passes as green.
+xacc_classbody_own_tiers 0
+# W2's regression pin: the tier relief never crosses the package border —
+# a FOREIGN unit's class body bare-calling the other package's protected
+# top-level stays refused with the D-2 wording (the own-unit arm
+# discriminates by owner tag and must not widen this).
+xacc_classbody_foreign_protected compile_error Function 'pfn' lives in module 'lib' but is not public there
 stdlib_json_parse_basic 0
 stdlib_json_parse_reject 0
 stdlib_json_token_construction 0

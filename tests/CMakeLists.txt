@@ -3255,6 +3255,23 @@ set_tests_properties(proj_xacc_protected_same_package_run PROPERTIES
     DEPENDS proj_xacc_protected_same_package_compile
     PASS_REGULAR_EXPRESSION "protected-same-package-ok")
 
+#v0.13.18 W1+W2 (net split walls): a package sub-directory module may
+#DECLARE natives (host resolves the fully qualified key lazily at call
+#time; unregistered keys never load, so the corpus calls only plain
+#functions), and its own class body reaches the module-scope protected
+#on the bare and the self-import-qualified spelling alike. The fixture
+#self-checks the value (42) before printing, so the regex cannot pass
+#on a wrong one (the match overrides the exit code).
+add_test(NAME proj_native_submodule_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_native_submodule/proj_native_submodule.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_native_submodule.npkg)
+add_test(NAME proj_native_submodule_run
+    COMMAND nvm ${CMAKE_BINARY_DIR}/e2e_out/proj_native_submodule.npkg)
+set_tests_properties(proj_native_submodule_run PROPERTIES
+    DEPENDS proj_native_submodule_compile
+    PASS_REGULAR_EXPRESSION "native-submodule-ok")
+
 #v0.12.7 V4: two explicitly imported modules provide the same-shape bare
 #name — an equal-distance tie is a use-site ambiguity error naming BOTH
 #providers and the qualified escape, never a silent pick.
