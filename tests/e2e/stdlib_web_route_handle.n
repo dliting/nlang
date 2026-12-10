@@ -12,6 +12,8 @@ import io;
 import url;
 import http;
 import web;
+import web.router;
+import web.app;
 
 // What middlewares would observe. Registration legs run nothing, but the marks give
 // the appended functions a real body, and every leg clears them first so no leg reads
@@ -57,7 +59,7 @@ void guardNoNext(RequestContext ctx) {
 // what stdlib_web_routes_matrix's ask() assembles before handing it to the free
 // client. Here it goes to app.handle instead, which is the very function the server
 // would call, so a leg can walk and close tables without opening a port.
-int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+int wantOffline(web.app.App app, string method, string path, int status, string body, string what) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = method;
@@ -72,7 +74,7 @@ int wantOffline(web.App app, string method, string path, int status, string body
 
 // A late use or registration the framework must refuse, naming the call the user
 // actually made. The message prefix is a parameter because this corpus asserts the
-// refusal against three different sentences (web.Route.use: and web.Router: sit in
+// refusal against three different sentences (web.Route.use: and web.router.Router: sit in
 // different tables' guards); the whole sentence stays free to be tuned later.
 int refusedMsg(string what, bool threw, string message, string prefix, string phrase) {
     if (!threw) {
@@ -112,8 +114,8 @@ int main() {
 int legRowHandle() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     web.Route row = api.get("/x", hX);
     bool threwUse = false;
     string whyUse = "";
@@ -131,8 +133,8 @@ int legRowHandle() {
 int legClosedTableRefusesUse() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     web.Route row = api.get("/x", hX);
     app.mount("/api", api);
     app.get("/ping", hPing);
@@ -162,8 +164,8 @@ int legClosedTableRefusesUse() {
 int legShortCircuitKeepsTablesOpen() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     app.use(guardNoNext);
     web.Route row = api.get("/x", hX);
     app.mount("/api", api);
@@ -192,9 +194,9 @@ int legShortCircuitKeepsTablesOpen() {
 int legMountHandleAndChainedForm() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
+    web.router.Router sub = web.router.Router();
     web.Route mountRow = api.mount("/sub", sub);
     bool threwMountUse = false;
     string whyMountUse = "";

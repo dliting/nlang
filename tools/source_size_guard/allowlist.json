@@ -241,14 +241,9 @@
     "reason": "pre-split baseline cap (v0.13.18): 2106 plus one line for the net.tcp submodule import added by the net split; lowered when the http split lands"
   },
   {
-    "path": "stdlib/web.n",
-    "maxLines": 1576,
-    "reason": "pre-split baseline cap (v0.13.18), lowered when the web split lands"
-  },
-  {
     "path": "stdlib/web/form.n",
-    "maxLines": 1154,
-    "reason": "pre-split baseline cap (v0.13.18), lowered when the web/form split lands"
+    "maxLines": 1155,
+    "reason": "pre-split baseline cap (v0.13.18): 1154 plus one line for the web.session import added by the web split; lowered when the web/form split lands"
   },
   {
     "path": "stdlib/regex.n",

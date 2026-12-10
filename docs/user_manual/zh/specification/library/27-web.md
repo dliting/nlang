@@ -2,20 +2,20 @@
 
 # 27. web包
 
-`web`包是建立在`http`包（第23章）之上的应用层：洋葱式的中间件链、每个请求一个上下文并携带处理器所需的全部应答帮手、一张路由表、会话、挂载的静态文件服务、服务器推送事件（SSE），以及对浏览器两种发送编码的表单解析。它不自持套接字——`App`包装一个`HttpServer`，传输层的框架（正文上限、超时、连接复用）仍归第23章记载。这个包用NLang本身写成，分四个模块：核心在`stdlib/web.n`，静态文件在`stdlib/web/static.n`，事件流在`stdlib/web/sse.n`，表单在`stdlib/web/form.n`。它不声明自己的异常类：被拒的请求以第23章的`HttpException`到来，传输故障以第21章的`SocketException`到来，框架误用则以普通`Exception`（第8章）到来。
+`web`包是建立在`http`包（第23章）之上的应用层：洋葱式的中间件链、每个请求一个上下文并携带处理器所需的全部应答帮手、一张路由表、会话、挂载的静态文件服务、服务器推送事件（SSE），以及对浏览器两种发送编码的表单解析。它不自持套接字——`App`包装一个`HttpServer`，传输层的框架（正文上限、超时、连接复用）仍归第23章记载。这个包用NLang本身写成，分八个模块：核心在`stdlib/web.n`，路由表在`stdlib/web/router.n`，段匹配帮手表在`stdlib/web/pattern.n`，会话与存储面在`stdlib/web/session.n`，门面在`stdlib/web/app.n`，静态文件在`stdlib/web/static.n`，事件流在`stdlib/web/sse.n`，表单在`stdlib/web/form.n`。它不声明自己的异常类：被拒的请求以第23章的`HttpException`到来，传输故障以第21章的`SocketException`到来，框架误用则以普通`Exception`（第8章）到来。
 
-四个模块拼成一个包。`import web;`只把包级模块绑定到名字`web`上；住在子模块里的类型还需要各自的导入——`import web.static;`、`import web.sse;`或`import web.form;`——或者一条`import web.*;`，它把包模块与其全部子模块合并，下面的导览用的正是这条。模块一旦进入作用域，其类型成员两种写法都应答：`Form.parse(ctx)`与`web.form.Form.parse(ctx)`是同一个调用，程序按可读性取舍即可（自由函数不同，只有按自己的模块名导入才裸用，§3.9.3）。当一个模块里拼写的类型出现在另一模块书写的名字里——处理器签名写下`web.form.FormData`——模块限定要留在名字上。名为`web`的用户包与标准库相撞，被重复包规则拒绝（§11.1）。
+八个模块拼成一个包。`import web;`只把包级模块绑定到名字`web`上；住在子模块里的类型还需要各自的导入——`import web.app;`、`import web.router;`、`import web.session;`、`import web.static;`、`import web.sse;`或`import web.form;`——或者一条`import web.*;`，它把包模块与其全部子模块合并，下面的导览用的正是这条。模块一旦进入作用域，其类型成员两种写法都应答：`Form.parse(ctx)`与`web.form.Form.parse(ctx)`是同一个调用，程序按可读性取舍即可（自由函数不同，只有按自己的模块名导入才裸用，§3.9.3）。当一个模块里拼写的类型出现在另一模块书写的名字里——处理器签名写下`web.form.FormData`——模块限定要留在名字上。名为`web`的用户包与标准库相撞，被重复包规则拒绝（§11.1）。
 
 一切塑造应答形态的东西在其第一个请求被处理的那一刻定型：`use`、`useSessions`、`group`与路由注册都在§27.2与§27.5里点名了那条拒绝。两个各只占一个槽位的钩子——`onError`与`setNotFound`——任何时刻都可更换，因为晚写一次只意味着此前的请求以另一种形态得到回答。包里还携带若干框架内部帮手（会话id与上传名共用的十六进制拼写、会话与属性之下的值袋、`use`背后的函数适配器）；它们在源码里可见，但不属于本章。
 
 这个包声明：
 
-- `App`，持有服务器的门面（§27.2）；
+- `web.app.App`，持有服务器的门面（§27.2）；
 - `RequestContext`，每请求状态（§27.3）；
 - `Middleware`，链上的一环（§27.4）；
-- `Router`，路由表（§27.5）；
+- `web.router.Router`，路由表（§27.5）；
 - `Route`，登记出的行的句柄（§27.5）；
-- `Session`、`SessionStore`与`MemorySessionStore`（§27.6）；
+- `web.session.Session`、`SessionStore`与`MemorySessionStore`（§27.6）；
 - `web.static.StaticFiles`，挂载的文件处理器（§27.7）；
 - `web.sse.Sse`，事件流帮手（§27.8）；
 - `web.form.Form`、`FormOptions`、`FormData`、`FormFile`与`MultipartBody`，表单面（§27.9）。
@@ -74,7 +74,7 @@ void ping(web.RequestContext ctx) {
 }
 
 void login(web.RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "dlite");
     s.rotate();                       // a privilege change needs a new id (D-12)
     ctx.text(200, "logged in");
@@ -121,11 +121,11 @@ int main() {
     fs.makeDirs("public");
     io.writeFile(fs.join("public", "index.html"), "<h1>hello web</h1>");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Timing());
     app.use(requireKey);
-    app.useSessions(web.MemorySessionStore());
-    web.Router api = app.group("/api");
+    app.useSessions(web.session.MemorySessionStore());
+    web.router.Router api = app.group("/api");
     api.use(auditCount);                 // group-scoped: every route under /api runs inside it
     api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);
@@ -248,7 +248,7 @@ int main() {
 | `drain(int graceMs = 15000)` | 转发`HttpServer.drain`（§23.5）：停止接受，等在途请求做完，并回报宽限期耗尽时被强制关闭的连接数。可重复调用，未在运行的服务器返回`0`。 |
 | `close()` | 转发`HttpServer.close`（§23.5）。此后应用还能再`listen`——路由表、链与会话毫发无损。 |
 
-注册随第一个请求一起定型，因为「一个在跑的应用长什么样」只该有一个答案：`use`此后回答`web.App.use: middlewares must be registered before the first request.`，`useSessions`回答`web.App.useSessions: sessions must be configured before the first request.`，迟到的路由注册撞上§27.5的`web.Router`消息——迟到的`group`、表级`use`与行级`use`也在那里各自点名自己的调用。`hostPrefix`不带`secureCookies`的`useSessions`即使在首个请求之前也回答`web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`。
+注册随第一个请求一起定型，因为「一个在跑的应用长什么样」只该有一个答案：`use`此后回答`web.app.App.use: middlewares must be registered before the first request.`，`useSessions`回答`web.app.App.useSessions: sessions must be configured before the first request.`，迟到的路由注册撞上§27.5的`web.router.Router`消息——迟到的`group`、表级`use`与行级`use`也在那里各自点名自己的调用。`hostPrefix`不带`secureCookies`的`useSessions`即使在首个请求之前也回答`web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`。
 
 链内的失败只受一种处置。`HttpException`（§23.8）以它自己的`status`作答，以它自己的消息作正文；status为`0`则钳到500。其他异常回答500、正文写`internal error`——解释器细节不外泄到线上——随后`onError`钩子若已设置便可重塑作答。钩子从朴素作答起步是深思熟虑的：抛出的链可能已经写了响应的一部分，而头部表被整体替换，因此抛出之前某中间件设下的`Content-Type`不会与它从未描述过的错误正文同车寄出。链已经打开的流式应答也一并取消：先关它的正文通道——停在上面的生产者以`ChannelClosedException`醒来——再丢弃它，上线的是重建后的朴素正文。钩子自己再抛就仍是一眼可见的500，由http层再映射一次（§23.5）。
 
@@ -280,7 +280,7 @@ int main() {
 
 | 会话 | 说明 |
 | --- | --- |
-| `session()` | 本请求的会话（§27.6），首次使用时从存储加载，之后缓存，因此一条链里每个环共享同一个对象。在从未调用`useSessions`的应用上伸手要它会回答`web.App.useSessions: no session store configured.` |
+| `session()` | 本请求的会话（§27.6），首次使用时从存储加载，之后缓存，因此一条链里每个环共享同一个对象。在从未调用`useSessions`的应用上伸手要它会回答`web.app.App.useSessions: no session store configured.` |
 
 | 应答帮手 | 说明 |
 | --- | --- |
@@ -340,11 +340,11 @@ app.get("/api/*", apiCatchAll);          // param("*") holds the rest
 
 | 拒绝 | 消息形态 |
 | --- | --- |
-| 同一路径同一动词注册两次，或一行已被更早一行完全遮蔽 | `web.Router: /a/:x conflicts with /a/b (registered first)`——永远不会轮到的那行被拒。分组或挂载行认领其前缀之下的一切，因此此后想在这张表的该前缀之下再登记任何行，不分方法一律被拒；同一个前缀不能被分组两次——第二次`group`就是把第一行原样再写一遍。 |
-| 畸形模式 | `web.Router: invalid pattern "<pattern>": <reason>`——reason点名错处：空模式、缺开头`/`、结尾`/`、空段、`*`不在最后、`:`段没有名字、同一个段名用了两次、以及不够字面的mount前缀。分组不自造文案：`group("/api/*")`回答同一句，点名`a mount prefix must be literal`。 |
-| 首个请求之后的注册 | `web.Router: routes must be registered before the first request.`——被请求回答过的表不再生长（§27.2）。 |
-| 所属表被要求作答之后的`group` | `web.Router.group: groups must be registered before the first request.`——消息点名实际发生的那个调用。 |
-| 所属表被要求作答之后的表级`use` | `web.Router.use: middlewares must be registered before the first request.`——消息点名被做出的那次调用。 |
+| 同一路径同一动词注册两次，或一行已被更早一行完全遮蔽 | `web.router.Router: /a/:x conflicts with /a/b (registered first)`——永远不会轮到的那行被拒。分组或挂载行认领其前缀之下的一切，因此此后想在这张表的该前缀之下再登记任何行，不分方法一律被拒；同一个前缀不能被分组两次——第二次`group`就是把第一行原样再写一遍。 |
+| 畸形模式 | `web.router.Router: invalid pattern "<pattern>": <reason>`——reason点名错处：空模式、缺开头`/`、结尾`/`、空段、`*`不在最后、`:`段没有名字、同一个段名用了两次、以及不够字面的mount前缀。分组不自造文案：`group("/api/*")`回答同一句，点名`a mount prefix must be literal`。 |
+| 首个请求之后的注册 | `web.router.Router: routes must be registered before the first request.`——被请求回答过的表不再生长（§27.2）。 |
+| 所属表被要求作答之后的`group` | `web.router.Router.group: groups must be registered before the first request.`——消息点名实际发生的那个调用。 |
+| 所属表被要求作答之后的表级`use` | `web.router.Router.use: middlewares must be registered before the first request.`——消息点名被做出的那次调用。 |
 | 登记该行的表被要求作答之后的行级`use` | `web.Route.use: middlewares must be registered before the first request.`——消息同样点名自己的调用，关门它的正是登记这条行的那张表。 |
 
 每条注册都交回它建出的那条`Route`行。它是句柄而不是旋钮：程序在它身上碰得到的是`use`，只为这一行单独注册中间件——它们贴着处理器运行，位于所有更宽的层之内（§27.4）。它的关门规矩属于登记它的那张表，而不属于恰好路由了这次请求的那张表：挂载分支里的一行，在那个分支被要求作答时才关门，此前一直敞着。
@@ -356,7 +356,7 @@ app.get("/api/*", apiCatchAll);          // param("*") holds the rest
 `group(prefix)`从一张表里划出一个命名的分支：它在`prefix`下登记一条挂载行，交回分支自己的`Router`，于是整支的路由与中间件可以一次写齐。在`App`上，它作用于应用自己的那张表。分支上的路由按前缀相对拼写：在`app.group("/api")`之下，`get("/ping", ping)`回答的是`/api/ping`，处理器看到的是剥过前缀的路径，而完整路径留在`ctx.req.url.path`（§27.3）。移交是任何挂载都享有的那种全权移交：前缀一旦匹配，分支全权作答——未命中是它自己的，`Allow`列表就着它自己的行算出，`404`仍写着客户端索要的完整路径，而应用的`setNotFound`钩子永远看不见分支的未命中。分支里没有`HEAD`行可寻的`HEAD`请求，如在最顶层一样骑上分支的`GET`行，被同样的层包裹。
 
 ```nlang
-web.Router api = app.group("/api");
+web.router.Router api = app.group("/api");
 api.use(auditCount);                 // group-scoped: every route under /api runs inside it
 api.get("/ping", ping);              // inside the group's onion layer
 ```
@@ -526,7 +526,7 @@ http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
 int main() {
     fs.makeDirs("uploads");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
     http.HttpServer srv = app.server();

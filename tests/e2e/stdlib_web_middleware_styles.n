@@ -22,6 +22,7 @@ import json.parse;
 import concurrent;
 import thread;
 import web;
+import web.app;
 
 // What the middlewares observed. A middleware is a free function or a stateless
 // subclass, so cross-request facts a leg asserts on live in static fields; every
@@ -304,7 +305,7 @@ HttpResponse getWithCookie(string urlText, string cookieHeader) {
 
 // Teardown for every leg: drain the server, which has nothing of ours in flight
 // (a parked keep-alive connection is force-closed, not counted), then close it.
-int closeServer(web.App app) {
+int closeServer(web.app.App app) {
     if (app.drain(5000) != 0) {
         io.print("the server drained with a residual connection");
         return 1;
@@ -339,7 +340,7 @@ int main() {
 int legOnionOrder() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(markA);
     app.use(Timing());
     app.use(markC);
@@ -368,7 +369,7 @@ int legOnionOrder() {
 int legBaseDefaultAdvances() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(markA);
     app.use(web.Middleware());
     app.use(Timing());
@@ -396,7 +397,7 @@ int legBaseDefaultAdvances() {
 int legShortCircuit() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(guard);
     app.use(postMark);
     app.use(Terminal());
@@ -425,7 +426,7 @@ int legShortCircuit() {
 int legDoubleNext() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(twiceForward);
     app.use(countedDownstream);
     app.listen("127.0.0.1", 0);
@@ -453,7 +454,7 @@ int legDoubleNext() {
 int legHttpExceptionPassesThrough() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(countErrors);
     app.use(halfMark);
     app.use(throwTooLarge);
@@ -489,7 +490,7 @@ int legHttpExceptionPassesThrough() {
 int legUnlistedStatus() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(countErrors);
     app.use(throwTeapot);
     app.listen("127.0.0.1", 0);
@@ -509,7 +510,7 @@ int legUnlistedStatus() {
     // The clamp: an exception that picked no status is answered with 500 and the
     // registered phrase for it, while its own message stays the body — the same
     // shape serveOne gives a handler exception (D-11).
-    web.App untyped = web.App();
+    web.app.App untyped = web.app.App();
     untyped.use(throwStatusless);
     untyped.listen("127.0.0.1", 0);
     string zeroBase = "http://127.0.0.1:" + untyped.server().localPort().toString();
@@ -530,7 +531,7 @@ int legUnlistedStatus() {
 int legOtherException() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(countErrors);
     app.use(throwSecret);
     app.listen("127.0.0.1", 0);
@@ -565,7 +566,7 @@ int legOtherException() {
 int legPerRequestState() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(countHits);
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
@@ -589,7 +590,7 @@ int legPerRequestState() {
 int legAccessors() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(probeAccessors);
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
@@ -612,7 +613,7 @@ int legAccessors() {
 int legResponseHelpers() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(pickHelper);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
@@ -694,7 +695,7 @@ int legResponseHelpers() {
 int legCookies() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(cookieHandler);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
@@ -746,7 +747,7 @@ int legCookies() {
 // machine, which is the side that knows when nothing is left.
 int legFacadeForwards() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Terminal());
     app.listen("127.0.0.1", 0);
     if (app.drain(5000) != 0) {
@@ -768,7 +769,7 @@ int legFacadeForwards() {
 int legLateRegistration() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(blockFirst);
     app.get("/boom", throwSecret);     // gives the late onError hook something to catch
     app.listen("127.0.0.1", 0);
@@ -798,8 +799,8 @@ int legLateRegistration() {
     if (!threwFunc) {
         whyFunc = "no exception";
     }
-    if (!threwFunc || !whyFunc.startsWith("web.App.use: ")) {
-        io.print("leg M a late use(func) must be refused under web.App.use, got " + whyFunc);
+    if (!threwFunc || !whyFunc.startsWith("web.app.App.use: ")) {
+        io.print("leg M a late use(func) must be refused under web.app.App.use, got " + whyFunc);
         bad = bad + 1;
     }
     bool threwInstance = false;
@@ -810,8 +811,8 @@ int legLateRegistration() {
     if (!threwInstance) {
         whyInstance = "no exception";
     }
-    if (!threwInstance || !whyInstance.startsWith("web.App.use: ")) {
-        io.print("leg M a late use(Middleware) must be refused under web.App.use, got "
+    if (!threwInstance || !whyInstance.startsWith("web.app.App.use: ")) {
+        io.print("leg M a late use(Middleware) must be refused under web.app.App.use, got "
             + whyInstance);
         bad = bad + 1;
     }
@@ -859,7 +860,7 @@ int legLateRegistration() {
 int legStreamCancelledByErrorStage() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(startStreamThenThrow);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
@@ -892,7 +893,7 @@ int legStreamCancelledByErrorStage() {
 int legSetCookieRejectsSmuggledValue() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(countErrors);
     app.get("/bad", badCookieValue);
     app.get("/exotic", exoticCookieValue);

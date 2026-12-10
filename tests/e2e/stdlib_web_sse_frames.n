@@ -303,7 +303,7 @@ int legF() {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     // The two TCP legs ride one App, one ephemeral port, one listen; the port
     // and the timing never enter an assertion.
     app.get("/feedA", feedA);

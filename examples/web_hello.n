@@ -47,7 +47,7 @@ void ping(web.RequestContext ctx) {
 }
 
 void login(web.RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "dlite");
     s.rotate();                       // a privilege change needs a new id (D-12)
     ctx.text(200, "logged in");
@@ -94,11 +94,11 @@ int main() {
     fs.makeDirs("public");
     io.writeFile(fs.join("public", "index.html"), "<h1>hello web</h1>");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Timing());
     app.use(requireKey);
-    app.useSessions(web.MemorySessionStore());
-    web.Router api = app.group("/api");
+    app.useSessions(web.session.MemorySessionStore());
+    web.router.Router api = app.group("/api");
     api.use(auditCount);                 // group-scoped: every route under /api runs inside it
     api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);

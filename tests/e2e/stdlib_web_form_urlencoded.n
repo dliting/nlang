@@ -356,7 +356,7 @@ int legL(string base) {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/form", handleForm);
     app.post("/form", handleForm);
     app.post("/form8", handleForm8);

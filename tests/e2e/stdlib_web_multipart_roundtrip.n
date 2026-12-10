@@ -424,7 +424,7 @@ int legI(string base) {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/rt", rtHandler);
     app.post("/raw", rawHandler);
     app.listen("127.0.0.1", 0);

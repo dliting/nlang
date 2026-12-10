@@ -53,6 +53,7 @@ import io;
 import http;
 import url;
 import web;
+import web.session;
 import fs;
 import math;
 

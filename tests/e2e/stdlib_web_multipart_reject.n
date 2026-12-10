@@ -477,7 +477,7 @@ int legH(string base) {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/rj", rjHandler);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();

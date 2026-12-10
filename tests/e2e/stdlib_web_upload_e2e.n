@@ -288,7 +288,7 @@ int main() {
     fs.makeDirs(upAs());
     clearDir(upRoot());
     clearDir(upAs());
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/save", saveHandler);
     app.post("/saveGone", saveGoneHandler);
     app.post("/saveAs", saveAsHandler);

@@ -16,6 +16,8 @@ import url;
 import http;
 import http.client;
 import web;
+import web.session;
+import web.app;
 import thread;
 import concurrent;
 
@@ -47,7 +49,7 @@ class Timing : web.Middleware {
 // Counts this session's own visits and echoes the number it read before the write, so
 // the worker can compare it against its own request index.
 void handleCountInc(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     int n = s.getInt("n", 0);
     s.set("n", n + 1);
     ctx.res.headers.set("X-Count", n.toString());
@@ -57,7 +59,7 @@ void handleCountInc(RequestContext ctx) {
 // Writes the tag of the request that carried it, which is how the final read of the
 // shared session can be checked against the set of values that were written.
 void handleStamp(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("k", ctx.paramInt("v", -1));
     ctx.text(200, "s");
 }
@@ -159,8 +161,8 @@ class StampWorker {
 int main() {
     const int workers = 8;
 
-    web.App app = web.App();
-    web.MemorySessionStore store = web.MemorySessionStore();
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore store = web.session.MemorySessionStore();
     app.useSessions(store);
     app.use(Timing());
     app.get("/count", handleCountInc);
@@ -213,7 +215,7 @@ int main() {
 
     // Last-write-wins, told without a clock: the stored value is one of the tags that
     // were written, never a value nobody wrote and never the default.
-    web.Session rec = store.load(ConcCounters.sharedId);
+    web.session.Session rec = store.load(ConcCounters.sharedId);
     if (rec == null) {
         io.print("the shared session has no record left");
         bad = bad + 1;

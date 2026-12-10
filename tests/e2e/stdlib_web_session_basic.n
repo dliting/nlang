@@ -14,6 +14,8 @@ import url;
 import http;
 import http.client;
 import web;
+import web.session;
+import web.app;
 
 // What the handlers left behind for main() to assert on, and the one server legs
 // A to G share. Top-level variables cannot sit next to an explicit main(), so this
@@ -22,7 +24,7 @@ class SessionTrace {
     public static string idA = "";         // the id leg A's first cookie carried
     public static string idB = "";         // leg E's rotated id
     public static string idC = "";         // leg D's id after a forged cookie
-    public static web.Session stamp;       // leg H's live session, for its expiry instant
+    public static web.session.Session stamp;       // leg H's live session, for its expiry instant
     public static string errorMsg = "";    // what the onError hook was handed
     public static int onErrorCalls = 0;    // how often it ran
 
@@ -37,15 +39,15 @@ class SessionTrace {
 }
 
 class Harness {
-    public static web.App app;
-    public static web.MemorySessionStore store;
+    public static web.app.App app;
+    public static web.session.MemorySessionStore store;
     public static string base = "";
 }
 
 // Writes one entry: the session is new on the first visit and known afterwards, so
 // the echo tells the leg which of the two happened (ruling 25's two flags).
 void handleLogin(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("visits", 1);
     ctx.text(200, "login:" + s.isNew.toString() + ":" + s.isExpired.toString());
 }
@@ -54,7 +56,7 @@ void handleLogin(RequestContext ctx) {
 // write, so "recognised this session" and "kept this session's own number" are both
 // visible in one body.
 void handleCount(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     int visits = s.getInt("visits", 0);
     s.set("visits", visits + 1);
     ctx.text(200, visits.toString() + ":" + s.isNew.toString() + ":" + s.isExpired.toString());
@@ -62,33 +64,33 @@ void handleCount(RequestContext ctx) {
 
 // Reads without writing: nothing of this request's should outlive it.
 void handlePeek(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     ctx.text(200, s.getInt("visits", 0).toString());
 }
 
 // The same read-only pass on a brand new session, and the id it was given, so the
 // leg can ask the store whether a record appeared for it.
 void handleAnon(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     ctx.text(200, s.isNew.toString() + ":" + s.id);
 }
 
 // The permission step: a value is stored and the id changes underneath it, which is
 // what a login does against session fixation (D-12).
 void handleLogin2(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "ada");
     s.rotate();
     ctx.text(200, s.id);
 }
 
 void handleWhoami(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     ctx.text(200, s.getString("user", "") + ":" + s.isNew.toString() + ":" + s.isExpired.toString());
 }
 
 void handleLogout(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.destroy();
     ctx.noContent();
 }
@@ -98,7 +100,7 @@ void handleLogout(RequestContext ctx) {
 void handleCookies(RequestContext ctx) {
     ctx.setCookie("theme", "dark");
     ctx.setCookie("sid2", "x", "/app", 86400);
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("theme", "dark");
     ctx.text(200, "c");
 }
@@ -106,7 +108,7 @@ void handleCookies(RequestContext ctx) {
 // Writes one entry and leaves the live session for main(), whose sweep instants are
 // built from the expiry instant this request's save() wrote (D-12's sliding expiry).
 void handleStamp(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("k", 1);
     SessionTrace.stamp = s;
     ctx.text(200, s.isNew.toString() + ":" + s.isExpired.toString());
@@ -114,7 +116,7 @@ void handleStamp(RequestContext ctx) {
 
 // Takes a session on an app that was never given a store: the throw is the point.
 void handleNeedSession(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     ctx.text(200, s.id);
 }
 
@@ -125,7 +127,7 @@ void handlePing(RequestContext ctx) {
 // Writes to the session and then throws, so the leg can tell whether what the handler
 // already did to the session survives the exception.
 void handleWriteThenThrow(RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("visits", 1);
     throw Exception("leg K throws after the session write");
 }
@@ -170,7 +172,7 @@ bool isSessionId(string id) {
 
 // Teardown for every leg: drain the server, which has nothing of ours in flight,
 // then close it (D-22).
-int closeServer(web.App app) {
+int closeServer(web.app.App app) {
     if (app.drain(5000) != 0) {
         io.print("the server drained with a residual connection");
         return 1;
@@ -206,8 +208,8 @@ int main() {
 // Legs A to G share one app and one store: they are stages of one session's life,
 // and the store is the thing the later stages read back to check the earlier ones.
 int setupShared() {
-    Harness.app = web.App();
-    Harness.store = web.MemorySessionStore();
+    Harness.app = web.app.App();
+    Harness.store = web.session.MemorySessionStore();
     Harness.app.useSessions(Harness.store);
     Harness.app.get("/login", handleLogin);
     Harness.app.get("/count", handleCount);
@@ -290,7 +292,7 @@ int legReadOnly() {
         io.print("leg C a read-only request answered with a Set-Cookie");
         bad = bad + 1;
     }
-    web.Session rec = Harness.store.load(SessionTrace.idA);
+    web.session.Session rec = Harness.store.load(SessionTrace.idA);
     if (rec == null) {
         io.print("leg C the record of the visited session is gone");
         bad = bad + 1;
@@ -432,8 +434,8 @@ int legCookiesCoexist() {
 // for nothing, and leaves neither a record nor a cookie behind (D-12's no-write rule).
 int legAnonRead() {
     int bad = 0;
-    web.App app = web.App();
-    web.MemorySessionStore store = web.MemorySessionStore();
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore store = web.session.MemorySessionStore();
     app.useSessions(store);
     app.get("/anon", handleAnon);
     app.listen("127.0.0.1", 0);
@@ -463,8 +465,8 @@ int legAnonRead() {
 // twice at the same instant to show it is idempotent.
 int legSweep() {
     int bad = 0;
-    web.App app = web.App();
-    web.MemorySessionStore big = web.MemorySessionStore(600000, 60000);
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore big = web.session.MemorySessionStore(600000, 60000);
     app.useSessions(big);
     app.get("/s", handleStamp);
     app.listen("127.0.0.1", 0);
@@ -514,7 +516,7 @@ int legNoStore() {
     int bad = 0;
     SessionTrace.errorMsg = "";
     SessionTrace.onErrorCalls = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(echoError);
     app.get("/need", handleNeedSession);
     app.listen("127.0.0.1", 0);
@@ -525,7 +527,7 @@ int legNoStore() {
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
-    string want = "web.App.useSessions: no session store configured.";
+    string want = "web.app.App.useSessions: no session store configured.";
     if (!SessionTrace.errorMsg.startsWith(want)) {
         io.print("leg I the hook was handed " + SessionTrace.errorMsg);
         bad = bad + 1;
@@ -547,7 +549,7 @@ int legNoStore() {
 // in-flight request half-configured.
 int legLateConfig() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/p", handlePing);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
@@ -559,10 +561,10 @@ int legLateConfig() {
 
     bool refused = false;
     try {
-        app.useSessions(web.MemorySessionStore());
+        app.useSessions(web.session.MemorySessionStore());
     } catch (Exception ex) {
         refused = true;
-        string want = "web.App.useSessions: sessions must be configured before the first request.";
+        string want = "web.app.App.useSessions: sessions must be configured before the first request.";
         if (!ex.message.startsWith(want)) {
             io.print("leg J the late store was refused with " + ex.message);
             bad = bad + 1;
@@ -584,8 +586,8 @@ int legWriteBeforeThrow() {
     int bad = 0;
     SessionTrace.errorMsg = "";
     SessionTrace.onErrorCalls = 0;
-    web.App app = web.App();
-    web.MemorySessionStore store = web.MemorySessionStore();
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore store = web.session.MemorySessionStore();
     app.useSessions(store);
     app.onError(echoError);
     app.get("/boom", handleWriteThenThrow);
@@ -626,8 +628,8 @@ int legWriteBeforeThrow() {
 // knows whether it is ever reachable over anything but TLS (D-12).
 int legSecureCookie() {
     int bad = 0;
-    web.App app = web.App();
-    web.MemorySessionStore store = web.MemorySessionStore();
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore store = web.session.MemorySessionStore();
     app.useSessions(store, true);
     app.get("/login", handleLogin);
     app.listen("127.0.0.1", 0);
@@ -654,8 +656,8 @@ int legSecureCookie() {
 // by (D-12).
 int legHostPrefix() {
     int bad = 0;
-    web.App app = web.App();
-    web.MemorySessionStore store = web.MemorySessionStore();
+    web.app.App app = web.app.App();
+    web.session.MemorySessionStore store = web.session.MemorySessionStore();
     app.useSessions(store, true, true);
     app.get("/count", handleCount);
     app.listen("127.0.0.1", 0);
@@ -697,13 +699,13 @@ int legHostPrefix() {
 // lacks Secure, so the app would look like it had sessions and never get one back.
 int legPrefixNeedsSecure() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool refused = false;
     try {
-        app.useSessions(web.MemorySessionStore(), false, true);
+        app.useSessions(web.session.MemorySessionStore(), false, true);
     } catch (Exception ex) {
         refused = true;
-        string want = "web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.";
+        string want = "web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.";
         if (!ex.message.startsWith(want)) {
             io.print("leg N the prefix without Secure was refused with " + ex.message);
             bad = bad + 1;

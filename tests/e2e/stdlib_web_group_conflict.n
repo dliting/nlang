@@ -18,11 +18,13 @@ import io;
 import url;
 import http;
 import web;
+import web.router;
+import web.app;
 
 // The subtree the 壬 probe reaches from inside a middleware body: a free function
 // can only name a module variable, and 0.13.13b's module variables initialize
 // lazily at first read.
-web.Router gChild = web.Router();
+web.router.Router gChild = web.router.Router();
 
 // What the 壬 probe caught, one pair of slots per refused call.
 class Probe {
@@ -75,7 +77,7 @@ void guardNoNext(RequestContext ctx) {
 
 // The offline request shape (the server-less path stdlib_web_route_handle.n
 // established): what the whole app answers, checked against app.handle.
-int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+int wantOffline(web.app.App app, string method, string path, int status, string body, string what) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = method;
@@ -90,8 +92,8 @@ int wantOffline(web.App app, string method, string path, int status, string body
 
 // The hand-built context for calling a table's own entry directly, wired the way
 // App.handle wires its own (stdlib_web_group.n's helper, same shape).
-web.RequestContext freshCtx(web.App app, string path) {
-    web.RequestContext ctx = web.RequestContext(app, {});
+web.RequestContext freshCtx(web.app.App app, string path) {
+    web.RequestContext ctx = web.RequestContext({});
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = "GET";
@@ -150,7 +152,7 @@ int main() {
 // verbs, so switching verb does not escape the shadow either.
 int legRootGroupShadows() {
     int bad = 0;
-    web.Router outer = web.Router();
+    web.router.Router outer = web.router.Router();
     bool threwRoot = false;
     string whyRoot = "";
     try {
@@ -163,21 +165,21 @@ int legRootGroupShadows() {
         outer.get("/x", hAny);
     } catch (Exception ex) { threwX = true; whyX = ex.message; }
     bad = bad + refusedMsg("甲 a literal row below the root group", threwX, whyX,
-        "web.Router: ", "conflicts with /");
+        "web.router.Router: ", "conflicts with /");
     bool threwId = false;
     string whyId = "";
     try {
         outer.get("/y/:id", hAny);
     } catch (Exception ex) { threwId = true; whyId = ex.message; }
     bad = bad + refusedMsg("甲 a parameterized row below the root group", threwId, whyId,
-        "web.Router: ", "(registered first)");
+        "web.router.Router: ", "(registered first)");
     bool threwPost = false;
     string whyPost = "";
     try {
         outer.post("/x", hAny);
     } catch (Exception ex) { threwPost = true; whyPost = ex.message; }
     bad = bad + refusedMsg("甲 the same row under another verb", threwPost, whyPost,
-        "web.Router: ", "conflicts with /");
+        "web.router.Router: ", "conflicts with /");
     return bad;
 }
 
@@ -185,7 +187,7 @@ int legRootGroupShadows() {
 // group's mount row is dead weight against the first.
 int legPrefixGroupedTwice() {
     int bad = 0;
-    web.Router outer = web.Router();
+    web.router.Router outer = web.router.Router();
     bool threwFirst = false;
     string whyFirst = "";
     try {
@@ -198,7 +200,7 @@ int legPrefixGroupedTwice() {
         outer.group("/api");
     } catch (Exception ex) { threwSecond = true; whySecond = ex.message; }
     bad = bad + refusedMsg("乙 the same prefix grouped twice", threwSecond, whySecond,
-        "web.Router: ", "conflicts with /api");
+        "web.router.Router: ", "conflicts with /api");
     return bad;
 }
 
@@ -208,12 +210,12 @@ int legPrefixGroupedTwice() {
 // subtree stays open — the flags do not leak down through the mount row.
 int legMountRowUseEatsParentFlag() {
     int bad = 0;
-    web.Router outer = web.Router();
-    web.Router child = web.Router();
+    web.router.Router outer = web.router.Router();
+    web.router.Router child = web.router.Router();
     web.Route mountRow = outer.mount("/api", child);
     outer.get("/ping", hAny);
     child.get("/x", hAny);
-    web.RequestContext ctx = freshCtx(web.App(), "/ping");
+    web.RequestContext ctx = freshCtx(web.app.App(), "/ping");
     outer.serve(ctx);
     bool threwUse = false;
     string whyUse = "";
@@ -237,9 +239,9 @@ int legMountRowUseEatsParentFlag() {
 // both of them still pass afterwards — the short-circuit closes nothing.
 int legShortCircuitKeepsBothOpen() {
     int bad = 0;
-    web.App app = web.App();
-    web.Router outer = web.Router();
-    web.Router child = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router outer = web.router.Router();
+    web.router.Router child = web.router.Router();
     app.use(guardNoNext);
     outer.get("/x", hAny);
     outer.mount("/api", child);
@@ -275,9 +277,9 @@ int legShortCircuitKeepsBothOpen() {
 // so its rows still register — a table's flag says only about its own requests.
 int legSubtree404ClosesOnlyItself() {
     int bad = 0;
-    web.App app = web.App();
-    web.Router outer = web.Router();
-    web.Router child = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router outer = web.router.Router();
+    web.router.Router child = web.router.Router();
     outer.get("/x", hAny);
     child.get("/x", hAny);
     app.mount("/svc", outer);
@@ -290,7 +292,7 @@ int legSubtree404ClosesOnlyItself() {
         child.use(probeLate);
     } catch (Exception ex) { threwUse = true; whyUse = ex.message; }
     bad = bad + refusedMsg("丁二 a use on the subtree that answered the miss", threwUse, whyUse,
-        "web.Router.use: ", "middlewares must be registered before the first request");
+        "web.router.Router.use: ", "middlewares must be registered before the first request");
     bool threwRow = false;
     string whyRow = "";
     try {
@@ -304,21 +306,21 @@ int legSubtree404ClosesOnlyItself() {
 // with the mount reason — group adds no wording of its own (D-31).
 int legMountPrefixGrammar() {
     int bad = 0;
-    web.Router r = web.Router();
+    web.router.Router r = web.router.Router();
     bool threwStar = false;
     string whyStar = "";
     try {
         r.group("/api/*");
     } catch (Exception ex) { threwStar = true; whyStar = ex.message; }
     bad = bad + refusedMsg("戊 a mount prefix ending in a wildcard", threwStar, whyStar,
-        "web.Router: invalid pattern", "a mount prefix must be literal");
+        "web.router.Router: invalid pattern", "a mount prefix must be literal");
     bool threwParam = false;
     string whyParam = "";
     try {
         r.group("/api/:id");
     } catch (Exception ex) { threwParam = true; whyParam = ex.message; }
     bad = bad + refusedMsg("戊 a mount prefix with a parameter segment", threwParam, whyParam,
-        "web.Router: invalid pattern", "a mount prefix must be literal");
+        "web.router.Router: invalid pattern", "a mount prefix must be literal");
     return bad;
 }
 
@@ -327,9 +329,9 @@ int legMountPrefixGrammar() {
 // begin with the plain route wording and this pin says so by the prefix.
 int legGuardMessagesByName() {
     int bad = 0;
-    web.Router r = web.Router();
+    web.router.Router r = web.router.Router();
     r.get("/x", hAny);
-    web.RequestContext ctx = freshCtx(web.App(), "/x");
+    web.RequestContext ctx = freshCtx(web.app.App(), "/x");
     r.serve(ctx);
     bool threwUse = false;
     string whyUse = "";
@@ -337,14 +339,14 @@ int legGuardMessagesByName() {
         r.use(probeLate);
     } catch (Exception ex) { threwUse = true; whyUse = ex.message; }
     bad = bad + refusedMsg("己 a use after the table answered", threwUse, whyUse,
-        "web.Router.use: ", "middlewares must be registered before the first request");
+        "web.router.Router.use: ", "middlewares must be registered before the first request");
     bool threwGroup = false;
     string whyGroup = "";
     try {
         r.group("/late");
     } catch (Exception ex) { threwGroup = true; whyGroup = ex.message; }
     bad = bad + refusedMsg("己 a group after the table answered", threwGroup, whyGroup,
-        "web.Router.group: ", "groups must be registered before the first request");
+        "web.router.Router.group: ", "groups must be registered before the first request");
     return bad;
 }
 
@@ -353,7 +355,7 @@ int legGuardMessagesByName() {
 // because the sibling is not below the group in registration time.
 int legSiblingBeforeGroupAccepted() {
     int bad = 0;
-    web.Router r = web.Router();
+    web.router.Router r = web.router.Router();
     bool threwRow = false;
     string whyRow = "";
     try {
@@ -375,8 +377,8 @@ int legSiblingBeforeGroupAccepted() {
 // strictly deeper literal lies inside the subtree's ground and is refused.
 int legLiteralAtPrefixBoundary() {
     int bad = 0;
-    web.Router outer = web.Router();
-    web.Router sub = web.Router();
+    web.router.Router outer = web.router.Router();
+    web.router.Router sub = web.router.Router();
     bool threwMount = false;
     string whyMount = "";
     try {
@@ -395,7 +397,7 @@ int legLiteralAtPrefixBoundary() {
         outer.get("/api/x", hAny);
     } catch (Exception ex) { threwDeep = true; whyDeep = ex.message; }
     bad = bad + refusedMsg("辛 a literal row strictly below the prefix", threwDeep, whyDeep,
-        "web.Router: ", "conflicts with /api");
+        "web.router.Router: ", "conflicts with /api");
     return bad;
 }
 
@@ -409,11 +411,11 @@ int legClosedBeforeChainRuns() {
     int bad = 0;
     gChild.get("/ping", hAny);
     gChild.use(probeLate);
-    web.RequestContext ctx = freshCtx(web.App(), "/none");
+    web.RequestContext ctx = freshCtx(web.app.App(), "/none");
     gChild.serve(ctx);
     bad = bad + refusedMsg("壬 a use from inside a middleware body", Probe.useThrew, Probe.useMsg,
-        "web.Router.use: ", "middlewares must be registered before the first request");
+        "web.router.Router.use: ", "middlewares must be registered before the first request");
     bad = bad + refusedMsg("壬 a group from inside a middleware body", Probe.groupThrew, Probe.groupMsg,
-        "web.Router.group: ", "groups must be registered before the first request");
+        "web.router.Router.group: ", "groups must be registered before the first request");
     return bad;
 }

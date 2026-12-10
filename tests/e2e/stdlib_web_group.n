@@ -18,6 +18,8 @@ import io;
 import url;
 import http;
 import web;
+import web.router;
+import web.app;
 
 // The marks. Every leg clears the log first, so no leg reads another's residue
 // (the shape stdlib_web_middleware_styles established).
@@ -179,8 +181,8 @@ void hPing(RequestContext ctx) {
 // The error-free direct-call context, wired the way App.handle wires its own: an empty
 // chain (so runScope's synthesized frame starts the table's segment at depth 0), the
 // request line, and the raw path the table matches on.
-web.RequestContext freshCtx(web.App app, string path) {
-    web.RequestContext ctx = web.RequestContext(app, {});
+web.RequestContext freshCtx(web.app.App app, string path) {
+    web.RequestContext ctx = web.RequestContext({});
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = "GET";
@@ -193,7 +195,7 @@ web.RequestContext freshCtx(web.App app, string path) {
 
 // Offline request shapes, answer-checked against app.handle's response (the server-less
 // path stdlib_web_route_handle.n established).
-int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+int wantOffline(web.app.App app, string method, string path, int status, string body, string what) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = method;
@@ -249,9 +251,9 @@ int main() {
 int legGroupOnion() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(globalMw);
-    web.Router api = app.group("/api");
+    web.router.Router api = app.group("/api");
     api.use(groupMw);
     web.Route row = api.get("/list", hList);
     row.use(rowMw);
@@ -265,8 +267,8 @@ int legGroupOnion() {
 int legPrefixTwoViews() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = app.group("/api");
+    web.app.App app = web.app.App();
+    web.router.Router api = app.group("/api");
     api.get("/view", hViews);
     bad = bad + wantOffline(app, "GET", "/api/view", 200, "/view|/api/view",
         "乙 the handler must see the row path and the wire path");
@@ -279,9 +281,9 @@ int legPrefixTwoViews() {
 int legLateUseAfterMount() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
+    web.router.Router sub = web.router.Router();
     api.mount("/api", sub);
     sub.use(authMw);
     sub.get("/deep", hDeep);
@@ -300,12 +302,12 @@ int legLateUseAfterMount() {
 int legNestedGroups() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router a = app.group("/a");
+    web.app.App app = web.app.App();
+    web.router.Router a = app.group("/a");
     a.use(outerGroupMw);
-    web.Router b = a.group("/b");
+    web.router.Router b = a.group("/b");
     b.use(midGroupMw);
-    web.Router c = b.group("/c");
+    web.router.Router c = b.group("/c");
     c.use(leafGroupMw);
     c.get("/leaf", hLeaf);
     bad = bad + wantOffline(app, "GET", "/a/b/c/leaf", 200, "/leaf",
@@ -321,8 +323,8 @@ int legNestedGroups() {
 int legSameRouterTwice() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router sub = web.router.Router();
     sub.use(subMw);
     sub.get("/x", hX);
     app.mount("/one", sub);
@@ -340,8 +342,8 @@ int legSameRouterTwice() {
 int legServeMissRewritten() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router sub = web.router.Router();
     sub.use(rewriteServed404);
     sub.get("/here", hHere);
     web.RequestContext ctx = freshCtx(app, "/gone");
@@ -357,8 +359,8 @@ int legServeMissRewritten() {
 int legDispatchMissUntouched() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router sub = web.router.Router();
     sub.use(groupMark);
     sub.get("/there", hThere);
     web.RequestContext ctx = freshCtx(app, "/none");
@@ -384,8 +386,8 @@ int legDispatchMissUntouched() {
 int legDirectTwiceTwoSegments() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router sub = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router sub = web.router.Router();
     sub.use(subMw);
     sub.get("/twice", hRow);
     web.RequestContext ctx = freshCtx(app, "/twice");
@@ -408,8 +410,8 @@ int legDirectTwiceTwoSegments() {
 int legHeadRidesGroupRow() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = app.group("/api");
+    web.app.App app = web.app.App();
+    web.router.Router api = app.group("/api");
     api.use(groupMark);
     api.get("/thing", hThing);
     bad = bad + wantOffline(app, "HEAD", "/api/thing", 200, "thing",
@@ -425,9 +427,9 @@ int legHeadRidesGroupRow() {
 int legGroup404TwoHalves() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(globalMw);
-    web.Router api = app.group("/api");
+    web.router.Router api = app.group("/api");
     api.use(rewriteSub404);
     api.get("/verb", hVerb);
     bad = bad + wantOffline(app, "GET", "/nothing", 404, "not found: /nothing",
@@ -457,13 +459,13 @@ int legGroup404TwoHalves() {
 int legLiteralBeatsGroup() {
     Trace.clear();
     int bad = 0;
-    web.Router outer = web.Router();
+    web.router.Router outer = web.router.Router();
     outer.use(groupMark);
-    web.Router api = outer.group("/api");
+    web.router.Router api = outer.group("/api");
     api.use(leafGroupMw);
     api.get("/list", hList);
     outer.get("/api", hExact);
-    web.RequestContext ctx = freshCtx(web.App(), "/api");
+    web.RequestContext ctx = freshCtx(web.app.App(), "/api");
     outer.serve(ctx);
     bad = bad + wantCtx("子 the equal-length literal row must answer", ctx, 200, "exact");
     bad = bad + wantMark("子 the outer chain ran and the group chain never did", "GEg");
@@ -476,8 +478,8 @@ int legLiteralBeatsGroup() {
 int legUseAfterRowStillWraps() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = app.group("/api");
+    web.app.App app = web.app.App();
+    web.router.Router api = app.group("/api");
     api.get("/ping", hPing);
     api.use(leafGroupMw);
     bad = bad + wantOffline(app, "GET", "/api/ping", 200, "ping", "丑 the row must answer");
@@ -493,9 +495,9 @@ int legUseAfterRowStillWraps() {
 int legReturnKeepsChildView() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(returnViewMw);
-    web.Router api = app.group("/api");
+    web.router.Router api = app.group("/api");
     api.get("/here", hHere);
     bad = bad + wantOffline(app, "GET", "/api/missing", 404, "not found: /api/missing",
         "寅 the child's own miss must still answer under an observing global link");

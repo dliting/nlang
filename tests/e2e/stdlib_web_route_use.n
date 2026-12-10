@@ -13,6 +13,8 @@ import io;
 import url;
 import http;
 import web;
+import web.router;
+import web.app;
 
 // The marks. Every leg clears the log first, so no leg reads another's residue
 // (the shape stdlib_web_middleware_styles established).
@@ -27,7 +29,7 @@ class Trace {
 // The mounted subtree peer for the direct-dispatch pin: a handler can only reach
 // what a free function can name, so the table travels on a static field.
 class PeerTab {
-    public static web.Router peer;
+    public static web.router.Router peer;
 }
 
 // Chain links. The two wrap-marks read as the onion they prove: capital on the way
@@ -127,7 +129,7 @@ void hookErr(RequestContext ctx, Exception e) {
 
 // Offline request shapes, both answer-checked against app.handle's response (the
 // server-less path stdlib_web_route_handle.n established).
-int wantOffline(web.App app, string method, string path, int status, string body, string what) {
+int wantOffline(web.app.App app, string method, string path, int status, string body, string what) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = method;
@@ -142,7 +144,7 @@ int wantOffline(web.App app, string method, string path, int status, string body
 
 // The same for an answer only committed to naming the refusal inside it, like
 // next()'s own message — the whole sentence stays free to be tuned later.
-int wantOfflineHas(web.App app, string method, string path, int status, string phrase, string what) {
+int wantOfflineHas(web.app.App app, string method, string path, int status, string phrase, string what) {
     http.HttpRequest req = http.HttpRequest();
     req.url = Url.parse("http://127.0.0.1" + path);
     req.method = method;
@@ -182,7 +184,7 @@ int main() {
 int legRowWrapsHitRow() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(globalMw);
     web.Route hot = app.get("/hot", hHot);
     hot.use(rowMw);
@@ -201,7 +203,7 @@ int legRowWrapsHitRow() {
 int legRowShortCircuit() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     web.Route row = app.get("/boom", hBoom);
     row.use(shortMw);
     bad = bad + wantOffline(app, "GET", "/boom", 401, "short", "乙 the row middleware's answer must stand");
@@ -215,7 +217,7 @@ int legRowShortCircuit() {
 int legDoubleNextRefused() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     web.Route row = app.get("/twice", hTwice);
     row.use(doubleNextMw);
     bad = bad + wantOfflineHas(app, "GET", "/twice", 500, "called more than once",
@@ -230,7 +232,7 @@ int legDoubleNextRefused() {
 int legThrowThroughRow() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.onError(hookErr);
     web.Route row = app.get("/throw", hThrow);
     row.use(rowMwFinally);
@@ -249,8 +251,8 @@ int legThrowThroughRow() {
 int legDirectPeerDispatch() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
-    web.Router peer = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router peer = web.router.Router();
     peer.get("/call", hPeer);
     PeerTab.peer = peer;
     app.get("/call", hCallPeer);
@@ -267,7 +269,7 @@ int legDirectPeerDispatch() {
 int legTailNextSilent() {
     Trace.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     web.Route row = app.get("/tail", hTail);
     row.use(rowMw);
     bad = bad + wantOffline(app, "GET", "/tail", 200, "tail",

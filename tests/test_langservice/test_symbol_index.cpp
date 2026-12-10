@@ -27,7 +27,7 @@ static int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 404;
+constexpr std::size_t kStdlibSymbolPin = 413;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -71,12 +71,14 @@ static void TestLoadsRealStdLib() {
     // defaultClient, all in the http/client.n sub-module),
     // regex 1 (the quoteMeta escaping helper),
     // json 1 (the parse entry point),
-    // web 1 (hexEncode, the byte-to-hex helper behind the session id)
+    // web.session 1 (hexEncode, the byte-to-hex helper behind the
+    // session id) and web.pattern 9 (the segment matching helpers)
     // — plus the 64 top-level type headers spec D-2 added: io 2
     // (ByteStream, FileStream), json 10 (the JsonKind enum and the
     // nine Json* classes), net 4, thread 3, regex 5 (the Regex/Match
-    // and engine classes), web 11 (the App, Router, Session and store
-    // classes), http 9 (the Http* classes of http.n — a package that
+    // and engine classes), web 5 (the chain links, RequestContext and Route), web.router 1
+    // (Router), web.session 4 (ValueBag, Session and the store classes),
+    // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
     // declared only classes and gained its whole face), http.client 1
     // (HttpClient), concurrent 6 (the handle classes), containers 3
     // (List, Dict, Set), lang 3, web.form 5, web.sse 1, web.static 1
@@ -142,9 +144,12 @@ static void TestCompletion() {
     //web's form/sse/static sub-modules — join the free-function packages
     //on the sorted list. The json split adds json.parse (the parse free
     //function plus the JsonParser type header); the net split adds
-    //net.tcp (TcpListener and TcpStream) and net.udp (UdpSocket).
+    //net.tcp (TcpListener and TcpStream) and net.udp (UdpSocket); the
+    //web split adds web.app, web.pattern, web.router and web.session
+    //(the facade, the matching helpers, the route table and the session
+    //layer).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 23);
+    CHECK(namespaces.size() == 27);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
@@ -165,9 +170,13 @@ static void TestCompletion() {
     CHECK(namespaces[17] == "thread");
     CHECK(namespaces[18] == "url");
     CHECK(namespaces[19] == "web");
-    CHECK(namespaces[20] == "web.form");
-    CHECK(namespaces[21] == "web.sse");
-    CHECK(namespaces[22] == "web.static");
+    CHECK(namespaces[20] == "web.app");
+    CHECK(namespaces[21] == "web.form");
+    CHECK(namespaces[22] == "web.pattern");
+    CHECK(namespaces[23] == "web.router");
+    CHECK(namespaces[24] == "web.session");
+    CHECK(namespaces[25] == "web.sse");
+    CHECK(namespaces[26] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");

@@ -14,6 +14,7 @@ import url;
 import fs;
 import system;
 import web;
+import web.app;
 
 // Serves one mounted directory (D-24: the root is checked when the handler
 // is built, so a misconfigured mount fails at startup, not per request).

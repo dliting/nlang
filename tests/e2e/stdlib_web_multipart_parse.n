@@ -599,7 +599,7 @@ int legN(string base) {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/mp", handleMultipart);
     app.post("/echo", handleEcho);
     app.post("/order", handleOrder);

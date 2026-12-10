@@ -15,6 +15,8 @@ import url;
 import http;
 import http.client;
 import web;
+import web.router;
+import web.app;
 
 // What the handlers ran into. A route handler is a free function, and a HEAD
 // response carries no body, so a counter is the only way to tell which handler a
@@ -136,7 +138,7 @@ int refused(string what, bool threw, string message, string firstName, string se
         io.print(what + " must be refused at registration time");
         return 1;
     }
-    if (!message.startsWith("web.Router: ") || !message.contains(firstName)) {
+    if (!message.startsWith("web.router.Router: ") || !message.contains(firstName)) {
         io.print(what + " refusal says " + message + ", want it to name " + firstName);
         return 1;
     }
@@ -159,7 +161,7 @@ int accepted(string what, bool threw, string message) {
 // Teardown for every leg that listens: drain the server, which has nothing of
 // ours in flight (a parked keep-alive connection is force-closed, not counted),
 // then close it.
-int closeServer(web.App app) {
+int closeServer(web.app.App app) {
     if (app.drain(5000) != 0) {
         io.print("the server drained with a residual connection");
         return 1;
@@ -187,7 +189,7 @@ int main() {
 // captures exactly one segment, decoded when the handler reads it.
 int legExactFirst() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/api/list", hList);
     app.get("/api/:id", hId);
     app.listen("127.0.0.1", 0);
@@ -207,7 +209,7 @@ int legExactFirst() {
     // The same two entries registered the other way round. Only the exact table,
     // not the registration order, can keep /api/list on its own handler here, so
     // this is the half of D-7 that a scan-only implementation would pass by.
-    web.App rev = web.App();
+    web.app.App rev = web.app.App();
     rev.get("/api/:id", hId);
     rev.get("/api/list", hList);
     rev.listen("127.0.0.1", 0);
@@ -224,7 +226,7 @@ int legExactFirst() {
 // segment count is part of the shape, so a param entry is bound to one segment.
 int legStarAndRank() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/files/*", hRest);
     app.get("/x/:id", hXId);
     app.listen("127.0.0.1", 0);
@@ -247,7 +249,7 @@ int legStarAndRank() {
 int legMethodFace() {
     Counters.clear();
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/only", hOnly);
     app.get("/h", hCountedH);
     app.get("/h2", hGetH2);
@@ -300,7 +302,7 @@ int legMethodFace() {
 
     // With no not-found handler registered, the miss answers the plain text naming
     // the path that was asked for.
-    web.App plain = web.App();
+    web.app.App plain = web.app.App();
     plain.get("/there", hPlain);
     plain.listen("127.0.0.1", 0);
     string plainBase = "http://127.0.0.1:" + plain.server().localPort().toString();
@@ -315,7 +317,7 @@ int legMethodFace() {
 // body names the verb that was asked for.
 int legAllowList() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/m", hPlain);
     app.del("/m", hPlain);
     app.listen("127.0.0.1", 0);
@@ -343,10 +345,10 @@ int legAllowList() {
 // the top-level not-found handler never sees anything that fell under the prefix.
 int legMountHandOff() {
     int bad = 0;
-    web.Router api = web.Router();
+    web.router.Router api = web.router.Router();
     api.get("/users", hUsers);
     api.get("/", hApiRoot);
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/api", api);
     app.setNotFound(hCustomNotFound);
 
@@ -391,7 +393,7 @@ int legMountHandOff() {
 // Leg F: what registration refuses, and where it stays quiet. Each case is its own
 // function so one wrong call cannot hide behind another case's app.
 int fDuplicateVerb() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/dup", hPlain);
     bool threw = false;
     string why = "";
@@ -405,7 +407,7 @@ int fDuplicateVerb() {
 }
 
 int fTwoParamNames() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/x/:a", hPlain);
     bool threw = false;
     string why = "";
@@ -419,7 +421,7 @@ int fTwoParamNames() {
 }
 
 int fParamThenStar() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/x/:a", hPlain);
     bool threw = false;
     string why = "";
@@ -433,7 +435,7 @@ int fParamThenStar() {
 }
 
 int fTwoStars() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/y/*", hRest);
     bool threw = false;
     string why = "";
@@ -450,9 +452,9 @@ int fTwoStars() {
 // request for the prefix is still reachable through the exact table, so the entry
 // sitting exactly on the boundary stays legal and answers its own path.
 int fMountThenBoundaryStatic() {
-    web.Router api = web.Router();
+    web.router.Router api = web.router.Router();
     api.get("/users", hUsers);
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/api", api);
     bool threw = false;
     string why = "";
@@ -476,9 +478,9 @@ int fMountThenBoundaryStatic() {
 }
 
 int fMountThenParam() {
-    web.Router api = web.Router();
+    web.router.Router api = web.router.Router();
     api.get("/users", hUsers);
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/api", api);
     bool threw = false;
     string why = "";
@@ -492,11 +494,11 @@ int fMountThenParam() {
 }
 
 int fMountThenDeeperMount() {
-    web.Router api = web.Router();
+    web.router.Router api = web.router.Router();
     api.get("/users", hUsers);
-    web.Router v2 = web.Router();
+    web.router.Router v2 = web.router.Router();
     v2.get("/users", hUsers);
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/api", api);
     bool threw = false;
     string why = "";
@@ -510,9 +512,9 @@ int fMountThenDeeperMount() {
 }
 
 int fAnyThenMount() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.any("/*", hRest);
-    web.Router api = web.Router();
+    web.router.Router api = web.router.Router();
     api.get("/users", hUsers);
     bool threw = false;
     string why = "";
@@ -529,7 +531,7 @@ int fAnyThenMount() {
 // the exact table keeps that path reachable, which is what D-9's exemption says,
 // and the pin here is that the entry really does win over the catch-all.
 int fAnyThenStatic() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.any("/*", hRest);
     bool threw = false;
     string why = "";
@@ -555,7 +557,7 @@ int fAnyThenStatic() {
 // The root mount is the widest entry there is, so it swallows every later
 // param entry; D-10 puts it last for exactly this reason.
 int fRootMountThenParam() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/", hPlain);
     bool threw = false;
     string why = "";
@@ -569,7 +571,7 @@ int fRootMountThenParam() {
 }
 
 int fRootMountThenStatic() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.mount("/", hPlain);
     bool threw = false;
     string why = "";
@@ -583,7 +585,7 @@ int fRootMountThenStatic() {
 }
 
 int fEmptyPattern() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool threw = false;
     string why = "";
     try {
@@ -596,7 +598,7 @@ int fEmptyPattern() {
 }
 
 int fPatternWithoutSlash() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool threw = false;
     string why = "";
     try {
@@ -609,7 +611,7 @@ int fPatternWithoutSlash() {
 }
 
 int fPatternTrailingSlash() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool threw = false;
     string why = "";
     try {
@@ -622,7 +624,7 @@ int fPatternTrailingSlash() {
 }
 
 int fRepeatedSegmentName() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool threw = false;
     string why = "";
     try {
@@ -635,7 +637,7 @@ int fRepeatedSegmentName() {
 }
 
 int fStarNotLast() {
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     bool threw = false;
     string why = "";
     try {
@@ -648,8 +650,8 @@ int fStarNotLast() {
 }
 
 int fMountPrefixWithoutSlash() {
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     bool threw = false;
     string why = "";
     try {
@@ -662,8 +664,8 @@ int fMountPrefixWithoutSlash() {
 }
 
 int fMountPrefixTrailingSlash() {
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     bool threw = false;
     string why = "";
     try {
@@ -678,8 +680,8 @@ int fMountPrefixTrailingSlash() {
 // A prefix with a param or star segment in it has no well-defined strip depth, and
 // D-9 reads a mount prefix as a static prefix, so the shape is refused outright.
 int fMountPrefixParam() {
-    web.App app = web.App();
-    web.Router api = web.Router();
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
     bool threw = false;
     string why = "";
     try {
@@ -720,7 +722,7 @@ int legRefusals() {
 // captured rather than what parsed.
 int legParamNumbers() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.get("/n/:v", hNumber);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
@@ -743,10 +745,10 @@ int legParamNumbers() {
 // stays open.
 int legLateRegistration() {
     int bad = 0;
-    web.App app = web.App();
-    web.Router api = web.Router();
-    web.Router edge = web.Router();      // mounted, but no request in this leg reaches it
-    web.Router miss = web.Router();      // mounted; only a request that finds no row reads it
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
+    web.router.Router edge = web.router.Router();      // mounted, but no request in this leg reaches it
+    web.router.Router miss = web.router.Router();      // mounted; only a request that finds no row reads it
     api.get("/users", hUsers);
     app.mount("/api", api);
     app.mount("/edge", edge);
@@ -802,7 +804,7 @@ int legLateRegistration() {
 
     // The negative half of the per-table rule: the flag belongs to a Router, not to the
     // process, so an untouched table still accepts rows.
-    web.Router idle = web.Router();
+    web.router.Router idle = web.router.Router();
     bool threwIdle = false;
     string whyIdle = "";
     try {

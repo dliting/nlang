@@ -297,7 +297,7 @@ int legC(string base) {
 // both messages are sized to the exact byte the corresponding cap rejects.
 // The leg ends by restoring the http default so no later leg rides a cap
 // this leg happened to leave behind.
-int legD(string base, web.App app) {
+int legD(string base, web.app.App app) {
     int bad = 0;
     http.HttpServer srv = app.server();
     srv.maxBodyBytes = 64;
@@ -343,7 +343,7 @@ int legE(string base) {
 
 int main() {
     int bad = 0;
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     // Each handler pins its own trio of limits as literals; an endpoint
     // carries exactly one limit set, and shapes sharing a set ride the
     // same endpoint (ruling 30 i budgets compose per request, and a const

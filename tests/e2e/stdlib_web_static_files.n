@@ -141,7 +141,7 @@ int main() {
     buildFixtures();
     string root = fs.join("../temp/fs", "web_static");
     string notesPath = fs.join(root, "notes.txt");
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     // Bare class name, not the qualified web.static.StaticFiles spelling: the dot
     // chain still refuses a reserved-word segment (KT_Static), so the corpus form
     // of ruling 14 and of `import web.*;` (D-29 rule 2 opens web.static) is the

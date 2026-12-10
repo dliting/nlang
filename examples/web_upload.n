@@ -32,7 +32,7 @@ http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
 int main() {
     fs.makeDirs("uploads");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
     http.HttpServer srv = app.server();

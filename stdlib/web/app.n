@@ -1,0 +1,233 @@
+// Standard library source for the "web.app" module of the "web" package:
+// the App facade that owns the HttpServer, runs the chain and maps failures
+// to responses (D-4, D-11). It wires the root's context to the route table
+// in web.router and the stores in web.session.
+import io;
+import http;
+import web;
+import web.router;
+import web.session;
+
+// The framework facade (spec §6.2): it collects the middleware chain, owns the
+// HttpServer, and turns whatever a chain does or throws into one response.
+// server() hands out the transport object itself, so the frame of the exchange
+// (body caps, timeouts) stays on the http face instead of being mirrored here.
+class App {
+    // The window drain() waits for requests already in flight (D-22), the same
+    // default the http layer uses so the facade does not change the meaning.
+    private static const int DEFAULT_DRAIN_GRACE_MS = 15000;
+
+    private List<Middleware> m_chain;
+    private http.HttpServer m_srv;
+    private func<void, RequestContext, Exception> m_onError;
+    private Router m_router;
+    // The route table as the last link of the chain, made once: rebuilding it per
+    // request would copy the chain for nothing.
+    private Middleware m_routeLink;
+    private func<void, RequestContext> m_notFound;
+    private SessionStore m_store;            // null until useSessions() (D-12)
+    // The session cookie policy, chosen once at registration and handed to each request
+    // (D-12): whether the cookie is only ever sent over TLS, and whether its name carries
+    // the prefix that keeps another origin's cookie from being read as this one's.
+    private bool m_secureCookies = false;
+    private bool m_hostPrefix = false;
+    // Set on the first request. What the app looks like while it is serving is a
+    // question with one answer, so the faces that shape it close then (D-25).
+    private bool m_started = false;
+
+    public App() {
+        m_chain = {};
+        m_srv = http.HttpServer();
+        m_router = Router();
+        // The typed local is not decoration: an instance-creation call gives its
+        // arguments no expected function type (spec P2), so the method reference goes
+        // into a variable first and the wrapper takes the variable.
+        func<void, RequestContext> tailFn = this.routeTail;
+        m_routeLink = FuncMiddleware(tailFn);
+    }
+
+    // Both use overloads refuse through one helper: the chain starts being walked the
+    // moment a request starts being handled, so appending to it afterwards is the same
+    // mistake in two spellings (D-25). What the guard is for is growth, so the exemption
+    // follows the read point rather than the name: onError and setNotFound each replace one
+    // slot that is read at its single point of use, and a late write only means the requests
+    // before it were answered in the other shape. useSessions keeps its own guard because it
+    // hands over three fields one request binds together, and because its message names its
+    // own call.
+    private void refuseLateUse() {
+        if (m_started) {
+            throw Exception("web.app.App.use: middlewares must be registered before the first request.");
+        }
+    }
+
+    // One name, two shapes: a function is wrapped, a Middleware joins as it is.
+    public void use(func<void, RequestContext> fn) {
+        this.refuseLateUse();
+        m_chain.add(FuncMiddleware(fn));
+    }
+
+    public void use(Middleware m) {
+        this.refuseLateUse();
+        m_chain.add(m);
+    }
+
+    // Overriding how a 500 looks (D-11); the rebuild already happened by the
+    // time the hook runs, so it starts from a plain answer and reshapes it.
+    public void onError(func<void, RequestContext, Exception> h) {
+        m_onError = h;
+    }
+
+    // Turns sessions on (D-12). Opt-in rather than always there: an app that answers a
+    // webhook has no session, and a handler that reaches for one on such an app gets a
+    // message naming the call it is missing instead of an empty session that quietly
+    // forgets every write. The store has to be handed over before the first request, because
+    // the store and the two cookie switches below are one capability and handle() reads all
+    // three of them together to bind a context: handed over while requests are still being
+    // served, one request could bind this call's store with another call's policy (D-25).
+    // The two cookie-policy switches are D-12's: Secure, which
+    // only the app can know it needs, and the __Host- prefix, which refuses to be read
+    // unless Secure is there to back it, so it is refused here rather than silently
+    // dropped by the browser later.
+    public void useSessions(SessionStore store, bool secureCookies = false, bool hostPrefix = false) {
+        if (m_started) {
+            throw Exception("web.app.App.useSessions: sessions must be configured before the first request.");
+        }
+        if (hostPrefix && !secureCookies) {
+            throw Exception("web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.");
+        }
+        m_store = store;
+        m_secureCookies = secureCookies;
+        m_hostPrefix = hostPrefix;
+    }
+
+    // The registration face (spec §6.2): every method here forwards to the route
+    // table, so the app and a standalone Router are registered the same way and a
+    // mount accepts either. A refusal is about Router's table, so its message keeps
+    // Router's name even when the call arrives through App: one rule keeps one name
+    // whichever hand of the API it comes in through, and that name says which table
+    // the registration has to move out of.
+    public Route on(string method, string pattern, func<void, RequestContext> h) {
+        return m_router.on(method, pattern, h);
+    }
+
+    public Route get(string pattern, func<void, RequestContext> h) { return m_router.get(pattern, h); }
+    public Route post(string pattern, func<void, RequestContext> h) { return m_router.post(pattern, h); }
+    public Route put(string pattern, func<void, RequestContext> h) { return m_router.put(pattern, h); }
+    public Route patch(string pattern, func<void, RequestContext> h) { return m_router.patch(pattern, h); }
+    public Route head(string pattern, func<void, RequestContext> h) { return m_router.head(pattern, h); }
+
+    // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
+    public Route del(string pattern, func<void, RequestContext> h) { return m_router.del(pattern, h); }
+
+    public Route any(string pattern, func<void, RequestContext> h) { return m_router.any(pattern, h); }
+
+    public Route mount(string prefix, func<void, RequestContext> h) { return m_router.mount(prefix, h); }
+    public Route mount(string prefix, Router subtree) { return m_router.mount(prefix, subtree); }
+
+    // A named branch of the app's route table (D-31): the child-and-mount shape, and
+    // the table it hands back is registered on like any other table.
+    public Router group(string prefix) { return m_router.group(prefix); }
+
+    // The app's own answer for a path no row serves. A path the table knows under
+    // another verb is a method mistake and not an unknown path, so the table's 405
+    // answers that one and the hook never sees it.
+    public void setNotFound(func<void, RequestContext> h) { m_notFound = h; }
+
+    public http.HttpServer server() { return m_srv; }
+
+    // The handler handed to HttpServer. A chain runs inside one context; the
+    // only thing that may leave handle() is a response.
+    public http.HttpResponse handle(http.HttpRequest req) {
+        // The route table rides the chain as its last link, which is what makes a
+        // middleware that answers without calling next() never reach the table (D-4)
+        // and keeps a handler's throw inside this try (D-11). The copy is so the
+        // per-request context gets a chain that ends, without the registered chain
+        // growing a link every request.
+        m_started = true;
+        List<Middleware> chain = m_chain.copy();
+        chain.add(m_routeLink);
+        RequestContext ctx = RequestContext(chain);
+        ctx.req = req;
+        ctx.method = req.method;
+        // The parser has already turned the request target into a Url and
+        // rejected an invalid one; both halves stay raw here, decoding being the
+        // router's job (D-10).
+        ctx.path = req.url.path;
+        ctx.query = req.url.query;
+        // The store is bound before the chain so a handler can reach for a session,
+        // and the write-back runs after the error stage below: a session written by a
+        // handler that then threw is still saved, and its cookie still reaches the
+        // client through the rebuilt headers (D-12). A store that fails here is a
+        // server-side failure like a broken error hook is, and escapes the same way.
+        ctx.bindSessions(m_store, m_secureCookies, m_hostPrefix);
+        try {
+            ctx.next();
+        } catch (http.HttpException e) {
+            // HttpException derives from IOException, so this clause has to come
+            // first: the generic one below would turn a deliberate 4xx into 500.
+            int status = e.status;
+            if (status <= 0) { status = 500; }      // same clamp as serveOne (D-11)
+            this.rebuildPlain(ctx.res, status, e.message);
+        } catch (Exception e) {
+            this.rebuildPlain(ctx.res, 500, "internal error");
+            // The hook's own failure escapes handle() and the http layer maps it
+            // again (D-11): a broken error handler stays a visible 500 rather
+            // than a half-rendered answer of unknown shape.
+            if (m_onError != null) { m_onError(ctx, e); }
+        }
+        ctx.finishSessions();
+        return ctx.res;
+    }
+
+    // Non-blocking: the server accepts on its own thread, main() is free.
+    public void listen(string host, int port) {
+        m_srv.start(host, port, this.handle);
+    }
+
+    // The same server on the calling thread, for a process whose main() must
+    // not return.
+    public void serve(string host, int port) {
+        m_srv.serve(host, port, this.handle);
+    }
+
+    public int drain(int graceMs = DEFAULT_DRAIN_GRACE_MS) { return m_srv.drain(graceMs); }
+
+    public void close() { m_srv.close(); }
+
+    // The chain's last link (D-4): the route table gets the request only after every
+    // middleware has let it through, which is what makes a short-circuit answer never
+    // reach a handler. What a miss looks like is decided here, for the whole table:
+    // the verb list when the path is registered under other verbs, otherwise the
+    // hook, otherwise a plain 404 (D-8, D-9).
+    private void routeTail(RequestContext ctx) {
+        if (m_router.dispatch(ctx)) { return; }
+        string allow = m_router.allowFor(ctx.path);
+        if (allow != "") {
+            ctx.res.headers.set("Allow", allow);
+            ctx.text(405, "method not allowed: " + ctx.method);
+            return;
+        }
+        if (m_notFound != null) { m_notFound(ctx); return; }
+        ctx.text(404, "not found: " + ctx.req.url.path);
+    }
+
+    // A chain that failed has already written part of the answer, and that half
+    // is not what the client should get: the header table is replaced wholesale,
+    // so a Content-Type or an X-... a middleware set before it threw cannot ship
+    // alongside an error body it was never meant to describe (D-11). A streaming
+    // answer the chain had opened is cancelled the same way: its body channel is
+    // closed first — a producer parked in send() wakes with
+    // ChannelClosedException — and then dropped, so the writer ships the rebuilt
+    // plain body instead of the orphan stream.
+    private void rebuildPlain(http.HttpResponse res, int status, string message) {
+        if (res.bodyChannel != null) {
+            res.bodyChannel.close();
+            res.bodyChannel = null;
+        }
+        res.headers = http.HttpHeaders();
+        res.statusCode = status;
+        res.reasonPhrase = HttpResponse.reasonPhraseFor(status);
+        res.headers.set("Content-Type", "text/plain; charset=utf-8");
+        res.body = io.toBytes(message);
+    }
+}

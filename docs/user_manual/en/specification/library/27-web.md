@@ -7,18 +7,21 @@ sessions, mounted static-file serving, server-sent events (SSE) and
 form parsing for both encodings a browser sends. It owns no sockets
 of its own — `App` wraps an `HttpServer`, and the transport frame
 (body caps, timeouts, connection pooling) stays exactly where chapter
-23 documents it. The package is pure NLang source in four modules:
-`stdlib/web.n` for the core, `stdlib/web/static.n` for static files,
-`stdlib/web/sse.n` for event streams and `stdlib/web/form.n` for
-forms. It declares no exception classes of its own: a refused request
+23 documents it. The package is pure NLang source in eight modules: `stdlib/web.n` for the
+core, `stdlib/web/router.n` for the route table, `stdlib/web/pattern.n`
+for the segment matching helpers, `stdlib/web/session.n` for sessions and
+the store face, `stdlib/web/app.n` for the facade, `stdlib/web/static.n`
+for static files, `stdlib/web/sse.n` for event streams and
+`stdlib/web/form.n` for forms. It declares no exception classes of its own: a refused request
 arrives as the `HttpException` of chapter 23, a transport failure as
 the `SocketException` of chapter 21, and a framework misuse as a
 plain `Exception` (chapter 8).
 
-The four modules spell one package. `import web;` binds the
+The eight modules spell one package. `import web;` binds the
 package-level module under the name `web`; a type that lives in a
-submodule needs that submodule imported too — `import web.static;`,
-`import web.sse;` or `import web.form;` — or one `import web.*;`,
+submodule needs that submodule imported too — `import web.app;`, `import
+web.router;`, `import web.session;`, `import web.static;`, `import
+web.sse;` or `import web.form;` — or one `import web.*;`,
 which merges the package module with all of its submodules and is
 what the tour below uses. Once a module is in scope its type members
 answer in both spellings: `Form.parse(ctx)` and
@@ -44,12 +47,12 @@ not part of this chapter.
 
 The package declares:
 
-- `App`, the facade that owns the server (§27.2);
+- `web.app.App`, the facade that owns the server (§27.2);
 - `RequestContext`, the per-request state (§27.3);
 - `Middleware`, the chain link (§27.4);
-- `Router`, the route table (§27.5);
+- `web.router.Router`, the route table (§27.5);
 - `Route`, the handle for a registered row (§27.5);
-- `Session`, `SessionStore` and `MemorySessionStore` (§27.6);
+- `web.session.Session`, `SessionStore` and `MemorySessionStore` (§27.6);
 - `web.static.StaticFiles`, the mounted file handler (§27.7);
 - `web.sse.Sse`, the event-stream helper (§27.8);
 - `web.form.Form`, `FormOptions`, `FormData`, `FormFile` and
@@ -111,7 +114,7 @@ void ping(web.RequestContext ctx) {
 }
 
 void login(web.RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "dlite");
     s.rotate();                       // a privilege change needs a new id (D-12)
     ctx.text(200, "logged in");
@@ -158,11 +161,11 @@ int main() {
     fs.makeDirs("public");
     io.writeFile(fs.join("public", "index.html"), "<h1>hello web</h1>");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Timing());
     app.use(requireKey);
-    app.useSessions(web.MemorySessionStore());
-    web.Router api = app.group("/api");
+    app.useSessions(web.session.MemorySessionStore());
+    web.router.Router api = app.group("/api");
     api.use(auditCount);                 // group-scoped: every route under /api runs inside it
     api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);
@@ -316,15 +319,15 @@ returns the branch's own route table (§27.5.1).
 
 Registration closes with the first request, because what a running
 app looks like is a question with one answer: `use` then answers
-`web.App.use: middlewares must be registered before the first request.`,
+`web.app.App.use: middlewares must be registered before the first request.`,
 `useSessions` answers
-`web.App.useSessions: sessions must be configured before the first request.`,
-and a route registration arrives at the `web.Router`
+`web.app.App.useSessions: sessions must be configured before the first request.`,
+and a route registration arrives at the `web.router.Router`
 message of §27.5 — as do a late `group`, a late table-level `use` and
 a late row-level `use`, each naming its own call there.
 `useSessions` with `hostPrefix` and no
 `secureCookies` answers
-`web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`
+`web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`
 even before that first request.
 
 A failure inside the chain gets one treatment. An `HttpException`
@@ -384,7 +387,7 @@ the request through these fields:
 
 | Session | Notes |
 | --- | --- |
-| `session()` | This request's session (§27.6), loaded from the store on first use and cached afterwards, so every link in one chain shares one object. Reaching for it on an app that never called `useSessions` answers `web.App.useSessions: no session store configured.` |
+| `session()` | This request's session (§27.6), loaded from the store on first use and cached afterwards, so every link in one chain shares one object. Reaching for it on an app that never called `useSessions` answers `web.app.App.useSessions: no session store configured.` |
 
 | Response helpers | Notes |
 | --- | --- |
@@ -502,11 +505,11 @@ registration leaves the table exactly as it was:
 
 | Refusal | Message shape |
 | --- | --- |
-| The same verb on the same path twice, or a row that an earlier one already answers | `web.Router: /a/:x conflicts with /a/b (registered first)` — the row that would never run is refused. A group or mount row owns everything under its prefix, so any later row anywhere below it is refused whatever verb it asks for, and a prefix cannot be grouped twice: the second `group` is the first row spelled again. |
-| A malformed pattern | `web.Router: invalid pattern "<pattern>": <reason>` — the reasons name the mistake: the empty pattern, a missing leading `/`, a trailing `/`, an empty segment, a `*` anywhere but last, a `:` segment with no name, one segment name used twice, and a mount prefix that is not fully literal. A group adds no wording of its own: `group("/api/*")` answers this same sentence naming `a mount prefix must be literal`. |
-| A registration after the first request | `web.Router: routes must be registered before the first request.` — the table a request has answered from stops growing (§27.2). |
-| A `group` after its table was asked to answer | `web.Router.group: groups must be registered before the first request.` — the message names the call that was made. |
-| A table-level `use` after that table was asked to answer | `web.Router.use: middlewares must be registered before the first request.` — the message names the call that was made. |
+| The same verb on the same path twice, or a row that an earlier one already answers | `web.router.Router: /a/:x conflicts with /a/b (registered first)` — the row that would never run is refused. A group or mount row owns everything under its prefix, so any later row anywhere below it is refused whatever verb it asks for, and a prefix cannot be grouped twice: the second `group` is the first row spelled again. |
+| A malformed pattern | `web.router.Router: invalid pattern "<pattern>": <reason>` — the reasons name the mistake: the empty pattern, a missing leading `/`, a trailing `/`, an empty segment, a `*` anywhere but last, a `:` segment with no name, one segment name used twice, and a mount prefix that is not fully literal. A group adds no wording of its own: `group("/api/*")` answers this same sentence naming `a mount prefix must be literal`. |
+| A registration after the first request | `web.router.Router: routes must be registered before the first request.` — the table a request has answered from stops growing (§27.2). |
+| A `group` after its table was asked to answer | `web.router.Router.group: groups must be registered before the first request.` — the message names the call that was made. |
+| A table-level `use` after that table was asked to answer | `web.router.Router.use: middlewares must be registered before the first request.` — the message names the call that was made. |
 | A row-level `use` after the table that registered the row was asked to answer | `web.Route.use: middlewares must be registered before the first request.` — the message names the call that was made, with the `Route` row's own table closing it. |
 
 Every registration hands back the `Route` row it created. It is a
@@ -543,7 +546,7 @@ with no `HEAD` row of the branch rides the branch's `GET` row exactly
 as at the top level, wrapped by the same layers.
 
 ```nlang
-web.Router api = app.group("/api");
+web.router.Router api = app.group("/api");
 api.use(auditCount);                 // group-scoped: every route under /api runs inside it
 api.get("/ping", ping);              // inside the group's onion layer
 ```
@@ -890,7 +893,7 @@ http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
 int main() {
     fs.makeDirs("uploads");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
     http.HttpServer srv = app.server();
