@@ -1795,11 +1795,19 @@ private:
 	//unresolved). v0.13.20 (spec R6): a placeholder owned by any OTHER
 	//declaration — a method-own parameter seen by the owner-class
 	//window; its argument arrives with the call's own-args row, the
-	//later dispatch task — keeps its binding. The keep-binding path
-	//still routes through ResolveFieldExprAs on purpose (the 8e-3 trap
-	//family: it (re)writes the node's EvalDataType alongside Field()),
-	//so the clone's eval channel stays identical to the template's for
-	//a kept leaf instead of drifting stale on the copied node.
+	//later dispatch task — keeps its binding. The kept leaf's OWNER is
+	//the TEMPLATE method node (the declaration that interned the
+	//placeholder); the instance's member CLONE is not — CloneGenericMember
+	//builds clones without the template's typeParamNames, so a clone
+	//is never a generic declaration — and a method-own-args window must
+	//pass that TEMPLATE node (OwningTemplateOfPlaceholder on the kept
+	//leaf, RecordOwnerOfMember on the clone): passing the clone fails
+	//the identity comparison and silently keeps R. The keep-binding
+	//path still routes through ResolveFieldExprAs on purpose (the 8e-3
+	//trap family: it (re)writes the node's EvalDataType alongside
+	//Field()), so the clone's eval channel stays identical to the
+	//template's for a kept leaf instead of drifting stale on the
+	//copied node.
 	void BindSubstitutedLeaf(SnFieldExpr& copy, const SnFieldExpr& srcLeaf,
 		const std::vector<SnField*>& typeArgs,
 		const SyntaxNode& windowTemplate);
