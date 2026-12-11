@@ -45,7 +45,16 @@
 # names but not bare free functions, the spec 2.7 table), so it stays a
 # short review-candidate list rather than drowning in prose; resolving which
 # candidates truly need the import is the compiler's job, so a non-empty arm
-# is triaged by the editor, not auto-cleared.
+# is triaged by the editor, not auto-cleared. The package's own modules are
+# exempt from the importer surface even where they DO spell the old root
+# form -- a module never imports what it or its siblings declare -- and the
+# same exemption hides them from the migration check, so stale prose inside
+# them drifts silently (the tensor root file's crossEntropyLoss comment kept
+# spelling `tensor.flatten` after the split shipped, while the census
+# reported a clean tree). A third arm lists the old `pkg.name` spellings
+# found in the package's own files -- the entry file and its submodule
+# directory -- under the qualified column's exclusions; like the transitive
+# arm it is a review-candidate list, not a completion criterion.
 # Moved names read the "moves"
 # dicts of tools/stdlib_split_layouts.json (the layout source of truth),
 # never a hard-coded list; homes are dotted module paths relative to the
@@ -302,6 +311,48 @@ def _transitive(root, layouts, pkg):
             yield posix, bare
 
 
+def _ownFiles(root, layouts, pkg):
+    """The package's own module files: the layout entry's source file and
+    every module below it (stdlib/tensor.n plus stdlib/tensor/**.n for
+    tensor). These never enter the importer surface -- a module does not
+    import what it or its siblings declare -- which is why stale root
+    spellings inside them need their own arm."""
+    entry = layouts.get(KEYS.get(pkg, pkg))
+    if not entry:
+        return []
+    entryPath = PurePosixPath(entry["path"])
+    files = []
+    entryFile = root / entryPath
+    if entryFile.is_file():
+        files.append(entryFile)
+    subDir = root / entryPath.parent / entryPath.stem
+    if subDir.is_dir():
+        files.extend(sorted(itertools.chain(subDir.rglob("*.n"),
+                                            subDir.rglob("*.n.in"))))
+    return files
+
+
+def _homeMentions(root, layouts, pkg):
+    """Yield (posix, names) per own file of `pkg` still spelling the old
+    root-qualified `pkg.name` of a moved name -- prose and code inside the
+    package itself, invisible to the importer surface (the tensor split's
+    stale `tensor.flatten` comment is the motivating drift). Same reading
+    as the qualified column: word-boundary over the raw text so comment
+    mentions count, import statements excluded (they spell module paths),
+    and the end-state `pkg.<home>.name` spelling not counted."""
+    moves = _packageMoves(layouts, pkg)
+    qual = re.compile(r"\b%s\.(\w+)" % re.escape(pkg))
+    for path in _ownFiles(root, layouts, pkg):
+        posix = path.relative_to(root).as_posix()
+        text = io.open(path, encoding="utf-8", errors="replace").read()
+        qualText = IMPORT.sub(" ", text)
+        names = sorted({m.group(1) for m in qual.finditer(qualText)
+                        if m.group(1) in moves
+                        and not _endState(moves, pkg, qualText, m)})
+        if names:
+            yield posix, names
+
+
 def census_package(root, layouts, pkg, out=print):
     """Print the per-file migration-surface enumeration for one package."""
     out("== %s (%d moved names)" % (pkg, len(_packageMoves(layouts, pkg))))
@@ -325,6 +376,13 @@ def census_package(root, layouts, pkg, out=print):
         transFiles += 1
         out("  %s: bare: %s" % (posix, ", ".join(bare)))
     out("  TRANSITIVE: %d files" % transFiles)
+    ownFiles = 0
+    out("  own-file mentions (package's own modules, stale `pkg.name` "
+        "spellings):")
+    for posix, names in _homeMentions(root, layouts, pkg):
+        ownFiles += 1
+        out("  %s: %s" % (posix, ", ".join(names)))
+    out("  OWN-MENTIONS: %d files" % ownFiles)
     out("")
 
 

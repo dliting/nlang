@@ -1,7 +1,8 @@
 // F3 driver-import probe, root-exact spelling (v0.13.18 module split,
 // Task 11): array-operator lowering must be driven by any import inside
-// the tensor package. This probe pins today's baseline: `import tensor;`
-// opens the gate and the candidates resolve from the package root.
+// the tensor package. This probe pins the root-exact driver: `import
+// tensor;` opens the gate and the lowering binds candidates from the
+// tensor.kernel module the root file imports.
 // Two-element int arrays exercise +, -, *, / and unary - once each.
 import io;
 import tensor;

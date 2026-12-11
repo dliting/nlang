@@ -157,7 +157,7 @@ Array<double> relu(Array<double> a) {
 // spelling on purpose: an unannotated `Array<T>` formal matches any
 // rank, and passing one to the rank-split mul family would be
 // ambiguous (rank-1 and rank-2 rows both match). Rank-2 batches
-// flatten first (tensor.flatten).
+// flatten first (tensor.kernel.flatten).
 float crossEntropyLoss(float[] logits, float[] labels) {
     float[] p = softmax(logits);
     float[] lp = log(p);

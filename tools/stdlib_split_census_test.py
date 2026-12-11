@@ -17,7 +17,11 @@
 # module the file already imports (a wildcard import covers bare class
 # names but not bare free functions, per the spec 2.7 table) are kept off
 # that list, while the declaring submodule home of a moved name is exempt
-# as self-declaration noise. The ancestor-wildcard admission rule
+# as self-declaration noise. The package's own modules (the entry file and
+# its submodule directory) never enter the importer surface -- a module
+# does not import what it declares -- so stale root-qualified spellings in
+# their prose land on a third, review-candidate arm with the qualified
+# column's exclusions. The ancestor-wildcard admission rule
 # (web.* admits web.form) is pinned directly, and the real layout's home
 # convention (fully qualified dotted paths whose files exist and declare
 # the moved names) is guarded against the real tree. The comment/string
@@ -50,9 +54,14 @@ def stub_corpus():
     (root / "examples").mkdir()
     (root / "tools").mkdir()
     (root / "stdlib" / "pv.n").write_text(
-        "class Root {\n}\n", encoding="utf-8")
+        "class Root {\n}\n"
+        "// the Widget kernel moved out: old callers wrote pv.Widget,\n"
+        "// the end state spells pv.sub.Widget instead.\n",
+        encoding="utf-8")
     (root / "stdlib" / "pv" / "sub.n").write_text(
-        "class Widget {\n}\n", encoding="utf-8")
+        "class Widget {\n}\n"
+        "// pv.Widget was the spelling before the split landed.\n",
+        encoding="utf-8")
     (root / "stdlib" / "consumer.n").write_text(
         "import pv;\nvar w = pv.Widget();\nvar z = pv.Gone();\n",
         encoding="utf-8")
@@ -172,8 +181,9 @@ def test_census_enumerates_migrated_surface():
            "    qualified moved: 2 (0 in strings) ['parse', 'parseAll']" in out
     assert "TOTAL: 7 files, 5 qualified spellings " \
            "(1 inside string literals)" in out
-    assert "stdlib/pv.n" not in out  # root file: no moved-name spellings
-    assert "stdlib/pv/sub.n" not in out  # declaration home needs no import
+    importerSurf = out.split("TOTAL:")[0]
+    assert "stdlib/pv.n" not in importerSurf  # root file: no moved-name spellings
+    assert "stdlib/pv/sub.n" not in importerSurf  # declaration home needs no import
     assert out.count("tools/srv.n.in") == 1  # not also on the transitive arm
     assert "tests/t2.n" not in out.split("transitive visibility")[0]
 
@@ -292,6 +302,27 @@ def test_codetext_single_pass_stripping():
     assert code.count("\n") == src.count("\n")
 
 
+# 7. Own-file stale spellings: the package's own modules are exempt from
+# the importer surface (a module never imports what it or its siblings
+# declare), and that exemption also hides them from the migration check --
+# when the tensor split landed, its root file's crossEntropyLoss comment
+# kept pointing at `tensor.flatten` while the census reported a clean
+# tree. The tool therefore lists old root-qualified `pkg.name` spellings
+# found in the package's own files (the entry file and its submodule
+# directory alike), with the qualified column's exclusions: import
+# statements and the end-state `pkg.<home>.name` spelling. Like the
+# transitive arm this is a review-candidate list, not a completion
+# criterion.
+def test_census_lists_own_file_stale_spellings():
+    root, layouts = stub_corpus()
+    out = run_census(root, layouts, "pv")
+    assert "  stdlib/pv.n: Widget" in out
+    assert "  stdlib/pv/sub.n: Widget" in out
+    assert "OWN-MENTIONS: 2 files" in out
+    # a clean own file is not listed:
+    assert "stdlib/pv/parse.n" not in out
+
+
 TESTS = [
     test_census_enumerates_migrated_surface,
     test_census_lists_transitive_surface,
@@ -299,6 +330,7 @@ TESTS = [
     test_landed_homes_exist_and_declare_their_names,
     test_nested_entry_home_scope,
     test_codetext_single_pass_stripping,
+    test_census_lists_own_file_stale_spellings,
 ]
 
 
