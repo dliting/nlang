@@ -2853,17 +2853,19 @@ private slots:
             runFailureText(run, "reasonPhraseFor(404) must answer").c_str());
     }
 
-    //Rule 1, static constant of a library class: the bare spelling
-    //HttpParser.MODE_LENGTH already works, so the qualified one must match
-    //it instead of being refused (D-29 rule 3's remedy must itself work).
+    //Rule 1, static constant of a library class: the v0.13.18 http split
+    //moved HttpParser into http.wire, where the bare spelling
+    //HttpParser.MODE_LENGTH already works under 'import http.wire;', so
+    //the qualified one must match it instead of being refused (D-29 rule
+    //3's remedy must itself work).
     void qualifiedLibraryStaticConstRuns()
     {
         GateProjectOptions opts;
         opts.szMainBody =
-            "import http;\n"
+            "import http.wire;\n"
             "int main()\n"
             "{\n"
-            "    if (http.HttpParser.MODE_LENGTH != 0) { return 5; }\n"
+            "    if (http.wire.HttpParser.MODE_LENGTH != 0) { return 5; }\n"
             "    return 4;\n"
             "}\n";
         auto run = runGateProject(opts);
@@ -2928,20 +2930,21 @@ private slots:
     }
 
     //Rule 1 binds admission as well as lookup: the qualified spelling must
-    //admit exactly what the bare spelling admits. READALL_WINDOW is a private
-    //class static const (stdlib/http.n:722), so both spellings must land on
-    //the member lookup's own wording; a route that binds the member without
-    //the access admission would accept the qualified form alone and widen the
-    //language surface silently (measured with the pre-fix and post-fix ncc on
-    //the same corpus, probe temp/t19_acc_src/).
+    //admit exactly what the bare spelling admits. READALL_WINDOW is a
+    //private class static const (stdlib/http/body.n:19, the v0.13.18 http
+    //split's body module), so both spellings must land on the member
+    //lookup's own wording; a route that binds the member without the
+    //access admission would accept the qualified form alone and widen the
+    //language surface silently (measured with the pre-fix and post-fix ncc
+    //on the same corpus, probe temp/t19_acc_src/).
     void qualifiedLibraryPrivateStaticStaysDenied()
     {
         GateProjectOptions qualifiedOpts;
         qualifiedOpts.szMainBody =
-            "import http;\n"
+            "import http.body;\n"
             "int main()\n"
             "{\n"
-            "    int w = http.HttpBodyReader.READALL_WINDOW;\n"
+            "    int w = http.body.HttpBodyReader.READALL_WINDOW;\n"
             "    return w;\n"
             "}\n";
         auto qualifiedRes = buildGateProject(qualifiedOpts);
@@ -2963,7 +2966,7 @@ private slots:
         //diverge in either direction.
         GateProjectOptions bareOpts;
         bareOpts.szMainBody =
-            "import http;\n"
+            "import http.body;\n"
             "int main()\n"
             "{\n"
             "    int w = HttpBodyReader.READALL_WINDOW;\n"
