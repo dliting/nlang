@@ -1,3 +1,115 @@
+## [0.13.18] - 2026-12-11
+
+The fifth merge of the master line into the dev line, delivering a
+planned wave at the same time: all seven oversized standard-library
+sources became dot-separated multi-module packages, the language gained
+the package-level `protected` tier the split required, and the master
+line's v0.13.19 — type-parameter constraints — enters the dev line as
+well. The v0.13.19 number and its release stay with the master line —
+this release contains the same work face — and the section below carries
+its full detail.
+
+### Added
+
+- **Package-level `protected` tier.** A top-level `protected` member is
+  now reachable from the package's own sibling modules through any
+  admitting import — the exact submodule, the package wildcard, or the
+  ancestor wildcard — while consumers outside the package are still
+  refused on all three spellings: qualified, bare under a wildcard, and
+  bare under an exact submodule import. The bare-name refusal names the
+  member and its access tier for an outside visitor instead of the
+  generic add-an-import suggestion, which the tier made wrong (§4.8.2,
+  §7.1, §3.9.3).
+- **Tooling: layout checker and split census promoted to `tools/`.**
+  `tools/stdlib_module_layout.py` judges a proposed package layout
+  (no cycles, every module within the 500-line cap, no same-name
+  shadowing) and checks it against the live tree;
+  `tools/stdlib_split_census.py` enumerates the migration surface of a
+  split — every file carrying an admitting import that still spells a
+  moved name, plus the transitive-visibility and own-file mention
+  review arms — reading the moved-name maps from
+  `tools/stdlib_split_layouts.json` (§: dev tooling).
+
+### Changed
+
+- **All seven oversized standard-library sources became
+  dot-separated multi-module packages.** `json` gained `json.parse`;
+  `net` gained `net.tcp` and `net.udp`; `web` gained `web.router`,
+  `web.session`, `web.app`, `web.pattern`, `web.media_type` and
+  `web.multipart_scan` beside the existing `web.sse` and `web.static`;
+  `web.form` split into the nested three-module package `web.form`,
+  `web.form.body` and `web.form.multipart`; `regex` split into its root
+  plus `charset`, `compile`, `error`, `nodes`, `parser` and `vm`; `http`
+  split into its root plus `body`, `client`, `conn`, `conn_buffer`,
+  `pool`, `server` and `wire`; `tensor` kept its creation wrappers and
+  activation compositions at the package root and moved every kernel
+  into `tensor.kernel` (§19.1, §21, §23, §25, §26, §27).
+- **Qualified references to the moved members retarget to the declaring
+  module.** The package-root spelling retires with the split —
+  `tensor.add(a, b)` becomes `tensor.kernel.add(a, b)`,
+  `http.HttpParser` becomes `http.wire.HttpParser`, and so on for every
+  moved name — with the exact submodule import added where the call is
+  written bare; the standard-library bootstrap table and every library
+  chapter are rewritten for the new layout (§3.9.2, §3.9.4).
+- **Tensor array operators ride the package-level gate.** `a + b`,
+  `a - b`, `a * b`, `a / b` and unary `-` on `Array` operands lower
+  through any import inside the `tensor` package — the root, the
+  wildcard, or any submodule — and bind their kernel candidates from
+  `tensor.kernel`, so programs that only write `import tensor;` keep
+  compiling as before (§5.10, §19.1).
+- **Standard-library packaging depth went recursive.** A package's
+  module tree is packaged segment-by-segment along the module path
+  instead of the previous fixed one-level layout: the two CMake copy
+  lists and the two Python mirrors in the freshness guard and the e2e
+  runner moved in the same step, so nested packages like `web.form`
+  ship and stay guarded without per-depth wiring.
+- **Tooling: the 500-line source-size guard covers stdlib sources with
+  only-ever-downward caps.** Each oversized file entered the guard's
+  allowlist at its measured pre-split value and the entry was deleted
+  (or its cap lowered to the measured post-split value) in the same
+  commit that split the file, so regrowth past the split value fails
+  the guard from the day the split lands.
+
+### Fixed
+
+- **Submodule class bodies see their own unit's module scope, and
+  multi-segment natives register against the package host.** A class
+  body inside a submodule resolves the module-scope members of its own
+  unit again, and a native function declared in a dotted module
+  (`net.tcp._tcpAccept` and siblings) registers under the package host
+  so admitting imports reach it from any unit of the package.
+- **Package-level `protected` types resolve inside sibling signatures.**
+  Function return types were resolved with the program root as the
+  accessor — the root carries no unit identity, so return types were
+  held to public classes while parameter types and bodies already
+  reached the owning package's `protected` tier; return types now
+  resolve with the declaring function as the accessor, and public
+  members of reachable namespace-level types are admitted through the
+  type's own access tier (§3.9.3).
+
+## [0.13.19] - 2026-12-10
+
+Type-parameter constraints: a generic class, interface or free
+function may constrain each type parameter after its name —
+`class Sum<T: number>` — with a family keyword (`number`,
+`ordered`) or a class/interface name. The constraint gates the
+instantiation (and the free function's call-site inference), and
+inside the body it unlocks what the unconstrained parameter never
+had: the family's operators and the target's members.
+
+### Added
+
+- **Language: family constraints.** `number` admits the ten numeric scalar kinds and unlocks `+ - * / %` and unary `-` on the `T op T` shape; `ordered` admits those plus `char` and `string` and unlocks `< <= > >=`. The result of `T op T` is `T`: the shared body compiles once, so the parameter itself is the only nameable result type. Wide kinds compute exactly like the concrete form; the narrow kinds (byte/ubyte/short/ushort) fold in their own domain where the concrete form promotes to int — `Sum<byte>(100, 28).add()` is -128, and the signed-minimum ÷ −1 point wraps alike. Mixed operands, cross-parameter forms and out-of-family operators keep their refusals, the latter with a new constraint wording (`operator "&" is not available for the type parameter "T" under its constraint.`); `ordered` does not unlock `+`, and concatenation and equality keep their existing channels untouched.
+- **Language: nominal constraints.** A class or interface name bounds the parameter and unlocks member access — a method call resolves against the target's signatures and dispatches by name onto the argument's implementation, a field access compiles against the target's flattened-layout offset; the unlock works through parameters, fields and locals, instance and static bodies alike. An argument satisfies the target by reaching it: derived classes under a class target, implementing classes under an interface target; an interface argument never enters a class-chain walk; instantiated targets compare by substitution (`T: Comparable<int>`); the parameter may appear inside its own target (`class Ord<T: Comparable<T>>`); `T: Object` demands a class argument.
+- **Language: the constraint target face.** The position names a class, an interface or a family keyword. A type keyword is refused with a named fix (`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`); a struct, enum or another type parameter of the declaration is refused with the class-or-interface wording; a bare generic declaration name rides the provide-type-arguments family while the instantiated form is legal; the builtin face classes (`String`, `Array<int>`) cannot be named, `Object` excepted.
+- **Language: open positions.** A template's own parameter may stand in for another template's constrained argument — base edges, implements clauses, forwarded calls — and the referencing declaration proves the requirement with its own constraint: a family promise proves a family requirement it sits inside (number proves ordered), a nominal promise proves a nominal requirement through the same reach an argument walks, and an unconstrained parameter satisfies nothing. The verdict names the owner's own parameter.
+- **Wire: NCU format version 2.33.** All three template row kinds — free functions, classes, interfaces — carry a constraint block after their type-parameter names: a u8 entry count (0 = none, else equal to the parameter count, a mismatch rejected as a corrupt image) and one entry per parameter (a u8 category — 1 nominal with a length-prefixed type-descriptor target, 2 family with a u8 family byte). The consumer's stub rebuild replays the constraints, so an imported template's arguments are re-judged at the consumer's own instantiation throat. Older images are refused with the recompile diagnosis; there is no migration.
+
+### Changed
+
+- **Manual: generics chapter gains §4.12.12 and the format chapter reaches 2.33.** The new section covers the spelling, both families with their kind lists and operator faces, the T-op-T result-type ruling with the narrow-kind wrap semantics, the nominal lattice, the target face, open positions and the cross-module replay, in both language trees. Two stale statements left over from the 4-slot function records (0.13.10) are corrected in passing: a generic class's functions and a generic free function reference as `func` values (through the instantiation spelling, or through the bare name when the signature mentions every parameter), with a constraint violation refused at the binding exactly as at a call.
+- **Behavior: `number` and `ordered` are reserved words.** They cannot be used as identifiers (§1.4); the constraint position is their only use site today.
+
 ## [0.13.17] - 2026-12-08
 
 The fourth merge of the master line into the dev line: the master
