@@ -67,15 +67,33 @@ std::set<std::string> PackageNames(const fs::path &dir) {
 //Derive a domain's member table: each unit, plus one dotted sub-module per
 //.n source the build mirrored under the <root>/<unit>/ directory (the D-28
 //package shape, where the source path relative to the stdlib root is the
-//module path, dotted). Directory-driven: no per-package branch.
+//module path, dotted). Directory-driven: no per-package branch. The walk is
+//recursive because the D-8 packaging depth is recursive: a flat walk would
+//blind-side every third-level member (web.form.body) on both sides of the
+//member-table comparison at once.
 std::set<std::string> DeriveMembers(const fs::path &root,
                                     const std::vector<std::string> &units) {
     std::set<std::string> members(units.begin(), units.end());
     for (const std::string &unit : units) {
         std::error_code ec;
-        for (const auto &entry : fs::directory_iterator(root / unit, ec)) {
-            if (entry.path().extension() == ".n")
-                members.insert(unit + "." + entry.path().stem().string());
+        for (const auto &entry :
+             fs::recursive_directory_iterator(root / unit, ec)) {
+            if (entry.path().extension() != ".n") continue;
+            //The parent path relative to the root spells the module path:
+            //the first component is the unit directory, the remaining
+            //components are sub-module directories, the file stem closes it.
+            std::string dotted = unit;
+            std::error_code rec;
+            const auto rel =
+                fs::relative(entry.path().parent_path(), root, rec);
+            if (rec) continue;
+            bool first = true;
+            for (const auto &part : rel) {
+                if (first) { first = false; continue; }
+                dotted += "." + part.string();
+            }
+            dotted += "." + entry.path().stem().string();
+            members.insert(dotted);
         }
     }
     return members;
@@ -92,12 +110,16 @@ int main() {
         const fs::path fixture =
             nlang::test::ScratchDir("nlang_test_stdlib_layout");
         fs::create_directories(fixture / "pkg_a");
+        fs::create_directories(fixture / "pkg_a" / "two");
         //Empty sources suffice: the member table is derived from paths.
         std::ofstream(fixture / "pkg_a.n").close();
         std::ofstream(fixture / "pkg_a" / "one.n").close();
+        std::ofstream(fixture / "pkg_a" / "two" / "three.n").close();
         const std::set<std::string> got = DeriveMembers(fixture, {"pkg_a"});
         CHECK(got.count("pkg_a.one") == 1,
               "DeriveMembers finds pkg_a.one in a non-web unit dir");
+        CHECK(got.count("pkg_a.two.three") == 1,
+              "DeriveMembers recurses into a third-level sub-module dir");
         CHECK(got.count("pkg_a") == 1,
               "DeriveMembers keeps the unit member itself");
     }

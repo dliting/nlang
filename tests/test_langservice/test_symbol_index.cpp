@@ -27,7 +27,7 @@ static int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 439;
+constexpr std::size_t kStdlibSymbolPin = 443;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -45,7 +45,7 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 439 records: the free-function surface — io 22 (13 natives + 5
+    // 443 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
@@ -102,6 +102,14 @@ static void TestLoadsRealStdLib() {
     // const Regex/Match classes of the regex root and the const
     // RegexException of regex.error stay off the index, as every
     // const-class stdlib type always has.
+    // The v0.13.18 http eight-module split and the tensor kernel split
+    // redistributed records: the http family grows 16 -> 20 (root 5,
+    // http.body 1, http.client 8, http.conn 2, http.conn_buffer 1,
+    // http.pool 1, http.server 1, http.wire 1 — four net new public
+    // helpers), and the tensor 200 records move 175 of their count to
+    // tensor.kernel (the kernel primitives' home module, the root keeps
+    // 25) — a pure rename there, no record gained or lost. The pin moves
+    // 439 -> 443 with only the four http helpers.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
@@ -172,45 +180,55 @@ static void TestCompletion() {
     //regex.compile, regex.error, regex.nodes, regex.parser and regex.vm
     //(the root keeps only the const Regex/Match classes, which the
     //scanner's type-header rule skips, so no record stays under the bare
-    //name).
+    //name); the http split adds http.body, http.conn, http.conn_buffer,
+    //http.pool, http.server and http.wire (the transport internals each
+    //got their own module), and the tensor split adds tensor.kernel (the
+    //kernel primitives' home module).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 36);
+    CHECK(namespaces.size() == 43);
     CHECK(namespaces[0] == "concurrent");
     CHECK(namespaces[1] == "containers");
     CHECK(namespaces[2] == "fs");
     CHECK(namespaces[3] == "gzip");
     CHECK(namespaces[4] == "http");
-    CHECK(namespaces[5] == "http.client");
-    CHECK(namespaces[6] == "io");
-    CHECK(namespaces[7] == "json");
-    CHECK(namespaces[8] == "json.parse");
-    CHECK(namespaces[9] == "lang");
-    CHECK(namespaces[10] == "math");
-    CHECK(namespaces[11] == "net");
-    CHECK(namespaces[12] == "net.tcp");
-    CHECK(namespaces[13] == "net.udp");
-    CHECK(namespaces[14] == "regex.charset");
-    CHECK(namespaces[15] == "regex.compile");
-    CHECK(namespaces[16] == "regex.error");
-    CHECK(namespaces[17] == "regex.nodes");
-    CHECK(namespaces[18] == "regex.parser");
-    CHECK(namespaces[19] == "regex.vm");
-    CHECK(namespaces[20] == "system");
-    CHECK(namespaces[21] == "tensor");
-    CHECK(namespaces[22] == "thread");
-    CHECK(namespaces[23] == "url");
-    CHECK(namespaces[24] == "web");
-    CHECK(namespaces[25] == "web.app");
-    CHECK(namespaces[26] == "web.form");
-    CHECK(namespaces[27] == "web.form.body");
-    CHECK(namespaces[28] == "web.form.multipart");
-    CHECK(namespaces[29] == "web.media_type");
-    CHECK(namespaces[30] == "web.multipart_scan");
-    CHECK(namespaces[31] == "web.pattern");
-    CHECK(namespaces[32] == "web.router");
-    CHECK(namespaces[33] == "web.session");
-    CHECK(namespaces[34] == "web.sse");
-    CHECK(namespaces[35] == "web.static");
+    CHECK(namespaces[5] == "http.body");
+    CHECK(namespaces[6] == "http.client");
+    CHECK(namespaces[7] == "http.conn");
+    CHECK(namespaces[8] == "http.conn_buffer");
+    CHECK(namespaces[9] == "http.pool");
+    CHECK(namespaces[10] == "http.server");
+    CHECK(namespaces[11] == "http.wire");
+    CHECK(namespaces[12] == "io");
+    CHECK(namespaces[13] == "json");
+    CHECK(namespaces[14] == "json.parse");
+    CHECK(namespaces[15] == "lang");
+    CHECK(namespaces[16] == "math");
+    CHECK(namespaces[17] == "net");
+    CHECK(namespaces[18] == "net.tcp");
+    CHECK(namespaces[19] == "net.udp");
+    CHECK(namespaces[20] == "regex.charset");
+    CHECK(namespaces[21] == "regex.compile");
+    CHECK(namespaces[22] == "regex.error");
+    CHECK(namespaces[23] == "regex.nodes");
+    CHECK(namespaces[24] == "regex.parser");
+    CHECK(namespaces[25] == "regex.vm");
+    CHECK(namespaces[26] == "system");
+    CHECK(namespaces[27] == "tensor");
+    CHECK(namespaces[28] == "tensor.kernel");
+    CHECK(namespaces[29] == "thread");
+    CHECK(namespaces[30] == "url");
+    CHECK(namespaces[31] == "web");
+    CHECK(namespaces[32] == "web.app");
+    CHECK(namespaces[33] == "web.form");
+    CHECK(namespaces[34] == "web.form.body");
+    CHECK(namespaces[35] == "web.form.multipart");
+    CHECK(namespaces[36] == "web.media_type");
+    CHECK(namespaces[37] == "web.multipart_scan");
+    CHECK(namespaces[38] == "web.pattern");
+    CHECK(namespaces[39] == "web.router");
+    CHECK(namespaces[40] == "web.session");
+    CHECK(namespaces[41] == "web.sse");
+    CHECK(namespaces[42] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");
