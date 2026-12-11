@@ -248,7 +248,7 @@ void CheckMethodParamShadowsMember(const SnClassDecl &cls,
 
 } //namespace
 
-//v0.12.20: method-level type parameters — the declaration contract for
+//v0.13.20: method-level type parameters — the declaration contract for
 //a member's OWN type-parameter list. Runs for every method of every
 //class (a non-generic class declares generic methods just as well, so
 //unlike CheckGenericDeclContract there is no class-level early-out;
