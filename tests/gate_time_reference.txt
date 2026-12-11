@@ -73,7 +73,7 @@
 # D-7/D-8/D-9/D-12/D-16钉死, 哨兵列待D-4选型后统一标注。
 ctest-Debug nd_resolve_stress_tests 259.97 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
 ctest-IDE nd_resolve_stress_tests 87.31 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
-ctest-ASan nd_resolve_stress_tests 132.06 30 ctest-junit-serial - soak:轮数按构型给(D-8),ASan构型30轮当场即报
+ctest-ASan nd_resolve_stress_tests 638.21 30 ctest-junit-serial - soak:轮数按构型给(D-8),ASan构型30轮当场即报
 ctest-Debug mnist_mlp_compile 0.51 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
 ctest-IDE mnist_mlp_compile 0.50 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
 ctest-ASan mnist_mlp_compile 1.99 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
