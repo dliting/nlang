@@ -1780,25 +1780,39 @@ private:
 		const std::vector<SnField*>& typeArgs);
 	//Deep-copy one resolved type expression from a template signature,
 	//rebinding type-parameter placeholders to the instantiation's type
-	//arguments. Null = a shape the substitution does not carry (the
-	//creator rejects the member).
+	//arguments. windowTemplate is the declaration whose parameters the
+	//arguments substitute; a placeholder owned by any OTHER declaration
+	//keeps its binding (BindSubstitutedLeaf). Null = a shape the
+	//substitution does not carry (the creator rejects the member).
 	SnFieldExpr* SubstituteTypeExpr(SnFieldExpr& srcType,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's name-leaf arms' shared tail: bind the copy
-	//from the source leaf — a placeholder resolves to the instantiation's
-	//actual argument, any other resolved leaf transfers its binding
-	//(ResolveFieldExprAs's idempotence contract covers the transfer); an
-	//unresolved leaf stays unresolved.
+	//from the source leaf — a placeholder OWNED BY THE WINDOW'S
+	//TEMPLATE resolves to the instantiation's actual argument (any
+	//other resolved leaf transfers its binding — ResolveFieldExprAs's
+	//idempotence contract covers the transfer; an unresolved leaf stays
+	//unresolved). v0.13.20 (spec R6): a placeholder owned by any OTHER
+	//declaration — a method-own parameter seen by the owner-class
+	//window; its argument arrives with the call's own-args row, the
+	//later dispatch task — keeps its binding. The keep-binding path
+	//still routes through ResolveFieldExprAs on purpose (the 8e-3 trap
+	//family: it (re)writes the node's EvalDataType alongside Field()),
+	//so the clone's eval channel stays identical to the template's for
+	//a kept leaf instead of drifting stale on the copied node.
 	void BindSubstitutedLeaf(SnFieldExpr& copy, const SnFieldExpr& srcLeaf,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's array arm: substitute the element, re-intern
 	//the token over it.
 	SnFieldExpr* SubstituteArrayTypeExpr(SnArrayTypeExpr& arr,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's nested-instantiation arm (`Future<T>`,
 	//`List<T>`): substitute base and arguments, then resolve the copy.
 	SnFieldExpr* SubstituteGenericTypeExpr(SnGenericTypeExpr& gen,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//Deep-copy one constant-expression default for a member clone
 	//(definition family in ExprResolverGenericDefaults.cpp).
 	//Accessor member: the operator arm stamps EvalDataType and the
@@ -1823,7 +1837,14 @@ private:
 	//walks the identifier's ancestors for an enclosing generic
 	//declaration declaring this name as a type parameter; inside that
 	//declaration's scope every reference to the parameter (field, param,
-	//return, body) binds to the placeholder alike.
+	//return, body) binds to the placeholder alike. v0.13.20: every
+	//level falls through on a miss — generic or not, a level that does
+	//not name the parameter never shadows, and the walk continues
+	//outward (the same-name collision the blocking shape used to guard
+	//against is impossible at the declaration contract,
+	//CheckMethodTypeParamContracts family (a); distinct names stay
+	//visible: `int pick<R>(K k, ...)` inside Pair<K, V> resolves both
+	//tables).
 	enum class TypeParamBindResult { NotApplicable, Bound };
 	//The placeholder-binding walk's declaration-arm shared tail: the
 	//declaration's parameter list either names this type (bind the

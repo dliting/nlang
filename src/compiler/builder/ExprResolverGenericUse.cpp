@@ -341,7 +341,7 @@ void ExprResolveAccessor::SubstituteInvokeReturnType(
 		return;
 	std::unique_ptr<SnFieldExpr> pRetCopy(
 		SubstituteTypeExpr(*func.ReturnType(),
-			invoke.InferredTypeArgs()));
+			invoke.InferredTypeArgs(), func));
 	if (!pRetCopy)
 		return;
 	if (pRetCopy->IsResolved())

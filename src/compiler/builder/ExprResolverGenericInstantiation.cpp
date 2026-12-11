@@ -57,8 +57,8 @@ bool ExprResolveAccessor::FillInstanceMembers(SnClassDecl& tmpl,
 		//slot throats resolve record reads back to it
 		//(AdoptMemberClone below).
 		auto* pCopy = CloneGenericMember(member, typeArgs,
-			[this, &typeArgs](SnFieldExpr& srcType)
-			{ return SubstituteTypeExpr(srcType, typeArgs); },
+			[this, &tmpl, &typeArgs](SnFieldExpr& srcType)
+			{ return SubstituteTypeExpr(srcType, typeArgs, tmpl); },
 			[this](SnExpression* pSrcDefault)
 			{ return CloneConstantDefaultExpr(pSrcDefault); });
 		if (!pCopy)
@@ -290,14 +290,36 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 //SubstituteTypeExpr's name-leaf arms' shared tail (definition moved out
 //of the arms for the source-size cap — see the declaration comment).
 void ExprResolveAccessor::BindSubstitutedLeaf(SnFieldExpr& copy,
-	const SnFieldExpr& srcLeaf, const std::vector<SnField*>& typeArgs)
+	const SnFieldExpr& srcLeaf, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
 	if (!srcLeaf.IsResolved())
 		return;
 	auto& generics = m_Env.Registry().DeclaredGenerics();
-	auto* pBinding = generics.IsPlaceholder(srcLeaf.Field())
-		? typeArgs[generics.PlaceholderIndex(srcLeaf.Field())]
-		: srcLeaf.Field();
+	auto* pBinding = srcLeaf.Field();
+	if (generics.IsPlaceholder(pBinding))
+	{
+		//v0.13.20 (spec R6): a window substitutes the parameters of the
+		//declaration it instantiates ONLY. Keyed on the owning
+		//declaration's IDENTITY against the window template, never on
+		//the node KIND — a free function's own placeholder is
+		//NK_Function exactly like a method's, and the free-function
+		//invoke window must substitute it (kind-keying routed that
+		//leaf to the keep-binding path and left the call result a
+		//bare placeholder) — and never on the index either: a method-
+		//own ordinal indexes the METHOD's vector, and reading typeArgs
+		//with it would silently bind the method's R to the class's
+		//first argument. A placeholder owned by any OTHER declaration
+		//— a method-own parameter seen by the owner-class window; its
+		//argument arrives with the call's own-args row, the later
+		//dispatch task — keeps its binding and flows into the shared
+		//tail below unchanged.
+		if (generics.OwningTemplateOfPlaceholder(pBinding)
+			== &windowTemplate)
+		{
+			pBinding = typeArgs[generics.PlaceholderIndex(pBinding)];
+		}
+	}
 	ResolveFieldExprAs(copy, pBinding);
 	//v0.13.9 phase 3: the & spelling rides the template's leaf — the
 	//instance's cloned signature must keep it (RefReturnDerefKind and
@@ -313,9 +335,11 @@ void ExprResolveAccessor::BindSubstitutedLeaf(SnFieldExpr& copy,
 //token over it — ResolveFieldExprAs exactly like Access(SnArrayTypeExpr),
 //because a formal's type is read via Type()->Field() (the token binding).
 SnFieldExpr* ExprResolveAccessor::SubstituteArrayTypeExpr(
-	SnArrayTypeExpr& arr, const std::vector<SnField*>& typeArgs)
+	SnArrayTypeExpr& arr, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
-	auto* pElemCopy = SubstituteTypeExpr(*arr.ElementType(), typeArgs);
+	auto* pElemCopy = SubstituteTypeExpr(*arr.ElementType(), typeArgs,
+		windowTemplate);
 	if (!pElemCopy)
 		return nullptr;
 	auto* pCopy = new SnArrayTypeExpr(pElemCopy, *arr.Location(),
@@ -329,7 +353,8 @@ SnFieldExpr* ExprResolveAccessor::SubstituteArrayTypeExpr(
 }
 
 SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
-	SnFieldExpr& srcType, const std::vector<SnField*>& typeArgs)
+	SnFieldExpr& srcType, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
 	//Name leaf: transfer the source binding; a placeholder leaf binds to
 	//the actual argument instead (unresolved leaves stay unresolved — the
@@ -343,7 +368,7 @@ SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
 		auto* pCopy = new SnNameExpr(
 			new SnIdentifierExpr(new std::string(pInner->Name()),
 				*srcType.Location()), *srcType.Location());
-		BindSubstitutedLeaf(*pCopy, name, typeArgs);
+		BindSubstitutedLeaf(*pCopy, name, typeArgs, windowTemplate);
 		return pCopy;
 	}
 	//v0.13.1 D7: the PRE-BOUND builtin leaf family (SnIdentifierExpr
@@ -363,30 +388,33 @@ SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
 		NLANG_ASSERT(TemplateSignatureLeavesAreCanonical(&srcType));
 		auto* pCopy = new SnIdentifierExpr(
 			new std::string(id.Name()), *srcType.Location());
-		BindSubstitutedLeaf(*pCopy, id, typeArgs);
+		BindSubstitutedLeaf(*pCopy, id, typeArgs, windowTemplate);
 		return pCopy;
 	}
 	if (srcType.Kind() == NK_ArrayTypeExpr)
 		return SubstituteArrayTypeExpr(
-			static_cast<SnArrayTypeExpr&>(srcType), typeArgs);
+			static_cast<SnArrayTypeExpr&>(srcType), typeArgs, windowTemplate);
 	//Nested instantiation (`Future<T>`, `List<T>`): substitute base and
 	//arguments, then resolve — the cache creates the ACTUAL instantiation.
 	if (srcType.Kind() == NK_GenericTypeExpr)
 		return SubstituteGenericTypeExpr(
-			static_cast<SnGenericTypeExpr&>(srcType), typeArgs);
+			static_cast<SnGenericTypeExpr&>(srcType), typeArgs, windowTemplate);
 	return nullptr;
 }
 
 SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
-	SnGenericTypeExpr& gen, const std::vector<SnField*>& typeArgs)
+	SnGenericTypeExpr& gen, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
-	auto* pBaseCopy = SubstituteTypeExpr(*gen.Base(), typeArgs);
+	auto* pBaseCopy = SubstituteTypeExpr(*gen.Base(), typeArgs,
+		windowTemplate);
 	if (!pBaseCopy)
 		return nullptr;
 	auto* pArgs = new std::vector<SnFieldExpr*>;
 	for (auto* pArg : gen.TypeArgs())
 	{
-		auto* pArgCopy = SubstituteTypeExpr(*pArg, typeArgs);
+		auto* pArgCopy = SubstituteTypeExpr(*pArg, typeArgs,
+			windowTemplate);
 		if (!pArgCopy)
 			return nullptr;
 		pArgs->push_back(pArgCopy);
@@ -419,43 +447,43 @@ ExprResolveAccessor::BindTypeParamPlaceholderIfAny(SnIdentifierExpr& idExpr)
 	const std::string& name = idExpr.Name();
 	for (SyntaxNode* p = idExpr.Parent(); p; p = p->Parent())
 	{
-		const auto kind = p->Kind();
-		//0.13.1a: a type parameter of a generic FREE function. Checked
-		//before the class arm so the innermost declaration that names the
-		//parameter wins (a nested function inside a generic class method
-		//shadows the class parameters); a non-generic function level must
-		//not shadow — the walk continues to the enclosing class.
-		if (kind == NK_Function)
+		//0.13.1a: a generic FREE function's type parameter; v0.13.20: a
+		//generic MEMBER method's own list as well — the innermost
+		//declaration naming the parameter wins, and every level falls
+		//through on a miss (generic or not, a level that does not name
+		//the parameter never shadows; the declaration-contract basis and
+		//the distinct-names shape live on the declaration comment).
+		if (p->Kind() == NK_Function)
 		{
 			auto& fn = static_cast<SnFunction&>(*p);
-			if (!fn.IsGenericDeclaration())
-				continue;
-			return BindTypeParamInDecl(fn.TypeParamNames(), name, fn,
-				idExpr);
+			if (fn.IsGenericDeclaration()
+				&& BindTypeParamInDecl(fn.TypeParamNames(), name, fn,
+					idExpr) == TypeParamBindResult::Bound)
+				return TypeParamBindResult::Bound;
 		}
-		if (kind == NK_ClassDecl)
+		else if (p->Kind() == NK_ClassDecl)
 		{
-			auto& cls = static_cast<SnClassDecl&>(*p);
-			if (!cls.IsGenericDeclaration())
-				return TypeParamBindResult::NotApplicable;
 			//Every T-typed member is one value slot (scalars inline in
 			//the low half, heap kinds as handles), so the single shared
 			//template layout holds for every instantiation — T fields
 			//bind to the placeholder like any other T reference.
-			return BindTypeParamInDecl(cls.TypeParamNames(), name, cls,
-				idExpr);
+			auto& cls = static_cast<SnClassDecl&>(*p);
+			if (cls.IsGenericDeclaration()
+				&& BindTypeParamInDecl(cls.TypeParamNames(), name, cls,
+					idExpr) == TypeParamBindResult::Bound)
+				return TypeParamBindResult::Bound;
 		}
 		//0.13.1c: a type parameter of a generic INTERFACE declaration.
 		//Interface T references are signature positions only (members,
 		//formals, constant TYPES) — the placeholder binds exactly like
 		//the class arm's; no storage kind is ever asked of it.
-		if (kind == NK_InterfaceDecl)
+		else if (p->Kind() == NK_InterfaceDecl)
 		{
 			auto& iface = static_cast<SnInterfaceDecl&>(*p);
-			if (!iface.IsGenericDeclaration())
-				return TypeParamBindResult::NotApplicable;
-			return BindTypeParamInDecl(iface.TypeParamNames(), name,
-				iface, idExpr);
+			if (iface.IsGenericDeclaration()
+				&& BindTypeParamInDecl(iface.TypeParamNames(), name,
+					iface, idExpr) == TypeParamBindResult::Bound)
+				return TypeParamBindResult::Bound;
 		}
 	}
 	return TypeParamBindResult::NotApplicable;

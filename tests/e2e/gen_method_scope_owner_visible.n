@@ -1,0 +1,11 @@
+// v0.13.20 Task 2: a generic method's own type parameter must not
+// hide the owning class's DISTINCT parameters — the spec's opening
+// shape (scope binding: the method's table binds its own names and
+// the walk continues outward on a miss).
+class Pair<K, V> {
+    public int pick<R>(K k, V v, R r) { return 1; }
+}
+int main() {
+    Pair<int, string> p;
+    return 0;
+}

@@ -404,7 +404,7 @@ SnField *ExprResolveAccessor::SubstitutedFormalTarget(
 			{
 				std::unique_ptr<SnFieldExpr> pSubstituted(
 					SubstituteTypeExpr(*pFormalType,
-						invoke.InferredTypeArgs()));
+						invoke.InferredTypeArgs(), *pCallee));
 				if (pSubstituted && pSubstituted->IsResolved())
 					pTarget = pSubstituted->Field();
 			}

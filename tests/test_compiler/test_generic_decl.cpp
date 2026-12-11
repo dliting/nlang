@@ -1351,6 +1351,77 @@ private slots:
     //shared generic-use path, and the closed-form behavior pins live in
     //the generic_base_* e2e family plus the runtime-face tasks of the
     //same version.
+
+    //v0.13.20 Task 2 (spec R6): the instantiation window substitutes
+    //OWNER-CLASS leaves only. Box<int>'s echo clone must carry T bound
+    //to the substituted argument (not a placeholder anymore) while the
+    //method-own R stays its placeholder leaf, re-bound to the same
+    //interned node — the owning-table identity the later slot-bit
+    //encode reads (OwningTemplateOfPlaceholder).
+    void declGenericMethodWindowPreservesOwnType()
+    {
+        const auto path = writeTempSource(
+            "generic_method_window.n",
+            "class Box<T> {\n"
+            "    public int echo<R>(T t, R r) { return 1; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int> b;\n"
+            "    return 0;\n"
+            "}\n");
+        const auto dir =
+            nlang::test::ScratchDir("nlang_generic_decl_tests");
+        BuildParams params;
+        params.m_SourceFiles.push_back(path);
+        params.m_sOutputModule = "generic_method_window";
+        params.m_sOutputDir = dir.string();
+        params.m_sTempDir = dir.string();
+        params.m_sStdLibDir = STDLIB_DIR;
+        MemLogger logger;
+        ModuleBuilder builder(params, logger);
+        bool built = false;
+        try { built = builder.BuildArtifacts(); }
+        catch (const std::exception&) { built = false; }
+        QVERIFY2(built,
+            "a generic method on a generic class must build clean "
+            "(the method's own parameter binds in its signature and the "
+            "owner's T resolves through the method's table)");
+
+        const GenericInstanceRegistry& generics =
+            builder.Registry().DeclaredGenerics();
+        SnFieldExpr* pTLeaf = nullptr;
+        SnFieldExpr* pRLeaf = nullptr;
+        generics.ForEachInstance(
+            [&](SnClassDecl& inst) {
+                if (pRLeaf || inst.Name() != "Box")
+                    return;
+                for (auto& member : inst.Members())
+                    if (member.Kind() == NK_Function
+                            && member.Name() == "echo")
+                    {
+                        auto& fn = static_cast<SnFunction&>(member);
+                        for (auto& param : fn.Params())
+                        {
+                            if (param.Name() == "t" && !pTLeaf)
+                                pTLeaf = param.Type();
+                            else if (param.Name() == "r")
+                                pRLeaf = param.Type();
+                        }
+                    }
+            });
+        QVERIFY2(pTLeaf != nullptr && pRLeaf != nullptr,
+            "the Box instantiation must carry the echo clone");
+        QVERIFY2(pTLeaf->IsResolved()
+                && !generics.IsPlaceholder(pTLeaf->Field()),
+            "the clone's T leaf must be substituted to the int argument");
+        QVERIFY2(pRLeaf->IsResolved()
+                && generics.IsPlaceholder(pRLeaf->Field())
+                && generics.OwningTemplateOfPlaceholder(pRLeaf->Field())
+                    ->Kind() == NK_Function,
+            "the clone's R leaf must stay the method-own placeholder "
+            "(the window must not substitute a method's own type "
+            "parameter)");
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGenericDecl)

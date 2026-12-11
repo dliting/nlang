@@ -36,3 +36,10 @@ gen_method_decl_basic 0
 err_gen_method_name_conflicts compile_error collides with the type parameter;collides with its own parameter name;collides with the member
 err_gen_method_arity_cap compile_error at most 127
 
+# --- v0.13.20 Task 2: scope binding + instantiation-window preserve
+# (the method's own table binds its names with owner-class parameters
+# staying visible on a miss; windows substitute owner-class leaves
+# only, method-own placeholders pass through untouched). ---
+gen_method_scope_owner_visible 0
+gen_method_scope_param_type 0
+gen_method_scope_shadow 0

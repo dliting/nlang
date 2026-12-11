@@ -47,8 +47,8 @@ bool ExprResolveAccessor::FillInterfaceInstanceMembers(SnInterfaceDecl& tmpl,
 		//folded initializer stays with the template row (compliance
 		//reads signatures, never values).
 		auto* pCopy = CloneGenericMember(member, typeArgs,
-			[this, &typeArgs](SnFieldExpr& srcType)
-			{ return SubstituteTypeExpr(srcType, typeArgs); },
+			[this, &tmpl, &typeArgs](SnFieldExpr& srcType)
+			{ return SubstituteTypeExpr(srcType, typeArgs, tmpl); },
 			[this](SnExpression* pSrcDefault)
 			{ return CloneConstantDefaultExpr(pSrcDefault); });
 		if (!pCopy)
