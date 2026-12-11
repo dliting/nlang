@@ -3778,6 +3778,21 @@ else()
     message(STATUS "stdlib_module_graph_selftest skipped: Python3 not found")
 endif()
 
+# Split census selftest (tools/stdlib_split_census_test.py): the migration
+# surface counter every split wave runs before and after its corpus
+# migration -- the two-zero completion criterion and the real-tree homes
+# guard are the regression net for stale spellings shipping (the http
+# wave's C1 class). Same plain-Python3 registration and GATE-line verdict
+# as the graph selftest above.
+if(Python3_FOUND)
+    add_test(NAME stdlib_split_census_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/stdlib_split_census_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "stdlib_split_census_selftest skipped: Python3 not found")
+endif()
+
 # Layering guard (tools/layering_guard.py): the library DAG's include/CMake
 # face per docs/dev/library_layering_design.md section 6, green ever since
 # the nlang_core split sealed the compiler/vm boundary (task 6 of

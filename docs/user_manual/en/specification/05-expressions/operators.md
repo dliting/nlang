@@ -49,14 +49,17 @@ orders convert by the argument's kind and fold into the result
 When one or both operands of `+`, `-`, `*`, `/` is a numeric
 array (int, long, float, double elements), the operator lowers
 to the [tensor](../library/19-tensor.md) package's kernels —
-`a + b` is `tensor.add(a, b)` with right-aligned broadcasting;
-`2 * x`, `x - 1` and `1 - x` ride the scalar arms (`1 - x`
-lowers to the reversed arm `tensor.rsubScalar`, since `-` has
-no commute); `-a` is `tensor.neg`. Both array operands must
-carry the same element kind — no silent widening between
-arrays; the scalar side converts by the ordinary rules. The
-operators are spellings of `tensor.*` calls: the package must
-be imported, and a missing import is diagnosed as such.
+`a + b` is `tensor.kernel.add(a, b)` with right-aligned
+broadcasting; `2 * x`, `x - 1` and `1 - x` ride the scalar
+arms (`1 - x` lowers to the reversed arm
+`tensor.kernel.rsubScalar`, since `-` has no commute); `-a`
+is `tensor.kernel.neg`. Both array operands must carry the
+same element kind — no silent widening between arrays; the
+scalar side converts by the ordinary rules. The operators are
+spellings of `tensor.kernel.*` calls: an import inside the
+package (`import tensor;`, `import tensor.kernel;` or a
+package wildcard) must be present, and a missing import is
+diagnosed as such.
 Compound assignment on arrays (`a += b`) is rejected — use
 the plain assignment with the operator form. `string + ...
 ` keeps its concatenation reading, and array identity

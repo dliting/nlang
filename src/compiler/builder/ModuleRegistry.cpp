@@ -271,6 +271,37 @@ bool ModuleRegistry::IsModuleImported(uint32_t moduleIndex,
 	return false;
 }
 
+//Package-level admission (v0.13.18 split spec D-6): the gate must hold
+//ANY import inside the package — the exact root, a submodule entry
+//(exact or wildcard), or the root wildcard. Wildcard prefixes are stored
+//as whole dotted paths, so a prefix that is a strict prefix of "pkg."
+//can only be the root itself (ImportGateAllows covers the exact root and
+//the root wildcard); the loops below add the submodule entries.
+bool ModuleRegistry::ImportGateAllowsPackage(uint32_t moduleIndex,
+	const std::string& pkgRoot) const
+{
+	if (IsExternal(moduleIndex))
+		return true;
+	//NO_OWNER context never passes a gate (no m_modules[NO_OWNER]).
+	if (moduleIndex >= m_modules.size())
+		return false;
+	if (IsModuleImported(moduleIndex, pkgRoot))
+		return true;
+	const std::string sub = pkgRoot + ".";
+	const ImportGate& gate = m_modules[moduleIndex].gate;
+	for (const std::string& path : gate.exact)
+	{
+		if (path.rfind(sub, 0) == 0)
+			return true;
+	}
+	for (const std::string& prefix : gate.wildcards)
+	{
+		if (prefix.rfind(sub, 0) == 0)
+			return true;
+	}
+	return false;
+}
+
 //v0.12.7 name-resolution design V1: the bare-pool admission half of the
 //import gate — the owner module is in the importer's EXACT list (the
 //same-directory auto-adds D7 and the explicit imports alike). Wildcards

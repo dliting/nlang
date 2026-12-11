@@ -20,8 +20,11 @@
 # as self-declaration noise. The ancestor-wildcard admission rule
 # (web.* admits web.form) is pinned directly, and the real layout's home
 # convention (fully qualified dotted paths whose files exist and declare
-# the moved names) is guarded against the real tree.
+# the moved names) is guarded against the real tree. The comment/string
+# stripper is pinned to a single pass in which neither construct's
+# delimiters leak into the other.
 # Run: pytest tools/stdlib_split_census_test.py
+#  or: python -I tools/stdlib_split_census_test.py (prints the GATE line)
 
 import io
 import json
@@ -266,3 +269,55 @@ def test_nested_entry_home_scope():
     assert "TRANSITIVE: 0 files" in out
     assert "tests/u7.n" not in out
     assert "tests/u8.n" not in out
+
+
+# 6. _codeText strips comments and string literals in ONE pass, each
+# construct taking precedence over the other's delimiters: the `//` inside
+# a URL string must not comment out the rest of the line (a bare moved-name
+# call after the string would vanish and under-list the transitive arm --
+# the exact consumer loss the arm exists to catch), a `"` inside a comment
+# must not start a phantom string, and blanking must keep the line count
+# so per-line reading stays aligned with the raw file.
+def test_codetext_single_pass_stripping():
+    src = ('var u = "http://x"; var w = Widget();\n'
+           '/* block "quote\n more */ var z = Gizmo();\n'
+           '// comment "phantom string\nvar y = Helper2();\n')
+    code = census._codeText(src)
+    assert "Widget" in code      # the // inside the string is not a comment
+    assert "Gizmo" in code
+    assert "Helper2" in code
+    assert "http:" not in code   # string contents blanked
+    assert "quote" not in code   # block comment blanked
+    assert "phantom" not in code  # line comment blanked
+    assert code.count("\n") == src.count("\n")
+
+
+TESTS = [
+    test_census_enumerates_migrated_surface,
+    test_census_lists_transitive_surface,
+    test_admission_rule,
+    test_landed_homes_exist_and_declare_their_names,
+    test_nested_entry_home_scope,
+    test_codetext_single_pass_stripping,
+]
+
+
+def main():
+    failures = 0
+    for test in TESTS:
+        try:
+            test()
+        except AssertionError as err:
+            failures += 1
+            print("FAIL %s: %s" % (test.__name__, err))
+        except Exception as err:  #an unexpected crash is a failure too
+            failures += 1
+            print("ERROR %s: %r" % (test.__name__, err))
+    verdict = "PASS" if failures == 0 else "FAIL"
+    print("GATE stdlib_split_census_selftest: %s (%d tests, %d failed)"
+          % (verdict, len(TESTS), failures))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

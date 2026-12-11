@@ -199,6 +199,16 @@ public:
 		return IsExternal(moduleIndex)
 			|| IsModuleImported(moduleIndex, dottedPath);
 	}
+	//Package-level admission: true when the module's gate holds ANY
+	//import inside the package rooted at pkgRoot — the exact root, a
+	//submodule entry (exact or wildcard), or the root wildcard. Unlike
+	//ImportGateAllows this asks about package membership rather than one
+	//dotted path: array-operator lowering is driven by any import inside
+	//the tensor package while its candidate module is picked separately
+	//(v0.13.18 split spec D-6). NO_OWNER never passes; external modules
+	//pass, matching ImportGateAllows. Definition beside IsModuleImported.
+	bool ImportGateAllowsPackage(uint32_t moduleIndex,
+		const std::string& pkgRoot) const;
 	//Module import visibility (D1/D7): shared "same bare pool" core —
 	//bare-visible entities live in one pool per directory, so same-
 	//directory modules always collide and cross-directory ones never do.

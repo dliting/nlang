@@ -110,7 +110,11 @@ def parse_units(text):
             if stripped.startswith(word + " ") or code.strip().startswith(word + " "):
                 modifier = word
                 break
-        end = start if code.strip().endswith(";") else graph._regionEnd(
+        # A semicolon-terminated (single-line) declaration ends on its own
+        # head line; the upward comment walk must not pull the end back up
+        # with the start, or the head line escapes the region (the tensor
+        # split's one-line native declarations).
+        end = index + 1 if code.strip().endswith(";") else graph._regionEnd(
             braceCodes, index)
         units.append({"name": name, "kind": kind, "modifier": modifier,
                       "start": start, "end": end})

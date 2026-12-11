@@ -1,6 +1,7 @@
-// tensor.max/min with an axis arm: the axis dim is eliminated, float
+// tensor.kernel.max/min with an axis arm: the axis dim is eliminated, float
 // results exact on representable values, out-of-range axis raises.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] a = float[2, 3];
@@ -8,14 +9,14 @@ int main() {
     a[0, 0] = 1.0f; a[0, 1] = 5.0f; a[0, 2] = 2.0f;
     a[1, 0] = -1.0f; a[1, 1] = 4.0f; a[1, 2] = 7.0f;
 
-    float[] rowMax = tensor.max(a, 1);
+    float[] rowMax = tensor.kernel.max(a, 1);
     if (rowMax.shape()[0] != 2) return 1;
     if (rowMax[0] != 5.0f || rowMax[1] != 7.0f) return 2;
 
-    float[] rowMin = tensor.min(a, 1);
+    float[] rowMin = tensor.kernel.min(a, 1);
     if (rowMin[0] != 1.0f || rowMin[1] != -1.0f) return 3;
 
-    float[] colMax = tensor.max(a, 0);
+    float[] colMax = tensor.kernel.max(a, 0);
     if (colMax.shape()[0] != 3) return 4;
     if (colMax[0] != 1.0f || colMax[1] != 5.0f
         || colMax[2] != 7.0f) return 5;

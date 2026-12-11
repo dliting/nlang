@@ -6,7 +6,7 @@
 
 ## 19.1 包形态
 
-`tensor`是标准库包（§3.9.4）：`import tensor;`把它带入作用域，每个函数都以全限定名调用（`tensor.add(a, b)`）。包名是单段的（§3.3）。它的声明是标准库的`.n`源码；核函数是由随工具链发布的原生库实现的`native`函数（§7.5）。每个核函数都是阻塞的原生函数：它声明阻塞段（§10.1），所以在核函数运行期间调用上下文停泊、载体锁被释放。实参准入是§14.1的包规则。
+`tensor`是由两个模块构成的标准库包（§3.9.4）：包根声明同名的创建与激活包装函数（`tensor.full(shape, 2.5)`），`tensor.kernel`模块声明秩通用的操作核函数。`import tensor;`把包装函数带入作用域，`import tensor.kernel;`把核函数带入作用域；每个函数都以声明它的模块的全限定名调用（`tensor.kernel.add(a, b)`）。包名是单段的（§3.3）。它的声明是标准库的`.n`源码；核函数是由随工具链发布的原生库实现的`native`函数（§7.5），声明在`tensor.kernel`里。每个核函数都是阻塞的原生函数：它声明阻塞段（§10.1），所以在核函数运行期间调用上下文停泊、载体锁被释放。实参准入是§14.1的包规则。
 
 每个家族都使用同名重载：编译器按实参类型挑选声明，所以元素种类来自带类型的实参——`full`的填充值、`arange`的数列三元组、其余各处的数组操作数。精确的实参匹配优先于更宽的匹配：`arange(0, 10, -3)`选中`int`重载，传`long`实参则选中`long`重载。带后缀的按种类声明（`fullI`、`arangeD`及其家族）是重载的内部实现，不属于文档面。
 
@@ -27,6 +27,7 @@
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] shape = int[2];
@@ -34,11 +35,11 @@ int main() {
     double[,] m = tensor.full(shape, 2.5);   // 2x3，每个元素都是2.5
     int[] six = int[1];
     six[0] = 6;
-    double[] flat = tensor.reshape(m, six);  // 单个维度 -> 秩1
+    double[] flat = tensor.kernel.reshape(m, six);  // 单个维度 -> 秩1
     io.print(flat.length());                 // 6
     int[] inferred = int[2];
     inferred[0] = -1; inferred[1] = 2;
-    double[,] rows = tensor.reshape(m, inferred);  // [-1, 2] -> [3, 2]
+    double[,] rows = tensor.kernel.reshape(m, inferred);  // [-1, 2] -> [3, 2]
     io.print(rows.length());                 // 6
     return 0;
 }
@@ -59,15 +60,16 @@ int main() {
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] a = tensor.arange(0.0, 1.0, 0.25);    // 0.0 0.25 0.5 0.75
     double[] b = tensor.full(4, 2.0);
-    double[] c = tensor.add(a, b);                 // 2.0 2.25 2.5 2.75
-    io.print(tensor.sum(c));                       // 9.5
-    io.print(tensor.dot(a, a));                    // 0.875
-    double[] e = tensor.exp(c);                    // 逐元素e^x
-    double[] lo = tensor.max(a, 0.5);              // 0.5 0.5 0.5 0.75
+    double[] c = tensor.kernel.add(a, b);                 // 2.0 2.25 2.5 2.75
+    io.print(tensor.kernel.sum(c));                       // 9.5
+    io.print(tensor.kernel.dot(a, a));                    // 0.875
+    double[] e = tensor.kernel.exp(c);                    // 逐元素e^x
+    double[] lo = tensor.kernel.max(a, 0.5);              // 0.5 0.5 0.5 0.75
     return 0;
 }
 ```
@@ -79,7 +81,7 @@ int main() {
 ```nlang
 double[,] m = tensor.full([3, 4], 0.0);   // dims的写法见§19.2
 double[] bias = tensor.full(4, 1.0);
-double[,] biased = tensor.add(m, bias);   // (3,4)+(4,)：各行重复
+double[,] biased = tensor.kernel.add(m, bias);   // (3,4)+(4,)：各行重复
 ```
 
 既不相等也不为1的轴对抛出`Exception`，消息携带两个形状（§19.6）。
@@ -90,14 +92,14 @@ double[,] biased = tensor.add(m, bias);   // (3,4)+(4,)：各行重复
 
 ```nlang
 int[,] m = [[1, 2], [3, 4]];
-int[,] t = tensor.transpose(m);      // [[1, 3], [2, 4]]
-int[] f = tensor.flatten(m);         // [1, 2, 3, 4]
-int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
+int[,] t = tensor.kernel.transpose(m);      // [[1, 3], [2, 4]]
+int[] f = tensor.kernel.flatten(m);         // [1, 2, 3, 4]
+int[,] p = tensor.kernel.matmul(m, m);      // [[7, 10], [15, 22]]
 ```
 
 ## 19.5 示范层
 
-该包的六个函数用NLang本身编写——其源码是该包的`.n`文件，像任何库函数一样可读可改（§3.9.4）。它们组合native核函数，而不是新增核函数：
+该包的六个函数构成这一示范层。其中四个——`relu`、`softmax`、`sigmoid`与`crossEntropyLoss`——是用NLang本身编写的组合，声明在包根的`.n`文件里，像任何库函数一样可读可改（§3.9.4），组合native核函数而不新增核函数；`tanh`与`reluGrad`是声明在`tensor.kernel`里的native核函数。六个函数如下：
 
 - `relu(a)`从下方把数组截到零（`max(a, 0)`），为`float`与`double`声明——整数元素没有激活语义。
 - `softmax(x)`对平移后的元素（`x - max(x)`，防止大输入让`exp`溢出）取指数，再按它们的和归一；结果总和为1。双数组形式`softmax(x, axis)`改为沿轴归一：秩2的logit批次用`softmax(logits, 1)`对每行做softmax。轴臂要求秩>=2。
@@ -109,13 +111,14 @@ int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] logits = [2.0, 1.0, 0.1];
     double[] labels = [1.0, 0.0, 0.0];
     double loss = tensor.crossEntropyLoss(logits, labels);
     io.print(loss);                    // ≈ 0.417（argmax的软目标）
-    double[] shifted = tensor.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
+    double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
     double[] act = tensor.relu(shifted);                     // [1, 0, 0]
     io.print(act[2]);                  // 0——截到零
     return 0;
@@ -124,7 +127,7 @@ int main() {
 
 ## 19.5.1 数组算术运算符
 
-算术运算符下沉到与`tensor`包相同的内核——数值数组上的`a + b`即`tensor.add(a, b)`，广播规则同§19.3.1，元素种类规则也一致。标量在任意一侧走标量臂（`2 * x`即`tensor.mulScalar(x, 2)`）；`s - a`与`s / a`下沉到`tensor.rsubScalar`/`tensor.rdivScalar`（标量在左），`-a`下沉到`tensor.neg`。一元负号与此处的所有逐元素形式一样，只为`int`、`long`、`float`、`double`声明。运算符要求先导入包——它们是`tensor.*`调用的拼写，不是独立的核心表面。
+算术运算符下沉到与`tensor`包相同的内核——数值数组上的`a + b`即`tensor.kernel.add(a, b)`，广播规则同§19.3.1，元素种类规则也一致。标量在任意一侧走标量臂（`2 * x`即`tensor.kernel.mulScalar(x, 2)`）；`s - a`与`s / a`下沉到`tensor.kernel.rsubScalar`/`tensor.kernel.rdivScalar`（标量在左），`-a`下沉到`tensor.kernel.neg`。一元负号与此处的所有逐元素形式一样，只为`int`、`long`、`float`、`double`声明。运算符要求先导入包——包内任意一条导入都驱动下沉（`import tensor;`、`import tensor.kernel;`、`import tensor.*;`……）——它们是`tensor.kernel.*`调用的拼写，不是独立的核心表面。
 
 ```nlang
 import tensor;
@@ -153,18 +156,19 @@ int main() {
 
 ```nlang
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] logits = tensor.full([2, 3], 0.0f);
     int[] labels = int[2];
     labels[0] = 2; labels[1] = 0;
-    float[] picked = tensor.gather(logits, 1, labels);
+    float[] picked = tensor.kernel.gather(logits, 1, labels);
                                        // logits[i, labels[i]]
-    int[] pred = tensor.argmax(logits, 1);
+    int[] pred = tensor.kernel.argmax(logits, 1);
                                        // 每行的胜者
-    int hits = tensor.sum(tensor.eq(pred, labels));
+    int hits = tensor.kernel.sum(tensor.kernel.eq(pred, labels));
                                        // 命中的行数
-    float[,] hot = tensor.oneHot(labels, 3);
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
                                        // [len, 3]独热行
     return 0;
 }
@@ -174,6 +178,6 @@ int main() {
 
 每次张量失败都是`Exception`家族的一个可捕获值（§8.3）。`null`数组实参抛出`NullPointerException`。负的创建长度、或越过§4.10创建上限的元素数，在创建位置抛出`IndexOutOfBoundsException`；负的`reshape`维度（单个推断的`-1`除外）抛出同一个类。`arange`在生成之前检查其元素数，数列会超出上限时抛出`Exception`。零的`arange`步长、或无法朝`stop`推进的步长，抛出`Exception`。双操作数核函数中的广播不匹配、`reshape`的形状其长度与目标秩不符、其乘积与元素数不符或其`-1`推断不整除、`transpose`的重排漏掉或重复某个轴、`broadcastTo`的目标形状源形状无法填满、`sum`的轴在数组的秩之外、`slice`的列表长度与秩不符、`concat`的操作数在秩或非`axis`维上不一致，以及对空数组调用`max`、`min`或`mean`，都抛出`Exception`；形状与长度不匹配的消息会点名两侧，轴类消息会点名轴与秩。`gather`的某个下标越过轴范围、或`oneHot`的某个标签越过类别范围，抛出`IndexOutOfBoundsException`，消息点名下标与范围；`gather`的下标个数与非轴位置个数不符，抛出`Exception`。`gather`的采集轴是零维时抛出`Exception`；零尺寸的源数组只要采集轴非零维，就采集出空结果（其非轴位置个数为零）。`uniform`的`low`大于`high`抛出`Exception`。
 
-*资料性：*诊断消息的写法形如`matmul`的`tensor.matmul: shape mismatch (2x3 vs 2x2)`、逐元素核函数的`tensor: shape mismatch (2x3 vs 2x2)`。
+*资料性：*诊断消息的写法形如`matmul`的`tensor.kernel.matmul: shape mismatch (2x3 vs 2x2)`、逐元素核函数的`tensor: shape mismatch (2x3 vs 2x2)`。
 
 > 实现注记。核函数在`nlang_tensor.dll`中以原生代码运行，经由固定视图读写数组载荷，所以一次核函数调用取代一整个解释器循环。*资料性：*对随包发布的构建实测，逐元素加法约为手写循环的49倍，`dot`约为117倍；这些数字描述当前实现，并非语言承诺。

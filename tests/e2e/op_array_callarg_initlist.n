@@ -6,10 +6,11 @@
 // produced a null-element token that crashed ncc. Both shapes from
 // the manual's tensor snippets compile and run here.
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] logits = [2.0, 1.0, 0.1];
-    double[] shifted = tensor.sub(logits, [1.0, 1.0, 1.0]);
+    double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);
     if (shifted.length() != 3) { return 1; }
     float[,] m = tensor.full([2, 3], 0.5f);
     if (m.length() != 6) { return 2; }

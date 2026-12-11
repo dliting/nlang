@@ -1,0 +1,23 @@
+// F3 driver-import probe, package-wildcard spelling (v0.13.18 module
+// split, Task 11): array-operator lowering must be driven by any import
+// inside the tensor package. `import tensor.*;` is expected to pass
+// today through the gate's string-prefix admission; after the split it
+// keeps passing via the package-wide gate of Step 3.
+import io;
+import tensor.*;
+
+int main() {
+    int[] a = [6, 8];
+    int[] b = [2, 4];
+    int[] s = a + b;
+    if (s[0] != 8 || s[1] != 12) return 1;
+    int[] d = a - b;
+    if (d[0] != 4 || d[1] != 4) return 2;
+    int[] p = a * b;
+    if (p[0] != 12 || p[1] != 32) return 3;
+    int[] q = a / b;
+    if (q[0] != 3 || q[1] != 2) return 4;
+    int[] n = -a;
+    if (n[0] != -6 || n[1] != -8) return 5;
+    return 0;
+}

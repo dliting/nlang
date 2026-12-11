@@ -3,9 +3,10 @@
 // scan would otherwise read past the allocation when the axis dim
 // itself is zero. Uncaught Exception, exit 1 by design.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] empty = float[0, 2];
-    float[,] boom = tensor.max(empty, 0);
+    float[,] boom = tensor.kernel.max(empty, 0);
     return 0;
 }

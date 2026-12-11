@@ -3,10 +3,11 @@
 // would otherwise divide by the zero-size axis. Uncaught Exception,
 // exit 1 by design.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] empty = float[0, 2];
     int[] none = int[0];
-    float[,] boom = tensor.gather(empty, 0, none);
+    float[,] boom = tensor.kernel.gather(empty, 0, none);
     return 0;
 }

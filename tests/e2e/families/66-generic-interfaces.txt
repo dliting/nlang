@@ -95,6 +95,11 @@ op_tensor_gather_throw 1
 op_tensor_gather_empty 1
 op_tensor_reduce_empty 1
 tensor_import_required compile_error Package 'tensor' is not imported
+# the split's package-level lowering gate (v0.13.18 spec D-6): any import
+# inside the tensor package drives the array-operator lowering
+op_tensor_lower_root_import 0
+op_tensor_lower_kernel_import 0
+op_tensor_lower_wildcard 0
 stdlib_tensor_uniform 0
 stdlib_tensor_uniform_throw 1
 array_struct_identity 4

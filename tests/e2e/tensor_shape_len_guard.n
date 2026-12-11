@@ -2,6 +2,7 @@
 // catchable error (not a stack smash), and tensor.full's dims operand
 // reads its cells through the view's strides (logical content), rank 1.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int acc = 0;
@@ -13,7 +14,7 @@ int main() {
     while (i < 65) { shape65[i] = 1; i = i + 1; }
     double[] a = tensor.full(4, 1.0);
     try {
-        double[] r = tensor.reshape(a, shape65);
+        double[] r = tensor.kernel.reshape(a, shape65);
         assert(false);
     } catch (Exception e) { acc = acc + 1; }
 
@@ -22,7 +23,7 @@ int main() {
     i = 0;
     while (i < 80) { axes80[i] = 0; i = i + 1; }
     try {
-        int[] t = tensor.transpose(tensor.full(4, 1), axes80);
+        int[] t = tensor.kernel.transpose(tensor.full(4, 1), axes80);
         assert(false);
     } catch (Exception e) { acc = acc + 2; }
 

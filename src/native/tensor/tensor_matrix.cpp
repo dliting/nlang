@@ -88,22 +88,22 @@ void ConcatKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     ContiguousOperand(host, args, 0, &a);
     ContiguousOperand(host, args, 1, &b);
     if (a.elemKind != b.elemKind)
-        Raise(host, NEXC_Base, "tensor.concat: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.concat: element type mismatch");
     if (a.rank != b.rank) {
-        Raise(host, NEXC_Base, "tensor.concat: rank mismatch (" + ShapeText(a)
+        Raise(host, NEXC_Base, "tensor.kernel.concat: rank mismatch (" + ShapeText(a)
                                    + " vs " + ShapeText(b) + ")");
     }
     const int32_t axis = ArgInt(args, 2);
     if (axis < 0 || axis >= a.rank)
         Raise(host, NEXC_OutOfBounds,
-              "tensor.concat: axis out of range");
+              "tensor.kernel.concat: axis out of range");
     int32_t outDims[nlang::kMaxArrayRank];
     for (int32_t d = 0; d < a.rank; ++d) {
         if (d == axis)
             continue;
         if (a.dims[d] != b.dims[d]) {
             Raise(host, NEXC_Base,
-                  std::string("tensor.concat: shape mismatch (")
+                  std::string("tensor.kernel.concat: shape mismatch (")
                       + ShapeText(a) + " vs " + ShapeText(b) + ")");
         }
         outDims[d] = a.dims[d];
@@ -124,20 +124,20 @@ template <typename T>
 void MatMulTyped(NativeHost* host, uint8_t* ret, const NativeArrayView& a,
                  const NativeArrayView& b) {
     if (a.rank != 2 || b.rank != 2)
-        Raise(host, NEXC_Base, "tensor.matmul: expects rank-2 operands");
+        Raise(host, NEXC_Base, "tensor.kernel.matmul: expects rank-2 operands");
     //The language-side overloads keep the kinds equal; the gate guards
     //the ABI surface (a mismatched pair would read b's cells through
     //a's carrier and return garbage). Same message shape as the
     //elementwise family.
     if (a.elemKind != b.elemKind)
-        Raise(host, NEXC_Base, "tensor.matmul: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.matmul: element type mismatch");
     const int32_t aRows = a.dims[0];
     const int32_t aCols = a.dims[1];
     const int32_t bRows = b.dims[0];
     const int32_t bCols = b.dims[1];
     if (aCols != bRows) {
         Raise(host, NEXC_Base,
-              std::string("tensor.matmul: shape mismatch (")
+              std::string("tensor.kernel.matmul: shape mismatch (")
                   + ShapeText(a) + " vs " + ShapeText(b) + ")");
     }
     const int32_t outDims[2] = {aRows, bCols};
@@ -190,7 +190,7 @@ void TensorMatmul(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64:
             MatMulTyped<double>(host, ret, a, b); break;
         default:
-            Raise(host, NEXC_Base, "tensor.matmul: unknown element kind");
+            Raise(host, NEXC_Base, "tensor.kernel.matmul: unknown element kind");
     }
 }
 

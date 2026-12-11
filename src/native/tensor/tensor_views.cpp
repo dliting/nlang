@@ -38,7 +38,7 @@ void PrepareReshapeDims(NativeHost* host, const NativeArrayView& src,
                         int32_t* dims) {
     if (shapeLen < 1 || shapeLen > nlang::kMaxArrayRank) {
         Raise(host, NEXC_Base,
-              "tensor.reshape: shape length "
+              "tensor.kernel.reshape: shape length "
                   + std::to_string(shapeLen)
                   + " is outside the supported rank range");
     }
@@ -49,14 +49,14 @@ void PrepareReshapeDims(NativeHost* host, const NativeArrayView& src,
         if (dim == -1) {
             if (inferSlot >= 0)
                 Raise(host, NEXC_Base,
-                      "tensor.reshape: at most one dim may be -1");
+                      "tensor.kernel.reshape: at most one dim may be -1");
             inferSlot = d;
             dims[d] = 1;
             continue;
         }
         if (dim < 0)
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.reshape: shape dim is negative");
+                  "tensor.kernel.reshape: shape dim is negative");
         dims[d] = dim;
         if (dim == 0)
             product = 0;
@@ -70,14 +70,14 @@ void PrepareReshapeDims(NativeHost* host, const NativeArrayView& src,
         //split has no rank the payload can fill.
         if (product == 0 || src.elemCount % product != 0) {
             Raise(host, NEXC_Base,
-                  "tensor.reshape: cannot infer the -1 dim from count "
+                  "tensor.kernel.reshape: cannot infer the -1 dim from count "
                       + std::to_string(src.elemCount)
                       + " and product " + std::to_string(product));
         }
         dims[inferSlot] = static_cast<int32_t>(src.elemCount / product);
     } else if (product != src.elemCount) {
         Raise(host, NEXC_Base,
-              "tensor.reshape: element count "
+              "tensor.kernel.reshape: element count "
                   + std::to_string(src.elemCount)
                   + " does not match shape product "
                   + std::to_string(product));
@@ -92,7 +92,7 @@ void PrepareReshapeDims(NativeHost* host, const NativeArrayView& src,
 int32_t NormalizeSliceAxis(NativeHost* host, int32_t len, int32_t start,
                            int32_t stop, int32_t step, int32_t* outStart) {
     if (step == 0)
-        Raise(host, NEXC_Base, "tensor.slice: step cannot be zero");
+        Raise(host, NEXC_Base, "tensor.kernel.slice: step cannot be zero");
     if (step > 0) {
         if (start < 0) start += len;
         if (start < 0) start = 0;
@@ -145,13 +145,13 @@ void TensorTranspose(NativeHost* host, uint8_t* ret, const uint8_t* args,
         }
     } else {
         int32_t axes[nlang::kMaxArrayRank];
-        ReadIntList(host, args, 1, src.rank, "tensor.transpose", axes);
+        ReadIntList(host, args, 1, src.rank, "tensor.kernel.transpose", axes);
         bool seen[nlang::kMaxArrayRank] = {false};
         for (int32_t d = 0; d < src.rank; ++d) {
             const int32_t ax = axes[d];
             if (ax < 0 || ax >= src.rank || seen[ax])
                 Raise(host, NEXC_Base,
-                      "tensor.transpose: axes must be a permutation of"
+                      "tensor.kernel.transpose: axes must be a permutation of"
                       " 0.." + std::to_string(src.rank - 1));
             seen[ax] = true;
             dims[d] = src.dims[ax];
@@ -192,7 +192,7 @@ void TensorReshape(NativeHost* host, uint8_t* ret, const uint8_t* args,
     ArgArray(host, args, 1, &shape);
     int32_t shapeCells[nlang::kMaxArrayRank];
     const int32_t shapeLen =
-        CollectIntCells(host, shape, "tensor.reshape", shapeCells);
+        CollectIntCells(host, shape, "tensor.kernel.reshape", shapeCells);
     int32_t dims[nlang::kMaxArrayRank];
     PrepareReshapeDims(host, src, shapeCells, shapeLen, dims);
     if (IsContiguous(src)) {
@@ -222,9 +222,9 @@ void TensorSlice(NativeHost* host, uint8_t* ret, const uint8_t* args,
     int32_t starts[nlang::kMaxArrayRank];
     int32_t stops[nlang::kMaxArrayRank];
     int32_t steps[nlang::kMaxArrayRank];
-    ReadIntList(host, args, 1, src.rank, "tensor.slice", starts);
-    ReadIntList(host, args, 2, src.rank, "tensor.slice", stops);
-    ReadIntList(host, args, 3, src.rank, "tensor.slice", steps);
+    ReadIntList(host, args, 1, src.rank, "tensor.kernel.slice", starts);
+    ReadIntList(host, args, 2, src.rank, "tensor.kernel.slice", stops);
+    ReadIntList(host, args, 3, src.rank, "tensor.kernel.slice", steps);
     int32_t dims[nlang::kMaxArrayRank];
     int32_t strides[nlang::kMaxArrayRank];
     int64_t offset = src.offset;
@@ -238,7 +238,7 @@ void TensorSlice(NativeHost* host, uint8_t* ret, const uint8_t* args,
         if (count > 1
             && (axisStride > INT32_MAX || axisStride < INT32_MIN))
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.slice: view range exceeds the target array "
+                  "tensor.kernel.slice: view range exceeds the target array "
                   "bounds");
         //count<=1 overflow corner (huge step over a single element):
         //address-irrelevant, non-zero placeholder keeps the axis off
@@ -266,9 +266,9 @@ void TensorBroadcastTo(NativeHost* host, uint8_t* ret, const uint8_t* args,
     ArgArray(host, args, 1, &shape);
     int32_t shapeCells[nlang::kMaxArrayRank];
     const int32_t targetRank =
-        CollectIntCells(host, shape, "tensor.broadcastTo", shapeCells);
+        CollectIntCells(host, shape, "tensor.kernel.broadcastTo", shapeCells);
     if (targetRank < src.rank)
-        Raise(host, NEXC_Base, "tensor.broadcastTo: target rank "
+        Raise(host, NEXC_Base, "tensor.kernel.broadcastTo: target rank "
               + std::to_string(targetRank) + " is below the source rank "
               + std::to_string(src.rank));
     int32_t strides[nlang::kMaxArrayRank];
@@ -279,7 +279,7 @@ void TensorBroadcastTo(NativeHost* host, uint8_t* ret, const uint8_t* args,
             continue;
         }
         if (src.dims[ax] != shapeCells[d])
-            Raise(host, NEXC_Base, "tensor.broadcastTo: shape "
+            Raise(host, NEXC_Base, "tensor.kernel.broadcastTo: shape "
                   + ShapeText(src) + " does not broadcast to the target");
         strides[d] = src.strides[ax];
     }

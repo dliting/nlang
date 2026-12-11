@@ -200,3 +200,27 @@ def test_tree_cross_package_duplicate_is_not_a_failure():
     ok, text = tree_text(root)
     assert ok, text
     assert "namesake collisions (same package): none" in text
+
+
+# 10. parse_units ranges: a single-line (semicolon-terminated) declaration
+# documented by a comment block must span its OWN head line, not stop at the
+# extended comment start. The tensor split moves ~130 one-line native
+# declarations; with end pinned at the extended start, every such head leaked
+# into the wrong side of the split while the declaration-name self-checks on
+# the moved file kept passing (the unit was named by the head line's text
+# regardless of its span).
+def test_parse_units_semicolon_head_covers_its_own_line():
+    source = ("// doc for decl one\n"
+              "native int declOne(int a);\n"
+              "\n"
+              "// doc for decl two\n"
+              "native int declTwo(int a);\n")
+    units, _total = layout.parse_units(source)
+    names = [u["name"] for u in units]
+    assert names == ["declOne", "declTwo"], names
+    byName = {u["name"]: u for u in units}
+    assert (byName["declOne"]["start"], byName["declOne"]["end"]) == (1, 2)
+    assert (byName["declTwo"]["start"], byName["declTwo"]["end"]) == (4, 5)
+    # An undecorated semicolon head is unchanged: one line, exact.
+    units, _ = layout.parse_units("native int plain(int a);\n")
+    assert (units[0]["start"], units[0]["end"]) == (1, 1)

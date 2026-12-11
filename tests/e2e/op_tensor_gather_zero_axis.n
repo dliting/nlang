@@ -4,11 +4,12 @@
 // empty guard only rejects a zero gather axis — that is the shape
 // whose non-axis count would divide by zero.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] empty = float[0, 3];
     int[] none = int[0];
-    float[] picked = tensor.gather(empty, 1, none);
+    float[] picked = tensor.kernel.gather(empty, 1, none);
     if (picked.length() != 0) { return 1; }
     return 42;
 }

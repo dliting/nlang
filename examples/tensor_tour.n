@@ -2,6 +2,7 @@
 // tensor package across element kinds.
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     // creation across kinds
@@ -12,17 +13,17 @@ int main() {
     io.print(ad[3]);                               // 0.75
 
     // elementwise binary (same-name overload picks double here)
-    double[] c = tensor.add(ad, tensor.full(4, 2.0));
-    io.print(tensor.sum(c));                       // 9.5
+    double[] c = tensor.kernel.add(ad, tensor.full(4, 2.0));
+    io.print(tensor.kernel.sum(c));                       // 9.5
 
     // reductions: mean always double, dot widens int to long
-    io.print(tensor.mean(ai));                     // 5.5
+    io.print(tensor.kernel.mean(ai));                     // 5.5
     int[] big = tensor.full(3, 100000);
-    io.print(tensor.dot(big, big));                // 30000000000
+    io.print(tensor.kernel.dot(big, big));                // 30000000000
 
     // error semantics follow the language families
     try {
-        int m = tensor.max(int[0]);
+        int m = tensor.kernel.max(int[0]);
         io.print(m);
     } catch (Exception e) {
         io.print("max of empty raises");

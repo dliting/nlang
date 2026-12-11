@@ -1,6 +1,7 @@
 // The reversed scalar arms through operators: `10 - a` (rsubScalar)
 // and `2 / a` (rdivScalar) — the scalar sits on the LEFT.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[] a = tensor.full(3, 4.0f);
@@ -9,7 +10,7 @@ int main() {
     float[] r2 = 2.0f / a;
     if (r2[0] != 0.5f || r2[2] != 0.5f) return 2;
     //int wrap semantics ride the same lowering
-    int[] ai = tensor.fullI(2, 7);
+    int[] ai = tensor.kernel.fullI(2, 7);
     int[] ri = 20 - ai;
     if (ri[0] != 13 || ri[1] != 13) return 3;
     return 0;

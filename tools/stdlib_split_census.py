@@ -123,10 +123,39 @@ def _bareNames(moves, text):
 
 
 def _codeText(text):
-    """The text with comments and string literals blanked out."""
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-    text = re.sub(r"//[^\n]*", "", text)
-    return re.sub(r'"[^"\n]*"', " ", text)
+    """The text with comments and string literals blanked out in ONE
+    pass, so neither construct's delimiters leak into the other: the
+    `//` of a URL string is not a comment start (a regex line-comment
+    pass first would blank the rest of the line and drop real code --
+    under-listing the transitive arm), and a `"` inside a comment is
+    not a string start. Blanking keeps every newline so per-line
+    reading stays aligned with the raw file; string literals stay
+    single-line (the regex convention this tool has always used)."""
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append("".join(c if c == "\n" else " "
+                               for c in text[i:j]))
+            i = j
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j  # keep the newline itself
+            out.append(" " * (j - i))
+            i = j
+        elif text[i] == '"':
+            j = i + 1
+            while j < n and text[j] not in '"\n':
+                j += 1
+            j = min(j + 1, n)  # consume the closing quote if any
+            out.append(" " * (j - i))
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 # A declaration of the name in the same file means its bare occurrences

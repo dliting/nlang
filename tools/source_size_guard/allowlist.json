@@ -249,10 +249,5 @@
     "path": "stdlib/regex/parser.n",
     "maxLines": 502,
     "reason": "regex split leaf (v0.13.18): two lines over the default cap for the file header and the cross-module import group the split requires"
-  },
-  {
-    "path": "stdlib/tensor.n",
-    "maxLines": 530,
-    "reason": "pre-split baseline cap (v0.13.18), lowered when the tensor split lands"
   }
 ]
