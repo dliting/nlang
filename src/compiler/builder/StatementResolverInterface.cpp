@@ -222,7 +222,7 @@ void StatementResolveAccessor::Access(SnInterfaceDecl &sn)
 		//(CheckGenericDeclContract) and free functions have theirs;
 		//the interface pass was the last arm without it, and its
 		//absence let the ordinal's uint8_t casts wrap silently (the
-		//boxing gate's "cap keeps the ordinal at 254 or below"
+		//boxing gate's "cap keeps the ordinal at 126 or below"
 		//premise holds only when every declaring pass checks).
 		CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
 			sn.Location(), m_Env);

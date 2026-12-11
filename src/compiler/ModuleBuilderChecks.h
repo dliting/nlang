@@ -49,6 +49,16 @@ bool CheckStaticNameRules(SnClassDecl &cls, const std::string &name,
 //type-parameter-typed members (no concrete kind exists for either).
 void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env);
 
+//v0.13.20: method-level type-parameter contract (definition in
+//GenericDeclContracts.cpp): the OWN type-parameter list of a member
+//method — arity cap plus three name-collision families (owning-class
+//type parameters, the method's own formal parameters, owning-class
+//member names). Unlike CheckGenericDeclContract this runs for every
+//class, generic or not: a non-generic class declares generic methods
+//just as well.
+void CheckMethodTypeParamContracts(SnClassDecl &cls,
+	BuildEnvironment &env);
+
 //Null unless the declared type is a bare type-parameter reference (T,
 //not T[] or List<T>); returns the parameter name (definition in
 //GenericDeclContracts.cpp). Shared by the class contract and the
@@ -59,10 +69,11 @@ const std::string *BareTypeParamName(const SnFieldExpr *pType,
 
 //0.13.1b: declaration-time cap on a generic declaration's type
 //parameters (definition in GenericDeclContracts.cpp) — ordinals are
-//0-based and the typeName/T-equality ordinal byte reserves its top
-//value (0xFF) as the no-ordinal marker, so a 256th parameter would
-//collide with the sentinel. Shared by the class path and the free
-//function path.
+//0-based and travel one byte per descriptor table, whose top bit is
+//the slot selector and whose top value (0xFF) is the no-ordinal
+//marker, so each table spans ordinals 0-126. Shared by the class
+//path, the free-function path, and — v0.13.20 — the member-method
+//path (CheckMethodTypeParamContracts).
 void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 	const std::string &declName, const ISourceLocation *pLoc,
 	BuildEnvironment &env);

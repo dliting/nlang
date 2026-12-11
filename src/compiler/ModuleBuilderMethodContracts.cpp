@@ -462,6 +462,9 @@ void ModuleBuilder::CheckMethodContracts()
 		CheckOverrideSignatures(*pCls, *m_upEnv, rejected);
 		CheckInterfaceContracts(*pCls, *m_upEnv, rejected);
 		CheckGenericDeclContract(*pCls, *m_upEnv);
+		//Unconditional: a non-generic class declares generic methods
+		//just as well (v0.13.20).
+		CheckMethodTypeParamContracts(*pCls, *m_upEnv);
 		rejectedByClass[pCls] = std::move(rejected);
 	};
 	for (auto *pClass : classes)

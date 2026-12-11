@@ -107,11 +107,14 @@ bool RejectTypeParamArrayElement(SnField *pElemField,
 }
 
 //0.13.1b: declaration-time cap, shared by the class path (from
-//CheckGenericDeclContract) and the free-function path (from the
-//statement resolver's function contract). Ordinals are 0-based and
-//the typeName/T-equality ordinal byte reserves its top value (0xFF)
-//as the no-ordinal marker, so a 256th parameter would silently
-//collide with the sentinel — reject at the declaration instead.
+//CheckGenericDeclContract), the free-function path (from the
+//statement resolver's function contract), and — v0.13.20 — the
+//member-method path (CheckMethodTypeParamContracts). Ordinals are
+//0-based and travel one byte per descriptor table, whose top bit
+//(bit 7) is the slot selector — the owning declaration's table vs the
+//method's own — and whose top value (0xFF) stays the no-ordinal marker
+//(SnTypeNameExpr::kNoTypeParamOrdinal). Each table therefore spans
+//ordinals 0-126; reject a larger list at the declaration instead.
 void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 	const std::string &declName, const ISourceLocation *pLoc,
 	BuildEnvironment &env)
@@ -120,8 +123,9 @@ void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 		return;
 	env.Log(CLL_Error, pLoc,
 		"The declaration \"%s\" declares %zu type parameters; at most "
-		"%zu are supported (the runtime reserves the top ordinal as "
-		"a marker).",
+		"%zu are supported (each table's ordinals span 0-126: the "
+		"byte's top bit is the descriptor-slot selector and its top "
+		"value stays the no-ordinal marker).",
 		declName.c_str(), names.size(), kMaxGenericTypeParams);
 }
 
@@ -175,6 +179,75 @@ void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env)
 					"parameter \"%s\" has no concrete kind, so no "
 					"default value exists.",
 					param.Name().c_str(), pParamName->c_str());
+		}
+	}
+}
+
+//v0.13.20: method-level type parameters — the declaration contract for
+//a member's OWN type-parameter list. Runs for every method of every
+//class (a non-generic class declares generic methods just as well, so
+//unlike CheckGenericDeclContract there is no class-level early-out;
+//the per-method empty-list skip is the gate). Three collision
+//families, mirroring the class-level rules: a method type parameter
+//named like (a) one of the owning class's type parameters — the
+//method's parameter would shadow the class's inside the method
+//scope; (b) one of the method's own formal parameters — a name
+//cannot be a type and a value in one signature; (c) another member of
+//the owning class — the type parameter shadows the member name in the
+//method scope. Local names may still shadow inside a body (bodies are
+//the method's own scope), mirroring the class-level stance.
+void CheckMethodTypeParamContracts(SnClassDecl &cls,
+	BuildEnvironment &env)
+{
+	for (auto &member : cls.Members())
+	{
+		if (member.Kind() != NK_Function)
+			continue;
+		auto &func = static_cast<SnFunction &>(member);
+		const auto &names = func.TypeParamNames();
+		if (names.empty())
+			continue;
+		CheckGenericTypeParamCount(names, func.Name(),
+			member.Location(), env);
+		for (const auto &tpName : names)
+		{
+			for (const auto &classParam : cls.TypeParamNames())
+				if (tpName == classParam)
+				{
+					env.Log(CLL_Error, member.Location(),
+						"The method \"%s\" of class \"%s\" is a generic "
+						"declaration: its type parameter \"%s\" collides "
+						"with the type parameter \"%s\" of the owning "
+						"class (the method's parameter would shadow the "
+						"class's parameter in the method scope).",
+						func.Name().c_str(), cls.Name().c_str(),
+						tpName.c_str(), classParam.c_str());
+					break;
+				}
+			for (auto &param : func.Params())
+				if (tpName == param.Name())
+				{
+					env.Log(CLL_Error, param.Location(),
+						"The method \"%s\" is a generic declaration: the "
+						"type parameter \"%s\" collides with its own "
+						"parameter name \"%s\" (a name cannot be a type "
+						"and a value in the same signature).",
+						func.Name().c_str(), tpName.c_str(),
+						param.Name().c_str());
+					break;
+				}
+			for (auto &other : cls.Members())
+				if (tpName == other.Name())
+				{
+					env.Log(CLL_Error, member.Location(),
+						"The method \"%s\" of class \"%s\" is a generic "
+						"declaration: the type parameter \"%s\" collides "
+						"with the member \"%s\" (the type parameter "
+						"shadows the member name in the method scope).",
+						func.Name().c_str(), cls.Name().c_str(),
+						tpName.c_str(), other.Name().c_str());
+					break;
+				}
 		}
 	}
 }

@@ -35,12 +35,13 @@ namespace nlang
 {
 
 //0.13.1b: declaration-time cap on a generic declaration's type
-//parameters. Ordinals are 0-based and travel in one byte on two
-//channels — the frame's boundary-box plan and the typeName/T-equality
-//byte, whose top value (0xFF) is the no-ordinal marker
-//(SnTypeNameExpr::kNoTypeParamOrdinal). The 256th parameter's ordinal
-//would collide with that sentinel; the cap keeps every ordinal ≤ 254.
-constexpr size_t kMaxGenericTypeParams = 255;
+//parameters. Ordinals are 0-based and travel one byte per descriptor
+//table, whose top bit (bit 7) is the slot selector — the owning
+//declaration's table vs the method's own (v0.13.20) — and whose top
+//value (0xFF) stays the no-ordinal marker
+//(SnTypeNameExpr::kNoTypeParamOrdinal). Each table therefore spans
+//ordinals 0-126; the cap keeps every per-table ordinal in range.
+constexpr size_t kMaxGenericTypeParams = 127;
 
 class SnClassDecl;
 class SnField;

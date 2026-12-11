@@ -2872,6 +2872,104 @@ ClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' Func
 					$$ = func;
 				} |
 
+				//v0.13.20: generic member methods — the required-bracket
+				//twins of the nine method arms above, mirroring the free-
+				//function declaration shape (`R pick<R>(...)`). In the member
+				//state after `AccessType [flags] Type name` the existing
+				//lookahead splits are '(' / ';' / '=' — '<' has no competing
+				//derivation there (the field arms close at ';'/'=', the
+				//ctor-spelling arms carry no reduced Type), so the required
+				//TypeParams is a plain shift like the free-function twins; the
+				//method spelling `m<R>(` probe-matches and arrives on
+				//OT_TypeLt, so the scanner's depth bookkeeping applies
+				//unchanged and no mid-rule hook is needed. The ctor-spelling
+				//arms keep no twin: a constructor's type parameters are the
+				//owning class's, never its own.
+				AccessType NodeFlag Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2, $3, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlag Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$3->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, $2, $3, $5, $8, @2);
+					ApplyTypeParams(func, $6);
+					if ($10 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($10);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2, $3, $4, $7, @3);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$3->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, $2, $3, $5, $8, @3);
+					ApplyTypeParams(func, $6);
+					if ($10 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($10);
+					$$ = func;
+				} |
+				AccessType Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, NF_NONE, $2, $3, $6, @2);
+					ApplyTypeParams(func, $4);
+					if ($8 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($8);
+					$$ = func;
+				} |
+				AccessType Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$2->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, NF_NONE, $2, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlag KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @3);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, NF_NONE | NF_ExplicitVoid, nullptr, $3, $6, @2);
+					ApplyTypeParams(func, $4);
+					if ($8 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($8);
+					$$ = func;
+				} |
+
 				//0.9.11 D1: constructor spelling -- no return type. Whether a
 				//no-return member is a constructor is decided semantically
 				//(member name == class name); a non-matching name is rejected
