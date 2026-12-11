@@ -183,19 +183,79 @@ void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env)
 	}
 }
 
-//v0.13.20: method-level type parameters — the declaration contract for
+namespace
+{
+
+//Family (a): a method type parameter named like one of the owning
+//class's type parameters — the method's parameter would shadow the
+//class's parameter inside the method scope.
+void CheckMethodParamShadowsClassParam(const SnClassDecl &cls,
+	const SnFunction &func, const std::string &tpName,
+	BuildEnvironment &env)
+{
+	for (const auto &classParam : cls.TypeParamNames())
+		if (tpName == classParam)
+		{
+			env.Log(CLL_Error, func.Location(),
+				"The method \"%s\" of class \"%s\" is a generic "
+				"declaration: its type parameter \"%s\" collides "
+				"with the type parameter \"%s\" of the owning "
+				"class (the method's parameter would shadow the "
+				"class's parameter in the method scope).",
+				func.Name().c_str(), cls.Name().c_str(),
+				tpName.c_str(), classParam.c_str());
+			return;
+		}
+}
+
+//Family (b): a name cannot be a type and a value in one signature.
+void CheckMethodParamShadowsOwnFormal(const SnFunction &func,
+	const std::string &tpName, BuildEnvironment &env)
+{
+	for (auto &param : func.Params())
+		if (tpName == param.Name())
+		{
+			env.Log(CLL_Error, param.Location(),
+				"The method \"%s\" is a generic declaration: the "
+				"type parameter \"%s\" collides with its own "
+				"parameter name \"%s\" (a name cannot be a type "
+				"and a value in the same signature).",
+				func.Name().c_str(), tpName.c_str(),
+				param.Name().c_str());
+			return;
+		}
+}
+
+//Family (c): the type parameter shadows another member's name in the
+//method scope.
+void CheckMethodParamShadowsMember(const SnClassDecl &cls,
+	const SnFunction &func, const std::string &tpName,
+	BuildEnvironment &env)
+{
+	for (auto &other : cls.Members())
+		if (tpName == other.Name())
+		{
+			env.Log(CLL_Error, func.Location(),
+				"The method \"%s\" of class \"%s\" is a generic "
+				"declaration: the type parameter \"%s\" collides "
+				"with the member \"%s\" (the type parameter "
+				"shadows the member name in the method scope).",
+				func.Name().c_str(), cls.Name().c_str(),
+				tpName.c_str(), other.Name().c_str());
+			return;
+		}
+}
+
+} //namespace
+
+//v0.12.20: method-level type parameters — the declaration contract for
 //a member's OWN type-parameter list. Runs for every method of every
 //class (a non-generic class declares generic methods just as well, so
 //unlike CheckGenericDeclContract there is no class-level early-out;
-//the per-method empty-list skip is the gate). Three collision
-//families, mirroring the class-level rules: a method type parameter
-//named like (a) one of the owning class's type parameters — the
-//method's parameter would shadow the class's inside the method
-//scope; (b) one of the method's own formal parameters — a name
-//cannot be a type and a value in one signature; (c) another member of
-//the owning class — the type parameter shadows the member name in the
-//method scope. Local names may still shadow inside a body (bodies are
-//the method's own scope), mirroring the class-level stance.
+//the per-method empty-list skip is the gate). Local names may still
+//shadow inside a body (bodies are the method's own scope), mirroring
+//the class-level stance; the three collision families live in the
+//helpers above.
 void CheckMethodTypeParamContracts(SnClassDecl &cls,
 	BuildEnvironment &env)
 {
@@ -211,43 +271,9 @@ void CheckMethodTypeParamContracts(SnClassDecl &cls,
 			member.Location(), env);
 		for (const auto &tpName : names)
 		{
-			for (const auto &classParam : cls.TypeParamNames())
-				if (tpName == classParam)
-				{
-					env.Log(CLL_Error, member.Location(),
-						"The method \"%s\" of class \"%s\" is a generic "
-						"declaration: its type parameter \"%s\" collides "
-						"with the type parameter \"%s\" of the owning "
-						"class (the method's parameter would shadow the "
-						"class's parameter in the method scope).",
-						func.Name().c_str(), cls.Name().c_str(),
-						tpName.c_str(), classParam.c_str());
-					break;
-				}
-			for (auto &param : func.Params())
-				if (tpName == param.Name())
-				{
-					env.Log(CLL_Error, param.Location(),
-						"The method \"%s\" is a generic declaration: the "
-						"type parameter \"%s\" collides with its own "
-						"parameter name \"%s\" (a name cannot be a type "
-						"and a value in the same signature).",
-						func.Name().c_str(), tpName.c_str(),
-						param.Name().c_str());
-					break;
-				}
-			for (auto &other : cls.Members())
-				if (tpName == other.Name())
-				{
-					env.Log(CLL_Error, member.Location(),
-						"The method \"%s\" of class \"%s\" is a generic "
-						"declaration: the type parameter \"%s\" collides "
-						"with the member \"%s\" (the type parameter "
-						"shadows the member name in the method scope).",
-						func.Name().c_str(), cls.Name().c_str(),
-						tpName.c_str(), other.Name().c_str());
-					break;
-				}
+			CheckMethodParamShadowsClassParam(cls, func, tpName, env);
+			CheckMethodParamShadowsOwnFormal(func, tpName, env);
+			CheckMethodParamShadowsMember(cls, func, tpName, env);
 		}
 	}
 }
