@@ -363,7 +363,7 @@ private slots:
             "a 256-parameter interface must be rejected at the "
             "declaration");
         QVERIFY2(anyErrorMentions(iface.second,
-            "at most 255 are supported"),
+            "at most 127 are supported"),
             "the interface cap must name the supported maximum");
         const auto classPath = writeTempSource("class_param_cap.n",
             ("class BigC<" + names + "> {\n"
@@ -373,7 +373,7 @@ private slots:
         QVERIFY2(!cls.first,
             "a 256-parameter class must be rejected (control arm)");
         QVERIFY2(anyErrorMentions(cls.second,
-            "at most 255 are supported"),
+            "at most 127 are supported"),
             "the class cap must name the supported maximum");
     }
 
