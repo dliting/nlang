@@ -1,4 +1,4 @@
-// stdlib_http_drain_close — the graceful-shutdown contract of http.HttpServer.
+// stdlib_http_drain_close — the graceful-shutdown contract of http.server.HttpServer.
 // drain() stops accepting, overrules every response written from then on with
 // Connection: close, force-closes the connections parked in their keep-alive
 // wait, and waits only for requests actually in flight; when the grace window
@@ -13,6 +13,7 @@ import io;
 import net;
 import net.tcp;
 import http;
+import http.server;
 import thread;
 import concurrent;
 import system;
@@ -549,7 +550,7 @@ int legDoubleStartRejected() {
         io.print("leg H the second start() was not refused");
         bad = bad + 1;
     }
-    if (!msg.startsWith("http.HttpServer.start: already started")) {
+    if (!msg.startsWith("http.server.HttpServer.start: already started")) {
         io.print("leg H the second start() said: " + msg);
         bad = bad + 1;
     }

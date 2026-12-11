@@ -35,6 +35,7 @@
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import system;
 import url;
@@ -93,7 +94,7 @@ void feed(web.RequestContext ctx) {
 
 // One client-side builder for every leg: they differ only by method, path,
 // key and session cookie.
-http.HttpResponse ask(http.HttpServer srv, string method, string path,
+http.HttpResponse ask(http.server.HttpServer srv, string method, string path,
                       string key, string cookie) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
@@ -135,7 +136,7 @@ int main() {
     web.static.StaticFiles assets = web.static.StaticFiles("public");
     app.mount("/static", assets.serve);
     app.listen("127.0.0.1", 0);                    // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
 
@@ -252,7 +253,7 @@ int main() {
 
 链内的失败只受一种处置。`HttpException`（§23.8）以它自己的`status`作答，以它自己的消息作正文；status为`0`则钳到500。其他异常回答500、正文写`internal error`——解释器细节不外泄到线上——随后`onError`钩子若已设置便可重塑作答。钩子从朴素作答起步是深思熟虑的：抛出的链可能已经写了响应的一部分，而头部表被整体替换，因此抛出之前某中间件设下的`Content-Type`不会与它从未描述过的错误正文同车寄出。链已经打开的流式应答也一并取消：先关它的正文通道——停在上面的生产者以`ChannelClosedException`醒来——再丢弃它，上线的是重建后的朴素正文。钩子自己再抛就仍是一眼可见的500，由http层再映射一次（§23.5）。
 
-两种启动失败由下层来答，而`App`不去改它们的名字，因为`listen`与`serve`共用一条启动路径，同一个故障无论走哪扇门都保持同一个消息。重复启动已在运行的服务器回答`http.HttpServer.start: already started by this instance.`（经`serve`则同名换成`serve`）。端口被他进程占用则回答第21章的`SocketException`，即`net: bind <host>:<port> failed: <system text>`——这是调用方要接住的寻常结局，而失败的启动把应用留在未启动状态，改好端口再`listen`即可重来。
+两种启动失败由下层来答，而`App`不去改它们的名字，因为`listen`与`serve`共用一条启动路径，同一个故障无论走哪扇门都保持同一个消息。重复启动已在运行的服务器回答`http.server.HttpServer.start: already started by this instance.`（经`serve`则同名换成`serve`）。端口被他进程占用则回答第21章的`SocketException`，即`net: bind <host>:<port> failed: <system text>`——这是调用方要接住的寻常结局，而失败的启动把应用留在未启动状态，改好端口再`listen`即可重来。
 
 ## 27.3 RequestContext
 
@@ -498,6 +499,7 @@ boundary本身是`math.randomBytes`（§13.3）给出的40个小写十六进制�
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import url;
 import web.*;
@@ -514,7 +516,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
+http.HttpResponse sendForm(http.server.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -529,7 +531,7 @@ int main() {
     web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
     string text = "line one\nline two\n";

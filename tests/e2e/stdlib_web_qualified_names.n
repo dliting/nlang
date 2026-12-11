@@ -17,7 +17,7 @@ import web.static;
 
 int main() {
     // 1. Qualified access to a static constant of a library class.
-    if (http.HttpParser.MODE_LENGTH == 0) { return 1; }
+    if (http.wire.HttpParser.MODE_LENGTH == 0) { return 1; }
 
     // 2. A method call on a qualified enum member of a library package
     //    (the spelling 04-types/enum.md §4.6.4 shows in both languages).

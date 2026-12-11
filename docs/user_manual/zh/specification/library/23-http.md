@@ -10,13 +10,13 @@
 
 - `HttpRequest`与`HttpResponse`，消息对象（§23.2）；
 - `HttpHeaders`，大小写无关的多值头映射（§23.3）；
-- `HttpBodyReader`，流式正文背后的分帧感知读取器（§23.4）；
-- `HttpServer`，一条accept线程加每连接一条线程（§23.5）；
+- `http.body.HttpBodyReader`，流式正文背后的分帧感知读取器（§23.4）；
+- `http.server.HttpServer`，一条accept线程加每连接一条线程（§23.5）；
 - `http.client.HttpClient`，按源站划分的连接池，带重定向与超时（§23.6）；
 - `HttpException`，失败类，失败带有HTTP状态时携带该状态（§23.8、§8.3）；
 - 自由函数`http.client.get`、`http.client.post`、`http.client.put`、`http.client.del`、`http.client.request`与`http.client.defaultClient`（§23.7）。
 
-声明清单里没带模块前缀的名字都在包级模块里；`http.client.HttpClient`与那六枚自由函数住在子模块`http.client`里。`import http;`只把包级模块绑定到名字`http`上，所以要使用客户端面有两条路：补一条`import http.client;`，此后裸名与限定名两种写法都应答（`get(url)`与`http.client.get(url)`是同一个调用）；或者写一条`import http.*;`，它把包模块与其全部子模块一并纳入限定名——六枚自由函数的裸名仍需各自的显式导入，类型名则随通配装载即可裸用。只`import http;`而按包前缀写`http.get(...)`会红：限定名只对包模块自己的成员解析，编译器随即点名提供该成员的模块，并给出能编过的拼写与导入。
+声明清单里没带模块前缀的名字都在包级模块里；每个带前缀的名字住在其前缀点名的子模块里。后文还会提到的另外两个类同样住在子模块：`http.wire.HttpParser`是§23.2分帧字段与§23.3头部辅助函数背后的解析器，`http.pool.HttpPool`是`http.client.HttpClient`所搭建其上的按源站连接池。`import http;`只把包级模块绑定到名字`http`上，所以子模块的面每次都是同样的两条路：补上该子模块的导入——`import http.client;`、`import http.server;`、`import http.body;`、`import http.wire;`或`import http.pool;`——此后裸名与限定名两种写法都应答（`get(url)`与`http.client.get(url)`是同一个调用）；或者写一条`import http.*;`，它把包模块与其全部子模块一并纳入限定名——六枚自由函数的裸名仍需各自的显式导入，类型名则随通配装载即可裸用。只`import http;`而按包前缀写`http.get(...)`会红：限定名只对包模块自己的成员解析，编译器随即点名提供该成员的模块，并给出能编过的拼写与导入。
 
 ```nlang
 import http;
@@ -40,6 +40,7 @@ Error: (note: "get" is provided by module 'http.client'; write 'http.client.get'
 import io;
 import http;
 import http.client;
+import http.server;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();
@@ -146,6 +147,7 @@ int main() {
 import io;
 import http;
 import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -231,7 +233,7 @@ int main() {
 | `maxConnections` | 0 | `0`为不限。超过上限时新连接得到503并被关闭；这样的作答最多并发64个，再多出的连接直接关闭而不作答，客户端读到空响应。 |
 | `maxRequestsPerConnection` | 0 | `0`为不限。第N条响应之后同时关闭连接。 |
 
-`start(host, port, handler)`在套接字开始监听后即返回；`serve(host, port, handler)`在调用线程上跑同一条accept循环，是独立服务器的入口，其`main`不得返回（§10.9）。在已有监听的实例上再次启动会抛出点名所用入口的基类`Exception`——经`start`是`http.HttpServer.start: already started by this instance.`，经`serve`是`http.HttpServer.serve: ...`——因为双份accept循环会让第一个永远够不着。
+`start(host, port, handler)`在套接字开始监听后即返回；`serve(host, port, handler)`在调用线程上跑同一条accept循环，是独立服务器的入口，其`main`不得返回（§10.9）。在已有监听的实例上再次启动会抛出点名所用入口的基类`Exception`——经`start`是`http.server.HttpServer.start: already started by this instance.`，经`serve`是`http.server.HttpServer.serve: ...`——因为双份accept循环会让第一个永远够不着。
 
 停止accept循环有两个开关。`drain(graceMs = 15000)`是优雅停机的开关：停止接受新连接，此后的应答都带上`Connection: close`，空闲的keep-alive等待即刻关闭，正在处理的请求则被等待做完——它返回宽限期耗尽时被强制关闭的连接数，全部在宽限期内做完就返回`0`。`close()`是立即关闭的开关：关闭监听套接字（阻塞中的`accept`经`SocketException`唤醒），强制关闭仍打开的连接，并最多等待两秒让运行中的处理器收尾。两个开关都可重复调用，这样停掉的服务器还能再启动——之后的`start()`会重新绑定地址。`isServing()`报告accept循环是否在跑：首次`start()`之前、`drain`排空期间、`close()`之后都是`false`——这正是轮询式关停循环要盯的旗标，形态就是§21.2为`accept`超时描述的那个。两个`drain`是两回事：服务器的`drain(graceMs)`是本节讲的停机开关，而`HttpBodyReader.drain(maxBytes)`（§23.4）消费的是单个响应剩下的正文字节，好让那条连接可以复用。
 
@@ -282,6 +284,7 @@ accept循环每连接派生一条线程（§10），每条线程按顺序服务�
 import io;
 import http;
 import http.client;
+import http.server;
 import thread;
 import concurrent;
 

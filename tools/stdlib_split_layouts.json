@@ -244,7 +244,7 @@
     "moves": {
       "HttpParser": "http.wire",
       "HttpConn": "http.conn",
-      "HttpBodyReader": "http.conn",
+      "HttpBodyReader": "http.body",
       "HttpServer": "http.server",
       "HttpPool": "http.pool"
     },
@@ -277,7 +277,7 @@
     "moves": {
       "HttpParser": "http.wire",
       "HttpConn": "http.conn",
-      "HttpBodyReader": "http.conn",
+      "HttpBodyReader": "http.body",
       "HttpServer": "http.server",
       "HttpPool": "http.pool"
     },

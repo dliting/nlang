@@ -241,9 +241,9 @@
     "reason": "pre-existing 513-line flat pytest corpus surfaced when the tools/ Python scan was added; pay-off (split into two topic-scoped pytest corpora) tracked in docs/roadmap.md v0.13.12 pay-off items (registered 2026-11-21)"
   },
   {
-    "path": "stdlib/http.n",
-    "maxLines": 2107,
-    "reason": "pre-split baseline cap (v0.13.18): 2106 plus one line for the net.tcp submodule import added by the net split; lowered when the http split lands"
+    "path": "stdlib/http/conn.n",
+    "maxLines": 560,
+    "reason": "http split leaf (v0.13.18): HttpConn is one 488-line class (the connection lifecycle including the server-session cluster, which cannot be separated without a conn-server import cycle); the HttpConnPolicy contract lives in this module for the same cycle reason"
   },
   {
     "path": "stdlib/regex/parser.n",

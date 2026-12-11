@@ -9,6 +9,8 @@ import io;
 import net;
 import net.tcp;
 import http;
+import http.conn;
+import http.server;
 import thread;
 import system;
 

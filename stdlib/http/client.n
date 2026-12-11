@@ -1,11 +1,18 @@
 /* ------------------------------------------------------------------
  * client.n — HttpClient and the free functions on the shared default
  * client (module http.client; spec docs/dev/http_pkg_split_design.md
- * D-2 and D-3). The protocol core — pool, parser, messages, server and
- * connections — stays in stdlib/http.n; this submodule carries only the
- * client that drives it and the D15 free functions over it.
+ * D-2 and D-3). This module carries the client that drives the pooled
+ * connections, the response-head bridge it parses through, and the D15
+ * free functions over it. The protocol core lives in its sibling
+ * modules: the messages in the package root (http.n), the parser in
+ * http/wire.n, connections and the pool in http/conn.n and http/pool.n,
+ * and the body readers in http/body.n.
  * ------------------------------------------------------------------ */
 import http;
+import http.body;
+import http.conn;
+import http.pool;
+import http.wire;
 import io;
 import concurrent;
 import url;
@@ -15,7 +22,6 @@ import gzip;
 // assembly per attempt, a keep-alive connection reused across calls, and the
 // redirect policy of D12. 4xx and 5xx are responses, not exceptions (D13).
 class HttpClient {
-    private static const int DEFAULT_MAX_HEADER_BYTES = 65536;
     private static const int DEFAULT_HTTP_PORT = 80;
 
     public int connectTimeoutMs = 10000;
@@ -158,20 +164,22 @@ class HttpClient {
         HttpConn conn = pool.borrow(connectTimeoutMs, budget, maxConnsPerHost);
         if (!buffered) {
             // Streaming: the reader owns the borrowed connection from here
-            // on. Everything thrown before attachPool hands it over has to
+            // on. Everything thrown before attachRelease hands it over has to
             // put the connection back here, or the pool's active set keeps a
             // slot nothing will ever release (and m_total never drops).
             try {
                 this.writeRequest(conn, req, h, u);
-                HttpResponse res = this.readResponse(conn, req.method == "HEAD");
+                HttpResponse res = readResponse(conn, readTimeoutMs,
+                    DEFAULT_MAX_HEADER_BYTES, req.method == "HEAD");
                 res.requestUrl = u;
                 res.body = null;
                 HttpBodyReader reader = HttpBodyReader(
-                    conn, res.framingMode, res.framingLength, 0, readTimeoutMs);
+                    conn.readNext, conn.decodeChunk,
+                    res.framingMode, res.framingLength, 0, readTimeoutMs);
                 bool poolable = !conn.stream.isClosed() && !res.connectionClose
                     && res.framingMode != HttpParser.MODE_EOF;
                 res.bodyReader = reader;
-                reader.attachPool(pool, poolable);
+                reader.attachRelease((done) -> { pool.release(conn, poolable && done); });
                 return res;
             } catch (Exception e) {
                 pool.release(conn, false);
@@ -181,9 +189,11 @@ class HttpClient {
         bool reusable = false;
         try {
             this.writeRequest(conn, req, h, u);
-            HttpResponse res = this.readResponse(conn, req.method == "HEAD");
+            HttpResponse res = readResponse(conn, readTimeoutMs,
+                DEFAULT_MAX_HEADER_BYTES, req.method == "HEAD");
             res.requestUrl = u;
-            HttpBodyReader reader = HttpBodyReader(conn, res.framingMode, res.framingLength, 0, readTimeoutMs);
+            HttpBodyReader reader = HttpBodyReader(conn.readNext, conn.decodeChunk,
+                res.framingMode, res.framingLength, 0, readTimeoutMs);
             res.body = reader.readAll();
             reusable = !conn.stream.isClosed() && !res.connectionClose
                 && res.framingMode != HttpParser.MODE_EOF;
@@ -251,19 +261,6 @@ class HttpClient {
         }
     }
 
-    // Reads status line + headers, skipping 1xx interim responses (D10).
-    // `requestWasHead` flows to conn.readResponse so a HEAD response's body
-    // framing is suppressed (RFC 9112 §6.3) — the parser cannot see the
-    // request method. The current attempt's method matters: a redirect can
-    // change it (303 → GET), and the flag must follow the redirect's method.
-    private HttpResponse readResponse(HttpConn conn, bool requestWasHead) {
-        while (true) {
-            HttpResponse res = conn.readResponse(readTimeoutMs, DEFAULT_MAX_HEADER_BYTES, requestWasHead);
-            if (res.statusCode < 100 || res.statusCode >= 200) { return res; }
-            // interim response: body-less, keep waiting for the final one
-        }
-    }
-
     // defaultHeaders fill gaps only (D15): a per-request header of the same
     // name wins, and User-Agent gets the library default when neither set it.
     private void fillDefaults(HttpHeaders h) {
@@ -326,6 +323,44 @@ class HttpClient {
             m_pools.set(key, HttpPool(host, port));
         }
         return m_pools.get(key);
+    }
+}
+
+// The client-side response-head bridge (v0.13.18 module split, HC-2): the
+// status line and headers parsed incrementally off the framing view HttpConn
+// exposes — data()/have()/consume(n) — with 1xx interim responses skipped
+// (D10). It was a method on HttpConn until now because HttpConn grew past the
+// 500-line package floor; it lives here because this module is its only
+// caller. EOF before a complete head throws HttpException. `requestWasHead`
+// suppresses a HEAD response's body framing (RFC 9112 §6.3) — the parser
+// cannot see the request method; the current attempt's method matters, since
+// a redirect can change it (303 → GET) and the flag must follow the
+// redirect's method.
+protected const int DEFAULT_MAX_HEADER_BYTES = 65536;
+
+protected HttpResponse readResponse(HttpConn conn, int timeoutMs,
+    int maxHeaderBytes, bool requestWasHead) {
+    conn.beginMessage();   // fresh message: the prior chunked stream is over
+    while (true) {
+        int consumed = 0;
+        HttpResponse res = HttpParser.parseResponse(conn.data(), conn.have(),
+            maxHeaderBytes, consumed);
+        if (res == null) {
+            if (!conn.fill(timeoutMs)) {
+                throw HttpException("connection closed", 0);
+            }
+            continue;
+        }
+        conn.consume(consumed);
+        if (res.statusCode >= 100 && res.statusCode < 200) {
+            // interim response: body-less, keep waiting for the final one
+            continue;
+        }
+        if (requestWasHead) {
+            res.framingMode = HttpParser.MODE_NONE;
+            res.framingLength = 0;
+        }
+        return res;
     }
 }
 

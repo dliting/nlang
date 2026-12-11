@@ -128,7 +128,7 @@ class TcpStream {
     public int read(byte[] buf, int timeoutMs = 0) {
         if (buf.length() == 0) { _throwNet(-5, "read"); } //argument error, not EOF
         //A closed stream throws even with window residue and even on a sticky
-        //EOF: close() voids the residue (spec §五), so read must not serve a
+        //EOF: close() voids the residue, so read must not serve a
         //stale drain or the EOF's 0 from the window fast path.
         if (m_winClosed) { _throwNet(-1, "read"); }
         if (m_winHave > 0) { return this.drainWindow(buf, 0); } //window first: order over speed
@@ -183,7 +183,7 @@ class TcpStream {
 
     // Waits until the window holds minBytes, the window is full, or the peer
     // stopped sending; returns the window as an alias (valid until the next
-    // window operation). There is no zero-wait form (spec §五): minBytes < 1 is
+    // window operation). There is no zero-wait form: minBytes < 1 is
     // an argument error, and a threshold above WINDOW_CAP is satisfied by a
     // full window — assembling from successive full windows is the caller's job.
     public byte[] peekFilled(int minBytes = 1, int timeoutMs = 0) {
@@ -193,7 +193,7 @@ class TcpStream {
     }
 
     // Drops the first count bytes of the window: the caller consumed them.
-    // Both bounds are checked (spec §五): no silent clamping, and a closed
+    // Both bounds are checked: no silent clamping, and a closed
     // stream throws here too — consume never enters native code, so without
     // this guard stale window bytes would stay readable after close().
     public void consume(int count) {

@@ -82,6 +82,7 @@ server, walks every route with its own client and ends by itself, so
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import system;
 import url;
@@ -140,7 +141,7 @@ void feed(web.RequestContext ctx) {
 
 // One client-side builder for every leg: they differ only by method, path,
 // key and session cookie.
-http.HttpResponse ask(http.HttpServer srv, string method, string path,
+http.HttpResponse ask(http.server.HttpServer srv, string method, string path,
                       string key, string cookie) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
@@ -182,7 +183,7 @@ int main() {
     web.static.StaticFiles assets = web.static.StaticFiles("public");
     app.mount("/static", assets.serve);
     app.listen("127.0.0.1", 0);                    // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
 
@@ -358,8 +359,8 @@ leaves their names alone because `listen` and `serve` share one start
 path, so the same failure keeps the same message whichever door it
 arrives through. Starting a server that is
 already running answers
-`http.HttpServer.start: already started by this instance.` (or
-`http.HttpServer.serve: ...` through `serve`). A port another process
+`http.server.HttpServer.start: already started by this instance.` (or
+`http.server.HttpServer.serve: ...` through `serve`). A port another process
 holds answers the `SocketException` of chapter 21,
 `net: bind <host>:<port> failed: <system text>` — an ordinary
 outcome a caller catches, and the failed start leaves the app
@@ -874,6 +875,7 @@ client then checks what landed on disk.
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import url;
 import web.*;
@@ -890,7 +892,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
+http.HttpResponse sendForm(http.server.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -905,7 +907,7 @@ int main() {
     web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
     string text = "line one\nline two\n";

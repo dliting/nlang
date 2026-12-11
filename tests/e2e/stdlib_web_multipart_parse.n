@@ -19,6 +19,7 @@ import io;
 import url;
 import http;
 import http.client;
+import http.wire;
 import web.*;
 
 // One checked expectation: the leg reads as a list of them, and the failure

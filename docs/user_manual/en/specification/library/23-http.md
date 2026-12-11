@@ -28,10 +28,10 @@ The package declares:
 
 - `HttpRequest` and `HttpResponse`, the message objects (§23.2);
 - `HttpHeaders`, a case-insensitive multi-value header map (§23.3);
-- `HttpBodyReader`, the framing-aware body source behind a streaming
-  body (§23.4);
-- `HttpServer`, an accept thread plus one thread per connection
-  (§23.5);
+- `http.body.HttpBodyReader`, the framing-aware body source behind a
+  streaming body (§23.4);
+- `http.server.HttpServer`, an accept thread plus one thread per
+  connection (§23.5);
 - `http.client.HttpClient`, a per-origin connection pool with
   redirects and timeouts (§23.6);
 - `HttpException`, the failure class, which carries an HTTP status
@@ -41,15 +41,21 @@ The package declares:
   and `http.client.defaultClient` (§23.7).
 
 Names in the list above that carry no module prefix live in the
-package's root module; `http.client.HttpClient` and the six free
-functions live in the submodule `http.client`. `import http;` binds
-only the root module to the name `http`, so the client side is
-reachable two ways: add `import http.client;`, after which both
-spellings answer — `get(url)` and `http.client.get(url)` are the same
-call — or write `import http.*;`, which admits the package module and
-all of its submodules for qualification: the six free functions still
-need their own import before their bare spellings, while a bare type
-name such as `HttpClient` works once the wildcard has loaded it.
+package's root module; each prefixed name lives in the submodule its
+prefix names. Two more classes the sections below refer to live in
+submodules: `http.wire.HttpParser`, the parser behind the framing
+fields of §23.2 and the header helper of §23.3, and `http.pool.HttpPool`,
+the per-origin pool that `http.client.HttpClient` is built on.
+`import http;` binds only the root module to the name `http`, so a
+submodule's names are reached the same two ways every time: add that
+submodule's import — `import http.client;`, `import http.server;`,
+`import http.body;`, `import http.wire;` or `import http.pool;` —
+after which both spellings answer — `get(url)` and
+`http.client.get(url)` are the same call — or write `import http.*;`,
+which admits the package module and all of its submodules for
+qualification: the six free functions still need their own import
+before their bare spellings, while a bare type name such as
+`HttpClient` works once the wildcard has loaded it.
 Writing `http.get(...)` with only `import http;` fails: a package
 prefix resolves against the root module's own members, and the compiler
 then names the module that does provide the member and gives the
@@ -78,6 +84,7 @@ is refused by the duplicate-package rule (§11.1).
 import io;
 import http;
 import http.client;
+import http.server;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();
@@ -233,6 +240,7 @@ dead response.
 import io;
 import http;
 import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -335,8 +343,8 @@ instead of silently sending an empty body (§23.6).
 thread and is the entry point for a standalone server, whose `main`
 must not return (§10.9). A second start on a live listener raises the
 base `Exception` naming the face used —
-`http.HttpServer.start: already started by this instance.` through
-`start`, `http.HttpServer.serve: ...` through `serve` — because a
+`http.server.HttpServer.start: already started by this instance.` through
+`start`, `http.server.HttpServer.serve: ...` through `serve` — because a
 doubled accept loop would leave the first one unreachable forever.
 
 Two switches stop the accept loop. `drain(graceMs = 15000)` is the
@@ -441,6 +449,7 @@ request opens a fresh one.
 import io;
 import http;
 import http.client;
+import http.server;
 import thread;
 import concurrent;
 

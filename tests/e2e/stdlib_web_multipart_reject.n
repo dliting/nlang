@@ -23,6 +23,7 @@
 import io;
 import http;
 import http.client;
+import http.wire;
 import web.*;
 
 // The multipart fixture's byte accumulator (shared corpus shape):

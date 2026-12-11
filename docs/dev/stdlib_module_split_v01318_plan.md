@@ -544,7 +544,7 @@ Expected: 布局OK（wire 454/conn 445-471/conn_buffer 205-232/body≈190/server
 
 - [ ] **Step 2: 先断边后搬迁**
 
-按spec四·http条实测清单顺序落五条反向点名：①②`HttpBodyReader`改由窄接口/回调取字节、不再持`HttpConn`/`HttpPool`；③172行服务端会话簇留`http/conn.n`、不把server类型牵进conn；④⑤`HttpRequest`/`HttpResponse`只交数据、body类型下沉。`HttpParser.WRITE_SLICE`（65536）随`http/conn_buffer.n`叶私有化复制一份并注释锚定来源（spec风险表第1条；耦合判不可接受即退回HC-1非变体形态并由守卫按值钉死）。`readResponse`并入既有`stdlib/http/client.n`。重打stdlib包。
+按spec四·http条实测清单顺序落五条反向点名：①②`HttpBodyReader`改由窄接口/回调取字节、不再持`HttpConn`/`HttpPool`；③172行服务端会话簇留`http/conn.n`、不把server类型牵进conn；④⑤`HttpRequest`/`HttpResponse`只交数据、body类型下沉。`HttpParser.WRITE_SLICE`（65536）拆后零消费者，公开常量随本波退役，切片上限只存`http/conn_buffer.n`私有份（评审M5裁决单源；取代spec风险表第1条的「复制一份并注释锚定」预案——若日后回潮需两处取值，按该表退回HC-1非变体形态并由守卫按值钉死）。`readResponse`并入既有`stdlib/http/client.n`。重打stdlib包。
 
 - [ ] **Step 3: 语料、诊断、手册同批**
 

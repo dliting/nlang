@@ -8,6 +8,7 @@ import io;
 import net;
 import net.tcp;
 import http;
+import http.server;
 
 HttpResponse echoHandler(HttpRequest req) {
     HttpResponse res = HttpResponse();

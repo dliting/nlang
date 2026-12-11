@@ -8,6 +8,7 @@
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import system;
 import url;
@@ -66,7 +67,7 @@ void feed(web.RequestContext ctx) {
 
 // One client-side builder for every leg: they differ only by method, path,
 // key and session cookie.
-http.HttpResponse ask(http.HttpServer srv, string method, string path,
+http.HttpResponse ask(http.server.HttpServer srv, string method, string path,
                       string key, string cookie) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
@@ -108,7 +109,7 @@ int main() {
     web.static.StaticFiles assets = web.static.StaticFiles("public");
     app.mount("/static", assets.serve);
     app.listen("127.0.0.1", 0);                    // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
 

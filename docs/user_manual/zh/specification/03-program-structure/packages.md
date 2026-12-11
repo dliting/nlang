@@ -126,7 +126,7 @@ import依赖图必须无环：一个模块不能直接或经传递链import回�
 
 ## 3.9.4 标准库引导
 
-标准库以两种形态随工具链分发：`.n`源码，经标准库目录发现并在编译期用于声明分析，以及十三个库包，运行期从该目录装载。这些包合计包含三十五个库单元：
+标准库以两种形态随工具链分发：`.n`源码，经标准库目录发现并在编译期用于声明分析，以及十三个库包，运行期从该目录装载。这些包合计包含四十一个库单元：
 
 | 包档案 | 模块成员 |
 | --- | --- |
@@ -136,7 +136,7 @@ import依赖图必须无环：一个模块不能直接或经传递链import回�
 | `fs.npkg` | `fs` |
 | `tensor.npkg` | `tensor` |
 | `net.npkg` | `net`、`net.tcp`、`net.udp` |
-| `http.npkg` | `http`、`http.client` |
+| `http.npkg` | `http`、`http.body`、`http.client`、`http.conn`、`http.conn_buffer`、`http.pool`、`http.server`、`http.wire` |
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |

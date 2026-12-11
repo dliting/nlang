@@ -4,6 +4,7 @@
 import io;
 import http;
 import http.client;
+import http.server;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();

@@ -1,0 +1,283 @@
+/* ------------------------------------------------------------------
+ * conn_buffer.n — the per-connection framing buffer (module
+ * http.conn_buffer, package-protected): owns one TcpStream plus the
+ * readable-span mirror (receive ring, spill area) that the request and
+ * response-head parsers read through data()/have()/consume(n). The
+ * framing leaf of the connection layer: it names no other http module,
+ * and the write-slice bound for its raw writes is this class's own
+ * private constant.
+ * ------------------------------------------------------------------ */
+import net.tcp;
+import system;
+import io;
+
+// The framing leaf above one TcpStream: the readable-span mirror (receive
+// window plus overflow spill), the slice-bounded raw writes, and the orderly
+// close. It names the net package and the built-ins only — no http type at
+// all — so the root can import it without a cycle (v0.13.18 module split,
+// HC-1). The public surface of this protected class is
+// package-internal plumbing for HttpConn, not the documented user API.
+protected class HttpConnBuffer {
+    // Bytes that did not fit in the TcpStream window (a head longer than
+    // WINDOW_CAP): the window is the fast path, this is the overflow. 16 KiB
+    // start, below the 64 KiB default head cap, doubled on demand.
+    private static const int SPILL_START_CAP = 16384;
+    // One write for the head plus a small body: two writes mean two packets
+    // on the wire and two wakeups per response. 8192 stays below WRITE_SLICE
+    // below, so the joined buffer never needs slicing.
+    private static const int JOIN_CAP = 8192;
+    private static const int CLOSE_SINK_WINDOW = 4096;
+    private static const int CLOSE_GRACE_MS = 200;
+    // Slice bound for raw writes (D7): each slice gets its own timeout
+    // budget, so a slow reader can never hold one write forever. This leaf
+    // cannot name the wire module, so the bound is defined here, once.
+    private static const int WRITE_SLICE = 65536;
+
+    private TcpStream m_stream;
+    // The readable span right now, a mirror: an alias of the TcpStream's
+    // receive window, or a slice of the overflow spill below. The byte truth
+    // lives in only two places, the window and m_spill; the mirror must be
+    // re-aliased after every window or spill operation that consumed bytes.
+    private byte[] m_buf;
+    private int m_have;
+    private bool m_eof;
+    private byte[] m_spill;
+    private int m_spillLen;
+
+    public HttpConnBuffer(TcpStream stream) {
+        m_stream = stream;
+        m_buf = byte[0];
+        m_spill = byte[0];
+        m_spillLen = 0;
+        m_have = 0;
+        m_eof = false;
+    }
+
+    // Waits until more of the stream is readable than the parser has seen;
+    // false means no more bytes will come. The EOF semantics match the old
+    // one-read-and-append version, so the parse bridges that call it are
+    // untouched by the extraction.
+    public bool fill(int timeoutMs) {
+        bool ended = false;
+        return this.gather(timeoutMs, ended);
+    }
+
+    // Body bytes may already sit in the window or spill behind a parsed head
+    // (the peer coalesced head and body into one segment). Drain what is
+    // readable first, then let the socket read take its course; returns the
+    // bytes copied into dst[0..] (0 = EOF, or dst empty).
+    public int readNext(byte[] dst, int timeoutMs) {
+        if (dst.length() == 0) { return 0; }
+        if (m_spillLen > 0) { return this.drainSpill(dst, 0); }
+        if (m_eof) { return 0; }
+        // m_stream.read drains the window first (net.n's order discipline),
+        // so these bytes are window bytes when the mirror says the window
+        // holds any; retreat the mirror by what was taken and re-alias the
+        // rest.
+        int n = m_stream.read(dst, timeoutMs);
+        if (m_have > 0) { m_have = m_have - n; }
+        this.reify();
+        if (n == 0) { m_eof = true; }
+        return n;
+    }
+
+    // Raw view for the parse bridges: the bytes readable right now and their
+    // count. The view is an alias the next window or spill operation
+    // invalidates, so a bridge re-reads it after every consume(n).
+    public byte[] data() { return m_buf; }
+    public int have() { return m_have; }
+
+    // The parser's consume: spill bytes shift here, window bytes go back to
+    // the stream. The mirror is corrected on every branch, because reify()
+    // decides whether a fresh view is even needed by asking it — a mirror
+    // left too high would send that call into a peekFilled(1, 0) on an empty
+    // window, which has no deadline and would park forever.
+    public void consume(int n) {
+        if (n <= 0) { return; }
+        if (m_spillLen > 0) {
+            //The parser can only have seen spill bytes (m_buf is the spill
+            //slice), so n never reaches the window from here.
+            int take = n;
+            if (take > m_spillLen) { take = m_spillLen; }
+            this.shiftSpill(take);
+            this.mirrorSpill();
+            return;
+        }
+        m_stream.consume(n);
+        m_have = m_have - n;
+        this.reify();      //re-aliases what is left: consume invalidated the old view
+    }
+
+    // Re-points m_buf/m_have at the bytes readable right now: the spill if it
+    // holds any, else the stream window. No syscall either way — the spill
+    // branch is a slice, and the window branch asks for a threshold the mirror
+    // already says is met, which peekFilled answers on the spot. The window
+    // view is an alias the next window operation invalidates, so every place
+    // that consumed bytes re-runs this instead of trusting an older m_buf.
+    private void reify() {
+        if (m_spillLen > 0) { this.mirrorSpill(); return; }
+        if (m_have == 0) { return; }             //nothing mirrored: the parser sees none
+        m_buf = m_stream.peekFilled(1, 0);       //threshold met: returns without parking
+        m_have = m_buf.length();
+    }
+
+    // The spill half of the mirror: spill bytes are always older than window
+    // bytes, because every gather round empties the window right after parking it.
+    private void mirrorSpill() {
+        m_buf = m_spill[0:m_spillLen];
+        m_have = m_spillLen;
+    }
+
+    // The parse-then-wait loop that replaces fill()'s "one read, append". Every
+    // round waits for at least one byte beyond what the parser already saw, so
+    // the caller's "parse → not enough → wait again" loop can never re-parse the
+    // same bytes — the same property today's fill has, where the read blocks
+    // until a byte arrives. ended reports that nothing more can come, the
+    // information fill()'s false return carries today, which is how readRequest
+    // tells a peer that closed (return null) from a head that stalled (408).
+    private bool gather(int timeoutMs, bool& ended) {
+        ended = false;
+        if (m_eof) { ended = true; return false; }
+        while (true) {
+            if (m_spillLen > 0) {
+                //The head outgrew the window: park each arriving window batch in
+                //the spill so the parser still sees one contiguous head. Consuming
+                //the window right after parking it is what frees the space the
+                //next round waits for: fill the window, consume, wait again.
+                byte[] win = m_stream.peekFilled(1, timeoutMs);
+                if (win.length() == 0) {        //empty view ⟺ EOF (see TcpStream.peekFilled)
+                    m_eof = true;
+                    ended = true;
+                    return false;
+                }
+                this.pushSpill(win);
+                m_stream.consume(win.length()); //at least 1 byte: never consume(0)
+                this.mirrorSpill();
+                return true;
+            }
+            if (m_have >= TcpStream.WINDOW_CAP) {
+                this.startSpill();              //full window: waiting cannot grow it
+                continue;
+            }
+            //One more byte than the parser holds: the smallest wait that can make
+            //progress, so a complete head never waits for bytes that will not come.
+            byte[] win = m_stream.peekFilled(m_have + 1, timeoutMs);
+            if (win.length() == 0) {            //empty view ⟺ EOF
+                m_eof = true;
+                ended = true;
+                return false;
+            }
+            m_buf = win;
+            m_have = win.length();
+            return true;
+        }
+    }
+
+    // The spill only ever holds a head longer than WINDOW_CAP. Both buffers stay
+    // bounded because the parser's own maxHeaderBytes check raises 431 first.
+    private void startSpill() {
+        m_spill = byte[SPILL_START_CAP];
+        m_spillLen = 0;
+        this.pushSpill(m_buf);                  //the mirrored window bytes
+        m_stream.consume(m_have);               //== WINDOW_CAP, so never 0
+        this.mirrorSpill();
+    }
+
+    private void pushSpill(byte[] src) {
+        int n = src.length();
+        if (n == 0) { return; }
+        if (m_spillLen + n > m_spill.length()) { this.growSpill(m_spillLen + n); }
+        for (int i = 0; i < n; i = i + 1) { m_spill[m_spillLen + i] = src[i]; }
+        m_spillLen = m_spillLen + n;
+    }
+
+    private void growSpill(int need) {
+        int cap = m_spill.length();
+        if (cap == 0) { cap = SPILL_START_CAP; }
+        while (cap < need) { cap = cap * 2; }
+        byte[] wider = byte[cap];
+        for (int i = 0; i < m_spillLen; i = i + 1) { wider[i] = m_spill[i]; }
+        m_spill = wider;
+    }
+
+    // readNext's spill half. Spill bytes are always older than window bytes,
+    // because every gather round empties the window right after parking it.
+    private int drainSpill(byte[] dst, int off) {
+        int n = m_spillLen;
+        if (n > dst.length() - off) { n = dst.length() - off; }
+        for (int i = 0; i < n; i = i + 1) { dst[off + i] = m_spill[i]; }
+        this.shiftSpill(n);
+        this.mirrorSpill();     //not reify(): in spill mode the window is empty, so
+                                //the mirror is the spill even once it drains to 0
+        return n;
+    }
+
+    private void shiftSpill(int n) {
+        if (n >= m_spillLen) { m_spillLen = 0; return; }
+        for (int i = n; i < m_spillLen; i = i + 1) { m_spill[i - n] = m_spill[i]; }
+        m_spillLen = m_spillLen - n;
+    }
+
+    // D7: the timeout bounds each ≤64KB slice, not the whole write — a
+    // slow-drip peer must not fail a large body at its first slice.
+    public void writeAll(byte[] data, int timeoutMs) {
+        int off = 0;
+        while (off < data.length()) {
+            int n = data.length() - off;
+            if (n > WRITE_SLICE) { n = WRITE_SLICE; }
+            m_stream.write(data[off:off + n], n, timeoutMs);
+            off = off + n;
+        }
+    }
+
+    // Joining the head and a buffered body into one write (D3): one packet
+    // instead of two, one wakeup on the peer instead of two. Anything the
+    // join could not fit through WRITE_SLICE in a single slice degrades to
+    // the old two-write shape; the bytes on the wire are identical either way.
+    public void writeHeadAndBody(byte[] head, byte[] body, int timeoutMs) {
+        int total = head.length() + body.length();
+        if (body.length() == 0 || total > JOIN_CAP) {
+            this.writeAll(head, timeoutMs);
+            if (body.length() > 0) { this.writeAll(body, timeoutMs); }
+            return;
+        }
+        byte[] joined = byte[total];
+        for (int i = 0; i < head.length(); i = i + 1) { joined[i] = head[i]; }
+        for (int i = 0; i < body.length(); i = i + 1) { joined[head.length() + i] = body[i]; }
+        m_stream.write(joined, total, timeoutMs);
+    }
+
+    // Orderly close: half-close, let the peer finish, then close. Windows
+    // answers a closesocket() that still has received bytes queued with a
+    // reset, and that reset also discards the response the peer has buffered
+    // but not read yet — the client would see a broken connection instead of
+    // the answer. Dropping the queued bytes first makes the close land as the
+    // EOF the client expects; a peer that stays open after the FIN costs at
+    // most CLOSE_GRACE_MS.
+    public void close() {
+        try { m_stream.shutdownWrite(); } catch (Exception e) { }
+        this.drainSocket(system.monoMs() + CLOSE_GRACE_MS);
+        m_stream.close();
+    }
+
+    // Reads and throws away what the peer queued until it closes its side or
+    // the deadline passes.
+    private void drainSocket(long deadline) {
+        byte[] sink = byte[CLOSE_SINK_WINDOW];
+        while (true) {
+            long left = deadline - system.monoMs();
+            if (left <= 0) { return; }
+            int n = 0;
+            try { n = m_stream.read(sink, left as int); } catch (Exception e) { return; }
+            if (n <= 0) { return; }
+        }
+    }
+
+    // Encodes s with io.toBytes (UTF-8) and writes the bytes at buf[off];
+    // returns the offset just past them.
+    public static int appendAsciiInto(byte[] buf, int off, string s) {
+        byte[] b = io.toBytes(s);
+        for (int i = 0; i < b.length(); i = i + 1) { buf[off + i] = b[i]; }
+        return off + b.length();
+    }
+}

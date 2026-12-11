@@ -6,6 +6,7 @@
  * ------------------------------------------------------------------ */
 import io;
 import http;
+import http.wire;
 import url;
 import web;
 import web.media_type;

@@ -7,6 +7,7 @@ import io;
 import net;
 import net.tcp;
 import http;
+import http.server;
 
 // The path shapes the response: "/b<n>" = 200 with a body of n zero bytes,
 // "/s<code>" = that status code with an empty body.

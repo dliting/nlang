@@ -3,6 +3,7 @@
 // (negative consumed).
 import io;
 import http;
+import http.wire;
 
 int main() {
     int c = 0;

@@ -26,6 +26,8 @@
 import io;
 import http;
 import http.client;
+import http.server;
+import http.wire;
 import web.*;
 
 // The multipart fixture's byte accumulator (shared corpus shape):
@@ -299,7 +301,7 @@ int legC(string base) {
 // this leg happened to leave behind.
 int legD(string base, web.app.App app) {
     int bad = 0;
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
     srv.maxBodyBytes = 64;
     http.HttpResponse r1 = http.client.post(base + "/lmD1", sizedMsg(47),
         "multipart/form-data; boundary=Bx");   // 65 bytes total

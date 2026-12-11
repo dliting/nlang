@@ -4,6 +4,7 @@
  * boundary randomness rides web.session's hexEncode (D-2).
  * ------------------------------------------------------------------ */
 import io;
+import http.wire;
 import math;
 import web.session;
 

@@ -5,6 +5,7 @@
 // Focus 1/2.
 import io;
 import http;
+import http.wire;
 
 int main() {
     int consumed = 0;

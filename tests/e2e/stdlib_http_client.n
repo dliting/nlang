@@ -13,6 +13,7 @@
 import io;
 import http;
 import http.client;
+import http.server;
 import gzip;
 import net;
 import concurrent;

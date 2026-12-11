@@ -4,6 +4,7 @@
 import fs;
 import http;
 import http.client;
+import http.server;
 import io;
 import url;
 import web.*;
@@ -20,7 +21,7 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.multipart.MultipartBody form) {
+http.HttpResponse sendForm(http.server.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
@@ -35,7 +36,7 @@ int main() {
     web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
     string text = "line one\nline two\n";

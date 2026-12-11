@@ -1,12 +1,15 @@
 # stdlib_module_graph_test.py -- self-test for the split-point analysis script
 # (design D-7). Runs as a plain script (what the ctest entry does) or under
-# pytest. Pins the properties the http split ruling rests on, stated in the
-# post-split shape the split delivered: the root module stdlib/http.n parses to
-# exactly the ten protocol classes with no free-function region left behind,
-# the sub-module stdlib/http/client.n carries HttpClient plus the free-function
-# region and is acyclic on its own, and the root's cross-reference graph still
-# reproduces the matrix of design section 3.3 (exactly two mutual pairs, one
-# seven-class SCC). The regex case proves the script is not http-specific.
+# pytest. Pins the engine's cycle-detection contract on a stub source (the
+# pre-split http matrix — two mutual pairs plus multi-class SCCs — is history
+# now, and a live-tree pin would redden at every later split, the stub rule
+# the layout tests adopted), then pins the post-split live shape: the root
+# module stdlib/http.n parses to exactly the five message classes and is
+# acyclic on its own (the split delivered what design 3.3.1/3.3.2 forced it
+# to break), the sub-module stdlib/http/client.n carries HttpClient plus the
+# free-function region and stays acyclic, and the regex case proves the
+# script is not http-specific. The root's interface region (HttpBodySource)
+# is not a graph node: parse_regions tracks class and free regions only.
 # Run: python tools/stdlib_module_graph_test.py
 #  or: python -I -m pytest tools/stdlib_module_graph_test.py -q
 
@@ -21,34 +24,58 @@ HTTP_FILE = REPO_ROOT / "stdlib" / "http.n"
 CLIENT_FILE = REPO_ROOT / "stdlib" / "http" / "client.n"
 REGEX_FILE = REPO_ROOT / "stdlib" / "regex.n"
 
-# The top-level classes of the root module stdlib/http.n, in file order. The
-# split moved the eleventh class of the original single file, HttpClient, into
-# its own module together with the module's free functions.
+# The top-level classes of the root module stdlib/http.n after the v0.13.18
+# split, in file order: the message plane kept at the root. The protocol
+# classes (HttpParser, HttpDate's users' connection layer, HttpBodyReader,
+# HttpConn, HttpServer, HttpPool) and the earlier HttpClient all live in
+# submodules now.
 ROOT_CLASSES = [
-    "HttpException", "HttpHeaders", "HttpRequest", "HttpResponse",
-    "HttpParser", "HttpDate", "HttpBodyReader", "HttpConn", "HttpServer",
-    "HttpPool",
+    "HttpException", "HttpHeaders", "HttpRequest", "HttpResponse", "HttpDate",
 ]
 CLIENT_CLASSES = ["HttpClient"]
 
-# The SCC design 3.3.2 names as the inseparable core, plus the two mutual
-# pairs of design 3.3.1 that force their members into one module.
-HTTP_CORE_SCC = {
-    "HttpRequest", "HttpResponse", "HttpParser", "HttpBodyReader", "HttpConn",
-    "HttpServer", "HttpPool",
+# A synthetic source exercising the engine's contract: exactly two mutual
+# pairs (design 3.3.1's shape) plus two multi-class SCCs (design 3.3.2's
+# shape). The engine must find precisely those, no more and no less.
+STUB_SOURCE = """class Alpha {
+    Beta b;
 }
-HTTP_MUTUAL_PAIRS = [
-    frozenset(("HttpBodyReader", "HttpConn")),
-    frozenset(("HttpConn", "HttpServer")),
+class Beta {
+    Alpha a;
+    Gamma g;
+}
+class Gamma {
+    Delta d;
+}
+class Delta {
+    Gamma g;
+}
+class Eps {
+    Zeta z;
+}
+class Zeta {
+    Eta e;
+}
+class Eta {
+    Eps e;
+}
+"""
+STUB_MUTUAL_PAIRS = [
+    frozenset(("Alpha", "Beta")),
+    frozenset(("Gamma", "Delta")),
+]
+STUB_COMPONENTS = [
+    {"Alpha", "Beta"},
+    {"Gamma", "Delta"},
+    {"Eps", "Zeta", "Eta"},
 ]
 
 
-def _regions(path):
-    return parse_regions(path.read_text(encoding="utf-8"))
+def _regions(text):
+    return parse_regions(text)
 
 
-def _graph(path):
-    text = path.read_text(encoding="utf-8")
+def _graph(text):
     regions = parse_regions(text)
     edges = build_edges(regions, text)
     nodes = [name for _kind, name, _start, _end in regions]
@@ -68,13 +95,24 @@ def _multi_components(sccs):
     return [set(comp) for comp in sccs if len(comp) > 1]
 
 
+def test_stub_detects_pairs_and_components():
+    edges, sccs = _graph(STUB_SOURCE)
+    pairs = _mutual_pairs(edges)
+    assert pairs == set(STUB_MUTUAL_PAIRS), "stub mutual pairs mismatch: %r" % (
+        sorted(sorted(p) for p in pairs),)
+    multi = _multi_components(sccs)
+    assert sorted(map(sorted, multi)) == sorted(
+        sorted(c) for c in STUB_COMPONENTS), "stub SCCs mismatch: %r" % (
+        sorted(sorted(c) for c in multi),)
+
+
 def test_root_regions_are_classes_only():
-    regions = _regions(HTTP_FILE)
+    regions = _regions(HTTP_FILE.read_text(encoding="utf-8"))
     names = sorted(name for _kind, name, _start, _end in regions)
     assert names == sorted(ROOT_CLASSES), "region set mismatch: %r" % names
-    # The split moved every free function out of the root module, so a free
-    # region here means source left behind in a module the client face no
-    # longer owns.
+    # The split moved every free function and every protocol class out of the
+    # root module, so anything but the five message classes here means source
+    # left behind in a module the message-plane face no longer owns.
     kinds = {kind for kind, _name, _start, _end in regions}
     assert kinds == {"class"}, "unexpected region kinds: %r" % sorted(kinds)
 
@@ -92,7 +130,7 @@ def test_root_regions_are_classes_only():
 
 
 def test_client_regions_hold_class_and_free_functions():
-    regions = _regions(CLIENT_FILE)
+    regions = _regions(CLIENT_FILE.read_text(encoding="utf-8"))
     names = sorted(name for _kind, name, _start, _end in regions)
     assert names == sorted(CLIENT_CLASSES + ["free"]), \
         "client region set mismatch: %r" % names
@@ -100,28 +138,23 @@ def test_client_regions_hold_class_and_free_functions():
     assert kinds == {"class", "free"}, "unexpected region kinds: %r" % sorted(kinds)
 
 
-def test_http_mutual_pairs():
-    edges, _sccs = _graph(HTTP_FILE)
-    pairs = _mutual_pairs(edges)
-    assert pairs == set(HTTP_MUTUAL_PAIRS), "mutual pairs mismatch: %r" % (
-        sorted(sorted(p) for p in pairs),)
-
-
-def test_http_scc_membership():
-    edges, sccs = _graph(HTTP_FILE)
-    multi = _multi_components(sccs)
-    assert HTTP_CORE_SCC in multi, "core SCC missing, got %r" % (
-        sorted(sorted(c) for c in multi),)
-    assert len(multi) == 1, "expected exactly one multi-element SCC, got %r" % (
-        sorted(sorted(c) for c in multi),)
-    # The client face is not a node of the root module's graph any more, which
-    # is what the split claimed; its own acyclicity is pinned separately.
-    assert "HttpClient" not in edges, (
-        "HttpClient still belongs to the root module's graph")
+def test_root_graph_is_acyclic_after_split():
+    # The split's whole point: the pre-split root held two mutual pairs and a
+    # seven-class SCC (pinned on the stub above); the five breaks must leave
+    # the message plane with no cycle of its own.
+    edges, sccs = _graph(HTTP_FILE.read_text(encoding="utf-8"))
+    assert not _mutual_pairs(edges), "root module has a mutual pair: %r" % (
+        sorted(sorted(p) for p in _mutual_pairs(edges)),)
+    assert not _multi_components(sccs), (
+        "root module is not acyclic, cycles: %r"
+        % sorted(sorted(c) for c in _multi_components(sccs)))
+    for moved in ("HttpParser", "HttpConn", "HttpServer", "HttpPool",
+                  "HttpBodyReader", "HttpClient"):
+        assert moved not in edges, "%s still a node of the root graph" % moved
 
 
 def test_client_graph_is_acyclic():
-    edges, sccs = _graph(CLIENT_FILE)
+    edges, sccs = _graph(CLIENT_FILE.read_text(encoding="utf-8"))
     assert not _mutual_pairs(edges), "client module has a mutual pair: %r" % (
         sorted(sorted(p) for p in _mutual_pairs(edges)),)
     assert not _multi_components(sccs), (
@@ -130,7 +163,7 @@ def test_client_graph_is_acyclic():
 
 
 def test_regex_graph_nonempty():
-    edges, sccs = _graph(REGEX_FILE)
+    edges, sccs = _graph(REGEX_FILE.read_text(encoding="utf-8"))
     has_pair = bool(_mutual_pairs(edges))
     has_cluster = any(len(comp) > 1 for comp in sccs)
     assert has_pair or has_cluster, (
@@ -138,10 +171,10 @@ def test_regex_graph_nonempty():
 
 
 TESTS = [
+    test_stub_detects_pairs_and_components,
     test_root_regions_are_classes_only,
     test_client_regions_hold_class_and_free_functions,
-    test_http_mutual_pairs,
-    test_http_scc_membership,
+    test_root_graph_is_acyclic_after_split,
     test_client_graph_is_acyclic,
     test_regex_graph_nonempty,
 ]

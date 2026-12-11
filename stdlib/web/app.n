@@ -4,6 +4,7 @@
 // in web.router and the stores in web.session.
 import io;
 import http;
+import http.server;
 import web;
 import web.router;
 import web.session;
@@ -18,7 +19,7 @@ class App {
     private static const int DEFAULT_DRAIN_GRACE_MS = 15000;
 
     private List<Middleware> m_chain;
-    private http.HttpServer m_srv;
+    private http.server.HttpServer m_srv;
     private func<void, RequestContext, Exception> m_onError;
     private Router m_router;
     // The route table as the last link of the chain, made once: rebuilding it per
@@ -37,7 +38,7 @@ class App {
 
     public App() {
         m_chain = {};
-        m_srv = http.HttpServer();
+        m_srv = http.server.HttpServer();
         m_router = Router();
         // The typed local is not decoration: an instance-creation call gives its
         // arguments no expected function type (spec P2), so the method reference goes
@@ -133,7 +134,7 @@ class App {
     // answers that one and the hook never sees it.
     public void setNotFound(func<void, RequestContext> h) { m_notFound = h; }
 
-    public http.HttpServer server() { return m_srv; }
+    public http.server.HttpServer server() { return m_srv; }
 
     // The handler handed to HttpServer. A chain runs inside one context; the
     // only thing that may leave handle() is a response.

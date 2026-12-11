@@ -1,18 +1,25 @@
 # stdlib_module_layout_test.py -- self-test for the stdlib layout checker
 # (tools/stdlib_module_layout.py, docs/dev/stdlib_module_split_design.md D-5).
 # Pins the two verdict surfaces:
-#   --layout   the json and net layouts' per-module line counts and VERDICT
-#              (split("\n") counting convention -- the checker's own
+#   --layout   the proposal engine's per-module line accounting, cycle
+#              verdict, declared-break relief and root-floor reporting,
+#              driven on stub sources written by the tests below (the
+#              split("\n") counting convention -- the checker's own
 #              accounting, one line above the guard's splitlines convention
-#              for newline-terminated files), and the json_no_breaks cycle
-#              verdict;
+#              for newline-terminated files). Stub input is deliberate: the
+#              json/net/... entries in stdlib_split_layouts.json become
+#              historical records once their split ships (their region names
+#              leave the root file, and --layout reports them as dead
+#              entries), so pinning live-stdlib numbers reddens this suite
+#              at every close-out;
 #   --tree     the real-tree invariants on synthetic stubs: an acyclic tree
 #              passes, a submodule cycle fails, an over-cap file fails unless
 #              a source-size-guard pin lifts the effective cap (the only-ever-
-#              downward pins are what let per-package close-out batches run --tree on
-#              a half-split tree), and same-package namesakes fail while the
-#              check stays scoped to the package (cross-package duplicates
-#              like math.exp/tensor.exp are legitimate qualified spellings).
+#              downward pins are what let per-package close-out batches run
+#              --tree on a half-split tree), and same-package namesakes fail
+#              while the check stays scoped to the package (cross-package
+#              duplicates like math.exp/tensor.exp are legitimate qualified
+#              spellings).
 # Run: pytest tools/stdlib_module_layout_test.py
 
 import io
@@ -26,14 +33,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stdlib_module_layout as layout
 
 
-def layout_output(*names):
-    specs = json.loads((Path(__file__).resolve().parent
-                        / "stdlib_split_layouts.json").read_text(encoding="utf-8"))
+def proposal_output(name, source, spec):
+    """Run one proposal check on a stub source: `source` is written to a
+    fresh temp dir as x.n (the spec's default root) and checked with
+    `spec`; returns the printed report."""
+    root = Path(tempfile.mkdtemp())
+    (root / "x.n").write_text(source, encoding="utf-8")
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        for name in names:
-            layout.check(name, specs[name])
+        layout.check(name, dict(spec, path=str(root / "x.n")))
     return buf.getvalue()
+
+
+# One package root with three top-level names whose references form the
+# root <-> module cycle the split must break (Root calls Beta, Beta calls
+# Root back) plus a one-way Leaf, all inside the 500-line cap.
+CYCLIC_SOURCE = (
+    "function Root() {\n"
+    "    Beta();\n"
+    "}\n"
+    "function Beta() {\n"
+    "    Root();\n"
+    "}\n"
+    "function Leaf() {\n"
+    "    Beta();\n"
+    "}\n")
 
 
 def stub_tree(files):
@@ -52,29 +76,46 @@ def tree_text(root, allowlist=None):
     return ok, "\n".join(lines)
 
 
-# 1. --layout: the json layout is splittable and its module line accounting
-# is pinned (the split("\n") counting convention the spec surveys used; a
-# layout edit that
-# changes what moves must move these numbers, not silently resize a module).
-def test_layout_json_lines_and_verdict():
-    out = layout_output("json")
-    assert "json=375, json.parse=352" in out
+# 1. --layout: a one-module split whose cycle is broken is splittable, and
+# the per-module line accounting is exact (moved regions 3+3 lines, root
+# keeps its own 3 lines plus the trailing empty line of the trailing
+# newline under the split("\n") convention).
+def test_layout_broken_cycle_ok_and_lines_exact():
+    out = proposal_output("ok", CYCLIC_SOURCE, {
+        "moves": {"Beta": "x.beta", "Leaf": "x.beta"},
+        "breaks": [["Beta", "Root"]],
+    })
+    assert "x.beta=6, x=4" in out
     assert "VERDICT: OK" in out
+    assert "root floor: 3 lines (6 before the declared breaks), fits the cap" in out
+    assert "root must hold: Root" in out
+    assert "root keeps 1 of 3 top-level names: Root" in out
+    assert "3b. public names moving out (2): Beta, Leaf" in out
 
 
-# 2. --layout: the net layout splits into tcp/udp modules plus a thin root.
-def test_layout_net_lines_and_verdict():
-    out = layout_output("net")
-    assert "net.tcp=437, net.udp=185, net=182" in out
+# 2. --layout: splitting into two submodules plus a thin root accounts every
+# moved name under its own module and still passes (the net shape).
+def test_layout_two_submodules_ok():
+    out = proposal_output("two", CYCLIC_SOURCE, {
+        "moves": {"Beta": "x.beta", "Leaf": "x.leaf"},
+        "breaks": [["Beta", "Root"]],
+    })
+    assert "x=4, x.beta=3, x.leaf=3" in out
     assert "VERDICT: OK" in out
+    assert "x.beta: Beta" in out
+    assert "x.leaf: Leaf" in out
 
 
-# 3. --layout: keeping the JsonNumber -> JsonParser reference unbroken makes
-# the package import cycle real, and the checker must name the cycle.
-def test_layout_json_without_break_reports_cycle():
-    out = layout_output("json_no_breaks")
+# 3. --layout: leaving the Beta -> Root reference unbroken keeps the package
+# import cycle real, and the checker must name the cycle and refuse the
+# proposal (the json_no_breaks shape).
+def test_layout_without_break_reports_cycle():
+    out = proposal_output("cyc", CYCLIC_SOURCE, {
+        "moves": {"Beta": "x.beta", "Leaf": "x.beta"},
+    })
     assert "NOT SPLITTABLE AS PROPOSED" in out
-    assert "json.parse -> json" in out
+    assert "1. module cycles: x -> x.beta" in out or \
+           "1. module cycles: x.beta -> x" in out
 
 
 # 4. --tree: a package whose submodules import the root (never the other way

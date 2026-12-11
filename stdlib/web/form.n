@@ -26,6 +26,7 @@
  * module stays surface-class-only (ruling 20).
  * ------------------------------------------------------------------ */
 import io;
+import http.wire;
 import web.session;
 import fs;
 import math;

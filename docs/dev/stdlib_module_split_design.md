@@ -268,7 +268,7 @@ tensor.n只有530行却背着50枚纯用户API改名与50份语料（2.6节）�
 3. `HttpConn`→`HttpServer`：服务端会话簇（172行，t9判定搬不进`http/server.n`）留在`http/conn.n`或由叶子承接，不把server类型牵进conn。
 4. `HttpRequest`→`HttpBodyReader`、5. `HttpResponse`→`HttpBodyReader`：根类型只交数据，body类型下沉。
 
-风险面见第七节（`HttpParser.WRITE_SLICE`常量随叶子私有化需复制一份）。公开改名5枚。语料面：38枚（5枚stdlib＋33枚tests）以精确包根`import http;`导入，其中19枚已同时带`import http.client;`、另有1枚tests语料用通配（2.6节），点名5枚移出名者须补对应子模块导入；旧限定形普查到tests内3个文件3处、stdlib内1个文件3处，另有1枚语料1处`"http.HttpServer.start: …"`钉文（2.9节）。
+风险面见第七节（`HttpParser.WRITE_SLICE`常量拆后零消费者、随拆退役，切片上限改由`http/conn_buffer.n`私有单源——评审M5）。公开改名5枚。语料面：38枚（5枚stdlib＋33枚tests）以精确包根`import http;`导入，其中19枚已同时带`import http.client;`、另有1枚tests语料用通配（2.6节），点名5枚移出名者须补对应子模块导入；旧限定形普查到tests内3个文件3处、stdlib内1个文件3处，另有1枚语料1处`"http.HttpServer.start: …"`钉文（2.9节）。
 
 ### tensor（530行）
 `tensor.n` 312（`full`、`arange`、`uniform`、`relu`、`sigmoid`、`softmax`、`crossEntropyLoss`族）＋`tensor/kernel.n` 218（50枚名字的全部重载）。包根下限139。断离：无。公开改名50枚。50枚语料全部用精确包根`import tensor;`导入并以`tensor.name(...)`限定形调用（2.6节），而精确包根够不到任何子模块（2.7节），故每枚都要补`import tensor.kernel;`并把限定名改写为`tensor.kernel.name(...)`；普查到tests里88个文件173处旧限定形（含文件头说明里的提及），stdlib内另有1处。手册19-tensor页的示例与「每个函数都以全限定名调用」一句同步改写。宿主注册ns随D-6同步。数组运算符下沉（`a + b`等，v0.13.7交付）不受内核出根影响：按D-6补裁由tensor包导入驱动（任意导入形态），候选改查`tensor.kernel`；op_*语料按D-6补裁两群处置：纯裸运算符与包根留驻名的10枚零改写仍绿，点名移出名的9枚22处随迁补`import tensor.kernel;`改写限定形，手册`05-expressions/operators.md`的`tensor.add(a, b)`类讲解行（2.9节判定式en 3行／zh 1行）改新限定形并写明驱动导入规则；native消息前缀按2.9节N2裁定随移出名同批改写为`tensor.kernel.<名>`（出现处口径53处＝直书42＋拼接who组件11，包根留驻名9处不动），家族级`tensor:`前缀25处按2.9节裁决留驻，唯一钉文语料`stdlib_tensor_reshape_negdim.n`同批重钉为`tensor.kernel.reshape:`拼写。排波末（D-7）。
@@ -305,7 +305,7 @@ tensor.n只有530行却背着50枚纯用户API改名与50份语料（2.6节）�
 
 | 风险 | 对策 |
 |---|---|
-| `http/conn_buffer.n`叶子需要`HttpParser.WRITE_SLICE`（65536）常量，叶子不能点名根内`HttpParser`，只能自带一份，与`HttpParser`的注释存在耦合 | 常量在叶子内私有化并加注释锚定来源；若耦合被判不可接受，退回HC-1非变体形态（`HttpConn`≈498，仅2行余量）并在守卫里按该值钉死 |
+| `http/conn_buffer.n`叶子需要写切片上限常量（65536），叶子不能点名根内`HttpParser` | 评审M5裁决落定：`HttpParser.WRITE_SLICE`拆后零消费者，公开常量随本波退役，上限只存叶子私有份、孪生耦合随之消失；若日后回潮需两处取值，退回HC-1非变体形态（`HttpConn`≈498，仅2行余量）并在守卫里按该值钉死 |
 | tensor 50枚改名×50语料的机械改写面大 | 排在波末；改写脚本化并逐包对拍`stdlib_public_surface.md`；与`tensor-simd`线协调先后 |
 | 同包可见性放宽意外放行包外访问，或四处判定改漏一处导致可达性与候选名单不一致 | 咽喉点改动＋四臂e2e＋候选臂与裸名臂的单元测试（含候选臂「包外不得列出」形与裸名臂的新文案形）；四处判定的定位逐条写进实施计划；`FA_*`校验上界与访问级别判定沿用既有层级常量，不新增档位 |
 | 拆分中途某包只拆一半就提交，留下环或超行 | D-4的封顶与布局检查器在每包收尾时跑；每包一个收尾批次，不跨包混拆 |

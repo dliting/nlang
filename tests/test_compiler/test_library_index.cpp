@@ -34,7 +34,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 439;
+constexpr std::size_t kStdlibSymbolPin = 443;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -61,7 +61,7 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 439 records: the free-function surface — io 22 (13 natives + 5
+    // 443 records: the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
     // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
@@ -83,9 +83,10 @@ static void TestLoadsStdLib()
     // net.udp 20 (the _udp* natives), system 2 (the wall and
     // monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the
-    // two native codec declarations), http.client 6 (the buffered
-    // convenience calls get/post/put/del/request plus the lazy
-    // defaultClient, all in the http/client.n sub-module),
+    // two native codec declarations), http.client 7 (the buffered
+    // convenience calls get/post/put/del/request, the lazy
+    // defaultClient, and the response-head bridge readResponse — all
+    // free functions in the http/client.n sub-module after the split),
     // regex.charset 14 (the character-class atoms and range builders the
     // v0.13.18 regex split freed from the engine classes), regex.error 1
     // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
@@ -96,7 +97,7 @@ static void TestLoadsStdLib()
     // web.multipart_scan 4 (the delimiter matching and part-header walk
     // behind the multipart parser) and web.media_type 2 (the content-type
     // header readers behind both form arms)
-    // — plus the 64 top-level type headers spec D-2 added: io 2
+    // — plus the 67 top-level type headers spec D-2 added: io 2
     // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
     // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
     // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
@@ -105,8 +106,14 @@ static void TestLoadsStdLib()
     // classes the v0.13.18 regex split moved out of the root,
     // web 5 (the chain links, RequestContext and Route), web.router 1
     // (Router), web.session 4 (ValueBag, Session and the store classes),
-    // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
-    // declared only classes and gained its whole face), http.client 1
+    // web.app 1 (App), http 5 (the Http* root classes the v0.13.18 http
+    // split left resident: HttpHeaders, HttpRequest, HttpResponse,
+    // HttpDate and the HttpBodySource interface — the package's
+    // public message plane), http.wire 1 (HttpParser), http.body 1
+    // (HttpBodyReader), http.conn 2 (HttpConn and HttpConnPolicy),
+    // http.conn_buffer 1 (HttpConnBuffer), http.server 1 (HttpServer)
+    // and http.pool 1 (HttpPool) — the protocol classes the split moved
+    // out of the root, http.client 1
     // (HttpClient), concurrent 6 (the handle classes), containers 3
     // (List, Dict, Set), lang 3, web.form 3 (the form data model),
     // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
