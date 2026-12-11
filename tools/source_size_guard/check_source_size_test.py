@@ -164,7 +164,9 @@ with tempfile.TemporaryDirectory() as scratch:
                             "file-line violation, got %r" % (found,))
 
 # 12-15. The stdlib arm and the maxLines pin (spec 2026-12-09 stdlib
-# module split, D-4): stdlib/*.n and stdlib/*/*.n join the file-length
+# module split, D-4): the stdlib package sweep -- top-level units, each
+# unit's sub-module dirs, and third-level members (gate_freshness's
+# three-arm STDLIB_SOURCE_PATTERNS shape) -- joins the file-length
 # rule, the allowlist's optional "maxLines" pins a per-file ceiling
 # that only ever goes down, and the tests/ e2e corpus stays outside the
 # sweep. Unlike blocks 1-11 these are pytest-shaped (check() raises),
@@ -173,7 +175,8 @@ with tempfile.TemporaryDirectory() as scratch:
 
 
 def test_stdlib_source_files_are_scanned():
-    #stdlib/*.n and stdlib/*/*.n join the file-length rule; a .n file
+    #stdlib/*.n, stdlib/*/*.n and stdlib/*/*/*.n join the file-length
+    #rule; a .n file
     #never trips the function-span rule (member functions spanning
     #hundreds of lines are normal there). The col-0 brace-shaped
     #"handler" below would phantom-fire the <=50-line span rule if the
@@ -188,10 +191,22 @@ def test_stdlib_source_files_are_scanned():
                        encoding="utf-8")
         sub = repo / "stdlib" / "web" / "huge.n"
         sub.write_text("# pad\n" * 501, encoding="utf-8")
+        # A third-level member (the D-8 depth this split wave created:
+        # web/form/body.n): a two-level sweep silently lets it through.
+        (repo / "stdlib" / "web" / "form").mkdir(parents=True)
+        deep = repo / "stdlib" / "web" / "form" / "deep.n"
+        deep.write_text("# pad\n" * 501, encoding="utf-8")
         scanned = sorted(p.relative_to(repo).as_posix()
                          for p in scanned_files(repo))
         check("stdlib/big.n" in scanned and "stdlib/web/huge.n" in scanned,
               "scanned_files must yield both stdlib globs, got %r" % scanned)
+        check("stdlib/web/form/deep.n" in scanned,
+              "scanned_files must yield the third-level stdlib glob, "
+              "got %r" % scanned)
+        found = check_file(deep, repo, {})
+        check(found == ["stdlib/web/form/deep.n: file has 501 lines (> 500)"],
+              "a third-level .n member must yield exactly the file-line "
+              "violation, got %r" % (found,))
         found = check_file(top, repo, {})
         check(found == ["stdlib/big.n: file has 501 lines (> 500)"],
               "a .n file must yield exactly the file-line violation, "

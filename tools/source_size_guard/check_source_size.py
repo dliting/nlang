@@ -91,13 +91,15 @@ def scanned_files(repo: Path):
         if any(d in SKIP_DIRS for d in parts):
             continue
         yield p
-    # stdlib .n sources carry the file-length rule only: the two-level
+    # stdlib .n sources carry the file-length rule only: the recursive
     # sweep the stdlib packages compile (gate_freshness's
-    # STDLIB_SOURCE_PATTERNS shape -- top-level units plus each unit's
-    # own sub-module directory). The function-span rule never applies to
+    # STDLIB_SOURCE_PATTERNS shape -- top-level units, each unit's
+    # sub-module directories, and third-level members like
+    # web/form/body.n). The function-span rule never applies to
     # .n, which check_file's suffix gate enforces.
     for p in sorted((repo / "stdlib").glob("*.n")) \
-           + sorted((repo / "stdlib").glob("*/*.n")):
+           + sorted((repo / "stdlib").glob("*/*.n")) \
+           + sorted((repo / "stdlib").glob("*/*/*.n")):
         parts = p.relative_to(repo).parts
         if any(d in SKIP_DIRS for d in parts):
             continue
