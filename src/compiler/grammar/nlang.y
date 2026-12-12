@@ -709,8 +709,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token TT_Comment	TT_Error
 
 /*keyword type */
-/*NOTE: keyword tokens KT_Bool..KT_While must stay one contiguous
-  block -- nide's SyntaxHighlighter colors the whole [KT_Bool, KT_While]
+/*NOTE: keyword tokens KT_Bool..KT_When must stay one contiguous
+  block -- nide's SyntaxHighlighter colors the whole [KT_Bool, KT_When]
   number range as keywords. */
 %token KT_Bool
 %token KT_As
@@ -725,6 +725,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token KT_Continue
 %token KT_Do
 %token KT_Default
+%token KT_Defer
 %token KT_Double
 %token KT_Else
 %token KT_Enum
@@ -769,6 +770,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token KT_Virtual
 %token KT_Void
 %token KT_While
+%token KT_When
 
 /*double-character operator type */
 %token OT_LSH

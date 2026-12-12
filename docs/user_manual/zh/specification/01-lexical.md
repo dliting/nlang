@@ -32,6 +32,7 @@
 | `const` |
 | `continue` |
 | `default` |
+| `defer` |
 | `do` |
 | `double` |
 | `else` |
@@ -86,6 +87,7 @@
 | `using` |
 | `virtual` |
 | `void` |
+| `when` |
 | `while` |
 
 `func`既是保留字，也是函数类型的关键字拼写（第4章）；它的类型实参行为在§1.6中规定。

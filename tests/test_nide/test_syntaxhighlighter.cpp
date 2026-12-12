@@ -37,6 +37,9 @@ private slots:
         QCOMPARE(SyntaxHighlighter::typeOf(KT_Bool), SyntaxHighlighter::HTT_Keyword);
         QCOMPARE(SyntaxHighlighter::typeOf(KT_Double), SyntaxHighlighter::HTT_Keyword);
         QCOMPARE(SyntaxHighlighter::typeOf(KT_While), SyntaxHighlighter::HTT_Keyword);
+        //v0.13.23: the keyword range closes at KT_When (defer/when).
+        QCOMPARE(SyntaxHighlighter::typeOf(KT_Defer), SyntaxHighlighter::HTT_Keyword);
+        QCOMPARE(SyntaxHighlighter::typeOf(KT_When), SyntaxHighlighter::HTT_Keyword);
         QCOMPARE(SyntaxHighlighter::typeOf(TT_Char), SyntaxHighlighter::HTT_Char);
         QCOMPARE(SyntaxHighlighter::typeOf(TT_String), SyntaxHighlighter::HTT_String);
         QCOMPARE(SyntaxHighlighter::typeOf(TT_Comment), SyntaxHighlighter::HTT_Comment);

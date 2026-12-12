@@ -43,6 +43,7 @@ identifiers:
 | `const` |
 | `continue` |
 | `default` |
+| `defer` |
 | `do` |
 | `double` |
 | `else` |
@@ -97,6 +98,7 @@ identifiers:
 | `using` |
 | `virtual` |
 | `void` |
+| `when` |
 | `while` |
 
 `func` is both a reserved word and the keyword spelling of the
