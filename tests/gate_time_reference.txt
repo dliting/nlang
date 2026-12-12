@@ -112,6 +112,7 @@ ctest-Debug embed_host_smoke 0.53 1 ctest-junit-serial
 ctest-Debug embed_source_tests 2.57 1 ctest-junit-serial
 ctest-Debug embed_value_tests 0.05 1 ctest-junit-serial
 ctest-Debug embed_vm_tests 0.07 1 ctest-junit-serial
+ctest-Debug exception_grammar_tests 0.07 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ctest单条目实测record
 ctest-Debug func_records_tests 1.30 1 ctest-junit-serial - R-122:双线合并lambda特性新注册条目,本批ctest单条目实测record
 ctest-Debug function_size_tests 1.91 1 ctest-junit-serial
 ctest-Debug gcworldstop_tests 0.72 1 ctest-junit-serial
@@ -271,6 +272,7 @@ ctest-IDE embed_host_smoke 0.99 1 ctest-junit-serial
 ctest-IDE embed_source_tests 2.65 1 ctest-junit-serial
 ctest-IDE embed_value_tests 0.07 1 ctest-junit-serial
 ctest-IDE embed_vm_tests 0.09 1 ctest-junit-serial
+ctest-IDE exception_grammar_tests 0.17 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批IDE树单条目junit实测record
 ctest-IDE func_records_tests 1.29 1 ctest-junit-serial - R-123:双线合并lambda特性IDE树新注册条目,本批IDE树单条目junit实测record
 ctest-IDE function_size_tests 1.91 1 ctest-junit-serial
 ctest-IDE gate_time_check_selftest 5.03 1 ctest-junit-serial
@@ -444,6 +446,7 @@ ctest-ASan embed_host_smoke 1.65 1 ctest-junit-serial
 ctest-ASan embed_source_tests 11.15 1 ctest-junit-serial
 ctest-ASan embed_value_tests 0.10 1 ctest-junit-serial
 ctest-ASan embed_vm_tests 0.24 1 ctest-junit-serial
+ctest-ASan exception_grammar_tests 0.40 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ASan树单条目junit实测record
 ctest-ASan func_records_tests 6.00 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
 ctest-ASan function_size_tests 4.80 1 ctest-junit-serial
 ctest-ASan gate_time_check_selftest 4.75 1 ctest-junit-serial

@@ -1843,6 +1843,22 @@ target_link_libraries(test_lambda_parse
 
 add_test(NAME lambda_parse_tests COMMAND test_lambda_parse)
 
+# v0.13.23 exception-surface grammar tests: defer statement shapes and
+# rejections, catch alternative type lists with when-filters, and the
+# reserved-word occupancy diagnostics (parse only — Tasks 3-4 own the
+# resolver and codegen legs).
+add_executable(test_exception_grammar
+    test_compiler/test_exception_grammar.cpp
+)
+
+target_link_libraries(test_exception_grammar
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+)
+
+add_test(NAME exception_grammar_tests COMMAND test_exception_grammar)
+
 # Script-mode wrap unit tests (v0.9.1): entry synthesis driven in
 # process through the real build -> load -> link pipeline; entry
 # selection/signature asserted on the linked function table, the two

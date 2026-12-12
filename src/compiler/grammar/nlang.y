@@ -34,6 +34,13 @@ arm shows `TypeConstraint: KT_* .` vs `IdentifierExpr: KT_* .` on the
 two lookaheads that close the constraint position (',' and '>'), and
 bison's r/r declaration-order rule takes the rejection arm (the
 ledger's 2026-12-08 entry has the full analysis).
+The 2026-12-12 v0.13.23 Task 2 re-measure (the DeferStmt arm
+`KT_Defer Expression ';'`, and CatchClause's CatchTypeList /
+WhenClauseOpt slots) stayed 74 s/r + 38 r/r: the defer ';' shift lives
+in a KT_Defer-entry state no other rule reaches, and the catch
+alternatives and filter ride the parenthesis-isolated clause head, so
+no new production joins a showdown — the -v report audit shows none of
+the three productions' items or reductions in any conflicted state.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -438,6 +445,29 @@ static bool CollectQualifiedSegments(
 	return true;
 }
 
+//v0.13.23 (D-2): the defer operand must be a stand-alone call — the
+//shapes the InvokeStmt production takes as calls. Named and value-
+//expression calls arrive as NK_InvokeExpr; a member call arrives as
+//NK_MemberExpr wrapping an InvokeExpr (IsNameExpr() tells the bare
+//`obj.field` access from the call); the generic-receiver spelling
+//`wide<int>(7)` arrives as the constructor-shape NK_NewExpr, and the
+//span-text stamp is set only by the QualifiedGenericReceiver arms, so
+//a non-empty SpanText() identifies that spelling.
+static bool IsDeferrableCall(SnExpression *pExpr)
+{
+	switch (pExpr->Kind())
+	{
+	case NK_InvokeExpr:
+		return true;
+	case NK_MemberExpr:
+		return !static_cast<SnMemberExpr*>(pExpr)->IsNameExpr();
+	case NK_NewExpr:
+		return !static_cast<SnNewExpr*>(pExpr)->SpanText().empty();
+	default:
+		return false;
+	}
+}
+
 //v0.13.14 (T5): shared tail for the deferred qualified chains — the
 //plain MemberExpr arms (HeadType/ParenHeadType) and the new generic
 //instance arms (`lib.Box<int> b;`). Converts the point-chain to an
@@ -578,6 +608,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 	nlang::SnCatchClause *					v_pCatchClause;
 	std::vector<nlang::SnCatchClause*> *	v_pCatchClauseList;
 	nlang::SnThrowStmt *					v_pThrowStmt;
+	nlang::SnDeferStmt *					v_pDeferStmt;
+	std::vector<nlang::SnFieldExpr*> *		v_pCatchTypeList;
 	nlang::SnBreakStmt *					v_pBreakStmt;
 	nlang::SnContinueStmt *				v_pContinueStmt;
 	nlang::SnEnumDecl *					v_pEnumDecl;
@@ -661,6 +693,9 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pForeachStmt>	ForeachStmt
 %type <v_pCatchClause>		CatchClause
 %type <v_pCatchClauseList>	CatchClauseList
+%type <v_pCatchTypeList>		CatchTypeList
+%type <v_pExpression>		WhenClauseOpt
+%type <v_pDeferStmt>			DeferStmt
 %type <v_pDoStmt>		DoStmt
 %type <v_pSwitchStmt>	SwitchStmt
 %type <v_pExpressionList>	CaseLabelList
@@ -1469,6 +1504,9 @@ Statement:	';' {
 				SuperCallStmt {
 					$$ = $1;
 				} |
+				DeferStmt {
+					$$ = $1;
+				} |
 				//v0.13.13a D-3: a call on a general callee expression as a
 				//statement (`fns[0](1);`, `mk(1)(2);`). Named call
 				//statements never reach this arm: after an `InvokeExpr`
@@ -1542,6 +1580,35 @@ InvokeStmt: InvokeExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
 					//them.
 					pNew->SpanText(parser.CaptureSpanText(@1, @4));
 					$$ = new SnInvokeStmt(pNew, @1);
+				} ;
+
+/*
+v0.13.23 (exception surface): `defer <call>;` schedules the call to run
+when the enclosing function exits (registration and LIFO execution are
+emitted in Tasks 4-5; this task owns the parse shape). The operand
+rides the general Expression channel — every D-2-pinned call spelling
+(named, member, value-expression like `fns[0](1)` or `(() -> {...})()`,
+and the generic receiver `wide<int>(7)`) reaches it through the same
+spine the `Expression ';'` statement arm uses — and the shape gate
+mirrors that production (see IsDeferrableCall): a bare value or member
+access reports the named diagnosis instead of parsing to a no-op
+statement. Assignments are not expressions, so `defer x = 1;` stays a
+plain syntax error.
+	LALR: the ';' shift after the completed Expression stands in the
+	state reached only through KT_Defer — a distinct kernel from the
+	statement-entry and InvokeStmt states (the reduce items differ), so
+	no new shift/reduce decision appears.
+*/
+DeferStmt:	KT_Defer Expression ';' {
+					if (!IsDeferrableCall($2))
+					{
+						parser.Log(CLL_Error, @1,
+							"only a call can be deferred.");
+						delete $2;
+						$$ = nullptr;
+					}
+					else
+						$$ = new SnDeferStmt($2, @1);
 				} ;
 
 /*
@@ -1918,8 +1985,35 @@ CatchClauseList: /* empty */ {
 					if ($2) $$->push_back($2);
 				} ;
 
-CatchClause: KT_Catch '(' Type TT_Identifier ')' Statement {
-					$$ = new SnCatchClause($3, *$4, $6, @1);
+/*
+v0.13.23: `catch (A | B e) when (filter) body`. CatchTypeList keeps the
+alternatives in declaration order (a single type rides the same list —
+one path, no special case); WhenClauseOpt carries the filter expression
+or nullptr. LALR: '|' joins the type-list state only (no existing type
+context shifts it), and after ')' the When shift meets no statement
+starter (KT_When never opens a Statement), so the empty-arm reduce of
+WhenClauseOpt is lookahead-clean.
+*/
+CatchClause: KT_Catch '(' CatchTypeList TT_Identifier ')' WhenClauseOpt Statement {
+					//($6 filter, $7 body) against the ctor's body-before-
+					//filter parameter order — the clause reads naturally,
+					//the ctor keeps the child registration order stable.
+					$$ = new SnCatchClause(*$3, *$4, $7, $6, @1);
+					delete $3;
+				} ;
+
+CatchTypeList: Type {
+					$$ = new std::vector<SnFieldExpr*>();
+					$$->push_back($1);
+				} | CatchTypeList '|' Type {
+					$$ = $1;
+					$$->push_back($3);
+				} ;
+
+WhenClauseOpt: /* empty */ {
+					$$ = nullptr;
+				} | KT_When '(' Expression ')' {
+					$$ = $3;
 				} ;
 
 FinallyClauseOpt: /* empty */ {

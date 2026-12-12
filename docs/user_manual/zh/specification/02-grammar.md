@@ -148,7 +148,8 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | AssignStmt | CompoundAssignStmt | AssertStmt
                 | SubscriptAssignStmt | IfStmt | WhileStmt | DoStmt
                 | ForStmt | ForeachStmt | SwitchStmt | BreakStmt
-                | ContinueStmt | TryStmt | ThrowStmt | SuperCallStmt
+                | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
+                | SuperCallStmt
                 | Paragraph ;
 StatementList   = { Statement } ;
 Paragraph       = "{" StatementList "}" ;
@@ -199,15 +200,19 @@ DefaultCase     = [ "default" ":" StatementList ] ;
 
 TryStmt         = "try" Statement CatchClauseList FinallyClauseOpt ;
 CatchClauseList = { CatchClause } ;
-CatchClause     = "catch" "(" Type <identifier> ")" Statement ;
+CatchClause     = "catch" "(" CatchTypeList <identifier> ")"
+                  WhenClauseOpt Statement ;
+CatchTypeList   = Type { "|" Type } ;
+WhenClauseOpt   = [ "when" "(" Expression ")" ] ;
 FinallyClauseOpt = [ "finally" Statement ] ;
 ThrowStmt       = "throw" [ Expression ] ";" ;
+DeferStmt       = "defer" Expression ";" ;
 AssertStmt      = "assert" "(" Expression ")" ";" ;
 BreakStmt       = "break" ";" ;
 ContinueStmt    = "continue" ";" ;
 ```
 
-`for`语句要求给出条件：`for (i = 0; ; i += 1)`是语法错误。`else`归属于最近的外层`if`（§2.7）。局部声明最多带一个前导关键字：静态局部的两种形式是`static T x = e;`与`static const T x = e;`，顺序固定——`const static`是语法错误（§6.1）。`ε`表示空体。
+`for`语句要求给出条件：`for (i = 0; ; i += 1)`是语法错误。`else`归属于最近的外层`if`（§2.7）。局部声明最多带一个前导关键字：静态局部的两种形式是`static T x = e;`与`static const T x = e;`，顺序固定——`const static`是语法错误（§6.1）。`defer`的操作数必须是一个调用，对值或非调用成员访问使用`defer`是编译错误。`catch`头部可用`|`并列多个异常类型，过滤器在类型命中之后执行（§8）。`ε`表示空体。
 
 ## 2.6 表达式
 

@@ -106,6 +106,7 @@ add_library(nlang_compiler
     SnChildSync.cpp
     SnStatements.cpp
     SnStatementsFlow.cpp
+    SnStatementsException.cpp
     SnExtraTypes.cpp
     SnMisc.cpp
     SnClassDecls.cpp
