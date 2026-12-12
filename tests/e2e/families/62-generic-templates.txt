@@ -47,13 +47,25 @@ gen_method_scope_shadow 0
 # --- v0.13.20 Task 3: call-site inference of method-own type arguments
 # (the matched candidate is the instance-surface clone; unification binds
 # method-own placeholders only — owner-class args stay baked into the
-# clone surface; the success tail rebinds the callee to the template row
-# so the return substitution and the constraint gate key on it; the
-# minted method row rides the invoke until Task 5 gives it the frame
-# landing). ---
+# clone surface; the success tail keys the constraint gate and the
+# return substitution on the template row while the callee stays the
+# clone the user addressed; the minted method row rides the invoke
+# until Task 5 gives it the frame landing). ---
 gen_method_infer_basic 0
 gen_method_infer_return 0
 gen_method_infer_nested 0
 gen_method_infer_funcval 0
 gen_method_infer_mixed 0
 err_gen_method_infer_fail compile_error cannot infer type argument for R in tag(...);cannot infer type argument for R in makeArr(...)
+# --- v0.13.20 Task 3 review, Important 1 + 2: the row-static decline
+# legs. A generic method's own parameters never resolve while the owner
+# class's parameters are undetermined — the type-name invoke channel
+# (Maker.echo(7): pre-fix compiled cleanly, a List<R> body then died at
+# runtime with no compile signal — the emit side mints no row for a row
+# static) and the receiverless func-value channel (Pair.second: the
+# class-owned V leaf ordinal-bound into the 1-slot method-own table —
+# Debug assert trip, Release out-of-bounds write) both decline with the
+# ordinary diagnostics until the explicit-spelling/static-emit tasks
+# define the forms. ---
+err_gen_method_row_static compile_error not compatible
+err_gen_method_row_static_funcval compile_error does not match the signature

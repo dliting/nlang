@@ -25,16 +25,32 @@ namespace nlang
 //shapes stay with the invoke channel's InferTypeArgsForCall.
 //bDeclaredRef/bExpectedRef carry the & marks (FuncRefMatchesDecl's
 //return-slot-vs-refFlags rule, generalized).
+//v0.13.20 Task 3 review Important 2: a placeholder interned by
+//ANOTHER declaration (a generic class's own parameters inside a
+//static method's signature) never ordinal-binds into this table — the
+//func-ref twin of UnifyFormalLeaf's foreign-leaf check. Identity only:
+//the slot must name the same field, else the unification declines
+//(the class is undetermined on the receiverless channel anyway).
 static bool UnifyFuncRefSlot(GenericInstanceRegistry &generics,
 	SnField *pDeclared, bool bDeclaredRef, SnField *pExpected,
-	bool bExpectedRef, std::vector<SnField*> &bindings)
+	bool bExpectedRef, std::vector<SnField*> &bindings,
+	const SyntaxNode *pTableOwner)
 {
 	if (bDeclaredRef != bExpectedRef)
 		return false;
 	if (pDeclared && generics.IsPlaceholder(pDeclared))
 	{
+		if (pTableOwner
+			&& generics.OwningTemplateOfPlaceholder(pDeclared)
+				!= pTableOwner)
+			return pDeclared == pExpected;
 		const size_t ordinal = generics.PlaceholderIndex(pDeclared);
 		NLANG_ASSERT(ordinal < bindings.size());
+		//The assert compiles out in Release; the owner check above
+		//closes every known foreign-ordinal channel, and this bound
+		//keeps any future one a clean decline, not a heap write.
+		if (ordinal >= bindings.size())
+			return false;
 		if (bindings[ordinal] && bindings[ordinal] != pExpected)
 			return false;
 		bindings[ordinal] = pExpected;
@@ -67,7 +83,7 @@ bool UnifyGenericFuncRefAgainst(const SnFunction &func,
 		if (!pRet->IsResolved()
 			|| !UnifyFuncRefSlot(generics, pRet->Field(),
 				pRet->ContainFlags(NF_Ref) != 0, typeArgs[0],
-				refFlags[0] != 0, outArgs))
+				refFlags[0] != 0, outArgs, &func))
 			return false;
 	}
 	else if (typeArgs[0]->Kind() != NK_Void || refFlags[0] != 0)
@@ -82,7 +98,7 @@ bool UnifyGenericFuncRefAgainst(const SnFunction &func,
 	{
 		if (!UnifyFuncRefSlot(generics, param.EvalDataType(),
 				param.ContainFlags(NF_Ref) != 0, typeArgs[i + 1],
-				refFlags[i + 1] != 0, outArgs))
+				refFlags[i + 1] != 0, outArgs, &func))
 			return false;
 		++i;
 	}
@@ -120,7 +136,7 @@ bool UnifyClassStaticRefAgainst(const SnFunction &method,
 		if (!pRet->IsResolved()
 			|| !UnifyFuncRefSlot(generics, pRet->Field(),
 				pRet->ContainFlags(NF_Ref) != 0, typeArgs[0],
-				refFlags[0] != 0, outBindings))
+				refFlags[0] != 0, outBindings, &tmpl))
 			return false;
 	}
 	else if (typeArgs[0]->Kind() != NK_Void || refFlags[0] != 0)
@@ -135,7 +151,7 @@ bool UnifyClassStaticRefAgainst(const SnFunction &method,
 	{
 		if (!UnifyFuncRefSlot(generics, param.EvalDataType(),
 				param.ContainFlags(NF_Ref) != 0, typeArgs[i + 1],
-				refFlags[i + 1] != 0, outBindings))
+				refFlags[i + 1] != 0, outBindings, &tmpl))
 			return false;
 		++i;
 	}

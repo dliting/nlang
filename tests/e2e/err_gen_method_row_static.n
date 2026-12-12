@@ -1,0 +1,15 @@
+//err_gen_method_row_static.n — v0.13.20 Task 3 review Important 1:
+//a static generic method on a GENERIC class, called unspelled through
+//the type-name receiver (Maker.echo(7)). The owner class's parameters
+//are undetermined on this channel and the emit side mints no method
+//row for the row static, so the call must decline at compile time
+//with the ordinary not-compatible diagnostic until the explicit-
+//spelling/static-emit tasks define the form. Pre-fix this compiled
+//cleanly and a List<R> body died at runtime with no compile signal.
+class Maker<T> {
+    public static R echo<R>(R x) { return x; }
+}
+int main() {
+    int r = Maker.echo(7);
+    return r;
+}

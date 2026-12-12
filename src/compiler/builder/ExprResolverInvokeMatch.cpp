@@ -218,6 +218,27 @@ bool ExprResolveAccessor::ScoreInvokeCandidate(
 		return false;
 	if (pRow)
 	{
+		//v0.13.20 Task 3 review Important 1: a row static carrying
+		//its OWN type parameters (Maker.echo(7) on the type-name
+		//receiver — the candidate IS the row and a class member)
+		//never resolves through the generic arm. The emit side's
+		//direct-static arm reads no InferredTypeArgs (no row minted),
+		//so the body's R composition would execute against an
+		//un-minted frame — pre-fix the call compiled cleanly and a
+		//List<R> body died at runtime with no compile signal; on a
+		//GENERIC owner the class's parameters are undetermined on
+		//this channel as well. The TemplateRowStaticCandidates guard
+		//made the same promise on the infer arm; this delivers it at
+		//the sweep's throat. The call declines with the ordinary
+		//diagnostic until the explicit-spelling/static-emit tasks
+		//define the form. A generic FREE function's parent is the
+		//root, not a class — the free-function channel is unaffected.
+		if (pRow == &candidate)
+		{
+			auto *pOwner = candidate.Parent();
+			if (pOwner && pOwner->Kind() == NK_ClassDecl)
+				return false;
+		}
 		if (!ScoreGenericCandidate(generics, invoke, candidate, *pRow,
 				actuals, outTypeArgs))
 			return false;

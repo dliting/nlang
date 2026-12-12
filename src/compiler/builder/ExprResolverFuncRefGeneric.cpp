@@ -321,6 +321,46 @@ static SnClassDecl *GenericClassTemplateOwner(SnFunction *pMethod)
 		? static_cast<SnClassDecl*>(pOwner) : nullptr;
 }
 
+//v0.13.20 Task 3 review (Important 2), split from
+//BindMemberFuncRefToExpected by the 50-line function cap: the mismatch
+//resolution chain — the three arms behind a non-matching expected
+//signature (the generic-declaration free/decline routing, the
+//generic-class clone, the ordinary mismatch log).
+static bool ResolveMemberFuncRefMismatch(BuildEnvironment &env,
+	ExprResolveAccessor *pAccessor, SnMemberExpr &snMember,
+	SnIdentifierExpr &inner, SnFunction &method,
+	SnClassDecl *pTmplOwner, SnClassDecl *pFuncDecl)
+{
+	if (method.IsGenericDeclaration())
+	{
+		//v0.13.20 Task 3 review Important 2: a generic METHOD
+		//static on a GENERIC class template never takes the free
+		//arm — the owner class's parameters are undetermined on
+		//the receiverless channel, and a signature that mentions
+		//them would ordinal-bind the class leaves into the
+		//method-own table (the mixed-signature trap's func-ref
+		//channel: Debug assert, Release out-of-bounds). A
+		//class-untouched signature is no better — the body may
+		//still need the class composition. Decline with the
+		//mismatch wording; the explicit-spelling task owns the
+		//static form. (Generic statics on NON-generic classes
+		//keep the free arm: nothing is undetermined there.)
+		if (pTmplOwner)
+		{
+			LogMemberSignatureMismatch(env, snMember, inner, method,
+				pFuncDecl);
+			return false;
+		}
+		return UnifyFreeGenericStaticRef(env, snMember, method,
+			pFuncDecl);
+	}
+	if (pTmplOwner)
+		return BindGenericStaticClone(pAccessor, env, snMember, method,
+			*pTmplOwner, pFuncDecl);
+	LogMemberSignatureMismatch(env, snMember, inner, method, pFuncDecl);
+	return false;
+}
+
 bool BindMemberFuncRefToExpected(BuildEnvironment &env,
 	SnMemberExpr &snMember, SnField *pExpected,
 	ExprResolveAccessor *pAccessor)
@@ -341,24 +381,9 @@ bool BindMemberFuncRefToExpected(BuildEnvironment &env,
 	auto *pTmplOwner = GenericClassTemplateOwner(pMethod);
 	if (!FuncRefMatchesDecl(*pMethod, pFuncDecl))
 	{
-		if (pMethod->IsGenericDeclaration())
-		{
-			if (!UnifyFreeGenericStaticRef(env, snMember, *pMethod,
-					pFuncDecl))
-				return false;
-		}
-		else if (pTmplOwner)
-		{
-			if (!BindGenericStaticClone(pAccessor, env, snMember,
-					*pMethod, *pTmplOwner, pFuncDecl))
-				return false;
-		}
-		else
-		{
-			LogMemberSignatureMismatch(env, snMember, inner, *pMethod,
-				pFuncDecl);
+		if (!ResolveMemberFuncRefMismatch(env, pAccessor, snMember,
+				inner, *pMethod, pTmplOwner, pFuncDecl))
 			return false;
-		}
 	}
 	else if (pTmplOwner && !BindGenericStaticClone(pAccessor, env,
 			snMember, *pMethod, *pTmplOwner, pFuncDecl))
