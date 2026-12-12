@@ -342,4 +342,27 @@ bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
 	return false;
 }
 
+//v0.13.23 D-5: the deepest row two catch types share, walked along the
+//SuperClass() chains (the IsExceptionSubclass walk shape). Interned
+//instantiation rows make this the substituted-shape answer directly:
+//distinct instantiations of one template carry no edge between them
+//(instantiation invariance) and meet only at shared ancestors, while
+//the same template row with the same arguments is pointer-identical.
+//Exception caps the result from above by construction — every accepted
+//catch chain runs through it. nullptr = no shared row (a non-class or
+//rejected arm; the caller already logged its own diagnostic).
+SnField *StatementResolveAccessor::CommonAncestorOf(SnField *a, SnField *b)
+{
+	auto *pClassA = dynamic_cast<SnClassDecl*>(a);
+	auto *pClassB = dynamic_cast<SnClassDecl*>(b);
+	if (!pClassA || !pClassB)
+		return nullptr;
+	for (SnClassDecl *pA = pClassA; pA; pA = pA->SuperClass()) {
+		for (SnClassDecl *pB = pClassB; pB; pB = pB->SuperClass())
+			if (pA == pB)
+				return pA;
+	}
+	return nullptr;
+}
+
 } //namespace nlang

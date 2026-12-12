@@ -483,8 +483,26 @@ public:
 	void Access(SnTryStmt &sn);
 	void Access(SnCatchClause &sn);
 	void Access(SnThrowStmt &sn);
+	void Access(SnDeferStmt &sn);
 	void Access(SnSuperCallStmt &sn);
 	bool IsExceptionSubclass(SnField *t);
+	//v0.13.23 D-5: least common ancestor of two catch rows along the
+	//substituted SuperClass chain — the compiler ruling shared by the
+	//catch-alternative binding, the Task 6 emission and Task 7 matching.
+	//nullptr = the rows share no chain (already-diagnosed rejected arm).
+	SnField *CommonAncestorOf(SnField *a, SnField *b);
+	//v0.13.23 Task 3: the catch-clause resolution pipeline, split into its
+	//four responsibilities (the Access(SnCatchClause&) body reads as the
+	//ordered steps and each guard stays under the source-size cap).
+	//GateCatchTypeArms resolves every listed arm and runs the per-arm
+	//generic/Exception gates; CheckCatchDeadArms rejects duplicate and
+	//covered alternatives; CatchBindingRow folds the listed rows to the
+	//binding's least common ancestor; RegisterCatchVariable scopes and
+	//publishes the catch var typed by that row.
+	void GateCatchTypeArms(SnCatchClause &sn);
+	void CheckCatchDeadArms(SnCatchClause &sn);
+	SnField *CatchBindingRow(SnCatchClause &sn);
+	void RegisterCatchVariable(SnCatchClause &sn, SnField *pBindType);
 	void Access(SnSubscriptAssignStmt &sn);
 	//v0.12.7 Task 11: resolve the subscript store's indices; a slice
 	//index rejects the statement ("slice assignment is not supported
