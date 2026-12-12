@@ -3,6 +3,8 @@
     diagnostics and the 0.13.1c comparison rescue. Extracted from
     ExprResolverGenericUse.cpp (the file-size guard split; zero
     behavior change).
+    v0.13.20 Task 4 尺寸收口：调用的未绑定类型实参措辞（LogUnboundTypeArg /
+    LogUnboundMethodTypeArg）自 ExprResolverInvokeDiag.cpp 迁入（零行为变化）。
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -13,6 +15,7 @@
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
+#include <string>
 #include <vector>
 #include <nlang/runtime/StackDump.h>
 
@@ -99,6 +102,82 @@ bool ExprResolveAccessor::LogValueHeadMiss(SnGenericTypeExpr &genType,
 		"f((a < b), (c > d)).",
 		baseName.c_str());
 	return false;
+}
+
+//v0.13.20 Task 3: the method arm of the unbound wording — the receiver
+//call shape names the parameter, with the obj.m<int>(...) spelling
+//hint; the free-function texts below stay byte-identical.
+static void LogUnboundMethodTypeArg(BuildEnvironment &env,
+	SnInvokeExpr &invoke, const std::string &name,
+	const SnFunction &failed, const TypeArgInferenceOutcome &outcome)
+{
+	if (outcome.bMentionedInDeferredFormal)
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): a deferred "
+			"argument binds it only through its formal; pass a "
+			"non-deferred argument or spell the type arguments on the "
+			"receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(),
+			failed.Name().c_str());
+	else if (outcome.bReturnOnlyUnbound)
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): %s appears "
+			"only in the return type; assign the result to a typed "
+			"target or spell it on the receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(), name.c_str(),
+			failed.Name().c_str());
+	else
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): no argument "
+			"of this call determines it; spell the type arguments on "
+			"the receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(),
+			failed.Name().c_str());
+}
+
+//v0.13.14 (T6, D7): the unbound-parameter arm of
+//MaybeLogGenericInferFailure — locates the first unbound ordinal, then
+//picks the wording by what bound: a deferred argument's formal mentions
+//the parameter (C# CS0411 precedent), a return-only parameter points at
+//an assignment target, the plain shape names the parameter alone.
+//v0.13.20 Task 4 size split: moved from ExprResolverInvokeDiag.cpp; the
+//method-owned verdict is the caller's (IsMethodOwnedCandidate stays
+//with its other consumers there).
+void ExprResolveAccessor::LogUnboundTypeArg(SnInvokeExpr &invoke,
+	const TypeArgInferenceOutcome &outcome, const SnFunction &failed,
+	bool bMethodOwned)
+{
+	size_t unboundOrdinal = outcome.bindings.size();
+	for (size_t o = 0; o < outcome.bindings.size(); ++o)
+		if (!outcome.bindings[o])
+		{
+			unboundOrdinal = o;
+			break;
+		}
+	const std::string name = ParamDisplayName(failed, unboundOrdinal);
+	//v0.13.20 Task 3: the method arm takes the receiver-form wording
+	//(LogUnboundMethodTypeArg above).
+	if (bMethodOwned)
+	{
+		LogUnboundMethodTypeArg(m_Env, invoke, name, failed, outcome);
+		return;
+	}
+	if (outcome.bMentionedInDeferredFormal)
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer the type argument %s for the function "
+			"\"%s\": a deferred argument binds it only through its "
+			"formal; pass a non-deferred argument or spell the "
+			"type arguments explicitly.",
+			name.c_str(), failed.Name().c_str());
+	else if (outcome.bReturnOnlyUnbound)
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s: %s appears only in "
+			"the return type; assign the result to a typed target.",
+			name.c_str(), name.c_str());
+	else
+		m_Env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s from this call.",
+			name.c_str());
 }
 
 //Shape discovery for the rescue: the misread call must sit directly in

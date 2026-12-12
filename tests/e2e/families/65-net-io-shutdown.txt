@@ -84,6 +84,13 @@ err_nongeneric_type_args compile_error is not generic
 generic_fn_explicit_args 7
 err_generic_fn_arity compile_error expects 1 type argument
 generic_fn_explicit_delegate_shadow compile_error cannot take type arguments
+# 0.13.20 Task 4 (the inference core's shared spelled-seed rule): a
+# spelled seed admits a constant-fit actual — `wide<float>(0.5)` fixes
+# T = float and the double literal binds through the same
+# implicit-constant conversion the plain surface gives; the call
+# stages the argument at the spelled width. The method-family twin
+# (value receiver) pins the same rule in fam62.
+generic_fn_explicit_seed_fit 0
 # a non-generic function head under the same shape says so directly
 # (the function arm mirrors the type arm's is-not-generic text).
 err_nongeneric_fn_type_args compile_error The function "twice" is not generic

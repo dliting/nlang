@@ -1,0 +1,17 @@
+// generic_fn_explicit_seed_fit.n — v0.13.20 Task 4: a SPELLED seed
+// admits a constant-fit actual on the free-function surface too (the
+// inference core's shared rule — C# explicit-type-argument semantics:
+// no inference on the spelled ordinal, ordinary applicability
+// instead). `wide<float>(0.5)` fixes T = float; the double literal
+// binds through the same implicit-constant conversion the plain
+// non-generic surface gives `float f = 0.5`, and the call stages the
+// argument at the spelled width. A non-fitting actual (a double
+// variable) keeps the exact-match conflict — that boundary stays the
+// err leg's shape on the method family.
+T wide<T>(T v) {
+    return v;
+}
+int main() {
+    if (wide<float>(0.5) != 0.5) { return 1; }
+    return 0;
+}

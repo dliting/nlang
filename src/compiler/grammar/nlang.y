@@ -466,6 +466,27 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 	delete pChain;
 	return pQ;
 }
+//v0.13.20 Task 4: the CALL-position chain base — the `this.` receiver
+//keeps its MemberExpr (the explicit-spelling rewriter reopens the
+//head as the method call the user wrote; a value head never folds to
+//a qualified name). Every other chain takes the qualified conversion
+//the type positions use.
+static SnFieldExpr* MakeCallReceiverChainBase(
+	SnExpression *pChain, const ISourceLocation &loc)
+{
+	if (pChain->Kind() == NK_MemberExpr)
+	{
+		auto& member = static_cast<SnMemberExpr&>(*pChain);
+		SnExpression* pOuter = member.Outer();
+		if (pOuter && pOuter->Kind() == NK_ThisExpr)
+			//A member expression is a field expression (the compound
+			//hierarchy); the cast is the checked down-face of the
+			//Kind() test above.
+			return static_cast<SnFieldExpr*>(pChain);
+	}
+	return MakeQualifiedChainBase(pChain, loc);
+}
+
 
 namespace nlang
 {
@@ -4063,7 +4084,7 @@ QualifiedGenericReceiver:
 				//competes with the comparison '<'.
 				MemberExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
-						MakeQualifiedChainBase($1, @1), $3, @1);
+						MakeCallReceiverChainBase($1, @1), $3, @1);
 				} ;
 
 MemberExpr:	Expression '.' InvokeExpr		{

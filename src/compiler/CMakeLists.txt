@@ -162,6 +162,7 @@ add_library(nlang_compiler
     builder/ExprResolverInvokeReceiver.cpp
     builder/ExprResolverDelegate.cpp
     builder/ExprResolverCast.cpp
+    builder/ExprResolverSubstStaging.cpp
     builder/ExprResolverBinding.cpp
     builder/ExprResolverCastFit.cpp
     builder/StatementResolver.cpp

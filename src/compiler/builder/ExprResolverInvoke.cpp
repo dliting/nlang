@@ -419,8 +419,7 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 			invoke.InferredTypeArgs()))
 		return false;
 
-	if (match == FFR_ApproximateMatch)
-		FixupParamTypesWithBindings(invoke, bindings);
+	ApplyPostMatchStaging(invoke, bindings, match, pRow);
 	invoke.SetBindings(std::move(bindings));
 	//A void return resolves to a null EvalDataType here — the established
 	//void-invoke convention.
@@ -431,6 +430,29 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 		SubstituteInvokeReturnType(invoke, *pRow);
 	BindArrayTypeToken(invoke);
 	return true;
+}
+
+//v0.13.20 Task 4: the success tail's argument-staging decision — the
+//approximate match's ordinary fixup or the generic winner's substituted
+//staging, keyed on the template row the caller computes (and reuses
+//below for the return substitution). Split out of ResolveInvokeWithFunc
+//for the source-size guard.
+void ExprResolveAccessor::ApplyPostMatchStaging(SnInvokeExpr &invoke,
+	std::vector<FormalBinding> &bindings, FindFuncResult match,
+	SnFunction *pRow)
+{
+	if (match == FFR_ApproximateMatch)
+		FixupParamTypesWithBindings(invoke, bindings);
+	//v0.13.20 Task 4: the generic winner is an exact match by score
+	//(the generic arm's distance is 0), so the ordinary fixup never
+	//runs — the substituted staging is the generic channel's own:
+	//a formal bound by the spelling or inference stages its argument
+	//at the SUBSTITUTED width (a spelled seed's constant-fit literal
+	//arrives as the seed's bits). pRow is computed above; a non-null
+	//row with empty InferredTypeArgs is a spelled-static leg (erasure
+	//trivial, nothing to substitute).
+	else if (pRow && !invoke.InferredTypeArgs().empty())
+		FixupSubstitutedParamTypes(invoke, bindings, *pRow);
 }
 
 //The failure diagnostics of the invoke paths live in

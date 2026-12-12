@@ -69,3 +69,22 @@ err_gen_method_infer_fail compile_error cannot infer type argument for R in tag(
 # define the forms. ---
 err_gen_method_row_static compile_error not compatible
 err_gen_method_row_static_funcval compile_error does not match the signature
+
+# --- v0.13.20 Task 4: explicit method type-argument spelling — the
+# receiver forms (value `b.pick<int>(3)`, `this.pick<int>(7)` inside a
+# sibling method, static `Box.echo<int>(5)`) reopen the spelled channel
+# the Task 3 decline guards admit; the legs stay erasure-trivial (the
+# body uses R in erased value positions only, the Task 5 frame mint is
+# not wired yet). A spelled seed admits a constant-fit actual through
+# the ordinary call-surface conversion (`f.pick<float>(0.5)` — the
+# double literal binds float exactly like the plain non-generic
+# surface; the free-function twin pins the shared core in fam65); a
+# non-generic target under the spelling names itself; a partial
+# spelling keeps the arity text with the method face; a non-fitting
+# actual (a double variable) keeps the exact-match conflict. ---
+gen_method_explicit_value 0
+gen_method_explicit_this 0
+gen_method_explicit_static 0
+err_gen_method_explicit_nongeneric compile_error it takes no type arguments
+err_gen_method_partial_spell compile_error expects 2 type argument(s), but got 1
+err_gen_method_explicit_nofit compile_error conflicting type arguments for R

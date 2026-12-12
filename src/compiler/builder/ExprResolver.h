@@ -987,6 +987,25 @@ private:
 	bool MaybeRewriteQualifiedGenericCall(SnNewExpr &newExpr,
 		SnQualifiedTypeExpr &qualifiedBase, SnFunction &accessor,
 		uint32_t curModule);
+	//v0.13.20 Task 4: the `this.` receiver probe — the grammar keeps
+	//the MemberExpr as the call base (MakeCallReceiverChainBase), so
+	//the head names a method of the accessor's enclosing class; the
+	//enclosing class's member table admits on a generic declaration
+	//method of that name, and the rewrite rebuilds the member call
+	//with the spelled head.
+	bool MaybeRewriteThisGenericCall(SnNewExpr &newExpr,
+		SnMemberExpr &receiverChain, SnFunction &accessor);
+	//v0.13.20 Task 4: the shared tail of the member-receiver rewrites
+	//— rebuilds the member chain the qualified segments spell
+	//(segments[0] anchors the chain, the invoke closes it with the
+	//spelled head riding it). The class-name and value receivers
+	//share the shape: the post-rewrite member call follows the
+	//language's value-first semantics, so a value receiver binding a
+	//method and a class-name receiver binding a static dispatch by the
+	//walk itself.
+	SnMemberExpr *BuildReceiverChainCall(SnNewExpr &newExpr,
+		const std::vector<std::string> &segments,
+		const std::string &calleeName, const ISourceLocation &loc);
 	//v0.13.14 (T6 review F1): the bare-form probe's admission scan.
 	//The post-rewrite invoke collects the FULL same-name overload set
 	//from every function-parent scope (SearchFuncScope's equal_range),
@@ -1105,6 +1124,12 @@ private:
 		const std::vector<SnExpression*> &actuals,
 		std::vector<SnField*> &outTypeArgs);
 
+	//v0.13.20 Task 4: the spelled-seed applicability predicate built
+	//from the accessor's own explicit spelling — empty when the call
+	//spelled none (the exact-match rule then governs). Split out of
+	//ScoreGenericCandidate for the source-size guard.
+	SpelledSeedFits BuildSpelledSeedFits() const;
+
 	//0.13.1a Task 5: the named diagnosis for the sweep's retained
 	//generic-inference failure (conflicting type arguments / unbound
 	//with the return-position hint). False (nothing logged) when no
@@ -1112,10 +1137,29 @@ private:
 	bool MaybeLogGenericInferFailure(SnInvokeExpr &invoke,
 		const std::vector<SnFunction*> &candidates);
 
+	//v0.13.20 Task 4: the spelled-non-generic-target escape of
+	//LogIncompatibleInvoke — a call carries an explicit type-argument
+	//head and every same-name candidate is non-generic (the spelling
+	//excluded them all at scoring), so the user's target cannot honor
+	//the head: the diagnosis names the target and the is-not-generic
+	//text (the function head's LogValueHeadMiss wording mirrored for
+	//the method face — the spec ruling against Java's
+	//ignore-the-witness behavior). False (nothing logged) when the
+	//spelling is absent, the candidate set is empty, or any candidate
+	//is generic (the inference-failure diagnosis above owns that
+	//call).
+	bool MaybeLogNonGenericSpelledTarget(SnInvokeExpr &invoke,
+		const std::vector<SnFunction*> &candidates);
+
 	//v0.13.14 (T6, D7): the unbound-parameter arm of the diagnosis
 	//above — the deferred-formal / return-only / plain wordings.
+	//v0.13.20 Task 4 size split: lives in ExprResolverGenericMiss.cpp;
+	//bMethodOwned is the caller's IsMethodOwnedCandidate verdict (the
+	//discriminator stays with its other consumers in
+	//ExprResolverInvokeDiag.cpp).
 	void LogUnboundTypeArg(SnInvokeExpr &invoke,
-		const TypeArgInferenceOutcome &outcome, const SnFunction &failed);
+		const TypeArgInferenceOutcome &outcome, const SnFunction &failed,
+		bool bMethodOwned);
 
 	//The FFR_Incompatible arm of LogInvokeFailure — the escape ladder
 	//(ambiguity already reported, the type-argument head's own complete
@@ -1156,6 +1200,15 @@ private:
 	*/
 	bool ResolveInvokeWithFunc(SnInvokeExpr &invoke, SnFunction &func,
 		FindFuncResult match, std::vector<FormalBinding> &bindings);
+
+	//v0.13.20 Task 4: the post-match argument-staging decision of the
+	//success tail above — the approximate match's ordinary fixup or the
+	//generic winner's substituted staging, keyed on the winner's
+	//template row. Split out of ResolveInvokeWithFunc for the
+	//source-size guard.
+	void ApplyPostMatchStaging(SnInvokeExpr &invoke,
+		std::vector<FormalBinding> &bindings, FindFuncResult match,
+		SnFunction *pRow);
 
 	//Phase 13: the func-ref argument binder of ResolveInvokeWithFunc
 	//(source-size split) — binds unbound identifier/member function
@@ -1310,6 +1363,22 @@ private:
 	*/
 	void FixupParamTypesWithBindings(SyntaxNode &argsOwner,
 		std::vector<FormalBinding> &bindings);
+
+	/*
+	v0.13.20 Task 4: the generic winner's argument staging — a formal
+	whose type is a bound placeholder stages the argument at the
+	SUBSTITUTED width (the spelling's or the inference's concrete type),
+	never at the actual's own width: the erased callee round-trips the
+	slot bits, so a constant-fit literal a spelled seed admitted
+	(pick<float>(0.5)) must arrive as Float bits exactly like the plain
+	non-generic surface stages it. Exact-type actuals substitute to
+	their own type and splice nothing (the earlier legs' behavior).
+	Only the direct placeholder leaf participates — a nested formal
+	(List<R>) never admits a converting actual (the inference conflict
+	owns that call), so the leaf substitution is the whole surface.
+	*/
+	void FixupSubstitutedParamTypes(SnInvokeExpr &invoke,
+		std::vector<FormalBinding> &bindings, const SnFunction &row);
 
 	/*
 	0.9.0 (D11): resolve the deferred arguments once the overload is

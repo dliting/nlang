@@ -6,15 +6,30 @@
     发布的期望类型），并携带具名诊断所需的冲突/未绑定细节。
 ---*/
 #pragma once
+#include <functional>
+#include <string>
 #include <vector>
 
 namespace nlang
 {
 
 class GenericInstanceRegistry;
-class SnFunction;
 class SnExpression;
 class SnField;
+class SnFunction;
+
+//v0.13.20 Task 4: the spelled-seed applicability check. A call that
+//SPELLS a type argument (pick<float>(0.5)) fixes that parameter; a
+//formal whose actual type disagrees with the spelled seed accepts the
+//seed when the ordinary call-surface conversion admits the actual
+//(the constant-fit literal 0.5 binds float exactly like the plain
+//non-generic surface does — C# explicit-type-argument semantics: no
+//inference on the spelled ordinal, ordinary applicability instead).
+//A non-fitting actual keeps the exact-match conflict. The predicate
+//is the resolver's per-argument distance check; inference (no
+//spelling) never consults it.
+using SpelledSeedFits =
+    std::function<bool(SnExpression& caller, const SnField& seed)>;
 
 //The outcome of one candidate's unification: Bound fills bindings;
 //Unbound means a type parameter got no actual from this call (the
@@ -87,6 +102,12 @@ size_t TemplateTypeParamArity(const SnFunction& tmplMember);
 SnFunction* TemplateRowOfCallCandidate(
     const GenericInstanceRegistry& generics, SnFunction& candidate);
 
+//The type parameter's declared name at an ordinal ("T" when the
+//declaration spelled none) — the row's own naming surface, shared by
+//the invoke's generic-failure diagnostics (the conflict and unbound
+//wordings).
+std::string ParamDisplayName(const SnFunction& failed, size_t ordinal);
+
 //Unify one template-row member's formal signature against the call's
 //actual types. Every type-parameter placeholder in the signature binds
 //to the actual type field at its position — a direct leaf formal binds
@@ -116,12 +137,16 @@ SnFunction* TemplateRowOfCallCandidate(
 //row via TemplateRowOfCallCandidate; the clone's own arity read would
 //fall to the owner class's count). Null = tmplMember's own arity (the
 //free-function and template-row-static-call shapes, where the two
-//surfaces coincide).
+//surfaces coincide). v0.13.20 Task 4: pSpelledSeedFits admits a
+//disagreeing actual into a SPELLED seed through the ordinary
+//call-surface conversion (see SpelledSeedFits); null = the exact-
+//match rule governs every disagreement.
 TypeArgInferenceOutcome InferTypeArgsForCall(
     const GenericInstanceRegistry& generics, const SnFunction& tmplMember,
     const std::vector<SnExpression*>& actuals,
     const SnField* pExpectedType = nullptr,
     const std::vector<SnField*>* pExplicitTypeArgs = nullptr,
-    const SnFunction* pAritySource = nullptr);
+    const SnFunction* pAritySource = nullptr,
+    const SpelledSeedFits* pSpelledSeedFits = nullptr);
 
 } //namespace nlang

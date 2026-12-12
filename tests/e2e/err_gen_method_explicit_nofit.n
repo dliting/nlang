@@ -1,0 +1,16 @@
+// v0.13.20 Task 4: the spelled-seed applicability boundary — the spelled
+// type argument wins over a CONVERTIBLE actual only (the constant-fit
+// literal admits; the ordinary call surface's ladder governs). A double
+// VARIABLE is not implicitly convertible to float on that surface, so
+// the spelling keeps the exact-match conflict for it.
+class Box<T> {
+    public R pick<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    double d = 0.5;
+    Box<int> b = Box();
+    if (b.pick<float>(d) != 0.5) { return 1; }
+    return 0;
+}
