@@ -43,3 +43,17 @@ err_gen_method_arity_cap compile_error at most 127
 gen_method_scope_owner_visible 0
 gen_method_scope_param_type 0
 gen_method_scope_shadow 0
+
+# --- v0.13.20 Task 3: call-site inference of method-own type arguments
+# (the matched candidate is the instance-surface clone; unification binds
+# method-own placeholders only — owner-class args stay baked into the
+# clone surface; the success tail rebinds the callee to the template row
+# so the return substitution and the constraint gate key on it; the
+# minted method row rides the invoke until Task 5 gives it the frame
+# landing). ---
+gen_method_infer_basic 0
+gen_method_infer_return 0
+gen_method_infer_nested 0
+gen_method_infer_funcval 0
+gen_method_infer_mixed 0
+err_gen_method_infer_fail compile_error cannot infer type argument for R in tag(...);cannot infer type argument for R in makeArr(...)

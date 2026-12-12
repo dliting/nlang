@@ -566,9 +566,13 @@ public:
 	SnClassDecl *ArrayDynCtor() const { return m_pArrayDynCtor; }
 	void ArrayDynCtor(SnClassDecl *pInstance) { m_pArrayDynCtor = pInstance; }
 	//0.13.1a Task 4: the call-site inferred type arguments of a generic
-	//FREE-function callee (D4: signature-boundary substitution, no
-	//clone). Non-owning references to tree/registry-owned type fields,
-	//indexed by type-parameter ordinal; empty for ordinary calls. The
+	//callee (D4: signature-boundary substitution, no clone). v0.13.20
+	//Task 3: the slot carries a generic METHOD's own arguments too —
+	//the callee stays the instance clone the caller addressed; these
+	//are the method-own ordinals of its template row (owner-class
+	//parameters stay baked into the receiver's instantiation surface).
+	//Non-owning references to tree/registry-owned type fields, indexed
+	//by type-parameter ordinal; empty for ordinary calls. The
 	//backend spells the call's descriptor row from these; the resolver's
 	//return-type substitution consumes them at binding time.
 	const std::vector<SnField*>& InferredTypeArgs() const

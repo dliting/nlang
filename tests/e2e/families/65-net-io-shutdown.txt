@@ -43,6 +43,10 @@ generic_typename_runtime 0
 err_typename_static_context 0
 generic_serialize_roundtrip 0
 generic_static_infer 0
+# v0.13.20 Task 3 follow-up钉：行接收者静态推断跨.ncu边界——
+# 桩行是泛型声明、无标签静态的T叶子绑定行占位符，逐调用点
+# 推断类实参（int＋string两腿，string腿兼证描述符行GC kind）。
+generic_static_infer_xmodule 0
 generic_static_intra 0
 generic_qualified_static 0
 generic_free_fn 0

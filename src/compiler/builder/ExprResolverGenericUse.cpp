@@ -348,4 +348,56 @@ void ExprResolveAccessor::SubstituteInvokeReturnType(
 		invoke.EvalDataType(pRetCopy->Field());
 }
 
+//v0.13.20 Task 3: the resolved-copy tail of SubstituteGenericTypeExpr
+//(its twin context is the free-function arm above — a call-site
+//substitution never re-derives identity from scope). The source's
+//resolution already fixed the template identity, so the copy
+//instantiates THAT row directly: the resolved instance answers its
+//template (InstanceOf / InstanceOfInterface) and the per-family body
+//re-runs on the copy's own substituted arguments. The name probe
+//(Access) runs in the ACCESSOR'S context, and the substitute can fire
+//in a detached one — a member-call receiver's EvalDataType is a
+//detached instantiation (registry-owned, no parent chain), so a
+//method's `List<R>` return re-substituted at the call site probed
+//"List" from the instance and died "Cannot resolve the type" though
+//the row was in plain sight at the declaration. Bind-at-declaration
+//semantics — the identity travels with the substitution (javac's
+//member-copy model). A resolved source whose field is not a declared
+//instantiation (the func synthetic) keeps the probe; its creation
+//sites always sit on a live scope chain.
+void ExprResolveAccessor::SubstituteResolvedGenericType(
+	SnGenericTypeExpr& copy, const SnGenericTypeExpr& src)
+{
+	auto* pSrcField = src.Field();
+	if (!pSrcField)
+	{
+		Access(copy);
+		return;
+	}
+	auto& generics = m_Env.Registry().DeclaredGenerics();
+	const std::string baseName = src.Base()->ToString();
+	if (pSrcField->Kind() == NK_ClassDecl)
+	{
+		auto* pRow = generics.InstanceOf(
+			static_cast<SnClassDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericClassInstance(copy, baseName, *pRow);
+			return;
+		}
+	}
+	else if (pSrcField->Kind() == NK_InterfaceDecl)
+	{
+		auto* pRow = generics.InstanceOfInterface(
+			static_cast<SnInterfaceDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericInterfaceInstance(copy, baseName,
+				*pRow);
+			return;
+		}
+	}
+	Access(copy);
+}
+
 } //namespace nlang

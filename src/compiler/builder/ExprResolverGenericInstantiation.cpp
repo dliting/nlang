@@ -422,7 +422,7 @@ SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
 	auto* pCopy = new SnGenericTypeExpr(pBaseCopy, pArgs,
 		*gen.Location());
 	if (gen.IsResolved())
-		Access(*pCopy);
+		SubstituteResolvedGenericType(*pCopy, gen);
 	return pCopy;
 }
 

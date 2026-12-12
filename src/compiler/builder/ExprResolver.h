@@ -1096,8 +1096,12 @@ private:
 	//inference; a miss retains the record the named diagnosis consumes
 	//(m_pGenericInferFailFunc / m_genericInferFail). Lives in
 	//ExprResolverGenericRewrite.cpp with the generic-call machinery.
+	//v0.13.20 Task 3: candidate is the unification surface (the
+	//instance clone the caller addressed; a free function is its own);
+	//row the arity/names/window identity (the template row — the
+	//retained failure record and the arity gate key on it).
 	bool ScoreGenericCandidate(const GenericInstanceRegistry &generics,
-		SnInvokeExpr &invoke, SnFunction &candidate,
+		SnInvokeExpr &invoke, SnFunction &candidate, SnFunction &row,
 		const std::vector<SnExpression*> &actuals,
 		std::vector<SnField*> &outTypeArgs);
 
@@ -1821,6 +1825,13 @@ private:
 	SnFieldExpr* SubstituteGenericTypeExpr(SnGenericTypeExpr& gen,
 		const std::vector<SnField*>& typeArgs,
 		const SyntaxNode& windowTemplate);
+	//The resolved-copy tail of the arm above: the resolved source's
+	//instance answers its template row (InstanceOf), and the copy
+	//instantiates that row directly — the name probe would run in the
+	//accessor's context, which a detached-instantiation receiver makes
+	//a dead end (definition comment has the full contract).
+	void SubstituteResolvedGenericType(SnGenericTypeExpr& copy,
+		const SnGenericTypeExpr& src);
 	//Deep-copy one constant-expression default for a member clone
 	//(definition family in ExprResolverGenericDefaults.cpp).
 	//Accessor member: the operator arm stamps EvalDataType and the

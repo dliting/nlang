@@ -405,14 +405,17 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	if (!::nlang::RejectRefBindCallArgs(m_Env, bindings))
 		return false;
 
-	//v0.13.19 (spec D-2's inference-point arm): the family gate at the
-	//inference completion — a generic free function has no mint throat,
-	//so this shared success tail (bare, module-qualified, explicitly
-	//spelled calls alike) is its single checkpoint. The gate precedes
-	//the binding commit (the sibling gates' contract): a refusal leaves
-	//the call unresolved.
-	if (func.IsGenericDeclaration() && !invoke.InferredTypeArgs().empty()
-		&& RejectViolatedFuncTypeArgs(m_Env, invoke.Location(), func,
+	//v0.13.19 (D-2's inference-point arm): the family gate at the
+	//inference completion (a refusal leaves the call unresolved).
+	//v0.13.20 Task 3: the generic identity is the winner's template
+	//ROW (free function: row == func; a method's winner is the
+	//instance clone) — the gate and the return-substitution window
+	//key on the placeholder-interning declaration (windowTemplate
+	//contract).
+	SnFunction *pRow = TemplateRowOfCallCandidate(
+		m_Env.Registry().DeclaredGenerics(), func);
+	if (pRow && !invoke.InferredTypeArgs().empty()
+		&& RejectViolatedFuncTypeArgs(m_Env, invoke.Location(), *pRow,
 			invoke.InferredTypeArgs()))
 		return false;
 
@@ -422,11 +425,10 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	//A void return resolves to a null EvalDataType here — the established
 	//void-invoke convention.
 	ResolveFieldExprAs(invoke, &func);
-	//0.13.1a Task 4 (D4): the template row's placeholder return types as
-	//the inferred arguments at this call site — the value slot carries
-	//the concrete type the caller sees (`identity(3)` is an Int32 here).
-	if (func.IsGenericDeclaration() && !invoke.InferredTypeArgs().empty())
-		SubstituteInvokeReturnType(invoke, func);
+	//0.13.1a Task 4 (D4): the row's placeholder return types as the
+	//inferred arguments — the value slot carries the concrete type.
+	if (pRow && !invoke.InferredTypeArgs().empty())
+		SubstituteInvokeReturnType(invoke, *pRow);
 	BindArrayTypeToken(invoke);
 	return true;
 }

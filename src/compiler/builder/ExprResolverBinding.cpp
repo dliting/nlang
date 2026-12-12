@@ -389,13 +389,21 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 //would consult the wrong scope). Substitution applies only to the
 //invoke shape — argsOwner an SnInvokeExpr with bound InferredTypeArgs
 //and a non-null generic callee; every other owner returns the raw
-//formal.
+//formal. v0.13.20 Task 3: the substitution window is the callee's
+//template ROW (the candidate itself for a free function; the instance
+//clone's row for a generic method — the windowTemplate contract: the
+//declaration that interned the placeholders; the clone's raw formal
+//types stay the unification surface, owner-class leaves already
+//baked).
 SnField *ExprResolveAccessor::SubstitutedFormalTarget(
 	const FormalBinding &b, SyntaxNode &argsOwner, SnFunction *pCallee)
 {
 	SnField *pTarget = b.pFormal;
-	if (pCallee && pCallee->IsGenericDeclaration()
-		&& argsOwner.Kind() == NK_InvokeExpr)
+	SnFunction *pRow = pCallee
+		? TemplateRowOfCallCandidate(m_Env.Registry().DeclaredGenerics(),
+			*pCallee)
+		: nullptr;
+	if (pRow && argsOwner.Kind() == NK_InvokeExpr)
 	{
 		auto &invoke = static_cast<SnInvokeExpr&>(argsOwner);
 		if (!invoke.InferredTypeArgs().empty())
@@ -404,7 +412,7 @@ SnField *ExprResolveAccessor::SubstitutedFormalTarget(
 			{
 				std::unique_ptr<SnFieldExpr> pSubstituted(
 					SubstituteTypeExpr(*pFormalType,
-						invoke.InferredTypeArgs(), *pCallee));
+						invoke.InferredTypeArgs(), *pRow));
 				if (pSubstituted && pSubstituted->IsResolved())
 					pTarget = pSubstituted->Field();
 			}

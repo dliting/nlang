@@ -71,6 +71,20 @@ void ExprResolveAccessor::SearchFuncScope(SnFunctionParentField &parent,
 		if (bBarePool && !IsBareVisible(*pFunc, curModule))
 			continue;
 
+		//v0.13.20 Task 3: the candidate pushed is ALWAYS the node the
+		//user addressed — a generic method's instance CLONE included
+		//(owner-class leaves baked concrete by the instantiation
+		//window, method-own R the same interned leaf). The clone
+		//carries no typeParamNames, so the sweep's generic arm consults
+		//the TEMPLATE ROW for the generic identity (arity / names /
+		//window / diagnostics) via TemplateRowOfCallCandidate while
+		//unifying on this clone — the mainstream substituted-member
+		//model (Go's instantiated-surface inference; the swap this
+		//comment replaces fed the row's signature to the unifier,
+		//where owner-class ordinals collide with method-own ordinals
+		//in the single bindings table). Compiled-record identity was
+		//never at stake either way: FunctionSlotFor maps every clone
+		//back to its row (v0.12.3 dictionary model).
 		if (pFunc->ContainFlags(NF_Imported))
 			rbImportedMatch = true;
 		candidates.push_back(pFunc);

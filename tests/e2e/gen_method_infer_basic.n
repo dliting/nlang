@@ -1,0 +1,18 @@
+// gen_method_infer_basic.n — v0.13.20 Task 3: call-site inference of a
+// method's own type parameter on a concrete-instantiation receiver. The
+// matched candidate is the instance's member clone (owner-class leaves
+// baked in by the instantiation window, R kept); R unifies from the int
+// actual, the invoke carries the method-own argument, and the return
+// substitutes R -> int. The body is an erasure echo — no runtime kind
+// read; the receiver's instantiation row serves the frame until Task 5
+// gives method rows their own landing.
+class Box<T> {
+    public R pick<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.pick(3) != 3) { return 1; }
+    return 0;
+}

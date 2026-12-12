@@ -4,13 +4,16 @@
     泛型装箱规划拆至 EmitGenericBoxing.cpp（0.13.1a Task 5 尺寸守卫拆分）。
 ---*/
 #include "VmBackend.h"
+#include "builder/ModuleRegistry.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SnStatements.h>
 #include <nlang/compiler/SnExtraTypes.h>
 #include <nlang/compiler/ScriptLocation.h>
+#include <nlang/compiler/TypeArgInference.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <nlang/runtime/StackDump.h>
 #include <cassert>
 #include <map>
 #include <vector>
@@ -250,6 +253,25 @@ void VmBackend::EmitMemberGenericMethodCall(SnInvokeExpr& invoke,
                                 returnPlan);
     }
     auto* callee = invoke.Callee();
+    //v0.13.20 Task 3: an inferred generic method mints its call-site
+    //descriptor row (Task 5 gives it the slot-2 landing; here the row
+    //must exist and the call must not crash). Keys on the callee's
+    //TEMPLATE ROW — the callee stays the instance clone
+    //(TemplateRowOfCallCandidate maps it); the row's spelling may
+    //deliberately SHARE a key with a same-named free function or
+    //another class's same-module member: rows are content-addressed
+    //argument compositions with no callee identity (the callee rides
+    //FunctionSlotFor), so a shared key cannot cross-wire calls.
+    SnFunction* pRow = callee
+        ? TemplateRowOfCallCandidate(m_pRegistry->DeclaredGenerics(),
+            *callee)
+        : nullptr;
+    NLANG_ASSERT(!pRow || !invoke.InferredTypeArgs().empty());
+    if (pRow) {
+        (void)FreeCallDescriptorIndexFor(
+            DescriptorSpellingOf(*m_pRegistry, *pRow),
+            invoke.InferredTypeArgs());
+    }
     //Phase 9c: evaluate args via the shared binding-aware
     //helper. Slot 0 is reserved for `this` (slotBase=1).
     //Boxing plans (for built-in generic class methods like

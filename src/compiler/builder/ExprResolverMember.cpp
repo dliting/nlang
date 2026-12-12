@@ -70,13 +70,38 @@ void ExprResolveAccessor::FinishResolvedMember(SnMemberExpr &snMember,
 			snMember.EvalDataType(pInnerExpr->EvalDataType());
 		snMember.AddFlags(NF_Resolved);
 		BindArrayTypeToken(snMember);
+		return;
 	}
-	else
+	//v0.13.20 Task 3: an inferred generic method invoke (obj.pick(3))
+	//takes the value-is-the-call-result discipline — the callee (the
+	//instance clone; the sweep consulted its template ROW) spells the
+	//method's own placeholder in its declared return, while the
+	//invoke's EvalDataType already holds the call-site substitution
+	//(the row is SubstituteInvokeReturnType's window). A module-
+	//qualified generic free function's rewritten call takes the same
+	//arm (its row is the function itself). An inferred generic never
+	//reaches here with empty InferredTypeArgs; non-generic method
+	//calls keep the ResolveFieldExprAs tail unchanged.
+	if (pInnerExpr->Kind() == NK_InvokeExpr && pInnerExpr->Field()
+		&& pInnerExpr->Field()->Kind() == NK_Function)
 	{
-		ResolveFieldExprAs(snMember, pInnerExpr->Field());
-		//Plain member-field path: the shared helper above sets NF_Resolved internally.
-		BindArrayTypeToken(snMember);
+		auto &invoke = static_cast<SnInvokeExpr &>(*pInnerExpr);
+		auto *pCallee = static_cast<SnFunction *>(pInnerExpr->Field());
+		if (TemplateRowOfCallCandidate(
+				m_Env.Registry().DeclaredGenerics(), *pCallee)
+			&& !invoke.InferredTypeArgs().empty())
+		{
+			snMember.m_pField = pCallee;
+			if (invoke.EvalDataType())
+				snMember.EvalDataType(invoke.EvalDataType());
+			snMember.AddFlags(NF_Resolved);
+			BindArrayTypeToken(snMember);
+			return;
+		}
 	}
+	ResolveFieldExprAs(snMember, pInnerExpr->Field());
+	//Plain member-field path: the shared helper above sets NF_Resolved internally.
+	BindArrayTypeToken(snMember);
 }
 
 //Round-12/14 shared rejection for the builtin by-name method families:

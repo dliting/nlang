@@ -137,36 +137,64 @@ static std::string ParamDisplayName(const SnFunction &failed,
 	return ordinal < paramNames.size() ? paramNames[ordinal] : "T";
 }
 
+//v0.13.20 Task 3: the method-form discriminator of the unbound arm — a
+//failed candidate (always a template row or a free function; the sweep
+//retains the ROW) owned by a type declaration reports the receiver call
+//shape; free-function texts stay byte-identical below. A wording
+//discriminator only — ownership decisions stay identity-keyed
+//(the dispatch-prep ruling).
+static bool IsMethodOwnedCandidate(const SnFunction &failed)
+{
+	auto *pParent = failed.Parent();
+	if (!pParent)
+		return false;
+	switch (pParent->Kind())
+	{
+	case NK_ClassDecl:
+	case NK_InterfaceDecl:
+	case NK_StructDecl:
+	case NK_EnumDecl:
+		return true;
+	default:
+		return false;
+	}
+}
+
 //0.13.1a Task 5: the named diagnosis for the sweep's retained
-//generic-inference failure (see ExprResolveAccessor::
-//m_pGenericInferFailFunc). Two formals disagreeing on one placeholder
-//report the conflict with both candidate types (exact match, no
-//implicit numeric promotion — Go/C# precedent); a placeholder bound
-//nowhere reports unbound; when the return type is a parameter's only
-//mention the text names the working call shape — the assignment
-//target IS an inference source (the return-position unification arm
-//binds from the expected type; a discarded result has none). Consumes
-//the record; false
-//(nothing logged) when no failure belongs to this call — the ordinary
+//generic-inference failure (m_pGenericInferFailFunc). Two formals
+//disagreeing on one placeholder report the conflict with both
+//candidate types (exact match, no promotion); a placeholder bound
+//nowhere reports unbound (the return-only text names the assignment
+//target — the inference source). Consumes the record; false (nothing
+//logged) when no failure belongs to this call — the ordinary
 //incompatibility report then stands.
 bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 	SnInvokeExpr &invoke, const std::vector<SnFunction*> &candidates)
 {
 	SnFunction *pFailed = m_pGenericInferFailFunc;
 	m_pGenericInferFailFunc = nullptr;
-	if (!pFailed || !std::count(candidates.begin(), candidates.end(),
-			pFailed))
+	//v0.13.20 Task 3: the retained record is the failed candidate's
+	//template ROW while the pool holds the nodes the caller addressed
+	//(the instance clones) — a candidate's own row belongs to this
+	//call just like the candidate itself (free functions: row ==
+	//candidate, byte-identical behavior).
+	auto &generics = m_Env.Registry().DeclaredGenerics();
+	const bool bBelongsToCall = pFailed && std::any_of(
+		candidates.begin(), candidates.end(),
+		[&](SnFunction *pCandidate)
+		{ return pCandidate == pFailed
+			|| TemplateRowOfCallCandidate(generics, *pCandidate)
+				== pFailed; });
+	if (!bBelongsToCall)
 		return false;
 	const auto &outcome = m_genericInferFail;
 	if (outcome.result == TypeArgInferenceResult::Mismatched
 		&& outcome.conflict.pFirst)
 	{
-		const std::string name = ParamDisplayName(*pFailed,
-			outcome.conflict.ordinal);
 		m_Env.Log(CLL_Error, invoke.Location(),
 			"conflicting type arguments for %s: \"%s\" vs \"%s\" "
 			"(inference is exact match; pass arguments of one type).",
-			name.c_str(),
+			ParamDisplayName(*pFailed, outcome.conflict.ordinal).c_str(),
 			outcome.conflict.pFirst->ToString().c_str(),
 			outcome.conflict.pSecond->ToString().c_str());
 		return true;
@@ -176,10 +204,8 @@ bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 		LogUnboundTypeArg(invoke, outcome, *pFailed);
 		return true;
 	}
-	//v0.13.14 (T6): the explicit spelling's count disagrees with the
-	//declaration — the sweep declined before inference. Same wording
-	//shape as the class/interface arity report (the generic class
-	//text's function mirror).
+	//v0.13.14 (T6): the spelled count disagrees with the declaration —
+	//the class/interface arity text's function mirror.
 	if (outcome.result == TypeArgInferenceResult::ArityMismatch)
 	{
 		m_Env.Log(CLL_Error, invoke.Location(),
@@ -193,13 +219,42 @@ bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 	return false;
 }
 
+//v0.13.20 Task 3: the method arm of the unbound wording — the receiver
+//call shape names the parameter, with the obj.m<int>(...) spelling
+//hint; the free-function texts below stay byte-identical.
+static void LogUnboundMethodTypeArg(BuildEnvironment &env,
+	SnInvokeExpr &invoke, const std::string &name,
+	const SnFunction &failed, const TypeArgInferenceOutcome &outcome)
+{
+	if (outcome.bMentionedInDeferredFormal)
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): a deferred "
+			"argument binds it only through its formal; pass a "
+			"non-deferred argument or spell the type arguments on the "
+			"receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(),
+			failed.Name().c_str());
+	else if (outcome.bReturnOnlyUnbound)
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): %s appears "
+			"only in the return type; assign the result to a typed "
+			"target or spell it on the receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(), name.c_str(),
+			failed.Name().c_str());
+	else
+		env.Log(CLL_Error, invoke.Location(),
+			"cannot infer type argument for %s in %s(...): no argument "
+			"of this call determines it; spell the type arguments on "
+			"the receiver (e.g. obj.%s<int>(...)).",
+			name.c_str(), failed.Name().c_str(),
+			failed.Name().c_str());
+}
+
 //v0.13.14 (T6, D7): the unbound-parameter arm of
 //MaybeLogGenericInferFailure — locates the first unbound ordinal, then
 //picks the wording by what bound: a deferred argument's formal mentions
-//the parameter (the return-only hint would misdirect — the fix is not
-//an assignment target; C# CS0411 precedent), a return-only parameter
-//points at an assignment target, the plain shape names the parameter
-//alone.
+//the parameter (C# CS0411 precedent), a return-only parameter points at
+//an assignment target, the plain shape names the parameter alone.
 void ExprResolveAccessor::LogUnboundTypeArg(SnInvokeExpr &invoke,
 	const TypeArgInferenceOutcome &outcome, const SnFunction &failed)
 {
@@ -211,6 +266,13 @@ void ExprResolveAccessor::LogUnboundTypeArg(SnInvokeExpr &invoke,
 			break;
 		}
 	const std::string name = ParamDisplayName(failed, unboundOrdinal);
+	//v0.13.20 Task 3: the method arm takes the receiver-form wording
+	//(LogUnboundMethodTypeArg above).
+	if (IsMethodOwnedCandidate(failed))
+	{
+		LogUnboundMethodTypeArg(m_Env, invoke, name, failed, outcome);
+		return;
+	}
 	if (outcome.bMentionedInDeferredFormal)
 		m_Env.Log(CLL_Error, invoke.Location(),
 			"cannot infer the type argument %s for the function "

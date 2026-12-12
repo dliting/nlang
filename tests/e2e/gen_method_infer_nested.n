@@ -1,0 +1,19 @@
+// gen_method_infer_nested.n — v0.13.20 Task 3: per-layer nested-
+// instantiation unification through a method's own parameter — the
+// formal List<R> pairs with a List<int> actual and unifies R = int
+// argument-wise. The body's get boundary unbox reads the executing
+// frame's context row (the receiver's instantiation), int here; the
+// erased echo needs no method row.
+class Box<T> {
+    public R first<R>(List<R> xs) {
+        return xs.get(0);
+    }
+}
+int main() {
+    Box<int> b = Box();
+    List<int> xs = {};
+    xs.add(41);
+    xs.add(42);
+    if (b.first(xs) != 41) { return 1; }
+    return 0;
+}

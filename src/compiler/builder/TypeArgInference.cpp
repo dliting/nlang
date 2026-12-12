@@ -59,16 +59,30 @@ std::optional<std::vector<const SnExpression*>> BuildPositionalActuals(
 //reports the precise per-argument note). Two formals binding the same
 //placeholder to different actuals is the named-conflict shape — the
 //first such disagreement is captured for the diagnostic when the
-//caller passed a conflict sink.
+//caller passed a conflict sink. v0.13.20 Task 3: pTableOwner is the
+//declaration whose name vector sized the bindings table; a placeholder
+//owned by ANOTHER declaration is foreign to this table (its ordinal
+//indexes that owner's vector) and must be IDENTICAL to the actual
+//instead of binding — the inference-side twin of BindSubstitutedLeaf's
+//owner-identity window, closing the mixed-signature trap
+//(R m<R>(T t, R r) on a surface where T is still a placeholder: the
+//T leaf would otherwise write T's CLASS-table ordinal into an
+//R-method-own slot — false conflict or silent mis-bind). On the
+//instance-clone surface owner-class leaves are baked concrete, so the
+//check never fires there; it guards the surfaces that still mention
+//foreign placeholders (the template-row static channel).
 bool UnifyFormalLeaf(const GenericInstanceRegistry& generics,
-    const SnFieldExpr& formal, const SnField& actual,
-    std::vector<const SnField*>& bindings,
+    const SyntaxNode* pTableOwner, const SnFieldExpr& formal,
+    const SnField& actual, std::vector<const SnField*>& bindings,
     TypeArgConflict* pOutConflict)
 {
     const SnField* pLeaf = formal.Field();
     if (!pLeaf)
         return false;
     if (!generics.IsPlaceholder(pLeaf))
+        return pLeaf == &actual;
+    if (pTableOwner
+        && generics.OwningTemplateOfPlaceholder(pLeaf) != pTableOwner)
         return pLeaf == &actual;
     const size_t ordinal = generics.PlaceholderIndex(pLeaf);
     if (ordinal >= bindings.size())
@@ -88,15 +102,16 @@ bool UnifyFormalLeaf(const GenericInstanceRegistry& generics,
 }
 
 bool UnifyFormalExpr(const GenericInstanceRegistry& generics,
-    const SnFieldExpr& formal, const SnField& actual,
-    std::vector<const SnField*>& bindings,
+    const SyntaxNode* pTableOwner, const SnFieldExpr& formal,
+    const SnField& actual, std::vector<const SnField*>& bindings,
     TypeArgConflict* pOutConflict);
 
 //Nested instantiation formal (List<T>) against an actual instantiation
 //of the same template (the erasure identity is the unqualified name); recurses
 //per argument.
 bool UnifyFormalInstantiation(const GenericInstanceRegistry& generics,
-    const SnGenericTypeExpr& genFormal, const SnClassDecl& instActual,
+    const SyntaxNode* pTableOwner, const SnGenericTypeExpr& genFormal,
+    const SnClassDecl& instActual,
     std::vector<const SnField*>& bindings,
     TypeArgConflict* pOutConflict)
 {
@@ -113,7 +128,7 @@ bool UnifyFormalInstantiation(const GenericInstanceRegistry& generics,
     if (formalArgs.size() != actualArgs.size())
         return false;
     for (size_t i = 0; i < formalArgs.size(); ++i)
-        if (!UnifyFormalExpr(generics, *formalArgs[i],
+        if (!UnifyFormalExpr(generics, pTableOwner, *formalArgs[i],
                 *actualArgs[i], bindings, pOutConflict))
             return false;
     return true;
@@ -122,15 +137,17 @@ bool UnifyFormalInstantiation(const GenericInstanceRegistry& generics,
 //One formal tree node against one actual resolved type field. Bindings
 //is indexed by placeholder ordinal (grown to the template arity by the
 //caller); a second binding of the same ordinal must repeat the field.
+//pTableOwner (Task 3) threads the bindings table's owning declaration
+//to the leaf check above.
 bool UnifyFormalExpr(const GenericInstanceRegistry& generics,
-    const SnFieldExpr& formal, const SnField& actual,
-    std::vector<const SnField*>& bindings,
+    const SyntaxNode* pTableOwner, const SnFieldExpr& formal,
+    const SnField& actual, std::vector<const SnField*>& bindings,
     TypeArgConflict* pOutConflict)
 {
     const auto kind = formal.Kind();
     if (kind == NK_NameExpr || kind == NK_IdentifierExpr)
-        return UnifyFormalLeaf(generics, formal, actual, bindings,
-            pOutConflict);
+        return UnifyFormalLeaf(generics, pTableOwner, formal, actual,
+            bindings, pOutConflict);
     //Array formal (T[], int[,]): the actual must be an array token of
     //the same rank; recurse into the element.
     if (kind == NK_ArrayTypeExpr)
@@ -141,12 +158,13 @@ bool UnifyFormalExpr(const GenericInstanceRegistry& generics,
         auto& token = static_cast<const SnArrayTypeToken&>(actual);
         if (token.Rank() != arrFormal.Rank())
             return false;
-        return UnifyFormalExpr(generics, *arrFormal.ElementType(),
-            *token.ElemTypeOf(), bindings, pOutConflict);
+        return UnifyFormalExpr(generics, pTableOwner,
+            *arrFormal.ElementType(), *token.ElemTypeOf(), bindings,
+            pOutConflict);
     }
     if (kind == NK_GenericTypeExpr && actual.Kind() == NK_ClassDecl
         && static_cast<const SnClassDecl&>(actual).IsGenericInstantiation())
-        return UnifyFormalInstantiation(generics,
+        return UnifyFormalInstantiation(generics, pTableOwner,
             static_cast<const SnGenericTypeExpr&>(formal),
             static_cast<const SnClassDecl&>(actual), bindings,
             pOutConflict);
@@ -185,7 +203,7 @@ void CollectMentionedOrdinals(const GenericInstanceRegistry& generics,
 //the unbound diagnosis can tell the deferred-binding shape from the
 //return-only one.
 bool BindFormalsFromActuals(const GenericInstanceRegistry& generics,
-    const SnFunction& tmplMember,
+    const SyntaxNode* pTableOwner, const SnFunction& tmplMember,
     const std::vector<const SnExpression*>& positional,
     std::vector<const SnField*>& bindings, TypeArgConflict& rConflict,
     std::vector<const SnFieldExpr*>& rSkippedFormals)
@@ -205,7 +223,7 @@ bool BindFormalsFromActuals(const GenericInstanceRegistry& generics,
             ++iParamIt;
             continue;
         }
-        if (pFormal && !UnifyFormalExpr(generics, *pFormal,
+        if (pFormal && !UnifyFormalExpr(generics, pTableOwner, *pFormal,
                 *pActual->EvalDataType(), bindings, &rConflict))
             return false;
         ++iParamIt;
@@ -219,7 +237,8 @@ bool BindFormalsFromActuals(const GenericInstanceRegistry& generics,
 //formal bindings — the ordinary assignment type check reports a
 //genuine target mismatch afterwards.
 void UnifyReturnPosition(const GenericInstanceRegistry& generics,
-    const SnFunction& tmplMember, const SnField* pExpectedType,
+    const SyntaxNode* pTableOwner, const SnFunction& tmplMember,
+    const SnField* pExpectedType,
     std::vector<const SnField*>& bindings)
 {
     if (!pExpectedType)
@@ -227,8 +246,8 @@ void UnifyReturnPosition(const GenericInstanceRegistry& generics,
     if (auto* pReturnType = tmplMember.ReturnType())
     {
         auto returnBindings = bindings;
-        if (UnifyFormalExpr(generics, *pReturnType, *pExpectedType,
-                returnBindings, nullptr))
+        if (UnifyFormalExpr(generics, pTableOwner, *pReturnType,
+                *pExpectedType, returnBindings, nullptr))
             bindings = std::move(returnBindings);
     }
 }
@@ -293,11 +312,60 @@ size_t TemplateTypeParamArity(const SnFunction& tmplMember)
         : 0;
 }
 
+//v0.13.20 Task 3: the two-surface identity of a generic call (contract
+//on the header declaration). The clone-to-row pair is the fill-time
+//record (AdoptMemberClone: clone -> the TEMPLATE member it copied), so
+//a generic method's instance clone answers its declaring row here
+//while a non-generic member's clone answers a non-generic row and
+//falls out of the generic shapes entirely — the swap-free discipline:
+//the candidate the sweep holds stays the node the user addressed.
+SnFunction* TemplateRowOfCallCandidate(
+    const GenericInstanceRegistry& generics, SnFunction& candidate)
+{
+    if (candidate.IsGenericDeclaration())
+        return &candidate;
+    SyntaxNode* pOwner = generics.RecordOwnerOfMember(&candidate);
+    return pOwner && pOwner->Kind() == NK_Function
+        && static_cast<SnFunction*>(pOwner)->IsGenericDeclaration()
+        ? static_cast<SnFunction*>(pOwner)
+        : nullptr;
+}
+
+//The bindings-table prep (v0.13.20 Task 3, absorbing v0.13.14 T6's
+//explicit seed): the table sizes from the ARITY source's own names
+//(the template ROW for a generic method — the unification clone's
+//own-arity read would fall to the owner class's count; a free
+//function or a template-row static member is its own source),
+//pre-fills the call's SPELLED arguments (UnifyFormalLeaf's
+//exact-match check validates the actuals against the seed during
+//unification; a seeded ordinal can never come out unbound), and is
+//OWNED by the declaration whose name vector sized it — a placeholder
+//interned by another declaration is identity-checked, never
+//ordinal-bound (UnifyFormalLeaf's foreign-leaf arm). False = arity
+//0, nothing to infer.
+static bool PrepareBindingsTable(const SnFunction& arityFn,
+    const std::vector<SnField*>* pExplicitTypeArgs,
+    std::vector<const SnField*>& rBindings,
+    const SyntaxNode*& rpTableOwner)
+{
+    const size_t arity = TemplateTypeParamArity(arityFn);
+    if (arity == 0)
+        return false;
+    rBindings.assign(arity, nullptr);
+    if (pExplicitTypeArgs)
+        for (size_t o = 0; o < arity && o < pExplicitTypeArgs->size(); ++o)
+            rBindings[o] = (*pExplicitTypeArgs)[o];
+    rpTableOwner = arityFn.IsGenericDeclaration()
+        ? &arityFn : arityFn.Parent();
+    return true;
+}
+
 TypeArgInferenceOutcome InferTypeArgsForCall(
     const GenericInstanceRegistry& generics, const SnFunction& tmplMember,
     const std::vector<SnExpression*>& actuals,
     const SnField* pExpectedType,
-    const std::vector<SnField*>* pExplicitTypeArgs)
+    const std::vector<SnField*>* pExplicitTypeArgs,
+    const SnFunction* pAritySource)
 {
     TypeArgInferenceOutcome outcome;
     //Deferred actuals keep positional slots (BuildPositionalActuals);
@@ -307,37 +375,32 @@ TypeArgInferenceOutcome InferTypeArgsForCall(
         return outcome;           //Mismatched, no detail
     const std::vector<const SnExpression*>& positional = *positionalActuals;
 
-    const size_t arity = TemplateTypeParamArity(tmplMember);
-    if (arity == 0)
+    //v0.13.20 Task 3: the table sizes from the ARITY source — the
+    //template ROW for a generic method, never the unification clone.
+    const SnFunction& arityFn = pAritySource ? *pAritySource : tmplMember;
+    std::vector<const SnField*> bindings;
+    const SyntaxNode* pTableOwner = nullptr;
+    if (!PrepareBindingsTable(arityFn, pExplicitTypeArgs, bindings,
+            pTableOwner))
         return outcome;       //Mismatched, no detail
-    std::vector<const SnField*> bindings(arity, nullptr);
-    //v0.13.14 (T6): the explicitly spelled type arguments pre-fill the
-    //bindings BEFORE formal unification — UnifyFormalLeaf's exact-match
-    //check then validates the actuals against the seed (a disagreement
-    //is the existing named conflict), and a seeded ordinal can never
-    //come out unbound.
-    if (pExplicitTypeArgs)
-    {
-        for (size_t o = 0; o < arity && o < pExplicitTypeArgs->size(); ++o)
-            bindings[o] = (*pExplicitTypeArgs)[o];
-    }
 
     TypeArgConflict conflict;
     std::vector<const SnFieldExpr*> skippedFormals;
-    if (!BindFormalsFromActuals(generics, tmplMember, positional,
-            bindings, conflict, skippedFormals))
+    if (!BindFormalsFromActuals(generics, pTableOwner, tmplMember,
+            positional, bindings, conflict, skippedFormals))
     {
         outcome.conflict = conflict;
         return outcome;       //Mismatched; conflict detail when captured
     }
-    UnifyReturnPosition(generics, tmplMember, pExpectedType, bindings);
+    UnifyReturnPosition(generics, pTableOwner, tmplMember, pExpectedType,
+        bindings);
     MarkFirstUnbound(generics, tmplMember, bindings, skippedFormals,
         outcome);
     if (outcome.result == TypeArgInferenceResult::Unbound)
         return outcome;
     //Bound: hand the registry-facing fields to the caller (the unify
     //internals stay const; this is the single widening point).
-    outcome.bindings.reserve(arity);
+    outcome.bindings.reserve(bindings.size());
     for (const SnField* pBound : bindings)
         outcome.bindings.push_back(const_cast<SnField*>(pBound));
     outcome.result = TypeArgInferenceResult::Bound;

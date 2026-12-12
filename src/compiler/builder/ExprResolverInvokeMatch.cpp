@@ -191,6 +191,14 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 //ordinary path reports them). Task 5: the assign-published expected
 //type feeds the return-position unification arm; a failed unification
 //is retained for the named diagnosis when nothing else binds either.
+//v0.13.20 Task 3: the generic identity is the candidate's TEMPLATE
+//ROW (TemplateRowOfCallCandidate — itself for a generic free function,
+//the row for a generic method's instance CLONE), never the clone
+//(which carries no typeParamNames, so the spelled-count exclusion and
+//the arity/inference identity would misread it); the unification
+//surface stays the candidate — the substituted member the caller
+//addressed, whose owner-class leaves are baked concrete. Null row =
+//non-generic: the ordinary binding-distance core.
 bool ExprResolveAccessor::ScoreInvokeCandidate(
 	const GenericInstanceRegistry &generics, SnInvokeExpr &invoke,
 	SnFunction &candidate, const std::vector<SnExpression*> &actuals,
@@ -198,19 +206,20 @@ bool ExprResolveAccessor::ScoreInvokeCandidate(
 	std::vector<SnField*> &outTypeArgs, int &rnDistance)
 {
 	outTypeArgs.clear();
+	SnFunction *pRow = TemplateRowOfCallCandidate(generics, candidate);
 	//v0.13.14 (T6 review F1): an explicit spelling also excludes
 	//NON-generic candidates — arity 0 matches no spelled count (C#
 	//overload-resolution candidate removal), so a legal mixed overload
 	//set (generic + non-generic, same name) binds the generic instead
 	//of tying the instantiated signature against the plain overload.
-	if (!m_explicitTypeArgs.empty() && !candidate.IsGenericDeclaration())
+	if (!m_explicitTypeArgs.empty() && !pRow)
 		return false;
 	if (!TryBindArgs(actuals, candidate, outBindings))
 		return false;
-	if (candidate.IsGenericDeclaration())
+	if (pRow)
 	{
-		if (!ScoreGenericCandidate(generics, invoke, candidate, actuals,
-				outTypeArgs))
+		if (!ScoreGenericCandidate(generics, invoke, candidate, *pRow,
+				actuals, outTypeArgs))
 			return false;
 		rnDistance = 0;
 		return true;

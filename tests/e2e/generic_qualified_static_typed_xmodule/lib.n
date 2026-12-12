@@ -1,0 +1,7 @@
+//v0.13.20 Task 3 follow-up: the generic class whose static carries T
+//in its signature — the consumer's stub rebuild binds those leaves
+//against the OWNER ROW (the class arm), and the member itself never
+//carries the generic-declaration label.
+public class Box<T> {
+    public static T echo(T v) { return v; }
+}

@@ -240,10 +240,17 @@ bool ExprResolveAccessor::MaybeRewriteQualifiedGenericCall(
 //explicit-spelling arity gate before inference, then the call-site
 //inference itself; a miss retains the record the named diagnosis
 //consumes (m_pGenericInferFailFunc / m_genericInferFail). Named
-//arguments decline (the ordinary path reports them).
+//arguments decline (the ordinary path reports them). v0.13.20 Task 3:
+//the two surfaces split — candidate is the UNIFICATION surface (the
+//instance clone the caller addressed; a free function is its own),
+//row the ARITY/names/window identity (the declaration that interned
+//the method's placeholders; the clone carries no typeParamNames, so
+//the arity gate and the retained record key on the row, and the
+//inference's bindings table sizes from it).
 bool ExprResolveAccessor::ScoreGenericCandidate(
 	const GenericInstanceRegistry &generics, SnInvokeExpr &invoke,
-	SnFunction &candidate, const std::vector<SnExpression*> &actuals,
+	SnFunction &candidate, SnFunction &row,
+	const std::vector<SnExpression*> &actuals,
 	std::vector<SnField*> &outTypeArgs)
 {
 	if (HasNamedArgument(invoke))
@@ -254,9 +261,9 @@ bool ExprResolveAccessor::ScoreGenericCandidate(
 	//named diagnosis (the class/interface arity text's function
 	//mirror).
 	if (!m_explicitTypeArgs.empty()
-		&& m_explicitTypeArgs.size() != TemplateTypeParamArity(candidate))
+		&& m_explicitTypeArgs.size() != TemplateTypeParamArity(row))
 	{
-		m_pGenericInferFailFunc = &candidate;
+		m_pGenericInferFailFunc = &row;
 		m_genericInferFail = TypeArgInferenceOutcome();
 		m_genericInferFail.result = TypeArgInferenceResult::ArityMismatch;
 		m_genericInferFail.spelledTypeArgCount = m_explicitTypeArgs.size();
@@ -269,10 +276,11 @@ bool ExprResolveAccessor::ScoreGenericCandidate(
 		? m_pAssignTargetHint->EvalDataType() : nullptr;
 	auto outcome = InferTypeArgsForCall(generics, candidate, actuals,
 		pExpectedType,
-		m_explicitTypeArgs.empty() ? nullptr : &m_explicitTypeArgs);
+		m_explicitTypeArgs.empty() ? nullptr : &m_explicitTypeArgs,
+		&row);
 	if (outcome.result != TypeArgInferenceResult::Bound)
 	{
-		m_pGenericInferFailFunc = &candidate;
+		m_pGenericInferFailFunc = &row;
 		m_genericInferFail = std::move(outcome);
 		return false;
 	}

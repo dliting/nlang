@@ -73,6 +73,20 @@ struct TypeArgInferenceOutcome
 //the candidate sweep's explicit-spelling arity check.
 size_t TemplateTypeParamArity(const SnFunction& tmplMember);
 
+//v0.13.20 Task 3: the template ROW a call-site generic binding keys
+//on — the declaration whose parameters the binding table indexes.
+//A generic free function is its own row; a generic method's instance
+//CLONE answers the row that interned its placeholders
+//(RecordOwnerOfMember — the clone carries no typeParamNames of its
+//own, so TemplateTypeParamArity on it would read the owner class's).
+//The unification surface stays the CANDIDATE the caller addressed
+//nevertheless (the mainstream substituted-member model: the clone's
+//owner-class leaves are baked concrete, so its signature only
+//mentions method-own placeholders and the row's name vector sizes the
+//same ordinal table). Nullptr = not a generic call shape.
+SnFunction* TemplateRowOfCallCandidate(
+    const GenericInstanceRegistry& generics, SnFunction& candidate);
+
 //Unify one template-row member's formal signature against the call's
 //actual types. Every type-parameter placeholder in the signature binds
 //to the actual type field at its position — a direct leaf formal binds
@@ -94,11 +108,20 @@ size_t TemplateTypeParamArity(const SnFunction& tmplMember);
 //conflict), a seeded ordinal can never be unbound, and the
 //return-position scratch-copy discipline keeps a conflicting expected
 //type from overwriting the seed. Null / empty = inference from actuals
-//only (the default).
+//only (the default). v0.13.20 Task 3: pAritySource splits the two
+//surfaces of a generic-method call — tmplMember is the UNIFICATION
+//surface (the instance clone the caller addressed: its signature
+//carries only method-own placeholders, so the ordinal table stays
+//single-space), pAritySource the ARITY/names source (the template
+//row via TemplateRowOfCallCandidate; the clone's own arity read would
+//fall to the owner class's count). Null = tmplMember's own arity (the
+//free-function and template-row-static-call shapes, where the two
+//surfaces coincide).
 TypeArgInferenceOutcome InferTypeArgsForCall(
     const GenericInstanceRegistry& generics, const SnFunction& tmplMember,
     const std::vector<SnExpression*>& actuals,
     const SnField* pExpectedType = nullptr,
-    const std::vector<SnField*>* pExplicitTypeArgs = nullptr);
+    const std::vector<SnField*>* pExplicitTypeArgs = nullptr,
+    const SnFunction* pAritySource = nullptr);
 
 } //namespace nlang

@@ -156,8 +156,14 @@ public:
 			//0.10.14: the table index rides the stub — the namespace
 			//branch of the cross-unit slot record carries it.
 			//0.13.1a Task 7: generic records pass their type parameter
-			//names so the stub creations a generic declaration (inference
-			//reads the stub's formals; T leaves synthesize by name).
+			//names so T leaves synthesize by name. v0.13.20 Task 3
+			//follow-up: this is the ONLY stub site whose names are the
+			//function's OWN parameters (a free function's record names
+			//them, FillGenericRecordMeta's own-parameters arm), so the
+			//generic-declaration label applies here and only here — a
+			//member record's names belong to its owner row and labeling
+			//the member would make the consumer's method-level inference
+			//read the owner's parameters as the method's own.
 			const std::vector<std::string> *genericNames = nullptr;
 			if (cm.functions[i].isGeneric
 			    && !cm.functions[i].typeParamNames.empty())
@@ -165,6 +171,8 @@ public:
 			SnFunction *stub = CreateFunctionStub(cm.functions[i], cm,
 				loc, static_cast<FieldAccessType>(cm.functions[i].access),
 				ProducerIdxClamp(i), genericNames);
+			if (genericNames)
+				stub->SetTypeParamNames(*genericNames);
 			if (nameExistsInRoot(LeafNameOfKey(cm.functions[i].name)))
 			{
 				//R10-1: no second root entry for an existing name — but

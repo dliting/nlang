@@ -111,22 +111,25 @@ inline PtrList<SnFormalParam> *BuildStubFormalParamNodes(
 //rides the stub to the cross-unit slot record, see
 //SnFunction::m_iProducerFuncIdx), and the static flag (0.9.10 D5 — the
 //resolver's receiver-namespace split MatchesReceiverForm and the
-//emitter's slot arity FunctionSlotFor both key on it). A non-empty
-//typeParamNames list makes the stub a generic declaration (0.13.1a
-//Task 7 — the names make IsGenericDeclaration() true, so the consumer's
-//call-site inference reads the stub's own formals); CreateMethodStub
-//passes nullptr: a method is never generic on its own, the class decl
-//carries the genericity.
+//emitter's slot arity FunctionSlotFor both key on it). No generic-
+//declaration label here (v0.13.20 Task 3 follow-up): SetTypeParamNames
+//names a function's OWN type parameters, and only the free-function
+//rebuild site knows its record's names are the function's own — a
+//member record's names belong to the owner row and serve signature
+//synthesis alone. The 0.13.1a Task 7 stash labeled member stubs with
+//the owner's names; under the method-level type-parameter semantics
+//that label made a non-generic member look like a generic method, so
+//the consumer's call-site inference read the owner's parameters as the
+//method's own (generic_qualified_static_xmodule: the static's instance
+//clone routed into inference with zero method formals). The label now
+//lives at the free-function site's explicit SetTypeParamNames.
 inline void ApplyStubFunctionFlags(SnFunction *pFunc,
-	const CompiledFunction &cf, uint16_t producerIdx,
-	const std::vector<std::string> *typeParamNames)
+	const CompiledFunction &cf, uint16_t producerIdx)
 {
 	pFunc->AddFlags(NF_Imported);   //R6-2
 	pFunc->m_iProducerFuncIdx = producerIdx;
 	if (cf.isStatic)
 		pFunc->AddFlags(NF_Static);
-	if (typeParamNames != nullptr && !typeParamNames->empty())
-		pFunc->SetTypeParamNames(*typeParamNames);
 }
 
 //Build a SnFunction stub for an imported free-function or class/interface
@@ -138,7 +141,10 @@ inline void ApplyStubFunctionFlags(SnFunction *pFunc,
 //`producerIdx` is the record's index in the producer's own function
 //table (0.10.14, clamped through ProducerIdxClamp) — it rides the stub
 //to the cross-unit slot record; no default value, every creation site
-//states it explicitly.
+//states it explicitly. `typeParamNames` is SYNTHESIS-only: the names
+//the signature's type-parameter leaves bind against (the owner row's
+//for a member record, the function's own for a free-function record).
+//It never labels the stub — see ApplyStubFunctionFlags.
 inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	const CompiledModule &cm, const ISourceLocation &loc,
 	FieldAccessType access, uint16_t producerIdx,
@@ -166,7 +172,7 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 
 	auto *pFunc = new SnFunction(access, NF_Data, pRetType, pName,
 		pParams, loc);
-	ApplyStubFunctionFlags(pFunc, cf, producerIdx, typeParamNames);
+	ApplyStubFunctionFlags(pFunc, cf, producerIdx);
 	//v2.33 (v0.13.19 Task 8): a generic FREE function's own constraint
 	//block — the third template row kind, dense with the names above.
 	//Member records (the method/ctor/static stub arms) carry no block:
@@ -227,7 +233,7 @@ inline SnFunction *CreateMethodStub(const CompiledFunction &cf,
 	auto pName = new std::string(LeafNameOfKey(cf.name));
 	auto *pFunc = new SnFunction(access, NF_Data, pRetType, pName,
 		pParams, loc);
-	ApplyStubFunctionFlags(pFunc, cf, producerIdx, nullptr);
+	ApplyStubFunctionFlags(pFunc, cf, producerIdx);
 	return pFunc;
 }
 
