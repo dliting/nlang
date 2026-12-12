@@ -805,6 +805,13 @@ private:
 		SnFieldExpr *pInnerExpr, SyntaxNode *pSavedContext);
 	void ResolveInvokeArgsInCallerScope(SnFieldExpr *pInnerExpr,
 		SyntaxNode *pSavedContext);
+	//v0.13.20 Task 4 fix round (review F1): the spelled head's twin of
+	//the argument carve-out above — resolve a member-receiver invoke's
+	//EXPLICIT TYPE-ARGUMENT HEAD expressions in the caller's scope
+	//(resolve only; extraction/validation stay at the convergence
+	//point, TryResolveGenericTypeArgs).
+	void ResolveExplicitHeadInCallerScope(SnFieldExpr *pInnerExpr,
+		SyntaxNode *pSavedContext);
 	void FinishResolvedMember(SnMemberExpr &snMember,
 		SnFieldExpr *pInnerExpr);
 	//Round-12/14 shared rejection for the builtin by-name method families:

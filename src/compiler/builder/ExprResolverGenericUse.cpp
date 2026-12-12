@@ -41,6 +41,49 @@ std::vector<SnField*> GetGenericTypeArgs(SnClassDecl* pClass)
 	return {};
 }
 
+//v0.13.20 Task 4 fix round: the per-argument extraction/validation tail
+//of TryResolveGenericTypeArgs (the size-guard split of the convergence
+//point's loop body — the resolve step stays above, the reject comments
+//move verbatim). True = the argument is appended to typeArgs/refFlags.
+static bool TryExtractValidatedTypeArg(BuildEnvironment &env,
+	SnFieldExpr *pTA, const std::string &baseName,
+	std::vector<SnField*> &typeArgs, std::vector<uint8> &refFlags)
+{
+	auto *pField = pTA->Field();
+	if (!pField)
+	{
+		env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
+			"Type argument %s has no resolved field.",
+			pTA->ToString().c_str());
+		return false;
+	}
+	if (RejectInvalidTypeArg(env, pTA, baseName, typeArgs.empty()))
+		return false;
+	//v0.13.16 Task 5 (D-1): the `&` mark rides func spellings legally,
+	//but a type-argument position cannot carry it — TypeArgDesc has no
+	//ref bit, so a marked signature would equate with its by-value
+	//twin. One throat for every arm (declared templates, synthetics,
+	//invoke heads, imported-instantiation stubs).
+	if (RejectRefParamTypeArg(env, pTA, baseName))
+		return false;
+	//v0.12.2 face gate: a type argument is a type position too —
+	//face classes (`List<String>`) have no element layout. One
+	//throat for every arm: the built-in generics, the declared
+	//templates, and the Func creation all resolve through here.
+	if (RejectPreludeFaceUse(env, pField, pTA->Location(),
+		"used as a type"))
+		return false;
+	//0.7.3 B: the resolved field above IS the type identity — an
+	//array-typed argument carries the interned SnArrayTypeToken
+	//(same intern channel as declarations), so the key, the display
+	//name and every consumer read array-ness off the token itself.
+	typeArgs.push_back(pField);
+	//v0.13.9 phase 3: the & mark rides the argument expression the
+	//same way — func<int, int&> must key apart from func<int, int>.
+	refFlags.push_back(pTA->ContainFlags(NF_Ref) ? 1 : 0);
+	return true;
+}
+
 //Type-argument collection of Access(SnGenericTypeExpr&): resolves each
 //argument in the caller's scope and gathers the canonical fields plus
 //the parallel reference marks. False = a diagnostic is
@@ -53,7 +96,19 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 	for (auto *pTA : genType.TypeArgs())
 	{
 		if (!pTA) continue;
-		pTA->Accept(*m_pVisitor);
+		//v0.13.20 Task 4 fix round (review F1): the member-receiver
+		//carve-out (Access(SnMemberExpr)'s ResolveExplicitHeadInCallerScope)
+		//may have already resolved this argument in the caller's scope —
+		//the argument carve-out's twin. Skip only the Accept: extraction
+		//and validation still run HERE. The type-expression Access
+		//entries early-return on IsResolved (idempotent), but a repeat
+		//Accept is still avoided: explicit over implicit, and
+		//Access(SnIdentifierExpr)'s resolved path re-runs PostResolveCheck
+		//and can strip the flag, so a second visit is not guaranteed to
+		//be a no-op. This remains the convergence point of every call
+		//path.
+		if (!pTA->IsResolved())
+			pTA->Accept(*m_pVisitor);
 		if (!pTA->IsResolved())
 		{
 			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
@@ -61,38 +116,9 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 				pTA->ToString().c_str());
 			return false;
 		}
-		auto *pField = pTA->Field();
-		if (!pField)
-		{
-			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
-				"Type argument %s has no resolved field.",
-				pTA->ToString().c_str());
+		if (!TryExtractValidatedTypeArg(m_Env, pTA, baseName, typeArgs,
+				refFlags))
 			return false;
-		}
-		if (RejectInvalidTypeArg(m_Env, pTA, baseName, typeArgs.empty()))
-			return false;
-		//v0.13.16 Task 5 (D-1): the `&` mark rides func spellings legally,
-		//but a type-argument position cannot carry it — TypeArgDesc has no
-		//ref bit, so a marked signature would equate with its by-value
-		//twin. One throat for every arm (declared templates, synthetics,
-		//invoke heads, imported-instantiation stubs).
-		if (RejectRefParamTypeArg(m_Env, pTA, baseName))
-			return false;
-		//v0.12.2 face gate: a type argument is a type position too —
-		//face classes (`List<String>`) have no element layout. One
-		//throat for every arm: the built-in generics, the declared
-		//templates, and the Func creation all resolve through here.
-		if (RejectPreludeFaceUse(m_Env, pField, pTA->Location(),
-			"used as a type"))
-			return false;
-		//0.7.3 B: the resolved field above IS the type identity — an
-		//array-typed argument carries the interned SnArrayTypeToken
-		//(same intern channel as declarations), so the key, the display
-		//name and every consumer read array-ness off the token itself.
-		typeArgs.push_back(pField);
-		//v0.13.9 phase 3: the & mark rides the argument expression the
-		//same way — func<int, int&> must key apart from func<int, int>.
-		refFlags.push_back(pTA->ContainFlags(NF_Ref) ? 1 : 0);
 	}
 	return true;
 }

@@ -41,6 +41,10 @@ void ExprResolveAccessor::FixupSubstitutedParamTypes(SnInvokeExpr &invoke,
 	auto &children = invoke.Children();
 	for (auto &b : bindings)
 	{
+		//v0.13.20 Task 4 fix round (review F5): func-ref actuals never
+		//reach here — an unbound function reference aborts
+		//BuildPositionalActuals before the generic arm can win (contrast
+		//the ordinary fixup's func-ref skip).
 		if (b.kind == FormalBinding::B_Default)
 			continue;
 		NLANG_ASSERT(b.pCallerExpr && b.pFormal);

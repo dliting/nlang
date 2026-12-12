@@ -1,0 +1,21 @@
+// v0.13.20 Task 4 fix round (review F1): the same user-class head on
+// the STATIC receiver (the type name) — the spelled head re-opens the
+// row-static channel (an un-spelled Box.echo(7) declines, the Task 3
+// decline legs), and the head's type argument now resolves in the
+// caller's lexical scope; pre-fix the receiver-switched context failed
+// with "Cannot resolve the field: Base.". The body stays
+// erasure-trivial (R in erased value positions only) — the emit's
+// direct-static arm needs no row until Task 5 wires the static mint.
+class Base {
+    public int tag() { return 7; }
+}
+class Box<T> {
+    public static R echo<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    Base baseVal = Base();
+    if (Box.echo<Base>(baseVal).tag() != 7) { return 1; }
+    return 0;
+}

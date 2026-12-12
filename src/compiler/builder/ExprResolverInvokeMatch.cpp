@@ -197,10 +197,16 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 //root, not a class — the free-function channel is unaffected.
 //v0.13.20 Task 4: the EXPLICIT spelling is the sanctioned
 //re-opening of the channel — the spelled count gates through
-//ScoreGenericCandidate's arity arm, and the spelled legs stay
-//erasure-trivial until Task 5 wires the static emit mint
-//(a spelled static body composing a descriptor-arg type
-//still must not ship; the corpus leg pins the erasure shape).
+//ScoreGenericCandidate's arity arm. Interim contract (fix-round
+//ruling): the compile-time boundary is ONLY the unspelled decline
+//above — a spelled static whose body composes its own type
+//parameter in a descriptor-arg position carries no compile-time
+//guard and currently fails at RUN time, hitting the VM's named
+//"generic operation without an instance context" guard (the
+//instance channel misreads the receiver row the same way when
+//T != R), until the dual-slot dispatch task (Task 5) wires the
+//method-own frame landing for both channels. The corpus legs pin
+//the erasure-trivial shapes only.
 //True = the candidate declines the sweep's generic arm; the
 //caller passes the call's unspelled state (m_explicitTypeArgs).
 static bool DeclinesUnspelledRowStatic(SnFunction &candidate,

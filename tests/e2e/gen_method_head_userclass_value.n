@@ -1,0 +1,24 @@
+// v0.13.20 Task 4 fix round (review F1): a spelled head naming a
+// MODULE-LEVEL USER CLASS on the value receiver — pre-fix the head's
+// type arguments resolved under the receiver-switched member context
+// (ERF_SearchInParentOnly stops the scope walk at the receiver's
+// scope), so `Base` failed with "Cannot resolve the field: Base."
+// while the free-function twin passed; the corpus masked it spelling
+// int/float only. The head carve-out resolves the spelled head's type
+// arguments in the caller's lexical scope (the argument carve-out's
+// twin); the callee name still binds in the receiver's scope. The
+// body stays erasure-trivial (R in erased value positions only).
+class Base {
+    public int tag() { return 7; }
+}
+class Box<T> {
+    public R pick<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    Base baseVal = Base();
+    if (b.pick<Base>(baseVal).tag() != 7) { return 1; }
+    return 0;
+}

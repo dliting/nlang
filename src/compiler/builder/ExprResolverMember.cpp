@@ -50,6 +50,57 @@ void ExprResolveAccessor::ResolveInvokeArgsInCallerScope(
 	}
 }
 
+//v0.13.20 Task 4 fix round (review F1): a spelled method invoke's
+//HEAD type arguments must resolve in the caller's scope too — the
+//ARGUMENT carve-out above's twin. The spelled head rides the rewritten
+//invoke (ExplicitTypeArgHead) and resolves at MatchInvokeAgainst's
+//convergence point, deep under Access(SnInvokeExpr) — still inside
+//the receiver's context with ERF_SearchInParentOnly set (the scope
+//walk stops at the receiver's scope), so a module-level user class or
+//an imported type as the head failed with "Cannot resolve the field:
+//Base." while the free-function twin passed. Existing tests never hit
+//this because the spelled heads only spelled int/float. Resolve the
+//head's type-argument expressions in the caller scope here (resolve
+//ONLY — extraction and validation stay at the convergence point,
+//TryResolveGenericTypeArgs), then re-enter the receiver scope so the
+//callee lookup keeps its discipline: the head names TYPES by the
+//caller's lexical scope, the callee NAME stays the receiver's.
+//Already-resolved arguments skip (idempotent); a caller-scope miss
+//leaves the argument unresolved for the convergence point's own
+//Accept, which keeps every pre-existing miss behavior.
+void ExprResolveAccessor::ResolveExplicitHeadInCallerScope(
+	SnFieldExpr *pInnerExpr, SyntaxNode *pSavedContext)
+{
+	if (pInnerExpr->Kind() != NK_InvokeExpr)
+		return;
+	auto &invoke = static_cast<SnInvokeExpr &>(*pInnerExpr);
+	auto *pHead = invoke.ExplicitTypeArgHead();
+	if (!pHead)
+		return;
+	bool bAnyUnresolved = false;
+	for (auto *pTA : pHead->TypeArgs())
+	{
+		if (pTA && !pTA->IsResolved())
+		{
+			bAnyUnresolved = true;
+			break;
+		}
+	}
+	if (!bAnyUnresolved)
+		return;
+	auto *pClassCtx = m_pContext;
+	m_pContext = pSavedContext;
+	RemoveFlags(ERF_SearchInParentOnly);
+	for (auto *pTA : pHead->TypeArgs())
+	{
+		if (!pTA || pTA->IsResolved())
+			continue;
+		pTA->Accept(*m_pVisitor);
+	}
+	m_pContext = pClassCtx;
+	AddFlags(ERF_SearchInParentOnly);
+}
+
 //Tail of the normal (non-builtin) path: the inner expression resolved.
 //Delegate invokes keep the invoke's own return type (ResolveFieldExprAs
 //would re-type the member as the delegate VALUE's declared type).
@@ -420,6 +471,9 @@ void ExprResolveAccessor::Access(SnMemberExpr &snMember)
 		return;
 
 	ResolveInvokeArgsInCallerScope(pInnerExpr, pSavedContext);
+	//v0.13.20 Task 4 fix round: the spelled head's caller-scope twin of
+	//the argument carve-out above (review F1).
+	ResolveExplicitHeadInCallerScope(pInnerExpr, pSavedContext);
 
 	//Element-typed actuals (an int into List<Object>.add) wrap against
 	//the type argument before the ordinary binding — the strict type

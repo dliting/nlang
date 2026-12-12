@@ -88,3 +88,19 @@ gen_method_explicit_static 0
 err_gen_method_explicit_nongeneric compile_error it takes no type arguments
 err_gen_method_partial_spell compile_error expects 2 type argument(s), but got 1
 err_gen_method_explicit_nofit compile_error conflicting type arguments for R
+
+# --- v0.13.20 Task 4 fix round (review F1): the spelled head's TYPE
+# ARGUMENTS resolve in the caller's lexical scope — the argument
+# carve-out's twin. Pre-fix the head resolved under the receiver-
+# switched member context (ERF_SearchInParentOnly stops the scope walk
+# at the receiver's scope), so a module-level user class as the head
+# failed on every receiver form ("Cannot resolve the field: Base.")
+# while the free-function twin passed; the corpus masked it spelling
+# int/float only. Legs: the user-class head on the value / this /
+# static receivers, and a nested instantiation head (List<int> — a
+# different pre-fix failure shape: the receiver context cannot see the
+# module scope's imports either). ---
+gen_method_head_userclass_value 0
+gen_method_head_userclass_this 0
+gen_method_head_userclass_static 0
+gen_method_head_nested 0
