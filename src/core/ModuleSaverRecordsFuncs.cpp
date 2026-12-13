@@ -113,6 +113,21 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.catchLocalOff));
         }
 
+        //v0.13.23 Task 5 (floor 16): defer block regions — the pc ranges
+        //the unwinding search matches crossed throws and deferred tail
+        //copies against. Always emit count first so readers can skip
+        //when empty. Each entry is 2 uint32 fields.
+        uint16_t deferredBlockCount =
+            static_cast<uint16_t>(func.deferredBlocks.size());
+        fs.write(reinterpret_cast<const char*>(&deferredBlockCount),
+                 sizeof(deferredBlockCount));
+        for (const auto& db : func.deferredBlocks) {
+            fs.write(reinterpret_cast<const char*>(&db.startPc),
+                     sizeof(db.startPc));
+            fs.write(reinterpret_cast<const char*>(&db.endPc),
+                     sizeof(db.endPc));
+        }
+
         //v1.5: local-variable descriptors. The GC root scan (MarkPhase)
         //walks every frame's locals to find heap references; without this
         //table the loaded module's root set is empty and every collection

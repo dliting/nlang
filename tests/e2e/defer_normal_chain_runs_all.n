@@ -1,0 +1,40 @@
+// Normal block exit runs the LIFO chain; the first deferred call to
+// throw (d2, last registered) does not stop the rest — d1's
+// registration still runs (the catch-continue leg), d1 throws and
+// replaces d2, linking it as its cause: one propagator, one ring.
+// The catch lives in the caller so the replacement point excludes no
+// clause group.
+class Hits {
+    public int hits;
+}
+
+void d1(Hits h) {
+    h.hits = h.hits + 1;
+    throw Exception("D1");
+}
+
+void d2(Hits h) {
+    h.hits = h.hits + 1;
+    throw Exception("D2");
+}
+
+void run(Hits h) {
+    {
+        defer d1(h);
+        defer d2(h);
+    }
+}
+
+int main() {
+    Hits h = Hits();
+    try {
+        run(h);
+    } catch (Exception e) {
+        if (e.message != "D1") { return 1; }
+        if (e.cause.message != "D2") { return 2; }
+        if (e.cause.cause != null) { return 3; }
+        if (h.hits != 2) { return 4; }
+        return 0;
+    }
+    return 5;
+}

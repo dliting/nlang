@@ -107,6 +107,8 @@ void VmBackend::Access(SnParagraph& stmt) {
                 EmitStatement(child, emitter);
             return;
         }
+        const uint32_t blockStart =
+            static_cast<uint32_t>(emitter.CurrentOffset());
         emitter.Emit(OpCode::OP_DeferBlockEnter);
         ++m_deferBlockDepth;
         for (auto& child : para.Statements())
@@ -115,6 +117,13 @@ void VmBackend::Access(SnParagraph& stmt) {
         //One block boundary unwinds: the normal-exit drain count is 1.
         emitter.Emit(OpCode::OP_DeferBlockExit);
         emitter.EmitUint16(1);
+        //v0.13.23 Task 5: record the block's pc region — the unwinding
+        //search matches the crossing throw's offset and each entry's
+        //tail copy against it to find the deferred legs of the regions
+        //being left (the region spans Enter through the Exit operand;
+        //the defer registrations' inline tail copies sit inside).
+        m_currFunc->func->deferredBlocks.push_back(
+            {blockStart, static_cast<uint32_t>(emitter.CurrentOffset())});
         return;
 }
 

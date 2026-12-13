@@ -126,6 +126,12 @@ void VmExecutor::MarkFrameDeferred(const CallFrame& frame,
             TestRootValue(val, worklist);
         }
     }
+    //v0.13.23 Task 5: the propagating exception through the deferred
+    //user-code window (unwind-driven drain). While the armed tail runs,
+    //this frame is the object's only anchor: no catch var binds it yet,
+    //and the handler-search C++ exception_ptr is invisible to the GC.
+    //Value-tested like the cells (0 = no search state: no-op).
+    TestRootValue(frame.search.inflightExcHeapIdx, worklist);
 }
 
 //K2 slice 4: the conservative value test shared by the frame band scan

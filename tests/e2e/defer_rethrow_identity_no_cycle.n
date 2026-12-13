@@ -1,0 +1,24 @@
+// A deferred call rethrowing the in-flight exception itself must not
+// form a cause cycle (bidirectional cycle guard: replace without
+// linking), so the caught object keeps a null cause.
+void reraise(Exception e) {
+    throw e;
+}
+
+int main() {
+    try {
+        try {
+            throw Exception("one");
+        } catch (Exception e) {
+            {
+                defer reraise(e);
+                throw e;
+            }
+        }
+    } catch (Exception e2) {
+        if (e2.message != "one") { return 1; }
+        if (e2.cause != null) { return 2; }
+        return 0;
+    }
+    return 3;
+}

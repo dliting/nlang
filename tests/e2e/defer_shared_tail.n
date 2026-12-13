@@ -1,0 +1,33 @@
+// Two wrappers share one inner cause. The deferred call throws N
+// (cause=w2); the replaced w1 is appended to N's chain tail, which is
+// the shared inner node — so w2's own chain now reaches w1 too
+// (the report chain stays in sync through the shared tail).
+// The catch lives in the caller: no clause group at the replacement
+// point.
+void throwWith(Exception w) {
+    throw Exception("N", w);
+}
+
+void run(Exception w1, Exception w2) {
+    {
+        defer throwWith(w2);
+        throw w1;
+    }
+}
+
+int main() {
+    Exception inner = Exception("inner");
+    Exception w1 = Exception("w1", inner);
+    Exception w2 = Exception("w2", inner);
+    try {
+        run(w1, w2);
+    } catch (Exception e) {
+        if (e.message != "N") { return 1; }
+        if (e.cause.message != "w2") { return 2; }
+        if (e.cause.cause.message != "inner") { return 3; }
+        if (e.cause.cause.cause.message != "w1") { return 4; }
+        if (w2.cause.cause.message != "w1") { return 5; }
+        return 0;
+    }
+    return 6;
+}

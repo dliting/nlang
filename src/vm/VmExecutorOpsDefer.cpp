@@ -122,11 +122,62 @@ CallFrame::DeferredEntry* VmExecutor::NextDeferEntry(CallFrame& frame) {
 //step logic (the Exit itself never suspends — belt and braces).
 void VmExecutor::OpDeferDone(BytecodeReader& reader) {
     CallFrame& frame = EvalStack().back();
-    if (frame.deferResumePc == kNoDeferResume)
+    if (frame.deferResumePc == kNoDeferResume
+        && frame.search.inflightExcHeapIdx == 0)
         throw std::runtime_error(
             "NLang VM: DeferDone without an armed defer drain");
+    //v0.13.23 Task 5: an unwind-driven drain (the handler search armed
+    //this entry; search.inflightExcHeapIdx is its discriminator) does
+    //not resume a block-exit site — retire the entry and rescan at the
+    //original search pc, exactly the search step's decision re-run on
+    //the updated chain.
+    if (frame.search.inflightExcHeapIdx != 0) {
+        DeferDoneUnwind(frame, reader);
+        return;
+    }
     frame.pc = frame.deferResumePc;
     reader.Seek(frame.deferResumePc);
+}
+
+//The unwinding drain's tail completion (see OpDeferDone): rescan the
+//crossed regions from the original search pc on the updated chain.
+void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
+    //Identity by index (not "the back"): the back-to-front arming
+    //order shifts as entries retire.
+    frame.deferredChain.erase(
+        frame.deferredChain.begin() + frame.search.drainEntryIdx);
+    frame.search.drainEntryIdx = -1;
+    const uint32_t searchPc = frame.search.searchPc;
+    const int32_t exc = frame.search.inflightExcHeapIdx;
+    const TryBlock* pCand = FindCatchCandidate(
+        *frame.func, exc, searchPc, frame.search.exclusions);
+    size_t entryIdx = 0;
+    CallFrame::DeferredEntry* pEntry =
+        FindCrossedDeferredEntry(frame, searchPc, pCand, entryIdx);
+    if (pEntry != nullptr) {
+        //Next crossed entry (outer block, or a sibling the
+        //replacement's exclusion just uncovered): run it the same way.
+        ArmDeferredDrain(frame, *pEntry, entryIdx, exc, searchPc, pCand);
+        reader.Seek(pEntry->tailPc);
+        return;
+    }
+    //This frame's crossed regions are drained: the propagation
+    //continues as the SAME search — searchPc and exclusions stay
+    //in place (drainDoneFlag marks the owner and is consumed once
+    //by the completion rethrow's routing). The normal block-exit
+    //drain state also stays (single owner: the block-exit
+    //protocol): if a normal drain was armed when the exception
+    //escaped, its pending entries ran as crossed entries above,
+    //and its pending-completion arm retires itself the next time
+    //the interrupted Exit runs. Not a fresh throw site: no
+    //FireOnThrow checkpoint, and the rethrow needs no GIL
+    //(ThrownMessageOf is a lock-free heap read under the sharing
+    //model).
+    frame.search.inflightExcHeapIdx = 0;   //the C++ payload carries it
+    frame.search.drainActive = false;
+    frame.search.drainDoneFlag = true;
+    frame.search.drainEntryIdx = -1;
+    throw NLangThrow(exc, ThrownMessageOf(exc, "deferred rethrow"));
 }
 
 } // namespace nlang

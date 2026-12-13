@@ -276,7 +276,9 @@ std::string VmExecutor::FormatExceptionChain(int32_t excHeapIdx) const {
 
 //v0.12.4 D8: the "Caused by:" tail — one line per cause link, walking
 //cell[5] while it addresses a live class slot. Bounds-checked per hop;
-//cycles are impossible by construction (see the header).
+//v0.13.23 Task 5: the shared-tail append can close a cycle through a
+//node shared by two chains, so the walk is capped (kMaxCauseChainWalk)
+//rather than assuming acyclicity.
 std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
     std::string tail;
     int32_t cause = 0;
@@ -286,9 +288,11 @@ std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
         if (slot.size() > 5)
             cause = slot[5];
     }
-    while (cause > 0
-           && static_cast<size_t>(cause) < m_structHeap.size()
-           && m_slotKinds[static_cast<size_t>(cause)] == RTK_Class) {
+    for (uint32_t hops = 0;
+         cause > 0 && hops < kMaxCauseChainWalk
+         && static_cast<size_t>(cause) < m_structHeap.size()
+         && m_slotKinds[static_cast<size_t>(cause)] == RTK_Class;
+         ++hops) {
         const StructSlot& slot = m_structHeap[static_cast<size_t>(cause)];
         std::string typeName = "exception";
         if (m_currModule != nullptr) {

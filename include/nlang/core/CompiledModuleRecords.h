@@ -146,6 +146,17 @@ struct TryBlock {
     uint16_t catchLocalOff = 0;
 };
 
+//v0.13.23 Task 5: one entry per defer-bearing block, emitted by the
+//DeferBlockEnter..DeferBlockExit wrapper ([startPc, endPc), half-open
+//like TryBlock). The unwinder attributes a frame's pending deferred
+//chain to blocks by containing pc (a chain entry's tailPc sits inside
+//its block's region — the Go d.sp frame attribution in isomorphic
+//form) and runs the crossed blocks innermost-first.
+struct DeferredBlock {
+    uint32_t startPc = 0;
+    uint32_t endPc = 0;
+};
+
 struct CompiledFunction {
     std::string name;
     std::vector<uint8_t> bytecode;
@@ -206,6 +217,9 @@ struct CompiledFunction {
     std::vector<DefaultValueDesc> defaultValues;
     //Phase 9d: try/catch table. Empty for functions without try blocks.
     std::vector<TryBlock> tryBlocks;
+    //v0.13.23 Task 5: defer-block region table (see DeferredBlock).
+    //Empty for functions without defer statements.
+    std::vector<DeferredBlock> deferredBlocks;
     //v1.9 (debugger): source file path this function was compiled from,
     //as recorded by the TU (empty for intrinsics/unknown). Survives the
     //import merge so breakpoints can address imported functions.

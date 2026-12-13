@@ -204,6 +204,22 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                     sizeof(tb.catchLocalOff));
         }
 
+        //v0.13.23 Task 5 (floor 16): defer block regions (see writer).
+        uint16_t deferredBlockCount = 0;
+        fs.read(reinterpret_cast<char*>(&deferredBlockCount),
+                sizeof(deferredBlockCount));
+        if (!fs.good() || deferredBlockCount > 1024)
+            throw std::runtime_error(
+                "Invalid module: bad deferredBlock count");
+        func.deferredBlocks.resize(deferredBlockCount);
+        for (uint16_t j = 0; j < deferredBlockCount; ++j) {
+            auto& db = func.deferredBlocks[j];
+            fs.read(reinterpret_cast<char*>(&db.startPc),
+                    sizeof(db.startPc));
+            fs.read(reinterpret_cast<char*>(&db.endPc),
+                    sizeof(db.endPc));
+        }
+
         //v1.5: local-variable descriptors (GC root scan, see VmBackend
         //writer side).
         {

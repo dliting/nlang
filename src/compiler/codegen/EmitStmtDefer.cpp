@@ -122,6 +122,8 @@ void VmBackend::EmitDeferBlock(SyntaxNode& stmt,
         EmitStatement(static_cast<SnStatement&>(stmt), emitter);
         return;
     }
+    const uint32_t blockStart =
+        static_cast<uint32_t>(emitter.CurrentOffset());
     emitter.Emit(OpCode::OP_DeferBlockEnter);
     ++m_deferBlockDepth;
     EmitStatement(static_cast<SnStatement&>(stmt), emitter);
@@ -129,6 +131,11 @@ void VmBackend::EmitDeferBlock(SyntaxNode& stmt,
     //One block boundary: the normal-exit drain count is 1.
     emitter.Emit(OpCode::OP_DeferBlockExit);
     emitter.EmitUint16(1);
+    //v0.13.23 Task 5: the block's pc region for the unwinding search
+    //(see Access(SnParagraph) — same region contract, spanning Enter
+    //through the Exit operand so the inline tail copy is inside).
+    m_currFunc->func->deferredBlocks.push_back(
+        {blockStart, static_cast<uint32_t>(emitter.CurrentOffset())});
 }
 
 } // namespace nlang

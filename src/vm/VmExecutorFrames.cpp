@@ -149,47 +149,18 @@ uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,
 void VmExecutor::RecordUnwindAndPopFrame()
 {
     CallFrame& frame = EvalStack().back();
-    //v0.13.23 Task 4 placeholder: the exception-path chain execution
-    //lands in Task 5 (RunDeferredBlocksDownTo before the pop, draining to
-    //this frame's own chain end — the chain lives on the frame, so the
-    //baseline is its 0 and the caller's registrations can never be run by
-    //this pop). Until that wiring exists a non-empty chain at unwind would
-    //silently drop pending defers — assert instead (the frame-granular
-    //chain makes "empty on unwind" exactly "no pending defers in this
-    //frame").
-    NLANG_ASSERT(frame.deferredChain.empty());
+    //v0.13.23 Task 5: the NLang unwind path asserts every entry
+    //dispatched before popping (RunUnwindSearchStep) — pending defers
+    //of a left region would surface there. The non-NLang catch(...)
+    //path (RunFramesInner) intentionally drops pending defers: those
+    //failures are VM-internal errors (unknown opcode, malformed
+    //module), where running user deferred code would compound the
+    //original fault.
     UnwindFrames().push_back({
         frame.func ? frame.func->name : std::string("<unknown>"),
         frame.func ? frame.func->sourceFile : std::string(),
         frame.currentLine});
     EvalStack().pop_back();
-}
-
-bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
-{
-    //K8: lock-free — IsInstanceOrSubclass reads heap slots and the
-    //class tables, all benign under the sharing model. Runs during
-    //NLangThrow unwinding with no domain held.
-    //Scan func.tryBlocks in declaration order; the first match (range +
-    //type) handles it. frame.opPc = offset of the throwing instruction.
-    const CompiledFunction& func = *frame.func;
-    for (const auto& tb : func.tryBlocks) {
-        if (frame.opPc < tb.startPc || frame.opPc >= tb.endPc)
-            continue;
-        if (tb.exceptionClassIdx != 0xFFFF &&
-            !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
-            continue;
-        //Match. Bind catch var, push handler exception (for throw;),
-        //clear unwind frames (so a subsequent throw's backtrace starts
-        //fresh), and set the resume point to the handler.
-        std::memcpy(frame.localsBuf.data() + tb.catchLocalOff, &excHeapIdx,
-                    sizeof(int32_t));
-        frame.handlerExcStack.push_back(excHeapIdx);
-        UnwindFrames().clear();
-        frame.pc = tb.handlerPc;
-        return true;
-    }
-    return false;
 }
 
 uint8_t* VmExecutor::FrameResultCell(const CallFrame& frame)

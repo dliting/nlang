@@ -21,6 +21,9 @@ namespace nlang {
 //deferResumePc always names an existing OP_DeferBlockExit.
 constexpr uint16_t kNoDeferDrain = 0xFFFF;
 constexpr uint16_t kNoDeferResume = 0xFFFF;
+//UnwindSearchState sentinel: no recorded search origin (bytecode
+//offsets stay far below it, see kMaxFunctionBytecodeBytes).
+constexpr uint32_t kNoSearchPc = 0xFFFFFFFF;
 
 //Call frame stack — the frame machine's substrate and the GC root
 //set. One CallFrame per active NLang function invocation.
@@ -98,6 +101,59 @@ struct CallFrame {
     //and returns through the dispatch loop.
     uint16_t deferDrainCount = kNoDeferDrain;
     uint16_t deferResumePc = kNoDeferResume;
+    //v0.13.23 Task 5: exception unwinding search state. One search walk
+    //runs over a stack at a time; the walk arms one deferred entry of a
+    //crossed block and the dispatch loop runs it (the armed-entry tail
+    //replay is identical to the normal-exit drain — tailPc + window
+    //restage). The state lives on the frame, not in the executor: it
+    //survives every EvalStack reallocation, rides the existing
+    //park/splice frame moves (context suspension needs no extra
+    //plumbing), is per-stack by construction (multi-carrier safe), and
+    //is rooted by the existing frame-root surfaces.
+    //inflightExcHeapIdx doubles as the GC root for the propagating
+    //exception through the deferred user-code window (MarkFrameDeferred
+    //marks it) and as the OP_DeferDone discriminator: non-zero = the
+    //drain is unwind-driven (retire-and-rescan / complete-and-rethrow),
+    //zero = the ordinary block-exit drain.
+    struct ExclusionEntry {
+        const CompiledFunction* func = nullptr;
+        uint32_t startPc = 0;
+        uint32_t endPc = 0;
+    };
+    struct UnwindSearchState {
+        int32_t inflightExcHeapIdx = 0;  //0 = no search state armed
+        //Original throw offset (spec ③: the search continues at the
+        //original opPc — frame.opPc moves when the armed tails dispatch).
+        uint32_t searchPc = kNoSearchPc;
+        bool drainActive = false;    //some entry is armed and running
+        bool drainDoneFlag = false;  //drain completed: the completion
+                                     //rethrow continues the same search
+        //Chain index of the armed entry (-1 = none): OP_DeferDone
+        //retires exactly that entry (chain erasures shift the back-
+        //to-front arming order, so position, not "the back", is the
+        //identity), then re-scans for the next crossed entry.
+        int32_t drainEntryIdx = -1;
+        //Replacement bookkeeping (spec ②): pendingExcl lists the
+        //clause groups the armed search crossed at searchPc — the
+        //candidates it visited before the handler (the transited
+        //statements), which the replacement exception must not
+        //re-catch at those clauses; it registers into exclusions
+        //when that entry's dispatch throws a replacement (identity
+        //counts too). exclusions accumulate the crossed-statement
+        //facts of one propagation — they survive replacements and
+        //identity rethrows and are rebuilt only by a new search
+        //origin.
+        std::vector<ExclusionEntry> pendingExcl;
+        std::vector<ExclusionEntry> exclusions;
+    };
+    UnwindSearchState search;
+    //v0.13.23 f14b: the exception the catch-all (finally) handler of
+    //this frame is running its finally body for. A throw escaping a
+    //call inside the finally body links it under the new propagator
+    //when the unwinding search reaches this frame (the former loss
+    //becomes a cause chain; the OP_Rethrow tail is the identity —
+    //same object, just cleared).
+    int32_t finallyPendingExc = 0;
 };
 
 //Frame record captured during exception unwinding, innermost-first

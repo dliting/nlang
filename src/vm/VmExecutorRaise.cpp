@@ -153,4 +153,76 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     throw std::runtime_error("NLang VM: abstract method \"" + methodName
         + "\" has no implementation.");
 }
+
+//v0.13.23 Task 5: cause-chain walks shared by the replacement junction
+//(VmExecutorOpsUnwind.cpp) and the unit tests (raw cell heap). Cell
+//layout: cause slot is [5] (D7); heap idx 0 or below = chain end;
+//malformed or out-of-range cells end the walk as a miss / no-op. The
+//hop cap bounds the walk even on cycles closed by the shared-tail
+//append (see kMaxCauseChainWalk in VmExecutor.h).
+namespace {
+
+template <class Heap>
+bool CauseChainContainsImpl(const Heap& heap, int32_t fromHead,
+                            int32_t target) {
+    int32_t cur = fromHead;
+    for (uint32_t hops = 0; cur > 0 && hops < kMaxCauseChainWalk; ++hops) {
+        //Inclusive start: a chain always contains its own head (the
+        //identity form of the guard).
+        if (cur == target)
+            return true;
+        if (static_cast<size_t>(cur) >= heap.size())
+            return false;
+        const auto& cell = heap[static_cast<size_t>(cur)];
+        if (cell.size() <= 5)
+            return false;   //not exception-shaped: chain ends here
+        cur = cell[5];
+    }
+    return false;   //null end, or cap hit without a hit
+}
+
+template <class Heap>
+void AppendCauseChainTailImpl(Heap& heap, int32_t newerHead,
+                              int32_t older) {
+    if (newerHead <= 0 || older <= 0)
+        return;
+    int32_t cur = newerHead;
+    for (uint32_t hops = 0; cur > 0 && hops < kMaxCauseChainWalk; ++hops) {
+        if (static_cast<size_t>(cur) >= heap.size())
+            return;
+        auto& cell = heap[static_cast<size_t>(cur)];
+        if (cell.size() <= 5)
+            return;
+        if (cell[5] <= 0) {
+            cell[5] = older;   //terminal cell reached: hang older below
+            return;
+        }
+        cur = cell[5];
+    }
+    //Cap hit (cyclic newer-chain) or malformed cell: skip the write
+    //rather than corrupting the cycle.
+}
+
+} // namespace
+
+bool CauseChainContains(const ChunkedArray<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target) {
+    return CauseChainContainsImpl(heap, fromHead, target);
+}
+
+bool CauseChainContains(const std::vector<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target) {
+    return CauseChainContainsImpl(heap, fromHead, target);
+}
+
+void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older) {
+    AppendCauseChainTailImpl(heap, newerHead, older);
+}
+
+void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older) {
+    AppendCauseChainTailImpl(heap, newerHead, older);
+}
+
 } // namespace nlang

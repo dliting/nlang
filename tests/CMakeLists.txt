@@ -171,6 +171,29 @@ target_link_libraries(test_vm
 
 add_test(NAME vm_tests COMMAND test_vm)
 
+# v0.13.23 Task 5: cause-chain walk helpers (cycle guard, chain-tail
+# append) exercised directly against a raw cell heap — the free
+# functions are unit-testable without a compiled module.
+add_executable(test_exception_unwind
+    test_vm/test_exception_unwind.cpp
+)
+
+target_include_directories(test_exception_unwind
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_exception_unwind
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+add_test(NAME exception_unwind COMMAND test_exception_unwind)
+
 # v0.12.6 lazy static initialization: emitter-shape assertions on real
 # compiled images (initializer-less fast path vs synthesized $staticInit).
 add_executable(test_static_init

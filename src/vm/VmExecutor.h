@@ -638,10 +638,49 @@ private:
     //try — no-op unless the carrier armed ResumeThrowExcIdxRef().
     void ConsumeResumeThrow();
     void DispatchFrames(size_t baseDepth);   //inner loop; throws on error
-    //Bind a catch handler for the in-flight exception in this frame
-    //(tryBlocks walk at the throwing instruction's opPc). Returns false
-    //when no clause takes it — the caller unwinds one frame.
-    bool TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx);
+    //v0.13.23 Task 5: unwinding search (definitions in
+    //VmExecutorOpsUnwind.cpp). RouteThrowJunction classifies the
+    //NLangThrow that just reached RunFrames' handler-search try: it
+    //links replacements into cause chains (cycle-guarded), registers
+    //crossed-statement clause exclusions, and returns the frame whose
+    //recorded searchPc continues this search (nullptr = new origin —
+    //the search starts fresh at each frame's opPc). RunUnwindSearchStep
+    //advances the walk by one frame: enter the catch handler, arm the
+    //next crossed-block deferred entry (dispatch re-enters), or pop
+    //the visited frame (pending defers must all be dispatched).
+    enum class UnwindStep { kHandlerEntered, kReArmed, kFramePopped };
+    CallFrame* RouteThrowJunction(int32_t excHeapIdx);
+    UnwindStep RunUnwindSearchStep(int32_t excHeapIdx,
+                                   CallFrame* searchOwner);
+    //Candidate clause for (exc, pc) in this function: declaration-order
+    //first match (innermost first, exclusion and type filtered).
+    const TryBlock* FindCatchCandidate(
+        const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
+        const std::vector<CallFrame::ExclusionEntry>& exclusions);
+    //Bind the catch var, push the handler exception (for throw;), clear
+    //the unwind records, set the resume pc; the catch-all (finally) arm
+    //additionally records finallyPendingExc (f14b linking hook).
+    void EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
+                           const TryBlock& tb);
+    //Deferred-chain legs: the next undispatched entry of a block region
+    //containing pc but not the candidate's handler (crossed blocks,
+    //innermost block first, chain back-to-front within a block); null +
+    //outIdx untouched when nothing is armable.
+    CallFrame::DeferredEntry* FindCrossedDeferredEntry(
+        CallFrame& frame, uint32_t pc, const TryBlock* pCand,
+        size_t& outIdx);
+    //Arm one entry: dispatched flag, window restage, frame.pc = tailPc,
+    //search state (inflight root, searchPc, pendingExcl = the clause
+    //groups the candidate scan crossed at searchPc before pCand — the
+    //transited statements, spec ②).
+    void ArmDeferredDrain(CallFrame& frame, CallFrame::DeferredEntry& entry,
+                          size_t entryIdx, int32_t excHeapIdx,
+                          uint32_t searchPc, const TryBlock* pCand);
+    //Cause-linking core shared by the drain-replacement junction and
+    //the f14b finally linking: replace-only when either chain already
+    //reaches the other node (cycle guard), direct cause when the
+    //replacement's cause slot is empty, chain-tail append otherwise.
+    void LinkReplacementJunction(int32_t newer, int32_t older);
     //Push/pop. PushCalleeFrame stages params from the caller's
     //callParamBase cells and inherits the caller's result cell.
     //0.13.1a: descIdx/receiverHeapIdx fill the generic record's frame
@@ -818,6 +857,11 @@ private:
     //frame's armed drain position (the OP_DeferBlockExit that dispatched
     //the entry) and park frame.pc there for any later suspension resume.
     void OpDeferDone(BytecodeReader& reader);
+    //v0.13.23 Task 5: the unwind-driven DeferDone half (drain-owner
+    //frame): retire-and-rescan (re-arm at the next crossed entry) or
+    //complete-and-rethrow (continues the same search). Return = the
+    //reader stands at the next dispatch target; throw = completion.
+    void DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader);
     //Virtual-dispatch target resolution: validate the receiver, read its
     //class header, walk the hierarchy by name. Every rejection happens
     //before any callee frame exists — the backtrace shows the caller
@@ -3121,9 +3165,12 @@ private:
     //v0.12.4 D8: the failure-report rendering of one exception object —
     //"<Type>: <message>" (bare "<Type>" when the message is empty) plus
     //one "\nCaused by: <Type>: <message>" line per cause hop. Cause
-    //links live at cell[5] (D7 layout); cycles are impossible by
-    //construction (a cause argument is evaluated before the wrapping
-    //object exists), so the walk needs only per-hop bounds checks.
+    //links live at cell[5] (D7 layout). v0.13.23: the unwind-time
+    //chain-tail append (AppendCauseChainTail) can make a shared cause
+    //node reach back into a wrapper's chain, so cycles are no longer
+    //impossible by construction — both walks bound their hop count by
+    //kMaxCauseChainWalk (defensive; a user-visible chain stays far
+    //below the cap).
     //FormatCauseChainTail is the hops-only suffix, shared by this and
     //the unobserved-failure report (which composes its own top line).
     std::string FormatExceptionChain(int32_t excHeapIdx) const;
@@ -3339,5 +3386,37 @@ private:
     //element renderers in VmExecutorDebug*.cpp share it.
     static constexpr int kMaxElementsShown = 5;
 };
+
+//v0.13.23 Task 5: cause-chain walk helpers for the unwind-time
+//replacement junction (spec section 5: 链尾追加与双向成环守卫). The
+//cause slot is cell[5] (D7 layout). External linkage, declared in the
+//VM-internal header so the unit-test TU includes them directly (the
+//brief's link decision: static internal linkage is unreachable from
+//the test binary); definitions in VmExecutorRaise.cpp, one template
+//implementation per operation behind two thin overloads — the
+//production heap (ChunkedArray<StructSlot>) and the test's raw
+//cell vector share the walk.
+//Hop cap (kMaxCauseChainWalk): the guard must terminate even on a
+//cyclic chain — the shared-tail append can close a cycle
+//(wrapper A's chain gains wrapper B whose chain already contains A's
+//shared cause node), and a hang inside the unwinder search is worse
+//than a skipped link.
+constexpr uint32_t kMaxCauseChainWalk = 1024;
+
+//True when the cause chain of fromHead (inclusive: identity hits)
+//reaches target; bounded walk, misses on out-of-range or malformed
+//cells.
+bool CauseChainContains(const ChunkedArray<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+bool CauseChainContains(const std::vector<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+//Walk the cause chain of newerHead to its terminal cell (cause slot 0)
+//and write older there; a non-positive/out-of-range head or a cap hit
+//(no terminal cell found within kMaxCauseChainWalk hops — a cyclic
+//chain) is a defensive no-op.
+void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
+void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
 
 } // namespace nlang

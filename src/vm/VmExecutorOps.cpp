@@ -40,6 +40,7 @@ void VmExecutor::RunFramesInner(size_t baseDepth)
     for (;;) {
         std::exception_ptr inflight;
         int32_t inflightExc = 0;
+        CallFrame* searchOwner = nullptr;
         try {
             ConsumeResumeThrow();
             DispatchFrames(baseDepth);
@@ -49,6 +50,11 @@ void VmExecutor::RunFramesInner(size_t baseDepth)
             //search (rethrown by pointer — heapIdx is the frame-walk payload).
             inflightExc = ex.heapIdx;
             inflight = std::current_exception();
+            //v0.13.23 Task 5: route the throw through the search-state
+            //junction — a throw from an armed deferred tail links its
+            //predecessor as cause and continues the owner's search, a
+            //fresh throw (or completion rethrow) starts/continues one.
+            searchOwner = RouteThrowJunction(inflightExc);
         } catch (ParkSignal&) {
             //Suspension/preemption is not an error (K1 decision 2):
             //frames stay untouched — no unwind records, no handler
@@ -68,18 +74,22 @@ void VmExecutor::RunFramesInner(size_t baseDepth)
             throw;
         }
         //NLang throw in flight: search handlers frame by frame without
-        //dispatching instructions. Innermost frame first — the same order
-        //the recursive unwind visited frames in.
+        //dispatching instructions (v0.13.23 Task 5: the walk also arms
+        //the crossed blocks' deferred chains — the search pauses while
+        //the dispatch loop runs an armed tail). Innermost frame first —
+        //the same order the recursive unwind visited frames in.
         while (EvalStack().size() > baseDepth) {
-            if (TryEnterCatchHandler(EvalStack().back(), inflightExc)) {
+            const UnwindStep step =
+                RunUnwindSearchStep(inflightExc, searchOwner);
+            if (step != UnwindStep::kFramePopped) {
                 inflight = nullptr;
                 break;
             }
-            RecordUnwindAndPopFrame();
         }
         if (inflight)
             std::rethrow_exception(inflight);
-        //else: a handler was entered — resume dispatch on the top frame.
+        //else: a handler was entered or a deferred tail was armed —
+        //resume dispatch on the top frame.
     }
 }
 
@@ -119,8 +129,9 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         bool frameDone = false;
         while (!reader.Eof() && !frameDone) {
             //Offset of the in-flight instruction: the tryBlocks range
-            //test in TryEnterCatchHandler reads it when an op throws,
-            //and OP_DebugInfo below consumes it. Stored through a
+            //test in the unwinding search (FindCatchCandidate) reads it
+            //when an op throws, and OP_DebugInfo below consumes it.
+            //Stored through a
             //FRESH back() each iteration (the comment above: even
             //false-returning ops may have reallocated) and kept in a
             //local so consumers never touch a stale frame reference.

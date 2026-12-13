@@ -27,6 +27,7 @@ add_library(nlang_vm
     VmExecutorOpsControl.cpp
     VmExecutorOpsCalls.cpp
     VmExecutorOpsDefer.cpp
+    VmExecutorOpsUnwind.cpp
     VmExecutorOpsStrings.cpp
     VmExecutorOpsArrayN.cpp
     VmExecutorOpsAssemble.cpp
