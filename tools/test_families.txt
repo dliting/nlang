@@ -171,3 +171,11 @@ family generic_instantiation e2e-uses \b(?:(?!func\b)[A-Za-z_][A-Za-z0-9_]*(?:\.
 
 ignore docs/**
 ignore temp/**
+
+family exception src src/vm/VmExecutorOpsUnwind.cpp
+family exception src src/vm/VmExecutorRaise.cpp
+family exception src src/vm/VmExecutorFailure.cpp
+family exception src src/vm/VmExecutorOpsControl.cpp
+family exception src src/compiler/codegen/EmitStmtTry.cpp
+family exception unit exception_unwind|exception_grammar|debugger_tests|exitcodes_|vm_tests
+family exception e2e ^(exception_|finally_|super_|defer_|filter_|alt_)|user_throw_backtrace
