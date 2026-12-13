@@ -1714,12 +1714,13 @@ private:
     };
     static constexpr uint16_t kNoInstDescriptor = 0xFFFF;
 
-    //v0.13.1: the descriptor-table row for a concrete instantiation's
-    //construction — registers (and dedups by spelling) a static row and
-    //returns its index; kNoInstDescriptor for non-instantiations and
-    //for arguments containing type parameters (those compose at run
-    //time through the composition-record path). Interns the descriptor so the
-    //compile-side and load-side pools agree.
+    //v0.13.1: the descriptor-table row for a generic instantiation — a
+    //static row keyed by the complete spelling when every argument is
+    //concrete; a composition-record row (composed against the executing
+    //frame at run time) when an argument carries a type parameter;
+    //kNoInstDescriptor for non-instantiations. Rows dedup by their exact
+    //bytes; the intern pool stays runtime-only (a compile-phase intern
+    //would seed it with compiling-module rows).
     uint16_t DescriptorIndexFor(SnClassDecl& inst);
     //0.13.1c Task 8: the interface instantiation twin — a static call
     //through a generic INTERFACE instantiation (`Pair<int,string>.echo`)

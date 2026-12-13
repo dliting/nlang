@@ -709,6 +709,7 @@ void test_module_v27_surface_roundtrip() {
             CHECK(g.tryBlocks[j].handlerPc == w.tryBlocks[j].handlerPc, "try block handler pc");
             CHECK(g.tryBlocks[j].exceptionClassIdx == w.tryBlocks[j].exceptionClassIdx, "try block exception class");
             CHECK(g.tryBlocks[j].catchLocalOff == w.tryBlocks[j].catchLocalOff, "try block catch slot");
+            CHECK(g.tryBlocks[j].excDescRowIdx == w.tryBlocks[j].excDescRowIdx, "try block instantiation row");
         }
         CHECK(g.locals.size() == w.locals.size(), "function local count");
         for (size_t j = 0; j < g.locals.size() && j < w.locals.size(); ++j) {

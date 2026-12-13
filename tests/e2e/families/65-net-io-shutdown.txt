@@ -31,7 +31,6 @@ stdlib_regex_template 0
 stdlib_regex_diff 0
 stdlib_regex_conc 0
 identifiers_former_keywords 0
-err_catch_generic_type compile_error cannot tell instantiations apart
 err_generic_static_infer_mismatch compile_error has type
 err_generic_static_infer_unbound compile_error cannot infer type argument
 generic_qualified_static_func_value 0

@@ -124,6 +124,18 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
     for (auto* pCatch : ts.Catches()) {
         uint16_t handlerPc = static_cast<uint16_t>(emitter.CurrentOffset());
         uint16_t excClassIdx = FindCatchExceptionClassIdx(*pCatch);
+        //v0.13.20 Task 9 (spec D-8): a catch over a CLOSED instantiation
+        //matches by instantiation identity — mint the catch type's
+        //descriptor row alongside the class row (plain classes keep
+        //kNoInstDescriptor; the resolver already rejected open-leaf and
+        //bare-parameter shapes at its own gate). The runtime appends the
+        //identity check after the class-row walk.
+        uint16_t excDescRowIdx = kNoInstDescriptor;
+        if (pCatch->CatchType()->IsResolved()
+            && pCatch->CatchType()->Field()
+            && pCatch->CatchType()->Field()->Kind() == NK_ClassDecl)
+            excDescRowIdx = DescriptorIndexFor(
+                static_cast<SnClassDecl&>(*pCatch->CatchType()->Field()));
         //catchLocalOff: allocate a local slot for the catch var. This
         //is where the runtime writes the caught Exception heap idx on
         //handler entry, and where the body's IdentifierExpr resolves.
@@ -133,7 +145,8 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         uint16_t catchOff = AllocDeclSlot(pCatch->VarLocal(),
                                           pCatch->VarName(), typeKind);
         m_currFunc->func->tryBlocks.push_back(
-            {tryStart, tryEnd, handlerPc, excClassIdx, catchOff});
+            {tryStart, tryEnd, handlerPc, excClassIdx, catchOff,
+             excDescRowIdx});
         //I2: a captured catch variable reads through display storage;
         //the runtime landed the exception in the frame slot, so the
         //handler's first instruction bridges it into the display field

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <cstdio>
 #include <exception>
+#include <stdexcept>
 
 namespace nlang {
 
@@ -202,6 +203,30 @@ bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
         if (tb.exceptionClassIdx != 0xFFFF &&
             !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
             continue;
+        //v0.13.20 Task 9 (spec D-8): a catch over a CLOSED instantiation
+        //adds the identity proof — the class-row walk above matched the
+        //shared template row and cannot tell instantiations apart. The
+        //bound mirrors the as-cast D6 shape (anchor row + the row's
+        //arguments), so both spellings compare in the intern space and
+        //the threaded-environment walk answers subclass shapes the same
+        //way the cast path does. Catch rows are static by the resolver
+        //gate; a mismatch declines this clause and the scan continues
+        //to the next entry.
+        if (tb.excDescRowIdx != 0xFFFF) {
+            if (tb.excDescRowIdx >= m_descCache.size())
+                throw std::runtime_error(
+                    "NLang VM: invalid descriptor index "
+                    "in a try-block entry");
+            const GenericInstDescriptor* target =
+                CastTargetDescriptor(tb.excDescRowIdx);
+            TypeArgDesc bound;
+            bound.resolvedKind = RTK_Class;
+            bound.rowRef = tb.exceptionClassIdx;
+            bound.spelling = target->TemplateName();
+            bound.nested = target->TypeArgs();
+            if (!ClassInstantiationMatches(excHeapIdx, bound))
+                continue;
+        }
         //Match. Bind catch var, push handler exception (for throw;),
         //clear unwind frames (so a subsequent throw's backtrace starts
         //fresh), and set the resume point to the handler.

@@ -398,6 +398,9 @@ static void test_link_function_metadata_remap() {
     lib.structs.push_back(MakeStruct("lib.S2"));
     lib.classes.push_back(MakeClass("lib.Ex"));
     lib.classes.push_back(MakeClass("lib.Ex2"));
+    //v0.13.20 Task 9: the catch row's instantiation-identity descriptor —
+    //one static row, lib-local index 0, remapped through the merge below.
+    lib.descriptorTable.push_back({"lib.Ex<int>", {}});
     CompiledFunction lf = MakeFunc("lib.f", 1);
     DefaultValueDesc dv;
     dv.tag = RTK_String;
@@ -405,6 +408,7 @@ static void test_link_function_metadata_remap() {
     lf.defaultValues.push_back(dv);
     TryBlock tb;
     tb.exceptionClassIdx = 0;       //lib-local class index
+    tb.excDescRowIdx = 0;           //lib-local descriptor row
     lf.tryBlocks.push_back(tb);
     ParamTypeDesc pd;
     pd.type.kind = RTK_Struct;
@@ -420,6 +424,10 @@ static void test_link_function_metadata_remap() {
     app.stringConstants = {"app-str"};
     app.structs.push_back(MakeStruct("app.PS"));
     app.classes.push_back(MakeClass("app.PC"));
+    //Distinct spelling: app's row merges first (merged 0), so lib's
+    //catch row must land at 1 — the assertion would pass trivially on
+    //an identity remap.
+    app.descriptorTable.push_back({"app.PC<long>", {}});
     app.functions.push_back(MakeFunc("app.main", 0));
     app.functions.push_back(MakeFunc("lib.f", 1));   //slot 1
     app.functionImports.push_back({"lib", "lib.f", 1});
@@ -435,6 +443,8 @@ static void test_link_function_metadata_remap() {
           "defaultValues stringIdx remapped via the string table");
     CHECK(f.tryBlocks[0].exceptionClassIdx == 1,
           "tryBlock exceptionClassIdx remapped (lib.Ex lands at 1)");
+    CHECK(f.tryBlocks[0].excDescRowIdx == 1,
+          "tryBlock excDescRowIdx remapped (lib.Ex<int> lands at 1)");
     CHECK(f.paramTypeDescs[0].type.typeIdx == 2,
           "param type descriptor remapped (lib.S2 lands at 2)");
     CHECK(f.returnTypeDesc.typeIdx == 2,

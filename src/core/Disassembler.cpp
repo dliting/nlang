@@ -453,14 +453,16 @@ std::vector<DisasmLine> DisassembleCode(const CompiledFunction& func,
 
 std::string DisassembleTryBlocks(const CompiledFunction& func) {
     std::ostringstream out;
-    //Phase 9d: dump tryBlocks exception-handling table.
+    //Phase 9d: dump tryBlocks exception-handling table. v0.13.20 Task 9
+    //added the instantiation-identity row (desc=0xFFFF = class walk alone).
     if (!func.tryBlocks.empty()) {
         out << "  try blocks:\n";
         for (const auto& tb : func.tryBlocks) {
             out << "    [" << tb.startPc << ".." << tb.endPc
                 << ") handler=" << tb.handlerPc
                 << " class=" << tb.exceptionClassIdx
-                << " catchLocal=" << tb.catchLocalOff << "\n";
+                << " catchLocal=" << tb.catchLocalOff
+                << " desc=" << tb.excDescRowIdx << "\n";
         }
     }
     return out.str();

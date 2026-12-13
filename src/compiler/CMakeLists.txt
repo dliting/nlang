@@ -181,7 +181,8 @@ add_library(nlang_compiler
     builder/StatementResolverFlow.cpp
     builder/StatementResolverRef.cpp
     builder/RefBindJudgment.cpp
-    builder/StatementResolverSwitchTry.cpp
+    builder/StatementResolverSwitch.cpp
+    builder/StatementResolverTry.cpp
     builder/StatementResolverSuper.cpp
     builder/StatementResolverStoreGates.cpp
     builder/ClassFieldInitializerInjection.cpp

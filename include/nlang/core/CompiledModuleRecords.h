@@ -138,12 +138,21 @@ struct CompiledArrayType {
 //                      any other value = CompiledClass index of catch type
 //                      (Exception base class catches all subclasses via
 //                      IsInstanceOrSubclass walk).
+//v0.13.20 Task 9 (spec D-8): a catch over a CLOSED generic instantiation
+//now matches by instantiation identity — the entry carries the catch
+//type's descriptor row and the runtime appends the identity check after
+//the class-row walk (the same D6 rule the as-cast path uses).
+//  excDescRowIdx: 0xFFFF = no instantiation constraint (plain class or
+//                       Exception row — class walk alone decides)
+//                 any other value = descriptorTable row whose
+//                       composition the thrown instance must match.
 struct TryBlock {
     uint16_t startPc = 0;
     uint16_t endPc = 0;
     uint16_t handlerPc = 0;
     uint16_t exceptionClassIdx = 0xFFFF;
     uint16_t catchLocalOff = 0;
+    uint16_t excDescRowIdx = 0xFFFF;
 };
 
 struct CompiledFunction {

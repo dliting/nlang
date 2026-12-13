@@ -119,7 +119,9 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      bcSize);
 
         //Phase 9d v1.4: try/catch table. Always emit count first so the
-        //reader can skip even when empty. Each entry is 5 uint16 fields.
+        //reader can skip even when empty. Each entry is 6 uint16 fields
+        //(v0.13.20 Task 9 added excDescRowIdx; the format-minor bump that
+        //records the widened stride rides the Task 6 wire batch).
         uint16_t tryBlockCount = static_cast<uint16_t>(func.tryBlocks.size());
         fs.write(reinterpret_cast<const char*>(&tryBlockCount),
                  sizeof(tryBlockCount));
@@ -134,6 +136,8 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.exceptionClassIdx));
             fs.write(reinterpret_cast<const char*>(&tb.catchLocalOff),
                      sizeof(tb.catchLocalOff));
+            fs.write(reinterpret_cast<const char*>(&tb.excDescRowIdx),
+                     sizeof(tb.excDescRowIdx));
         }
 
         //v1.5: local-variable descriptors. The GC root scan (MarkPhase)

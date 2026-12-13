@@ -208,6 +208,10 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                     sizeof(tb.exceptionClassIdx));
             fs.read(reinterpret_cast<char*>(&tb.catchLocalOff),
                     sizeof(tb.catchLocalOff));
+            //v0.13.20 Task 9: sixth field — instantiation-identity row
+            //for a catch over a closed instantiation (0xFFFF = none).
+            fs.read(reinterpret_cast<char*>(&tb.excDescRowIdx),
+                    sizeof(tb.excDescRowIdx));
         }
 
         //v1.5: local-variable descriptors (GC root scan, see VmBackend

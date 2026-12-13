@@ -222,10 +222,17 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
                 + " index " + std::to_string(idx)
                 + " outside the unit's table (corrupt image)");
         });
-    for (auto& tb : f.tryBlocks)
+    for (auto& tb : f.tryBlocks) {
         if (tb.exceptionClassIdx != 0xFFFF)
             tb.exceptionClassIdx = static_cast<uint16_t>(
                 Lookup(m.classes, tb.exceptionClassIdx));
+        //v0.13.20 Task 9: a closed-instantiation catch row is a
+        //descriptor-table index — rides the same merge map as OP_New's
+        //descIdx operand.
+        if (tb.excDescRowIdx != 0xFFFF)
+            tb.excDescRowIdx = static_cast<uint16_t>(
+                Lookup(m.descriptors, tb.excDescRowIdx));
+    }
     for (auto& ptd : f.paramTypeDescs)
         RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
     RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces, m.enums);

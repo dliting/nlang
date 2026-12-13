@@ -30,7 +30,7 @@ public:
 	//NK_Int32 (SnEnumMember::EvalDataType), and enum-typed variables carry
 	//NK_EnumDecl — both map to Int, making enum and int labels one family.
 	//Nested here because SwitchLabelKey keys on it; the kind→family mapper
-	//is a file-static helper in StatementResolverSwitchTry.cpp (sole consumer).
+	//is a file-static helper in StatementResolverSwitch.cpp (sole consumer).
 	enum class SwitchFamily { None, Int, Float, String };
 
 	//--- Phase 12 Step 1: switch family gating (D1/D2/D8) ---------------
