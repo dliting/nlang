@@ -98,7 +98,7 @@ ctest-Debug builtin_binding_tests 2.98 1 ctest-junit-serial
 ctest-Debug chunkedarray_tests 0.06 1 ctest-junit-serial
 ctest-Debug class_layout_tests 0.05 1 ctest-junit-serial
 ctest-Debug cli_utf8_paths 0.70 1 ctest-junit-serial
-ctest-Debug debugger_tests 53.65 1 ctest-junit-serial
+ctest-Debug debugger_tests 56.79 1 ctest-junit-serial
 ctest-Debug default_exprdesc_tests 0.37 1 ctest-junit-serial
 ctest-Debug display_capture_kinds_tests 1.46 1 ctest-junit-serial - R-122:双线合并lambda特性新注册条目,本批ctest单条目实测record
 ctest-Debug domainlocks_tests 2.19 1 ctest-junit-serial
@@ -112,7 +112,7 @@ ctest-Debug embed_host_smoke 0.80 1 ctest-junit-serial
 ctest-Debug embed_source_tests 2.74 1 ctest-junit-serial
 ctest-Debug embed_value_tests 0.05 1 ctest-junit-serial
 ctest-Debug embed_vm_tests 0.07 1 ctest-junit-serial
-ctest-Debug exception_grammar_tests 0.04 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ctest单条目实测record
+ctest-Debug exception_grammar_tests 0.07 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ctest单条目实测record
 ctest-Debug func_records_tests 2.81 1 ctest-junit-serial - R-122:双线合并lambda特性新注册条目,本批ctest单条目实测record
 ctest-Debug function_size_tests 1.96 1 ctest-junit-serial
 ctest-Debug gcworldstop_tests 0.67 1 ctest-junit-serial
@@ -255,7 +255,7 @@ ctest-IDE compilelogbrowser_tests 1.90 1 ctest-junit-serial
 ctest-IDE const_decl_tests 1.51 1 ctest-junit-serial
 ctest-IDE debug_client_tests 4.42 1 ctest-junit-serial
 ctest-IDE debug_protocol_tests 0.40 1 ctest-junit-serial
-ctest-IDE debugger_tests 28.35 1 ctest-junit-serial
+ctest-IDE debugger_tests 57.81 1 ctest-junit-serial
 ctest-IDE default_exprdesc_tests 0.43 1 ctest-junit-serial
 ctest-IDE descriptor_spelling_tests 2.15 1 ctest-junit-serial
 ctest-IDE dialogs_tests 2.66 1 ctest-junit-serial
@@ -271,8 +271,8 @@ ctest-IDE embed_api_tests 1.16 1 ctest-junit-serial
 ctest-IDE embed_host_smoke 0.99 1 ctest-junit-serial
 ctest-IDE embed_source_tests 2.65 1 ctest-junit-serial
 ctest-IDE embed_value_tests 0.07 1 ctest-junit-serial
-ctest-IDE embed_vm_tests 0.09 1 ctest-junit-serial
-ctest-IDE exception_grammar_tests 0.17 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批IDE树单条目junit实测record
+ctest-IDE embed_vm_tests 0.11 1 ctest-junit-serial
+ctest-IDE exception_grammar_tests 0.07 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批IDE树单条目junit实测record
 ctest-IDE func_records_tests 1.29 1 ctest-junit-serial - R-123:双线合并lambda特性IDE树新注册条目,本批IDE树单条目junit实测record
 ctest-IDE function_size_tests 1.91 1 ctest-junit-serial
 ctest-IDE gate_time_check_selftest 5.03 1 ctest-junit-serial
@@ -320,7 +320,7 @@ ctest-IDE ncc_verbose_short 0.29 1 ctest-junit-serial
 ctest-IDE ncu_determinism 0.73 1 ctest-junit-serial
 ctest-IDE ncu_package_tests 0.03 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-IDE nculinker_tests 0.08 1 ctest-junit-serial
-ctest-IDE nculoader_tests 0.38 1 ctest-junit-serial
+ctest-IDE nculoader_tests 0.30 1 ctest-junit-serial
 ctest-IDE nd_resolve_tests 5.46 1 ctest-junit-serial
 ctest-IDE nd_tokens_tests 1.10 1 ctest-junit-serial
 ctest-IDE ndb_native_machine 0.44 1 ctest-junit-serial
@@ -425,7 +425,7 @@ ctest-IDE version_ndb 0.07 1 ctest-junit-serial
 ctest-IDE version_ndisasm 0.12 1 ctest-junit-serial
 ctest-IDE version_nlang 0.07 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-IDE version_nvm 0.07 1 ctest-junit-serial
-ctest-IDE vm_tests 0.11 1 ctest-junit-serial
+ctest-IDE vm_tests 0.09 1 ctest-junit-serial
 ctest-IDE work_pool_tests 0.07 1 ctest-junit-serial
 ctest-ASan array_flags_tests 1.40 1 ctest-junit-serial
 ctest-ASan array_token_tests 2.16 1 ctest-junit-serial
@@ -435,7 +435,7 @@ ctest-ASan builtin_binding_tests 6.78 1 ctest-junit-serial
 ctest-ASan chunkedarray_tests 0.12 1 ctest-junit-serial
 ctest-ASan class_layout_tests 0.15 1 ctest-junit-serial
 ctest-ASan cli_utf8_paths 1.75 1 ctest-junit-serial
-ctest-ASan debugger_tests 118.78 1 ctest-junit-serial
+ctest-ASan debugger_tests 326.31 1 ctest-junit-serial
 ctest-ASan default_exprdesc_tests 1.43 1 ctest-junit-serial
 ctest-ASan display_capture_kinds_tests 3.10 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
 ctest-ASan domainlocks_tests 1.41 1 ctest-junit-serial
@@ -445,8 +445,8 @@ ctest-ASan embed_api_tests 3.88 1 ctest-junit-serial
 ctest-ASan embed_host_smoke 1.65 1 ctest-junit-serial
 ctest-ASan embed_source_tests 11.15 1 ctest-junit-serial
 ctest-ASan embed_value_tests 0.10 1 ctest-junit-serial
-ctest-ASan embed_vm_tests 0.24 1 ctest-junit-serial
-ctest-ASan exception_grammar_tests 0.40 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ASan树单条目junit实测record
+ctest-ASan embed_vm_tests 0.28 1 ctest-junit-serial
+ctest-ASan exception_grammar_tests 0.33 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ASan树单条目junit实测record
 ctest-ASan func_records_tests 6.00 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
 ctest-ASan function_size_tests 4.80 1 ctest-junit-serial
 ctest-ASan gate_time_check_selftest 4.75 1 ctest-junit-serial
@@ -573,7 +573,7 @@ ctest-ASan version_ndb 0.10 1 ctest-junit-serial
 ctest-ASan version_ndisasm 0.17 1 ctest-junit-serial
 ctest-ASan version_nlang 0.11 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-ASan version_nvm 0.10 1 ctest-junit-serial
-ctest-ASan vm_tests 0.15 1 ctest-junit-serial
+ctest-ASan vm_tests 0.16 1 ctest-junit-serial
 ctest-ASan work_pool_tests 0.10 1 ctest-junit-serial
 e2e-Debug char_escape_reject 0.15 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
 e2e-Debug alias_redef 0.16 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
@@ -670,10 +670,24 @@ ctest-ASan proj_native_submodule_compile 3.06 1 ctest-junit-serial
 ctest-ASan proj_native_submodule_run 0.29 1 ctest-junit-serial
 ctest-ASan proj_xacc_protected_same_package_compile 3.63 1 ctest-junit-serial
 ctest-ASan proj_xacc_protected_same_package_run 0.40 1 ctest-junit-serial
-ctest-Debug exception_unwind 0.02 1 ctest-junit-serial
-ctest-Debug exitcodes_filter_recursion 0.59 1 ctest-junit-serial
-ctest-Debug exitcodes_ncc_compile_fail 0.50 1 ctest-junit-serial
+ctest-Debug exception_unwind 0.05 1 ctest-junit-serial
+ctest-Debug exitcodes_filter_recursion 0.58 1 ctest-junit-serial
+ctest-Debug exitcodes_ncc_compile_fail 0.49 1 ctest-junit-serial
 ctest-Debug exitcodes_ncc_run_uncaught 0.57 1 ctest-junit-serial
 ctest-Debug exitcodes_nloader_failed 0.09 1 ctest-junit-serial
-ctest-Debug exitcodes_no_entry_artifact 0.58 1 ctest-junit-serial
-ctest-Debug ndb_throw_pause 1.22 1 ctest-junit-serial
+ctest-Debug exitcodes_no_entry_artifact 0.56 1 ctest-junit-serial
+ctest-Debug ndb_throw_pause 1.21 1 ctest-junit-serial
+ctest-ASan exception_unwind 0.09 1 ctest-junit-serial
+ctest-ASan exitcodes_filter_recursion 3.20 1 ctest-junit-serial
+ctest-ASan exitcodes_ncc_compile_fail 2.61 1 ctest-junit-serial
+ctest-ASan exitcodes_ncc_run_uncaught 2.99 1 ctest-junit-serial
+ctest-ASan exitcodes_nloader_failed 0.16 1 ctest-junit-serial
+ctest-ASan exitcodes_no_entry_artifact 2.94 1 ctest-junit-serial
+ctest-ASan ndb_throw_pause 6.48 1 ctest-junit-serial
+ctest-IDE exception_unwind 0.01 1 ctest-junit-serial
+ctest-IDE exitcodes_filter_recursion 0.58 1 ctest-junit-serial
+ctest-IDE exitcodes_ncc_compile_fail 0.50 1 ctest-junit-serial
+ctest-IDE exitcodes_ncc_run_uncaught 0.58 1 ctest-junit-serial
+ctest-IDE exitcodes_nloader_failed 0.09 1 ctest-junit-serial
+ctest-IDE exitcodes_no_entry_artifact 0.56 1 ctest-junit-serial
+ctest-IDE ndb_throw_pause 1.22 1 ctest-junit-serial

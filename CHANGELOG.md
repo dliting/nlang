@@ -1,3 +1,67 @@
+## [0.13.23] - 2026-12-14
+
+The exception surface grew up: the language gained `defer` statements,
+`catch` type alternatives with `when` filters, catchable unboxing
+failures and a first-throw `backtrace` snapshot, uncaught failures now
+exit with a dedicated code 101, and the debugger stays silent while an
+exception unwinds. Compiled artifacts carry NCU format v2.34; the host
+ABI is unchanged.
+
+### Added
+
+- **`defer` statement.** `defer call();` runs the call when the
+  innermost block exits — arguments are snapshotted at the `defer`
+  statement, the calls run last-in-first-out, and every exit path runs
+  them: normal completion, `return`, `break`/`continue`, and an
+  exception unwinding through (before the enclosing `try`'s `finally`
+  and clause inspection). A deferred call that throws during unwinding
+  replaces the propagating exception and links it as its cause; the
+  rest of the block's deferred calls keep running under the
+  replacement (§2.5, §8.2).
+- **`catch` type alternatives.** `catch (IOException | TimeoutException e)`
+  matches any listed type as one clause; the parameter binds to the
+  least common ancestor of the listed classes. Duplicate alternatives
+  are rejected, and an alternative already covered by an earlier arm
+  is rejected as unreachable (§2.5, §8.2).
+- **`when` catch filters.** `... when (b)` checks a `bool` condition
+  after the type hits and before any unwinding; a false filter skips
+  the clause as if the type had not matched, and each clause's filter
+  evaluates at most once per exception per propagation. A filter that
+  throws replaces the propagating exception with the filter's own as
+  cause, and the whole `try` statement's clauses are excluded from the
+  replacement's search (§2.5, §8.2).
+- **First-throw `backtrace` snapshot.** An exception object created in
+  user code takes the call-stack snapshot at the moment of its first
+  throw, exactly as VM-raised exceptions do; every later rethrow leaves
+  the first snapshot intact, and the snapshot names only the throwing
+  context's frames — a failure awaited across a context boundary
+  reports the task's own stack, not the waiter's (§8.3, §10.1, §10.9).
+- **Dedicated exit code 101.** An uncaught nlang exception and a
+  host-level run-time error now terminate with status 101 on `ncc run`,
+  `nvm` and `nlang` alike, separating a dead run from a program's own
+  `return 1;`; the report shape (`Runtime error: ...` plus backtrace)
+  is unchanged (§9.3).
+- **Debugger: throw pauses suppressed while unwinding.** A throw raised
+  while another exception is already unwinding — inside a deferred call
+  or a `when` filter — is not a stop event even with `catch on` or the
+  nide break-on-exceptions toggle: the pause marks the original throw
+  only, and the session stops where the replacement exception's own
+  path reaches (§8.4, cli-tools/ndb, getting-started/debugging).
+
+### Changed
+
+- **Failed unboxing raises a catchable `InvalidCastException`.**
+  `o as T` with a `null` receiver or a box holding another type —
+  scalar, `string` and enumeration targets alike — previously died at
+  the host level; it now raises the catchable `InvalidCastException`
+  with the unified message `NLang VM: invalid unbox - expected X, got Y`.
+  A `null` class downcast stays a host-level failure (§4.5, §4.11.4, §5.5, §8.1, §8.3).
+- **Compiled artifacts stamped v2.34.** The `.ncu`/`.npkg` format
+  minor moved 33 → 34 for the defer regions, the filter word and the
+  catch-alternative rows; images stamped v2.33 are refused by the
+  loader (`outdated; recompile with current ncc`) instead of
+  misparsed. The host ABI is unchanged (reference/known-limitations).
+
 ## [0.13.18] - 2026-12-11
 
 The fifth merge of the master line into the dev line, delivering a
