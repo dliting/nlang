@@ -7,6 +7,7 @@
 #include "VmBackend.h"
 #include "builder/ModuleRegistry.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
+#include <nlang/compiler/TypeArgInference.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
@@ -73,6 +74,35 @@ static SnField* UnanimousReturnPlaceholder(
     return pLeaf;
 }
 
+//The dynamic tail of PlanBoundaryBox: the element resolved to the
+//calling body's own placeholder, so the static tag is unknowable —
+//the executing frame's descriptor decides. Two ordinal flavors:
+//inside a synthetic capture frame the byte indexes the display's
+//composed row plain (v0.13.20 Task 5's display channel — the frame's
+//method-own cell is always empty there; displayPos passes the
+//member-computed lookup in, the helper stays file-local); otherwise
+//the routed form carries the slot selector bit (channel 4 — OP_Box/
+//OP_Unbox/OP_Box_ObjectTypeArg read it through ContextTypeArgOf; the
+//bit cannot ride PlaceholderIndex itself, the caller's resolution
+//indexes the receiver's argument list with it). The declaration-time
+//cap (kMaxGenericTypeParams) keeps both ordinals in range, so a
+//display row or parameter table wider than the cap fails loudly
+//instead of truncating the byte.
+static VmBackend::ArgBoxPlan OwnPlaceholderBoxPlan(
+    const GenericInstanceRegistry* pGenerics, const SnField* pElemType,
+    int displayPos)
+{
+    if (displayPos >= 0 && displayPos < kMaxGenericTypeParams)
+        return {true, true, 0, static_cast<uint8_t>(displayPos)};
+    const size_t frameOrdinal = pGenerics->PlaceholderIndex(pElemType);
+    if (frameOrdinal < kMaxGenericTypeParams)
+        return {true, true, 0,
+            static_cast<uint8_t>(frameOrdinal
+                | (PlaceholderRidesOwnSlot(*pGenerics, *pElemType)
+                    ? kTypeArgOwnSlotBit : 0))};
+    return {};
+}
+
 //0.13.1a Task 5: the erased-container boundary plan for an element-
 //typed signature slot against its receiver instantiation. A
 //placeholder-typed slot resolves through the receiver's type argument
@@ -108,19 +138,11 @@ VmBackend::ArgBoxPlan VmBackend::PlanBoundaryBox(SnField* pElemType,
     BoxingTagResult tag = BoxingTagFor(pElemType);
     if (tag.isPrimitive)
         return {true, false, tag.tag, 0};
-    //Resolved to the calling body's own placeholder: the static tag is
-    //unknowable here — the executing frame's descriptor decides. The
-    //declaration-time cap (kMaxGenericTypeParams) keeps the ordinal at
-    //126 or below (127 parameters per table: the byte's top bit is the
-    //descriptor-slot selector and its top value stays the no-ordinal
-    //marker), so the byte cast is exact and this gate never silently
-    //drops a plan.
+    //Resolved to the calling body's own placeholder: the dynamic tail
+    //above plans the descriptor-dispatched variant.
     if (pGenerics && pGenerics->IsPlaceholder(pElemType))
-    {
-        const size_t frameOrdinal = pGenerics->PlaceholderIndex(pElemType);
-        if (frameOrdinal < kMaxGenericTypeParams)
-            return {true, true, 0, static_cast<uint8_t>(frameOrdinal)};
-    }
+        return OwnPlaceholderBoxPlan(pGenerics, pElemType,
+            DisplayFrameOrdinalOf(*pElemType));
     return {};
 }
 

@@ -933,15 +933,19 @@ private:
                                  std::map<uint16_t, ArgBoxPlan>& argPlans,
                                  ArgBoxPlan& returnPlan);
     //Class method dispatch tail: virtual / direct / builtin + unbox,
-    //assign, ParaEnd.
+    //assign, ParaEnd. ownDescIdx (v0.13.20 Task 5): the callee's
+    //method-own descriptor row (kInstDescNone when the callee declares
+    //no own type parameters) — the third operand of the two call ops.
     void EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                   SnFunction* callee,
                                   const ArgBoxPlan& returnPlan,
                                   BytecodeEmitter& emitter,
                                   uint16_t resultOffset,
+                                  uint16_t ownDescIdx,
                                   bool bRawRefResult = false);
     void EmitMemberDirectMethodCall(SnFunction* callee,
-                                    BytecodeEmitter& emitter);
+                                    BytecodeEmitter& emitter,
+                                    uint16_t ownDescIdx);
     //Dispatch tail's return normalization (split for the 50-line
     //function budget): container unbox, or the &-return park + in-place
     //deref (see EmitExprMemberCall.cpp).
@@ -998,6 +1002,12 @@ private:
     static uint8_t ThisReceiverKind(const SnFunction& func);
     void FillGenericRecordMeta(const SnFunction& func,
                                CompiledFunction& compiledFunc);
+    //FillGenericRecordMeta's arm 4 (v0.13.20 Task 5, VmBackendSignatures.cpp):
+    //the method-own table stamp — an independent test beside the owner-
+    //context arms (the double case needs both tables). Instance method:
+    //the own constraint block builds through BuildTypeParamConstraintDescs.
+    void FillMethodOwnRecordMeta(const SnFunction& func,
+                                 CompiledFunction& compiledFunc);
     //Allocate the `this` + formal slots, then collect foldable defaults.
     void AllocParamsAndDefaults(SnFunction& func, FuncContext& ctx,
                                 CompiledFunction& compiledFunc);
@@ -1747,8 +1757,37 @@ private:
     uint16_t ElemDescriptorIndexFor(SnField* pElemType);
     //v0.13.1 D6: a placeholder type's declared parameter position (the
     //ordinal the T opcodes read from the receiver descriptor);
-    //kNoTypeParamOrdinal when the type is not a placeholder.
+    //kNoTypeParamOrdinal when the type is not a placeholder. The routed
+    //twin (v0.13.20 Task 5, channel 1) adds the slot selector bit — the
+    //T-op emit sites call it, the wire/record surfaces keep the plain
+    //form (see DescriptorSpelling.cpp).
     uint8_t TypeParamOrdinalOfType(const SnField& type);
+    uint8_t TypeParamOrdinalEncodedOfType(const SnField& type);
+    //v0.13.20 Task 5 (display channel): the emission-time display scope
+    //— the current class while emitting inside a synthetic capture
+    //frame, null in every host-frame or registration context. The row
+    //producers and the routed ordinal member thread it into the
+    //argument build, so placeholder bytes index the display's composed
+    //row (receiver-head channel) instead of the frame cells there.
+    const SnClassDecl* EmissionDisplayScope() const;
+    //The frame-ordinal flavor of the same channel: the composed-row
+    //position `type` reads inside a synthetic capture frame, -1 when
+    //the current frame is not a display's or the type is outside its
+    //row. The T-op emit sites consult this before the routed encoding.
+    int DisplayFrameOrdinalOf(const SnField& type) const;
+    //The wire-side twin: a described class's placeholder-typed member
+    //records its DISPLAY-ROW position when the described class is a
+    //display (the instance's row is the composed [class, method-own]
+    //list), and the plain template ordinal otherwise.
+    uint16_t DisplayAwareFieldOrdinal(const SnClassDecl& described,
+        const SnField& type);
+    //v0.13.20 Task 5: the method-own descriptor row for an invoke on a
+    //method that declares its own type parameters — the call-site-bound
+    //own arguments (spelled-preferred, inferred-filled: the invoke
+    //carries the final list, same surface the free-function row uses).
+    //kInstDescNone when the callee's template row declares none.
+    uint16_t MethodOwnRowForInvoke(SnInvokeExpr& invoke,
+                                   SnFunction& callee);
 
     //DescriptorSpelling.cpp (0.13.1c): the one two-family row core every
     //descriptor entry shares — composition record row when an argument carries a
@@ -1824,7 +1863,12 @@ private:
     void BuildClassSuperclassEdge(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
-    TypeLeafSlots LeafSlotResolvers();
+    //v0.13.20 Task 5 (display channel): `pDescribed` names the class
+    //whose members the walk describes — its placeholder leaves then
+    //slot through the display channel (see DisplayAwareFieldOrdinal).
+    //Null (the default) keeps the plain template ordinal; every
+    //non-field caller passes nothing.
+    TypeLeafSlots LeafSlotResolvers(const SnClassDecl* pDescribed = nullptr);
     void ApplyImplicitObjectInheritance();
     void ResolveStructClassRefs();
     void RegisterArrayTypes(SnNamespace& root);
@@ -2067,14 +2111,21 @@ private:
     void EmitDelegateDispatch(BytecodeEmitter& emitter, uint16_t calleeSlot,
                               uint16_t resultOffset,
                               uint8_t refDerefKind);
-    void EmitFreeFunctionCall(int funcIndex, BytecodeEmitter& emitter,
-                              uint16_t resultOffset,
-                              uint16_t descIdx,
-                              uint8_t refDerefKind = kNoRefDeref);
     //0.13.1a: a receiverless callee's descriptor operand —
     //kInstDescForwardCaller for a same-generic-row callee, kInstDescNone
     //otherwise (see EmitExprCore.cpp for the rule).
     uint16_t StaticCallDescIdxFor(const SnFunction& callee) const;
+    //Free-function (receiverless) call: OP_CallStatic. descIdx fills the
+    //callee's owner-context cell (0.13.1a); ownDescIdx fills the
+    //method-own cell (v0.13.20 Task 5 — a generic free function's own
+    //row re-routes here with descIdx none: free functions have no owner
+    //context; a static of a generic class carries its own row beside the
+    //owner row; every other receiverless call passes kInstDescNone).
+    void EmitFreeFunctionCall(int funcIndex, BytecodeEmitter& emitter,
+                              uint16_t resultOffset,
+                              uint16_t descIdx,
+                              uint16_t ownDescIdx,
+                              uint8_t refDerefKind = kNoRefDeref);
     //The staged-invoke dispatch tail: the Round-11-guarded
     //free-function/member call (delegate shapes are routed before
     //argument staging and never reach here). bRawRefResult (Task 6)

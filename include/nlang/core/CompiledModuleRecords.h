@@ -185,7 +185,23 @@ struct CompiledFunction {
     //descriptor cell filled at push (receiver head, caller forward, or
     //call-site descriptor row); T operations read it. Non-generic
     //records leave the cell null and pay nothing.
+    //v0.13.20 Task 5: this flag now means the OWNER context only —
+    //a generic class/interface row member or a generic FREE function.
+    //A method with its own type parameters on a NON-generic class must
+    //NOT set it: the receiver-head read gate (isGeneric &&
+    //isInstanceMethod) would read a plain receiver as an instantiation
+    //head. The method-own table lands on methodOwnGeneric below.
     bool isGeneric = false;
+    //v0.13.20 Task 5: the method-own parameter table — set for every
+    //record declaring its own type parameters (member methods and the
+    //generic free functions whose own row re-routes to the frame's
+    //second cell). On the wire since v2.34: the linked run's records
+    //come from the image alone, and the second-cell resolution gate
+    //branches on this flag (ruling R-T5-1 — an in-memory flag left
+    //every linked generic-method frame's own cell unfilled).
+    bool methodOwnGeneric = false;
+    std::vector<std::string> methodOwnTypeParamNames;
+    std::vector<TypeParamConstraintDesc> methodOwnTypeParamConstraints;
     //v2.23: a lambda function record, independent of its synthetic name.
     bool isLambda = false;
     //v2.17: declared type-parameter names (generic records only). The

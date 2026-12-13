@@ -182,37 +182,38 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 	}
 }
 
-//v0.13.20 Task 3 review Important 1: a row static carrying
-//its OWN type parameters (Maker.echo(7) on the type-name
-//receiver — the candidate IS the row and a class member)
-//never resolves through the generic arm. The emit side's
-//direct-static arm reads no InferredTypeArgs (no row minted),
-//so the body's R composition would execute against an
-//un-minted frame — pre-fix the call compiled cleanly and a
-//List<R> body died at runtime with no compile signal; on a
-//GENERIC owner the class's parameters are undetermined on
-//this channel as well. The TemplateRowStaticCandidates guard
-//made the same promise on the infer arm; this delivers it at
-//the sweep's throat. A generic FREE function's parent is the
-//root, not a class — the free-function channel is unaffected.
-//v0.13.20 Task 4: the EXPLICIT spelling is the sanctioned
-//re-opening of the channel — the spelled count gates through
-//ScoreGenericCandidate's arity arm. Interim contract (fix-round
-//ruling): the compile-time boundary is ONLY the unspelled decline
-//above — a spelled static whose body composes its own type
-//parameter in a descriptor-arg position carries no compile-time
-//guard and currently fails at RUN time, hitting the VM's named
-//"generic operation without an instance context" guard (the
-//instance channel misreads the receiver row the same way when
-//T != R), until the dual-slot dispatch task (Task 5) wires the
-//method-own frame landing for both channels. The corpus legs pin
-//the erasure-trivial shapes only.
-//True = the candidate declines the sweep's generic arm; the
-//caller passes the call's unspelled state (m_explicitTypeArgs).
+//v0.13.20 Task 3 review Important 1: an UNSPELLED row STATIC — the
+//candidate IS the row and a class member (Maker.echo(7) through the
+//type-name head) — never resolves through the generic arm. On a
+//GENERIC owner the class's parameters are undetermined on this
+//channel, and the emit side's direct-static arm reads no
+//InferredTypeArgs (no row minted): pre-fix the call compiled cleanly
+//and a List<R> body died at runtime with no compile signal. The
+//TemplateRowStaticCandidates guard made the same promise on the infer
+//arm; this delivers it at the sweep's throat. A generic FREE
+//function's parent is the root, not a class — the free channel is
+//unaffected.
+//v0.13.20 Task 4: the EXPLICIT spelling is the sanctioned re-opening
+//of the channel — the spelled count gates through
+//ScoreGenericCandidate's arity arm. v0.13.20 Task 5: the decline is
+//STATIC-ONLY — an unspelled INSTANCE call of the same shape carries
+//the method's own row through the member call's own-desc operand into
+//the frame's second cell (the invoke mints it; gen_method_slot_ops
+//and gen_method_slot_nongeneric_class pin non-generic owners, forward
+//and recurse pin the open-arg forwarding), and an inferred instantiated
+//static carries it the same way (gen_method_slot_static_dualspace),
+//so a body that composes its own type parameter in a descriptor-arg
+//position executes with both slots reading their own rows
+//(gen_method_slot_dualspace) instead of hitting the VM's named
+//"generic operation without an instance context" guard. Only the
+//receiverless row static keeps a compile-time boundary.
+//True = the candidate declines the sweep's generic arm; the caller
+//passes the call's unspelled state (m_explicitTypeArgs).
 static bool DeclinesUnspelledRowStatic(SnFunction &candidate,
 	SnFunction *pRow, bool bUnspelled)
 {
-	if (pRow == &candidate && bUnspelled)
+	if (pRow == &candidate && bUnspelled
+		&& candidate.ContainFlags(NF_Static))
 	{
 		auto *pOwner = candidate.Parent();
 		if (pOwner && pOwner->Kind() == NK_ClassDecl)

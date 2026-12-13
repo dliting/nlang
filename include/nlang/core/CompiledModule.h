@@ -259,7 +259,15 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte) would be misread as the entry count, so a wrong-count or
 //misaligned image dies at the loader's validation instead of silently
 //dropping the consumer's constraint check — refuse older.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 33;
+//v2.34 (v0.13.20 Task 5): dual-slot frame dispatch — the three call
+//ops gained their method-own operand word (OP_CallMethod/
+//OP_CallMethodDirect carry three words, OP_CallStatic four), and the
+//function record carries the method-own table after its own constraint
+//block (u8 gate flag + u16 name count + names + constraint block — the
+//second-cell resolution gate has no other source in the linked run). A
+//v2.33 module misparses at the first widened stride — refuse older.
+//Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

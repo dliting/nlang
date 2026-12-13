@@ -644,11 +644,13 @@ private:
     bool TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx);
     //Push/pop. PushCalleeFrame stages params from the caller's
     //callParamBase cells and inherits the caller's result cell.
-    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's frame
-    //descriptor cell (PushFrameCore's three-source rule). Returns the
-    //new top frame's locals pointer.
+    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's owner
+    //frame cell (PushFrameCore's three-source rule); ownDescIdx fills
+    //the method-own cell (v0.13.20 Task 5 — the second table's row,
+    //no receiver source). Returns the new top frame's locals pointer.
     uint8_t* PushCalleeFrame(const CompiledFunction& callee,
-        uint16_t callParamBase, uint16_t descIdx, int32_t receiverHeapIdx);
+        uint16_t callParamBase, uint16_t descIdx, uint16_t ownDescIdx,
+        int32_t receiverHeapIdx);
     uint8_t* PushBoundCalleeFrame(const CompiledFunction& callee,
         int32_t thisIdx, uint16_t callParamBase);
     //Root/toString/host windows. deferSafepoint: callers that stage raw
@@ -661,11 +663,13 @@ private:
         uint8_t* externalResult, bool deferSafepoint = false);
     //Shared push core (boundThisIdx > 0 = bound staging), and the unwind
     //bookkeeping both exception paths in RunFrames share. descIdx/
-    //receiverHeapIdx fill the generic frame's descriptor cell (0.13.1a
-    //three-source rule: receiver head, caller forward, table row).
+    //receiverHeapIdx fill the generic frame's owner descriptor cell
+    //(0.13.1a three-source rule: receiver head, caller forward, table
+    //row); ownDescIdx fills the method-own cell (Task 5 — the same rule
+    //minus the receiver source).
     uint8_t* PushFrameCore(const CompiledFunction& callee,
         uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
-        int32_t receiverHeapIdx);
+        uint16_t ownDescIdx, int32_t receiverHeapIdx);
     //0.13.1a: PushFrameCore's descriptor-cell resolution — the
     //three-source rule (receiver head, caller forward, table row);
     //null for non-generic records. Must run BEFORE the push (the
@@ -674,6 +678,12 @@ private:
         const CompiledFunction& callee, uint16_t descIdx,
         int32_t receiverHeapIdx,
         const GenericInstDescriptor* callerInstDesc);
+    //v0.13.20 Task 5: the method-own cell's twin of the resolve above —
+    //the own table's row (caller forward or table row; no receiver
+    //source). Null for records without a method-own table.
+    const GenericInstDescriptor* ResolveFrameOwnDesc(
+        const CompiledFunction& callee, uint16_t ownDescIdx,
+        const GenericInstDescriptor* callerOwnDesc);
     void RecordUnwindAndPopFrame();
     //The frame's result cell: the external C++ cell (root/toString/host
     //windows) or a slot in another frame — resolved fresh, never cached
@@ -1095,16 +1105,22 @@ private:
     //OP_CheckArrayType row (0xFFFF never reaches here).
     void CheckArrayTypeElemDescriptor(int32_t heapIdx, uint16_t descIdx);
     //v0.13.1 D6, 0.13.1a D3: the executing frame's ordinal-th type
-    //argument — the kind the T operations dispatch on (the frame's
-    //descriptor cell, not the slot-0 receiver; instance frames carry
-    //the same descriptor their receiver's head does, and static/free
-    //frames carry the call-site's).
+    //argument — the kind the T operations dispatch on. v0.13.20 Task 5:
+    //ordinal bit 7 routes the read to the frame's method-own cell
+    //(the stripped low 7 bits index it); plain ordinals stay on the
+    //owner context cell as before.
     const TypeArgDesc& ContextTypeArgOf(uint8_t ordinal);
     //0.13.1a D1: the executing frame's instantiation context — the
     //cell every T operation and composition-record read. Null for
     //non-generic frames and erased-row degradation.
     const GenericInstDescriptor* ContextInstDescOf() const {
         return EvalStack().back().instDesc;
+    }
+    //v0.13.20 Task 5: the executing frame's method-own context — the
+    //cell every bit-7-ordinal read and own-row composition resolves.
+    //Null for frames without a method-own table.
+    const GenericInstDescriptor* ContextOwnDescOf() const {
+        return EvalStack().back().ownDesc;
     }
     //v0.13.1 D6: two T-typed slot values under the resolved kind, each
     //kind mirroring its dedicated equality opcode.

@@ -168,6 +168,12 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         func.typeParamConstraints =
             ReadTypeParamConstraintBlock(fs, fnTypeParamCount);
 
+        //v2.34 (v0.13.20 Task 5): the method-own table — gate flag, own
+        //parameter names, own constraint block (see ReadMethodOwnTable
+        //for the layout and the validation arms; saver side is
+        //WriteFunctionRecords).
+        ReadMethodOwnTable(fs, func);
+
         //Option B v1.3: per-formal default-value descriptors.
         uint16_t defaultCount = 0;
         fs.read(reinterpret_cast<char*>(&defaultCount), sizeof(defaultCount));

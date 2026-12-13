@@ -131,6 +131,8 @@ VmBackend::FieldRefShape VmBackend::ShapeOfFieldBind(
     if (!pType)
         return FieldRefShape::Cell;
     auto* pField = static_cast<const SnField*>(pType);
+    //Sentinel predicate (plain helper suffices: routed values stay under
+    //the 0xFF sentinel too). The emission below takes the routed form.
     if (TypeParamOrdinalOfType(*const_cast<SnField*>(pField))
             != SnTypeNameExpr::kNoTypeParamOrdinal)
         return FieldRefShape::Descriptor;
@@ -165,7 +167,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
     case FieldRefShape::Descriptor: {
         auto* pField = static_cast<const SnField*>(pType);
         emitter.Emit(OpCode::OP_RefOfField_T);
-        emitter.EmitByte(TypeParamOrdinalOfType(
+        emitter.EmitByte(TypeParamOrdinalEncodedOfType(
             *const_cast<SnField*>(pField)));
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(baseSlot);

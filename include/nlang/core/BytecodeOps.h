@@ -9,6 +9,13 @@ namespace nlang {
 static constexpr uint16_t kInstDescNone = 0xFFFF;          //no descriptor
 static constexpr uint16_t kInstDescForwardCaller = 0xFFFE; //inherit caller frame cell
 
+//v0.13.20 Task 5: ordinal bit 7 routes a type-parameter read to the
+//frame's method-own descriptor cell (ownDesc) instead of the owner
+//context cell (instDesc) — the per-table ordinal domain caps at
+//kMaxGenericTypeParams (127), so the bit never carries arity.
+static constexpr uint8_t kTypeArgOwnSlotBit = 0x80;
+static constexpr uint8_t kTypeArgOwnSlotMask = 0x7F;
+
 enum class OpCode : uint8_t {
     // === Control flow ===
     OP_Return,          // return from function
@@ -61,10 +68,14 @@ enum class OpCode : uint8_t {
     OP_LogicalNot,      // uint16 dst, locals[dst] = !locals[dst]
 
     // === Function call ===
-    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx —
-                          // receiver-less direct call (static members, free functions);
-                          // descIdx fills a generic callee's frame descriptor cell
-                          // (0xFFFF none, 0xFFFE forward the caller's own cell)
+    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx,
+                          // uint16 ownDescIdx — receiver-less direct call (static
+                          // members, free functions); descIdx fills a generic
+                          // callee's owner-context cell (0xFFFF none, 0xFFFE
+                          // forward the caller's own cell); ownDescIdx fills the
+                          // method-own cell (Task 5: a free function's own
+                          // parameters re-route here — descIdx stays the owner
+                          // channel, 0xFFFF for owner-less targets)
     OP_ParaEnd,         // mark end of parameter evaluation
 
     // === Switch/case ===
@@ -94,8 +105,12 @@ enum class OpCode : uint8_t {
 
     // === Class operations ===
     OP_New,             // uint16 dst, uint16 classIdx, uint16 descIdx (0xFFFF = none) — allocate object on heap
-    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase — virtual method dispatch (name-based)
-    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase — non-virtual method call
+    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase,
+                        // uint16 ownDescIdx — virtual method dispatch (name-based);
+                        // ownDescIdx fills the callee's method-own cell (Task 5;
+                        // the owner context stays on the receiver-head channel)
+    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase, uint16 ownDescIdx —
+                        // non-virtual method call; ownDescIdx as above
     OP_CallIntrinsic,   // uint16 intrinsicId, uint16 callParamBase — intrinsic function call
     OP_NullCheck,       // uint16 obj — throw if locals[obj] is null/invalid (hard crash, like Java NPE)
 

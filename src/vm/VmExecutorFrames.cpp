@@ -65,17 +65,39 @@ const GenericInstDescriptor* VmExecutor::ResolveFrameInstDesc(
     return nullptr;
 }
 
+//v0.13.20 Task 5: resolve the frame's second descriptor cell — the
+//method-own table's row, mirroring the slot-one rule minus the receiver
+//source (a method's own parameters never ride a receiver head). Gated
+//on methodOwnGeneric, never isGeneric: a non-generic class's generic
+//method is not an owner-context record, yet its own row must still
+//land here. Records without a method-own table skip the rule — one
+//flag test, zero fill.
+const GenericInstDescriptor* VmExecutor::ResolveFrameOwnDesc(
+    const CompiledFunction& callee, uint16_t ownDescIdx,
+    const GenericInstDescriptor* callerOwnDesc)
+{
+    if (!callee.methodOwnGeneric)
+        return nullptr;
+    if (ownDescIdx == kInstDescForwardCaller)
+        return callerOwnDesc;
+    if (ownDescIdx != kInstDescNone)
+        return CastTargetDescriptor(ownDescIdx);
+    return nullptr;
+}
+
 //Shared push core. boundThisIdx > 0 selects bound-method staging (the
 //captured receiver rides at slot 0, caller args shift one right);
 //otherwise params copy verbatim from the caller's callParamBase cells.
-//descIdx/receiverHeapIdx fill the generic record's frame descriptor
-//cell (0.13.1a): receiver head wins, kInstDescForwardCaller inherits
-//the caller's own cell, a table index composes against the caller's
-//frame (composition record rows read the caller context). Non-generic records
-//skip the whole rule — one flag test, zero fill.
+//descIdx/receiverHeapIdx fill the generic record's owner-context frame
+//descriptor cell (0.13.1a): receiver head wins, kInstDescForwardCaller
+//inherits the caller's own cell, a table index composes against the
+//caller's frame (composition record rows read the caller context).
+//ownDescIdx fills the method-own cell the same way minus the receiver
+//source (v0.13.20 Task 5 — the two cells are independent: one frame can
+//carry both rows).
 uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
     uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
-    int32_t receiverHeapIdx)
+    uint16_t ownDescIdx, int32_t receiverHeapIdx)
 {
     if (EvalStack().size() >= RECURSE_LIMIT)
         throw std::runtime_error("NLang VM: recursion limit exceeded");
@@ -91,6 +113,8 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
         = EvalStack().back().instDesc;
     const GenericInstDescriptor* frameInstDesc = ResolveFrameInstDesc(
         callee, descIdx, receiverHeapIdx, callerInstDesc);
+    const GenericInstDescriptor* frameOwnDesc = ResolveFrameOwnDesc(
+        callee, ownDescIdx, EvalStack().back().ownDesc);
 
     EvalStack().emplace_back();
     CallFrame& fr = EvalStack().back();
@@ -104,6 +128,7 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
     fr.resultDstOff = resDstOff;
     fr.func = &callee;
     fr.instDesc = frameInstDesc;
+    fr.ownDesc = frameOwnDesc;
     //Safepoint at function entry (same position as the recursive engine:
     //the new frame is on EvalStack() with staged/zeroed locals).
     CheckGCSafepoint();
@@ -111,19 +136,23 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
 }
 
 uint8_t* VmExecutor::PushCalleeFrame(const CompiledFunction& callee,
-    uint16_t callParamBase, uint16_t descIdx, int32_t receiverHeapIdx)
+    uint16_t callParamBase, uint16_t descIdx, uint16_t ownDescIdx,
+    int32_t receiverHeapIdx)
 {
-    return PushFrameCore(callee, callParamBase, 0, descIdx,
+    return PushFrameCore(callee, callParamBase, 0, descIdx, ownDescIdx,
                          receiverHeapIdx);
 }
 
 uint8_t* VmExecutor::PushBoundCalleeFrame(const CompiledFunction& callee,
     int32_t thisIdx, uint16_t callParamBase)
 {
-    //Bound shapes always carry a receiver — its head descriptor fills
-    //the cell (descIdx stays none; the receiver source wins anyway).
+    //Bound shapes always carry a receiver — its head descriptor fills the
+    //owner cell (descIdx stays none; the receiver source wins anyway).
+    //The own cell stays none: an own-parameter method cannot bind to a
+    //function value (the resolver's M2 rejection), so a bound frame with
+    //a method-own table is a corrupt image.
     return PushFrameCore(callee, callParamBase, thisIdx,
-                         kInstDescNone, thisIdx);
+                         kInstDescNone, kInstDescNone, thisIdx);
 }
 
 uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,

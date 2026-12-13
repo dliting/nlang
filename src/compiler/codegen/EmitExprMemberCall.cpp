@@ -113,6 +113,9 @@ bool VmBackend::EmitMemberEnumMethodCall(SnMemberExpr& member,
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(static_cast<uint16_t>(FunctionSlotFor(*callee)));
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — an enum method declaring its
+    //own type parameters binds them at the call site like any other.
+    emitter.EmitUint16(MethodOwnRowForInvoke(invoke, *callee));
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
     emitter.Emit(OpCode::OP_ParaEnd);
@@ -154,6 +157,9 @@ void VmBackend::EmitMemberInterfaceCall(SnMemberExpr& member,
         emitter.Emit(OpCode::OP_CallMethod);
         emitter.EmitUint16(nameIdx);
         emitter.EmitUint16(m_currFunc->callParamBase);
+        //v0.13.20 Task 5: method-own operand — virtual dispatch lands the
+        //runtime class's method record, whose own table resolves this row.
+        emitter.EmitUint16(MethodOwnRowForInvoke(invoke, *callee));
         emitter.Emit(OpCode::OP_Assign);
         emitter.EmitUint16(resultOffset);
         emitter.Emit(OpCode::OP_ParaEnd);
@@ -253,25 +259,18 @@ void VmBackend::EmitMemberGenericMethodCall(SnInvokeExpr& invoke,
                                 returnPlan);
     }
     auto* callee = invoke.Callee();
-    //v0.13.20 Task 3: an inferred generic method mints its call-site
-    //descriptor row (Task 5 gives it the slot-2 landing; here the row
-    //must exist and the call must not crash). Keys on the callee's
-    //TEMPLATE ROW — the callee stays the instance clone
-    //(TemplateRowOfCallCandidate maps it); the row's spelling may
-    //deliberately SHARE a key with a same-named free function or
-    //another class's same-module member: rows are content-addressed
-    //argument compositions with no callee identity (the callee rides
-    //FunctionSlotFor), so a shared key cannot cross-wire calls.
-    SnFunction* pRow = callee
-        ? TemplateRowOfCallCandidate(m_pRegistry->DeclaredGenerics(),
-            *callee)
-        : nullptr;
-    NLANG_ASSERT(!pRow || !invoke.InferredTypeArgs().empty());
-    if (pRow) {
-        (void)FreeCallDescriptorIndexFor(
-            DescriptorSpellingOf(*m_pRegistry, *pRow),
-            invoke.InferredTypeArgs());
-    }
+    //v0.13.20 Task 5 (Task 3's mint-exists row upgraded to the operand):
+    //the method-own descriptor row, minted from the call-site-bound own
+    //args — the third operand of the call ops below (the slot-2
+    //landing). Keys on the callee's TEMPLATE ROW — the callee stays the
+    //instance clone (TemplateRowOfCallCandidate maps it); the row's
+    //spelling may deliberately SHARE a key with a same-named free
+    //function or another class's same-module member: rows are content-
+    //addressed argument compositions with no callee identity (the
+    //callee rides FunctionSlotFor), so a shared key cannot cross-wire
+    //calls. kInstDescNone for callees with no own table.
+    const uint16_t ownRowIdx = callee
+        ? MethodOwnRowForInvoke(invoke, *callee) : kInstDescNone;
     //Phase 9c: evaluate args via the shared binding-aware
     //helper. Slot 0 is reserved for `this` (slotBase=1).
     //Boxing plans (for built-in generic class methods like
@@ -287,7 +286,7 @@ void VmBackend::EmitMemberGenericMethodCall(SnInvokeExpr& invoke,
     //EmitCallArgs now copies `this` to claim[0] and bulk-copies
     //to callParamBase[0] — no separate this-copy needed here.
     EmitMemberMethodDispatch(invoke, callee, returnPlan,
-                             emitter, resultOffset,
+                             emitter, resultOffset, ownRowIdx,
                              bRawRefResult);
 }
 
@@ -301,6 +300,7 @@ void VmBackend::EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                          const ArgBoxPlan& returnPlan,
                                          BytecodeEmitter& emitter,
                                          uint16_t resultOffset,
+                                         uint16_t ownDescIdx,
                                          bool bRawRefResult) {
     bool isVirtual = callee && callee->ContainFlags(NF_Virtual);
     if (isVirtual) {
@@ -309,9 +309,12 @@ void VmBackend::EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
         emitter.Emit(OpCode::OP_CallMethod);
         emitter.EmitUint16(nameIdx);
         emitter.EmitUint16(m_currFunc->callParamBase);
+        //v0.13.20 Task 5: method-own operand (kInstDescNone when the
+        //callee declares no own type parameters).
+        emitter.EmitUint16(ownDescIdx);
     } else if (callee) {
         //Non-virtual (final) method — direct call by function index
-        EmitMemberDirectMethodCall(callee, emitter);
+        EmitMemberDirectMethodCall(callee, emitter, ownDescIdx);
     } else {
         //Phase 8e-1: no AST callee — built-in class methods and inherited
         //Object protocol methods (shape note in the helper).
@@ -353,7 +356,8 @@ void VmBackend::EmitMethodReturnNormalization(SnFunction* callee,
 //Direct-call arm: non-virtual (final) method, dispatched by function
 //index.
 void VmBackend::EmitMemberDirectMethodCall(SnFunction* callee,
-                                           BytecodeEmitter& emitter) {
+                                           BytecodeEmitter& emitter,
+                                           uint16_t ownDescIdx) {
     //Per-unit: a cross-unit method calls through an import placeholder;
     //own ones keep the registration-order index. The own-miss throw
     //inside FunctionSlotFor covers the Round-12 case (a resolver-bound
@@ -364,6 +368,9 @@ void VmBackend::EmitMemberDirectMethodCall(SnFunction* callee,
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(funcIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (kInstDescNone for the plain
+    //non-generic method — the frame never reads the cell then).
+    emitter.EmitUint16(ownDescIdx);
 }
 
 //Phase 8e-1: no AST callee. Covers two cases:
@@ -381,6 +388,9 @@ void VmBackend::EmitMemberBuiltinMethodCall(const SnInvokeExpr& invoke,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — built-in and Object-protocol
+    //methods declare no own type parameters, so the cell stays unfilled.
+    emitter.EmitUint16(kInstDescNone);
 }
 
 } //namespace nlang

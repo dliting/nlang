@@ -37,7 +37,7 @@ void VmBackend::EmitCapturedRefStore(SnClassField& displayField,
     if (IsTypeArgRefFormal(&displayField)) {
         emitter.Emit(OpCode::OP_StoreRef_T);
         emitter.EmitByte(
-            TypeParamOrdinalOfType(*displayField.EvalDataType()));
+            TypeParamOrdinalEncodedOfType(*displayField.EvalDataType()));
     } else {
         emitter.Emit(OpCode::OP_StoreRef);
         emitter.EmitByte(
@@ -120,7 +120,7 @@ void VmBackend::EmitCapturedOldValueRead(SnClassField* pDisplayField,
         emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
         if (IsTypeArgRefFormal(pDisplayField)) {
             emitter.Emit(OpCode::OP_LoadRef_T);
-            emitter.EmitByte(TypeParamOrdinalOfType(
+            emitter.EmitByte(TypeParamOrdinalEncodedOfType(
                 *pDisplayField->EvalDataType()));
         } else {
             emitter.Emit(OpCode::OP_LoadRef);

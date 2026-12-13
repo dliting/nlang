@@ -215,7 +215,7 @@ static void RemapEnumMethodIndices(CompiledModule& merged,
 //合并记录已整体拷贝（含单元局部编码的 bytecode/描述符/默认值），这里
 //以本单元映射原地重映射。
 static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
-    NcuRemapBytecodeOperands(f.bytecode, m,
+    NcuRemapBytecodeOperands(f.bytecode, m, f.name,
         [&f](const char* tableKind, uint16_t idx) {
             throw std::runtime_error(std::string("nlink: function '")
                 + f.name + "': bytecode operand references " + tableKind

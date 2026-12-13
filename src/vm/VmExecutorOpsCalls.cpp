@@ -13,6 +13,7 @@ bool VmExecutor::OpCallStatic(BytecodeReader& reader, uint8_t* locals, uint8_t* 
     uint16_t funcIndex = reader.ReadUint16();
     uint16_t callParamBase = reader.ReadUint16();
     uint16_t descIdx = reader.ReadUint16();
+    uint16_t ownDescIdx = reader.ReadUint16();
     if (funcIndex >= m_currModule->functions.size())
         throw std::runtime_error("NLang VM: invalid function index");
     const CompiledFunction& callee = m_currModule->functions[funcIndex];
@@ -44,9 +45,12 @@ bool VmExecutor::OpCallStatic(BytecodeReader& reader, uint8_t* locals, uint8_t* 
     }
     //Resume point = the instruction AFTER this call's immediates.
     EvalStack().back().pc = static_cast<uint16_t>(reader.CurrentOffset());
-    //Receiver-less direct call — the descriptor cell fills from the
-    //call-site operand (0.13.1a); no receiver source exists here.
-    PushCalleeFrame(callee, callParamBase, descIdx, 0);
+    //Receiver-less direct call — the owner-context cell fills from
+    //descIdx (0.13.1a), the method-own cell from ownDescIdx (Task 5:
+    //a free function's own parameters re-route to the second cell, so
+    //the same row the old descIdx channel carried now lands there and
+    //owner-less targets keep descIdx none); no receiver source exists.
+    PushCalleeFrame(callee, callParamBase, descIdx, ownDescIdx, 0);
     return true;
 }
 
@@ -145,6 +149,7 @@ void VmExecutor::OpMakeVFunc(BytecodeReader& reader, uint8_t* pResult) {
 bool VmExecutor::OpCallMethodDirect(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult) {
     uint16_t funcIndex = reader.ReadUint16();
     uint16_t callParamBase = reader.ReadUint16();
+    uint16_t ownDescIdx = reader.ReadUint16();
     if (funcIndex >= m_currModule->functions.size())
         throw std::runtime_error("NLang VM: invalid function index in CallMethodDirect");
     const CompiledFunction& callee = m_currModule->functions[funcIndex];
@@ -166,14 +171,17 @@ bool VmExecutor::OpCallMethodDirect(BytecodeReader& reader, uint8_t* locals, uin
         return false;
     }
     EvalStack().back().pc = static_cast<uint16_t>(reader.CurrentOffset());
-    //0.13.1a: a generic instance callee's frame descriptor comes from
-    //the receiver's head — read the staged receiver handle (slot 0 of
+    //0.13.1a: a generic instance callee's owner-context descriptor comes
+    //from the receiver's head — read the staged receiver handle (slot 0 of
     //the call's staging area; the resolver guarantees its presence).
+    //Task 5: the method-own cell fills from the call's own-row operand;
+    //the owner channel keeps the receiver-head source unchanged.
     int32_t receiverHeapIdx = 0;
     if (callee.isGeneric && callee.isInstanceMethod)
         std::memcpy(&receiverHeapIdx, locals + callParamBase,
                     sizeof(receiverHeapIdx));
-    PushCalleeFrame(callee, callParamBase, kInstDescNone, receiverHeapIdx);
+    PushCalleeFrame(callee, callParamBase, kInstDescNone, ownDescIdx,
+                    receiverHeapIdx);
     return true;
 }
 
@@ -202,6 +210,7 @@ bool VmExecutor::OpCallMethod(BytecodeReader& reader, uint8_t* locals, uint8_t* 
     //K8: lock-free — benign heap + read-only tables; intrinsic/native arms re-acquire internally.
     uint16_t methodNameIdx = reader.ReadUint16();
     uint16_t callParamBase = reader.ReadUint16();
+    uint16_t ownDescIdx = reader.ReadUint16();
     if (methodNameIdx >= m_currModule->stringConstants.size())
         throw std::runtime_error("NLang VM: invalid method name string index");
     const std::string& methodName = m_currModule->stringConstants[methodNameIdx];
@@ -226,8 +235,10 @@ bool VmExecutor::OpCallMethod(BytecodeReader& reader, uint8_t* locals, uint8_t* 
     }
     EvalStack().back().pc = static_cast<uint16_t>(reader.CurrentOffset());
     //Virtual dispatch: the receiver is already read and validated —
-    //its head descriptor fills a generic callee's frame cell (0.13.1a).
-    PushCalleeFrame(callee, callParamBase, kInstDescNone, thisHeapIdx);
+    //its head descriptor fills a generic callee's owner cell (0.13.1a);
+    //the method-own cell fills from the call's own-row operand (Task 5).
+    PushCalleeFrame(callee, callParamBase, kInstDescNone, ownDescIdx,
+                    thisHeapIdx);
     return true;
 }
 
@@ -345,6 +356,12 @@ int VmExecutor::ResolveDelegateTarget(const std::vector<int32_t>& handle) {
 //a generic value resolves T through its paired row. The guard rejects
 //only the descriptor-less generic form (hand-built or linked images;
 //MakeFunc already refuses it at bind time).
+//v0.13.20 Task 5: the paired row lands the cell the callee's context
+//reads, keyed on the record's own-table flag: for methodOwnGeneric (a
+//free function with its own re-routed parameters — the direct-call
+//twin) it fills the METHOD-OWN cell and the owner cell stays none;
+//for a generic-CLASS static the paired row is the OWNER context row
+//and fills the owner cell (the v2.23 landing).
 bool VmExecutor::CallDelegateFree(const CompiledFunction& callee,
     int32_t handleDescIdx, uint16_t callParamBase, uint8_t* locals,
     uint8_t* pResult) {
@@ -365,7 +382,12 @@ bool VmExecutor::CallDelegateFree(const CompiledFunction& callee,
         throw std::runtime_error(
             "NLang VM: callee locals smaller than the parameter "
             "block in CallDelegate");
-    PushCalleeFrame(callee, callParamBase, handleDescIdx, 0);
+    const bool bOwnCell = callee.methodOwnGeneric;
+    PushCalleeFrame(callee, callParamBase,
+                    bOwnCell ? kInstDescNone
+                             : static_cast<uint16_t>(handleDescIdx),
+                    bOwnCell ? static_cast<uint16_t>(handleDescIdx)
+                             : kInstDescNone, 0);
     return true;
 }
 

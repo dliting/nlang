@@ -45,6 +45,8 @@ bool VmBackend::IsTypeArgRefFormal(SnField* pField)
     auto* pType = pField->EvalDataType();
     if (!pType)
         return false;
+    //Sentinel predicate (plain helper suffices: routed values stay under
+    //the 0xFF sentinel too). The T-op emissions below take the routed form.
     return TypeParamOrdinalOfType(*pType)
         != SnTypeNameExpr::kNoTypeParamOrdinal;
 }
@@ -182,7 +184,7 @@ bool VmBackend::EmitRefLocalRead(SnField* field, const BareIdTarget& target,
         //kind resolves at runtime (frame context's type argument):
         //scalar/string dereference, struct/identity raw pair copy (D9).
         emitter.Emit(OpCode::OP_LoadRef_T);
-        emitter.EmitByte(TypeParamOrdinalOfType(
+        emitter.EmitByte(TypeParamOrdinalEncodedOfType(
             *field->EvalDataType()));
         emitter.EmitUint16(resultOffset);
         emitter.EmitUint16(target.localOffset);
@@ -255,7 +257,7 @@ void VmBackend::EmitRefTypeArgAssignBareLocal(SnAssignStmt& assign,
     EmitArrayRankBoundary(pLeftField->EvalDataType(), assign.Right(),
         valueSlot, emitter);
     emitter.Emit(OpCode::OP_StoreRef_T);
-    emitter.EmitByte(TypeParamOrdinalOfType(
+    emitter.EmitByte(TypeParamOrdinalEncodedOfType(
         *pLeftField->EvalDataType()));
     emitter.EmitUint16(offset);
     emitter.EmitUint16(valueSlot);
@@ -282,7 +284,7 @@ void VmBackend::EmitCompoundRefLocal(SnCompoundAssignStmt& ca,
     } else if (isTypeArgRef) {
         //Task 8: the T& formal's old value — descriptor-dispatched read.
         emitter.Emit(OpCode::OP_LoadRef_T);
-        emitter.EmitByte(TypeParamOrdinalOfType(
+        emitter.EmitByte(TypeParamOrdinalEncodedOfType(
             *field->EvalDataType()));
         emitter.EmitUint16(oldValSlot);
         emitter.EmitUint16(target.localOffset);
@@ -303,7 +305,7 @@ void VmBackend::EmitCompoundRefLocal(SnCompoundAssignStmt& ca,
         emitter.EmitUint16(oldValSlot);
     } else if (isTypeArgRef) {
         emitter.Emit(OpCode::OP_StoreRef_T);
-        emitter.EmitByte(TypeParamOrdinalOfType(
+        emitter.EmitByte(TypeParamOrdinalEncodedOfType(
             *field->EvalDataType()));
         emitter.EmitUint16(target.localOffset);
         emitter.EmitUint16(oldValSlot);

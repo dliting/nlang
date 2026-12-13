@@ -5,6 +5,7 @@
     ExprResolverFuncRefUnify.cpp。
 ---*/
 #include "ExprResolver.h"
+#include <nlang/core/TypeArgSpelling.h>
 #include "TypeParamConstraintChecks.h"
 #include "SnMisc.h"
 #include "ScriptLocation.h"
@@ -361,6 +362,40 @@ static bool ResolveMemberFuncRefMismatch(BuildEnvironment &env,
 	return false;
 }
 
+//v0.13.20 Task 5 (M2): a method that declares its own type parameters
+//cannot bind to a function value — the handle's descriptor cell carries
+//only the paired OWNER row (the receiver head), and the method-own row
+//has no handle channel (the dual-slot dispatch lands in call operands,
+//not in the paired cell). Refuse at the stamp point with the named
+//diagnostic (the OpMakeFunc paired-row guard's precedent: one step
+//earlier than a run-time host error) instead of stamping a handle that
+//would call through an unfilled cell. Placed after the mismatch chain
+//on purpose: a generic-class static with undetermined owner args
+//declines earlier with the mismatch wording
+//(err_gen_method_row_static_funcval's contract — the class leaves must
+//never ordinal-bind into the method-own table). Generic FREE functions
+//keep binding through the unify arms: their own table IS the handle's
+//cell (v0.13.10 Task 5). Keyed on the template row — the bound node may
+//be the instance clone or the declaration (clones carry no own names;
+//the row answers them). True = rejected with the named diagnostic.
+static bool RejectMethodOwnRowFuncValue(BuildEnvironment &env,
+	SnMemberExpr &snMember, SnIdentifierExpr &inner, SnFunction &method)
+{
+	SnFunction* pRow = TemplateRowOfCallCandidate(
+		env.Registry().DeclaredGenerics(), method);
+	if (!pRow)
+		pRow = &method;
+	if (pRow->TypeParamNames().empty() || !IsTypeMember(*pRow))
+		return false;
+	env.Log(CLL_Error, snMember.Location(),
+		"method \"%s\" declares its own type parameters and cannot "
+		"bind to a function value: the handle carries no channel "
+		"for the method's type arguments. Call it directly, or "
+		"wrap it in a lambda.",
+		inner.Name().c_str());
+	return true;
+}
+
 bool BindMemberFuncRefToExpected(BuildEnvironment &env,
 	SnMemberExpr &snMember, SnField *pExpected,
 	ExprResolveAccessor *pAccessor)
@@ -387,6 +422,11 @@ bool BindMemberFuncRefToExpected(BuildEnvironment &env,
 	}
 	else if (pTmplOwner && !BindGenericStaticClone(pAccessor, env,
 			snMember, *pMethod, *pTmplOwner, pFuncDecl))
+		return false;
+	//v0.13.20 Task 5 (M2): the method-own-row func-value reject — placed
+	//after the mismatch chain on purpose (see RejectMethodOwnRowFuncValue
+	//for the rationale and the diagnostic).
+	if (RejectMethodOwnRowFuncValue(env, snMember, inner, *pMethod))
 		return false;
 	//Bound state is structural (same as the unqualified-name form): the
 	//member carries the func declaration while Field() stays the

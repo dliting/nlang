@@ -10,6 +10,7 @@
 #include <nlang/core/TypeArgSpelling.h>
 #include <nlang/core/GenericInstDescriptor.h>
 #include "builder/ModuleRegistry.h"
+#include <nlang/compiler/TypeArgInference.h>
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/Logger.h>
 #include <nlang/core/CompiledModuleRecords.h>
@@ -51,7 +52,11 @@ void AppendArgComposition(std::vector<uint8_t>& out, const TypeArgDesc& arg)
 	if (IsTypeParamArg(arg))
 	{
 		out.push_back(2);
-		out.push_back(static_cast<uint8_t>(TypeParamOrdinalOf(arg)));
+		//v0.13.20 Task 5 (channel 3): the byte carries the slot selector
+		//bit — ContextTypeArgOf routes the read to the frame's method-own
+		//cell. Composition rows built inside a generic method body embed
+		//method-own ordinals routed at mint time by the rowRef producer.
+		out.push_back(TypeParamRoutedOrdinalOf(arg));
 		return;
 	}
 	if (arg.resolvedKind == RTK_Array && !arg.nested.empty())
@@ -187,7 +192,8 @@ uint16_t VmBackend::DescriptorIndexFor(SnClassDecl& inst)
 	//Task 15: the row's argument leaves (and an imported template head)
 	//must reach the merge set before the image is written.
 	RecordDescriptorArgImports(inst);
-	const std::vector<TypeArgDesc> args = BuildTypeArgsOf(*m_pRegistry, inst);
+	const std::vector<TypeArgDesc> args =
+		BuildTypeArgsOf(*m_pRegistry, inst, EmissionDisplayScope());
 	return DescriptorRowIndexFor(DescriptorSpellingOf(*m_pRegistry, inst),
 		args);
 }
@@ -203,7 +209,8 @@ uint16_t VmBackend::DescriptorIndexFor(SnInterfaceDecl& inst)
 	//Task 15: the interface head rides the eager import stubs; only its
 	//argument leaves need the recording (see RecordDescriptorArgImports).
 	RecordDescriptorArgImports(inst);
-	const std::vector<TypeArgDesc> args = BuildTypeArgsOf(*m_pRegistry, inst);
+	const std::vector<TypeArgDesc> args =
+		BuildTypeArgsOf(*m_pRegistry, inst, EmissionDisplayScope());
 	return DescriptorRowIndexFor(DescriptorSpellingOf(*m_pRegistry, inst),
 		args);
 }
@@ -222,7 +229,8 @@ uint16_t VmBackend::FreeCallDescriptorIndexFor(const std::string& funcName,
     std::vector<TypeArgDesc> args;
     args.reserve(typeArgs.size());
     for (const SnField* pArg : typeArgs)
-        args.push_back(BuildTypeArgOf(*m_pRegistry, *pArg));
+        args.push_back(BuildTypeArgOf(*m_pRegistry, *pArg,
+            EmissionDisplayScope()));
     return DescriptorRowIndexFor(funcName, args);
 }
 
@@ -259,7 +267,8 @@ uint16_t VmBackend::CompositionIndexFor(SnField& operand)
 	//Task 15: a composition row embeds its concrete leaves as ARG_CONST
 	//spelling, so the load-side parse needs the same merge-set carrying.
 	RecordDescriptorArgImports(operand);
-	const TypeArgDesc arg = BuildTypeArgOf(*m_pRegistry, operand);
+	const TypeArgDesc arg =
+		BuildTypeArgOf(*m_pRegistry, operand, EmissionDisplayScope());
 	std::vector<uint8_t> composition;
 	AppendArgComposition(composition, arg);
 	auto& table = m_compiledModule.descriptorTable;
@@ -281,6 +290,83 @@ uint8_t VmBackend::TypeParamOrdinalOfType(const SnField& type)
 	return IsTypeParamArg(arg)
 		? static_cast<uint8_t>(TypeParamOrdinalOf(arg))
 		: SnTypeNameExpr::kNoTypeParamOrdinal;
+}
+
+//v0.13.20 Task 5 (channel 1): the routed twin of the helper above —
+//ordinal | slot bit, the form ContextTypeArgOf dispatches on. The T-op
+//emit sites (binary/cast/arith/ref/capture families) call this; the
+//wire/record ordinal surfaces (RegisterClass's T-field slot, Slots'
+//ordinal bytes) keep the plain helper — method-own placeholders cannot
+//reach them (fields are class-level), so their bytes never carry the
+//bit by construction.
+uint8_t VmBackend::TypeParamOrdinalEncodedOfType(const SnField& type)
+{
+	const TypeArgDesc arg =
+		BuildTypeArgOf(*m_pRegistry, type, EmissionDisplayScope());
+	return IsTypeParamArg(arg)
+		? TypeParamRoutedOrdinalOf(arg)
+		: SnTypeNameExpr::kNoTypeParamOrdinal;
+}
+
+//v0.13.20 Task 5 (display channel): the routed ordinal member above and
+//the row producers consult this scope — a synthetic capture frame's
+//current class, null everywhere else. Inside that frame the type reads
+//index the display's composed row through the receiver-head channel,
+//so the scope remaps the placeholder bytes to plain display positions.
+const SnClassDecl* VmBackend::EmissionDisplayScope() const
+{
+	return InSyntheticCaptureFrame() ? m_pCurrClass : nullptr;
+}
+
+//The frame-ordinal flavor: the composed-row position `type` reads
+//inside a synthetic capture frame, -1 otherwise (or when the type is
+//outside the row). Every T-op emit site that needs the display channel
+//consults this one lookup; a miss keeps the routed encoding, which
+//fails loudly on the empty own cell rather than misreading a slot.
+int VmBackend::DisplayFrameOrdinalOf(const SnField& type) const
+{
+	return InSyntheticCaptureFrame()
+		? DisplayArgIndexOf(*m_pCurrClass, type) : -1;
+}
+
+//The wire-side twin: a display's own placeholder-typed member records
+//its composed-row position (the instance's row IS that list), an
+//ordinary class's keeps the template ordinal (its row indexes the
+//owning template's parameter table).
+uint16_t VmBackend::DisplayAwareFieldOrdinal(const SnClassDecl& described,
+	const SnField& type)
+{
+	const int displayPos = DisplayArgIndexOf(described, type);
+	return displayPos >= 0
+		? static_cast<uint16_t>(displayPos)
+		: static_cast<uint16_t>(TypeParamOrdinalOfType(type));
+}
+
+//v0.13.20 Task 5: the method-own descriptor row at an invoke. Keys on
+//the callee's TEMPLATE ROW (TemplateRowOfCallCandidate maps the instance
+//clone the resolver binds; a spelled or direct bind stays the
+//declaration itself, and a non-generic member clone answers null). No
+//own type parameters → kInstDescNone (the call operand costs nothing).
+//The call-site-bound own arguments ride the invoke — spelled-preferred,
+//inferred-filled at the MatchInvokeAgainst confluence — the same final
+//list the generic free-function row mints from, so the re-route in
+//EmitInvokeDispatch lands exactly the row the owner operand used to
+//carry. Rows stay content-addressed with no callee identity (Task 3
+//rationale in EmitMemberGenericMethodCall): a shared key cannot
+//cross-wire calls.
+uint16_t VmBackend::MethodOwnRowForInvoke(SnInvokeExpr& invoke,
+	SnFunction& callee)
+{
+	SnFunction* pRow = TemplateRowOfCallCandidate(
+		m_pRegistry->DeclaredGenerics(), callee);
+	if (!pRow)
+		pRow = &callee;
+	if (pRow->TypeParamNames().empty())
+		return kInstDescNone;
+	NLANG_ASSERT(!invoke.InferredTypeArgs().empty());
+	return FreeCallDescriptorIndexFor(
+		DescriptorSpellingOf(*m_pRegistry, *pRow),
+		invoke.InferredTypeArgs());
 }
 
 } //namespace nlang

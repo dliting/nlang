@@ -48,6 +48,7 @@ const char *DisasmTypeKindName(uint16_t kind) {
     case RTK_Array:  return "array";
     case RTK_Boxed:  return "boxed";
     case RTK_Func:   return "func";
+    case RTK_TypeParam: return "typeparam";
     default:         return "unknown";
     }
 }

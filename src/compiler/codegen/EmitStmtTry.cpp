@@ -245,7 +245,6 @@ void VmBackend::EmitSuperCtorCall(SnSuperCallStmt& sc, SnClassDecl* pParent) {
         ctorIdx = CtorSlotFor(*pParent, parentClassIdx);
     if (ctorIdx == 0xFFFF)
         return;  //no parent call to emit; args were rejected by resolver
-
     //Defaults-aware bindings (P3): the builtin table path carries no
     //AST ctor, so BuildCtorBindings returns the caller-arg count and
     //leaves the bindings empty — EmitCtorCallBindings then falls
@@ -279,6 +278,7 @@ void VmBackend::EmitSuperCtorCall(SnSuperCallStmt& sc, SnClassDecl* pParent) {
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(ctorIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    emitter.EmitUint16(kInstDescNone);  //own-desc word: ctors declare none
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

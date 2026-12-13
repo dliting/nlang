@@ -140,6 +140,7 @@ static void test_link_two_units() {
         em.Emit(OpCode::OP_ConstString); em.EmitUint16(0);
         em.Emit(OpCode::OP_CallStatic);    em.EmitUint16(1); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);  //0.13.1a: descIdx operand (none here)
+        em.EmitUint16(0xFFFF);  //v0.13.20: ownDescIdx operand (none here)
         em.Emit(OpCode::OP_New);         em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);  //v0.13.1: descIdx operand (none here)
         em.Emit(OpCode::OP_AllocStruct); em.EmitUint16(3);
@@ -201,6 +202,7 @@ static void test_link_two_units() {
     CHECK(rd.ReadUint16() == 2, "function slot 1 -> merged lib.f at 2");
     rd.ReadUint16();   //callParamBase
     CHECK(rd.ReadUint16() == 0xFFFF, "descIdx sentinel untouched by remap");
+    CHECK(rd.ReadUint16() == 0xFFFF, "ownDescIdx sentinel untouched by remap");
     CHECK(rd.ReadOp() == OpCode::OP_New, "New opcode");
     CHECK(rd.ReadUint16() == 2, "New dst operand untouched by remap");
     CHECK(rd.ReadUint16() == 1, "class slot 0 -> merged lib.Rec at 1");
@@ -677,6 +679,7 @@ static void test_link_cyclic_closure() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);   //0.13.1a: descIdx operand (none)
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx operand (none)
         em.Emit(OpCode::OP_Return);
         a.functions[0].bytecode = em.TakeBytes();
     }
@@ -690,6 +693,7 @@ static void test_link_cyclic_closure() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);   //0.13.1a: descIdx operand (none)
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx operand (none)
         em.Emit(OpCode::OP_Return);
         b.functions[1].bytecode = em.TakeBytes();
     }
@@ -771,8 +775,10 @@ static void test_function_slot_keyed_by_module() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic);
         em.EmitUint16(gfxSlot); em.EmitUint16(0); em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx (none)
         em.Emit(OpCode::OP_CallStatic);
         em.EmitUint16(ioSlot); em.EmitUint16(0); em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx (none)
         em.Emit(OpCode::OP_Return);
         app.functions[0].bytecode = em.TakeBytes();
     }
@@ -790,6 +796,7 @@ static void test_function_slot_keyed_by_module() {
           "gfx slot resolves into the gfx unit's own region");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 3,
           "io slot resolves into the io unit's own region");
     CHECK(merged.functions[2].name == "gfx.run"
@@ -826,11 +833,11 @@ static void test_link_owner_keyed_methods() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(3); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -856,10 +863,12 @@ static void test_link_owner_keyed_methods() {
           "lib.A.add slot 1 -> merged 1");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 3,
           "lib.B.add slot 2 -> merged 3");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 4,
           "lib.B ctor slot 3 -> merged 4 (ownerOrdinal path)");
     CHECK(merged.classes.size() == 2, "both classes merged");
@@ -952,7 +961,7 @@ static void test_link_struct_ctor_metadata() {
         {
             BytecodeEmitter em;
             em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-            em.EmitUint16(0xFFFF);
+            em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
             em.Emit(OpCode::OP_Return);
             mainf.bytecode = em.TakeBytes();
         }
@@ -1763,7 +1772,7 @@ static void test_namespace_ordinal_single_select() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -1842,9 +1851,9 @@ static void test_two_namespace_records_same_arity() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -1864,6 +1873,7 @@ static void test_two_namespace_records_same_arity() {
     CHECK(rd.ReadUint16() == 1, "ordinal 0 -> merged record 1");
     rd.ReadUint16();   //callParamBase
     rd.ReadUint16();   //descIdx sentinel
+    rd.ReadUint16();   //ownDescIdx sentinel
     CHECK(rd.ReadOp() == OpCode::OP_CallStatic, "second call");
     CHECK(rd.ReadUint16() == 2, "ordinal 1 -> merged record 2");
     PASS();
@@ -1906,6 +1916,36 @@ static void test_descriptor_table_merge() {
           "app's Hold appends");
     CHECK(merged.descriptorTable[3].spelling == "Pair<int,string>",
           "lib's Pair appends; identical compositions folded");
+    PASS();
+}
+
+// --- input invariant: the bytecode stream must end on an instruction
+// boundary ---
+//v0.13.20 Task 5 (live incident root cause): the remap walk reads
+//operand bytes by raw vector index up to each instruction's full
+//stride, so a stream ending mid-instruction walks off the vector — a
+//Debug assert dialog, a silent out-of-bounds read in Release. The walk
+//must refuse it with the named corrupt-image error instead.
+static void test_truncated_operand_stream_refused() {
+    TEST(truncated_operand_stream_refused);
+    CompiledModule app = MakeUnit("app");
+    CompiledFunction mainf = MakeFunc("app.main", 0);
+    {
+        BytecodeEmitter em;
+        //OP_CallStatic's full extent is nine bytes (funcIdx,
+        //callParamBase, descIdx, ownDescIdx); emit the opcode and one
+        //word so the stream ends mid-instruction.
+        em.Emit(OpCode::OP_CallStatic); em.EmitUint16(0);
+        mainf.bytecode = em.TakeBytes();
+    }
+    app.functions.push_back(std::move(mainf));
+    std::vector<CompiledModule> units;
+    units.push_back(std::move(app));
+    std::string msg;
+    CHECK(LinkThrows(std::move(units), "app.main", &msg)
+          && Contains(msg, "mid-instruction")
+          && Contains(msg, "app.main"),
+          "truncated operand stream refused with the named error");
     PASS();
 }
 
@@ -2040,6 +2080,11 @@ int main() {
         g_fail++;
     }
     try { test_two_namespace_records_same_arity(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_truncated_operand_stream_refused(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

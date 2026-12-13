@@ -7,6 +7,9 @@
     loop); the loader validation arms (entry count, category value,
     family byte, descriptor bounds) match the wire design exactly. The
     declaration is shared across TUs via ModuleLoaderRecords.h.
+    v2.34 (v0.13.20 Task 5): the function record's method-own table
+    parser joins this TU — it reads the same name+constraint-block
+    shape, and the record TU had crossed the 500-line cap.
 ---*/
 #include "ModuleLoaderRecords.h"
 #include <nlang/core/TypeDesc.h>
@@ -61,6 +64,46 @@ std::vector<TypeParamConstraintDesc> ReadTypeParamConstraintBlock(
         constraints.push_back(std::move(constraint));
     }
     return constraints;
+}
+
+//v2.34 (v0.13.20 Task 5): one function record's method-own table (the
+//gate flag, the own parameter names, and the own constraint block — see
+//the saver's WriteFunctionRecords for the layout). The frame machine's
+//second-cell resolution gate (ResolveFrameOwnDesc) branches on the flag;
+//a wild flag is a corrupt image — the frame would push an unfilled cell
+//for a generic-method record and degrade the T reads to the named
+//runtime error.
+void ReadMethodOwnTable(std::istream& fs, CompiledFunction& func)
+{
+    uint8_t methodOwnFlag = 0;
+    fs.read(reinterpret_cast<char*>(&methodOwnFlag),
+            sizeof(methodOwnFlag));
+    if (!fs.good() || methodOwnFlag > 1)
+        throw std::runtime_error(
+            "Invalid module: bad function method-own flag");
+    func.methodOwnGeneric = (methodOwnFlag != 0);
+    uint16_t ownCount = 0;
+    fs.read(reinterpret_cast<char*>(&ownCount), sizeof(ownCount));
+    if (!fs.good() || ownCount > (1u << 8))
+        throw std::runtime_error(
+            "Invalid module: bad method-own type-parameter count");
+    func.methodOwnTypeParamNames.resize(ownCount);
+    for (uint16_t j = 0; j < ownCount; ++j) {
+        uint32_t tpLen = 0;
+        fs.read(reinterpret_cast<char*>(&tpLen), sizeof(tpLen));
+        if (!fs.good() || tpLen > (1u << 24))
+            throw std::runtime_error(
+                "Invalid module: bad method-own type-parameter name "
+                "length");
+        func.methodOwnTypeParamNames[j].resize(tpLen);
+        fs.read(func.methodOwnTypeParamNames[j].data(), tpLen);
+        if (!fs.good())
+            throw std::runtime_error(
+                "Invalid module: truncated method-own type-parameter "
+                "names");
+    }
+    func.methodOwnTypeParamConstraints =
+        ReadTypeParamConstraintBlock(fs, ownCount);
 }
 
 } //namespace nlang

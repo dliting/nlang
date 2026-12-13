@@ -102,6 +102,15 @@ size_t TemplateTypeParamArity(const SnFunction& tmplMember);
 SnFunction* TemplateRowOfCallCandidate(
     const GenericInstanceRegistry& generics, SnFunction& candidate);
 
+//v0.13.20 Task 5: does this placeholder's ordinal read route to the
+//frame's method-own cell (bit 7)? True when the template that interned
+//the placeholder is a FUNCTION (a method's own table or a generic free
+//function's — the re-routed owner-less form); owner class/interface
+//tables stay on the first cell. The four runtime-ordinal encode
+//channels key on this one test.
+bool PlaceholderRidesOwnSlot(const GenericInstanceRegistry& generics,
+    const SnField& type);
+
 //The type parameter's declared name at an ordinal ("T" when the
 //declaration spelled none) — the row's own naming surface, shared by
 //the invoke's generic-failure diagnostics (the conflict and unbound

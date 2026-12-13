@@ -9,6 +9,7 @@
 #include <nlang/core/BytecodeStrides.h>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -47,9 +48,11 @@ struct NcuOperandMaps
 
 //原地改写全部表索引操作数（11 个重映射相关操作码族）。onUnmapped(
 //tableKind, index) 在操作数查不到映射时触发。操作数偏移以
-//BytecodeOps.h 的逐操作数注释为准。
+//BytecodeOps.h 的逐操作数注释为准。context 是所属函数记录名：流在指令
+//中途截断时（corrupt image）以该名抛出，操作数读取不越界。
 void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
 	const NcuOperandMaps& maps,
+	const std::string& context,
 	const std::function<void(const char* tableKind, uint16_t index)>&
 		onUnmapped);
 

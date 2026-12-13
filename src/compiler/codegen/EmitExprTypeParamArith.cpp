@@ -41,7 +41,7 @@ void VmBackend::EmitTypeParamArithmeticOp(SnBinaryExpr& bin,
     auto childIt = bin.Children().begin();
     auto& leftChild = static_cast<SnExpression&>(*childIt);
     SnField* pType = leftChild.EvalDataType();
-    const uint8_t ordinal = TypeParamOrdinalOfType(*pType);
+    const uint8_t ordinal = TypeParamOrdinalEncodedOfType(*pType);
     NLANG_ASSERT(ordinal != SnTypeNameExpr::kNoTypeParamOrdinal);
     emitter.Emit(opc);
     emitter.EmitUint16(resultOffset);
@@ -59,7 +59,7 @@ void VmBackend::EmitTypeParamNegateOp(SnBinaryExpr& bin,
     auto childIt = bin.Children().begin();
     auto& leftChild = static_cast<SnExpression&>(*childIt);
     SnField* pType = leftChild.EvalDataType();
-    const uint8_t ordinal = TypeParamOrdinalOfType(*pType);
+    const uint8_t ordinal = TypeParamOrdinalEncodedOfType(*pType);
     NLANG_ASSERT(ordinal != SnTypeNameExpr::kNoTypeParamOrdinal);
     emitter.Emit(OpCode::OP_Neg_T);
     emitter.EmitUint16(resultOffset);
@@ -106,7 +106,7 @@ void VmBackend::EmitTypeParamRelationalOp(SnBinaryExpr& bin,
     auto childIt = bin.Children().begin();
     auto& leftChild = static_cast<SnExpression&>(*childIt);
     SnField* pType = leftChild.EvalDataType();
-    const uint8_t ordinal = TypeParamOrdinalOfType(*pType);
+    const uint8_t ordinal = TypeParamOrdinalEncodedOfType(*pType);
     NLANG_ASSERT(ordinal != SnTypeNameExpr::kNoTypeParamOrdinal);
     emitter.Emit(opc);
     emitter.EmitUint16(resultOffset);

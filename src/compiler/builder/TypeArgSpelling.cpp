@@ -10,6 +10,7 @@
 #include <nlang/core/TypeArgSpelling.h>
 #include "ModuleRegistry.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
+#include <nlang/compiler/TypeArgInference.h>
 #include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SnMisc.h>
@@ -203,12 +204,12 @@ namespace
 //compile-side fact; the load side parses the "func" template head as
 //the rowless keyword builtin with the same native kind.
 TypeArgDesc FuncArgOf(const ModuleRegistry& reg,
-	const SnClassDecl& cls)
+	const SnClassDecl& cls, const SnClassDecl* pDisplay)
 {
 	TypeArgDesc desc;
 	desc.spelling = DescriptorSpellingOf(reg, cls);
 	desc.resolvedKind = RTK_Func;
-	desc.nested = BuildTypeArgsOf(reg, cls);
+	desc.nested = BuildTypeArgsOf(reg, cls, pDisplay);
 	return desc;
 }
 
@@ -225,26 +226,44 @@ TypeArgDesc FuncArgOf(const ModuleRegistry& reg,
 //per-module and remap at link time, so the runtime resolves by name,
 //not row).
 TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
-	const SnClassDecl& cls)
+	const SnClassDecl& cls, const SnClassDecl* pDisplay)
 {
 	TypeArgDesc desc;
 	if (cls.IsFuncType())
-		return FuncArgOf(reg, cls);
+		return FuncArgOf(reg, cls, pDisplay);
 	if (cls.IsTypeParamPlaceholder())
 	{
 		const size_t ordinal =
 			reg.DeclaredGenerics().PlaceholderIndex(&cls);
 		desc.spelling = cls.Name();
 		desc.resolvedKind = RTK_TypeParam;
-		desc.rowRef = kTypeParamArgBase
-			- static_cast<int32_t>(ordinal);
+		//v0.13.20 Task 5 (display channel): inside a synthetic capture
+		//frame (or over a display class's own members) the placeholder
+		//reads the display's composed row through the receiver-head
+		//channel — plain display position, no slot bit, because the
+		//frame's method-own cell is always empty there.
+		if (pDisplay)
+		{
+			const int displayPos = DisplayArgIndexOf(*pDisplay, cls);
+			if (displayPos >= 0)
+			{
+				desc.rowRef = TypeParamArgRowRefFor(displayPos, false);
+				return desc;
+			}
+		}
+		//v0.13.20 Task 5: the slot bit is written once here — the single
+		//producer, where the owning template identity is known. Every
+		//runtime ordinal channel renders it through the routed accessor;
+		//the plain accessors mask it out for the wire/record surfaces.
+		desc.rowRef = TypeParamArgRowRefFor(static_cast<int32_t>(ordinal),
+			PlaceholderRidesOwnSlot(reg.DeclaredGenerics(), cls));
 		return desc;
 	}
 	if (cls.IsGenericInstantiation())
 	{
 		desc.spelling = DescriptorSpellingOf(reg, cls);
 		desc.resolvedKind = RTK_Class;
-		desc.nested = BuildTypeArgsOf(reg, cls);
+		desc.nested = BuildTypeArgsOf(reg, cls, pDisplay);
 		return desc;
 	}
 	desc.spelling = DescriptorSpellingOf(reg, cls);
@@ -263,14 +282,14 @@ TypeArgDesc ClassArgOf(const ModuleRegistry& reg,
 //merged interfaces table; a compile-side row number would not survive
 //the nlink remap anyway).
 TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
-	const SnInterfaceDecl& iface)
+	const SnInterfaceDecl& iface, const SnClassDecl* pDisplay)
 {
 	TypeArgDesc desc;
 	if (iface.IsGenericInstantiation())
 	{
 		desc.spelling = DescriptorSpellingOf(reg, iface);
 		desc.resolvedKind = RTK_Interface;
-		desc.nested = BuildTypeArgsOf(reg, iface);
+		desc.nested = BuildTypeArgsOf(reg, iface, pDisplay);
 		return desc;
 	}
 	desc.spelling = DescriptorSpellingOf(reg, iface);
@@ -289,10 +308,10 @@ TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 //after. The element descriptor rides `nested` for the dispatch paths,
 //which read RTK_Array plus the rank.
 TypeArgDesc ArrayArgOf(const ModuleRegistry& reg,
-	const SnArrayTypeToken& token)
+	const SnArrayTypeToken& token, const SnClassDecl* pDisplay)
 {
 	TypeArgDesc desc;
-	TypeArgDesc elem = BuildTypeArgOf(reg, *token.ElemTypeOf());
+	TypeArgDesc elem = BuildTypeArgOf(reg, *token.ElemTypeOf(), pDisplay);
 	desc.spelling =
 		ArrayArgSpelling(CanonicalArgSpelling(elem), token.Rank());
 	desc.resolvedKind = RTK_Array;
@@ -302,7 +321,47 @@ TypeArgDesc ArrayArgOf(const ModuleRegistry& reg,
 }
 } //namespace
 
-TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg)
+//v0.13.20 Task 5: the slot predicate for the dual-slot frame dispatch —
+//a placeholder whose interning template is a FUNCTION (a method's own
+//table, or a generic free function's owner-less re-routed table) reads
+//the frame's method-own descriptor cell; owner class/interface tables
+//keep the owner cell. The rowRef producer below and the boundary-box
+//channel key on this one test; routed bytes reach ContextTypeArgOf,
+//which routes the read with the same bit.
+bool PlaceholderRidesOwnSlot(const GenericInstanceRegistry& generics,
+    const SnField& type)
+{
+    if (!generics.IsPlaceholder(&type))
+        return false;
+    SyntaxNode* pTmpl = generics.OwningTemplateOfPlaceholder(&type);
+    return pTmpl && pTmpl->Kind() == NK_Function;
+}
+
+//v0.13.20 Task 5 (display channel): the position a placeholder occupies
+//in a synthesized display class's composed instantiation row. Inside a
+//synthetic capture frame the frame's own cell is always empty — the
+//display instance's head is the row every type-parameter read must
+//index, so the ordinal surfaces remap through this scan instead of
+//the routed template encoding. Placeholders are interned per (template,
+//name), so pointer identity is the position test; the NF_Generated gate
+//is exact because capture analysis is the only producer of generated
+//classes carrying placeholder-composed instantiation rows.
+int DisplayArgIndexOf(const SnClassDecl& display, const SnField& type)
+{
+    if (!display.ContainFlags(NF_Generated)
+        || !display.IsGenericInstantiation()
+        || type.Kind() != NK_ClassDecl
+        || !static_cast<const SnClassDecl&>(type).IsTypeParamPlaceholder())
+        return -1;
+    const auto& args = display.GenericTypeArgs();
+    for (size_t i = 0; i < args.size(); ++i)
+        if (args[i] == &type)
+            return static_cast<int>(i);
+    return -1;
+}
+
+TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg,
+	const SnClassDecl* pDisplay)
 {
 	TypeArgDesc desc;
 	//Keyword-named leaves (the 12 scalars, `string`, `void`): the shared
@@ -329,12 +388,14 @@ TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg)
 		desc.resolvedKind = RTK_Int32;
 		return desc;
 	case NK_ArrayTypeToken:
-		return ArrayArgOf(reg, static_cast<const SnArrayTypeToken&>(arg));
+		return ArrayArgOf(reg, static_cast<const SnArrayTypeToken&>(arg),
+			pDisplay);
 	case NK_ClassDecl:
-		return ClassArgOf(reg, static_cast<const SnClassDecl&>(arg));
+		return ClassArgOf(reg, static_cast<const SnClassDecl&>(arg),
+			pDisplay);
 	case NK_InterfaceDecl:
 		return InterfaceArgOf(reg,
-			static_cast<const SnInterfaceDecl&>(arg));
+			static_cast<const SnInterfaceDecl&>(arg), pDisplay);
 	default:
 		//No kind the resolver can place in a type-argument position lands
 		//here: the keyword leaves are spelled by the vocabulary table above,
@@ -350,22 +411,22 @@ TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg)
 }
 
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
-	const SnClassDecl& inst)
+	const SnClassDecl& inst, const SnClassDecl* pDisplay)
 {
 	std::vector<TypeArgDesc> args;
 	args.reserve(inst.GenericTypeArgs().size());
 	for (const SnField* pArg : inst.GenericTypeArgs())
-		args.push_back(BuildTypeArgOf(reg, *pArg));
+		args.push_back(BuildTypeArgOf(reg, *pArg, pDisplay));
 	return args;
 }
 
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
-	const SnInterfaceDecl& inst)
+	const SnInterfaceDecl& inst, const SnClassDecl* pDisplay)
 {
 	std::vector<TypeArgDesc> args;
 	args.reserve(inst.GenericTypeArgs().size());
 	for (const SnField* pArg : inst.GenericTypeArgs())
-		args.push_back(BuildTypeArgOf(reg, *pArg));
+		args.push_back(BuildTypeArgOf(reg, *pArg, pDisplay));
 	return args;
 }
 

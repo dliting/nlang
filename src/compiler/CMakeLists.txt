@@ -189,6 +189,7 @@ add_library(nlang_compiler
     builder/LambdaCaptureAnalysis.cpp
     builder/LambdaCaptureClassify.cpp
     builder/LambdaDisplaySynthesis.cpp
+    builder/SynthResolvedTypes.cpp
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
     builder/ModuleRegistryModuleVars.cpp

@@ -241,7 +241,7 @@ uint32_t VmBackend::EnumSlotFor(SnEnumDecl& decl) {
 //same helpers as every other table reference — the arms are kind-gated
 //in TypeDesc.cpp, so a cross-unit field or signature type lands as an
 //import placeholder instead of degrading to RTK_NonSerialized.
-TypeLeafSlots VmBackend::LeafSlotResolvers() {
+TypeLeafSlots VmBackend::LeafSlotResolvers(const SnClassDecl* pDescribed) {
     TypeLeafSlots slots;
     slots.structSlotOf = [this](SnField& typeNode) {
         return StructSlotFor(static_cast<SnStructDecl&>(typeNode));
@@ -264,8 +264,16 @@ TypeLeafSlots VmBackend::LeafSlotResolvers() {
     //v0.13.1 D7: the placeholder leaf's declared position — the same
     //registry interning the descriptor spellings use (TypeArgSpelling),
     //so the wire ordinal matches every other ordinal surface.
-    slots.typeParamOrdinalOf = [this](SnField& typeNode) {
-        return TypeParamOrdinalOfType(typeNode);
+    //v0.13.20 Task 5 (display channel): when the walk describes a
+    //display class's members, the placeholder leaf spells its
+    //composed-row position instead — the display instance's row is the
+    //composed list, not the owning template's table.
+    slots.typeParamOrdinalOf = [this, pDescribed](SnField& typeNode) {
+        const int displayPos = pDescribed
+            ? DisplayArgIndexOf(*pDescribed, typeNode) : -1;
+        return displayPos >= 0
+            ? static_cast<uint8_t>(displayPos)
+            : TypeParamOrdinalOfType(typeNode);
     };
     //v0.13.16 (M-1): the generic-instantiation arm's qualified head —
     //DescriptorSpellingOf is the descriptor space's sole producer

@@ -73,12 +73,13 @@ std::string VmExecutor::ComposeArgSpelling(
         return s;
     }
     if (tag == 2) {  //ARG_CONTEXT: the frame context's argument
+        //v0.13.20 Task 5: the byte carries the slot bit — bit 7 reads
+        //the frame's method-own cell, plain ordinals the owner cell
+        //(ContextTypeArgOf's routing; composition rows a method-own
+        //placeholder contributed encode the bit at mint time).
         const uint8_t paramIdx = composition[pos++];
-        const GenericInstDescriptor* ctx = ContextInstDescOf();
-        if (!ctx || paramIdx >= ctx->TypeArgs().size())
-            throw std::runtime_error(
-                "NLang VM: generic operation without an instance context");
-        return CanonicalArgSpelling(ctx->TypeArgs()[paramIdx]);
+        const TypeArgDesc& arg = ContextTypeArgOf(paramIdx);
+        return CanonicalArgSpelling(arg);
     }
     if (tag == 3) {  //ARG_ARRAY: element spelling + the bracket run
         const uint8_t rank = composition[pos++];

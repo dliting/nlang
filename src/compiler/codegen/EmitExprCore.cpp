@@ -152,15 +152,21 @@ void VmBackend::Access(SnLiteralExpr& expr) {
 
 //Free-function (receiverless) call: OP_CallStatic. The 0.13.1a
 //descriptor operand rides the form — StaticCallDescIdxFor decides
-//none vs caller-forward.
+//none vs caller-forward. v0.13.20 Task 5: the fourth word fills the
+//callee's method-own cell — a generic free function's own row re-routes
+//here (descIdx stays none: free functions have no owner context), a
+//static of a generic class carries its own row beside the owner row,
+//everything else pays kInstDescNone.
 void VmBackend::EmitFreeFunctionCall(int funcIndex, BytecodeEmitter& emitter,
                                      uint16_t resultOffset,
                                      uint16_t descIdx,
+                                     uint16_t ownDescIdx,
                                      uint8_t refDerefKind) {
     emitter.Emit(OpCode::OP_CallStatic);
     emitter.EmitUint16(static_cast<uint16_t>(funcIndex));
     emitter.EmitUint16(m_currFunc->callParamBase);
     emitter.EmitUint16(descIdx);
+    emitter.EmitUint16(ownDescIdx);
     //Result is in pResult, store to resultOffset. A &-returning
     //callee parks a raw pair: deref the payload cell in place
     //(Task 6, value semantics at the read site).
@@ -288,16 +294,21 @@ void VmBackend::EmitInvokeDispatch(SnInvokeExpr& invoke, SnFunction* callee,
     //call site's inferred-argument row (D4: the template record serves
     //every call; the row is what varies). Ordinary callees keep the
     //same-generic-row forward / none decision.
-    NLANG_ASSERT(!callee->IsGenericDeclaration()
-        || !invoke.InferredTypeArgs().empty());
-    uint16_t descIdx = callee->IsGenericDeclaration()
-        ? FreeCallDescriptorIndexFor(
-            DescriptorSpellingOf(*m_pRegistry, *callee),
-            invoke.InferredTypeArgs())
-        : StaticCallDescIdxFor(*callee);
+    //v0.13.20 Task 5: a free function's own row re-routes to the
+    //method-own operand (it has no owner-context cell — the same row
+    //lands where ContextTypeArgOf reads function-owned ordinals, so the
+    //owner operand stays none). A static of a generic row keeps the
+    //owner forward and carries its own row beside it; everything else
+    //pays two kInstDescNone words.
+    const bool bReRoute = callee->IsGenericDeclaration()
+        && !IsTypeMember(*callee);
+    NLANG_ASSERT(!bReRoute || !invoke.InferredTypeArgs().empty());
+    uint16_t descIdx = bReRoute
+        ? kInstDescNone : StaticCallDescIdxFor(*callee);
+    uint16_t ownDescIdx = MethodOwnRowForInvoke(invoke, *callee);
     EmitFreeFunctionCall(
         static_cast<int>(FunctionSlotFor(*callee)),
-        emitter, resultOffset, descIdx,
+        emitter, resultOffset, descIdx, ownDescIdx,
         bRawRefResult ? kNoRefDeref : RefReturnDerefKind(callee));
     emitter.Emit(OpCode::OP_ParaEnd);
 }
@@ -358,9 +369,11 @@ void VmBackend::Access(SnThisExpr& expr) {
 //the resolver recorded. A concrete operand folds at resolve time and
 //rides the ordinary string-constant path; a bare type parameter reads
 //the receiver descriptor's argument (OP_TypeNameArg, the ordinal is
-//the declared parameter position); anything else containing a type
-//parameter (an instantiation like Box<T>, or an array T[]) composes
-//from a composition record row (OP_TypeNameCompose).
+//the declared parameter position — inside a synthetic capture frame the
+//display channel remaps it to the composed row's position, see the
+//bare arm below); anything else containing a type parameter (an
+//instantiation like Box<T>, or an array T[]) composes from a
+//composition record row (OP_TypeNameCompose).
 void VmBackend::Access(SnTypeNameExpr& expr) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
     const uint16_t resultOffset = m_resultOffset;
@@ -373,9 +386,22 @@ void VmBackend::Access(SnTypeNameExpr& expr) {
         return;
     }
     if (expr.TypeParamOrdinal() != SnTypeNameExpr::kNoTypeParamOrdinal) {
+        uint8_t ordinal = expr.TypeParamOrdinal();
+        //v0.13.20 Task 5 (display channel): the resolver baked the
+        //routed byte of the ORIGINAL context (display synthesis runs
+        //after resolution, so the bake cannot know the frame); inside
+        //a synthetic capture frame the read must index the display's
+        //composed row instead — one lookup through the shared helper.
+        //A miss keeps the baked byte (non-display frames, and
+        //out-of-row operands fail loudly on the frame's empty own
+        //cell instead of misreading a slot).
+        const int displayPos = DisplayFrameOrdinalOf(
+            *expr.TypeRef()->Field());
+        if (displayPos >= 0)
+            ordinal = static_cast<uint8_t>(displayPos);
         emitter.Emit(OpCode::OP_TypeNameArg);
         emitter.EmitUint16(resultOffset);
-        emitter.EmitByte(expr.TypeParamOrdinal());
+        emitter.EmitByte(ordinal);
         return;
     }
     const uint16_t compositionIdx = CompositionIndexFor(*expr.TypeRef()->Field());

@@ -8,41 +8,52 @@
 
 namespace nlang {
 
+//Receiver-less direct call: "[i] name base=b desc=0x.. own=0x.." — the
+//owner-context row and the method-own row (Task 5) side by side; a
+//sentinel word renders as the hex sentinel the stream carries.
 static void EmitCallDirect(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
     uint16_t descIdx = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
     out << " base=" << base << " desc=0x" << std::hex << descIdx
-        << std::dec;
+        << " own=0x" << ownDescIdx << std::dec;
     out << "\n";
 }
 
-//Bound-method direct call: "[i] name base=b" — no descriptor operand
-//(the receiver fills the cell).
+//Bound-method direct call: "[i] name base=b own=0x.." — no owner-context
+//operand (the receiver fills the cell); the own row rides the third
+//word (Task 5).
 static void EmitCallMethodDirect(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
-    out << " base=" << base;
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
     out << "\n";
 }
 
-//By-name method call: method=<string-pool idx> "name" base=b.
+//By-name method call: method=<string-pool idx> "name" base=b own=0x.. —
+//the own row rides the third word (Task 5).
 static void EmitCallByName(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t methodIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " method=" << methodIdx;
     if (methodIdx < module.stringConstants.size())
         out << " \"" << module.stringConstants[methodIdx] << "\"";
-    out << " base=" << base << "\n";
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
+    out << "\n";
 }
 
 //funcIdx line with "(name)" suffix (MakeBoundFunc only — MakeFunc

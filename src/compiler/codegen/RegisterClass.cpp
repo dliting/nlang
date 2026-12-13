@@ -85,11 +85,13 @@ void VmBackend::CollectOwnClassFields(SnClassDecl& sn, CompiledClass& cc) {
             //ordinal in the class-index slot (0xFFFF otherwise) — the
             //serializer's T-field arm maps the field onto the receiver
             //instantiation's argument through it; the erased row alone
-            //cannot know the runtime kind.
+            //cannot know the runtime kind. v0.13.20 Task 5 (display
+            //channel): a display class's row is its composed [class,
+            //method-own] list, so its placeholder-typed fields record
+            //their DISPLAY positions there.
             cc.fieldClassIndices.push_back(
                 ftk == RTK_TypeParam
-                    ? static_cast<uint16_t>(
-                        TypeParamOrdinalOfType(*cf.EvalDataType()))
+                    ? DisplayAwareFieldOrdinal(sn, *cf.EvalDataType())
                     : 0xFFFF);
             cc.fieldAccess.push_back(static_cast<uint8_t>(cf.AccessType()));
         }
@@ -260,8 +262,11 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
         //and a member-call receiver must not predate that append.
         TypeDesc td;  //default = NonSerialized
         if (pField && pField->Kind() == NK_ClassField)
+            //v0.13.20 Task 5: pDecl threads as the described class so a
+            //display's placeholder-typed fields spell their composed-row
+            //positions (the wire twin of the fieldClassIndices arm).
             td = BuildTypeDesc(pField->EvalDataType(),
-                               LeafSlotResolvers());
+                               LeafSlotResolvers(pDecl));
         m_compiledModule.classes[classIdx].fieldTypeDescs.push_back(td);
     }
 }

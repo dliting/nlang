@@ -44,6 +44,14 @@ struct CallFrame {
     //context (non-generic records; erased-row degradation reports the
     //named runtime error). Host memory — never GC-scanned.
     const GenericInstDescriptor* instDesc = nullptr;
+    //v0.13.20 Task 5: the frame's method-own context — the descriptor
+    //every METHOD-OWN type parameter operation in this body reads
+    //(ordinal bit 7 routes here; plain ordinals stay on instDesc).
+    //Filled at push from the call's own-row operand: a table index
+    //composes against the caller's frame, kInstDescForwardCaller
+    //inherits the caller's own cell, none = no own context (records
+    //without a method-own table). Host memory — never GC-scanned.
+    const GenericInstDescriptor* ownDesc = nullptr;
     //Phase 9d: per-frame stack of currently-caught exception heap idxs.
     //Pushed when a catch handler is entered, popped by OP_PopHandler at
     //catch-block exit. OP_Rethrow reads the top entry to re-raise. Per-

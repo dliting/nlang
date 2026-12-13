@@ -115,6 +115,9 @@ void VmBackend::EmitCtorCallTail(uint16_t allocSlot, uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(ctorIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — ctors declare no own type
+    //parameters; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

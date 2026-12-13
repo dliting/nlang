@@ -69,8 +69,7 @@ static constexpr OpCode kStrideTwoWords[] = {
     OpCode::OP_JumpIfNot, OpCode::OP_Concat_str, OpCode::OP_Eq_str,
     OpCode::OP_Ne_str, OpCode::OP_Less_str, OpCode::OP_LessEqual_str,
     OpCode::OP_Greater_str, OpCode::OP_GreaterEqual_str,
-    OpCode::OP_StrLen, OpCode::OP_CallMethod,
-    OpCode::OP_CallMethodDirect, OpCode::OP_CallIntrinsic,
+    OpCode::OP_StrLen, OpCode::OP_CallIntrinsic,
     OpCode::OP_CallDelegate, OpCode::OP_Eq_func, OpCode::OP_Ne_func,
     OpCode::OP_Eq_struct, OpCode::OP_Ne_struct,
     OpCode::OP_ArrayLength, OpCode::OP_ArrayShape,
@@ -106,11 +105,7 @@ static constexpr OpCode kStrideKindThreeWords[] = {
 static constexpr OpCode kStrideThreeWords[] = {
     //v0.13.1: OP_New gained its third u16 (descIdx) — dst, classIdx,
     //descIdx, the same extent family as AllocStruct's three words.
-    //0.13.1a: OP_CallStatic gained the same third u16 — funcIdx,
-    //callParamBase, descIdx (the receiver-less direct call fills a
-    //generic callee's frame descriptor cell from the call site).
-    OpCode::OP_New, OpCode::OP_CallStatic,
-    OpCode::OP_AllocStruct, OpCode::OP_LoadField,
+    OpCode::OP_New, OpCode::OP_AllocStruct, OpCode::OP_LoadField,
     OpCode::OP_StoreField, OpCode::OP_CopyStruct,
     OpCode::OP_LoadElementFlat, OpCode::OP_StrByteAt,
     OpCode::OP_ClassInitGate, OpCode::OP_CheckArrayRank,
@@ -119,11 +114,22 @@ static constexpr OpCode kStrideThreeWords[] = {
     OpCode::OP_RefOfField, OpCode::OP_RefOfElement,
     //v0.13.19 D-3 (Task 6): OP_Neg_T — dst, ordinal, lhs (the unary-minus
     //arm of the T arithmetic family below; no rhs).
-    OpCode::OP_Neg_T};
+    OpCode::OP_Neg_T,
+    //v0.13.20 Task 5: the two method-call ops gained their own-row
+    //operand — OP_CallMethod: methodNameStringIdx, callParamBase,
+    //ownDescIdx; OP_CallMethodDirect: funcIdx, callParamBase,
+    //ownDescIdx. The owner context stays on the receiver-head channel
+    //these ops always had; the own row rides the new third word.
+    OpCode::OP_CallMethod, OpCode::OP_CallMethodDirect};
 static constexpr OpCode kStrideFourWords[] = {
     OpCode::OP_LoadElementN, OpCode::OP_StoreElementN,
     OpCode::OP_LoadElementDyn, OpCode::OP_StoreElementDyn,
     OpCode::OP_RefOfElementN,
+    //v0.13.20 Task 5: OP_CallStatic gained its fourth u16 (ownDescIdx) —
+    //funcIdx, callParamBase, descIdx, ownDescIdx (the receiver-less call
+    //carries both rows: the owner channel on descIdx and the method-own
+    //row on the new word).
+    OpCode::OP_CallStatic,
     //v0.13.1: OP_CheckArrayType gained its descIdx word — dst, src,
     //arrayTypeIdx, descIdx; OP_AllocArrayDyn gained its element
     //descriptor word the same way (Array(dims) allocations stamp too).

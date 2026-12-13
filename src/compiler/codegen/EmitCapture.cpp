@@ -190,7 +190,7 @@ void VmBackend::EmitCapturedRead(SnField* field, const BareIdTarget& target,
         emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
         if (IsTypeArgRefFormal(pDisplayField)) {
             emitter.Emit(OpCode::OP_LoadRef_T);
-            emitter.EmitByte(TypeParamOrdinalOfType(
+            emitter.EmitByte(TypeParamOrdinalEncodedOfType(
                 *pDisplayField->EvalDataType()));
         } else if (IsDerefRefDescriptor(pDisplayField)) {
             emitter.Emit(OpCode::OP_LoadRef);

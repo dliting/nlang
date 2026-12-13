@@ -278,6 +278,9 @@ void VmBackend::EmitSubscriptGetFromClaim(uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — the container get() protocol
+    //binds no own type arguments; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     if (valBox.needsBox)
         EmitBoundaryUnbox(valBox, emitter);
     emitter.Emit(OpCode::OP_Assign);
@@ -299,6 +302,9 @@ void VmBackend::EmitSubscriptSetFromClaim(uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (container set(): no own
+    //arguments; stride widened to three words).
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

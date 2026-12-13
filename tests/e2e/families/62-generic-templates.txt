@@ -104,3 +104,31 @@ gen_method_head_userclass_value 0
 gen_method_head_userclass_this 0
 gen_method_head_userclass_static 0
 gen_method_head_nested 0
+
+# --- v0.13.20 Task 5: the dual-slot frame landing — the frame gains a
+# second descriptor cell (ownDesc) beside instDesc and the three call
+# ops carry the method's own-row operand. Legs: the four kind-
+# dispatched operator families on the own R (a non-generic owner, so
+# no receiver row exists at all); the dual parameter space (owner T on
+# slot one, own R on slot two — T!=R makes a misread observable as a
+# wrong kind/garbage value); the static twin through an instantiated
+# receiver (owner row in descIdx and own row in ownDescIdx on the same
+# call); the container/Object boundaries (the List<R> element row and
+# box trio carry the own ordinal — toString catches what a pointer-
+# transparent round-trip masks; the R->Object entry boxes under R's
+# own kind); self-recursion (the forward sentinel inherits the own
+# cell across the chain); open forwarding into a generic free function
+# (the row composes from the method frame's own cell); the isGeneric
+# split on a non-generic class (both dispatch polarities assert exact
+# values — a misread is a wrong value, never just a missing crash);
+# and the M2 binding rejection (own-parameter methods refuse the func
+# value with a named diagnostic at the bind site). ---
+gen_method_slot_ops 0
+gen_method_slot_dualspace 0
+gen_method_slot_static_dualspace 0
+gen_method_slot_boundary 0
+gen_method_slot_recurse 0
+gen_method_slot_lambda 0
+gen_method_slot_forward 0
+gen_method_slot_nongeneric_class 0
+err_gen_method_bind_reject compile_error declares its own type parameters and cannot bind

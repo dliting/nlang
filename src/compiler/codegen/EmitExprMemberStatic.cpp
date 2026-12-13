@@ -52,7 +52,10 @@ bool VmBackend::EmitMemberStaticCall(SnMemberExpr& member,
     EmitStaticFieldGate(callee, emitter);
     EmitCallArgs(invoke, callee, emitter, /*slotBase=*/0,
                  /*pArgPlans=*/nullptr, /*thisSlot=*/UINT16_MAX);
-    EmitMemberDirectMethodCall(callee, emitter);
+    //v0.13.20 Task 5: a spelled static of a generic method carries its
+    //own row (the invoke's bound own args) in the method-own operand.
+    EmitMemberDirectMethodCall(callee, emitter,
+                               MethodOwnRowForInvoke(invoke, *callee));
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
     emitter.Emit(OpCode::OP_ParaEnd);
@@ -125,7 +128,11 @@ void VmBackend::EmitInferredTemplateRowStaticCall(SnInvokeExpr& invoke,
             descIdx = DescriptorIndexFor(*pIfaceInst);
     }
     EmitFreeFunctionCall(static_cast<int>(FunctionSlotFor(callee)), emitter,
-                         resultOffset, descIdx);
+                         resultOffset, descIdx,
+                         //v0.13.20 Task 5: the method-own row beside the
+                         //owner row — the inferred channel bound R at the
+                         //call site (Box<int>.sm(3, 2.5)).
+                         MethodOwnRowForInvoke(invoke, callee));
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

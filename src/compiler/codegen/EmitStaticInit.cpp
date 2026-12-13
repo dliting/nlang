@@ -57,6 +57,7 @@ void VmBackend::EmitClassInitGate(SnClassDecl& decl,
         static_cast<uint16_t>(FunctionSlotFor(*init)));
     emitter.EmitUint16(m_currFunc->callParamBase);
     emitter.EmitUint16(kInstDescNone);   //0.13.1a descriptor operand
+    emitter.EmitUint16(kInstDescNone);   //v0.13.20 Task 5 method-own
     emitter.PatchUint16(donePatch, emitter.CurrentOffset());
 }
 
@@ -79,6 +80,7 @@ void VmBackend::EmitInterfaceInitGate(SnInterfaceDecl& decl,
         static_cast<uint16_t>(FunctionSlotFor(*init)));
     emitter.EmitUint16(m_currFunc->callParamBase);
     emitter.EmitUint16(kInstDescNone);   //0.13.1a descriptor operand
+    emitter.EmitUint16(kInstDescNone);   //v0.13.20 Task 5 method-own
     emitter.PatchUint16(donePatch, emitter.CurrentOffset());
 }
 

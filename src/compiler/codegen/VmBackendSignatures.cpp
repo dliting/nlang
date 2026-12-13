@@ -42,6 +42,23 @@ uint8_t VmBackend::ThisReceiverKind(const SnFunction& func) {
     return RTK_Class;
 }
 
+//v0.13.20 Task 5 arm 4 (an independent test, not an else-if: the double
+//case — a generic class member declaring its OWN parameters, Box<T>.sm<R>
+//— needs both tables): the method-own gate for the VM's second-cell
+//resolution, its names for diagnostics, its constraints for the
+//call-site check. The free functions duplicate their table here by
+//design: the runtime reads the own cell (re-route), so the gate must
+//open for them too.
+void VmBackend::FillMethodOwnRecordMeta(const SnFunction& func,
+                                        CompiledFunction& compiledFunc) {
+    if (func.TypeParamNames().empty())
+        return;
+    compiledFunc.methodOwnGeneric = true;
+    compiledFunc.methodOwnTypeParamNames = func.TypeParamNames();
+    compiledFunc.methodOwnTypeParamConstraints =
+        BuildTypeParamConstraintDescs(func.TypeParamConstraints());
+}
+
 //0.13.1a: generic-record metadata — the frame descriptor cell is filled
 //only for these records at push, and the cross-module stub rebuild
 //matches the declared parameter names to bind placeholder leaves in
@@ -52,9 +69,20 @@ uint8_t VmBackend::ThisReceiverKind(const SnFunction& func) {
 //cell. 0.13.1c Task 8: a static of a generic INTERFACE joins — the
 //template row owns the one record (`Pair<T>.echo` compiles once;
 //`Pair<int,string>` static calls ride the call-site descriptor row).
+//v0.13.20 Task 5: the split semantics — isGeneric names the OWNER
+//context only (arms 1-3; arm 3 keeps the free functions: a member of a
+//NON-generic owner must not set it, or the receiver-head read gate
+//would read a plain receiver as an instantiation head). The record's
+//own declared parameters land on the methodOwn table (arm 4,
+//FillMethodOwnRecordMeta) — member methods of any owner kind and the
+//free functions whose own row re-routes to the frame's second cell.
 void VmBackend::FillGenericRecordMeta(const SnFunction& func,
                                       CompiledFunction& compiledFunc) {
     auto* pOwner = func.Parent();
+    const bool bMember = pOwner && (pOwner->Kind() == NK_ClassDecl
+        || pOwner->Kind() == NK_InterfaceDecl
+        || pOwner->Kind() == NK_StructDecl
+        || pOwner->Kind() == NK_EnumDecl);
     if (pOwner && pOwner->Kind() == NK_ClassDecl
         && static_cast<SnClassDecl*>(pOwner)->IsGenericDeclaration())
     {
@@ -69,7 +97,7 @@ void VmBackend::FillGenericRecordMeta(const SnFunction& func,
         compiledFunc.typeParamNames =
             static_cast<SnInterfaceDecl*>(pOwner)->TypeParamNames();
     }
-    else if (func.IsGenericDeclaration())
+    else if (!bMember && func.IsGenericDeclaration())
     {
         compiledFunc.isGeneric = true;
         compiledFunc.typeParamNames = func.TypeParamNames();
@@ -81,6 +109,9 @@ void VmBackend::FillGenericRecordMeta(const SnFunction& func,
         compiledFunc.typeParamConstraints = BuildTypeParamConstraintDescs(
             func.TypeParamConstraints());
     }
+    //v0.13.20 Task 5 arm 4: the method-own table (an independent test,
+    //not an else-if — see FillMethodOwnRecordMeta).
+    FillMethodOwnRecordMeta(func, compiledFunc);
     //0.13.10 Task 7: the lambda bit — a $lambda_N synthetic method's
     //parent is its $disp_N display class, and display classes are the
     //only NF_Generated classes (the capture analysis stamps it; other

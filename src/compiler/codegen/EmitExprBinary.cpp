@@ -389,7 +389,7 @@ void VmBackend::EmitTypeParamEqualityOp(SnBinaryExpr& bin,
     SnField* pOther = rightChild.EvalDataType();
     if (!IsTypeParamType(pType))
         std::swap(pType, pOther);
-    const uint8_t ordinal = TypeParamOrdinalOfType(*pType);
+    const uint8_t ordinal = TypeParamOrdinalEncodedOfType(*pType);
     NLANG_ASSERT(ordinal != SnTypeNameExpr::kNoTypeParamOrdinal);
     constexpr uint16_t kNoSlot = 0xFFFF;
     const uint16_t lhsSlot = bin.Left()->ContainFlags(NF_NullLiteral)

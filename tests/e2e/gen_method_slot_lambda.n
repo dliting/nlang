@@ -1,0 +1,31 @@
+// gen_method_slot_lambda.n — v0.13.20 Task 5: a lambda body inside a
+// generic method on a generic class using BOTH parameter spaces — the
+// owner class's T (slot one, the receiver's row) and the method's own
+// R (slot two, the row the invoke mints). The display's composed row
+// carries [T, R]; inside the synthetic frame every type-parameter
+// read — the typeName byte, the captured field's wire ordinal, the
+// comparison's routed byte — must index that row through the
+// receiver-head channel. A read left routed on the method-own slot
+// dies on the frame's empty own cell; a slot crossed with the other
+// space answers the wrong kind and the string check below bails.
+class Box<T> {
+    public Box() { }
+    public R mix<R: number>(R r) {
+        // both spaces through the display channel, checked against the
+        // method body's own routed reads as the reference
+        func<string> both = () -> typeName(T) + "/" + typeName(R);
+        if (both() != "int/" + typeName(R)) { return r; }
+        // a captured R-typed value: the display field's wire ordinal
+        // and the comparison's routed byte all key on the composed row
+        R captured = r;
+        func<bool> eq = () -> captured == captured;
+        if (!eq()) { return r; }
+        return r + r;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.mix(2.5) != 5.0) { return 1; }
+    if (b.mix(4) != 8) { return 2; }
+    return 0;
+}

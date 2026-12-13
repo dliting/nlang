@@ -46,4 +46,10 @@ DefaultValueDesc ReadDefaultValueDesc(std::istream& fs);
 std::vector<TypeParamConstraintDesc> ReadTypeParamConstraintBlock(
     std::istream& fs, uint16_t typeParamCount);
 
+//v2.34 (v0.13.20 Task 5): parse one function record's method-own table
+//— the gate flag, the own parameter names, and the own constraint block
+//(defined in ModuleLoaderRecordsConstraints.cpp). Rejects a wild flag or
+//count and a truncated name. Same failure contract.
+void ReadMethodOwnTable(std::istream& fs, CompiledFunction& func);
+
 } // namespace nlang

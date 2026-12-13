@@ -53,8 +53,14 @@ const GenericInstDescriptor* VmExecutor::ArrayElemDescriptorOf(
 //descriptor (erased-row degradation) or an out-of-range ordinal is a
 //named runtime error, not a corrupt image: 0.13.1a lets signatures
 //mention T in places the resolver cannot prove instantiated.
+//v0.13.20 Task 5: ordinal bit 7 routes the read — plain ordinals stay
+//on the owner-context cell, bit-7 ordinals (stripped) read the frame's
+//method-own cell. The per-table ordinal domain caps at
+//kMaxGenericTypeParams (127), so the bit never carries arity.
 const TypeArgDesc& VmExecutor::ContextTypeArgOf(uint8_t ordinal) {
-    const GenericInstDescriptor* desc = ContextInstDescOf();
+    const GenericInstDescriptor* desc = (ordinal & kTypeArgOwnSlotBit)
+        ? ContextOwnDescOf() : ContextInstDescOf();
+    ordinal &= kTypeArgOwnSlotMask;
     if (!desc || ordinal >= desc->TypeArgs().size())
         throw std::runtime_error(
             "NLang VM: generic operation without an instance context");

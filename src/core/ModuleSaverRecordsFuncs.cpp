@@ -75,6 +75,29 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
         //records name the owner's parameters and write the lone 0.
         WriteTypeParamConstraintBlock(fs, func.typeParamConstraints);
 
+        //v2.34 (v0.13.20 Task 5): the method-own table — gate flag, the
+        //declared own-parameter names, and the own constraint block. Set
+        //for every record declaring its own type parameters (member
+        //methods, and the generic free functions whose own row re-routes
+        //to the frame's second cell). The wire is mandatory, not
+        //optional: the nvm sees only deserialized records, and the
+        //second-cell resolution gate (ResolveFrameOwnDesc) branches on
+        //this flag — an in-memory-only flag would leave every linked
+        //generic-method frame's own cell unfilled.
+        uint8_t methodOwnFlag = func.methodOwnGeneric ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&methodOwnFlag),
+                 sizeof(methodOwnFlag));
+        uint16_t ownCount = static_cast<uint16_t>(
+            func.methodOwnTypeParamNames.size());
+        fs.write(reinterpret_cast<const char*>(&ownCount),
+                 sizeof(ownCount));
+        for (const auto& tpName : func.methodOwnTypeParamNames) {
+            uint32_t tpLen = static_cast<uint32_t>(tpName.size());
+            fs.write(reinterpret_cast<const char*>(&tpLen), sizeof(tpLen));
+            fs.write(tpName.c_str(), tpLen);
+        }
+        WriteTypeParamConstraintBlock(fs, func.methodOwnTypeParamConstraints);
+
         //Option B v1.3: per-formal default-value descriptors. Always
         //emitted (count first) so reader can skip even when no defaults.
         //Count == func.defaultValues.size(); formals without defaults

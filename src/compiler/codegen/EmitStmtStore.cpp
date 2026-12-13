@@ -85,6 +85,9 @@ void VmBackend::EmitContainerSubscriptSet(SnSubscriptAssignStmt& sub,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (container set(): no own
+    //arguments; stride widened to three words).
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 
