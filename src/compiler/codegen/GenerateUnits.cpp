@@ -53,6 +53,10 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
 
     BytecodeEmitter emitter;
     EmitBodyAndImplicitReturn(func, ctx, emitter);
+    //v0.13.23 Task 6 (catch filters): `when` filter trampolines emit at
+    //the tail (outside every tryBlocks range) and patch the rows'
+    //filterPc before the bytecode is taken.
+    EmitPendingFilterTrampolines(ctx, emitter);
 
     compiledFunc.bytecode = emitter.TakeBytes();
     compiledFunc.localsSize = ctx.nextOffset;

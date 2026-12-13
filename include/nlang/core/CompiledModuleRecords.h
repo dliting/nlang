@@ -144,6 +144,14 @@ struct TryBlock {
     uint16_t handlerPc = 0;
     uint16_t exceptionClassIdx = 0xFFFF;
     uint16_t catchLocalOff = 0;
+    //v0.13.23 Task 6 (filters): offset of the clause's `when` filter
+    //trampoline — [display copy if captured][expression][OP_FilterResult].
+    //The unwinding search arms it between the type hit and the unwind
+    //(filterPc 0 = no filter; the trampoline sits past the function's
+    //implicit return, so offset 0 is never a real filter entry). The
+    //linker carries it through untouched: like the other pc fields it is
+    //an absolute in-function offset.
+    uint16_t filterPc = 0;
 };
 
 //v0.13.23 Task 5: one entry per defer-bearing block, emitted by the

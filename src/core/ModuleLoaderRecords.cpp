@@ -202,6 +202,10 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                     sizeof(tb.exceptionClassIdx));
             fs.read(reinterpret_cast<char*>(&tb.catchLocalOff),
                     sizeof(tb.catchLocalOff));
+            //v0.13.23 (filters): the clause's filter-trampoline offset
+            //(0 = no filter; see the writer).
+            fs.read(reinterpret_cast<char*>(&tb.filterPc),
+                    sizeof(tb.filterPc));
         }
 
         //v0.13.23 Task 5 (floor 16): defer block regions (see writer).

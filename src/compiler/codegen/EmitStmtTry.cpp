@@ -132,8 +132,17 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         uint8_t typeKind = RTK_Class;
         uint16_t catchOff = AllocDeclSlot(pCatch->VarLocal(),
                                           pCatch->VarName(), typeKind);
+        const uint16_t tryIdx = static_cast<uint16_t>(
+            m_currFunc->func->tryBlocks.size());
         m_currFunc->func->tryBlocks.push_back(
             {tryStart, tryEnd, handlerPc, excClassIdx, catchOff});
+        //v0.13.23 Task 6 (catch filters): a clause with a `when` filter
+        //gets a function-tail trampoline the search arms before the
+        //handler runs — register the pending emission keyed by the row
+        //(filterPc patches at finalize; see EmitPendingFilterTrampolines).
+        if (pCatch->FilterExpr())
+            m_currFunc->pendingFilters.push_back(
+                {tryIdx, catchOff, pCatch});
         //I2: a captured catch variable reads through display storage;
         //the runtime landed the exception in the frame slot, so the
         //handler's first instruction bridges it into the display field
@@ -153,6 +162,43 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         emitter.EmitUint16(0);  //placeholder
     }
     return catchEndJumpPatches;
+}
+
+//v0.13.23 Task 6 (catch filters): the finalize-time trampoline pass
+//(GenerateFunction runs it after EmitBodyAndImplicitReturn, before
+//TakeBytes). Layout per pending clause:
+//   filterPc:
+//     [catch-var display copy, if captured]  ;same I2 bridge the handler
+//                                            ;body opens with (idempotent
+//                                            ;at the same value)
+//     <filter expression> → claim slot
+//     OP_FilterResult tryBlocksIdx verdictSlot
+//The trampoline sits past the body's implicit return, so it is never
+//fall-through reachable, and it lies outside every tryBlocks range (all
+//ranges end at tryEnd, before the tail) — a throw inside the filter's
+//call tree is routed through the armed search (filterEvalPending)
+//instead of re-matching this region, the same placement argument as the
+//finally body copies above. No peak-isolation dance is needed (unlike
+//the defer staging windows): EvalAreaClaim's ctor records the observed
+//peak and the slice's GC class, and TryStmtPeakDepth folds the filter's
+//depth into the frame's reserved evalArea.
+void VmBackend::EmitPendingFilterTrampolines(FuncContext& ctx,
+                                             BytecodeEmitter& emitter) {
+    for (const auto& pf : ctx.pendingFilters) {
+        auto& tb = ctx.func->tryBlocks[pf.tryBlocksIdx];
+        tb.filterPc = static_cast<uint16_t>(emitter.CurrentOffset());
+        if (pf.pCatch->VarLocal()
+            && pf.pCatch->VarLocal()->ContainFlags(NF_Captured))
+            EmitCatchVarDisplayCopy(*pf.pCatch, pf.catchOff, emitter);
+        //Verdict slot: the concrete bool pattern (int32 0/1 at the slot
+        //offset — the same value OpJumpIfNot tests); the VM's
+        //OP_FilterResult reads it back (see VmExecutorOpsUnwind.cpp).
+        EvalAreaClaim claim(*this, 1);
+        EmitExpression(*pf.pCatch->FilterExpr(), emitter, claim.base());
+        emitter.Emit(OpCode::OP_FilterResult);
+        emitter.EmitUint16(pf.tryBlocksIdx);
+        emitter.EmitUint16(claim.base());
+    }
 }
 
 //Finally layout. The finally entry's covered range extends past the

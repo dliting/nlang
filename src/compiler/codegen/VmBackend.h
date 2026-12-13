@@ -1493,6 +1493,11 @@ private:
         size_t tryEndJumpPatch,
         const std::vector<size_t>& catchEndJumpPatches,
         BytecodeEmitter& emitter);
+    //v0.13.23 Task 6 (catch filters): finalize-time pass emitting each
+    //pending clause's `when` filter as its function-tail trampoline and
+    //patching the row's filterPc (see FuncContext::PendingFilterTrampoline).
+    void EmitPendingFilterTrampolines(FuncContext& ctx,
+                                      BytecodeEmitter& emitter);
 
     //Phase 9c: emit each formal's actual-or-default expression into the
     //callParamBase area, applying binding decisions from the resolver.
@@ -2734,6 +2739,22 @@ private:
         //beside pDeclaredReturnType because that points at the INNER
         //type node (ReturnType()->Field()) — the mark rides the wrapper.
         bool bDeclaredReturnRef = false;
+        //v0.13.23 Task 6 (catch filters): catch clauses carrying a `when`
+        //filter, recorded during body emission. Each filter's expression
+        //emits as a trampoline AFTER the body's implicit return
+        //(EmitPendingFilterTrampolines), where the trampoline's pc is
+        //patched into the clause's tryBlocks row (filterPc). The tail
+        //position keeps it outside every tryBlocks range, so a throw in
+        //the filter's own call tree routes through the armed search
+        //instead of re-entering this region's handler. pCatch is
+        //non-owning (the AST outlives the emission pass); tryBlocksIdx
+        //stays valid (rows are append-only while the body emits).
+        struct PendingFilterTrampoline {
+            uint16_t tryBlocksIdx = 0;
+            uint16_t catchOff = 0;   //catch var's frame offset (display copy)
+            SnCatchClause* pCatch = nullptr;
+        };
+        std::vector<PendingFilterTrampoline> pendingFilters;
     };
     FuncContext* m_currFunc = nullptr;
 

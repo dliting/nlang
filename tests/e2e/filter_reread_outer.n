@@ -1,0 +1,62 @@
+// The veto keys (object, clause) on the propagation, not the clause
+// alone. E1("first") hits the inner guard and is vetoed (n 1); the
+// propagation continues and the enclosing clause's filter throws
+// E2("second"), replacing the in-flight exception — the replacing
+// statement's whole clause group is excluded for E2, but the
+// previously VETOED inner clause is not (a veto is an opinion about
+// one object, not a crossed region). E2 re-arms the inner guard for
+// a fresh evaluation (n 3) and it admits the new exception. Count:
+// guard/E1 = 1, kaboom/E1 = 2, guard/E2 = 3.
+class Counter {
+    public int n;
+}
+
+const class E1 : Exception {
+    public E1(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+const class E2 : E1 {
+    public E2(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+bool guard(Counter c, Exception e) {
+    c.n = c.n + 1;
+    return e.message == "second";   // veto E1, admit E2
+}
+
+bool kaboom(Counter c) {
+    c.n = c.n + 1;
+    throw E2("second");
+}
+
+int main() {
+    Counter c = Counter();
+    int seen = 0;
+    try {
+        try {
+            try {
+                throw E1("first");
+            } catch (E1 e) when (guard(c, e)) {   // veto E1; fresh hit for E2
+                if (e.message != "second") {
+                    return 4;
+                }
+                if (e.cause.message != "first") {
+                    return 5;
+                }
+                seen = 1;
+            }
+        } catch (Exception e) when (kaboom(c)) {  // E1 hits, filter throws E2
+            seen = 2;                             // must not run
+        }
+    } catch (Exception tail) {
+        return 3;                                 // must not run
+    }
+    if (c.n != 3 || seen != 1) {
+        return 1;
+    }
+    return 0;
+}

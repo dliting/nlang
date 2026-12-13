@@ -1,0 +1,13 @@
+# --- v0.13.23 catch filters (when clauses, D-5) ---
+# filter_depth_hostdeath is deliberately NOT listed here: the e2e rows
+# carry an exit-code channel only, and its expected form is the
+# host-level report text — the tests/check_exit_codes.py
+# filter_recursion entry owns that arm (brief M-3).
+filter_true_hits 0
+filter_false_skips 0
+filter_eval_once 0
+filter_throw_replaces 0
+filter_reread_outer 0
+filter_reads_backtrace 0
+filter_suspend_run 0 evals=1
+filter_alt_combo 0 n=2

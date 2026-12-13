@@ -3129,6 +3129,15 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_nlang_tool.py
                 ${nlang_case} $<TARGET_FILE:nlang>)
     endforeach()
+    # v0.13.23: host-level death forms beyond the e2e manifests'
+    # exit-code-only channel (the runner cannot pin report text). One
+    # checker, one ctest entry per form.
+    foreach(exit_case IN ITEMS filter_recursion)
+        add_test(NAME exitcodes_${exit_case}
+            COMMAND ${PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_codes.py
+                ${exit_case} $<TARGET_FILE:nlang>)
+    endforeach()
     # .ncu byte-reproducibility guard: the same compiler and source must
     # yield identical module bytes on every run (regression net for the
     # uninitialized class-field access serialization bug).
@@ -3961,6 +3970,11 @@ add_custom_target(nlang_embed_fixtures ALL
     COMMAND $<TARGET_FILE:ncc> build
         ${PROJECT_SOURCE_DIR}/tests/fixtures/embed/math.n
         -o ${embed_fixture_dir}/math.ncu
+    # v0.13.23 D-5: the catch-filter host-window fixture — guarded()'s
+    # filter parks (thread.sleep), which a host call() window rejects.
+    COMMAND $<TARGET_FILE:ncc> build
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/embed/filter_demo.n
+        -o ${embed_fixture_dir}/filter_demo.ncu
     DEPENDS ncc
     VERBATIM)
 #io_demo imports the stdlib io module: ncc resolves it against the
@@ -4004,6 +4018,7 @@ target_compile_definitions(test_embed_api
         EMBED_CONTAINERS_NCU="${embed_fixture_dir}/containers_demo.ncu"
         EMBED_IO_NCU="${embed_fixture_dir}/io_demo.ncu"
         EMBED_MATH_NCU="${embed_fixture_dir}/math.ncu"
+        EMBED_FILTERDEMO_NCU="${embed_fixture_dir}/filter_demo.ncu"
         NLANG_TEST_STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}")
 add_dependencies(test_embed_api nlang_embed_fixtures)
 add_test(NAME embed_api_tests COMMAND test_embed_api)

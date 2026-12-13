@@ -1,0 +1,32 @@
+// The filter runs with the bound exception fully readable: a
+// VM-thrown exception carries its throw-site backtrace and message
+// into the predicate (the probe counter also pins that the filter
+// actually evaluated). The user-thrown spelling's first-snapshot
+// backtrace arrives with D-1 (Task 9) and is pinned there.
+class Probe {
+    public int n;
+}
+
+bool peek(Probe p, Exception e) {
+    p.n = p.n + 1;
+    return e.backtrace.length() >= 1 && e.message.length() >= 1;
+}
+
+int helper() {
+    int x = 0;
+    return 1 / x;
+}
+
+int main() {
+    Probe p = Probe();
+    int seen = 0;
+    try {
+        helper();
+    } catch (Exception e) when (peek(p, e)) {
+        seen = 1;
+    }
+    if (p.n != 1 || seen != 1) {
+        return 1;
+    }
+    return 0;
+}

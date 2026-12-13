@@ -1,7 +1,8 @@
 /*---
     VmExecutorOpsUnwind.cpp — v0.13.23 Task 5: the unwinding handler
-    search — candidate clause walk (with crossed-statement exclusions),
-    the crossed-block deferred-chain legs (arm/dispatch/retire), the
+    search — candidate clause walk (with crossed-statement exclusions
+    and per-object filter vetoes), the crossed-block deferred-chain legs
+    (arm/dispatch/retire), the `when` filter arms and completions, the
     cause-linked replacement junction with the bidirectional cycle
     guard, and the f14b finally linking hook. Split from the RunFrames
     search loop (file-budget precedent of the VmExecutorOpsDefer.cpp
@@ -31,11 +32,23 @@ bool IsExcludedGroup(
     return false;
 }
 
+//Clause-scoped veto test (see CallFrame.h FilterVeto): the same object
+//already got a filter verdict at this exact clause record in this
+//propagation.
+bool IsVetoedClause(const std::vector<CallFrame::FilterVeto>& vetoes,
+        int32_t excHeapIdx, const TryBlock* pClause) {
+    for (const auto& v : vetoes)
+        if (v.excHeapIdx == excHeapIdx && v.pClause == pClause)
+            return true;
+    return false;
+}
+
 } // namespace
 
 const TryBlock* VmExecutor::FindCatchCandidate(
         const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
-        const std::vector<CallFrame::ExclusionEntry>& exclusions) {
+        const std::vector<CallFrame::ExclusionEntry>& exclusions,
+        const std::vector<CallFrame::FilterVeto>& vetoes) {
     //Declaration order, first match wins: the emitter writes nested
     //try statements' entries before the enclosing one's, so the scan
     //is innermost-first (JVM exception-table ordering, oss reference
@@ -47,6 +60,11 @@ const TryBlock* VmExecutor::FindCatchCandidate(
             continue;
         if (tb.exceptionClassIdx != 0xFFFF
             && !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
+            continue;
+        //v0.13.23 Task 6 (filters): a clause whose filter already said
+        //no to this object is skipped for it (at-most-once, spec §8) —
+        //the scan moves on to the next clause, sibling included.
+        if (tb.filterPc != 0 && IsVetoedClause(vetoes, excHeapIdx, &tb))
             continue;
         return &tb;
     }
@@ -171,6 +189,77 @@ void VmExecutor::ArmDeferredDrain(CallFrame& frame,
     }
 }
 
+//v0.13.23 Task 6 (filters): arm a type-hit clause's filter trampoline
+//instead of entering its handler (filter-before-unwind, spec §8 — the
+//verdict lands before any frame is popped, so a true verdict unwinds
+//nothing and a false one leaves the propagation untouched).
+void VmExecutor::ArmFilterEval(CallFrame& frame, const TryBlock& tb,
+                               uint32_t searchPc, int32_t excHeapIdx) {
+    //The catch binding rides the runtime write the emitter's slot
+    //contract promises (the same write EnterCatchHandler applies at
+    //handler entry): the trampoline reads e from the frame slot, and
+    //the true arm re-applies the identical write on the way in.
+    std::memcpy(frame.localsBuf.data() + tb.catchLocalOff, &excHeapIdx,
+                sizeof(int32_t));
+    //The veto registers before the filter runs: the (object, clause)
+    //fact pins the clause regardless of the window's exit shape (a
+    //replacement propagator excludes the whole group anyway, and the
+    //identity form never re-enters).
+    frame.search.filterVetoes.push_back({excHeapIdx, &tb});
+    //The propagating exception needs the GC root through the filter's
+    //user-code window (calls, allocation, parking — MarkFrameDeferred
+    //marks this field), and searchPc records the continuation offset
+    //the false arm resumes (frame.opPc moves inside the trampoline).
+    frame.search.inflightExcHeapIdx = excHeapIdx;
+    frame.search.searchPc = searchPc;
+    frame.search.filterEvalPending = true;
+    frame.search.filterTryIdx = static_cast<uint16_t>(
+        &tb - frame.func->tryBlocks.data());
+    //Park alongside the dispatch resume point (the same belt-and-braces
+    //as the defer arms: a suspension inside the filter resumes here,
+    //and the debugger sees the frame running the clause's filter).
+    frame.pc = tb.filterPc;
+}
+
+//v0.13.23 Task 6 (filters): a throw escaping the filter window. The new
+//propagator takes over (spec D-5 — the filter's own failure replaces,
+//it is not swallowed as a false verdict) and links the in-flight object
+//as its cause; the identity form (the filter re-raised the same object)
+//links nothing. The filter flag clears here: the routing consumed it
+//(the drain arms' flags flip exactly once per completion — same
+//discipline). The filtering clause's own group registers as crossed
+//for the propagator: it must not land back in the clause that just
+//filtered (E2 under an E1-typed clause is the everyday shape), and the
+//sibling clauses of the same try statement go with it (group fact,
+//spec §8). Unlike a drain-origin replacement the other visited groups
+//stay candidates: the drain origin's E2 came out of the transited
+//region's own deferred tail (the whole visited set is crossed), while a
+//filter origin's E2 threw at the clause position itself — only that
+//statement is crossed, and the per-object vetoes stay open for the new
+//object (ledger ruling; filter_reread_outer pins it).
+CallFrame* VmExecutor::RouteFilterThrow(CallFrame& owner,
+                                        int32_t excHeapIdx) {
+    if (owner.search.inflightExcHeapIdx != excHeapIdx) {
+        LinkReplacementJunction(excHeapIdx,
+                                owner.search.inflightExcHeapIdx);
+        owner.search.inflightExcHeapIdx = excHeapIdx;
+    }
+    owner.search.filterEvalPending = false;
+    const auto& blocks = owner.func->tryBlocks;
+    if (owner.search.filterTryIdx < blocks.size()) {
+        const TryBlock& tb = blocks[owner.search.filterTryIdx];
+        if (!IsExcludedGroup(owner.search.exclusions, *owner.func,
+                             tb.startPc, tb.endPc)) {
+            CallFrame::ExclusionEntry fe;
+            fe.func = owner.func;
+            fe.startPc = tb.startPc;
+            fe.endPc = tb.endPc;
+            owner.search.exclusions.push_back(fe);
+        }
+    }
+    return &owner;    //the search continues at owner.search.searchPc
+}
+
 void VmExecutor::LinkReplacementJunction(int32_t newer, int32_t older) {
     if (newer <= 0 || older <= 0 || newer == older)
         return;
@@ -196,19 +285,23 @@ void VmExecutor::LinkReplacementJunction(int32_t newer, int32_t older) {
     m_structHeap[static_cast<size_t>(newer)][5] = older;
 }
 
-CallFrame* VmExecutor::RouteThrowJunction(int32_t excHeapIdx) {
-    //The drain owner: the frame with an active (or just completed)
-    //search-drain arm. At most one exists per stack (single search
-    //walk invariant; see CallFrame.h).
+//The search owner: the frame with an active (or just completed)
+//search-drain arm, or the filter owner: the frame whose filter
+//trampoline is running (or just completed its veto). At most one
+//exists per stack (single search walk invariant; see CallFrame.h).
+CallFrame* VmExecutor::FindSearchOwner() {
     auto& stack = EvalStack();
-    CallFrame* pOwner = nullptr;
     for (size_t i = stack.size(); i-- > 0; ) {
-        if (stack[i].search.drainActive
-            || stack[i].search.drainDoneFlag) {
-            pOwner = &stack[i];
-            break;
-        }
+        const CallFrame::UnwindSearchState& s = stack[i].search;
+        if (s.drainActive || s.drainDoneFlag
+            || s.filterEvalPending || s.filterDoneFlag)
+            return &stack[i];
     }
+    return nullptr;
+}
+
+CallFrame* VmExecutor::RouteThrowJunction(int32_t excHeapIdx) {
+    CallFrame* pOwner = FindSearchOwner();
     if (pOwner == nullptr)
         return nullptr;   //new origin: fresh search at each opPc
     if (pOwner->search.drainDoneFlag) {
@@ -217,6 +310,16 @@ CallFrame* VmExecutor::RouteThrowJunction(int32_t excHeapIdx) {
         pOwner->search.drainDoneFlag = false;
         return pOwner;
     }
+    if (pOwner->search.filterDoneFlag) {
+        //The false-arm veto rethrow: same object, no cause link, no
+        //exclusion (the veto entry keeps the clause out; sibling
+        //clauses stay candidates). The same search continues — searchPc,
+        //exclusions and vetoes were kept (the flag consumed once).
+        pOwner->search.filterDoneFlag = false;
+        return pOwner;
+    }
+    if (pOwner->search.filterEvalPending)
+        return RouteFilterThrow(*pOwner, excHeapIdx);
     //Active drain: the armed dispatch either re-raised the same object
     //(identity form) or threw a new propagator that takes over.
     if (pOwner->search.inflightExcHeapIdx != excHeapIdx) {
@@ -240,23 +343,43 @@ CallFrame* VmExecutor::RouteThrowJunction(int32_t excHeapIdx) {
     return pOwner;    //the search continues at pOwner->search.searchPc
 }
 
+//f14b consumption on visit (see RunUnwindSearchStep): the finally body
+//of this frame ran (or is running) for finallyPendingExc; the propagator
+//reaching here replaced it (or is it, identity — just clear). The old
+//loss becomes a cause link.
+void VmExecutor::ConsumeFinallyPending(CallFrame& frame,
+                                       int32_t excHeapIdx) {
+    if (frame.finallyPendingExc == 0)
+        return;
+    if (frame.finallyPendingExc != excHeapIdx)
+        LinkReplacementJunction(excHeapIdx, frame.finallyPendingExc);
+    frame.finallyPendingExc = 0;
+}
+
+//Failed-search frame exit (see RunUnwindSearchStep): no candidate and
+//nothing armable — every remaining chain entry is dispatched (the
+//chain-emptiness invariant of the walk — pending entries of a left
+//region can only live in regions that contain the search pc, and those
+//were just drained or armed).
+void VmExecutor::CompleteFrameUnwind() {
+    for (const CallFrame::DeferredEntry& entry
+             : EvalStack().back().deferredChain)
+        NLANG_ASSERT(entry.dispatched);
+    RecordUnwindAndPopFrame();
+}
+
 VmExecutor::UnwindStep VmExecutor::RunUnwindSearchStep(
         int32_t excHeapIdx, CallFrame* pSearchOwner) {
     CallFrame& frame = EvalStack().back();
-    //f14b consumption on visit: the finally body of this frame ran (or
-    //is running) for finallyPendingExc; the propagator reaching here
-    //replaced it (or is it, identity — just clear). The old loss
-    //becomes a cause link.
-    if (frame.finallyPendingExc != 0) {
-        if (frame.finallyPendingExc != excHeapIdx)
-            LinkReplacementJunction(excHeapIdx, frame.finallyPendingExc);
-        frame.finallyPendingExc = 0;
-    }
-    //A new-origin search rebuilds the exclusion facts frame by frame
-    //(they are per-propagation); a drain-continuation search keeps the
-    //owner's accumulated set and fresh frames carry none.
-    if (pSearchOwner == nullptr)
+    ConsumeFinallyPending(frame, excHeapIdx);
+    //A new-origin search rebuilds the exclusion and veto facts frame by
+    //frame (they are per-propagation); a drain- or filter-continuation
+    //search keeps the owner's accumulated sets and fresh frames carry
+    //none.
+    if (pSearchOwner == nullptr) {
         frame.search.exclusions.clear();
+        frame.search.filterVetoes.clear();
+    }
     //Spec ③: the continuation search uses the original throw offset —
     //frame.opPc moved when the armed tails dispatched.
     const bool useSearchPc = pSearchOwner != nullptr
@@ -264,7 +387,8 @@ VmExecutor::UnwindStep VmExecutor::RunUnwindSearchStep(
     const uint32_t pc = useSearchPc ? frame.search.searchPc
                                     : static_cast<uint32_t>(frame.opPc);
     const TryBlock* pCand = FindCatchCandidate(
-        *frame.func, excHeapIdx, pc, frame.search.exclusions);
+        *frame.func, excHeapIdx, pc, frame.search.exclusions,
+        frame.search.filterVetoes);
     //Crossed-block deferred leg first: the defers of the regions being
     //left run before the handler takes over (defer-before-handler and
     //defer-before-finally orderings) and before the frame is popped.
@@ -276,17 +400,63 @@ VmExecutor::UnwindStep VmExecutor::RunUnwindSearchStep(
         return UnwindStep::kReArmed;   //dispatch runs the tail copy
     }
     if (pCand != nullptr) {
+        //v0.13.23 Task 6 (filters): a type hit on a filtered clause
+        //arms the trampoline before the unwind (the veto table already
+        //excluded once-vetoed clauses in the candidate scan).
+        if (pCand->filterPc != 0) {
+            ArmFilterEval(frame, *pCand, pc, excHeapIdx);
+            return UnwindStep::kFilterArmed;
+        }
         EnterCatchHandler(frame, excHeapIdx, *pCand);
         return UnwindStep::kHandlerEntered;
     }
-    //No candidate, nothing armable: every remaining chain entry is
-    //dispatched (the chain-emptiness invariant of the walk — pending
-    //entries of a left region can only live in regions that contain
-    //the search pc, and those were just drained or armed).
-    for (const CallFrame::DeferredEntry& entry : frame.deferredChain)
-        NLANG_ASSERT(entry.dispatched);
-    RecordUnwindAndPopFrame();
+    CompleteFrameUnwind();
     return UnwindStep::kFramePopped;
+}
+
+//v0.13.23 Task 6 (filters): end of the filter trampoline (see
+//ArmFilterEval). The frame is still the topmost — the filter ran before
+//any unwinding — and its search arm identifies the window; anything
+//else is corrupt bytecode reaching a FilterResult with no armed clause.
+void VmExecutor::OpFilterResult(BytecodeReader& reader) {
+    const uint16_t tryIdx = reader.ReadUint16();
+    const uint16_t verdictSlot = reader.ReadUint16();
+    CallFrame& frame = EvalStack().back();
+    const int32_t exc = frame.search.inflightExcHeapIdx;
+    if (!frame.search.filterEvalPending || exc == 0
+        || tryIdx != frame.search.filterTryIdx
+        || tryIdx >= frame.func->tryBlocks.size())
+        throw std::runtime_error(
+            "NLang VM: FilterResult without an armed filter evaluation");
+    //The verdict is the concrete bool pattern (int32 0/1, same reading
+    //as the comparison family's dst).
+    int32_t verdict = 0;
+    std::memcpy(&verdict, frame.localsBuf.data() + verdictSlot,
+                sizeof(verdict));
+    if (verdict != 0) {
+        //True arm: enter the clause. The frame never left the stack, so
+        //the handler-entry sequence runs as it would from the search
+        //step (binding write again — same value, push for throw;, clear
+        //the whole search: this propagation is over, vetoes included).
+        const TryBlock& tb = frame.func->tryBlocks[tryIdx];
+        EnterCatchHandler(frame, exc, tb);
+        //Park alongside the Seek (suspension resume and debugger step
+        //logic read frame.pc; the OpDeferDone convention).
+        reader.Seek(tb.handlerPc);
+        return;
+    }
+    //False arm: the clause is skipped as if the type had never matched.
+    //The propagation continues as the SAME object and the SAME search:
+    //arm the completion flag (consumed once by the routing) and
+    //rethrow — searchPc, exclusions and the fresh veto all stay in
+    //place, so the candidate scan moves to the next clause. The
+    //in-flight root clears with the window: the routing and the frame
+    //walk allocate nothing (no GC point until dispatch re-enters).
+    frame.search.filterEvalPending = false;
+    frame.search.filterDoneFlag = true;
+    frame.search.inflightExcHeapIdx = 0;   //the C++ payload carries it
+    frame.search.filterTryIdx = 0xFFFF;
+    throw NLangThrow(exc, ThrownMessageOf(exc, "filter veto rethrow"));
 }
 
 } // namespace nlang

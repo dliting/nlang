@@ -141,6 +141,11 @@ static bool DisasmFlowOps(OpCode op, BytecodeReader &r,
         case OpCode::OP_Throw:
             DisasmU16xN(1, r, out, head, " src=%u");
             return true;
+        //v0.13.23 filters: the clause record the trampoline belongs to
+        //and the verdict slot (the search's arm/completion pair).
+        case OpCode::OP_FilterResult:
+            DisasmU16xN(2, r, out, head, " tryBlk=%u slot=%u");
+            return true;
         default:
             return false;
     }
@@ -469,7 +474,12 @@ std::string DisassembleTryBlocks(const CompiledFunction& func) {
             out << "    [" << tb.startPc << ".." << tb.endPc
                 << ") handler=" << tb.handlerPc
                 << " class=" << tb.exceptionClassIdx
-                << " catchLocal=" << tb.catchLocalOff << "\n";
+                << " catchLocal=" << tb.catchLocalOff;
+            //v0.13.23 filters: only spelling out the word when set keeps
+            //the filter-free rows at their pre-Task-6 shape.
+            if (tb.filterPc != 0)
+                out << " filter=" << tb.filterPc;
+            out << "\n";
         }
     }
     return out.str();

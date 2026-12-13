@@ -292,6 +292,11 @@ uint16_t VmBackend::TryStmtPeakDepth(SnStatement& stmt,
     uint16_t d = 0;
     if (ts.TryBody()) { uint16_t bd = StmtPeakDepth(*ts.TryBody(), visited); if (bd > d) d = bd; }
     for (auto* c : ts.Catches()) {
+        //v0.13.23 Task 6 (catch filters): mirror the trampoline's
+        //claim(1) + the filter expression's own peak (the tail emission
+        //runs at claim depth 0, so the frame's reserved evalArea must
+        //still cover it — same shape as the AssertStmt condition arm).
+        if (c->FilterExpr()) { uint16_t fd = 1 + ExprPeakDepth(*c->FilterExpr(), visited); if (fd > d) d = fd; }
         if (c->Body()) { uint16_t bd = StmtPeakDepth(*c->Body(), visited); if (bd > d) d = bd; }
     }
     if (ts.FinallyBody()) { uint16_t fd = StmtPeakDepth(*ts.FinallyBody(), visited); if (fd > d) d = fd; }

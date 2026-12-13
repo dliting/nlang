@@ -150,7 +150,8 @@ void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
     const uint32_t searchPc = frame.search.searchPc;
     const int32_t exc = frame.search.inflightExcHeapIdx;
     const TryBlock* pCand = FindCatchCandidate(
-        *frame.func, exc, searchPc, frame.search.exclusions);
+        *frame.func, exc, searchPc, frame.search.exclusions,
+        frame.search.filterVetoes);
     size_t entryIdx = 0;
     CallFrame::DeferredEntry* pEntry =
         FindCrossedDeferredEntry(frame, searchPc, pCand, entryIdx);

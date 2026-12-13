@@ -120,6 +120,19 @@ struct CallFrame {
         uint32_t startPc = 0;
         uint32_t endPc = 0;
     };
+    //v0.13.23 Task 6 (filters): one filter veto — clause pClause's
+    //`when` filter already ran for exception object excHeapIdx in this
+    //propagation, so the candidate scan skips the clause for that object
+    //at most-once (spec: one filter evaluation per (object, type-hit
+    //clause) per propagation). The clause identity is the record pointer
+    //into func.tryBlocks (stable while the module executes), NOT the
+    //group pair: the veto is clause-scoped, so a sibling clause of the
+    //same try statement stays a candidate for the same object (C#
+    //semantics — a vetoed clause does not shadow its siblings).
+    struct FilterVeto {
+        int32_t excHeapIdx = 0;
+        const TryBlock* pClause = nullptr;
+    };
     struct UnwindSearchState {
         int32_t inflightExcHeapIdx = 0;  //0 = no search state armed
         //Original throw offset (spec ③: the search continues at the
@@ -145,6 +158,26 @@ struct CallFrame {
         //origin.
         std::vector<ExclusionEntry> pendingExcl;
         std::vector<ExclusionEntry> exclusions;
+        //v0.13.23 Task 6 (catch filters): the filter-evaluation arm of
+        //the search. A type hit on a clause with filterPc != 0 arms the
+        //clause's trampoline instead of entering the handler (filter-
+        //before-unwind): filterEvalPending marks this frame as the
+        //throw-routing owner while the filter's user code runs (it
+        //survives parking with the frame, and inflightExcHeapIdx roots
+        //the propagating exception through the window exactly as the
+        //drain arm does). filterTryIdx names the armed record (the
+        //OP_FilterResult operand cross-check and the replacement's
+        //exclusion pair). filterDoneFlag is the veto-completion marker:
+        //the false arm rethrows the same object with the flag set, and
+        //the routing consumes it once to continue the SAME search
+        //(searchPc, exclusions and vetoes all intact — the drain-
+        //completion pattern). filterVetoes accumulates the per-object
+        //clause opinions of one propagation (rebuilt by a new search
+        //origin, dropped when the propagation ends at a handler).
+        bool filterEvalPending = false;
+        bool filterDoneFlag = false;
+        uint16_t filterTryIdx = 0xFFFF;
+        std::vector<FilterVeto> filterVetoes;
     };
     UnwindSearchState search;
     //v0.13.23 f14b: the exception the catch-all (finally) handler of

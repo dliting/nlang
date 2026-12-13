@@ -91,8 +91,20 @@ void StatementResolveAccessor::Access(SnCatchClause &sn)
 	RegisterCatchVariable(sn, pBindType);
 	//5. v0.13.23: the `when` filter runs after the type match (§8) and
 	//is a condition — the same strict-bool gate as if/while conditions
-	//(CheckBoolCondition wording family). Resolved after the catch var
-	//is registered: the filter reads it.
+	//(CheckBoolCondition wording family). The clause variable scopes
+	//to the clause including the filter: the filter sits inside the
+	//clause but OUTSIDE the body paragraph where step 4 registers the
+	//descriptor, so name lookup (parent-chain, body paragraph not on
+	//the filter's chain) needs the clause-window swap of the loop-head
+	//idiom (0.13.10 Task 9) — swap the descriptor into the enclosing
+	//paragraph's map before resolving the filter, restore afterwards
+	//so a same-named sibling clause never silently drops.
+	SnParagraph *pEnclosing = nullptr;
+	SnField *pDisplaced = nullptr;
+	const bool bScopedVar = sn.FilterExpr() != nullptr && sn.VarLocal()
+		&& (pEnclosing = FindEnclosingParagraph(sn.Parent())) != nullptr;
+	if (bScopedVar)
+		pDisplaced = pEnclosing->SwapLocal(sn.VarName(), sn.VarLocal());
 	if (sn.FilterExpr()) {
 		sn.FilterExpr()->Accept(*m_pVisitor);
 		CheckBoolCondition(*sn.FilterExpr(), "when filter");
@@ -100,6 +112,8 @@ void StatementResolveAccessor::Access(SnCatchClause &sn)
 	//6. Resolve body.
 	if (sn.Body())
 		sn.Body()->Accept(*m_pVisitor);
+	if (bScopedVar)
+		pEnclosing->RestoreLocal(sn.VarName(), pDisplaced);
 }
 
 //Step 1: every listed arm type (v0.13.23: `catch (A | B e)`) resolves

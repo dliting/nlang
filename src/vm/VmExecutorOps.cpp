@@ -586,6 +586,14 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpDeferDone(reader);
             break;
 
+        //v0.13.23 Task 6 (catch filters): the search armed this frame's
+        //filter trampoline; the verdict completes the clause (handler
+        //Seek) or rethrows the in-flight object (veto continuation).
+        //The handler never switches frames.
+        case OpCode::OP_FilterResult:
+            OpFilterResult(reader);
+            break;
+
         //String opcode family (implementations in VmExecutorOpsStrings.cpp
         //under the file-budget split): one-line forwarding cases keep the
         //single-switch dispatch — a sub-dispatch helper guarding the switch

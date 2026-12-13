@@ -95,7 +95,9 @@ static constexpr OpCode kStrideTwoWords[] = {
     OpCode::OP_CheckCastInterface,
     //v0.13.9 phase ③: the ref-value family — dst/src word pairs (RefOfLocal
     //and RefOfPromoted build the pair, RefHandle extracts the base handle).
-    OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle};
+    OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle,
+    //v0.13.23 filters: tryBlocksIdx + verdict-slot words.
+    OpCode::OP_FilterResult};
 static constexpr OpCode kStrideKindTwoWords[] = {
     OpCode::OP_Add, OpCode::OP_Sub, OpCode::OP_Mul, OpCode::OP_Div,
     OpCode::OP_Mod, OpCode::OP_Shl, OpCode::OP_Shr,

@@ -487,7 +487,11 @@ enum class OpCode : uint8_t {
                       // drain state survives the OP_DeferDone re-entry
     OP_DeferDone,     // no operands — end of a tail copy: resume the
                       // frame's armed drain position
-
+    //v0.13.23 Task 6 (catch filters): filter-trampoline completion —
+    //reads the verdict, enters the clause's handler (true) or rethrows
+    //the in-flight object as a veto (false). Operands are self-
+    //describing (no search-state coupling); see OpFilterResult.
+    OP_FilterResult,  // u16 tryBlocksIdx, u16 verdictSlot (bool claim)
     OP_Count
 };
 

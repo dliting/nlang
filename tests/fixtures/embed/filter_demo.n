@@ -1,0 +1,30 @@
+// v0.13.23 D-5 embedding fixture: guarded()'s catch filter waits
+// (thread.sleep parks). The host drives it through Interpreter::call()
+// — a window with no active carrier — so the wait inside the filter is
+// rejected host-level instead of parking (EnsureSuspensionAllowed).
+import thread;
+
+bool nap() {
+    thread.sleep(50);
+    return true;
+}
+
+int guarded() {
+    try {
+        throw Exception("in-flight");
+    } catch (Exception e) when (nap()) {
+        return 1;
+    }
+    return 0;
+}
+
+// Liveness probe for the host after the rejected call: an ordinary
+// call must still work (the abandoned in-flight exception must not
+// poison the interpreter).
+int plain() {
+    return 7;
+}
+
+int main() {
+    return plain();
+}

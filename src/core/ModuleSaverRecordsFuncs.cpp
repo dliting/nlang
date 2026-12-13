@@ -96,7 +96,8 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      bcSize);
 
         //Phase 9d v1.4: try/catch table. Always emit count first so the
-        //reader can skip even when empty. Each entry is 5 uint16 fields.
+        //reader can skip even when empty. Each entry is 6 uint16 fields
+        //(the trailing filterPc joins with the v0.13.23 catch filters).
         uint16_t tryBlockCount = static_cast<uint16_t>(func.tryBlocks.size());
         fs.write(reinterpret_cast<const char*>(&tryBlockCount),
                  sizeof(tryBlockCount));
@@ -111,6 +112,8 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.exceptionClassIdx));
             fs.write(reinterpret_cast<const char*>(&tb.catchLocalOff),
                      sizeof(tb.catchLocalOff));
+            fs.write(reinterpret_cast<const char*>(&tb.filterPc),
+                     sizeof(tb.filterPc));
         }
 
         //v0.13.23 Task 5 (floor 16): defer block regions — the pc ranges

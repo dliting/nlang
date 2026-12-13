@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <stdexcept>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -28,6 +29,9 @@ static int g_pass = 0, g_fail = 0;
 #endif
 #ifndef EMBED_HOSTFNS_NCU
 #error "EMBED_HOSTFNS_NCU must be defined by the build"
+#endif
+#ifndef EMBED_FILTERDEMO_NCU
+#error "EMBED_FILTERDEMO_NCU must be defined by the build"
 #endif
 
 static void TestRunReturnsMainExitCode() {
@@ -636,6 +640,37 @@ static void TestInputDefaultsToNoChannel() {
     PASS();
 }
 
+//v0.13.23 D-5 [RF-4]: a catch filter's wait inside the host call()
+//window parks with no carrier to serve it, so the wait is rejected at
+//the host level (EnsureSuspensionAllowed's runtime_error) — the
+//script's own catch (Exception) never sees it (that form arrives as
+//the nlang::Exception proxy, a different catch arm), and the
+//interpreter stays usable for the next call.
+static void TestFilterWaitInHostCallWindowRejected() {
+    TEST(TestFilterWaitInHostCallWindowRejected);
+    Interpreter itp;
+    itp.setOutputHandler([](const char*) {}, [](const char*) {});
+    itp.addImportDir(NLANG_TEST_STDLIB_DIR);
+    itp.load(EMBED_FILTERDEMO_NCU);
+    std::string what;
+    try {
+        (void)itp.call("filter_demo.guarded", {});
+        FAIL("filter wait in a host call window must reject");
+        return;
+    } catch (const nlang::Exception&) {
+        FAIL("rejection must not take the nlang-throwable form");
+        return;
+    } catch (const std::runtime_error& e) {
+        what = e.what();
+    }
+    CHECK(what.find("cannot suspend") != std::string::npos,
+        "host-level EnsureSuspensionAllowed wording");
+    Value r = itp.call("filter_demo.plain", {});
+    CHECK(r.kind() == Value::Kind::Int && r.asInt() == 7,
+        "interpreter usable after the host-level rejection");
+    PASS();
+}
+
 //spec §5: a missing native binding (a declared native the loaded module
 //does not export) maps to LoadError, not a raw runtime_error. The fixture's
 //unit stem "math" makes its native "math.nonexistent"; nlang_math.dll loads
@@ -707,6 +742,7 @@ int main() {
     TestStructAndFuncKindsRoundTrip();
     TestOutputHandlerSeparatesStreams();
     TestInputDefaultsToNoChannel();
+    TestFilterWaitInHostCallWindowRejected();
     TestUnregisteredNativeThrowsLoadError();
     TestShutdownReinitializes();
     std::cerr << g_pass << " passed, " << g_fail << " failed\n";

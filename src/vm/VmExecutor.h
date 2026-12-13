@@ -646,17 +646,35 @@ private:
     //recorded searchPc continues this search (nullptr = new origin —
     //the search starts fresh at each frame's opPc). RunUnwindSearchStep
     //advances the walk by one frame: enter the catch handler, arm the
-    //next crossed-block deferred entry (dispatch re-enters), or pop
-    //the visited frame (pending defers must all be dispatched).
-    enum class UnwindStep { kHandlerEntered, kReArmed, kFramePopped };
+    //next crossed-block deferred entry (dispatch re-enters), arm the
+    //candidate's `when` filter trampoline (dispatch re-enters, spec
+    //D-5 filter-before-unwind), or pop the visited frame (pending
+    //defers must all be dispatched).
+    enum class UnwindStep { kHandlerEntered, kReArmed, kFilterArmed,
+                            kFramePopped };
     CallFrame* RouteThrowJunction(int32_t excHeapIdx);
+    //v0.13.23 Task 6 (filters): the filter-owner arm of the junction —
+    //link the replacement, clear the filter arm, register the filtering
+    //clause's own group as crossed (the drain origin's visited-set
+    //replay does not apply here; see the definition's comment).
+    CallFrame* RouteFilterThrow(CallFrame& owner, int32_t excHeapIdx);
     UnwindStep RunUnwindSearchStep(int32_t excHeapIdx,
                                    CallFrame* searchOwner);
+    //Search-step helpers (VmExecutorOpsUnwind.cpp): the stack's search
+    //owner (any frame carrying a drain- or filter-arm flag, innermost
+    //first — at most one per stack, single-search invariant); the
+    //f14b consumption at a frame visit (the finally body's pending
+    //exception becomes a cause link); the failed-search frame exit
+    //chain-emptiness assert + record/pop.
+    CallFrame* FindSearchOwner();
+    void ConsumeFinallyPending(CallFrame& frame, int32_t excHeapIdx);
+    void CompleteFrameUnwind();
     //Candidate clause for (exc, pc) in this function: declaration-order
-    //first match (innermost first, exclusion and type filtered).
+    //first match (innermost first, exclusion, veto and type filtered).
     const TryBlock* FindCatchCandidate(
         const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
-        const std::vector<CallFrame::ExclusionEntry>& exclusions);
+        const std::vector<CallFrame::ExclusionEntry>& exclusions,
+        const std::vector<CallFrame::FilterVeto>& vetoes);
     //Bind the catch var, push the handler exception (for throw;), clear
     //the unwind records, set the resume pc; the catch-all (finally) arm
     //additionally records finallyPendingExc (f14b linking hook).
@@ -676,6 +694,15 @@ private:
     void ArmDeferredDrain(CallFrame& frame, CallFrame::DeferredEntry& entry,
                           size_t entryIdx, int32_t excHeapIdx,
                           uint32_t searchPc, const TryBlock* pCand);
+    //v0.13.23 Task 6 (filters): arm one candidate clause's filter
+    //trampoline: write the catch binding (the same runtime write
+    //EnterCatchHandler applies at handler entry — idempotent on the
+    //true arm), register the (object, clause) veto before evaluating,
+    //set the search state (inflight root, searchPc, filterEvalPending,
+    //filterTryIdx) and park frame.pc at tb.filterPc. Definition in
+    //VmExecutorOpsUnwind.cpp.
+    void ArmFilterEval(CallFrame& frame, const TryBlock& tb,
+                       uint32_t searchPc, int32_t excHeapIdx);
     //Cause-linking core shared by the drain-replacement junction and
     //the f14b finally linking: replace-only when either chain already
     //reaches the other node (cycle guard), direct cause when the
@@ -862,6 +889,13 @@ private:
     //complete-and-rethrow (continues the same search). Return = the
     //reader stands at the next dispatch target; throw = completion.
     void DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader);
+    //v0.13.23 Task 6 (filters): end of a `when` filter trampoline
+    //(operands: the clause's tryBlocks row + the verdict claim slot).
+    //True: EnterCatchHandler on the still-topmost frame and Seek to the
+    //handler. False: the veto-completion rethrow of the same object
+    //(filterDoneFlag routes it back into the same search). A malformed
+    //or un-armed completion is the named corrupt-image failure.
+    void OpFilterResult(BytecodeReader& reader);
     //Virtual-dispatch target resolution: validate the receiver, read its
     //class header, walk the hierarchy by name. Every rejection happens
     //before any callee frame exists — the backtrace shows the caller
