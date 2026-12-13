@@ -11,6 +11,7 @@
 #include "VmExecutor.h"
 #include <nlang/langservice/SymbolIndex.h>
 #include <nlang/core/CompiledModule.h>
+#include <nlang/core/ExitCodes.h>
 #include <filesystem>
 #include <cstdlib>
 #include <iostream>
@@ -80,7 +81,10 @@ int RunProgramArtifact(const std::string& artifact,
         const auto& bt = executor.Backtrace();
         if (!bt.empty())
             std::cerr << "Backtrace:\n" << bt;
-        return 1;
+        //v0.13.23 D-9: runtime death (101) vs load/entry tool failure
+        //(1), judged by the throw site recorded in what().
+        return IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
+                                              : EXIT_UNCAUGHT_RUNTIME;
     }
 }
 

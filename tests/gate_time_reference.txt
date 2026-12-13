@@ -671,4 +671,8 @@ ctest-ASan proj_native_submodule_run 0.29 1 ctest-junit-serial
 ctest-ASan proj_xacc_protected_same_package_compile 3.63 1 ctest-junit-serial
 ctest-ASan proj_xacc_protected_same_package_run 0.40 1 ctest-junit-serial
 ctest-Debug exception_unwind 0.02 1 ctest-junit-serial
-ctest-Debug exitcodes_filter_recursion 0.56 1 ctest-junit-serial
+ctest-Debug exitcodes_filter_recursion 0.59 1 ctest-junit-serial
+ctest-Debug exitcodes_ncc_compile_fail 0.50 1 ctest-junit-serial
+ctest-Debug exitcodes_ncc_run_uncaught 0.57 1 ctest-junit-serial
+ctest-Debug exitcodes_nloader_failed 0.09 1 ctest-junit-serial
+ctest-Debug exitcodes_no_entry_artifact 0.58 1 ctest-junit-serial

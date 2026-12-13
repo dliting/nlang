@@ -4,6 +4,7 @@
 #include <nlang/compiler/CastInfo.h>
 #include <nlang/runtime/Module.h>
 #include <nlang/runtime/Runtime.h>
+#include <nlang/core/ExitCodes.h>
 #include <nlang/langservice/SymbolIndex.h>  //langservice::FindStdLibDir
 #include "VmExecutor.h"
 #include "NativeLibraryLoader.h"
@@ -456,6 +457,9 @@ int main(int argc, char* argv[]) {
         const auto& bt = executor.Backtrace();
         if (!bt.empty())
             std::cerr << "Backtrace:\n" << bt;
-        return 1;
+        //v0.13.23 D-9: the direct-run leg shares the ncc run leg's
+        //split — runtime death takes 101, load/entry tool failure 1.
+        return IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
+                                              : EXIT_UNCAUGHT_RUNTIME;
     }
 }

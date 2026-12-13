@@ -8,8 +8,8 @@ array_float 0
 array_string 0
 array_class 42
 array_nested 4
-array_null 1
-array_bounds 1
+array_null 101
+array_bounds 101
 array_class_gc 1
 # --- Phase 9d-3: array-of-struct eager materialization ---
 array_struct 3

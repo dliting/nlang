@@ -3131,12 +3131,15 @@ if(Python3_FOUND)
     endforeach()
     # v0.13.23: host-level death forms beyond the e2e manifests'
     # exit-code-only channel (the runner cannot pin report text). One
-    # checker, one ctest entry per form.
-    foreach(exit_case IN ITEMS filter_recursion)
+    # checker, one ctest entry per form; the checker takes all three
+    # run-capable tools because its cases straddle nlang, nvm and ncc.
+    foreach(exit_case IN ITEMS filter_recursion nloader_failed
+            no_entry_artifact ncc_compile_fail ncc_run_uncaught)
         add_test(NAME exitcodes_${exit_case}
             COMMAND ${PYTHON3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_codes.py
-                ${exit_case} $<TARGET_FILE:nlang>)
+                ${exit_case} $<TARGET_FILE:nlang> $<TARGET_FILE:nvm>
+                $<TARGET_FILE:ncc>)
     endforeach()
     # .ncu byte-reproducibility guard: the same compiler and source must
     # yield identical module bytes on every run (regression net for the

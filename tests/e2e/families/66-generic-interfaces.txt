@@ -91,9 +91,9 @@ op_array_initlist_store 42
 op_tensor_gather_zero_axis 42
 op_tensor_gather 0
 op_tensor_reduce2 0
-op_tensor_gather_throw 1
-op_tensor_gather_empty 1
-op_tensor_reduce_empty 1
+op_tensor_gather_throw 101
+op_tensor_gather_empty 101
+op_tensor_reduce_empty 101
 tensor_import_required compile_error Package 'tensor' is not imported
 # the split's package-level lowering gate (v0.13.18 spec D-6): any import
 # inside the tensor package drives the array-operator lowering
@@ -101,13 +101,13 @@ op_tensor_lower_root_import 0
 op_tensor_lower_kernel_import 0
 op_tensor_lower_wildcard 0
 stdlib_tensor_uniform 0
-stdlib_tensor_uniform_throw 1
+stdlib_tensor_uniform_throw 101
 array_struct_identity 4
 stabilize_local_assign 42
 stabilize_field_store 42
 stabilize_nested_field 42
 stabilize_array_store 42
-stabilize_array_oob 1
+stabilize_array_oob 101
 xacc_fn_private_qualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_fn_private_unqualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.

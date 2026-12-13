@@ -13,9 +13,9 @@ dict_set_nested_args 7
 # --- Phase 9c follow-up: nested-call receiver in string methods ---
 string_equals_nested_call 7
 # --- Phase 8e-7: boundary case tests ---
-foreach_null_iterable_throws 1
-foreach_null_array_throws 1
-foreach_null_dict_throws 1
+foreach_null_iterable_throws 101
+foreach_null_array_throws 101
+foreach_null_dict_throws 101
 init_array_fn_call_elements 12
 init_list_single_entry 42
 init_array_negative_values 2

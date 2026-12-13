@@ -7,7 +7,8 @@ Cases (one ctest entry each):
   run_script   script mode end to end: a no-main script exits with the
                script's return value; an empty script exits 0 (the
                runner's D3 mapping — linked but no entry point); an
-               uncaught top-level throw exits 1 with the message; a
+               uncaught top-level throw exits 101 with the message (the
+               dedicated runtime-termination code, spec D-9); a
                standard-library import resolves through the load-time
                closure (stdlib package member discovery) and prints.
   c_inline     -c statements run in process; a non-ASCII payload must
@@ -46,7 +47,7 @@ def case_run_script(nlang):
         return fail('empty script must exit 0 (D3 tool mapping)', r)
     r = run([nlang, os.path.join(FIXTURES, 'thrower.n')])
     err = r.stderr.decode('utf-8', 'replace')
-    if r.returncode != 1 or 'Runtime error' not in err or 'boom' not in err:
+    if r.returncode != 101 or 'Runtime error' not in err or 'boom' not in err:
         return fail('uncaught top-level throw surface', r)
     r = run([nlang, os.path.join(FIXTURES, 'io_hello.n')])
     out = r.stdout.decode('utf-8', 'replace')

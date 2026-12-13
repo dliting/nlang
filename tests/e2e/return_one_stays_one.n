@@ -1,0 +1,6 @@
+// v0.13.23 D-9: main's return value passes through untouched — a
+// program that deliberately returns 1 still exits 1 even though an
+// uncaught runtime termination now takes 101 instead.
+int main() {
+    return 1;
+}

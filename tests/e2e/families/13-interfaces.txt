@@ -7,7 +7,7 @@ interface_field_member 50
 interface_multi 142
 interface_virtual 60
 interface_inherit 42
-interface_null 1
+interface_null 101
 interface_default_public 10
 interface_private_member compile_error The interface member "secret" must be public.
 interface_const_member compile_error The interface member "rate" cannot be const

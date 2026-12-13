@@ -52,7 +52,7 @@ refbind_getter_alias_remove 8
 refbind_getter_alias_clear 8
 refbind_getter_alias_grow 9
 refbind_getter_alias_shift 0
-refbind_getter_dict_miss 1
+refbind_getter_dict_miss 101
 refbind_return_scalar 9
 refbind_return_element 9
 refbind_return_value_ctx 7

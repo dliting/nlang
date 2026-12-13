@@ -6,7 +6,7 @@ compound_assign_struct_field 7
 compound_assign_class_field 7
 # --- Phase 9a: assert(cond) statement ---
 assert_pass 7
-assert_false_throws 1
+assert_false_throws 101
 # --- Phase 9a: const local variables ---
 const_local 7
 const_local_compound 7

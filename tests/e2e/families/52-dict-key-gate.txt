@@ -74,7 +74,7 @@ compound_subscript_array_float 1
 compound_subscript_array_string 7
 compound_subscript_list 1
 compound_subscript_dict 55
-compound_subscript_dict_missing_throws 1
+compound_subscript_dict_missing_throws 101
 compound_subscript_member_base 11
 compound_subscript_nested 62
 compound_subscript_invoke_base 111

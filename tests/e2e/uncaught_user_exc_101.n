@@ -1,0 +1,8 @@
+// v0.13.23 D-9: an uncaught user throw terminates the process with the
+// dedicated 101 code. The "Runtime error: <Type>: <message>" report
+// shape is unchanged — the exit code is what distinguishes a runtime
+// death from a tool-layer failure (which keeps 1).
+int main() {
+    throw Exception("uncaught-terminates-101");
+    return 0;
+}

@@ -2,7 +2,7 @@
 class_tostring_default 7
 class_tostring_override 7
 class_tostring_via_object_ref 7
-class_tostring_null_throws 1
+class_tostring_null_throws 101
 enum_tostring_basic 7
 enum_tostring_each_value 7
 string_tostring_identity 7
@@ -16,7 +16,7 @@ arg_class_func_to_string 0 [badge]
 pkg_print_class_enum 0 SLOW
 arg_string_formal_kinds_reject compile_error has type "struct Point";a struct has no toString;has type "interface IDraw";an interface value has no members beyond its own declaration;has type "class Object";call .toString() or unbox with an as cast;!call .toString() first to pass a class, interface or enum value
 # --- Phase 8e-9b P3: boundary tests ---
-enum_tostring_out_of_range_throws 1
+enum_tostring_out_of_range_throws 101
 class_tostring_inherited_override 7
 class_tostring_object_ref_override 7
 # --- P3.10: OP_Box fix boundary tests ---

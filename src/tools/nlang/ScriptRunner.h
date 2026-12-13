@@ -33,6 +33,7 @@
 #include "nlang/langservice/SymbolIndex.h"
 #include "nlang/runtime/Runtime.h"
 #include "nlang/core/CompiledModule.h"
+#include "nlang/core/ExitCodes.h"
 #include "NcuLinker.h"
 #include "NcuLoader.h"
 #include "TestNatives.h"
@@ -44,11 +45,15 @@ namespace nlangtool {
 //using-directive stays inside nlangtool so includers see nothing new.
 using namespace nlang;
 
-//Outcome of one script run. ok=false means the script never executed
-//(compile/link/internal error); the exit code is then the tool's own 1.
+//Process exit code of one script run. The default is the tool's own
+//failure code: every compile/link/internal error site returns {} and
+//exits 1. A run that reached the program carries the program's return
+//value; a run that died uncaught carries the class code chosen by the
+//catch in ExecuteArtifact (v0.13.23 D-9: runtime death 101, load/entry
+//tool failure 1). The wrapper exists so {} means "tool failure" by
+//default instead of the bare-int trap of {} == 0 == success.
 struct RunOutcome {
-    int exitCode = 1;
-    bool ok = false;
+    int exitCode = EXIT_TOOL_FAILURE;
 };
 
 //Quiet-on-success logger: an ad-hoc runner reports diagnostics
@@ -251,14 +256,18 @@ inline RunOutcome ExecuteArtifact(const std::filesystem::path& artifact,
         //Empty script (D3): linked but no entry point. Executing anyway
         //would throw inside the executor; exit 0 like a no-op program.
         if (linked.entryPoint < 0)
-            return {0, true};
-        return {executor.Execute(linked), true};
+            return {0};
+        return {executor.Execute(linked)};
     } catch (const std::exception& e) {
         std::fprintf(stderr, "Runtime error: %s\n", e.what());
         const std::string& bt = executor.Backtrace();
         if (!bt.empty())
             std::fprintf(stderr, "Backtrace:\n%s", bt.c_str());
-        return {};
+        //v0.13.23 D-9: the load/entry class keeps the tool code, a
+        //runtime death takes the dedicated 101; main passes the
+        //outcome's code straight through, so the catch picks the class.
+        return {IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
+                                               : EXIT_UNCAUGHT_RUNTIME};
     }
 }
 

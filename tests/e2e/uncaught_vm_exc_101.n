@@ -1,0 +1,7 @@
+// v0.13.23 D-9: a VM-raised exception (integer division by zero) left
+// uncaught terminates with 101 like a user throw — both are runtime
+// terminations, not tool failures.
+int main() {
+    int zero = 0;
+    return 7 / zero;
+}

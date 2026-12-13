@@ -11,10 +11,10 @@ list_clear 0
 list_as_field 60
 # --- Phase 8e-3 fix-up: edge-case coverage ---
 list_empty_length 0
-list_get_oob_throws 1
-list_set_oob_throws 1
-list_removeat_oob_throws 1
-list_negative_index_throws 1
+list_get_oob_throws 101
+list_set_oob_throws 101
+list_removeat_oob_throws 101
+list_negative_index_throws 101
 list_indexof_missing 255
 list_clear_then_reuse 2
 list_removeat_front_queue 6
@@ -31,5 +31,5 @@ dict_remove 1
 dict_remove_missing 0
 dict_clear_then_reuse 2
 dict_count_empty 0
-dict_get_missing_throws 1
+dict_get_missing_throws 101
 dict_get_or_default 127

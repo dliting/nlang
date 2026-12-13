@@ -1,0 +1,6 @@
+// v0.13.23 D-9: the pass-through rule is unchanged — a program may
+// return 101 itself and so collides with the runtime-termination code
+// by design (the exit-code space is a convention, not a type).
+int main() {
+    return 101;
+}
