@@ -6,8 +6,11 @@
 ---*/
 #include "VmExecutor.h"
 #include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
+#include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace nlang {
 
@@ -185,43 +188,87 @@ void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
     throw NLangThrow(exc, ThrownMessageOf(exc, "deferred rethrow"));
 }
 
+namespace {
+
+//The interrupted drain's boundary regions, innermost first: the region
+//whose block exit armed the drain, then every region enclosing it (the
+//bracket protocol nests regions, so the container chain is unique). The
+//armed region: the arm pc stands inside a region (return/break/continue
+//drain mid-body) or exactly at a region end (a normal block exit arms
+//at the pc just past its own Exit operand); the end-match wins because
+//that pc lies strictly inside the enclosing region while the block that
+//just ran its Exit is the armed one. An empty chain means the arm pc
+//stands outside every region (defensive: nothing to retire).
+std::vector<std::pair<uint32_t, uint32_t>> DrainBoundaryChain(
+        const CallFrame& frame, uint32_t armPc) {
+    uint32_t start = 0, end = 0;
+    bool found = false;
+    for (const auto& db : frame.func->deferredBlocks) {
+        if (db.endPc != armPc
+            && !(db.startPc <= armPc && armPc < db.endPc))
+            continue;
+        if (db.endPc == armPc || !found || db.startPc > start) {
+            start = db.startPc;
+            end = db.endPc;
+            found = true;
+            if (db.endPc == armPc)
+                break;  //the armed block-exit region is unique
+        }
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> chain;
+    while (found) {
+        chain.push_back({start, end});
+        uint32_t nextStart = 0, nextEnd = 0;
+        found = false;
+        for (const auto& db : frame.func->deferredBlocks) {
+            //strict containers only (a region never contains itself):
+            //the innermost container continues the chain outward.
+            if (db.startPc > start || db.endPc < end
+                || (db.startPc == start && db.endPc == end))
+                continue;
+            if (!found || db.startPc > nextStart) {
+                nextStart = db.startPc;
+                nextEnd = db.endPc;
+                found = true;
+            }
+        }
+        start = nextStart;
+        end = nextEnd;
+    }
+    return chain;
+}
+
+} // namespace
+
 //A normal block-exit drain that a propagating exception interrupted is
 //never re-entered: the search ran the interrupted block's entries as
 //crossed entries, and the handler resumes control elsewhere. Keeping
 //the armed state let a later defer block in the handler find the drain
 //already armed, ignore its own drainCount operand, and DeferDone seek
 //back to the abandoned Exit — a pc in a region control permanently
-//left (the hijack reviewed in Task 14). The mark rule: when the
-//interrupted block does not contain the handler (the search crossed
-//it), its mark retires with it — a stale mark would absorb one
-//decrement from an enclosing boundary's drain and skip that block's
-//deferred calls there. Only a single-boundary drain pops: a
-//multi-boundary (return/break/continue) drain may have retired inner
-//marks already, and no pop cannot break control flow once the arm is
-//disarmed, so the disarm alone carries the fix.
+//left (the hijack reviewed in Task 14). The mark rule: every boundary
+//the interrupted drain had left to cross — innermost first down to the
+//handler's innermost containing defer region — retires its mark with
+//the boundary (a stale mark would absorb one decrement from an
+//enclosing boundary's drain and skip that block's deferred calls
+//there); the handler's own boundaries keep their marks, the drain
+//walks to them later (Ruling 46). The marks stack holds the chain's
+//outer suffix (mid-drain exits already retired theirs), so the walk
+//starts where the stack starts and pops one mark per crossed boundary.
 void VmExecutor::RetireInterruptedDrain(CallFrame& frame,
                                         uint32_t handlerPc) {
     if (frame.deferDrainCount == kNoDeferDrain)
         return;
-    if (frame.deferDrainCount == 1 && !frame.blockChainMarks.empty()) {
-        //The innermost defer region containing the interrupted Exit is
-        //the armed block; no containing region means the shape is
-        //outside the block protocol (defensive: disarm only).
-        bool armedFound = false;
-        uint32_t armedStart = 0, armedEnd = 0;
-        for (const auto& db : frame.func->deferredBlocks) {
-            if (frame.deferResumePc < db.startPc
-                || frame.deferResumePc >= db.endPc)
-                continue;
-            if (!armedFound || db.startPc > armedStart) {
-                armedStart = db.startPc;
-                armedEnd = db.endPc;
-                armedFound = true;
-            }
-        }
-        if (armedFound
-            && !(handlerPc >= armedStart && handlerPc < armedEnd))
-            frame.blockChainMarks.pop_back();
+    const auto chain = DrainBoundaryChain(frame, frame.deferResumePc);
+    const size_t skip = chain.size() > frame.blockChainMarks.size()
+        ? chain.size() - frame.blockChainMarks.size() : 0;
+    const size_t live = std::min(
+        static_cast<size_t>(frame.deferDrainCount),
+        frame.blockChainMarks.size());
+    for (size_t i = skip; i < skip + live && i < chain.size(); ++i) {
+        if (handlerPc >= chain[i].first && handlerPc < chain[i].second)
+            break;  //the handler lives in this boundary: stop retiring
+        frame.blockChainMarks.pop_back();
     }
     frame.deferDrainCount = kNoDeferDrain;
     frame.deferResumePc = kNoDeferResume;

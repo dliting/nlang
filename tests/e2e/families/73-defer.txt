@@ -30,3 +30,8 @@ defer_stale_drain_catch_return 2 t=CDA
 defer_stale_drain_handler_tail 0 t=BACE
 defer_bare_try_finally_order 0 t=DF
 defer_bare_catch_body_drain 0 t=CA
+# Round-2 review: multi-boundary interrupted drains leave stale marks
+# (return/break shapes), and the defer generic-receiver call runs live.
+defer_stale_drain_multi_return 2 t=CF!
+defer_stale_drain_break_loop 0 t=CLF!
+defer_generic_receiver 0 DCA
