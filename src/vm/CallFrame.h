@@ -14,6 +14,14 @@
 
 namespace nlang {
 
+//v0.13.23 defer drain-state sentinels (CallFrame fields below): 0xFFFF
+//marks "no drain in flight". Bytecode offsets stay below it
+//(kMaxFunctionBytecodeBytes caps a body under 0x10000 bytes, and a
+//drain site is never the final byte of a body), so the armed
+//deferResumePc always names an existing OP_DeferBlockExit.
+constexpr uint16_t kNoDeferDrain = 0xFFFF;
+constexpr uint16_t kNoDeferResume = 0xFFFF;
+
 //Call frame stack — the frame machine's substrate and the GC root
 //set. One CallFrame per active NLang function invocation.
 struct CallFrame {
@@ -50,6 +58,46 @@ struct CallFrame {
     //frame (not executor-global) so a cross-function call cannot leak a
     //parent's catch context into the callee.
     std::vector<int32_t> handlerExcStack;
+    //v0.13.23 defer: one registered deferred call (tail replay). The
+    //entry carries the registration-time snapshot of the staged call
+    //window and the offset of the compiler-duplicated call-tail copy:
+    //execution restages the window into its original slots and jumps
+    //to tailPc, so the copy's own call opcode handles every call shape
+    //with its existing pc semantics — no per-shape descriptor here.
+    //Value params freeze at registration (the copy is the value); &
+    //params ride their resolved byref pair and read the latest value at
+    //execution (D-2). dispatched marks the entry as already dispatched:
+    //the OP_DeferBlockExit re-entry (through OP_DeferDone) then retires
+    //it instead of re-running the tail — exactly-once without deleting
+    //the entry mid-flight (the cells stay rooted until retirement).
+    //Per-frame like handlerExcStack: the chain migrates with the frame
+    //across context park/resume, the existing frame-root surfaces scan
+    //the entries (MarkFrameDeferred), and the frame boundary is the
+    //chain baseline Task 5's unwind drain runs down to — a frame's own
+    //chain starts at 0, no extra baseline field needed.
+    struct DeferredEntry {
+        uint16_t tailPc = 0;     //offset of the call-tail byte copy
+        uint16_t slotBase = 0;   //slot index of the staged window
+        std::vector<uint64_t> cells;
+        bool dispatched = false;
+    };
+    //LIFO chain of registered defers (chain.back() = last registered =
+    //first executed) and the block marks: OP_DeferBlockEnter pushes the
+    //chain length, OP_DeferBlockExit unwinds marks and runs the entries
+    //above each mark LIFO. The block identity rides the mark (I-6) —
+    //nested blocks nest the marks exactly like the blocks nest.
+    std::vector<DeferredEntry> deferredChain;
+    std::vector<uint16_t> blockChainMarks;
+    //v0.13.23 defer drain state, armed by OP_DeferBlockExit's first
+    //execution and cleared when the drain completes: deferDrainCount
+    //counts the block marks still to unwind, deferResumePc is the
+    //offset of the OP_DeferBlockExit that dispatched the entry now
+    //running (OP_DeferDone resumes there; sentinel = no drain in
+    //flight — kNoDefer* above). The state lives on the frame, not in
+    //the handler, because a deferred callee runs as a full frame push
+    //and returns through the dispatch loop.
+    uint16_t deferDrainCount = kNoDeferDrain;
+    uint16_t deferResumePc = kNoDeferResume;
 };
 
 //Frame record captured during exception unwinding, innermost-first

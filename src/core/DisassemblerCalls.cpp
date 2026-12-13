@@ -81,12 +81,27 @@ static void EmitMakeVFunc(BytecodeReader &r, std::ostringstream &out,
     out << "\n";
 }
 
+//v0.13.23 defer_push: tailPc, slotBase, argCells — the staged-cell window
+//plus the offset of the compiler-duplicated call-tail copy the drain
+//jumps into (the copy ends at defer_done).
+static void EmitDeferPush(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head) {
+    uint16_t tailPc = r.ReadUint16();
+    uint16_t slotBase = r.ReadUint16();
+    uint16_t argCells = r.ReadUint16();
+    out << head << " tail=" << tailPc
+        << " base=" << slotBase << " cells=" << argCells << "\n";
+}
+
 bool DisasmCallOps(OpCode op, BytecodeReader &r,
     std::ostringstream &out, const std::string &head,
     const CompiledModule &module) {
     switch (op) {
         case OpCode::OP_CallStatic:
             EmitCallDirect(r, out, head, module);
+            return true;
+        case OpCode::OP_DeferPush:
+            EmitDeferPush(r, out, head);
             return true;
         case OpCode::OP_CallMethodDirect:
             EmitCallMethodDirect(r, out, head, module);

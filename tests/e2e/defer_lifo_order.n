@@ -1,0 +1,19 @@
+// Two defers in one block run LIFO at the block's exit (spec section 8).
+class Log {
+    public int seq;
+    public void add(int v) {
+        seq = seq * 10 + v;
+    }
+}
+
+int main() {
+    Log g = Log();
+    {
+        defer g.add(1);
+        defer g.add(2);
+    }
+    if (g.seq != 21) {
+        return 1;
+    }
+    return 0;
+}

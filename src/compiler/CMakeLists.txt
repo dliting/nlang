@@ -262,6 +262,7 @@ add_library(nlang_compiler
     codegen/EmitStmtForeachString.cpp
     codegen/EmitStmtSwitch.cpp
     codegen/EmitStmtTry.cpp
+    codegen/EmitStmtDefer.cpp
     codegen/TypeDescBuild.cpp
 )
 

@@ -295,6 +295,20 @@ public:
     void Access(SnTryStmt&);
     void Access(SnThrowStmt&);
     void Access(SnSuperCallStmt&);
+    //v0.13.23 defer: registration emission (staging + tail duplication
+    //+ DeferPush) and the defer-bearing block wrap. Declarations live in
+    //EmitStmtDefer.cpp.
+    void Access(SnDeferStmt&);
+    //True when this node's subtree (stopping at lambda boundaries — a
+    //True when this node's subtree (stopping at lambda boundaries — a
+    //lambda body is its own function with its own frame/chain) contains
+    //a defer statement. Gates the block Enter/Exit wrap so defer-free
+    //blocks pay nothing.
+    bool ContainsDefer(SyntaxNode& node);
+    //Emit one statement as a defer-bearing block when it contains a
+    //defer: Enter, the statement, Exit. Bare single-statement bodies
+    //(`if (c) defer f();`) get the same block semantics as paragraphs.
+    void EmitDeferBlock(SyntaxNode& stmt, BytecodeEmitter& emitter);
     void Access(SnStatement&);       //fallback: unhandled statement kind
     void Access(SyntaxNode&);        //fallback: non-emissible node (internal error)
 
@@ -1013,6 +1027,16 @@ private:
     //Emit the body statements, then the implicit fallback return.
     void EmitBodyAndImplicitReturn(SnFunction& func, FuncContext& ctx,
                                    BytecodeEmitter& emitter);
+    //Per-function emission context setup (GenerateFunction): FuncContext
+    //fields plus the leak-proofing member resets (see GenerateUnits.cpp).
+    void InitFunctionContext(SnFunction& func, FuncContext& ctx,
+                             CompiledFunction& compiledFunc);
+    //v0.13.23 defer: post-emission half of defer registration — read
+    //back the isolated expression peak, append the tail copy +
+    //OP_DeferDone + the OP_DeferPush descriptor, neutralize the
+    //original tail bytes (staging half: Access(SnDeferStmt)).
+    void ArmDeferRegistration(BytecodeEmitter& emitter, FuncContext& ctx,
+        const DeferTailTap& tap, uint16_t savedPeak);
     //Finalize-time tripwire: evalArea claims must fit the reserved peakDepth.
     void CheckEvalAreaWalkerDrift(SnFunction& func, FuncContext& ctx,
                                   const CallSlotStats& stats);
@@ -1149,6 +1173,10 @@ private:
         const std::unordered_set<SnFunction*>& visited);
     //NK_TryStmt: try/catch/finally bodies.
     uint16_t TryStmtPeakDepth(SnStatement& stmt,
+        const std::unordered_set<SnFunction*>& visited);
+    //NK_DeferStmt: the discarded-result claim (1) + call-expression depth
+    //(walker symmetry with Access(SnDeferStmt)'s resultClaim).
+    uint16_t DeferStmtPeakDepth(SnStatement& stmt,
         const std::unordered_set<SnFunction*>& visited);
     //NK_SuperCallStmt: {this, formals...} claim + arg/default depth.
     //Instance method: the parent class comes from m_pCurrClass.
@@ -2600,6 +2628,12 @@ private:
         //finally bodies added after the loop was entered, i.e.
         //m_finallyStack entries with index >= finallyDepthAtEntry.
         int finallyDepthAtEntry = 0;
+        //v0.13.23 defer: snapshot of m_deferBlockDepth at loop entry.
+        //break/continue exiting this loop must drain
+        //(m_deferBlockDepth - deferBlockDepthAtEntry) block marks — the
+        //defer-bearing blocks the jump leaves (their own Exit
+        //instructions are jumped over).
+        int deferBlockDepthAtEntry = 0;
     };
     std::vector<LoopContext> m_loopStack;
 
@@ -2617,12 +2651,22 @@ private:
     //finally handler (see EmitStatement NK_TryStmt).
     std::vector<SnStatement*> m_finallyStack;
 
+    //v0.13.23 defer: how many defer-bearing blocks we're currently
+    //lexically nested inside (one per emitted OP_DeferBlockEnter on the
+    //static path). Block exits read this for their drain-count operand:
+    //return drains the whole depth; break/continue drain the delta back
+    //to the target loop's entry snapshot. Structured control flow keeps
+    //static depth == dynamic depth at every exit site. Reset per
+    //GenerateFunction (functions emit sequentially, never nested).
+    int m_deferBlockDepth = 0;
+
     //Phase 9d follow-up: push a loop context with catch-body depth snapshot.
     void PushLoopContext(bool isSwitch = false) {
         LoopContext ctx;
         ctx.isSwitch = isSwitch;
         ctx.catchBodyDepthAtEntry = m_catchBodyDepth;
         ctx.finallyDepthAtEntry = static_cast<int>(m_finallyStack.size());
+        ctx.deferBlockDepthAtEntry = m_deferBlockDepth;
         m_loopStack.push_back(std::move(ctx));
     }
 

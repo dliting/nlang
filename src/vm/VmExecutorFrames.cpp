@@ -6,6 +6,7 @@
     零行为变化。
 ---*/
 #include "VmExecutor.h"
+#include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <cstring>
 #include <cstdio>
 #include <exception>
@@ -148,6 +149,15 @@ uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,
 void VmExecutor::RecordUnwindAndPopFrame()
 {
     CallFrame& frame = EvalStack().back();
+    //v0.13.23 Task 4 placeholder: the exception-path chain execution
+    //lands in Task 5 (RunDeferredBlocksDownTo before the pop, draining to
+    //this frame's own chain end — the chain lives on the frame, so the
+    //baseline is its 0 and the caller's registrations can never be run by
+    //this pop). Until that wiring exists a non-empty chain at unwind would
+    //silently drop pending defers — assert instead (the frame-granular
+    //chain makes "empty on unwind" exactly "no pending defers in this
+    //frame").
+    NLANG_ASSERT(frame.deferredChain.empty());
     UnwindFrames().push_back({
         frame.func ? frame.func->name : std::string("<unknown>"),
         frame.func ? frame.func->sourceFile : std::string(),

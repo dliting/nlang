@@ -793,6 +793,31 @@ private:
     void OpFunc_to_str(uint8_t* pResult);
     bool OpCallMethodDirect(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     bool OpCallMethod(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
+    //v0.13.23 defer opcode family (implementations in VmExecutorOpsDefer.cpp):
+    //registration snapshots the staged call window plus the call-tail copy
+    //offset onto the current frame's chain, the Enter/Exit pair brackets
+    //each defer-bearing block, and the exit handler drives the LIFO drain
+    //by tail replay — restage + Seek into the copy; the copy's own call
+    //opcode pushes frames through its standard case arm, so the drain
+    //handler itself never switches frames (the dispatch loop's frameDone
+    //protocol is untouched). The handler is re-entrant: the copy ends at
+    //OP_DeferDone, which Seeks back to the Exit (deferResumePc), whose
+    //re-entry retires the dispatched entry and continues LIFO
+    //(exactly-once via the entry's dispatched flag). Resume points inside
+    //the copy (a parked native, a parking intrinsic, a callee return)
+    //ride the existing call-op pc parking — the copy is ordinary bytecode.
+    void OpDeferPush(BytecodeReader& reader, uint8_t* locals);
+    void OpDeferBlockEnter();
+    void OpDeferBlockExit(BytecodeReader& reader, uint8_t* locals);
+    //LIFO drain advance for OpDeferBlockExit: retire dispatched entries,
+    //pop exhausted block marks, and return the next entry to dispatch
+    //(null once the whole drain finished — the caller clears the armed
+    //state). Pushes no frame, so the returned pointer stays valid.
+    CallFrame::DeferredEntry* NextDeferEntry(CallFrame& frame);
+    //End of a duplicated call-tail copy: Seek the reader back to the
+    //frame's armed drain position (the OP_DeferBlockExit that dispatched
+    //the entry) and park frame.pc there for any later suspension resume.
+    void OpDeferDone(BytecodeReader& reader);
     //Virtual-dispatch target resolution: validate the receiver, read its
     //class header, walk the hierarchy by name. Every rejection happens
     //before any callee frame exists — the backtrace shows the caller
@@ -1655,6 +1680,14 @@ private:
     //heap-index domains: over-marking is safe (GC is non-moving), and
     //frame zero-init rejects never-written cells.
     void MarkFrameBand(const CallFrame& frame, std::vector<int32_t>& worklist);
+    //v0.13.23 defer: root one frame's deferred-entry snapshot cells. The
+    //entries outlive the windows they were staged from (the window gets
+    //restaged or reused; the entry keeps the registration copy), so after
+    //reuse the entry is the only anchor for the captured objects. Cells are
+    //value-tested through TestRootValue — they came from band slots, and a
+    //staged window re-staged with a different type makes the mask class of
+    //the original slot meaningless; over-marking is safe (GC is non-moving).
+    void MarkFrameDeferred(const CallFrame& frame, std::vector<int32_t>& worklist);
     //Both frame-root surfaces — the published carrier stacks (GcStop
     //registry scan) and the registry ctx->frames — under ONE scheduler
     //lock bracket so frame-ownership transfers cannot slip between the

@@ -46,21 +46,7 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     }
 
     FuncContext ctx;
-    ctx.func = &compiledFunc;
-    ctx.nextOffset = 0;
-    //v0.12.7 Task 3: the return-boundary rank check reads the declared
-    //return type's annotation (the resolved type expr's Field() is the
-    //interned token).
-    auto* pRetType = func.ReturnType();
-    ctx.pDeclaredReturnType = pRetType ? pRetType->Field() : nullptr;
-    ctx.bDeclaredReturnRef = pRetType && pRetType->ContainFlags(NF_Ref);
-    m_currFunc = &ctx;
-    //The emitter pointer only ever points at this function's stack
-    //emitter (set by EmitStatement/EmitExpression). Null it here so
-    //AllocLocal — which runs for params before body emission — reads a
-    //defined null instead of the previous function's destroyed emitter
-    //and records declPc 0 ("live from entry") for params/__this.
-    m_pCurrEmitter = nullptr;
+    InitFunctionContext(func, ctx, compiledFunc);
 
     AllocParamsAndDefaults(func, ctx, compiledFunc);
     CallSlotStats stats = ReserveReturnAndCallSlots(func, ctx, compiledFunc);
@@ -79,6 +65,30 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
 
     m_currFunc = nullptr;
     m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
+}
+
+//Per-function emission context: the FuncContext fields the return-
+//boundary checks read, plus the backend members that must not leak the
+//previous function's state — the current context pointer; the defer
+//block depth (0 by construction, functions emit sequentially — the
+//reset only guards a mid-emission exception leaving it stale); and the
+//current emitter, nulled so AllocLocal (which runs for params before
+//body emission) reads a defined null instead of the previous function's
+//destroyed emitter and records declPc 0 ("live from entry") for
+//params/__this.
+void VmBackend::InitFunctionContext(SnFunction& func, FuncContext& ctx,
+                                    CompiledFunction& compiledFunc) {
+    ctx.func = &compiledFunc;
+    ctx.nextOffset = 0;
+    //v0.12.7 Task 3: the return-boundary rank check reads the declared
+    //return type's annotation (the resolved type expr's Field() is the
+    //interned token).
+    auto* pRetType = func.ReturnType();
+    ctx.pDeclaredReturnType = pRetType ? pRetType->Field() : nullptr;
+    ctx.bDeclaredReturnRef = pRetType && pRetType->ContainFlags(NF_Ref);
+    m_currFunc = &ctx;
+    m_deferBlockDepth = 0;
+    m_pCurrEmitter = nullptr;
 }
 
 //Finalize-time limit check: the executor reads a jump operand as an

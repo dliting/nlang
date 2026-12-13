@@ -242,9 +242,11 @@ void VmBackend::EmitBodyAndImplicitReturn(SnFunction& func, FuncContext& ctx,
     }
     // Generate bytecode for body
     if (func.Body()) {
-        for (auto& stmt : func.Body()->Statements()) {
-            EmitStatement(stmt, emitter);
-        }
+        //v0.13.23 defer: the function body block is the outermost defer
+        //boundary (D-3: 顶层=函数体块) — route through EmitDeferBlock so a
+        //body-level defer drains at the implicit return's fall-through.
+        //Bare statement lists get the same treatment as paragraphs.
+        EmitDeferBlock(*func.Body(), emitter);
     }
 
     // Append implicit return (fallback for functions that don't hit an

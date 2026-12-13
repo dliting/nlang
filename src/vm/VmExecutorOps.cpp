@@ -557,6 +557,24 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpPopHandler();
             break;
 
+        //v0.13.23 defer family (implementations in VmExecutorOpsDefer.cpp):
+        //registration, block marks, the LIFO drain by tail replay, and the
+        //tail-copy end. The drain handler never switches frames itself —
+        //the tail copy's own call opcode does, through its standard arm
+        //above, so none of these cases touch frameDone.
+        case OpCode::OP_DeferPush:
+            OpDeferPush(reader, locals);
+            break;
+        case OpCode::OP_DeferBlockEnter:
+            OpDeferBlockEnter();
+            break;
+        case OpCode::OP_DeferBlockExit:
+            OpDeferBlockExit(reader, locals);
+            break;
+        case OpCode::OP_DeferDone:
+            OpDeferDone(reader);
+            break;
+
         //String opcode family (implementations in VmExecutorOpsStrings.cpp
         //under the file-budget split): one-line forwarding cases keep the
         //single-switch dispatch — a sub-dispatch helper guarding the switch

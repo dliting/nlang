@@ -1,0 +1,26 @@
+// Normal exit of a try region registered a defer: the deferred call runs
+// before the finally body (spec section 8 ordering).
+class Log {
+    public int order;
+    public void f() {
+        order = order * 10 + 1;
+    }
+    public void g() {
+        order = order * 10 + 2;
+    }
+}
+
+int main() {
+    Log l = Log();
+    {
+        try {
+            defer l.f();
+        } finally {
+            l.g();
+        }
+    }
+    if (l.order != 12) {
+        return 1;
+    }
+    return 0;
+}

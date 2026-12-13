@@ -129,6 +129,10 @@ static const char* s_OpCodeNames[] = {
     "le_t",
     "gt_t",
     "ge_t",
+    "defer_push",
+    "defer_block_enter",
+    "defer_block_exit",
+    "defer_done",
 };
 
 const char* OpCodeName(OpCode op) {

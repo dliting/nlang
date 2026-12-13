@@ -257,6 +257,7 @@ void VmExecutor::ScanFrameRootSurfaces(std::vector<int32_t>& worklist) {
                 MarkFrameLocals(frame, worklist);
                 MarkFrameResult(frame, worklist);
                 MarkFrameBand(frame, worklist);
+                MarkFrameDeferred(frame, worklist);
                 const uint8_t* b = frame.localsBuf.data();
                 frameRanges.emplace_back(b, b + frame.localsBuf.size());
             }

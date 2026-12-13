@@ -22,6 +22,8 @@ uint16_t VmBackend::StmtPeakDepth(SnStatement& stmt,
         //Claim 1 stages the discarded result (codegen, round-9).
         return 1 + ExprPeakDepth(*invoke.Expr(), visited);
     }
+    if (kind == NK_DeferStmt)
+        return DeferStmtPeakDepth(stmt, visited);
     if (kind == NK_LocalDeclStmt) {
         auto& decl = static_cast<SnLocalDeclStmt&>(stmt);
         //Initializer is handled by a subsequent AssignStmt.
@@ -394,6 +396,18 @@ uint16_t VmBackend::SubscriptAssignStmtPeakDepth(SnStatement& stmt,
     uint16_t m = d > v ? d : v;
     if (a > m) m = a;
     return claim + m;
+}
+
+//NK_DeferStmt arm of StmtPeakDepth (v0.13.23 defer).
+uint16_t VmBackend::DeferStmtPeakDepth(SnStatement& stmt,
+    const std::unordered_set<SnFunction*>& visited) {
+    auto& defer = static_cast<SnDeferStmt&>(stmt);
+    //Claim 1 stages the discarded result: the deferred call stages
+    //exactly like an invoke statement's expression at registration time
+    //(Access(SnDeferStmt) mirrors Access(SnInvokeStmt) claim-for-claim;
+    //the drain replays the staged tail inside the same frame band, so it
+    //demands nothing beyond this arm).
+    return 1 + ExprPeakDepth(*defer.Call(), visited);
 }
 
 VmBackend::CallSlotStats VmBackend::ComputeCallSlotStats(SnFunction& sn) {

@@ -1,0 +1,132 @@
+/*---
+    VmExecutorOpsDefer.cpp — v0.13.23 defer opcode family: registration
+    snapshot, block marks, and the LIFO drain by tail replay.
+    Split from the call opcode file under the file-budget precedent
+    (VmExecutorOpsControl.cpp siblings).
+---*/
+#include "VmExecutor.h"
+#include <cstring>
+#include <stdexcept>
+
+namespace nlang {
+
+//Registration: read the replay descriptor and snapshot the staged window
+//locals[slotBase .. slotBase+cells) into a deferred entry. The compiler
+//stages the defer's call exactly as a call site stages it (receiver pair,
+//arguments, and every evalArea claim the expression used, all inside the
+//window), then duplicates the original call-tail bytes at tailPc. The
+//cells ride the entry, not the window: the window is scratch for the
+//next staging, while the entry must hold the values frozen at
+//registration time.
+void VmExecutor::OpDeferPush(BytecodeReader& reader, uint8_t* locals) {
+    CallFrame::DeferredEntry entry;
+    entry.tailPc = reader.ReadUint16();
+    entry.slotBase = reader.ReadUint16();
+    const uint16_t argCells = reader.ReadUint16();
+    entry.cells.resize(argCells);
+    if (argCells > 0) {
+        std::memcpy(entry.cells.data(),
+                    locals + static_cast<size_t>(entry.slotBase)
+                        * kFrameSlotBytes,
+                    static_cast<size_t>(argCells) * kFrameSlotBytes);
+    }
+    //Frame-level chain (see CallFrame.h): a deferred call re-enters this
+    //frame's bytecode (the tail copy) and any callee runs with its own
+    //frame and chain — registrations never interleave across frames.
+    EvalStack().back().deferredChain.push_back(std::move(entry));
+}
+
+void VmExecutor::OpDeferBlockEnter() {
+    //Block identity rides the mark (I-6): the mark is the chain length at
+    //block entry, so the exit below runs exactly this block's
+    //registrations — nested blocks nest their marks exactly like the
+    //blocks nest.
+    CallFrame& frame = EvalStack().back();
+    frame.blockChainMarks.push_back(
+        static_cast<uint16_t>(frame.deferredChain.size()));
+}
+
+//Normal block exit (also return/break/continue drains via the drainCount
+//operand): run each boundary's entries LIFO by tail replay. Design and
+//re-entrancy reasoning: the defer-family comment in VmExecutor.h.
+void VmExecutor::OpDeferBlockExit(BytecodeReader& reader, uint8_t* locals) {
+    const uint16_t drainCount = reader.ReadUint16();
+    CallFrame& frame = EvalStack().back();
+    //First execution arms the drain; a re-entry through OP_DeferDone
+    //finds it armed and skips this (the operand read above positions the
+    //reader for the fall-through either way).
+    if (frame.deferDrainCount == kNoDeferDrain) {
+        frame.deferDrainCount = drainCount;
+        frame.deferResumePc = frame.opPc;
+    }
+    CallFrame::DeferredEntry* pEntry = NextDeferEntry(frame);
+    if (pEntry != nullptr) {
+        pEntry->dispatched = true;
+        //Restage the snapshot into its original window. The window is
+        //scratch for one staged call at a time: entries sharing a window
+        //(the compiler reuses freed claim slots) are still safe because
+        //each restage copies that entry's own cells, and the chain
+        //executes serially.
+        if (!pEntry->cells.empty())
+            std::memcpy(locals
+                    + static_cast<size_t>(pEntry->slotBase)
+                        * kFrameSlotBytes,
+                pEntry->cells.data(),
+                pEntry->cells.size() * kFrameSlotBytes);
+        //Jump into the duplicated tail: the call opcode there consumes
+        //the restaged window exactly as it did at the registration site,
+        //then OP_DeferDone returns here.
+        reader.Seek(pEntry->tailPc);
+        return;
+    }
+    //Drain complete: clear the armed state. The reader already stands
+    //past this instruction's operand, so execution falls through to the
+    //statement that follows the exit site (block continuation, or the
+    //finally copies / VarLocal+Return / Jump the compiler placed after
+    //the return/break/continue drain).
+    frame.deferDrainCount = kNoDeferDrain;
+    frame.deferResumePc = kNoDeferResume;
+}
+
+//LIFO drain advance (see VmExecutor.h): retire entries already
+//dispatched, pop block marks whose entries are exhausted, return the
+//next undispatched entry to run.
+CallFrame::DeferredEntry* VmExecutor::NextDeferEntry(CallFrame& frame) {
+    while (frame.deferDrainCount > 0) {
+        if (frame.blockChainMarks.empty())
+            throw std::runtime_error(
+                "NLang VM: DeferBlockExit drains more blocks than "
+                "were entered");
+        const uint16_t mark = frame.blockChainMarks.back();
+        if (frame.deferredChain.size() > mark) {
+            CallFrame::DeferredEntry& entry = frame.deferredChain.back();
+            if (!entry.dispatched)
+                return &entry;
+            //Re-entry after the tail completed: retire the entry and
+            //take the next one LIFO.
+            frame.deferredChain.pop_back();
+        } else {
+            //This block's entries are exhausted: unwind its mark and
+            //continue with the next (outer) boundary.
+            frame.blockChainMarks.pop_back();
+            --frame.deferDrainCount;
+        }
+    }
+    return nullptr;
+}
+
+//End of a duplicated call-tail copy: the dispatched entry's call has
+//completed. Resume the armed drain (the OP_DeferBlockExit that dispatched
+//it), which retires the entry and continues the LIFO chain. frame.pc is
+//parked alongside the Seek for any later suspension resume and debugger
+//step logic (the Exit itself never suspends — belt and braces).
+void VmExecutor::OpDeferDone(BytecodeReader& reader) {
+    CallFrame& frame = EvalStack().back();
+    if (frame.deferResumePc == kNoDeferResume)
+        throw std::runtime_error(
+            "NLang VM: DeferDone without an armed defer drain");
+    frame.pc = frame.deferResumePc;
+    reader.Seek(frame.deferResumePc);
+}
+
+} // namespace nlang

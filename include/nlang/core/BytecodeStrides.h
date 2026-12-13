@@ -32,7 +32,11 @@ namespace nlang
 static constexpr OpCode kStrideNoOperands[] = {
     OpCode::OP_Return, OpCode::OP_Stop, OpCode::OP_ConstZero,
     OpCode::OP_Array_to_str, OpCode::OP_Func_to_str,
-    OpCode::OP_ParaEnd, OpCode::OP_Rethrow, OpCode::OP_PopHandler};
+    OpCode::OP_ParaEnd, OpCode::OP_Rethrow, OpCode::OP_PopHandler,
+    //v0.13.23 defer: the block mark push and the call-tail-copy end
+    //carry no operands — the block identity rides the mark itself (I-6),
+    //and DeferDone resumes through the frame's armed drain position.
+    OpCode::OP_DeferBlockEnter, OpCode::OP_DeferDone};
 static constexpr OpCode kStrideByteTag[] = {
     OpCode::OP_Prim_to_str, OpCode::OP_Box, OpCode::OP_Unbox,
     //v0.13.1 D6: the T to-string conversion and the as-T cast — one
@@ -58,7 +62,9 @@ static constexpr OpCode kStrideOneWord[] = {
     //v0.13.15: OP_CheckCastFunc — one u16 TypeDesc-constant row,
     //accumulator channel like OP_CheckCast. (The pair's other opcode,
     //OP_CheckCastInterface, moved to the two-word group at v2.31.)
-    OpCode::OP_CheckCastFunc};
+    OpCode::OP_CheckCastFunc,
+    //v0.13.23 defer: the drain driver — one u16 block-mark count.
+    OpCode::OP_DeferBlockExit};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.
@@ -119,7 +125,10 @@ static constexpr OpCode kStrideThreeWords[] = {
     OpCode::OP_RefOfField, OpCode::OP_RefOfElement,
     //v0.13.19 D-3 (Task 6): OP_Neg_T — dst, ordinal, lhs (the unary-minus
     //arm of the T arithmetic family below; no rhs).
-    OpCode::OP_Neg_T};
+    OpCode::OP_Neg_T,
+    //v0.13.23 defer: tailPc, slotBase, argCells — the staged-window
+    //snapshot plus the offset of the duplicated call-tail copy.
+    OpCode::OP_DeferPush};
 static constexpr OpCode kStrideFourWords[] = {
     OpCode::OP_LoadElementN, OpCode::OP_StoreElementN,
     OpCode::OP_LoadElementDyn, OpCode::OP_StoreElementDyn,

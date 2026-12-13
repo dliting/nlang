@@ -22,6 +22,8 @@ void VmBackend::MaxArgsWalkStmt(SnStatement& stmt, uint16_t& maxArgs) {
         if (r) MaxArgsWalkExpr(*r, maxArgs);
     } else if (kind == NK_InvokeStmt) {
         MaxArgsWalkExpr(*static_cast<SnInvokeStmt&>(stmt).Expr(), maxArgs);
+    } else if (kind == NK_DeferStmt) {
+        MaxArgsWalkExpr(*static_cast<SnDeferStmt&>(stmt).Call(), maxArgs);
     } else if (kind == NK_AssignStmt) {
         MaxArgsAssignStmt(stmt, maxArgs);
     } else if (kind == NK_IfStmt) {

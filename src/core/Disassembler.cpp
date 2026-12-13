@@ -115,6 +115,11 @@ static bool DisasmFlowOps(OpCode op, BytecodeReader &r,
         case OpCode::OP_ParaEnd:
         case OpCode::OP_Rethrow:
         case OpCode::OP_PopHandler:
+        //v0.13.23 defer: the block mark push and the call-tail-copy end
+        //carry no operands (the block identity rides the mark itself,
+        //and defer_done resumes through the frame's armed drain state).
+        case OpCode::OP_DeferBlockEnter:
+        case OpCode::OP_DeferDone:
             EmitPlain(out, head);
             return true;
         case OpCode::OP_Jump:
@@ -172,6 +177,10 @@ static bool DisasmConstOps(OpCode op, BytecodeReader &r,
             return true;
         case OpCode::OP_VarLocal:
         case OpCode::OP_Assign:
+            DisasmU16xN(1, r, out, head, " %u");
+            return true;
+        //v0.13.23 defer: the drain driver's block-mark count.
+        case OpCode::OP_DeferBlockExit:
             DisasmU16xN(1, r, out, head, " %u");
             return true;
         default:

@@ -467,9 +467,29 @@ enum class OpCode : uint8_t {
     OP_Gt_T,          // ... the same dispatch, >
     OP_Ge_T,          // ... the same dispatch, >=
 
+    //v0.13.23 defer (Task 4): registration and block LIFO execution by
+    //tail replay — the compiler duplicates the original call's tail bytes
+    //and snapshots the staged call window; execution restages the window
+    //and jumps into the copy, so every call shape (static, direct,
+    //virtual, delegate, intrinsic, native, builtin) rides the existing
+    //call-opcode pc semantics. Design details: EmitStmtDefer.cpp /
+    //VmExecutorOpsDefer.cpp.
+    OP_DeferPush,     // u16 tailPc, u16 slotBase (slot index), u16
+                      // argCells — snapshot locals[slotBase .. slotBase
+                      // +argCells) onto the frame's LIFO chain, with
+                      // the tail copy's offset
+    OP_DeferBlockEnter, // no operands — push the chain length as the
+                      // enclosing block's mark (defer-bearing blocks only)
+    OP_DeferBlockExit,  // u16 drainCount — block boundaries to unwind
+                      // (normal exit 1; return the whole depth;
+                      // break/continue the depth delta); each boundary
+                      // runs its entries LIFO by tail replay, and the
+                      // drain state survives the OP_DeferDone re-entry
+    OP_DeferDone,     // no operands — end of a tail copy: resume the
+                      // frame's armed drain position
+
     OP_Count
 };
-
 
 const char* OpCodeName(OpCode op);
 

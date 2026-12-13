@@ -1,0 +1,34 @@
+// return runs every crossed block's deferred chain innermost-first, and
+// the deferred code never touches the already-computed return value.
+class Log {
+    public int seq;
+    public void add(int v) {
+        seq = seq * 10 + v;
+    }
+}
+
+int probe(Log g) {
+    {
+        defer g.add(3);
+        {
+            defer g.add(2);
+            {
+                defer g.add(1);
+                return 7;
+            }
+        }
+    }
+    return 0;
+}
+
+int main() {
+    Log g = Log();
+    int r = probe(g);
+    if (r != 7) {
+        return 1;
+    }
+    if (g.seq != 123) {
+        return 2;
+    }
+    return 0;
+}
