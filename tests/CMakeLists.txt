@@ -3134,7 +3134,8 @@ if(Python3_FOUND)
     # checker, one ctest entry per form; the checker takes all three
     # run-capable tools because its cases straddle nlang, nvm and ncc.
     foreach(exit_case IN ITEMS filter_recursion nloader_failed
-            no_entry_artifact ncc_compile_fail ncc_run_uncaught)
+            no_entry_artifact ncc_compile_fail ncc_run_uncaught
+            nlang_run_channel)
         add_test(NAME exitcodes_${exit_case}
             COMMAND ${PYTHON3_EXECUTABLE}
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_codes.py

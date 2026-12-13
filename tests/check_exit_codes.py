@@ -29,6 +29,13 @@ Cases (one ctest entry each):
   ncc_run_uncaught   ncc run on a compiled top-level thrower: the ncc
                      run arm's runtime death takes exit 101 (D-9
                      acceptance: every tool's runtime-error leg moves).
+  nlang_run_channel  nlang on the D-9 discriminator corpus: the thrown
+                     user exception's message carries an "nlink:" load
+                     prefix, so a prefix-only classification would keep
+                     exit 1 — the nlang leg must classify on the
+                     host-error channel first and take 101 like its
+                     three sibling legs (the family-75 manifest row
+                     pins nvm/ncc at 101 for the same source).
 """
 import os
 import shutil
@@ -39,6 +46,8 @@ import tempfile
 TIMEOUT_SEC = 60
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 DEPTH_CORPUS = os.path.join(SCRIPT_DIR, 'e2e', 'filter_depth_hostdeath.n')
+NLINK_CORPUS = os.path.join(
+    SCRIPT_DIR, 'e2e', 'uncaught_nlink_named_class_101.n')
 THROWER = os.path.join(SCRIPT_DIR, 'fixtures', 'nlang', 'thrower.n')
 
 
@@ -141,12 +150,25 @@ def case_ncc_run_uncaught(tools):
         shutil.rmtree(scratch, ignore_errors=True)
 
 
+def case_nlang_run_channel(tools):
+    nlang = tools[0]
+    r = run([nlang, NLINK_CORPUS])
+    if r.returncode != 101:
+        return fail('user-exception channel must exit 101 on nlang', r)
+    if 'Runtime error' not in err_of(r):
+        return fail('runtime death must print the Runtime error report', r)
+    if 'nlink:' not in err_of(r):
+        return fail('report must carry the exception message', r)
+    return 0
+
+
 CASES = {
     'filter_recursion': case_filter_recursion,
     'nloader_failed': case_nloader_failed,
     'no_entry_artifact': case_no_entry_artifact,
     'ncc_compile_fail': case_ncc_compile_fail,
     'ncc_run_uncaught': case_ncc_run_uncaught,
+    'nlang_run_channel': case_nlang_run_channel,
 }
 
 

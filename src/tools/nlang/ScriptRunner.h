@@ -265,9 +265,14 @@ inline RunOutcome ExecuteArtifact(const std::filesystem::path& artifact,
             std::fprintf(stderr, "Backtrace:\n%s", bt.c_str());
         //v0.13.23 D-9: the load/entry class keeps the tool code, a
         //runtime death takes the dedicated 101; main passes the
-        //outcome's code straight through, so the catch picks the class.
-        return {IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
-                                               : EXIT_UNCAUGHT_RUNTIME};
+        //outcome's code straight through, so the catch picks the class —
+        //on the host-error channel only (the four-leg rule: a user
+        //exception whose message happens to carry a load prefix stays
+        //101, like the nlink-collision discriminator corpus shows).
+        const bool loadOrEntry =
+            dynamic_cast<const NLangThrow*>(&e) == nullptr
+            && IsLoadOrEntryFailure(e.what());
+        return {loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME};
     }
 }
 
