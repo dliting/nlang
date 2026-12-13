@@ -125,15 +125,12 @@ void VmExecutor::EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
     if (IsCatchAllRow(tb))
         frame.finallyPendingExc = excHeapIdx;
     //The propagation that reached this handler is over: drop the
-    //search state (its exclusions were per-propagation facts). The
-    //normal block-exit drain state (deferDrainCount/deferResumePc/
-    //blockChainMarks) stays untouched: it belongs to the block-exit
-    //protocol and may arm a still-live outer block (the function-body
-    //paragraph wraps the handler itself); a stale armed boundary is a
-    //pending-completion record whose DeferDone return re-runs the
-    //interrupted Exit, retiring the entries the unwound drain already
-    //ran — strictly monotone (entries popped, marks popped, count
-    //decremented each pass).
+    //search state (its exclusions were per-propagation facts) and
+    //retire a normal block-exit drain this propagation interrupted —
+    //the search already ran the abandoned block's entries as crossed
+    //entries, and a surviving armed state would hijack the handler's
+    //continuation (RetireInterruptedDrain, VmExecutorOpsDefer.cpp).
+    RetireInterruptedDrain(frame, tb.handlerPc);
     frame.search = CallFrame::UnwindSearchState{};
     frame.pc = tb.handlerPc;
 }
@@ -492,7 +489,7 @@ void VmExecutor::OpFilterResult(BytecodeReader& reader) {
     frame.search.filterEvalPending = false;
     frame.search.filterDoneFlag = true;
     frame.search.inflightExcHeapIdx = 0;   //the C++ payload carries it
-    frame.search.filterTryIdx = 0xFFFF;
+    frame.search.filterTryIdx = kNoFilterTry;
     throw NLangThrow(exc, ThrownMessageOf(exc, "filter veto rethrow"));
 }
 

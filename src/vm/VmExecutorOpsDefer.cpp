@@ -5,6 +5,7 @@
     (VmExecutorOpsControl.cpp siblings).
 ---*/
 #include "VmExecutor.h"
+#include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <cstring>
 #include <stdexcept>
 
@@ -143,7 +144,11 @@ void VmExecutor::OpDeferDone(BytecodeReader& reader) {
 //crossed regions from the original search pc on the updated chain.
 void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
     //Identity by index (not "the back"): the back-to-front arming
-    //order shifts as entries retire.
+    //order shifts as entries retire. The armed index is owned by the
+    //drain arm; a sentinel here would erase out of range (Debug catch).
+    NLANG_ASSERT(frame.search.drainEntryIdx >= 0
+                 && frame.search.drainEntryIdx
+                        < static_cast<int32_t>(frame.deferredChain.size()));
     frame.deferredChain.erase(
         frame.deferredChain.begin() + frame.search.drainEntryIdx);
     frame.search.drainEntryIdx = -1;
@@ -165,12 +170,11 @@ void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
     //This frame's crossed regions are drained: the propagation
     //continues as the SAME search — searchPc and exclusions stay
     //in place (drainDoneFlag marks the owner and is consumed once
-    //by the completion rethrow's routing). The normal block-exit
-    //drain state also stays (single owner: the block-exit
-    //protocol): if a normal drain was armed when the exception
-    //escaped, its pending entries ran as crossed entries above,
-    //and its pending-completion arm retires itself the next time
-    //the interrupted Exit runs. Not a fresh throw site: no
+    //by the completion rethrow's routing). A normal block-exit drain
+    //armed when the exception escaped stays too (single owner: the
+    //block-exit protocol) — RetireInterruptedDrain disposes of it if
+    //the search lands on a handler in this frame, and the state dies
+    //with the frame otherwise. Not a fresh throw site: no
     //FireOnThrow checkpoint, and the rethrow needs no GIL
     //(ThrownMessageOf is a lock-free heap read under the sharing
     //model).
@@ -179,6 +183,48 @@ void VmExecutor::DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader) {
     frame.search.drainDoneFlag = true;
     frame.search.drainEntryIdx = -1;
     throw NLangThrow(exc, ThrownMessageOf(exc, "deferred rethrow"));
+}
+
+//A normal block-exit drain that a propagating exception interrupted is
+//never re-entered: the search ran the interrupted block's entries as
+//crossed entries, and the handler resumes control elsewhere. Keeping
+//the armed state let a later defer block in the handler find the drain
+//already armed, ignore its own drainCount operand, and DeferDone seek
+//back to the abandoned Exit — a pc in a region control permanently
+//left (the hijack reviewed in Task 14). The mark rule: when the
+//interrupted block does not contain the handler (the search crossed
+//it), its mark retires with it — a stale mark would absorb one
+//decrement from an enclosing boundary's drain and skip that block's
+//deferred calls there. Only a single-boundary drain pops: a
+//multi-boundary (return/break/continue) drain may have retired inner
+//marks already, and no pop cannot break control flow once the arm is
+//disarmed, so the disarm alone carries the fix.
+void VmExecutor::RetireInterruptedDrain(CallFrame& frame,
+                                        uint32_t handlerPc) {
+    if (frame.deferDrainCount == kNoDeferDrain)
+        return;
+    if (frame.deferDrainCount == 1 && !frame.blockChainMarks.empty()) {
+        //The innermost defer region containing the interrupted Exit is
+        //the armed block; no containing region means the shape is
+        //outside the block protocol (defensive: disarm only).
+        bool armedFound = false;
+        uint32_t armedStart = 0, armedEnd = 0;
+        for (const auto& db : frame.func->deferredBlocks) {
+            if (frame.deferResumePc < db.startPc
+                || frame.deferResumePc >= db.endPc)
+                continue;
+            if (!armedFound || db.startPc > armedStart) {
+                armedStart = db.startPc;
+                armedEnd = db.endPc;
+                armedFound = true;
+            }
+        }
+        if (armedFound
+            && !(handlerPc >= armedStart && handlerPc < armedEnd))
+            frame.blockChainMarks.pop_back();
+    }
+    frame.deferDrainCount = kNoDeferDrain;
+    frame.deferResumePc = kNoDeferResume;
 }
 
 } // namespace nlang

@@ -245,49 +245,31 @@ int main()
 {
     std::cerr << "=== NLang Exception Unwind Unit Tests ===\n\n";
 
-    try { test_contains_identity(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_contains_direct_cause(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_contains_multi_level(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_contains_disjoint(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_contains_out_of_range(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_contains_cycle_terminates(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_append_single_node(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_append_multi_node(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_append_cycle_skips_write(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_append_invalid_newer(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
-    }
-    try { test_catch_type_match_table(); }
-    catch (const std::exception& e) {
-        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
+    //Table-driven driver: adding an arm is one line here. An arm that
+    //throws counts as one failure and names the exception (the tests
+    //themselves count their checks via CHECK()/PASS()).
+    using TestFn = void (*)();
+    const TestFn tests[] = {
+        test_contains_identity,
+        test_contains_direct_cause,
+        test_contains_multi_level,
+        test_contains_disjoint,
+        test_contains_out_of_range,
+        test_contains_cycle_terminates,
+        test_append_single_node,
+        test_append_multi_node,
+        test_append_cycle_skips_write,
+        test_append_invalid_newer,
+        test_catch_type_match_table,
+    };
+    for (TestFn test : tests) {
+        try {
+            test();
+        }
+        catch (const std::exception& e) {
+            std::cerr << "FAILED (exception: " << e.what() << ")\n";
+            ++g_fail;
+        }
     }
 
     std::cerr << "\n=== Results: " << g_pass << " passed, "

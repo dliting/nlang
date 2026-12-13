@@ -893,6 +893,14 @@ private:
     //complete-and-rethrow (continues the same search). Return = the
     //reader stands at the next dispatch target; throw = completion.
     void DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader);
+    //v0.13.23 Task 14 (arch review C-1): retire the normal block-exit
+    //drain that a propagating exception interrupted (its dispatched
+    //deferred tail threw). Handler entry is the only mid-frame resume
+    //point — the search already ran the abandoned block's entries as
+    //crossed entries, so a surviving armed state would hijack the
+    //handler's continuation (caller: EnterCatchHandler; the definition
+    //carries the mark-retirement rule).
+    void RetireInterruptedDrain(CallFrame& frame, uint32_t handlerPc);
     //v0.13.23 Task 6 (filters): end of a `when` filter trampoline
     //(operands: the clause's tryBlocks row + the verdict claim slot).
     //True: EnterCatchHandler on the still-topmost frame and Seek to the
@@ -3443,7 +3451,8 @@ private:
 };
 
 //v0.13.23 Task 5: cause-chain walk helpers for the unwind-time
-//replacement junction (spec section 5: 链尾追加与双向成环守卫). The
+//replacement junction (spec section 5: shared-tail append with a
+//bidirectional cycle guard). The
 //cause slot is cell[5] (D7 layout). External linkage, declared in the
 //VM-internal header so the unit-test TU includes them directly (the
 //brief's link decision: static internal linkage is unreachable from
