@@ -222,10 +222,14 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
                 + " index " + std::to_string(idx)
                 + " outside the unit's table (corrupt image)");
         });
-    for (auto& tb : f.tryBlocks)
-        for (auto& idx : tb.typeIndices)          //v0.13.23 Task 7:
-            if (idx != 0xFFFF)                    //every listed arm row
+    //v0.13.23 Task 7: remap every listed catch-type arm row to its
+    //resolved class row; the catch-all guard row keeps its sentinel.
+    for (auto& tb : f.tryBlocks) {
+        for (auto& idx : tb.typeIndices) {
+            if (idx != kCatchAllTypeRow)
                 idx = static_cast<uint16_t>(Lookup(m.classes, idx));
+        }
+    }
     for (auto& ptd : f.paramTypeDescs)
         RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
     RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces, m.enums);

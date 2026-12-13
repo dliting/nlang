@@ -143,11 +143,17 @@ struct CompiledArrayType {
 //               0xFFFF never mixes into a resolved list: an unresolved
 //               arm (post-compile-error only) collapses the whole list
 //               to the catch-all.
+//Guard-row sentinel for TryBlock::typeIndices: the finally/static-init
+//legs (and the defensive unresolved-arm collapse) carry this row and
+//match every thrown object. Same value as the frame-side kNoFilterTry
+//et al., but a different meaning — each subsystem names its own.
+constexpr uint16_t kCatchAllTypeRow = 0xFFFF;
+
 struct TryBlock {
     uint16_t startPc = 0;
     uint16_t endPc = 0;
     uint16_t handlerPc = 0;
-    std::vector<uint16_t> typeIndices{0xFFFF};
+    std::vector<uint16_t> typeIndices{kCatchAllTypeRow};
     uint16_t catchLocalOff = 0;
     //v0.13.23 Task 6 (filters): offset of the clause's `when` filter
     //trampoline — [display copy if captured][expression][OP_FilterResult].
@@ -159,16 +165,23 @@ struct TryBlock {
     uint16_t filterPc = 0;
 };
 
-//Guard-row test: the finally/static-init legs (and the defensive
-//unresolved-arm collapse) carry 0xFFFF as their first type row and
-//match every thrown object. The list-level form is shared with the VM's
-//handler-table matcher (CatchTypeIndicesMatch).
+//Guard-row test: see kCatchAllTypeRow. The list-level form is shared
+//with the VM's handler-table matcher (CatchTypeIndicesMatch).
 inline bool IsCatchAllTypeList(const std::vector<uint16_t>& typeIndices) {
-    return !typeIndices.empty() && typeIndices[0] == 0xFFFF;
+    return !typeIndices.empty() && typeIndices[0] == kCatchAllTypeRow;
 }
 inline bool IsCatchAllRow(const TryBlock& tb) {
     return IsCatchAllTypeList(tb.typeIndices);
 }
+
+//Per-record count caps for the loader's corrupt-image early reject
+//(before any resize). The wire counts are u16; the cap sits far above
+//the largest real table while staying small enough that a resize
+//cannot exhaust memory on a hostile header. Shared by every record
+//family the loader parses; the writer keeps tables under the same
+//ceiling. (v0.13.23: tryBlock/deferredBlock/catch-type counts.)
+constexpr uint16_t kMaxPerFunctionRecords = 1024;
+constexpr uint16_t kMaxCatchTypesPerClause = 1024;
 
 //v0.13.23 Task 5: one entry per defer-bearing block, emitted by the
 //DeferBlockEnter..DeferBlockExit wrapper ([startPc, endPc), half-open

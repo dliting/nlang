@@ -192,7 +192,7 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         //rows; see the writer).
         uint16_t tryBlockCount = 0;
         fs.read(reinterpret_cast<char*>(&tryBlockCount), sizeof(tryBlockCount));
-        if (!fs.good() || tryBlockCount > 1024)
+        if (!fs.good() || tryBlockCount > kMaxPerFunctionRecords)
             throw std::runtime_error("Invalid module: bad tryBlock count");
         func.tryBlocks.resize(tryBlockCount);
         for (uint16_t j = 0; j < tryBlockCount; ++j) {
@@ -202,9 +202,9 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
             fs.read(reinterpret_cast<char*>(&tb.handlerPc), sizeof(tb.handlerPc));
             uint16_t typeCount = 0;
             fs.read(reinterpret_cast<char*>(&typeCount), sizeof(typeCount));
-            if (!fs.good() || typeCount == 0 || typeCount > 1024)
+            if (!fs.good() || typeCount == 0 || typeCount > kMaxCatchTypesPerClause)
                 throw std::runtime_error("Invalid module: bad tryBlock type count");
-            tb.typeIndices.assign(typeCount, 0xFFFF);
+            tb.typeIndices.assign(typeCount, kCatchAllTypeRow);
             for (uint16_t n = 0; n < typeCount; ++n)
                 fs.read(reinterpret_cast<char*>(&tb.typeIndices[n]),
                         sizeof(uint16_t));
@@ -221,7 +221,7 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         uint16_t deferredBlockCount = 0;
         fs.read(reinterpret_cast<char*>(&deferredBlockCount),
                 sizeof(deferredBlockCount));
-        if (!fs.good() || deferredBlockCount > 1024)
+        if (!fs.good() || deferredBlockCount > kMaxPerFunctionRecords)
             throw std::runtime_error(
                 "Invalid module: bad deferredBlock count");
         func.deferredBlocks.resize(deferredBlockCount);

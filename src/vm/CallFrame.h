@@ -24,6 +24,11 @@ constexpr uint16_t kNoDeferResume = 0xFFFF;
 //UnwindSearchState sentinel: no recorded search origin (bytecode
 //offsets stay far below it, see kMaxFunctionBytecodeBytes).
 constexpr uint32_t kNoSearchPc = 0xFFFFFFFF;
+//UnwindSearchState sentinel: no filter arm in flight (names a tryBlocks
+//row index otherwise). Shares its value with the catch-all guard row
+//0xFFFF that lives inside TryBlock::typeIndices — a different meaning,
+//so each spelling names its own constant.
+constexpr uint16_t kNoFilterTry = 0xFFFF;
 
 //Call frame stack — the frame machine's substrate and the GC root
 //set. One CallFrame per active NLang function invocation.
@@ -176,7 +181,7 @@ struct CallFrame {
         //origin, dropped when the propagation ends at a handler).
         bool filterEvalPending = false;
         bool filterDoneFlag = false;
-        uint16_t filterTryIdx = 0xFFFF;
+        uint16_t filterTryIdx = kNoFilterTry;
         std::vector<FilterVeto> filterVetoes;
     };
     UnwindSearchState search;
