@@ -209,16 +209,16 @@ SnField *StatementResolveAccessor::CatchBindingRow(SnCatchClause &sn)
 //second same-named var silently drop and its references bind to the
 //first clause's type (a user subclass's own field then failed to
 //resolve — or worse, a smaller builtin layout was read out of bounds at
-//runtime). A bare-statement body (no braces) has no paragraph of its
-//own; the var keeps the legacy enclosing-paragraph registration there.
+//runtime). v0.13.23: the grammar wraps every catch body in a paragraph
+//(WrapBodyParagraph, the sole SnCatchClause constructor's arm), so the
+//clause always owns a scope paragraph — no enclosing fallback.
 void StatementResolveAccessor::RegisterCatchVariable(
 	SnCatchClause &sn, SnField *pBindType)
 {
 	auto *pEnclosing = FindEnclosingParagraph(sn.Parent());
-	auto *pBodyParagraph = (sn.Body()
-		&& sn.Body()->Kind() == NK_Paragraph)
-		? static_cast<SnParagraph*>(sn.Body()) : nullptr;
-	auto *pScope = pBodyParagraph ? pBodyParagraph : pEnclosing;
+	NLANG_ASSERT(sn.Body()
+		&& sn.Body()->Kind() == NK_Paragraph);
+	auto *pScope = static_cast<SnParagraph*>(sn.Body());
 	if (!pScope || !pBindType)
 		return;
 	//0.9.0 semantic restriction: the catch parameter may not reuse
