@@ -186,3 +186,19 @@ err_gen_method_override_nongeneric compile_error claims the virtual dispatch slo
 # record-owning template row). ---
 err_gen_method_iface_inherited_winner compile_error cannot implement the interface method
 gen_method_override_instantiated_base 0
+# --- v0.13.20 Task 8 review fix: the duplicate-declaration gate for
+# GENERIC signatures. Same-shape declarations intern distinct rows
+# (placeholders per declaring method/class; instantiation shells per
+# type-argument pointers), so the pointer comparison read identical
+# signatures as legal overloads and every call site died "ambiguous
+# call". The gate now compares through the registry's identity
+# relation (placeholder: table kind + ordinal; shells: template +
+# argument trees; builtin shells: base name + argument trees) —
+# five rejection arms plus the no-over-merge pin: distinct closed
+# instantiations stay legal overloads. ---
+err_gen_method_dup_own_param compile_error conflicts with an existing definition
+err_gen_method_dup_open_inst compile_error conflicts with an existing definition
+err_gen_method_dup_builtin_inst compile_error conflicts with an existing definition
+err_gen_method_dup_iface_inst compile_error conflicts with an existing definition
+err_generic_fn_dup compile_error conflicts with an existing definition
+gen_method_overload_rows_distinct 0

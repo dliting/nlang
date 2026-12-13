@@ -7,6 +7,7 @@
 #include "SnMisc.h"
 #include "SnData.h"
 #include "ScriptLocation.h"
+#include "SnArrayTypeToken.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
 #include <cassert>
 #include <nlang/runtime/StackDump.h>
@@ -66,6 +67,116 @@ SyntaxNode* GenericInstanceRegistry::OwningTemplateOfPlaceholder(
 {
 	auto it = m_placeholderTemplate.find(pPlaceholder);
 	return it != m_placeholderTemplate.end() ? it->second : nullptr;
+}
+
+namespace {
+
+//Element-wise recursion for the instantiation arms: same arity, then
+//the identity relation on every argument row.
+bool ArgumentRowsIdentical(const GenericInstanceRegistry &reg,
+	const std::vector<SnField*> &argsA, const std::vector<SnField*> &argsB)
+{
+	if (argsA.size() != argsB.size())
+		return false;
+	for (size_t i = 0; i < argsA.size(); ++i)
+		if (!reg.TypeRowsIdentical(argsA[i], argsB[i]))
+			return false;
+	return true;
+}
+
+//Class-row arm of the identity relation: instantiation shells only.
+//Declared shells answer by registered template row; builtin shells
+//(not adopted — SyntheticBuiltinRegistry owns them) by base name. A
+//declared/builtin mix has no equal template, so it falls out at the
+//template compare; plain classes are never equal here (distinct
+//pointers, and the shell check keeps them out of the name arm).
+bool ClassShellRowsIdentical(const GenericInstanceRegistry &reg,
+	const SnClassDecl &clsA, const SnClassDecl &clsB)
+{
+	if (!clsA.IsGenericInstantiation() || !clsB.IsGenericInstantiation())
+		return false;
+	const SnClassDecl *pTmplA = reg.InstanceOf(&clsA);
+	const SnClassDecl *pTmplB = reg.InstanceOf(&clsB);
+	if (pTmplA != pTmplB)
+		return false;
+	if (pTmplA)
+		return ArgumentRowsIdentical(reg, clsA.GenericTypeArgs(),
+			clsB.GenericTypeArgs());
+	return clsA.BaseName() == clsB.BaseName()
+		&& ArgumentRowsIdentical(reg, clsA.GenericTypeArgs(),
+			clsB.GenericTypeArgs());
+}
+
+//Interface-row arm of the identity relation: instantiation shells only,
+//by registered template row + argument trees (the class arm's shape on
+//the interface channel; plain interfaces never reach equality — the
+//shell check keeps name-equality out of the identity relation).
+bool IfaceShellRowsIdentical(const GenericInstanceRegistry &reg,
+	const SnInterfaceDecl &ifA, const SnInterfaceDecl &ifB)
+{
+	if (!ifA.IsGenericInstantiation() || !ifB.IsGenericInstantiation())
+		return false;
+	return reg.InstanceOfInterface(&ifA) == reg.InstanceOfInterface(&ifB)
+		&& ArgumentRowsIdentical(reg, ifA.GenericTypeArgs(),
+			ifB.GenericTypeArgs());
+}
+
+} //namespace
+
+//Interning mints one node per type for keyword/struct/enum rows, plain
+//classes and same-key shells, so the pointer fast path decides those;
+//the structural arms exist exactly for the shapes a second same-shape
+//declaration mints distinct nodes for — placeholder pairs (interned
+//per declaring method/class) and shells keyed on those placeholders.
+bool GenericInstanceRegistry::TypeRowsIdentical(
+	const SnField *pRowA, const SnField *pRowB) const
+{
+	if (pRowA == pRowB)
+		return true;
+	if (!pRowA || !pRowB)
+		return false;
+	const bool bPlaceA = IsPlaceholder(pRowA);
+	const bool bPlaceB = IsPlaceholder(pRowB);
+	if (bPlaceA || bPlaceB)
+	{
+		//A placeholder against a concrete row is never identical; the
+		//pair compares by table kind + in-declaration ordinal.
+		if (!bPlaceA || !bPlaceB)
+			return false;
+		return OwningTemplateOfPlaceholder(pRowA)->Kind()
+				== OwningTemplateOfPlaceholder(pRowB)->Kind()
+			&& PlaceholderIndex(pRowA) == PlaceholderIndex(pRowB);
+	}
+	switch (pRowA->Kind())
+	{
+	case NK_ClassDecl:
+		return pRowB->Kind() == NK_ClassDecl
+			&& ClassShellRowsIdentical(*this,
+				static_cast<const SnClassDecl &>(*pRowA),
+				static_cast<const SnClassDecl &>(*pRowB));
+	case NK_InterfaceDecl:
+		return pRowB->Kind() == NK_InterfaceDecl
+			&& IfaceShellRowsIdentical(*this,
+				static_cast<const SnInterfaceDecl &>(*pRowA),
+				static_cast<const SnInterfaceDecl &>(*pRowB));
+	case NK_ArrayTypeToken:
+		if (pRowB->Kind() != NK_ArrayTypeToken)
+			return false;
+	{
+		//Rank rides the token (T[] vs T[,] are distinct types — the
+		//stdlib mean family overloads on it), so the element recursion
+		//only runs for same-rank pairs.
+		const auto &tokA = static_cast<const SnArrayTypeToken &>(*pRowA);
+		const auto &tokB = static_cast<const SnArrayTypeToken &>(*pRowB);
+		if (tokA.Rank() != tokB.Rank())
+			return false;
+		return TypeRowsIdentical(tokA.ElemTypeOf(), tokB.ElemTypeOf());
+	}
+	default:
+		//Keyword/struct/enum rows and plain classes: interned per
+		//type — distinct pointers are distinct types.
+		return false;
+	}
 }
 
 SnClassDecl* GenericInstanceRegistry::InstanceOf(

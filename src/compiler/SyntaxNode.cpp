@@ -303,8 +303,11 @@ void SnField::OnAddedToParent(Node& parent)
 		AccessType(FA_Private);
 }
 
-bool SnField::ConflictedWith(const SnField &other) const
+bool SnField::ConflictedWith(const SnField &other,
+	const GenericInstanceRegistry &) const
 {
+	//Non-function kinds compare by name only; the registry is a
+	//function-signature concern and stays unused here.
 	NLANG_ASSERT(&other != this);
 	return other.Name() == Name();
 }

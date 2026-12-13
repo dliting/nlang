@@ -261,19 +261,17 @@ void CollectChainImplements(const SnClassDecl &cls,
 	}
 }
 
-//Two type expressions identical. v0.13.20 (spec D-6) added the
-//placeholder arm AHEAD of the leaf pointer comparison: the registry
-//interns one placeholder node per (declaration, parameter) pair, so
-//two same-shape methods — a generic virtual and its same-shape
-//override — carry DISTINCT nodes for their R, and the pointer
-//comparison alone rejects every such pair (pre-v0.13.20 that was
-//harmless: no positive corpus existed, spec M1). Two placeholders are
-//equivalent iff their tables have the same kind (the owning
-//declaration's node kind — a method-own table vs a class/interface
-//table) and the same in-declaration ordinal: owner-class leaves
-//compare by owner-table ordinal, method-own leaves by own-table
-//ordinal. A placeholder against a concrete field is never identical
-//(a non-generic override of a generic virtual, or the reverse).
+//Two type expressions identical. The row-level identity itself lives
+//on the registry (TypeRowsIdentical) since the v0.13.20 duplicate-
+//declaration fix — one relation for the bijection, the interface walk
+//and the conflict gate: placeholders by table kind + in-declaration
+//ordinal, instantiation shells by template + argument trees. That
+//relation replaced this function's own placeholder arm (v0.13.20
+//spec D-6 added it AHEAD of the leaf pointer comparison because the
+//registry interns one placeholder node per declaring method/class,
+//so the pointer comparison alone rejected every same-shape pair);
+//what stays here is the expression-level array-ness check plus the
+//delegation to the row relation.
 bool TypeExprsIdentical(const GenericInstanceRegistry &generics,
 	const SnFieldExpr *pA, const SnFieldExpr *pB)
 {
@@ -283,20 +281,7 @@ bool TypeExprsIdentical(const GenericInstanceRegistry &generics,
 		return false;
 	if (pA->IsArrayType() != pB->IsArrayType())
 		return false;
-	const SnField *pLeafA = pA->Field();
-	const SnField *pLeafB = pB->Field();
-	const bool bPlaceA = generics.IsPlaceholder(pLeafA);
-	const bool bPlaceB = generics.IsPlaceholder(pLeafB);
-	if (bPlaceA || bPlaceB)
-	{
-		if (!bPlaceA || !bPlaceB)
-			return false;
-		return generics.OwningTemplateOfPlaceholder(pLeafA)->Kind()
-				== generics.OwningTemplateOfPlaceholder(pLeafB)->Kind()
-			&& generics.PlaceholderIndex(pLeafA)
-				== generics.PlaceholderIndex(pLeafB);
-	}
-	return pLeafA == pLeafB;
+	return generics.TypeRowsIdentical(pA->Field(), pB->Field());
 }
 
 //The value surface of one method signature: static flag, param count,

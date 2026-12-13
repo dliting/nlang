@@ -49,12 +49,14 @@ void CollectChainImplements(const SnClassDecl &cls,
 //v0.13.20 (spec D-6) — the signature-comparison primitives shared by
 //the two method-contract TUs (definitions in ModuleBuilderChecks.cpp).
 //TypeExprsIdentical: two type expressions are identical when their
-//leaves are pointer-equal fields, or when both leaves are type-
-//parameter placeholders of the same table kind at the same
-//in-declaration ordinal — owner-class leaves compare by owner-table
-//ordinal, method-own leaves by own-table ordinal (the registry
-//interns one placeholder node per declaring method/class, so pointer
-//comparison alone rejects every same-shape override pair).
+//array-ness matches and their resolved rows are identical under the
+//registry's row identity relation (GenericInstanceRegistry::
+//TypeRowsIdentical — placeholders by table kind + in-declaration
+//ordinal, instantiation shells by template + argument trees; the
+//registry interns one node per declaring method/class, so pointer
+//comparison alone rejects every same-shape pair). Since the
+//duplicate-declaration fix the row relation is the single identity
+//this seam and the conflict gate both consume.
 bool TypeExprsIdentical(const GenericInstanceRegistry &generics,
 	const SnFieldExpr *pA, const SnFieldExpr *pB);
 //ValueSignaturesIdentical: the value surface only (static flag, param

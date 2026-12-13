@@ -1,0 +1,13 @@
+// err_gen_method_dup_builtin_inst.n — v0.13.20 Task 8 review fix: a
+// duplicate method whose param is a BUILTIN generic instantiation
+// over the method-own placeholder (`g<R>(List<R> xs)` twice). The
+// synthetic-builtin cache keys on base name + interned type-argument
+// pointers, so the two declarations get distinct List shells and the
+// pointer comparison let the duplicate escape; builtin shells compare
+// by base name + argument trees.
+class B {
+    public B() { }
+    public int g<R>(List<R> xs) { return 1; }
+    public int g<R>(List<R> xs) { return 2; }
+}
+int main() { return 0; }

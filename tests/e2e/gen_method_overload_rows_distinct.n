@@ -1,0 +1,25 @@
+// gen_method_overload_rows_distinct.n — v0.13.20 Task 8 review fix,
+// the no-over-merge pin: distinct instantiation rows stay LEGAL
+// overloads. The dup gate's identity relation compares shells by
+// template + argument trees, so it must keep `g(Box<int>)` and
+// `g(Box<string>)` apart (distinct arguments = distinct types), and
+// both calls still resolve by argument type. A comparator that
+// collapsed shells to their template leaf would reject this file.
+class Box<T> {
+    public Box(T v) { }
+}
+class B {
+    public B() { }
+    public int g(Box<int> b) { return 1; }
+    public int g(Box<string> b) { return 2; }
+}
+int main() {
+    B b = B();
+    Box<int> bi = Box(1);
+    Box<string> bs = Box("s");
+    if (b.g(bi) != 1)
+        return 1;
+    if (b.g(bs) != 2)
+        return 2;
+    return 0;
+}

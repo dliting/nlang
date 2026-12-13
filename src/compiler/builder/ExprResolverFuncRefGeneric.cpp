@@ -25,30 +25,34 @@ namespace nlang
 //type declares it — for a virtual base declaration the scan must walk the
 //deriving classes, and for an interface declaration the implementers (the
 //implements clause is not modeled by SuperClass()).
-static bool HasNativeMethodOverride(SnFunction &method)
+//Is `pClass` inside the dispatch domain of `pOwner`? Class owner:
+//derive from it directly. Interface owner: the class or any ancestor
+//names it in its implements clause (the implements relation is not
+//modeled by SuperClass()).
+static bool DispatchesUnder(SnClassDecl *pClass, SyntaxNode *pOwner)
+{
+	for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass())
+	{
+		if (cur == pOwner)
+			return true;
+		if (pOwner->Kind() != NK_InterfaceDecl)
+			continue;
+		for (auto *pIface : cur->ImplementsList())
+		{
+			if (pIface == pOwner)
+				return true;
+		}
+	}
+	return false;
+}
+
+static bool HasNativeMethodOverride(
+	const GenericInstanceRegistry &generics, SnFunction &method)
 {
 	auto *pOwner = method.Parent();
 	if (!pOwner || (pOwner->Kind() != NK_ClassDecl
 		&& pOwner->Kind() != NK_InterfaceDecl))
 		return false;
-	//Is `pClass` inside the dispatch domain of `pOwner`? Class owner:
-	//derive from it directly. Interface owner: the class or any ancestor
-	//names it in its implements clause.
-	auto dispatchesUnder = [](SnClassDecl *pClass, SyntaxNode *pOwner) {
-		for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass())
-		{
-			if (cur == pOwner)
-				return true;
-			if (pOwner->Kind() != NK_InterfaceDecl)
-				continue;
-			for (auto *pIface : cur->ImplementsList())
-			{
-				if (pIface == pOwner)
-					return true;
-			}
-		}
-		return false;
-	};
 	SyntaxNode *pRoot = pOwner;
 	while (pRoot->Parent())
 		pRoot = pRoot->Parent();
@@ -58,7 +62,7 @@ static bool HasNativeMethodOverride(SnFunction &method)
 	{
 		if (pClass == pOwner)
 			continue;
-		if (!dispatchesUnder(pClass, pOwner))
+		if (!DispatchesUnder(pClass, pOwner))
 			continue;
 		for (auto &member : pClass->Members())
 		{
@@ -69,7 +73,8 @@ static bool HasNativeMethodOverride(SnFunction &method)
 				&& member.Name() == method.Name()
 				&& !member.ContainFlags(NF_Static)
 				&& member.ContainFlags(NF_Native)
-				&& static_cast<SnFunction&>(member).ConflictedWith(method))
+				&& static_cast<SnFunction&>(member).ConflictedWith(
+					method, generics))
 				return true;
 		}
 	}
@@ -155,7 +160,9 @@ static bool RejectMemberFuncRefSignature(BuildEnvironment &env,
 	if (!IsReceiverlessFuncRefTarget(*pMethod))
 	{
 		if (pMethod->ContainFlags(NF_Native)
-			|| (bDispatchesByName && HasNativeMethodOverride(*pMethod)))
+			|| (bDispatchesByName
+				&& HasNativeMethodOverride(
+					env.Registry().DeclaredGenerics(), *pMethod)))
 		{
 			env.Log(CLL_Error, snMember.Location(),
 				"cannot reference the native method \"%s\": native calls "

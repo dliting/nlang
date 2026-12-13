@@ -258,7 +258,8 @@ public:
 
 	std::string ToString() const override;
 
-	bool ConflictedWith(const SnField &other) const override;
+	bool ConflictedWith(const SnField &other,
+		const GenericInstanceRegistry &generics) const override;
 
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override;
 

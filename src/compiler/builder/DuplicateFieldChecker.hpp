@@ -249,7 +249,7 @@ private:
 
 	bool DetectConflict(const SnField &f1, const SnField &f2)
 	{
-		if (!f1.ConflictedWith(f2))
+		if (!f1.ConflictedWith(f2, m_Env.Registry().DeclaredGenerics()))
 			return false;
 		//Spec §3.2 + phase 5 design §2/§3: same-name FUNCTIONS and TYPES
 		//in different bare pools never conflict — their qualified paths

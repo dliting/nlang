@@ -76,6 +76,21 @@ public:
 	SyntaxNode* OwningTemplateOfPlaceholder(
 		const SnField* pPlaceholder) const;
 
+	//v0.13.20 Task 8 review fix: the identity relation over resolved
+	//type rows — the one comparison every same-shape pair question
+	//consults (duplicate-declaration conflicts, the override bijection
+	//via the TypeExprsIdentical seam). Two rows are identical when they
+	//are the same node, or placeholders of the same table kind at the
+	//same in-declaration ordinal, or instantiation shells of the same
+	//template (declared shells: registered template row + identical
+	//argument trees; builtin shells: base name + identical argument
+	//trees), or array tokens with identical element rows. Everything
+	//else — distinct concrete rows, a placeholder against a concrete
+	//row — is different. Interning mints one node per type for
+	//everything else, so structural comparison matters exactly where a
+	//second same-shape declaration mints distinct nodes.
+	bool TypeRowsIdentical(const SnField* pRowA, const SnField* pRowB) const;
+
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.
 	SnClassDecl* InstanceOf(const SnClassDecl* pInstance) const;
