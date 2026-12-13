@@ -40,9 +40,11 @@ conversion are supported:
   (a surrogate or a value above U+10FFFF throws the runtime error
   `value is not a valid Unicode scalar value`).
 - **Unboxing**: `o as int` / `o as long` / `o as string` — unwrap a boxed
-  primitive; all 12 scalars can be unboxed. A null receiver or a boxed
-  type tag mismatch throws a host-level runtime error — not a catchable
-  nlang exception (contrast the class downcast below).
+  primitive; all 12 scalars can be unboxed, and an enumeration target
+  reads its boxed value back through the same rule. A `null` receiver or
+  a boxed value of another type raises a catchable `InvalidCastException`
+  whose `message` reads `NLang VM: invalid unbox - expected X, got Y`
+  (X/Y the target/actual, `null` when the receiver is `null`; §8.3).
 - **Struct unboxing**: `o as Point` — verify the struct identity of the
   record inside the box, then copy the record out as a fresh copy
   (§4.11.3). A mismatched identity or a `null` operand raises a

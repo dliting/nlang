@@ -171,7 +171,10 @@ Reading a boxed value back out requires the `as` operator: `as`
 unboxes a primitive from `Object` and downcasts an `Object` to a
 class type — a generic-instantiation target included, as in
 `o as Box<int>` (§4.5). An enumeration read back from `Object` yields
-the `int` it boxed. An array read back from `Object` uses the same
+the `int` it boxed. An unbox that finds a `null` receiver or a box
+of another type raises a catchable `InvalidCastException` with the
+message `NLang VM: invalid unbox - expected X, got Y` (§4.5, §8.3).
+An array read back from `Object` uses the same
 operator with an array target — `o as int[]` verifies the rank and
 the element type together and raises a catchable
 `InvalidCastException` on a mismatch (§4.5).

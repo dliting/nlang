@@ -79,7 +79,7 @@ runs it. Specifics:
   an enclosing loop or `switch`, and a `continue` needs an enclosing
   loop; otherwise the statement is a compile error.
 - **An uncaught exception** prints `Runtime error: ...` and a call
-  backtrace to stderr and exits 1.
+  backtrace to stderr and exits 101.
 
 ## func-Prefixed Forward Declarations
 

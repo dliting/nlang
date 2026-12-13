@@ -87,7 +87,7 @@ int main() {
 
 ## 4.11.4 拆箱与向下转换
 
-把装箱的值读回来需要`as`运算符：`as`把基本类型从`Object`拆箱，并把`Object`向下转换为类类型——包括泛型实例化目标，如`o as Box<int>`（§4.5）。从`Object`读回的枚举值给出它所装箱的`int`。数组从`Object`读回用同一个运算符配数组目标——`o as int[]`一次同时校验秩与元素类型，不符抛出可捕获的`InvalidCastException`（§4.5）。
+把装箱的值读回来需要`as`运算符：`as`把基本类型从`Object`拆箱，并把`Object`向下转换为类类型——包括泛型实例化目标，如`o as Box<int>`（§4.5）。从`Object`读回的枚举值给出它所装箱的`int`。遇到`null`接收者或盒内类型不符的拆箱抛可捕获的`InvalidCastException`，消息为`NLang VM: invalid unbox - expected X, got Y`（§4.5、§8.3）。数组从`Object`读回用同一个运算符配数组目标——`o as int[]`一次同时校验秩与元素类型，不符抛出可捕获的`InvalidCastException`（§4.5）。
 
 装箱struct配struct名读回：`as`校验盒内记录的struct身份，通过后把记录作为新副本拷出；身份不符或`null`操作数都抛可捕获的`InvalidCastException`——struct拆箱没有null形态（§4.5）。接口目标与函数目标把进入时的句柄读回：`o as Greeter`沿操作数的类链检查它是否实现目标接口，`o as func<int, int>`把函数记录的签名与目标逐位比较——参数个数、每个位置的`&`限定符、每个形参与返回类型的叶拼写——不符同样抛可捕获的`InvalidCastException`；两者都让`null`按`null`通过。完整的`as`规则——拆箱、struct拆箱、类与数组向下转换、接口与函数目标，以及哪些转换是编译期错误——见[类型强制转换](casts.md)。
 

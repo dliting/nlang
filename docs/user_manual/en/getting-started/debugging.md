@@ -70,7 +70,10 @@ The Debug page of the output window concentrates the session state:
 - the Break on exceptions toggle: when checked, the throw point of any
   exception pauses the session (ndb's `catch on|off`) — at throw time
   the stack is not yet unwound, so the call stack and locals are still
-  intact;
+  intact; a throw raised while another exception is already unwinding
+  (inside a deferred call or a catch filter) is the one case that does
+  not pause: the debugger stays silent through the unwinding until the
+  replacement exception's own path reaches a breakpoint;
 - the context tree (context / state / location): one row per concurrent
   context being debugged — the id, the scheduling state (suffixed
   `@<carrier>` while a carrier is executing it), and the

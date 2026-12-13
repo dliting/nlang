@@ -35,7 +35,7 @@ reads commands from stdin one per line; stdin end of file (EOF) behaves like `q`
 | `p <name>` | print | Print one local |
 | `l [line]` | list | Source window (current line marked `->`) |
 | `x` | — | Disassembly of the selected frame (current instruction marked `>>`) |
-| `catch on\|off` | — | Break on throw (default off) |
+| `catch on\|off` | — | Break on throw (default off); a throw during exception unwinding does not pause |
 | `help` | — | Command help |
 | `q` | quit | Quit (kills the debugged program) |
 
@@ -88,7 +88,10 @@ ndb itself with 0.
 Contexts spawned by `thread.spawn` are equally under the debugger's
 control: a breakpoint hit or a throw in any context stops everything —
 after the stop no virtual thread starts executing, and each in-flight
-segment finishes and then halts. `threads` prints one row per context:
+segment finishes and then halts. A throw raised while another exception
+is already unwinding — inside a deferred call or a `when` filter — is
+not a stop event even with `catch on`: the pause marks the original
+throw only. `threads` prints one row per context:
 the focus marker (`*`), the id, the scheduling state (suffixed
 `@<carrier>` while a carrier — the operating-system thread running
 it — executes it; this is where running-now differs from queued

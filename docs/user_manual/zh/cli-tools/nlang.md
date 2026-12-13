@@ -33,7 +33,7 @@ nlang不经`main()`样板直接运行NLang语句，用法与python解释器一�
 - **声明与语句混排**：函数、class、struct、enum、interface可与顶层语句任意交错；全部声明在装载期注册（书写位置无关），语句按源文顺序执行。`import`与`using`仍须写在文件头。顶层语句与手写`main()`写进同一文件会被重名检查拒绝。
 - **被import的单元不执行语句**：库单元只装载声明。含顶层语句的库在编译期就会报错（`contains top-level statements`）。这一点与python不同：python的模块体在import时会执行。
 - **顶层break/continue被拒绝**：顶层`break`要求外围有循环或switch，`continue`要求外围有循环，否则是编译错误。
-- **未捕获异常**：stderr打印`Runtime error: ...`与调用回溯，退出1。
+- **未捕获异常**：stderr打印`Runtime error: ...`与调用回溯，退出101。
 
 ## func前缀前置声明
 

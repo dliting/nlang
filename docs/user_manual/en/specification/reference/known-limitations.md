@@ -273,3 +273,13 @@ This page collects the language-level limitations visible to user programs, with
   `::` and connects `[::1]`; the dual-stack path on real IPv6 routes is
   implemented but untested. Every `net` address parameter accepts IPv6
   addresses (the bracket form `"[::1]"` is accepted and stripped).
+
+### Tools and artifacts
+
+- **Compiled artifacts do not cross toolchain versions**: the `.ncu`
+  and `.npkg` formats carry a format stamp (currently format minor 34)
+  and no forward or backward compatibility is promised across versions
+  — the loader refuses an artifact stamped outside the current stamp
+  (`outdated; recompile with current ncc`, or a newer-ncc refusal)
+  rather than misreading its records. Recompile sources with the same
+  toolchain generation you ship; `ncc` stamps every artifact it writes.
