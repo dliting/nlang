@@ -189,6 +189,25 @@ void VmExecutor::RecordUnwindAndPopFrame()
     EvalStack().pop_back();
 }
 
+//v0.13.20 Task 9 (spec D-8), review F2: the catch row's descriptor
+//lookup, isolated from the scan for the size guard. Catch rows are
+//static by the resolver gate (open-leaf instantiations are rejected
+//before emission), so the entry must hold a pre-interned static row;
+//reading the cell directly and taking the named error on a null or
+//out-of-range cell keeps a corrupt image from composing into the
+//process-global intern pool mid-unwind.
+static const GenericInstDescriptor* CatchRowTargetDescriptor(
+	const TryBlock &tb, const std::vector<GenericInstDescriptor*> &descCache)
+{
+	const GenericInstDescriptor* target =
+		tb.excDescRowIdx < descCache.size()
+			? descCache[tb.excDescRowIdx] : nullptr;
+	if (!target)
+		throw std::runtime_error(
+			"NLang VM: invalid descriptor index in a try-block entry");
+	return target;
+}
+
 bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
 {
     //K8: lock-free — IsInstanceOrSubclass reads heap slots and the
@@ -203,22 +222,16 @@ bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
         if (tb.exceptionClassIdx != 0xFFFF &&
             !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
             continue;
-        //v0.13.20 Task 9 (spec D-8): a catch over a CLOSED instantiation
-        //adds the identity proof — the class-row walk above matched the
-        //shared template row and cannot tell instantiations apart. The
-        //bound mirrors the as-cast D6 shape (anchor row + the row's
-        //arguments), so both spellings compare in the intern space and
-        //the threaded-environment walk answers subclass shapes the same
-        //way the cast path does. Catch rows are static by the resolver
-        //gate; a mismatch declines this clause and the scan continues
-        //to the next entry.
+        //A catch over a CLOSED instantiation adds the identity proof:
+        //the class-row walk above matched the shared template row and
+        //cannot tell instantiations apart; a mismatch declines this
+        //clause and the scan continues to the next entry. The bound is
+        //the as-cast D6 shape (anchor row + the row's arguments), so
+        //the threaded-environment walk answers subclass shapes the
+        //same way the cast path does.
         if (tb.excDescRowIdx != 0xFFFF) {
-            if (tb.excDescRowIdx >= m_descCache.size())
-                throw std::runtime_error(
-                    "NLang VM: invalid descriptor index "
-                    "in a try-block entry");
             const GenericInstDescriptor* target =
-                CastTargetDescriptor(tb.excDescRowIdx);
+                CatchRowTargetDescriptor(tb, m_descCache);
             TypeArgDesc bound;
             bound.resolvedKind = RTK_Class;
             bound.rowRef = tb.exceptionClassIdx;

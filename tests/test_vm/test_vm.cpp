@@ -543,6 +543,10 @@ void test_module_v27_surface_roundtrip() {
     TryBlock tb;
     tb.startPc = 0; tb.endPc = 3; tb.handlerPc = 5;
     tb.exceptionClassIdx = 0xFFFF; tb.catchLocalOff = 2;
+    //Task 9 review F1: a non-default row index pins wire fidelity —
+    //the NSDMI 0xFFFF would survive a field drop unnoticed. No
+    //descriptorTable row is needed: the index is runtime-guarded only.
+    tb.excDescRowIdx = 7;
     m.tryBlocks.push_back(tb);
     m.sourceFile = "surface.n";
     {
