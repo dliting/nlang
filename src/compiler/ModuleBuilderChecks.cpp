@@ -317,21 +317,14 @@ bool ValueSignaturesIdentical(const GenericInstanceRegistry &generics,
 	return true;
 }
 
-//The own type-parameter count of one contract side. Instantiation
-//clones drop the own names (GenericMemberClone copies the signature
-//only — a clone is not a generic declaration), so their count resolves
-//through the record-owning template row; every other member owns its
-//own table (empty for ordinary methods).
+//The own type-parameter count of one contract side — the registry's
+//OwnTypeParamCountOf is the authority since the duplicate-declaration
+//fix (clones resolve through the record-owning template row there
+//too); this seam wrapper keeps the contract TUs' include surface.
 size_t OwnTypeParamCount(const GenericInstanceRegistry &generics,
 	const SnFunction &f)
 {
-	if (!f.TypeParamNames().empty())
-		return f.TypeParamNames().size();
-	auto *pOwner = generics.RecordOwnerOfMember(&f);
-	if (pOwner && pOwner->Kind() == NK_Function)
-		return static_cast<const SnFunction*>(pOwner)
-			->TypeParamNames().size();
-	return 0;
+	return generics.OwnTypeParamCountOf(f);
 }
 
 //Full override identity (spec D-6): the value surface plus the own

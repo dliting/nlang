@@ -1,0 +1,19 @@
+// gen_method_overload_own_count.n — v0.13.20 re-review fix: same
+// value face with DIFFERENT own type-parameter counts is a legal
+// overload family (the full D-6 identity is the value surface plus
+// the own table). The higher-arity member declines inference unless
+// every parameter is spelled, so the unspelled call binds the
+// one-parameter member unambiguously. The pointer comparison gave
+// this pair legality by accident; the first structural draft took it
+// away by comparing the value face alone.
+class B {
+    public B() { }
+    public int g<R>(R x) { return 1; }
+    public int g<R,S>(R x) { return 2; }
+}
+int main() {
+    B b = B();
+    if (b.g(5) != 1)
+        return 1;
+    return 0;
+}

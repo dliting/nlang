@@ -204,7 +204,8 @@ static const GenericInstDescriptor* CatchRowTargetDescriptor(
 			? descCache[tb.excDescRowIdx] : nullptr;
 	if (!target)
 		throw std::runtime_error(
-			"NLang VM: invalid descriptor index in a try-block entry");
+			"NLang VM: missing or invalid descriptor row "
+			"in a try-block entry");
 	return target;
 }
 

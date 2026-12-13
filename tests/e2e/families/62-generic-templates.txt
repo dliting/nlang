@@ -202,3 +202,24 @@ err_gen_method_dup_builtin_inst compile_error conflicts with an existing definit
 err_gen_method_dup_iface_inst compile_error conflicts with an existing definition
 err_generic_fn_dup compile_error conflicts with an existing definition
 gen_method_overload_rows_distinct 0
+# --- v0.13.20 re-review fix round: the six dimensions the first
+# escape-fix suite left open — the false-POSITIVE direction guards
+# (an identity that over-merges false-conflicts legal overloads)
+# plus the two ref/own-count arms. The ref-profile pair: func
+# instantiations differing only in a type argument's reference marks
+# are distinct (the intern key's third component joined the identity
+# — the first draft merged func<int,int> with func<int,int&>,
+# false-conflicting the green leg and silently passing the
+# wrong-signature override into the dispatch slot). The own-count
+# pair: same value face with a different own table is a legal
+# overload family (the higher-arity member declines inference when a
+# parameter is not spelled; the unspelled call binds the
+# one-parameter member). The array-nested duplicate: rank + element
+# shell recursion catches a dup reached through Box<R>[]. The
+# placeholder/rank legs pin the surviving legal families. ---
+gen_func_type_ref_overload 0
+err_gen_method_override_ref_profile compile_error claims the virtual dispatch slot
+gen_method_overload_own_count 0
+err_gen_method_dup_array_shell compile_error conflicts with an existing definition
+gen_method_overload_placeholder_shapes 0
+gen_method_overload_array_ranks 0

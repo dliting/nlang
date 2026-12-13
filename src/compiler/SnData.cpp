@@ -259,12 +259,22 @@ bool SnFunction::ConflictedWith(const SnField &other,
 	const bool bSameName = other.Name() == Name();
 	if (other.Kind() != NK_Function)
 		return bSameName;
+	auto &otherFunc = static_cast<const SnFunction &>(other);
+
+	//The full signature identity is the value surface plus the own
+	//type-parameter table (spec D-6): same value face with a different
+	//own count is a legal overload family — the higher-arity member
+	//declines inference unless every parameter is spelled, so call
+	//sites stay unambiguous (re-review ruling: restores the pre-fix
+	//behavior the pointer comparison gave this pair by accident).
+	if (generics.OwnTypeParamCountOf(*this)
+		!= generics.OwnTypeParamCountOf(otherFunc))
+		return false;
 
 	//Two functions conflict only if they have the exact same parameter
 	//types (including count). Overloads with different signatures are
 	//allowed to coexist; ambiguity is detected at the call site.
-	return ParamListsConflict(generics, *this,
-		static_cast<const SnFunction &>(other));
+	return ParamListsConflict(generics, *this, otherFunc);
 }
 
 SnField *SnFunction::FindField(const std::string& sName) const

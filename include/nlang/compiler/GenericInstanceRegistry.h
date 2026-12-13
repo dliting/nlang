@@ -45,6 +45,7 @@ constexpr size_t kMaxGenericTypeParams = 127;
 
 class SnClassDecl;
 class SnField;
+class SnFunction;
 class SnInterfaceDecl;
 class SyntaxNode;
 
@@ -90,6 +91,16 @@ public:
 	//everything else, so structural comparison matters exactly where a
 	//second same-shape declaration mints distinct nodes.
 	bool TypeRowsIdentical(const SnField* pRowA, const SnField* pRowB) const;
+
+	//v0.13.20 re-review fix: the size of a function's own type-parameter
+	//table — direct from the declaration, or through the record-owning
+	//template row for instantiation clones (clones drop the own names
+	//with the rest of the declaration face). The full signature identity
+	//(spec D-6) is the value surface PLUS this count, so the duplicate
+	//gate reads it too: same value face with different own tables is a
+	//legal overload family (the higher-arity member declines inference
+	//unless every parameter is spelled), not a redefinition.
+	size_t OwnTypeParamCountOf(const SnFunction& f) const;
 
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.

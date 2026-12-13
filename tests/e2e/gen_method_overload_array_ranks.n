@@ -1,0 +1,39 @@
+// gen_method_overload_array_ranks.n — v0.13.20 re-review fix: the
+// array dimensions of the identity — rank (int[] vs int[,], the
+// stdlib mean family shape) and the element shell's argument trees
+// (Box<int>[] vs Box<string>[]) both distinguish overloads. The
+// first draft's element-only recursion merged the rank pair and the
+// stdlib packaging caught it first-hand; this leg pins both
+// dimensions at the language level, each with a runtime dispatch
+// assertion in both directions.
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class B {
+    public B() { }
+    public int mean(int[] a) { return 10; }
+    public int mean(int[,] a) { return 20; }
+    public int p(Box<int>[] a) { return 30; }
+    public int p(Box<string>[] a) { return 40; }
+}
+int main() {
+    B b = B();
+    int[] a = [1, 2, 3];
+    if (b.mean(a) != 10)
+        return 1;
+    int[,] m = [[1, 2, 3], [4, 5, 6]];
+    if (b.mean(m) != 20)
+        return 2;
+    Box<int> i1 = Box(1);
+    Box<int> i2 = Box(2);
+    Box<int>[] bi = [i1, i2];
+    if (b.p(bi) != 30)
+        return 3;
+    Box<string> s1 = Box("x");
+    Box<string> s2 = Box("y");
+    Box<string>[] bs = [s1, s2];
+    if (b.p(bs) != 40)
+        return 4;
+    return 0;
+}

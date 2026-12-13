@@ -95,6 +95,13 @@ bool ClassShellRowsIdentical(const GenericInstanceRegistry &reg,
 {
 	if (!clsA.IsGenericInstantiation() || !clsB.IsGenericInstantiation())
 		return false;
+	//The shell's intern key carries the type arguments' reference
+	//marks alongside the base name (func<int,int> vs func<int,int&>:
+	//same types, distinct keys — the marks are part of the func
+	//value shape). Declared shells carry no marks (their &-ness rides
+	//the cloned member signatures), so the compare is uniform.
+	if (clsA.GenericRefFlags() != clsB.GenericRefFlags())
+		return false;
 	const SnClassDecl *pTmplA = reg.InstanceOf(&clsA);
 	const SnClassDecl *pTmplB = reg.InstanceOf(&clsB);
 	if (pTmplA != pTmplB)
@@ -109,16 +116,20 @@ bool ClassShellRowsIdentical(const GenericInstanceRegistry &reg,
 
 //Interface-row arm of the identity relation: instantiation shells only,
 //by registered template row + argument trees (the class arm's shape on
-//the interface channel; plain interfaces never reach equality — the
-//shell check keeps name-equality out of the identity relation).
+//the interface channel). Both rows must be ADOPTED shells — the null
+//template side never compares equal, so a hypothetical un-adopted
+//synthetic channel cannot merge distinct templates with equal args
+//(latent hazard tightened in the re-review round).
 bool IfaceShellRowsIdentical(const GenericInstanceRegistry &reg,
 	const SnInterfaceDecl &ifA, const SnInterfaceDecl &ifB)
 {
 	if (!ifA.IsGenericInstantiation() || !ifB.IsGenericInstantiation())
 		return false;
-	return reg.InstanceOfInterface(&ifA) == reg.InstanceOfInterface(&ifB)
-		&& ArgumentRowsIdentical(reg, ifA.GenericTypeArgs(),
-			ifB.GenericTypeArgs());
+	const SnInterfaceDecl *pTmplA = reg.InstanceOfInterface(&ifA);
+	if (!pTmplA || pTmplA != reg.InstanceOfInterface(&ifB))
+		return false;
+	return ArgumentRowsIdentical(reg, ifA.GenericTypeArgs(),
+		ifB.GenericTypeArgs());
 }
 
 } //namespace
@@ -177,6 +188,23 @@ bool GenericInstanceRegistry::TypeRowsIdentical(
 		//type — distinct pointers are distinct types.
 		return false;
 	}
+}
+
+//The own type-parameter count of one function, resolved through the
+//record-owning template row for instantiation clones (the copy drops
+//the own names). The single authority: the seam's free function
+//delegates here, and the duplicate gate reads it through
+//SnFunction::ConflictedWith.
+size_t GenericInstanceRegistry::OwnTypeParamCountOf(
+	const SnFunction &f) const
+{
+	if (!f.TypeParamNames().empty())
+		return f.TypeParamNames().size();
+	auto *pOwner = RecordOwnerOfMember(&f);
+	if (pOwner && pOwner->Kind() == NK_Function)
+		return static_cast<const SnFunction*>(pOwner)
+			->TypeParamNames().size();
+	return 0;
 }
 
 SnClassDecl* GenericInstanceRegistry::InstanceOf(

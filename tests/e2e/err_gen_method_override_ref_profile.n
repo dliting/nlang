@@ -1,0 +1,15 @@
+// err_gen_method_override_ref_profile.n — v0.13.20 re-review fix: an
+// override whose param is the same func shape with a DIFFERENT ref
+// profile is a wrong-signature override — the bijection must reject
+// it, not silently pass it as a same-shape twin (the first draft's
+// row identity merged the two shapes, so this file compiled clean;
+// name dispatch would then route callers into the wrong signature).
+class Base {
+    public Base() { }
+    public virtual int m(func<int,int> f) { return 0; }
+}
+class Sub : Base {
+    public Sub() { }
+    public int m(func<int,int&> f) { return 1; }
+}
+int main() { return 0; }
