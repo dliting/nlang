@@ -223,3 +223,13 @@ gen_method_overload_own_count 0
 err_gen_method_dup_array_shell compile_error conflicts with an existing definition
 gen_method_overload_placeholder_shapes 0
 gen_method_overload_array_ranks 0
+# --- v0.13.20 re-review round 3 (Minor pinning gap): the own-count
+# gate's two secondary stations and the 0-vs-1 boundary, unpinned by
+# the method-station leg. The namespace station: a plain free
+# function and a one-own-parameter generic with the same value face
+# are a legal family (pre-fix false conflict; the unused R declines
+# inference so the unspelled call binds the concrete member, the
+# explicit spelling reaches the generic). The method boundary: same
+# shape on the member station — the 1-vs-2 leg leaves 0-vs-1 open. ---
+gen_fn_overload_own_count_zero_one 0
+gen_method_overload_own_count_zero_one 0

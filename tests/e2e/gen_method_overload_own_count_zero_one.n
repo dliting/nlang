@@ -1,0 +1,20 @@
+// gen_method_overload_own_count_zero_one.n — v0.13.20 re-review
+// round 3 pin: the 0-vs-1 own-count boundary on the method station —
+// a concrete method and a one-own-parameter generic method with the
+// same value face (R unused) are a legal family; the method-station
+// leg pins 1-vs-2, this pins the boundary. The unused R declines
+// inference, so the unspelled call binds the concrete member; the
+// explicit spelling reaches the generic member.
+class B {
+    public B() { }
+    public int g(int x) { return 1; }
+    public int g<R>(int x) { return 2; }
+}
+int main() {
+    B b = B();
+    if (b.g(5) != 1)
+        return 1;
+    if (b.g<int>(5) != 2)
+        return 2;
+    return 0;
+}

@@ -1,0 +1,18 @@
+// gen_fn_overload_own_count_zero_one.n — v0.13.20 re-review round 3
+// pin: the own-count gate at the NAMESPACE station — a plain
+// function and a one-own-parameter generic function with the same
+// value face are a legal family (pre-fix state false-conflicted
+// them; the count-difference gate restores legality). The unused R
+// declines inference, so the unspelled call binds the concrete
+// member unambiguously; the explicit spelling is the unambiguous
+// channel to the generic member. Pins the secondary station the
+// method-station leg leaves open.
+int f(int x) { return 1; }
+int f<R>(int x) { return 2; }
+int main() {
+    if (f(5) != 1)
+        return 1;
+    if (f<int>(5) != 2)
+        return 2;
+    return 0;
+}

@@ -175,3 +175,9 @@ stdlib_http_pool 0
 stdlib_net_tcp_readline_utf8 0
 stdlib_net_tcp_read_exactly_split 0
 stdlib_net_window 0
+#v0.13.20 re-review round 3 (Minor pinning gap): the static/virtual
+#collision station under the own-count gate — same name and value
+#face with DIFFERENT own counts coexist (equal-count pairs still
+#collide); the instance call sees only the virtual member, the
+#spelled class face selects the static by arity.
+gen_static_virtual_own_count_coexist 0
