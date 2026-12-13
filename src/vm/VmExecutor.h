@@ -3188,6 +3188,14 @@ private:
     //innermost-first. Returns the list's heap idx (-1 when the List
     //class is not registered).
     int32_t CreateBacktraceList();
+    //v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by
+    //OP_Throw/OP_Rethrow. An Exception ctor initializes the backtrace
+    //field (cell[3]) to an empty List; the FIRST throw over the object
+    //writes the CreateBacktraceList snapshot (the VM-raise f02 shape),
+    //any later throw reads a non-empty list and leaves the first shot.
+    //Non-exception-shaped slots (too-short record, stale idx) are no-ops
+    //— the raise's own report paths own malformed-operand diagnosis.
+    void CaptureBacktraceOnFirstThrow(int32_t excHeapIdx);
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic

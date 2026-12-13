@@ -19,3 +19,6 @@ alt_hits_either 0
 alt_lca_binding 0
 alt_rethrow 0
 alt_instance compile_error catch type cannot be a generic instantiation
+# v0.13.23 Task 9 (D-1) 续钉（filter_reads_backtrace 注释指此）：用户异常
+# 的过滤器读到首拍 backtrace——拍摄先于查找，谓词可见非空列表。
+filter_user_backtrace 0

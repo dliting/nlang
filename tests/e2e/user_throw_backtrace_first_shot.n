@@ -1,0 +1,24 @@
+// v0.13.23 Task 9 (D-1): a user throw captures the raise-time backtrace
+// on its first throw — the caught exception's backtrace field is a
+// usable List<string> naming the throw-site frame (pre-D-1 it stayed
+// the ctor's empty list, so this corpus exits 1 with shot=1).
+import io;
+
+int inner() {
+    throw Exception("first shot");
+}
+
+int main() {
+    int rc = 1;
+    try {
+        inner();
+    } catch (Exception e) {
+        if (e.backtrace.length() >= 1) {
+            if (e.backtrace.get(0).contains("inner")) {
+                rc = 0;
+            }
+        }
+    }
+    io.print("shot=" + rc);
+    return rc;
+}

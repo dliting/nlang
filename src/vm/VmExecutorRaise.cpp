@@ -144,6 +144,37 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     return heapIdx;
 }
 
+//v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by
+//OP_Throw/OP_Rethrow — shot once on the first throw, never re-shot. The
+//Exception ctor intrinsic initializes cell[3] to a live but EMPTY List
+//(the usable-empty contract), so "empty" is an empty list or the 0 a
+//List-less artifact build leaves behind. The Container-domain lock is
+//CreateBacktraceList's caller contract (the BuildNlangException K8
+//shape); OP_Throw/OP_Rethrow already hold the store lock, so the lock
+//nesting matches the raise path's exactly.
+void VmExecutor::CaptureBacktraceOnFirstThrow(int32_t excHeapIdx) {
+    if (excHeapIdx <= 0
+        || static_cast<size_t>(excHeapIdx) >= m_structHeap.size()
+        || m_structHeap[static_cast<size_t>(excHeapIdx)].size() <= 3)
+        return;   //malformed or non-exception-shaped: nothing to write
+    const int32_t bt =
+        m_structHeap[static_cast<size_t>(excHeapIdx)][3];
+    if (bt > 0 && static_cast<size_t>(bt) < m_structHeap.size()
+        && m_slotKinds[static_cast<size_t>(bt)] == RTK_Class) {
+        const int32_t handle = m_structHeap[static_cast<size_t>(bt)][1];
+        if (handle >= 1 && static_cast<size_t>(handle) <= m_listStore.size()
+            && !m_listStore[static_cast<size_t>(handle) - 1]
+                  .elements.empty())
+            return;   //already shot: rethrows keep the first snapshot
+    }
+    DomainGuard dg(m_domainLocks, DomainId::Container);
+    const int32_t listHeapIdx = CreateBacktraceList();
+    //CreateBacktraceList may grow m_structHeap (vector reallocation) —
+    //write through the index, never a held reference.
+    if (listHeapIdx > 0)
+        m_structHeap[static_cast<size_t>(excHeapIdx)][3] = listHeapIdx;
+}
+
 //0.13.1c: a name-based dispatch landing on an abstract record means the
 //artifact escaped the compiler's instantiation gate (third-party
 //producer or tampering) — the record has no bytecode to run. Same

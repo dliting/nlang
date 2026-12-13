@@ -324,6 +324,11 @@ void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
     uint16_t src = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + src, sizeof(heapIdx));
+    //v0.13.23 Task 9 (D-1): the first-throw backtrace snapshot, written
+    //BEFORE the debugger checkpoint so the throw-site freeze and the
+    //variable view already carry the field, and dispatch (catch filters
+    //included) reads the same first-shot list.
+    CaptureBacktraceOnFirstThrow(heapIdx);
     //Debugger checkpoint at the throw site, before unwinding
     //starts (user throws do not pass through
     //RaiseNlangException — same checkpoint, shared helper).
@@ -345,6 +350,11 @@ void VmExecutor::OpRethrow() {
         throw std::runtime_error(
             "NLang VM: rethrow outside catch handler");
     int32_t h = s.back();
+    //v0.13.23 Task 9 (D-1): the same first-throw judgement as OP_Throw
+    //— a bound exception has always been thrown once, so this normally
+    //reads the non-empty list and leaves the first snapshot; the capture
+    //only fires for an object that reaches a bare rethrow un-shot.
+    CaptureBacktraceOnFirstThrow(h);
     //Debugger checkpoint at the rethrow site (same contract as
     //OP_Throw / RaiseNlangException).
     FireOnThrow();

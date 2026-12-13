@@ -50,3 +50,6 @@ super_outside_ctor compile_error
 super_bad_arity compile_error
 super_named_arg compile_error
 super_parent_no_ctor compile_error
+# v0.13.23 Task 9 (D-1): the first user throw captures the throw-site
+# backtrace (the f02 shape) — the caught field names the throwing frame.
+user_throw_backtrace_first_shot 0 shot=0
