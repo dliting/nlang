@@ -123,10 +123,10 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.filterPc));
         }
 
-        //v0.13.23 Task 5 (floor 16): defer block regions — the pc ranges
-        //the unwinding search matches crossed throws and deferred tail
-        //copies against. Always emit count first so readers can skip
-        //when empty. Each entry is 2 uint32 fields.
+        //v0.13.23 Task 5 (floored at v2.34): defer block regions — the
+        //pc ranges the unwinding search matches crossed throws and
+        //deferred tail copies against. Always emit count first so
+        //readers can skip when empty. Each entry is 2 uint32 fields.
         uint16_t deferredBlockCount =
             static_cast<uint16_t>(func.deferredBlocks.size());
         fs.write(reinterpret_cast<const char*>(&deferredBlockCount),

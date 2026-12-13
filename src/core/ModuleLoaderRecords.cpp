@@ -216,7 +216,8 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                     sizeof(tb.filterPc));
         }
 
-        //v0.13.23 Task 5 (floor 16): defer block regions (see writer).
+        //v0.13.23 Task 5 (floored at v2.34): defer block regions
+        //(see writer).
         uint16_t deferredBlockCount = 0;
         fs.read(reinterpret_cast<char*>(&deferredBlockCount),
                 sizeof(deferredBlockCount));

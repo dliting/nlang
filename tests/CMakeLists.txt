@@ -3143,11 +3143,13 @@ if(Python3_FOUND)
     endforeach()
     # .ncu byte-reproducibility guard: the same compiler and source must
     # yield identical module bytes on every run (regression net for the
-    # uninitialized class-field access serialization bug).
+    # uninitialized class-field access serialization bug). The v2.33
+    # floor arms ride nvm: outdated .ncu/.npkg stamps must be refused
+    # (v0.13.23 Task 11).
     add_test(NAME ncu_determinism
         COMMAND ${PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/check_ncu_determinism.py
-            $<TARGET_FILE:ncc>)
+            $<TARGET_FILE:ncc> $<TARGET_FILE:nvm>)
     # Phase 4c guard: no hardcoded standard library may return to the VM
     # (signature table, math/io/fs intrinsic families, their id blocks).
     add_test(NAME no_builtin_stdlib

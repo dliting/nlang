@@ -483,7 +483,7 @@ void TestMinorAboveFloorRejected() {
 // --- format-minor constant (spec §7 "NCU_FORMAT_MINOR constant check").
 
 void TestEnumMethodTablesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     CompiledModule cm = MakeUnit("enumtbl");
     cm.enumNames.push_back({"Red", "Green"});
     cm.enumKeys.push_back("enumtbl.Color");
@@ -557,7 +557,7 @@ void TestConstAggregateMarkerRoundTrip() {
 // --- and misparses at the first record, so the floor refuses it.
 
 void TestDescriptorTableRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     const auto dir = scenarioDir("descriptor_table");
     CompiledModule cm = MakeUnit("descmod");
     AddFunc(cm, "descmod.main", 0);
@@ -601,7 +601,7 @@ void TestDescriptorTableRoundTrip() {
 // --- members instead of failing loudly).
 
 void TestAccessBytesRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     CompiledModule cm = MakeUnit("accmod");
     AddFunc(cm, "accmod.hide", 0);
     cm.functions[0].access = FA_Private;
@@ -1327,7 +1327,7 @@ void TestEnumDescBoundsRejected() {
 // --- image refuses at the floor.
 
 void TestGenericBaseEdgeRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     const auto dir = scenarioDir("generic_base_edge");
     CompiledModule cm = MakeUnit("gbedge");
     AddFunc(cm, "gbedge.main", 0);
@@ -1395,7 +1395,7 @@ void TestGenericBaseEdgeRoundTrip() {
 // --- length prefix's low byte, so the floor refuses it.
 
 void TestGenericInstHeadSpellingRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     const auto dir = scenarioDir("ginst_head_spelling");
     CompiledModule cm = MakeUnit("spmod");
     AddFunc(cm, "spmod.main", 0);
@@ -1677,7 +1677,7 @@ void TestGenericBaseCycleChainRejected() {
 // --- the boundary verbatim.
 
 void TestUnboxStructOpcodeVersionFloor() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     const auto dir = scenarioDir("unbox_struct_floor");
     CompiledModule cm = MakeUnit("ubfloor");
     AddFunc(cm, "ubfloor.main", 0);
@@ -1724,7 +1724,7 @@ void TestUnboxStructOpcodeVersionFloor() {
 // --- so a v2.30 executor now misstrides it too — the floor covers both.
 
 void TestOutboundCastPoolRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     {
         const auto dir = scenarioDir("outbound_cast_pool");
         CompiledModule cm = MakeUnit("obpool");
@@ -1913,7 +1913,7 @@ void TestArrayTypeFuncRowsValidated() {
 // --- family bounds pass.
 
 void TestTypeParamConstraintBlockRoundTrip() {
-    CHECK(NCU_FORMAT_MINOR == 33, "format minor is 33 (v2.33)");
+    CHECK(NCU_FORMAT_MINOR == 34, "format minor is 34 (v2.34)");
     const auto dir = scenarioDir("tp_constraints");
     CompiledModule cm = MakeUnit("tpmod");
     AddFunc(cm, "tpmod.main", 0);

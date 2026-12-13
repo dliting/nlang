@@ -146,7 +146,7 @@ ctest-Debug ncc_thirdparty_env_run 0.56 1 ctest-junit-serial
 ctest-Debug ncc_thirdparty_run 0.56 1 ctest-junit-serial
 ctest-Debug ncc_verbose_search_path 0.55 1 ctest-junit-serial
 ctest-Debug ncc_verbose_short 0.56 1 ctest-junit-serial
-ctest-Debug ncu_determinism 1.48 1 ctest-junit-serial
+ctest-Debug ncu_determinism 2.14 1 ctest-junit-serial
 ctest-Debug ncu_package_tests 0.03 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug nculinker_tests 0.06 1 ctest-junit-serial
 ctest-Debug nculoader_tests 0.36 1 ctest-junit-serial

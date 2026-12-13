@@ -259,7 +259,18 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte) would be misread as the entry count, so a wrong-count or
 //misaligned image dies at the loader's validation instead of silently
 //dropping the consumer's constraint check — refuse older.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 33;
+//v2.34 (0.13.23 Tasks 4-7): three exception-surface record changes
+//ride together — function records gained the deferredBlocks region
+//table (u16 count + per-entry two u32 pcs, the deferred-drain search
+//input), every tryBlock row grew the trailing filterPc u16 (the catch
+//filter trampoline, 0 = no filter), and the catch clause's single type
+//u16 became a variable typeIndices row (u16 arm count + that many u16
+//arm rows, the catch type alternatives). A v2.33 module lacks all
+//three: its function-record tail misparses at the deferredBlocks
+//count, clause dispatch drifts one u16 short on the missing filterPc,
+//and the old type word is read as the arm count — refuse older.
+//Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
