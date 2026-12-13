@@ -126,9 +126,11 @@ exception per propagation — a skipped clause never re-runs its
 filter for the same exception, and a sibling clause of the same
 `try` statement stays a candidate. If the filter itself throws,
 the filter's exception replaces the propagating one and the
-exception it was filtering becomes its cause; the replaced
-exception's own clause is excluded for the replacement, so the
-replacement cannot re-enter the clause whose filter threw.
+exception it was filtering becomes its cause. The replacement
+excludes the whole `try` group whose filter threw: neither the
+clause whose filter threw nor a sibling clause of the same `try`
+statement can catch it. Only enclosing `try` statements stay
+candidates.
 
 ```nlang
 try {
