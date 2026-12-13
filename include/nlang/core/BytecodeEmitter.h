@@ -25,6 +25,12 @@ constexpr size_t kMaxFunctionBytecodeBytes = 0x10000;
 //already gates defer to calls; a codegen path with no such pair is a
 //shape the replay cannot serve) leaves "recorded" false and the defer
 //emission reports the named compile error.
+//OP_ParaEnd is a bare one-byte opcode (no operands). The tail tap's
+//region end is "one past the closing ParaEnd", so it adds exactly this
+//width — if ParaEnd ever gains an operand, this constant is the only
+//site to update.
+constexpr size_t kParaEndByteWidth = 1;
+
 struct DeferTailTap {
     size_t tailStart = 0;
     size_t tailEnd = 0;   //one past the closing ParaEnd
@@ -39,7 +45,7 @@ struct DeferTailTap {
             tailStart = offset;
             break;
         case OpCode::OP_ParaEnd:
-            tailEnd = offset + 1;
+            tailEnd = offset + kParaEndByteWidth;
             recorded = true;
             break;
         default:

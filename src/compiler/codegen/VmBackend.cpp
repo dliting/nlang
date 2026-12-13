@@ -243,9 +243,10 @@ void VmBackend::EmitBodyAndImplicitReturn(SnFunction& func, FuncContext& ctx,
     // Generate bytecode for body
     if (func.Body()) {
         //v0.13.23 defer: the function body block is the outermost defer
-        //boundary (D-3: 顶层=函数体块) — route through EmitDeferBlock so a
-        //body-level defer drains at the implicit return's fall-through.
-        //Bare statement lists get the same treatment as paragraphs.
+        //boundary (D-3: the top level is the function body block) —
+        //route through EmitDeferBlock so a body-level defer drains at
+        //the implicit return's fall-through. Bare statement lists get
+        //the same treatment as paragraphs.
         EmitDeferBlock(*func.Body(), emitter);
     }
 

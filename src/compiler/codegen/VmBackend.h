@@ -300,14 +300,34 @@ public:
     //EmitStmtDefer.cpp.
     void Access(SnDeferStmt&);
     //True when this node's subtree (stopping at lambda boundaries — a
-    //True when this node's subtree (stopping at lambda boundaries — a
     //lambda body is its own function with its own frame/chain) contains
     //a defer statement. Gates the block Enter/Exit wrap so defer-free
     //blocks pay nothing.
     bool ContainsDefer(SyntaxNode& node);
+    //One block's defer bracket: Enter, the body, Exit (drain count 1),
+    //and the deferredBlocks region record — spanning Enter through the
+    //Exit operand, the contract the unwinding search matches crossing
+    //throws and inline tail copies against. Both wrapping shapes (a
+    //self-wrapping paragraph, a bare single statement) go through this
+    //one site so the region contract cannot drift between them.
+    template <typename Body>
+    void EmitDeferBracket(BytecodeEmitter& emitter, const Body& body) {
+        const uint32_t blockStart =
+            static_cast<uint32_t>(emitter.CurrentOffset());
+        emitter.Emit(OpCode::OP_DeferBlockEnter);
+        ++m_deferBlockDepth;
+        body();
+        --m_deferBlockDepth;
+        emitter.Emit(OpCode::OP_DeferBlockExit);
+        emitter.EmitUint16(1);
+        m_currFunc->func->deferredBlocks.push_back(
+            {blockStart, static_cast<uint32_t>(emitter.CurrentOffset())});
+    }
     //Emit one statement as a defer-bearing block when it contains a
-    //defer: Enter, the statement, Exit. Bare single-statement bodies
-    //(`if (c) defer f();`) get the same block semantics as paragraphs.
+    //defer. Bare single-statement bodies (`if (c) defer f();`) get the
+    //same block semantics as paragraphs (paragraphs self-wrap inside
+    //Access(SnParagraph)); defers at loop/try body positions are
+    //paragraph-coerced by the grammar, so they never reach here.
     void EmitDeferBlock(SyntaxNode& stmt, BytecodeEmitter& emitter);
     void Access(SnStatement&);       //fallback: unhandled statement kind
     void Access(SyntaxNode&);        //fallback: non-emissible node (internal error)

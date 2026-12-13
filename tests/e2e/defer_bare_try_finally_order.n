@@ -1,0 +1,25 @@
+// D-3's block set includes the try region itself: a bare (braceless)
+// try body is a block like every other bare control-flow body, so its
+// defer chain drains at the region's normal exit — before the finally
+// body of the same region ("Deferred calls always run before the
+// finally body of the same region"). The braced form already behaves
+// this way; the bare form drained only at function-body exit.
+// Pin: D (the try region's defer) before F (the finally body).
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+
+void worker(Trace t) {
+    try defer p(t, "D"); finally p(t, "F");
+}
+
+int main() {
+    Trace t = Trace();
+    worker(t);
+    io.write("t=" + t.s);
+    return 0;
+}

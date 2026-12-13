@@ -260,8 +260,12 @@ static void TestCatchAlternativesWithFilter()
 //'|' starves the Type position and the clause rejects as a syntax error.
 static void TestCatchRejections()
 {
+    //The dangling `|` (no following type) is a grammar-level rejection:
+    //pin the named parser diagnostic, not just the failure bit (a
+    //semantic error could fail `!sp.ok` for an unrelated reason).
     ScriptParse sp = ParseScript("try { g(); } catch (A| e) { }");
     CHECK(!sp.ok);
+    CHECK(AnyErrorMentions(sp, "syntax error"));
 }
 
 int main()

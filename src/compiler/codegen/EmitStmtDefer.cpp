@@ -1,7 +1,8 @@
 /*---
-    EmitStmtDefer.cpp — v0.13.23 defer语句发射与延迟块包裹：
-    注册（暂存＋调用尾复制＋DeferPush）、ContainsDefer游走器、
-    EmitDeferBlock包裹器（裸单语句体）。
+    EmitStmtDefer.cpp — v0.13.23 defer statement emission and the
+    defer-bearing block wrap: registration (staging + call-tail copy +
+    DeferPush), the ContainsDefer walker, and the bare-body block
+    wrapper.
 ---*/
 #include "VmBackend.h"
 #include <nlang/compiler/BuildEnvironment.h>
@@ -122,20 +123,9 @@ void VmBackend::EmitDeferBlock(SyntaxNode& stmt,
         EmitStatement(static_cast<SnStatement&>(stmt), emitter);
         return;
     }
-    const uint32_t blockStart =
-        static_cast<uint32_t>(emitter.CurrentOffset());
-    emitter.Emit(OpCode::OP_DeferBlockEnter);
-    ++m_deferBlockDepth;
-    EmitStatement(static_cast<SnStatement&>(stmt), emitter);
-    --m_deferBlockDepth;
-    //One block boundary: the normal-exit drain count is 1.
-    emitter.Emit(OpCode::OP_DeferBlockExit);
-    emitter.EmitUint16(1);
-    //v0.13.23 Task 5: the block's pc region for the unwinding search
-    //(see Access(SnParagraph) — same region contract, spanning Enter
-    //through the Exit operand so the inline tail copy is inside).
-    m_currFunc->func->deferredBlocks.push_back(
-        {blockStart, static_cast<uint32_t>(emitter.CurrentOffset())});
+    EmitDeferBracket(emitter, [&] {
+        EmitStatement(static_cast<SnStatement&>(stmt), emitter);
+    });
 }
 
 } // namespace nlang

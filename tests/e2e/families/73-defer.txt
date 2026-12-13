@@ -24,3 +24,9 @@ defer_return_form_catch 0
 defer_endpc_boundary 0
 defer_unwind_clause_excluded 0
 defer_gc_stress 0
+# v0.13.23 Task 14 (arch review): stale armed block-exit drain surviving
+# EnterCatchHandler (both shapes) and bare try/catch body blocks (D-3).
+defer_stale_drain_catch_return 2 t=CDA
+defer_stale_drain_handler_tail 0 t=BACE
+defer_bare_try_finally_order 0 t=DF
+defer_bare_catch_body_drain 0 t=CA
