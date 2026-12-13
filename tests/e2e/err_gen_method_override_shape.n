@@ -1,0 +1,16 @@
+// err_gen_method_override_shape.n — v0.13.20 Task 8 (spec D-6): the
+// tables have the same count but the signature uses the parameters in
+// swapped positions — the first formal's leaf is method-own ordinal 0
+// on the base and ordinal 1 on the override. The ordinal-aware leaf
+// comparison rejects the pair (the pointer comparison happened to
+// reject it too, but indiscriminately — any two leaves, equivalent or
+// not); the leg pins that the rejection SURVIVES the new equivalence
+// arm and fires the ordinary override-mismatch diagnostic.
+class Base {
+    public Base() { }
+    public virtual void pair<R, U>(R x, U y) { }
+}
+class Sub : Base {
+    public void pair<R, U>(U x, R y) { }
+}
+int main() { return 0; }

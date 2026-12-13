@@ -1,0 +1,33 @@
+// gen_method_virtual_dispatch.n — v0.13.20 Task 8 (plan Review-Focus
+// 2): virtual dispatch of a generic method through a subclass
+// override. The call site assembles the own row for the statically
+// bound record (Base's pick) while name-based dispatch at runtime picks
+// the first same-name record (Sub's pick) — the same-shape contract
+// (spec D-6) is what makes that row transfer sound, so the leg asserts
+// every link of the chain: the base-typed call compiles, the Sub body
+// runs (the hit counter), and the transferred row still types R
+// correctly (the kind counter — a lost or misrouted own cell leaves
+// kindHits at zero or reading the wrong kind).
+class Base {
+    public Base() { }
+    public virtual R pick<R>(R x) { return x; }
+}
+class Sub : Base {
+    public int hits;
+    public int kindHits;
+    public Sub() { hits = 0; kindHits = 0; }
+    public R pick<R>(R x) {
+        hits = hits + 1;
+        if (typeName(R) == "int") { kindHits = kindHits + 1; }
+        return x;
+    }
+}
+int main() {
+    Sub s = Sub();
+    Base b = s;
+    int got = b.pick(41);
+    if (got != 41) { return 1; }
+    if (s.hits != 1) { return 2; }
+    if (s.kindHits != 1) { return 3; }
+    return 0;
+}

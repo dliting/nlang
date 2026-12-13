@@ -84,6 +84,7 @@ add_library(nlang_compiler
     ModuleBuilderImportCycles.cpp
     ModuleBuilderChecks.cpp
     ModuleBuilderMethodContracts.cpp
+    ModuleBuilderInterfaceContracts.cpp
     GenericDeclContracts.cpp
     GenericInstanceRegistry.cpp
     builder/BindingTable.cpp

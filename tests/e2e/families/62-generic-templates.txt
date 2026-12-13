@@ -156,3 +156,25 @@ gen_method_constraint_cross_module compile_error does not satisfy the constraint
 # typeName spelling through the ordinal byte's slot bit. ---
 gen_method_slot_static_own 0
 gen_method_slot_enum_own 0
+
+# --- v0.13.20 Task 8: override contracts for method type parameters
+# (spec D-6). The comparator gains the placeholder arm (two leaves
+# equivalent iff same table kind + same in-declaration ordinal — the
+# registry interns one node per declaring method, so the pointer
+# comparison rejected every same-shape override); the face comparison
+# adds the type-parameter table count, resolved through the record-
+# owning template row for instantiation clones (clones drop the own
+# names by Task 2's design); the CS0460-stance restate rejection; and
+# the own-parameter interface-implementation ban (the bijection
+# pre-pass for methods the class declares, the completeness walk for
+# inherited dispatch winners — one wording). The dispatch leg is the
+# plan's Review-Focus 2: the base-typed call site assembles the own
+# row for the statically bound record while name dispatch picks the
+# subclass override — same-shape is what makes the transfer sound. ---
+gen_method_override_same_shape 0
+gen_method_virtual_dispatch 0
+err_gen_method_override_count compile_error with a different type-parameter list
+err_gen_method_override_shape compile_error claims the virtual dispatch slot
+err_gen_method_override_restate compile_error inherited from the base method
+err_gen_method_implements_iface compile_error cannot implement the interface method
+err_gen_method_override_nongeneric compile_error claims the virtual dispatch slot

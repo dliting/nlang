@@ -1,0 +1,16 @@
+// err_gen_method_override_count.n — v0.13.20 Task 8 (spec D-6): an
+// override whose type-parameter table has a DIFFERENT COUNT than the
+// base virtual's. The value signature is leaf-identical (the single
+// formal sits at method-own ordinal 0 on both sides), so only the
+// table-shape comparison catches it — name-based dispatch would let a
+// caller mint the row for the base's one-slot table while the runtime
+// picks the override, whose own table reads the row with a different
+// arity.
+class Base {
+    public Base() { }
+    public virtual R pick<R>(R x) { return x; }
+}
+class Sub : Base {
+    public R pick<R, U>(R x) { return x; }
+}
+int main() { return 0; }
