@@ -402,7 +402,7 @@ static void test_link_function_metadata_remap() {
     dv.stringIdx = 0;               //producer-side string index
     lf.defaultValues.push_back(dv);
     TryBlock tb;
-    tb.exceptionClassIdx = 0;       //lib-local class index
+    tb.typeIndices = {0, 1};      //lib.Ex + lib.Ex2 (lib-local indices)
     lf.tryBlocks.push_back(tb);
     ParamTypeDesc pd;
     pd.type.kind = RTK_Struct;
@@ -431,8 +431,9 @@ static void test_link_function_metadata_remap() {
     CHECK(f.defaultValues[0].tag == RTK_String
        && f.defaultValues[0].stringIdx == 1,
           "defaultValues stringIdx remapped via the string table");
-    CHECK(f.tryBlocks[0].exceptionClassIdx == 1,
-          "tryBlock exceptionClassIdx remapped (lib.Ex lands at 1)");
+    CHECK(f.tryBlocks[0].typeIndices == std::vector<uint16_t>({1, 2}),
+          "tryBlock typeIndices remapped arm by arm (lib.Ex lands at 1, "
+          "lib.Ex2 at 2)");
     CHECK(f.paramTypeDescs[0].type.typeIdx == 2,
           "param type descriptor remapped (lib.S2 lands at 2)");
     CHECK(f.returnTypeDesc.typeIdx == 2,

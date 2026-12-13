@@ -223,9 +223,9 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
                 + " outside the unit's table (corrupt image)");
         });
     for (auto& tb : f.tryBlocks)
-        if (tb.exceptionClassIdx != 0xFFFF)
-            tb.exceptionClassIdx = static_cast<uint16_t>(
-                Lookup(m.classes, tb.exceptionClassIdx));
+        for (auto& idx : tb.typeIndices)          //v0.13.23 Task 7:
+            if (idx != 0xFFFF)                    //every listed arm row
+                idx = static_cast<uint16_t>(Lookup(m.classes, idx));
     for (auto& ptd : f.paramTypeDescs)
         RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
     RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces, m.enums);

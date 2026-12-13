@@ -10,6 +10,8 @@ hangs the replaced exception under the tail of the replacement's own
 chain when that chain is non-empty. These tests pin the walk semantics
 directly on a raw cell heap (the cause slot is cell[5]); the e2e
 defer_* corpora pin the junction's end-to-end shape through the VM.
+The v0.13.23 Task 7 table pins the handler-table matcher
+(CatchTypeIndicesMatch) on a raw class table — same white-box style.
 ---*/
 #include "VmExecutor.h"
 #include <cstdint>
@@ -196,6 +198,47 @@ void test_append_invalid_newer() {
     PASS();
 }
 
+// v0.13.23 Task 7 (D-6): the handler-table matcher over a hand-built
+// class table (rows carry only superClassIdx — names play no part):
+//   0 Exception (root)  1 E1 -> 0  2 E2 -> 0  3 D2 -> 2  4 Standalone
+// The table drives CatchTypeIndicesMatch: the {0xFFFF} guard row
+// admits anything, each arm row admits its own class and every
+// subclass, several arms admit on any single hit, and malformed rows
+// or slots miss without hanging.
+void test_catch_type_match_table() {
+    TEST(catch_type_match_table);
+    std::vector<CompiledClass> classes(5);
+    classes[1].superClassIdx = 0;
+    classes[2].superClassIdx = 0;
+    classes[3].superClassIdx = 2;
+    classes[4].superClassIdx = -1;
+    classes[0].superClassIdx = -1;
+    struct MatchCase {
+        const char* what;
+        int32_t actual;
+        std::vector<uint16_t> rows;
+        bool expected;
+    };
+    const MatchCase cases[] = {
+        {"guard row admits anything", 4, {0xFFFF}, true},
+        {"guard row admits malformed slot", 99, {0xFFFF}, true},
+        {"first arm direct hit", 1, {1, 2}, true},
+        {"second arm direct hit", 2, {1, 2}, true},
+        {"subclass under second arm", 3, {1, 2}, true},
+        {"unrelated row misses", 4, {1, 2}, false},
+        {"root arm admits deep subclass", 3, {0}, true},
+        {"subclass arm does not admit base", 0, {1, 2}, false},
+        {"single-element row keeps the old shape", 2, {2}, true},
+        {"arm row outside the table misses", 1, {9}, false},
+        {"actual row outside the table misses", 99, {1}, false},
+        {"empty row list misses", 1, {}, false},
+    };
+    for (const auto& c : cases)
+        CHECK(CatchTypeIndicesMatch(classes, c.actual, c.rows) == c.expected,
+              c.what);
+    PASS();
+}
+
 } // namespace
 
 int main()
@@ -239,6 +282,10 @@ int main()
         std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
     }
     try { test_append_invalid_newer(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
+    }
+    try { test_catch_type_match_table(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n"; g_fail++;
     }

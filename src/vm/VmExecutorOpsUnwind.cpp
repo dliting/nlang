@@ -45,6 +45,41 @@ bool IsVetoedClause(const std::vector<CallFrame::FilterVeto>& vetoes,
 
 } // namespace
 
+//v0.13.23 Task 7 (D-6): the handler-table matcher (declaration comment
+//in VmExecutor.h). Per-arm superClassIdx walk from the object's runtime
+//row — the table-bounds-break discipline the replaced IsInstanceOrSubclass
+//member carried: a walk leaving the class table ends as a miss.
+bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
+                           int32_t actualClassIdx,
+                           const std::vector<uint16_t>& typeIndices) {
+    if (IsCatchAllTypeList(typeIndices))
+        return true;
+    for (uint16_t row : typeIndices) {
+        int32_t cur = actualClassIdx;
+        while (cur >= 0
+               && static_cast<size_t>(cur) < classes.size()) {
+            if (cur == static_cast<int32_t>(row))
+                return true;
+            cur = classes[static_cast<size_t>(cur)].superClassIdx;
+        }
+    }
+    return false;
+}
+
+bool VmExecutor::MatchesCatchTypes(const TryBlock& tb,
+                                   int32_t excHeapIdx) {
+    if (IsCatchAllRow(tb))
+        return true;
+    //Malformed exception slot matches no resolved arm (same bounds as
+    //the replaced member walk).
+    if (excHeapIdx <= 0
+        || static_cast<size_t>(excHeapIdx) >= m_structHeap.size())
+        return false;
+    return CatchTypeIndicesMatch(m_currModule->classes,
+        m_structHeap[static_cast<size_t>(excHeapIdx)][0],
+        tb.typeIndices);
+}
+
 const TryBlock* VmExecutor::FindCatchCandidate(
         const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
         const std::vector<CallFrame::ExclusionEntry>& exclusions,
@@ -58,8 +93,10 @@ const TryBlock* VmExecutor::FindCatchCandidate(
             continue;
         if (IsExcludedGroup(exclusions, func, tb.startPc, tb.endPc))
             continue;
-        if (tb.exceptionClassIdx != 0xFFFF
-            && !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
+        //v0.13.23 Task 7 (alternatives): the type gate tests the object
+        //against every listed arm row; any hit admits the clause (the
+        //guard row admits everything).
+        if (!MatchesCatchTypes(tb, excHeapIdx))
             continue;
         //v0.13.23 Task 6 (filters): a clause whose filter already said
         //no to this object is skipped for it (at-most-once, spec §8) —
@@ -80,12 +117,12 @@ void VmExecutor::EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
                 sizeof(int32_t));
     frame.handlerExcStack.push_back(excHeapIdx);
     UnwindFrames().clear();
-    //f14b: the catch-all entry (exceptionClassIdx 0xFFFF) is only ever
+    //f14b: the catch-all entry (guard row) is only ever
     //emitted for the finally leg — record which exception this body is
     //running so a throw from a call inside the finally body links it
     //under the new propagator instead of losing it (the search visits
     //this frame below).
-    if (tb.exceptionClassIdx == 0xFFFF)
+    if (IsCatchAllRow(tb))
         frame.finallyPendingExc = excHeapIdx;
     //The propagation that reached this handler is over: drop the
     //search state (its exclusions were per-propagation facts). The
@@ -177,7 +214,7 @@ void VmExecutor::ArmDeferredDrain(CallFrame& frame,
             break;
         if (searchPc < tb.startPc || searchPc >= tb.endPc)
             continue;
-        if (tb.exceptionClassIdx == 0xFFFF)
+        if (IsCatchAllRow(tb))
             continue;   //finally leg: stays eligible
         CallFrame::ExclusionEntry pe;
         pe.func = frame.func;

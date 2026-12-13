@@ -129,20 +129,25 @@ struct CompiledArrayType {
     uint8_t  rank = 1;           // stage-2: 1 for T[], 2 for T[,], ...
 };
 
-//Phase 9d: try/catch descriptor. One entry per catch clause. At throw time,
-//VmExecutor linearly scans func.tryBlocks for the first entry where
-//startPc <= opPc < endPc and (exceptionClassIdx == 0xFFFF or the thrown
-//class is instance-of-target); on match, control jumps to handlerPc with
-//the exception heap idx bound to locals[catchLocalOff].
-//  exceptionClassIdx: 0xFFFF = unused/invalid (defensive default)
-//                      any other value = CompiledClass index of catch type
-//                      (Exception base class catches all subclasses via
-//                      IsInstanceOrSubclass walk).
+//Phase 9d: try/catch descriptor. One entry per catch clause. At throw
+//time, VmExecutor linearly scans func.tryBlocks for the first entry where
+//startPc <= opPc < endPc and (the row is a guard row or the thrown class
+//reaches one of the listed type rows via CatchTypeIndicesMatch); on
+//match, control jumps to handlerPc with the exception heap idx bound to
+//locals[catchLocalOff].
+//  typeIndices: the catch clause's type rows in declaration order
+//               (v0.13.23 Task 7: catch alternatives — size >= 1, a
+//               single-type clause carries the one-element list; an arm
+//               matches its own class and every subclass). The finally
+//               and static-init guard legs carry the single 0xFFFF row.
+//               0xFFFF never mixes into a resolved list: an unresolved
+//               arm (post-compile-error only) collapses the whole list
+//               to the catch-all.
 struct TryBlock {
     uint16_t startPc = 0;
     uint16_t endPc = 0;
     uint16_t handlerPc = 0;
-    uint16_t exceptionClassIdx = 0xFFFF;
+    std::vector<uint16_t> typeIndices{0xFFFF};
     uint16_t catchLocalOff = 0;
     //v0.13.23 Task 6 (filters): offset of the clause's `when` filter
     //trampoline — [display copy if captured][expression][OP_FilterResult].
@@ -153,6 +158,17 @@ struct TryBlock {
     //an absolute in-function offset.
     uint16_t filterPc = 0;
 };
+
+//Guard-row test: the finally/static-init legs (and the defensive
+//unresolved-arm collapse) carry 0xFFFF as their first type row and
+//match every thrown object. The list-level form is shared with the VM's
+//handler-table matcher (CatchTypeIndicesMatch).
+inline bool IsCatchAllTypeList(const std::vector<uint16_t>& typeIndices) {
+    return !typeIndices.empty() && typeIndices[0] == 0xFFFF;
+}
+inline bool IsCatchAllRow(const TryBlock& tb) {
+    return IsCatchAllTypeList(tb.typeIndices);
+}
 
 //v0.13.23 Task 5: one entry per defer-bearing block, emitted by the
 //DeferBlockEnter..DeferBlockExit wrapper ([startPc, endPc), half-open

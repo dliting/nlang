@@ -1,0 +1,30 @@
+// A bare `throw;` inside an alternative clause's body rethrows the
+// object the clause is handling, whichever arm admitted it: the inner
+// clause catches an E2 through its second arm, rethrows, and the outer
+// handler still receives the propagation.
+const class E1 : Exception {
+    public E1() { super("e1"); }
+}
+
+const class E2 : Exception {
+    public E2() { super("e2"); }
+}
+
+int main() {
+    int seen = 0;
+    int outerHit = 0;
+    try {
+        try {
+            throw E2();
+        } catch (E1 | E2 e) {
+            seen = 1;
+            throw;
+        }
+    } catch (Exception e) {
+        outerHit = 1;
+    }
+    if (seen != 1 || outerHit != 1) {
+        return 1;
+    }
+    return 0;
+}

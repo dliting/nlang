@@ -97,20 +97,25 @@ void VmBackend::Access(SnTryStmt& stmt) {
         return;
 }
 
-//Catch clause's exception class index, resolved from CatchType's
-//EvalDataType (a SnClassDecl*): the class slot directly (own entry or
-//import placeholder). If unresolved (earlier resolver error), 0xFFFF —
-//at runtime a catch-all, but unresolved types only occur after a
-//reported compile error.
-uint16_t VmBackend::FindCatchExceptionClassIdx(SnCatchClause& pCatch) {
-    if (pCatch.CatchType()->IsResolved()
-        && pCatch.CatchType()->Field()) {
-        auto* pType = pCatch.CatchType()->Field();
-        if (pType && pType->Kind() == NK_ClassDecl)
-            return static_cast<uint16_t>(
-                ClassSlotFor(static_cast<SnClassDecl&>(*pType)));
+//Catch clause's type rows, one per listed alternative arm, resolved
+//from each arm's EvalDataType (a SnClassDecl*): the class slot
+//directly (own entry or import placeholder). If any arm is unresolved
+//(earlier resolver error), the whole list collapses to {0xFFFF} — at
+//runtime a catch-all, but unresolved types only occur after a reported
+//compile error (v0.13.23 Task 7: the clause keeps one handler row; the
+//listed arms ride inside it as several type rows).
+std::vector<uint16_t> VmBackend::FindCatchTypeIndices(SnCatchClause& pCatch) {
+    std::vector<uint16_t> rows;
+    for (auto* pType : pCatch.AlternativeTypeNodes()) {
+        auto* pDecl = (pType->IsResolved()) ? pType->Field() : nullptr;
+        if (!pDecl || pDecl->Kind() != NK_ClassDecl)
+            return std::vector<uint16_t>{0xFFFF};
+        rows.push_back(static_cast<uint16_t>(
+            ClassSlotFor(static_cast<SnClassDecl&>(*pDecl))));
     }
-    return 0xFFFF;
+    if (rows.empty())
+        rows.push_back(0xFFFF);
+    return rows;
 }
 
 //Per catch clause: register the tryBlocks entry ([tryStart, tryEnd) →
@@ -123,7 +128,7 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
     std::vector<size_t> catchEndJumpPatches;
     for (auto* pCatch : ts.Catches()) {
         uint16_t handlerPc = static_cast<uint16_t>(emitter.CurrentOffset());
-        uint16_t excClassIdx = FindCatchExceptionClassIdx(*pCatch);
+        std::vector<uint16_t> typeRows = FindCatchTypeIndices(*pCatch);
         //catchLocalOff: allocate a local slot for the catch var. This
         //is where the runtime writes the caught Exception heap idx on
         //handler entry, and where the body's IdentifierExpr resolves.
@@ -135,7 +140,7 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         const uint16_t tryIdx = static_cast<uint16_t>(
             m_currFunc->func->tryBlocks.size());
         m_currFunc->func->tryBlocks.push_back(
-            {tryStart, tryEnd, handlerPc, excClassIdx, catchOff});
+            {tryStart, tryEnd, handlerPc, std::move(typeRows), catchOff});
         //v0.13.23 Task 6 (catch filters): a clause with a `when` filter
         //gets a function-tail trampoline the search arms before the
         //handler runs — register the pending emission keyed by the row
@@ -221,7 +226,8 @@ void VmBackend::EmitTryFinallyTail(SnStatement* pFinally,
     uint16_t finallyExcOff = AllocLocal("$finally_exc", kFrameSlotBytes,
                                         RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, rangeEnd, finallyHandlerPc, 0xFFFF, finallyExcOff});
+        {tryStart, rangeEnd, finallyHandlerPc,
+         std::vector<uint16_t>{0xFFFF}, finallyExcOff});
     EmitStatement(*pFinally, emitter);
     emitter.Emit(OpCode::OP_Rethrow);
     //finallyNormal: normal and catch-completion path — body copy, then

@@ -542,8 +542,16 @@ void test_module_v27_surface_roundtrip() {
     m.locals.push_back(ld);
     TryBlock tb;
     tb.startPc = 0; tb.endPc = 3; tb.handlerPc = 5;
-    tb.exceptionClassIdx = 0xFFFF; tb.catchLocalOff = 2;
+    tb.typeIndices = {0xFFFF}; tb.catchLocalOff = 2;
     m.tryBlocks.push_back(tb);
+    //v0.13.23 Task 7: a catch-alternatives row rides several type rows
+    //through the variable-shape wire entry (row indices need not name
+    //real rows — the roundtrip pins writer/reader symmetry, and the
+    //filterPc joins the comparison for the same reason).
+    TryBlock tb2;
+    tb2.startPc = 6; tb2.endPc = 9; tb2.handlerPc = 11;
+    tb2.typeIndices = {1, 2, 3}; tb2.catchLocalOff = 3; tb2.filterPc = 40;
+    m.tryBlocks.push_back(tb2);
     m.sourceFile = "surface.n";
     {
         BytecodeEmitter em;
@@ -707,8 +715,9 @@ void test_module_v27_surface_roundtrip() {
             CHECK(g.tryBlocks[j].startPc == w.tryBlocks[j].startPc, "try block start pc");
             CHECK(g.tryBlocks[j].endPc == w.tryBlocks[j].endPc, "try block end pc");
             CHECK(g.tryBlocks[j].handlerPc == w.tryBlocks[j].handlerPc, "try block handler pc");
-            CHECK(g.tryBlocks[j].exceptionClassIdx == w.tryBlocks[j].exceptionClassIdx, "try block exception class");
+            CHECK(g.tryBlocks[j].typeIndices == w.tryBlocks[j].typeIndices, "try block type rows");
             CHECK(g.tryBlocks[j].catchLocalOff == w.tryBlocks[j].catchLocalOff, "try block catch slot");
+            CHECK(g.tryBlocks[j].filterPc == w.tryBlocks[j].filterPc, "try block filter pc");
         }
         CHECK(g.locals.size() == w.locals.size(), "function local count");
         for (size_t j = 0; j < g.locals.size() && j < w.locals.size(); ++j) {

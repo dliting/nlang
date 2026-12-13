@@ -473,8 +473,15 @@ std::string DisassembleTryBlocks(const CompiledFunction& func) {
         for (const auto& tb : func.tryBlocks) {
             out << "    [" << tb.startPc << ".." << tb.endPc
                 << ") handler=" << tb.handlerPc
-                << " class=" << tb.exceptionClassIdx
-                << " catchLocal=" << tb.catchLocalOff;
+                << " class=";
+            //v0.13.23 Task 7: catch alternatives list every arm's class
+            //row (`|`-joined); the guard rows stay the bare 0xFFFF.
+            for (size_t n = 0; n < tb.typeIndices.size(); ++n) {
+                if (n != 0)
+                    out << "|";
+                out << tb.typeIndices[n];
+            }
+            out << " catchLocal=" << tb.catchLocalOff;
             //v0.13.23 filters: only spelling out the word when set keeps
             //the filter-free rows at their pre-Task-6 shape.
             if (tb.filterPc != 0)

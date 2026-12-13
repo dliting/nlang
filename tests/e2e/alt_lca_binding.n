@@ -1,0 +1,26 @@
+// The catch variable of an alternative clause is bound to the least
+// common ancestor of the listed types: the body may read the members
+// every arm shares (the sealed message) and pass the caught object out
+// of the clause typed as that base class.
+const class E1 : Exception {
+    public E1() { super("alpha"); }
+}
+
+const class E2 : Exception {
+    public E2() { super("beta"); }
+}
+
+int main() {
+    Exception kept = null;
+    string m = "";
+    try {
+        throw E2();
+    } catch (E1 | E2 e) {
+        m = e.message;
+        kept = e;
+    }
+    if (m != "beta" || kept == null || kept.message != "beta") {
+        return 1;
+    }
+    return 0;
+}

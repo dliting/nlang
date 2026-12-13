@@ -187,7 +187,9 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         if (bcSize > 0)
             fs.read(reinterpret_cast<char*>(func.bytecode.data()), bcSize);
 
-        //Phase 9d v1.4: try/catch table.
+        //Phase 9d v1.4: try/catch table (variable-shape rows since
+        //v0.13.23 Task 7: the u16 typeIndices count precedes the type
+        //rows; see the writer).
         uint16_t tryBlockCount = 0;
         fs.read(reinterpret_cast<char*>(&tryBlockCount), sizeof(tryBlockCount));
         if (!fs.good() || tryBlockCount > 1024)
@@ -198,8 +200,14 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
             fs.read(reinterpret_cast<char*>(&tb.startPc), sizeof(tb.startPc));
             fs.read(reinterpret_cast<char*>(&tb.endPc), sizeof(tb.endPc));
             fs.read(reinterpret_cast<char*>(&tb.handlerPc), sizeof(tb.handlerPc));
-            fs.read(reinterpret_cast<char*>(&tb.exceptionClassIdx),
-                    sizeof(tb.exceptionClassIdx));
+            uint16_t typeCount = 0;
+            fs.read(reinterpret_cast<char*>(&typeCount), sizeof(typeCount));
+            if (!fs.good() || typeCount == 0 || typeCount > 1024)
+                throw std::runtime_error("Invalid module: bad tryBlock type count");
+            tb.typeIndices.assign(typeCount, 0xFFFF);
+            for (uint16_t n = 0; n < typeCount; ++n)
+                fs.read(reinterpret_cast<char*>(&tb.typeIndices[n]),
+                        sizeof(uint16_t));
             fs.read(reinterpret_cast<char*>(&tb.catchLocalOff),
                     sizeof(tb.catchLocalOff));
             //v0.13.23 (filters): the clause's filter-trampoline offset

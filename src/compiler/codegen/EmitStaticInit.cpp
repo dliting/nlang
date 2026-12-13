@@ -180,7 +180,7 @@ void VmBackend::EmitStaticInitProtocolBody(uint16_t ownerIdx,
     const uint16_t excOff = AllocLocal("$init_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, 0xFFFF, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF}, excOff});
     emitter.Emit(OpCode::OP_ClassInitFail);
     emitter.EmitUint16(ownerIdx);
     emitter.EmitUint16(kind);
@@ -261,7 +261,7 @@ void VmBackend::EmitStaticLocalInitSequence(SnAssignStmt& assign,
     const uint16_t excOff = AllocLocal("$slot_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, 0xFFFF, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF}, excOff});
     emitter.Emit(OpCode::OP_SlotInitFail);
     emitter.EmitUint16(slotIdx);
     emitter.Emit(OpCode::OP_Rethrow);

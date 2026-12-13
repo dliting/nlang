@@ -1486,7 +1486,13 @@ private:
     //finallyNormal when a finally clause exists). EmitTryFinallyTail
     //lays out the handler + normal finally copies and pops
     //m_finallyStack.
-    uint16_t FindCatchExceptionClassIdx(SnCatchClause& pCatch);
+    //Catch clause's type rows, one per listed alternative arm in
+    //declaration order (v0.13.23 Task 7). Each resolved arm maps to its
+    //class slot (own entry or import placeholder). If any arm is
+    //unresolved (earlier resolver error), the whole list collapses to
+    //the catch-all {0xFFFF} — at runtime a catch-all, but unresolved
+    //types only occur after a reported compile error.
+    std::vector<uint16_t> FindCatchTypeIndices(SnCatchClause& pCatch);
     std::vector<size_t> EmitTryCatchClauses(SnTryStmt& ts,
         uint16_t tryStart, uint16_t tryEnd, BytecodeEmitter& emitter);
     void EmitTryFinallyTail(SnStatement* pFinally, uint16_t tryStart,

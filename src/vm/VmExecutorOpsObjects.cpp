@@ -221,7 +221,7 @@ bool VmExecutor::ClassMatchesTarget(int32_t actualClassIdx,
     //Row 0 is a legitimate class row (a user class declared before the
     //builtins is the unit's first own row), so the walk must start
     //there — the >= 0 discipline every other superclass-chain walk
-    //(IsInstanceOrSubclass, ResolveGenericEnvironment, the interface
+    //(CatchTypeIndicesMatch, ResolveGenericEnvironment, the interface
     //membership walks) already carries. A `cur > 0` sentinel here
     //skipped the whole chain for a row-0 subclass and falsely rejected
     //every as-cast to its base.
@@ -352,24 +352,6 @@ void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
             + LeafSpellingOfArgs(target->TemplateName(), target->TypeArgs())
             + "`, got `"
             + LeafSpellingOfArgs(target->TemplateName(), bindings) + "`");
-}
-
-//Phase 9d: walk superClassIdx chain starting from the actual class at
-//heapIdx's slot[0]. Returns true if targetClassIdx appears anywhere in
-//the chain (i.e., the object is an instance of target or a subclass).
-bool VmExecutor::IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx) {
-    if (heapIdx <= 0
-        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        return false;
-    int16_t cur = static_cast<int16_t>(m_structHeap[static_cast<size_t>(heapIdx)][0]);
-    while (cur >= 0) {
-        if (cur == static_cast<int16_t>(targetClassIdx))
-            return true;
-        if (static_cast<size_t>(cur) >= m_currModule->classes.size())
-            return false;
-        cur = m_currModule->classes[static_cast<size_t>(cur)].superClassIdx;
-    }
-    return false;
 }
 
 //Phase 8d — polymorphism check for class-typed deserialization.

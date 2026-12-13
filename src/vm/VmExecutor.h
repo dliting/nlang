@@ -675,6 +675,10 @@ private:
         const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
         const std::vector<CallFrame::ExclusionEntry>& exclusions,
         const std::vector<CallFrame::FilterVeto>& vetoes);
+    //Clause type gate (v0.13.23 Task 7): the guard row admits
+    //everything; a resolved row list admits the object when its runtime
+    //class row reaches one of the listed arm rows.
+    bool MatchesCatchTypes(const TryBlock& tb, int32_t excHeapIdx);
     //Bind the catch var, push the handler exception (for throw;), clear
     //the unwind records, set the resume pc; the catch-all (finally) arm
     //additionally records finallyPendingExc (f14b linking hook).
@@ -3216,12 +3220,6 @@ private:
     //public host bridge wrapper RaiseHostException.
     [[noreturn]] void RaiseNlangExceptionBase(const std::string& msg);
 
-    //Phase 9d: returns true if the heap object at heapIdx is an instance of
-    //the given target class or any of its subclasses. Walks the superClassIdx
-    //chain (same pattern as OP_CheckCast). Used by the try/catch handler
-    //lookup to decide whether a catch clause can handle the thrown exception.
-    bool IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx);
-
     //Frames captured during exception unwinding (records live on the
     //carrier slot via UnwindFrames(); the UnwindFrame struct itself
     //moved to CallFrame.h at namespace scope in K7). Populated by
@@ -3452,5 +3450,17 @@ void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
                           int32_t newerHead, int32_t older);
 void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
                           int32_t newerHead, int32_t older);
+
+//v0.13.23 Task 7 (D-6): handler-table matcher — true when the runtime
+//class row reaches one of the listed catch-arm rows through the
+//superClassIdx chain (every arm matches its own class and its
+//subclasses; several arms match when any one hits). The guard row
+//(0xFFFF first) answers before the walk; a walk leaving the table is a
+//miss. Instantiations of one template share only the template row
+//(invariance), which is why instantiated catch types stay a compile-time
+//reject (v0.13.20 unblocks that). External linkage for the unit test.
+bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
+                           int32_t actualClassIdx,
+                           const std::vector<uint16_t>& typeIndices);
 
 } // namespace nlang

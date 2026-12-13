@@ -1,0 +1,22 @@
+// An exception caught through a generic instantiation is rejected:
+// dispatch matches the template row and cannot tell instantiations
+// apart, so neither alternative arm may name an instantiated class.
+const class Box<T> : Exception {
+    public T val;
+    public Box(T v) { super("box"); this.val = v; }
+}
+
+const class E1 : Exception {
+    public E1() { super("e1"); }
+}
+
+int main() {
+    try {
+        throw E1();
+    } catch (Box<int> | Box<long> b) {
+        return 1;
+    } catch (Exception e) {
+        return 0;
+    }
+    return 2;
+}

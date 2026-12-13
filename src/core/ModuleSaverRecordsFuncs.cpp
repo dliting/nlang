@@ -96,8 +96,10 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      bcSize);
 
         //Phase 9d v1.4: try/catch table. Always emit count first so the
-        //reader can skip even when empty. Each entry is 6 uint16 fields
-        //(the trailing filterPc joins with the v0.13.23 catch filters).
+        //reader can skip even when empty. Each entry is a variable-shape
+        //row: three pc u16s, the u16 typeIndices count followed by that
+        //many u16 type rows (v0.13.23 Task 7: catch alternatives), the
+        //catch-slot u16, and the trailing filterPc u16 (Task 6).
         uint16_t tryBlockCount = static_cast<uint16_t>(func.tryBlocks.size());
         fs.write(reinterpret_cast<const char*>(&tryBlockCount),
                  sizeof(tryBlockCount));
@@ -108,8 +110,13 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.endPc));
             fs.write(reinterpret_cast<const char*>(&tb.handlerPc),
                      sizeof(tb.handlerPc));
-            fs.write(reinterpret_cast<const char*>(&tb.exceptionClassIdx),
-                     sizeof(tb.exceptionClassIdx));
+            uint16_t typeCount =
+                static_cast<uint16_t>(tb.typeIndices.size());
+            fs.write(reinterpret_cast<const char*>(&typeCount),
+                     sizeof(typeCount));
+            for (uint16_t n = 0; n < typeCount; ++n)
+                fs.write(reinterpret_cast<const char*>(&tb.typeIndices[n]),
+                         sizeof(uint16_t));
             fs.write(reinterpret_cast<const char*>(&tb.catchLocalOff),
                      sizeof(tb.catchLocalOff));
             fs.write(reinterpret_cast<const char*>(&tb.filterPc),
