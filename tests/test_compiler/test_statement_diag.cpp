@@ -561,7 +561,12 @@ private slots:
             "    return 0;\n"
             "}\n");
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out, "\"boom\""), 1);
+        //The resolver's named unknown-callee diagnostic — the same
+        //wording a plain call statement produces — not just the callee
+        //name (any error quoting "boom" would satisfy a looser pin).
+        QCOMPARE(countErrorsContaining(out,
+            "The function \"boom\" does not exist or is not "
+            "accessible."), 1);
     }
 };
 
