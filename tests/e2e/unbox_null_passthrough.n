@@ -1,0 +1,33 @@
+// v0.13.23 Task 8 (D-7) regression: the null passthrough of the three
+// reference-target cast faces stays untouched — a null Object against a
+// class, an interface or a func target yields null without raising (the
+// v0.12.7 null rule). Only the value-target faces (the unbox arms of
+// unbox_catchable_six_arms.n) gained the catchable failure.
+interface Greeter {
+    string Hello();
+}
+
+class C {
+    public int v;
+}
+
+int Twice(int v) {
+    return v * 2;
+}
+
+int main() {
+    Object o = null;
+    C c = o as C;
+    if (c != null) {
+        return 1;
+    }
+    Greeter g = o as Greeter;
+    if (g != null) {
+        return 2;
+    }
+    func<int, int> f = o as func<int, int>;
+    if (f != null) {
+        return 3;
+    }
+    return 0;
+}

@@ -130,40 +130,77 @@ void VmExecutor::BoxAccumulatorAs(uint8_t typeTag, uint8_t* pResult) {
 
 //The OpUnbox body over an explicit tag (shared with the descriptor-
 //dispatched boundary pair).
+
+namespace {
+
+//v0.13.23 Task 8 (D-7): the boxed-tag spelling for the unbox failure
+//message — scalars/string/struct through the scalar registry (the
+//BoxAccumulatorAs mirror), anything else keeps the legacy "unknown".
+std::string BoxedKindName(uint8_t rtk) {
+    int i = ScalarPrimIndexOfRtk(rtk);
+    return i < 0 && rtk == RTK_String ? "string"
+         : i < 0 && rtk == RTK_Struct ? "struct"
+         : i < 0 ? "unknown" : kScalarPrims[i].name;
+}
+
+//v0.13.23 Task 8 (D-7): the operand-kind spelling for the unbox failure
+//message (same shape as the mistagged arm's boxed-tag names): a class
+//operand reports its row's leaf name, the other reference citizens their
+//kind word; anything unexpected reads as the generic "object".
+std::string BoxedOperandName(const std::vector<CompiledClass>& classes,
+                             uint8_t kind, const std::vector<int32_t>& rec) {
+    if (kind == RTK_Class && !rec.empty()) {
+        int32_t clsIdx = rec[0];
+        if (clsIdx >= 0 && static_cast<size_t>(clsIdx) < classes.size())
+            return LeafNameOfKey(classes[static_cast<size_t>(clsIdx)].name);
+        return "object";
+    }
+    if (kind == RTK_Array || kind == RTK_ArrayView)
+        return "array";
+    if (kind == RTK_Func)
+        return "function";
+    return "object";
+}
+
+} // namespace
+
 void VmExecutor::UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult) {
+    //0.7.5: names come from the scalar registry so every primitive kind
+    //(bool today, the full family in P4) reports correctly. v0.13.15:
+    //RTK_Struct is a real boxed tag now (a struct value in an Object
+    //slot) — the "got" side must not say "unknown".
+    //v0.13.23 Task 8 (D-7): unbox failures over an Object slot raise the
+    //catchable InvalidCastException with the cast family's message shape
+    //("expected <target>, got <actual>") — the null, the unboxed-operand
+    //and the mistagged shape alike (the M-5 probe pinned the third
+    //shape's reachability). Malformed non-null slots stay host-level.
+    auto raiseUnboxFailure = [this, expectedTag](const std::string& actual) {
+        RaiseNlangException(m_invalidCastExcClassIdx,
+            std::string("NLang VM: invalid unbox - expected ") +
+            BoxedKindName(expectedTag) + ", got " + actual);
+    };
     int32_t heapIdx;
     std::memcpy(&heapIdx, pResult, sizeof(heapIdx));
-    if (heapIdx <= 0
+    if (heapIdx < 0
         || static_cast<size_t>(heapIdx) >= m_structHeap.size())
         throw std::runtime_error(
             "NLang VM: unbox on null/invalid reference");
-    if (m_slotKinds[static_cast<size_t>(heapIdx)] != RTK_Boxed)
-        throw std::runtime_error(
-            "NLang VM: unbox target is not a boxed primitive");
-    int32_t actualTag = m_structHeap[static_cast<size_t>(heapIdx)][0];
+    if (heapIdx == 0)
+        raiseUnboxFailure("null");
+    const size_t slot = static_cast<size_t>(heapIdx);
+    if (m_slotKinds[slot] != RTK_Boxed)
+        raiseUnboxFailure(BoxedOperandName(m_currModule->classes,
+            m_slotKinds[slot], m_structHeap[slot]));
+    int32_t actualTag = m_structHeap[slot][0];
     if (static_cast<uint8_t>(actualTag) != expectedTag)
-    {
-        //0.7.5: names come from the scalar registry so every primitive
-        //kind (bool today, the full family in P4) reports correctly.
-        //v0.13.15: RTK_Struct is a real boxed tag now (a struct value in
-        //an Object slot) — the "got" side must not say "unknown".
-        auto tagName = [](uint8_t rtk) {
-            int i = ScalarPrimIndexOfRtk(rtk);
-            return i < 0 && rtk == RTK_String ? "string"
-                 : i < 0 && rtk == RTK_Struct ? "struct"
-                 : i < 0 ? "unknown" : kScalarPrims[i].name;
-        };
-        throw std::runtime_error(std::string(
-            "NLang VM: invalid unbox - expected ") + tagName(expectedTag) +
-            ", got " + tagName(static_cast<uint8_t>(actualTag)));
-    }
+        raiseUnboxFailure(BoxedKindName(static_cast<uint8_t>(actualTag)));
     //0.7.5: payload width from the registry (mirror of OpBox) — 8-byte
     //rows rebuild the value from cells [1..2]; ≤4-byte tags read
     //cell[1].
     int pi = ScalarPrimIndexOfRtk(expectedTag);
     if (pi >= 0 && kScalarPrims[pi].slotWidth == 8)
     {
-        auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
+        auto& rec = m_structHeap[slot];
         uint64_t bits = static_cast<uint32_t>(rec[1])
             | (static_cast<uint64_t>(
                 static_cast<uint32_t>(rec[2])) << 32);
@@ -171,7 +208,7 @@ void VmExecutor::UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult) {
     }
     else
     {
-        int32_t val = m_structHeap[static_cast<size_t>(heapIdx)][1];
+        int32_t val = m_structHeap[slot][1];
         std::memcpy(pResult, &val, sizeof(val));
     }
 }
