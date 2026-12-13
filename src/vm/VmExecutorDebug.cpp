@@ -84,6 +84,11 @@ void VmExecutor::FireOnThrow() {
     //K4: every context reports throws (break-on-throw covers spawned
     //contexts; the payload identifies which one).
     if (!DebugHooksActive()) return;
+    //v0.13.23 Task 12 (spec D-10): mid-unwind throws (deferred tails,
+    //filter re-entry) never freeze — the pause point would land inside
+    //the search with its bookkeeping still armed; see the predicate.
+    //A throw on a normal execution leg keeps the documented pause.
+    if (UnwindSearchInFlight()) return;
     DebugStopInfo stop;
     stop.contextId = m_spScheduler->CurrentContextId();
     if (!EvalStack().empty()) {

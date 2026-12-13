@@ -3150,6 +3150,14 @@ if(Python3_FOUND)
         COMMAND ${PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/check_ncu_determinism.py
             $<TARGET_FILE:ncc> $<TARGET_FILE:nvm>)
+    # v0.13.23 Task 12: break-on-throw must stay silent inside an
+    # exception unwinding window (deferred tail drain / catch-filter
+    # evaluation); real ncc build + real ndb --machine session, the
+    # verdict from the machine event stream (v0.13.23 spec D-10).
+    add_test(NAME ndb_throw_pause
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_ndb_throw_pause.py
+            $<TARGET_FILE:ncc> $<TARGET_FILE:ndb>)
     # Phase 4c guard: no hardcoded standard library may return to the VM
     # (signature table, math/io/fs intrinsic families, their id blocks).
     add_test(NAME no_builtin_stdlib

@@ -676,3 +676,4 @@ ctest-Debug exitcodes_ncc_compile_fail 0.50 1 ctest-junit-serial
 ctest-Debug exitcodes_ncc_run_uncaught 0.57 1 ctest-junit-serial
 ctest-Debug exitcodes_nloader_failed 0.09 1 ctest-junit-serial
 ctest-Debug exitcodes_no_entry_artifact 0.58 1 ctest-junit-serial
+ctest-Debug ndb_throw_pause 1.22 1 ctest-junit-serial

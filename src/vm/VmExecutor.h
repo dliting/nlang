@@ -2860,6 +2860,21 @@ private:
     //its own. Definition in VmExecutorDebug.cpp.
     void FireOnThrow();
 
+    //v0.13.23 Task 12 (spec D-10): true while any frame of the running
+    //context has an armed unwinding search — the deferred tail drain or
+    //a catch-filter evaluation window (the armed flag is per-frame, so
+    //the scan covers throws raised inside tail/filter calls; it doubles
+    //as the propagating exception's GC root, CallFrame.h). FireOnThrow
+    //suppresses the freeze inside that window: a pause there would
+    //resume with the drain/filter bookkeeping still armed and shift the
+    //recovery semantics.
+    bool UnwindSearchInFlight() const {
+        for (const auto& frame : EvalStack())
+            if (frame.search.inflightExcHeapIdx != 0)
+                return true;
+        return false;
+    }
+
     //ndb: shallow value formatters + view plumbing. Definitions live in
     //VmExecutorDebug.cpp (separate TU: the executor core only gains
     //checkpoint calls, all inspection logic stays out of it). All

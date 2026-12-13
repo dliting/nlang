@@ -51,6 +51,35 @@ const char kThrowSource[] =
     "    throw Exception(\"boom\");\n" //2
     "}\n";                                 //3
 
+//deferThrow.n (v0.13.23 Task 12, spec D-10): the trigger throw freezes
+//once (normal leg); the deferred boomB throws inside the unwinding
+//search and must not freeze again — the replacement propagates to the
+//outer catch and the run exits 0.
+const char kDeferThrowSource[] =
+    "const class BoomA : Exception {\n"         //1
+    "    public BoomA() { super(\"boom-a\"); }\n"  //2
+    "}\n"                                       //3
+    "\n"                                        //4
+    "const class BoomB : Exception {\n"         //5
+    "    public BoomB() { super(\"boom-b\"); }\n"  //6
+    "}\n"                                       //7
+    "\n"                                        //8
+    "void boomB() {\n"                          //9
+    "    throw BoomB();\n"                      //10
+    "}\n"                                       //11
+    "\n"                                        //12
+    "int main() {\n"                            //13
+    "    try {\n"                               //14
+    "        try {\n"                           //15
+    "            defer boomB();\n"              //16
+    "            throw BoomA();\n"              //17
+    "        } catch (BoomA a) {\n"             //18
+    "        }\n"                               //19
+    "    } catch (BoomB b) {\n"                 //20
+    "    }\n"                                   //21
+    "    return 0;\n"                           //22
+    "}\n";                                      //23
+
 //point.n: a class with a method, so a stop freezes a method frame
 //(whose only slot is the receiver `this`) over a main frame holding a
 //real local p.
@@ -129,6 +158,7 @@ private slots:
     void stateGuardsAndLaunchRejection();
     void failedToLaunchWhenNdbIsMissing();
     void breakOnThrowStopsAtTheThrowSite();
+    void breakOnThrowSilentDuringUnwind();
     void deleteBreakpointRemovesTheHit();
     void launchPassesLibraryDirsAsIArgs();
     void stackQueriesDoNotDuplicateFramesAndShowThis();
@@ -147,6 +177,7 @@ private:
     QString m_progSource;
     QString m_spinNmod;
     QString m_throwNmod;
+    QString m_deferThrowNmod;
     QString m_pointNmod;
     QString m_pointSource;
     QString m_echoNmod;
@@ -160,6 +191,7 @@ void TestDebugClient::initTestCase() {
     QVERIFY(buildModule("prog", kProgSource, &m_progNmod));
     QVERIFY(buildModule("spin", kSpinSource, &m_spinNmod));
     QVERIFY(buildModule("throw", kThrowSource, &m_throwNmod));
+    QVERIFY(buildModule("deferThrow", kDeferThrowSource, &m_deferThrowNmod));
     m_pointSource = m_dir.filePath("point.n");
     QVERIFY(buildModule("point", kPointSource, &m_pointNmod));
     QVERIFY(buildModule("echo", kEchoSource, &m_echoNmod));
@@ -463,6 +495,37 @@ void TestDebugClient::breakOnThrowStopsAtTheThrowSite() {
     QTRY_COMPARE_WITH_TIMEOUT(
         client.state(), DebugClient::State::Ended, kSessionTimeoutMs);
     QCOMPARE(errorSpy.count(), 1);   //the (still uncaught) throw
+    QCOMPARE(failed.count(), 0);
+}
+
+//v0.13.23 Task 12 (spec D-10): same breakOnThrow arming, but the run's
+//second throw fires inside the unwinding search (the deferred boomB).
+//The freeze stays silent through the drain window: exactly one stop for
+//the whole session -- the trigger throw on the normal leg -- and the
+//replacement reaches the outer catch (exit 0, no error event).
+void TestDebugClient::breakOnThrowSilentDuringUnwind() {
+    DebugClient client(QString::fromUtf8(NDB_EXE));
+    QSignalSpy stoppedSpy(&client, &DebugClient::stopped);
+    QSignalSpy errorSpy(&client, &DebugClient::errorReceived);
+    QSignalSpy exited(&client, &DebugClient::exited);
+    QSignalSpy failed(&client, &DebugClient::commandFailed);
+
+    QVERIFY(client.launch(m_deferThrowNmod));
+    QVERIFY(client.setBreakOnThrow(true));
+    QVERIFY(client.run());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        client.state(), DebugClient::State::Stopped, kSessionTimeoutMs);
+    QCOMPARE(stoppedSpy.count(), 1);
+    const QList<QVariant> stop = stoppedSpy.first();
+    QCOMPARE(stop.at(0).toString(), QStringLiteral("throw"));
+    QCOMPARE(stop.at(4).toInt(), 17);   //the trigger throw line
+
+    QVERIFY(client.continueRun());
+    QTRY_COMPARE_WITH_TIMEOUT(
+        client.state(), DebugClient::State::Ended, kSessionTimeoutMs);
+    QCOMPARE(stoppedSpy.count(), 1);   //the drain-window throw is silent
+    QCOMPARE(exited.first().at(0).toInt(), 0);
+    QCOMPARE(errorSpy.count(), 0);     //the replacement found its handler
     QCOMPARE(failed.count(), 0);
 }
 
