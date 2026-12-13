@@ -203,6 +203,40 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 //function table, clamped by the caller through ProducerIdxClamp — it
 //rides the stub to the cross-unit slot record. No default value: every
 //creation site states it explicitly.
+//v0.13.20 Task 7: the signature-synthesis names of a member record
+//with a method-own table — the R leaves name the method's OWN table,
+//not the owner row's (a non-generic owner passes no owner names at
+//all, so without the swap an R leaf degrades to the int32 placeholder
+//and the consumer never sees the method as generic). The double case
+//(a generic owner AND a generic method) stays a wire boundary either
+//way: the signature's T and R leaves carry plain per-table ordinals
+//with no table bit, so one names vector cannot name both tables.
+inline const std::vector<std::string> *MethodOwnSynthNames(
+	const CompiledFunction &cf, const std::vector<std::string> *ownerNames)
+{
+	return cf.methodOwnTypeParamNames.empty()
+		? ownerNames : &cf.methodOwnTypeParamNames;
+}
+
+//v0.13.20 Task 7: stamp a member record's method-own table onto its
+//consumer stub — the own names label the stub as the generic row the
+//consumer's call-site inference and constraint gate read (the
+//free-function label site's precedent), and the own constraint block
+//rebuilds through the v2.33 channel, so the consumer's call throat
+//re-checks a constrained method exactly as a same-module call does.
+inline void ApplyMethodOwnStubTable(SnFunction *pFunc,
+	const CompiledFunction &cf, const CompiledModule &cm,
+	const ISourceLocation &loc)
+{
+	if (cf.methodOwnTypeParamNames.empty())
+		return;
+	pFunc->SetTypeParamNames(cf.methodOwnTypeParamNames);
+	if (!cf.methodOwnTypeParamConstraints.empty())
+		pFunc->SetTypeParamConstraints(RebuildTypeParamConstraints(
+			cf.methodOwnTypeParamConstraints, cm, loc,
+			&cf.methodOwnTypeParamNames));
+}
+
 inline SnFunction *CreateMethodStub(const CompiledFunction &cf,
 	const CompiledModule &cm, const ISourceLocation &loc,
 	FieldAccessType access, uint16_t producerIdx,
@@ -223,10 +257,10 @@ inline SnFunction *CreateMethodStub(const CompiledFunction &cf,
 	SnFieldExpr *pRetType = nullptr;
 	if (cf.returnTypeKind != RTK_Void)
 		pRetType = SynthTypeExprFromDesc(cf.returnTypeDesc, cm, loc,
-			typeParamNames);
+			MethodOwnSynthNames(cf, typeParamNames));
 
 	auto *pParams = BuildStubFormalParamNodes(cf, cm, stubFormalNames,
-		loc, typeParamNames);
+		loc, MethodOwnSynthNames(cf, typeParamNames));
 
 	//Leaf name (phase 5 key vs. stub-name split): the resolver binds the
 	//member by the caller's bare callee name.
@@ -234,6 +268,7 @@ inline SnFunction *CreateMethodStub(const CompiledFunction &cf,
 	auto *pFunc = new SnFunction(access, NF_Data, pRetType, pName,
 		pParams, loc);
 	ApplyStubFunctionFlags(pFunc, cf, producerIdx);
+	ApplyMethodOwnStubTable(pFunc, cf, cm, loc);
 	return pFunc;
 }
 

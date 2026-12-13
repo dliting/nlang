@@ -1,0 +1,20 @@
+// gen_method_constraint_number.n — v0.13.20 Task 7: the number-family
+// constraint on a method's own type parameter. The call throat must
+// check the inferred argument against the method row's own constraint
+// block, exactly like the free-function single checkpoint: int and
+// double both satisfy "number", so both calls resolve and the asserted
+// values pin the return substitution (R -> int / R -> double).
+class Meter {
+    public Meter() { }
+    public R num<R: number>(R x) {
+        return x;
+    }
+}
+int main() {
+    Meter m = Meter();
+    int a = m.num(7);
+    if (a != 7) { return 1; }
+    double d = m.num(2.5);
+    if (d != 2.5) { return 2; }
+    return 0;
+}
