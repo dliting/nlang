@@ -1,0 +1,19 @@
+// err_gen_method_iface_inherited_winner.n — v0.13.20 Task 8 review
+// fix (controller): the interface-completeness walk's ban arm — the
+// dispatch winner is INHERITED (declared on the ancestor, never
+// redeclared on Sub), so the declared-method bijection pre-pass is
+// blind to it and the walk alone must refuse: an own-parameter method
+// cannot satisfy an interface contract regardless of which class in
+// the chain declares it (an interface-typed call site mints no own
+// row, while the dispatched generic body would read slot two).
+interface Picker {
+    int pick(int x);
+}
+class Base {
+    public Base() { }
+    public int pick<Q>(int x) { return x; }
+}
+class Sub : Base implements Picker {
+    public Sub() { }
+}
+int main() { return 0; }

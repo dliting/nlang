@@ -178,3 +178,11 @@ err_gen_method_override_shape compile_error claims the virtual dispatch slot
 err_gen_method_override_restate compile_error inherited from the base method
 err_gen_method_implements_iface compile_error cannot implement the interface method
 err_gen_method_override_nongeneric compile_error claims the virtual dispatch slot
+# --- v0.13.20 Task 8 review fix: pin the two arms the seven legs left
+# unpinned — the completeness walk's inherited-winner ban (the
+# declared-method bijection never sees an ancestor's own-param method)
+# and the count face's clone resolution under an instantiated base
+# (clones drop their own names; the count resolves through the
+# record-owning template row). ---
+err_gen_method_iface_inherited_winner compile_error cannot implement the interface method
+gen_method_override_instantiated_base 0
