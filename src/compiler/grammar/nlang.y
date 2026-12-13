@@ -2220,6 +2220,29 @@ EnumMethod:	AccessType TypeRef TT_Identifier '(' FormalParamList ')' FunctionBod
 				else
 					func->Body($7);
 				$$ = func;
+			} |
+				//v0.13.20 Task 5 review: generic enum methods — the same
+				//TypeParams bracket the class-method header takes
+				//(TopGenericModHeader). Enum methods keep their no-NodeFlag
+				//rule, so only the two return-slot arms gain generic twins;
+				//the no-'&' rule carries over with them.
+				AccessType TypeRef TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				auto* func = new SnFunction($1, NF_NONE, $2, $3, $6, @2);
+				ApplyTypeParams(func, $4);
+				if ($8 == nullptr)
+					func->AddFlags(NF_Abstract);
+				else
+					func->Body($8);
+				$$ = func;
+			} |
+				AccessType KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				auto* func = new SnFunction($1, NF_NONE | NF_ExplicitVoid, nullptr, $3, $6, @2);
+				ApplyTypeParams(func, $4);
+				if ($8 == nullptr)
+					func->AddFlags(NF_Abstract);
+				else
+					func->Body($8);
+				$$ = func;
 			} ;
 
 /*

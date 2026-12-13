@@ -146,3 +146,13 @@ gen_method_constraint_nominal 0
 err_gen_method_constraint_violation compile_error does not satisfy the constraint "number" of the type parameter "R" of "num";does not satisfy the constraint "err_gen_method_constraint_violation.Comparable<int>" of the type parameter "R" of "least"
 gen_method_constraint_cross_module compile_error does not satisfy the constraint "number" of the type parameter "R" of "num"
 
+
+# --- v0.13.20 Task 5 review (R-T5-R3): the two unpinned producer arms.
+# The direct static arm (a static generic method on a NON-generic class)
+# and the enum-method arm mint the method-own row exactly like the class
+# arms but had no runtime evidence — a future refactor of either arm
+# would regress silently. Both legs assert kind-correct arithmetic off
+# the own row (a misroute reads int arithmetic on double bits) and the
+# typeName spelling through the ordinal byte's slot bit. ---
+gen_method_slot_static_own 0
+gen_method_slot_enum_own 0

@@ -72,9 +72,9 @@ enum class OpCode : uint8_t {
                           // uint16 ownDescIdx — receiver-less direct call (static
                           // members, free functions); descIdx fills a generic
                           // callee's owner-context cell (0xFFFF none, 0xFFFE
-                          // forward the caller's own cell); ownDescIdx fills the
-                          // method-own cell (Task 5: a free function's own
-                          // parameters re-route here — descIdx stays the owner
+                          // forward the caller's owner-context cell); ownDescIdx
+                          // fills the method-own cell (Task 5: a free function's
+                          // own parameters re-route here — descIdx stays the owner
                           // channel, 0xFFFF for owner-less targets)
     OP_ParaEnd,         // mark end of parameter evaluation
 

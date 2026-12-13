@@ -207,6 +207,13 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 //(gen_method_slot_dualspace) instead of hitting the VM's named
 //"generic operation without an instance context" guard. Only the
 //receiverless row static keeps a compile-time boundary.
+//v0.13.20 Task 5 review: the decline needs a GENERIC owner — on a
+//non-generic class the undetermined-channel rationale is void (no
+//owner parameters exist), the method's own row alone carries the whole
+//generic context, and the direct-static arm mints it through
+//MethodOwnRowForInvoke, so the call resolves through the ordinary
+//inference arm (gen_method_slot_static_own pins the channel;
+//err_gen_method_row_static stays the generic-owner red leg).
 //True = the candidate declines the sweep's generic arm; the caller
 //passes the call's unspelled state (m_explicitTypeArgs).
 static bool DeclinesUnspelledRowStatic(SnFunction &candidate,
@@ -216,7 +223,8 @@ static bool DeclinesUnspelledRowStatic(SnFunction &candidate,
 		&& candidate.ContainFlags(NF_Static))
 	{
 		auto *pOwner = candidate.Parent();
-		if (pOwner && pOwner->Kind() == NK_ClassDecl)
+		if (pOwner && pOwner->Kind() == NK_ClassDecl
+			&& static_cast<SnClassDecl *>(pOwner)->IsGenericDeclaration())
 			return true;
 	}
 	return false;

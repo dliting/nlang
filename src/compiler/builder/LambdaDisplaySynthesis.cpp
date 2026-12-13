@@ -134,7 +134,8 @@ static void MarkGenericDisplayContext(SnClassDecl &cls, SnParagraph &para,
 		throw std::runtime_error(
 			"LambdaCaptureAnalysis: the display's composed type-parameter "
 			"row exceeds " + std::to_string(kMaxGenericTypeParams)
-			+ " entries (hosting class plus method)");
+			+ " entries (hosting class plus method) at "
+			+ para.Location()->ToString());
 	//Declaration surface AND instantiation args on one node: the
 	//declaration half drives FillGenericRecordMeta (isGeneric on the
 	//$lambda_N records, so the receiver head fills their frame descriptor

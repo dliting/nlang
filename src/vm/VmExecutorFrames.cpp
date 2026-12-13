@@ -48,8 +48,8 @@ void StageFrameParams(CallFrame& fr, const CompiledFunction& callee,
 //host memory and never collected, so the resolved pointer is stable
 //across the safepoint below and every later collection. Three-source
 //rule: receiver head wins, kInstDescForwardCaller inherits the caller's
-//own cell, a table index composes against the caller's frame. Non-
-//generic records skip the whole rule — one flag test, zero fill.
+//owner-context cell, a table index composes against the caller's frame.
+//Non-generic records skip the whole rule — one flag test, zero fill.
 const GenericInstDescriptor* VmExecutor::ResolveFrameInstDesc(
     const CompiledFunction& callee, uint16_t descIdx,
     int32_t receiverHeapIdx, const GenericInstDescriptor* callerInstDesc)
@@ -71,7 +71,11 @@ const GenericInstDescriptor* VmExecutor::ResolveFrameInstDesc(
 //on methodOwnGeneric, never isGeneric: a non-generic class's generic
 //method is not an owner-context record, yet its own row must still
 //land here. Records without a method-own table skip the rule — one
-//flag test, zero fill.
+//flag test, zero fill. No compiler path writes kInstDescForwardCaller
+//into an own-desc operand today (a body-open recursive call re-mints
+//the row instead — the composition composes against the caller's
+//frame at push, net-inheriting the caller's own row); the arm stays
+//for hand-built streams.
 const GenericInstDescriptor* VmExecutor::ResolveFrameOwnDesc(
     const CompiledFunction& callee, uint16_t ownDescIdx,
     const GenericInstDescriptor* callerOwnDesc)
@@ -90,11 +94,11 @@ const GenericInstDescriptor* VmExecutor::ResolveFrameOwnDesc(
 //otherwise params copy verbatim from the caller's callParamBase cells.
 //descIdx/receiverHeapIdx fill the generic record's owner-context frame
 //descriptor cell (0.13.1a): receiver head wins, kInstDescForwardCaller
-//inherits the caller's own cell, a table index composes against the
-//caller's frame (composition record rows read the caller context).
-//ownDescIdx fills the method-own cell the same way minus the receiver
-//source (v0.13.20 Task 5 — the two cells are independent: one frame can
-//carry both rows).
+//inherits the caller's owner-context cell, a table index composes
+//against the caller's frame (composition record rows read the caller
+//context). ownDescIdx fills the method-own cell the same way minus the
+//receiver source (v0.13.20 Task 5 — the two cells are independent: one
+//frame can carry both rows).
 uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
     uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
     uint16_t ownDescIdx, int32_t receiverHeapIdx)

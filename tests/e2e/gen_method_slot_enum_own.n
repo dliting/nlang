@@ -1,0 +1,25 @@
+// gen_method_slot_enum_own.n — v0.13.20 Task 5 review (R-T5-R3b):
+// an ENUM method declaring its own type parameters — the enum-member
+// call arm mints the method-own row exactly like the class arms, but
+// the receiver is an enum member (no owner instantiation row exists:
+// the enum itself is never generic). The doubling asserts kind-correct
+// arithmetic off the own row; typeName asserts the spelling reads the
+// own cell. Both call sites go through DIFFERENT members so a stale
+// cached row (if one ever leaked) would misread.
+enum Meter {
+    One, Two, Three;
+
+    public R sdouble<R: number>(R r) {
+        return r + r;
+    }
+    public string kind<R>(R x) {
+        return typeName(R);
+    }
+}
+int main() {
+    if (Meter.One.sdouble(2.5) != 5.0) { return 1; }
+    if (Meter.Three.sdouble(4) != 8) { return 2; }
+    if (Meter.One.kind(3) != "int") { return 3; }
+    if (Meter.Three.kind("s") != "string") { return 4; }
+    return 0;
+}

@@ -1,0 +1,25 @@
+// gen_method_slot_static_own.n — v0.13.20 Task 5 review (R-T5-R3a):
+// a STATIC generic method on a NON-generic class — the direct static
+// arm (OP_CallMethodDirect with the method-own row; the owner class
+// is not generic, so NO owner-context row exists anywhere: the whole
+// generic context of the body rides the method-own operand alone).
+// The doubling asserts kind-correct arithmetic off the own row (a
+// misroute reads int arithmetic on double bits and yields garbage);
+// typeName asserts the row's spelling reads the own cell through the
+// ordinal byte's slot bit.
+class Util {
+    public static R sdouble<R: number>(R r) {
+        return r + r;
+    }
+    public static string skind<R>(R x) {
+        return typeName(R);
+    }
+}
+int main() {
+    if (Util.sdouble(2.5) != 5.0) { return 1; }
+    if (Util.sdouble(4) != 8) { return 2; }
+    if (Util.skind(3) != "int") { return 3; }
+    if (Util.skind(0.5) != "double") { return 4; }
+    if (Util.skind("s") != "string") { return 5; }
+    return 0;
+}
