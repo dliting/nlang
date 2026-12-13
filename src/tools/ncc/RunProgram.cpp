@@ -82,9 +82,16 @@ int RunProgramArtifact(const std::string& artifact,
         if (!bt.empty())
             std::cerr << "Backtrace:\n" << bt;
         //v0.13.23 D-9: runtime death (101) vs load/entry tool failure
-        //(1), judged by the throw site recorded in what().
-        return IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
-                                              : EXIT_UNCAUGHT_RUNTIME;
+        //(1), judged by the throw site — carried as the exception
+        //channel: NLangThrow is the user-exception channel (its report
+        //line "<Type>: <message>" can name a user class nlink/nloader
+        //and would collide with the load prefixes), while the load/
+        //entry throws are host std::runtime_error from sites before
+        //the program's first instruction.
+        const bool loadOrEntry =
+            dynamic_cast<const NLangThrow*>(&e) == nullptr
+            && IsLoadOrEntryFailure(e.what());
+        return loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
     }
 }
 

@@ -459,7 +459,11 @@ int main(int argc, char* argv[]) {
             std::cerr << "Backtrace:\n" << bt;
         //v0.13.23 D-9: the direct-run leg shares the ncc run leg's
         //split — runtime death takes 101, load/entry tool failure 1.
-        return IsLoadOrEntryFailure(e.what()) ? EXIT_TOOL_FAILURE
-                                              : EXIT_UNCAUGHT_RUNTIME;
+        //The user-exception channel (NLangThrow) always takes 101; the
+        //load prefixes are matched only on the host-error channel.
+        const bool loadOrEntry =
+            dynamic_cast<const NLangThrow*>(&e) == nullptr
+            && IsLoadOrEntryFailure(e.what());
+        return loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
     }
 }

@@ -8,3 +8,4 @@ uncaught_vm_exc_101 101
 uncaught_hostfail_101 101
 return_one_stays_one 1
 return_101_passthrough 101
+uncaught_nlink_named_class_101 101
