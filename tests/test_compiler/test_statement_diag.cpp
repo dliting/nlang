@@ -238,7 +238,7 @@ private slots:
         QVERIFY(spellingMember.logger->errorsText().empty());
     }
 
-    //M-1 (roadmap 7): a generic head with a sized-allocation suffix —
+    //M-1: a generic head with a sized-allocation suffix —
     //"Box<int>[2]" is a sized allocation, not a comparison chain. The
     //pre-fix probe dis-arms '<' on '[' (not in the successor set), so
     //the shape parses as comparisons and dies at the array-comparison

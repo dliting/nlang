@@ -732,7 +732,7 @@ static void TestTypeHeadersIndexed() {
 }
 
 static void TestDeclarationShapesIndexed() {
-    //I1 (roadmap v0.13.18): the stdlib is written in one standard shape
+    //I1: the stdlib is written in one standard shape
     //(the header line ending at ';' or '{'), but third-party and user
     //library sources are not. The compact one-line body, the brace on its
     //own line, and the wrapped parameter list must reach the candidate

@@ -1855,7 +1855,8 @@ private slots:
     //reaches the miss diagnostic in the first place, because the consumer
     //rebuilds the producer's foreign-interface placeholder rows as own stubs
     //(packageQualifiedSubModuleInterfaceBindsLeakilyToday pins that gap, and
-    //the roadmap entry behind it adds the interface import count the wire
+    //the roadmap ledger entry on class/enum-qualified member-miss candidates
+    //adds the interface import count the wire
     //still lacks). Probing an interface here would assert the note's absence
     //for a reason that has nothing to do with reachability.
     void qualifiedPrivateTypeMissInSubmoduleStaysSilent()
