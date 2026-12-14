@@ -31,7 +31,6 @@ int main() {
     if (p.x != 0 || p.y != 0) return 15;
     if (default(Holder) != null) return 16;
     if (default(Object) != null) return 21;
-    int[] arr0 = null;
     if (default(int[]) != null) return 17;
     if (default(List<int>) != null) return 18;
     if (default(Dict<string, int>) != null) return 19;

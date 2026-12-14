@@ -19,6 +19,13 @@ class Box<T> {
         return f == default(T);
     }
 }
+//A non-generic subclass of a generic base: the row carries no type
+//parameters of its own, so the instance carries no descriptor — the
+//base edge `Box<Pt>` is the sole binding source (the empty-seeded
+//environment walk).
+class Fixed : Box<Pt> {
+    public Fixed() { }
+}
 int main() {
     Box<Pt> bp = Box();
     Pt r = bp.f;
@@ -32,5 +39,12 @@ int main() {
     if (bp.isZero()) { return 4; }
     Box<int> bi = Box();
     if (!bi.isZero()) { return 5; }
+    Fixed fx = Fixed();
+    Pt base = fx.f;
+    if (base.x != 0 || base.y != 0) { return 6; }
+    Pt bw = fx.f;
+    bw.y = 7;
+    fx.f = bw;
+    if (fx.f.y != 7) { return 7; }
     return 0;
 }

@@ -99,6 +99,30 @@ void VmExecutor::InitDescriptorTable(const CompiledModule& module) {
     }
 }
 
+//v0.13.20 review fix (F3): one T-typed field's struct-kind zero record,
+//or -1 when the argument's runtime kind is not struct. The kind resolves
+//with the serializer's T-field dispatch (D-E2: the ordinal rides the
+//declaring row's parameter namespace — the classIdx slot carries it for
+//TypeParam fields). The substitution environment seeds from the
+//receiver's own descriptor — EMPTY for a non-generic subclass of a
+//generic base (the class row carries no type parameters of its own;
+//the base edge `Box<Pt>` carries the binding, and the environment
+//walk resolves it from the empty seed), which is why there is no
+//descriptor guard on the caller's arm.
+int32_t VmExecutor::StructKindFieldZero(uint16_t classIdx,
+    GenericInstDescriptor* instDesc, const VmClassLayout::Entry& field)
+{
+    if (field.kind != RTK_TypeParam)
+        return -1;
+    TypeArgDesc arg;
+    if (!ResolveTFieldArg(classIdx,
+            instDesc ? instDesc->TypeArgs() : std::vector<TypeArgDesc>(),
+            field.declRow, field.classIdx, arg)
+        || arg.resolvedKind != RTK_Struct)
+        return -1;
+    return AllocStructOnHeap(static_cast<uint16_t>(arg.rowRef));
+}
+
 int32_t VmExecutor::AllocClassOnHeap(uint16_t classIdx,
                                      GenericInstDescriptor* instDesc) {
     if (classIdx >= m_currModule->classes.size())
@@ -126,22 +150,13 @@ int32_t VmExecutor::AllocClassOnHeap(uint16_t classIdx,
         //instantiation reads as a struct value, whose documented default
         //is the zero record — a private copy (generics §4.12.5) — so the
         //allocation stamps one exactly like the static-known arm above.
-        //The runtime kind resolves through the receiver's descriptor with
-        //the serializer's T-field dispatch (D-E2: the ordinal rides the
-        //declaring row's parameter namespace — the classIdx slot carries
-        //it for TypeParam fields); every other kind keeps the zero cell,
-        //which already spells its documented default.
-        if (fields[i].kind == RTK_TypeParam && instDesc) {
-            TypeArgDesc arg;
-            if (ResolveTFieldArg(classIdx, instDesc->TypeArgs(),
-                    fields[i].declRow, fields[i].classIdx, arg)
-                && arg.resolvedKind == RTK_Struct) {
-                int32_t innerIdx = AllocStructOnHeap(
-                    static_cast<uint16_t>(arg.rowRef));
-                m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1]
-                    = innerIdx;
-            }
-        }
+        //Every non-struct kind keeps the zero cell, which already
+        //spells its documented default.
+        const int32_t zeroIdx = StructKindFieldZero(classIdx, instDesc,
+            fields[i]);
+        if (zeroIdx >= 0)
+            m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1]
+                = zeroIdx;
     }
     return heapIdx;
 }

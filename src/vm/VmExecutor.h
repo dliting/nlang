@@ -1527,6 +1527,14 @@ private:
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
     int32_t AllocStructOnHeap(uint16_t structIdx);
+    //v0.13.20 review fix (F3): one T-typed instance field's struct-kind
+    //zero record (the documented default under a struct instantiation,
+    //a private copy), or -1 when the argument's runtime kind is not
+    //struct — AllocClassOnHeap's stamping arm. Resolves the kind with
+    //the serializer's T-field dispatch; see the definition for the
+    //empty-seed (non-generic subclass of a generic base) note.
+    int32_t StructKindFieldZero(uint16_t classIdx,
+        GenericInstDescriptor* instDesc, const VmClassLayout::Entry& field);
     //K8 sharding: own-shard lock-free pop, Growth-locked block refill.
     int32_t TakeHeapSlot();
     int32_t TakeStringSlot();

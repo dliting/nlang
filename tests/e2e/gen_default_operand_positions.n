@@ -17,6 +17,16 @@ class Box<T> {
         if (default(S) == x) { return 0; }
         return 1;
     }
+    //The silent pre-fix shape: default(S) as the CALL ARGUMENT of a
+    //method-own call — the unresolved flag left the call site's own
+    //row unminted (own=0xffff) and the program compiled clean but
+    //threw at runtime.
+    public int pass<S>(S s) {
+        return this.feed(s);
+    }
+    public int passZero<S>(S s) {
+        return this.feed(default(S));
+    }
 }
 class Cap {
     public Cap() { }
@@ -33,6 +43,8 @@ int main() {
     if (b.same(5)) { return 1; }
     if (!b.same(0)) { return 2; }
     if (b.feed(0) != 0) { return 3; }
+    if (b.pass(0) != 0) { return 6; }
+    if (b.passZero(0) != 0) { return 7; }
     Cap cap = Cap();
     if (cap.check(0) != 1) { return 4; }
     if (cap.check(5) != 0) { return 5; }
