@@ -94,3 +94,9 @@ gen_default_each_kind 0
 gen_default_open_position 0
 gen_default_consistency 0
 err_default_t_field_init_still_rejected compile_error has no concrete kind
+# --- Task 10 review fix (F1): the open arm's resolved flag — the
+# three flag-checking driver positions the first legs left unpinned
+# (binary left operand, method-own call argument with the forwarded
+# own row, lambda body inside a generic method riding the display
+# channel).
+gen_default_operand_positions 0

@@ -34,11 +34,10 @@ arm shows `TypeConstraint: KT_* .` vs `IdentifierExpr: KT_* .` on the
 two lookaheads that close the constraint position (',' and '>'), and
 bison's r/r declaration-order rule takes the rejection arm (the
 ledger's 2026-12-08 entry has the full analysis). The 2026-12-14 Task 10
-re-measure of the generated output CORRECTED this entry: the actual
-12-08 output counts 65 s/r + 38 r/r (the 74 was recorded from the
-pre-generation expectation, not the produced report), and the
-default(Type) expression arm with its label-precedence declarations
-stays at 65 s/r + 38 r/r measured — zero net new conflicts.
+re-measure (the default(Type) expression arm + the KT_Default-below-
+':' precedence cut) stays at 74 s/r + 38 r/r: the new KT_Default-vs-
+CaseClause conflict is precedence-RESOLVED, and bison does not count
+precedence-resolved conflicts (the no-precedence variant measures 75).
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,

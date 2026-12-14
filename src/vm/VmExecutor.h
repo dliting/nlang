@@ -890,7 +890,7 @@ private:
     void OpTypeNameCompose(BytecodeReader& reader, uint8_t* locals);
     //v0.13.20 Task 10 (spec D-9): the open arm of default(T) — the
     //kind-dispatched zero materialization off the frame's cell
-    //(implementation beside the typeName arms in VmExecutorOpsDescriptor).
+    //(implementation beside the typeName arms in VmExecutorOpsCompose).
     void OpDefaultTypeParam(BytecodeReader& reader, uint8_t* locals);
     void OpNullCheck(BytecodeReader& reader, uint8_t* locals);
     void OpCopyStruct(BytecodeReader& reader, uint8_t* locals);

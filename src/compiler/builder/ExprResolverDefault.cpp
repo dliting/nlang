@@ -48,6 +48,12 @@ void ExprResolveAccessor::Access(SnDefaultExpr &sn)
 		sn.SetResolved(pType);
 	}
 	sn.EvalDataType(pType);
+	//Both arms mark the expression resolved (the typeName twin sets the
+	//flag unconditionally — ExprResolverValues.cpp); the flag-checking
+	//drivers (binary operands, call arguments, capture binding) bail on
+	//an unflagged node and either report an internal error or leave the
+	//caller's method-own row unminted.
+	sn.AddFlags(NF_Resolved);
 }
 
 } //namespace nlang

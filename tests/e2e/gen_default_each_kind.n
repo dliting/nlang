@@ -11,6 +11,7 @@
 enum Color { Red, Green, Blue }
 struct Pt { int x; int y; }
 class Holder { public Holder() { } }
+interface IProbe { }
 int main() {
     if (default(byte) != 0) return 1;
     if (default(ubyte) != 0) return 2;
@@ -29,9 +30,12 @@ int main() {
     Pt p = default(Pt);
     if (p.x != 0 || p.y != 0) return 15;
     if (default(Holder) != null) return 16;
+    if (default(Object) != null) return 21;
+    int[] arr0 = null;
     if (default(int[]) != null) return 17;
     if (default(List<int>) != null) return 18;
     if (default(Dict<string, int>) != null) return 19;
     if (default(func<int, int>) != null) return 20;
+    if (default(IProbe) != null) return 22;
     return 0;
 }

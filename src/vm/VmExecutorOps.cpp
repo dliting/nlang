@@ -325,7 +325,8 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpNew(reader, locals);
             break;
 
-        //v0.13.1: typeName arms (VmExecutorOpsDescriptor.cpp).
+        //v0.13.1: typeName arms (VmExecutorOpsCompose.cpp — the 2026-12-10
+        //size-guard split moved the composition/T-channel family there).
         case OpCode::OP_TypeNameArg:
             OpTypeNameArg(reader, locals);
             break;
@@ -334,7 +335,7 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             break;
 
         //v0.13.20 Task 10: the open arm of default(T)
-        //(VmExecutorOpsDescriptor.cpp).
+        //(VmExecutorOpsCompose.cpp, beside the typeName arms).
         case OpCode::OP_Default_T:
             OpDefaultTypeParam(reader, locals);
             break;

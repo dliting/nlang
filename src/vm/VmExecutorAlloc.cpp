@@ -120,6 +120,27 @@ int32_t VmExecutor::AllocClassOnHeap(uint16_t classIdx,
         if (fields[i].kind == RTK_Struct && fields[i].structIdx != 0xFFFF) {
             int32_t innerIdx = AllocStructOnHeap(fields[i].structIdx);
             m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1] = innerIdx;
+            continue;
+        }
+        //v0.13.20 review fix (F3): a T-typed field under a struct-kind
+        //instantiation reads as a struct value, whose documented default
+        //is the zero record — a private copy (generics §4.12.5) — so the
+        //allocation stamps one exactly like the static-known arm above.
+        //The runtime kind resolves through the receiver's descriptor with
+        //the serializer's T-field dispatch (D-E2: the ordinal rides the
+        //declaring row's parameter namespace — the classIdx slot carries
+        //it for TypeParam fields); every other kind keeps the zero cell,
+        //which already spells its documented default.
+        if (fields[i].kind == RTK_TypeParam && instDesc) {
+            TypeArgDesc arg;
+            if (ResolveTFieldArg(classIdx, instDesc->TypeArgs(),
+                    fields[i].declRow, fields[i].classIdx, arg)
+                && arg.resolvedKind == RTK_Struct) {
+                int32_t innerIdx = AllocStructOnHeap(
+                    static_cast<uint16_t>(arg.rowRef));
+                m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1]
+                    = innerIdx;
+            }
         }
     }
     return heapIdx;

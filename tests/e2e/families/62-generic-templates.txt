@@ -233,3 +233,11 @@ gen_method_overload_array_ranks 0
 # shape on the member station — the 1-vs-2 leg leaves 0-vs-1 open. ---
 gen_fn_overload_own_count_zero_one 0
 gen_method_overload_own_count_zero_one 0
+# --- v0.13.20 Task 10 review fix (F3, pre-existing defect): a
+# never-assigned T field under a struct-kind instantiation reads the
+# zero record (the allocation resolves the runtime kind through the
+# receiver's descriptor — the serializer's T-field dispatch — and
+# stamps one; the erased layout row alone left a bare 0 handle that
+# crashed the VM on read). Store-through, T-equality vs default(T),
+# and the non-struct instantiation stay pinned.
+gen_generic_struct_field_zero 0
