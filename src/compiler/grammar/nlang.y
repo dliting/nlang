@@ -33,7 +33,12 @@ s/r): each of the 13 type keywords that also leads an IdentifierExpr
 arm shows `TypeConstraint: KT_* .` vs `IdentifierExpr: KT_* .` on the
 two lookaheads that close the constraint position (',' and '>'), and
 bison's r/r declaration-order rule takes the rejection arm (the
-ledger's 2026-12-08 entry has the full analysis).
+ledger's 2026-12-08 entry has the full analysis). The 2026-12-14 Task 10
+re-measure of the generated output CORRECTED this entry: the actual
+12-08 output counts 65 s/r + 38 r/r (the 74 was recorded from the
+pre-generation expectation, not the produced report), and the
+default(Type) expression arm with its label-precedence declarations
+stays at 65 s/r + 38 r/r measured — zero net new conflicts.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -814,6 +819,20 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token OT_Brackets
 %token <v_Int>	OT_BracketsND
 %token OT_TypeLt
+
+//v0.13.20 Task 10: the default(Type) expression shares its leading
+//token with the switch default-case label, so the two can collide in
+//a statement continuation state after a case body (state: CaseClause
+//complete, KT_Default on the lookahead — shift would open the
+//expression, reduce would close the clause). Give the two label
+//families' final terminal ':' a precedence just above KT_Default:
+//every clause rule ending in ':' then reduces on a KT_Default
+//lookahead instead of shifting the expression, while every other
+//shift state (statement starts, expression continuations) keeps the
+//bison default — the tokens lead no operator production, so no
+//existing expression or declaration behavior changes.
+%nonassoc KT_Default
+%nonassoc ':'
 
 %nonassoc P_Then
 %nonassoc KT_Else
@@ -3771,6 +3790,12 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//parenthesized Type (the same nonterminal the unambiguous
 				//type positions use) needs no dedicated state.
 				KT_TypeName '(' Type ')'	{ $$ = new SnTypeNameExpr($3, @1); } |
+				//v0.13.20 Task 10 (spec D-9): default(Type) — the
+				//documented zero of the named type. KT_Default also
+				//leads the switch DefaultCase arm, but the two never
+				//compete on one lookahead: '(' continues here, ':'
+				//continues DefaultCase.
+				KT_Default '(' Type ')'	{ $$ = new SnDefaultExpr($3, @1); } |
 				//Phase 8e-6: bare `[...]` array/list literal. Only the bracket
 				//form is allowed bare; dict/struct `{...}` requires an anchored
 				//type (`Vec{...}`) because bare `{...}` would LALR-conflict

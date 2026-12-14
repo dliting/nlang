@@ -103,7 +103,9 @@ void CheckInterfaceConstantContract(BuildEnvironment &env,
 } //namespace
 
 //0.13.1c: a T-typed formal's default value has no concrete kind to
-//construct from (the class contract's gate, mirrored). The member type
+//check against (the class contract's gate, mirrored; the v0.13.20
+//Task 10 re-branch applies here too — the zero default exists, the
+//rejection is the unchecked-initializer rule). The member type
 //expressions resolved in the earlier ResolveDataTypes pass, so the
 //placeholder binding is readable here. Non-generic interfaces cannot
 //trip it (no template scope, so no placeholder binding).
@@ -116,8 +118,9 @@ void RejectTypeParamParamDefaults(BuildEnvironment &env, SnFunction &fn)
 		if (param.Value() && pParamName)
 			env.Log(CLL_Error, param.Location(),
 				"default value for parameter \"%s\": the type "
-				"parameter \"%s\" has no concrete kind, so no "
-				"default value exists.",
+				"parameter \"%s\" has no concrete kind, so the "
+				"default value cannot be checked against the "
+				"instantiation.",
 				param.Name().c_str(), pParamName->c_str());
 	}
 }

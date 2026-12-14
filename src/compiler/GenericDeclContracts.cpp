@@ -68,8 +68,12 @@ const std::string *BareTypeParamName(const SnFieldExpr *pType,
 namespace
 {
 
-//NK_ClassField arm of CheckGenericDeclContract: a bare type-parameter
-//field type has no concrete kind, so no initial value exists.
+//NK_ClassField arm of CheckGenericDeclContract: an explicit initializer
+//on a bare type-parameter field is an unchecked write into a slot whose
+//kind the instantiation decides (v0.13.20 Task 10, spec D-7: the
+//zero default now exists — default(T) spells it, and the un-initialized
+//field already reads it — so the reason is the unchecked-initializer
+//rule, no longer "no initial value exists").
 void CheckClassFieldInitializer(const SnClassDecl &cls,
 	const SnClassField &field, BuildEnvironment &env)
 {
@@ -78,8 +82,9 @@ void CheckClassFieldInitializer(const SnClassDecl &cls,
 		env.Log(CLL_Error, field.Location(),
 			"The field \"%s\" of generic class \"%s\" cannot "
 			"have an initializer: the type parameter \"%s\" "
-			"has no concrete kind, so no initial value exists "
-			"(constructors may initialize it).",
+			"has no concrete kind, so the initializer cannot "
+			"be checked against the instantiation (constructors "
+			"may initialize it).",
 			field.Name().c_str(), cls.Name().c_str(),
 			pParamName->c_str());
 }

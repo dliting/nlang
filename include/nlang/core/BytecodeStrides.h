@@ -62,7 +62,10 @@ static constexpr OpCode kStrideOneWord[] = {
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.
-    OpCode::OP_Neg, OpCode::OP_BitNot, OpCode::OP_TypeNameArg};
+    OpCode::OP_Neg, OpCode::OP_BitNot, OpCode::OP_TypeNameArg,
+    //v0.13.20 Task 10: OP_Default_T — u16 dst + u8 ordinal, the
+    //TypeNameArg extent exactly.
+    OpCode::OP_Default_T};
 static constexpr OpCode kStrideKindByte[] = {
     OpCode::OP_PrimCast};
 static constexpr OpCode kStrideTwoWords[] = {

@@ -1,0 +1,13 @@
+// err_default_t_field_init_still_rejected.n — v0.13.20 Task 10
+// (spec D-7): the field-INITIALIZER ban stands this version even
+// though default(T) now exists as an expression — admitting a T-typed
+// initializer is an independent semantic extension, not a spelling of
+// the documented zero (the un-initialized field already reads it).
+// The field itself stays legal and reads the zero default; only the
+// explicit initializer is rejected, with the re-branched reason: the
+// rejection is the unchecked-initializer rule, no longer "no initial
+// value exists".
+class C<T> {
+    public T x = default(T);
+}
+int main() { return 0; }

@@ -366,9 +366,11 @@ void StatementResolveAccessor::CheckDefaultTypeCompat(SnFormalParam *param)
 }
 
 //0.13.1a Task 5: a type-parameter-typed formal on a generic
-//declaration rejects a default value (same line as the class-template
-//T-initializer rule: without a constraint no meaningful T initial
-//value exists — every call site already infers T from its actuals).
+//declaration rejects a default value (v0.13.20 Task 10, spec D-7: the
+//zero default now exists — default(T) spells it — so the reason is the
+//unchecked-initializer rule shared with the class-member path: a folded
+//default is checked against the formal's kind at the declaration, and
+//a placeholder's kind is the instantiation's to decide).
 //The formal type must be the bare placeholder; a concrete type keeps
 //its ordinary default contract. 0.13.1b: the message is the canonical
 //text shared with the class-member path (GenericDeclContracts.cpp).
@@ -381,7 +383,8 @@ bool StatementResolveAccessor::RejectTypeParamDefault(SnFunction &fn,
 		return false;
 	m_Env.Log(CLL_Error, param.Location(),
 		"default value for parameter \"%s\": the type parameter \"%s\" "
-		"has no concrete kind, so no default value exists.",
+		"has no concrete kind, so the default value cannot be "
+		"checked against the instantiation.",
 		param.Name().c_str(), pFormalType->Name().c_str());
 	return true;
 }

@@ -502,6 +502,11 @@ public:
 	//instantiation at run time (rejected in static members).
 	void Access(SnTypeNameExpr &);
 
+	//Resolve default(Type) (v0.13.20, spec D-9): a bare type parameter
+	//takes the runtime arm (the routed ordinal); every concrete kind
+	//folds to the compile-time zero, lowered by kind at emission.
+	void Access(SnDefaultExpr &);
+
 	//0.13.10: resolve a lambda `(p) -> body`. Current scope: the
 	//parameter-shape gate — every cover-list item that arrived as a raw
 	//expression is rejected by name (spec §3.5). Typing through the

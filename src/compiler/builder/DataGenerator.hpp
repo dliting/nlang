@@ -118,6 +118,9 @@ public:
 	//Phase 8e-1.5: `expr as T` introduces no data fields.
 	void Access(SnAsExpr &) {}
 
+	//v0.13.20: default(T) introduces no data fields.
+	void Access(SnDefaultExpr &) {}
+
 	//Phase 8e-3: `List<T>` introduces no data fields.
 	void Access(SnGenericTypeExpr &) {}
 

@@ -1,0 +1,25 @@
+// gen_default_open_position.n — v0.13.20 Task 10 (spec D-9): the
+// open-position arm. Inside a generic method body, default(R) reads
+// the executing frame's descriptor cell and materializes the zero of
+// the INSTANTIATED kind — the new opcode's dispatch, with the ordinal
+// routed to the frame's method-own cell (Task 5's dual-slot wiring).
+// The int instantiation reads 0, the string instantiation reads the
+// empty string, and a non-zero actual against the default disagrees —
+// all through the T equality family, so the leg also pins that the
+// materialized value is a well-formed T-typed value (a misdispatched
+// kind shows up as an unequal comparison, not just a wrong code).
+class Probe {
+    public Probe() { }
+    public int zero<R>(R v) {
+        R d = default(R);
+        if (d == v) { return 1; }
+        return 0;
+    }
+}
+int main() {
+    Probe p = Probe();
+    if (p.zero(0) != 1) { return 1; }
+    if (p.zero("") != 1) { return 2; }
+    if (p.zero(5) == 1) { return 3; }
+    return 0;
+}

@@ -411,6 +411,42 @@ void VmBackend::Access(SnTypeNameExpr& expr) {
     emitter.EmitUint16(compositionIdx);
 }
 
+//v0.13.20 Task 10 (spec D-9): default(T) emission, decided by the
+//resolver's classification. The open arm (a bare type parameter) reads
+//the executing frame's cell through OP_Default_T — inside a synthetic
+//capture frame the display channel remaps the ordinal exactly like the
+//typeName twin. The concrete arm lowers the documented zero by kind at
+//compile time: a struct zero rides OP_AllocStruct (the decl-storage
+//twin); every scalar and pointer zero is the all-zero cell —
+//OP_ConstZero zeroes the full uniform cell, bit-exact 0 for every
+//integer/float row, the 0 handle for string ("") and null for every
+//reference kind (class, interface, array, List, Dict, func).
+void VmBackend::Access(SnDefaultExpr& expr) {
+    BytecodeEmitter& emitter = *m_pCurrEmitter;
+    const uint16_t resultOffset = m_resultOffset;
+    if (expr.TypeParamOrdinal() != SnDefaultExpr::kNoTypeParamOrdinal) {
+        uint8_t ordinal = expr.TypeParamOrdinal();
+        //The resolver baked the routed byte of the ORIGINAL context
+        //(the typeName arm's display-channel note applies verbatim).
+        const int displayPos = DisplayFrameOrdinalOf(
+            *expr.TypeRef()->Field());
+        if (displayPos >= 0)
+            ordinal = static_cast<uint8_t>(displayPos);
+        emitter.Emit(OpCode::OP_Default_T);
+        emitter.EmitUint16(resultOffset);
+        emitter.EmitByte(ordinal);
+        return;
+    }
+    SnField* pType = expr.ResolvedTarget();
+    if (pType && pType->Kind() == NK_StructDecl) {
+        EmitStructDeclStorage(resultOffset, *pType, emitter);
+        return;
+    }
+    emitter.Emit(OpCode::OP_ConstZero);
+    emitter.Emit(OpCode::OP_Assign);
+    emitter.EmitUint16(resultOffset);
+}
+
     // New array expression: new T[size]
 void VmBackend::Access(SnExpression& expr) {
     NodeKind kind = expr.Kind();

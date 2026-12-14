@@ -253,6 +253,18 @@ static bool DisasmStringOps(OpCode op, BytecodeReader &r,
     }
 }
 
+//v0.13.20 Task 10: the u16 dst + u8 ordinal layout shared by
+//OP_TypeNameArg and OP_Default_T (word-then-tag; the routing bit rides
+//the ordinal byte). Extracted so the family switch stays under the
+//source-size cap.
+static void DisasmDstOrdinal(OpCode op, BytecodeReader &r,
+    std::ostringstream &out, const std::string &head) {
+    const uint16_t dst = r.ReadUint16();
+    const uint8_t ordinal = r.ReadByte();
+    out << head << " dst=" << dst << " ordinal="
+        << static_cast<unsigned>(ordinal) << "\n";
+}
+
 //v0.13.1: the runtime type-argument opcodes — typeName arms (dst is a
 //frame offset; the ordinal is the declared type-parameter position, the
 //composition index a descriptor-table row) and the D6 kind-dispatched T
@@ -262,15 +274,16 @@ static bool DisasmStringOps(OpCode op, BytecodeReader &r,
 static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
     std::ostringstream &out, const std::string &head) {
     switch (op) {
-        case OpCode::OP_TypeNameArg: {
-            uint16_t dst = r.ReadUint16();
-            uint8_t ordinal = r.ReadByte();
-            out << head << " dst=" << dst << " ordinal="
-                << static_cast<unsigned>(ordinal) << "\n";
+        case OpCode::OP_TypeNameArg:
+            DisasmDstOrdinal(op, r, out, head);
             return true;
-        }
         case OpCode::OP_TypeNameCompose:
             DisasmU16xN(2, r, out, head, " dst=%u composition=%u");
+            return true;
+        case OpCode::OP_Default_T:
+            //v0.13.20 Task 10: the zero materialization — the
+            //TypeNameArg layout exactly.
+            DisasmDstOrdinal(op, r, out, head);
             return true;
         case OpCode::OP_Eq_T:
         case OpCode::OP_Ne_T:

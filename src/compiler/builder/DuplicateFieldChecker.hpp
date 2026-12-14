@@ -121,6 +121,11 @@ public:
 		//Phase 8e-1.5: `expr as T` introduces no fields to check.
 	}
 
+	void Access(SnDefaultExpr &)
+	{
+		//v0.13.20: default(T) introduces no fields to check.
+	}
+
 	void Access(SnGenericTypeExpr &)
 	{
 		//Phase 8e-3: `List<T>` introduces no fields to check.

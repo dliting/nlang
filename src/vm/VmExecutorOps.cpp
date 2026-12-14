@@ -333,6 +333,12 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpTypeNameCompose(reader, locals);
             break;
 
+        //v0.13.20 Task 10: the open arm of default(T)
+        //(VmExecutorOpsDescriptor.cpp).
+        case OpCode::OP_Default_T:
+            OpDefaultTypeParam(reader, locals);
+            break;
+
         //v0.13.1 D6: kind-dispatched T operations (same TU).
         case OpCode::OP_Eq_T:
         case OpCode::OP_Ne_T:

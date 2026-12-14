@@ -268,6 +268,11 @@ public:
     //pool, bare type parameter via OP_TypeNameArg (the receiver's
     //descriptor), composition instantiations via OP_TypeNameCompose.
     void Access(SnTypeNameExpr&);
+    //v0.13.20 Task 10 (spec D-9): default(T) emission — the open arm
+    //reads the frame's cell (OP_Default_T, the typeName display
+    //remap twin); the concrete arm lowers the documented zero by kind
+    //(OP_ConstZero + assign; struct via the decl-storage twin).
+    void Access(SnDefaultExpr&);
     //0.13.10 Task 6: a lambda literal binds its anchor display instance
     //and synthetic method (OP_MakeBoundFunc) in value position.
     void Access(SnLambdaExpr&);

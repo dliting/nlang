@@ -104,6 +104,7 @@ add_library(nlang_compiler
     SnExpressionsInvoke.cpp
     SnExpressionsLambda.cpp
     SnExpressionsValues.cpp
+    SnExpressionsDefault.cpp
     SnChildSync.cpp
     SnStatements.cpp
     SnStatementsFlow.cpp
@@ -138,6 +139,7 @@ add_library(nlang_compiler
     builder/ExprResolverFuncRefUnify.cpp
     builder/ExprResolverLambda.cpp
     builder/ExprResolverValues.cpp
+    builder/ExprResolverDefault.cpp
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
     builder/TypeParamConstraintChecks.cpp

@@ -482,6 +482,13 @@ enum class OpCode : uint8_t {
     OP_Gt_T,          // ... the same dispatch, >
     OP_Ge_T,          // ... the same dispatch, >=
 
+    // === v0.13.20 Task 10 (spec D-9): the open arm of default(T) —
+    //materialize the zero of the ordinal-th type argument's kind
+    //(scalar 0, string "" handle, struct zero-alloc, null), the
+    //concrete kinds fold at compile time.
+    OP_Default_T,     // u16 dst, u8 paramOrdinal — bit 7 routes the
+                      // frame cell (ContextTypeArgOf)
+
     OP_Count
 };
 
