@@ -487,7 +487,7 @@ called through a `null` reference; the error is raised as a
 `NullPointerException` (chapter 8).
 
 *Informative:* `null` is heap index 0. An uncaught
-`NullPointerException` terminates the program with exit code 1
+`NullPointerException` terminates the program with exit code 101
 (chapter 9). A `string` handle reads `null` as the empty string
 instead (§4.3).
 

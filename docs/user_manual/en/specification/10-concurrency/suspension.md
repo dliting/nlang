@@ -84,8 +84,10 @@ the new task becomes schedulable at once.
 One shape still rejects suspension: an embedding host's `call()` window
 **outside a run**. With no scheduler carrier in flight, nothing could run
 other contexts while the window waits, so the wait points — and
-`thread.spawn`, which would never be scheduled — fail fast with a catchable
-runtime error (the message contains `cannot suspend`); see [Embedding
+`thread.spawn`, which would never be scheduled — fail fast with a host-level
+runtime error: the embedding host receives a `std::runtime_error`, and an
+nlang `catch` cannot observe it (the message contains `cannot suspend`); see
+[Embedding
 NLang](../../libraries/embedding-api.md). Host callbacks that fire
 **during** a run suspend normally, like any other wait. The implicit
 `toString` call a string-concatenation expression (`"x" + obj`) makes on a

@@ -240,7 +240,7 @@ method "area" has no implementation.
 
 经由`null`引用访问成员或调用方法时，是执行期错误；错误以`NullPointerException`抛出（第8章）。
 
-*资料性：*`null`即堆索引0。未捕获的`NullPointerException`使程序以退出码1终止（第9章）。`string`句柄的`null`则读作空串（§4.3）。
+*资料性：*`null`即堆索引0。未捕获的`NullPointerException`使程序以退出码101终止（第9章）。`string`句柄的`null`则读作空串（§4.3）。
 
 ## 4.8.11 跨模块的类
 

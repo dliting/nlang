@@ -34,6 +34,9 @@ class and message, followed by one `Caused by:` line per cause link
 ```
 Runtime error: Exception: save failed
 Caused by: Exception: disk full
+Backtrace:
+  at app.save (app.n:3)
+  at app.main (app.n:8)
 ```
 
 An unobserved failure in a spawned task is reported the same way

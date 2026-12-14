@@ -15,6 +15,9 @@
 ```
 Runtime error: Exception: save failed
 Caused by: Exception: disk full
+Backtrace:
+  at app.save (app.n:3)
+  at app.main (app.n:8)
 ```
 
 派生任务里未被观察的失败在运行结束时以同一格式报告（§10.9）。
