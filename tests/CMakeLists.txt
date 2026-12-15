@@ -1775,6 +1775,7 @@ add_executable(test_debugger
     test_vm/test_debugger_multicontext.cpp
     test_vm/test_debugger_k7.cpp
     test_vm/test_backtrace.cpp
+    test_vm/test_debug_position_probes.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSession.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSessionInspect.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/MachineFrontEnd.cpp

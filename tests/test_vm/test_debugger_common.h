@@ -109,3 +109,7 @@ void run_debugger_k7_tests();
 //v0.8.5: runtime error reporting (backtrace file paths, throw messages,
 //InvalidCastException, --no-debug-info anchors) — test_backtrace.cpp.
 void run_backtrace_tests();
+//v0.13.22: the debug-position probes (statement traces, throw pauses
+//and uncaught backtrace lines of the try/finally/loop shapes the line
+//table switches) — test_debug_position_probes.cpp.
+void run_debug_position_probe_tests();
