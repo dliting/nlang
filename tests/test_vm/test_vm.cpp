@@ -243,6 +243,77 @@ void test_module_generic_fn_roundtrip() {
     PASS();
 }
 
+// --- v2.34 (v0.13.20 Task 6) method-own table round-trip ---
+
+void test_method_own_table_roundtrip() {
+    TEST(method_own_table_roundtrip);
+    //The method-own declaration state must survive the wire exactly
+    //like the free-function table above — the gate flag, the own
+    //parameter names, and the own constraint block. The consumer's
+    //stub rebuild and the frame machine's second-cell resolution gate
+    //both branch on the flag, so a lost table degrades every linked
+    //generic-method frame to the named runtime error. Hand-builds the
+    //shape of a `R pick<R: number>(R a)` member method (isGeneric
+    //stays false — the owner row names the class parameters; the own
+    //table is the method's alone) and pins the version constant at
+    //this feature's floor, the relative form later bumps never touch.
+    CHECK(NCU_FORMAT_MINOR >= 34,
+          "method-own tables need wire v2.34");
+    CompiledModule mod;
+    mod.name = "method_own_rt";
+    CompiledFunction func;
+    func.name = "pick";
+    func.localsSize = 8;
+    func.paramCount = 1;
+    func.returnTypeKind = RTK_TypeParam;
+    func.methodOwnGeneric = true;
+    func.methodOwnTypeParamNames = {"R"};
+    TypeParamConstraintDesc numCon;
+    numCon.kind = TypeParamConstraintKind::Family;
+    numCon.family = TypeParamConstraintFamily::Number;
+    func.methodOwnTypeParamConstraints = {numCon};
+    TypeDesc tLeaf;
+    tLeaf.kind = RTK_TypeParam;
+    tLeaf.typeParamOrdinal = 0;
+    func.returnTypeDesc = tLeaf;
+    func.paramTypeDescs = {{tLeaf, 0}};
+    BytecodeEmitter em;
+    em.Emit(OpCode::OP_VarLocal); em.EmitUint16(1);
+    em.Emit(OpCode::OP_Return);
+    func.bytecode = em.TakeBytes();
+    LocalDescriptor a;
+    a.offset = 0; a.size = 4; a.isParam = 1;
+    a.typeKind = RTK_TypeParam; a.name = "a";
+    func.locals = {a};
+    mod.functions.push_back(std::move(func));
+
+    std::string tmpPath = std::filesystem::temp_directory_path().string()
+        + "/nlang_test_method_own.ncu";
+    {
+        std::ofstream fs(tmpPath, std::ios::binary);
+        CHECK(WriteCompiledModule(fs, mod, "pick"),
+              "WriteCompiledModule failed");
+        fs.close();
+    }
+    auto loaded = ModuleLoader::Load(tmpPath);
+    CHECK(loaded.functions.size() == 1, "function count mismatch");
+    const CompiledFunction& lf = loaded.functions[0];
+    CHECK(lf.methodOwnGeneric, "methodOwnGeneric survived the wire");
+    CHECK(lf.methodOwnTypeParamNames.size() == 1
+          && lf.methodOwnTypeParamNames[0] == "R",
+          "method-own parameter names survived the wire");
+    CHECK(lf.methodOwnTypeParamConstraints.size() == 1
+          && lf.methodOwnTypeParamConstraints[0].kind
+              == TypeParamConstraintKind::Family
+          && lf.methodOwnTypeParamConstraints[0].family
+              == TypeParamConstraintFamily::Number,
+          "method-own constraint block survived the wire");
+    CHECK(!lf.isGeneric,
+          "member record keeps isGeneric false (the owner row owns it)");
+    std::filesystem::remove(tmpPath);
+    PASS();
+}
+
 // --- v2.23 lambda flag round-trip (lambda/closure plan Task 5) ---
 
 void test_islambda_flag_roundtrip() {
@@ -1315,6 +1386,11 @@ int main() {
         g_fail++;
     }
     try { test_islambda_flag_roundtrip(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_method_own_table_roundtrip(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

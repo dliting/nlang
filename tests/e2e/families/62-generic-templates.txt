@@ -241,3 +241,10 @@ gen_method_overload_own_count_zero_one 0
 # crashed the VM on read). Store-through, T-equality vs default(T),
 # and the non-struct instantiation stay pinned.
 gen_generic_struct_field_zero 0
+# --- v0.13.20 Task 6 (wire NCU 2.34): the method-own table crossing
+# the module boundary — the provider's method record carries the own
+# flag, names and constraint block; the consumer's inference binds R
+# against the imported row and the call's own row fills the linked
+# frame's second cell (a missing row throws at runtime, so the green
+# leg pins the full channel).
+gen_method_wire_roundtrip 0
