@@ -113,3 +113,7 @@ void run_backtrace_tests();
 //and uncaught backtrace lines of the try/finally/loop shapes the line
 //table switches) — test_debug_position_probes.cpp.
 void run_debug_position_probe_tests();
+//v0.13.22: the disassembler's per-opcode printer table (one line per
+//stride boundary; the static-slot opcodes print their operands) —
+//test_disassembler_table.cpp.
+void run_disassembler_table_tests();

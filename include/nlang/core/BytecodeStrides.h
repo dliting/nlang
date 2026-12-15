@@ -214,6 +214,21 @@ constexpr bool StrideGroupsCoverAllOpCodes() {
 static_assert(StrideGroupsCoverAllOpCodes(),
     "every OpCode must appear in exactly one stride extent group");
 
+//The widest instruction extent the groups declare: the size of the
+//per-instruction buffer a consumer copies one instruction into before
+//reading it (the disassembler), so no reader walks past its own
+//instruction.
+constexpr size_t WidestStride() {
+    size_t widest = 0;
+    for (const StrideExtentGroup& group : kStrideGroups)
+        if (group.stride > widest)
+            widest = group.stride;
+    return widest;
+}
+constexpr size_t kMaxInstructionStride = WidestStride();
+static_assert(kMaxInstructionStride == 1 + 2 + 2 + 2 + 2 + 2,
+    "the five-word group holds the widest instruction");
+
 inline size_t InstructionStride(OpCode op) {
     for (const StrideExtentGroup& group : kStrideGroups)
         for (size_t i = 0; i < group.count; ++i)

@@ -29,14 +29,6 @@ std::string DisassembleTryBlocks(const CompiledFunction& func);
 //lines render the language keywords instead (DisassemblerPrim.cpp).
 const char* DisasmTypeKindName(uint16_t kind);
 
-//Bytecode offset advance per opcode — read-side twin of VmBackend's
-//compiler-side emission walk. Two tables on purpose: they differ by
-//failure policy (the compiler copy asserts on an internal-consistency
-//bug in code it just emitted; this one throws so a debugger walking a
-//garbage module reports the error instead of dying). Equivalence is
-//pinned by test_instruction_stride_exact_landing.
-size_t InstructionStride(OpCode op);
-
 //line -> pc(s) of its statement anchors. Built by walking bytecode
 //with InstructionStride and reading OP_DebugInfo operands directly
 //(parsing disassembly text would be the wrong direction). Entries
