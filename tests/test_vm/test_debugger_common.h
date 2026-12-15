@@ -117,3 +117,7 @@ void run_debug_position_probe_tests();
 //stride boundary; the static-slot opcodes print their operands) —
 //test_disassembler_table.cpp.
 void run_disassembler_table_tests();
+//v0.13.22: the per-function line table (lookup rules, the record shape
+//of the handler and loop forms, the wire round trip, the loader's and
+//the linker's corrupt-image rejects) — test_debugger_linetable.cpp.
+void run_debugger_linetable_tests();

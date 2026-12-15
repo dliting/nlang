@@ -128,6 +128,10 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
     std::vector<size_t> catchEndJumpPatches;
     for (auto* pCatch : ts.Catches()) {
         uint16_t handlerPc = static_cast<uint16_t>(emitter.CurrentOffset());
+        //v0.13.22: the handler entry is a position. The clause's first
+        //statement replaces this record when it starts right here; a
+        //captured catch variable's display copy keeps it synthetic.
+        EmitSyntheticRecord(emitter);
         std::vector<uint16_t> typeRows = FindCatchTypeIndices(*pCatch);
         //catchLocalOff: allocate a local slot for the catch var. This
         //is where the runtime writes the caught Exception heap idx on
@@ -192,6 +196,7 @@ void VmBackend::EmitPendingFilterTrampolines(FuncContext& ctx,
     for (const auto& pf : ctx.pendingFilters) {
         auto& tb = ctx.func->tryBlocks[pf.tryBlocksIdx];
         tb.filterPc = static_cast<uint16_t>(emitter.CurrentOffset());
+        EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the trampoline
         if (pf.pCatch->VarLocal()
             && pf.pCatch->VarLocal()->ContainFlags(NF_Captured))
             EmitCatchVarDisplayCopy(*pf.pCatch, pf.catchOff, emitter);
@@ -228,7 +233,12 @@ void VmBackend::EmitTryFinallyTail(SnStatement* pFinally,
     m_currFunc->func->tryBlocks.push_back(
         {tryStart, rangeEnd, finallyHandlerPc,
          std::vector<uint16_t>{0xFFFF}, finallyExcOff});
+    //v0.13.22: the handler entry is a position (the body's first
+    //statement replaces the record when it starts right here), and the
+    //rethrow opens a synthetic interval no statement owns.
+    EmitSyntheticRecord(emitter);
     EmitStatement(*pFinally, emitter);
+    EmitSyntheticRecord(emitter);
     emitter.Emit(OpCode::OP_Rethrow);
     //finallyNormal: normal and catch-completion path — body copy, then
     //jump past the region.

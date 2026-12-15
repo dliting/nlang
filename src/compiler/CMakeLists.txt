@@ -258,6 +258,7 @@ add_library(nlang_compiler
     codegen/EmitStmtCompound.cpp
     codegen/EmitStmtStore.cpp
     codegen/EmitStmtFlow.cpp
+    codegen/LineTableEmit.cpp
     codegen/EmitStmtForeach.cpp
     codegen/EmitStmtForeachString.cpp
     codegen/EmitStmtSwitch.cpp

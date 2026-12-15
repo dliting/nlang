@@ -134,6 +134,7 @@ void VmBackend::GenerateStaticInitFunction(SnFunction& func,
 
     CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
     CheckEvalAreaWalkerDrift(func, ctx, stats);
+    CheckLineTableInvariants(func, compiledFunc, 0);
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;
@@ -177,6 +178,7 @@ void VmBackend::EmitStaticInitProtocolBody(uint16_t ownerIdx,
     //the slot must be real even though OP_Rethrow never reads it.
     const uint16_t handlerPc =
         static_cast<uint16_t>(emitter.CurrentOffset());
+    EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the handler
     const uint16_t excOff = AllocLocal("$init_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
@@ -258,6 +260,7 @@ void VmBackend::EmitStaticLocalInitSequence(SnAssignStmt& assign,
     //one exc local, never live at the same time.
     const uint16_t handlerPc =
         static_cast<uint16_t>(emitter.CurrentOffset());
+    EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the handler
     const uint16_t excOff = AllocLocal("$slot_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(

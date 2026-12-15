@@ -14,6 +14,7 @@
 #pragma once
 #include "Intrinsics.h"
 #include "TypeDesc.h"
+#include "LineTable.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RuntimeTypeCodes.h>
 #include <cstdint>
@@ -46,8 +47,7 @@ struct LocalDescriptor {
 //               The consumer loader remaps this into its own stringConstants.
 //  RTK_Long   — longValue holds the long default (0.7.5).
 //  RTK_ULong  — longValue holds the ulong default's bit pattern (0.7.5).
-//  RTK_Double — doubleValue holds the double default (0.7.5; payloads
-//               exist ahead of double literals landing in Task 7).
+//  RTK_Double — doubleValue holds the double default (0.7.5).
 //  RTK_Void   — sentinel: this formal has no default. Used to keep the vector
 //               dense (always == paramCount entries; entries without defaults
 //               carry RTK_Void so positional alignment is preserved).
@@ -170,9 +170,7 @@ struct TryBlock {
 inline bool IsCatchAllTypeList(const std::vector<uint16_t>& typeIndices) {
     return !typeIndices.empty() && typeIndices[0] == kCatchAllTypeRow;
 }
-inline bool IsCatchAllRow(const TryBlock& tb) {
-    return IsCatchAllTypeList(tb.typeIndices);
-}
+inline bool IsCatchAllRow(const TryBlock& tb) { return IsCatchAllTypeList(tb.typeIndices); }
 
 //Per-record count caps for the loader's corrupt-image early reject
 //(before any resize). The wire counts are u16; the cap sits far above
@@ -197,6 +195,8 @@ struct DeferredBlock {
 struct CompiledFunction {
     std::string name;
     std::vector<uint8_t> bytecode;
+    //v2.35: (pc, line) records by bytecode offset — the function's source positions (LineTable.h).
+    std::vector<LineTableEntry> lineTable;
     std::vector<LocalDescriptor> locals;
     uint16_t localsSize = 0;
     uint16_t paramCount = 0;

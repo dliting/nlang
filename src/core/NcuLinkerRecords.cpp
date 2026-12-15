@@ -221,7 +221,7 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
                 + f.name + "': bytecode operand references " + tableKind
                 + " index " + std::to_string(idx)
                 + " outside the unit's table (corrupt image)");
-        });
+        }, &f.lineTable, f.name.c_str());
     //v0.13.23 Task 7: remap every listed catch-type arm row to its
     //resolved class row; the catch-all guard row keeps its sentinel.
     for (auto& tb : f.tryBlocks) {

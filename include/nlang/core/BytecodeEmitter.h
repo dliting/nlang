@@ -11,8 +11,9 @@ namespace nlang {
 //reads them with BytecodeReader::ReadUint16 + Seek), so one function's
 //compiled code must stay under this ceiling or its branch targets wrap
 //silently to low addresses. Enforced at function finalization
-//(VmBackend::CheckFunctionBytecodeSize); the debug line table's u16 pc
-//shares the same width (Disassembler.h).
+//(VmBackend::CheckFunctionBytecodeSize); the tryBlock rows' u16 pcs
+//share the same width (CompiledModuleRecords.h). The line table's pcs
+//are u32 (LineTable.h) and only index this bytecode.
 constexpr size_t kMaxFunctionBytecodeBytes = 0x10000;
 
 //v0.13.23 defer: tap observing opcode emissions to record a deferred

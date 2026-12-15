@@ -186,6 +186,7 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         func.bytecode.resize(bcSize);
         if (bcSize > 0)
             fs.read(reinterpret_cast<char*>(func.bytecode.data()), bcSize);
+        ReadLineTable(fs, bcSize, func);   //v2.35: right after the bytecode array
 
         //Phase 9d v1.4: try/catch table (variable-shape rows since
         //v0.13.23 Task 7: the u16 typeIndices count precedes the type

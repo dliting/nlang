@@ -1256,6 +1256,21 @@ private:
                         uint16_t resultOffset);
     void EmitStatement(SnStatement& stmt, BytecodeEmitter& emitter);
     void EmitStatementAnchor(SnStatement& stmt, BytecodeEmitter& emitter);
+    //v0.13.22 (LineTableEmit.cpp): the line table — the function's
+    //source positions as (pc, line) records. EmitStatementAnchor writes
+    //the statement's record beside the anchor; the emitters of code no
+    //statement owns (exception handler entries, the finally rethrow,
+    //catch filter trampolines) call EmitSyntheticRecord at the offset,
+    //and the foreach emitters add the loop-head record. Debug builds
+    //verify the finished table (CheckLineTableInvariants).
+    bool LineTableStripped() const;
+    uint32_t StatementLine(const SyntaxNode& stmt) const;
+    void EmitLineRecord(BytecodeEmitter& emitter, uint32_t line);
+    void EmitSyntheticRecord(BytecodeEmitter& emitter);
+    void EmitForeachLoopHeadRecord(SnForeachStmt& fe, BytecodeEmitter& emitter);
+    void CheckLineTableInvariants(const SnFunction& func,
+                                  const CompiledFunction& compiled,
+                                  uint32_t loopHeadRecords) const;
 
     //--- Statement emission helpers, one family per statement TU
     //(EmitStmt*.cpp). Same hazard contract as the expression
@@ -2781,6 +2796,11 @@ private:
             SnCatchClause* pCatch = nullptr;
         };
         std::vector<PendingFilterTrampoline> pendingFilters;
+        //v0.13.22 transition: the foreach loop-head records written so
+        //far — the numbered records no statement anchor carries, which
+        //CheckLineTableInvariants needs to tell apart while the anchors
+        //are still instructions.
+        uint32_t foreachHeadRecords = 0;
     };
     FuncContext* m_currFunc = nullptr;
 

@@ -65,6 +65,7 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     //outranks internal invariant (throws) when both fire.
     CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
     CheckEvalAreaWalkerDrift(func, ctx, stats);
+    CheckLineTableInvariants(func, compiledFunc, ctx.foreachHeadRecords);
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;

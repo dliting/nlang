@@ -270,7 +270,17 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //count, clause dispatch drifts one u16 short on the missing filterPc,
 //and the old type word is read as the arm count — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
+//v2.35 (0.13.24; the roadmap's v0.13.22 line): function records carry
+//a line table right after the bytecode array — a u32 count + per
+//record two u32 (pc, line): the source positions by bytecode offset,
+//one record per statement start plus the synthetic intervals no
+//statement owns (line 0). The loader rejects a count over the ceiling,
+//a descending pc and a pc outside the bytecode; the linker's stride
+//walk rejects a pc off an instruction boundary. A v2.34 module lacks
+//the field: its tryBlock count would be read as the line-table count
+//and the function-record tail misparses — refuse older.
+//Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 35;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

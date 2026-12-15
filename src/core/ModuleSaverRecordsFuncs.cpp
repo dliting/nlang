@@ -95,6 +95,10 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(reinterpret_cast<const char*>(func.bytecode.data()),
                      bcSize);
 
+        //v2.35: the line table, the function's source positions by
+        //bytecode offset (wire layout in LineTable.cpp).
+        WriteLineTable(fs, func.lineTable);
+
         //Phase 9d v1.4: try/catch table. Always emit count first so the
         //reader can skip even when empty. Each entry is a variable-shape
         //row: three pc u16s, the u16 typeIndices count followed by that

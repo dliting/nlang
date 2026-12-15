@@ -34,6 +34,11 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod);
 //ModuleSaverRecordsFuncs.cpp — one table per TU).
 void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod);
 
+//v2.35: one function's line table (u32 count + per record two u32:
+//pc, line). Defined in LineTable.cpp; WriteFunctionRecords calls it
+//right after the bytecode array.
+void WriteLineTable(std::ostream& fs, const std::vector<LineTableEntry>& table);
+
 //Stream-level adapters shared by the saver TUs (defined in
 //ModuleSaver.cpp): one length-prefixed type descriptor and one fixed
 //default-value record.

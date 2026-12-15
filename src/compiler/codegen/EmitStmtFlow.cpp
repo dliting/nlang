@@ -26,16 +26,17 @@ void VmBackend::EmitStatementAnchor(SnStatement& stmt, BytecodeEmitter& emitter)
     //statement checkpoint, so a stripped module also loses breakpoint
     //binding and statement stepping — ndb warns when it loads one.
     //Null env (no BuildEnvironment injected): default to keeping them.
-    if (m_pEnv && m_pEnv->Params().m_bStripDebugInfo)
+    //v0.13.22: the line table's record carries the line uncapped (a
+    //statement without a script line has no position and no anchor);
+    //the anchor instruction keeps its 16-bit operand.
+    if (LineTableStripped())
         return;
-    if (auto* pLoc = stmt.Location()) {
-        if (auto* pScript = dynamic_cast<const ScriptLocation*>(pLoc)) {
-            uint16_t line = static_cast<uint16_t>(
-                pScript->m_nStartLine & 0xFFFF);
-            emitter.Emit(OpCode::OP_DebugInfo);
-            emitter.EmitUint16(line);
-        }
-}
+    const uint32_t line = StatementLine(stmt);
+    if (line == 0)
+        return;
+    EmitLineRecord(emitter, line);
+    emitter.Emit(OpCode::OP_DebugInfo);
+    emitter.EmitUint16(static_cast<uint16_t>(line & 0xFFFF));
 }
 
 void VmBackend::Access(SnReturnStmt& stmt) {

@@ -8,6 +8,8 @@
 ---*/
 #include "NcuLinkerRemap.h"
 #include <cassert>
+#include <stdexcept>
+#include <string>
 
 namespace nlang {
 namespace {
@@ -241,12 +243,32 @@ static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
     }
 }
 
+//v2.35: every line-table record must sit on an instruction boundary of
+//the walk — `starts` marks the boundaries the walk visited.
+static void CheckLineTableBoundaries(const std::vector<LineTableEntry>& lineTable,
+    const std::vector<uint8_t>& starts, const char* functionName) {
+    for (size_t i = 0; i < lineTable.size(); ++i) {
+        const uint32_t pc = lineTable[i].pc;
+        if (pc >= starts.size() || !starts[pc]) {
+            throw std::runtime_error(std::string("nlink: function '")
+                + functionName + "': line table entry " + std::to_string(i)
+                + " (pc " + std::to_string(pc)
+                + ") is not on an instruction boundary (corrupt image)");
+        }
+    }
+}
+
 void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
     const NcuOperandMaps& maps,
-    const std::function<void(const char*, uint16_t)>& onUnmapped) {
+    const std::function<void(const char*, uint16_t)>& onUnmapped,
+    const std::vector<LineTableEntry>* lineTable, const char* functionName) {
+    const bool checkLineTable = lineTable != nullptr && !lineTable->empty();
+    std::vector<uint8_t> starts(checkLineTable ? bytecode.size() : 0, 0);
     size_t pos = 0;
     while (pos < bytecode.size()) {
         OpCode op = static_cast<OpCode>(bytecode[pos]);
+        if (checkLineTable)
+            starts[pos] = 1;
         PatchNameOperands(op, bytecode, pos, maps, onUnmapped);
         PatchTypeOperands(op, bytecode, pos, maps, onUnmapped);
         PatchDescriptorOperands(op, bytecode, pos, maps, onUnmapped);
@@ -254,6 +276,8 @@ void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
         PatchClassInitOperands(op, bytecode, pos, maps, onUnmapped);
         pos += InstructionStride(op);
     }
+    if (checkLineTable)
+        CheckLineTableBoundaries(*lineTable, starts, functionName);
 }
 
 } //namespace nlang

@@ -17,6 +17,15 @@ namespace nlang {
 //position. Throws std::runtime_error on truncation or a bad count/length.
 void ReadFunctionRecords(std::istream& fs, CompiledModule& mod);
 
+//v2.35: parse one function's line table from the current stream
+//position (u32 count + per record two u32: pc, line) into
+//func.lineTable. `bytecodeSize` is the function's bytecode length: a
+//record at or past it, a descending pc and a count over
+//kMaxLineTableEntries are corrupt images. Defined in LineTable.cpp.
+//Same failure contract.
+void ReadLineTable(std::istream& fs, uint32_t bytecodeSize,
+                   CompiledFunction& func);
+
 //Parse the struct descriptors section. Same failure contract.
 void ReadStructRecords(std::istream& fs, CompiledModule& mod);
 
