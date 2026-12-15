@@ -59,7 +59,7 @@ D:/dev/miniconda3/envs/py313/python.exe tests/e2e/run_e2e_tests.py <ncc> <nvm> <
 - `--timeout=SEC`:没有参考行的条目的兜底看门狗帽(默认90秒);有参考行的条目用表内派生帽
 - `--record-out <文件>`:逐条目输出计时行,供回填参考表
 
-环境变量:`NLANG_E2E_MANIFEST=<文件>`只跑指定清单(分层门禁的e2e腿就是这样选子集的);`NLANG_E2E_SCRATCH_TAG=<名称>`给并行分片隔离scratch命名空间;`NLANG_TEST_WORK_FACTOR`按比例放大计时帽。
+环境变量:`NLANG_E2E_MANIFEST=<文件>`只跑指定清单(分层门禁的e2e腿就是这样选子集的);`NLANG_E2E_SCRATCH_TAG=<名称>`给并行分片隔离scratch命名空间;`NLANG_TEST_WORK_FACTOR`按比例放大计时帽。分层门禁脚本`tools/gate_tier.sh`默认用`D:/dev/miniconda3/envs/py313/python.exe`;该路径在本机不可写时,把同版本的Python 3.13环境(装好pytest和`tools/docs-requirements.txt`)放在别处,用`NLANG_GATE_PYTHON=<python.exe路径>`指过去。
 
 运行器有两道「制品比输入陈旧」守卫,命中时一条测试都不跑直接以rc=2退出:
 

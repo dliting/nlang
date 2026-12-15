@@ -49,7 +49,12 @@
 
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PY="D:/dev/miniconda3/envs/py313/python.exe"
+# The interpreter every leg runs under. The default is the documented
+# py313 env; a host whose copy of that env lives elsewhere (the documented
+# directory is read-only for a standard user on some machines) names it
+# through NLANG_GATE_PYTHON — the same Python 3.13 with pytest and the
+# docs toolchain installed.
+PY="${NLANG_GATE_PYTHON:-D:/dev/miniconda3/envs/py313/python.exe}"
 WORK="${NLANG_GATE_TIER_WORK:-$REPO/temp/tier}"
 # Absolutized here: mkdocs resolves --site-dir against the config file's own
 # directory, so a relative override had the build legs write under docs/ while
