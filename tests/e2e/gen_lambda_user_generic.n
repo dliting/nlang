@@ -1,0 +1,49 @@
+//v0.13.20 Task 11 (polish 3, spec D-10): user-generic lambda
+//parameter annotations through the post-arrow reinterpretation
+//channel. The group twin (ParenHeadType) deliberately excludes the
+//plain-'<' arms, so `(Box<int> b)` reaches the arrow as the
+//left-associative comparison residue `((Box < Int32) > b)`; the
+//arrow-confirmed fold rebuilds the generic head (the inner '<'
+//binary: base identifier plus one type-argument leaf) plus the
+//trailing identifier as the parameter name. The func slot order
+//reminder: the FIRST type argument of func<...> is the return slot
+//(func<int, Box<int>> returns int and takes Box<int>).
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+    public T get() { return f; }
+}
+struct Pt {
+    int x;
+    int y;
+    public Pt(int x, int y) { this.x = x; this.y = y; }
+}
+
+int takeInt(func<int, Box<int>> g) {
+    Box<int> b = Box<int>(7);
+    return g(b);
+}
+int takePt(func<int, Box<Pt>> g) {
+    Box<Pt> b = Box<Pt>(Pt(3, 4));
+    return g(b);
+}
+
+int main() {
+    //Keyword type-argument leaf: the single-level user-generic head.
+    if (takeInt((Box<int> b) -> b.get()) != 7) { return 1; }
+    //User-name leaf: a struct as the type argument.
+    if (takePt((Box<Pt> b) -> b.get().x) != 3) { return 2; }
+    //The annotation beside other items in one list: each item folds
+    //independently (typed item via the twin, annotation via the
+    //reinterpretation channel).
+    func<int, Box<int>, int> both = (Box<int> b, int k) -> b.get() + k;
+    if (both(Box<int>(5), 2) != 7) { return 3; }
+    //The nested FLAGGED head spelling rides ParenHeadType's own
+    //OT_TypeLt arms (no reinterpretation) and stays unchanged.
+    List<List<int>> rows = List<List<int>>();
+    rows.add(List<int>());
+    rows.add(List<int>());
+    func<int, List<List<int>>> sizes = (List<List<int>> xs) -> xs.length();
+    if (sizes(rows) != 2) { return 4; }
+    return 0;
+}

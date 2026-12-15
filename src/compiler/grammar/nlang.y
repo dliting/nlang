@@ -220,6 +220,59 @@ static void DisposeLambdaParam(nlang::LambdaParam &param)
 //same node, preserving its type kind — `int` carries NK_Int32), the
 //right identifier's spelling becomes the name, NF_Ref rides the type
 //wrapper. Deeper bit-and chains stay raw for the parameter gate.
+//v0.13.20 Task 11 (spec D-10): a user-generic annotation head
+//(`Box<int> b`, spelled with the plain '<' the group twin excludes)
+//reinterprets through the same channel — see FoldGenericHeadParam.
+
+//v0.13.20 Task 11 (spec D-10): reinterprets one raw-expression item
+//shaped as the user-generic annotation head. The plain-'<' spelling
+//cannot ride ParenHeadType (the twin's documented exclusion), so
+//`Box<int> b` parses as the expression reading and reaches the arrow
+//as the left-associative comparison residue `((Box < Int32) > b)`.
+//The inner '<' binary is the generic head — a bare base identifier
+//plus ONE type-argument leaf (the group's item comma splits
+//multi-argument spellings into separate items long before any tree
+//forms, and a nested spelling leaves a comparison residue this shape
+//judgment never matches); the outer '>' binary's right side is the
+//parameter name. The leaves reuse the Type rule's products: the base
+//wraps in SnNameExpr, the type argument wraps the same way (keeping
+//keyword kinds such as NK_Int32). Every other operand shape stays
+//raw for the parameter gate. Returns false when the item does not
+//match and must stay raw.
+static bool FoldGenericHeadParam(nlang::LambdaParam &param,
+	nlang::SnBinaryExpr *pOuter, ISourceLocation &loc)
+{
+	if (pOuter->Op() != nlang::SnBinaryExpr::OP_Greater
+		|| pOuter->Right()->Kind() != NK_IdentifierExpr
+		|| pOuter->Left()->Kind() != NK_BinaryExpr)
+		return false;
+	auto *pHead = static_cast<nlang::SnBinaryExpr *>(pOuter->Left());
+	if (pHead->Op() != nlang::SnBinaryExpr::OP_Less
+		|| pHead->Left()->Kind() != NK_IdentifierExpr
+		|| pHead->Right()->Kind() != NK_IdentifierExpr)
+		return false;
+	//Salvage the reused leaves before the spliced binaries die (the
+	//'&' arm's detach-left pattern, extended over the head's two
+	//children); the outer node keeps owning the name leaf until the
+	//name copy is taken.
+	pOuter->DetachChild(pHead);
+	auto *pBase = static_cast<nlang::SnIdentifierExpr *>(pHead->Left());
+	auto *pArg = static_cast<nlang::SnIdentifierExpr *>(pHead->Right());
+	pHead->DetachChild(pBase);
+	pHead->DetachChild(pArg);
+	param.name = static_cast<nlang::SnIdentifierExpr *>(
+		pOuter->Right())->Name();
+	delete pHead;
+	delete pOuter;
+	param.pType = new nlang::SnGenericTypeExpr(
+		new nlang::SnNameExpr(pBase, loc),
+		new std::vector<nlang::SnFieldExpr *>{
+			new nlang::SnNameExpr(pArg, loc) },
+		loc);
+	param.pValueExpr = nullptr;
+	return true;
+}
+
 static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
 	ISourceLocation &loc)
 {
@@ -248,6 +301,10 @@ static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
 				param.pValueExpr = nullptr;
 				continue;
 			}
+			//The user-generic annotation head reinterprets the same
+			//arrow-confirmed way (spec D-10).
+			if (FoldGenericHeadParam(param, pBinary, loc))
+				continue;
 		}
 		if (param.pValueExpr->Kind() == NK_IdentifierExpr)
 		{
@@ -3683,9 +3740,14 @@ HeadType:	IdentifierExpr {
 //arrays) keeps the twin's identifier state conflict-free. A lambda
 //parameter typed `int&` therefore arrives as the binary `int & x`;
 //the LambdaExpr action reinterprets it once the arrow confirms the
-//parameter reading (FoldBareIdentifierParams). User-declared generics
-//spelled with plain '<' cannot head a group parameter — OT_TypeLt
-//(scan-flagged builtin names) still can. v0.13.14 T5 (D6): the
+//parameter reading (FoldBareIdentifierParams). A user-generic head
+//spelled with plain '<' reinterprets through the same channel
+//(v0.13.20 Task 11, FoldGenericHeadParam); the NESTED user spelling
+//stays unreachable — the scanner arms the glued-closer depth only
+//through scan-flagged names, so a user name's `>>` emits the shift
+//operator and no parse shape reaches the reinterpretation — while
+//OT_TypeLt (scan-flagged builtin names) arms directly. v0.13.14 T5
+//(D6): the
 //qualified instance spellings are deferred at this position in both
 //angle forms — the plain spelling is the one the probe cannot arm
 //here (the parameter-name identifier follows the '>'), and admitting

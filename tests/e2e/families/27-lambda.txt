@@ -50,3 +50,11 @@ err_generic_infer_type_arg compile_error Cannot resolve the field: Type.
 # ordinary identifiers ---
 err_builtin_type_name compile_error Cannot resolve the field: Int32.;Cannot resolve the field: Type.;Cannot resolve the field: Void.
 builtin_type_name_free 0
+# --- v0.13.20 Task 11 (polish 3): user-generic lambda parameter
+# annotations via the post-arrow reinterpretation channel (spec D-10);
+# the nested USER head stays rejected (plan-review M4), the flagged
+# heads and the bare fold are the regression pins ---
+gen_lambda_user_generic 0
+err_lambda_nested_user_generic compile_error invalid lambda parameter list
+gen_lambda_builtin_generic_regress 0
+gen_lambda_bare_regress 0
