@@ -539,7 +539,16 @@ static SnFieldExpr* MakeCallReceiverChainBase(
 	{
 		auto& member = static_cast<SnMemberExpr&>(*pChain);
 		SnExpression* pOuter = member.Outer();
-		if (pOuter && pOuter->Kind() == NK_ThisExpr)
+		//v0.13.20 in-version fix: an instantiated type-name receiver
+		//keeps the member chain just like `this`:
+		//`Tag<float>.echo<int>(5)`, `Pair<int,string>.echo<R>(v)`.
+		//The chain tail is already a SnGenericTypeExpr; flattening it
+		//as a dotted qualified TYPE loses the member-call boundary and
+		//produces the false name "Tag<Float>.echo". The generic-call
+		//pre-pass owns this complete receiver shape and rebuilds the
+		//member invoke; no new grammar category is needed.
+		if (pOuter && (pOuter->Kind() == NK_ThisExpr
+			|| pOuter->Kind() == NK_GenericTypeExpr))
 			//A member expression is a field expression (the compound
 			//hierarchy); the cast is the checked down-face of the
 			//Kind() test above.

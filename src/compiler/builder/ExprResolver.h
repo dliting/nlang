@@ -1007,6 +1007,13 @@ private:
 	//with the spelled head.
 	bool MaybeRewriteThisGenericCall(SnNewExpr &newExpr,
 		SnMemberExpr &receiverChain, SnFunction &accessor);
+	//v0.13.20 in-version fix: the instantiated type-name receiver
+	//twin (`Tag<float>.echo<int>(5)`). The grammar keeps the same
+	//MemberExpr base when its receiver tail is a GenericTypeExpr;
+	//the rewrite is structural and delegates every semantic judgment
+	//to the ordinary member resolver.
+	bool MaybeRewriteInstantiatedReceiverGenericCall(
+		SnNewExpr &newExpr, SnMemberExpr &receiverChain);
 	//v0.13.20 Task 4: the shared tail of the member-receiver rewrites
 	//— rebuilds the member chain the qualified segments spell
 	//(segments[0] anchors the chain, the invoke closes it with the

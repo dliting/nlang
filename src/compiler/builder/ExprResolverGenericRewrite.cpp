@@ -97,11 +97,20 @@ bool ExprResolveAccessor::MaybeRewriteGenericFunctionCall(
 			static_cast<SnQualifiedTypeExpr &>(*pBase), *pAccessor,
 			curModule);
 	//v0.13.20 Task 4: the `this.` receiver keeps its MemberExpr as
-	//the call base (the grammar's MakeCallReceiverChainBase) — a head
-	//no other shape produces.
+	//the call base (the grammar's MakeCallReceiverChainBase). The
+	//in-version instantiated-receiver fix keeps the same shape with a
+	//GenericTypeExpr tail; the tail kind decides which reconstruction
+	//owns the call.
 	if (pBase->Kind() == NK_MemberExpr)
-		return MaybeRewriteThisGenericCall(newExpr,
-			static_cast<SnMemberExpr &>(*pBase), *pAccessor);
+	{
+		auto &receiverChain = static_cast<SnMemberExpr &>(*pBase);
+		auto *pReceiver = receiverChain.Outer();
+		if (pReceiver && pReceiver->Kind() == NK_GenericTypeExpr)
+			return MaybeRewriteInstantiatedReceiverGenericCall(newExpr,
+				receiverChain);
+		return MaybeRewriteThisGenericCall(newExpr, receiverChain,
+			*pAccessor);
+	}
 	return MaybeRewriteBareGenericCall(newExpr, genType, *pAccessor,
 		curModule);
 }
@@ -226,6 +235,40 @@ SnMemberExpr *ExprResolveAccessor::BuildReceiverChainCall(
 //mixed overload set admits too). The this node transfers to the
 //rebuilt chain; the emptied receiver chain rides the invoke's head
 //like every other head base (the head is a typed slot, never walked).
+//v0.13.20 in-version fix: explicit method type arguments on an
+//instantiated type-name receiver (`Tag<float>.echo<int>(5)`,
+//`Pair<int,string>.echo<R>(v)`). The scanner and grammar already
+//build the complete constructor-shaped call, but flattening the
+//receiver chain as a qualified type erased its method-call boundary.
+//MakeCallReceiverChainBase now keeps the chain when its tail is a
+//SnGenericTypeExpr. This structural shape is unambiguous (nested
+//types are not a receiver-call alternative): detach the instantiated
+//receiver, rebuild a named member invoke from the chain's identifier,
+//and carry the whole generic head as ExplicitTypeArgHead. The ordinary
+//member resolver then owns static-namespace selection, access,
+//overload resolution and the "takes no type arguments" diagnostic
+//for a non-generic member — no duplicate semantic admission logic.
+bool ExprResolveAccessor::MaybeRewriteInstantiatedReceiverGenericCall(
+	SnNewExpr &newExpr, SnMemberExpr &receiverChain)
+{
+	auto *pInner = receiverChain.Inner();
+	auto *pReceiver = receiverChain.Outer();
+	if (!pInner || pInner->Kind() != NK_IdentifierExpr
+		|| !pReceiver || pReceiver->Kind() != NK_GenericTypeExpr)
+		return false;
+	const std::string methodName =
+		static_cast<SnIdentifierExpr *>(pInner)->Name();
+	//Same surgery order as the this-receiver arm: the receiver leaves
+	//the chain before the generic head detaches from the new-expression;
+	//the head keeps the emptied chain as its typed, never-walked base.
+	pReceiver = receiverChain.DetachChild(pReceiver);
+	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, methodName);
+	auto *pMember = new SnMemberExpr(pReceiver, pInvoke,
+		*receiverChain.Location());
+	newExpr.Parent()->ReplaceChildNode(&newExpr, pMember);
+	return true;
+}
+
 bool ExprResolveAccessor::MaybeRewriteThisGenericCall(SnNewExpr &newExpr,
 	SnMemberExpr &receiverChain, SnFunction &accessor)
 {

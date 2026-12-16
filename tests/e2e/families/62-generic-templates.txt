@@ -248,3 +248,15 @@ gen_generic_struct_field_zero 0
 # frame's second cell (a missing row throws at runtime, so the green
 # leg pins the full channel).
 gen_method_wire_roundtrip 0
+# --- v0.13.20 in-version language fix: explicit METHOD type
+# arguments on an INSTANTIATED type-name receiver. The full tree was
+# already present, but the constructor-shaped generic-call pre-pass did
+# not recognize the chain-tail shape and the generic type resolver read
+# "Tag<Float>.echo" as one type. The structural rewrite now preserves
+# the instantiated receiver, moves the chain member to a named invoke
+# and carries only the method's explicit head. User/flagged names,
+# module qualification, the unspelled controls and the non-generic
+# refusal are all pinned.
+gen_method_explicit_instantiated_static 0
+err_gen_method_explicit_instantiated_nongeneric compile_error takes no type arguments
+gen_method_explicit_instantiated_static_xmodule 0

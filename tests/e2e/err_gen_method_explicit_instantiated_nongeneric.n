@@ -1,0 +1,12 @@
+// v0.13.20 instantiated-receiver rewrite refusal: the structural
+// rewrite delegates semantic admission to the ordinary member resolver.
+// A non-generic same-name static method therefore keeps the named
+// explicit-type-argument diagnostic instead of being misread as a
+// constructor or a generic type.
+class Tag<T> {
+    public Tag() { }
+    public static int plain(int x) { return x; }
+}
+int main() {
+    return Tag<float>.plain<int>(3);
+}

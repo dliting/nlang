@@ -1,0 +1,9 @@
+// Consumer half: module-qualified instantiated receiver + explicit
+// method type argument. The same rewrite shape must preserve the module-
+// anchored receiver and carry only the method head to the invoke.
+import lib;
+int main() {
+    if (lib.Tag<float>.echo<int>(5) != 5) { return 1; }
+    if (lib.Tag<float>.plain(3) != 4) { return 2; }
+    return 0;
+}
