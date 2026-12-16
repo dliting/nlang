@@ -56,8 +56,9 @@ class Pair<K, V> {
 ```
 
 A field whose type is a bare type parameter cannot carry an
-initializer: the type parameter has no concrete kind, so no initial
-value exists; a constructor may assign it. A field of a concrete
+initializer: in the declaring context the type parameter has no
+concrete kind, so the initializer cannot be checked against the
+instantiation; a constructor may assign it. A field of a concrete
 type may carry an initializer like any field (§4.8.3). Likewise a
 formal whose type is a bare type parameter cannot carry a default
 value (§7.2). A type-parameter field that is never assigned reads
@@ -842,11 +843,12 @@ consumer's own instantiation throat exactly as inside the producer
 
 ## 4.12.13 Method-level type parameters
 
-Member methods and constructors may declare their own type
+Member methods — instance and static — may declare their own type
 parameters — written in angle brackets after the method name —
-alongside the owning class's or interface's parameters: the class
-table provides the instantiation context, the method table serves
-only that call's signature and in-body type positions. Each method
+alongside the owning class's parameters: the class table provides
+the instantiation context, the method table serves only that call's
+signature and in-body type positions. A constructor never declares
+its own: its type parameters are the owning class's. Each method
 compiles once, shared by every instantiation and every call.
 
 ```nlang
@@ -870,10 +872,10 @@ int main() {
 
 A non-generic class may declare generic methods just as well — the
 method table does not require a generic owner; the two are
-independent. Interface instance methods accept method-level type
-parameters too (the abstract signature carries the method table);
-interface static methods share the generic free function's shape
-(§4.12.10).
+independent. Interface members do not carry method-level type
+parameters — the `<R>` spelling on an interface member is a syntax
+error; a generic operation written against an interface rides the
+generic free function (§4.12.10).
 
 **Two tables and names.** The method table and the class table are
 two independent namespaces: a same name is a conflict — a method
