@@ -262,6 +262,10 @@ bool ExprResolveAccessor::MaybeRewriteInstantiatedReceiverGenericCall(
 	//the chain before the generic head detaches from the new-expression;
 	//the head keeps the emptied chain as its typed, never-walked base.
 	pReceiver = receiverChain.DetachChild(pReceiver);
+	//The this-arm's twin: DetachChild's contract guarantees the same
+	//node back; the assert keeps the invariant visible at the surgery
+	//site (a wrong-owner detach asserts inside DetachChild itself).
+	NLANG_ASSERT(pReceiver && pReceiver->Kind() == NK_GenericTypeExpr);
 	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, methodName);
 	auto *pMember = new SnMemberExpr(pReceiver, pInvoke,
 		*receiverChain.Location());

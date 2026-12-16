@@ -39,7 +39,9 @@ int main() {
     if (cs.neA("cd")) acc = acc + 16;
     if (!cs.isNullA()) acc = acc + 32;
     // struct instantiation: field-value equality (deep copies compare
-    // equal); a null struct field reads as null.
+    // equal); the never-assigned struct-kind T field reads as the zero
+    // record — never null (the default(T) struct row stamps a private
+    // zero record at allocation, generics §4.12.5).
     Cell<Pt> cp = Cell(Pt(1, 2));
     if (cp.eqA(Pt(1, 2))) acc = acc + 64;
     if (cp.neA(Pt(9, 9))) acc = acc + 128;
@@ -59,17 +61,20 @@ int main() {
     Cell<int[]> ca = Cell(arr);
     if (ca.eqA(arr)) acc = acc + 8192;
     if (ca.neA([1, 2])) acc = acc + 16384;
-    // The unset T field reads as null for every REFERENCE kind (the
+    // The unset T field reads as the instantiation kind's default:
+    // null for the reference kinds (string, class, array — the
     // null-first spelling rides the same dispatch since phase 3 of
-    // the reference semantics work). Scalar kinds are never null in
+    // the reference semantics work), and the zero record for a
+    // struct kind (never null). Scalar kinds are never null in
     // either spelling — an unset int field reads as the value 0.
-    if (cs.isNullB() && cp.isNullB() && ct.isNullB()
-        && ca.isNullB()) acc = acc + 131072;
+    if (cs.isNullB() && ct.isNullB() && ca.isNullB()) acc = acc + 131072;
     // Scalar instantiations (int, enum) never read as null — the
-    // scalar-never-null rule above — so the unset-field null test spans
-    // the reference kinds only: string, struct, class, array.
-    if (!cs.bNotNull() && !cp.bNotNull() && !ct.bNotNull()
-        && !ca.bNotNull()) acc = acc + 262144;
+    // scalar-never-null rule above — and a struct kind reads as the
+    // non-null zero record, so the unset-field null test spans
+    // string, class, array only; the struct's unset field pins the
+    // never-null side.
+    if (!cs.bNotNull() && !ct.bNotNull() && !ca.bNotNull()
+        && cp.bNotNull()) acc = acc + 262144;
     // 8-byte scalar instantiations: long/ulong/double inline cells span
     // a low and a high slot — values that share the low cell (2^32 vs
     // 2^33, 1.0 vs 2.0) must stay unequal, and only identical bit

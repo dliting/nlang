@@ -112,17 +112,18 @@ inline PtrList<SnFormalParam> *BuildStubFormalParamNodes(
 //SnFunction::m_iProducerFuncIdx), and the static flag (0.9.10 D5 — the
 //resolver's receiver-namespace split MatchesReceiverForm and the
 //emitter's slot arity FunctionSlotFor both key on it). No generic-
-//declaration label here (v0.13.20 Task 3 follow-up): SetTypeParamNames
-//names a function's OWN type parameters, and only the free-function
-//rebuild site knows its record's names are the function's own — a
-//member record's names belong to the owner row and serve signature
-//synthesis alone. The 0.13.1a Task 7 stash labeled member stubs with
-//the owner's names; under the method-level type-parameter semantics
-//that label made a non-generic member look like a generic method, so
-//the consumer's call-site inference read the owner's parameters as the
-//method's own (generic_qualified_static_xmodule: the static's instance
-//clone routed into inference with zero method formals). The label now
-//lives at the free-function site's explicit SetTypeParamNames.
+//declaration label from the OWNER's names here (v0.13.20 Task 3
+//follow-up): SetTypeParamNames names a function's OWN type parameters,
+//and a member record's owner names serve signature synthesis alone.
+//The 0.13.1a Task 7 stash labeled member stubs with the owner's names;
+//under the method-level type-parameter semantics that label made a
+//non-generic member look like a generic method, so the consumer's
+//call-site inference read the owner's parameters as the method's own
+//(generic_qualified_static_xmodule: the static's instance clone routed
+//into inference with zero method formals). The free-function rebuild
+//site still restates its own row's isGeneric-keyed label explicitly;
+//a record carrying a method-own table (either member arm) is labeled
+//generically by ApplyMethodOwnStubTable below.
 inline void ApplyStubFunctionFlags(SnFunction *pFunc,
 	const CompiledFunction &cf, uint16_t producerIdx)
 {
