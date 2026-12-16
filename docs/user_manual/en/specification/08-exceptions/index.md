@@ -101,12 +101,21 @@ clause for a more specific class listed after it is unreachable.
 The `catch` parameter is a regular local variable of the `catch`
 body (§3.5): it may be read and assigned.
 
-A generic instantiation cannot appear in the `catch` type position —
-including the type parameter itself: `catch (Box<int> e)` is a
-compile-time error (`catch on a generic instantiation type ...
-cannot tell instantiations apart`). Exception dispatch matches along
-template rows and cannot tell apart different instantiations of one
-template (§4.12.9).
+A closed generic instantiation may appear in the `catch` type
+position: `catch (Boxed<int> e)` catches only `Boxed<int>` values —
+dispatch compares by instantiation identity, so other
+instantiations of the same template (`Boxed<string>`) are not
+caught by it and keep propagating to outer `try` statements. The
+`const class Boxed<T> : Exception` template row still compiles
+once; the identity comparison reads the instantiation information
+the thrown object carries at run time (§4.12.9).
+
+Open leaves — the type parameter itself, or an instantiation with a
+type-parameter argument (`catch (Boxed<R> e)` inside a generic
+method) — stay compile-time errors: the `catch` match table is
+built at compile time, and an open leaf has no instantiation to
+compare against (`catch on a generic instantiation type ...
+cannot tell instantiations apart`).
 
 The `finally` body runs whenever control leaves the `try` region,
 by every path:

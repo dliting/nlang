@@ -39,10 +39,9 @@ parameter, return and local types. Members carry bodies like any
 other class — methods and constructors compile once against the
 type parameters. Every method of a generic class must be `native`
 or have a body. A member name must not repeat a type parameter
-name. A declaration declares at most 255 type parameters — the
-runtime carries a type parameter's ordinal in one byte and reserves
-the top value as a marker, so the last usable ordinal is 254; the
-limit covers generic free functions too (§4.12.10).
+name. Every type-parameter table declares at most 127 type
+parameters (§4.12.13); the limit covers each table of a class, an
+interface, a method, and a free function alike.
 
 ```nlang
 class Pair<K, V> {
@@ -62,9 +61,12 @@ value exists; a constructor may assign it. A field of a concrete
 type may carry an initializer like any field (§4.8.3). Likewise a
 formal whose type is a bare type parameter cannot carry a default
 value (§7.2). A type-parameter field that is never assigned reads
-as the default value of the type argument it was instantiated with:
-`0` for an integer argument, `""` for a `string` argument, `null`
-for a class argument.
+as the default value of the type argument it was instantiated with —
+the same table `default(T)` uses (§3.2): `0` for an integer
+argument, `""` for a `string` argument, its underlying zero for an
+enum argument, a zero record (a private copy with each field at its
+own default) for a struct argument, and `null` for class, interface
+and array arguments.
 
 A type parameter may be an array element type in a type position —
 `T[]` is a legal field type — but array creation over a type
@@ -837,3 +839,114 @@ replays them, so an imported template's arguments are judged at the
 consumer's own instantiation throat exactly as inside the producer
 (§4.12.8).
 
+
+## 4.12.13 Method-level type parameters
+
+Member methods and constructors may declare their own type
+parameters — written in angle brackets after the method name —
+alongside the owning class's or interface's parameters: the class
+table provides the instantiation context, the method table serves
+only that call's signature and in-body type positions. Each method
+compiles once, shared by every instantiation and every call.
+
+```nlang
+class Cell<T> {
+    public Cell() { }
+    public T held;
+    public R pick<R>(R a, R b) { return a; }
+    public string tag<R>(R v) { return typeName(R); }
+}
+int main() {
+    Cell<int> c = Cell<int>();
+    c.held = 7;
+    if (c.pick(3, 9) == 3                       // R = int, inferred
+            && c.pick<string>("a", "b") == "a"  // spelled explicitly
+            && c.tag(2.5) == "double") {        // R = double
+        return 1;
+    }
+    return 0;
+}
+```
+
+A non-generic class may declare generic methods just as well — the
+method table does not require a generic owner; the two are
+independent. Interface instance methods accept method-level type
+parameters too (the abstract signature carries the method table);
+interface static methods share the generic free function's shape
+(§4.12.10).
+
+**Two tables and names.** The method table and the class table are
+two independent namespaces: a same name is a conflict — a method
+must not declare a type parameter named like one of its class's
+(`class Pair<K, V> { public K pick<K>(K x) ... }` is a duplicate
+declaration). A method's own type parameter shadows every outer
+same name inside its body; the class's parameters stay visible in
+the method body and, unshadowed, read through the owning
+instantiation.
+
+**Inference and spelling.** A call infers the method's type
+arguments from its actuals by default — `pick(3, 9)` infers
+`R = int`; inference is exact match, and conflicting kinds report
+the same diagnostic the free function does (§4.12.10). Spelling is
+all-or-nothing: `c.pick<string>("a", "b")` spells every argument
+the declaration takes, an arity mismatch reports
+`The generic method "pick" expects 1 type argument(s), but got 2.`,
+and spelling none leaves everything to inference. A non-generic
+method under the same shape says so directly (`The method "plain"
+is not generic: it takes no type arguments.`). `func` values
+cannot carry method type arguments — method-own generics do not
+enter the `func` reference channel (§7.4); the binding is rejected
+with a named diagnostic.
+
+**Call positions.** Instance methods are called on a value receiver
+(`c.pick(3, 9)`) and on the `this` receiver (in a method body,
+`this.pick<R>(x)` forwards the method's own parameter — the spelled
+head resolves by the caller's lexical scope, so both the class's
+and the method's own type parameters may be spelled). Static
+methods are called through the bare class name (`Box.sm(7)`,
+inferred) or through a spelled instantiation
+(`Pair<int, string>.sm(7)`, `Tag<float>.echo<int>(5)` — the
+receiver's instantiation fixes the class table, the method head
+fixes the method table). A generic class's or interface's static
+methods still require the class arguments pinned first
+(§4.12.2, §4.12.11); an instantiated receiver does not relax
+that. Across compile units the imported generic method is fully
+usable at the consumer: inference, spelling and constraint checks
+run through the imported signature, exactly as inside the producer
+(§4.12.8).
+
+**Constraints.** Method type parameters may each declare a
+constraint (§4.12.12), checked wherever the method's type argument
+becomes concrete — inferred actuals and spelled arguments pass the
+same gate. At the declaration, the override, and the interface
+implementation, the constraint shape must agree: an overriding
+method's table matches the overridden method's arity and each
+parameter's constraint.
+
+**Overrides and interface implementation.** When a generic method
+overrides a generic method both tables take part in the shape
+comparison: same method arity, same class shape, same constraint
+per method type parameter. A non-generic method cannot override a
+generic one, nor the reverse. Implementing an interface method
+requires the same method-table shape — a method with its own type
+parameters does not substitute for an interface method without
+them, nor the reverse.
+
+**In-body semantics.** Inside the body, a method's own type
+parameters behave exactly like class type parameters: once
+inferred they dispatch equality, concatenation, printing, `as` and
+`typeName` by the actual kind; relational and arithmetic operators
+stay rejected on type parameters unless a family constraint is
+declared (§4.12.12). A formal of a bare method type parameter
+carries no default value (§7.2); `default(R)` reads the kind's
+default from the same table as `default(T)` (§3.2). Methods have no
+fields, so no field-level rule exists for the method table.
+
+**Per-table cap.** Every type-parameter table — the class's, the
+interface's, the method's, the free function's — declares at most
+127 type parameters: `The declaration "m" declares 128 type
+parameters; at most 127 are supported`. The runtime carries each
+table's ordinals in one byte: the top bit selects the frame
+descriptor slot (the owning class's or the method's own), ordinals
+0-126 are the table's usable range, and the top value stays the
+no-ordinal marker.

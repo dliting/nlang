@@ -1,3 +1,26 @@
+## [0.13.20] - 2026-12-17
+
+Method-level type parameters: a member method or constructor may
+declare its own type parameters after its name — alongside, and
+independent of, its owning class's — plus the polish batch: catch
+matching on closed instantiations, the default(T) expression, and
+single-level user-generic lambda parameter annotations.
+
+### Added
+
+- **Language: method-level type parameters.** Methods and constructors declare type parameters after the method name (`public R pick<R>(R a, R b)`); the method table and the class table are independent namespaces — a same name is a conflict, and the method's own parameters shadow outer same names inside its body. Calls infer the method's arguments from actuals by default (`pick(3, 9)` infers R = int, exact match) or spell them all (`c.pick<string>("a", "b")`); spelling is all-or-nothing with a named arity diagnostic, and a non-generic method under the same shape says so directly. Instance receivers, `this` receivers (forwarding the caller's own parameters as spelled heads), bare-class statics and instantiated-receiver statics (`Tag<float>.echo<int>(5)`) all work; `func` values cannot carry method type arguments. Constraints ride the same family/nominal mechanism and are checked at each call's argument; overrides and interface implementations require the same method-table shape. Inside the body the parameters behave exactly like class type parameters — kind-dispatched equality, concatenation, printing, `as` and `typeName` — and `default(R)` reads the same default-value table.
+- **Language: catch on closed instantiations.** A `catch` clause may name a closed generic instantiation (`catch (Boxed<int> e)`) and matches by instantiation identity — other instantiations of the same template keep propagating. Open leaves (a type parameter itself, or an instantiation carrying one) stay compile-time errors.
+- **Language: default(T).** `default` followed by a type in parentheses produces that type's default value — the same table zero-initialized declarations read. For a type parameter the value comes from the bound argument's kind at run time (a zero record for struct kinds, 0 for scalars, null for reference kinds); the expression dispatches by the frame's descriptor, so the method's own parameters and the class's read the same table.
+- **Language: single-level user-generic lambda annotations.** A typed lambda parameter may name a user-generic instantiation (`(Box<int> b) -> b.get()`): the head first parses as a comparison chain and is rebuilt once the arrow confirms the parameter reading. Nested user-generic heads stay rejected (the scanner's glued-closer depth arms only for built-in template names) and remain a documented limitation; a `using` alias or a bare parameter covers them.
+- **Wire: NCU format version 2.34.** Function records carry the method-own table — a gate flag, the declared own-parameter names, and the own constraint block — so the nvm can fill the frame's second descriptor cell and the consumer's import stub rebuild labels generic methods symmetrically across all three member arms (instance, constructor, static). Try-block rows carry the catch clause's instantiation descriptor row for the identity match. Older images are refused with the recompile diagnosis; there is no migration.
+
+### Changed
+
+- **Language: per-table type-parameter cap 127.** Every type-parameter table — class, interface, method, free function — declares at most 127 parameters (was 255 per declaration): the ordinal byte's top bit now selects the frame descriptor slot and its top value stays the no-ordinal marker; the over-limit diagnostic names the limit.
+- **Language: unset struct-kind fields read the zero record.** A never-assigned T-typed field under a struct-kind instantiation reads a private zero record (the documented default, generics §4.12.5) instead of a bare 0 handle — aligned with default(T) and the static-known struct-field arm.
+- **Language: explicit method type arguments on instantiated receivers.** `Tag<float>.echo<int>(5)` and its module-qualified twin (`lib.Tag<float>.echo<int>(5)`) work: the receiver's member-call boundary survives parsing and the method head carries only the method's own arguments.
+- **Language: spelled heads bind by the caller's scope.** A spelled head naming the caller's own enclosing type parameters (`this.pick<T>(x)` inside Box<T>) resolves through the caller's lexical scope; a stray name keeps its named miss.
+
 ## [0.13.19] - 2026-12-10
 
 Type-parameter constraints: a generic class, interface or free
