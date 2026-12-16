@@ -260,3 +260,15 @@ gen_method_wire_roundtrip 0
 gen_method_explicit_instantiated_static 0
 err_gen_method_explicit_instantiated_nongeneric compile_error takes no type arguments
 gen_method_explicit_instantiated_static_xmodule 0
+# --- v0.13.20 in-version fix: a spelled head naming the caller's own
+# enclosing type parameters. The detached explicit head's argument
+# leaves dead-ended at the head (owned out of the child list, no
+# parent link), so the binder now falls back to the resolution
+# context's chain: the class's own parameter and a generic caller
+# method's own parameter bind as heads; a name no declaration
+# declares keeps the miss.
+gen_method_explicit_own_param_head 0
+err_gen_method_explicit_undeclared_head compile_error Cannot resolve the field
+# The module-qualified spelled head with an imported user class as the
+# type argument (standing coverage item from the Task 4 review).
+gen_method_identity_modqual_xmodule 0

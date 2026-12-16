@@ -127,6 +127,7 @@ add_library(nlang_compiler
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
     builder/ExprResolverGenericInstantiation.cpp
+    builder/ExprResolverTypeParamBind.cpp
     builder/ExprResolverGenericEdges.cpp
     builder/ExprResolverGenericInstantiationIface.cpp
     builder/ExprResolverGenericDefaults.cpp

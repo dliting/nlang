@@ -1,6 +1,7 @@
 /*--- ExprResolverGenericInstantiation.cpp — 声明泛型的实例化机器：实例注册表实现、
     成员签名深拷贝（占位符替换）与实例化咽喉点 GetDeclaredGenericClassDecl。
-    从 ExprResolverGenerics.cpp 抽取（source-size 守卫驱动的拆分，零行为变化）。
+    从 ExprResolverGenerics.cpp 抽取（source-size 守卫驱动的拆分，零行为变化）；
+    v0.13.20 收尾时类型参数占位符绑定器拆往 ExprResolverTypeParamBind.cpp。
 ---*/
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
@@ -424,69 +425,6 @@ SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
 	if (gen.IsResolved())
 		SubstituteResolvedGenericType(*pCopy, gen);
 	return pCopy;
-}
-
-ExprResolveAccessor::TypeParamBindResult
-ExprResolveAccessor::BindTypeParamInDecl(
-	const std::vector<std::string>& params, const std::string& name,
-	SyntaxNode& tmpl, SnIdentifierExpr& idExpr)
-{
-	const auto paramIt = std::find(params.begin(), params.end(), name);
-	if (paramIt == params.end())
-		return TypeParamBindResult::NotApplicable;
-	auto* pPlaceholder = m_Env.Registry().DeclaredGenerics()
-		.PlaceholderFor(tmpl, name,
-			static_cast<size_t>(paramIt - params.begin()));
-	ResolveFieldExprAs(idExpr, pPlaceholder);
-	return TypeParamBindResult::Bound;
-}
-
-ExprResolveAccessor::TypeParamBindResult
-ExprResolveAccessor::BindTypeParamPlaceholderIfAny(SnIdentifierExpr& idExpr)
-{
-	const std::string& name = idExpr.Name();
-	for (SyntaxNode* p = idExpr.Parent(); p; p = p->Parent())
-	{
-		//0.13.1a: a generic FREE function's type parameter; v0.13.20: a
-		//generic MEMBER method's own list as well — the innermost
-		//declaration naming the parameter wins, and every level falls
-		//through on a miss (generic or not, a level that does not name
-		//the parameter never shadows; the declaration-contract basis and
-		//the distinct-names shape live on the declaration comment).
-		if (p->Kind() == NK_Function)
-		{
-			auto& fn = static_cast<SnFunction&>(*p);
-			if (fn.IsGenericDeclaration()
-				&& BindTypeParamInDecl(fn.TypeParamNames(), name, fn,
-					idExpr) == TypeParamBindResult::Bound)
-				return TypeParamBindResult::Bound;
-		}
-		else if (p->Kind() == NK_ClassDecl)
-		{
-			//Every T-typed member is one value slot (scalars inline in
-			//the low half, heap kinds as handles), so the single shared
-			//template layout holds for every instantiation — T fields
-			//bind to the placeholder like any other T reference.
-			auto& cls = static_cast<SnClassDecl&>(*p);
-			if (cls.IsGenericDeclaration()
-				&& BindTypeParamInDecl(cls.TypeParamNames(), name, cls,
-					idExpr) == TypeParamBindResult::Bound)
-				return TypeParamBindResult::Bound;
-		}
-		//0.13.1c: a type parameter of a generic INTERFACE declaration.
-		//Interface T references are signature positions only (members,
-		//formals, constant TYPES) — the placeholder binds exactly like
-		//the class arm's; no storage kind is ever asked of it.
-		else if (p->Kind() == NK_InterfaceDecl)
-		{
-			auto& iface = static_cast<SnInterfaceDecl&>(*p);
-			if (iface.IsGenericDeclaration()
-				&& BindTypeParamInDecl(iface.TypeParamNames(), name,
-					iface, idExpr) == TypeParamBindResult::Bound)
-				return TypeParamBindResult::Bound;
-		}
-	}
-	return TypeParamBindResult::NotApplicable;
 }
 
 } //namespace nlang

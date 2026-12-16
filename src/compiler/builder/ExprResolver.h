@@ -1951,7 +1951,14 @@ private:
 	//against is impossible at the declaration contract,
 	//CheckMethodTypeParamContracts family (a); distinct names stay
 	//visible: `int pick<R>(K k, ...)` inside Pair<K, V> resolves both
-	//tables).
+	//tables). v0.13.20 in-version fix: a leaf whose own chain dead-ends
+	//(a detached subtree — the rewritten call's ExplicitTypeArgHead is
+	//owned out of the child list, so its argument leaves stop at the
+	//head) falls back to the resolution context's chain: the head names
+	//types by the caller's lexical scope
+	//(ResolveExplicitHeadInCallerScope restores that context), so
+	//`this.pick<T>` inside Box<T> binds the class's own parameter
+	//exactly as an attached reference would.
 	enum class TypeParamBindResult { NotApplicable, Bound };
 	//The placeholder-binding walk's declaration-arm shared tail: the
 	//declaration's parameter list either names this type (bind the
@@ -1960,6 +1967,12 @@ private:
 	TypeParamBindResult BindTypeParamInDecl(
 		const std::vector<std::string>& params, const std::string& name,
 		SyntaxNode& tmpl, SnIdentifierExpr& idExpr);
+	//One scope-chain node's bind attempt: a generic function, class, or
+	//interface declaration naming the parameter binds the placeholder;
+	//every other node (and every miss) is NotApplicable. Shared by the
+	//identifier's own-chain walk and the resolution-context fallback.
+	TypeParamBindResult TryBindTypeParamAtDeclaration(SyntaxNode& decl,
+		const std::string& name, SnIdentifierExpr& idExpr);
 	TypeParamBindResult BindTypeParamPlaceholderIfAny(
 		SnIdentifierExpr& idExpr);
 

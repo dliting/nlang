@@ -1,0 +1,31 @@
+// gen_method_explicit_own_param_head.n — v0.13.20 in-version fix: an
+// explicit method type-argument head spelling the CALLER's enclosing
+// type parameters. The rewritten call's head is owned out of the child
+// list (no parent link), so the head's argument leaves used to
+// dead-end at the head and never reach the enclosing declarations —
+// `this.pick<T>` inside Box<T> failed with "Cannot resolve the field:
+// T". The binder now falls back to the resolution context's chain (the
+// caller's lexical scope), so the class's own parameter and a generic
+// caller method's own parameter both bind as spelled heads.
+class Box<T> {
+    public Box() { }
+    public R pick<R>(R x) { return x; }
+    // The class's own parameter as the spelled head: the argument is
+    // itself T-typed, so the explicit row spells R := T exactly.
+    public T grab(T x) {
+        return this.pick<T>(x);
+    }
+    // A generic caller method forwarding its OWN parameter as the
+    // spelled head — the innermost declaration (the method) must win
+    // over the class, and the explicit row carries the method's R.
+    public R self<R>(R x) {
+        return this.pick<R>(x);
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.grab(9) != 9) { return 1; }
+    if (b.self<string>("ok") != "ok") { return 2; }
+    if (b.pick<int>(5) != 5) { return 3; }
+    return 0;
+}
