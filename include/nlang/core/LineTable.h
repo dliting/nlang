@@ -58,8 +58,8 @@ std::vector<uint32_t> LineTableOffsetsForLine(
     const std::vector<LineTableEntry>& table, uint32_t line);
 
 //True when any function's line table carries a numbered record: the
-//module can host breakpoints and stepping. The records, not the
-//OP_DebugInfo instructions, are the source of truth (v0.13.22).
+//module can host breakpoints and stepping. The records are the one
+//source of truth for positions and checkpoints (v0.13.22).
 struct CompiledModule;
 bool ModuleHasSourcePositions(const CompiledModule& module);
 

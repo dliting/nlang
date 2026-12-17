@@ -473,15 +473,15 @@ void test_hooks_cpp_exception_propagates()
     PASS();
 }
 
-//v0.10.0 final review: OP_DebugInfo must report the in-flight
-//instruction's pc from a live source. A nested evaluation window (the
-//user toString override a collection formatter invokes) grows the
-//frame stack mid-instruction; a dispatch loop that held a CallFrame&
-//across instructions would read opPc through the freed element array
-//after that growth — every later statement checkpoint reports the
-//frozen pre-growth pc. Ground truth is the disassembler's line-to-pc
-//anchor map: each main-segment stop must sit exactly on its line's
-//statement anchor, so any stale read fails.
+//v0.10.0 final review: the statement checkpoint must report the
+//in-flight instruction's pc from a live source. A nested evaluation
+//window (the user toString override a collection formatter invokes)
+//grows the frame stack mid-instruction; a dispatch loop that held a
+//CallFrame& across instructions would read opPc through the freed
+//element array after that growth — every later statement checkpoint
+//reports the frozen pre-growth pc. Ground truth is the function's
+//line table: each main-segment stop must sit exactly on that line's
+//record, so any stale read fails.
 class StatementPcHooks : public IDebugHooks {
 public:
     std::vector<std::pair<uint16_t, uint32_t>> mainStops;  //(pc, line)

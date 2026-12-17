@@ -97,9 +97,10 @@ void CheckProbe(const char* name, const std::string& tag,
 
 } // namespace
 
-//Multi-line `try {`: today's anchor stops on the `try {` line before
-//the block's first statement. (After the switch the stop reports the
-//first statement's line — §五 row 1.)
+//Multi-line `try {`: the try line's record and the block's first
+//statement's record share one offset, so the arrival check fires once
+//and the stop reports the statement (§五 row 1). A breakpoint on line
+//3 still binds, because the group keeps line 3's record.
 void ProbeTryMultiline() {
     CheckProbe("probe_try_multiline", "probe_try_multiline",
         "int main() {\n"          //1
@@ -111,12 +112,13 @@ void ProbeTryMultiline() {
         "    }\n"                 //7
         "    return r;\n"         //8
         "}\n",                    //9
-        " S2/d1 S3/d1 S4/d1 S8/d1", 1, "");
+        " S2/d1 S4/d1 S8/d1", 1, "");
 }
 
-//`return 1;` leaving a finally region: today stops on the return line,
-//then on the inline finally copy's statement. (After the switch only
-//the finally statement's line — §五 row 2.)
+//`return 1;` leaving a finally region: the try line's record shares
+//the return statement's offset, so one stop reports the return; the
+//inline finally copy then stops on its own statement (§五 row 2 keeps
+//the frame line on the return).
 void ProbeReturnFinally() {
     CheckProbe("probe_return_finally", "probe_return_finally",
         "int main() {\n"          //1
@@ -127,13 +129,15 @@ void ProbeReturnFinally() {
         "        log = 7;\n"      //6
         "    }\n"                 //7
         "}\n",                    //8
-        " S2/d1 S3/d1 S4/d1 S6/d1", 1, "");
+        " S2/d1 S4/d1 S6/d1", 1, "");
 }
 
-//Design §三's nested finally: X() throws on line 7. Every handler entry
+//Design §三's nested finally: X() throws on line 7. The outer try, the
+//inner try and the throwing statement open at one offset, so f's entry
+//is a single arrival reporting line 7 (§五 row 1). Every handler entry
 //remembers the throw point, so both finally exception paths report the
 //throwing statement: the rethrow pauses report line 7 (§五 row 4) and
-//the uncaught backtrace names f there (§五 row 3). Before the switch
+//the uncaught backtrace names f there (§五 row 3). Before the table
 //each pause and the frame line named the last finally statement (9 and
 //12). The thrower's own frame leaves the text backtrace when a handler
 //is entered (a rule the switch leaves alone).
@@ -157,13 +161,15 @@ void ProbeNestedFinally() {
         "int main() {\n"          //16
         "    return f();\n"       //17
         "}\n",                    //18
-        " S17/d1 S5/d2 S6/d2 S7/d2 S2/d3 T2 S9/d2 T7 S12/d2 T7",
+        " S17/d1 S7/d2 S2/d3 T2 S9/d2 T7 S12/d2 T7",
         -1, "f:7|main:17");
 }
 
-//A try-catch inside the finally that catches nothing: the outer
-//exception still escapes; the rethrow pause and the frame line are the
-//outer throw's line (4), not the finally's last statement (7).
+//A try-catch inside the finally that catches nothing: both try lines
+//share their first statement's offset, so each region opens with one
+//stop on the statement. The outer exception still escapes; the rethrow
+//pause and the frame line are the outer throw's line (4), not the
+//finally's last statement (7).
 void ProbeTryCatchInFinally() {
     CheckProbe("probe_try_catch_in_finally", "probe_try_catch_in_finally",
         "int main() {\n"          //1
@@ -179,7 +185,7 @@ void ProbeTryCatchInFinally() {
         "    }\n"                 //11
         "    return r;\n"         //12
         "}\n",                    //13
-        " S2/d1 S3/d1 S4/d1 T4 S6/d1 S7/d1 T4", -1, "main:4");
+        " S2/d1 S4/d1 T4 S7/d1 T4", -1, "main:4");
 }
 
 //The finally's own try-catch catches a NEW exception (a throw statement
@@ -204,7 +210,7 @@ void ProbeFinallyCatchesNewException() {
         "    }\n"                 //12
         "    return r;\n"         //13
         "}\n",                    //14
-        " S2/d1 S3/d1 S4/d1 S5/d1 T5 S7/d1 S8/d1 T8 S10/d1 T5",
+        " S2/d1 S3/d1 S5/d1 T5 S8/d1 T8 S10/d1 T5",
         -1, "main:5");
 }
 
@@ -229,7 +235,7 @@ void ProbeSyntheticIntervalReportsThrowPoint() {
         "    }\n"                 //10
         "    return r;\n"         //11
         "}\n",                    //12
-        " S5/d1 S6/d1 S7/d1 T7 S2/d2", -1, "keep:2|main:7");
+        " S5/d1 S7/d1 T7 S2/d2", -1, "keep:2|main:7");
 }
 
 //The caller's line while a callee runs: the call instruction's own
@@ -253,7 +259,8 @@ void ProbeCallerLineAtLastInstruction() {
 }
 
 //A catch variable captured by a closure: the capture copy ahead of
-//the catch body is synthetic code today's anchors never cover.
+//the catch body is synthetic code that no record covers, so it fires
+//no stop.
 void ProbeCapturedCatch() {
     CheckProbe("probe_captured_catch", "probe_captured_catch",
         "int main() {\n"          //1
@@ -269,7 +276,7 @@ void ProbeCapturedCatch() {
         "    }\n"                 //11
         "    return 0;\n"         //12
         "}\n",                    //13
-        " S2/d1 S3/d1 S4/d1 T4 S6/d1 S7/d1 S6/d2 S9/d1 S10/d1", 7, "");
+        " S2/d1 S4/d1 T4 S6/d1 S7/d1 S6/d2 S9/d1 S10/d1", 7, "");
 }
 
 //Empty catch and finally bodies: only the guarded statements stop.
@@ -287,7 +294,7 @@ void ProbeEmptyBodies() {
         "    }\n"                 //10
         "    return r;\n"         //11
         "}\n",                    //12
-        " S2/d1 S3/d1 S4/d1 S7/d1 S8/d1 S11/d1", 2, "");
+        " S2/d1 S4/d1 S8/d1 S11/d1", 2, "");
 }
 
 //Static-local init failure: the frame line is the initializing
@@ -308,9 +315,13 @@ void ProbeStaticLocalFail() {
         " S9/d1 S5/d2 S2/d3 T2 T5", -1, "holder:5|main:9");
 }
 
-//The four loops, two rounds each: while and for reach their head every
-//round (for twice), do only at its tail condition, foreach only once
-//at entry today (after the switch also at every loop head — §五 row 5).
+//The four loops, two rounds each (the array loop three rounds): every
+//round reaches its head, and the arrival check fires the head record
+//there. While and for open on their condition, the do-while on its
+//tail test, and the foreach head (its step instruction) stops on the
+//foreach line every iteration, ahead of the body (§五 row 5; before
+//the table the head record existed but no instruction checkpointed
+//it, so only the entry stop appeared).
 void ProbeLoops() {
     CheckProbe("probe_while_loop", "probe_while_loop",
         "int whileLoop() {\n"     //1
@@ -367,7 +378,8 @@ void ProbeLoops() {
         "int main() {\n"          //9
         "    return foreachLoop();\n"  //10
         "}\n",                    //11
-        " S10/d1 S2/d2 S3/d2 S4/d2 S5/d2 S5/d2 S5/d2 S7/d2", 0, "");
+        " S10/d1 S2/d2 S3/d2 S4/d2 S4/d2 S5/d2 S4/d2 S5/d2 S4/d2 S5/d2"
+        " S4/d2 S7/d2", 0, "");
 }
 
 void run_debug_position_probe_tests() {

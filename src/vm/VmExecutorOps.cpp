@@ -106,18 +106,28 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         //collection formatting, native host callbacks) pushes frames and
         //vector growth frees the old element array; only the per-frame localsBuf
         //pointers are move-stable. locals/pResult survive by that
-        //invariant; a CallFrame& would not (v0.10.0 final review:
-        //OP_DebugInfo read opPc through the stale one).
+        //invariant; a CallFrame& would not (v0.10.0 final review: the
+        //statement checkpoint read opPc through the stale one).
         uint8_t* locals;
         uint8_t* pResult;
         const CompiledFunction* func;
         uint16_t resumePc;
+        bool resumeArrival;
         {
             CallFrame& entryFrame = EvalStack().back();
             locals = entryFrame.localsBuf.data();
             pResult = FrameResultCell(entryFrame);
             func = entryFrame.func;
             resumePc = entryFrame.pc;
+            //v0.13.22 Task 6 (design §到达规则): a suspension that
+            //parks mid-instruction pins pc at its own in-flight offset
+            //(the blocking-native arm re-executes the call — net R7),
+            //so the re-entry lands back on an instruction whose
+            //statement the checkpoint already reported: exempt that
+            //one arrival, exactly once, below. A fresh frame carries
+            //the kNoOpPc sentinel instead — its first instruction is a
+            //real arrival even at offset 0.
+            resumeArrival = entryFrame.opPc == resumePc;
         }
         BytecodeReader reader(func->bytecode.data(),
                               func->bytecode.size());
@@ -130,14 +140,29 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
         while (!reader.Eof() && !frameDone) {
             //Offset of the in-flight instruction: the tryBlocks range
             //test in the unwinding search (FindCatchCandidate) reads it
-            //when an op throws, and OP_DebugInfo below consumes it.
-            //Stored through a
+            //when an op throws, and the arrival check below consumes
+            //it. Stored through a
             //FRESH back() each iteration (the comment above: even
             //false-returning ops may have reallocated) and kept in a
             //local so consumers never touch a stale frame reference.
             const uint16_t opPc =
                 static_cast<uint16_t>(reader.CurrentOffset());
             EvalStack().back().opPc = opPc;
+            //v0.13.22 Task 6: the arrival check — the line table says
+            //where statements start, and arriving at one is the
+            //debugger's statement checkpoint (the debug opcode this
+            //replaces is gone). The bitmap is queried only while a
+            //front end is installed; resumeArrival is consumed here,
+            //unconditionally, so a mid-statement re-entry skips only
+            //the offset it re-lands on.
+            if (DebugHooksActive() && !resumeArrival) {
+                const std::vector<uint64_t>& stmtBits =
+                    StatementStartBitsOf(*func);
+                if ((stmtBits[opPc >> 6] >> (opPc & 63))
+                    & static_cast<uint64_t>(1))
+                    FireOnStatementArrival(opPc);
+            }
+            resumeArrival = false;
             OpCode op = reader.ReadOp();
 
             switch (op) {
@@ -301,10 +326,6 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
 
         case OpCode::OP_Case:
             OpCase(reader);
-            break;
-
-        case OpCode::OP_DebugInfo:
-            OpDebugInfo(reader, opPc);
             break;
 
         case OpCode::OP_AllocStruct:

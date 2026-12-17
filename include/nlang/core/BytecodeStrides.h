@@ -14,7 +14,7 @@ namespace nlang
 {
 
 //Single source of truth for the byte extent of each instruction: the
-//disassembler walk (line/pc map, ndb), the ndisasm printer and the
+//disassembler walk (ndb), the ndisasm printer and the
 //.ncu linker remap all step this one table. Parallel per-consumer
 //stride tables drifted more than once (AllocArrayN linker mispatch,
 //ND element opcodes walking stale group strides — both surfaced as
@@ -52,7 +52,7 @@ static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_Jump, OpCode::OP_Case, OpCode::OP_ConstString,
     OpCode::OP_AssertFail, OpCode::OP_VarLocal, OpCode::OP_Assign,
     OpCode::OP_Enum_to_str, OpCode::OP_LogicalNot, OpCode::OP_Switch,
-    OpCode::OP_DebugInfo, OpCode::OP_NullCheck,
+    OpCode::OP_NullCheck,
     OpCode::OP_Throw, OpCode::OP_MakeBoundFunc,
     OpCode::OP_MakeVFunc,
     OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail,

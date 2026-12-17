@@ -40,7 +40,6 @@ constexpr DisasmPrinterRow kFlowPrinters[] = {
     {OpCode::OP_Switch, PrintU16_One},
     {OpCode::OP_Case, PrintCaseNext},
     {OpCode::OP_AssertFail, PrintU16_One},
-    {OpCode::OP_DebugInfo, PrintU16_One},
     {OpCode::OP_Throw, PrintU16_Src},
     //v0.13.23 filters: the clause record the trampoline belongs to
     //and the verdict slot (the search's arm/completion pair).

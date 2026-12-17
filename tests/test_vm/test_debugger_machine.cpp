@@ -253,7 +253,8 @@ void test_machine_dual_bp_smallest_id()
         "b " + src + " 2\n"          //line bp on inner's first statement
         "bfunc mach_dualbp.inner\n"  //same statement via the function name
         "run\n"
-        "c\n");                      //one hit satisfies both ids
+        "c\n"                        //resume the initial stop; the dual hit follows
+        "c\n");                      //resume the hit — one stop satisfies both ids
     MachineFrontEnd front(mod, in, events);
     DebugSessionController controller(mod, front);
     front.SetController(&controller);
@@ -585,8 +586,10 @@ void test_machine_contexts_and_focus()
     const std::string wire = events.str();
     CHECK(wire.find("hello\t2\n") == 0,
         "hello announces protocol version 2 (multi-context epoch)");
-    CHECK(wire.find("bp\t1\tmach_ctx.n\t6\tbound\n") != std::string::npos,
-        "the worker breakpoint binds");
+    CHECK(wire.find("bp\t1\t" + escaped + "\t6\tbound\n")
+            != std::string::npos,
+        "the worker breakpoint binds (the receipt reports the resolved "
+        "position: the row's file, not the requested short path)");
     CHECK(wire.find("stopped\tinitial\t0\tmach_ctx.main\t" + escaped
             + "\t11\t1\t1\t0\n") != std::string::npos,
         "stopped carries the contextId as its last field (initial: main "

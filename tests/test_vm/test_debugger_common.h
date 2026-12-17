@@ -121,3 +121,7 @@ void run_disassembler_table_tests();
 //of the handler and loop forms, the wire round trip, the loader's and
 //the linker's corrupt-image rejects) — test_debugger_linetable.cpp.
 void run_debugger_linetable_tests();
+//v0.13.22 Task 6: the arrival check (no debug opcode in the encoding,
+//the resume exemption, the fresh frame's first instruction, same-line
+//statements) — test_debugger_positions.cpp.
+void run_debugger_positions_tests();

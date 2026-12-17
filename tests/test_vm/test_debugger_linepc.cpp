@@ -131,7 +131,13 @@ void test_linepc_map_finally_duplicates()
     CHECK(numbered[4].pc < numbered[6].pc,
         "line 7 exception copy precedes normal");
     for (size_t i = 1; i < numbered.size(); ++i)
-        CHECK(numbered[i - 1].pc < numbered[i].pc, "pcs ascend");
+        CHECK(numbered[i - 1].pc <= numbered[i].pc, "pcs do not descend");
+    //A bare `try {` emits nothing before its body: the try line and
+    //the first statement open at one offset, one record each, one
+    //arrival reporting the statement. Equal pcs inside such a group
+    //are legal; only a descent is corruption.
+    CHECK(numbered[1].pc == numbered[2].pc,
+        "the try line and its first statement share one offset");
     //Line binding collects both copies, ascending: a `b 6` covers the
     //exception path and the normal path alike.
     const std::vector<uint32_t> offs6 =

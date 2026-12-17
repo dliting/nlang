@@ -65,7 +65,7 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     //outranks internal invariant (throws) when both fire.
     CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
     CheckEvalAreaWalkerDrift(func, ctx, stats);
-    CheckLineTableInvariants(func, compiledFunc, ctx.foreachHeadRecords);
+    CheckLineTableInvariants(func, compiledFunc);
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;
@@ -98,7 +98,7 @@ void VmBackend::InitFunctionContext(SnFunction& func, FuncContext& ctx,
 
 //Finalize-time limit check: the executor reads a jump operand as an
 //absolute in-function uint16 pc (VmExecutor::OpJump: ReadUint16 then
-//Seek), and the debug line table carries the same u16 pc — so a function
+//Seek), and the debug line table records the same offsets — so a function
 //whose code reaches kMaxFunctionBytecodeBytes has branch targets that
 //silently wrap to low addresses (the differential-fixture silent-exit
 //family: a 65 KiB main skipped its tail with no error anywhere). Reject

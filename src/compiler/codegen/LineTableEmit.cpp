@@ -2,7 +2,7 @@
     LineTableEmit.cpp — the line table's emission and its debug check
     (v0.13.22; wire v2.35). A function's source positions are data: a
     record (pc, line) lands in the function's lineTable at every
-    statement start (EmitStatementAnchor), at every exception handler
+    statement start (EmitStatementRecord), at every exception handler
     entry and the other synthetic offsets no statement owns, and at
     every foreach loop head. Debug builds re-read the finished function
     and fail the compile when the table and the bytecode disagree (the
@@ -28,8 +28,6 @@ namespace {
 //The finished function as the stride walk reads it.
 struct CodeWalk {
     std::vector<uint32_t> boundaries;   //every instruction's offset
-    //Each OP_DebugInfo: (pc, its 16-bit line operand).
-    std::vector<std::pair<uint32_t, uint32_t>> anchors;
     std::vector<uint32_t> rethrows;     //each OP_Rethrow's offset
 };
 
@@ -40,13 +38,8 @@ CodeWalk WalkCode(const std::vector<uint8_t>& bytecode)
     while (pos < bytecode.size()) {
         const OpCode op = static_cast<OpCode>(bytecode[pos]);
         walk.boundaries.push_back(static_cast<uint32_t>(pos));
-        if (op == OpCode::OP_DebugInfo) {
-            walk.anchors.emplace_back(static_cast<uint32_t>(pos),
-                static_cast<uint32_t>(bytecode[pos + 1]
-                                      | (bytecode[pos + 2] << 8)));
-        } else if (op == OpCode::OP_Rethrow) {
+        if (op == OpCode::OP_Rethrow)
             walk.rethrows.push_back(static_cast<uint32_t>(pos));
-        }
         pos += InstructionStride(op);
     }
     return walk;
@@ -60,15 +53,16 @@ bool HasRecordAt(const std::vector<LineTableEntry>& table, uint32_t pc)
     return false;
 }
 
-//Records and statement anchors advance in lockstep: every record sits
-//on an instruction boundary, no pc descends, each anchor has a numbered
-//record of its line right at its offset, and the numbered records no
-//anchor carries are exactly the foreach loop-head records.
-std::string AnchorDefect(const std::vector<LineTableEntry>& table,
-                         const CodeWalk& walk, uint32_t loopHeadRecords)
+//The table is monotone data on instruction boundaries: every record sits
+//at an instruction start, and no pc descends. Equal pcs share an offset
+//— distinct statements can open on one instruction (a multi-line `try {`
+//and its body's first statement), and the position lookup resolves the
+//offset to the group's last record. The records are the statements'
+//positions outright: with the debug opcode gone there is no anchor
+//instruction left to keep them in lockstep with (v0.13.22).
+std::string BoundaryDefect(const std::vector<LineTableEntry>& table,
+                           const CodeWalk& walk)
 {
-    uint32_t heads = 0;
-    size_t a = 0;   //the next statement anchor
     for (size_t r = 0; r < table.size(); ++r) {
         const LineTableEntry& e = table[r];
         const std::string where = "record " + std::to_string(r) + " (pc "
@@ -79,26 +73,7 @@ std::string AnchorDefect(const std::vector<LineTableEntry>& table,
             return where + " is not on an instruction boundary";
         if (r > 0 && e.pc < table[r - 1].pc)
             return where + " descends";
-        if (e.line == 0)
-            continue;
-        if (a < walk.anchors.size() && walk.anchors[a].first == e.pc) {
-            if (walk.anchors[a].second != (e.line & 0xFFFFu))
-                return where + " disagrees with the statement anchor of "
-                    "line " + std::to_string(walk.anchors[a].second);
-            ++a;
-        } else if (a < walk.anchors.size() && e.pc < walk.anchors[a].first) {
-            ++heads;   //strictly between two anchors: a foreach loop head
-        } else {
-            return where + " has no statement anchor";
-        }
     }
-    if (a != walk.anchors.size())
-        return "the statement anchor of line "
-            + std::to_string(walk.anchors[a].second) + " (pc "
-            + std::to_string(walk.anchors[a].first) + ") has no record";
-    if (heads != loopHeadRecords)
-        return std::to_string(heads) + " loop-head records for "
-            + std::to_string(loopHeadRecords) + " foreach loop heads";
     return std::string();
 }
 
@@ -119,10 +94,9 @@ std::string HandlerDefect(const std::vector<LineTableEntry>& table,
     return std::string();
 }
 
-//Every rethrow is a statement start or sits in a line-0 interval.
-//Transitional third arm: while the anchors are still instructions, a
-//`throw;` statement's record sits at its anchor, 3 bytes ahead of the
-//rethrow itself.
+//Every rethrow is a statement start or sits in a line-0 interval: the
+//`throw;` statement's record sits right at the rethrow's offset (the
+//rethrow is that statement's first instruction).
 std::string RethrowDefect(const std::vector<LineTableEntry>& table,
                           const CodeWalk& walk)
 {
@@ -132,12 +106,7 @@ std::string RethrowDefect(const std::vector<LineTableEntry>& table,
         const bool start = std::any_of(
             table.begin(), table.end(),
             [pc](const LineTableEntry& e) { return e.line != 0 && e.pc == pc; });
-        const bool anchored = std::any_of(
-            walk.anchors.begin(), walk.anchors.end(),
-            [pc](const std::pair<uint32_t, uint32_t>& a) {
-                return a.first + 3 == pc;
-            });
-        if (!synthetic && !start && !anchored)
+        if (!synthetic && !start)
             return "the rethrow at pc " + std::to_string(pc)
                 + " is neither a statement start nor in a line-0 interval";
     }
@@ -168,9 +137,12 @@ uint32_t VmBackend::StatementLine(const SyntaxNode& stmt) const
 
 //Record (pc, line) at the current offset. The table stays minimal: a
 //record replaces the line-0 record a handler entry left at the same
-//offset once that entry turns out to be a statement start (the
-//statement's record is the position's line), and a record equal to the
-//last one is not written twice.
+//offset once that entry turns out to be a statement start, and the same
+//(pc, line) pair is never written twice. Distinct lines at one offset
+//keep distinct records: statements can open on one instruction (a
+//multi-line `try {` and its body's first statement), and the position
+//lookup resolves such an offset to the group's last record — the
+//statement's line, not the construct's.
 void VmBackend::EmitLineRecord(BytecodeEmitter& emitter, uint32_t line)
 {
     if (LineTableStripped() || m_currFunc == nullptr)
@@ -180,6 +152,8 @@ void VmBackend::EmitLineRecord(BytecodeEmitter& emitter, uint32_t line)
     if (!table.empty() && table.back().pc == pc) {
         if (table.back().line == 0)
             table.back().line = line;
+        else if (table.back().line != line)
+            table.push_back({pc, line});
         return;
     }
     table.push_back({pc, line});
@@ -207,24 +181,21 @@ void VmBackend::EmitForeachLoopHeadRecord(SnForeachStmt& fe,
     if (LineTableStripped() || m_currFunc == nullptr || line == 0)
         return;
     EmitLineRecord(emitter, line);
-    ++m_currFunc->foreachHeadRecords;
 }
 
 //Debug-build tripwire: the finished function's table and its bytecode
 //must agree (design §三 — a violation is a compiler error). Release
 //builds compile it away.
 void VmBackend::CheckLineTableInvariants(const SnFunction& func,
-                                         const CompiledFunction& compiled,
-                                         uint32_t loopHeadRecords) const
+                                         const CompiledFunction& compiled) const
 {
 #ifdef NDEBUG
     (void)func;
     (void)compiled;
-    (void)loopHeadRecords;
 #else
     const std::vector<LineTableEntry>& table = compiled.lineTable;
     const CodeWalk walk = WalkCode(compiled.bytecode);
-    std::string defect = AnchorDefect(table, walk, loopHeadRecords);
+    std::string defect = BoundaryDefect(table, walk);
     //A stripped artifact has no records by design, so the handler and
     //rethrow rules — rules about source positions — do not apply to it.
     if (defect.empty() && !LineTableStripped()) {

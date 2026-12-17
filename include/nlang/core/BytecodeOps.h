@@ -83,9 +83,6 @@ enum class OpCode : uint8_t {
     OP_GreaterEqual_str,
     OP_StrLen,          // uint16 dst, uint16 src — string length → int32
 
-    // === Debug ===
-    OP_DebugInfo,       // uint16 info
-
     // === Struct operations ===
     OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount
     OP_LoadField,       // uint16 dst, uint16 obj, uint16 fieldOff

@@ -1778,6 +1778,7 @@ add_executable(test_debugger
     test_vm/test_debug_position_probes.cpp
     test_vm/test_disassembler_table.cpp
     test_vm/test_debugger_linetable.cpp
+    test_vm/test_debugger_positions.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSession.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSessionInspect.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/MachineFrontEnd.cpp

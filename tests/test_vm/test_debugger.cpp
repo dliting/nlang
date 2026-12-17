@@ -32,6 +32,7 @@ int main()
     run_debug_position_probe_tests();
     run_disassembler_table_tests();
     run_debugger_linetable_tests();
+    run_debugger_positions_tests();
 
     std::cerr << "\ndebugger_tests: " << g_pass << " passed, "
               << g_fail << " failed\n";

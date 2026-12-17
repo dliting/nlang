@@ -1,5 +1,5 @@
 /*---
-    EmitStmtFlow.cpp — 简单语句与循环发射：行锚点、return/调用/段落、if/while/do/for、break/continue、语句兜底。
+    EmitStmtFlow.cpp — 简单语句与循环发射：行记录、return/调用/段落、if/while/do/for、break/continue、语句兜底。
     从 VmBackend.cpp 抽取（2026-09-25 可维护性重构，零行为变化）。
 ---*/
 #include "VmBackend.h"
@@ -19,24 +19,23 @@
 
 namespace nlang {
 
-void VmBackend::EmitStatementAnchor(SnStatement& stmt, BytecodeEmitter& emitter)
+void VmBackend::EmitStatementRecord(SnStatement& stmt, BytecodeEmitter& emitter)
 {
-    //v0.8.5: --no-debug-info strips every statement anchor (3 bytes
-    //each). OP_DebugInfo is both the line tracker and the debugger's
-    //statement checkpoint, so a stripped module also loses breakpoint
-    //binding and statement stepping — ndb warns when it loads one.
-    //Null env (no BuildEnvironment injected): default to keeping them.
-    //v0.13.22: the line table's record carries the line uncapped (a
-    //statement without a script line has no position and no anchor);
-    //the anchor instruction keeps its 16-bit operand.
+    //v0.8.5: --no-debug-info strips every statement record. The line
+    //table is both the position source and (through the dispatch loop's
+    //arrival check) the debugger's statement checkpoint, so a stripped
+    //module also loses breakpoint binding and statement stepping — ndb
+    //warns when it loads one. Null env (no BuildEnvironment injected):
+    //default to keeping them.
+    //v0.13.22: the record carries the line uncapped; a statement
+    //without a script line has no position and no record. There is no
+    //anchor instruction — the record alone opens the statement.
     if (LineTableStripped())
         return;
     const uint32_t line = StatementLine(stmt);
     if (line == 0)
         return;
     EmitLineRecord(emitter, line);
-    emitter.Emit(OpCode::OP_DebugInfo);
-    emitter.EmitUint16(static_cast<uint16_t>(line & 0xFFFF));
 }
 
 void VmBackend::Access(SnReturnStmt& stmt) {
@@ -162,7 +161,7 @@ void VmBackend::Access(SnWhileStmt& stmt) {
         size_t loopStart = emitter.CurrentOffset();
         //Back-edge landing: the re-jump and `continue` both target
         //loopStart, so the while line re-fires every iteration.
-        EmitStatementAnchor(whileStmt, emitter);
+        EmitStatementRecord(whileStmt, emitter);
 
         PushLoopContext();
 
@@ -209,10 +208,10 @@ void VmBackend::Access(SnDoStmt& stmt) {
 
         //2. Continue target: condition check
         size_t continueTarget = emitter.CurrentOffset();
-        //Anchor at the tail condition re-check — the per-iteration pass
+        //Record at the tail condition re-check — the per-iteration pass
         //point for do-while (first iteration falls through from entry;
-        //see EmitStatementAnchor).
-        EmitStatementAnchor(doStmt, emitter);
+        //see EmitStatementRecord).
+        EmitStatementRecord(doStmt, emitter);
 
         //3. Condition check (claim staging — see WhileStmt above)
         size_t jumpToEnd = EmitLoopCondition(*doStmt.Cond(), emitter);
@@ -242,7 +241,7 @@ void VmBackend::Access(SnForStmt& stmt) {
         size_t loopStart = emitter.CurrentOffset();
         //Back-edge landing: the re-jump reaches here after fini, so the
         //for line re-fires every iteration (see WhileStmt).
-        EmitStatementAnchor(forStmt, emitter);
+        EmitStatementRecord(forStmt, emitter);
 
         //3. Enter loop context
         PushLoopContext();

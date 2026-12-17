@@ -108,33 +108,6 @@ void VmExecutor::OpCase(BytecodeReader& reader) {
     reader.ReadUint16();
 }
 
-void VmExecutor::OpDebugInfo(BytecodeReader& reader, uint16_t /*opPc*/) {
-    //v0.13.22: the statement's line is the line table's to give. The
-    //operand repeats it in 16 bits, and the frame fields it used to
-    //feed are gone: a frame's position is the interval of its in-flight
-    //instruction (FramePosition.h), read here like everywhere else.
-    reader.ReadUint16();
-    //Debugger checkpoint: the callback runs with the program
-    //frozen at this statement; returning resumes in place.
-    //Front ends must not let exceptions escape into the VM
-    //(they would cross the NLang try/catch boundary).
-    //K4: every context checkpoints (breakpoints and stepping cover
-    //spawned contexts; the stop payload identifies which one).
-    if (DebugHooksActive()) {
-        DebugStopInfo stop;
-        stop.contextId = m_spScheduler->CurrentContextId();
-        //The anchor sits on its statement's record: the offset and the
-        //line of the position it opens.
-        const FramePosition pos = PositionOfFrame(EvalStack().back());
-        stop.pc = static_cast<uint16_t>(pos.intervalStart);
-        stop.line = pos.line;
-        stop.funcIdx = CurrentFuncIdx();
-        stop.depth = EvalStack().size();
-        m_pDebugHooks->OnStatement(stop, *this);
-        SyncDebugFocus();
-    }
-}
-
 //K1 decision 5 — back-edge quota. Called only from the back-edge
 //safepoint beside CheckGCSafepoint (OpJump). Nested evaluation windows
 //are exempt: their frames are a bounded re-entrant slice (formatting,
@@ -320,9 +293,10 @@ std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
 
 void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
     //Throw arm keeps the store lock: FireOnThrow's debug checkpoint
-    //(OnThrow + scheduler focus) is serialized only by it (OP_DebugInfo
-    //is non-pure for the same reason); ThrownMessageOf itself is a
-    //lock-free heap read under the sharing model.
+    //(OnThrow + scheduler focus) is serialized only by it (the
+    //statement checkpoint the arrival check fires is non-pure for the
+    //same reason); ThrownMessageOf itself is a lock-free heap read
+    //under the sharing model.
     GilEnsureGuard g(*this);
     //Phase 9d: user `throw <expr>;` — read heap idx from src slot,
     //raise NLangThrow carrying the heap idx. Catch block above will
@@ -344,9 +318,10 @@ void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
 
 void VmExecutor::OpRethrow() {
     //Throw arm keeps the store lock: FireOnThrow's debug checkpoint
-    //(OnThrow + scheduler focus) is serialized only by it (OP_DebugInfo
-    //is non-pure for the same reason); ThrownMessageOf itself is a
-    //lock-free heap read under the sharing model.
+    //(OnThrow + scheduler focus) is serialized only by it (the
+    //statement checkpoint the arrival check fires is non-pure for the
+    //same reason); ThrownMessageOf itself is a lock-free heap read
+    //under the sharing model.
     GilEnsureGuard g(*this);
     //Phase 9d: `throw;` — re-raise the currently-caught exception.
     //Pops nothing; the matching OP_PopHandler at catch-block exit

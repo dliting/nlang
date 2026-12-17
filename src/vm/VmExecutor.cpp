@@ -166,6 +166,8 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
     //future REPL), an early throw below must not expose stale frames
     //or backtrace from a previous run.
     m_currModule = &module;
+    //v0.13.22 Task 6: the statement-start bitmaps belong to the module.
+    RebuildStatementStartBits();
     m_classLayout.Build(module.classes);
     //v0.12.6 D11: interface owners continue the owner table after the
     //classes (kind-1 gates address them through OwnerByKind).

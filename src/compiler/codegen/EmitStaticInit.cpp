@@ -134,7 +134,7 @@ void VmBackend::GenerateStaticInitFunction(SnFunction& func,
 
     CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
     CheckEvalAreaWalkerDrift(func, ctx, stats);
-    CheckLineTableInvariants(func, compiledFunc, 0);
+    CheckLineTableInvariants(func, compiledFunc);
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;

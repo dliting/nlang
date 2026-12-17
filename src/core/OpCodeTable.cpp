@@ -41,7 +41,6 @@ static const char* s_OpCodeNames[] = {
     "gt_str",
     "ge_str",
     "strlen",
-    "debug",
     "alloc_struct",
     "load_field",
     "store_field",

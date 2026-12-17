@@ -86,8 +86,14 @@ public:
     int Execute(const CompiledModule& module);
 
     //ndb: install a debugger front end. null (default) = previous
-    //behavior; checkpoints then cost one null test per statement.
-    void SetDebugHooks(IDebugHooks* hooks) { m_pDebugHooks = hooks; }
+    //behavior; checkpoints then cost one null test per instruction.
+    //v0.13.22 Task 6: installing or clearing the front end drops the
+    //cached statement-start bitmaps (rebuilt from the line tables on
+    //the next arrival check — see StatementStartBitsOf).
+    void SetDebugHooks(IDebugHooks* hooks) {
+        m_pDebugHooks = hooks;
+        RebuildStatementStartBits();
+    }
 
     //Machine mode / IDE front ends: install a host I/O sink. null
     //(default) = the executor keeps its stdout/stdin behavior.
@@ -800,7 +806,6 @@ private:
     void OpJumpIfNot(BytecodeReader& reader, uint8_t* locals);
     void OpSwitch(BytecodeReader& reader);
     void OpCase(BytecodeReader& reader);
-    void OpDebugInfo(BytecodeReader& reader, uint16_t opPc);
     void OpEnum_to_str(BytecodeReader& reader, uint8_t* pResult);
     void OpArray_to_str(uint8_t* pResult);
     //v0.12.7 Task 5: shared array toString — null/stale/kind validation,
@@ -2827,6 +2832,15 @@ private:
     //ndb: debugger front end (null = disabled).
     IDebugHooks* m_pDebugHooks = nullptr;
 
+    //v0.13.22 Task 6: per-function statement-start bitmaps — one bit
+    //per instruction offset, set where the function's line table
+    //records a numbered statement start. The dispatch loop's arrival
+    //check tests one bit per instruction (the debug opcode this
+    //replaces is gone: record, position and checkpoint are one thing).
+    //Indexed by functions[] index; dropped whenever the module or the
+    //hooks change, self-built on first use in between.
+    std::vector<std::vector<uint64_t>> m_statementStartBits;
+
     //Host I/O sink (null = write stdout / read stdin as before).
     IHostIo* m_pHostIo = nullptr;
 
@@ -2874,6 +2888,28 @@ private:
     //instruction, or the throw point when that interval is synthetic.
     //Definition in VmExecutorDebug.cpp.
     void FireOnThrow();
+
+    //v0.13.22 Task 6: the OnStatement checkpoint, fired by the arrival
+    //check in DispatchFrames when the in-flight instruction opens a
+    //statement — the offset holds a numbered line-table record, so the
+    //record, the reported position and the checkpoint are one thing
+    //(design §到达规则). opPc is that offset; the frame has already
+    //stored it, so PositionOfFrame reads this statement's interval.
+    //The re-entry that re-opens an already-reported statement is
+    //exempted by the loop's one-shot resumeArrival, not here.
+    //Definition in VmExecutorDebug.cpp (mirrors FireOnThrow).
+    void FireOnStatementArrival(uint16_t opPc);
+
+    //The cached arrival bitmap of one module function; self-builds on
+    //first use. Returns an empty vector when no module is loaded or
+    //the function is not one of the module's.
+    const std::vector<uint64_t>& StatementStartBitsOf(
+        const CompiledFunction& func);
+
+    //Drop the cached bitmaps; the next use rebuilds them from the
+    //current module's line tables. Called when the module changes
+    //(InitializeForRun) and when the hooks change (SetDebugHooks).
+    void RebuildStatementStartBits();
 
     //v0.13.23 Task 12 (spec D-10): true while any frame of the running
     //context has an armed unwinding search — the deferred tail drain or

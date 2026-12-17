@@ -18,6 +18,7 @@ add_library(nlang_vm
     VmExecutorDebugContainers.cpp
     VmExecutorDebugStatics.cpp
     VmExecutorDebugSlots.cpp
+    VmExecutorArrival.cpp
     VmExecutorFreeze.cpp
     VmExecutorOps.cpp
     VmExecutorFrames.cpp

@@ -6,9 +6,9 @@
 // §三 "行号表"). This TU pins the lookup rules, the record shape of
 // the handler and loop forms the design names, the uncapped line, the
 // wire round trip, the loader's and the linker's corrupt-image rejects
-// and the stripped build's empty table. The statement anchors are
-// still in the bytecode in this step: a numbered record must sit
-// exactly where an OP_DebugInfo sits.
+// and the stripped build's empty table. The table is all there is:
+// the debug opcode is gone, so a numbered record is its statement's
+// position and checkpoint outright.
 #include "test_debugger_common.h"
 #include <nlang/core/LineTable.h>
 #include <algorithm>
@@ -169,28 +169,6 @@ std::string LinkError(const std::string& tag)
     return "";
 }
 
-//Test-local anchor walk: the OP_DebugInfo operands name the statement
-//starts the line table must mirror. (The production reader is the line
-//table itself; Task 6 removes the instruction and this helper dies
-//with it.)
-struct TestAnchor { uint16_t line; uint32_t pc; };
-std::vector<TestAnchor> AnchorsOf(const CompiledFunction& fn)
-{
-    std::vector<TestAnchor> out;
-    const std::vector<uint8_t>& bc = fn.bytecode;
-    size_t pc = 0;
-    while (pc < bc.size()) {
-        const auto op = static_cast<OpCode>(bc[pc]);
-        if (op == OpCode::OP_DebugInfo && pc + 2 < bc.size()) {
-            out.push_back({static_cast<uint16_t>(
-                               bc[pc + 1] | (bc[pc + 2] << 8)),
-                           static_cast<uint32_t>(pc)});
-        }
-        pc += InstructionStride(op);
-    }
-    return out;
-}
-
 } // namespace
 
 //Before the first record an instruction has no position; a record
@@ -253,11 +231,11 @@ void TestOffsetsForLine() {
     PASS();
 }
 
-//Every numbered record sits on an OP_DebugInfo and carries its line
-//uncapped; every record, synthetic ones included, sits on an
-//instruction boundary.
-void TestRecordsMatchAnchors() {
-    TEST(records_match_anchors);
+//Every record, numbered and synthetic, sits on an instruction boundary
+//with a non-descending pc. The table is its own ground truth now: the
+//debug opcode is gone, so no bytecode marker remains to cross-check.
+void TestRecordsOnBoundaries() {
+    TEST(records_on_boundaries);
     BuildOutcome b = buildSource("lt_handlers", kHandlersSource);
     CHECK(b.ok, b.diagnostics);
     CompiledModule mod = loadBuilt("lt_handlers");
@@ -265,27 +243,8 @@ void TestRecordsMatchAnchors() {
     for (const CompiledFunction& fn : mod.functions) {
         if (fn.bytecode.empty())
             continue;   //native/stub
-        const std::vector<TestAnchor> anchors = AnchorsOf(fn);
-        const std::vector<LineTableEntry> numbered = Numbered(fn.lineTable);
-        if (anchors.size() != numbered.size()) {
-            FAIL(fn.name + ": " + std::to_string(numbered.size())
-                 + " numbered records for " + std::to_string(anchors.size())
-                 + " statement anchors");
-            agreed = false;
-            continue;
-        }
         const std::vector<uint32_t> boundaries = BoundariesOf(fn);
-        for (size_t i = 0; i < numbered.size(); ++i) {
-            if (anchors[i].pc != numbered[i].pc
-                || anchors[i].line != (numbered[i].line & 0xFFFFu)) {
-                FAIL(fn.name + ": record " + std::to_string(i) + " is (pc "
-                     + std::to_string(numbered[i].pc) + ", line "
-                     + std::to_string(numbered[i].line) + "), the anchor (pc "
-                     + std::to_string(anchors[i].pc) + ", line "
-                     + std::to_string(anchors[i].line) + ")");
-                agreed = false;
-            }
-        }
+        uint32_t prevPc = 0;
         for (const LineTableEntry& e : fn.lineTable) {
             if (!std::binary_search(boundaries.begin(), boundaries.end(),
                                     e.pc)) {
@@ -293,9 +252,15 @@ void TestRecordsMatchAnchors() {
                      + ") is not on an instruction boundary");
                 agreed = false;
             }
+            if (e.pc < prevPc) {
+                FAIL(fn.name + ": record (pc " + std::to_string(e.pc)
+                     + ") descends below the previous record");
+                agreed = false;
+            }
+            prevPc = e.pc;
         }
     }
-    CHECK(agreed, "the line table and the statement anchors diverged");
+    CHECK(agreed, "a record left an instruction boundary or the pc order");
     PASS();
 }
 
@@ -317,10 +282,24 @@ void TestHandlerShape() {
     CHECK(LinesOf(fn.lineTable) == want,
           "main's records are [" + LinesOf(fn.lineTable) + "] (want ["
           + want + "])");
+    //Pcs never descend; equal pcs are a group (the bare `try {` line
+    //and its first statement open at one offset). Only a descent —
+    //what the loader rejects — is corruption.
     bool ordered = true;
     for (size_t i = 1; i < fn.lineTable.size(); ++i)
-        ordered = ordered && fn.lineTable[i - 1].pc < fn.lineTable[i].pc;
-    CHECK(ordered, "main's records ascend by pc");
+        ordered = ordered && fn.lineTable[i - 1].pc <= fn.lineTable[i].pc;
+    CHECK(ordered, "main's records descend by pc");
+    int groupAt = -1;
+    for (size_t i = 1; i < fn.lineTable.size(); ++i) {
+        if (fn.lineTable[i - 1].pc == fn.lineTable[i].pc) {
+            if (groupAt >= 0) { groupAt = -2; break; }
+            groupAt = static_cast<int>(i);
+        }
+    }
+    CHECK(groupAt == 2 && fn.lineTable[1].line == 16
+              && fn.lineTable[2].line == 17,
+          "the table's one equal-pc group is the try line 16 with its "
+          "first statement 17");
     const int holderIdx = mod.FindFunction("lt_handlers.holder");
     REQUIRE(holderIdx >= 0);
     const std::string holderWant = "11 0 12";
@@ -391,8 +370,8 @@ void TestRethrowSeparated() {
 }
 
 //The foreach line keeps its entry record and gains one at the loop
-//head, the back-edge's landing: the statement's own anchor sits at
-//the entry only.
+//head, the back-edge's landing: the arrival check fires there on
+//every iteration, and the head record sits on the loop's own step.
 void TestForeachLoopHeadRecord() {
     TEST(foreach_loop_head_record);
     BuildOutcome b = buildSource("lt_foreach", kForeachSource);
@@ -401,28 +380,14 @@ void TestForeachLoopHeadRecord() {
     const int idx = mod.FindFunction("lt_foreach.loop");
     REQUIRE(idx >= 0);
     const CompiledFunction& fn = mod.functions[idx];
-    const std::vector<TestAnchor> anchors = AnchorsOf(fn);
-    const std::vector<LineTableEntry> numbered = Numbered(fn.lineTable);
-    REQUIRE(numbered.size() == anchors.size() + 1);
-    std::vector<LineTableEntry> extra;
-    size_t n = 0;
-    bool agreed = true;
-    for (const TestAnchor& anchor : anchors) {
-        while (n < numbered.size() && numbered[n].pc != anchor.pc) {
-            extra.push_back(numbered[n]);
-            ++n;
-        }
-        agreed = agreed && n < numbered.size()
-            && numbered[n].line == anchor.line;
-        ++n;
-    }
-    for (; n < numbered.size(); ++n)
-        extra.push_back(numbered[n]);
-    CHECK(agreed, "the statement records sit on the statement anchors");
-    REQUIRE(extra.size() == 1);
-    CHECK(extra[0].line == 3, "the loop-head record's line is "
-          + std::to_string(extra[0].line) + " (want the foreach line 3)");
-    CHECK(fn.bytecode[extra[0].pc]
+    std::vector<LineTableEntry> head;
+    for (const LineTableEntry& e : Numbered(fn.lineTable))
+        if (e.line == 3)
+            head.push_back(e);
+    REQUIRE(head.size() == 2);
+    CHECK(head[0].pc < head[1].pc, "the entry record precedes the loop "
+          "head's record");
+    CHECK(fn.bytecode[head[1].pc]
               == static_cast<uint8_t>(OpCode::OP_StrForeachStep),
           "the loop-head record sits on the string loop's head");
     PASS();
@@ -451,8 +416,8 @@ void TestRoundTripKeepsTable() {
     PASS();
 }
 
-//--no-debug-info: no records at all, as it strips every anchor; the
-//default build keeps both.
+//--no-debug-info: no records at all, as it skips every statement
+//record; the default build keeps the table.
 void TestStripYieldsEmptyTable() {
     TEST(strip_yields_empty_table);
     const auto dir = scratchDir();
@@ -545,16 +510,28 @@ void TestLinkerRejectsOffBoundary() {
     const int mainIdx = mod.FindFunction("lt_offboundary.main");
     REQUIRE(mainIdx >= 0 && mod.functions[mainIdx].lineTable.size() >= 2);
     CompiledFunction& fn = mod.functions[mainIdx];
-    //The first record sits on main's first anchor (3 bytes): one byte
-    //further is inside that instruction and still ahead of nothing.
-    REQUIRE(fn.bytecode[fn.lineTable[0].pc]
-            == static_cast<uint8_t>(OpCode::OP_DebugInfo));
-    fn.lineTable[0].pc += 1;
+    //A numbered record sits on its statement's first instruction: one
+    //byte further is inside that instruction whenever the instruction
+    //is multi-byte. The forged pc stays between its neighbours, so
+    //only the linker's stride walk can catch it.
+    size_t forged = 0;
+    bool multiByte = false;
+    for (size_t i = 0; i < fn.lineTable.size(); ++i) {
+        const uint32_t pc = fn.lineTable[i].pc;
+        if (InstructionStride(static_cast<OpCode>(fn.bytecode[pc]))
+                >= 2) {
+            forged = i;
+            multiByte = true;
+            break;
+        }
+    }
+    REQUIRE(multiByte);
+    fn.lineTable[forged].pc += 1;
     StoreModule(mod, "lt_offboundary_forged");
     const std::string error = LinkError("lt_offboundary_forged");
     CHECK(error.find("nlink: function 'lt_offboundary.main': line table "
-                    "entry 0 (pc "
-                    + std::to_string(fn.lineTable[0].pc)
+                    "entry " + std::to_string(forged) + " (pc "
+                    + std::to_string(fn.lineTable[forged].pc)
                     + ") is not on an instruction boundary (corrupt image)")
               != std::string::npos,
           "the linker accepted a record off an instruction boundary (or "
@@ -563,11 +540,10 @@ void TestLinkerRejectsOffBoundary() {
 }
 
 //A source past 65,535 lines. The records carry the true lines, and so
-//does everything the VM reads from the table: the statement
-//checkpoints, the throw pause and the uncaught backtrace. The anchor
-//instruction wraps its operand to 16 bits — before the table that
-//operand was the debugger's only line source, and the reports said 8
-//and 9.
+//does everything the VM reads from the table: the arrival check's
+//statement stops, the throw pause and the uncaught backtrace. Before
+//the table the anchor operand was the debugger's only line source,
+//and it wrapped its operand to 16 bits: the reports said 8 and 9.
 void TestLineBeyondSixteenBits() {
     TEST(line_beyond_sixteen_bits);
     const uint32_t bigLine = 65544;   //the line `int z = 0;` sits on
@@ -585,10 +561,6 @@ void TestLineBeyondSixteenBits() {
           "the records' lines are [" + Join({numbered[0].line,
           numbered[1].line}) + "] (want " + std::to_string(bigLine) + " "
           + std::to_string(bigLine + 1) + ")");
-    const std::vector<TestAnchor> anchors = AnchorsOf(fn);
-    REQUIRE(anchors.size() == 2);
-    CHECK(anchors[0].line == 8 && anchors[1].line == 9,
-          "the anchors wrap the lines to 8 and 9");
     LineHooks hooks;
     VmExecutor exec;
     exec.SetDebugHooks(&hooks);
@@ -618,7 +590,7 @@ void run_debugger_linetable_tests() {
     TestLookupIntervals();
     TestLookupSharedOffset();
     TestOffsetsForLine();
-    TestRecordsMatchAnchors();
+    TestRecordsOnBoundaries();
     TestHandlerShape();
     TestHandlerEntriesHaveRecords();
     TestRethrowSeparated();

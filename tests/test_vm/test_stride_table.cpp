@@ -54,8 +54,6 @@ static void test_known_extents()
     TEST(known_extents);
     CHECK(InstructionStride(OpCode::OP_Return) == 1,
         "no-operand opcode is 1 byte");
-    CHECK(InstructionStride(OpCode::OP_DebugInfo) == 3,
-        "opcode + uint16 line is 3 bytes");
     CHECK(InstructionStride(OpCode::OP_PrimCast) == 3,
         "opcode + two kind bytes is 3 bytes");
     CHECK(InstructionStride(OpCode::OP_ConstInt32) == 5,
