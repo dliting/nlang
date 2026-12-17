@@ -21,16 +21,22 @@ int main() {
     if (net._icmpSendTo(0, d, "localhost") != -5) { return 1; }
 
     // Host names run on the resolver pool: an unresolvable name throws
-    // before any socket opens, and the message names the host. The
-    // failure surfaces under bind's own context (the per-context error
-    // store of stdlib_net_last_error_text: the resolve job's text is
-    // never spliced into another context's message).
+    // before any socket opens, and the message names the host. Which
+    // context carries the throw depends on the machine's resolver: a
+    // strict resolver fails inside resolveList ("net: resolve <host>
+    // failed: ..."), a resolver that invents an address for every name
+    // lets the resolve pass and fails at bind instead ("net: bind
+    // <host>:<port> failed: ..."). Both spellings start with the error
+    // store's "net: " prefix and name the host; that is the contract
+    // pinned here. The splice shape has its own corpus
+    // (stdlib_net_resolve_text).
     try {
         TcpListener bad = TcpListener.bind("no.such.host.invalid", 0);
         bad.close();
         return 2;
     } catch (SocketException e) {
-        if (!e.message.startsWith("net: bind no.such.host.invalid")) {
+        if (!e.message.startsWith("net: ") ||
+            !e.message.contains("no.such.host.invalid")) {
             return 2;
         }
     }
