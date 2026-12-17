@@ -531,19 +531,19 @@ void test_hooks_pc_after_nested_window()
         "main's statements must all fire checkpoints");
     CHECK(hooks.mainFuncIdx < mod.functions.size(),
         "main function index in range");
-    std::vector<LinePcEntry> anchors =
-        BuildLinePcMap(mod.functions[hooks.mainFuncIdx]);
+    const std::vector<LineTableEntry>& recs =
+        mod.functions[hooks.mainFuncIdx].lineTable;
     for (const auto& stop : hooks.mainStops) {
-        bool onAnchor = false;
-        for (const auto& e : anchors)
-            if (static_cast<uint32_t>(e.line) == stop.second
-                && e.pc == stop.first) {
-                onAnchor = true;
+        bool onRecord = false;
+        for (const auto& e : recs)
+            if (e.line == stop.second
+                && static_cast<uint32_t>(stop.first) == e.pc) {
+                onRecord = true;
                 break;
             }
-        CHECK(onAnchor, "stop at line " + std::to_string(stop.second)
+        CHECK(onRecord, "stop at line " + std::to_string(stop.second)
             + " reports pc " + std::to_string(stop.first)
-            + ", which is not that line's statement anchor");
+            + ", which is not that line's record");
     }
     PASS();
 }

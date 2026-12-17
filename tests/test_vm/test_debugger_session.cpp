@@ -280,10 +280,15 @@ void test_session_disasm_marker()
         "    return b - 42;\n" //4
         "}\n",
         "x\nc\n");
-    //`x` at the initial stop: the first statement's pc carries the
-    //>> marker; the rest are blank-marked disassembly lines.
+    //`x` at the initial stop: the frame's position (the line table
+    //interval start) carries the >> marker, and every statement-start
+    //instruction carries its line annotation.
     CHECK(out.find(">>  00") != std::string::npos,
         "current pc is marked with >>");
+    CHECK(out.find(" ; line 2\n") != std::string::npos
+        && out.find(" ; line 3\n") != std::string::npos
+        && out.find(" ; line 4\n") != std::string::npos,
+        "each statement's record carries its line annotation");
     CHECK(out.find("    00") != std::string::npos,
         "other instructions are blank-marked");
     PASS();

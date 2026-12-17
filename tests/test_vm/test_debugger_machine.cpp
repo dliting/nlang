@@ -227,6 +227,55 @@ void test_machine_bfunc_and_output()
     PASS();
 }
 
+//Two breakpoints binding one statement (line bp + bfunc): one stop,
+//the stopped event names the smallest id, and each receipt reports the
+//resolved position (the row's file/line), not just the requested
+//numbers.
+void test_machine_dual_bp_smallest_id()
+{
+    TEST(machine_dual_bp_smallest_id);
+    BuildOutcome b = buildSource("mach_dualbp",
+        "int inner(int v) {\n"    //1
+        "    int r = v + 1;\n"    //2
+        "    return r;\n"         //3
+        "}\n"                     //4
+        "int main() {\n"          //5
+        "    int a = 3;\n"        //6
+        "    int b = inner(a);\n" //7
+        "    return b;\n"         //8
+        "}\n");
+    CHECK(b.ok, "build should succeed: " + b.diagnostics);
+    CompiledModule mod = loadBuilt("mach_dualbp");
+    const std::string src = (scratchDir() / "mach_dualbp.n").string();
+    const std::string escaped = protocol::EncodeField(src);
+    std::ostringstream events;
+    std::istringstream in(
+        "b " + src + " 2\n"          //line bp on inner's first statement
+        "bfunc mach_dualbp.inner\n"  //same statement via the function name
+        "run\n"
+        "c\n");                      //one hit satisfies both ids
+    MachineFrontEnd front(mod, in, events);
+    DebugSessionController controller(mod, front);
+    front.SetController(&controller);
+    VmExecutor exec;
+    exec.SetDebugHooks(&controller);
+    front.PumpUntilRun();
+    front.OnExited(exec.Execute(mod));
+    const std::string wire = events.str();
+    CHECK(wire.find("bp\t1\t" + escaped + "\t2\tbound\n")
+            != std::string::npos,
+        "the line bp receipt keeps the requested position");
+    CHECK(wire.find("bp\t2\t" + escaped + "\t2\tbound\n")
+            != std::string::npos,
+        "the bfunc receipt reports the resolved first statement");
+    CHECK(wire.find("stopped\tbreakpoint\t1\tmach_dualbp.inner\t" + escaped
+            + "\t2\t2\t2\t0\n") != std::string::npos,
+        "one stop carries the smallest id (depth 2, frameCount 2)");
+    CHECK(wire.find("exited\t4\n") != std::string::npos,
+        "the run completed (one stop total, then resume to the end)");
+    PASS();
+}
+
 //stdin data commands reach the program's io.readLine from all three
 //read sites: queued as type-ahead in the prelude (before run), queued
 //without breaking a frozen stop, and pumped live while the program is
@@ -711,6 +760,7 @@ void run_debugger_machine_tests()
     test_protocol_escape_roundtrip();
     test_machine_session_roundtrip();
     test_machine_bfunc_and_output();
+    test_machine_dual_bp_smallest_id();
     test_machine_stdin_roundtrip();
     test_machine_stdin_dispatch_while_parked();
     test_machine_frame_and_discipline();

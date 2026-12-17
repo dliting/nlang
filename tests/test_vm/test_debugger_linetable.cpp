@@ -169,6 +169,28 @@ std::string LinkError(const std::string& tag)
     return "";
 }
 
+//Test-local anchor walk: the OP_DebugInfo operands name the statement
+//starts the line table must mirror. (The production reader is the line
+//table itself; Task 6 removes the instruction and this helper dies
+//with it.)
+struct TestAnchor { uint16_t line; uint32_t pc; };
+std::vector<TestAnchor> AnchorsOf(const CompiledFunction& fn)
+{
+    std::vector<TestAnchor> out;
+    const std::vector<uint8_t>& bc = fn.bytecode;
+    size_t pc = 0;
+    while (pc < bc.size()) {
+        const auto op = static_cast<OpCode>(bc[pc]);
+        if (op == OpCode::OP_DebugInfo && pc + 2 < bc.size()) {
+            out.push_back({static_cast<uint16_t>(
+                               bc[pc + 1] | (bc[pc + 2] << 8)),
+                           static_cast<uint32_t>(pc)});
+        }
+        pc += InstructionStride(op);
+    }
+    return out;
+}
+
 } // namespace
 
 //Before the first record an instruction has no position; a record
@@ -243,7 +265,7 @@ void TestRecordsMatchAnchors() {
     for (const CompiledFunction& fn : mod.functions) {
         if (fn.bytecode.empty())
             continue;   //native/stub
-        const std::vector<LinePcEntry> anchors = BuildLinePcMap(fn);
+        const std::vector<TestAnchor> anchors = AnchorsOf(fn);
         const std::vector<LineTableEntry> numbered = Numbered(fn.lineTable);
         if (anchors.size() != numbered.size()) {
             FAIL(fn.name + ": " + std::to_string(numbered.size())
@@ -379,13 +401,13 @@ void TestForeachLoopHeadRecord() {
     const int idx = mod.FindFunction("lt_foreach.loop");
     REQUIRE(idx >= 0);
     const CompiledFunction& fn = mod.functions[idx];
-    const std::vector<LinePcEntry> anchors = BuildLinePcMap(fn);
+    const std::vector<TestAnchor> anchors = AnchorsOf(fn);
     const std::vector<LineTableEntry> numbered = Numbered(fn.lineTable);
     REQUIRE(numbered.size() == anchors.size() + 1);
     std::vector<LineTableEntry> extra;
     size_t n = 0;
     bool agreed = true;
-    for (const LinePcEntry& anchor : anchors) {
+    for (const TestAnchor& anchor : anchors) {
         while (n < numbered.size() && numbered[n].pc != anchor.pc) {
             extra.push_back(numbered[n]);
             ++n;
@@ -563,7 +585,7 @@ void TestLineBeyondSixteenBits() {
           "the records' lines are [" + Join({numbered[0].line,
           numbered[1].line}) + "] (want " + std::to_string(bigLine) + " "
           + std::to_string(bigLine + 1) + ")");
-    const std::vector<LinePcEntry> anchors = BuildLinePcMap(fn);
+    const std::vector<TestAnchor> anchors = AnchorsOf(fn);
     REQUIRE(anchors.size() == 2);
     CHECK(anchors[0].line == 8 && anchors[1].line == 9,
           "the anchors wrap the lines to 8 and 9");

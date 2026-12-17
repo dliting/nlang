@@ -155,19 +155,39 @@ std::string TrimNewline(std::string text) {
     return text;
 }
 
+//The line annotated on the instruction at `pc`: the last numbered
+//record of the group AT that offset (the line table's own group rule).
+//0 = no numbered record here — not a statement start, no annotation.
+//Records are pc-sorted and the disassembly walk ascends, so one shared
+//cursor makes the merge O(records + lines).
+uint32_t SourceLineAt(const CompiledFunction& func, size_t pc,
+                      size_t& recIdx) {
+    const std::vector<LineTableEntry>& table = func.lineTable;
+    while (recIdx < table.size() && table[recIdx].pc < pc)
+        ++recIdx;
+    uint32_t line = 0;
+    for (size_t i = recIdx;
+         i < table.size() && table[i].pc == pc; ++i) {
+        if (table[i].line != 0)
+            line = table[i].line;
+    }
+    return line;
+}
+
 } // namespace
 
 std::vector<DisasmLine> DisassembleCode(const CompiledFunction& func,
     const CompiledModule& module) {
     std::vector<DisasmLine> lines;
     const std::vector<uint8_t>& bc = func.bytecode;
+    size_t recIdx = 0;
     size_t pc = 0;
     while (pc < bc.size()) {
         const auto op = static_cast<OpCode>(bc[pc]);
         if (static_cast<size_t>(op) >= disasm::kOpCodeCount) {
             //A corrupt image ends the listing at the bad byte.
             lines.push_back({static_cast<uint32_t>(pc),
-                             TrimNewline(UnknownOpText(pc, op))});
+                             TrimNewline(UnknownOpText(pc, op)), 0});
             break;
         }
         const size_t stride = InstructionStride(op);
@@ -184,7 +204,9 @@ std::vector<DisasmLine> DisassembleCode(const CompiledFunction& func,
             reader, out, LineHead(pc, op), module);
         //Printers read operands only; the cursor is the driver's.
         NLANG_ASSERT(reader.CurrentOffset() == stride);
-        lines.push_back({static_cast<uint32_t>(pc), TrimNewline(out.str())});
+        lines.push_back({static_cast<uint32_t>(pc),
+                         TrimNewline(out.str()),
+                         SourceLineAt(func, pc, recIdx)});
         pc += stride;
     }
     return lines;

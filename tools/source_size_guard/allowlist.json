@@ -151,11 +151,6 @@
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
   {
-    "path": "src/core/DisassemblerWalk.cpp",
-    "function": "InstructionStride",
-    "reason": "table-driven opcode stride switch (one case label per opcode, data table in switch form)"
-  },
-  {
     "path": "src/vm/VmScheduler.h",
     "reason": "single-class VmScheduler declaration; C++ has no partial class, splitting would fragment the class"
   },

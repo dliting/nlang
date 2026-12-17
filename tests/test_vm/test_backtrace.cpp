@@ -2,6 +2,7 @@
 // messages, the InvalidCastException family, --no-debug-info anchors.
 // Same in-process harness as the debugger tests (buildSource/loadBuilt).
 #include "test_debugger_common.h"
+#include <nlang/core/LineTable.h>
 
 using namespace nlang;
 
@@ -223,18 +224,14 @@ static void TestStripDebugInfoRemovesAnchors() {
         REQUIRE(builder.BuildArtifacts()
             && std::filesystem::exists(modPath));
         CompiledModule mod = ModuleLoader::Load(modPath.string());
-        bool anyAnchor = false;
-        for (const auto& fn : mod.functions)
-            if (!BuildLinePcMap(fn).empty()) { anyAnchor = true; break; }
-        CHECK(!anyAnchor, "stripped artifact carries no statement anchors");
+        CHECK(!ModuleHasSourcePositions(mod),
+            "stripped artifact carries no source positions");
 
         BuildOutcome plain = buildSource("bt_plain", src);
         REQUIRE(plain.ok);
         CompiledModule modPlain = loadBuilt("bt_plain");
-        bool plainAnchor = false;
-        for (const auto& fn : modPlain.functions)
-            if (!BuildLinePcMap(fn).empty()) { plainAnchor = true; break; }
-        CHECK(plainAnchor, "default build keeps its statement anchors");
+        CHECK(ModuleHasSourcePositions(modPlain),
+            "default build keeps its source positions");
     }
     PASS();
 }

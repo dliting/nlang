@@ -35,7 +35,6 @@ add_library(nlang_core
     NcuLinkerRecords.cpp
     Disassembler.cpp
     DisassemblerPrim.cpp
-    DisassemblerWalk.cpp
     DisassemblerFormat.cpp
     DisassemblerCalls.cpp
 )

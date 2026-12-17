@@ -55,9 +55,15 @@ void DebugSession::OnStopped(const StopInfo& stop) {
     m_contextId = stop.contextId;
     m_selectedFrame = 0;
     switch (stop.reason) {
-    case StopInfo::Reason::Breakpoint:
-        ReportStop("Breakpoint " + std::to_string(stop.breakpointId) + ",");
+    case StopInfo::Reason::Breakpoint: {
+        //gdb lists every satisfied breakpoint: a function bp and a line
+        //bp on one statement report as "Breakpoint 1, 3,".
+        std::string ids = std::to_string(stop.breakpointId);
+        for (size_t i = 1; i < stop.breakpointIds.size(); ++i)
+            ids += ", " + std::to_string(stop.breakpointIds[i]);
+        ReportStop("Breakpoint " + ids + ",");
         break;
+    }
     case StopInfo::Reason::Throw:
         ReportStop("Throw:");
         break;
@@ -351,10 +357,14 @@ void DebugSession::DoDisassemble() {
         return;
     }
     //Shared Disassembler (same source as ndisasm); >> marks the
-    //instruction at the frame's position (its line table record).
-    for (const auto& dl : DisassembleCode(func, m_module))
-        m_out << (dl.pc == fi.pc ? ">>" : "  ") << "  " << dl.text
-              << "\n";
+    //instruction at the frame's position (its line table record), and
+    //each statement-start instruction carries its line.
+    for (const auto& dl : DisassembleCode(func, m_module)) {
+        m_out << (dl.pc == fi.pc ? ">>" : "  ") << "  " << dl.text;
+        if (dl.sourceLine != 0)
+            m_out << " ; line " << dl.sourceLine;
+        m_out << "\n";
+    }
     m_out << DisassembleTryBlocks(func);
     m_out.flush();
 }

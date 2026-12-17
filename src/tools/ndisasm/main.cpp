@@ -31,8 +31,12 @@ static void DisassembleFunction(const CompiledFunction& func,
     }
 
     std::cout << "  bytecode:\n";
-    for (const auto& line : DisassembleCode(func, module))
-        std::cout << "    " << line.text << "\n";
+    for (const auto& line : DisassembleCode(func, module)) {
+        std::cout << "    " << line.text;
+        if (line.sourceLine != 0)
+            std::cout << " ; line " << line.sourceLine;
+        std::cout << "\n";
+    }
     std::cout << DisassembleTryBlocks(func);
     std::cout << "\n";
 }

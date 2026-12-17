@@ -11,6 +11,7 @@
     (NcuRemapBytecodeOperands).
 ---*/
 #include "nlang/core/LineTable.h"
+#include "nlang/core/CompiledModule.h"
 #include "ModuleLoaderRecords.h"
 #include "ModuleSaverRecords.h"
 #include <algorithm>
@@ -56,6 +57,16 @@ std::vector<uint32_t> LineTableOffsetsForLine(
             offsets.push_back(e.pc);
     }
     return offsets;
+}
+
+bool ModuleHasSourcePositions(const CompiledModule& module)
+{
+    for (const CompiledFunction& func : module.functions) {
+        for (const LineTableEntry& e : func.lineTable)
+            if (e.line != 0)
+                return true;
+    }
+    return false;
 }
 
 //--- the wire pair ---------------------------------------------------------

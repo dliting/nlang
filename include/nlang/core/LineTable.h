@@ -57,6 +57,12 @@ LineTablePosition LookupLineTable(const std::vector<LineTableEntry>& table,
 std::vector<uint32_t> LineTableOffsetsForLine(
     const std::vector<LineTableEntry>& table, uint32_t line);
 
+//True when any function's line table carries a numbered record: the
+//module can host breakpoints and stepping. The records, not the
+//OP_DebugInfo instructions, are the source of truth (v0.13.22).
+struct CompiledModule;
+bool ModuleHasSourcePositions(const CompiledModule& module);
+
 //Corrupt-image ceiling on a function's record count: the wire count is
 //a u32, and the loader rejects anything above this before it resizes.
 //The largest real table (one record per statement and per handler

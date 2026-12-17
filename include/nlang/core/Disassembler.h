@@ -10,10 +10,13 @@ namespace nlang {
 
 //One disassembled instruction: pc = bytecode offset; text = the
 //"0042: name operands" line WITHOUT indent and WITHOUT trailing
-//newline (consumers add their own).
+//newline (consumers add their own). sourceLine = the line of the
+//numbered record at this pc (0 = none: not a statement start — the
+//ndisasm/`x` annotation prints only non-zero lines).
 struct DisasmLine {
     uint32_t pc = 0;
     std::string text;
+    uint32_t sourceLine = 0;
 };
 
 //Instruction-line printer shared by the ndisasm CLI and the ndb `x`
@@ -28,31 +31,5 @@ std::string DisassembleTryBlocks(const CompiledFunction& func);
 //kinds, "unknown" otherwise. The kind immediates inside instruction
 //lines render the language keywords instead (DisassemblerPrim.cpp).
 const char* DisasmTypeKindName(uint16_t kind);
-
-//line -> pc(s) of its statement anchors. Built by walking bytecode
-//with InstructionStride and reading OP_DebugInfo operands directly
-//(parsing disassembly text would be the wrong direction). Entries
-//ascend by pc; EVERY statement anchor is an entry (gdb-style one line,
-//multiple locations) — no same-line dedup. A line may appear multiple
-//times: consecutively (several statements on one line — multi-
-//declarators, one-line if/else arms, while cond+body) and non-adjacently
-//(try/finally compiles each finally-body statement twice: exception-
-//path copy in the handler region first, then the normal-path copy).
-//Consumers resolving `b LINE` must break on ALL entries of the line.
-//Also the `l`/`x` anchor table.
-struct LinePcEntry {
-    uint16_t line = 0;
-    //u16 pc on purpose: jump-address width (Phase 9d executor precedent
-    //— jump-bearing functions stay well below 64 KiB), not an oversight
-    //next to DisasmLine's u32 pc.
-    uint16_t pc = 0;
-};
-std::vector<LinePcEntry> BuildLinePcMap(const CompiledFunction& func);
-
-//v0.8.5: true when any function carries at least one OP_DebugInfo
-//anchor. A --no-debug-info artifact reports false — ndb warns that
-//breakpoints and stepping cannot bind (instead of failing silently
-//at the first `b` command).
-bool ModuleHasDebugAnchors(const CompiledModule& module);
 
 } // namespace nlang
