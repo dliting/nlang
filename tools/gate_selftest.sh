@@ -1517,9 +1517,13 @@ import json
 print(json.dumps({"tests": []}))
 STUB
   # .bat doors because CreateProcess spawns no script; the interpreter
-  # matches the tier's own pin and %~dp0 anchors beside the .bat.
-  printf '@echo off\r\n"D:/dev/miniconda3/envs/py313/python.exe" -I "%%~dp0%s-stub-cmake.py" %%*\r\n' "$1" > "$WS/$1-stub-cmake.bat"
-  printf '@echo off\r\n"D:/dev/miniconda3/envs/py313/python.exe" -I "%%~dp0%s-stub-ctest.py" %%*\r\n' "$1" > "$WS/$1-stub-ctest.bat"
+  # matches the tier's own pin — resolved at run time, so a host that
+  # names its py313 through the documented NLANG_GATE_PYTHON door is
+  # followed by the stubs exactly as by the tier legs (an ambient
+  # variable is invisible to a baked-in path) — and %~dp0 anchors
+  # beside the .bat.
+  printf '@echo off\r\nif not defined NLANG_GATE_PYTHON set "NLANG_GATE_PYTHON=D:/dev/miniconda3/envs/py313/python.exe"\r\n"%%NLANG_GATE_PYTHON%%" -I "%%~dp0%s-stub-cmake.py" %%*\r\n' "$1" > "$WS/$1-stub-cmake.bat"
+  printf '@echo off\r\nif not defined NLANG_GATE_PYTHON set "NLANG_GATE_PYTHON=D:/dev/miniconda3/envs/py313/python.exe"\r\n"%%NLANG_GATE_PYTHON%%" -I "%%~dp0%s-stub-ctest.py" %%*\r\n' "$1" > "$WS/$1-stub-ctest.bat"
 }
 
 seed_fresh_stub_tree() { # seed_fresh_stub_tree <tree>
