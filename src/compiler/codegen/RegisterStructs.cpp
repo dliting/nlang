@@ -12,6 +12,21 @@
 
 namespace nlang {
 
+//v0.13.21 Task 1: fill the uniform-phase row layout table. Every
+//field is a 2-cell slot at cell offset 2*i — today's byte-for-byte
+//layout; the compaction engine (Task 2) replaces these with per-kind
+//quotas. The loader's back-fill arm mirrors the same values for rows
+//that arrive over the wire (nothing rides it until NCU 2.35).
+static void FillUniformRowLayoutTable(CompiledStruct& cs) {
+    cs.fieldCellOffsets.reserve(cs.fieldCount);
+    cs.fieldCellWidths.reserve(cs.fieldCount);
+    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        cs.fieldCellOffsets.push_back(2u * i);
+        cs.fieldCellWidths.push_back(2);
+    }
+    cs.totalCells = 2u * cs.fieldCount;
+}
+
 void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     CompiledStruct cs;
     //Same-package duplicates are stopped by the compiler's
@@ -28,6 +43,9 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     //visibility from it.
     cs.access = static_cast<uint8_t>(sn.AccessType());
     std::vector<SnField*> fieldTypes;
+    //v0.13.21 Task 1: the row layout table — filled here so every row,
+    //including future synthesized rows, carries one from day one.
+    FillUniformRowLayoutTable(cs);
     for (auto& field : sn.Fields()) {
         cs.fieldNames.push_back(field.Name());
         auto* fieldType = field.EvalDataType();

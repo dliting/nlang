@@ -165,8 +165,11 @@ void VmBackend::EmitCaptureCellLoad(uint16_t dstOffset,
 void VmBackend::EmitCaptureCellStore(SnField* pDisplayField, int fieldOff,
     uint16_t cellOwnerSlot, uint16_t valueSlot, BytecodeEmitter& emitter)
 {
+    //Display records are class instances — byte-offset operand
+    //(v0.13.21 Task 1 kept the legacy arm for them).
     EmitStructAwareStoreField(pDisplayField->EvalDataType(), cellOwnerSlot,
-        static_cast<uint16_t>(fieldOff), valueSlot, emitter);
+        static_cast<uint16_t>(fieldOff), valueSlot,
+        /*bStructReceiver=*/false, emitter);
 }
 
 //Identifier read through captured storage. The flavor dispatch mirrors
@@ -409,7 +412,7 @@ void VmBackend::EmitDisplayHeadCarryOut(SnParagraph& loopBody,
         if (pDisplayField && !pDisplayField->ContainFlags(NF_Ref)) {
             EmitStructAwareStoreField(pDisplayField->EvalDataType(),
                 displaySlot, static_cast<uint16_t>(fieldOff), claimSlot,
-                emitter);
+                /*bStructReceiver=*/false, emitter);
         } else {
             emitter.Emit(OpCode::OP_StoreField);
             emitter.EmitUint16(displaySlot);
@@ -442,7 +445,8 @@ void VmBackend::EmitLoopDisplayHeadCopies(SnParagraph& loopBody,
         if (pDisplayField && !pDisplayField->ContainFlags(NF_Ref)) {
             EmitStructAwareStoreField(pDisplayField->EvalDataType(),
                 displaySlot, static_cast<uint16_t>(fieldOff),
-                DeclSlotOf(pHead, pHead->Name()), emitter);
+                DeclSlotOf(pHead, pHead->Name()),
+                /*bStructReceiver=*/false, emitter);
         } else {
             emitter.Emit(OpCode::OP_StoreField);
             emitter.EmitUint16(displaySlot);

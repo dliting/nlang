@@ -811,6 +811,12 @@ private:
         const std::string& methodName);
     void OpCallIntrinsic(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     void OpAllocStruct(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 1: resolve a field operand against a heap slot —
+    //struct records read the row's layout table (ordinal → cell offset
+    //+ copy width); every other slot kind keeps the legacy byte-offset
+    //contract. False = out of bounds (caller throws the named error).
+    bool ResolveFieldOperand(int32_t heapIdx, uint16_t fieldOperand,
+                             size_t& cellOff, size_t& copyBytes);
     void OpLoadField(BytecodeReader& reader, uint8_t* locals);
     void OpStoreField(BytecodeReader& reader, uint8_t* locals);
     //v0.13.9 phase ③: the byref slot representation. The RefOf* family

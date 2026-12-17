@@ -53,9 +53,12 @@ void VmBackend::EmitMakeRefOfIdentifier(uint16_t dstOffset,
         //hosts the field cells (slot 0, allocated first). Task 13: the
         //pair shape follows the field's type through the shared throat;
         //the shared temp parks the struct deref (no eval-area growth —
-        //the walkers' identifier mirror stays zero).
+        //the walkers' identifier mirror stays zero). v0.13.21 Task 1:
+        //a struct owner's `this` record is a struct slot — the
+        //Record/Handle arms' LoadField operand switches to the ordinal.
         EmitFieldRefBind(idExpr.Field()->EvalDataType(), dstOffset, 0,
             target.fieldOff / kHeapCellBytes, m_currFunc->tempSlot,
+            target.owner && target.owner->Kind() == NK_StructDecl,
             emitter);
         return;
     }
@@ -149,13 +152,21 @@ VmBackend::FieldRefShape VmBackend::ShapeOfFieldBind(
 //of Tasks 5/6 paired every kind as a cell, which corrupted struct and
 //identity owners — an 8-byte store_field through the wrong pair
 //overwrote the owner's classIdx and field cells). cellOff is in heap
-//cells; the LoadField derefs convert to byte offsets. scratchSlot is
-//the Record arm's deref landing (the chain reuses its walk slot, the
-//ThisField arm the shared temp — two adjacent ops, nothing between,
-//and the walkers' claim mirrors stay untouched).
+//cells; the LoadField derefs of the Record/Handle arms convert to the
+//field operand. scratchSlot is the Record arm's deref landing (the
+//chain reuses its walk slot, the ThisField arm the shared temp — two
+//adjacent ops, nothing between, and the walkers' claim mirrors stay
+//untouched).
+//v0.13.21 Task 1: bReceiverIsStruct switches the Record/Handle arms'
+//LoadField operand to the field ORDINAL (a struct-record receiver —
+//the uniform-phase cell offset 2*ordinal halves into it); class
+//receivers keep the byte offset (cellOff * kHeapCellBytes). The Cell
+//and Descriptor arms always carry the CELL offset — byref pairs walk
+//cells; Task 2's compaction must revisit that family.
 void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
     uint16_t dstOffset, uint16_t baseSlot, int cellOff,
-    uint16_t scratchSlot, BytecodeEmitter& emitter)
+    uint16_t scratchSlot, bool bReceiverIsStruct,
+    BytecodeEmitter& emitter)
 {
     switch (ShapeOfFieldBind(pType)) {
     case FieldRefShape::Cell:
@@ -180,7 +191,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
         emitter.EmitUint16(scratchSlot);
         emitter.EmitUint16(baseSlot);
         emitter.EmitUint16(static_cast<uint16_t>(
-            cellOff * kHeapCellBytes));
+            StructAwareLoadOperand(cellOff, bReceiverIsStruct)));
         emitter.Emit(OpCode::OP_RefOfLocal);
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(scratchSlot);
@@ -192,7 +203,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(baseSlot);
         emitter.EmitUint16(static_cast<uint16_t>(
-            cellOff * kHeapCellBytes));
+            StructAwareLoadOperand(cellOff, bReceiverIsStruct)));
         return;
     }
 }
@@ -247,9 +258,13 @@ void VmBackend::EmitMakeRefOfMemberChain(uint16_t dstOffset,
         auto* pOwnerDecl = OwningTypeOfMemberField(pField);
         NLANG_ASSERT(pOwnerDecl != nullptr);
         const int cellOff = RefFieldCellOffset(*pOwnerDecl, *pField);
+        //v0.13.21 Task 1: the record holding chain[i] is owned by
+        //pOwnerDecl — a struct owner addresses the field by ordinal,
+        //a class owner by byte offset.
+        const bool bStructHop = pOwnerDecl->Kind() == NK_StructDecl;
         if (i == 0) {
             EmitFieldRefBind(member.EvalDataType(), dstOffset, walkSlot,
-                cellOff, walkSlot, emitter);
+                cellOff, walkSlot, bStructHop, emitter);
         } else {
             //Intermediate hop: the field cell holds the sub-record's
             //handle; keep walking from it.
@@ -257,7 +272,7 @@ void VmBackend::EmitMakeRefOfMemberChain(uint16_t dstOffset,
             emitter.EmitUint16(walkSlot);
             emitter.EmitUint16(walkSlot);
             emitter.EmitUint16(static_cast<uint16_t>(
-                cellOff * kHeapCellBytes));
+                StructAwareLoadOperand(cellOff, bStructHop)));
         }
     }
 }

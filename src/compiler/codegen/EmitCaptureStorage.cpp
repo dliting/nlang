@@ -223,12 +223,14 @@ void VmBackend::EmitCapturedMakeRef(uint16_t dstOffset,
     //trigger the analysis-side promotion). The shared throat picks the
     //pair shape (scalar/string/enum cells vs the record handle).
     //base == scratch is legal: the Record arm's LoadField reads before
-    //it writes.
+    //it writes. The display record is a class instance — byte-offset
+    //deref operand (v0.13.21 Task 1 kept the legacy arm for displays).
     EvalAreaClaim claim(*this, 1);
     uint16_t cellSlot = claim.base();
     EmitCaptureCellLoad(cellSlot, target, pTarget, emitter);
     EmitFieldRefBind(pType, dstOffset, cellSlot,
-        target.fieldOff / kHeapCellBytes, cellSlot, emitter);
+        target.fieldOff / kHeapCellBytes, cellSlot,
+        /*bReceiverIsStruct=*/false, emitter);
 }
 
 //A captured declarator owns no frame slot — the display field IS the

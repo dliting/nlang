@@ -338,10 +338,12 @@ void VmBackend::EmitStructMemberAccess(SnMemberExpr& member,
             throw std::runtime_error(
                 "NLang backend: struct receiver invoke without a "
                 "func-typed field: " + invoke.CalleeName());
-        int off = FindFieldOffset(structDecl, invoke.CalleeName());
+        //v0.13.21 Task 1: the receiver is a struct record — the
+        //delegate field's operand is the declaration ordinal.
+        int off = FindFieldOrdinal(structDecl, invoke.CalleeName());
         if (off < 0)
             throw std::runtime_error(
-                "NLang backend: struct field offset not found: "
+                "NLang backend: struct field ordinal not found: "
                 + invoke.CalleeName());
         EmitMemberDelegateInvoke(invoke, off, emitter, resultOffset,
                                  bRawRefResult);

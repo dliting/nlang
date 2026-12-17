@@ -64,8 +64,11 @@ void VmBackend::EmitCapturedFieldStore(SnField& field, uint16_t dstSlot,
         emitter.EmitUint16(static_cast<uint16_t>(fieldOff));
         emitter.EmitUint16(srcSlot);
     } else {
+        //Display records are class instances — byte-offset operand
+        //(v0.13.21 Task 1 kept the legacy arm for them).
         EmitStructAwareStoreField(field.EvalDataType(), dstSlot,
-            static_cast<uint16_t>(fieldOff), srcSlot, emitter);
+            static_cast<uint16_t>(fieldOff), srcSlot,
+            /*bStructReceiver=*/false, emitter);
     }
 }
 
@@ -102,8 +105,11 @@ void VmBackend::EmitCatchVarDisplayCopy(SnCatchClause& catchClause,
     const int fieldOff = FindDisplayFieldOffset(*pDisplayClass,
         *pDisplayField);
     NLANG_ASSERT(fieldOff >= 0);
+    //Display records are class instances — byte-offset operand
+    //(v0.13.21 Task 1 kept the legacy arm for them).
     EmitStructAwareStoreField(pDisplayField->EvalDataType(),
-        displaySlot, static_cast<uint16_t>(fieldOff), catchOff, emitter);
+        displaySlot, static_cast<uint16_t>(fieldOff), catchOff,
+        /*bStructReceiver=*/false, emitter);
 }
 
 //Lambda literal: bind the anchor display instance (a frame local under

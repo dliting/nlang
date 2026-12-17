@@ -445,9 +445,19 @@ private:
     //node; cellOff is in heap cells (the pair convention).
     enum class FieldRefShape { Cell, Record, Handle, Descriptor };
     FieldRefShape ShapeOfFieldBind(const SyntaxNode* pType);
+    //v0.13.21 Task 1: bReceiverIsStruct switches the Record/Handle arms'
+    //OP_LoadField operand to the field ordinal (a struct-record
+    //receiver); class receivers keep the byte offset. The Cell and
+    //Descriptor arms always carry the CELL offset (the byref pair
+    //convention — Task 2's compaction must revisit them).
     void EmitFieldRefBind(const SyntaxNode* pType, uint16_t dstOffset,
         uint16_t baseSlot, int cellOff, uint16_t scratchSlot,
-        BytecodeEmitter& emitter);
+        bool bReceiverIsStruct, BytecodeEmitter& emitter);
+    //v0.13.21 Task 1: the OP_LoadField operand of a ref-bind deref —
+    //the field ordinal for a struct-record receiver (the uniform
+    //2*ordinal cell offset halves into it, evenness asserted), the
+    //byte offset for a class receiver.
+    int StructAwareLoadOperand(int cellOff, bool bReceiverIsStruct);
     //Collect a member chain final-hop-first; returns the root expression.
     SnExpression* CollectMemberChain(SnMemberExpr& member,
         std::vector<SnField*>& chain);
@@ -702,6 +712,17 @@ private:
     //predicate CollectOwnClassFields inserts the hidden __handle with.
     static int FindFieldOffset(SnStructDecl& structDecl,
                                const std::string& fieldName);
+    //v0.13.21 Task 1: the struct field-op operand — the declaration
+    //ordinal the VM resolves through the row layout table (struct
+    //slots); byte offsets remain the contract of FindFieldOffset's
+    //consumers (byref cell pairs, the Task 2 layout engine).
+    static int FindFieldOrdinal(SnStructDecl& structDecl,
+                                 const std::string& fieldName);
+    //v0.13.21 Task 1: the field-op operand of an implicit this.<field>
+    //access — the declaration ordinal for a struct owner's record,
+    //the flattened byte offset for class owners. Every ThisField
+    //dispatch site routes through it.
+    int ThisFieldOperandOf(const BareIdTarget& target, SnField* field);
     int FindClassFieldOffset(SnClassDecl& classDecl,
                              const std::string& fieldName);
     //FindClassFieldOffset arm: one ancestor in the root→parent walk —
@@ -824,9 +845,11 @@ private:
                                     SnField* outerType,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset);
-    //Field read tails: offset lookup + OP_LoadField into resultOffset
-    //(arr[i].field arrives through the typed dispatch like pt.x — the
-    //receiver expression is the subscript, its type the element type).
+    //Field read tails: field-operand lookup + OP_LoadField into
+    //resultOffset (arr[i].field arrives through the typed dispatch
+    //like pt.x — the receiver expression is the subscript, its type
+    //the element type). Struct receivers carry the declaration
+    //ordinal (v0.13.21 Task 1); class receivers keep byte offsets.
     void EmitStructFieldLoad(SnStructDecl& structDecl,
                              const std::string& fieldName,
                              BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -918,7 +941,8 @@ private:
                                    uint16_t resultOffset,
                                    bool bRawRefResult = false);
     //Delegate invoke on a receiver-held func field: caller-computed
-    //field offset (class/struct layouts solve differently), receiver
+    //field operand (byte offset for class receivers, declaration
+    //ordinal for struct receivers — v0.13.21 Task 1), receiver
     //heap index already at resultOffset.
     void EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
                                   int fieldOffset,
@@ -1246,9 +1270,11 @@ private:
     //targets, one helper per destination shape. BareIdentifier
     //dispatches Local vs ThisField; MemberField tries the
     //subscripted-element store first, then the plain class/struct
-    //field stores. ResolveMemberFieldOffset is the shared offset
-    //lookup (throws when the field is missing) for the class/struct
-    //element/member targets.
+    //field stores. ResolveMemberFieldOffset is the shared field
+    //operand lookup (throws when the field is missing) for the
+    //class/struct element/member targets — byte offsets for class
+    //targets, declaration ordinals for struct targets (v0.13.21
+    //Task 1).
     uint16_t ResolveMemberFieldOffset(SyntaxNode* elemType,
                                       const std::string& fieldName);
     //v0.12.6 D14: the declared-type twin of ResolveMemberFieldOffset —
@@ -1264,8 +1290,12 @@ private:
                               uint16_t slotIdx, BytecodeEmitter& emitter);
     void EmitAssignToLocal(SnAssignStmt& assign, uint16_t offset,
                            SnField* varType, BytecodeEmitter& emitter);
+    //Implicit this.<field> store — fieldOff is the caller-computed
+    //field operand (ordinal for a struct owner, byte offset for a
+    //class owner, via ThisFieldOperandOf) and bStructReceiver routes
+    //the store throat (v0.13.21 Task 1).
     void EmitAssignToThisField(SnAssignStmt& assign, int fieldOff,
-                               SnField* fieldType,
+                               bool bStructReceiver, SnField* fieldType,
                                BytecodeEmitter& emitter);
     //ThisField arm of the bare-identifier read (implicit this.<field>,
     //receiver redirect included).
@@ -1294,6 +1324,11 @@ private:
     void EmitAssignClassField(SnAssignStmt& assign,
         SnMemberExpr& memberExpr, SnClassDecl* classDecl,
         BytecodeEmitter& emitter);
+    //Struct member field store: resolves the field's declaration
+    //ORDINAL (struct receivers address fields by row index,
+    //v0.13.21 Task 1) and its type, then delegates to the deep-copy
+    //or plain store. fieldOff is that ORDINAL in the InPlace/Plain
+    //tails.
     void EmitAssignStructField(SnAssignStmt& assign,
         SnMemberExpr& memberExpr, SnStructDecl* structDecl,
         BytecodeEmitter& emitter);
@@ -1317,6 +1352,9 @@ private:
     //full definition here (same as EmitCompoundOp).
     void EmitCompoundAssignBareIdentifier(SnCompoundAssignStmt& ca,
         SnField* field, int op, BytecodeEmitter& emitter);
+    //Implicit this.<field> compound assign: fieldOff is the caller-
+    //computed field operand (ordinal for a struct owner, byte offset
+    //for a class owner, via ThisFieldOperandOf — v0.13.21 Task 1).
     void EmitCompoundAssignThisField(SnCompoundAssignStmt& ca,
         SnField* field, int fieldOff, int op, BytecodeEmitter& emitter);
     void EmitCompoundAssignMemberField(SnCompoundAssignStmt& ca,
@@ -1554,9 +1592,13 @@ private:
     //every other kind stores the cell as-is. valueSlot already holds
     //the right side's value (OP_CopyStruct reads the source cell before
     //writing the destination, so dst == src is safe).
+    //v0.13.21 Task 1: bStructReceiver carries the RECEIVER record's
+    //kind — true means objSlot holds a struct record and fieldOff is
+    //the field ORDINAL (emitted as-is by both internal ops); false is
+    //the legacy contract (class/display receivers, byte offsets).
     void EmitStructAwareStoreField(SnField* fieldType,
                                    uint16_t objSlot, uint16_t fieldOff,
-                                   uint16_t valueSlot,
+                                   uint16_t valueSlot, bool bStructReceiver,
                                    BytecodeEmitter& emitter);
     //Element row of an array-element store's base (nullptr when the
     //base is not array-valued). Shared by EmitArrayElementStore and
@@ -2525,11 +2567,15 @@ private:
         Kind kind = NotFound;
         uint16_t localOffset = 0;   //Local; DisplayField: display instance
         uint16_t slotIdx = 0;       //StaticSlot: module slot index
-        //ThisField/DisplayField/CaptureField: owning type decl. Consumers
-        //read fieldOff only; the owner exists to keep the binding
-        //auditable.
+        //ThisField/DisplayField/CaptureField: owning type decl. ThisField
+        //consumers consult the owner (struct owners address fields by
+        //ordinal, ThisFieldOperandOf — v0.13.21 Task 1); display
+        //consumers read fieldOff only.
         SnField* owner = nullptr;
-        int fieldOff = -1;          //flattened field offset (all field kinds)
+        //flattened BYTE field offset (all field kinds) — ThisField
+        //dispatch sites convert it through ThisFieldOperandOf before
+        //it reaches a field op.
+        int fieldOff = -1;
         int outerHops = 0;          //CaptureField: $outer hops from local 0
     };
     BareIdTarget ResolveBareIdentifier(SnField* field);

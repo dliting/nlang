@@ -345,7 +345,7 @@ static void testLocalStructBindWriteThrough()
             EmitU16(bc, t1Off);
             EmitOp(bc, OpCode::OP_StoreField);
             EmitU16(bc, hOff);
-            EmitU16(bc, 0);   //x: byte offset 0
+            EmitU16(bc, 0);   //x: field ordinal 0 (v0.13.21 struct slots)
             EmitU16(bc, t1Off);
             EmitOp(bc, OpCode::OP_LoadField);
             EmitU16(bc, codeOff);
@@ -465,10 +465,12 @@ static void testWideScalarTwoCellStoreLoad()
             EmitU8(bc, RTK_Long);
             EmitU16(bc, t2Off);
             EmitU16(bc, rOff);
-            //Round-trip: the loaded 8-byte pair into ratio (byte 8).
+            //Round-trip: the loaded 8-byte pair into ratio (field
+            //ordinal 1 — struct slots address fields by declaration
+            //index since v0.13.21).
             EmitOp(bc, OpCode::OP_StoreField);
             EmitU16(bc, wOff);
-            EmitU16(bc, 8);
+            EmitU16(bc, 1);
             EmitU16(bc, t2Off);
             EmitOp(bc, OpCode::OP_ConstInt32);
             EmitI32(bc, 42);

@@ -437,6 +437,20 @@ void ReadStructRecords(std::istream& fs, CompiledModule& mod)
         if (!fs.good() || st.access == FA_Default || st.access > FA_Public)
             throw std::runtime_error(
                 "Invalid module: bad struct access byte");
+
+        //v0.13.21 Task 1: back-fill the row layout table — the wire does
+        //not carry it until NCU 2.35 (Task 9), so every loaded row gets
+        //the uniform values the old stride encoding implied (every field
+        //a 2-cell slot at cell offset 2*i). The NCU 2.35 arm replaces
+        //this with the saved table; rows created in-memory (compiler
+        //backends, placeholders) fill the table at their creation site.
+        st.fieldCellOffsets.resize(st.fieldCount);
+        st.fieldCellWidths.resize(st.fieldCount);
+        for (uint16_t j = 0; j < st.fieldCount; ++j) {
+            st.fieldCellOffsets[j] = 2u * j;
+            st.fieldCellWidths[j] = 2;
+        }
+        st.totalCells = 2u * st.fieldCount;
     }
 }
 

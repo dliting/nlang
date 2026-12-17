@@ -2509,6 +2509,42 @@ if(NLANG_BUILD_IDE)
     endif()
     nlang_add_qtest(array_property_tests test_array_property)
 
+    # v0.13.21 Task 1: struct row layout table — the CompiledStruct row
+    # carries per-field cell offsets/widths and the record's total cell
+    # count; the uniform phase pins today's byte-for-byte layout and the
+    # compaction task pins the quota engine here. Driven in-process
+    # through ModuleBuilder; the built .ncu is re-read via ModuleLoader
+    # so the assertions describe the loaded module.
+    add_executable(test_struct_row_layout
+        test_compiler/test_struct_row_layout.cpp
+    )
+    target_include_directories(test_struct_row_layout
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/compiler
+            ${PROJECT_SOURCE_DIR}/src/vm
+            ${PROJECT_SOURCE_DIR}/src/core
+    )
+    target_link_libraries(test_struct_row_layout
+        PRIVATE
+            nlang_compiler
+            nlang_runtime
+            nlang_vm
+            nlang_core
+            Qt5::Test
+    )
+    nlang_stdlib_test(test_struct_row_layout)
+    target_compile_definitions(test_struct_row_layout
+        PRIVATE
+            STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+    )
+    if(WIN32)
+        add_custom_command(TARGET test_struct_row_layout POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:Qt5::Core> $<TARGET_FILE:Qt5::Test>
+                $<TARGET_FILE_DIR:test_struct_row_layout>)
+    endif()
+    nlang_add_qtest(struct_row_layout_tests test_struct_row_layout)
+
     # Statement-level diagnostic behavior unit tests (0.8.3 func batch):
     # pin that local-decl initializer errors are reported ONCE — the
     # decomposition inserts an AssignStmt mid-walk and the paragraph

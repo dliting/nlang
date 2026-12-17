@@ -643,3 +643,4 @@ ctest-IDE proj_module_var_cross_dup_compile 0.19 1 ctest-junit-serial
 ctest-IDE cast_chain_tests 0.60 1 ctest-junit-serial
 ctest-Debug cast_chain_tests 0.76 1 ctest-junit-serial
 ctest-ASan cast_chain_tests 3.28 1 ctest-junit-serial
+ctest-IDE struct_row_layout_tests 0.84 1 ctest-junit-serial

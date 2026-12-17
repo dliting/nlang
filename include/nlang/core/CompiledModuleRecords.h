@@ -121,6 +121,17 @@ struct CompiledStruct {
     //AllocStructOnHeap; RTK_String entries carry producer-pool indices
     //that the import merge remaps.
     std::vector<DefaultValueDesc> fieldDefaults;
+    //v0.13.21 Task 1: the row layout table. Cell offsets and widths
+    //per field (cells, not bytes — the heap's word is kHeapCellBytes)
+    //plus the record's total cell count. The uniform phase keeps
+    //today's byte-for-byte layout (every field a 2-cell slot at
+    //offset 2*i); the compaction engine rewrites these with per-kind
+    //quotas. Field ops address struct slots by ORDINAL and resolve
+    //through this table at runtime (class slots keep byte offsets —
+    //see OP_LoadField/OP_StoreField).
+    std::vector<uint32_t> fieldCellOffsets;
+    std::vector<uint8_t> fieldCellWidths;
+    uint32_t totalCells = 0;
 };
 
 struct CompiledArrayType {

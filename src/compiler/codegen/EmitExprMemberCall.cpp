@@ -215,10 +215,11 @@ void VmBackend::EmitMemberClassMethodCall(SnInvokeExpr& invoke,
 //scratch claim slot (claimed BEFORE the args so nested emissions
 //cannot clobber it), matching the bare-form delegate arm.
 //v0.13.14 (T7, M4): parameterized by the CALLER-COMPUTED field
-//offset — the emission tail is byte-identical for class and struct
-//receivers; only the offset discipline differs (class:
-//FindClassFieldOffset walks the flattened superclass chain, struct:
-//FindFieldOffset walks the flat field list).
+//operand — the emission tail is byte-identical for class and struct
+//receivers; only the operand discipline differs (class:
+//FindClassFieldOffset walks the flattened superclass chain and yields
+//a byte offset, struct: FindFieldOrdinal names the declaration
+//ordinal — v0.13.21 Task 1).
 void VmBackend::EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
                                          int fieldOffset,
                                          BytecodeEmitter& emitter,

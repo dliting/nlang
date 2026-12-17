@@ -145,6 +145,9 @@ void VmBackend::EmitIdentifierFieldRead(BytecodeEmitter& emitter,
 //(bare member read inside a method), same opcode shape as the
 //MemberExpr class-field read. 0.13.10: synthetic capture frames
 //redirect to the anchor display's "$this" field (EmitReceiverLoad).
+//v0.13.21 Task 1: a struct owner's `this` is a struct record — the
+//load's operand is the field ordinal; class owners keep the byte
+//offset (ThisFieldOperandOf).
 void VmBackend::EmitThisFieldRead(SnField* field,
     const BareIdTarget& target, uint16_t resultOffset,
     BytecodeEmitter& emitter) {
@@ -152,7 +155,8 @@ void VmBackend::EmitThisFieldRead(SnField* field,
     emitter.Emit(OpCode::OP_LoadField);
     emitter.EmitUint16(resultOffset);
     emitter.EmitUint16(resultOffset);
-    emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
+    emitter.EmitUint16(static_cast<uint16_t>(
+        ThisFieldOperandOf(target, field)));
     //v0.12.4 D5: same copy-on-read seal as the explicit member tail.
     EmitSealedFieldCopyIfNeeded(field, emitter, resultOffset);
 }

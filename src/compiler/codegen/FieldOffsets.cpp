@@ -17,6 +17,11 @@ namespace nlang {
 //at cell 2i; class data starts after the classIdx cell (field i at
 //cell 1+2i). Compile-time offsets here must match runtime
 //AllocStructOnHeap/AllocClassOnHeap in VmExecutor.
+//v0.13.21 Task 1: FindFieldOffset stays the BYTE-offset solver — the
+//byref pair's cell offsets (RefFieldCellOffset) and the Task 2 layout
+//engine still consume it. The field OPS on struct records carry the
+//declaration ordinal instead (FindFieldOrdinal below); class records
+//keep byte-offset operands.
 int VmBackend::FindFieldOffset(SnStructDecl& structDecl, const std::string& fieldName) {
     uint16_t off = 0;
     for (auto& sf : structDecl.Fields()) {
@@ -25,6 +30,49 @@ int VmBackend::FindFieldOffset(SnStructDecl& structDecl, const std::string& fiel
         off += kHeapFieldStrideBytes;
     }
     return -1;
+}
+
+//v0.13.21 Task 1: the field's declaration ordinal — the index of the
+//field's own entry in the row's field list. Struct-record slots carry
+//this ordinal as their OP_LoadField/OP_StoreField operand and the VM
+//resolves it through the row's layout table (fieldCellOffsets/
+//fieldCellWidths); every other slot kind keeps the byte-offset
+//operand contract. Same name walk as FindFieldOffset; -1 when absent.
+int VmBackend::FindFieldOrdinal(SnStructDecl& structDecl, const std::string& fieldName) {
+    int ordinal = 0;
+    for (auto& sf : structDecl.Fields()) {
+        if (sf.Name() == fieldName)
+            return ordinal;
+        ++ordinal;
+    }
+    return -1;
+}
+
+//v0.13.21 Task 1: the field-op operand for an implicit this.<field>
+//access. A struct owner's `this` is a struct record — the operand is
+//the declaration ordinal (the RTK_Struct slot contract); class owners
+//keep the flattened byte offset (the legacy slot-kind contract).
+//target.owner is the declaring type decl ResolveThisFieldTarget
+//recorded, so every ThisField dispatch site routes through here.
+int VmBackend::ThisFieldOperandOf(const BareIdTarget& target, SnField* field) {
+    auto* pOwner = target.owner;
+    if (pOwner && pOwner->Kind() == NK_StructDecl)
+        return FindFieldOrdinal(static_cast<SnStructDecl&>(*pOwner),
+                                field->Name());
+    return target.fieldOff;
+}
+
+//v0.13.21 Task 1: the OP_LoadField operand of a ref-bind deref — the
+//field ordinal for a struct-record receiver (cellOff is the uniform
+//2*ordinal cell offset, so the evenness assert pins the stride), the
+//byte offset for a class receiver. Task 2's compaction must reroute
+//the struct arm through the row's layout table instead of this
+//uniform-phase halving.
+int VmBackend::StructAwareLoadOperand(int cellOff, bool bReceiverIsStruct) {
+    if (!bReceiverIsStruct)
+        return cellOff * kHeapCellBytes;
+    NLANG_ASSERT(cellOff % 2 == 0 && "odd struct field cell offset");
+    return cellOff / 2;
 }
 
 //Returns class field offset in bytes (including +4 for classIdx slot), or -1.

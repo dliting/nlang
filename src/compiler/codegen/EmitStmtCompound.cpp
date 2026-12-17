@@ -73,8 +73,11 @@ void VmBackend::EmitCompoundAssignBareIdentifier(SnCompoundAssignStmt& ca,
         EmitCompoundAssignStaticField(ca, target.slotIdx,
             field->EvalDataType(), op, emitter);
     } else if (target.kind == BareIdTarget::ThisField) {
-        EmitCompoundAssignThisField(ca, field, target.fieldOff, op,
-            emitter);
+        //v0.13.21 Task 1: a struct owner's `this` is a struct record —
+        //the read-modify-write operand is the field ordinal; class
+        //owners keep the byte offset (ThisFieldOperandOf).
+        EmitCompoundAssignThisField(ca, field,
+            ThisFieldOperandOf(target, field), op, emitter);
     }
 }
 
