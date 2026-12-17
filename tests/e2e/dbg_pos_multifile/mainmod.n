@@ -1,0 +1,6 @@
+import posutil;
+
+int main() {
+    int r = posutil.triple(4);
+    return 0;
+}

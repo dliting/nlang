@@ -1,0 +1,11 @@
+//e2e dbg_pos_tryline: a breakpoint on the try line hits, and reports
+//the block's first statement.
+int main() {
+    int r = 0;
+    try {
+        r = 1;
+    } finally {
+        r = r + 1;
+    }
+    return r;
+}

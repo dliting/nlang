@@ -1,0 +1,10 @@
+//e2e dbg_pos_finally: a return leaving a finally region still stops on
+//the finally body's own line.
+int main() {
+    int log = 0;
+    try {
+        return 0;
+    } finally {
+        log = 7;
+    }
+}

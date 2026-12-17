@@ -1,0 +1,19 @@
+# --- v0.13.22 Task 8: the line table's position answers at the ndb CLI. ---
+# Loop heads checkpoint every round — the exiting condition test and an
+# empty body included (hits=1 on the empty-body line); a return leaving a
+# finally region stops on the finally body's own line; the foreach head
+# stops on the foreach line ahead of every round; a breakpoint set on a
+# try line reports the block's first statement; one breakpoint on a
+# two-statement line fires at both positions (hits=2); disassembly
+# carries "; line" annotations at statement starts; positions inside an
+# imported module resolve on their own file; and a --no-debug-info run
+# keeps its exit result without any of them. All eight sessions end at
+# EOF, so every fixture exits 0.
+dbg_pos_loops 0 (dbg_pos_loops.n:8)  hits=1
+dbg_pos_finally 0 Breakpoint 1, dbg_pos_finally.main (dbg_pos_finally.n:8)
+dbg_pos_foreach 0 Breakpoint 1, dbg_pos_foreach.main (dbg_pos_foreach.n:6)
+dbg_pos_tryline 0 Breakpoint 1, dbg_pos_tryline.main (dbg_pos_tryline.n:6)
+dbg_pos_multibp 0 (dbg_pos_multibp.n:5)  hits=2
+dbg_pos_disasm 0 ; line 5
+dbg_pos_multifile 0 Breakpoint 1, posutil.triple (posutil.n:3)
+dbg_pos_nodebug 0 Program exited with code 0.

@@ -1,0 +1,10 @@
+//e2e dbg_pos_foreach: the loop head checkpoints on the foreach line
+//ahead of every round.
+int main() {
+    int[] v = int[3];
+    int s = 0;
+    foreach (int x in v) {
+        s = s + x;
+    }
+    return s;
+}
