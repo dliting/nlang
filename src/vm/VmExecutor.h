@@ -645,7 +645,15 @@ private:
     //(a resumed joiner over a FAILED target) inside the handler-search
     //try — no-op unless the carrier armed ResumeThrowExcIdxRef().
     void ConsumeResumeThrow();
-    void DispatchFrames(size_t baseDepth);   //inner loop; throws on error
+    void DispatchFrames(size_t baseDepth);   //segment selector; throws on error
+    //v0.13.22 Task 7 (design §双路径): the instruction loop as a
+    //bool template — the debug path carries the statement-arrival
+    //check, the production path compiles without it. DispatchFrames
+    //picks the path at each segment edge from the hook state; the
+    //definition and both explicit instantiations live in
+    //VmExecutorOps.cpp.
+    template <bool kDebug>
+    void DispatchSegment(size_t baseDepth);
     //v0.13.23 Task 5: unwinding search (definitions in
     //VmExecutorOpsUnwind.cpp). RouteThrowJunction classifies the
     //NLangThrow that just reached RunFrames' handler-search try: it
@@ -2890,20 +2898,44 @@ private:
     void FireOnThrow();
 
     //v0.13.22 Task 6: the OnStatement checkpoint, fired by the arrival
-    //check in DispatchFrames when the in-flight instruction opens a
-    //statement — the offset holds a numbered line-table record, so the
-    //record, the reported position and the checkpoint are one thing
-    //(design §到达规则). opPc is that offset; the frame has already
-    //stored it, so PositionOfFrame reads this statement's interval.
-    //The re-entry that re-opens an already-reported statement is
-    //exempted by the loop's one-shot resumeArrival, not here.
-    //Definition in VmExecutorDebug.cpp (mirrors FireOnThrow).
+    //check in DispatchSegment<true> when the in-flight instruction
+    //opens a statement — the offset holds a numbered line-table
+    //record, so the record, the reported position and the checkpoint
+    //are one thing (design §到达规则). opPc is that offset; the frame
+    //has already stored it, so PositionOfFrame reads this statement's
+    //interval. The re-entry that re-opens an already-reported
+    //statement is exempted by the segment's one-shot resumeArrival,
+    //not here. Definition in VmExecutorArrival.cpp.
     void FireOnStatementArrival(uint16_t opPc);
 
-    //The cached arrival bitmap of one module function; self-builds on
-    //first use. Returns an empty vector when no module is loaded or
-    //the function is not one of the module's.
+    //v0.13.22 Task 7: the arrival check queries this bitmap of every
+    //instruction it dispatches, so the cache-hit path is defined
+    //inline here; the cold (re)build lives in VmExecutorArrival.cpp.
+    //Under a front end the whole cache is prebuilt at run start
+    //(InitializeForRun) and at every hook change (SetDebugHooks), so
+    //the dispatch loop never pays the builder. An empty vector means
+    //a stripped artifact or no module: no statement ever arrives.
     const std::vector<uint64_t>& StatementStartBitsOf(
+        const CompiledFunction& func) {
+        static const std::vector<uint64_t> kNoBits;
+        if (!m_currModule)
+            return kNoBits;
+        const size_t idx =
+            static_cast<size_t>(&func - m_currModule->functions.data());
+        if (idx < m_currModule->functions.size()
+            && idx < m_statementStartBits.size()) {
+            const std::vector<uint64_t>& bits = m_statementStartBits[idx];
+            if (!bits.empty())
+                return bits;
+        }
+        return BuildStatementStartBitsOf(func);
+    }
+
+    //Cold builder behind the inline lookup: validates func against
+    //the loaded module, allocates the cache row when missing, fills
+    //it from the line table's numbered records, and returns the
+    //cache reference. Definition in VmExecutorArrival.cpp.
+    const std::vector<uint64_t>& BuildStatementStartBitsOf(
         const CompiledFunction& func);
 
     //Drop the cached bitmaps; the next use rebuilds them from the

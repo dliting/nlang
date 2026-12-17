@@ -38,14 +38,17 @@ void VmExecutor::FireOnStatementArrival(uint16_t opPc) {
     SyncDebugFocus();
 }
 
-//The cached arrival bitmap of one module function: one bit per
-//instruction offset, set where the line table records a numbered
-//statement start (line-0 records mark synthetic code — no statement
-//arrives there). Self-builds on first use; RebuildStatementStartBits
-//drops the cache when the module or the hooks change. A stripped
-//artifact (empty tables) yields an all-zero bitmap: no checkpoints,
-//the --no-debug-info contract unchanged.
-const std::vector<uint64_t>& VmExecutor::StatementStartBitsOf(
+//The cold builder behind VmExecutor.h's inline StatementStartBitsOf
+//lookup: one bit per instruction offset, set where the line table
+//records a numbered statement start (line-0 records mark synthetic
+//code — no statement arrives there). A stripped artifact (empty
+//tables) yields an all-zero bitmap: no checkpoints, the
+//--no-debug-info contract unchanged. v0.13.22 Task 7 moved the
+//cache-hit path into the header (the dispatch loop queries it per
+//instruction); this definition runs only at first use per function
+//— RebuildStatementStartBits prebuilds every row at run start and
+//on hook changes, so an inline dispatch segment never calls here.
+const std::vector<uint64_t>& VmExecutor::BuildStatementStartBitsOf(
     const CompiledFunction& func) {
     static const std::vector<uint64_t> kNoBits;
     if (!m_currModule)
@@ -77,7 +80,7 @@ void VmExecutor::RebuildStatementStartBits() {
     if (!m_pDebugHooks || !m_currModule)
         return;
     for (const CompiledFunction& fn : m_currModule->functions)
-        StatementStartBitsOf(fn);
+        BuildStatementStartBitsOf(fn);
 }
 
 } // namespace nlang

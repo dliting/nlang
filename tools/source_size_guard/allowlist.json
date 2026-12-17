@@ -127,8 +127,8 @@
   },
   {
     "path": "src/vm/VmExecutorOps.cpp",
-    "function": "VmExecutor::DispatchFrames",
-    "reason": "flat dispatch skeleton: the opcode switch routes each case to a short Op helper call"
+    "function": "VmExecutor::DispatchSegment",
+    "reason": "flat dispatch skeleton: the opcode switch routes each case to a short Op helper call; instantiated twice (debug/production dispatch paths)"
   },
   {
     "path": "src/vm/VmExecutorSer.h",
