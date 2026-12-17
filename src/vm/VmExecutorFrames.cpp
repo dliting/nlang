@@ -6,6 +6,7 @@
     零行为变化。
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <cstring>
 #include <cstdio>
@@ -155,11 +156,13 @@ void VmExecutor::RecordUnwindAndPopFrame()
     //path (RunFramesInner) intentionally drops pending defers: those
     //failures are VM-internal errors (unknown opcode, malformed
     //module), where running user deferred code would compound the
-    //original fault.
+    //original fault. v0.13.22: the line recorded is the frame's
+    //position where the unwinding reached it — the raising statement,
+    //or the throw point inside a finally's rethrow (FramePosition.h).
     UnwindFrames().push_back({
         frame.func ? frame.func->name : std::string("<unknown>"),
         frame.func ? frame.func->sourceFile : std::string(),
-        frame.currentLine});
+        PositionOfFrame(frame).line});
     EvalStack().pop_back();
 }
 

@@ -130,13 +130,13 @@ void ProbeReturnFinally() {
         " S2/d1 S3/d1 S4/d1 S6/d1", 1, "");
 }
 
-//Design §三's nested finally: X() throws on line 7. Each rethrow of a
-//finally exception path pauses on the last finally statement today;
-//after the switch both pauses report the throwing statement (§五 row
-//4). The uncaught backtrace names f at its last finally statement
-//(line 12); after the switch it names line 7 (§五 row 3). The thrower's
-//own frame leaves the text backtrace when a handler is entered (today's
-//rule, unchanged by the switch).
+//Design §三's nested finally: X() throws on line 7. Every handler entry
+//remembers the throw point, so both finally exception paths report the
+//throwing statement: the rethrow pauses report line 7 (§五 row 4) and
+//the uncaught backtrace names f there (§五 row 3). Before the switch
+//each pause and the frame line named the last finally statement (9 and
+//12). The thrower's own frame leaves the text backtrace when a handler
+//is entered (a rule the switch leaves alone).
 void ProbeNestedFinally() {
     CheckProbe("probe_nested_finally", "probe_nested_finally",
         "int X() {\n"             //1
@@ -157,13 +157,13 @@ void ProbeNestedFinally() {
         "int main() {\n"          //16
         "    return f();\n"       //17
         "}\n",                    //18
-        " S17/d1 S5/d2 S6/d2 S7/d2 S2/d3 T2 S9/d2 T9 S12/d2 T12",
-        -1, "f:12|main:17");
+        " S17/d1 S5/d2 S6/d2 S7/d2 S2/d3 T2 S9/d2 T7 S12/d2 T7",
+        -1, "f:7|main:17");
 }
 
 //A try-catch inside the finally that catches nothing: the outer
-//exception still escapes, the frame line is the finally's last
-//statement today, the outer throw's line after the switch.
+//exception still escapes; the rethrow pause and the frame line are the
+//outer throw's line (4), not the finally's last statement (7).
 void ProbeTryCatchInFinally() {
     CheckProbe("probe_try_catch_in_finally", "probe_try_catch_in_finally",
         "int main() {\n"          //1
@@ -179,14 +179,15 @@ void ProbeTryCatchInFinally() {
         "    }\n"                 //11
         "    return r;\n"         //12
         "}\n",                    //13
-        " S2/d1 S3/d1 S4/d1 T4 S6/d1 S7/d1 T7", -1, "main:7");
+        " S2/d1 S3/d1 S4/d1 T4 S6/d1 S7/d1 T4", -1, "main:4");
 }
 
 //The finally's own try-catch catches a NEW exception (a throw statement
 //is illegal inside a finally, so the new one is VM-raised): its handler
 //entry is popped when the catch clause ends, so the outer exception's
-//throw point survives (design §三). Today the trailing rethrow pauses
-//on the catch statement's line and the frame line is that line too.
+//throw point survives (design §三) — the rethrow pause and the frame
+//line are line 5 again. Before the switch both named the catch
+//statement's line (10).
 void ProbeFinallyCatchesNewException() {
     CheckProbe("probe_finally_new_exc", "probe_finally_new_exc",
         "int main() {\n"          //1
@@ -203,8 +204,52 @@ void ProbeFinallyCatchesNewException() {
         "    }\n"                 //12
         "    return r;\n"         //13
         "}\n",                    //14
-        " S2/d1 S3/d1 S4/d1 S5/d1 T5 S7/d1 S8/d1 T8 S10/d1 T10",
-        -1, "main:10");
+        " S2/d1 S3/d1 S4/d1 S5/d1 T5 S7/d1 S8/d1 T8 S10/d1 T5",
+        -1, "main:5");
+}
+
+//A catch filter's trampoline is compiler-generated code: no statement
+//owns it, its interval carries line 0. keep() throws from inside it,
+//so the frame sits in that interval when the uncaught backtrace asks
+//for its line — the answer is the throw point the filter runs for
+//(line 7). No handler was entered yet, so the line can only come from
+//the search origin. (The filter's own throw does not pause: a throw
+//mid-unwind never freezes.)
+void ProbeSyntheticIntervalReportsThrowPoint() {
+    CheckProbe("probe_filter_throw", "probe_filter_throw",
+        "bool keep(Exception e) {\n"  //1
+        "    throw Exception(\"filter\");\n"  //2
+        "}\n"                     //3
+        "int main() {\n"          //4
+        "    int r = 0;\n"        //5
+        "    try {\n"             //6
+        "        r = 1 / 0;\n"    //7
+        "    } catch (DivByZeroException e) when (keep(e)) {\n"  //8
+        "        r = 2;\n"        //9
+        "    }\n"                 //10
+        "    return r;\n"         //11
+        "}\n",                    //12
+        " S5/d1 S6/d1 S7/d1 T7 S2/d2", -1, "keep:2|main:7");
+}
+
+//The caller's line while a callee runs: the call instruction's own
+//interval. X() is called as a bare statement — after the call's own
+//tail (the result store, ParaEnd) the next instruction already belongs
+//to `return 0;` — so a position read off the instruction that follows
+//the statement would name line 6.
+void ProbeCallerLineAtLastInstruction() {
+    CheckProbe("probe_caller_at_call", "probe_caller_at_call",
+        "void X() {\n"            //1
+        "    throw Exception(\"x\");\n"  //2
+        "}\n"                     //3
+        "int caller() {\n"        //4
+        "    X();\n"              //5
+        "    return 0;\n"         //6
+        "}\n"                     //7
+        "int main() {\n"          //8
+        "    return caller();\n"  //9
+        "}\n",                    //10
+        " S9/d1 S5/d2 S2/d3 T2", -1, "X:2|caller:5|main:9");
 }
 
 //A catch variable captured by a closure: the capture copy ahead of
@@ -331,6 +376,8 @@ void run_debug_position_probe_tests() {
     ProbeNestedFinally();
     ProbeTryCatchInFinally();
     ProbeFinallyCatchesNewException();
+    ProbeSyntheticIntervalReportsThrowPoint();
+    ProbeCallerLineAtLastInstruction();
     ProbeCapturedCatch();
     ProbeEmptyBodies();
     ProbeStaticLocalFail();

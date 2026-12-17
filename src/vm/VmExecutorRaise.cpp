@@ -24,7 +24,7 @@ std::string VmExecutor::FormatBacktrace() const {
     //current module (single-file builds only looked right by accident).
     for (const auto& f : UnwindFrames())
         out += "  at "
-            + FormatBacktraceFrame(f.funcName, f.sourceFile, f.currentLine,
+            + FormatBacktraceFrame(f.funcName, f.sourceFile, f.line,
                                    moduleName)
             + "\n";
     return out;
@@ -33,14 +33,13 @@ std::string VmExecutor::FormatBacktrace() const {
 //v0.8.5: see the header. std::string concatenation, not snprintf: paths
 //on Windows exceed no buffer and need no truncation policy.
 std::string FormatBacktraceFrame(const std::string& funcName,
-    const std::string& file, uint16_t line,
+    const std::string& file, uint32_t line,
     const std::string& fallbackModule) {
     //Legacy spelling: "<module>.n" — the fallback owns the suffix so
     //callers pass the bare module name.
     const std::string loc = !file.empty() ? file : fallbackModule + ".n";
     return funcName + " (" + loc + ":"
-        + (line != 0 ? std::to_string(static_cast<unsigned>(line))
-                     : std::string("?")) + ")";
+        + (line != 0 ? std::to_string(line) : std::string("?")) + ")";
 }
 //Phase 9d: build a fresh Exception instance of the requested subclass,
 //populate message + backtrace, then throw NLangThrow to unwind to the

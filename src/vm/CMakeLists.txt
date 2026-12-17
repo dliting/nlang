@@ -21,6 +21,7 @@ add_library(nlang_vm
     VmExecutorFreeze.cpp
     VmExecutorOps.cpp
     VmExecutorFrames.cpp
+    FramePosition.cpp
     VmExecutorOpsArith.cpp
     VmExecutorOpsPrim.cpp
     VmExecutorOpsBit.cpp

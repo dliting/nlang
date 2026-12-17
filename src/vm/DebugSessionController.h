@@ -40,7 +40,8 @@ struct StopInfo
     Reason reason = Reason::Initial;
     int contextId = 0;
     int breakpointId = 0;
-    uint16_t line = 0, funcIdx = 0;
+    uint32_t line = 0;
+    uint16_t funcIdx = 0;
     size_t depth = 0;
 };
 

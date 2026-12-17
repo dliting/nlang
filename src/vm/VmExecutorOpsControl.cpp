@@ -9,6 +9,7 @@
     heap read under the sharing model.
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include <cstring>
 #include <cstdio>
 #include <exception>
@@ -107,12 +108,12 @@ void VmExecutor::OpCase(BytecodeReader& reader) {
     reader.ReadUint16();
 }
 
-void VmExecutor::OpDebugInfo(BytecodeReader& reader, uint16_t opPc) {
-    uint16_t line = reader.ReadUint16();
-    if (!EvalStack().empty()) {
-        EvalStack().back().currentLine = line;
-        EvalStack().back().currentPc = opPc;
-    }
+void VmExecutor::OpDebugInfo(BytecodeReader& reader, uint16_t /*opPc*/) {
+    //v0.13.22: the statement's line is the line table's to give. The
+    //operand repeats it in 16 bits, and the frame fields it used to
+    //feed are gone: a frame's position is the interval of its in-flight
+    //instruction (FramePosition.h), read here like everywhere else.
+    reader.ReadUint16();
     //Debugger checkpoint: the callback runs with the program
     //frozen at this statement; returning resumes in place.
     //Front ends must not let exceptions escape into the VM
@@ -122,8 +123,11 @@ void VmExecutor::OpDebugInfo(BytecodeReader& reader, uint16_t opPc) {
     if (DebugHooksActive()) {
         DebugStopInfo stop;
         stop.contextId = m_spScheduler->CurrentContextId();
-        stop.pc = opPc;
-        stop.line = line;
+        //The anchor sits on its statement's record: the offset and the
+        //line of the position it opens.
+        const FramePosition pos = PositionOfFrame(EvalStack().back());
+        stop.pc = static_cast<uint16_t>(pos.intervalStart);
+        stop.line = pos.line;
         stop.funcIdx = CurrentFuncIdx();
         stop.depth = EvalStack().size();
         m_pDebugHooks->OnStatement(stop, *this);
@@ -217,11 +221,13 @@ int32_t VmExecutor::CreateBacktraceList() {
         for (auto it = EvalStack().rbegin(); it != EvalStack().rend(); ++it) {
             //v0.8.5: real per-frame source file (same helper/format as
             //FormatBacktrace — the two surfaces must not drift). The
-            //create/box/store tail is the existing code, unchanged.
+            //line joined them in v0.13.22: both surfaces read the
+            //frame's position. The create/box/store tail below is the
+            //existing code, unchanged.
             const std::string frame = FormatBacktraceFrame(
                 it->func ? it->func->name : std::string("<unknown>"),
                 it->func ? it->func->sourceFile : std::string(),
-                it->currentLine, moduleName);
+                PositionOfFrame(*it).line, moduleName);
             //Box the string so the List element is a real RTK_Boxed
             //record — the old raw pool index made e.backtrace.get(i)
             //raise "unbox on null/invalid reference".
@@ -349,7 +355,7 @@ void VmExecutor::OpRethrow() {
     if (s.empty())
         throw std::runtime_error(
             "NLang VM: rethrow outside catch handler");
-    int32_t h = s.back();
+    int32_t h = s.back().excHeapIdx;
     //v0.13.23 Task 9 (D-1): the same first-throw judgement as OP_Throw
     //— a bound exception has always been thrown once, so this normally
     //reads the non-empty list and leaves the first snapshot; the capture

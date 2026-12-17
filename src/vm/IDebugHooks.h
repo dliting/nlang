@@ -5,14 +5,16 @@
 
 namespace nlang {
 
-//Checkpoint payload. pc/line anchor the statement; funcIdx indexes
-//CompiledModule::functions; depth is the NLang call-stack depth
+//Checkpoint payload. pc is the offset of the position's record in the
+//function's line table, line the position's source line (uint32_t:
+//source lines are uncapped; 0 = no source position, v0.13.22); funcIdx
+//indexes CompiledModule::functions; depth is the NLang call-stack depth
 //(1 = main); contextId is the scheduler context the checkpoint fired
 //in (0 = main, spawned contexts count up from 1).
 struct DebugStopInfo {
     int contextId = 0;
     uint16_t pc = 0;
-    uint16_t line = 0;
+    uint32_t line = 0;
     uint16_t funcIdx = 0;
     size_t depth = 0;
 };
@@ -29,7 +31,10 @@ struct DebugFrameInfo {
     std::string funcName;
     std::string sourceFile;
     uint16_t funcIdx = 0;   //CompiledModule::functions index (ndb `x`)
-    uint16_t line = 0;
+    //v0.13.22: both come from the frame's position (FramePosition.h) —
+    //the source line (0 = none) and the offset of the line table record
+    //whose interval the frame is in (ndb `x` marks it).
+    uint32_t line = 0;
     uint16_t pc = 0;
 };
 
@@ -46,7 +51,7 @@ struct DebugContextInfo {
     int heldByCarrier = -1;
     size_t frameCount = 0;
     std::string funcName;
-    uint16_t line = 0;
+    uint32_t line = 0;
     std::string sourceFile;
 };
 

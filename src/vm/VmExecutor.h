@@ -62,9 +62,11 @@ struct DeferredNlangRaise {
 //build (both used to fabricate "<module>.n" for every frame).
 //file is the frame function's compiled translation unit (absolute path);
 //empty falls back to the legacy "<module>.n" spelling (theoretical:
-//synthetic stubs). line 0 prints "?" (the existing convention).
+//synthetic stubs). line 0 prints "?" (the existing convention). line is
+//uint32_t (v0.13.22): source lines are uncapped, the line table carries
+//them whole.
 std::string FormatBacktraceFrame(const std::string& funcName,
-    const std::string& file, uint16_t line,
+    const std::string& file, uint32_t line,
     const std::string& fallbackModule);
 
 //Phase 13: slot[2] of a function-handle record — selects the dispatch
@@ -679,11 +681,15 @@ private:
     //everything; a resolved row list admits the object when its runtime
     //class row reaches one of the listed arm rows.
     bool MatchesCatchTypes(const TryBlock& tb, int32_t excHeapIdx);
-    //Bind the catch var, push the handler exception (for throw;), clear
-    //the unwind records, set the resume pc; the catch-all (finally) arm
-    //additionally records finallyPendingExc (f14b linking hook).
+    //Bind the catch var, push the handler exception (for throw;) with
+    //its throw point (HandlerEntry.throwLine: the line of originPc —
+    //the offset the propagation reached this clause from, or the one
+    //its armed search started at; a rethrow from a finally reports it),
+    //clear the unwind records, set the resume pc; the catch-all
+    //(finally) arm additionally records finallyPendingExc (f14b linking
+    //hook).
     void EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
-                           const TryBlock& tb);
+                           const TryBlock& tb, uint32_t originPc);
     //Deferred-chain legs: the next undispatched entry of a block region
     //containing pc but not the candidate's handler (crossed blocks,
     //innermost block first, chain back-to-front within a block); null +
@@ -2863,9 +2869,10 @@ private:
 
     //ndb: OnThrow checkpoint fired from every NLangThrow raise site
     //(built-in RaiseNlangException, OP_Throw, OP_Rethrow) before the
-    //throw, so the full NLang stack is still alive. pc/line use the
-    //frame's current statement anchor — a raise has no OP_DebugInfo of
-    //its own. Definition in VmExecutorDebug.cpp.
+    //throw, so the full NLang stack is still alive. pc/line are the
+    //frame's position (PositionOfFrame): the interval of the raising
+    //instruction, or the throw point when that interval is synthetic.
+    //Definition in VmExecutorDebug.cpp.
     void FireOnThrow();
 
     //v0.13.23 Task 12 (spec D-10): true while any frame of the running

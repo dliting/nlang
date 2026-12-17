@@ -327,7 +327,7 @@ void DebugSession::DoList(const std::string& arg) {
         begin = 1;
     const auto& lines = m_sourceCache.Lines(fi.sourceFile);
     for (int n = begin; n < begin + kListWindowLines; ++n) {
-        const char* marker = (n == fi.line) ? "->" : "  ";
+        const char* marker = (n == static_cast<int>(fi.line)) ? "->" : "  ";
         char buf[32];
         std::snprintf(buf, sizeof(buf), "%s%5d", marker, n);
         if (n >= 1 && static_cast<size_t>(n) <= lines.size())
@@ -351,7 +351,7 @@ void DebugSession::DoDisassemble() {
         return;
     }
     //Shared Disassembler (same source as ndisasm); >> marks the
-    //frame's current statement anchor pc.
+    //instruction at the frame's position (its line table record).
     for (const auto& dl : DisassembleCode(func, m_module))
         m_out << (dl.pc == fi.pc ? ">>" : "  ") << "  " << dl.text
               << "\n";

@@ -329,8 +329,8 @@ void test_session_catch_throw()
         "    }\n"                                    //7
         "}\n",
         "catch on\nc\nc\n");
-    //The throw statement's own OP_DebugInfo sets currentLine=4 before
-    //OP_Throw runs, so the Throw: report anchors at line 4 with the
+    //OP_Throw runs inside the throw statement's interval (line 4 of the
+    //line table), so the Throw: report anchors at line 4 with the
     //stack still alive; the second c completes the unwind into catch.
     CHECK(out.find("Break on throw: on") != std::string::npos,
         "catch on echoes the new state");

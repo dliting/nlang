@@ -108,6 +108,31 @@ bool HasRecordAt(const std::vector<LineTableEntry>& table, uint32_t pc)
     return false;
 }
 
+//The lines of the statement checkpoints and of the throw pauses, as
+//the debugger is told them.
+class LineHooks : public IDebugHooks {
+public:
+    std::vector<uint32_t> statements;
+    std::vector<uint32_t> throws;
+    void OnStatement(const DebugStopInfo& s, IVmDebugView&) override {
+        statements.push_back(s.line);
+    }
+    void OnThrow(const DebugStopInfo& s, IVmDebugView&) override {
+        throws.push_back(s.line);
+    }
+};
+
+std::string Join(const std::vector<uint32_t>& values)
+{
+    std::string text;
+    for (uint32_t v : values) {
+        if (!text.empty())
+            text += ' ';
+        text += std::to_string(v);
+    }
+    return text;
+}
+
 //Write `mod` to <tag>.ncu in the scratch directory: the round trip's
 //second half, and the forge step of the corrupt-image tests (they edit
 //the loaded module first).
@@ -515,13 +540,17 @@ void TestLinkerRejectsOffBoundary() {
     PASS();
 }
 
-//The record's line is not cut to 16 bits: a statement past line 65535
-//keeps its number where the anchor wraps.
+//A source past 65,535 lines. The records carry the true lines, and so
+//does everything the VM reads from the table: the statement
+//checkpoints, the throw pause and the uncaught backtrace. The anchor
+//instruction wraps its operand to 16 bits — before the table that
+//operand was the debugger's only line source, and the reports said 8
+//and 9.
 void TestLineBeyondSixteenBits() {
     TEST(line_beyond_sixteen_bits);
-    const uint32_t bigLine = 65544;   //65536 + 8: the anchor wraps to 8
+    const uint32_t bigLine = 65544;   //the line `int z = 0;` sits on
     std::string src(bigLine - 2, '\n');
-    src += "int main() {\n    return 0;\n}\n";
+    src += "int main() {\n    int z = 0;\n    return 1 / z;\n}\n";
     BuildOutcome b = buildSource("lt_big", src);
     CHECK(b.ok, b.diagnostics);
     CompiledModule mod = loadBuilt("lt_big");
@@ -529,14 +558,37 @@ void TestLineBeyondSixteenBits() {
     REQUIRE(mainIdx >= 0);
     const CompiledFunction& fn = mod.functions[mainIdx];
     const std::vector<LineTableEntry> numbered = Numbered(fn.lineTable);
-    REQUIRE(numbered.size() == 1);
-    CHECK(numbered[0].line == bigLine, "the record's line is "
-          + std::to_string(numbered[0].line) + " (want " + std::to_string(bigLine)
-          + ")");
+    REQUIRE(numbered.size() == 2);
+    CHECK(numbered[0].line == bigLine && numbered[1].line == bigLine + 1,
+          "the records' lines are [" + Join({numbered[0].line,
+          numbered[1].line}) + "] (want " + std::to_string(bigLine) + " "
+          + std::to_string(bigLine + 1) + ")");
     const std::vector<LinePcEntry> anchors = BuildLinePcMap(fn);
-    REQUIRE(anchors.size() == 1);
-    CHECK(anchors[0].line == 8, "today's anchor wraps the line to "
-          + std::to_string(anchors[0].line));
+    REQUIRE(anchors.size() == 2);
+    CHECK(anchors[0].line == 8 && anchors[1].line == 9,
+          "the anchors wrap the lines to 8 and 9");
+    LineHooks hooks;
+    VmExecutor exec;
+    exec.SetDebugHooks(&hooks);
+    bool escaped = false;
+    try {
+        exec.Execute(mod);
+    } catch (const std::exception&) {
+        escaped = true;   //the division by zero leaves main uncaught
+    }
+    CHECK(escaped, "the division by zero escapes main");
+    CHECK(hooks.statements.size() == 2 && hooks.statements[0] == bigLine
+          && hooks.statements[1] == bigLine + 1,
+          "statement lines [" + Join(hooks.statements) + "] (want "
+          + std::to_string(bigLine) + " " + std::to_string(bigLine + 1)
+          + ")");
+    CHECK(hooks.throws.size() == 1 && hooks.throws[0] == bigLine + 1,
+          "throw pause line [" + Join(hooks.throws) + "] (want "
+          + std::to_string(bigLine + 1) + ")");
+    const std::string frame = "lt_big.main (" + fn.sourceFile + ":"
+        + std::to_string(bigLine + 1) + ")";
+    CHECK(exec.Backtrace().find(frame) != std::string::npos,
+          "backtrace [" + exec.Backtrace() + "] lacks " + frame);
     PASS();
 }
 

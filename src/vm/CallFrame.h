@@ -21,6 +21,13 @@ namespace nlang {
 //deferResumePc always names an existing OP_DeferBlockExit.
 constexpr uint16_t kNoDeferDrain = 0xFFFF;
 constexpr uint16_t kNoDeferResume = 0xFFFF;
+//v0.13.22: CallFrame::opPc's initial value — the frame was pushed and
+//no instruction has run in it, so it has no position yet. Shares its
+//value with the drain sentinels above — a different meaning, so each
+//spelling names its own constant. No instruction can start at this
+//offset: kMaxFunctionBytecodeBytes keeps a body's last byte at 0xFFFE
+//at most.
+constexpr uint16_t kNoOpPc = 0xFFFF;
 //UnwindSearchState sentinel: no recorded search origin (bytecode
 //offsets stay far below it, see kMaxFunctionBytecodeBytes).
 constexpr uint32_t kNoSearchPc = 0xFFFFFFFF;
@@ -29,6 +36,17 @@ constexpr uint32_t kNoSearchPc = 0xFFFFFFFF;
 //0xFFFF that lives inside TryBlock::typeIndices — a different meaning,
 //so each spelling names its own constant.
 constexpr uint16_t kNoFilterTry = 0xFFFF;
+
+//v0.13.22: one entry of a frame's handler stack — the exception a
+//handler runs for and the line it was thrown at. Handler code is
+//compiler-generated (a line-0 interval of the line table); without the
+//remembered throw point a finally's rethrow or a failed initializer
+//would report whichever statement happens to precede it in the
+//bytecode.
+struct HandlerEntry {
+    int32_t excHeapIdx = 0;
+    uint32_t throwLine = 0;   //0 = the throw had no source position
+};
 
 //Call frame stack — the frame machine's substrate and the GC root
 //set. One CallFrame per active NLang function invocation.
@@ -49,9 +67,11 @@ struct CallFrame {
     uint16_t resultDstOff = 0;
     const CompiledFunction* func = nullptr;
     uint16_t pc = 0;            //resume point: next instruction offset
-    uint16_t opPc = 0;          //in-flight instruction offset (tryBlocks range test)
-    uint16_t currentLine = 0;   //updated by OP_DebugInfo; 0 = unknown
-    uint16_t currentPc = 0;     //ndb: pc of the current statement anchor
+    //In-flight instruction offset. The tryBlocks range test reads it,
+    //and (v0.13.22) so does the frame's source position: the line
+    //table's interval this offset lies in (FramePosition.h). Frames
+    //carry no line of their own.
+    uint16_t opPc = kNoOpPc;
     //0.13.1a: the frame's instantiation context — the descriptor every
     //T operation in this body reads. Filled at push for generic
     //records: instance shapes from the receiver's head descriptor,
@@ -60,12 +80,12 @@ struct CallFrame {
     //context (non-generic records; erased-row degradation reports the
     //named runtime error). Host memory — never GC-scanned.
     const GenericInstDescriptor* instDesc = nullptr;
-    //Phase 9d: per-frame stack of currently-caught exception heap idxs.
-    //Pushed when a catch handler is entered, popped by OP_PopHandler at
-    //catch-block exit. OP_Rethrow reads the top entry to re-raise. Per-
-    //frame (not executor-global) so a cross-function call cannot leak a
-    //parent's catch context into the callee.
-    std::vector<int32_t> handlerExcStack;
+    //Phase 9d: per-frame stack of the exceptions currently caught in
+    //this frame. Pushed when a catch handler is entered, popped by
+    //OP_PopHandler at catch-block exit. OP_Rethrow reads the top entry
+    //to re-raise. Per-frame (not executor-global) so a cross-function
+    //call cannot leak a parent's catch context into the callee.
+    std::vector<HandlerEntry> handlerExcStack;
     //v0.13.23 defer: one registered deferred call (tail replay). The
     //entry carries the registration-time snapshot of the staged call
     //window and the offset of the compiler-duplicated call-tail copy:
@@ -202,7 +222,9 @@ struct CallFrame {
 struct UnwindFrame {
     std::string funcName;
     std::string sourceFile;   //v0.8.5: the frame function's compiled translation unit
-    uint16_t currentLine;
+    //v0.13.22: the frame's position where it was popped (the throw
+    //point inside a finally's rethrow); 0 = no source position.
+    uint32_t line = 0;
 };
 
 } // namespace nlang

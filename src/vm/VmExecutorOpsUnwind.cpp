@@ -9,6 +9,7 @@
     sibling).
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <algorithm>
 #include <cstring>
@@ -109,13 +110,15 @@ const TryBlock* VmExecutor::FindCatchCandidate(
 }
 
 void VmExecutor::EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
-                                   const TryBlock& tb) {
-    //Bind the catch var (the runtime write the emitter's slot contract
-    //promises), push the handler exception (for throw;), and clear the
-    //unwind records so a later throw's backtrace starts fresh.
+                                   const TryBlock& tb, uint32_t originPc) {
+    //Bind the catch var, push the handler exception with its throw
+    //point (the declaration comment in VmExecutor.h has the origin
+    //rules), and clear the unwind records so a later throw's backtrace
+    //starts fresh.
     std::memcpy(frame.localsBuf.data() + tb.catchLocalOff, &excHeapIdx,
                 sizeof(int32_t));
-    frame.handlerExcStack.push_back(excHeapIdx);
+    frame.handlerExcStack.push_back(
+        {excHeapIdx, ThrowPointLineOf(frame, originPc)});
     UnwindFrames().clear();
     //f14b: the catch-all entry (guard row) is only ever
     //emitted for the finally leg — record which exception this body is
@@ -441,7 +444,7 @@ VmExecutor::UnwindStep VmExecutor::RunUnwindSearchStep(
             ArmFilterEval(frame, *pCand, pc, excHeapIdx);
             return UnwindStep::kFilterArmed;
         }
-        EnterCatchHandler(frame, excHeapIdx, *pCand);
+        EnterCatchHandler(frame, excHeapIdx, *pCand, pc);
         return UnwindStep::kHandlerEntered;
     }
     CompleteFrameUnwind();
@@ -473,7 +476,8 @@ void VmExecutor::OpFilterResult(BytecodeReader& reader) {
         //step (binding write again — same value, push for throw;, clear
         //the whole search: this propagation is over, vetoes included).
         const TryBlock& tb = frame.func->tryBlocks[tryIdx];
-        EnterCatchHandler(frame, exc, tb);
+        //searchPc: the offset the evaluation was armed at (the throw point).
+        EnterCatchHandler(frame, exc, tb, frame.search.searchPc);
         //Park alongside the Seek (suspension resume and debugger step
         //logic read frame.pc; the OpDeferDone convention).
         reader.Seek(tb.handlerPc);

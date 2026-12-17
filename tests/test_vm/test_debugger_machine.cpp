@@ -643,7 +643,7 @@ void test_machine_context_selection_steps_target()
 struct StopCountingHooks : IDebugHooks
 {
     int stops = 0;
-    std::vector<uint16_t> lines;
+    std::vector<uint32_t> lines;
     void OnStatement(const DebugStopInfo& info, IVmDebugView&) override
     {
         ++stops;
@@ -689,7 +689,7 @@ void test_loop_anchor_per_iteration()
     CHECK(hooks.lines.size() == 3, "expected exactly 3 stops, got: "
           + std::to_string(hooks.lines.size()));
     std::string seq;
-    for (uint16_t l : hooks.lines) {
+    for (uint32_t l : hooks.lines) {
         if (!seq.empty()) seq += ", ";
         seq += std::to_string(l);
     }

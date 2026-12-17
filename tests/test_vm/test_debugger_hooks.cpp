@@ -8,8 +8,8 @@ using namespace nlang;
 //Records every checkpoint as (line, depth) pairs.
 class RecordingHooks : public IDebugHooks {
 public:
-    std::vector<std::pair<uint16_t, size_t>> statementStops;
-    std::vector<uint16_t> throwLines;
+    std::vector<std::pair<uint32_t, size_t>> statementStops;
+    std::vector<uint32_t> throwLines;
     void OnStatement(const DebugStopInfo& s, IVmDebugView&) override {
         statementStops.push_back({s.line, s.depth});
     }
@@ -60,11 +60,11 @@ void test_hooks_call_depths()
     CHECK(exec.Execute(mod) == 5, "program result");
     //Statements: main:3, f:2, g:1 — depth 1, 2, 3.
     REQUIRE(hooks.statementStops.size() == 3);
-    CHECK(hooks.statementStops[0] == std::make_pair(uint16_t(3), size_t(1)),
+    CHECK(hooks.statementStops[0] == std::make_pair(uint32_t(3), size_t(1)),
         "main statement at depth 1");
-    CHECK(hooks.statementStops[1] == std::make_pair(uint16_t(2), size_t(2)),
+    CHECK(hooks.statementStops[1] == std::make_pair(uint32_t(2), size_t(2)),
         "f statement at depth 2");
-    CHECK(hooks.statementStops[2] == std::make_pair(uint16_t(1), size_t(3)),
+    CHECK(hooks.statementStops[2] == std::make_pair(uint32_t(1), size_t(3)),
         "g statement at depth 3");
     PASS();
 }
@@ -76,10 +76,10 @@ void test_hooks_call_depths()
 class InspectHooks : public IDebugHooks {
 public:
     std::string target;               //capture when frame-0 is this func
-    uint16_t stopLine = 0;            //...on this source line
+    uint32_t stopLine = 0;            //...on this source line
     bool captured = false;
     size_t frameCount = 0;
-    uint16_t line = 0;
+    uint32_t line = 0;
     std::vector<std::string> frameNames;
     std::vector<std::string> localLines;  //"name=display"
     void OnStatement(const DebugStopInfo& s, IVmDebugView& view) override {
@@ -273,7 +273,7 @@ void test_view_locals_decl_scope()
 class FamilyHooks : public IDebugHooks {
 public:
     std::vector<std::string> rows;
-    uint16_t stopLine = 0;
+    uint32_t stopLine = 0;
     bool captured = false;
     void OnStatement(const DebugStopInfo& s, IVmDebugView& view) override {
         if (captured || s.line != stopLine
@@ -484,7 +484,7 @@ void test_hooks_cpp_exception_propagates()
 //statement anchor, so any stale read fails.
 class StatementPcHooks : public IDebugHooks {
 public:
-    std::vector<std::pair<uint16_t, uint16_t>> mainStops;  //(pc, line)
+    std::vector<std::pair<uint16_t, uint32_t>> mainStops;  //(pc, line)
     uint16_t mainFuncIdx = 0;
     void OnStatement(const DebugStopInfo& s, IVmDebugView&) override {
         if (mainStops.empty()) mainFuncIdx = s.funcIdx;
@@ -536,7 +536,8 @@ void test_hooks_pc_after_nested_window()
     for (const auto& stop : hooks.mainStops) {
         bool onAnchor = false;
         for (const auto& e : anchors)
-            if (e.line == stop.second && e.pc == stop.first) {
+            if (static_cast<uint32_t>(e.line) == stop.second
+                && e.pc == stop.first) {
                 onAnchor = true;
                 break;
             }

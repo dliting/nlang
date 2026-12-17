@@ -31,9 +31,9 @@ struct LocalDescriptor {
     //Debugger scope visibility (v1.14): bytecode offset where the local
     //joins its function's flat frame. 0 = live from entry (params and
     //the implicit this receiver). The debug views hide a local while the
-    //paused statement PC (frame.currentPc) is below this value; the GC
-    //root scan deliberately ignores it — slots are zero-initialized at
-    //every call, so tracing the whole table from entry is safe.
+    //frame's position (its line table interval, FramePosition.h) starts
+    //below this value; the GC root scan deliberately ignores it — slots
+    //are zero-initialized at every call, so tracing from entry is safe.
     uint16_t declPc = 0;
     std::string name;
 };
