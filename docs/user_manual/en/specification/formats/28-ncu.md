@@ -12,7 +12,7 @@ states the loading contract.
 ## 28.1 Scope and Version
 
 **Format version.** This chapter describes format version
-**2.33**, recorded in the header as major `2`, minor `33`
+**2.35**, recorded in the header as major `2`, minor `35`
 (§28.2). A conforming loader accepts exactly this version and
 rejects every other: an older image with a "recompile"
 diagnostic, a newer image with an "upgrade the toolchain"
@@ -30,11 +30,13 @@ loading contract (§28.8).
 
 **What it does not fix.** The encoding of the instructions
 inside a function's bytecode array: the array is an opaque byte
-string here. It is pinned to the same format version — a 2.33
-image carries the instruction set of the 2.33 toolchain — but
+string here. It is pinned to the same format version — a 2.35
+image carries the instruction set of the 2.35 toolchain — but
 the opcode values and instruction forms are not part of this
-specification. The native calling convention is §30.4; the
-archive that packs images is chapter 29.
+specification. Position metadata is part of it: the only source
+positions an image carries are the line table of §28.3, never
+instructions inside the array. The native calling convention is
+§30.4; the archive that packs images is chapter 29.
 
 **Determinism.** Compiling the same source program twice with
 the same `ncc` produces byte-identical images: the writer
@@ -58,7 +60,7 @@ IEEE 754 binary32 and binary64 encodings (§4.2).
 |---|---|---|
 | magic | 8 bytes | `NLANGCU` followed by a zero byte |
 | version major | u16 | `2` |
-| version minor | u16 | `33` |
+| version minor | u16 | `35` |
 | module path | u16 length + bytes | the package path of the unit (§3.9.1) |
 | name | u32 length + bytes | the unit name: the same string as the module path in every image the current toolchain writes |
 | entry key | u16 length + bytes | the qualified key (§3.6) of the entry function (§9.3); empty for a library image (§3.9.1) |
@@ -180,7 +182,9 @@ constructor of the unit, in registration order. Each record:
 | lambda flag | u8 | `1` for a function synthesized from a lambda expression; `toString` renders such a closure as `"lambda"` off this flag (§7.4), not off the synthetic name shape |
 | default count | u16 | followed by that many default value records (§28.6) |
 | bytecode size | u32 | followed by that many instruction bytes |
-| try block count | u16 | followed by five u16 values per entry |
+| line table | u32 count + per entry two u32 | the function's source positions (§28.3 "Line table") |
+| try block count | u16 | followed by one variable-shape row per entry (§28.3 "Try blocks") |
+| deferred block count | u16 | followed by two u32 values per entry (§28.3 "Deferred blocks") |
 | local count | u16 | followed by one local descriptor per entry |
 | source file | u32 length + bytes | the source path the function was compiled from |
 | parameter descriptor count | u16 | followed by one parameter descriptor per entry |
@@ -193,14 +197,38 @@ formal: for a free function it equals the parameter count; for
 a method or constructor it is one less, because the receiver
 carries no default (§7.2).
 
-**Bytecode.** The instruction array is opaque here (§28.1). A
+**Bytecode.** The instruction array is opaque here (§28.1) and
+carries no position instructions. A
 `native` record carries an empty array: the declaration is
 body-less by contract (§7.5).
 
-**Try blocks.** Each entry is five 2-byte values: the start and
-end bytecode offsets of the protected range, the handler entry
-offset, the class-table index of the caught type, and the frame
-byte offset of the local that receives the exception (§8.2).
+**Line table.** The field right after the bytecode array is the
+line table: a u32 record count, then per record a u32 `pc` and a
+u32 `line`. Records are sorted by `pc`, and equal `pc` values are
+allowed. A record with a nonzero `line` marks the first
+instruction of a statement, so source positions exist only where
+this table says they do. A `line` `0` record marks the start of a
+synthesized interval that owns no source statement — a
+`finally`-clause trampoline, a handler, a deferred tail copy.
+Readers treat equal-`pc` records as one position: the position's
+line is the last nonzero line among them, and a position with no
+nonzero record has no line of its own. The section is always
+present; a module compiled with `--no-debug-info` carries count
+`0`, and its functions then have no source positions. Line numbers
+are full u32 values: an image keeps exact line numbers past 65535.
+
+**Try blocks.** Each entry is one variable-shape row: three u16
+values — the start and end bytecode offsets of the protected
+range and the handler entry offset — then a u16 count of type
+arms followed by that many u16 class-table indices (the caught
+type and its alternatives, §8.2), the frame byte offset of the
+local that receives the exception (u16), and the catch filter's
+trampoline entry offset (u16; `0` = no filter).
+
+**Deferred blocks.** Each entry is two u32 values: the start and
+end bytecode offsets of one `defer` block's tail copy (§8.5). The
+unwinding search matches the pc ranges a throw crosses against
+these regions to find the deferred calls to run.
 
 **Local descriptors.** Each entry is the frame byte offset
 (u16), the byte size (u16), a parameter flag (u8, `1` for a
@@ -537,8 +565,8 @@ rejected image never runs in part. The rejection sites:
 
 - **magic.** Header bytes other than the magic → reject.
 - **truncation.** A stream that ends mid-record → reject.
-- **version.** Below 2.33 → reject with a "recompile with the
-  current compiler" diagnostic; above 2.33 → reject with an
+- **version.** Below 2.35 → reject with a "recompile with the
+  current compiler" diagnostic; above 2.35 → reject with an
   "upgrade the toolchain" diagnostic (§28.1).
 - **access bytes.** A function-record or type-level access byte
   of `0` or above `3` → reject as a corrupt image (§28.4).
@@ -548,8 +576,8 @@ rejected image never runs in part. The rejection sites:
   count, the function, struct and class counts and their name
   and field-name lengths, the enumeration count, the enum
   value count and each value name length, and each import
-  section count. Capped at 2^20: the interface count and the
-  enum member-method count. Capped at 2^16: local names,
+  section count. Capped at 2^20: the interface count, the enum
+  member-method count and each function's line-table entry count. Capped at 2^16: local names,
   source-file paths and handle-mask bytes. A larger value is
   rejected before allocation.
 - **descriptor indices.** After the type tables are read, every
@@ -575,6 +603,11 @@ rejected image never runs in part. The rejection sites:
   category byte above `2`, a family value above `1`, or a
   nominal entry without a real target descriptor → reject as a
   corrupt image (§28.4).
+- **line table.** A line-table count above the cap, a record `pc`
+  at or beyond the function's bytecode size, or a record `pc`
+  below the previous record's → reject as a corrupt image
+  (§28.3). At link time the bytecode stride walk additionally
+  rejects a record `pc` that does not begin an instruction.
 - **owner kind.** An import slot with an owner kind above `2` →
   reject.
 - **import tails.** An import count larger than its table's own

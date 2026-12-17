@@ -5,6 +5,9 @@ compiler (`VmBackend`) translates the abstract syntax tree (AST) into these opco
 executor (`VmExecutor`) interprets them one at a time. Most opcodes read
 and write the result register `pResult` and local variable slots. The
 `OP_*` names are real source identifiers you can use as search anchors.
+Source positions occupy no opcode: each function carries a line table
+that maps instruction offsets to source lines (see
+[Debugging Support](debugging.md)).
 
 Numeric opcodes do not encode the type in their name: a single opcode
 carries the operand type as a `u8 kind` immediate (the scalar RTK code,
@@ -275,10 +278,4 @@ Enum methods reuse the class-method call path with one convention:
   `==`, `switch`, argument passing, and `.ncu` serialization are all
   untouched. Java-style heap-singleton enums would need a module-level
   instance-init subsystem (init function execution order + GC roots)
-  and are not supported.
-
-### Misc
-
-| Opcode       | Operands       | Description              |
-|--------------|----------------|--------------------------|
-| OP_DebugInfo | uint16 line    | Debug line info (and debugger checkpoint) |
+  and are not supported. |

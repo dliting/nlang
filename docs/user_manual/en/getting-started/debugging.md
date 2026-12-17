@@ -34,16 +34,19 @@ Output `15`, exit code 0.
 1. Click the editor gutter next to the `for` line (or press F9) to set
    a breakpoint; a red dot appears in the gutter. The dot starts hollow
    and turns filled once the debug session confirms the line maps to
-   the compiled code.
+   the compiled code. A breakpoint set on a line with no code of its
+   own (a bare `try {`, say) turns filled too: the marker and the stop
+   land on the next line with code in that file.
 2. Choose Run → Start Debugging (F5): nide builds first, then starts
    the session; the program pauses at the first breakpoint, the output
    window switches to the Debug page, the paused line is highlighted in
    the editor, and a red arrow appears in the gutter.
-3. Press F5 again to continue. The `for` header line is a loop anchor —
-   the breakpoint hits on every iteration, matching gdb. The init,
-   condition, and step segments of the header all count as the same
-   breakpoint; arriving at any of them pauses, and the condition hits on
-   every evaluation, including the final test before the loop ends.
+3. Press F5 again to continue. The `for` header line carries one stop
+   position each for the init, the condition, and the update, and all
+   of them count as the same breakpoint; arriving at any position
+   pauses, and the condition hits on every evaluation, including the
+   final test before the loop ends. The breakpoint therefore hits on
+   every iteration, matching gdb.
 4. Choose Run → Stop Debugging (Shift+F5) to end the session at any
    time. Stopping is a hard termination: the session stops immediately
    even in an infinite loop or inside a native call; closing nide also
@@ -73,7 +76,9 @@ The Debug page of the output window concentrates the session state:
   intact; a throw raised while another exception is already unwinding
   (inside a deferred call or a catch filter) is the one case that does
   not pause: the debugger stays silent through the unwinding until the
-  replacement exception's own path reaches a breakpoint;
+  replacement exception's own path reaches a breakpoint; a `finally`
+  body that rethrows has its own throw point, and the pause reports the
+  rethrow statement's line;
 - the context tree (context / state / location): one row per concurrent
   context being debugged — the id, the scheduling state (suffixed
   `@<carrier>` while a carrier is executing it), and the
@@ -93,8 +98,11 @@ The Debug page of the output window concentrates the session state:
 
 Program output and the call-stack backtrace on error appear on the
 Terminal page — a frame reads `at <function> (<source file>:<line>)`,
-its line number coming from the statement anchors; frames of imported
-units show the absolute path from the machine that built them.
+its line number coming from the line table recorded at compile time.
+When an uncaught exception travels through a `finally` region, the
+frame reports the throw statement's line, not the last line of the
+`finally` body. Frames of imported units show the absolute path from
+the machine that built them.
 Breakpoints are remembered by file path, survive
 nide restarts, and follow a file automatically when it is renamed.
 
@@ -122,9 +130,14 @@ Stepping acts on the context selected in the context tree (the stopped
 context when no selection has been made); see
 [Multi-context debugging](#multi-context-debugging).
 
-The anchor lines of `while`/`for`/`do-while` hit breakpoints and steps
-on every iteration, so even an empty loop body can be observed round by
-round.
+The loop lines of `while`/`for`/`do-while`/`foreach` hit breakpoints
+and steps on every iteration, so even an empty loop body can be
+observed round by round. A line with no instruction of its own is
+never a stop position: stepping over a bare `try {` lands directly on
+the block's first statement, and a `return` that hands control to a
+`finally` body stops on that body's first statement. Stopped on a
+`foreach` line, the loop variable already shows in the locals with its
+default value.
 
 ### Multi-context debugging
 
@@ -154,15 +167,14 @@ targeting the stopped context.
 
 ### Stripping debug info (`--no-debug-info`)
 
-By default `ncc` emits a debug anchor before every statement (carrying
-its source line) — backtrace line numbers, breakpoint binding, and
-statement-level stepping all rest on the anchors. `ncc build
---no-debug-info` produces a module without them: a smaller artifact,
-but backtraces lose their line numbers (frames print `(file:?)`),
-breakpoints cannot bind, and statement-level stepping is gone; `ndb`
-warns when it loads such a module. The remaining metadata — including
-`sourceFile` — is kept, so function names and source paths still appear
-in backtraces.
+By default `ncc` records each function's source positions in a line
+table; backtrace line numbers, breakpoint binding, and statement-level
+stepping all rest on that table. `ncc build --no-debug-info` produces
+a module whose tables are empty: a smaller artifact, but backtraces
+lose their line numbers (frames print `(file:?)`), breakpoints cannot
+bind, and statement-level stepping is gone; `ndb` warns when it loads
+such a module. The remaining metadata, including `sourceFile`, is
+kept, so function names and source paths still appear in backtraces.
 
 ### Known limitations
 

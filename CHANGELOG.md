@@ -1,3 +1,67 @@
+## [0.13.24] - 2026-12-18
+
+Debug positions came off the instruction stream. Every function now
+carries a line table between its bytecode and its try blocks, the
+debug-only `OP_DebugInfo` opcode is gone, and the debugger, `ndisasm`
+and `ndb x` resolve source lines from the table. Statement checkpoints
+are arrival checks in the dispatch loop, so loop back-edges and empty
+bodies are positions like any statement. Compiled artifacts carry NCU
+format v2.35; the host ABI is unchanged.
+
+### Changed
+
+- **Source positions ride a per-function line table.** Each function
+  record gained a line table - a sorted list of (bytecode offset,
+  source line) records - right after its bytecode array, and
+  `OP_DebugInfo` left the instruction set. Breakpoint binding,
+  stepping, stop reports, backtraces, and the `; line N` comments in
+  `ndisasm` and `ndb x` all resolve through that table. A
+  `--no-debug-info` build now compiles the same instructions either
+  way and carries an empty table (§28.3).
+- **Breakpoint and step positions got exact.** One breakpoint on a
+  line binds every stop position that line owns: a line declaring two
+  variables stops twice under one id, and the two copies of a
+  `finally` body share their line. A line with no code of its own (a
+  `try {` header) binds the next position, and the echo and the stop
+  report name that line. The `for` header contributes three positions
+  under the header-line id; loop heads report every round, and
+  `foreach` now stops on its head each iteration too. Stepping over a
+  `try {` line lands on its first statement. A `return` handing
+  control to a `finally` stops on the finally body's first statement.
+  An uncaught exception unwinding through a `finally` reports the
+  throwing statement's line in its backtrace, and a rethrow pause
+  inside a `finally` reports the rethrow line. A breakpoint set at the
+  position the program is already stopped at is exempted once there
+  after the resume and fires on the next arrival
+  (getting-started/debugging, cli-tools/ndb, vm-architecture/debugging).
+- **Statement checkpoints check arrival, not instructions.** The
+  dispatch loop tests each landing offset against the line table, so
+  loop back-edges and empty loop bodies are checkpoints like ordinary
+  statements. The test is a compile-time variant of the dispatch loop
+  selected per segment and entered only while a debug front end is
+  installed; ordinary execution carries no position cost.
+- **Line numbers past 65,535 stay exact.** The table's line field is
+  a full u32. The removed debug anchor truncated line numbers to 16
+  bits, so statements beyond that band reported wrong lines. The
+  known-limits note that anchored a throw stop at a pc approximation
+  is removed (vm-architecture/debugging).
+- **Compiled artifacts stamped v2.35.** `.ncu`/`.npkg` format minor
+  moved 34 → 35 to carry the line table; images at v2.34 or older are
+  refused by the loader (`outdated; recompile with current ncc`)
+  rather than misread. The host ABI is unchanged
+  (reference/known-limitations).
+
+### Fixed
+
+- **Deferred calls skipped after an interrupted multi-boundary
+  drain.** A `return`/`break`/`continue` crossing several `defer`
+  regions, interrupted by a deferred call that throws, left the
+  crossed regions' block marks on the stack. The handler's own
+  one-boundary drain could let a stale mark absorb its only
+  decrement and silently skip the enclosing region's deferred calls:
+  a violation of `defer`'s exactly-once promise by omission (§2.5,
+  §8.2).
+
 ## [0.13.23] - 2026-12-14
 
 The exception surface grew up: the language gained `defer` statements,

@@ -72,7 +72,12 @@ opcode.
 array — a missing row is not a compile error but an out-of-bounds read at
 runtime. `static_assert(std::size(s_OpCodeNames) ==
 static_cast<size_t>(OpCode::OP_Count))` binds the size. A new opcode is 6
-manual touch points: the enum, the name table, the remap stride
-`NcuInstructionStride` (NcuLinkerRemap.cpp; default `assert(false)` — a
-miss corrupts cross-module remap in Release), codegen, the executor, and
-ndisasm (its own `InstructionStride` walk plus the printing switch).
+manual touch points: the enum (`BytecodeOps.h`), the name table, the
+opcode's group in the shared extent table `InstructionStride`
+(`BytecodeStrides.h`; the ndb walk, the ndisasm printer and the linker
+remap step one table, and an unlisted opcode throws at runtime instead
+of corrupting a cross-module remap), a printer row in the disassembler's
+positional printer table (`DisassemblerTable.h`; a missing row fails the
+`static_assert`, so the build stops), codegen and the executor. Source
+positions need no touch point: the `; line N` annotations ride the
+function's line table, never the opcode.

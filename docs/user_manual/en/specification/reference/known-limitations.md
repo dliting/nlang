@@ -277,7 +277,7 @@ This page collects the language-level limitations visible to user programs, with
 ### Tools and artifacts
 
 - **Compiled artifacts do not cross toolchain versions**: the `.ncu`
-  and `.npkg` formats carry a format stamp (currently format minor 34)
+  and `.npkg` formats carry a format stamp (currently format minor 35)
   and no forward or backward compatibility is promised across versions
   — the loader refuses an artifact stamped outside the current stamp
   (`outdated; recompile with current ncc`, or a newer-ncc refusal)

@@ -12,13 +12,14 @@ ndisasm -func <name> <module.ncu | package.npkg>
 函数头一行给出全部元数据（`file=`镜像编译时传入的源路径形态；内建函数带`intrinsic=N`而无`file=`；native绑定函数带`native`）：
 
 ```text
-function hello.main (frameSize=28, params=0, returnType=i32, file=examples/hello.n)
+function hello.main (frameSize=64, params=0, returnType=i32, file=hello.n)
   bytecode:
-    0000: debug 2
-    0003: const_i32 42
-    0008: assign 0
+    0000: const_i32 42 ; line 2
+    0005: assign 48
     ...
 ```
+
+源码位置存在函数的行号表里，不在指令流里，因此转储中永远不会出现位置锚点指令。ndisasm读取行号表，在每条语句的首条指令后打印`; line N`注释；其余行只显示指令本身。以`--no-debug-info`编译的模块行号表为空，转储只有裸指令，没有行号注释。
 
 函数含try块时，指令清单之后还会转储`try blocks:`异常处理表（每行`[起止 pc) handler=... class=... catchLocal=...`）。
 
