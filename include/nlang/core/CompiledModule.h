@@ -284,13 +284,17 @@ inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
 //eval-area claims are width-correct by construction).
 static constexpr uint16_t kFrameSlotBytes = 8;
 
-//Heap: records are vectors of int32 cells. Struct/class data fields are
-//uniform 2-cell (8-byte) slots — field i sits at cell 2i (struct) /
-//1+2i (class, cell 0 = classIdx for virtual dispatch) — which keeps the
-//positional field walks kind-free. Array elements are registry-driven:
-//1 cell for kinds up to 4 bytes, 2 cells for the long/double family.
+//Heap: records are vectors of int32 cells. Class data fields stay
+//uniform 2-cell (8-byte) slots — field i sits at cell 1+2i (cell 0 =
+//classIdx for virtual dispatch) — which keeps the positional class
+//walks kind-free. Struct fields are quota-driven since v0.13.21
+//(CellQuotaOfRtk below): each field occupies as many cells as its
+//declared kind requires, laid out densely at per-row offsets, so a
+//struct record is exactly totalCells wide. Array elements are
+//registry-driven: 1 cell for kinds up to 4 bytes, 2 cells for the
+//long/double family.
 static constexpr uint16_t kHeapCellBytes = 4;
-static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes
+static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes (class-field stride)
 //Array record header (stage-2 unified layout):
 //  [0]=RTK_Array, [1]=arrayTypeIdx, [2]=rank, [3]=elemCount,
 //  [4..4+rank-1]=dims (elements per dimension), then padding so the
@@ -380,6 +384,22 @@ inline int ArrayElemCells(uint8_t elemRtk)
 {
     int pi = ScalarPrimIndexOfRtk(elemRtk);
     return (pi >= 0 && kScalarPrims[pi].slotWidth > 4) ? 2 : 1;
+}
+
+//v0.13.21 Task 2: the struct row-table quota — heap cells one struct
+//field occupies by its declared kind. The 8-byte scalar family
+//(long/ulong/double) spans two cells; every other scalar (int, float,
+//byte, ubyte, short, ushort, uint, bool, char), enums, and every
+//handle kind — string, class, interface, array, func, type-parameter,
+//and nested struct fields, whose single cell holds the nested record's
+//handle — take one cell. Same width rule as array elements today; the
+//named entry point keeps the struct-row and array-payload layouts free
+//to evolve apart (a future struct row could pad where an array payload
+//must stay dense). The register-time fill, the loader's back-fill and
+//the compile-time offset solver all derive from this one function.
+inline uint8_t CellQuotaOfRtk(uint8_t rtk)
+{
+    return static_cast<uint8_t>(ArrayElemCells(rtk));
 }
 
 //v2.15 (v0.13.1): one generic-instantiation descriptor row. `spelling`

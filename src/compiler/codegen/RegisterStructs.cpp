@@ -12,19 +12,25 @@
 
 namespace nlang {
 
-//v0.13.21 Task 1: fill the uniform-phase row layout table. Every
-//field is a 2-cell slot at cell offset 2*i — today's byte-for-byte
-//layout; the compaction engine (Task 2) replaces these with per-kind
-//quotas. The loader's back-fill arm mirrors the same values for rows
-//that arrive over the wire (nothing rides it until NCU 2.35).
-static void FillUniformRowLayoutTable(CompiledStruct& cs) {
+//v0.13.21 Task 2: fill the row layout table with the per-kind quota
+//walk — each field takes CellQuotaOfRtk(fieldTypeKinds[i]) cells (2 for
+//the long/ulong/double family, 1 for every other scalar, enum and
+//handle kind), offsets are the running sum, totalCells the sum. The
+//loader's back-fill arm recomputes the same values for rows that arrive
+//over the wire (nothing rides the wire until NCU 2.35), so both
+//creation paths agree.
+static void FillRowLayoutTable(CompiledStruct& cs) {
     cs.fieldCellOffsets.reserve(cs.fieldCount);
     cs.fieldCellWidths.reserve(cs.fieldCount);
+    uint32_t off = 0;
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
-        cs.fieldCellOffsets.push_back(2u * i);
-        cs.fieldCellWidths.push_back(2);
+        const uint8_t quota = CellQuotaOfRtk(
+            static_cast<uint8_t>(cs.fieldTypeKinds[i]));
+        cs.fieldCellOffsets.push_back(off);
+        cs.fieldCellWidths.push_back(quota);
+        off += quota;
     }
-    cs.totalCells = 2u * cs.fieldCount;
+    cs.totalCells = off;
 }
 
 void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
@@ -43,9 +49,6 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     //visibility from it.
     cs.access = static_cast<uint8_t>(sn.AccessType());
     std::vector<SnField*> fieldTypes;
-    //v0.13.21 Task 1: the row layout table — filled here so every row,
-    //including future synthesized rows, carries one from day one.
-    FillUniformRowLayoutTable(cs);
     for (auto& field : sn.Fields()) {
         cs.fieldNames.push_back(field.Name());
         auto* fieldType = field.EvalDataType();
@@ -70,6 +73,10 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
             ExtractDefaultValue(field.Initializer(),
                                 static_cast<uint8_t>(ftk)));
     }
+    //v0.13.21 Task 2: the row layout table's quota walk — after the
+    //field loop so the kinds are on the row; every row, including
+    //future synthesized rows, carries its table from day one.
+    FillRowLayoutTable(cs);
     m_compiledModule.structs.push_back(std::move(cs));
     m_structFieldTypes.push_back(std::move(fieldTypes));
 }

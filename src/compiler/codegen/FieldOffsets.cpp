@@ -11,23 +11,27 @@
 
 namespace nlang {
 
-//Heap field addressing (0.7.5 Task 6 Step A2): every struct/class data
-//field occupies a uniform 2-cell slot (kHeapFieldStrideBytes = 8) so
-//64-bit scalars fit without per-field width logic. Struct field i sits
-//at cell 2i; class data starts after the classIdx cell (field i at
-//cell 1+2i). Compile-time offsets here must match runtime
-//AllocStructOnHeap/AllocClassOnHeap in VmExecutor.
-//v0.13.21 Task 1: FindFieldOffset stays the BYTE-offset solver — the
-//byref pair's cell offsets (RefFieldCellOffset) and the Task 2 layout
-//engine still consume it. The field OPS on struct records carry the
-//declaration ordinal instead (FindFieldOrdinal below); class records
-//keep byte-offset operands.
+//Heap field addressing (0.7.5 Task 6 Step A2): class data fields are
+//uniform 2-cell slots (kHeapFieldStrideBytes = 8) — class field i sits
+//at cell 1+2i (cell 0 = classIdx), so the class walks here stay
+//stride-arithmetical. Struct rows are quota-driven since v0.13.21: the
+//byte offset of struct field i is fieldCellOffsets[i] * kHeapCellBytes
+//— the walk below accumulates the same per-kind quotas the row table
+//carries (CellQuotaOfRtk), so the compile-time value and the runtime
+//table agree.
+//v0.13.21 Task 2: FindFieldOffset stays the BYTE-offset solver — the
+//byref pair's cell offsets (RefFieldCellOffset) derive from it (÷
+//kHeapCellBytes). The field OPS on struct records carry the declaration
+//ordinal instead (FindFieldOrdinal below); class records keep
+//byte-offset operands.
 int VmBackend::FindFieldOffset(SnStructDecl& structDecl, const std::string& fieldName) {
-    uint16_t off = 0;
+    uint32_t off = 0;
     for (auto& sf : structDecl.Fields()) {
         if (sf.Name() == fieldName)
-            return off;
-        off += kHeapFieldStrideBytes;
+            return static_cast<int>(off);
+        auto* fieldType = sf.EvalDataType();
+        off += CellQuotaOfRtk(RuntimeTypeKind(fieldType))
+               * kHeapCellBytes;
     }
     return -1;
 }
@@ -62,17 +66,23 @@ int VmBackend::ThisFieldOperandOf(const BareIdTarget& target, SnField* field) {
     return target.fieldOff;
 }
 
-//v0.13.21 Task 1: the OP_LoadField operand of a ref-bind deref — the
-//field ordinal for a struct-record receiver (cellOff is the uniform
-//2*ordinal cell offset, so the evenness assert pins the stride), the
-//byte offset for a class receiver. Task 2's compaction must reroute
-//the struct arm through the row's layout table instead of this
-//uniform-phase halving.
-int VmBackend::StructAwareLoadOperand(int cellOff, bool bReceiverIsStruct) {
-    if (!bReceiverIsStruct)
-        return cellOff * kHeapCellBytes;
-    NLANG_ASSERT(cellOff % 2 == 0 && "odd struct field cell offset");
-    return cellOff / 2;
+//v0.13.21 Task 2: the OP_LoadField operand of a ref-bind deref — the
+//field ORDINAL for a struct-record receiver (the VM resolves it through
+//the row's layout table), the flattened byte offset for a class
+//receiver (FindClassFieldOffset; generated displays included). The
+//uniform-phase halving of the cell offset is gone: compacted offsets
+//are not 2*ordinal, so the operand comes from the owner decl directly.
+int VmBackend::StructAwareLoadOperand(SyntaxNode& ownerDecl, SnField& field) {
+    const auto kind = ownerDecl.Kind();
+    if (kind == NK_StructDecl)
+        return FindFieldOrdinal(static_cast<SnStructDecl&>(ownerDecl),
+                                field.Name());
+    if (kind == NK_ClassDecl)
+        return FindClassFieldOffset(static_cast<SnClassDecl&>(ownerDecl),
+                                    field.Name());
+    throw std::runtime_error(
+        "NLang backend: ref-bind deref through a non-record owner "
+        "(resolver gate missed)");
 }
 
 //Returns class field offset in bytes (including +4 for classIdx slot), or -1.

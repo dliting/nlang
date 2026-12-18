@@ -235,8 +235,12 @@ static void SetBandClass(CompiledFunction& fn, uint16_t slotOff,
         static_cast<uint8_t>(cls << shift);
 }
 
-//Heap fingerprint scan: the first RTK_Struct record whose lo cell of
-//field 0 and field 1 equal the given values (the 2-cell field stride).
+//Heap fingerprint scan: the first RTK_Struct record whose field-0 and
+//field-1 cells equal the given values. v0.13.21 Task 2: field cells
+//sit at the row's quota-driven offsets — for these all-scalar rows the
+//fields are 1-cell and dense (0 and 1); the record's own cell bound
+//guards the read (compacted rows no longer pad to the old 2-cell
+//stride, so cell 2 can be out of range).
 static int32_t FindStructByFingerprint(VmExecutor& exec, int32_t f0,
                                        int32_t f1)
 {
@@ -245,8 +249,11 @@ static int32_t FindStructByFingerprint(VmExecutor& exec, int32_t f0,
     for (int32_t h = 1; h < count; ++h) {
         if (exec.HeapSlotKindForTests(h) != RTK_Struct)
             continue;
+        const size_t cells = exec.HeapRecordCellCountForTests(h);
+        if (cells < 2)
+            continue;
         if (exec.ReadHeapRecordCellForTests(h, 0) == f0
-            && exec.ReadHeapRecordCellForTests(h, 2) == f1)
+            && exec.ReadHeapRecordCellForTests(h, 1) == f1)
             return h;
     }
     return 0;
@@ -396,7 +403,9 @@ static void testScalarFieldBindLoadStore()
             EmitOp(bc, OpCode::OP_RefOfField);
             EmitU16(bc, rOff);
             EmitU16(bc, pOff);
-            EmitU16(bc, 2);   //y: cell offset 2 (field 1's lo cell)
+            //v0.13.21 Task 2: y is a 1-cell int at row offset 1 — the
+            //compacted row has no 2-cell stride padding anymore.
+            EmitU16(bc, 1);   //y: cell offset 1
             EmitOp(bc, OpCode::OP_ConstInt32);
             EmitI32(bc, 7);
             EmitOp(bc, OpCode::OP_Assign);
@@ -481,8 +490,11 @@ static void testWideScalarTwoCellStoreLoad()
     REQUIRE(r.built);
     CHECK(r.ran, "executes: " + r.error);
     CHECK(r.exitCode == 42, "program exit");
-    const int32_t wH = FindStructByFingerprint(*r.exec, 705032704,
-                                               705032704);
+    //v0.13.21 Task 2: the fingerprint scan reads cells 0/1 — for this
+    //wide row that is id's (lo, hi) = (705032704, 1) — the old call
+    //keyed cell 2 (ratio's lo, same bits as id's lo via the round-trip
+    //both wrote) under the uniform-stride helper.
+    const int32_t wH = FindStructByFingerprint(*r.exec, 705032704, 1);
     REQUIRE(wH > 0);
     const int32_t idLo = r.exec->ReadHeapRecordCellForTests(wH, 0);
     const int32_t idHi = r.exec->ReadHeapRecordCellForTests(wH, 1);

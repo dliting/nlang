@@ -385,6 +385,12 @@ public:
     int32_t ReadHeapRecordCellForTests(int32_t handle, size_t cell) const {
         return m_structHeap[static_cast<size_t>(handle)][cell];
     }
+    //v0.13.21 Task 2: the record's total cell count — compacted rows
+    //are quota-driven, so test scans that walk records need the bound
+    //from the row itself (a fixed 2*i walk reads past the end).
+    size_t HeapRecordCellCountForTests(int32_t handle) const {
+        return m_structHeap[static_cast<size_t>(handle)].size();
+    }
     //v0.13.1 D1: the object's instantiation descriptor — null when the
     //slot carries none (non-instantiation objects, non-objects, free
     //slots, out-of-range handles). The read-only view consumed by cast

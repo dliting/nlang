@@ -3,11 +3,12 @@ test_struct_row_layout.cpp - struct row layout table tests.
 
 In-process coverage of the v0.13.21 row offset/width table: the
 CompiledStruct row carries per-field cell offsets, per-field cell
-widths, and the record's total cell count. The uniform phase pins
-today's behavior byte-for-byte (every field a 2-cell slot, offsets
-2*i); the compaction task pins the quota engine's mixed-width values
-here. The runtime arms are exercised by the e2e families; this file
-pins the loaded-module shape.
+widths, and the record's total cell count. Task 2's quota engine owns
+the values (2 cells for the 8-byte scalar family, 1 cell for every
+other scalar, enum and handle kind); these cases pin the loaded-module
+shape — the mixed row the ops sweep must survive, the ordinal identity
+the ops carry, and the RED-authored Mix case. The runtime arms are
+exercised by the e2e families; this file pins the loaded-module shape.
 ---*/
 #include "test_support/test_scratch.h"
 #include <QtTest/QtTest>
@@ -121,10 +122,10 @@ private slots:
         TypeCastInfo::StaticInit();
     }
 
-    //Uniform phase: the row table exists and reproduces today's
-    //layout byte-for-byte — every field a 2-cell slot at offset 2*i,
-    //record = 2 cells per field.
-    void uniformPhaseTableShape() {
+    //The quota engine's shape on a mixed row: int a is a 1-cell
+    //scalar, long b takes the 8-byte family's 2 cells, string c is a
+    //1-cell handle — offsets {0, 1, 3}, widths {1, 2, 1}, totalCells 4.
+    void quotaShapeScalarWideHandle() {
         auto out = compileOne(
             "struct S { int a; long b; string c; }\n"
             "int main() { S s; return 0; }\n");
@@ -134,21 +135,24 @@ private slots:
         QVERIFY(row >= 0);
         const auto& cs = mod.structs[row];
         QCOMPARE(int(cs.fieldCount), 3);
-        //v0.13.21 Task 1: the row table rides the loaded module.
+        //v0.13.21 Task 2: the quota engine rides the loaded module
+        //(the loader recomputes the table from the on-wire kinds).
         QCOMPARE(int(cs.fieldCellOffsets.size()), 3);
         QCOMPARE(int(cs.fieldCellOffsets[0]), 0);
-        QCOMPARE(int(cs.fieldCellOffsets[1]), 2);
-        QCOMPARE(int(cs.fieldCellOffsets[2]), 4);
+        QCOMPARE(int(cs.fieldCellOffsets[1]), 1);
+        QCOMPARE(int(cs.fieldCellOffsets[2]), 3);
         QCOMPARE(int(cs.fieldCellWidths.size()), 3);
-        QCOMPARE(int(cs.fieldCellWidths[0]), 2);
+        QCOMPARE(int(cs.fieldCellWidths[0]), 1);
         QCOMPARE(int(cs.fieldCellWidths[1]), 2);
-        QCOMPARE(int(cs.fieldCellWidths[2]), 2);
-        QCOMPARE(int(cs.totalCells), 6);
+        QCOMPARE(int(cs.fieldCellWidths[2]), 1);
+        QCOMPARE(int(cs.totalCells), 4);
     }
 
     //Ordinal identity: the field's index in the row's own name vector
-    //IS the ordinal the ops will carry; the uniform phase keeps the
-    //offset == 2 * ordinal invariant the old stride encoding had.
+    //IS the ordinal the ops will carry; the offset the ordinal resolves
+    //to is the quota walk's running sum (b, a long, follows a's single
+    //cell at offset 1 — the uniform offset == 2*ordinal invariant is
+    //gone with compaction).
     void fieldOrdinalMatchesDeclarationOrder() {
         auto out = compileOne(
             "struct S { int a; long b; string c; }\n"
@@ -159,7 +163,33 @@ private slots:
         QVERIFY(row >= 0);
         const auto& cs = mod.structs[row];
         QCOMPARE(std::string(cs.fieldNames[1]), std::string("b"));
-        QCOMPARE(int(cs.fieldCellOffsets[1]), 2 * 1);
+        QCOMPARE(int(cs.fieldCellOffsets[1]), 1);
+    }
+
+    //v0.13.21 Task 2: the compaction quota engine's anchor case (the
+    //task's RED). Long/ULong/Double fields take 2 cells; every other
+    //scalar and enum takes 1 cell; handle kinds (string here) stay
+    //1-cell handles. So `struct Mix { int a; long b; byte c; }` lays
+    //out as offsets {0, 1, 3}, widths {1, 2, 1}, totalCells 4
+    //(1 + 2 + 1).
+    void compactionQuotaEngine() {
+        auto out = compileOne(
+            "struct Mix { int a; long b; byte c; }\n"
+            "int main() { Mix m; return 0; }\n");
+        QVERIFY(out.ok);
+        auto mod = ModuleLoader::Load(out.ncuPath);
+        int row = structRowOf(mod, ".Mix");
+        QVERIFY(row >= 0);
+        const auto& cs = mod.structs[row];
+        QCOMPARE(int(cs.fieldCellOffsets.size()), 3);
+        QCOMPARE(int(cs.fieldCellOffsets[0]), 0);
+        QCOMPARE(int(cs.fieldCellOffsets[1]), 1);
+        QCOMPARE(int(cs.fieldCellOffsets[2]), 3);
+        QCOMPARE(int(cs.fieldCellWidths.size()), 3);
+        QCOMPARE(int(cs.fieldCellWidths[0]), 1);
+        QCOMPARE(int(cs.fieldCellWidths[1]), 2);
+        QCOMPARE(int(cs.fieldCellWidths[2]), 1);
+        QCOMPARE(int(cs.totalCells), 4);
     }
 };
 

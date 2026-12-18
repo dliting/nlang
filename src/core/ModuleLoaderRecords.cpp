@@ -438,19 +438,25 @@ void ReadStructRecords(std::istream& fs, CompiledModule& mod)
             throw std::runtime_error(
                 "Invalid module: bad struct access byte");
 
-        //v0.13.21 Task 1: back-fill the row layout table — the wire does
-        //not carry it until NCU 2.35 (Task 9), so every loaded row gets
-        //the uniform values the old stride encoding implied (every field
-        //a 2-cell slot at cell offset 2*i). The NCU 2.35 arm replaces
-        //this with the saved table; rows created in-memory (compiler
-        //backends, placeholders) fill the table at their creation site.
+        //v0.13.21 Task 2: back-fill the row layout table — the wire does
+        //not carry it until NCU 2.35 (Task 9), so the loader recomputes
+        //it from the on-wire field kinds through CellQuotaOfRtk (the
+        //same quota function the register-time fill uses). The version
+        //floor pins producer == consumer, so the recompute reproduces
+        //the producer's table exactly for every loadable image; rows
+        //created in-memory fill the table at their creation site. The
+        //NCU 2.35 arm replaces this with the saved table.
         st.fieldCellOffsets.resize(st.fieldCount);
         st.fieldCellWidths.resize(st.fieldCount);
+        uint32_t cellOff = 0;
         for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            st.fieldCellOffsets[j] = 2u * j;
-            st.fieldCellWidths[j] = 2;
+            const uint8_t quota = CellQuotaOfRtk(
+                static_cast<uint8_t>(st.fieldTypeKinds[j]));
+            st.fieldCellOffsets[j] = cellOff;
+            st.fieldCellWidths[j] = quota;
+            cellOff += quota;
         }
-        st.totalCells = 2u * st.fieldCount;
+        st.totalCells = cellOff;
     }
 }
 

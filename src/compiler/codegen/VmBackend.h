@@ -436,28 +436,29 @@ private:
     void EmitMakeRefOfIdentifier(uint16_t dstOffset,
         SnIdentifierExpr& idExpr, BytecodeEmitter& emitter);
     //Compile-time cell offset of one field within its owner record
-    //(the field ops' byte offsets mapped to heap cells).
+    //(the field ops' byte offsets mapped to heap cells). Struct owners
+    //carry the quota-driven offsets of the row table (v0.13.21 Task 2);
+    //class owners keep the uniform 2-cell stride.
     int RefFieldCellOffset(SyntaxNode& ownerDecl, SnField& field);
     //Task 13: the pair-shape ruling for binding one field — ONE throat
     //both field-bind sites route through (the ThisField arm and the
     //member-chain final hop), so the struct/identity deref can never
     //drift between sites again. pType is the final hop's USE-SITE type
-    //node; cellOff is in heap cells (the pair convention).
+    //node; cellOff is in heap cells (the pair convention); loadOperand
+    //is the Record/Handle arms' OP_LoadField operand (the field
+    //ordinal for a struct-record receiver, the byte offset for a class
+    //receiver — v0.13.21 Task 2).
     enum class FieldRefShape { Cell, Record, Handle, Descriptor };
     FieldRefShape ShapeOfFieldBind(const SyntaxNode* pType);
-    //v0.13.21 Task 1: bReceiverIsStruct switches the Record/Handle arms'
-    //OP_LoadField operand to the field ordinal (a struct-record
-    //receiver); class receivers keep the byte offset. The Cell and
-    //Descriptor arms always carry the CELL offset (the byref pair
-    //convention — Task 2's compaction must revisit them).
     void EmitFieldRefBind(const SyntaxNode* pType, uint16_t dstOffset,
-        uint16_t baseSlot, int cellOff, uint16_t scratchSlot,
-        bool bReceiverIsStruct, BytecodeEmitter& emitter);
-    //v0.13.21 Task 1: the OP_LoadField operand of a ref-bind deref —
-    //the field ordinal for a struct-record receiver (the uniform
-    //2*ordinal cell offset halves into it, evenness asserted), the
-    //byte offset for a class receiver.
-    int StructAwareLoadOperand(int cellOff, bool bReceiverIsStruct);
+        uint16_t baseSlot, int cellOff, int loadOperand,
+        uint16_t scratchSlot, BytecodeEmitter& emitter);
+    //v0.13.21 Task 2: the OP_LoadField operand of a ref-bind deref —
+    //the field ordinal for a struct-record receiver (the VM resolves
+    //it through the row's layout table), the flattened byte offset for
+    //a class receiver (generated displays included). The uniform-phase
+    //halving is gone — compacted cell offsets are not 2*ordinal.
+    int StructAwareLoadOperand(SyntaxNode& ownerDecl, SnField& field);
     //Collect a member chain final-hop-first; returns the root expression.
     SnExpression* CollectMemberChain(SnMemberExpr& member,
         std::vector<SnField*>& chain);
@@ -2574,7 +2575,9 @@ private:
         SnField* owner = nullptr;
         //flattened BYTE field offset (all field kinds) — ThisField
         //dispatch sites convert it through ThisFieldOperandOf before
-        //it reaches a field op.
+        //it reaches a field op. Struct owners carry the quota-driven
+        //offsets (v0.13.21 Task 2); class/display fields stay at the
+        //uniform 2-cell stride.
         int fieldOff = -1;
         int outerHops = 0;          //CaptureField: $outer hops from local 0
     };

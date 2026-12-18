@@ -65,28 +65,33 @@ void VmExecutor::SerializeStructFields(int32_t heapIdx, uint16_t structIdx,
     for (uint16_t i = 0; i < cs.fieldCount; ++i)
     {
         uint16_t ftk = cs.fieldTypeKinds[i];
+        //v0.13.21 Task 2: every field addresses its row-table offset
+        //(quota-driven, not the uniform 2*i stride). The serialized
+        //WIDTH is unchanged — still kScalarPrims[row].slotWidth per
+        //kind; only the cell addressing moved to the table.
+        const size_t off = cs.fieldCellOffsets[i];
         int primRow = ScalarPrimIndexOfRtk(static_cast<uint8_t>(ftk));
         if (primRow >= 0)
         {
             //0.7.5: registry-driven scalar fields — every primitive row
             //(byte..ulong, bool/char) serializes at its own width; the
             //value is value-extended in the field's low cell(s), so
-            //8-byte rows span cells [i*2, i*2+1].
+            //8-byte rows span the field's two table cells.
             uint8_t bytes[8];
-            std::memcpy(bytes, &slot[i * 2],
+            std::memcpy(bytes, &slot[off],
                 kScalarPrims[primRow].slotWidth);
             write(bytes, kScalarPrims[primRow].slotWidth);
         }
         else if (ftk == RTK_String)
         {
-            WriteStringBody(StrVal(slot[i * 2]),
+            WriteStringBody(StrVal(slot[off]),
                 std::forward<Writer>(write));
         }
         else if (ftk == RTK_Struct)
         {
             if (cs.fieldStructIndices[i] == 0xFFFF)
                 throw std::runtime_error("NLang VM: unresolved nested struct type");
-            int32_t innerHeapIdx = slot[i * 2];
+            int32_t innerHeapIdx = slot[off];
             SerializeStructFields(innerHeapIdx, cs.fieldStructIndices[i],
                 std::forward<Writer>(write), st, depth + 1);
         }
@@ -94,13 +99,13 @@ void VmExecutor::SerializeStructFields(int32_t heapIdx, uint16_t structIdx,
         {
             if (cs.fieldClassIndices[i] == 0xFFFF)
                 throw std::runtime_error("NLang VM: unresolved nested class type");
-            int32_t childHeapIdx = slot[i * 2];
+            int32_t childHeapIdx = slot[off];
             SerializeClassFields(childHeapIdx,
                 std::forward<Writer>(write), st, depth + 1);
         }
         else if (ftk == RTK_Array)
         {
-            SerializeArrayRecord(slot[i * 2],
+            SerializeArrayRecord(slot[off],
                 std::forward<Writer>(write), st, depth + 1);
         }
         else if (ftk == RTK_Func)
@@ -137,20 +142,23 @@ void VmExecutor::DeserializeStructFields(int32_t heapIdx, uint16_t structIdx,
     for (uint16_t i = 0; i < cs.fieldCount; ++i)
     {
         uint16_t ftk = cs.fieldTypeKinds[i];
+        //v0.13.21 Task 2: the write side's mirror — row-table offsets;
+        //the read WIDTH stays kScalarPrims[row].slotWidth per kind.
+        const size_t off = cs.fieldCellOffsets[i];
         int primRow = ScalarPrimIndexOfRtk(static_cast<uint8_t>(ftk));
         if (primRow >= 0)
         {
             //0.7.5: registry-driven scalar read at the row's own width;
-            //4-byte rows fill exactly the low cell, 8-byte rows span
-            //cells [i*2, i*2+1] (mirrors the write side).
+            //4-byte rows fill exactly the low cell, 8-byte rows span the
+            //field's two table cells (mirrors the write side).
             uint8_t bytes[8] = {0, 0, 0, 0, 0, 0, 0, 0};
             read(bytes, kScalarPrims[primRow].slotWidth);
-            std::memcpy(&m_structHeap[heapIdxSz][i * 2], bytes,
+            std::memcpy(&m_structHeap[heapIdxSz][off], bytes,
                 kScalarPrims[primRow].slotWidth);
         }
         else if (ftk == RTK_String)
         {
-            m_structHeap[heapIdxSz][i * 2] =
+            m_structHeap[heapIdxSz][off] =
                 ReadStringBody(std::forward<Reader>(read));
         }
         else if (ftk == RTK_Struct)
@@ -158,7 +166,7 @@ void VmExecutor::DeserializeStructFields(int32_t heapIdx, uint16_t structIdx,
             if (cs.fieldStructIndices[i] == 0xFFFF)
                 throw std::runtime_error("NLang VM: unresolved nested struct type");
             int32_t innerHeapIdx = AllocStructOnHeap(cs.fieldStructIndices[i]);
-            m_structHeap[heapIdxSz][i * 2] = innerHeapIdx;
+            m_structHeap[heapIdxSz][off] = innerHeapIdx;
             DeserializeStructFields(innerHeapIdx, cs.fieldStructIndices[i],
                 std::forward<Reader>(read), st, depth + 1);
         }
@@ -169,11 +177,11 @@ void VmExecutor::DeserializeStructFields(int32_t heapIdx, uint16_t structIdx,
             int32_t childHeapIdx = 0;
             DeserializeClassFields(cs.fieldClassIndices[i], childHeapIdx,
                 std::forward<Reader>(read), st, depth + 1);
-            m_structHeap[heapIdxSz][i * 2] = childHeapIdx;
+            m_structHeap[heapIdxSz][off] = childHeapIdx;
         }
         else if (ftk == RTK_Array)
         {
-            m_structHeap[heapIdxSz][i * 2] = DeserializeArrayRecord(
+            m_structHeap[heapIdxSz][off] = DeserializeArrayRecord(
                 std::forward<Reader>(read), st, depth + 1);
         }
         else if (ftk == RTK_Func)

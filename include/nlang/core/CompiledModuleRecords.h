@@ -123,12 +123,14 @@ struct CompiledStruct {
     std::vector<DefaultValueDesc> fieldDefaults;
     //v0.13.21 Task 1: the row layout table. Cell offsets and widths
     //per field (cells, not bytes — the heap's word is kHeapCellBytes)
-    //plus the record's total cell count. The uniform phase keeps
-    //today's byte-for-byte layout (every field a 2-cell slot at
-    //offset 2*i); the compaction engine rewrites these with per-kind
-    //quotas. Field ops address struct slots by ORDINAL and resolve
-    //through this table at runtime (class slots keep byte offsets —
-    //see OP_LoadField/OP_StoreField).
+    //plus the record's total cell count. Task 2's quota engine fills
+    //them per declared kind (CellQuotaOfRtk): 2 cells for the 8-byte
+    //scalar family (long/ulong/double), 1 cell for every other scalar,
+    //enum and handle kind — nested struct fields included, their one
+    //cell holding the nested record's handle. Offsets are the running
+    //sum of widths; totalCells is the sum. Field ops address struct
+    //slots by ORDINAL and resolve through this table at runtime (class
+    //slots keep byte offsets — see OP_LoadField/OP_StoreField).
     std::vector<uint32_t> fieldCellOffsets;
     std::vector<uint8_t> fieldCellWidths;
     uint32_t totalCells = 0;
