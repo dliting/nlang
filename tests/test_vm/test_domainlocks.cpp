@@ -15,6 +15,7 @@
     are gate-time exempted (D-12), so the burned CPU is acceptable.
 ---*/
 #include "ShardFreeList.h"
+#include "SpinPacing.h"
 #include "VmDomainLocks.h"
 #include <atomic>
 #include <algorithm>
@@ -27,19 +28,9 @@
 
 using namespace nlang;
 
-//Spin pacing helpers: burn reads of the monotonic clock until the
-//deadline — never a kernel wait, immune to timer-wakeup loss.
-static void SpinUntil(std::chrono::steady_clock::time_point deadline)
-{
-    while (std::chrono::steady_clock::now() < deadline)
-    {
-    }
-}
-
-static void SpinFor(std::chrono::steady_clock::duration d)
-{
-    SpinUntil(std::chrono::steady_clock::now() + d);
-}
+//Spin pacing lives in SpinPacing.h (shared with the threads tests): this
+//machine episodically loses sleep_for timer wakeups, the root cause of
+//the 2026-12-19 suite hang these subtests were hardened against.
 
 static int g_pass = 0, g_fail = 0;
 
@@ -68,7 +59,7 @@ static void MutualExclusion() {
             }
         });
     }
-    SpinFor(std::chrono::milliseconds(200));
+    test::SpinFor(std::chrono::milliseconds(200));
     stop = true;
     for (auto& w : workers) w.join();
     CHECK(violations.load() == 0, "critical section overlapped");
@@ -187,14 +178,14 @@ static void TelemetryCounts() {
     std::thread holder([&]() {
         for (int r = 0; r < kHoldRounds; ++r) {
             DomainGuard g(set, DomainId::Growth);
-            SpinFor(std::chrono::microseconds(1000));
+            test::SpinFor(std::chrono::microseconds(1000));
         }
         stop.store(true);
     });
     std::thread burster([&]() {
         while (!stop.load()) {
             DomainGuard g(set, DomainId::Growth);
-            SpinFor(std::chrono::microseconds(10));
+            test::SpinFor(std::chrono::microseconds(10));
         }
     });
     holder.join();
