@@ -37,32 +37,32 @@ void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
 //build the target descriptor from the RESOLVED declaration
 //(pTargetDecl; the resolver pass binds it or the declaration already
 //failed, so a null here is an internal ordering bug). Shared by the
-//class, interface and free-function fills; empty input (a non-template
-//row, or a member record) takes the empty vector.
-std::vector<TypeParamConstraintDesc>
+//class, interface, struct and free-function fills; empty input (a
+//non-template row, or a member record) takes the empty vector.
+//v2.35 (v0.13.21 Task 9): every parameter carries its WHOLE conjunction
+//— one output list per input list, one descriptor per constraint; an
+//empty conjunction writes the empty list.
+TypeParamConstraintLists
 VmBackend::BuildTypeParamConstraintDescs(
     const std::vector<SnTypeConstraintList>& constraints)
 {
-    std::vector<TypeParamConstraintDesc> out;
+    TypeParamConstraintLists out;
     out.reserve(constraints.size());
     for (const auto& list : constraints) {
-        //v0.13.21 (D-5): the wire stays single-valued per parameter
-        //until NCU 2.35 (Task 9) — the conjunction's lead entry rides;
-        //an empty conjunction writes the None byte. Cross-module
-        //conjunctions arrive with that task.
-        const SnTypeConstraint* pLead =
-            list.empty() ? nullptr : &list.front();
-        TypeParamConstraintDesc desc;
-        if (pLead) {
-            desc.kind = pLead->kind;
-            desc.family = pLead->family;
-            if (pLead->kind == TypeParamConstraintKind::Nominal) {
-                NLANG_ASSERT(pLead->pTargetDecl);
-                desc.target = BuildTypeDesc(pLead->pTargetDecl,
+        std::vector<TypeParamConstraintDesc> descs;
+        descs.reserve(list.size());
+        for (const auto& constraint : list) {
+            TypeParamConstraintDesc desc;
+            desc.kind = constraint.kind;
+            desc.family = constraint.family;
+            if (constraint.kind == TypeParamConstraintKind::Nominal) {
+                NLANG_ASSERT(constraint.pTargetDecl);
+                desc.target = BuildTypeDesc(constraint.pTargetDecl,
                     LeafSlotResolvers());
             }
+            descs.push_back(std::move(desc));
         }
-        out.push_back(std::move(desc));
+        out.push_back(std::move(descs));
     }
     return out;
 }

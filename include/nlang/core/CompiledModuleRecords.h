@@ -12,6 +12,7 @@
     includes this one — consumers keep including CompiledModule.h alone.
 ---*/
 #pragma once
+#include "DefaultValueDesc.h"
 #include "Intrinsics.h"
 #include "TypeDesc.h"
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -35,51 +36,6 @@ struct LocalDescriptor {
     //every call, so tracing the whole table from entry is safe.
     uint16_t declPc = 0;
     std::string name;
-};
-
-//Option B: per-formal default-value descriptor for cross-module import.
-//Tag determines which payload field is meaningful:
-//  RTK_Null   — null literal for any reference type (class/string/array). No payload.
-//  RTK_Int32  — intValue holds the int32 default.
-//  RTK_Float  — floatValue holds the float default.
-//  RTK_String — stringIdx is an index into the PRODUCER module's stringConstants.
-//               The consumer loader remaps this into its own stringConstants.
-//  RTK_Long   — longValue holds the long default (0.7.5).
-//  RTK_ULong  — longValue holds the ulong default's bit pattern (0.7.5).
-//  RTK_Double — doubleValue holds the double default (0.7.5; payloads
-//               exist ahead of double literals landing in Task 7).
-//  RTK_Void   — sentinel: this formal has no default. Used to keep the vector
-//               dense (always == paramCount entries; entries without defaults
-//               carry RTK_Void so positional alignment is preserved).
-//
-//Constant-foldable negative int literals (`-5`) are folded at write time into
-//a single RTK_Int32 with negative intValue — no separate tag needed.
-//
-//v2.3: defaults outside the constant-foldable subset ride RTK_Expr — the
-//wire carries a serialized ExprDesc tree in exprBytes (u16 length prefix;
-//grammar and reader in ExprDesc.h). The consumer rebuilds an unresolved
-//AST from it and lets
-//the normal declaration-side resolution pass bind it (formal references,
-//module-qualified calls). RTK_Unfoldable remains the reject stamp for
-//expressions outside the ExprDesc subset (casts, …).
-//
-//0.9.11 D4: struct field defaults (v2.6) ride the same descriptor — the
-//declaration-side check admits only the constant-foldable subset, so
-//field entries never carry RTK_Expr/RTK_Unfoldable tags.
-struct DefaultValueDesc {
-    uint8_t  tag = RTK_Void;
-    uint32_t intValue = 0;     // RTK_Int32 / RTK_Bool / RTK_Char
-    float    floatValue = 0.0f;// RTK_Float
-    uint32_t stringIdx = 0;    // RTK_String (producer-side index)
-    //0.7.5: 8-byte scalar channels (RTK_Long/RTK_ULong/RTK_Double).
-    int64_t  longValue = 0;
-    double   doubleValue = 0.0;
-    //v2.3: non-empty only when tag == RTK_Expr. ED_Literal_String arms
-    //hold PRODUCER-side stringConstants indices — the import merge
-    //remaps them (NcuLinker::FinalizeFunction, like stringIdx above).
-    std::vector<uint8_t> exprBytes;
-
-    bool hasDefault() const { return tag != RTK_Void; }
 };
 
 struct CompiledStruct {
@@ -134,6 +90,19 @@ struct CompiledStruct {
     std::vector<uint32_t> fieldCellOffsets;
     std::vector<uint8_t> fieldCellWidths;
     uint32_t totalCells = 0;
+    //v2.35 (v0.13.21 Task 9): the template struct row's declaration
+    //tail, mirroring CompiledClass::isTemplate/typeParamNames — a
+    //generic struct registers its declaration row (the wire tail is
+    //what a consumer stub rebuilds a generic DECLARATION from, so
+    //sourceless packages stay instantiable). Template-ness derives
+    //from a non-empty typeParamNames (the grammar cannot declare a
+    //generic with zero parameters); synthesized closed rows carry the
+    //defaults.
+    std::vector<std::string> typeParamNames;
+    //v2.35 (v0.13.21 Task 9): the row's constraint block — mirrors
+    //CompiledClass::typeParamConstraints (the struct is the third
+    //template row kind; one conjunction list per parameter).
+    TypeParamConstraintLists typeParamConstraints;
 };
 
 struct CompiledArrayType {
@@ -223,7 +192,9 @@ struct CompiledFunction {
     //every linked generic-method frame's own cell unfilled).
     bool methodOwnGeneric = false;
     std::vector<std::string> methodOwnTypeParamNames;
-    std::vector<TypeParamConstraintDesc> methodOwnTypeParamConstraints;
+    //v2.35 (v0.13.21 Task 9): one conjunction list per parameter on
+    //every template row kind.
+    TypeParamConstraintLists methodOwnTypeParamConstraints;
     //v2.23: a lambda function record, independent of its synthetic name.
     bool isLambda = false;
     //v2.17: declared type-parameter names (generic records only). The
@@ -235,7 +206,8 @@ struct CompiledFunction {
     //kind; FillGenericRecordMeta's own-parameters arm). Member records
     //of a generic class/interface name the OWNER's parameters and keep
     //this empty; the owner row's block carries the constraints.
-    std::vector<TypeParamConstraintDesc> typeParamConstraints;
+    //v2.35 (v0.13.21 Task 9): one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //Option B: per-formal default values. Free functions: size ==
     //paramCount. Methods and constructors: paramCount counts the
     //implicit __this slot (locals[0], isParam), so size == paramCount-1
@@ -375,7 +347,8 @@ struct CompiledClass {
     //index-aligned with typeParamNames when non-empty — the consumer
     //stub rebuild re-creates the declaration's constraints from it, so
     //the instantiation throat re-checks what the producer declared.
-    std::vector<TypeParamConstraintDesc> typeParamConstraints;
+    //v2.35 (v0.13.21 Task 9): one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //v2.20 (0.13.8 item 5): the CLASS's declared access (FA_*), the
     //record's trailing wire byte — the consumer stub rebuilds the type
     //declaration's visibility from it (the member tables above carry the
@@ -473,8 +446,8 @@ struct CompiledInterface {
     //v2.33 (v0.13.19 Task 8): the row's constraint block — mirrors
     //CompiledClass::typeParamConstraints (the interface is the second
     //template row kind; the stub rebuild re-creates the declaration's
-    //constraints from it).
-    std::vector<TypeParamConstraintDesc> typeParamConstraints;
+    //constraints from it). v2.35: one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //v2.20 (0.13.8 item 5): the INTERFACE's declared access (FA_*), the
     //record's trailing wire byte. Members are implicitly public by the
     //declaration contract (see CompiledInterfaceMethod), so this byte

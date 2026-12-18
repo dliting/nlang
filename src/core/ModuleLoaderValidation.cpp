@@ -35,17 +35,25 @@ void ValidateFunctionRows(const CompiledModule& mod, const ModuleBounds& b)
         ValidateBounds(func.returnTypeDesc, b);
         //v2.33 (v0.13.19 Task 8): the free-function rows' own
         //constraint blocks are descriptor surfaces too.
-        for (const auto& constraint : func.typeParamConstraints)
-            if (constraint.kind == TypeParamConstraintKind::Nominal)
-                ValidateBounds(constraint.target, b);
+        for (const auto& list : func.typeParamConstraints)
+            for (const auto& constraint : list)
+                if (constraint.kind == TypeParamConstraintKind::Nominal)
+                    ValidateBounds(constraint.target, b);
     }
 }
 
 void ValidateStructRows(const CompiledModule& mod, const ModuleBounds& b)
 {
-    for (const auto& st : mod.structs)
+    for (const auto& st : mod.structs) {
         for (const auto& td : st.fieldTypeDescs)
             ValidateBounds(td, b);
+        //v2.35 (v0.13.21 Task 9): the template row's constraint block
+        //joined the descriptor surfaces (the class row's shape).
+        for (const auto& list : st.typeParamConstraints)
+            for (const auto& constraint : list)
+                if (constraint.kind == TypeParamConstraintKind::Nominal)
+                    ValidateBounds(constraint.target, b);
+    }
 }
 
 //The class rows: five descriptor surfaces, each with its own history
@@ -85,9 +93,10 @@ void ValidateClassRows(const CompiledModule& mod, const ModuleBounds& b)
     //nominal entry's target is a descriptor surface like the edges
     //above. (Function rows joined ValidateFunctionRows.)
     for (const auto& cc : mod.classes)
-        for (const auto& constraint : cc.typeParamConstraints)
-            if (constraint.kind == TypeParamConstraintKind::Nominal)
-                ValidateBounds(constraint.target, b);
+        for (const auto& list : cc.typeParamConstraints)
+            for (const auto& constraint : list)
+                if (constraint.kind == TypeParamConstraintKind::Nominal)
+                    ValidateBounds(constraint.target, b);
 }
 
 //The interface rows: constants, instance-method signatures, and the
@@ -109,9 +118,10 @@ void ValidateInterfaceRows(const CompiledModule& mod,
     }
     //v2.33 (v0.13.19 Task 8): the interface rows' constraint blocks.
     for (const auto& iface : mod.interfaces)
-        for (const auto& constraint : iface.typeParamConstraints)
-            if (constraint.kind == TypeParamConstraintKind::Nominal)
-                ValidateBounds(constraint.target, b);
+        for (const auto& list : iface.typeParamConstraints)
+            for (const auto& constraint : list)
+                if (constraint.kind == TypeParamConstraintKind::Nominal)
+                    ValidateBounds(constraint.target, b);
 }
 
 void ValidateTypeDescConstantPool(const CompiledModule& mod,

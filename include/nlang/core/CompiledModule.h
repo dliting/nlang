@@ -265,9 +265,12 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //function record carries the method-own table after its own constraint
 //block (u8 gate flag + u16 name count + names + constraint block — the
 //second-cell resolution gate has no other source in the linked run). A
-//v2.33 module misparses at the first widened stride — refuse older.
-//Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
+//v2.34 module misparses at the first widened stride — refuse older.
+//v2.35 (v0.13.21 Task 9): the struct row's tail (cell layout table +
+//template channel) and the constraint blocks' per-parameter conjunction
+//lists. A v2.34 image misparses at the first struct row tail — refuse
+//older. Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 35;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

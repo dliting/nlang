@@ -271,7 +271,7 @@ void test_method_own_table_roundtrip() {
     TypeParamConstraintDesc numCon;
     numCon.kind = TypeParamConstraintKind::Family;
     numCon.family = TypeParamConstraintFamily::Number;
-    func.methodOwnTypeParamConstraints = {numCon};
+    func.methodOwnTypeParamConstraints = {{numCon}};
     TypeDesc tLeaf;
     tLeaf.kind = RTK_TypeParam;
     tLeaf.typeParamOrdinal = 0;
@@ -303,9 +303,10 @@ void test_method_own_table_roundtrip() {
           && lf.methodOwnTypeParamNames[0] == "R",
           "method-own parameter names survived the wire");
     CHECK(lf.methodOwnTypeParamConstraints.size() == 1
-          && lf.methodOwnTypeParamConstraints[0].kind
+          && lf.methodOwnTypeParamConstraints[0].size() == 1
+          && lf.methodOwnTypeParamConstraints[0][0].kind
               == TypeParamConstraintKind::Family
-          && lf.methodOwnTypeParamConstraints[0].family
+          && lf.methodOwnTypeParamConstraints[0][0].family
               == TypeParamConstraintFamily::Number,
           "method-own constraint block survived the wire");
     CHECK(!lf.isGeneric,
@@ -703,6 +704,8 @@ void test_module_v27_surface_roundtrip() {
     mod.classes.push_back(std::move(d));
 
     //Struct P: one field with a constant default + one public ctor.
+    //v2.35: the row layout table rides the record — the int32 quota
+    //walk (one cell at offset 0), totalCells the width sum.
     CompiledStruct p;
     p.name = "surface.P";
     p.fieldCount = 1;
@@ -714,7 +717,29 @@ void test_module_v27_surface_roundtrip() {
     p.fieldDefaults = { IntDefault(5) };
     p.constructorIndices = { 3 };
     p.constructorAccess = { FA_Public };
+    p.fieldCellOffsets = { 0 };
+    p.fieldCellWidths = { 1 };
+    p.totalCells = 1;
     mod.structs.push_back(std::move(p));
+
+    //Struct Q: the v2.35 template declaration tail — two parameters,
+    //T nominally constrained to the struct row P (index 0), U bound to
+    //the ordered family; no fields, so the layout table is empty by
+    //construction. Pins the flag + names + constraint-block roundtrip.
+    CompiledStruct q;
+    q.name = "surface.Q";
+    q.fieldCount = 0;
+    q.typeParamNames = { "T", "U" };
+    TypeParamConstraintDesc qT;
+    qT.kind = TypeParamConstraintKind::Nominal;
+    qT.target.kind = RTK_Struct;
+    qT.target.typeIdx = 0;
+    q.typeParamConstraints.push_back({ qT });
+    TypeParamConstraintDesc qU;
+    qU.kind = TypeParamConstraintKind::Family;
+    qU.family = TypeParamConstraintFamily::Ordered;
+    q.typeParamConstraints.push_back({ qU });
+    mod.structs.push_back(std::move(q));
 
     //Interface I: one static, one constant, two instance signatures —
     //an int default and a string default resolved against the pool.
@@ -827,11 +852,12 @@ void test_module_v27_surface_roundtrip() {
         CHECK(g.constructorAccess == w.constructorAccess, "class ctor access");
     }
 
-    //Structs: fields + descs + constant defaults + ctor access.
-    CHECK(loaded.structs.size() == 1, "struct count");
-    if (!loaded.structs.empty()) {
-        const auto& g = loaded.structs[0];
-        const auto& w = mod.structs[0];
+    //Structs: fields + descs + constant defaults + ctor access; the
+    //v2.35 layout table and the template declaration tail.
+    CHECK(loaded.structs.size() == 2, "struct count");
+    for (size_t i = 0; i < loaded.structs.size() && i < mod.structs.size(); ++i) {
+        const auto& g = loaded.structs[i];
+        const auto& w = mod.structs[i];
         CHECK(g.name == w.name, "struct name");
         CHECK(g.fieldCount == w.fieldCount, "struct field count");
         CHECK(g.fieldNames == w.fieldNames, "struct field names");
@@ -846,6 +872,22 @@ void test_module_v27_surface_roundtrip() {
             CheckDefaultValueEq(g.fieldDefaults[j], w.fieldDefaults[j], "struct field default");
         CHECK(g.constructorIndices == w.constructorIndices, "struct ctor indices");
         CHECK(g.constructorAccess == w.constructorAccess, "struct ctor access");
+        CHECK(g.fieldCellOffsets == w.fieldCellOffsets, "struct cell offsets");
+        CHECK(g.fieldCellWidths == w.fieldCellWidths, "struct cell widths");
+        CHECK(g.totalCells == w.totalCells, "struct total cells");
+        CHECK(g.typeParamNames == w.typeParamNames, "struct template names");
+        CHECK(g.typeParamConstraints.size() == w.typeParamConstraints.size(), "struct constraint list count");
+        for (size_t j = 0; j < g.typeParamConstraints.size() && j < w.typeParamConstraints.size(); ++j) {
+            CHECK(g.typeParamConstraints[j].size() == w.typeParamConstraints[j].size(), "struct constraint conjunction count");
+            for (size_t k = 0; k < g.typeParamConstraints[j].size() && k < w.typeParamConstraints[j].size(); ++k) {
+                CHECK(g.typeParamConstraints[j][k].kind == w.typeParamConstraints[j][k].kind, "struct constraint kind");
+                CHECK(g.typeParamConstraints[j][k].family == w.typeParamConstraints[j][k].family, "struct constraint family");
+                if (w.typeParamConstraints[j][k].kind == TypeParamConstraintKind::Nominal)
+                    CheckTypeDescEq(g.typeParamConstraints[j][k].target,
+                                    w.typeParamConstraints[j][k].target,
+                                    "struct constraint target");
+            }
+        }
     }
 
     //Interfaces: statics, constants, instance signatures with formals,

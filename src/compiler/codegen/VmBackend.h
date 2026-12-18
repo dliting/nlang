@@ -189,6 +189,22 @@ public:
     uint16_t InterfaceSlotFor(SnInterfaceDecl& decl);
     uint32_t StructSlotFor(SnStructDecl& decl);
     uint32_t EnumSlotFor(SnEnumDecl& decl);
+    //v0.13.21 Task 9 (NCU 2.35): the TypeDesc tier's struct slot for a
+    //generic instantiation — the TEMPLATE's row (the consumer rebuilds
+    //the instantiation spelling from it), the same anchor doctrine
+    //ClassSlotFor's recursion draws for the class family. StructSlotFor
+    //keeps returning the shell's own synthesized row: the storage tier
+    //(allocation, the nested-field ring, static-slot value boundary)
+    //resolves against the per-instantiation layout.
+    uint32_t StructTemplateSlotFor(SnStructDecl& decl);
+    //v0.13.21 Task 9 (NCU 2.35): the static-slot table's storage-tier
+    //desc form. A top-level struct-instantiation leaf re-anchors to
+    //RTK_Struct + the shell's own row (the VM's value boundary store
+    //and GC routing read the closed row's layout); signature-tier descs
+    //keep the template-anchor leaf (the consumer rebuilds the spelling
+    //from it) — only the slot table speaks the storage tier. Any other
+    //kind passes through unchanged.
+    TypeDesc StorageTierTypeDescOf(const TypeDesc& td, SnField* pType);
 
     //Ctor slot for a class that already has its class slot. 0.9.11 T6
     //invariant: reached only when the resolver recorded no selected ctor
@@ -1912,10 +1928,11 @@ private:
     //v2.33 (v0.13.19 Task 8): one template row's constraint block — the
     //AST's dense SnTypeConstraint list to the wire descriptors (a
     //nominal entry's target through BuildTypeDesc on the resolved decl,
-    //the implements-edge discipline). Shared by the class, interface
-    //and free-function fills; rows that own no parameters pass an
-    //empty list and take the empty vector.
-    std::vector<TypeParamConstraintDesc> BuildTypeParamConstraintDescs(
+    //the implements-edge discipline). Shared by the class, interface,
+    //struct and free-function fills; rows that own no parameters pass
+    //an empty list and take the empty vector. v2.35: one conjunction
+    //list per parameter, every constraint carried.
+    TypeParamConstraintLists BuildTypeParamConstraintDescs(
         const std::vector<SnTypeConstraintList>& constraints);
     //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
     //the superclass's descriptor when the base is a generic

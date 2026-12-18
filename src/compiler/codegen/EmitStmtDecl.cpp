@@ -128,7 +128,12 @@ void VmBackend::RegisterStaticLocalDeclarators(SnLocalDeclStmt& decl,
         slot.name = local.name;
         slot.ownerKey = m_currFunc->func->name;
         slot.ownerKind = 2;   //static local
-        slot.type = BuildTypeDesc(evalType, LeafSlotResolvers());
+        //v0.13.21 Task 9 (NCU 2.35): the slot table speaks the storage
+        //tier — a top-level struct-instantiation leaf re-anchors to the
+        //closed row (StorageTierTypeDescOf); a static local has no
+        //record twin to keep the signature tier.
+        slot.type = StorageTierTypeDescOf(
+            BuildTypeDesc(evalType, LeafSlotResolvers()), evalType);
         m_currFunc->staticLocalSlots[local.name] = slotIdx;
         //0.13.10: stamp the descriptor too — a static local captured by
         //an inner lambda resolves through the descriptor's slot index

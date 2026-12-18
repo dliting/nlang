@@ -138,3 +138,12 @@ gen_t_bitwise 0
 # outside both families.
 gen_enum_ordered 0
 err_generic_constraint_family_bool_ordered compile_error does not satisfy the constraint "ordered"
+
+# v0.13.21 Task 9 (NCU 2.35): the conjunction lists cross the module
+# boundary — the imported template row's constraint block carries one
+# list per parameter and the consumer's stub rebuilds the '&'-spelled
+# targets, so a multi-constraint template instantiates at a cross-module
+# throat (ok) and an argument satisfying only part of the conjunction
+# is refused with the failing target named (err).
+gen_constraint_multi_xmodule 0
+err_gen_constraint_multi_xmodule compile_error does not satisfy the constraint "lib.Marker"

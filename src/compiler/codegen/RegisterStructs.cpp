@@ -88,6 +88,15 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     //record — the consumer stub rebuilds the type declaration's
     //visibility from it.
     cs.access = static_cast<uint8_t>(sn.AccessType());
+    //v2.35 (v0.13.21 Task 9): the template declaration tail's sources —
+    //a generic struct's own names and per-parameter conjunction lists
+    //(the third template row kind; synthesized closed rows stay empty,
+    //their wire tail writes the zeros).
+    if (sn.IsGenericDeclaration()) {
+        cs.typeParamNames = sn.TypeParamNames();
+        cs.typeParamConstraints = BuildTypeParamConstraintDescs(
+            sn.TypeParamConstraints());
+    }
     std::vector<SnField*> fieldTypes;
     for (auto& field : sn.Fields())
         AppendFieldRecord(cs, field, fieldTypes);
@@ -107,16 +116,20 @@ void VmBackend::RegisterStructs(SnNamespace& root) {
             && IsOwnUnit(node))
             RegisterStructDecl(static_cast<SnStructDecl&>(node));
     });
-    //v0.13.21: register the generic struct instantiations minted at this
-    //unit's instantiation points. The shells live in the registry, not in
-    //the tree, so the decl walk above never sees them; the own/cross split
-    //rides the TEMPLATE's unit (the shell node is ownerless). A cross-unit
-    //template's shell rows are consumer-local and their wire carrying
-    //arrives with the NCU 2.35 work (Task 9).
+    //v0.13.21 (NCU 2.35): register the generic struct instantiations
+    //minted at this unit's instantiation points. The shells live in the
+    //registry, not in the tree, so the decl walk above never sees them;
+    //the shell node is ownerless, so the own/cross split rides the
+    //TEMPLATE's unit — and the split closes here: every shell registers
+    //a row named by its canonical spelling ("lib.Pair<int,string>"),
+    //cross-unit templates included. The consumer-minted row rides the
+    //wire as an own entry, and nlink's qualified-name dedup folds it
+    //with the template unit's own instantiations of the same arguments
+    //(the cross-module same-key-is-same-type doctrine — both rows
+    //derive from the same template, so the layouts agree).
     auto& generics = m_pRegistry->DeclaredGenerics();
     generics.ForEachStructInstance([&](SnStructDecl& shell) {
-        const SnStructDecl* pTemplate = generics.InstanceOfStruct(&shell);
-        if (!pTemplate || !IsOwnUnit(*pTemplate))
+        if (!generics.InstanceOfStruct(&shell))
             return;
         RegisterStructDecl(shell);
     });

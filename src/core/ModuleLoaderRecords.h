@@ -43,7 +43,7 @@ DefaultValueDesc ReadDefaultValueDesc(std::istream& fs);
 //wild category or family byte and a nominal entry without a target
 //descriptor; the target's row bounds join the family bounds pass.
 //Same failure contract.
-std::vector<TypeParamConstraintDesc> ReadTypeParamConstraintBlock(
+TypeParamConstraintLists ReadTypeParamConstraintBlock(
     std::istream& fs, uint16_t typeParamCount);
 
 //v2.34 (v0.13.20 Task 5): parse one function record's method-own table

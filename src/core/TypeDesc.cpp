@@ -94,8 +94,7 @@ void AppendTypeDescBytes(std::vector<uint8_t>& out, const TypeDesc& td)
 		out.push_back(static_cast<uint8_t>(td.typeIdx & 0xFF));
 		out.push_back(static_cast<uint8_t>(td.typeIdx >> 8));
 	}
-	else if (td.kind == RTK_GenericClassInst
-		|| td.kind == RTK_GenericInterfaceInst)
+	else if (IsGenericInstLeafKind(td.kind))
 		AppendGenericInstBytes(out, td);
 	else if (td.kind == RTK_Array)
 	{
@@ -249,6 +248,16 @@ void ParseGenericInstBody(TypeDesc& td, const uint8_t* pData, size_t size,
 		td.elems.push_back(ParseOne(pData, size, pos, depth + 1));
 }
 
+//0.7.5: every scalar kind is a kind-byte-only leaf; anything outside
+//the scalar table is an unknown kind byte. Extracted from ParseOne's
+//default arm (source-size guard).
+void RequireScalarLeafKind(uint8_t kind)
+{
+	if (ScalarPrimIndexOfRtk(kind) < 0)
+		throw std::runtime_error(
+			"Invalid module: unknown type descriptor kind");
+}
+
 TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 	size_t depth)
 {
@@ -265,8 +274,8 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 		case RTK_Interface: case RTK_Enum:  //v2.30: enum rides this u16 row arm (enumKeys)
 			td.typeIdx = ParseTypeIndex(pData, size, pos);
 			break;
-		case RTK_GenericClassInst:
-		case RTK_GenericInterfaceInst:
+		case RTK_GenericClassInst: case RTK_GenericInterfaceInst:
+		case RTK_GenericClassStructInst:  //v2.35: the struct family
 			ParseGenericInstBody(td, pData, size, pos, depth);
 			break;
 		case RTK_Array:
@@ -291,10 +300,7 @@ TypeDesc ParseOne(const uint8_t* pData, size_t size, size_t& pos,
 		case RTK_NonSerialized:
 			break;
 		default:
-			//0.7.5: every scalar kind is a kind-byte-only leaf.
-			if (ScalarPrimIndexOfRtk(td.kind) < 0)
-				throw std::runtime_error(
-					"Invalid module: unknown type descriptor kind");
+			RequireScalarLeafKind(td.kind);
 			break;
 	}
 	return td;

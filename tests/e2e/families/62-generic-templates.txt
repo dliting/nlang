@@ -279,3 +279,10 @@ gen_method_identity_modqual_xmodule 0
 gen_struct_pair 0
 err_gen_struct_open_position compile_error the argument of field "f" is an open type parameter;cannot synthesize the struct row "Box<K>": the type argument "K" is an open type parameter
 err_gen_struct_bare_name compile_error cannot be constructed by bare name;spell the instantiation: Pair<K, V>(...)
+# --- v0.13.21 Task 9 (NCU 2.35): the template struct row crosses the
+# module boundary — the provider exports the template row (layout
+# table + parameter names + constraint block) beside its synthesized
+# closed rows, and the imported signature's instantiation leaf
+# rebuilds the module-anchored spelling on the consumer, so the
+# factory's return type and the direct spellings resolve to one row.
+gen_struct_pair_xmodule 0

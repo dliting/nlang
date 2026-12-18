@@ -12,47 +12,44 @@ from producer to consumer numbering. The descriptor grammar itself
 
 namespace nlang {
 
+//One row-index leaf arm: bound the leaf's table index against its table
+//size, refusing a drifted image by the leaf family's own name (the
+//per-family bounds and skip sentinels stay on the call sites below).
+static void RequireRowLeafIndex(uint16_t typeIdx, size_t bound,
+	const char* family)
+{
+	if (typeIdx >= bound)
+		throw std::runtime_error(std::string(
+			"Invalid module: type descriptor ") + family
+			+ " index out of range");
+}
+
 void ValidateTypeDescIndices(const TypeDesc& td, size_t structCount,
 	size_t classCount, size_t interfaceCount, size_t enumCount)
 {
 	if (td.kind == RTK_Struct)
-	{
-		if (td.typeIdx >= structCount)
-			throw std::runtime_error(
-				"Invalid module: type descriptor struct index out of range");
-	}
+		RequireRowLeafIndex(td.typeIdx, structCount, "struct");
 	else if (td.kind == RTK_Class)
-	{
-		if (td.typeIdx >= classCount)
-			throw std::runtime_error(
-				"Invalid module: type descriptor class index out of range");
-	}
+		RequireRowLeafIndex(td.typeIdx, classCount, "class");
 	//v0.13.9 Task 12 (D14): the identity tier's row names the interfaces
 	//table — validate against it (defaulted for host-built modules with
 	//no interfaces table).
 	else if (td.kind == RTK_Interface && interfaceCount != kNoInterfaceCount)
-	{
-		if (td.typeIdx >= interfaceCount)
-			throw std::runtime_error(
-				"Invalid module: type descriptor interface index out of range");
-	}
+		RequireRowLeafIndex(td.typeIdx, interfaceCount, "interface");
 	//v2.24 (0.13.14 D1): the instantiation leaves anchor template rows
 	//of their own family's table — the class family rides the classes
 	//table, the interface family the interfaces table (same
 	//no-table default as RTK_Interface for host-built modules).
+	//v2.35 (v0.13.21 Task 9): the struct family anchors the structs
+	//table's template row.
 	else if (td.kind == RTK_GenericClassInst)
-	{
-		if (td.typeIdx >= classCount)
-			throw std::runtime_error(
-				"Invalid module: type descriptor generic class index out of range");
-	}
+		RequireRowLeafIndex(td.typeIdx, classCount, "generic class");
+	else if (td.kind == RTK_GenericClassStructInst)
+		RequireRowLeafIndex(td.typeIdx, structCount, "generic struct");
 	else if (td.kind == RTK_GenericInterfaceInst
 		&& interfaceCount != kNoInterfaceCount)
-	{
-		if (td.typeIdx >= interfaceCount)
-			throw std::runtime_error(
-				"Invalid module: type descriptor generic interface index out of range");
-	}
+		RequireRowLeafIndex(td.typeIdx, interfaceCount,
+			"generic interface");
 	//v2.30 (v0.13.16 D-3wire): the enum identity leaf bounds against the
 	//enumKeys table (kNoEnumCount skips; an empty table bounds normally).
 	else if (td.kind == RTK_Enum && enumCount != kNoEnumCount &&
@@ -88,6 +85,10 @@ void RemapTypeDesc(TypeDesc& td,
 	//empty-default doctrine as RTK_Interface above).
 	else if (td.kind == RTK_GenericClassInst)
 		td.typeIdx = static_cast<uint16_t>(classMap.at(td.typeIdx));
+	//v2.35 (v0.13.21 Task 9): the struct family remaps through the
+	//structs merge map (total, so .at()).
+	else if (td.kind == RTK_GenericClassStructInst)
+		td.typeIdx = static_cast<uint16_t>(structMap.at(td.typeIdx));
 	else if (td.kind == RTK_GenericInterfaceInst && !interfaceMap.empty())
 		td.typeIdx = static_cast<uint16_t>(interfaceMap.at(td.typeIdx));
 	//v2.30 (v0.13.16 D-3wire): the enum identity leaf remaps through the
