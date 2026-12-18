@@ -51,7 +51,11 @@ def main():
         print('no stdlib package (*.npkg) under %s' % stdlib_dir)
         return 2
 
-    with tempfile.TemporaryDirectory() as tmp:
+    #ignore_cleanup_errors: the run itself is fully asserted below; the
+    #only cleanup failure ever seen is Windows defender briefly holding
+    #the just-executed embed_host.exe image, an environmental race the
+    #Python docs prescribe this flag for. A scratch leftover is harmless.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         src = os.path.join(tmp, 'embed_demo.n')
         with open(src, 'w', encoding='utf-8', newline='\n') as f:
             f.write(DEMO_SOURCE)
