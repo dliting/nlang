@@ -20,6 +20,8 @@
 #include "BuildEnvironment.h"
 #include "ExprResolver.h"
 #include "SnMisc.h"
+#include <nlang/compiler/ScriptLocation.h>
+#include <nlang/compiler/TranslationUnit.h>
 #include <nlang/compiler/GenericInstanceRegistry.h>
 #include <nlang/core/TypeArgSpelling.h>
 #include <nlang/core/GenericInstDescriptor.h>
@@ -29,16 +31,45 @@
 namespace nlang
 {
 
+//v0.13.21 Task 7: the constraint declaration's file:line for the
+//use-site refusal's parenthetical (the <file>:<line> spelling, not
+//ToString()'s "file(line, char col)" console shape). ScriptLocation is
+//the interface's sole implementation; a file-less location degrades
+//to the interface's own ToString().
+std::string ConstraintDeclPosition(const ISourceLocation *pLoc)
+{
+	if (auto *pScriptLoc = dynamic_cast<const ScriptLocation *>(pLoc))
+	{
+		std::string file = pScriptLoc->m_sFileName;
+		if (file.empty() && pScriptLoc->m_pTransUnit)
+			file = pScriptLoc->m_pTransUnit->FilePath();
+		if (!file.empty())
+			return file + ':' + std::to_string(pScriptLoc->m_nStartLine);
+	}
+	return pLoc ? pLoc->ToString() : std::string();
+}
+
 void LogConstraintViolation(BuildEnvironment &env,
-	const ISourceLocation *pLoc, const ConstraintViolation &violation,
+	const ISourceLocation *pLoc, const ISourceLocation *pDeclLoc,
+	const ConstraintViolation &violation,
 	const std::string &ownerName)
 {
-	env.Log(CLL_Error, pLoc,
+	//No use site (an internal canonicalization reached the gate): the
+	//declaration stays the anchor — a cross-reference to the anchor
+	//itself would read as noise.
+	const ISourceLocation *pAnchor = pLoc ? pLoc : pDeclLoc;
+	const bool nameDecl = pLoc && pLoc != pDeclLoc;
+	std::string declTail;
+	if (nameDecl)
+		declTail = " (the constraint is declared at "
+			+ ConstraintDeclPosition(pDeclLoc) + ")";
+	env.Log(CLL_Error, pAnchor,
 		"the type argument \"%s\" does not satisfy the constraint "
-		"\"%s\" of the type parameter \"%s\" of \"%s\".",
+		"\"%s\" of the type parameter \"%s\" of \"%s\"%s.",
 		violation.argSpelling.c_str(),
 		violation.constraintSpelling.c_str(),
-		violation.paramName.c_str(), ownerName.c_str());
+		violation.paramName.c_str(), ownerName.c_str(),
+		declTail.c_str());
 }
 
 namespace
@@ -52,7 +83,7 @@ namespace
 //every violation the walk collected, one line per unsatisfied
 //constraint, under the same single memo.
 void RefuseInstanceTypeArgs(BuildEnvironment &env,
-	const SyntaxNode *pTemplate, const ISourceLocation *pLoc,
+	const SyntaxNode *pTemplate, const ISourceLocation *pUseLoc,
 	const std::vector<ConstraintViolation> &violations,
 	const std::string &ownerName,
 	const std::vector<SnField*> &typeArgs)
@@ -61,7 +92,8 @@ void RefuseInstanceTypeArgs(BuildEnvironment &env,
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
 	if (generics.MarkConstraintRefusalReported(pTemplate, keyArgs))
 		for (const auto &violation : violations)
-			LogConstraintViolation(env, pLoc, violation, ownerName);
+			LogConstraintViolation(env, pUseLoc, pTemplate->Location(),
+				violation, ownerName);
 }
 
 } //namespace
@@ -335,13 +367,14 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 }
 
 bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
-	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs)
+	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc)
 {
 	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
 			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
+		RefuseInstanceTypeArgs(env, &tmpl, pUseLoc, violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}
@@ -355,13 +388,14 @@ bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
 }
 
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
-	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs)
+	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc)
 {
 	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
 			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
+		RefuseInstanceTypeArgs(env, &tmpl, pUseLoc, violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}
@@ -430,7 +464,8 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 			func.TypeParamConstraints(), typeArgs, violations))
 	{
 		for (const auto &violation : violations)
-			LogConstraintViolation(env, pLoc, violation, func.Name());
+			LogConstraintViolation(env, pLoc, func.Location(), violation,
+				func.Name());
 		return true;
 	}
 	//v0.13.19 Task 5 (spec D-2's open arm): an inferred argument that
@@ -447,13 +482,14 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 //position cannot flow through; GetDeclaredGenericStructDecl refuses
 //it at the very next step (RejectStructOpenPositionArgs).
 bool RejectViolatedStructTypeArgs(BuildEnvironment &env,
-	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs)
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc)
 {
 	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
 			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
+		RefuseInstanceTypeArgs(env, &tmpl, pUseLoc, violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}

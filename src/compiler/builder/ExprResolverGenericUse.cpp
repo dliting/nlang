@@ -238,7 +238,8 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericInterfaceInstance(
 	//argument kind is a legal substitution.
 	if (!TryResolveGenericTypeArgs(genType, baseName, typeArgs, refFlags))
 		return false;
-	auto *pInstance = GetDeclaredGenericInterfaceDecl(tmpl, typeArgs);
+	auto *pInstance = GetDeclaredGenericInterfaceDecl(tmpl, typeArgs,
+		genType.Location());
 	if (!pInstance)
 		return false;
 	ResolveFieldExprAs(genType, pInstance);
@@ -272,7 +273,8 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericClassInstance(
 	//(call formals, local binds, field stores, foreach) runs through the
 	//substituted type, and D-2 admits function values the same way — a
 	//function value lands in one handle slot like any class value.
-	auto *pInstance = GetDeclaredGenericClassDecl(tmpl, typeArgs);
+	auto *pInstance = GetDeclaredGenericClassDecl(tmpl, typeArgs,
+		genType.Location());
 	if (!pInstance)
 		return false;
 	//D9 fork warning: a template member writing through a T& formal is

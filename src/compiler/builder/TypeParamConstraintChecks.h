@@ -131,9 +131,14 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 
 //The named refusal (spec D-2's shape): the argument, the constraint,
 //the parameter and the owning declaration, in the double-quote
-//diagnostic family's spelling.
+//diagnostic family's spelling. pLoc is the USE site the refusal
+//anchors at (v0.13.21 Task 7 — the spelled instantiation/call, null
+//from internal canonicalizations, which keep the declaration anchor);
+//pDeclLoc names the constraint's declaration in the trailing
+//parenthetical (omitted when no use site is known — the declaration
+//is then the anchor itself).
 void LogConstraintViolation(BuildEnvironment &env,
-	const ISourceLocation *pLoc,
+	const ISourceLocation *pLoc, const ISourceLocation *pDeclLoc,
 	const ConstraintViolation &violation,
 	const std::string &ownerName);
 
@@ -222,12 +227,15 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 //two-phase publish, so nothing caches: the refusal is memoed against the
 //(template, arguments) key and logged once, and a later reference to
 //the same pair does not repeat the identical diagnostic (the depth
-//guard's one-defect-one-diagnostic discipline). True = refused; the
-//creation returns null.
+//guard's one-defect-one-diagnostic discipline). pUseLoc is the
+//spelling site the refusal anchors at (v0.13.21 Task 7; null keeps
+//the declaration anchor). True = refused; the creation returns null.
 bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
-	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs);
+	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
-	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs);
+	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
 
 //v0.13.21 (spec D-2): the struct mint's constraint gate — the class
 //gate's closed walk verbatim (family and nominal positions), WITHOUT
@@ -235,9 +243,11 @@ bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
 //so an open position cannot flow through (the mint refuses outright —
 //RejectStructOpenPositionArgs below, called right after this gate by
 //GetDeclaredGenericStructDecl). True = refused; the creation returns
-//null.
+//null. pUseLoc is the spelling site (the class gate's contract,
+//v0.13.21 Task 7).
 bool RejectViolatedStructTypeArgs(BuildEnvironment &env,
-	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs);
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
 
 //v0.13.21 (spec D-2): the struct mint's open-position refusal — a
 //type-parameter placeholder in any argument position cannot close a

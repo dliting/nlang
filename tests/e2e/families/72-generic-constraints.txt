@@ -35,8 +35,11 @@ generic_constraint_arith_ok 0 ok
 generic_constraint_order_ok 0 ok
 
 # Family violation: argument verdicts, including the free
-# function's call-site inference position (Tasks 3-5).
+# function's call-site inference position (Tasks 3-5). Task 7 pins the
+# use-site anchor (the spelled instantiation's line) and the
+# declaration position's trailing parenthetical.
 err_generic_constraint_family_string compile_error does not satisfy the constraint "number"
+err_constraint_anchor compile_error (line 6, char ;: Error: the type argument "err_constraint_anchor.E" does not satisfy the constraint "ordered" of the type parameter "T" of "C" (the constraint is declared at ;err_constraint_anchor.n:2).
 err_generic_constraint_family_bool compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_class compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_enum compile_error does not satisfy the constraint "number"

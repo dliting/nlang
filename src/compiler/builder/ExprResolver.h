@@ -1818,8 +1818,12 @@ private:
 	//self-reference (Node<T> inside Node<T>) binds to the instance
 	//being created; the creation entry carries the instantiation-depth
 	//guard (kMaxGenericInstantiationDepth) for genuinely growing keys.
+	//pUseLoc anchors the constraint refusal at the spelling site
+	//(v0.13.21 Task 7; null from internal canonicalizations keeps the
+	//declaration anchor).
 	SnClassDecl* GetDeclaredGenericClassDecl(SnClassDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
 	//GetDeclaredGenericClassDecl's depth guard: true when the entry
 	//must refuse (diagnostic logged once per template per build). The
 	//key is node identity — the interface instantiation shares the guard.
@@ -1884,8 +1888,12 @@ private:
 	//signatures deep-copied with placeholders substituted, cached in
 	//the registry's interface channel. Same two-phase
 	//publish-then-fill contract and the same depth guard.
+	//0.13.1c: the interface twin of GetDeclaredGenericClassDecl — the
+	//same pUseLoc contract (the constraint refusal's spelling-site
+	//anchor; null keeps the declaration anchor).
 	SnInterfaceDecl* GetDeclaredGenericInterfaceDecl(SnInterfaceDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
 	//v0.13.21: the struct twin of the mint throat — the synthesized
 	//SnStructDecl shell for typeArgs (per-instantiation layout), cached
 	//in the registry's struct channel. Same two-phase publish-then-fill

@@ -243,7 +243,8 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 //fixed-key rejection and the exponential diagnostic cascade were all
 //that one defect.
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
-	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)
+	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs,
+	const ISourceLocation* pUseLoc)
 {
 	auto& generics = m_Env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
@@ -277,7 +278,7 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	//creation throat, so every path (explicit spellings, stub
 	//rebuilds, class-side inference, nested creations inside the fill
 	//window) funnels through this one gate.
-	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs))
+	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs, pUseLoc))
 		return nullptr;
 
 	//Two-phase construction: publish the shell BEFORE the recursive

@@ -718,7 +718,10 @@ function type are all refused, and the verdict names every party:
 
 The check runs where the argument becomes concrete — the
 instantiation of a class or interface (§4.12.1) and the call-site
-inference of a free function (§4.12.10). Inside the body, `number`
+inference of a free function (§4.12.10). The refusal anchors at that
+site and appends the constraint's declaration position: the verdict
+gains `(the constraint is declared at <file>:<line>)`. Inside the body,
+`number`
 unlocks `+`, `-`, `*`, `/`, `%` and unary `-`, together with the
 bitwise face `&`, `|`, `^` and unary `~`; `ordered` unlocks
 `<`, `<=`, `>` and `>=`. Both apply to the `T op T` shape: two
@@ -812,7 +815,8 @@ own target — `class Ord<T: Comparable<T>>` — and the argument then
 implements the interface at its own type. `Object` names the class
 root (§4.11.1): `T: Object` demands a class argument — scalars,
 structs, arrays and `string` are all refused. A missed target names
-the argument and the constraint:
+the argument and the constraint, anchored at the instantiation and
+appended with the constraint's declaration position:
 
 `the type argument "Point" does not satisfy the constraint "demo.IPrint" of the type parameter "T" of "Wrap".`
 

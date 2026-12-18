@@ -143,7 +143,7 @@ SnStructDecl* ExprResolveAccessor::GetDeclaredGenericStructDecl(
 	//open-position refusal — a struct row cannot close over a
 	//placeholder, so the D-2 refusal replaces the class throat's
 	//transitive open walk.
-	if (RejectViolatedStructTypeArgs(m_Env, tmpl, typeArgs))
+	if (RejectViolatedStructTypeArgs(m_Env, tmpl, typeArgs, pUseLoc))
 		return nullptr;
 	if (RejectStructOpenPositionArgs(m_Env, tmpl, typeArgs,
 			m_pFieldDeclContext, pUseLoc))

@@ -24,7 +24,6 @@ namespace nlang
 
 
 //==================== synthetic builtin registry ====================
-//
 //Definitions for SyntheticBuiltinRegistry (owned by ModuleRegistry —
 //one per build; see the header). The creating free functions below it
 //keep the name/arity logic; this block is storage and ownership only,
@@ -182,7 +181,7 @@ SnClassDecl *ExprResolveAccessor::FindDeclaredGenericInstance(
 	auto &tmpl = *static_cast<SnClassDecl*>(pProbed);
 	if (typeArgs.size() != tmpl.TypeParamNames().size())
 		return nullptr;
-	return GetDeclaredGenericClassDecl(tmpl, typeArgs);
+	return GetDeclaredGenericClassDecl(tmpl, typeArgs, nullptr);
 }
 
 //Phase-2 builtin-decls: element-typed actuals of a member invoke on a
@@ -492,7 +491,8 @@ void ExprResolveAccessor::TryInferTemplateRowStaticCall(
 			LogCannotInferTypeArgs(m_Env, invoke, tmpl);
 		return;
 	}
-	auto *pInst = GetDeclaredGenericClassDecl(tmpl, args);
+	auto *pInst = GetDeclaredGenericClassDecl(tmpl, args,
+		invoke.Location());
 	if (pInst)
 		m_pContext = pInst;
 }
