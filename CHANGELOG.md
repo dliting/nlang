@@ -30,7 +30,8 @@ format v2.35; the host ABI is unchanged.
   control to a `finally` stops on the finally body's first statement.
   An uncaught exception unwinding through a `finally` reports the
   throwing statement's line in its backtrace, and a rethrow pause
-  inside a `finally` reports the rethrow line. A breakpoint set at the
+  inside a `finally` reports that same throwing statement's line. A
+  breakpoint set at the
   position the program is already stopped at is exempted once there
   after the resume and fires on the next arrival
   (getting-started/debugging, cli-tools/ndb, vm-architecture/debugging).

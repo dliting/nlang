@@ -40,7 +40,8 @@ function hello.main (frameSize=64, params=0, returnType=i32, file=hello.n)
 ```
 
 Source positions live in the function's line table, not in the
-instruction stream, so no position opcode ever appears in a dump.
+instruction stream, so no position anchor instruction ever appears in
+a dump.
 ndisasm reads that table and prints a trailing `; line N` comment on
 each statement's first instruction; every other line shows the
 instruction alone. A module compiled with `--no-debug-info` carries an

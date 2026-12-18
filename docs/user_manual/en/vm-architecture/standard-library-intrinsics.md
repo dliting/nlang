@@ -73,7 +73,7 @@ array — a missing row is not a compile error but an out-of-bounds read at
 runtime. `static_assert(std::size(s_OpCodeNames) ==
 static_cast<size_t>(OpCode::OP_Count))` binds the size. A new opcode is 6
 manual touch points: the enum (`BytecodeOps.h`), the name table, the
-opcode's group in the shared extent table `InstructionStride`
+opcode's group in the shared stride table `InstructionStride`
 (`BytecodeStrides.h`; the ndb walk, the ndisasm printer and the linker
 remap step one table, and an unlisted opcode throws at runtime instead
 of corrupting a cross-module remap), a printer row in the disassembler's

@@ -199,4 +199,4 @@ switch编译为逐标签比较与条件跳转组成的链——没有跳转表�
 
 - 调用在接收者表达式求值进求值暂存区的槽0之后（接收者优先的形状，与`s.equals`相同）发射`OP_CallMethodDirect funcIdx callParamBase`。
 - 被调帧的`this`局部变量以typeKind `RTK_Int32`分配（类方法用`RTK_Class`）。这一点很关键：垃圾回收（GC，garbage collection）根扫描按typeKind遍历局部变量——枚举的`this`若按class建档，就会被当作堆索引追踪并破坏堆。
-- 表示决策：枚举在运行期保持nominal int32——`==`、`switch`、实参传递与`.ncu`序列化全部不受影响。Java式的堆单例枚举需要模块级实例初始化子系统（init函数执行顺序 + GC根），当前不支持。 |
+- 表示决策：枚举在运行期保持nominal int32——`==`、`switch`、实参传递与`.ncu`序列化全部不受影响。Java式的堆单例枚举需要模块级实例初始化子系统（init函数执行顺序 + GC根），当前不支持。

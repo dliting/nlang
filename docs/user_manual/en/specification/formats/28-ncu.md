@@ -226,7 +226,7 @@ local that receives the exception (u16), and the catch filter's
 trampoline entry offset (u16; `0` = no filter).
 
 **Deferred blocks.** Each entry is two u32 values: the start and
-end bytecode offsets of one `defer` block's tail copy (§8.5). The
+end bytecode offsets of one `defer` block's tail copy (§8.2). The
 unwinding search matches the pc ranges a throw crosses against
 these regions to find the deferred calls to run.
 

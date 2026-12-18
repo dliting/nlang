@@ -278,4 +278,4 @@ Enum methods reuse the class-method call path with one convention:
   `==`, `switch`, argument passing, and `.ncu` serialization are all
   untouched. Java-style heap-singleton enums would need a module-level
   instance-init subsystem (init function execution order + GC roots)
-  and are not supported. |
+  and are not supported.

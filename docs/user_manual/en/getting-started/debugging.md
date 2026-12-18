@@ -77,8 +77,9 @@ The Debug page of the output window concentrates the session state:
   (inside a deferred call or a catch filter) is the one case that does
   not pause: the debugger stays silent through the unwinding until the
   replacement exception's own path reaches a breakpoint; a `finally`
-  body that rethrows has its own throw point, and the pause reports the
-  rethrow statement's line;
+  rethrow also pauses, and the pause reports the throwing statement's
+  line (writing a `throw` statement inside a `finally` body is itself
+  a compile error);
 - the context tree (context / state / location): one row per concurrent
   context being debugged — the id, the scheduling state (suffixed
   `@<carrier>` while a carrier is executing it), and the
@@ -134,8 +135,12 @@ The loop lines of `while`/`for`/`do-while`/`foreach` hit breakpoints
 and steps on every iteration, so even an empty loop body can be
 observed round by round. A line with no instruction of its own is
 never a stop position: stepping over a bare `try {` lands directly on
-the block's first statement, and a `return` that hands control to a
-`finally` body stops on that body's first statement. Stopped on a
+the block's first statement. When a bare `return;`, `break;` or
+`continue;` hands control to a `finally` body, stepping lands directly
+on that body's first statement. A breakpoint set on the handing-off
+statement's line still fires at that moment. A `return` with a value
+stops on its own line first: the result expression's evaluation takes
+a stop position of its own, ahead of the body's copy. Stopped on a
 `foreach` line, the loop variable already shows in the locals with its
 default value.
 
@@ -173,7 +178,13 @@ stepping all rest on that table. `ncc build --no-debug-info` produces
 a module whose tables are empty: a smaller artifact, but backtraces
 lose their line numbers (frames print `(file:?)`), breakpoints cannot
 bind, and statement-level stepping is gone; `ndb` warns when it loads
-such a module. The remaining metadata, including `sourceFile`, is
+such a module. Such a module also gives no automatic stop at entry —
+the entry stop binds through the line table too. The locals tree then
+lists only parameters (the receiver included) plus any local whose
+declaration sits at offset 0. A plain local's visibility is judged by
+its declaration offset, and an empty table always reads the pause
+position as 0, so a local declared at a nonzero offset never joins.
+The remaining metadata, including `sourceFile`, is
 kept, so function names and source paths still appear in backtraces.
 
 ### Known limitations
