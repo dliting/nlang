@@ -285,9 +285,10 @@ enum class OpCode : uint8_t {
     //Record stabilization (v0.13.9 phase ②): overwrite the dst record's
     //cells in place from src — zero allocation on the established path.
     //A null dst handle (≤ 0) establishes one fresh record instead. Same
-    //operand layout as OP_CopyStruct; appended at the table end (the
-    //enum is append-only — mid-table rows would renumber every later
-    //opcode and break every stored image).
+    //operand layout as OP_CopyStruct; appended at the table end (opcode
+    //numbers are stable only within one bytecode format version — the
+    //loader rejects stale images, so rows may move across a minor bump,
+    //as the v2.35 bump did when OP_DebugInfo left the table).
     OP_CopyStructInPlace,  // uint16 dst, uint16 src, uint16 structIdx
 
     // === v0.13.9 phase ③: the byref slot representation ===
@@ -350,9 +351,10 @@ enum class OpCode : uint8_t {
     //the out-cast needs the target struct row to verify identity and
     //deep-copy the payload out — one u16 cannot ride OP_Unbox's single
     //tag byte, so this fixed-shape opcode mirrors OP_CheckArrayType's
-    //dedicated-row precedent. Appended at the table end (the enum is
-    //append-only — mid-table rows would renumber every later opcode and
-    //break every stored image).
+    //dedicated-row precedent. Appended at the table end (opcode numbers
+    //are stable only within one bytecode format version — the loader
+    //rejects stale images, so rows may move across a minor bump, as the
+    //v2.35 bump did when OP_DebugInfo left the table).
     OP_UnboxStruct,     // u16 structIdx, accumulator channel — identity
                         // check + deep copy-out into the accumulator;
                         // null, non-boxed slot, scalar/string payload or

@@ -132,6 +132,62 @@ void ProbeReturnFinally() {
         " S2/d1 S4/d1 S6/d1", 1, "");
 }
 
+//The bare hand-offs §五 row 2 names — `return;`, `break;` and
+//`continue;` leaving a try/finally region — have no result expression
+//to evaluate first, so their statement record opens at the current
+//offset: exactly where the inline finally copy starts. The group
+//reports the copy's first statement line (stepping lands directly in
+//the body), and the hand-off line keeps its own record in the group,
+//so a breakpoint set there still binds and fires at that moment. A
+//value return differs: `return 1;` gives its line its own position
+//ahead of the copy, which is why ProbeReturnFinally stops there first.
+void ProbeBareHandoffsLeaveFinally() {
+    CheckProbe("probe_bare_return_finally", "probe_bare_return_finally",
+        "void g() {\n"            //1
+        "    int log = 0;\n"      //2
+        "    try {\n"             //3
+        "        return;\n"       //4
+        "    } finally {\n"       //5
+        "        log = 7;\n"      //6
+        "    }\n"                 //7
+        "}\n"                     //8
+        "int main() {\n"          //9
+        "    g();\n"              //10
+        "    return 0;\n"         //11
+        "}\n",                    //12
+        " S10/d1 S2/d2 S6/d2 S11/d1", 0, "");
+    CheckProbe("probe_break_finally", "probe_break_finally",
+        "int main() {\n"          //1
+        "    int n = 0;\n"        //2
+        "    while (n < 5) {\n"   //3
+        "        try {\n"         //4
+        "            break;\n"    //5
+        "        } finally {\n"   //6
+        "            n = n + 1;\n"  //7
+        "        }\n"             //8
+        "    }\n"                 //9
+        "    return n;\n"         //10
+        "}\n",                    //11
+        " S2/d1 S3/d1 S7/d1 S10/d1", 1, "");
+    CheckProbe("probe_continue_finally", "probe_continue_finally",
+        "int main() {\n"          //1
+        "    int s = 0;\n"        //2
+        "    int n = 0;\n"        //3
+        "    while (n < 3) {\n"   //4
+        "        n = n + 1;\n"    //5
+        "        try {\n"         //6
+        "            continue;\n" //7
+        "        } finally {\n"   //8
+        "            s = s + 1;\n"  //9
+        "        }\n"             //10
+        "        s = s + 100;\n"  //11
+        "    }\n"                 //12
+        "    return s;\n"         //13
+        "}\n",                    //14
+        " S2/d1 S3/d1 S4/d1 S5/d1 S9/d1 S4/d1 S5/d1 S9/d1"
+        " S4/d1 S5/d1 S9/d1 S4/d1 S13/d1", 3, "");
+}
+
 //Design §三's nested finally: X() throws on line 7. The outer try, the
 //inner try and the throwing statement open at one offset, so f's entry
 //is a single arrival reporting line 7 (§五 row 1). Every handler entry
@@ -385,6 +441,7 @@ void ProbeLoops() {
 void run_debug_position_probe_tests() {
     ProbeTryMultiline();
     ProbeReturnFinally();
+    ProbeBareHandoffsLeaveFinally();
     ProbeNestedFinally();
     ProbeTryCatchInFinally();
     ProbeFinallyCatchesNewException();

@@ -454,6 +454,101 @@ void TestStripYieldsEmptyTable() {
     PASS();
 }
 
+//The stripped artifact's locals-view outcome (design §五's
+//`--no-debug-info` row): a stop still happens — throw stops fire — but
+//the empty table makes the frame position read 0, and a local joins
+//the list only once that reached position passes its declaration
+//offset. The formals (entry anchors) stay; so does the first body
+//statement's local, whose slot opens at offset 0 before any
+//instruction. The local declared behind that assignment never clears
+//the bar on an empty table — while the default build's same stop
+//shows all three.
+void TestStrippedLocalsShowFormalsOnly() {
+    TEST(stripped_locals_formals_only);
+    class ThrowLocalsHooks : public IDebugHooks {
+    public:
+        bool captured = false;
+        std::vector<std::string> names;
+        void OnStatement(const DebugStopInfo&, IVmDebugView&) override {}
+        void OnThrow(const DebugStopInfo& s, IVmDebugView& view) override {
+            if (captured) return;   //the first stop is f's throw frame
+            captured = true;
+            for (const auto& l : view.FrameLocals(s.contextId, 0))
+                if (!DebugSessionController::IsHiddenLocalName(l.name))
+                    names.push_back(l.name);
+        }
+    };
+    auto joinNames = [](const std::vector<std::string>& v) {
+        std::string j;
+        for (const auto& n : v) { if (!j.empty()) j += ", "; j += n; }
+        return j;
+    };
+    const char* src =
+        "int f(int p) {\n"                      //1
+        "    int a = p + 1;\n"                  //2
+        "    int q = a + 1;\n"                  //3
+        "    throw Exception(\"strip\");\n"     //4
+        "}\n"                                   //5
+        "int main() {\n"                        //6
+        "    return f(2);\n"                    //7
+        "}\n";                                  //8
+    const auto dir = scratchDir();
+    const auto nPath = dir / "lt_strip_locals.n";
+    {
+        std::ofstream out(nPath, std::ios::binary);
+        out << src;
+    }
+    BuildParams params;
+    params.m_SourceFiles.push_back(nPath.string());
+    params.m_sOutputModule = "lt_strip_locals";
+    params.m_sOutputDir = dir.string();
+    params.m_sTempDir = dir.string();
+    params.m_sStdLibDir = STDLIB_DIR;
+    params.m_bStripDebugInfo = true;
+    ListCompileLogger logger;
+    ModuleBuilder builder(params, logger);
+    REQUIRE(builder.BuildArtifacts()
+            && std::filesystem::exists(dir / "lt_strip_locals.ncu"));
+    {
+        CompiledModule mod =
+            ModuleLoader::Load((dir / "lt_strip_locals.ncu").string());
+        VmExecutor exec;
+        ThrowLocalsHooks hooks;
+        exec.SetDebugHooks(&hooks);
+        try {
+            exec.Execute(mod);   //the throw escapes: Execute rethrows
+        } catch (const std::exception&) {
+        }
+        CHECK(hooks.captured, "a throw stop fires even with empty tables");
+        CHECK(hooks.names.size() == 2 && hooks.names[0] == "p"
+              && hooks.names[1] == "a",
+              "the stripped frame lists the formal and the entry-offset"
+              " local only (got: [" + joinNames(hooks.names) + "])");
+    }
+    BuildOutcome plain = buildSource("lt_plain_locals", src);
+    CHECK(plain.ok, plain.diagnostics);
+    {
+        CompiledModule mod = loadBuilt("lt_plain_locals");
+        VmExecutor exec;
+        ThrowLocalsHooks hooks;
+        exec.SetDebugHooks(&hooks);
+        try {
+            exec.Execute(mod);   //the throw escapes: Execute rethrows
+        } catch (const std::exception&) {
+        }
+        CHECK(hooks.captured, "the default build stops on the throw too");
+        bool hasP = false, hasQ = false;
+        for (const auto& s : hooks.names) {
+            hasP = hasP || s == "p";
+            hasQ = hasQ || s == "q";
+        }
+        CHECK(hasP && hasQ, "the default build shows the formal and the"
+              " body local the pause has passed (got: ["
+              + joinNames(hooks.names) + "])");
+    }
+    PASS();
+}
+
 //A record behind an earlier one is a corrupt image: the loader
 //refuses it and names the function and the record.
 void TestLoaderRejectsDescending() {
@@ -597,6 +692,7 @@ void run_debugger_linetable_tests() {
     TestForeachLoopHeadRecord();
     TestRoundTripKeepsTable();
     TestStripYieldsEmptyTable();
+    TestStrippedLocalsShowFormalsOnly();
     TestLoaderRejectsDescending();
     TestLoaderRejectsPcBeyondBytecode();
     TestLinkerRejectsOffBoundary();
