@@ -235,12 +235,13 @@ static void SetBandClass(CompiledFunction& fn, uint16_t slotOff,
         static_cast<uint8_t>(cls << shift);
 }
 
-//Heap fingerprint scan: the first RTK_Struct record whose field-0 and
-//field-1 cells equal the given values. v0.13.21 Task 2: field cells
-//sit at the row's quota-driven offsets — for these all-scalar rows the
-//fields are 1-cell and dense (0 and 1); the record's own cell bound
-//guards the read (compacted rows no longer pad to the old 2-cell
-//stride, so cell 2 can be out of range).
+//Heap fingerprint scan: the first RTK_Struct record whose first two
+//record cells equal the given values. The cells are positional, not
+//field ordinals: on dense all-scalar rows they happen to be fields 0
+//and 1 (1-cell quota, offsets 0 and 1), while a wide-field caller keys
+//the wide field's own (lo, hi) pair (v0.13.21 Task 2). The record's
+//own cell bound guards the read — compacted rows no longer pad to the
+//old 2-cell stride, so cell 2 can be out of range.
 static int32_t FindStructByFingerprint(VmExecutor& exec, int32_t f0,
                                        int32_t f1)
 {

@@ -177,6 +177,92 @@ static void TestHostTableRejectsNativeMethod() {
     PASS();
 }
 
+//Host-bridge struct leg (v0.13.21 Task 2 review): the bridge must
+//address struct fields through the quota-driven row table, not the
+//uniform 2-cells-per-field stride. Mix carries offsets {0,1,3} and
+//widths {1,2,1}: a stride regression reads field 1 at cells 2..3 —
+//in-bounds garbage that fails the exact-value CHECK — while field 2
+//lands past the record end and trips the width-aware bounds throw.
+//Exact values on Get, Set, and a script-side read-back pin the
+//addressing in both directions.
+static void TestHostBridgeStructMixFields() {
+    TEST(TestHostBridgeStructMixFields);
+    VmExecutor& e = LoadedExecutor();
+    const int32_t a = 17;
+    const int64_t b = 5000000000LL;  //wide: exercises both row cells
+    const int8_t c = -3;
+    uint8_t args[3][8] = {};
+    std::memcpy(args[0], &a, sizeof(a));
+    std::memcpy(args[1], &b, sizeof(b));
+    //Frame-slot ABI: a narrow scalar occupies the low half-cell as a
+    //sign-extended int32 (Marshalling ReadCell/WriteCell contract);
+    //staging only the raw 1-byte representation would hand the VM 253.
+    const int32_t cCell = c;
+    std::memcpy(args[2], &cCell, sizeof(cCell));
+    uint8_t result[8] = {};
+    e.CallByName("values_demo.makeMix", &args[0][0], 3, result);
+    int32_t handle = 0;
+    std::memcpy(&handle, result, sizeof(handle));
+    CHECK(handle > 0, "makeMix returns a live struct handle");
+    //Root the record for the whole leg: the later calls allocate, and a
+    //collection during them must not reclaim the unrooted handle.
+    e.PushHostRoot(RTK_Struct, handle);
+
+    uint16_t idxA = 0, idxB = 0, idxC = 0;
+    CHECK(e.HostFieldNameToIndex(handle, "a", idxA) && idxA == 0,
+        "field 'a' resolves to ordinal 0");
+    CHECK(e.HostFieldNameToIndex(handle, "b", idxB) && idxB == 1,
+        "field 'b' resolves to ordinal 1");
+    CHECK(e.HostFieldNameToIndex(handle, "c", idxC) && idxC == 2,
+        "field 'c' resolves to ordinal 2");
+
+    uint8_t cellA[8] = {}, cellB[8] = {}, cellC[8] = {};
+    CHECK(e.HostFieldCellGet(handle, idxA, cellA) == RTK_Int32,
+        "a declares Int32");
+    CHECK(e.HostFieldCellGet(handle, idxB, cellB) == RTK_Long,
+        "b declares Long");
+    CHECK(e.HostFieldCellGet(handle, idxC, cellC) == RTK_Byte,
+        "c declares Byte");
+    int32_t gotA = 0;
+    int64_t gotB = 0;
+    int32_t gotC = 0;
+    std::memcpy(&gotA, cellA, sizeof(gotA));
+    std::memcpy(&gotB, cellB, sizeof(gotB));
+    std::memcpy(&gotC, cellC, sizeof(gotC));
+    CHECK(gotA == a, "host reads a == 17 from row cell 0");
+    CHECK(gotB == b, "host reads wide b from row cells 1..2");
+    CHECK(gotC == c, "host reads c == -3 from row cell 3");
+
+    //Write side: overwrite the wide and the trailing narrow field, then
+    //let the script read them back through the row-relative field ops.
+    const int64_t newB = -6000000000LL;
+    const int8_t newC = 9;
+    uint8_t setB[8] = {}, setC[8] = {};
+    std::memcpy(setB, &newB, sizeof(newB));
+    const int32_t newCCell = newC;  //same half-cell ABI as the read side
+    std::memcpy(setC, &newCCell, sizeof(newCCell));
+    e.HostFieldCellSet(handle, idxB, setB);
+    e.HostFieldCellSet(handle, idxC, setC);
+
+    uint8_t rd[1][8] = {};
+    std::memcpy(rd[0], &handle, sizeof(handle));
+    uint8_t r[8] = {};
+    e.CallByName("values_demo.mixB", &rd[0][0], 1, r);
+    int64_t scriptB = 0;
+    std::memcpy(&scriptB, r, sizeof(scriptB));
+    CHECK(scriptB == newB, "script reads the host-written wide b");
+    e.CallByName("values_demo.mixC", &rd[0][0], 1, r);
+    int32_t scriptC = 0;
+    std::memcpy(&scriptC, r, sizeof(scriptC));
+    CHECK(scriptC == newC, "script reads the host-written c");
+    e.CallByName("values_demo.mixA", &rd[0][0], 1, r);
+    int32_t scriptA = 0;
+    std::memcpy(&scriptA, r, sizeof(scriptA));
+    CHECK(scriptA == a, "adjacent a survives the wide-field write");
+    e.PopHostRoot(RTK_Struct, handle);
+    PASS();
+}
+
 //Extension point ③: a host-held string handle stays a live GC root
 //across collections triggered by real bytecode. The stress thresholds
 //are clamped to 4 and never restored, so this test must stay LAST in
@@ -213,6 +299,7 @@ int main() {
     TestCallByNameSurfacesNLangThrow();
     TestCallByNameTwiceHeapSurvives();
     TestHostTableRejectsNativeMethod();
+    TestHostBridgeStructMixFields();
     TestHostRootProtectsAcrossGc();
     std::cerr << g_pass << " passed, " << g_fail << " failed\n";
     return g_fail == 0 ? 0 : 1;

@@ -31,6 +31,11 @@ struct Outer {
     int tail;
 }
 
+struct LeadOuter {
+    int lead;
+    Inner inner;
+}
+
 class Holder {
     public Mix m;
     public int n;
@@ -126,6 +131,49 @@ int main() {
     h.m = m5;
     h.n = 17;
     if (h.m.a != 100 || h.m.c != 120 || h.n != 17) { return acc + 19; }
+
+    //Real sweep pressure (review leg): each iteration drops nested-struct
+    //holders on the floor, so the collector frees nested records through
+    //FreeNestedStructs' walk across many real collections. Outer's
+    //nested field sits at offset 0, where the retired 2*i stride and the
+    //row table coincide; LeadOuter puts the nested handle at offset 1 —
+    //the shape that actually detects a stride regression there (a stride
+    //walk would free from cell 2, inner's high half, and corrupt the
+    //shard). Live records of both shapes and post-churn fresh
+    //allocations must all stay intact.
+    LeadOuter keep2;
+    keep2.lead = 5;
+    keep2.inner.p = 6;
+    keep2.inner.q = 7;
+    int churn = 0;
+    for (int i = 0; i < 1500; i = i + 1) {
+        Outer junk;
+        junk.inner.p = i;
+        junk.inner.q = i * 2;
+        junk.tail = i;
+        LeadOuter junk2;
+        junk2.lead = i;
+        junk2.inner.p = i;
+        junk2.inner.q = i * 3;
+        churn = junk2.inner.p;
+    }
+    if (churn != 1499) { return acc + 20; }
+    if (o1.inner.p != 3 || o1.inner.q != 616549117771714) { return acc + 21; }
+    if (o2.inner.p != 3 || o2.tail != 55) { return acc + 22; }
+    if (keep2.lead != 5 || keep2.inner.p != 6 || keep2.inner.q != 7) {
+        return acc + 23;
+    }
+    Outer fresh;
+    fresh.inner.p = 12;
+    fresh.inner.q = 34;
+    if (fresh.inner.p != 12 || fresh.inner.q != 34) { return acc + 24; }
+    LeadOuter fresh2;
+    fresh2.lead = 1;
+    fresh2.inner.p = 2;
+    fresh2.inner.q = 3;
+    if (fresh2.lead != 1 || fresh2.inner.p != 2 || fresh2.inner.q != 3) {
+        return acc + 25;
+    }
 
     return 0;
 }

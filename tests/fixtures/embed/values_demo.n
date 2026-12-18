@@ -45,6 +45,39 @@ Pair makePair(int a, int b) {
     return p;
 }
 
+//Mixed-width shape for the host-bridge struct leg: compact row offsets
+//{0,1,3}, widths {1,2,1} (v0.13.21 Task 2). A legacy 2-cells-per-field
+//stride would address field 1 at cells 2..3 — in-bounds garbage (b's
+//high half ORed with c's cell), caught by the exact-value checks; field
+//2 would land at cell 4, past the record end, caught by the width-aware
+//bounds throw. Exact round-trip values through this shape pin the
+//row-table addressing from both the host side and the script side.
+struct Mix {
+    int a;
+    long b;
+    byte c;
+}
+
+Mix makeMix(int a, long b, byte c) {
+    Mix m;
+    m.a = a;
+    m.b = b;
+    m.c = c;
+    return m;
+}
+
+int mixA(Mix m) {
+    return m.a;
+}
+
+long mixB(Mix m) {
+    return m.b;
+}
+
+int mixC(Mix m) {
+    return m.c;
+}
+
 int sumPair(Pair p) {
     return p.a + p.b;
 }
