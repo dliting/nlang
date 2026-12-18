@@ -377,6 +377,104 @@ private slots:
             "the class cap must name the supported maximum");
     }
 
+    //--- v0.13.21 Task 3: generic struct declarations ---
+
+    //A generic struct declaration (`struct Pair<K, V>`) compiles clean
+    //as a template row: fields typed by the parameters are placeholder
+    //positions (no construction path yet — that is the instantiation
+    //task). The struct member grammar has no access-prefix arm, so the
+    //fields use the bare spelling (the default is public by the struct
+    //contract).
+    void declStructGenericDeclares()
+    {
+        const auto path = writeTempSource("struct_generic_decl.n",
+            "struct Pair<K, V> {\n"
+            "    K first;\n"
+            "    V second;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_generic_decl", path);
+        QString diag;
+        for (const auto& e : outcome.second) diag += QString::fromStdString(e) + " | ";
+        QVERIFY2(outcome.first,
+            qPrintable("a generic struct declaration must build clean "
+                       "— errors: " + diag));
+        QVERIFY2(outcome.second.empty(),
+            "no diagnostics expected for the generic struct declaration");
+    }
+
+    //Duplicate parameter names in one struct declaration are a
+    //declaration-level error: both names would share one placeholder
+    //ordinal and the second position silently misbinds to the first.
+    void declStructRejectsDuplicateTypeParams()
+    {
+        const auto path = writeTempSource("struct_param_dup.n",
+            "struct P<K, K> {\n"
+            "    int x;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_param_dup", path);
+        QVERIFY2(!outcome.first,
+            "duplicate type-parameter names must fail the build");
+        QVERIFY2(anyErrorMentions(outcome.second, "more than once"),
+            "diagnostic must name the duplicated parameter");
+    }
+
+    //Class control arm of the same duplicate rule (the shared
+    //declaration-contract check serves every declaring arm).
+    void declClassRejectsDuplicateTypeParams()
+    {
+        const auto path = writeTempSource("class_param_dup.n",
+            "class C<K, K> { }\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("class_param_dup", path);
+        QVERIFY2(!outcome.first,
+            "duplicate type-parameter names must fail the build "
+            "(class control arm)");
+        QVERIFY2(anyErrorMentions(outcome.second, "more than once"),
+            "the class control arm must carry the same diagnostic");
+    }
+
+    //The declaration-time type-parameter cap serves the struct arm as
+    //well (same shared check as the class/interface/free-function/
+    //method passes).
+    void declStructRejectsTypeParamCountOverCap()
+    {
+        std::string names = "T0";
+        for (int i = 1; i < 256; ++i)
+            names += ", T" + std::to_string(i);
+        const auto path = writeTempSource("struct_param_cap.n",
+            ("struct BigS<" + names + "> {\n"
+             "    int x;\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto outcome = compileSource("struct_param_cap", path);
+        QVERIFY2(!outcome.first,
+            "a 256-parameter struct must be rejected at the declaration");
+        QVERIFY2(anyErrorMentions(outcome.second,
+            "at most 127 are supported"),
+            "the struct cap must name the supported maximum");
+    }
+
+    //A type keyword in the struct constraint position is rejected by the
+    //shared constraint grammar (the same interception the class arm
+    //gives).
+    void declStructRejectsTypeKeywordConstraint()
+    {
+        const auto path = writeTempSource("struct_kw_constraint.n",
+            "struct S<T: int> {\n"
+            "    int x;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_kw_constraint", path);
+        QVERIFY2(!outcome.first,
+            "a type keyword cannot name a constraint on a struct "
+            "parameter");
+        QVERIFY2(anyErrorMentions(outcome.second,
+            "cannot name a constraint"),
+            "diagnostic must be the constraint-keyword rejection");
+    }
+
     //An empty generic body parses (the marker-class shape, consistent
     //with empty non-generic class bodies).
     void declGenericAcceptsEmptyBody()

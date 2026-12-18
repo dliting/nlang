@@ -247,6 +247,25 @@ public:
 	bool IsConstAggregate() const { return m_bIsConstAggregate; }
 	void SetConstAggregate() { m_bIsConstAggregate = true; }
 
+	//v0.13.21: generic-struct declaration surface, mirror of the class
+	//side. The names are the type parameters written on the declaration
+	//(`struct Pair<K, V>`); template rows carry RTK_TypeParam placeholder
+	//fields until instantiation mints a shell (the create task).
+	bool IsGenericDeclaration() const { return !m_typeParamNames.empty(); }
+	const std::vector<std::string>& TypeParamNames() const
+	{ return m_typeParamNames; }
+	void SetTypeParamNames(std::vector<std::string> names)
+	{ m_typeParamNames = std::move(names); }
+	//Index-aligned with TypeParamNames() (names[i] <-> constraints[i]),
+	//mirror of the class side. Carried from the grammar; resolution binds
+	//the nominal targets' pTargetDecl views in place
+	//(ResolveTypeParamConstraintTargets).
+	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	{ return m_typeParamConstraints; }
+	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+
 	//Struct type IS the type — returns itself.
 	SnField *EvalDataType() const override;
 	//Fields first, then constructors: a field/constructor name clash is a
@@ -260,6 +279,8 @@ private:
 	std::unique_ptr<FieldList> m_upFields;
 	std::unique_ptr<CtorList> m_upCtors;
 	bool m_bIsConstAggregate = false;
+	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
+	std::vector<SnTypeConstraint> m_typeParamConstraints;
 };
 
 //A class field declaration (e.g. "int x" in class Point { int x; int y; }).

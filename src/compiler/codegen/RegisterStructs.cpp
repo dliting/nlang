@@ -59,7 +59,14 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
         uint16_t ftk = RuntimeTypeKind(fieldType);
         cs.fieldTypeKinds.push_back(ftk);
         cs.fieldStructIndices.push_back(0xFFFF);
-        cs.fieldClassIndices.push_back(0xFFFF);
+        //v0.13.21: a template row's placeholder field records its
+        //parameter ordinal here (the class row's shape, plain form —
+        //structs have no display channel); 0xFFFF stays the
+        //concrete-type marker. ResolveStructClassRefs' RTK_Class gate
+        //never rewrites a placeholder position.
+        cs.fieldClassIndices.push_back(ftk == RTK_TypeParam
+            ? static_cast<uint16_t>(TypeParamOrdinalOfType(*fieldType))
+            : 0xFFFF);
         fieldTypes.push_back(fieldType);
         //0.9.11 D4: the field initializer folds through the same
         //ExtractDefaultValue channel as function defaults (nullptr →

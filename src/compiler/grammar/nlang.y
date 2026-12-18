@@ -38,6 +38,12 @@ re-measure (the default(Type) expression arm + the KT_Default-below-
 ':' precedence cut) stays at 74 s/r + 38 r/r: the new KT_Default-vs-
 CaseClause conflict is precedence-RESOLVED, and bison does not count
 precedence-resolved conflicts (the no-precedence variant measures 75).
+The 2026-12-18 v0.13.21 Task 3 re-measure (the generic-struct
+declaration twin: TypeParamsOpt on both StructDeclCore arms) stays at
+74 s/r + 38 r/r: after `struct <name>` the '<' lookahead has no
+competing production in declaration context (the same discipline as
+the class arm's TypeParamsOpt), so the epsilon-arm shift/reduce never
+materializes.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -2338,13 +2344,22 @@ StructDecl:	AccessTypeNonEmpty StructDeclCore {
 				} |
 			StructDeclCore ;
 
-StructDeclCore:	KT_Struct TT_Identifier '{' StructMemberList '}' {
-					$$ = new SnStructDecl($2, $4, @1);
+StructDeclCore:	KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($2, $5, @1);
+					ApplyTypeParams(pStruct, $3);
+					$$ = pStruct;
 				} |
+			//v0.13.21: the generic-struct declaration twin
+			//(`struct Pair<K, V>`). The TypeParamsOpt nullable sits in
+			//declaration context only (right after `struct <name>`, same
+			//discipline as the class arm) — the leading '<' has no
+			//competing production here, so the epsilon-arm shift/reduce
+			//resolves deterministically.
 			//v0.12.4 D1: const-aggregate prefix (const struct) — a
 			//declaration-level marker bit, no member-level semantics.
-			KT_Const KT_Struct TT_Identifier '{' StructMemberList '}' {
-					auto* pStruct = new SnStructDecl($3, $5, @2);
+			KT_Const KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($3, $6, @2);
+					ApplyTypeParams(pStruct, $4);
 					pStruct->SetConstAggregate();
 					$$ = pStruct;
 				} ;

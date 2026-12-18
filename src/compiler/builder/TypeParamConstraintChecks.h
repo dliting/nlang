@@ -35,6 +35,7 @@ class SnClassDecl;
 class SnField;
 class SnFunction;
 class SnInterfaceDecl;
+class SnStructDecl;
 
 //v0.13.19 (spec D-3): family membership of one kind byte — the single
 //judgment behind every family refusal. Out-of-family kinds
@@ -240,5 +241,9 @@ void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
 	SnInterfaceDecl &owner);
 void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
 	SnFunction &owner);
+//v0.13.21: the struct declaration's twin (generic structs declare
+//constraint positions like classes do).
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnStructDecl &owner);
 
 } //namespace nlang

@@ -229,6 +229,8 @@ void StatementResolveAccessor::Access(SnInterfaceDecl &sn)
 		//premise holds only when every declaring pass checks).
 		CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
 			sn.Location(), m_Env);
+		CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(),
+			sn.Name(), sn.Location(), m_Env);
 		//v0.13.19 (spec D-2): the interface's own nominal constraint
 		//targets bind at its declaration pass — the creation throat
 		//binds them eagerly when an instantiation fires ahead of it.

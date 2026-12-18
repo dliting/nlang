@@ -471,4 +471,13 @@ void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
 	BindConstraintTargetExprs(env, owner, owner.TypeParamConstraints());
 }
 
+//v0.13.21: the struct twin — the same binding pass over the struct
+//declaration's own constraint list (BindConstraintTargetExprs takes the
+//declaration as an SnField, which SnStructDecl is).
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnStructDecl &owner)
+{
+	BindConstraintTargetExprs(env, owner, owner.TypeParamConstraints());
+}
+
 } //namespace nlang

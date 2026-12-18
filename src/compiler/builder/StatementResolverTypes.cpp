@@ -5,6 +5,7 @@
 #include "StatementResolver.h"
 #include "FieldInitializerChecks.hpp"
 #include "ConstAggregateSurface.hpp"
+#include "ModuleBuilderChecks.h"
 #include "TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
@@ -35,6 +36,15 @@ void StatementResolveAccessor::RejectTypeNameVariable(
 void StatementResolveAccessor::Access(SnStructDecl &sn)
 {
 	NLANG_ASSERT(m_pVisitor);
+	//v0.13.21: the struct declaration's generic contract — the same
+	//diagnostic family the class pass runs: the 127 cap, the distinct
+	//names, and the constraint targets' binding (empty lists no-op all
+	//three; the per-field rules live in the loop below).
+	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	ResolveTypeParamConstraintTargets(m_Env, sn);
 	for (auto &field : sn.Fields())
 	{
 		//0.9.12 D7 (D-new-2): a struct is a public data record — every
@@ -48,6 +58,11 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		//0.9.0 semantic restriction: struct field names may not reuse
 		//visible type names.
 		RejectTypeNameVariable(field.Name(), sn, sn, field.Location());
+		//v0.13.21: a field named like a type parameter would shadow the
+		//parameter, where the parameter name IS a type in this
+		//declaration's scope (the class member rule, shared).
+		CheckMemberNotTypeParamName(sn.TypeParamNames(), "struct",
+			sn.Name(), field.Name(), field.Location(), m_Env);
 		//v0.12.6 D8 defense-in-depth: StructField takes no grammar flags,
 		//so a flagged struct field is unparseable today — the check keeps
 		//a future flag arm from silently admitting statics.

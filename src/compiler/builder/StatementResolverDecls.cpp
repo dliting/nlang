@@ -27,6 +27,8 @@ void StatementResolveAccessor::Access(SnFunction &sn)
 	//(class side: CheckGenericDeclContract; free-function side: here).
 	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
 		sn.Location(), m_Env);
+	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
 
 	//v0.13.19 (spec D-2): the free function's own nominal constraint
 	//targets bind at its declaration pass — the argument-point gate
