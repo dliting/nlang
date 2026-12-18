@@ -684,10 +684,11 @@ instantiation.
 ## 4.12.12 Type-parameter constraints
 
 A type parameter may declare a constraint after its name, inside the
-angle brackets of any of the three declaration kinds — a class
-(§4.12.2), an interface (§4.12.11) or a generic free function
-(§4.12.10). Each parameter carries at most one constraint, and every
-parameter may carry its own:
+angle brackets of the generic declarations — a class (§4.12.2), an
+interface (§4.12.11), a generic free function (§4.12.10), a method's
+own parameters (§4.12.13) or a generic struct (§4.12.14). Each
+parameter carries a conjunction list — one or more constraints joined
+by `&` (below) — and every parameter may carry its own:
 
 ```nlang
 class Sum<T: number> {
@@ -707,6 +708,19 @@ unlocks the family's operators on the parameter inside the body; a
 nominal constraint admits every argument that reaches the named
 class or interface and unlocks member access on the parameter.
 
+**Conjunctions.** The constraint position takes a list — `T: Pred &
+number` conjoins constraints with `&`. A comma cannot separate them
+(it is the parameter separator inside the angle brackets), and `+`
+is an arithmetic token, so `&` carries the conjunction. Family and
+nominal constraints compose freely, and several nominal constraints
+mean the argument must reach every target, each through its own
+walk. A repeated constraint folds in the same form — `T: number &
+number` is one check. Every constraint in the list is judged where
+the argument becomes concrete, and each unsatisfied constraint
+reports its own rejection at that site; an unsatisfiable
+conjunction — two nominal targets no argument reaches at once, say
+— is a legal declaration that simply accepts no argument.
+
 **Family constraints.** `number` admits the ten numeric scalar kinds
 — `byte`, `ubyte`, `short`, `ushort`, `int`, `uint`, `long`,
 `ulong`, `float` and `double`. `ordered` admits those ten plus
@@ -725,8 +739,11 @@ site and appends the constraint's declaration position: the verdict
 gains `(the constraint is declared at <file>:<line>)`. Inside the body,
 `number`
 unlocks `+`, `-`, `*`, `/`, `%` and unary `-`, together with the
-bitwise face `&`, `|`, `^` and unary `~`; `ordered` unlocks
-`<`, `<=`, `>` and `>=`. Both apply to the `T op T` shape: two
+bitwise face `&`, `|`, `^` and unary `~`; both family keywords
+unlock the four relational arms `<`, `<=`, `>` and `>=` — the
+numeric kinds order, so a `number` parameter carries the same
+relational face an `ordered` one does. All of it applies to the
+`T op T` shape: two
 operands of the same constrained parameter — and to the mixed
 shape of one constrained parameter against a numeric literal,
 either order.
@@ -748,7 +765,9 @@ instantiates with `int`.
 
 Only shapes within one parameter unlock. A numeric literal mixes
 with a `number`-constrained parameter in either order — `a + 1`
-and `1 + a` compile — and the instantiation kind validates the
+and `1 + a` compile, and the relational arm follows the same
+ruling (`a < 3` compiles like `a + 1`) — and the instantiation
+kind validates the
 literal where the operation runs: a literal outside the kind's
 domain (a fractional literal against `int`, a value past `byte`'s
 range) raises `DomainException` (§8.3) before the operation reads
@@ -965,10 +984,58 @@ default from the same table as `default(T)` (§3.2). Methods have no
 fields, so no field-level rule exists for the method table.
 
 **Per-table cap.** Every type-parameter table — the class's, the
-interface's, the method's, the free function's — declares at most
+interface's, the struct's, the method's, the free function's — declares at most
 127 type parameters: `The declaration "m" declares 128 type
-parameters; at most 127 are supported`. The runtime carries each
+parameters; at most 127 are supported ...`. The runtime carries each
 table's ordinals in one byte: the top bit selects the frame
 descriptor slot (the owning class's or the method's own), ordinals
 0-126 are the table's usable range, and the top value stays the
 no-ordinal marker.
+
+## 4.12.14 Generic structs
+
+A struct may declare type parameters like a class — `struct Pair<K,
+V> { ... }` — with the same spelling, constraint (§4.12.12) and
+argument rules. What differs is the runtime shape a value-type
+template can have:
+
+- **Synthesized rows.** A generic struct has no runtime shape of its
+  own. Each instantiation — `Pair<int, string>` at a declaration, a
+  field, an expression — synthesizes its own concrete struct row at
+  the instantiation point: every field's kind substituted for the
+  arguments, the storage layout computed for those kinds on the
+  cell granularity of §4.7. Synthesized rows dedup by the
+  instantiation's canonical spelling, so `Pair<int, string>` names
+  one row everywhere — within a unit and, across a module border,
+  wherever both sides spell the same arguments (§4.12.8).
+- **Constructors.** The template's constructors are the
+  instantiation's constructors. A constructor body compiles once and
+  serves every synthesized layout: field access inside it resolves
+  through the row's layout table at runtime, so one body works over
+  the layouts that differ per instantiation. A synthesized row
+  carries the template's constructor surface.
+- **Closed arguments.** A struct instantiation's arguments must be
+  closed. A type parameter cannot stand in a nested struct field's
+  argument position — `struct Box<T> { Pair<T, int> pair; }` is
+  rejected at the declaration (`cannot lay out the struct
+  instantiation "Pair<T,int>": the argument of field "pair" is an
+  open type parameter; instantiate through a closed instantiation
+  instead.`) — because the layout of `Pair<T, int>` cannot be
+  computed while `T` is open. The same holds one level out: a class body may not
+  declare a field of `Box<U>` over its own parameter `U` — a field
+  needs a closed row, and an open instantiation synthesizes none. A
+  class field has no such restriction (`class Sub<T> { Wrap<T> f; }`
+  compiles: a class field is one erased slot) — the asymmetry is the
+  layout model's consequence, not an arbitrary rule.
+- **Construction.** A generic struct is constructed through its
+  instantiation spelling — `Pair<int, string>(1, "a")` — positional
+  arguments only (§4.7.3). The bare template name does not
+  construct; the diagnostic names the spelling fix, as with generic
+  classes (§4.12.3).
+- **Across units.** A consumer instantiating an imported template
+  synthesizes its own closed rows, and identity rides the canonical
+  spelling: the producer's and the consumer's rows of the same
+  arguments merge into one (§4.12.8). The template row itself —
+  parameter names and constraint lists — rides the image's
+  declaration face, so a sourceless package stays instantiable
+  (§28.4).

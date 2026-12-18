@@ -148,7 +148,7 @@ MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 FieldDecl       = Type <identifier> [ "=" Expression ] ";" ;
 
-StructDecl      = [ AccessType ] "struct" <identifier>
+StructDecl      = [ AccessType ] "struct" <identifier> TypeParamsOpt
                   "{" StructMemberList "}" ;
 StructMemberList = StructMember { StructMember } ;
 StructMember    = StructField | StructCtor ;
