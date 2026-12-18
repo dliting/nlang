@@ -223,8 +223,21 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 	return false;
 }
 
-SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
-	const SnField& placeholder)
+namespace
+{
+
+//The shared registry walk of the placeholder side-lookups: the owner
+//template's constraint list at the placeholder's own parameter
+//position. Null answers every shape the side-lookups refuse — not an
+//interned placeholder, no owner, an owner kind that interns none (only
+//the three generic-declaration kinds do), or a position past the
+//constraint list. Names and constraints are index-aligned on every
+//owner kind, and the binding pass resolves every nominal target before
+//any walk reads it (source declarations at their declaration pass, an
+//imported stub lazily at the referencing throat) — so a bound target
+//read here is final.
+const std::vector<SnTypeConstraintList> *PlaceholderConstraintsOf(
+	BuildEnvironment &env, const SnField &placeholder, size_t &position)
 {
 	GenericInstanceRegistry& generics = env.Registry().DeclaredGenerics();
 	if (!generics.IsPlaceholder(&placeholder))
@@ -232,7 +245,7 @@ SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
 	SyntaxNode* pTmpl = generics.OwningTemplateOfPlaceholder(&placeholder);
 	if (!pTmpl)
 		return nullptr;
-	const std::vector<SnTypeConstraint>* pConstraints = nullptr;
+	const std::vector<SnTypeConstraintList>* pConstraints = nullptr;
 	switch (pTmpl->Kind())
 	{
 	case NK_Function:
@@ -251,67 +264,87 @@ SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
 		//Only the three generic-declaration kinds intern placeholders.
 		return nullptr;
 	}
-	//Names and constraints are index-aligned on every owner kind, and
-	//the binding pass resolves every nominal target before any walk
-	//reads it (source declarations at their declaration pass, an
-	//imported stub lazily at the referencing throat) — so a bound
-	//target read here is final. Null answers every other shape: not a
-	//placeholder, an unconstrained position, a family constraint, or a
-	//target that never bound (its one binding attempt already logged
-	//the refusal or not-found).
-	const size_t position = generics.PlaceholderIndex(&placeholder);
+	position = generics.PlaceholderIndex(&placeholder);
 	if (position >= pConstraints->size())
 		return nullptr;
-	const SnTypeConstraint& constraint = (*pConstraints)[position];
-	if (constraint.kind != TypeParamConstraintKind::Nominal)
+	return pConstraints;
+}
+
+} //namespace
+
+SnField* NominalTargetOfPlaceholder(BuildEnvironment& env,
+	const SnField& placeholder)
+{
+	//Null answers every remaining shape: an unconstrained position, no
+	//nominal entry in the conjunction, or a target that never bound (its
+	//one binding attempt already logged the refusal or not-found).
+	size_t position = 0;
+	const auto *pConstraints = PlaceholderConstraintsOf(env, placeholder,
+		position);
+	if (!pConstraints)
 		return nullptr;
-	return constraint.pTargetDecl;
+	for (const auto &constraint : (*pConstraints)[position])
+	{
+		if (constraint.kind != TypeParamConstraintKind::Nominal)
+			continue;
+		return constraint.pTargetDecl;
+	}
+	return nullptr;
+}
+
+//v0.13.21 (spec D-5): every nominal target of the placeholder's
+//conjunction, in declaration order, same-target repeats folded (the
+//grammar-time family fold cannot see qualified or instantiated
+//spellings of one declaration). The member-unlock face set: the
+//resolution channels search the faces in order and the first face
+//answering the member owns it; the backend's layout face picks the
+//first class-kind face (interface faces carry no instance fields).
+void CollectNominalTargetsOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder, std::vector<SnField*> &targets)
+{
+	size_t position = 0;
+	const auto *pConstraints = PlaceholderConstraintsOf(env, placeholder,
+		position);
+	if (!pConstraints)
+		return;
+	for (const auto &constraint : (*pConstraints)[position])
+	{
+		if (constraint.kind != TypeParamConstraintKind::Nominal
+			|| !constraint.pTargetDecl)
+			continue;
+		bool repeated = false;
+		for (const auto *pSeen : targets)
+			repeated = repeated || pSeen == constraint.pTargetDecl;
+		if (!repeated)
+			targets.push_back(constraint.pTargetDecl);
+	}
 }
 
 //v0.13.19 Task 6 (spec D-3): the placeholder's declared FAMILY
 //constraint — the resolver-side admission face of the kind-dispatched
-//T opcodes. The same registry walk NominalTargetOfPlaceholder takes
-//(owner kind switch, index-aligned constraint list, the position from
-//the reverse map); only the constraint category differs. The parameter
-//spelling the refusal messages quote rides the placeholder node
-//itself (PlaceholderFor interns it as the node name), so this walk
-//carries the family byte alone.
+//T opcodes. The shared registry walk PlaceholderConstraintsOf takes;
+//only the constraint category differs from the nominal side-lookups.
+//The parameter spelling the refusal messages quote rides the
+//placeholder node itself (PlaceholderFor interns it as the node name),
+//so this walk carries the family byte alone.
 bool FamilyConstraintOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder, TypeParamConstraintFamily &family)
 {
-	GenericInstanceRegistry& generics = env.Registry().DeclaredGenerics();
-	if (!generics.IsPlaceholder(&placeholder))
+	size_t position = 0;
+	const auto *pConstraints = PlaceholderConstraintsOf(env, placeholder,
+		position);
+	if (!pConstraints)
 		return false;
-	SyntaxNode* pTmpl = generics.OwningTemplateOfPlaceholder(&placeholder);
-	if (!pTmpl)
-		return false;
-	const std::vector<SnTypeConstraint>* pConstraints = nullptr;
-	switch (pTmpl->Kind())
+	//The conjunction (D-5) may pair a family entry with nominal
+	//targets; the admission face reads the first family entry.
+	for (const auto &constraint : (*pConstraints)[position])
 	{
-	case NK_Function:
-		pConstraints = &static_cast<SnFunction&>(*pTmpl)
-			.TypeParamConstraints();
-		break;
-	case NK_ClassDecl:
-		pConstraints = &static_cast<SnClassDecl&>(*pTmpl)
-			.TypeParamConstraints();
-		break;
-	case NK_InterfaceDecl:
-		pConstraints = &static_cast<SnInterfaceDecl&>(*pTmpl)
-			.TypeParamConstraints();
-		break;
-	default:
-		//Only the three generic-declaration kinds intern placeholders.
-		return false;
+		if (constraint.kind != TypeParamConstraintKind::Family)
+			continue;
+		family = constraint.family;
+		return true;
 	}
-	const size_t position = generics.PlaceholderIndex(&placeholder);
-	if (position >= pConstraints->size())
-		return false;
-	const SnTypeConstraint& constraint = (*pConstraints)[position];
-	if (constraint.kind != TypeParamConstraintKind::Family)
-		return false;
-	family = constraint.family;
-	return true;
+	return false;
 }
 
 namespace
@@ -344,17 +377,69 @@ void RecordRefusal(BuildEnvironment &env, size_t ordinal,
 //walks nothing (the loop bound already keeps it safe). A PARTIAL fill
 //is a divergent shape, so the assert trips it before any misaligned
 //index is read.
+//Judge one argument against one parameter's conjunction (D-5): every
+//entry checks independently and each unsatisfied entry appends its
+//refusal. A nominal target already judged for this argument skips its
+//repeats — the same-target spellings the grammar-time family fold
+//cannot see (qualified/instantiated spellings of one declaration).
+void JudgeConjunction(BuildEnvironment &env, size_t ordinal,
+	const std::string &paramName, SnField &arg,
+	const SnTypeConstraintList &list,
+	const std::vector<SnField*> &typeArgs,
+	std::vector<ConstraintViolation> &violations)
+{
+	std::vector<const SnField*> judgedTargets;
+	for (const auto &constraint : list)
+	{
+		if (constraint.kind == TypeParamConstraintKind::Family)
+		{
+			if (KindInFamily(DeclaredTypeKindOf(arg), constraint.family))
+				continue;
+			ConstraintViolation refusal;
+			RecordRefusal(env, ordinal, paramName, arg,
+				FamilySpellingOf(constraint.family), refusal);
+			violations.push_back(std::move(refusal));
+			continue;
+		}
+		if (constraint.kind != TypeParamConstraintKind::Nominal)
+			continue;
+		//An unbound target: the declaration pass already logged the
+		//refusal; the walk does not double-report it.
+		if (!constraint.pTargetDecl)
+			continue;
+		bool repeated = false;
+		for (const auto *pJudged : judgedTargets)
+			repeated = repeated || pJudged == constraint.pTargetDecl;
+		if (repeated)
+			continue;
+		judgedTargets.push_back(constraint.pTargetDecl);
+		ExprResolver resolver(env);
+		if (ArgSatisfiesNominalConstraint(resolver.Accessor(), arg,
+				constraint, typeArgs))
+			continue;
+		//The refusal quotes the substituted target's canonical spelling
+		//(F-bounded spellings read as what must be satisfied).
+		SnField *pSubstituted = resolver.Accessor().SubstitutedEdgeTypeArg(
+			constraint.pTargetDecl, typeArgs);
+		ConstraintViolation refusal;
+		RecordRefusal(env, ordinal, paramName, arg,
+			CanonicalArgSpelling(BuildTypeArgOf(env.Registry(), *pSubstituted)),
+			refusal);
+		violations.push_back(std::move(refusal));
+	}
+}
+
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
-	const std::vector<SnTypeConstraint> &constraints,
-	const std::vector<SnField*> &typeArgs, ConstraintViolation &violation)
+	const std::vector<SnTypeConstraintList> &constraints,
+	const std::vector<SnField*> &typeArgs,
+	std::vector<ConstraintViolation> &violations)
 {
 	NLANG_ASSERT(paramNames.size() == constraints.size()
 		|| constraints.empty());
 	for (size_t i = 0; i < typeArgs.size() && i < constraints.size()
 		&& i < paramNames.size(); ++i)
 	{
-		const SnTypeConstraint &constraint = constraints[i];
 		auto *pArg = typeArgs[i];
 		if (!pArg)
 			continue;
@@ -363,36 +448,10 @@ bool FindConstraintViolation(BuildEnvironment &env,
 		//(Task 5), never this walk's; both arms skip it.
 		if (DeclaredTypeKindOf(*pArg) == RTK_TypeParam)
 			continue;
-		if (constraint.kind == TypeParamConstraintKind::Family)
-		{
-			if (KindInFamily(DeclaredTypeKindOf(*pArg), constraint.family))
-				continue;
-			RecordRefusal(env, i, paramNames[i], *pArg,
-				FamilySpellingOf(constraint.family), violation);
-			return true;
-		}
-		if (constraint.kind != TypeParamConstraintKind::Nominal)
-			continue;
-		//An unbound target: the declaration pass already logged the
-		//refusal (unresolvable, wrong-face, or a wire constraint not
-		//yet rebuilt); the walk does not double-report it.
-		if (!constraint.pTargetDecl)
-			continue;
-		ExprResolver resolver(env);
-		if (ArgSatisfiesNominalConstraint(resolver.Accessor(), *pArg,
-				constraint, typeArgs))
-			continue;
-		//The refusal quotes the substituted target's canonical spelling
-		//(F-bounded spellings read as what the instantiation must
-		//satisfy, not the raw parameter spelling).
-		SnField *pJudged = resolver.Accessor().SubstitutedEdgeTypeArg(
-			constraint.pTargetDecl, typeArgs);
-		RecordRefusal(env, i, paramNames[i], *pArg,
-			CanonicalArgSpelling(BuildTypeArgOf(env.Registry(), *pJudged)),
-			violation);
-		return true;
+		JudgeConjunction(env, i, paramNames[i], *pArg, constraints[i],
+			typeArgs, violations);
 	}
-	return false;
+	return !violations.empty();
 }
 
 } //namespace nlang

@@ -1,0 +1,46 @@
+// v0.13.21 Task 5: multi-constraint conjunction (spec D-5). One
+// parameter carries several constraints; every constraint checks at
+// the instantiation point. The conjunction unlocks the union of the
+// faces in one class body (member access from the nominal arm,
+// arithmetic from the family arm); same-form duplicates fold to one
+// check; a satisfiable two-nominal conjunction admits an argument
+// that implements both.
+interface Pred {
+    public int hit();
+}
+interface Marker {
+    public int mark();
+}
+class Both implements Pred, Marker {
+    public int hit() { return 1; }
+    public int mark() { return 2; }
+}
+//Both faces in one body: hit() rides the nominal arm, the '+'
+//arithmetic rides the family arm (T×T — literal mixing is Task 6).
+class MixedFace<T: Pred & number> {
+    public T f;
+    public MixedFace(T v) { f = v; }
+    public int hit() { return f.hit(); }
+    public T add(T y) { return f + y; }
+}
+//Same-form folding: number & number is one check (a second identical
+//refusal would double-report at the argument site).
+class Fold<T: number & number> {
+    public T a;
+    public Fold(T x) { a = x; }
+    public T add(T y) { return a + y; }
+}
+//Two nominal targets, one argument implementing both.
+class Dual<T: Pred & Marker> {
+    public T f;
+    public Dual(T v) { f = v; }
+    public int both() { return f.hit() + f.mark(); }
+}
+int main() {
+    Fold<int> g = Fold<int>(2);
+    if (g.add(3) != 5) { return 1; }
+    Both b = Both();
+    Dual<Both> d = Dual<Both>(b);
+    if (d.both() != 3) { return 2; }
+    return 0;
+}

@@ -60,8 +60,18 @@ SnField* VmBackend::ConstraintLayoutOfClassReceiver(SnField* pType) {
         return pType;
     if (!static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder())
         return pType;
-    SnField* pTarget = NominalTargetOfPlaceholder(*m_pEnv, *pType);
-    return pTarget ? pTarget : pType;
+    //v0.13.21 (D-5): the conjunction's layout face is the first
+    //class-kind nominal target — fields solve on its flattened layout
+    //and class-method dispatch runs on it. With no class face the
+    //first face passes through: interface dispatch is by name with the
+    //resolver-bound callee, so any interface face serves the arm
+    //choice, exactly as the single-face shape did.
+    std::vector<SnField*> targets;
+    CollectNominalTargetsOfPlaceholder(*m_pEnv, *pType, targets);
+    for (auto* pTarget : targets)
+        if (pTarget->Kind() == NK_ClassDecl)
+            return pTarget;
+    return targets.empty() ? pType : targets.front();
 }
 
 //Member-expression entry: snapshots the emission context, then walks the

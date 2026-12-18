@@ -48,16 +48,20 @@ namespace
 //arguments) key and log once — nothing caches on refusal (the
 //two-phase publish never runs), so a later reference to the same
 //pair must not repeat the identical diagnostic (the depth guard's
-//one-defect-one-diagnostic discipline).
+//one-defect-one-diagnostic discipline). The conjunction (D-5) logs
+//every violation the walk collected, one line per unsatisfied
+//constraint, under the same single memo.
 void RefuseInstanceTypeArgs(BuildEnvironment &env,
 	const SyntaxNode *pTemplate, const ISourceLocation *pLoc,
-	const ConstraintViolation &violation, const std::string &ownerName,
+	const std::vector<ConstraintViolation> &violations,
+	const std::string &ownerName,
 	const std::vector<SnField*> &typeArgs)
 {
 	auto &generics = env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
 	if (generics.MarkConstraintRefusalReported(pTemplate, keyArgs))
-		LogConstraintViolation(env, pLoc, violation, ownerName);
+		for (const auto &violation : violations)
+			LogConstraintViolation(env, pLoc, violation, ownerName);
 }
 
 } //namespace
@@ -75,7 +79,7 @@ struct DeclaredConstraintFace
 {
 	const std::string *pName = nullptr;
 	const std::vector<std::string> *pParamNames = nullptr;
-	const std::vector<SnTypeConstraint> *pConstraints = nullptr;
+	const std::vector<SnTypeConstraintList> *pConstraints = nullptr;
 };
 
 //False = a node that is not one of the three generic-declaration kinds
@@ -217,7 +221,8 @@ OpenPositionVerdict PromiseSatisfiesRequirement(
 //closed walk's F-bounded discipline: quote what must be satisfied).
 void LogOpenPositionViolation(BuildEnvironment &env,
 	SyntaxNode &referenced, const DeclaredConstraintFace &refFace,
-	size_t requirementPosition, size_t ownerParamIndex,
+	const SnTypeConstraint &requirement, size_t requirementPosition,
+	size_t ownerParamIndex,
 	SyntaxNode &owner, const DeclaredConstraintFace &ownerFace,
 	const std::vector<SnField*> &typeArgs)
 {
@@ -225,8 +230,6 @@ void LogOpenPositionViolation(BuildEnvironment &env,
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
 	if (!generics.MarkConstraintRefusalReported(&referenced, keyArgs))
 		return;
-	const SnTypeConstraint &requirement =
-		(*refFace.pConstraints)[requirementPosition];
 	std::string constraintSpelling;
 	if (requirement.kind == TypeParamConstraintKind::Family)
 		constraintSpelling = FamilySpellingOf(requirement.family);
@@ -248,6 +251,38 @@ void LogOpenPositionViolation(BuildEnvironment &env,
 }
 
 } //namespace
+
+//D-5's transitive reading: every requirement entry of the conjunction
+//must be covered by SOME entry of the promise's own conjunction;
+//returns the first uncovered requirement (null = covered; Skip keeps
+//covering — an unbindable promise or requirement's owning declaration
+//has already refused).
+const SnTypeConstraint *FirstUncoveredRequirement(
+	ExprResolveAccessor &accessor,
+	const SnTypeConstraintList &requirements,
+	const SnTypeConstraintList &promises,
+	const std::vector<SnField*> &typeArgs)
+{
+	for (const auto &requirement : requirements)
+	{
+		if (requirement.kind == TypeParamConstraintKind::None)
+			continue;
+		bool covered = false;
+		for (const auto &promise : promises)
+		{
+			if (PromiseSatisfiesRequirement(accessor, promise,
+					requirement, typeArgs)
+				!= OpenPositionVerdict::Violates)
+			{
+				covered = true;
+				break;
+			}
+		}
+		if (!covered)
+			return &requirement;
+	}
+	return nullptr;
+}
 
 bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 	SyntaxNode &referenced, const std::vector<SnField*> &typeArgs)
@@ -271,9 +306,8 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 		auto *pArg = typeArgs[i];
 		if (!pArg || !generics.IsPlaceholder(pArg))
 			continue;
-		const SnTypeConstraint &requirement = (*refFace.pConstraints)[i];
-		if (requirement.kind == TypeParamConstraintKind::None)
-			continue;
+		const SnTypeConstraintList &requirements =
+			(*refFace.pConstraints)[i];
 		DeclaredConstraintFace ownerFace;
 		auto *pOwner = generics.OwningTemplateOfPlaceholder(pArg);
 		if (!pOwner || !ReadDeclaredConstraintFace(*pOwner, ownerFace)
@@ -287,12 +321,14 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 		if (ownerParamIndex >= ownerFace.pConstraints->size())
 			continue;
 		BindOwnerConstraintTargets(env, *pOwner);
-		if (PromiseSatisfiesRequirement(resolver.Accessor(),
-				(*ownerFace.pConstraints)[ownerParamIndex], requirement,
-				typeArgs) != OpenPositionVerdict::Violates)
+		const SnTypeConstraintList &promises =
+			(*ownerFace.pConstraints)[ownerParamIndex];
+		const SnTypeConstraint *pViolated = FirstUncoveredRequirement(
+			resolver.Accessor(), requirements, promises, typeArgs);
+		if (!pViolated)
 			continue;
-		LogOpenPositionViolation(env, referenced, refFace, i,
-			ownerParamIndex, *pOwner, ownerFace, typeArgs);
+		LogOpenPositionViolation(env, referenced, refFace, *pViolated,
+			i, ownerParamIndex, *pOwner, ownerFace, typeArgs);
 		return true;
 	}
 	return false;
@@ -301,11 +337,11 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
 	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs)
 {
-	ConstraintViolation violation;
+	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
-			tmpl.TypeParamConstraints(), typeArgs, violation))
+			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
+		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}
@@ -321,11 +357,11 @@ bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
 	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs)
 {
-	ConstraintViolation violation;
+	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
-			tmpl.TypeParamConstraints(), typeArgs, violation))
+			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
+		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}
@@ -389,11 +425,12 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 	//function's own declaration pass (the v0.13.15 eager base-binding
 	//discipline): bind the nominal targets before the walk reads them.
 	ResolveTypeParamConstraintTargets(env, func);
-	ConstraintViolation violation;
+	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, func.TypeParamNames(),
-			func.TypeParamConstraints(), typeArgs, violation))
+			func.TypeParamConstraints(), typeArgs, violations))
 	{
-		LogConstraintViolation(env, pLoc, violation, func.Name());
+		for (const auto &violation : violations)
+			LogConstraintViolation(env, pLoc, violation, func.Name());
 		return true;
 	}
 	//v0.13.19 Task 5 (spec D-2's open arm): an inferred argument that
@@ -412,11 +449,11 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 bool RejectViolatedStructTypeArgs(BuildEnvironment &env,
 	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs)
 {
-	ConstraintViolation violation;
+	std::vector<ConstraintViolation> violations;
 	if (FindConstraintViolation(env, tmpl.TypeParamNames(),
-			tmpl.TypeParamConstraints(), typeArgs, violation))
+			tmpl.TypeParamConstraints(), typeArgs, violations))
 	{
-		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violation,
+		RefuseInstanceTypeArgs(env, &tmpl, tmpl.Location(), violations,
 			tmpl.Name(), typeArgs);
 		return true;
 	}

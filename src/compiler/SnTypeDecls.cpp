@@ -197,11 +197,12 @@ SnStructDecl::~SnStructDecl()
 //tree owns them (the SnClassDecl discipline); the constraint structs'
 //pointers stay views.
 void SnStructDecl::SetTypeParamConstraints(
-	std::vector<SnTypeConstraint> constraints)
+	std::vector<SnTypeConstraintList> constraints)
 {
-	for (auto &constraint : constraints)
-		if (constraint.pTarget)
-			AddChild(constraint.pTarget);
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
 	m_typeParamConstraints = std::move(constraints);
 }
 

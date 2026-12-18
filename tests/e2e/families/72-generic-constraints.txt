@@ -107,3 +107,12 @@ generic_constraint_cross_module_ok 0
 err_generic_constraint_cross_module compile_error does not satisfy the constraint "number" of the type parameter "T" of "nameOf"
 err_generic_constraint_cross_module_class compile_error does not satisfy the constraint "number" of the type parameter "T" of "C"
 err_generic_constraint_cross_module_iface compile_error does not satisfy the constraint "number" of the type parameter "T" of "I"
+
+# v0.13.21 Task 5: multi-constraint conjunction — a '&' list per
+# parameter (Swift/Java &-spelling; C#-style independent per-
+# constraint checks at the instantiation point, no erasure-to-first-
+# bound since rows mint per instantiation). Same-form duplicates
+# fold; an unsatisfiable conjunction is a legal declaration whose
+# every unsatisfied constraint reports at the argument site.
+gen_constraint_multi 0
+err_constraint_multi_unsatisfiable compile_error does not satisfy the constraint "err_constraint_multi_unsatisfiable.Pred";does not satisfy the constraint "err_constraint_multi_unsatisfiable.Marker"

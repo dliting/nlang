@@ -339,21 +339,26 @@ inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 //AddImplementsName discipline), and the consumer's resolver binds
 //pTargetDecl on first use — the fresh entries' bBindAttempted is
 //false by construction.
-inline std::vector<SnTypeConstraint> RebuildTypeParamConstraints(
+inline std::vector<SnTypeConstraintList> RebuildTypeParamConstraints(
 	const std::vector<TypeParamConstraintDesc>& constraints,
 	const CompiledModule &cm, const ISourceLocation &loc,
 	const std::vector<std::string> *typeParamNames)
 {
-	std::vector<SnTypeConstraint> out;
+	//v0.13.21 (D-5): the wire stays single-valued per parameter until
+	//NCU 2.35 (Task 9), so each rebuilt conjunction holds the wire's
+	//one entry; the dense index alignment with the names survives.
+	std::vector<SnTypeConstraintList> out;
 	out.reserve(constraints.size());
 	for (const auto& constraint : constraints) {
+		SnTypeConstraintList list;
 		SnTypeConstraint rebuilt;
 		rebuilt.kind = constraint.kind;
 		rebuilt.family = constraint.family;
 		if (constraint.kind == TypeParamConstraintKind::Nominal)
 			rebuilt.pTarget = SynthTypeExprFromDesc(constraint.target,
 				cm, loc, typeParamNames);
-		out.push_back(rebuilt);
+		list.push_back(std::move(rebuilt));
+		out.push_back(std::move(list));
 	}
 	return out;
 }

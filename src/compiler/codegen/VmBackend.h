@@ -1916,7 +1916,7 @@ private:
     //and free-function fills; rows that own no parameters pass an
     //empty list and take the empty vector.
     std::vector<TypeParamConstraintDesc> BuildTypeParamConstraintDescs(
-        const std::vector<SnTypeConstraint>& constraints);
+        const std::vector<SnTypeConstraintList>& constraints);
     //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
     //the superclass's descriptor when the base is a generic
     //instantiation, same all-classes-registered phase as the sibling

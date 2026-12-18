@@ -116,8 +116,10 @@ SnField *ExprResolveAccessor::FindFieldInAncestor(const std::string &sName,
 //v0.13.19 Task 4 (spec D-4, mechanism (b)): the member-unlock side-lookup
 //of the field channel — called by Access(SnIdentifierExpr) once the
 //plain scope walk over a type-parameter receiver came up empty (the
-//placeholder's own scope is empty by construction). Only a CLASS
-//constraint target searches: SnClassDecl::FindField chain-walks the
+//placeholder's own scope is empty by construction). Only CLASS
+//constraint faces search (v0.13.21 D-5: the conjunction's class faces
+//answer in declaration order, the first holding an admitted field
+//owning the read): SnClassDecl::FindField chain-walks the
 //target's own and inherited fields — the same lookup the target's own
 //members use — and the argument-point check guarantees the actual
 //argument descends from the base, so the bound field sits at the same
@@ -140,15 +142,22 @@ SnField *ExprResolveAccessor::FindConstraintTargetField(
 	//classes and instantiations answer null in the registry lookup.
 	if (m_pContext->Kind() != NK_ClassDecl)
 		return nullptr;
-	SnField *pTarget = NominalTargetOfPlaceholder(m_Env,
-		static_cast<SnField&>(*m_pContext));
-	if (!pTarget || pTarget->Kind() != NK_ClassDecl)
-		return nullptr;
-	SnField *pField = static_cast<SnClassDecl*>(pTarget)->FindField(
-		idExpr.Name());
-	if (!pField || !AccessAdmitted(m_Env.Registry(), *pField, *m_pAccessor))
-		return nullptr;
-	return pField;
+	//v0.13.21 (D-5): the conjunction's faces answer fields in
+	//declaration order (interface faces carry no instance fields);
+	//the first class face holding an admitted field owns the read.
+	std::vector<SnField*> targets;
+	CollectNominalTargetsOfPlaceholder(m_Env,
+		static_cast<SnField&>(*m_pContext), targets);
+	for (auto *pTarget : targets)
+	{
+		if (pTarget->Kind() != NK_ClassDecl)
+			continue;
+		SnField *pField = static_cast<SnClassDecl*>(pTarget)->FindField(
+			idExpr.Name());
+		if (pField && AccessAdmitted(m_Env.Registry(), *pField, *m_pAccessor))
+			return pField;
+	}
+	return nullptr;
 }
 
 SnField *ExprResolveAccessor::FindEnumMemberSpill(SyntaxNode &scope,

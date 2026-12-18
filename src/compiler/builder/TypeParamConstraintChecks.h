@@ -86,8 +86,8 @@ struct ConstraintViolation
 //binding pass, the wire rebuilding the block on all three row kinds).
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
-	const std::vector<SnTypeConstraint> &constraints,
-	const std::vector<SnField*> &typeArgs, ConstraintViolation &violation);
+	const std::vector<SnTypeConstraintList> &constraints,
+	const std::vector<SnField*> &typeArgs, std::vector<ConstraintViolation> &violations);
 
 //v0.13.19 Task 5 (spec D-2's open-position arm): the transitive walk
 //over one reference's OPEN argument positions. An argument that is
@@ -172,6 +172,16 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 //target against the consumer's scope).
 SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder);
+
+//v0.13.21 (spec D-5): every nominal target of the placeholder's
+//conjunction, in declaration order, same-target repeats folded — the
+//conjunction's member-unlock face set. The resolution channels search
+//the faces in order and the first face answering the member owns it;
+//the backend's layout face picks the first class-kind face (interface
+//faces carry no instance fields). Empty when the type is not a
+//placeholder or the position carries no bound nominal entry.
+void CollectNominalTargetsOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder, std::vector<SnField*> &targets);
 
 //v0.13.19 Task 6 (spec D-3): the FAMILY constraint a type-parameter
 //placeholder carries — the resolver-side admission face of the

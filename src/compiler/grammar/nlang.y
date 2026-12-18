@@ -6,8 +6,9 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-12-08 v0.13.19 Task 1
-re-measure, bison 3.8.2: 74 shift/reduce + 38 reduce/reduce; the
+/*The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
+re-measure, bison 3.8.2: 74 shift/reduce + 51 reduce/reduce; the
+2026-12-08 v0.13.19 Task 1 state was 74 s/r + 38 r/r; the
 2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
 line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
 2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
@@ -44,6 +45,15 @@ declaration twin: TypeParamsOpt on both StructDeclCore arms) stays at
 competing production in declaration context (the same discipline as
 the class arm's TypeParamsOpt), so the epsilon-arm shift/reduce never
 materializes.
+The 2026-12-18 v0.13.21 Task 5 re-measure (the multi-constraint
+conjunction: TypeConstraintList's '&' continuation) moves the counts
+to 74 s/r + 51 r/r. The +13 r/r are no new shape: the 13 type-keyword
+arms with an IdentifierExpr twin each gain the '&' lookahead on the
+same keyword-vs-identifier showdown that ':'/','/'>' already carry
+(one r/r counted per arm on the new lookahead), and the resolution
+stays the declaration-order named rejection — '&' after a constraint
+can only join the conjunction (the list rule), never an identifier
+continuation.
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -575,7 +585,10 @@ namespace nlang
 struct TypeParamElem
 {
 	std::string name;
-	SnTypeConstraint constraint;
+	//v0.13.21 (D-5): the parameter's '&' conjunction; the same-form
+	//family fold happens when the declaration's lists split
+	//(ApplyTypeParams).
+	std::vector<SnTypeConstraint> constraints;
 };
 
 } //namespace nlang
@@ -612,13 +625,38 @@ static void ApplyTypeParams(TDecl *pDecl,
 	if (pParams == nullptr)
 		return;
 	std::vector<std::string> names;
-	std::vector<nlang::SnTypeConstraint> constraints;
+	std::vector<std::vector<nlang::SnTypeConstraint>> constraints;
 	names.reserve(pParams->size());
 	constraints.reserve(pParams->size());
 	for (auto &elem : *pParams)
 	{
 		names.push_back(std::move(elem.name));
-		constraints.push_back(elem.constraint);
+		//v0.13.21 (D-5): same-form FAMILY duplicates fold here —
+		//"number & number" is one check, so a dropped duplicate never
+		//reaches the instantiation point to double-report. Nominal
+		//same-target folding rides the argument-point walk instead
+		//(the resolved pTargetDecl identity; raw spellings do not
+		//canonicalize at grammar time).
+		std::vector<nlang::SnTypeConstraint> folded;
+		for (auto &constraint : elem.constraints)
+		{
+			bool duplicate = false;
+			if (constraint.kind == nlang::TypeParamConstraintKind::Family)
+			{
+				for (auto &kept : folded)
+				{
+					if (kept.kind == nlang::TypeParamConstraintKind::Family
+						&& kept.family == constraint.family)
+					{
+						duplicate = true;
+						break;
+					}
+				}
+			}
+			if (!duplicate)
+				folded.push_back(std::move(constraint));
+		}
+		constraints.push_back(std::move(folded));
 	}
 	delete pParams;
 	pDecl->SetTypeParamNames(std::move(names));
@@ -642,6 +680,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 	nlang::TypeParamElem *					v_pTypeParamElem;
 	std::vector<nlang::TypeParamElem> *		v_pTypeParamList;
 	nlang::SnTypeConstraint *				v_pTypeConstraint;
+	std::vector<nlang::SnTypeConstraint> *	v_pConstraintList;
     nlang::ImportSpec *						v_pImportSpec;
     nlang::SnFunction  *      				v_pFunction;
 	nlang::PtrList<nlang::SnFormalParam> *	v_pFormalParamList;
@@ -782,7 +821,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pClassDecl>		ClassDeclCore
 %type <v_pTypeParamList>		TypeParamsOpt TypeParams TypeParamRests
 %type <v_pTypeParamElem>		TypeParam
-%type <v_pTypeConstraint>	ConstraintOpt TypeConstraint
+%type <v_pConstraintList>	ConstraintOpt TypeConstraintList
+%type <v_pTypeConstraint>	TypeConstraint
 %type <v_pInterfaceDecl>	InterfaceDecl
 %type <v_pInterfaceDecl>	InterfaceDeclCore
 %type <v_pNameExprList>		ImplementsOpt NameList
@@ -2574,7 +2614,7 @@ TypeParam:	TT_Identifier ConstraintOpt {
 					delete $1;
 					if ($2 != nullptr)
 					{
-						$$->constraint = *$2;
+						$$->constraints = std::move(*$2);
 						delete $2;
 					}
 				} ;
@@ -2584,7 +2624,23 @@ TypeParam:	TT_Identifier ConstraintOpt {
 //different state), so the epsilon/shift decision is deterministic on
 //the ','/'>'/':' lookaheads.
 ConstraintOpt:	{ $$ = nullptr; } |
-				':' TypeConstraint { $$ = $2; } ;
+				':' TypeConstraintList { $$ = $2; } ;
+
+//v0.13.21 (D-5): the parameter's constraint conjunction — one or more
+//'&'-joined constraints (Swift protocol composition / Java multiple
+//bounds spelling). After a constraint the '&' can only join another
+//constraint, so the left-recursive list is unambiguous; the
+//expression-continuation '&' never reaches this closed state.
+TypeConstraintList:	TypeConstraint {
+						$$ = new std::vector<nlang::SnTypeConstraint>();
+						$$->push_back(std::move(*$1));
+						delete $1;
+					} |
+					TypeConstraintList '&' TypeConstraint {
+						$$ = $1;
+						$$->push_back(std::move(*$3));
+						delete $3;
+					} ;
 
 /*
 The constraint itself (v0.13.19 spec D-1): one of the two built-in

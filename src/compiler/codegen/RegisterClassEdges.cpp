@@ -41,18 +41,26 @@ void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
 //row, or a member record) takes the empty vector.
 std::vector<TypeParamConstraintDesc>
 VmBackend::BuildTypeParamConstraintDescs(
-    const std::vector<SnTypeConstraint>& constraints)
+    const std::vector<SnTypeConstraintList>& constraints)
 {
     std::vector<TypeParamConstraintDesc> out;
     out.reserve(constraints.size());
-    for (const auto& constraint : constraints) {
+    for (const auto& list : constraints) {
+        //v0.13.21 (D-5): the wire stays single-valued per parameter
+        //until NCU 2.35 (Task 9) — the conjunction's lead entry rides;
+        //an empty conjunction writes the None byte. Cross-module
+        //conjunctions arrive with that task.
+        const SnTypeConstraint* pLead =
+            list.empty() ? nullptr : &list.front();
         TypeParamConstraintDesc desc;
-        desc.kind = constraint.kind;
-        desc.family = constraint.family;
-        if (constraint.kind == TypeParamConstraintKind::Nominal) {
-            NLANG_ASSERT(constraint.pTargetDecl);
-            desc.target = BuildTypeDesc(constraint.pTargetDecl,
-                LeafSlotResolvers());
+        if (pLead) {
+            desc.kind = pLead->kind;
+            desc.family = pLead->family;
+            if (pLead->kind == TypeParamConstraintKind::Nominal) {
+                NLANG_ASSERT(pLead->pTargetDecl);
+                desc.target = BuildTypeDesc(pLead->pTargetDecl,
+                    LeafSlotResolvers());
+            }
         }
         out.push_back(std::move(desc));
     }

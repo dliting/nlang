@@ -63,6 +63,37 @@ bool BindClassConstraintTarget(BuildEnvironment &env, SnClassDecl &cls,
 	return true;
 }
 
+//Bind one nominal target's resolved field face (the per-entry half of
+//BindConstraintTargetExprs): a class target goes through the face-row
+//walk, an interface target binds as-is, the other faces refuse.
+void BindResolvedConstraintTarget(BuildEnvironment &env,
+	SnTypeConstraint &constraint, SnField *pField)
+{
+	switch (pField->Kind())
+	{
+	case NK_ClassDecl:
+		BindClassConstraintTarget(env,
+			static_cast<SnClassDecl &>(*pField), constraint);
+		break;
+	case NK_InterfaceDecl:
+		//An interface target binds as-is — bare or instantiated
+		//(the F-bounded spelling resolves through the same
+		//instantiation channels the implements names use).
+		constraint.pTargetDecl = pField;
+		break;
+	case NK_StructDecl:
+	case NK_EnumDecl:
+		LogNotAClassOrInterface(env, *constraint.pTarget);
+		break;
+	default:
+		//The grammar's constraint position carries name arms only
+		//(the array and func spellings die in the parser); anything
+		//else that lands here binds nothing and the argument-point
+		//walk skips the position.
+		break;
+	}
+}
+
 //Bind one declaration's nominal constraint targets against its own
 //scope (the declaration-side half of the constraint face, spec D-2):
 //resolve each target expression, bind the class or interface
@@ -73,10 +104,11 @@ bool BindClassConstraintTarget(BuildEnvironment &env, SnClassDecl &cls,
 //Idempotent: an already-bound target never re-resolves, so the
 //declaration pass and the creation-time completion can both run it.
 void BindConstraintTargetExprs(BuildEnvironment &env, SnField &owner,
-	std::vector<SnTypeConstraint> &constraints)
+	std::vector<SnTypeConstraintList> &constraints)
 {
 	ExprResolver resolver(env);
-	for (auto &constraint : constraints)
+	for (auto &list : constraints)
+	for (auto &constraint : list)
 	{
 		if (constraint.kind != TypeParamConstraintKind::Nominal
 			|| constraint.pTargetDecl || !constraint.pTarget
@@ -97,29 +129,7 @@ void BindConstraintTargetExprs(BuildEnvironment &env, SnField &owner,
 		auto *pField = constraint.pTarget->Field();
 		if (!pField)
 			continue;
-		switch (pField->Kind())
-		{
-		case NK_ClassDecl:
-			BindClassConstraintTarget(env,
-				static_cast<SnClassDecl &>(*pField), constraint);
-			break;
-		case NK_InterfaceDecl:
-			//An interface target binds as-is — bare or instantiated
-			//(the F-bounded spelling resolves through the same
-			//instantiation channels the implements names use).
-			constraint.pTargetDecl = pField;
-			break;
-		case NK_StructDecl:
-		case NK_EnumDecl:
-			LogNotAClassOrInterface(env, *constraint.pTarget);
-			break;
-		default:
-			//The grammar's constraint position carries name arms only
-			//(the array and func spellings die in the parser); anything
-			//else that lands here binds nothing and the argument-point
-			//walk skips the position.
-			continue;
-		}
+		BindResolvedConstraintTarget(env, constraint, pField);
 	}
 }
 
