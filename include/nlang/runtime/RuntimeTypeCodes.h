@@ -119,6 +119,14 @@ static constexpr uint8_t RTK_ByrefBase = 26;
 //plain heap arm).
 static constexpr uint8_t RTK_GenericClassInst = 27;
 static constexpr uint8_t RTK_GenericInterfaceInst = 28;
+//v0.13.16 (D-3wire): the enum identity kind. Like RTK_Interface it
+//splits identity from storage: a TypeDesc leaf names the enumKeys row,
+//while every storage-tier byte (fieldTypeKinds, locals, record
+//headers) keeps the erased RTK_Int32. v0.13.21 Task 8: the ordered
+//constraint family set consumes the identity byte too. The first free
+//slot after the identity block; the value is a wire constant and may
+//never be renumbered.
+static constexpr uint8_t RTK_Enum = 29;
 //Descriptor-only kinds RTK_List / RTK_Dict / RTK_NonSerialized live in
 //TypeDesc.h (they appear inside TypeDesc, never in these legacy bytes).
 static constexpr uint8_t RTK_Null   = 0xFD;  //Option B: null default value (any reference type)

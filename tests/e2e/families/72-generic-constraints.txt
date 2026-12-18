@@ -41,6 +41,7 @@ generic_constraint_order_ok 0 ok
 err_generic_constraint_family_string compile_error does not satisfy the constraint "number"
 err_constraint_anchor compile_error (line 6, char ;: Error: the type argument "err_constraint_anchor.E" does not satisfy the constraint "ordered" of the type parameter "T" of "C" (the constraint is declared at ;err_constraint_anchor.n:2).
 err_generic_constraint_family_bool compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_bool_ordered compile_error does not satisfy the constraint "ordered"
 err_generic_constraint_family_class compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_enum compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_free compile_error does not satisfy the constraint "number"
@@ -129,3 +130,11 @@ err_constraint_multi_unsatisfiable compile_error does not satisfy the constraint
 gen_number_literal_mix 0
 number_literal_domain_throws 1
 gen_t_bitwise 0
+
+# v0.13.21 Task 8: enums join the ordered family — the ordered
+# constraint admits an enum instantiation and the relational arms
+# compare by the underlying integer; the number family still refuses
+# enums (err_generic_constraint_family_enum above) and bool stays
+# outside both families.
+gen_enum_ordered 0
+err_generic_constraint_family_bool_ordered compile_error does not satisfy the constraint "ordered"

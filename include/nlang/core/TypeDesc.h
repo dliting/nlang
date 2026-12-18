@@ -28,16 +28,13 @@ static constexpr uint8_t RTK_List          = 8;
 static constexpr uint8_t RTK_Dict          = 9;
 static constexpr uint8_t RTK_NonSerialized = 0xFB;
 
-//v0.13.16 (D-3wire): the enum identity kind for TypeDesc leaves. Like
-//RTK_Interface it splits identity from storage: a descriptor names the
-//enumKeys row, while every storage-tier byte (fieldTypeKinds, locals,
-//record headers) keeps the erased RTK_Int32. Numbering — the first free
-//slot after the identity block (RTK_TypeParam = 20 ..
-//RTK_GenericInterfaceInst = 28 in RuntimeTypeCodes.h; the scalar block
-//RTK_Byte..RTK_Char = 10..19 lives in PrimitiveTypes.h; 8/9 and
-//0xFB..0xFE are above); the value is a wire constant and may never be
-//renumbered.
-static constexpr uint8_t RTK_Enum = 29;
+//v0.13.16 (D-3wire): the enum identity kind for TypeDesc leaves lives
+//in RuntimeTypeCodes.h (RTK_Enum = 29, after RTK_GenericInterfaceInst)
+//since v0.13.21 Task 8 — like RTK_Interface it splits identity from
+//storage and is a wire-visible kind, so the runtime-layer RTK charter
+//owns it; the ordered constraint family set consumes it too. A
+//descriptor names the enumKeys row, while every storage-tier byte
+//(fieldTypeKinds, locals, record headers) keeps the erased RTK_Int32.
 
 //v0.13.19 (spec D-1/D-4): the category of one type parameter's
 //constraint. The values are the wire block's category bytes (0 none /

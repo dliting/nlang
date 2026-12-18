@@ -710,9 +710,11 @@ class or interface and unlocks member access on the parameter.
 **Family constraints.** `number` admits the ten numeric scalar kinds
 — `byte`, `ubyte`, `short`, `ushort`, `int`, `uint`, `long`,
 `ulong`, `float` and `double`. `ordered` admits those ten plus
-`char` and `string`. No other kind enters either family: `bool`, an
-enumeration, a struct, a class, an interface, an array and a
-function type are all refused, and the verdict names every party:
+`char`, `string` and the enumeration kinds — an enum orders by its
+underlying integer value. No other kind enters either family:
+`bool`, a struct, a class, an interface, an array and a function
+type are refused by both, an enumeration is refused by `number`
+alone, and the verdict names every party:
 
 `the type argument "string" does not satisfy the constraint "number" of the type parameter "T" of "Sum".`
 

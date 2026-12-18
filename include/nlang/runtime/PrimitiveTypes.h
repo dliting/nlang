@@ -97,8 +97,11 @@ static constexpr uint8_t RTK_Char   = 19;
 //ScalarPrimIndexOfRtk, never a range compare.
 
 //v0.13.19 (spec D-3): the kind-byte sets of the constraint families —
-//number = the ten numeric kinds, ordered = number plus char and
-//string. The FAMILY VALUES (wire bytes 0/1) live in
+//number = the ten numeric kinds, ordered = number plus char, string
+//and enum (v0.13.21 Task 8: the enum's identity byte RTK_Enum joins
+//ordered; its descriptor row stays RTK_Int32, so the runtime
+//relational arms compare the underlying integer through the int32
+//row). The FAMILY VALUES (wire bytes 0/1) live in
 //TypeParamConstraintFamily (SnData.h) — one definition, reused by the
 //wire; these arrays are the membership truth the argument-point check
 //scans (KindInFamily, TypeParamConstraintChecks.cpp). The RTK range
@@ -111,7 +114,8 @@ static constexpr uint8_t kNumberFamilyKinds[] =
 static constexpr uint8_t kOrderedFamilyKinds[] =
 {
     RTK_Int32, RTK_Float, RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort,
-    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double, RTK_Char, RTK_String
+    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double, RTK_Char, RTK_String,
+    RTK_Enum
 };
 
 //Registry access. Index order == SCALAR_PRIMITIVE_DECL order.

@@ -311,7 +311,7 @@ T pick<T: Pred>(T x, T y) { return x; }
 
 约束要么是族关键词——`number`或`ordered`，两者都是保留字（§1.4）——要么是类或接口的名字。族约束只接纳族内的实参种类，并在体内解锁该族的运算符；名义约束接纳一切到达所指类或接口的实参，并解锁类型参数上的成员访问。
 
-**族约束。**`number`接纳十个数值标量种类——`byte`、`ubyte`、`short`、`ushort`、`int`、`uint`、`long`、`ulong`、`float`与`double`；`ordered`在这十个之外再接纳`char`与`string`。没有其他种类进入任何一族：`bool`、枚举、结构体、类、接口、数组与函数类型都被拒，判决指名每一方：
+**族约束。**`number`接纳十个数值标量种类——`byte`、`ubyte`、`short`、`ushort`、`int`、`uint`、`long`、`ulong`、`float`与`double`；`ordered`在这十个之外再接纳`char`、`string`与枚举——枚举按其底层整数值参与比较。没有其他种类进入任何一族：`bool`、结构体、类、接口、数组与函数类型在两族中都被拒，枚举仅被`number`拒，判决指名每一方：
 
 `the type argument "string" does not satisfy the constraint "number" of the type parameter "T" of "Sum".`
 
