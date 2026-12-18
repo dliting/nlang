@@ -270,7 +270,7 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //count, clause dispatch drifts one u16 short on the missing filterPc,
 //and the old type word is read as the arm count — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-//v2.35 (0.13.24; the roadmap's v0.13.22 line): function records carry
+//v2.35 (0.13.22): function records carry
 //a line table right after the bytecode array — a u32 count + per
 //record two u32 (pc, line): the source positions by bytecode offset,
 //one record per statement start plus the synthetic intervals no

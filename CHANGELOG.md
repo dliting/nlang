@@ -1,4 +1,4 @@
-## [0.13.24] - 2026-12-18
+## [0.13.22] - 2026-12-18
 
 Debug positions came off the instruction stream. Every function now
 carries a line table between its bytecode and its try blocks, the
