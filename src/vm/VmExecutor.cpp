@@ -106,6 +106,7 @@ void VmExecutor::CacheBuiltinClassIndexes(const CompiledModule& module) {
     cacheExcClass("InvalidCastException",     &m_invalidCastExcClassIdx);
     cacheExcClass("InitializationException",  &m_initExcClassIdx);
     cacheExcClass("ChannelClosedException",   &m_channelClosedExcClassIdx);
+    cacheExcClass("DomainException",          &m_domainExcClassIdx);
 
     //K1 Slice 6: cache the Thread class index (spawn creates instances).
     int threadIdx = module.FindClassBareOrUniqueSuffix("Thread");

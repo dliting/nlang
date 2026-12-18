@@ -1612,6 +1612,11 @@ private:
 		const ISourceLocation *pLoc, const char *opName);
 	bool WrapShiftOperands(SnBinaryExpr &sn, SnField* T_result,
 		const char* opName);
+	//v0.13.21 Task 6: the bitwise families' shared operand-wrap tail —
+	//each listed child slot re-wrapped in place to the carrier row
+	//(see ExprResolverBitwise.cpp).
+	void WrapBitwiseOperand(SnBinaryExpr &sn, SnField* T_result,
+		std::initializer_list<size_t> childSlots);
 	SnField *SelectArithmeticResultType(SnBinaryExpr &sn,
 		SnBinaryExpr::Operator op);
 	//v0.13.7: bitwise family `&`/`^`/`|`/`~` — integer-only gate (same

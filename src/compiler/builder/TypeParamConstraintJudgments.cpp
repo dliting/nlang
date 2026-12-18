@@ -256,12 +256,20 @@ const std::vector<SnTypeConstraintList> *PlaceholderConstraintsOf(
 		pConstraints = &static_cast<SnClassDecl&>(*pTmpl)
 			.TypeParamConstraints();
 		break;
+	case NK_StructDecl:
+		//v0.13.21 Task 5: generic structs intern placeholders too —
+		//their constraint lists ride the same index-aligned layout
+		//(SnStructDecl::TypeParamConstraints), so the family face
+		//judges a struct body's T operands exactly like a class body's.
+		pConstraints = &static_cast<SnStructDecl&>(*pTmpl)
+			.TypeParamConstraints();
+		break;
 	case NK_InterfaceDecl:
 		pConstraints = &static_cast<SnInterfaceDecl&>(*pTmpl)
 			.TypeParamConstraints();
 		break;
 	default:
-		//Only the three generic-declaration kinds intern placeholders.
+		//Only the generic-declaration kinds intern placeholders.
 		return nullptr;
 	}
 	position = generics.PlaceholderIndex(&placeholder);

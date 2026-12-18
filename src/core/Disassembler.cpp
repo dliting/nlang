@@ -265,12 +265,27 @@ static void DisasmDstOrdinal(OpCode op, BytecodeReader &r,
         << static_cast<unsigned>(ordinal) << "\n";
 }
 
+//v0.13.21 Task 6: the mixed-pair guard — slot, the packed ordinal|form
+//word (form in the high byte), the parameter name's string-constant
+//row. Split out so the family switch stays under the cap.
+static void DisasmCheckLiteralDomain(BytecodeReader &r,
+    std::ostringstream &out, const std::string &head) {
+    const uint16_t slot = r.ReadUint16();
+    const uint16_t packed = r.ReadUint16();
+    const uint16_t nameIdx = r.ReadUint16();
+    out << head << " slot=" << slot << " ordinal="
+        << static_cast<unsigned>(packed & 0xFF) << " form="
+        << static_cast<unsigned>(packed >> 8) << " name="
+        << nameIdx << "\n";
+}
+
 //v0.13.1: the runtime type-argument opcodes — typeName arms (dst is a
 //frame offset; the ordinal is the declared type-parameter position, the
 //composition index a descriptor-table row) and the D6 kind-dispatched T
 //operations (0xFFFF marks the null-literal side of an equality). The
-//v0.13.19 D-3 arithmetic arms share the equality pair's operand layout
-//(dst, ordinal, lhs, rhs); the unary minus arm drops rhs.
+//arithmetic, relational and bitwise T families share the equality
+//pair's operand layout (dst, ordinal, lhs, rhs); the unary arms (minus,
+//complement) drop rhs.
 static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
     std::ostringstream &out, const std::string &head) {
     switch (op) {
@@ -287,28 +302,27 @@ static bool DisasmTypeArgOps(OpCode op, BytecodeReader &r,
             return true;
         case OpCode::OP_Eq_T:
         case OpCode::OP_Ne_T:
-            DisasmU16xN(4, r, out, head,
-                " dst=%u ordinal=%u lhs=%u rhs=%u");
-            return true;
         case OpCode::OP_Add_T:
         case OpCode::OP_Sub_T:
         case OpCode::OP_Mul_T:
         case OpCode::OP_Div_T:
         case OpCode::OP_Mod_T:
-            DisasmU16xN(4, r, out, head,
-                " dst=%u ordinal=%u lhs=%u rhs=%u");
-            return true;
-        case OpCode::OP_Neg_T:
-            DisasmU16xN(3, r, out, head, " dst=%u ordinal=%u lhs=%u");
-            return true;
         case OpCode::OP_Lt_T:
         case OpCode::OP_Le_T:
         case OpCode::OP_Gt_T:
         case OpCode::OP_Ge_T:
-            //v0.13.19 D-3 (Task 7): the kind-dispatched T relational —
-            //the arithmetic family's operand layout.
+        case OpCode::OP_BitAnd_T:
+        case OpCode::OP_BitXor_T:
+        case OpCode::OP_BitOr_T:
             DisasmU16xN(4, r, out, head,
                 " dst=%u ordinal=%u lhs=%u rhs=%u");
+            return true;
+        case OpCode::OP_Neg_T:
+        case OpCode::OP_BitNot_T:
+            DisasmU16xN(3, r, out, head, " dst=%u ordinal=%u lhs=%u");
+            return true;
+        case OpCode::OP_CheckLiteralDomain:
+            DisasmCheckLiteralDomain(r, out, head);
             return true;
         case OpCode::OP_TypeArg_to_str:
         case OpCode::OP_As_TypeParam:

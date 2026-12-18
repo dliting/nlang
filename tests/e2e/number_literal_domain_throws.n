@@ -1,0 +1,17 @@
+// v0.13.21 Task 6: the literal-domain rule is a runtime domain error,
+// not a compile-time rejection — the shared body compiles once and the
+// instantiation kind is unknown until the call (spec D-6). The
+// out-of-domain literal 200 raises the catchable DomainException;
+// uncaught here, nvm reports the named error and exits 1 (exit=1 by
+// design — the runner's runtime-throw convention).
+class Sum<T: number> {
+    public T a;
+    public Sum(T v) { a = v; }
+    public T addBig() { return a + 200; }
+}
+
+int main() {
+    Sum<byte> s = Sum<byte>(100);
+    s.addBig();
+    return 0;
+}

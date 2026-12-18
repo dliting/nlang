@@ -1,0 +1,94 @@
+// v0.13.21 Task 6: a numeric literal mixes with a number-constrained T
+// in both operand orders. The literal is guarded and normalized against
+// the instantiation kind at runtime (OP_CheckLiteralDomain): an
+// out-of-domain literal raises the catchable DomainException, while
+// in-domain narrow arithmetic wraps per the kind's own domain (silent
+// — spec D-6). int arms pin the exact values; byte arms pin the wrap
+// and every caught domain-error arm returns a distinct failure code.
+import io;
+
+class Sum<T: number> {
+    public T a;
+    public Sum(T v) { a = v; }
+    public T addOne() { return a + 1; }
+    public T addBig() { return a + 200; }
+    public T raddOne() { return 1 + a; }
+    public T raddBig() { return 200 + a; }
+    public bool ltBig() { return a < 300; }
+    public bool gtBig() { return 300 > a; }
+    public T addHalf() { return a + 1.5; }
+}
+
+T inc<T: number>(T a) { return a + 1; }
+
+struct Box<T: number> {
+    public T v;
+    public Box(T x) { v = x + 1; }
+}
+
+int inDomainInt() {
+    Sum<int> s = Sum<int>(200);
+    if (s.addBig() != 400) { return 1; }
+    if (s.addOne() != 201) { return 2; }
+    if (s.raddOne() != 201) { return 3; }
+    if (!s.ltBig()) { return 4; }
+    if (!s.gtBig()) { return 5; }
+    return 0;
+}
+
+int byteDomain() {
+    Sum<byte> s = Sum<byte>(100);
+    if (s.addOne() != 101) { return 1; }
+    if (s.raddOne() != 101) { return 2; }
+    int caught = 0;
+    try { s.addBig(); } catch (DomainException e) {
+        caught = 1;
+        io.eprint(e.message);
+    }
+    if (caught != 1) { return 3; }
+    try { s.raddBig(); } catch (DomainException e) { caught = 2; }
+    if (caught != 2) { return 4; }
+    try { if (s.ltBig()) { return 5; } } catch (DomainException e) { caught = 3; }
+    if (caught != 3) { return 6; }
+    try { if (s.gtBig()) { return 6; } } catch (DomainException e) { caught = 4; }
+    if (caught != 4) { return 7; }
+    try { s.addHalf(); } catch (DomainException e) { caught = 5; }
+    if (caught != 5) { return 8; }
+    return 0;
+}
+
+int byteWraps() {
+    Sum<byte> s = Sum<byte>(127);
+    if (s.addOne() + 128 != 0) { return 1; }
+    byte v = 127;
+    byte r = inc(v);
+    if (r + 128 != 0) { return 2; }
+    return 0;
+}
+
+int doubleMix() {
+    Sum<double> s = Sum<double>(1.0);
+    if (s.addHalf() != 2.5) { return 1; }
+    if (s.addOne() != 2.0) { return 2; }
+    return 0;
+}
+
+int structCtorBody() {
+    Box<int> b = Box<int>(9);
+    if (b.v != 10) { return 1; }
+    return 0;
+}
+
+int main() {
+    int r = inDomainInt();
+    if (r != 0) { return r; }
+    r = byteDomain();
+    if (r != 0) { return 10 + r; }
+    r = byteWraps();
+    if (r != 0) { return 20 + r; }
+    r = doubleMix();
+    if (r != 0) { return 30 + r; }
+    r = structCtorBody();
+    if (r != 0) { return 40 + r; }
+    return 0;
+}

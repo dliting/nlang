@@ -1,12 +1,15 @@
-// (4) Task 6: a bitwise op on a number-constrained T is outside the
-// family's face (the constraint unlocks arithmetic and relations only),
-// so the refusal names the constraint, not the unknown kind — the kind
+// (4) Task 6 (v0.13.21 re-adjudication): the bitwise family (& | ^ ~)
+// joined the number constraint's face in v0.13.21, so the boundary
+// operator here is the SHIFT — ordered-capable families unlock
+// arithmetic, relations and bitwise, but a shift has no registry row
+// a shared body could dispatch (the count side has no T face), and the
+// refusal still names the constraint, not the unknown kind: the kind
 // family IS known at the declaration point; what is missing is the
 // capability.
 class Bits<T: number> {
     public T a;
     public T b;
     public Bits(T x, T y) { a = x; b = y; }
-    public T both() { return a & b; }
+    public T shift() { return a << 1; }
 }
-int main() { Bits<int> bi = Bits<int>(3, 1); return bi.both(); }
+int main() { Bits<int> bi = Bits<int>(3, 1); return bi.shift(); }

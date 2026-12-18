@@ -92,13 +92,14 @@ try {
 
 ## 8.3 内建异常
 
-`Exception`扩展`Object`（§4.11）。内建异常类是`Exception`及其七个直接子类：
+`Exception`扩展`Object`（§4.11）。内建异常类是`Exception`及其八个直接子类：
 
 | 类 | 由谁抛出 |
 | --- | --- |
 | `Exception` | 对用户`throw`抛出`Exception`自身；对不存在的键做`Dict`读取（§4.12）；没有专属类的VM位置：越界的移位计数（§5.2）、Unicode标量值之外的`char`转换（§5.5）、以负容量构造的`Channel`（§10.4） |
 | `NullPointerException` | 经由`null`的类、接口或函数引用的成员访问、方法调用或调用（§4.8、§5.6、§5.7） |
 | `DivByZeroException` | 任意数值宽度上的除以零或取余零（§5.2） |
+| `DomainException` | 混入`number`约束类型参数运算的数值字面量超出实例化种类域时（§4.12.12） |
 | `IndexOutOfBoundsException` | 越界的数组或`List`下标（§5.7）；带长度的数组创建中长度为负或元素数超过上限（§4.10）；越界的`string`的`substring`或`charAt`（§17.2） |
 | `AssertionException` | 失败的`assert`（§6.5） |
 | `InvalidCastException` | 失败的`as`向下转型（§5.5） |

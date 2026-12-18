@@ -374,6 +374,22 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
             OpTypeParamRelational(reader, locals, op);
             break;
 
+        //v0.13.21 Task 6: the literal-domain guard and the T bitwise
+        //family (same-TU handlers: the check arm in
+        //VmExecutorOpsLiteralDomain.cpp, the bitwise arms in
+        //VmExecutorOpsDescriptor.cpp).
+        case OpCode::OP_CheckLiteralDomain:
+            OpCheckLiteralDomain(reader, locals);
+            break;
+        case OpCode::OP_BitAnd_T:
+        case OpCode::OP_BitXor_T:
+        case OpCode::OP_BitOr_T:
+            OpTypeParamBitwise(reader, locals, op);
+            break;
+        case OpCode::OP_BitNot_T:
+            OpTypeParamBitNot(reader, locals);
+            break;
+
         case OpCode::OP_CallMethodDirect:
             if (OpCallMethodDirect(reader, locals, pResult))
                 frameDone = true;

@@ -153,6 +153,7 @@ add_library(nlang_compiler
     builder/ExprResolverArrayOps.cpp
     builder/ExprResolverBitwise.cpp
     builder/ExprResolverTypeGates.cpp
+    builder/ExprResolverTypeParamOperand.cpp
     builder/ExprResolverGenericInstantiationStruct.cpp
     builder/ExprResolverNew.cpp
     builder/ExprResolverNewArray.cpp
@@ -239,6 +240,7 @@ add_library(nlang_compiler
     codegen/EmitExprCastBox.cpp
     codegen/EmitExprSubscript.cpp
     codegen/EmitExprBinary.cpp
+    codegen/EmitExprShortCircuit.cpp
     codegen/EmitExprTypeParamArith.cpp
     codegen/EmitExprNew.cpp
     codegen/EmitExprInitList.cpp

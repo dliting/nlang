@@ -118,6 +118,11 @@ static constexpr OpCode kStrideThreeWords[] = {
     //v0.13.19 D-3 (Task 6): OP_Neg_T — dst, ordinal, lhs (the unary-minus
     //arm of the T arithmetic family below; no rhs).
     OpCode::OP_Neg_T,
+    //v0.13.21 Task 6: OP_BitNot_T — the complement arm of the T bitwise
+    //family, Neg_T's extent exactly (dst, ordinal, lhs); and
+    //OP_CheckLiteralDomain — slot, packed ordinal|form, nameIdx (three
+    //words, this group's extent).
+    OpCode::OP_BitNot_T, OpCode::OP_CheckLiteralDomain,
     //v0.13.20 Task 5: the two method-call ops gained their own-row
     //operand — OP_CallMethod: methodNameStringIdx, callParamBase,
     //ownDescIdx; OP_CallMethodDirect: funcIdx, callParamBase,
@@ -151,6 +156,9 @@ static constexpr OpCode kStrideFourWords[] = {
     //same extent (dst, ordinal, lhs, rhs).
     OpCode::OP_Lt_T, OpCode::OP_Le_T, OpCode::OP_Gt_T,
     OpCode::OP_Ge_T,
+    //v0.13.21 Task 6: the T bitwise trio — the same extent
+    //(dst, ordinal, lhs, rhs).
+    OpCode::OP_BitAnd_T, OpCode::OP_BitXor_T, OpCode::OP_BitOr_T,
     OpCode::OP_StrForeachStep};
 static constexpr OpCode kStrideFiveWords[] = {
     //v0.13.1: the array allocators gained their descIdx word —

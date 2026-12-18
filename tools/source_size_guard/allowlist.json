@@ -16,6 +16,10 @@
     "reason": "wire-format contract file: the record structs, the version constants and the full version history must stay together, and every format bump appends a history entry — file length tracks the format history by design"
   },
   {
+    "path": "include/nlang/core/BytecodeOps.h",
+    "reason": "wire-format contract file: the opcode enum and its per-op operand-shape docs are one contract surface — each opcode addition adds an enumerator plus its operand doc, so file length tracks the opcode set by design (the CompiledModule.h precedent)"
+  },
+  {
     "path": "src/compiler/builder/ExprResolver.h",
     "reason": "resolver class pair plus the shared helper-declaration surface of the resolver TU family; C++ has no partial class, splitting would fragment the pair"
   },

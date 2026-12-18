@@ -490,10 +490,50 @@ enum class OpCode : uint8_t {
     OP_Default_T,     // u16 dst, u8 paramOrdinal — bit 7 routes the
                       // frame cell (ContextTypeArgOf)
 
+    // === v0.13.21 Task 6: the literal-domain guard + the bitwise
+    // family under `T: number` ===
+    //A numeric literal mixing with a number-constrained T is guarded
+    //before the T-op reads the pair: OP_CheckLiteralDomain validates
+    //the literal against the ordinal-th type argument's kind AND
+    //rewrites the slot into that kind's representation (the fit
+    //doctrine lives on the guard arm) — so the following T-op reads
+    //uniform kind representations. An out-of-domain literal raises
+    //the catchable DomainException (the div-zero channel); the
+    //message names the literal value, the kind and the parameter
+    //(nameIdx carries the parameter's spelling — the descriptor's
+    //own spelling is the argument's, not the parameter's).
+    OP_CheckLiteralDomain,
+                      // u16 slot, u16 paramOrdinal|form<<8, u16 nameIdx —
+                      // form: 0 int32, 1 long, 2 ulong, 3 float, 4 double
+                      // (the literal token kinds one-to-one; long vs ulong
+                      // matter because the range check is signed against a
+                      // signed kind and unsigned against an unsigned one)
+    OP_BitAnd_T,      // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+    OP_BitXor_T,      // ... bitwise under the arithmetic family's exact
+    OP_BitOr_T,       // ... dispatch (result = T, narrow kinds fold the
+                      // ... value back into their own domain — spec D-3);
+                      // ... float/double instantiations fail at runtime
+                      // ... with the concrete-semantics named error (the
+                      // ... family defines the closed face — same doctrine
+                      // ... as char's arithmetic gap under ordered)
+    OP_BitNot_T,      // u16 dst, u16 paramOrdinal, u16 lhs — the unary
+                      // complement arm of the family above
+
     OP_Count
 };
 
 
 const char* OpCodeName(OpCode op);
+
+//v0.13.21 Task 6: the literal-form byte of OP_CheckLiteralDomain (the
+//packed ordinal word's high byte) — the literal token kinds one-to-one
+//(NK_Int32, NK_Long, NK_ULong, NK_Float, NK_Double). Wire contract:
+//the emitter packs it, the guard arm unpacks it, so the constants live
+//here beside the operand documentation.
+static constexpr uint8_t kLiteralFormInt32 = 0;
+static constexpr uint8_t kLiteralFormLong = 1;
+static constexpr uint8_t kLiteralFormUlong = 2;
+static constexpr uint8_t kLiteralFormFloat = 3;
+static constexpr uint8_t kLiteralFormDouble = 4;
 
 } // namespace nlang

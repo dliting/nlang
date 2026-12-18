@@ -719,9 +719,12 @@ function type are all refused, and the verdict names every party:
 The check runs where the argument becomes concrete — the
 instantiation of a class or interface (§4.12.1) and the call-site
 inference of a free function (§4.12.10). Inside the body, `number`
-unlocks `+`, `-`, `*`, `/`, `%` and unary `-`; `ordered` unlocks
+unlocks `+`, `-`, `*`, `/`, `%` and unary `-`, together with the
+bitwise face `&`, `|`, `^` and unary `~`; `ordered` unlocks
 `<`, `<=`, `>` and `>=`. Both apply to the `T op T` shape: two
-operands of the same constrained parameter.
+operands of the same constrained parameter — and to the mixed
+shape of one constrained parameter against a numeric literal,
+either order.
 
 The result of `T op T` is `T` — the body compiles once for every
 instantiation, so the parameter itself is the only result type the
@@ -738,15 +741,26 @@ where the same expression written on the concrete kind promotes to
 the mathematical 128. Narrow-domain arithmetic that must not wrap
 instantiates with `int`.
 
-Only the `T op T` shape unlocks. A mixed operand (`a + 1`) keeps
-the type-parameter refusal of §4.12.2, and so do cross-parameter
-forms (`k + v` in `class Mix<K: number, V: number>`): one operator
-binds one parameter. An operator outside the family's face reports
-the constraint wording — `operator "&" is not available for the
-type parameter "T" under its constraint.` — and `ordered` does not
-unlock `+`: the family promises the relational face, and `+` has
-no one meaning across it (addition for numbers, concatenation for
-strings). Concatenation keeps its existing channel (§4.12.2):
+Only shapes within one parameter unlock. A numeric literal mixes
+with a `number`-constrained parameter in either order — `a + 1`
+and `1 + a` compile — and the instantiation kind validates the
+literal where the operation runs: a literal outside the kind's
+domain (a fractional literal against `int`, a value past `byte`'s
+range) raises `DomainException` (§8.3) before the operation reads
+it. Bitwise operations compile for every `number` instantiation; a
+`float` or `double` instantiation has no bitwise row, and the
+operation raises a catchable `Exception` at runtime — the family
+defines the closed face, the instantiation picks the kinds. A
+non-literal concrete operand keeps the type-parameter refusal of
+§4.12.2, and so do cross-parameter forms (`k + v` in
+`class Mix<K: number, V: number>`): one operator binds one
+parameter. An operator outside the family's face reports the
+constraint wording — `operator "<<" is not available for the type
+parameter "T" under its constraint.` (the shifts sit outside every
+family: `number` promises numeric kinds, not every integer-only
+operator) — and `ordered` does not unlock `+`: the family promises
+the relational face, and `+` has no one meaning across it
+(addition for numbers, concatenation for strings). Concatenation keeps its existing channel (§4.12.2):
 `"" + a + b` folds the `T` values through the instantiation's
 string form as it always did. The equality channel is likewise
 untouched — `==` and `!=` dispatch on the instantiation kind for

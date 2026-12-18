@@ -2353,8 +2353,10 @@ private:
                               uint16_t resultOffset, uint16_t rightSlot);
     //0.13.7 bitwise arms: the opcode follows the node's operator; the
     //resolver has already fixed the shared integer carrier row.
+    //v0.13.21 Task 6: a placeholder operand lifts to the T bitwise
+    //family emission.
     void EmitBitwiseOp(SnBinaryExpr& bin, NodeKind numKind,
-                       BytecodeEmitter& emitter,
+                       bool isTypeParam, BytecodeEmitter& emitter,
                        uint16_t resultOffset, uint16_t rightSlot);
     //v0.13.1 D6: the OP_Eq_T/OP_Ne_T emission (operand slots, null-side
     //marker, receiver ordinal).
@@ -2385,6 +2387,18 @@ private:
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    uint16_t rightSlot);
+    //v0.13.21 Task 6: the T bitwise family's emission
+    //(OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T; dst and lhs alias on
+    //resultOffset, the binary-tail convention) and its complement arm
+    //(OP_BitNot_T; same aliasing, no rhs). Both live in
+    //EmitExprTypeParamArith.cpp beside the other T emitters.
+    void EmitTypeParamBitwiseOp(SnBinaryExpr& bin,
+                                BytecodeEmitter& emitter,
+                                uint16_t resultOffset,
+                                uint16_t rightSlot);
+    void EmitTypeParamBitNotOp(SnBinaryExpr& bin,
+                               BytecodeEmitter& emitter,
+                               uint16_t resultOffset);
 
     //New-object emission, shared by the SnNewExpr arm and the 0.9.0
     //ctor-invoke twin (`Foo(args)` without new, invoke.CtorClass()):

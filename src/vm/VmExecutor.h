@@ -1164,6 +1164,19 @@ private:
     //so the alias never observes a half-written result.
     void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
                                OpCode op);
+    //v0.13.21 Task 6: OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T — the T
+    //bitwise family over the concrete bitwise tables (result = T, the
+    //arithmetic arm's fold shape); OP_BitNot_T its complement arm. A
+    //float/double instantiation has no bitwise row — the concrete
+    //family's named error through the catchable channel.
+    void OpTypeParamBitwise(BytecodeReader& reader, uint8_t* locals,
+                            OpCode op);
+    void OpTypeParamBitNot(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 6: OP_CheckLiteralDomain — the mixed-pair guard:
+    //validate the literal against the ordinal-th type argument's kind
+    //and rewrite the slot into that kind's representation; an
+    //out-of-domain literal raises the catchable DomainException.
+    void OpCheckLiteralDomain(BytecodeReader& reader, uint8_t* locals);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,
@@ -3092,6 +3105,7 @@ private:
     int16_t m_ioExcClassIdx = -1;       //Phase 11: IOException
     int16_t m_initExcClassIdx = -1;  //v0.12.6 D12: InitializationException
     int16_t m_channelClosedExcClassIdx = -1;  //K3: ChannelClosedException
+    int16_t m_domainExcClassIdx = -1;  //v0.13.21 Task 6: DomainException
 
     //Phase 11 Q9: PRNG for math.random/randomi. Bare mt19937 arithmetic
     //only — std::uniform_*_distribution is implementation-defined and

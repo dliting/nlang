@@ -163,13 +163,14 @@ try {
 ## 8.3 Built-in Exceptions
 
 `Exception` extends `Object` (§4.11). The built-in exception
-classes are `Exception` and its seven direct subclasses:
+classes are `Exception` and its eight direct subclasses:
 
 | Class | Raised by |
 | --- | --- |
 | `Exception` | a user `throw` of `Exception` itself; a `Dict` read for an absent key (§4.12); VM sites with no class of their own: an out-of-range shift count (§5.2), a `char` conversion outside the Unicode scalar values (§5.5), a `Channel` constructed with a negative capacity (§10.4) |
 | `NullPointerException` | a member access, method call or call through a `null` class, interface or function reference (§4.8, §5.6, §5.7) |
 | `DivByZeroException` | division or remainder by zero, at any numeric width (§5.2) |
+| `DomainException` | a numeric literal mixed into a `number`-constrained type parameter's operation that does not fit the instantiation kind's domain (§4.12.12) |
 | `IndexOutOfBoundsException` | an array or `List` subscript outside its bounds (§5.7); a sized array creation with a negative length or an element count past the bound (§4.10); a `string` `substring` or `charAt` out of range (§17.2) |
 | `AssertionException` | a failed `assert` (§6.5) |
 | `InvalidCastException` | a failed `as` downcast (§5.5) |

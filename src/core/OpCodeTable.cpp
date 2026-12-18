@@ -130,6 +130,11 @@ static const char* s_OpCodeNames[] = {
     "gt_t",
     "ge_t",
     "default_t",
+    "check_literal_domain",
+    "bit_and_t",
+    "bit_xor_t",
+    "bit_or_t",
+    "bit_not_t",
 };
 
 const char* OpCodeName(OpCode op) {
