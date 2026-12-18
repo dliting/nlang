@@ -18,6 +18,7 @@ namespace nlang
 
 class SnClassDecl;
 class SnInterfaceDecl;
+class SnStructDecl;
 class SnField;
 class ModuleRegistry;
 class SyntaxNode;
@@ -225,6 +226,13 @@ int DisplayArgIndexOf(const SnClassDecl& display, const SnField& type);
 //frame descriptor rows key the same canonical vocabulary).
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
 	const SnInterfaceDecl& inst, const SnClassDecl* pDisplay = nullptr);
+
+//v0.13.21: the struct shell twin — the synthesized struct row's
+//argument list over GenericTypeArgs() (row keys and descriptor rows
+//both render through it; the shell's substituted rows are per-
+//instantiation, so its identity rides the argument trees).
+std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
+	const SnStructDecl& inst, const SnClassDecl* pDisplay = nullptr);
 
 //One resolved type's descriptor argument — the shared per-type spelling
 //and dispatch structure. Exported for the resolver's typeName fold

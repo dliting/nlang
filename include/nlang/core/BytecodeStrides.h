@@ -107,8 +107,8 @@ static constexpr OpCode kStrideKindThreeWords[] = {
     OpCode::OP_RefOfField_T};
 static constexpr OpCode kStrideThreeWords[] = {
     //v0.13.1: OP_New gained its third u16 (descIdx) — dst, classIdx,
-    //descIdx, the same extent family as AllocStruct's three words.
-    OpCode::OP_New, OpCode::OP_AllocStruct, OpCode::OP_LoadField,
+    //descIdx.
+    OpCode::OP_New, OpCode::OP_LoadField,
     OpCode::OP_StoreField, OpCode::OP_CopyStruct,
     OpCode::OP_LoadElementFlat, OpCode::OP_StrByteAt,
     OpCode::OP_ClassInitGate, OpCode::OP_CheckArrayRank,
@@ -125,6 +125,9 @@ static constexpr OpCode kStrideThreeWords[] = {
     //these ops always had; the own row rides the new third word.
     OpCode::OP_CallMethod, OpCode::OP_CallMethodDirect};
 static constexpr OpCode kStrideFourWords[] = {
+    //v0.13.21 (M-3): OP_AllocStruct gained OP_New's fourth word —
+    //dst, structIdx, fieldCount, descIdx.
+    OpCode::OP_AllocStruct,
     OpCode::OP_LoadElementN, OpCode::OP_StoreElementN,
     OpCode::OP_LoadElementDyn, OpCode::OP_StoreElementDyn,
     OpCode::OP_RefOfElementN,

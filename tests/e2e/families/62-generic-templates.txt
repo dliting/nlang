@@ -272,3 +272,10 @@ err_gen_method_explicit_undeclared_head compile_error Cannot resolve the field
 # The module-qualified spelled head with an imported user class as the
 # type argument (standing coverage item from the Task 4 review).
 gen_method_identity_modqual_xmodule 0
+# --- v0.13.21 Task 4: user-defined generic structs — instantiation-point
+# synthesized rows. The kind spectrum, nested struct-instantiation
+# arguments and the dedup contract; open-position and bare-name
+# rejections carry the spec's verbatim wordings.
+gen_struct_pair 0
+err_gen_struct_open_position compile_error the argument of field "f" is an open type parameter;cannot synthesize the struct row "Box<K>": the type argument "K" is an open type parameter
+err_gen_struct_bare_name compile_error cannot be constructed by bare name;spell the instantiation: Pair<K, V>(...)

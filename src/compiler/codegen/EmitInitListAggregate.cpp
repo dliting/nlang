@@ -77,10 +77,13 @@ void VmBackend::EmitInitListStructForm(SnInitListExpr& initList,
     //identical to the table for own entries).
     const uint16_t structIdx = static_cast<uint16_t>(
         StructSlotFor(structDecl));
+    //v0.13.21 (M-3): the descriptor word rides every OP_AllocStruct form.
+    const uint16_t descIdx = DescriptorIndexFor(structDecl);
     emitter.Emit(OpCode::OP_AllocStruct);
     emitter.EmitUint16(resultOffset);
     emitter.EmitUint16(structIdx);
     emitter.EmitUint16(static_cast<uint16_t>(structDecl.FieldCount()));
+    emitter.EmitUint16(descIdx);
     EmitInitListStructEntries(initList, structDecl, emitter, resultOffset);
 }
 

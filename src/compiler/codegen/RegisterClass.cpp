@@ -446,9 +446,8 @@ void VmBackend::PopulateClassMethods(SnNamespace& root) {
 //0.9.11 D2: struct constructors are registered unqualified-name members (a
 //struct declares no general methods), so the declaration-order ordinal
 //within constructorIndices is the only stable cross-module selector
-//(SymbolImport::ownerOrdinal). Only registered functions — a body or a
-//native binding — own a function record; m_funcIndexMap is exactly that
-//set, so an unregistered ctor contributes nothing.
+//(SymbolImport::ownerOrdinal). m_funcIndexMap is exactly the set of
+//registered functions, so an unregistered ctor contributes nothing.
 void VmBackend::PopulateStructMethods(SnNamespace& root) {
     ForEachDeclNode(root, [&](SnField& node) {
         if (node.Kind() != NK_StructDecl)
@@ -469,13 +468,31 @@ void VmBackend::PopulateStructMethods(SnNamespace& root) {
                 cs.constructorIndices.push_back(
                     static_cast<uint16_t>(it->second));
                 //0.9.12 (v2.7): declared access parallel to the index
-                //vector — the consumer stub rebuilds each ctor with its
-                //visibility (a private struct ctor stays private across
-                //the module border).
+                //vector — a private struct ctor stays private across
+                //the module border.
                 cs.constructorAccess.push_back(
                     static_cast<uint8_t>(child.AccessType()));
             }
         }
+    });
+    //v0.13.21: an instantiation's ctor records stay on the template row
+    //(the dictionary model — the shell owns no records), but the shell row
+    //is a standalone CompiledStruct: copy the template's ctor surfaces so
+    //every consumer (import stub rebuilds, reflection channels) sees the
+    //shared records. Runs after RegisterStructs: the shell rows are in.
+    auto& generics = m_pRegistry->DeclaredGenerics();
+    generics.ForEachStructInstance([&](SnStructDecl& shell) {
+        const SnStructDecl* pTemplate = generics.InstanceOfStruct(&shell);
+        if (!pTemplate || !IsOwnUnit(*pTemplate))
+            return;
+        const int tmplIdx = m_compiledModule.FindStruct(KeyOf(*pTemplate));
+        const int shellIdx = m_compiledModule.FindStruct(KeyOf(shell));
+        if (tmplIdx < 0 || shellIdx < 0)
+            return;
+        auto& tmplRow = m_compiledModule.structs[static_cast<size_t>(tmplIdx)];
+        auto& shellRow = m_compiledModule.structs[static_cast<size_t>(shellIdx)];
+        shellRow.constructorIndices = tmplRow.constructorIndices;
+        shellRow.constructorAccess = tmplRow.constructorAccess;
     });
 }
 

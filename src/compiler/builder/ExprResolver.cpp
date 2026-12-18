@@ -263,6 +263,39 @@ template void ExprResolveAccessor::ApplyRescueStash<SnExpressionList>(
 template void ExprResolveAccessor::ApplyRescueStash<SnInvokeParamList>(
 	SnInvokeParamList &);
 
+//v0.13.21: one non-function data field's declared-type resolution — the
+//field-context wrapper (the struct mint's open-position refusal reads
+//the hint for the field-level wording) + jagged rejection. Extracted
+//from ResolveDataTypes for the source-size cap.
+bool ExprResolver::ResolveDataFieldTypes(SnField &sn, SnField &outerType)
+{
+	//Mixed kinds reach here (struct/class fields, formal
+	//params); the field classes are siblings that each keep
+	//their own type slot, so the type expression comes through
+	//the virtual, never a static_cast between the siblings.
+	SnFieldExpr *pDeclaredType = sn.DeclaredTypeExpr();
+	NLANG_ASSERT(pDeclaredType);
+	//v0.13.21: field contexts publish themselves for the struct
+	//mint's open-position refusal (the field-level wording
+	//names the field). Only the field kinds — formals and
+	//returns are not layout-bearing declarations, so a mint
+	//from them takes the top-level wording.
+	const bool bFieldContext = sn.Kind() == NK_ClassField
+		|| sn.Kind() == NK_StructField;
+	if (bFieldContext)
+		m_Accessor.m_pFieldDeclContext = &sn;
+	const bool bTypeResolved = ResolveDataType(*pDeclaredType,
+		outerType);
+	if (bFieldContext)
+		m_Accessor.m_pFieldDeclContext = nullptr;
+	if (!bTypeResolved)
+		return false;
+	//Array redesign B: jagged declarations (T[][]) have no VM
+	//layout and used to degrade silently — reject here.
+	RejectJaggedDeclaration(m_Accessor.m_Env, *pDeclaredType, sn);
+	return true;
+}
+
 bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 {
 	if (sn.IsDataField())
@@ -271,20 +304,7 @@ bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 			return true;
 
 		if (sn.Kind() != NK_Function)
-		{
-			//Mixed kinds reach here (struct/class fields, formal
-			//params); the field classes are siblings that each keep
-			//their own type slot, so the type expression comes through
-			//the virtual, never a static_cast between the siblings.
-			SnFieldExpr *pDeclaredType = sn.DeclaredTypeExpr();
-			NLANG_ASSERT(pDeclaredType);
-			if (!ResolveDataType(*pDeclaredType, outerType))
-				return false;
-			//Array redesign B: jagged declarations (T[][]) have no VM
-			//layout and used to degrade silently — reject here.
-			RejectJaggedDeclaration(m_Accessor.m_Env, *pDeclaredType, sn);
-			return true;
-		}
+			return ResolveDataFieldTypes(sn, outerType);
 
 		auto pReturnType = static_cast<SnFunction &>(sn).ReturnType();
 		if (pReturnType)

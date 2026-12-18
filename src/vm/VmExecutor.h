@@ -1538,7 +1538,11 @@ private:
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
-    int32_t AllocStructOnHeap(uint16_t structIdx);
+    //v0.13.21 (M-3): the instantiation descriptor for the receiver stamp —
+    //OP_New's twin channel (OpAllocStruct resolves the descIdx row and
+    //passes it); nested/default callers keep nullptr.
+    int32_t AllocStructOnHeap(uint16_t structIdx,
+        GenericInstDescriptor* instDesc = nullptr);
     //v0.13.20 review fix (F3): one T-typed instance field's struct-kind
     //zero record (the documented default under a struct instantiation,
     //a private copy), or -1 when the argument's runtime kind is not

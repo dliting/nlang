@@ -288,6 +288,11 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	return pInstance;
 }
 
+//The struct mint machinery (v0.13.21) lives in
+//ExprResolverGenericInstantiationStruct.cpp (source-size split, family
+//per TU — the shell synthesis, the clone fill and the mint throat
+//travel together; zero behavior change).
+
 //SubstituteTypeExpr's name-leaf arms' shared tail (definition moved out
 //of the arms for the source-size cap — see the declaration comment).
 void ExprResolveAccessor::BindSubstitutedLeaf(SnFieldExpr& copy,

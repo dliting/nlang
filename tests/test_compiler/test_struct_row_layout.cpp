@@ -191,6 +191,26 @@ private slots:
         QCOMPARE(int(cs.fieldCellWidths[2]), 1);
         QCOMPARE(int(cs.totalCells), 4);
     }
+    //v0.13.21 Task 4: the mint-dedup contract — two spellings of the
+    //same instantiation synthesize ONE struct row (the template row
+    //stays separate). The synthesized row's name carries the canonical
+    //spelling (comma, no space — the descriptor form).
+    void genericStructMintDedup() {
+        auto out = compileOne(
+            "struct Pair<K, V> { public K first; public V second; }\n"
+            "int siteA() { Pair<int, string> p; p.first = 1; "
+            "return p.first; }\n"
+            "int siteB() { Pair<int, string> q; q.first = 2; "
+            "return q.first; }\n"
+            "int main() { return siteA() + siteB(); }\n");
+        QVERIFY(out.ok);
+        auto mod = ModuleLoader::Load(out.ncuPath);
+        int spellings = 0;
+        for (const auto& cs : mod.structs)
+            if (cs.name.find("Pair<int,string>") != std::string::npos)
+                ++spellings;
+        QCOMPARE(spellings, 1);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestStructRowLayout)

@@ -33,18 +33,11 @@ void StatementResolveAccessor::RejectTypeNameVariable(
 			name.c_str());
 }
 
-void StatementResolveAccessor::Access(SnStructDecl &sn)
+//v0.13.21: one struct declaration's member walk — the per-field contract
+//checks plus the field type/initializer resolution. Extracted from
+//Access(SnStructDecl&) for the source-size cap.
+void StatementResolveAccessor::ResolveStructMembers(SnStructDecl &sn)
 {
-	NLANG_ASSERT(m_pVisitor);
-	//v0.13.21: the struct declaration's generic contract — the same
-	//diagnostic family the class pass runs: the 127 cap, the distinct
-	//names, and the constraint targets' binding (empty lists no-op all
-	//three; the per-field rules live in the loop below).
-	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
-		sn.Location(), m_Env);
-	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
-		sn.Location(), m_Env);
-	ResolveTypeParamConstraintTargets(m_Env, sn);
 	for (auto &field : sn.Fields())
 	{
 		//0.9.12 D7 (D-new-2): a struct is a public data record — every
@@ -80,6 +73,21 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		if (sn.IsConstAggregate())
 			CheckConstAggregateFieldSurface(m_Env, sn, "struct", field);
 	}
+}
+
+void StatementResolveAccessor::Access(SnStructDecl &sn)
+{
+	NLANG_ASSERT(m_pVisitor);
+	//v0.13.21: the struct declaration's generic contract — the same
+	//diagnostic family the class pass runs: the 127 cap, the distinct
+	//names, and the constraint targets' binding (empty lists no-op all
+	//three; the per-field rules live in the member walk below).
+	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	ResolveTypeParamConstraintTargets(m_Env, sn);
+	ResolveStructMembers(sn);
 	//0.9.11 D2: struct constructors. The member contract rejects plain
 	//function members; the flag contract is shared with class through
 	//IsCtorNameShape and fires from CheckCtorDeclarationContract when the

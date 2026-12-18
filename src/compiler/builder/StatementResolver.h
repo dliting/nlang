@@ -473,6 +473,10 @@ public:
 	void AssignEnumMemberValues(SnEnumDecl &sn);
 	void Access(SnEnumMember &sn);
 	void Access(SnStructDecl &sn);
+	//v0.13.21: one struct declaration's member walk — the per-field
+	//contract checks plus the field type/initializer resolution.
+	//Extracted from Access(SnStructDecl&) for the source-size cap.
+	void ResolveStructMembers(SnStructDecl &sn);
 	void Access(SnStructField &sn);
 	void Access(SnClassDecl &sn);
 	void Access(SnClassField &sn);

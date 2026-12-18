@@ -1,0 +1,22 @@
+// v0.13.21 Task 4: open-position rejection — a struct instantiation over
+// an open type parameter is refused at the mint (spec D-2; classes accept
+// open positions as signature surfaces, a struct materializes layout, so
+// it cannot). The field-level form (the class middleman supplies the open
+// parameter; the diagnostic fires at the field) and the top-level form
+// (a non-field position spells the row name) both reject.
+struct Box<T> {
+    public T v;
+}
+
+class Mid<K> {
+    public Box<K> f;
+}
+
+class Top<K> {
+    public int m() {
+        Box<K> v;
+        return 0;
+    }
+}
+
+int main() { return 0; }

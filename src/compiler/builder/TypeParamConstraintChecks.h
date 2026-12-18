@@ -219,6 +219,29 @@ bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
 	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs);
 
+//v0.13.21 (spec D-2): the struct mint's constraint gate — the class
+//gate's closed walk verbatim (family and nominal positions), WITHOUT
+//the open-position walk: a struct instantiation materializes layout,
+//so an open position cannot flow through (the mint refuses outright —
+//RejectStructOpenPositionArgs below, called right after this gate by
+//GetDeclaredGenericStructDecl). True = refused; the creation returns
+//null.
+bool RejectViolatedStructTypeArgs(BuildEnvironment &env,
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs);
+
+//v0.13.21 (spec D-2): the struct mint's open-position refusal — a
+//type-parameter placeholder in any argument position cannot close a
+//synthesized row (layout needs concrete kinds), so the mint refuses
+//with the spec's frozen wording. pFieldContext non-null (a field
+//declaration's type is being resolved) names the field-level form;
+//null takes the top-level form, anchored at pUseLoc (the spelling
+//site). Memoed per (template, arguments) like the sibling refusals —
+//a refused mint never caches, so every retry of the same pair stays
+//silent while the refusal holds. True = refused.
+bool RejectStructOpenPositionArgs(BuildEnvironment &env,
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const SnField *pFieldContext, const ISourceLocation *pUseLoc);
+
 //Resolve every nominal constraint target of a declaration against the
 //declaration's own scope, bind the resolved class or interface
 //declaration into the constraint (pTargetDecl), and enforce the

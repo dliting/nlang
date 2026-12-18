@@ -8,6 +8,7 @@
     消费编译器AST，所需类型种类常量取自运行时层）。
 ---*/
 #include <nlang/core/TypeArgSpelling.h>
+#include <nlang/core/GenericInstDescriptor.h>
 #include "ModuleRegistry.h"
 #include <nlang/compiler/GenericInstanceRegistry.h>
 #include <nlang/compiler/TypeArgInference.h>
@@ -75,11 +76,10 @@ std::string EnclosureMethodKey(const ModuleRegistry& reg, const SnField& method)
 //A CLASS/INSTANCE METHOD always keeps an unqualified name, even when its owning
 //type is package-nested: methods dispatch by name through their receiver
 //(VmExecutor::FindMethodByName compares the unqualified name), so a package
-//prefix would make every lookup fail. The exceptions take their
-//enclosure-qualified key instead (EnclosureMethodKey above): enum methods
-//and interface statics never dispatch by name through a receiver, so
-//nothing loses by the prefix, while same-named members of different types
-//(and namespace-level functions) stay distinct keys.
+//prefix would make every lookup fail. The enclosure-qualified faces
+//(EnclosureMethodKey above — enum methods and interface statics) never
+//dispatch by name through a receiver, so nothing loses by the prefix,
+//while same-named members of different types stay distinct keys.
 //A synthetic generic instantiation keeps its ERASED builtin key ("List"
 //for List<int>): the backing CompiledClass is registered once under the
 //base name, and the instantiation node is ownerless, so the registry
@@ -95,17 +95,42 @@ std::string EnclosureMethodKey(const ModuleRegistry& reg, const SnField& method)
 //instantiations, where the row stays erased (one shared row per
 //template, v0.12.3 dictionary model) while the descriptor spelling
 //carries the qualified link identity (a.Pipe<int> vs b.Pipe<int>).
+//v0.13.21: a struct instantiation's ROW key — the template's qualified
+//key closed over the shell's argument trees by the canonical no-space
+//join (CanonicalSpelling, the descriptor space's own joiner: one
+//joiner, no drift). An unadopted shell cannot arise (AdoptStructInstance
+//runs at mint) and degrades to the base name like the builtin face.
+//Extracted from QualifiedName for the source-size cap.
+std::string StructInstantiationKey(const ModuleRegistry& reg,
+    const SnStructDecl& st) {
+    const SnStructDecl* pTemplate =
+        reg.DeclaredGenerics().InstanceOfStruct(&st);
+    if (pTemplate == nullptr)
+        return st.BaseName();
+    return CanonicalSpelling(reg.QualifiedName(*pTemplate),
+        BuildTypeArgsOf(reg, st));
+}
+
 std::string QualifiedName(const ModuleRegistry& reg, const SnField& field) {
     if (field.Kind() == NK_ClassDecl) {
         auto& cls = static_cast<const SnClassDecl&>(field);
         //v0.12.3 dictionary model: the erasure key is the UNQUALIFIED name for
         //the template row and every instantiation alike — the template
         //registers the one shared CompiledClass and ClassSlotFor looks
-        //it up by the unqualified name from both node shapes. A package
-        //prefix would split the two spellings (the instantiation keys
-        //BaseName, the template would key package-qualified).
+        //it up by the unqualified name from both node shapes (a package
+        //prefix would split the two spellings).
         if (cls.IsGenericInstantiation() || cls.IsGenericDeclaration())
             return cls.BaseName();
+    }
+    //v0.13.21: a struct instantiation is a first-class ROW (per-
+    //instantiation layout): its key carries the instantiation identity
+    //(StructInstantiationKey above); the template row keys like every
+    //plain struct. Descriptor rows key the other space — the two-key
+    //contract's struct faces.
+    if (field.Kind() == NK_StructDecl) {
+        auto& st = static_cast<const SnStructDecl&>(field);
+        if (st.IsGenericInstantiation())
+            return StructInstantiationKey(reg, st);
     }
     if (IsTypeMember(field)) {
         if (field.Parent()->Kind() == NK_EnumDecl)
@@ -119,9 +144,8 @@ std::string QualifiedName(const ModuleRegistry& reg, const SnField& field) {
         return field.Name();
     }
     //Prelude top-level members key bare (builtin-decls source-of-truth
-    //design §6.7): the records land in every image (IsOwnUnit's prelude
-    //arm) and must spell exactly what bare user code resolves —
-    //"Exception", not "lang.Exception".
+    //design §6.7): the records land in every image and must spell
+    //exactly what bare user code resolves — "Exception", not "lang.Exception".
     if (reg.IsPreludeModule(reg.OwnerOf(field)))
         return field.Name();
     return reg.QualifiedName(field);
@@ -181,6 +205,22 @@ std::string DescriptorSpellingOf(const ModuleRegistry& reg,
                 reg.DeclaredGenerics().InstanceOfInterface(&iface);
             if (pTemplate == nullptr)
                 return iface.BaseName();
+            return PackageQualifiedName(reg, *pTemplate);
+        }
+    }
+    //v0.13.21: the struct shell arm — the descriptor identity takes the
+    //TEMPLATE's package (the shell node is ownerless), and the
+    //arguments ride the descriptor argument list the caller builds
+    //(BuildTypeArgsOf's struct overload). The template declaration
+    //falls through to the plain qualified spelling, exactly like the
+    //class face.
+    else if (field.Kind() == NK_StructDecl) {
+        auto& st = static_cast<const SnStructDecl&>(field);
+        if (st.IsGenericInstantiation()) {
+            const SnStructDecl* pTemplate =
+                reg.DeclaredGenerics().InstanceOfStruct(&st);
+            if (pTemplate == nullptr)
+                return st.BaseName();
             return PackageQualifiedName(reg, *pTemplate);
         }
     }
@@ -297,6 +337,26 @@ TypeArgDesc InterfaceArgOf(const ModuleRegistry& reg,
 	return desc;
 }
 
+//Struct-typed argument (v0.13.21): an instantiation spells its
+//descriptor identity with the argument tree riding `nested` (the class
+//instantiation arm's contract); a plain struct keeps the link key. The
+//CanonicalArgSpelling wrap at the consumers renders the full
+//"Pair<int,string>" form from the tree. Extracted from BuildTypeArgOf
+//for the source-size cap.
+TypeArgDesc StructArgOf(const ModuleRegistry& reg, const SnStructDecl& st)
+{
+	TypeArgDesc desc;
+	desc.resolvedKind = RTK_Struct;
+	if (st.IsGenericInstantiation())
+	{
+		desc.spelling = DescriptorSpellingOf(reg, st);
+		desc.nested = BuildTypeArgsOf(reg, st);
+		return desc;
+	}
+	desc.spelling = LinkKeyOf(reg, st);
+	return desc;
+}
+
 //Array-typed argument: the element argument is spelled first, then wrapped
 //in the bracket spelling of its rank. The wrap takes the element's
 //CANONICAL form, not its raw spelling field (v0.13.16 Task 11, D-1): an
@@ -378,9 +438,7 @@ TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg,
 	switch (arg.Kind())
 	{
 	case NK_StructDecl:
-		desc.spelling = LinkKeyOf(reg, arg);
-		desc.resolvedKind = RTK_Struct;
-		return desc;
+		return StructArgOf(reg, static_cast<const SnStructDecl&>(arg));
 	//Enums are int32 at runtime (spec §4); the spelling keeps the enum
 	//name for typeName.
 	case NK_EnumDecl:
@@ -410,8 +468,12 @@ TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& arg,
 	}
 }
 
-std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
-	const SnClassDecl& inst, const SnClassDecl* pDisplay)
+//The three instantiation faces share one walk: each argument node
+//classifies through BuildTypeArgOf in declaration order (collapsed from
+//three identical bodies for the source-size cap).
+template <class INST_T>
+static std::vector<TypeArgDesc> BuildArgsOf(const ModuleRegistry& reg,
+	const INST_T& inst, const SnClassDecl* pDisplay)
 {
 	std::vector<TypeArgDesc> args;
 	args.reserve(inst.GenericTypeArgs().size());
@@ -421,13 +483,17 @@ std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
 }
 
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
+	const SnClassDecl& inst, const SnClassDecl* pDisplay)
+{ return BuildArgsOf(reg, inst, pDisplay); }
+
+std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
 	const SnInterfaceDecl& inst, const SnClassDecl* pDisplay)
-{
-	std::vector<TypeArgDesc> args;
-	args.reserve(inst.GenericTypeArgs().size());
-	for (const SnField* pArg : inst.GenericTypeArgs())
-		args.push_back(BuildTypeArgOf(reg, *pArg, pDisplay));
-	return args;
-}
+{ return BuildArgsOf(reg, inst, pDisplay); }
+
+//v0.13.21: the struct shell twin — the synthesized struct row's
+//argument list (row keys and descriptor rows both render through it).
+std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
+	const SnStructDecl& inst, const SnClassDecl* pDisplay)
+{ return BuildArgsOf(reg, inst, pDisplay); }
 
 } //namespace nlang

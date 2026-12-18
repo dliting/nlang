@@ -145,6 +145,7 @@ add_library(nlang_compiler
     builder/TypeArgInference.cpp
     builder/TypeParamConstraintChecks.cpp
     builder/TypeParamConstraintJudgments.cpp
+    builder/TypeParamConstraintTargets.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
@@ -152,7 +153,9 @@ add_library(nlang_compiler
     builder/ExprResolverArrayOps.cpp
     builder/ExprResolverBitwise.cpp
     builder/ExprResolverTypeGates.cpp
+    builder/ExprResolverGenericInstantiationStruct.cpp
     builder/ExprResolverNew.cpp
+    builder/ExprResolverNewArray.cpp
     builder/ExprResolverNewCtor.cpp
     builder/ExprResolverInitList.cpp
     builder/ExprResolverInitListTarget.cpp

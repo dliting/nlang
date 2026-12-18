@@ -215,6 +215,23 @@ uint16_t VmBackend::DescriptorIndexFor(SnInterfaceDecl& inst)
 		args);
 }
 
+//v0.13.21: the struct twin — a generic struct instantiation's row
+//(the M-3 chain's OP_AllocStruct descIdx operand and the composition
+//paths resolve through it). The shell carries the same descriptor
+//spelling/GenericTypeArgs identity the class creation does; its
+//argument leaves record through StructSlotFor (the shell head's own
+//row) and the nested leaves recurse.
+uint16_t VmBackend::DescriptorIndexFor(SnStructDecl& inst)
+{
+	if (!inst.IsGenericInstantiation())
+		return kNoInstDescriptor;
+	RecordDescriptorArgImports(inst);
+	const std::vector<TypeArgDesc> args =
+		BuildTypeArgsOf(*m_pRegistry, inst, EmissionDisplayScope());
+	return DescriptorRowIndexFor(DescriptorSpellingOf(*m_pRegistry, inst),
+		args);
+}
+
 //0.13.1a Task 4 (D4): a generic FREE-function call site's descriptor row
 //— the inferred type arguments under the function's name, through the
 //same two-family row core as DescriptorIndexFor (0.13.1c Task 8: the

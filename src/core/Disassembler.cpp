@@ -391,7 +391,8 @@ static bool DisasmObjectOps(OpCode op, BytecodeReader &r,
     const CompiledModule &module) {
     switch (op) {
         case OpCode::OP_AllocStruct:
-            DisasmU16xN(3, r, out, head, " %u struct=%u fields=%u");
+            //v0.13.21 (M-3): fourth word descIdx (0xFFFF = none), OP_New's twin.
+            DisasmU16xN(4, r, out, head, " %u struct=%u fields=%u desc=%u");
             return true;
         case OpCode::OP_LoadField:
             DisasmU16xN(3, r, out, head, " %u obj=%u off=%u");

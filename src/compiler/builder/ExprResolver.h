@@ -269,8 +269,11 @@ std::vector<SnField*> GetGenericTypeArgs(SnClassDecl* pClass);
 const std::vector<uint8>& GetGenericRefFlags(SnClassDecl* pClass);
 //D9 fork warning: declared-template instantiation point check — a T&
 //formal whose argument binds an identity type warns (writes reach only
-//the local formal). Definition in RefBindJudgment.cpp.
+//the local formal). Definition in RefBindJudgment.cpp. The struct twin
+//covers the struct ctor's T& formals (v0.13.21).
 void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
+	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
+void WarnIdentityRefFormals(BuildEnvironment &env, const SnStructDecl &tmpl,
 	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
 
 //The resolved SuperName's shared binding contract (face reject, const
@@ -1767,6 +1770,14 @@ private:
 	//after RHS resolution otherwise.
 	SnField *m_pAssignTargetHint = nullptr;
 
+	//v0.13.21: the field whose declared type is being resolved by
+	//ResolveDataTypes (NK_ClassField / NK_StructField only — formals
+	//and returns stay null). The struct mint's open-position refusal
+	//reads it to anchor the field-level diagnostic (spec D-2's
+	//wording names the field); null everywhere else, so a mint from a
+	//local, a formal or an expression takes the top-level wording.
+	SnField *m_pFieldDeclContext = nullptr;
+
 	//0.13.10: the lambda block body's back-channel (ILambdaBodyResolver
 	//above). Set by the statement resolver at construction; null means
 	//no statement pass owns this resolution (a named diagnostic fires).
@@ -1870,6 +1881,31 @@ private:
 	//publish-then-fill contract and the same depth guard.
 	SnInterfaceDecl* GetDeclaredGenericInterfaceDecl(SnInterfaceDecl& tmpl,
 		const std::vector<SnField*>& typeArgs);
+	//v0.13.21: the struct twin of the mint throat — the synthesized
+	//SnStructDecl shell for typeArgs (per-instantiation layout), cached
+	//in the registry's struct channel. Same two-phase publish-then-fill
+	//contract and depth guard; the open-position gate fires at this
+	//single throat (a struct row cannot close over a placeholder).
+	//pUseLoc is the spelling site the top-level open refusal anchors at
+	//(the field-level refusal anchors at the field the
+	//m_pFieldDeclContext hint carries).
+	SnStructDecl* GetDeclaredGenericStructDecl(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
+	//GetDeclaredGenericStructDecl's fill window (the creation's second
+	//phase): template completion, then the member-clone fill.
+	void FillStructInstanceWindow(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct member-fill loop over the same CloneGenericMember
+	//machinery (fields clone with substituted types; ctor signatures
+	//clone like the class face). False = an unclonable member shape
+	//(diagnostic logged, fill stopped).
+	bool FillStructInstanceMembers(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct template's completion preamble (CompleteTemplate-
+	//ForInstantiation's twin: signature resolution only — a struct has
+	//no superclass or implements edges to complete).
+	void CompleteStructTemplateForInstantiation(SnStructDecl& tmpl);
 	//Deep-copy one resolved type expression from a template signature,
 	//rebinding type-parameter placeholders to the instantiation's type
 	//arguments. windowTemplate is the declaration whose parameters the
@@ -2137,6 +2173,12 @@ private:
 	bool TryResolveDeclaredGenericClassInstance(
 		SnGenericTypeExpr &genType, const std::string &baseName,
 		SnClassDecl &tmpl);
+	//The arm's struct face (v0.13.21): the probe answered a generic
+	//struct declaration — arity check, create-and-bind; the mint
+	//throat's open-position gate carries the spec's refusals.
+	bool TryResolveDeclaredGenericStructInstance(
+		SnGenericTypeExpr &genType, const std::string &baseName,
+		SnStructDecl &tmpl);
 	//The arm's scope probe: a generic-declaration class or interface
 	//under the unqualified name answers (node identity — the caller branches
 	//on Kind()); a non-generic type is reported back for the miss
@@ -2578,6 +2620,13 @@ public:
 private:
 
 	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType);
+
+	//v0.13.21: one non-function data field's declared-type resolution —
+	//the field-context wrapper (the struct mint's open-position refusal
+	//reads the hint for the field-level wording) + jagged rejection.
+	//A member, not a file-static helper: it calls ResolveDataType and
+	//reaches m_Accessor's field-context hint.
+	bool ResolveDataFieldTypes(SnField & sn, SnField & outerType);
 
 	bool ResolveChildFields(SnField & sn);
 	ExprResolveAccessor m_Accessor;

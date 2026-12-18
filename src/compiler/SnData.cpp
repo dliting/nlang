@@ -298,8 +298,17 @@ bool SnFunction::HasImplementation() const
 	if (IsImported() || Body() || ContainFlags(NF_Native))
 		return true;
 	const SyntaxNode* pParent = Parent();
-	return pParent && pParent->Kind() == NK_ClassDecl
-		&& static_cast<const SnClassDecl*>(pParent)
+	//v0.13.21: struct shells join the class shell — a struct
+	//instantiation's ctor copy carries no body (the implementation stays
+	//on the template row), and the struct ctor candidate collection
+	//(EmitCtorCall's RegisteredCtor) must accept it or every spelled
+	//construction of a ctor-bearing generic struct degrades to a bare
+	//allocation.
+	if (pParent && pParent->Kind() == NK_ClassDecl
+		&& static_cast<const SnClassDecl*>(pParent)->IsGenericInstantiation())
+		return true;
+	return pParent && pParent->Kind() == NK_StructDecl
+		&& static_cast<const SnStructDecl*>(pParent)
 			->IsGenericInstantiation();
 }
 

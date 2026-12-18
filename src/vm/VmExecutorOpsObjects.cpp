@@ -23,11 +23,27 @@
 
 namespace nlang {
 
+//v0.13.21 (M-3): the op gained OP_New's fourth word — the instantiation
+//descriptor row (0xFFFF = none). The cache was interned at run start; a
+//row index past the table is a corrupt image, not a user error. The
+//stamp is what a generic struct instantiation's T-ops and ctor frame
+//read off the receiver.
 void VmExecutor::OpAllocStruct(BytecodeReader& reader, uint8_t* locals) {
     uint16_t dst = reader.ReadUint16();
     uint16_t structIdx = reader.ReadUint16();
     uint16_t fieldCount = reader.ReadUint16();
-    int32_t heapIdx = AllocStructOnHeap(structIdx);
+    uint16_t descIdx = reader.ReadUint16();
+    GenericInstDescriptor* instDesc = nullptr;
+    if (descIdx != 0xFFFF) {
+        if (descIdx >= m_descCache.size())
+            throw std::runtime_error(
+                "NLang VM: invalid descriptor index in OP_AllocStruct");
+        instDesc = m_descCache[descIdx];
+        if (!instDesc)
+            instDesc = ComposeInstDescriptor(
+                m_currModule->descriptorTable[descIdx].composition);
+    }
+    int32_t heapIdx = AllocStructOnHeap(structIdx, instDesc);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();
 }

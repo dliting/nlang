@@ -98,7 +98,8 @@ enum class OpCode : uint8_t {
     OP_DebugInfo,       // uint16 info
 
     // === Struct operations ===
-    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount
+    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount,
+                        // uint16 descIdx (0xFFFF = none) — descriptor stamp
     OP_LoadField,       // uint16 dst, uint16 obj, uint16 fieldOff
     OP_StoreField,      // uint16 obj, uint16 fieldOff, uint16 src
     OP_CopyStruct,      // uint16 dst, uint16 src, uint16 structIdx

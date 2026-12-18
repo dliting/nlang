@@ -240,6 +240,20 @@ public:
 	CtorList &Ctors() { return *m_upCtors; }
 	const CtorList &Ctors() const { return *m_upCtors; }
 
+	//v0.13.21: one instantiation member joins the shell after
+	//construction (the mint's fill window pushes its clone). The kind
+	//views index at construction only, so the adopt re-runs their
+	//index loop for the one member — the same shape the constructor's
+	//own loop runs. Precondition: pMember is unattached.
+	void AdoptInstantiationMember(SnField *pMember)
+	{
+		Members().push_back(pMember);
+		if (pMember->Kind() == NK_StructField)
+			m_upFields->index_field(static_cast<SnStructField*>(pMember));
+		else if (pMember->Kind() == NK_Function)
+			m_upCtors->index_field(static_cast<SnFunction*>(pMember));
+	}
+
 	size_t FieldCount() const { return m_upFields->size(); }
 
 	//v0.12.4 D1: const-aggregate marker ("const struct"). Structs have
@@ -266,6 +280,23 @@ public:
 	{ return m_typeParamConstraints; }
 	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
 
+	//v0.13.21: generic-struct instantiation surface, mirror of the class
+	//side. A shell minted at an instantiation point carries the resolved
+	//type arguments, the base name (the template's name, without <...>)
+	//and the backlink to the template row the shell was minted from.
+	bool IsGenericInstantiation() const { return m_bIsGenericInst; }
+	void SetGenericInstantiation() { m_bIsGenericInst = true; }
+	const std::vector<SnField*>& GenericTypeArgs() const
+	{ return m_genericTypeArgs; }
+	void SetGenericTypeArgs(std::vector<SnField*> args)
+	{ m_genericTypeArgs = std::move(args); }
+	const std::string& BaseName() const
+	{ return m_bIsGenericInst ? m_baseName : Name(); }
+	void SetBaseName(const std::string& name) { m_baseName = name; }
+	SnStructDecl *InstantiatedFrom() const { return m_pInstantiatedFrom; }
+	void InstantiatedFrom(SnStructDecl *pTemplate)
+	{ m_pInstantiatedFrom = pTemplate; }
+
 	//Struct type IS the type — returns itself.
 	SnField *EvalDataType() const override;
 	//Fields first, then constructors: a field/constructor name clash is a
@@ -279,6 +310,10 @@ private:
 	std::unique_ptr<FieldList> m_upFields;
 	std::unique_ptr<CtorList> m_upCtors;
 	bool m_bIsConstAggregate = false;
+	bool m_bIsGenericInst = false;
+	std::vector<SnField*> m_genericTypeArgs;
+	std::string m_baseName;  //template name (without <...>) for instances
+	SnStructDecl *m_pInstantiatedFrom = nullptr;  //template row of a shell
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
 	std::vector<SnTypeConstraint> m_typeParamConstraints;
 };

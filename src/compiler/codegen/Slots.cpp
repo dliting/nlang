@@ -209,6 +209,30 @@ uint32_t VmBackend::ClassSlotFor(SnClassDecl& decl) {
 }
 
 uint32_t VmBackend::StructSlotFor(SnStructDecl& decl) {
+    //v0.13.21: a struct instantiation slots to its OWN synthesized row
+    //("main.Pair<int,string>" — per-instantiation layout is what
+    //allocation and the nested-field ring resolve against), but the
+    //shell node is ownerless, so IsOwnUnit cannot answer for it — the
+    //own/cross split rides the TEMPLATE's unit. Cross-unit shells take
+    //the import placeholder against the template's module path with the
+    //shell's spelling as the key (the consumer-local row identity; its
+    //linked-table carrying arrives with the NCU 2.35 wire work).
+    if (decl.IsGenericInstantiation()) {
+        if (auto* pTemplate = m_pRegistry->DeclaredGenerics()
+                .InstanceOfStruct(&decl)) {
+            if (IsOwnUnit(*pTemplate)) {
+                int idx = m_compiledModule.FindStruct(KeyOf(decl));
+                if (idx < 0)
+                    throw std::runtime_error(
+                        "NLang backend: own struct missing from the unit "
+                        "table: " + KeyOf(decl));
+                return static_cast<uint32_t>(idx);
+            }
+            return StructSymbolSlot(m_compiledModule,
+                SymbolSlotModulePath(*m_pRegistry, *pTemplate),
+                KeyOf(decl));
+        }
+    }
     if (IsOwnUnit(decl)) {
         int idx = m_compiledModule.FindStruct(KeyOf(decl));
         if (idx < 0)

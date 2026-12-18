@@ -47,6 +47,7 @@ class SnClassDecl;
 class SnField;
 class SnFunction;
 class SnInterfaceDecl;
+class SnStructDecl;
 class SyntaxNode;
 
 class GenericInstanceRegistry
@@ -175,6 +176,24 @@ public:
 	SnInterfaceDecl* InstanceOfInterface(
 		const SnInterfaceDecl* pInstance) const;
 
+	//v0.13.21: the struct channel, parallel to the class maps. Struct
+	//instantiations materialize layout (per-instantiation rows), so the
+	//shells are first-class compile-time surfaces: RegisterStructs walks
+	//them through ForEachStructInstance, and the two-key naming contract
+	//resolves their template through InstanceOfStruct. GetDeclared-
+	//GenericStructDecl is the only writer, via the same two-phase
+	//publish-then-fill contract (AdoptStructInstance before the
+	//recursive fill window; the adopt also stamps the shell's
+	//InstantiatedFrom backlink, mirroring AdoptInstance).
+	SnStructDecl* FindStructInstance(const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs) const;
+	void AdoptStructInstance(SnStructDecl* pInstance,
+		const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs);
+	SnStructDecl* InstanceOfStruct(const SnStructDecl* pInstance) const;
+	void ForEachStructInstance(
+		const std::function<void(SnStructDecl&)>& visitor) const;
+
 	//Concurrent-instantiation depth, the live instantiation chain: nested creations
 	//fire synchronously inside BOTH phases of the creation window — the
 	//template-completion preamble resolves member types and the member
@@ -285,6 +304,10 @@ private:
 	std::map<InstanceKey<SnInterfaceDecl>, SnInterfaceDecl*> m_ifaceInstances;
 	std::map<const SnInterfaceDecl*, const SnInterfaceDecl*>
 		m_ifaceInstanceTemplate;
+	//v0.13.21 struct channel, same minimal-channel ruling.
+	std::map<InstanceKey<SnStructDecl>, SnStructDecl*> m_structInstances;
+	std::map<const SnStructDecl*, const SnStructDecl*>
+		m_structInstanceTemplate;
 	std::map<const SnField*, const SnField*> m_memberRecordOwner;
 	std::map<const SnField*, const SnClassDecl*> m_memberInstantiation;
 	//0.13.1c Task 8: the interface twin of m_memberInstantiation (the

@@ -1747,9 +1747,10 @@ private:
 
     //0.9.11 D2: which allocator the ctor-call tail emits. A class
     //allocates through OP_New(typeIdx, descIdx); a struct through
-    //OP_AllocStruct(typeIdx, fieldCount). Everything else in the ctor
-    //lowering (claim layout {this, formals...}, this staging,
-    //callParamBase copy, OP_CallMethodDirect) is shared.
+    //OP_AllocStruct(typeIdx, fieldCount, descIdx) — v0.13.21 (M-3)
+    //gave the struct allocator the same descriptor word. Everything
+    //else in the ctor lowering (claim layout {this, formals...}, this
+    //staging, callParamBase copy, OP_CallMethodDirect) is shared.
     struct CtorAlloc {
         bool isStruct = false;
         uint16_t typeIdx = 0;     //class slot or struct slot
@@ -1775,6 +1776,11 @@ private:
     //rides the interface's descriptor row on OP_CallStatic's operand.
     //Same two row families as the class arm.
     uint16_t DescriptorIndexFor(SnInterfaceDecl& inst);
+    //v0.13.21: the struct instantiation twin — a generic struct's
+    //synthesized row rides its own descriptor row (the M-3 chain's
+    //OP_AllocStruct descIdx operand and the composition paths resolve
+    //through it). Same two row families as the class arm.
+    uint16_t DescriptorIndexFor(SnStructDecl& inst);
     //0.13.1a Task 4 (D4): the descriptor-table row for a generic FREE
     //function call site — the inferred type arguments, the function's
     //name as the row head (the runtime composes the callee's frame cell
@@ -1875,6 +1881,12 @@ private:
     void RegisterStructs(SnNamespace& root);
     //RegisterStructs phase: build one CompiledStruct (+ parallel field lists).
     void RegisterStructDecl(SnStructDecl& sn);
+    //RegisterStructDecl's per-field tail: one field's row entries (the
+    //v0.13.21 source-size extraction; a member because ExtractDefaultValue
+    //and RuntimeTypeKind are members, and the field is the derived
+    //SnStructField — Initializer() lives there).
+    void AppendFieldRecord(CompiledStruct& cs, SnStructField& field,
+                           std::vector<SnField*>& fieldTypes);
     void RegisterClasses(SnNamespace& root);
     //RegisterClasses phases: one class record; its post-registration
     //resolution pass; the Phase 8e-1 implicit-Object parent fixup.

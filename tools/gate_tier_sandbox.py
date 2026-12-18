@@ -267,6 +267,10 @@ def build_sandbox(sandbox):
         (sandbox / "trees" / key / "CMakeCache.txt").write_text(
             cache, encoding="utf-8")
     shutil.copy(repo / "tools" / "gate_tier.sh", sandbox / "tools" / "gate_tier.sh")
+    # The tier script sources the interpreter resolver beside itself; the
+    # sandboxed copy must carry it or every leg's $PY resolves empty.
+    shutil.copy(repo / "tools" / "gate_python.sh",
+                sandbox / "tools" / "gate_python.sh")
     # write_text(newline=) is 3.10+ and the registered python is older,
     # so the LF pins go through open(): bash files must not gain CRLF.
     def write_lf(path, text):

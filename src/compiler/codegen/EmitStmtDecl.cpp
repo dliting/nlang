@@ -98,12 +98,16 @@ void VmBackend::EmitStructDeclStorage(uint16_t offset, SnField& evalType,
     BytecodeEmitter& emitter)
 {
     auto& structDecl = static_cast<SnStructDecl&>(evalType);
+    //v0.13.21 (M-3): the descriptor word rides every OP_AllocStruct form —
+    //the stamp is what the struct T-ops read off the record.
+    const uint16_t descIdx = DescriptorIndexFor(structDecl);
     emitter.Emit(OpCode::OP_AllocStruct);
     emitter.EmitUint16(offset);
     emitter.EmitUint16(static_cast<uint16_t>(
         StructSlotFor(structDecl)));
     emitter.EmitUint16(static_cast<uint16_t>(
         structDecl.FieldCount()));
+    emitter.EmitUint16(descIdx);
 }
 
 //v0.12.6 Task 7 (spec §8): one module slot per static declarant —

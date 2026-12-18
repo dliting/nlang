@@ -145,6 +145,7 @@ static void test_link_two_units() {
         em.EmitUint16(0xFFFF);  //v0.13.1: descIdx operand (none here)
         em.Emit(OpCode::OP_AllocStruct); em.EmitUint16(3);
         em.EmitUint16(0); em.EmitUint16(1);
+        em.EmitUint16(0xFFFF);  //v0.13.21: descIdx operand (none here)
         em.Emit(OpCode::OP_Enum_to_str); em.EmitUint16(0);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
@@ -211,6 +212,7 @@ static void test_link_two_units() {
     CHECK(rd.ReadUint16() == 3, "AllocStruct dst operand untouched");
     CHECK(rd.ReadUint16() == 1, "struct slot 0 -> merged lib.Point at 1");
     CHECK(rd.ReadUint16() == 1, "fieldCount operand untouched");
+    CHECK(rd.ReadUint16() == 0xFFFF, "AllocStruct descIdx sentinel untouched");
     CHECK(rd.ReadOp() == OpCode::OP_Enum_to_str && rd.ReadUint16() == 1,
           "enum slot 0 -> merged lib.Color at 1");
     CHECK(rd.ReadOp() == OpCode::OP_Return && rd.Eof(), "Return terminator");

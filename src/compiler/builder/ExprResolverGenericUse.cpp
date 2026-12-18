@@ -141,6 +141,11 @@ SyntaxNode *ExprResolveAccessor::FindDeclaredGenericTemplate(
 	if (pProbed && pProbed->Kind() == NK_InterfaceDecl
 		&& static_cast<SnInterfaceDecl*>(pProbed)->IsGenericDeclaration())
 		return static_cast<SnInterfaceDecl*>(pProbed);
+	//v0.13.21: the struct declaration face joins the probe (the caller
+	//branches on Kind()).
+	if (pProbed && pProbed->Kind() == NK_StructDecl
+		&& static_cast<SnStructDecl*>(pProbed)->IsGenericDeclaration())
+		return static_cast<SnStructDecl*>(pProbed);
 	*ppNonGenericType = pProbed;
 	return nullptr;
 }
@@ -195,6 +200,11 @@ SyntaxNode *ExprResolveAccessor::FindModuleAnchoredGenericTemplate(
 	if (pType->Kind() == NK_InterfaceDecl
 		&& static_cast<SnInterfaceDecl*>(pType)->IsGenericDeclaration())
 		return static_cast<SnInterfaceDecl*>(pType);
+	//v0.13.21: the struct declaration face joins the module-anchored
+	//arm (the scope probe's contract verbatim).
+	if (pType->Kind() == NK_StructDecl
+		&& static_cast<SnStructDecl*>(pType)->IsGenericDeclaration())
+		return static_cast<SnStructDecl*>(pType);
 	*ppNonGenericType = pType;
 	return nullptr;
 }
@@ -274,6 +284,39 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericClassInstance(
 	return true;
 }
 
+//Access(SnGenericTypeExpr&)'s declared-template arm, struct face
+//(v0.13.21): the template row's parameter list checks the arity, the
+//synthesized shell is created (cached) and bound. The open-position
+//refusal lives in the mint throat (spec D-2 — a struct row cannot
+//close over a placeholder). False = a diagnostic is logged.
+bool ExprResolveAccessor::TryResolveDeclaredGenericStructInstance(
+	SnGenericTypeExpr &genType, const std::string &baseName,
+	SnStructDecl &tmpl)
+{
+	const size_t expected = tmpl.TypeParamNames().size();
+	if (genType.TypeArgs().size() != expected)
+	{
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
+			"The generic struct \"%s\" expects %zu type "
+			"argument(s), but got %zu.",
+			baseName.c_str(), expected, genType.TypeArgs().size());
+		return false;
+	}
+	std::vector<SnField*> typeArgs;
+	std::vector<uint8> refFlags;
+	if (!TryResolveGenericTypeArgs(genType, baseName, typeArgs, refFlags))
+		return false;
+	auto *pInstance = GetDeclaredGenericStructDecl(tmpl, typeArgs,
+		genType.Location());
+	if (!pInstance)
+		return false;
+	//D9 fork warning, struct twin: a ctor formal written through T&
+	//warns the same identity-binding fork the class face names.
+	WarnIdentityRefFormals(m_Env, tmpl, typeArgs, genType.Location());
+	ResolveFieldExprAs(genType, pInstance);
+	return true;
+}
+
 //Access(SnGenericTypeExpr&)'s declared-template arm (`class Box<T>` +
 //`Box<int>`): the base must name a generic-declaration class or
 //interface in scope; the lookup runs bare or module-anchored, the miss
@@ -302,6 +345,11 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericInstance(
 	if (pTemplate->Kind() == NK_InterfaceDecl)
 		return TryResolveDeclaredGenericInterfaceInstance(genType,
 			baseName, *static_cast<SnInterfaceDecl*>(pTemplate));
+	//v0.13.21: the struct face — arity check and the mint (the
+	//open-position gate lives in the throat).
+	if (pTemplate->Kind() == NK_StructDecl)
+		return TryResolveDeclaredGenericStructInstance(genType, baseName,
+			*static_cast<SnStructDecl*>(pTemplate));
 	return TryResolveDeclaredGenericClassInstance(genType, baseName,
 		*static_cast<SnClassDecl*>(pTemplate));
 }
@@ -419,6 +467,21 @@ void ExprResolveAccessor::SubstituteResolvedGenericType(
 		if (pRow)
 		{
 			TryResolveDeclaredGenericInterfaceInstance(copy, baseName,
+				*pRow);
+			return;
+		}
+	}
+	//v0.13.21: the struct shell arm — the copy instantiates the
+	//SOURCE shell's template row directly (the class arm's contract;
+	//a struct W<T> member cloning Box<T> re-mints Box<int> against
+	//the instantiation's own arguments).
+	else if (pSrcField->Kind() == NK_StructDecl)
+	{
+		auto* pRow = generics.InstanceOfStruct(
+			static_cast<SnStructDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericStructInstance(copy, baseName,
 				*pRow);
 			return;
 		}
