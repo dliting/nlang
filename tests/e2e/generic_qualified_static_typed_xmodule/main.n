@@ -1,0 +1,11 @@
+import lib;
+
+//v0.13.20 Task 3 follow-up: the TYPED static continuation — the
+//qualified instantiated receiver feeding a static whose formal AND
+//return positions mention T (`lib.Box<int>.echo(7)`). The instance
+//clone's signature substitutes T from the receiver's spelled
+//arguments. Exit 7.
+int main() {
+    int r = lib.Box<int>.echo(7);
+    return r;
+}

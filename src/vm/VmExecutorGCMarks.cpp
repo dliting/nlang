@@ -126,7 +126,7 @@ void VmExecutor::MarkStructFields(int32_t idx,
     uint16_t structIdx = m_slotStructIdx[idx];
     auto& cs = m_currModule->structs[structIdx];
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
-        int32_t refIdx = m_structHeap[idx][i * 2];
+        int32_t refIdx = m_structHeap[idx][cs.fieldCellOffsets[i]];
         //String fields carry a string-store handle, not a heap
         //index — same pre-guard routing as the class field arm.
         if (cs.fieldTypeKinds[i] == RTK_String) {

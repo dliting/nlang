@@ -24,7 +24,6 @@ namespace nlang
 
 
 //==================== synthetic builtin registry ====================
-//
 //Definitions for SyntheticBuiltinRegistry (owned by ModuleRegistry —
 //one per build; see the header). The creating free functions below it
 //keep the name/arity logic; this block is storage and ownership only,
@@ -182,7 +181,7 @@ SnClassDecl *ExprResolveAccessor::FindDeclaredGenericInstance(
 	auto &tmpl = *static_cast<SnClassDecl*>(pProbed);
 	if (typeArgs.size() != tmpl.TypeParamNames().size())
 		return nullptr;
-	return GetDeclaredGenericClassDecl(tmpl, typeArgs);
+	return GetDeclaredGenericClassDecl(tmpl, typeArgs, nullptr);
 }
 
 //Phase-2 builtin-decls: element-typed actuals of a member invoke on a
@@ -199,8 +198,14 @@ SnClassDecl *ExprResolveAccessor::FindDeclaredGenericInstance(
 //arm encoded the same positions as a per-name table.
 //One overload's placeholder-formal positions: formal position → its
 //placeholder leaf. Formals typed by anything else stay out of the map.
+//v0.13.20 Task 3: only ROW-OWNED placeholders are element positions
+//(their ordinals index the instance's type-argument vector); a
+//method's own placeholder is foreign (its ordinal counts the
+//method's vector), so reading the class args through it pre-wraps an
+//actual toward an unrelated class argument — the owner window closes
+//the trap here; the method's formals bind through the inference.
 static void PlaceholderFormalsOf(SnFunction &fn,
-	const GenericInstanceRegistry &generics,
+	const GenericInstanceRegistry &generics, const SnClassDecl &row,
 	std::map<size_t, const SnField *> &own)
 {
 	size_t iParam = 0;
@@ -210,7 +215,8 @@ static void PlaceholderFormalsOf(SnFunction &fn,
 		if (pType && pType->Kind() == NK_NameExpr)
 		{
 			auto *pLeaf = static_cast<SnNameExpr *>(pType)->Field();
-			if (pLeaf && generics.IsPlaceholder(pLeaf))
+			if (pLeaf && generics.IsPlaceholder(pLeaf)
+				&& generics.OwningTemplateOfPlaceholder(pLeaf) == &row)
 				own[iParam] = pLeaf;
 		}
 		++iParam;
@@ -235,7 +241,7 @@ static bool ElemFormalMaskOf(SnClassDecl &tmpl, const std::string &callee,
 		auto &fn = static_cast<SnFunction &>(member);
 		members.push_back(&fn);
 		std::map<size_t, const SnField *> own;
-		PlaceholderFormalsOf(fn, generics, own);
+		PlaceholderFormalsOf(fn, generics, tmpl, own);
 		if (!bSeeded)
 		{
 			elemFormals = own;
@@ -389,7 +395,15 @@ static void LogCannotInferTypeArgs(BuildEnvironment &env,
 namespace
 {
 //Same-name static candidates of the template row: the arm's call shape
-//(a type-name receiver admits statics only).
+//(a type-name receiver admits statics only). v0.13.20 Task 3: a
+//generic-DECLARATION member (a static generic method's own
+//parameters) is NOT this channel's shape — the arm creates a CLASS
+//instantiation from the inferred args, so a method-own binding would
+//pin the class's undetermined parameters to it (Maker.pick(7) would
+//mint a bogus Maker<int> where int is R's binding); the class's
+//parameters stay undetermined on the type-name receiver, so the call
+//declines here and the ordinary diagnostic stands until the explicit
+//spelling task defines the static form.
 std::vector<SnFunction *> TemplateRowStaticCandidates(SnClassDecl &tmpl,
 	const std::string &calleeName)
 {
@@ -399,7 +413,7 @@ std::vector<SnFunction *> TemplateRowStaticCandidates(SnClassDecl &tmpl,
 		if (member.Kind() != NK_Function || member.Name() != calleeName)
 			continue;
 		auto &fn = static_cast<SnFunction &>(member);
-		if (!fn.ContainFlags(NF_Static))
+		if (!fn.ContainFlags(NF_Static) || fn.IsGenericDeclaration())
 			continue;
 		candidates.push_back(&fn);
 	}
@@ -477,7 +491,8 @@ void ExprResolveAccessor::TryInferTemplateRowStaticCall(
 			LogCannotInferTypeArgs(m_Env, invoke, tmpl);
 		return;
 	}
-	auto *pInst = GetDeclaredGenericClassDecl(tmpl, args);
+	auto *pInst = GetDeclaredGenericClassDecl(tmpl, args,
+		invoke.Location());
 	if (pInst)
 		m_pContext = pInst;
 }

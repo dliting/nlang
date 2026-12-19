@@ -37,7 +37,7 @@ void VmBackend::EmitCapturedRefStore(SnClassField& displayField,
     if (IsTypeArgRefFormal(&displayField)) {
         emitter.Emit(OpCode::OP_StoreRef_T);
         emitter.EmitByte(
-            TypeParamOrdinalOfType(*displayField.EvalDataType()));
+            TypeParamOrdinalEncodedOfType(*displayField.EvalDataType()));
     } else {
         emitter.Emit(OpCode::OP_StoreRef);
         emitter.EmitByte(
@@ -120,7 +120,7 @@ void VmBackend::EmitCapturedOldValueRead(SnClassField* pDisplayField,
         emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
         if (IsTypeArgRefFormal(pDisplayField)) {
             emitter.Emit(OpCode::OP_LoadRef_T);
-            emitter.EmitByte(TypeParamOrdinalOfType(
+            emitter.EmitByte(TypeParamOrdinalEncodedOfType(
                 *pDisplayField->EvalDataType()));
         } else {
             emitter.Emit(OpCode::OP_LoadRef);
@@ -223,12 +223,15 @@ void VmBackend::EmitCapturedMakeRef(uint16_t dstOffset,
     //trigger the analysis-side promotion). The shared throat picks the
     //pair shape (scalar/string/enum cells vs the record handle).
     //base == scratch is legal: the Record arm's LoadField reads before
-    //it writes.
+    //it writes. The display record is a class instance — byte-offset
+    //deref operand (v0.13.21 Task 2: displays keep the uniform class
+    //stride; target.fieldOff is already the byte operand).
     EvalAreaClaim claim(*this, 1);
     uint16_t cellSlot = claim.base();
     EmitCaptureCellLoad(cellSlot, target, pTarget, emitter);
     EmitFieldRefBind(pType, dstOffset, cellSlot,
-        target.fieldOff / kHeapCellBytes, cellSlot, emitter);
+        target.fieldOff / kHeapCellBytes, target.fieldOff, cellSlot,
+        emitter);
 }
 
 //A captured declarator owns no frame slot — the display field IS the

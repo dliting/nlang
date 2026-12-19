@@ -6,8 +6,9 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-12-08 v0.13.19 Task 1
-re-measure, bison 3.8.2: 74 shift/reduce + 38 reduce/reduce; the
+/*The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
+re-measure, bison 3.8.2: 74 shift/reduce + 51 reduce/reduce; the
+2026-12-08 v0.13.19 Task 1 state was 74 s/r + 38 r/r; the
 2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
 line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
 2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
@@ -41,6 +42,35 @@ in a KT_Defer-entry state no other rule reaches, and the catch
 alternatives and filter ride the parenthesis-isolated clause head, so
 no new production joins a showdown — the -v report audit shows none of
 the three productions' items or reductions in any conflicted state.
+The 2026-12-14 Task 10
+re-measure (the default(Type) expression arm + the KT_Default-below-
+':' precedence cut) stays at 74 s/r + 38 r/r: the new KT_Default-vs-
+CaseClause conflict is precedence-RESOLVED, and bison does not count
+precedence-resolved conflicts (the no-precedence variant measures 75).
+The 2026-12-18 v0.13.21 Task 3 re-measure (the generic-struct
+declaration twin: TypeParamsOpt on both StructDeclCore arms) stays at
+74 s/r + 38 r/r: after `struct <name>` the '<' lookahead has no
+competing production in declaration context (the same discipline as
+the class arm's TypeParamsOpt), so the epsilon-arm shift/reduce never
+materializes.
+The 2026-12-18 v0.13.21 Task 5 re-measure (the multi-constraint
+conjunction: TypeConstraintList's '&' continuation) moves the counts
+to 74 s/r + 51 r/r. The +13 r/r are no new shape: the 13 type-keyword
+arms with an IdentifierExpr twin each gain the '&' lookahead on the
+same keyword-vs-identifier showdown that ':'/','/'>' already carry
+(one r/r counted per arm on the new lookahead), and the resolution
+stays the declaration-order named rejection — '&' after a constraint
+can only join the conjunction (the list rule), never an identifier
+continuation.
+The 2026-12-19 v0.13.24 merge re-measure (the fused grammar: the dev
+line's defer/when/catch-alternative productions on top of the master
+line's constraint-conjunction and generic-struct productions) stays at
+74 s/r + 51 r/r: the per-state conflict profile equals the dev line's
+74/38 state sequence except that the 13 constraint-arm states each show
+3 r/r instead of 2 - the exact shape by which the master line's own
+2026-12-18 re-measure exceeds its base - so both families are on file
+with no new conflict state (the lambda-cover 22-s/r and 16-s/r states
+and the defer/when states are unchanged).
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -226,6 +256,59 @@ static void DisposeLambdaParam(nlang::LambdaParam &param)
 //same node, preserving its type kind — `int` carries NK_Int32), the
 //right identifier's spelling becomes the name, NF_Ref rides the type
 //wrapper. Deeper bit-and chains stay raw for the parameter gate.
+//v0.13.20 Task 11 (spec D-10): a user-generic annotation head
+//(`Box<int> b`, spelled with the plain '<' the group twin excludes)
+//reinterprets through the same channel — see FoldGenericHeadParam.
+
+//v0.13.20 Task 11 (spec D-10): reinterprets one raw-expression item
+//shaped as the user-generic annotation head. The plain-'<' spelling
+//cannot ride ParenHeadType (the twin's documented exclusion), so
+//`Box<int> b` parses as the expression reading and reaches the arrow
+//as the left-associative comparison residue `((Box < Int32) > b)`.
+//The inner '<' binary is the generic head — a bare base identifier
+//plus ONE type-argument leaf (the group's item comma splits
+//multi-argument spellings into separate items long before any tree
+//forms, and a nested spelling leaves a comparison residue this shape
+//judgment never matches); the outer '>' binary's right side is the
+//parameter name. The leaves reuse the Type rule's products: the base
+//wraps in SnNameExpr, the type argument wraps the same way (keeping
+//keyword kinds such as NK_Int32). Every other operand shape stays
+//raw for the parameter gate. Returns false when the item does not
+//match and must stay raw.
+static bool FoldGenericHeadParam(nlang::LambdaParam &param,
+	nlang::SnBinaryExpr *pOuter, ISourceLocation &loc)
+{
+	if (pOuter->Op() != nlang::SnBinaryExpr::OP_Greater
+		|| pOuter->Right()->Kind() != NK_IdentifierExpr
+		|| pOuter->Left()->Kind() != NK_BinaryExpr)
+		return false;
+	auto *pHead = static_cast<nlang::SnBinaryExpr *>(pOuter->Left());
+	if (pHead->Op() != nlang::SnBinaryExpr::OP_Less
+		|| pHead->Left()->Kind() != NK_IdentifierExpr
+		|| pHead->Right()->Kind() != NK_IdentifierExpr)
+		return false;
+	//Salvage the reused leaves before the spliced binaries die (the
+	//'&' arm's detach-left pattern, extended over the head's two
+	//children); the outer node keeps owning the name leaf until the
+	//name copy is taken.
+	pOuter->DetachChild(pHead);
+	auto *pBase = static_cast<nlang::SnIdentifierExpr *>(pHead->Left());
+	auto *pArg = static_cast<nlang::SnIdentifierExpr *>(pHead->Right());
+	pHead->DetachChild(pBase);
+	pHead->DetachChild(pArg);
+	param.name = static_cast<nlang::SnIdentifierExpr *>(
+		pOuter->Right())->Name();
+	delete pHead;
+	delete pOuter;
+	param.pType = new nlang::SnGenericTypeExpr(
+		new nlang::SnNameExpr(pBase, loc),
+		new std::vector<nlang::SnFieldExpr *>{
+			new nlang::SnNameExpr(pArg, loc) },
+		loc);
+	param.pValueExpr = nullptr;
+	return true;
+}
+
 static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
 	ISourceLocation &loc)
 {
@@ -254,6 +337,10 @@ static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
 				param.pValueExpr = nullptr;
 				continue;
 			}
+			//The user-generic annotation head reinterprets the same
+			//arrow-confirmed way (spec D-10).
+			if (FoldGenericHeadParam(param, pBinary, loc))
+				continue;
 		}
 		if (param.pValueExpr->Kind() == NK_IdentifierExpr)
 		{
@@ -499,6 +586,36 @@ static SnQualifiedTypeExpr* MakeQualifiedChainBase(
 	delete pChain;
 	return pQ;
 }
+//v0.13.20 Task 4: the CALL-position chain base — the `this.` receiver
+//keeps its MemberExpr (the explicit-spelling rewriter reopens the
+//head as the method call the user wrote; a value head never folds to
+//a qualified name). Every other chain takes the qualified conversion
+//the type positions use.
+static SnFieldExpr* MakeCallReceiverChainBase(
+	SnExpression *pChain, const ISourceLocation &loc)
+{
+	if (pChain->Kind() == NK_MemberExpr)
+	{
+		auto& member = static_cast<SnMemberExpr&>(*pChain);
+		SnExpression* pOuter = member.Outer();
+		//v0.13.20 in-version fix: an instantiated type-name receiver
+		//keeps the member chain just like `this`:
+		//`Tag<float>.echo<int>(5)`, `Pair<int,string>.echo<R>(v)`.
+		//The chain tail is already a SnGenericTypeExpr; flattening it
+		//as a dotted qualified TYPE loses the member-call boundary and
+		//produces the false name "Tag<Float>.echo". The generic-call
+		//pre-pass owns this complete receiver shape and rebuilds the
+		//member invoke; no new grammar category is needed.
+		if (pOuter && (pOuter->Kind() == NK_ThisExpr
+			|| pOuter->Kind() == NK_GenericTypeExpr))
+			//A member expression is a field expression (the compound
+			//hierarchy); the cast is the checked down-face of the
+			//Kind() test above.
+			return static_cast<SnFieldExpr*>(pChain);
+	}
+	return MakeQualifiedChainBase(pChain, loc);
+}
+
 
 namespace nlang
 {
@@ -511,7 +628,10 @@ namespace nlang
 struct TypeParamElem
 {
 	std::string name;
-	SnTypeConstraint constraint;
+	//v0.13.21 (D-5): the parameter's '&' conjunction; the same-form
+	//family fold happens when the declaration's lists split
+	//(ApplyTypeParams).
+	std::vector<SnTypeConstraint> constraints;
 };
 
 } //namespace nlang
@@ -548,13 +668,38 @@ static void ApplyTypeParams(TDecl *pDecl,
 	if (pParams == nullptr)
 		return;
 	std::vector<std::string> names;
-	std::vector<nlang::SnTypeConstraint> constraints;
+	std::vector<std::vector<nlang::SnTypeConstraint>> constraints;
 	names.reserve(pParams->size());
 	constraints.reserve(pParams->size());
 	for (auto &elem : *pParams)
 	{
 		names.push_back(std::move(elem.name));
-		constraints.push_back(elem.constraint);
+		//v0.13.21 (D-5): same-form FAMILY duplicates fold here —
+		//"number & number" is one check, so a dropped duplicate never
+		//reaches the instantiation point to double-report. Nominal
+		//same-target folding rides the argument-point walk instead
+		//(the resolved pTargetDecl identity; raw spellings do not
+		//canonicalize at grammar time).
+		std::vector<nlang::SnTypeConstraint> folded;
+		for (auto &constraint : elem.constraints)
+		{
+			bool duplicate = false;
+			if (constraint.kind == nlang::TypeParamConstraintKind::Family)
+			{
+				for (auto &kept : folded)
+				{
+					if (kept.kind == nlang::TypeParamConstraintKind::Family
+						&& kept.family == constraint.family)
+					{
+						duplicate = true;
+						break;
+					}
+				}
+			}
+			if (!duplicate)
+				folded.push_back(std::move(constraint));
+		}
+		constraints.push_back(std::move(folded));
 	}
 	delete pParams;
 	pDecl->SetTypeParamNames(std::move(names));
@@ -578,6 +723,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 	nlang::TypeParamElem *					v_pTypeParamElem;
 	std::vector<nlang::TypeParamElem> *		v_pTypeParamList;
 	nlang::SnTypeConstraint *				v_pTypeConstraint;
+	std::vector<nlang::SnTypeConstraint> *	v_pConstraintList;
     nlang::ImportSpec *						v_pImportSpec;
     nlang::SnFunction  *      				v_pFunction;
 	nlang::PtrList<nlang::SnFormalParam> *	v_pFormalParamList;
@@ -723,7 +869,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pClassDecl>		ClassDeclCore
 %type <v_pTypeParamList>		TypeParamsOpt TypeParams TypeParamRests
 %type <v_pTypeParamElem>		TypeParam
-%type <v_pTypeConstraint>	ConstraintOpt TypeConstraint
+%type <v_pConstraintList>	ConstraintOpt TypeConstraintList
+%type <v_pTypeConstraint>	TypeConstraint
 %type <v_pInterfaceDecl>	InterfaceDecl
 %type <v_pInterfaceDecl>	InterfaceDeclCore
 %type <v_pNameExprList>		ImplementsOpt NameList
@@ -833,6 +980,20 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token OT_Brackets
 %token <v_Int>	OT_BracketsND
 %token OT_TypeLt
+
+//v0.13.20 Task 10: the default(Type) expression shares its leading
+//token with the switch default-case label, so the two can collide in
+//a statement continuation state after a case body (state: CaseClause
+//complete, KT_Default on the lookahead — shift would open the
+//expression, reduce would close the clause). Give the two label
+//families' final terminal ':' a precedence just above KT_Default:
+//every clause rule ending in ':' then reduces on a KT_Default
+//lookahead instead of shifting the expression, while every other
+//shift state (statement starts, expression continuations) keeps the
+//bison default — the tokens lead no operator production, so no
+//existing expression or declaration behavior changes.
+%nonassoc KT_Default
+%nonassoc ':'
 
 %nonassoc P_Then
 %nonassoc KT_Else
@@ -2301,6 +2462,29 @@ EnumMethod:	AccessType TypeRef TT_Identifier '(' FormalParamList ')' FunctionBod
 				else
 					func->Body($7);
 				$$ = func;
+			} |
+				//v0.13.20 Task 5 review: generic enum methods — the same
+				//TypeParams bracket the class-method header takes
+				//(TopGenericModHeader). Enum methods keep their no-NodeFlag
+				//rule, so only the two return-slot arms gain generic twins;
+				//the no-'&' rule carries over with them.
+				AccessType TypeRef TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				auto* func = new SnFunction($1, NF_NONE, $2, $3, $6, @2);
+				ApplyTypeParams(func, $4);
+				if ($8 == nullptr)
+					func->AddFlags(NF_Abstract);
+				else
+					func->Body($8);
+				$$ = func;
+			} |
+				AccessType KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				auto* func = new SnFunction($1, NF_NONE | NF_ExplicitVoid, nullptr, $3, $6, @2);
+				ApplyTypeParams(func, $4);
+				if ($8 == nullptr)
+					func->AddFlags(NF_Abstract);
+				else
+					func->Body($8);
+				$$ = func;
 			} ;
 
 /*
@@ -2312,13 +2496,22 @@ StructDecl:	AccessTypeNonEmpty StructDeclCore {
 				} |
 			StructDeclCore ;
 
-StructDeclCore:	KT_Struct TT_Identifier '{' StructMemberList '}' {
-					$$ = new SnStructDecl($2, $4, @1);
+StructDeclCore:	KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($2, $5, @1);
+					ApplyTypeParams(pStruct, $3);
+					$$ = pStruct;
 				} |
+			//v0.13.21: the generic-struct declaration twin
+			//(`struct Pair<K, V>`). The TypeParamsOpt nullable sits in
+			//declaration context only (right after `struct <name>`, same
+			//discipline as the class arm) — the leading '<' has no
+			//competing production here, so the epsilon-arm shift/reduce
+			//resolves deterministically.
 			//v0.12.4 D1: const-aggregate prefix (const struct) — a
 			//declaration-level marker bit, no member-level semantics.
-			KT_Const KT_Struct TT_Identifier '{' StructMemberList '}' {
-					auto* pStruct = new SnStructDecl($3, $5, @2);
+			KT_Const KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($3, $6, @2);
+					ApplyTypeParams(pStruct, $4);
 					pStruct->SetConstAggregate();
 					$$ = pStruct;
 				} ;
@@ -2533,7 +2726,7 @@ TypeParam:	TT_Identifier ConstraintOpt {
 					delete $1;
 					if ($2 != nullptr)
 					{
-						$$->constraint = *$2;
+						$$->constraints = std::move(*$2);
 						delete $2;
 					}
 				} ;
@@ -2543,7 +2736,23 @@ TypeParam:	TT_Identifier ConstraintOpt {
 //different state), so the epsilon/shift decision is deterministic on
 //the ','/'>'/':' lookaheads.
 ConstraintOpt:	{ $$ = nullptr; } |
-				':' TypeConstraint { $$ = $2; } ;
+				':' TypeConstraintList { $$ = $2; } ;
+
+//v0.13.21 (D-5): the parameter's constraint conjunction — one or more
+//'&'-joined constraints (Swift protocol composition / Java multiple
+//bounds spelling). After a constraint the '&' can only join another
+//constraint, so the left-recursive list is unambiguous; the
+//expression-continuation '&' never reaches this closed state.
+TypeConstraintList:	TypeConstraint {
+						$$ = new std::vector<nlang::SnTypeConstraint>();
+						$$->push_back(std::move(*$1));
+						delete $1;
+					} |
+					TypeConstraintList '&' TypeConstraint {
+						$$ = $1;
+						$$->push_back(std::move(*$3));
+						delete $3;
+					} ;
 
 /*
 The constraint itself (v0.13.19 spec D-1): one of the two built-in
@@ -2971,6 +3180,104 @@ ClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' Func
 						func->AddFlags(NF_Abstract | NF_Virtual);
 					else
 						func->Body($7);
+					$$ = func;
+				} |
+
+				//v0.13.20: generic member methods — the required-bracket
+				//twins of the nine method arms above, mirroring the free-
+				//function declaration shape (`R pick<R>(...)`). In the member
+				//state after `AccessType [flags] Type name` the existing
+				//lookahead splits are '(' / ';' / '=' — '<' has no competing
+				//derivation there (the field arms close at ';'/'=', the
+				//ctor-spelling arms carry no reduced Type), so the required
+				//TypeParams is a plain shift like the free-function twins; the
+				//method spelling `m<R>(` probe-matches and arrives on
+				//OT_TypeLt, so the scanner's depth bookkeeping applies
+				//unchanged and no mid-rule hook is needed. The ctor-spelling
+				//arms keep no twin: a constructor's type parameters are the
+				//owning class's, never its own.
+				AccessType NodeFlag Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2, $3, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlag Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$3->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, $2, $3, $5, $8, @2);
+					ApplyTypeParams(func, $6);
+					if ($10 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($10);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2, $3, $4, $7, @3);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$3->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, $2, $3, $5, $8, @3);
+					ApplyTypeParams(func, $6);
+					if ($10 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($10);
+					$$ = func;
+				} |
+				AccessType Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, NF_NONE, $2, $3, $6, @2);
+					ApplyTypeParams(func, $4);
+					if ($8 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($8);
+					$$ = func;
+				} |
+				AccessType Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					$2->AddFlags(NF_Ref);
+					auto* func = new SnFunction($1, NF_NONE, $2, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlag KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @2);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @3);
+					ApplyTypeParams(func, $5);
+					if ($9 == nullptr && ($2 & NF_Native) == 0)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($9);
+					$$ = func;
+				} |
+				AccessType KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+					auto* func = new SnFunction($1, NF_NONE | NF_ExplicitVoid, nullptr, $3, $6, @2);
+					ApplyTypeParams(func, $4);
+					if ($8 == nullptr)
+						func->AddFlags(NF_Abstract | NF_Virtual);
+					else
+						func->Body($8);
 					$$ = func;
 				} |
 
@@ -3625,9 +3932,14 @@ HeadType:	IdentifierExpr {
 //arrays) keeps the twin's identifier state conflict-free. A lambda
 //parameter typed `int&` therefore arrives as the binary `int & x`;
 //the LambdaExpr action reinterprets it once the arrow confirms the
-//parameter reading (FoldBareIdentifierParams). User-declared generics
-//spelled with plain '<' cannot head a group parameter — OT_TypeLt
-//(scan-flagged builtin names) still can. v0.13.14 T5 (D6): the
+//parameter reading (FoldBareIdentifierParams). A user-generic head
+//spelled with plain '<' reinterprets through the same channel
+//(v0.13.20 Task 11, FoldGenericHeadParam); the NESTED user spelling
+//stays unreachable — the scanner arms the glued-closer depth only
+//through scan-flagged names, so a user name's `>>` emits the shift
+//operator and no parse shape reaches the reinterpretation — while
+//OT_TypeLt (scan-flagged builtin names) arms directly. v0.13.14 T5
+//(D6): the
 //qualified instance spellings are deferred at this position in both
 //angle forms — the plain spelling is the one the probe cannot arm
 //here (the parameter-name identifier follows the '>'), and admitting
@@ -3731,6 +4043,12 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//parenthesized Type (the same nonterminal the unambiguous
 				//type positions use) needs no dedicated state.
 				KT_TypeName '(' Type ')'	{ $$ = new SnTypeNameExpr($3, @1); } |
+				//v0.13.20 Task 10 (spec D-9): default(Type) — the
+				//documented zero of the named type. KT_Default also
+				//leads the switch DefaultCase arm, but the two never
+				//compete on one lookahead: '(' continues here, ':'
+				//continues DefaultCase.
+				KT_Default '(' Type ')'	{ $$ = new SnDefaultExpr($3, @1); } |
 				//Phase 8e-6: bare `[...]` array/list literal. Only the bracket
 				//form is allowed bare; dict/struct `{...}` requires an anchored
 				//type (`Vec{...}`) because bare `{...}` would LALR-conflict
@@ -4067,7 +4385,7 @@ QualifiedGenericReceiver:
 				//competes with the comparison '<'.
 				MemberExpr OT_TypeLt TypeList '>'	{
 					$$ = new SnGenericTypeExpr(
-						MakeQualifiedChainBase($1, @1), $3, @1);
+						MakeCallReceiverChainBase($1, @1), $3, @1);
 				} ;
 
 MemberExpr:	Expression '.' InvokeExpr		{

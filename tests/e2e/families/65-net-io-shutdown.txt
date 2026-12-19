@@ -31,7 +31,6 @@ stdlib_regex_template 0
 stdlib_regex_diff 0
 stdlib_regex_conc 0
 identifiers_former_keywords 0
-err_catch_generic_type compile_error cannot tell instantiations apart
 err_generic_static_infer_mismatch compile_error has type
 err_generic_static_infer_unbound compile_error cannot infer type argument
 generic_qualified_static_func_value 0
@@ -43,6 +42,10 @@ generic_typename_runtime 0
 err_typename_static_context 0
 generic_serialize_roundtrip 0
 generic_static_infer 0
+# v0.13.20 Task 3 follow-up钉：行接收者静态推断跨.ncu边界——
+# 桩行是泛型声明、无标签静态的T叶子绑定行占位符，逐调用点
+# 推断类实参（int＋string两腿，string腿兼证描述符行GC kind）。
+generic_static_infer_xmodule 0
 generic_static_intra 0
 generic_qualified_static 0
 generic_free_fn 0
@@ -60,10 +63,11 @@ err_generic_free_infer_unbound compile_error T appears only in the return type
 # 0.13.1b I1: one canonical bare-T default message on both paths.
 err_generic_free_t_default compile_error has no concrete kind
 err_generic_member_t_default compile_error has no concrete kind
-# 0.13.1b I2: declaration-time cap, 255 type parameters (the top ordinal
-# is reserved as the no-ordinal marker).
-err_generic_param_count compile_error at most 255
-err_generic_param_count_fn compile_error at most 255
+# 0.13.1b I2 (v0.13.20): declaration-time cap, 127 type parameters per
+# descriptor table (the ordinal byte's top bit is the slot selector
+# and its top value stays the no-ordinal marker).
+err_generic_param_count compile_error at most 127
+err_generic_param_count_fn compile_error at most 127
 # 0.13.1b M2: the spelling probe is a shape rule (the C# one) — a call
 # whose comparison arguments collide with the shape gets a diagnostic
 # naming the parenthesized fix; the parenthesized form itself runs.
@@ -79,6 +83,13 @@ err_nongeneric_type_args compile_error is not generic
 generic_fn_explicit_args 7
 err_generic_fn_arity compile_error expects 1 type argument
 generic_fn_explicit_delegate_shadow compile_error cannot take type arguments
+# 0.13.20 Task 4 (the inference core's shared spelled-seed rule): a
+# spelled seed admits a constant-fit actual — `wide<float>(0.5)` fixes
+# T = float and the double literal binds through the same
+# implicit-constant conversion the plain surface gives; the call
+# stages the argument at the spelled width. The method-family twin
+# (value receiver) pins the same rule in fam62.
+generic_fn_explicit_seed_fit 0
 # a non-generic function head under the same shape says so directly
 # (the function arm mirrors the type arm's is-not-generic text).
 err_nongeneric_fn_type_args compile_error The function "twice" is not generic

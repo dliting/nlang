@@ -392,7 +392,9 @@ std::string VmExecutor::FormatDebugStructInstance(int32_t heapIdx) const {
         if (shown == kMaxElementsShown) { result += ", ..."; break; }
         if (shown > 0) result += ", ";
         result += cs.fieldNames[i] + "="
-            + FormatDebugField(slot, static_cast<size_t>(i) * 2,
+            //v0.13.21 Task 2: the row-table offset (compacted rows are
+            //not a uniform stride); FormatDebugField stays width-aware.
+            + FormatDebugField(slot, cs.fieldCellOffsets[i],
                 cs.fieldTypeKinds[i]);
         ++shown;
     }

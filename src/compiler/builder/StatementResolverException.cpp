@@ -43,13 +43,55 @@ void StatementResolveAccessor::Access(SnTryStmt &sn)
 	sn.AddFlags(NF_Resolved);
 }
 
-//v0.13.1: catch dispatch matches the shared template row — a generic
+//v0.13.1: catch dispatch matched the shared template row — a generic
 //instantiation (or a bare type parameter) in the catch position would
 //accept every instantiation of the template while spelling one, so the
-//shape is rejected by name. v0.13.23 runs the gate once per listed arm
-//and reports every offending arm. Returns true when it fired; the
-//caller then skips the Exception-subclass diagnosis for that arm,
-//which would name the wrong defect.
+//shape was rejected by name. v0.13.20 Task 9 (spec D-8, merged in
+//v0.13.24) split the gate three ways: a CLOSED instantiation (every
+//argument leaf concrete) is admitted — the tryBlocks entry carries the
+//catch type's descriptor row (armDescRowIdxs) and the runtime compares
+//instantiation identities, so dispatch tells them apart. An OPEN-leaf
+//instantiation (`catch (Box<T> e)`) keeps its rejection — tryBlocks is
+//a static structure, the row is built at compile time, and a type-
+//parameter argument has no instantiation to compare against (admitting
+//it would silently never catch). A BARE type parameter keeps its
+//rejection separately — exception dispatch walks class rows and a type
+//parameter has none (kind-dependent dynamic matching is a different
+//semantic surface). v0.13.23 runs the gate once per listed arm and
+//reports every offending arm. Returns true when a rejection fired for
+//the arm; the caller then skips the Exception-subclass diagnosis for
+//that arm, which would name the wrong defect. A closed instantiation
+//falls through to that check via its template row, unchanged.
+static bool ArgTreeHasOpenLeaf(SnField &arg)
+{
+	switch (arg.Kind())
+	{
+	case NK_ClassDecl:
+	{
+		auto &cls = static_cast<SnClassDecl &>(arg);
+		if (cls.IsTypeParamPlaceholder())
+			return true;
+		for (SnField *pArg : cls.GenericTypeArgs())
+			if (pArg && ArgTreeHasOpenLeaf(*pArg))
+				return true;
+		return false;
+	}
+	case NK_InterfaceDecl:
+		for (SnField *pArg :
+			static_cast<SnInterfaceDecl &>(arg).GenericTypeArgs())
+		{
+			if (pArg && ArgTreeHasOpenLeaf(*pArg))
+				return true;
+		}
+		return false;
+	case NK_ArrayTypeToken:
+		return ArgTreeHasOpenLeaf(
+			*static_cast<SnArrayTypeToken &>(arg).ElemTypeOf());
+	default:
+		return false;  //struct/enum/keyword leaves are concrete by shape
+	}
+}
+
 static bool RejectGenericCatchType(BuildEnvironment &env, SnFieldExpr &type)
 {
 	if (!type.IsResolved())
@@ -58,13 +100,27 @@ static bool RejectGenericCatchType(BuildEnvironment &env, SnFieldExpr &type)
 	if (!pResolved || pResolved->Kind() != NK_ClassDecl)
 		return false;
 	auto &cls = static_cast<SnClassDecl &>(*pResolved);
-	if (!cls.IsGenericInstantiation() && !cls.IsTypeParamPlaceholder())
-		return false;
-	env.Log(CLL_Error, type.Location(),
-		"catch type cannot be a generic instantiation: "
-		"exception dispatch matches the template row and "
-		"cannot tell instantiations apart.");
-	return true;
+	if (cls.IsTypeParamPlaceholder())
+	{
+		env.Log(CLL_Error, type.Location(),
+			"catch type cannot be a type parameter: exception dispatch "
+			"matches class rows and a type parameter has none.");
+		return true;
+	}
+	if (!cls.IsGenericInstantiation())
+		return false;  //ordinary class or a closed shape the walk below decides
+	for (SnField *pArg : cls.GenericTypeArgs())
+	{
+		if (pArg && ArgTreeHasOpenLeaf(*pArg))
+		{
+			env.Log(CLL_Error, type.Location(),
+				"catch type cannot contain a type parameter: the "
+				"instantiation row is built at compile time and an open "
+				"argument has no identity to compare against.");
+			return true;
+		}
+	}
+	return false;  //closed instantiation — admitted (spec D-8)
 }
 
 //v0.13.23: the arm's resolved class row, or nullptr for an arm that did

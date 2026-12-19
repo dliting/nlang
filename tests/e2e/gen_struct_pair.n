@@ -1,0 +1,57 @@
+// v0.13.21 Task 4: user-defined generic structs — the instantiation kind
+// spectrum, nested struct-instantiation arguments, and the dedup contract
+// (two spellings, one synthesized row; the unit probe asserts the row
+// count). Exit 0.
+enum E { A, B }
+
+struct Pt {
+    int x;
+    int y;
+    public Pt(int a, int b) { x = a; y = b; }
+}
+
+struct Pair<K, V> {
+    public K first;
+    public V second;
+    public Pair(K a, V b) { first = a; second = b; }
+}
+
+struct Wrap<T> {
+    public T v;
+    public Wrap(T x) { v = x; }
+}
+
+int dedupSiteA() {
+    Pair<int, string> p = Pair<int, string>(5, "x");
+    if (p.first != 5 || p.second != "x") return 1;
+    return 0;
+}
+
+int dedupSiteB() {
+    Pair<int, string> q = Pair<int, string>(6, "y");
+    if (q.first != 6 || q.second != "y") return 1;
+    return 0;
+}
+
+int main() {
+    if (dedupSiteA() != 0) return 1;
+    if (dedupSiteB() != 0) return 2;
+    // Wide-scalar + narrow-scalar spectrum.
+    Pair<long, byte> w = Pair<long, byte>(7, 9);
+    if (w.first != 7 || w.second != 9) return 3;
+    // Enum argument rides the enum's own kind.
+    Pair<double, E> r = Pair<double, E>(2.5, E.B);
+    if (r.first != 2.5 || r.second != E.B) return 4;
+    // Struct argument (by value) + class argument (handle).
+    List<int> xs = {};
+    xs.add(42);
+    Pair<Pt, List<int>> s = Pair<Pt, List<int>>(Pt(1, 2), xs);
+    if (s.first.x != 1 || s.first.y != 2) return 5;
+    if (s.second.get(0) != 42) return 6;
+    // Nested struct-instantiation arguments: both arguments synthesize
+    // their own rows and the outer row nests them by value.
+    Pair<Wrap<int>, Wrap<string>> n =
+        Pair<Wrap<int>, Wrap<string>>(Wrap<int>(3), Wrap<string>("z"));
+    if (n.first.v != 3 || n.second.v != "z") return 7;
+    return 0;
+}

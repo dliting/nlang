@@ -1,0 +1,40 @@
+// gen_default_each_kind.n — v0.13.20 Task 10 (spec D-9): the
+// default(T) expression for every concrete family of the documented
+// default-value table (user manual, Declarations/默认值): the eight
+// integer kinds and the float rows read 0, bool reads false, char
+// reads code point 0 (pinned through the int cast), string reads the
+// empty string, enum reads the underlying 0 (the first member when
+// members count from 0), struct reads the per-field zero (the
+// heap-allocated zero record), and every reference family — class,
+// array, List, Dict, func — reads null. One early-return code per
+// family; the code is the family's position in the table.
+enum Color { Red, Green, Blue }
+struct Pt { int x; int y; }
+class Holder { public Holder() { } }
+interface IProbe { }
+int main() {
+    if (default(byte) != 0) return 1;
+    if (default(ubyte) != 0) return 2;
+    if (default(short) != 0) return 3;
+    if (default(ushort) != 0) return 4;
+    if (default(int) != 0) return 5;
+    if (default(uint) != 0) return 6;
+    if (default(long) != 0) return 7;
+    if (default(ulong) != 0 as ulong) return 8;
+    if (default(float) != 0) return 9;
+    if (default(double) != 0) return 10;
+    if (default(bool)) return 11;
+    if (default(char) as int != 0) return 12;
+    if (default(string) != "") return 13;
+    if (default(Color) != Color.Red) return 14;
+    Pt p = default(Pt);
+    if (p.x != 0 || p.y != 0) return 15;
+    if (default(Holder) != null) return 16;
+    if (default(Object) != null) return 21;
+    if (default(int[]) != null) return 17;
+    if (default(List<int>) != null) return 18;
+    if (default(Dict<string, int>) != null) return 19;
+    if (default(func<int, int>) != null) return 20;
+    if (default(IProbe) != null) return 22;
+    return 0;
+}

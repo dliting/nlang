@@ -1,0 +1,9 @@
+// Provider half of the module-qualified spelled-head channel: a
+// generic free function whose explicit type argument is a user class
+// crossing the .ncu boundary (the standing coverage item from the
+// Task 4 review — probe-verified working, pinned here).
+public class Base {
+    public Base() { }
+    public int tag() { return 7; }
+}
+public T identity<T>(T x) { return x; }

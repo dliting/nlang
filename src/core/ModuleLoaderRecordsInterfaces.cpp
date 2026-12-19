@@ -147,7 +147,8 @@ static void ReadInterfaceHeader(std::istream& fs, CompiledInterface& ci)
 
 //v2.19 (0.13.1c Task 8): the generic-declaration tail, the class-record
 //shape and validation caps (the compiler caps a declaration at
-//kMaxGenericTypeParams = 255; u8-fitting counts only). The static
+//kMaxGenericTypeParams = 127; the wire bound here stays the u8-fitting
+//one). The static
 //function records already carry their generic flag and parameter names
 //from the v2.17 function tail — this tail is what the consumer stub
 //rebuilds the DECLARATION from.

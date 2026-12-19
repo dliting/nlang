@@ -1,0 +1,29 @@
+// gen_method_slot_boundary.n — v0.13.20 Task 5 (plan-review H2): the
+// method's own R crossing the container and Object boundaries. The
+// List<R> arm carries the method-own ordinal through the element row
+// and the box/unbox trio (composition rows and OP_Box/Unbox_TypeArg);
+// a T-misread formats the string pointer as a float — the toString
+// comparison catches what a plain add/get round-trip masks (pointer
+// transparency). The Object arm is the R->Object entry
+// (OP_Box_ObjectTypeArg): the value must box under its OWN kind, so
+// the int renders as "7" and not as T's float bits.
+import containers;
+class Box<T> {
+    public Box() { }
+    public string echo<R>(R x) {
+        List<R> xs = List();
+        xs.add(x);
+        if (xs.get(0) != x) { return "roundtrip"; }
+        return xs.toString();
+    }
+    public string boxed<R>(R x) {
+        Object o = x as Object;
+        return o.toString();
+    }
+}
+int main() {
+    Box<float> b = Box();
+    if (b.echo("hi") != "[\"hi\"]") { return 1; }
+    if (b.boxed(7) != "7") { return 2; }
+    return 0;
+}

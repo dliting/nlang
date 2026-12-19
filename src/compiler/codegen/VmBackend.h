@@ -189,6 +189,22 @@ public:
     uint16_t InterfaceSlotFor(SnInterfaceDecl& decl);
     uint32_t StructSlotFor(SnStructDecl& decl);
     uint32_t EnumSlotFor(SnEnumDecl& decl);
+    //v0.13.21 Task 9 (NCU 2.35): the TypeDesc tier's struct slot for a
+    //generic instantiation — the TEMPLATE's row (the consumer rebuilds
+    //the instantiation spelling from it), the same anchor doctrine
+    //ClassSlotFor's recursion draws for the class family. StructSlotFor
+    //keeps returning the shell's own synthesized row: the storage tier
+    //(allocation, the nested-field ring, static-slot value boundary)
+    //resolves against the per-instantiation layout.
+    uint32_t StructTemplateSlotFor(SnStructDecl& decl);
+    //v0.13.21 Task 9 (NCU 2.35): the static-slot table's storage-tier
+    //desc form. A top-level struct-instantiation leaf re-anchors to
+    //RTK_Struct + the shell's own row (the VM's value boundary store
+    //and GC routing read the closed row's layout); signature-tier descs
+    //keep the template-anchor leaf (the consumer rebuilds the spelling
+    //from it) — only the slot table speaks the storage tier. Any other
+    //kind passes through unchanged.
+    TypeDesc StorageTierTypeDescOf(const TypeDesc& td, SnField* pType);
 
     //Ctor slot for a class that already has its class slot. 0.9.11 T6
     //invariant: reached only when the resolver recorded no selected ctor
@@ -268,6 +284,11 @@ public:
     //pool, bare type parameter via OP_TypeNameArg (the receiver's
     //descriptor), composition instantiations via OP_TypeNameCompose.
     void Access(SnTypeNameExpr&);
+    //v0.13.20 Task 10 (spec D-9): default(T) emission — the open arm
+    //reads the frame's cell (OP_Default_T, the typeName display
+    //remap twin); the concrete arm lowers the documented zero by kind
+    //(OP_ConstZero + assign; struct via the decl-storage twin).
+    void Access(SnDefaultExpr&);
     //0.13.10 Task 6: a lambda literal binds its anchor display instance
     //and synthetic method (OP_MakeBoundFunc) in value position.
     void Access(SnLambdaExpr&);
@@ -465,18 +486,29 @@ private:
     void EmitMakeRefOfIdentifier(uint16_t dstOffset,
         SnIdentifierExpr& idExpr, BytecodeEmitter& emitter);
     //Compile-time cell offset of one field within its owner record
-    //(the field ops' byte offsets mapped to heap cells).
+    //(the field ops' byte offsets mapped to heap cells). Struct owners
+    //carry the quota-driven offsets of the row table (v0.13.21 Task 2);
+    //class owners keep the uniform 2-cell stride.
     int RefFieldCellOffset(SyntaxNode& ownerDecl, SnField& field);
     //Task 13: the pair-shape ruling for binding one field — ONE throat
     //both field-bind sites route through (the ThisField arm and the
     //member-chain final hop), so the struct/identity deref can never
     //drift between sites again. pType is the final hop's USE-SITE type
-    //node; cellOff is in heap cells (the pair convention).
+    //node; cellOff is in heap cells (the pair convention); loadOperand
+    //is the Record/Handle arms' OP_LoadField operand (the field
+    //ordinal for a struct-record receiver, the byte offset for a class
+    //receiver — v0.13.21 Task 2).
     enum class FieldRefShape { Cell, Record, Handle, Descriptor };
     FieldRefShape ShapeOfFieldBind(const SyntaxNode* pType);
     void EmitFieldRefBind(const SyntaxNode* pType, uint16_t dstOffset,
-        uint16_t baseSlot, int cellOff, uint16_t scratchSlot,
-        BytecodeEmitter& emitter);
+        uint16_t baseSlot, int cellOff, int loadOperand,
+        uint16_t scratchSlot, BytecodeEmitter& emitter);
+    //v0.13.21 Task 2: the OP_LoadField operand of a ref-bind deref —
+    //the field ordinal for a struct-record receiver (the VM resolves
+    //it through the row's layout table), the flattened byte offset for
+    //a class receiver (generated displays included). The uniform-phase
+    //halving is gone — compacted cell offsets are not 2*ordinal.
+    int StructAwareLoadOperand(SyntaxNode& ownerDecl, SnField& field);
     //Collect a member chain final-hop-first; returns the root expression.
     SnExpression* CollectMemberChain(SnMemberExpr& member,
         std::vector<SnField*>& chain);
@@ -731,6 +763,17 @@ private:
     //predicate CollectOwnClassFields inserts the hidden __handle with.
     static int FindFieldOffset(SnStructDecl& structDecl,
                                const std::string& fieldName);
+    //v0.13.21 Task 1: the struct field-op operand — the declaration
+    //ordinal the VM resolves through the row layout table (struct
+    //slots); byte offsets remain the contract of FindFieldOffset's
+    //consumers (byref cell pairs, the Task 2 layout engine).
+    static int FindFieldOrdinal(SnStructDecl& structDecl,
+                                 const std::string& fieldName);
+    //v0.13.21 Task 1: the field-op operand of an implicit this.<field>
+    //access — the declaration ordinal for a struct owner's record,
+    //the flattened byte offset for class owners. Every ThisField
+    //dispatch site routes through it.
+    int ThisFieldOperandOf(const BareIdTarget& target, SnField* field);
     int FindClassFieldOffset(SnClassDecl& classDecl,
                              const std::string& fieldName);
     //FindClassFieldOffset arm: one ancestor in the root→parent walk —
@@ -853,9 +896,11 @@ private:
                                     SnField* outerType,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset);
-    //Field read tails: offset lookup + OP_LoadField into resultOffset
-    //(arr[i].field arrives through the typed dispatch like pt.x — the
-    //receiver expression is the subscript, its type the element type).
+    //Field read tails: field-operand lookup + OP_LoadField into
+    //resultOffset (arr[i].field arrives through the typed dispatch
+    //like pt.x — the receiver expression is the subscript, its type
+    //the element type). Struct receivers carry the declaration
+    //ordinal (v0.13.21 Task 1); class receivers keep byte offsets.
     void EmitStructFieldLoad(SnStructDecl& structDecl,
                              const std::string& fieldName,
                              BytecodeEmitter& emitter, uint16_t resultOffset);
@@ -947,7 +992,8 @@ private:
                                    uint16_t resultOffset,
                                    bool bRawRefResult = false);
     //Delegate invoke on a receiver-held func field: caller-computed
-    //field offset (class/struct layouts solve differently), receiver
+    //field operand (byte offset for class receivers, declaration
+    //ordinal for struct receivers — v0.13.21 Task 1), receiver
     //heap index already at resultOffset.
     void EmitMemberDelegateInvoke(SnInvokeExpr& invoke,
                                   int fieldOffset,
@@ -967,15 +1013,19 @@ private:
                                  std::map<uint16_t, ArgBoxPlan>& argPlans,
                                  ArgBoxPlan& returnPlan);
     //Class method dispatch tail: virtual / direct / builtin + unbox,
-    //assign, ParaEnd.
+    //assign, ParaEnd. ownDescIdx (v0.13.20 Task 5): the callee's
+    //method-own descriptor row (kInstDescNone when the callee declares
+    //no own type parameters) — the third operand of the two call ops.
     void EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                   SnFunction* callee,
                                   const ArgBoxPlan& returnPlan,
                                   BytecodeEmitter& emitter,
                                   uint16_t resultOffset,
+                                  uint16_t ownDescIdx,
                                   bool bRawRefResult = false);
     void EmitMemberDirectMethodCall(SnFunction* callee,
-                                    BytecodeEmitter& emitter);
+                                    BytecodeEmitter& emitter,
+                                    uint16_t ownDescIdx);
     //Dispatch tail's return normalization (split for the 50-line
     //function budget): container unbox, or the &-return park + in-place
     //deref (see EmitExprMemberCall.cpp).
@@ -1032,6 +1082,12 @@ private:
     static uint8_t ThisReceiverKind(const SnFunction& func);
     void FillGenericRecordMeta(const SnFunction& func,
                                CompiledFunction& compiledFunc);
+    //FillGenericRecordMeta's arm 4 (v0.13.20 Task 5, VmBackendSignatures.cpp):
+    //the method-own table stamp — an independent test beside the owner-
+    //context arms (the double case needs both tables). Instance method:
+    //the own constraint block builds through BuildTypeParamConstraintDescs.
+    void FillMethodOwnRecordMeta(const SnFunction& func,
+                                 CompiledFunction& compiledFunc);
     //Allocate the `this` + formal slots, then collect foldable defaults.
     void AllocParamsAndDefaults(SnFunction& func, FuncContext& ctx,
                                 CompiledFunction& compiledFunc);
@@ -1294,9 +1350,11 @@ private:
     //targets, one helper per destination shape. BareIdentifier
     //dispatches Local vs ThisField; MemberField tries the
     //subscripted-element store first, then the plain class/struct
-    //field stores. ResolveMemberFieldOffset is the shared offset
-    //lookup (throws when the field is missing) for the class/struct
-    //element/member targets.
+    //field stores. ResolveMemberFieldOffset is the shared field
+    //operand lookup (throws when the field is missing) for the
+    //class/struct element/member targets — byte offsets for class
+    //targets, declaration ordinals for struct targets (v0.13.21
+    //Task 1).
     uint16_t ResolveMemberFieldOffset(SyntaxNode* elemType,
                                       const std::string& fieldName);
     //v0.12.6 D14: the declared-type twin of ResolveMemberFieldOffset —
@@ -1312,8 +1370,12 @@ private:
                               uint16_t slotIdx, BytecodeEmitter& emitter);
     void EmitAssignToLocal(SnAssignStmt& assign, uint16_t offset,
                            SnField* varType, BytecodeEmitter& emitter);
+    //Implicit this.<field> store — fieldOff is the caller-computed
+    //field operand (ordinal for a struct owner, byte offset for a
+    //class owner, via ThisFieldOperandOf) and bStructReceiver routes
+    //the store throat (v0.13.21 Task 1).
     void EmitAssignToThisField(SnAssignStmt& assign, int fieldOff,
-                               SnField* fieldType,
+                               bool bStructReceiver, SnField* fieldType,
                                BytecodeEmitter& emitter);
     //ThisField arm of the bare-identifier read (implicit this.<field>,
     //receiver redirect included).
@@ -1342,6 +1404,11 @@ private:
     void EmitAssignClassField(SnAssignStmt& assign,
         SnMemberExpr& memberExpr, SnClassDecl* classDecl,
         BytecodeEmitter& emitter);
+    //Struct member field store: resolves the field's declaration
+    //ORDINAL (struct receivers address fields by row index,
+    //v0.13.21 Task 1) and its type, then delegates to the deep-copy
+    //or plain store. fieldOff is that ORDINAL in the InPlace/Plain
+    //tails.
     void EmitAssignStructField(SnAssignStmt& assign,
         SnMemberExpr& memberExpr, SnStructDecl* structDecl,
         BytecodeEmitter& emitter);
@@ -1365,6 +1432,9 @@ private:
     //full definition here (same as EmitCompoundOp).
     void EmitCompoundAssignBareIdentifier(SnCompoundAssignStmt& ca,
         SnField* field, int op, BytecodeEmitter& emitter);
+    //Implicit this.<field> compound assign: fieldOff is the caller-
+    //computed field operand (ordinal for a struct owner, byte offset
+    //for a class owner, via ThisFieldOperandOf — v0.13.21 Task 1).
     void EmitCompoundAssignThisField(SnCompoundAssignStmt& ca,
         SnField* field, int fieldOff, int op, BytecodeEmitter& emitter);
     void EmitCompoundAssignMemberField(SnCompoundAssignStmt& ca,
@@ -1527,7 +1597,13 @@ private:
     //unresolved (earlier resolver error), the whole list collapses to
     //the catch-all {0xFFFF} — at runtime a catch-all, but unresolved
     //types only occur after a reported compile error.
-    std::vector<uint16_t> FindCatchTypeIndices(SnCatchClause& pCatch);
+    //armDescRowIdxs (v0.13.24) comes back parallel: one instantiation-
+    //identity row per arm (kNoInstDescriptor for plain classes — the
+    //v0.13.20 D-8 rule per arm), collapsing with the same lockstep
+    //rule (the collapsed catch-all carries the sentinel).
+    void FindCatchTypeIndices(SnCatchClause& pCatch,
+        std::vector<uint16_t>& typeRows,
+        std::vector<uint16_t>& armDescRowIdxs);
     std::vector<size_t> EmitTryCatchClauses(SnTryStmt& ts,
         uint16_t tryStart, uint16_t tryEnd, BytecodeEmitter& emitter);
     void EmitTryFinallyTail(SnStatement* pFinally, uint16_t tryStart,
@@ -1613,9 +1689,13 @@ private:
     //every other kind stores the cell as-is. valueSlot already holds
     //the right side's value (OP_CopyStruct reads the source cell before
     //writing the destination, so dst == src is safe).
+    //v0.13.21 Task 1: bStructReceiver carries the RECEIVER record's
+    //kind — true means objSlot holds a struct record and fieldOff is
+    //the field ORDINAL (emitted as-is by both internal ops); false is
+    //the legacy contract (class/display receivers, byte offsets).
     void EmitStructAwareStoreField(SnField* fieldType,
                                    uint16_t objSlot, uint16_t fieldOff,
-                                   uint16_t valueSlot,
+                                   uint16_t valueSlot, bool bStructReceiver,
                                    BytecodeEmitter& emitter);
     //Element row of an array-element store's base (nullptr when the
     //base is not array-valued). Shared by EmitArrayElementStore and
@@ -1763,9 +1843,10 @@ private:
 
     //0.9.11 D2: which allocator the ctor-call tail emits. A class
     //allocates through OP_New(typeIdx, descIdx); a struct through
-    //OP_AllocStruct(typeIdx, fieldCount). Everything else in the ctor
-    //lowering (claim layout {this, formals...}, this staging,
-    //callParamBase copy, OP_CallMethodDirect) is shared.
+    //OP_AllocStruct(typeIdx, fieldCount, descIdx) — v0.13.21 (M-3)
+    //gave the struct allocator the same descriptor word. Everything
+    //else in the ctor lowering (claim layout {this, formals...}, this
+    //staging, callParamBase copy, OP_CallMethodDirect) is shared.
     struct CtorAlloc {
         bool isStruct = false;
         uint16_t typeIdx = 0;     //class slot or struct slot
@@ -1778,18 +1859,24 @@ private:
     };
     static constexpr uint16_t kNoInstDescriptor = 0xFFFF;
 
-    //v0.13.1: the descriptor-table row for a concrete instantiation's
-    //construction — registers (and dedups by spelling) a static row and
-    //returns its index; kNoInstDescriptor for non-instantiations and
-    //for arguments containing type parameters (those compose at run
-    //time through the composition-record path). Interns the descriptor so the
-    //compile-side and load-side pools agree.
+    //v0.13.1: the descriptor-table row for a generic instantiation — a
+    //static row keyed by the complete spelling when every argument is
+    //concrete; a composition-record row (composed against the executing
+    //frame at run time) when an argument carries a type parameter;
+    //kNoInstDescriptor for non-instantiations. Rows dedup by their exact
+    //bytes; the intern pool stays runtime-only (a compile-phase intern
+    //would seed it with compiling-module rows).
     uint16_t DescriptorIndexFor(SnClassDecl& inst);
     //0.13.1c Task 8: the interface instantiation twin — a static call
     //through a generic INTERFACE instantiation (`Pair<int,string>.echo`)
     //rides the interface's descriptor row on OP_CallStatic's operand.
     //Same two row families as the class arm.
     uint16_t DescriptorIndexFor(SnInterfaceDecl& inst);
+    //v0.13.21: the struct instantiation twin — a generic struct's
+    //synthesized row rides its own descriptor row (the M-3 chain's
+    //OP_AllocStruct descIdx operand and the composition paths resolve
+    //through it). Same two row families as the class arm.
+    uint16_t DescriptorIndexFor(SnStructDecl& inst);
     //0.13.1a Task 4 (D4): the descriptor-table row for a generic FREE
     //function call site — the inferred type arguments, the function's
     //name as the row head (the runtime composes the callee's frame cell
@@ -1821,8 +1908,37 @@ private:
     uint16_t ElemDescriptorIndexFor(SnField* pElemType);
     //v0.13.1 D6: a placeholder type's declared parameter position (the
     //ordinal the T opcodes read from the receiver descriptor);
-    //kNoTypeParamOrdinal when the type is not a placeholder.
+    //kNoTypeParamOrdinal when the type is not a placeholder. The routed
+    //twin (v0.13.20 Task 5, channel 1) adds the slot selector bit — the
+    //T-op emit sites call it, the wire/record surfaces keep the plain
+    //form (see DescriptorSpelling.cpp).
     uint8_t TypeParamOrdinalOfType(const SnField& type);
+    uint8_t TypeParamOrdinalEncodedOfType(const SnField& type);
+    //v0.13.20 Task 5 (display channel): the emission-time display scope
+    //— the current class while emitting inside a synthetic capture
+    //frame, null in every host-frame or registration context. The row
+    //producers and the routed ordinal member thread it into the
+    //argument build, so placeholder bytes index the display's composed
+    //row (receiver-head channel) instead of the frame cells there.
+    const SnClassDecl* EmissionDisplayScope() const;
+    //The frame-ordinal flavor of the same channel: the composed-row
+    //position `type` reads inside a synthetic capture frame, -1 when
+    //the current frame is not a display's or the type is outside its
+    //row. The T-op emit sites consult this before the routed encoding.
+    int DisplayFrameOrdinalOf(const SnField& type) const;
+    //The wire-side twin: a described class's placeholder-typed member
+    //records its DISPLAY-ROW position when the described class is a
+    //display (the instance's row is the composed [class, method-own]
+    //list), and the plain template ordinal otherwise.
+    uint16_t DisplayAwareFieldOrdinal(const SnClassDecl& described,
+        const SnField& type);
+    //v0.13.20 Task 5: the method-own descriptor row for an invoke on a
+    //method that declares its own type parameters — the call-site-bound
+    //own arguments (spelled-preferred, inferred-filled: the invoke
+    //carries the final list, same surface the free-function row uses).
+    //kInstDescNone when the callee's template row declares none.
+    uint16_t MethodOwnRowForInvoke(SnInvokeExpr& invoke,
+                                   SnFunction& callee);
 
     //DescriptorSpelling.cpp (0.13.1c): the one two-family row core every
     //descriptor entry shares — composition record row when an argument carries a
@@ -1861,6 +1977,12 @@ private:
     void RegisterStructs(SnNamespace& root);
     //RegisterStructs phase: build one CompiledStruct (+ parallel field lists).
     void RegisterStructDecl(SnStructDecl& sn);
+    //RegisterStructDecl's per-field tail: one field's row entries (the
+    //v0.13.21 source-size extraction; a member because ExtractDefaultValue
+    //and RuntimeTypeKind are members, and the field is the derived
+    //SnStructField — Initializer() lives there).
+    void AppendFieldRecord(CompiledStruct& cs, SnStructField& field,
+                           std::vector<SnField*>& fieldTypes);
     void RegisterClasses(SnNamespace& root);
     //RegisterClasses phases: one class record; its post-registration
     //resolution pass; the Phase 8e-1 implicit-Object parent fixup.
@@ -1886,11 +2008,12 @@ private:
     //v2.33 (v0.13.19 Task 8): one template row's constraint block — the
     //AST's dense SnTypeConstraint list to the wire descriptors (a
     //nominal entry's target through BuildTypeDesc on the resolved decl,
-    //the implements-edge discipline). Shared by the class, interface
-    //and free-function fills; rows that own no parameters pass an
-    //empty list and take the empty vector.
-    std::vector<TypeParamConstraintDesc> BuildTypeParamConstraintDescs(
-        const std::vector<SnTypeConstraint>& constraints);
+    //the implements-edge discipline). Shared by the class, interface,
+    //struct and free-function fills; rows that own no parameters pass
+    //an empty list and take the empty vector. v2.36: one conjunction
+    //list per parameter, every constraint carried.
+    TypeParamConstraintLists BuildTypeParamConstraintDescs(
+        const std::vector<SnTypeConstraintList>& constraints);
     //v2.27 (0.13.15): the generic-base edge's deferred TypeDesc fill —
     //the superclass's descriptor when the base is a generic
     //instantiation, same all-classes-registered phase as the sibling
@@ -1898,7 +2021,12 @@ private:
     void BuildClassSuperclassEdge(SnClassDecl* pDecl, size_t classIdx);
     //TypeLeafSlots wiring for BuildTypeDesc: leaves slot through
     //StructSlotFor/ClassSlotFor (own entry or import placeholder).
-    TypeLeafSlots LeafSlotResolvers();
+    //v0.13.20 Task 5 (display channel): `pDescribed` names the class
+    //whose members the walk describes — its placeholder leaves then
+    //slot through the display channel (see DisplayAwareFieldOrdinal).
+    //Null (the default) keeps the plain template ordinal; every
+    //non-field caller passes nothing.
+    TypeLeafSlots LeafSlotResolvers(const SnClassDecl* pDescribed = nullptr);
     void ApplyImplicitObjectInheritance();
     void ResolveStructClassRefs();
     void RegisterArrayTypes(SnNamespace& root);
@@ -2130,14 +2258,21 @@ private:
     void EmitDelegateDispatch(BytecodeEmitter& emitter, uint16_t calleeSlot,
                               uint16_t resultOffset,
                               uint8_t refDerefKind);
-    void EmitFreeFunctionCall(int funcIndex, BytecodeEmitter& emitter,
-                              uint16_t resultOffset,
-                              uint16_t descIdx,
-                              uint8_t refDerefKind = kNoRefDeref);
     //0.13.1a: a receiverless callee's descriptor operand —
     //kInstDescForwardCaller for a same-generic-row callee, kInstDescNone
     //otherwise (see EmitExprCore.cpp for the rule).
     uint16_t StaticCallDescIdxFor(const SnFunction& callee) const;
+    //Free-function (receiverless) call: OP_CallStatic. descIdx fills the
+    //callee's owner-context cell (0.13.1a); ownDescIdx fills the
+    //method-own cell (v0.13.20 Task 5 — a generic free function's own
+    //row re-routes here with descIdx none: free functions have no owner
+    //context; a static of a generic class carries its own row beside the
+    //owner row; every other receiverless call passes kInstDescNone).
+    void EmitFreeFunctionCall(int funcIndex, BytecodeEmitter& emitter,
+                              uint16_t resultOffset,
+                              uint16_t descIdx,
+                              uint16_t ownDescIdx,
+                              uint8_t refDerefKind = kNoRefDeref);
     //The staged-invoke dispatch tail: the Round-11-guarded
     //free-function/member call (delegate shapes are routed before
     //argument staging and never reach here). bRawRefResult (Task 6)
@@ -2304,8 +2439,10 @@ private:
                               uint16_t resultOffset, uint16_t rightSlot);
     //0.13.7 bitwise arms: the opcode follows the node's operator; the
     //resolver has already fixed the shared integer carrier row.
+    //v0.13.21 Task 6: a placeholder operand lifts to the T bitwise
+    //family emission.
     void EmitBitwiseOp(SnBinaryExpr& bin, NodeKind numKind,
-                       BytecodeEmitter& emitter,
+                       bool isTypeParam, BytecodeEmitter& emitter,
                        uint16_t resultOffset, uint16_t rightSlot);
     //v0.13.1 D6: the OP_Eq_T/OP_Ne_T emission (operand slots, null-side
     //marker, receiver ordinal).
@@ -2336,6 +2473,18 @@ private:
                                    BytecodeEmitter& emitter,
                                    uint16_t resultOffset,
                                    uint16_t rightSlot);
+    //v0.13.21 Task 6: the T bitwise family's emission
+    //(OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T; dst and lhs alias on
+    //resultOffset, the binary-tail convention) and its complement arm
+    //(OP_BitNot_T; same aliasing, no rhs). Both live in
+    //EmitExprTypeParamArith.cpp beside the other T emitters.
+    void EmitTypeParamBitwiseOp(SnBinaryExpr& bin,
+                                BytecodeEmitter& emitter,
+                                uint16_t resultOffset,
+                                uint16_t rightSlot);
+    void EmitTypeParamBitNotOp(SnBinaryExpr& bin,
+                               BytecodeEmitter& emitter,
+                               uint16_t resultOffset);
 
     //New-object emission, shared by the SnNewExpr arm and the 0.9.0
     //ctor-invoke twin (`Foo(args)` without new, invoke.CtorClass()):
@@ -2531,11 +2680,17 @@ private:
         Kind kind = NotFound;
         uint16_t localOffset = 0;   //Local; DisplayField: display instance
         uint16_t slotIdx = 0;       //StaticSlot: module slot index
-        //ThisField/DisplayField/CaptureField: owning type decl. Consumers
-        //read fieldOff only; the owner exists to keep the binding
-        //auditable.
+        //ThisField/DisplayField/CaptureField: owning type decl. ThisField
+        //consumers consult the owner (struct owners address fields by
+        //ordinal, ThisFieldOperandOf — v0.13.21 Task 1); display
+        //consumers read fieldOff only.
         SnField* owner = nullptr;
-        int fieldOff = -1;          //flattened field offset (all field kinds)
+        //flattened BYTE field offset (all field kinds) — ThisField
+        //dispatch sites convert it through ThisFieldOperandOf before
+        //it reaches a field op. Struct owners carry the quota-driven
+        //offsets (v0.13.21 Task 2); class/display fields stay at the
+        //uniform 2-cell stride.
+        int fieldOff = -1;
         int outerHops = 0;          //CaptureField: $outer hops from local 0
     };
     BareIdTarget ResolveBareIdentifier(SnField* field);

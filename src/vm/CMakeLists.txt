@@ -43,6 +43,7 @@ add_library(nlang_vm
     VmExecutorOpsDescriptor.cpp
     VmExecutorOpsCompose.cpp
     VmExecutorOpsAsTypeParam.cpp
+    VmExecutorOpsLiteralDomain.cpp
     VmExecutorOpsStaticInit.cpp
     VmExecutorGC.cpp
     VmExecutorGCContainers.cpp

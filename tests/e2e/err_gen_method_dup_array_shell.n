@@ -1,0 +1,15 @@
+// err_gen_method_dup_array_shell.n — v0.13.20 re-review fix: a
+// duplicate reached through ARRAY NESTING — the param rows are
+// distinct array tokens whose element rows are the same open shell
+// (Box<R>). The identity relation recurses: token rank, then the
+// element shell's template + argument trees. Pinning the negative
+// direction the first leg suite left open.
+class Box<T> {
+    public Box() { }
+}
+class B {
+    public B() { }
+    public int g<R>(Box<R>[] b) { return 1; }
+    public int g<R>(Box<R>[] b) { return 2; }
+}
+int main() { return 0; }

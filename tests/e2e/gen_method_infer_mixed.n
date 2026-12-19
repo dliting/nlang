@@ -1,0 +1,21 @@
+// gen_method_infer_mixed.n — v0.13.20 Task 3: the mixed-signature leg —
+// a generic method whose formals mention BOTH an owner-class parameter
+// and the method's own parameter (the plan's dualspace shape). The
+// candidate is the instance clone (K baked to int by the instantiation
+// window); unification checks the baked K leaf by identity against the
+// int actual and binds R from the string actual — the two ordinal
+// tables never mix (the inference-side twin of the Task-2 window
+// invariant; the surface-fix trap this leg pins: feeding the template
+// ROW's signature to the unifier would collide K's class-vector
+// ordinal with R's method-vector ordinal in one bindings table). The
+// body is an erasure echo — no runtime kind read on R.
+class Pair<K, V> {
+    public R mix<R>(K k, R r) {
+        return r;
+    }
+}
+int main() {
+    Pair<int, string> p = Pair();
+    if (p.mix(3, "s") != "s") { return 1; }
+    return 0;
+}

@@ -71,6 +71,20 @@ void ExprResolveAccessor::SearchFuncScope(SnFunctionParentField &parent,
 		if (bBarePool && !IsBareVisible(*pFunc, curModule))
 			continue;
 
+		//v0.13.20 Task 3: the candidate pushed is ALWAYS the node the
+		//user addressed — a generic method's instance CLONE included
+		//(owner-class leaves baked concrete by the instantiation
+		//window, method-own R the same interned leaf). The clone
+		//carries no typeParamNames, so the sweep's generic arm consults
+		//the TEMPLATE ROW for the generic identity (arity / names /
+		//window / diagnostics) via TemplateRowOfCallCandidate while
+		//unifying on this clone — the mainstream substituted-member
+		//model (Go's instantiated-surface inference; the swap this
+		//comment replaces fed the row's signature to the unifier,
+		//where owner-class ordinals collide with method-own ordinals
+		//in the single bindings table). Compiled-record identity was
+		//never at stake either way: FunctionSlotFor maps every clone
+		//back to its row (v0.12.3 dictionary model).
 		if (pFunc->ContainFlags(NF_Imported))
 			rbImportedMatch = true;
 		candidates.push_back(pFunc);
@@ -120,20 +134,21 @@ void ExprResolveAccessor::SearchSuperclassChain(SnClassDecl &classDecl,
 //of the method channel — called by CollectInvokeCandidates once the
 //plain scope walk over a type-parameter receiver came up empty (the
 //placeholder's own scope is empty by construction). A constrained
-//placeholder resolves its method name against the nominal constraint
-//target's member table: an interface target is searched through the
-//same scope primitive the plain walk uses (NLang interfaces extend
-//nothing, so the own table is the whole face), a class target through
-//the own-scope plus superclass-chain pair — the constraint guarantees
-//the actual argument descends from the base, so the base's chain is a
-//prefix of the argument's. Both run the plain SearchFuncScope filter,
-//so call form, admission, ctor exclusion and import tracking all stay
-//the plain walk's and the matching core plus the argument-binding arms
-//run unchanged downstream. Every other context shape — a real class
-//or interface scope, an instantiation, an unconstrained or
-//family-constrained placeholder — answers nothing and the walk's
-//not-found verdict stands (the unconstrained shape is pinned
-//byte-identical by the err legs).
+//placeholder resolves its method name against the conjunction's
+//nominal faces (v0.13.21 D-5) in declaration order, the first face
+//yielding candidates owning the call: an interface face is searched
+//through the same scope primitive the plain walk uses (NLang
+//interfaces extend nothing, so the own table is the whole face), a
+//class face through the own-scope plus superclass-chain pair — the
+//constraint guarantees the actual argument descends from the base, so
+//the base's chain is a prefix of the argument's. Both run the plain
+//SearchFuncScope filter, so call form, admission, ctor exclusion and
+//import tracking all stay the plain walk's and the matching core plus
+//the argument-binding arms run unchanged downstream. Every other
+//context shape — a real class or interface scope, an instantiation, an
+//unconstrained or family-constrained placeholder — answers nothing and
+//the walk's not-found verdict stands (the unconstrained shape is
+//pinned byte-identical by the err legs).
 void ExprResolveAccessor::SearchConstraintTargetScope(SyntaxNode &context,
 	const std::string &sFuncName, uint32_t curModule,
 	InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
@@ -143,24 +158,29 @@ void ExprResolveAccessor::SearchConstraintTargetScope(SyntaxNode &context,
 	//classes and instantiations answer null in the registry lookup.
 	if (context.Kind() != NK_ClassDecl)
 		return;
-	auto *pTarget = NominalTargetOfPlaceholder(m_Env,
-		static_cast<SnField&>(context));
-	if (!pTarget)
-		return;
-	if (pTarget->Kind() == NK_InterfaceDecl)
+	//v0.13.21 (D-5): the conjunction's faces answer in declaration
+	//order; the first face yielding candidates owns the call — the
+	//bound callee's declaring ancestor is that face, so the backend's
+	//by-name dispatch lands the right own row.
+	std::vector<SnField*> targets;
+	CollectNominalTargetsOfPlaceholder(m_Env,
+		static_cast<SnField&>(context), targets);
+	for (auto *pTarget : targets)
 	{
-		SearchFuncScope(*static_cast<SnInterfaceDecl*>(pTarget), false,
-			sFuncName, curModule, form, candidates, rbImportedMatch);
-		return;
-	}
-	if (pTarget->Kind() == NK_ClassDecl)
-	{
-		auto &target = *static_cast<SnClassDecl*>(pTarget);
-		SearchFuncScope(target, false, sFuncName, curModule, form,
-			candidates, rbImportedMatch);
-		if (candidates.empty())
-			SearchSuperclassChain(target, sFuncName, curModule, form,
+		if (pTarget->Kind() == NK_InterfaceDecl)
+			SearchFuncScope(*static_cast<SnInterfaceDecl*>(pTarget), false,
+				sFuncName, curModule, form, candidates, rbImportedMatch);
+		else if (pTarget->Kind() == NK_ClassDecl)
+		{
+			auto &target = *static_cast<SnClassDecl*>(pTarget);
+			SearchFuncScope(target, false, sFuncName, curModule, form,
 				candidates, rbImportedMatch);
+			if (candidates.empty())
+				SearchSuperclassChain(target, sFuncName, curModule, form,
+					candidates, rbImportedMatch);
+		}
+		if (!candidates.empty())
+			return;
 	}
 }
 

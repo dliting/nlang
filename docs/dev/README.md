@@ -65,6 +65,8 @@ NLang 库源码、`ns.Type` 可达性。
 主流方案对照（Go/Swift/C#/Rust/Java，附出处）均在文档内。
 2026-12-08双线合并另并入master线泛型三版（v0.13.14～v0.13.16）的六份设计文档，列于下表末六行。
 
+2026-12-19第四次双线合并（v0.13.24）另并入master线泛型完善（四）～（六）的三份设计文档（v0.13.19～v0.13.21），列于下表末三行。
+
 | 文档 | 内容 | 状态 |
 | --- | --- | --- |
 | `generics_design.md` | 泛型模型选型、决策记录、主流方案对照、v0.12.3 范围 | **v0.12.3 实施中** |
@@ -75,6 +77,9 @@ NLang 库源码、`ns.Type` 可达性。
 | `struct_object_boxing_design.md` | v0.13.15 struct→Object装箱的实施期设计记录（运行时臂，提交批次69b4d8e..a69c6ae；英文） | **已交付（master线v0.13.15）** |
 | `generic_base_cycle_guard_design.md` | v0.13.15架构修订设计记录：继承环的绑定期拒绝（`InheritanceCycleGuard`） | **已交付（master线v0.13.15）** |
 | `generic_kind_model_v2_design.md` | v0.13.16描述符实参种类模型v2概要设计：RTK_Interface/RTK_Func、implements遍历、数组元素种类配对，一并承载四条0.13.15递延裁决 | **已交付（master线v0.13.16）** |
+| `generic_constraints_design.md` | v0.13.19类型参数约束概要设计：名义约束与`number`/`ordered`种类族约束、约束目标的开放位、跨模块实例化重审，Go式`~`记号取舍 | **已交付（master线v0.13.19）** |
+| `generic_method_type_params_design.md` | v0.13.20方法级类型参数（泛型方法）概要设计：成员方法自有类型参数表、调用点推断与全拼写、D-8 catch闭合实例化解禁、`default(T)` | **已交付（master线v0.13.20）** |
+| `generic_struct_design.md` | v0.13.21用户定义泛型struct概要设计：实例化点mint合成struct行、cell粒度布局收紧、约束面打磨批四项（合取、字面量混合、诊断锚定使用处、枚举入`ordered`）；两轮独立评审收敛（2026-12-17冻结） | **已交付（master线v0.13.21）** |
 
 ## 数组/张量统一设计线（2026-11-01 起）
 

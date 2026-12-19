@@ -363,7 +363,7 @@ private slots:
             "a 256-parameter interface must be rejected at the "
             "declaration");
         QVERIFY2(anyErrorMentions(iface.second,
-            "at most 255 are supported"),
+            "at most 127 are supported"),
             "the interface cap must name the supported maximum");
         const auto classPath = writeTempSource("class_param_cap.n",
             ("class BigC<" + names + "> {\n"
@@ -373,8 +373,106 @@ private slots:
         QVERIFY2(!cls.first,
             "a 256-parameter class must be rejected (control arm)");
         QVERIFY2(anyErrorMentions(cls.second,
-            "at most 255 are supported"),
+            "at most 127 are supported"),
             "the class cap must name the supported maximum");
+    }
+
+    //--- v0.13.21 Task 3: generic struct declarations ---
+
+    //A generic struct declaration (`struct Pair<K, V>`) compiles clean
+    //as a template row: fields typed by the parameters are placeholder
+    //positions (no construction path yet — that is the instantiation
+    //task). The struct member grammar has no access-prefix arm, so the
+    //fields use the bare spelling (the default is public by the struct
+    //contract).
+    void declStructGenericDeclares()
+    {
+        const auto path = writeTempSource("struct_generic_decl.n",
+            "struct Pair<K, V> {\n"
+            "    K first;\n"
+            "    V second;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_generic_decl", path);
+        QString diag;
+        for (const auto& e : outcome.second) diag += QString::fromStdString(e) + " | ";
+        QVERIFY2(outcome.first,
+            qPrintable("a generic struct declaration must build clean "
+                       "— errors: " + diag));
+        QVERIFY2(outcome.second.empty(),
+            "no diagnostics expected for the generic struct declaration");
+    }
+
+    //Duplicate parameter names in one struct declaration are a
+    //declaration-level error: both names would share one placeholder
+    //ordinal and the second position silently misbinds to the first.
+    void declStructRejectsDuplicateTypeParams()
+    {
+        const auto path = writeTempSource("struct_param_dup.n",
+            "struct P<K, K> {\n"
+            "    int x;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_param_dup", path);
+        QVERIFY2(!outcome.first,
+            "duplicate type-parameter names must fail the build");
+        QVERIFY2(anyErrorMentions(outcome.second, "more than once"),
+            "diagnostic must name the duplicated parameter");
+    }
+
+    //Class control arm of the same duplicate rule (the shared
+    //declaration-contract check serves every declaring arm).
+    void declClassRejectsDuplicateTypeParams()
+    {
+        const auto path = writeTempSource("class_param_dup.n",
+            "class C<K, K> { }\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("class_param_dup", path);
+        QVERIFY2(!outcome.first,
+            "duplicate type-parameter names must fail the build "
+            "(class control arm)");
+        QVERIFY2(anyErrorMentions(outcome.second, "more than once"),
+            "the class control arm must carry the same diagnostic");
+    }
+
+    //The declaration-time type-parameter cap serves the struct arm as
+    //well (same shared check as the class/interface/free-function/
+    //method passes).
+    void declStructRejectsTypeParamCountOverCap()
+    {
+        std::string names = "T0";
+        for (int i = 1; i < 256; ++i)
+            names += ", T" + std::to_string(i);
+        const auto path = writeTempSource("struct_param_cap.n",
+            ("struct BigS<" + names + "> {\n"
+             "    int x;\n"
+             "}\n"
+             "int main() { return 0; }\n").c_str());
+        const auto outcome = compileSource("struct_param_cap", path);
+        QVERIFY2(!outcome.first,
+            "a 256-parameter struct must be rejected at the declaration");
+        QVERIFY2(anyErrorMentions(outcome.second,
+            "at most 127 are supported"),
+            "the struct cap must name the supported maximum");
+    }
+
+    //A type keyword in the struct constraint position is rejected by the
+    //shared constraint grammar (the same interception the class arm
+    //gives).
+    void declStructRejectsTypeKeywordConstraint()
+    {
+        const auto path = writeTempSource("struct_kw_constraint.n",
+            "struct S<T: int> {\n"
+            "    int x;\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        const auto outcome = compileSource("struct_kw_constraint", path);
+        QVERIFY2(!outcome.first,
+            "a type keyword cannot name a constraint on a struct "
+            "parameter");
+        QVERIFY2(anyErrorMentions(outcome.second,
+            "cannot name a constraint"),
+            "diagnostic must be the constraint-keyword rejection");
     }
 
     //An empty generic body parses (the marker-class shape, consistent
@@ -1351,6 +1449,77 @@ private slots:
     //shared generic-use path, and the closed-form behavior pins live in
     //the generic_base_* e2e family plus the runtime-face tasks of the
     //same version.
+
+    //v0.13.20 Task 2 (spec R6): the instantiation window substitutes
+    //OWNER-CLASS leaves only. Box<int>'s echo clone must carry T bound
+    //to the substituted argument (not a placeholder anymore) while the
+    //method-own R stays its placeholder leaf, re-bound to the same
+    //interned node — the owning-table identity the later slot-bit
+    //encode reads (OwningTemplateOfPlaceholder).
+    void declGenericMethodWindowPreservesOwnType()
+    {
+        const auto path = writeTempSource(
+            "generic_method_window.n",
+            "class Box<T> {\n"
+            "    public int echo<R>(T t, R r) { return 1; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int> b;\n"
+            "    return 0;\n"
+            "}\n");
+        const auto dir =
+            nlang::test::ScratchDir("nlang_generic_decl_tests");
+        BuildParams params;
+        params.m_SourceFiles.push_back(path);
+        params.m_sOutputModule = "generic_method_window";
+        params.m_sOutputDir = dir.string();
+        params.m_sTempDir = dir.string();
+        params.m_sStdLibDir = STDLIB_DIR;
+        MemLogger logger;
+        ModuleBuilder builder(params, logger);
+        bool built = false;
+        try { built = builder.BuildArtifacts(); }
+        catch (const std::exception&) { built = false; }
+        QVERIFY2(built,
+            "a generic method on a generic class must build clean "
+            "(the method's own parameter binds in its signature and the "
+            "owner's T resolves through the method's table)");
+
+        const GenericInstanceRegistry& generics =
+            builder.Registry().DeclaredGenerics();
+        SnFieldExpr* pTLeaf = nullptr;
+        SnFieldExpr* pRLeaf = nullptr;
+        generics.ForEachInstance(
+            [&](SnClassDecl& inst) {
+                if (pRLeaf || inst.Name() != "Box")
+                    return;
+                for (auto& member : inst.Members())
+                    if (member.Kind() == NK_Function
+                            && member.Name() == "echo")
+                    {
+                        auto& fn = static_cast<SnFunction&>(member);
+                        for (auto& param : fn.Params())
+                        {
+                            if (param.Name() == "t" && !pTLeaf)
+                                pTLeaf = param.Type();
+                            else if (param.Name() == "r")
+                                pRLeaf = param.Type();
+                        }
+                    }
+            });
+        QVERIFY2(pTLeaf != nullptr && pRLeaf != nullptr,
+            "the Box instantiation must carry the echo clone");
+        QVERIFY2(pTLeaf->IsResolved()
+                && !generics.IsPlaceholder(pTLeaf->Field()),
+            "the clone's T leaf must be substituted to the int argument");
+        QVERIFY2(pRLeaf->IsResolved()
+                && generics.IsPlaceholder(pRLeaf->Field())
+                && generics.OwningTemplateOfPlaceholder(pRLeaf->Field())
+                    ->Kind() == NK_Function,
+            "the clone's R leaf must stay the method-own placeholder "
+            "(the window must not substitute a method's own type "
+            "parameter)");
+    }
 };
 
 QTEST_GUILESS_MAIN(TestGenericDecl)

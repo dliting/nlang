@@ -41,6 +41,49 @@ std::vector<SnField*> GetGenericTypeArgs(SnClassDecl* pClass)
 	return {};
 }
 
+//v0.13.20 Task 4 fix round: the per-argument extraction/validation tail
+//of TryResolveGenericTypeArgs (the size-guard split of the convergence
+//point's loop body — the resolve step stays above, the reject comments
+//move verbatim). True = the argument is appended to typeArgs/refFlags.
+static bool TryExtractValidatedTypeArg(BuildEnvironment &env,
+	SnFieldExpr *pTA, const std::string &baseName,
+	std::vector<SnField*> &typeArgs, std::vector<uint8> &refFlags)
+{
+	auto *pField = pTA->Field();
+	if (!pField)
+	{
+		env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
+			"Type argument %s has no resolved field.",
+			pTA->ToString().c_str());
+		return false;
+	}
+	if (RejectInvalidTypeArg(env, pTA, baseName, typeArgs.empty()))
+		return false;
+	//v0.13.16 Task 5 (D-1): the `&` mark rides func spellings legally,
+	//but a type-argument position cannot carry it — TypeArgDesc has no
+	//ref bit, so a marked signature would equate with its by-value
+	//twin. One throat for every arm (declared templates, synthetics,
+	//invoke heads, imported-instantiation stubs).
+	if (RejectRefParamTypeArg(env, pTA, baseName))
+		return false;
+	//v0.12.2 face gate: a type argument is a type position too —
+	//face classes (`List<String>`) have no element layout. One
+	//throat for every arm: the built-in generics, the declared
+	//templates, and the Func creation all resolve through here.
+	if (RejectPreludeFaceUse(env, pField, pTA->Location(),
+		"used as a type"))
+		return false;
+	//0.7.3 B: the resolved field above IS the type identity — an
+	//array-typed argument carries the interned SnArrayTypeToken
+	//(same intern channel as declarations), so the key, the display
+	//name and every consumer read array-ness off the token itself.
+	typeArgs.push_back(pField);
+	//v0.13.9 phase 3: the & mark rides the argument expression the
+	//same way — func<int, int&> must key apart from func<int, int>.
+	refFlags.push_back(pTA->ContainFlags(NF_Ref) ? 1 : 0);
+	return true;
+}
+
 //Type-argument collection of Access(SnGenericTypeExpr&): resolves each
 //argument in the caller's scope and gathers the canonical fields plus
 //the parallel reference marks. False = a diagnostic is
@@ -53,7 +96,19 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 	for (auto *pTA : genType.TypeArgs())
 	{
 		if (!pTA) continue;
-		pTA->Accept(*m_pVisitor);
+		//v0.13.20 Task 4 fix round (review F1): the member-receiver
+		//carve-out (Access(SnMemberExpr)'s ResolveExplicitHeadInCallerScope)
+		//may have already resolved this argument in the caller's scope —
+		//the argument carve-out's twin. Skip only the Accept: extraction
+		//and validation still run HERE. The type-expression Access
+		//entries early-return on IsResolved (idempotent), but a repeat
+		//Accept is still avoided: explicit over implicit, and
+		//Access(SnIdentifierExpr)'s resolved path re-runs PostResolveCheck
+		//and can strip the flag, so a second visit is not guaranteed to
+		//be a no-op. This remains the convergence point of every call
+		//path.
+		if (!pTA->IsResolved())
+			pTA->Accept(*m_pVisitor);
 		if (!pTA->IsResolved())
 		{
 			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
@@ -61,38 +116,9 @@ bool ExprResolveAccessor::TryResolveGenericTypeArgs(
 				pTA->ToString().c_str());
 			return false;
 		}
-		auto *pField = pTA->Field();
-		if (!pField)
-		{
-			m_Env.LogClassLevelDiag(pTA, CLL_Error, pTA->Location(),
-				"Type argument %s has no resolved field.",
-				pTA->ToString().c_str());
+		if (!TryExtractValidatedTypeArg(m_Env, pTA, baseName, typeArgs,
+				refFlags))
 			return false;
-		}
-		if (RejectInvalidTypeArg(m_Env, pTA, baseName, typeArgs.empty()))
-			return false;
-		//v0.13.16 Task 5 (D-1): the `&` mark rides func spellings legally,
-		//but a type-argument position cannot carry it — TypeArgDesc has no
-		//ref bit, so a marked signature would equate with its by-value
-		//twin. One throat for every arm (declared templates, synthetics,
-		//invoke heads, imported-instantiation stubs).
-		if (RejectRefParamTypeArg(m_Env, pTA, baseName))
-			return false;
-		//v0.12.2 face gate: a type argument is a type position too —
-		//face classes (`List<String>`) have no element layout. One
-		//throat for every arm: the built-in generics, the declared
-		//templates, and the Func creation all resolve through here.
-		if (RejectPreludeFaceUse(m_Env, pField, pTA->Location(),
-			"used as a type"))
-			return false;
-		//0.7.3 B: the resolved field above IS the type identity — an
-		//array-typed argument carries the interned SnArrayTypeToken
-		//(same intern channel as declarations), so the key, the display
-		//name and every consumer read array-ness off the token itself.
-		typeArgs.push_back(pField);
-		//v0.13.9 phase 3: the & mark rides the argument expression the
-		//same way — func<int, int&> must key apart from func<int, int>.
-		refFlags.push_back(pTA->ContainFlags(NF_Ref) ? 1 : 0);
 	}
 	return true;
 }
@@ -115,6 +141,11 @@ SyntaxNode *ExprResolveAccessor::FindDeclaredGenericTemplate(
 	if (pProbed && pProbed->Kind() == NK_InterfaceDecl
 		&& static_cast<SnInterfaceDecl*>(pProbed)->IsGenericDeclaration())
 		return static_cast<SnInterfaceDecl*>(pProbed);
+	//v0.13.21: the struct declaration face joins the probe (the caller
+	//branches on Kind()).
+	if (pProbed && pProbed->Kind() == NK_StructDecl
+		&& static_cast<SnStructDecl*>(pProbed)->IsGenericDeclaration())
+		return static_cast<SnStructDecl*>(pProbed);
 	*ppNonGenericType = pProbed;
 	return nullptr;
 }
@@ -169,6 +200,11 @@ SyntaxNode *ExprResolveAccessor::FindModuleAnchoredGenericTemplate(
 	if (pType->Kind() == NK_InterfaceDecl
 		&& static_cast<SnInterfaceDecl*>(pType)->IsGenericDeclaration())
 		return static_cast<SnInterfaceDecl*>(pType);
+	//v0.13.21: the struct declaration face joins the module-anchored
+	//arm (the scope probe's contract verbatim).
+	if (pType->Kind() == NK_StructDecl
+		&& static_cast<SnStructDecl*>(pType)->IsGenericDeclaration())
+		return static_cast<SnStructDecl*>(pType);
 	*ppNonGenericType = pType;
 	return nullptr;
 }
@@ -202,7 +238,8 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericInterfaceInstance(
 	//argument kind is a legal substitution.
 	if (!TryResolveGenericTypeArgs(genType, baseName, typeArgs, refFlags))
 		return false;
-	auto *pInstance = GetDeclaredGenericInterfaceDecl(tmpl, typeArgs);
+	auto *pInstance = GetDeclaredGenericInterfaceDecl(tmpl, typeArgs,
+		genType.Location());
 	if (!pInstance)
 		return false;
 	ResolveFieldExprAs(genType, pInstance);
@@ -236,13 +273,47 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericClassInstance(
 	//(call formals, local binds, field stores, foreach) runs through the
 	//substituted type, and D-2 admits function values the same way — a
 	//function value lands in one handle slot like any class value.
-	auto *pInstance = GetDeclaredGenericClassDecl(tmpl, typeArgs);
+	auto *pInstance = GetDeclaredGenericClassDecl(tmpl, typeArgs,
+		genType.Location());
 	if (!pInstance)
 		return false;
 	//D9 fork warning: a template member writing through a T& formal is
 	//only visible to the caller when T binds a by-slot-copy type; for
 	//identity types the write reaches the local formal alone. One
 	//warning per spelling site (this resolver pass runs once per site).
+	WarnIdentityRefFormals(m_Env, tmpl, typeArgs, genType.Location());
+	ResolveFieldExprAs(genType, pInstance);
+	return true;
+}
+
+//Access(SnGenericTypeExpr&)'s declared-template arm, struct face
+//(v0.13.21): the template row's parameter list checks the arity, the
+//synthesized shell is created (cached) and bound. The open-position
+//refusal lives in the mint throat (spec D-2 — a struct row cannot
+//close over a placeholder). False = a diagnostic is logged.
+bool ExprResolveAccessor::TryResolveDeclaredGenericStructInstance(
+	SnGenericTypeExpr &genType, const std::string &baseName,
+	SnStructDecl &tmpl)
+{
+	const size_t expected = tmpl.TypeParamNames().size();
+	if (genType.TypeArgs().size() != expected)
+	{
+		m_Env.LogClassLevelDiag(&genType, CLL_Error, genType.Location(),
+			"The generic struct \"%s\" expects %zu type "
+			"argument(s), but got %zu.",
+			baseName.c_str(), expected, genType.TypeArgs().size());
+		return false;
+	}
+	std::vector<SnField*> typeArgs;
+	std::vector<uint8> refFlags;
+	if (!TryResolveGenericTypeArgs(genType, baseName, typeArgs, refFlags))
+		return false;
+	auto *pInstance = GetDeclaredGenericStructDecl(tmpl, typeArgs,
+		genType.Location());
+	if (!pInstance)
+		return false;
+	//D9 fork warning, struct twin: a ctor formal written through T&
+	//warns the same identity-binding fork the class face names.
 	WarnIdentityRefFormals(m_Env, tmpl, typeArgs, genType.Location());
 	ResolveFieldExprAs(genType, pInstance);
 	return true;
@@ -276,6 +347,11 @@ bool ExprResolveAccessor::TryResolveDeclaredGenericInstance(
 	if (pTemplate->Kind() == NK_InterfaceDecl)
 		return TryResolveDeclaredGenericInterfaceInstance(genType,
 			baseName, *static_cast<SnInterfaceDecl*>(pTemplate));
+	//v0.13.21: the struct face — arity check and the mint (the
+	//open-position gate lives in the throat).
+	if (pTemplate->Kind() == NK_StructDecl)
+		return TryResolveDeclaredGenericStructInstance(genType, baseName,
+			*static_cast<SnStructDecl*>(pTemplate));
 	return TryResolveDeclaredGenericClassInstance(genType, baseName,
 		*static_cast<SnClassDecl*>(pTemplate));
 }
@@ -341,11 +417,78 @@ void ExprResolveAccessor::SubstituteInvokeReturnType(
 		return;
 	std::unique_ptr<SnFieldExpr> pRetCopy(
 		SubstituteTypeExpr(*func.ReturnType(),
-			invoke.InferredTypeArgs()));
+			invoke.InferredTypeArgs(), func));
 	if (!pRetCopy)
 		return;
 	if (pRetCopy->IsResolved())
 		invoke.EvalDataType(pRetCopy->Field());
+}
+
+//v0.13.20 Task 3: the resolved-copy tail of SubstituteGenericTypeExpr
+//(its twin context is the free-function arm above — a call-site
+//substitution never re-derives identity from scope). The source's
+//resolution already fixed the template identity, so the copy
+//instantiates THAT row directly: the resolved instance answers its
+//template (InstanceOf / InstanceOfInterface) and the per-family body
+//re-runs on the copy's own substituted arguments. The name probe
+//(Access) runs in the ACCESSOR'S context, and the substitute can fire
+//in a detached one — a member-call receiver's EvalDataType is a
+//detached instantiation (registry-owned, no parent chain), so a
+//method's `List<R>` return re-substituted at the call site probed
+//"List" from the instance and died "Cannot resolve the type" though
+//the row was in plain sight at the declaration. Bind-at-declaration
+//semantics — the identity travels with the substitution (javac's
+//member-copy model). A resolved source whose field is not a declared
+//instantiation (the func synthetic) keeps the probe; its creation
+//sites always sit on a live scope chain.
+void ExprResolveAccessor::SubstituteResolvedGenericType(
+	SnGenericTypeExpr& copy, const SnGenericTypeExpr& src)
+{
+	auto* pSrcField = src.Field();
+	if (!pSrcField)
+	{
+		Access(copy);
+		return;
+	}
+	auto& generics = m_Env.Registry().DeclaredGenerics();
+	const std::string baseName = src.Base()->ToString();
+	if (pSrcField->Kind() == NK_ClassDecl)
+	{
+		auto* pRow = generics.InstanceOf(
+			static_cast<SnClassDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericClassInstance(copy, baseName, *pRow);
+			return;
+		}
+	}
+	else if (pSrcField->Kind() == NK_InterfaceDecl)
+	{
+		auto* pRow = generics.InstanceOfInterface(
+			static_cast<SnInterfaceDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericInterfaceInstance(copy, baseName,
+				*pRow);
+			return;
+		}
+	}
+	//v0.13.21: the struct shell arm — the copy instantiates the
+	//SOURCE shell's template row directly (the class arm's contract;
+	//a struct W<T> member cloning Box<T> re-mints Box<int> against
+	//the instantiation's own arguments).
+	else if (pSrcField->Kind() == NK_StructDecl)
+	{
+		auto* pRow = generics.InstanceOfStruct(
+			static_cast<SnStructDecl*>(pSrcField));
+		if (pRow)
+		{
+			TryResolveDeclaredGenericStructInstance(copy, baseName,
+				*pRow);
+			return;
+		}
+	}
+	Access(copy);
 }
 
 } //namespace nlang

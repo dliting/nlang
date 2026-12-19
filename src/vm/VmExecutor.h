@@ -393,6 +393,12 @@ public:
     int32_t ReadHeapRecordCellForTests(int32_t handle, size_t cell) const {
         return m_structHeap[static_cast<size_t>(handle)][cell];
     }
+    //v0.13.21 Task 2: the record's total cell count — compacted rows
+    //are quota-driven, so test scans that walk records need the bound
+    //from the row itself (a fixed 2*i walk reads past the end).
+    size_t HeapRecordCellCountForTests(int32_t handle) const {
+        return m_structHeap[static_cast<size_t>(handle)].size();
+    }
     //v0.13.1 D1: the object's instantiation descriptor — null when the
     //slot carries none (non-instantiation objects, non-objects, free
     //slots, out-of-range handles). The read-only view consumed by cast
@@ -693,7 +699,10 @@ private:
         const std::vector<CallFrame::FilterVeto>& vetoes);
     //Clause type gate (v0.13.23 Task 7): the guard row admits
     //everything; a resolved row list admits the object when its runtime
-    //class row reaches one of the listed arm rows.
+    //class row reaches one of the listed arm rows. An arm whose parallel
+    //descriptor entry (TryBlock::armDescRowIdxs, v0.13.20 D-8) is not
+    //kInstDescNone adds the closed-instantiation identity proof on top;
+    //a mismatch declines that arm only and the scan continues.
     bool MatchesCatchTypes(const TryBlock& tb, int32_t excHeapIdx);
     //Bind the catch var, push the handler exception (for throw;) with
     //its throw point (HandlerEntry.throwLine: the line of originPc —
@@ -734,11 +743,13 @@ private:
     void LinkReplacementJunction(int32_t newer, int32_t older);
     //Push/pop. PushCalleeFrame stages params from the caller's
     //callParamBase cells and inherits the caller's result cell.
-    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's frame
-    //descriptor cell (PushFrameCore's three-source rule). Returns the
-    //new top frame's locals pointer.
+    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's owner
+    //frame cell (PushFrameCore's three-source rule); ownDescIdx fills
+    //the method-own cell (v0.13.20 Task 5 — the second table's row,
+    //no receiver source). Returns the new top frame's locals pointer.
     uint8_t* PushCalleeFrame(const CompiledFunction& callee,
-        uint16_t callParamBase, uint16_t descIdx, int32_t receiverHeapIdx);
+        uint16_t callParamBase, uint16_t descIdx, uint16_t ownDescIdx,
+        int32_t receiverHeapIdx);
     uint8_t* PushBoundCalleeFrame(const CompiledFunction& callee,
         int32_t thisIdx, uint16_t callParamBase);
     //Root/toString/host windows. deferSafepoint: callers that stage raw
@@ -751,11 +762,13 @@ private:
         uint8_t* externalResult, bool deferSafepoint = false);
     //Shared push core (boundThisIdx > 0 = bound staging), and the unwind
     //bookkeeping both exception paths in RunFrames share. descIdx/
-    //receiverHeapIdx fill the generic frame's descriptor cell (0.13.1a
-    //three-source rule: receiver head, caller forward, table row).
+    //receiverHeapIdx fill the generic frame's owner descriptor cell
+    //(0.13.1a three-source rule: receiver head, caller forward, table
+    //row); ownDescIdx fills the method-own cell (Task 5 — the same rule
+    //minus the receiver source).
     uint8_t* PushFrameCore(const CompiledFunction& callee,
         uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
-        int32_t receiverHeapIdx);
+        uint16_t ownDescIdx, int32_t receiverHeapIdx);
     //0.13.1a: PushFrameCore's descriptor-cell resolution — the
     //three-source rule (receiver head, caller forward, table row);
     //null for non-generic records. Must run BEFORE the push (the
@@ -764,6 +777,12 @@ private:
         const CompiledFunction& callee, uint16_t descIdx,
         int32_t receiverHeapIdx,
         const GenericInstDescriptor* callerInstDesc);
+    //v0.13.20 Task 5: the method-own cell's twin of the resolve above —
+    //the own table's row (caller forward or table row; no receiver
+    //source). Null for records without a method-own table.
+    const GenericInstDescriptor* ResolveFrameOwnDesc(
+        const CompiledFunction& callee, uint16_t ownDescIdx,
+        const GenericInstDescriptor* callerOwnDesc);
     void RecordUnwindAndPopFrame();
     //The frame's result cell: the external C++ cell (root/toString/host
     //windows) or a slot in another frame — resolved fresh, never cached
@@ -935,6 +954,12 @@ private:
         const std::string& methodName);
     void OpCallIntrinsic(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     void OpAllocStruct(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 1: resolve a field operand against a heap slot —
+    //struct records read the row's layout table (ordinal → cell offset
+    //+ copy width); every other slot kind keeps the legacy byte-offset
+    //contract. False = out of bounds (caller throws the named error).
+    bool ResolveFieldOperand(int32_t heapIdx, uint16_t fieldOperand,
+                             size_t& cellOff, size_t& copyBytes);
     void OpLoadField(BytecodeReader& reader, uint8_t* locals);
     void OpStoreField(BytecodeReader& reader, uint8_t* locals);
     //v0.13.9 phase ③: the byref slot representation. The RefOf* family
@@ -1012,6 +1037,10 @@ private:
     //composition (implementations beside OpNew).
     void OpTypeNameArg(BytecodeReader& reader, uint8_t* locals);
     void OpTypeNameCompose(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.20 Task 10 (spec D-9): the open arm of default(T) — the
+    //kind-dispatched zero materialization off the frame's cell
+    //(implementation beside the typeName arms in VmExecutorOpsCompose).
+    void OpDefaultTypeParam(BytecodeReader& reader, uint8_t* locals);
     void OpNullCheck(BytecodeReader& reader, uint8_t* locals);
     void OpCopyStruct(BytecodeReader& reader, uint8_t* locals);
     //Record stabilization: same operand layout as OP_CopyStruct, but the
@@ -1229,16 +1258,22 @@ private:
     //OP_CheckArrayType row (0xFFFF never reaches here).
     void CheckArrayTypeElemDescriptor(int32_t heapIdx, uint16_t descIdx);
     //v0.13.1 D6, 0.13.1a D3: the executing frame's ordinal-th type
-    //argument — the kind the T operations dispatch on (the frame's
-    //descriptor cell, not the slot-0 receiver; instance frames carry
-    //the same descriptor their receiver's head does, and static/free
-    //frames carry the call-site's).
+    //argument — the kind the T operations dispatch on. v0.13.20 Task 5:
+    //ordinal bit 7 routes the read to the frame's method-own cell
+    //(the stripped low 7 bits index it); plain ordinals stay on the
+    //owner context cell as before.
     const TypeArgDesc& ContextTypeArgOf(uint8_t ordinal);
     //0.13.1a D1: the executing frame's instantiation context — the
     //cell every T operation and composition-record read. Null for
     //non-generic frames and erased-row degradation.
     const GenericInstDescriptor* ContextInstDescOf() const {
         return EvalStack().back().instDesc;
+    }
+    //v0.13.20 Task 5: the executing frame's method-own context — the
+    //cell every bit-7-ordinal read and own-row composition resolves.
+    //Null for frames without a method-own table.
+    const GenericInstDescriptor* ContextOwnDescOf() const {
+        return EvalStack().back().ownDesc;
     }
     //v0.13.1 D6: two T-typed slot values under the resolved kind, each
     //kind mirroring its dedicated equality opcode.
@@ -1261,10 +1296,24 @@ private:
     //v0.13.19 D-3 (Task 7): OP_Lt_T/OP_Le_T/OP_Gt_T/OP_Ge_T — the
     //kind-dispatched relational comparison on an ordered-family-
     //constrained T (the number family's kinds are inside ordered). The
-    //verdict (the concrete bool pattern) writes dst — a FRESH slot, no
-    //in-place fold; lhs/rhs are read-only.
+    //caller emits the precedented binary-tail shape (dst == lhs): the
+    //handler reads both operands in full before writing the verdict,
+    //so the alias never observes a half-written result.
     void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
                                OpCode op);
+    //v0.13.21 Task 6: OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T — the T
+    //bitwise family over the concrete bitwise tables (result = T, the
+    //arithmetic arm's fold shape); OP_BitNot_T its complement arm. A
+    //float/double instantiation has no bitwise row — the concrete
+    //family's named error through the catchable channel.
+    void OpTypeParamBitwise(BytecodeReader& reader, uint8_t* locals,
+                            OpCode op);
+    void OpTypeParamBitNot(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 6: OP_CheckLiteralDomain — the mixed-pair guard:
+    //validate the literal against the ordinal-th type argument's kind
+    //and rewrite the slot into that kind's representation; an
+    //out-of-domain literal raises the catchable DomainException.
+    void OpCheckLiteralDomain(BytecodeReader& reader, uint8_t* locals);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,
@@ -1639,7 +1688,19 @@ private:
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
-    int32_t AllocStructOnHeap(uint16_t structIdx);
+    //v0.13.21 (M-3): the instantiation descriptor for the receiver stamp —
+    //OP_New's twin channel (OpAllocStruct resolves the descIdx row and
+    //passes it); nested/default callers keep nullptr.
+    int32_t AllocStructOnHeap(uint16_t structIdx,
+        GenericInstDescriptor* instDesc = nullptr);
+    //v0.13.20 review fix (F3): one T-typed instance field's struct-kind
+    //zero record (the documented default under a struct instantiation,
+    //a private copy), or -1 when the argument's runtime kind is not
+    //struct — AllocClassOnHeap's stamping arm. Resolves the kind with
+    //the serializer's T-field dispatch; see the definition for the
+    //empty-seed (non-generic subclass of a generic base) note.
+    int32_t StructKindFieldZero(uint16_t classIdx,
+        GenericInstDescriptor* instDesc, const VmClassLayout::Entry& field);
     //K8 sharding: own-shard lock-free pop, Growth-locked block refill.
     int32_t TakeHeapSlot();
     int32_t TakeStringSlot();
@@ -3260,6 +3321,7 @@ private:
     int16_t m_ioExcClassIdx = -1;       //Phase 11: IOException
     int16_t m_initExcClassIdx = -1;  //v0.12.6 D12: InitializationException
     int16_t m_channelClosedExcClassIdx = -1;  //K3: ChannelClosedException
+    int16_t m_domainExcClassIdx = -1;  //v0.13.21 Task 6: DomainException
 
     //Phase 11 Q9: PRNG for math.random/randomi. Bare mt19937 arithmetic
     //only — std::uniform_*_distribution is implementation-defined and
@@ -3563,9 +3625,10 @@ void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
 //superClassIdx chain (every arm matches its own class and its
 //subclasses; several arms match when any one hits). The guard row
 //(0xFFFF first) answers before the walk; a walk leaving the table is a
-//miss. Instantiations of one template share only the template row
-//(invariance), which is why instantiated catch types stay a compile-time
-//reject (v0.13.20 unblocks that). External linkage for the unit test.
+//miss. This answers the shared template rows only: instantiations of one
+//template share the row (erasure), so the closed-instantiation identity
+//proof for descriptor-carrying arms (v0.13.20 D-8) is layered by
+//VmExecutor::MatchesCatchTypes. External linkage for the unit test.
 bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
                            int32_t actualClassIdx,
                            const std::vector<uint16_t>& typeIndices);

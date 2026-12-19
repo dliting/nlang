@@ -35,16 +35,19 @@ namespace nlang
 {
 
 //0.13.1b: declaration-time cap on a generic declaration's type
-//parameters. Ordinals are 0-based and travel in one byte on two
-//channels — the frame's boundary-box plan and the typeName/T-equality
-//byte, whose top value (0xFF) is the no-ordinal marker
-//(SnTypeNameExpr::kNoTypeParamOrdinal). The 256th parameter's ordinal
-//would collide with that sentinel; the cap keeps every ordinal ≤ 254.
-constexpr size_t kMaxGenericTypeParams = 255;
+//parameters. Ordinals are 0-based and travel one byte per descriptor
+//table, whose top bit (bit 7) is the slot selector — the owning
+//declaration's table vs the method's own (v0.13.20) — and whose top
+//value (0xFF) stays the no-ordinal marker
+//(SnTypeNameExpr::kNoTypeParamOrdinal). Each table therefore spans
+//ordinals 0-126; the cap keeps every per-table ordinal in range.
+constexpr size_t kMaxGenericTypeParams = 127;
 
 class SnClassDecl;
 class SnField;
+class SnFunction;
 class SnInterfaceDecl;
+class SnStructDecl;
 class SyntaxNode;
 
 class GenericInstanceRegistry
@@ -74,6 +77,31 @@ public:
 	//byte-identical, pinned by the err legs).
 	SyntaxNode* OwningTemplateOfPlaceholder(
 		const SnField* pPlaceholder) const;
+
+	//v0.13.20 Task 8 review fix: the identity relation over resolved
+	//type rows — the one comparison every same-shape pair question
+	//consults (duplicate-declaration conflicts, the override bijection
+	//via the TypeExprsIdentical seam). Two rows are identical when they
+	//are the same node, or placeholders of the same table kind at the
+	//same in-declaration ordinal, or instantiation shells of the same
+	//template (declared shells: registered template row + identical
+	//argument trees; builtin shells: base name + identical argument
+	//trees), or array tokens with identical element rows. Everything
+	//else — distinct concrete rows, a placeholder against a concrete
+	//row — is different. Interning mints one node per type for
+	//everything else, so structural comparison matters exactly where a
+	//second same-shape declaration mints distinct nodes.
+	bool TypeRowsIdentical(const SnField* pRowA, const SnField* pRowB) const;
+
+	//v0.13.20 re-review fix: the size of a function's own type-parameter
+	//table — direct from the declaration, or through the record-owning
+	//template row for instantiation clones (clones drop the own names
+	//with the rest of the declaration face). The full signature identity
+	//(spec D-6) is the value surface PLUS this count, so the duplicate
+	//gate reads it too: same value face with different own tables is a
+	//legal overload family (the higher-arity member declines inference
+	//unless every parameter is spelled), not a redefinition.
+	size_t OwnTypeParamCountOf(const SnFunction& f) const;
 
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.
@@ -147,6 +175,24 @@ public:
 	//from; null when the node is not one.
 	SnInterfaceDecl* InstanceOfInterface(
 		const SnInterfaceDecl* pInstance) const;
+
+	//v0.13.21: the struct channel, parallel to the class maps. Struct
+	//instantiations materialize layout (per-instantiation rows), so the
+	//shells are first-class compile-time surfaces: RegisterStructs walks
+	//them through ForEachStructInstance, and the two-key naming contract
+	//resolves their template through InstanceOfStruct. GetDeclared-
+	//GenericStructDecl is the only writer, via the same two-phase
+	//publish-then-fill contract (AdoptStructInstance before the
+	//recursive fill window; the adopt also stamps the shell's
+	//InstantiatedFrom backlink, mirroring AdoptInstance).
+	SnStructDecl* FindStructInstance(const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs) const;
+	void AdoptStructInstance(SnStructDecl* pInstance,
+		const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs);
+	SnStructDecl* InstanceOfStruct(const SnStructDecl* pInstance) const;
+	void ForEachStructInstance(
+		const std::function<void(SnStructDecl&)>& visitor) const;
 
 	//Concurrent-instantiation depth, the live instantiation chain: nested creations
 	//fire synchronously inside BOTH phases of the creation window — the
@@ -258,6 +304,10 @@ private:
 	std::map<InstanceKey<SnInterfaceDecl>, SnInterfaceDecl*> m_ifaceInstances;
 	std::map<const SnInterfaceDecl*, const SnInterfaceDecl*>
 		m_ifaceInstanceTemplate;
+	//v0.13.21 struct channel, same minimal-channel ruling.
+	std::map<InstanceKey<SnStructDecl>, SnStructDecl*> m_structInstances;
+	std::map<const SnStructDecl*, const SnStructDecl*>
+		m_structInstanceTemplate;
 	std::map<const SnField*, const SnField*> m_memberRecordOwner;
 	std::map<const SnField*, const SnClassDecl*> m_memberInstantiation;
 	//0.13.1c Task 8: the interface twin of m_memberInstantiation (the

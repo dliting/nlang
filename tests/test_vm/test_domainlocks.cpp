@@ -4,8 +4,18 @@
     Real threads drive the lock set directly: mutual exclusion, per-domain
     reentrant nesting markers, the fixed acquisition-order tripwire,
     cross-domain overlap, and per-domain telemetry counters.
+
+    Pacing is steady_clock SPIN, not sleep_for: the probe forensics of
+    the 2026-12-19 suite flake dumped native stacks of a hung run and
+    pinned the whole hang on one sleep_for whose ZwDelayExecution never
+    woke (an OS-level wakeup loss on this machine) while the sleeper
+    HELD a domain lock — the other racer then waited on the lock forever
+    and main on the join. Spin pacing keeps the same hold-window
+    semantics with no waitable-timer dependency. The timing subtests
+    are gate-time exempted (D-12), so the burned CPU is acceptable.
 ---*/
 #include "ShardFreeList.h"
+#include "SpinPacing.h"
 #include "VmDomainLocks.h"
 #include <atomic>
 #include <algorithm>
@@ -17,6 +27,10 @@
 #include <vector>
 
 using namespace nlang;
+
+//Spin pacing lives in SpinPacing.h (shared with the threads tests): this
+//machine episodically loses sleep_for timer wakeups, the root cause of
+//the 2026-12-19 suite hang these subtests were hardened against.
 
 static int g_pass = 0, g_fail = 0;
 
@@ -45,7 +59,7 @@ static void MutualExclusion() {
             }
         });
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    test::SpinFor(std::chrono::milliseconds(200));
     stop = true;
     for (auto& w : workers) w.join();
     CHECK(violations.load() == 0, "critical section overlapped");
@@ -109,8 +123,15 @@ static void DistinctDomainsOverlap() {
     std::thread a([&]() {
         DomainGuard g(set, DomainId::Container);
         aHeld = true;
-        for (int i = 0; i < 200 && !overlapSeen.load(); ++i)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        //Hold the container lock for a bounded spin-paced window: thread
+        //b only needs to observe it held to prove the distinct domain
+        //locks never exclude each other.
+        const auto deadline = std::chrono::steady_clock::now()
+            + std::chrono::milliseconds(200);
+        while (!overlapSeen.load()
+            && std::chrono::steady_clock::now() < deadline)
+        {
+        }
     });
     std::thread b([&]() {
         while (!aHeld.load()) std::this_thread::yield();
@@ -157,14 +178,14 @@ static void TelemetryCounts() {
     std::thread holder([&]() {
         for (int r = 0; r < kHoldRounds; ++r) {
             DomainGuard g(set, DomainId::Growth);
-            std::this_thread::sleep_for(std::chrono::microseconds(1000));
+            test::SpinFor(std::chrono::microseconds(1000));
         }
         stop.store(true);
     });
     std::thread burster([&]() {
         while (!stop.load()) {
             DomainGuard g(set, DomainId::Growth);
-            std::this_thread::sleep_for(std::chrono::microseconds(10));
+            test::SpinFor(std::chrono::microseconds(10));
         }
     });
     holder.join();

@@ -187,6 +187,12 @@ TypeArgDesc VmExecutor::EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const
                                 RTK_Int32, td.typeIdx);
         case RTK_GenericClassInst:
         case RTK_GenericInterfaceInst:
+        //v0.13.21 Task 9 (NCU 2.35): the struct family of the
+        //instantiation leaves — a func signature over a generic struct
+        //instantiation composes its spelling from the carried head and
+        //the template anchor, the same channel as the class/interface
+        //families.
+        case RTK_GenericClassStructInst:
             return EdgeInstArgOf(td);
         case RTK_Array:
             return EdgeArrayArgOf(td);
@@ -225,10 +231,15 @@ TypeArgDesc VmExecutor::EdgeInstArgOf(const TypeDesc& td) const
     //interface rows were already qualified, so their behavior is
     //unchanged (spelling == row name there).
     out.spelling = td.headSpelling;
+    //v0.13.21 Task 9 (NCU 2.35): the struct family resolves as its
+    //storage identity (RTK_Struct) — the rowRef names the template
+    //row, the same lazy-kind link the other families carry.
     if (td.kind == RTK_GenericClassInst)
         out.resolvedKind = RTK_Class;
-    else
+    else if (td.kind == RTK_GenericInterfaceInst)
         out.resolvedKind = RTK_Interface;
+    else
+        out.resolvedKind = RTK_Struct;
     out.rowRef = td.typeIdx;
     for (const TypeDesc& arg : td.elems)
         out.nested.push_back(EdgeArgToTypeArg(arg));

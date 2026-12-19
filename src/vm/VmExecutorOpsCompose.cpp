@@ -73,12 +73,13 @@ std::string VmExecutor::ComposeArgSpelling(
         return s;
     }
     if (tag == 2) {  //ARG_CONTEXT: the frame context's argument
+        //v0.13.20 Task 5: the byte carries the slot bit — bit 7 reads
+        //the frame's method-own cell, plain ordinals the owner cell
+        //(ContextTypeArgOf's routing; composition rows a method-own
+        //placeholder contributed encode the bit at mint time).
         const uint8_t paramIdx = composition[pos++];
-        const GenericInstDescriptor* ctx = ContextInstDescOf();
-        if (!ctx || paramIdx >= ctx->TypeArgs().size())
-            throw std::runtime_error(
-                "NLang VM: generic operation without an instance context");
-        return CanonicalArgSpelling(ctx->TypeArgs()[paramIdx]);
+        const TypeArgDesc& arg = ContextTypeArgOf(paramIdx);
+        return CanonicalArgSpelling(arg);
     }
     if (tag == 3) {  //ARG_ARRAY: element spelling + the bracket run
         const uint8_t rank = composition[pos++];
@@ -147,6 +148,27 @@ void VmExecutor::OpTypeNameCompose(BytecodeReader& reader, uint8_t* locals) {
             "NLang VM: invalid descriptor index in typeName");
     const int32_t handle = CreateNewString(ComposeRecordRowSpelling(
         m_currModule->descriptorTable[compositionIdx].composition));
+    std::memcpy(locals + dst, &handle, sizeof(handle));
+}
+
+//v0.13.20 Task 10 (spec D-9): the open arm of default(T) — materialize
+//the documented zero of the ordinal-th type argument's kind into dst
+//(u16 dst, u8 ordinal; bit 7 routes the frame cell through
+//ContextTypeArgOf). The zero IS the full zero cell for every scalar,
+//string and pointer kind (frame cells read zeroed bits as 0, the empty
+//string handle, null — the same value an uninitialized slot already
+//reads); a struct kind is the one arm that must allocate (the linked
+//table row's zero record, nested zero-structs included). K8: same
+//lock-free contract as the typeName arms above.
+void VmExecutor::OpDefaultTypeParam(BytecodeReader& reader, uint8_t* locals) {
+    const uint16_t dst = reader.ReadUint16();
+    const TypeArgDesc& arg = ContextTypeArgOf(reader.ReadByte());
+    if (arg.resolvedKind != RTK_Struct) {
+        std::memset(locals + dst, 0, kFrameSlotBytes);
+        return;
+    }
+    const int32_t handle = AllocStructOnHeap(
+        static_cast<uint16_t>(arg.rowRef));
     std::memcpy(locals + dst, &handle, sizeof(handle));
 }
 

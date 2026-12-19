@@ -75,6 +75,29 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
         //records name the owner's parameters and write the lone 0.
         WriteTypeParamConstraintBlock(fs, func.typeParamConstraints);
 
+        //v2.36 (v0.13.20 Task 5): the method-own table — gate flag, the
+        //declared own-parameter names, and the own constraint block. Set
+        //for every record declaring its own type parameters (member
+        //methods, and the generic free functions whose own row re-routes
+        //to the frame's second cell). The wire is mandatory, not
+        //optional: the nvm sees only deserialized records, and the
+        //second-cell resolution gate (ResolveFrameOwnDesc) branches on
+        //this flag — an in-memory-only flag would leave every linked
+        //generic-method frame's own cell unfilled.
+        uint8_t methodOwnFlag = func.methodOwnGeneric ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&methodOwnFlag),
+                 sizeof(methodOwnFlag));
+        uint16_t ownCount = static_cast<uint16_t>(
+            func.methodOwnTypeParamNames.size());
+        fs.write(reinterpret_cast<const char*>(&ownCount),
+                 sizeof(ownCount));
+        for (const auto& tpName : func.methodOwnTypeParamNames) {
+            uint32_t tpLen = static_cast<uint32_t>(tpName.size());
+            fs.write(reinterpret_cast<const char*>(&tpLen), sizeof(tpLen));
+            fs.write(tpName.c_str(), tpLen);
+        }
+        WriteTypeParamConstraintBlock(fs, func.methodOwnTypeParamConstraints);
+
         //Option B v1.3: per-formal default-value descriptors. Always
         //emitted (count first) so reader can skip even when no defaults.
         //Count == func.defaultValues.size(); formals without defaults
@@ -95,7 +118,7 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(reinterpret_cast<const char*>(func.bytecode.data()),
                      bcSize);
 
-        //v2.35: the line table, the function's source positions by
+        //v2.36: the line table, the function's source positions by
         //bytecode offset (wire layout in LineTable.cpp).
         WriteLineTable(fs, func.lineTable);
 
@@ -103,7 +126,9 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
         //reader can skip even when empty. Each entry is a variable-shape
         //row: three pc u16s, the u16 typeIndices count followed by that
         //many u16 type rows (v0.13.23 Task 7: catch alternatives), the
-        //catch-slot u16, and the trailing filterPc u16 (Task 6).
+        //catch-slot u16, the parallel armDescRowIdxs row (same count,
+        //one identity row per arm — v0.13.24; kNoInstDescriptor for
+        //plain classes), and the trailing filterPc u16 (Task 6).
         uint16_t tryBlockCount = static_cast<uint16_t>(func.tryBlocks.size());
         fs.write(reinterpret_cast<const char*>(&tryBlockCount),
                  sizeof(tryBlockCount));
@@ -123,11 +148,20 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                          sizeof(uint16_t));
             fs.write(reinterpret_cast<const char*>(&tb.catchLocalOff),
                      sizeof(tb.catchLocalOff));
+            {
+                uint16_t armDescCount =
+                    static_cast<uint16_t>(tb.armDescRowIdxs.size());
+                fs.write(reinterpret_cast<const char*>(&armDescCount),
+                         sizeof(armDescCount));
+                for (uint16_t n = 0; n < armDescCount; ++n)
+                    fs.write(reinterpret_cast<const char*>(&tb.armDescRowIdxs[n]),
+                             sizeof(uint16_t));
+            }
             fs.write(reinterpret_cast<const char*>(&tb.filterPc),
                      sizeof(tb.filterPc));
         }
 
-        //v0.13.23 Task 5 (floored at v2.34): defer block regions — the
+        //v0.13.23 Task 5: defer block regions — the
         //pc ranges the unwinding search matches crossed throws and
         //deferred tail copies against. Always emit count first so
         //readers can skip when empty. Each entry is 2 uint32 fields.

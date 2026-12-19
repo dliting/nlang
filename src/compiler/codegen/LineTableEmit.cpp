@@ -1,6 +1,6 @@
 /*---
     LineTableEmit.cpp — the line table's emission and its debug check
-    (v0.13.22; wire v2.35). A function's source positions are data: a
+    (v0.13.22; wire v2.36). A function's source positions are data: a
     record (pc, line) lands in the function's lineTable at every
     statement start (EmitStatementRecord), at every exception handler
     entry and the other synthetic offsets no statement owns, and at

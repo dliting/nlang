@@ -9,6 +9,13 @@ namespace nlang {
 static constexpr uint16_t kInstDescNone = 0xFFFF;          //no descriptor
 static constexpr uint16_t kInstDescForwardCaller = 0xFFFE; //inherit caller frame cell
 
+//v0.13.20 Task 5: ordinal bit 7 routes a type-parameter read to the
+//frame's method-own descriptor cell (ownDesc) instead of the owner
+//context cell (instDesc) — the per-table ordinal domain caps at
+//kMaxGenericTypeParams (127), so the bit never carries arity.
+static constexpr uint8_t kTypeArgOwnSlotBit = 0x80;
+static constexpr uint8_t kTypeArgOwnSlotMask = 0x7F;
+
 enum class OpCode : uint8_t {
     // === Control flow ===
     OP_Return,          // return from function
@@ -61,10 +68,14 @@ enum class OpCode : uint8_t {
     OP_LogicalNot,      // uint16 dst, locals[dst] = !locals[dst]
 
     // === Function call ===
-    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx —
-                          // receiver-less direct call (static members, free functions);
-                          // descIdx fills a generic callee's frame descriptor cell
-                          // (0xFFFF none, 0xFFFE forward the caller's own cell)
+    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx,
+                          // uint16 ownDescIdx — receiver-less direct call (static
+                          // members, free functions); descIdx fills a generic
+                          // callee's owner-context cell (0xFFFF none, 0xFFFE
+                          // forward the caller's owner-context cell); ownDescIdx
+                          // fills the method-own cell (Task 5: a free function's
+                          // own parameters re-route here — descIdx stays the owner
+                          // channel, 0xFFFF for owner-less targets)
     OP_ParaEnd,         // mark end of parameter evaluation
 
     // === Switch/case ===
@@ -84,15 +95,20 @@ enum class OpCode : uint8_t {
     OP_StrLen,          // uint16 dst, uint16 src — string length → int32
 
     // === Struct operations ===
-    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount
+    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount,
+                        // uint16 descIdx (0xFFFF = none) — descriptor stamp
     OP_LoadField,       // uint16 dst, uint16 obj, uint16 fieldOff
     OP_StoreField,      // uint16 obj, uint16 fieldOff, uint16 src
     OP_CopyStruct,      // uint16 dst, uint16 src, uint16 structIdx
 
     // === Class operations ===
     OP_New,             // uint16 dst, uint16 classIdx, uint16 descIdx (0xFFFF = none) — allocate object on heap
-    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase — virtual method dispatch (name-based)
-    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase — non-virtual method call
+    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase,
+                        // uint16 ownDescIdx — virtual method dispatch (name-based);
+                        // ownDescIdx fills the callee's method-own cell (Task 5;
+                        // the owner context stays on the receiver-head channel)
+    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase, uint16 ownDescIdx —
+                        // non-virtual method call; ownDescIdx as above
     OP_CallIntrinsic,   // uint16 intrinsicId, uint16 callParamBase — intrinsic function call
     OP_NullCheck,       // uint16 obj — throw if locals[obj] is null/invalid (hard crash, like Java NPE)
 
@@ -288,7 +304,7 @@ enum class OpCode : uint8_t {
     //operand layout as OP_CopyStruct; appended at the table end (opcode
     //numbers are stable only within one bytecode format version — the
     //loader rejects stale images, so rows may move across a minor bump,
-    //as the v2.35 bump did when OP_DebugInfo left the table).
+    //as the v2.36 bump did when OP_DebugInfo left the table).
     OP_CopyStructInPlace,  // uint16 dst, uint16 src, uint16 structIdx
 
     // === v0.13.9 phase ③: the byref slot representation ===
@@ -354,7 +370,7 @@ enum class OpCode : uint8_t {
     //dedicated-row precedent. Appended at the table end (opcode numbers
     //are stable only within one bytecode format version — the loader
     //rejects stale images, so rows may move across a minor bump, as the
-    //v2.35 bump did when OP_DebugInfo left the table).
+    //v2.36 bump did when OP_DebugInfo left the table).
     OP_UnboxStruct,     // u16 structIdx, accumulator channel — identity
                         // check + deep copy-out into the accumulator;
                         // null, non-boxed slot, scalar/string payload or
@@ -466,6 +482,42 @@ enum class OpCode : uint8_t {
     OP_Gt_T,          // ... the same dispatch, >
     OP_Ge_T,          // ... the same dispatch, >=
 
+    // === v0.13.20 Task 10 (spec D-9): the open arm of default(T) —
+    //materialize the zero of the ordinal-th type argument's kind
+    //(scalar 0, string "" handle, struct zero-alloc, null), the
+    //concrete kinds fold at compile time.
+    OP_Default_T,     // u16 dst, u8 paramOrdinal — bit 7 routes the
+                      // frame cell (ContextTypeArgOf)
+
+    // === v0.13.21 Task 6: the literal-domain guard + the bitwise
+    // family under `T: number` ===
+    //A numeric literal mixing with a number-constrained T is guarded
+    //before the T-op reads the pair: OP_CheckLiteralDomain validates
+    //the literal against the ordinal-th type argument's kind AND
+    //rewrites the slot into that kind's representation (the fit
+    //doctrine lives on the guard arm) — so the following T-op reads
+    //uniform kind representations. An out-of-domain literal raises
+    //the catchable DomainException (the div-zero channel); the
+    //message names the literal value, the kind and the parameter
+    //(nameIdx carries the parameter's spelling — the descriptor's
+    //own spelling is the argument's, not the parameter's).
+    OP_CheckLiteralDomain,
+                      // u16 slot, u16 paramOrdinal|form<<8, u16 nameIdx —
+                      // form: 0 int32, 1 long, 2 ulong, 3 float, 4 double
+                      // (the literal token kinds one-to-one; long vs ulong
+                      // matter because the range check is signed against a
+                      // signed kind and unsigned against an unsigned one)
+    OP_BitAnd_T,      // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+    OP_BitXor_T,      // ... bitwise under the arithmetic family's exact
+    OP_BitOr_T,       // ... dispatch (result = T, narrow kinds fold the
+                      // ... value back into their own domain — spec D-3);
+                      // ... float/double instantiations fail at runtime
+                      // ... with the concrete-semantics named error (the
+                      // ... family defines the closed face — same doctrine
+                      // ... as char's arithmetic gap under ordered)
+    OP_BitNot_T,      // u16 dst, u16 paramOrdinal, u16 lhs — the unary
+                      // complement arm of the family above
+
     //v0.13.23 defer (Task 4): registration and block LIFO execution by
     //tail replay — the compiler duplicates the original call's tail bytes
     //and snapshots the staged call window; execution restages the window
@@ -491,9 +543,21 @@ enum class OpCode : uint8_t {
     //the in-flight object as a veto (false). Operands are self-
     //describing (no search-state coupling); see OpFilterResult.
     OP_FilterResult,  // u16 tryBlocksIdx, u16 verdictSlot (bool claim)
+
     OP_Count
 };
 
 const char* OpCodeName(OpCode op);
+
+//v0.13.21 Task 6: the literal-form byte of OP_CheckLiteralDomain (the
+//packed ordinal word's high byte) — the literal token kinds one-to-one
+//(NK_Int32, NK_Long, NK_ULong, NK_Float, NK_Double). Wire contract:
+//the emitter packs it, the guard arm unpacks it, so the constants live
+//here beside the operand documentation.
+static constexpr uint8_t kLiteralFormInt32 = 0;
+static constexpr uint8_t kLiteralFormLong = 1;
+static constexpr uint8_t kLiteralFormUlong = 2;
+static constexpr uint8_t kLiteralFormFloat = 3;
+static constexpr uint8_t kLiteralFormDouble = 4;
 
 } // namespace nlang

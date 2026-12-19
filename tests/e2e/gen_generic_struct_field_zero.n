@@ -1,0 +1,50 @@
+// gen_generic_struct_field_zero.n — v0.13.20 review fix (F3, a
+// pre-existing defect surfaced by the default(T) review): a
+// never-assigned T-typed field under a STRUCT-kind instantiation
+// reads the zero record — the documented default (generics §4.12.5:
+// the field's value slot holds a private copy). The allocation used
+// to leave the slot as the bare 0 handle (the static-known struct
+// arm keyed on the erased layout row, which cannot know the runtime
+// kind), and reading the field as a struct crashed the VM. The
+// allocation now resolves the runtime kind through the receiver's
+// descriptor (the serializer's T-field dispatch) and stamps a zero
+// record for struct arguments. This leg pins the read, the field
+// store through the record-stabilization path, and T-equality
+// against default(T) on the same field.
+struct Pt { int x; int y; }
+class Box<T> {
+    public Box() { }
+    public T f;
+    public bool isZero() {
+        return f == default(T);
+    }
+}
+//A non-generic subclass of a generic base: the row carries no type
+//parameters of its own, so the instance carries no descriptor — the
+//base edge `Box<Pt>` is the sole binding source (the empty-seeded
+//environment walk).
+class Fixed : Box<Pt> {
+    public Fixed() { }
+}
+int main() {
+    Box<Pt> bp = Box();
+    Pt r = bp.f;
+    if (r.x != 0 || r.y != 0) { return 1; }
+    if (!bp.isZero()) { return 2; }
+    Pt w = bp.f;
+    w.x = 5;
+    bp.f = w;
+    Pt back = bp.f;
+    if (back.x != 5) { return 3; }
+    if (bp.isZero()) { return 4; }
+    Box<int> bi = Box();
+    if (!bi.isZero()) { return 5; }
+    Fixed fx = Fixed();
+    Pt base = fx.f;
+    if (base.x != 0 || base.y != 0) { return 6; }
+    Pt bw = fx.f;
+    bw.y = 7;
+    fx.f = bw;
+    if (fx.f.y != 7) { return 7; }
+    return 0;
+}

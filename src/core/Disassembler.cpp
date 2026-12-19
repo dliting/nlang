@@ -131,6 +131,20 @@ void PrintTypeNameArg(BytecodeReader &r, std::ostringstream &out,
         << static_cast<unsigned>(ordinal) << "\n";
 }
 
+//v0.13.21 Task 6: the mixed-pair guard — the parameter slot, the packed
+//ordinal|form word (form in the high byte) and the parameter name's
+//string-constant row.
+void PrintCheckLiteralDomain(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
+    uint16_t slot = r.ReadUint16();
+    uint16_t packed = r.ReadUint16();
+    uint16_t nameIdx = r.ReadUint16();
+    out << head << " slot=" << slot << " ordinal="
+        << static_cast<unsigned>(packed & 0xFF) << " form="
+        << static_cast<unsigned>(packed >> 8) << " name="
+        << nameIdx << "\n";
+}
+
 namespace {
 
 //"0042: name" — the head every printer starts its line with.
@@ -214,7 +228,8 @@ std::vector<DisasmLine> DisassembleCode(const CompiledFunction& func,
 
 std::string DisassembleTryBlocks(const CompiledFunction& func) {
     std::ostringstream out;
-    //Phase 9d: dump tryBlocks exception-handling table.
+    //Phase 9d: dump tryBlocks exception-handling table. v0.13.20 Task 9
+    //added the instantiation-identity row (desc=0xFFFF = class walk alone).
     if (!func.tryBlocks.empty()) {
         out << "  try blocks:\n";
         for (const auto& tb : func.tryBlocks) {
@@ -227,6 +242,25 @@ std::string DisassembleTryBlocks(const CompiledFunction& func) {
                 if (n != 0)
                     out << "|";
                 out << tb.typeIndices[n];
+            }
+            //v0.13.20 D-8 × v0.13.23 alternatives (merged): the parallel
+            //closed-instantiation rows print arm-aligned right after
+            //the class list, `-` for the plain arms; the word is spelled
+            //out only when some arm carries one, keeping the plain rows
+            //at their pre-v0.13.20 shape.
+            bool anyDesc = false;
+            for (uint16_t d : tb.armDescRowIdxs)
+                anyDesc = anyDesc || d != kInstDescNone;
+            if (anyDesc) {
+                out << " desc=";
+                for (size_t n = 0; n < tb.armDescRowIdxs.size(); ++n) {
+                    if (n != 0)
+                        out << "|";
+                    if (tb.armDescRowIdxs[n] == kInstDescNone)
+                        out << "-";
+                    else
+                        out << tb.armDescRowIdxs[n];
+                }
             }
             out << " catchLocal=" << tb.catchLocalOff;
             //v0.13.23 filters: only spelling out the word when set keeps

@@ -43,6 +43,14 @@ const class InvalidCastException : Exception {
     public native InvalidCastException(string message, Exception cause = null);
 }
 
+//Thrown when a numeric literal does not fit the domain of the
+//instantiation kind it is guarded against (a literal mixed into a
+//`T: number` body — the guard runs before the operation reads the
+//literal, so the failure names the value, the kind and the parameter).
+const class DomainException : Exception {
+    public native DomainException(string message, Exception cause = null);
+}
+
 //Thrown when a static field with an initializer is read before its
 //initializer stored a value (lazy initialization still running deeper
 //on the same stack, or a failed initializer's retry pending).

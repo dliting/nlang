@@ -192,12 +192,13 @@ bool VmExecutor::StructValuesEqual(int32_t a, int32_t b) const
     const auto& cs = m_currModule->structs[typeIdx];
     const auto& recA = m_structHeap[static_cast<size_t>(a)];
     const auto& recB = m_structHeap[static_cast<size_t>(b)];
-    //Field i lives at cell 2i (uniform stride). The walk mirrors
-    //DeepCopyStruct's member rule — its recursion arm here recurses,
-    //its verbatim-copy arms compare handles.
+    //Each field lives at its row-table offset (v0.13.21 Task 2). The
+    //walk mirrors DeepCopyStruct's member rule — its recursion arm here
+    //recurses, its verbatim-copy arms compare handles.
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         const uint8_t kind = cs.fieldTypeKinds[i];
-        const int32_t cell = i * 2;
+        const int32_t cell =
+            static_cast<int32_t>(cs.fieldCellOffsets[i]);
         if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF) {
             if (!StructValuesEqual(recA[cell], recB[cell]))
                 return false;
@@ -296,7 +297,11 @@ int32_t VmExecutor::StructValueHashCode(uint16_t typeIdx,
     int32_t hash = static_cast<int32_t>(typeIdx);
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         const uint8_t kind = cs.fieldTypeKinds[i];
-        const int32_t cell = static_cast<int32_t>(i) * 2;
+        //Same address source as StructValuesEqual — the row-table
+        //offset (v0.13.21 Task 2); a hash/equality disagreement on
+        //one field breaks Dict's contract.
+        const int32_t cell =
+            static_cast<int32_t>(cs.fieldCellOffsets[i]);
         int32_t fieldHash;
         if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF) {
             fieldHash = StructValueHashCode(cs.fieldStructIndices[i],
@@ -305,8 +310,13 @@ int32_t VmExecutor::StructValueHashCode(uint16_t typeIdx,
             fieldHash = static_cast<int32_t>(
                 std::hash<std::string>{}(StrValCopy(rec[cell])));
         } else if (int row = ScalarPrimIndexOfRtk(kind); row >= 0) {
-            fieldHash = HashScalarPayload(rec[cell], rec[cell + 1],
-                                          kScalarPrims[row].slotWidth);
+            //v0.13.21 Task 2: a 1-cell quota means no hi cell exists in
+            //the record — the high word passes 0 (HashScalarPayload
+            //reads only slotWidth bytes; 0 hashes uniformly).
+            fieldHash = HashScalarPayload(
+                rec[cell],
+                cs.fieldCellWidths[i] >= 2 ? rec[cell + 1] : 0,
+                kScalarPrims[row].slotWidth);
         } else {
             //Reference-shaped fields (class/array/interface/func): the
             //handle — the dual of the comparator's verbatim arm.

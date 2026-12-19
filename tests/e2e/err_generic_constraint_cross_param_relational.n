@@ -1,0 +1,16 @@
+// (4) Task 6 (span-review fix): the relational cross-parameter shape
+// stays refused under two ordered-family constraints — one opcode reads
+// ONE frame ordinal's kind, so the relational unlock's one-parameter-
+// pair admission must not let two ordinals through. The diagnostic
+// keeps the existing cross-parameter family (the refusal predates the
+// lift; the pinned arithmetic leg beside it carries the same text).
+class Mix<K: ordered, V: ordered> {
+    public K k;
+    public V v;
+    public Mix(K x, V y) { k = x; v = y; }
+    public bool less() { return k < v; }
+}
+int main() {
+    Mix<int, int> m = Mix<int, int>(3, 4);
+    return 0;
+}

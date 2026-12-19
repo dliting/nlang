@@ -17,7 +17,7 @@ namespace nlang {
 //position. Throws std::runtime_error on truncation or a bad count/length.
 void ReadFunctionRecords(std::istream& fs, CompiledModule& mod);
 
-//v2.35: parse one function's line table from the current stream
+//v2.36: parse one function's line table from the current stream
 //position (u32 count + per record two u32: pc, line) into
 //func.lineTable. `bytecodeSize` is the function's bytecode length: a
 //record at or past it, a descending pc and a count over
@@ -52,7 +52,13 @@ DefaultValueDesc ReadDefaultValueDesc(std::istream& fs);
 //wild category or family byte and a nominal entry without a target
 //descriptor; the target's row bounds join the family bounds pass.
 //Same failure contract.
-std::vector<TypeParamConstraintDesc> ReadTypeParamConstraintBlock(
+TypeParamConstraintLists ReadTypeParamConstraintBlock(
     std::istream& fs, uint16_t typeParamCount);
+
+//v2.36 (v0.13.20 Task 5): parse one function record's method-own table
+//— the gate flag, the own parameter names, and the own constraint block
+//(defined in ModuleLoaderRecordsConstraints.cpp). Rejects a wild flag or
+//count and a truncated name. Same failure contract.
+void ReadMethodOwnTable(std::istream& fs, CompiledFunction& func);
 
 } // namespace nlang

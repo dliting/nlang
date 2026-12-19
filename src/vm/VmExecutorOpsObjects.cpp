@@ -23,13 +23,68 @@
 
 namespace nlang {
 
+//v0.13.21 (M-3): the op gained OP_New's fourth word — the instantiation
+//descriptor row (0xFFFF = none). The cache was interned at run start; a
+//row index past the table is a corrupt image, not a user error. The
+//stamp is what a generic struct instantiation's T-ops and ctor frame
+//read off the receiver.
 void VmExecutor::OpAllocStruct(BytecodeReader& reader, uint8_t* locals) {
     uint16_t dst = reader.ReadUint16();
     uint16_t structIdx = reader.ReadUint16();
     uint16_t fieldCount = reader.ReadUint16();
-    int32_t heapIdx = AllocStructOnHeap(structIdx);
+    uint16_t descIdx = reader.ReadUint16();
+    GenericInstDescriptor* instDesc = nullptr;
+    if (descIdx != 0xFFFF) {
+        if (descIdx >= m_descCache.size())
+            throw std::runtime_error(
+                "NLang VM: invalid descriptor index in OP_AllocStruct");
+        instDesc = m_descCache[descIdx];
+        if (!instDesc)
+            instDesc = ComposeInstDescriptor(
+                m_currModule->descriptorTable[descIdx].composition);
+    }
+    int32_t heapIdx = AllocStructOnHeap(structIdx, instDesc);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();
+}
+
+//v0.13.21 Task 1: resolve a field operand against a heap slot. For a
+//struct-record slot the operand is a FIELD ORDINAL resolved through the
+//row's layout table (fieldCellOffsets/fieldCellWidths — the uniform
+//phase keeps 2*i/2, the compaction engine varies them); every other
+//slot kind (class records share this heap) keeps the legacy contract:
+//the operand is a byte offset, the copy is the uniform 2-cell stride.
+//Returns false with cellOff/copyBytes untouched when the access is
+//out of bounds (the caller throws the named error).
+bool VmExecutor::ResolveFieldOperand(int32_t heapIdx, uint16_t fieldOperand,
+                                     size_t& cellOff, size_t& copyBytes) {
+    const size_t hi = static_cast<size_t>(heapIdx);
+    if (heapIdx < 0 || hi >= m_structHeap.size())
+        return false;
+    const uint8_t slotKind = m_slotKinds[hi];
+    if (slotKind == RTK_Struct) {
+        const auto& row = m_currModule->structs[
+            static_cast<size_t>(m_slotStructIdx[hi])];
+        const size_t ordinal = fieldOperand;
+        if (ordinal >= row.fieldCellOffsets.size()
+            || row.totalCells
+                   > m_structHeap[hi].size())
+            return false;
+        cellOff = row.fieldCellOffsets[ordinal];
+        copyBytes = static_cast<size_t>(row.fieldCellWidths[ordinal])
+                    * kHeapCellBytes;
+        if (cellOff + copyBytes / kHeapCellBytes
+                > m_structHeap[hi].size())
+            return false;
+        return true;
+    }
+    const size_t fieldIdx = fieldOperand / kHeapCellBytes;
+    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
+    if (fieldIdx + kFieldCells > m_structHeap[hi].size())
+        return false;
+    cellOff = fieldIdx;
+    copyBytes = kHeapFieldStrideBytes;
+    return true;
 }
 
 void VmExecutor::OpLoadField(BytecodeReader& reader, uint8_t* locals) {
@@ -38,20 +93,12 @@ void VmExecutor::OpLoadField(BytecodeReader& reader, uint8_t* locals) {
     uint16_t fieldOff = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + obj, sizeof(heapIdx));
-    //Every struct/class data field is a uniform 2-cell (8-byte) heap
-    //slot (0.7.5 Step A2); fieldOff is the emission-side byte offset.
-    //The 8-byte copy fills the whole frame slot — narrow kinds read the
-    //low half, so the upper bytes ride along harmlessly.
-    int32_t fieldIdx = static_cast<int32_t>(fieldOff / kHeapCellBytes);
-    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
-    if (heapIdx < 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size()
-        || fieldIdx < 0
-        || static_cast<size_t>(fieldIdx) + kFieldCells
-            > m_structHeap[static_cast<size_t>(heapIdx)].size())
+    size_t cellOff = 0, copyBytes = 0;
+    if (!ResolveFieldOperand(heapIdx, fieldOff, cellOff, copyBytes))
         throw std::runtime_error("NLang VM: struct field access out of bounds");
     std::memcpy(locals + dst,
-                &m_structHeap[static_cast<size_t>(heapIdx)][static_cast<size_t>(fieldIdx)],
-                kHeapFieldStrideBytes);
+                &m_structHeap[static_cast<size_t>(heapIdx)][cellOff],
+                copyBytes);
 }
 
 void VmExecutor::OpStoreField(BytecodeReader& reader, uint8_t* locals) {
@@ -60,15 +107,11 @@ void VmExecutor::OpStoreField(BytecodeReader& reader, uint8_t* locals) {
     uint16_t src = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + obj, sizeof(heapIdx));
-    int32_t fieldIdx = static_cast<int32_t>(fieldOff / kHeapCellBytes);
-    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
-    if (heapIdx < 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size()
-        || fieldIdx < 0
-        || static_cast<size_t>(fieldIdx) + kFieldCells
-            > m_structHeap[static_cast<size_t>(heapIdx)].size())
+    size_t cellOff = 0, copyBytes = 0;
+    if (!ResolveFieldOperand(heapIdx, fieldOff, cellOff, copyBytes))
         throw std::runtime_error("NLang VM: struct field store out of bounds");
-    std::memcpy(&m_structHeap[static_cast<size_t>(heapIdx)][static_cast<size_t>(fieldIdx)],
-                locals + src, kHeapFieldStrideBytes);
+    std::memcpy(&m_structHeap[static_cast<size_t>(heapIdx)][cellOff],
+                locals + src, copyBytes);
 }
 
 void VmExecutor::OpLoadStatic(BytecodeReader& reader, uint8_t* locals) {

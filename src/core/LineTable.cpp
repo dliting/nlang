@@ -1,5 +1,5 @@
 /*---
-    LineTable.cpp — the line table's lookups and its wire pair (v2.35).
+    LineTable.cpp — the line table's lookups and its wire pair (v2.36).
     The lookup rules have one implementation and it is here: every
     reader of a source position goes through LookupLineTable /
     LineTableOffsetsForLine. The wire section mirrors the function

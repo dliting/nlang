@@ -1,0 +1,13 @@
+// v0.13.20 Task 4: partial spelling — a method with TWO own type
+// parameters takes ONE spelled argument; the explicit arm's arity gate
+// declines with the spelled-count detail before any inference runs.
+class Box<T> {
+    public R pair<R, S>(R r, S s) {
+        return r;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.pair<int>(3, 4) != 3) { return 1; }
+    return 0;
+}

@@ -1,0 +1,19 @@
+// v0.13.20 Task 4: the explicit spelling arm on a VALUE receiver —
+// b.pick<int>(3) parses as the constructor shape whose class head is
+// the generic type expr `b.pick<int>`; the rewriter resolves the
+// member name in the receiver's member table and rebuilds the invoke
+// the user wrote, the spelled head riding it (the Task 3 legs infer R
+// from the actual; this leg SPELLS it, spelling and actual agreeing).
+// Erasure-trivial body: Task 5 gives method rows their frame landing.
+class Box<T> {
+    public R pick<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.pick<int>(3) != 3) { return 1; }
+    Box<float> f = Box();
+    if (f.pick<float>(0.5) != 0.5) { return 2; }
+    return 0;
+}

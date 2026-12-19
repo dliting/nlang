@@ -50,6 +50,16 @@ super_outside_ctor compile_error
 super_bad_arity compile_error
 super_named_arg compile_error
 super_parent_no_ctor compile_error
+# --- v0.13.20 Task 9: catch dispatch by instantiation identity (spec
+# D-8) — a closed instantiation un-bans (match + miss legs; the miss
+# leg's first clause must NOT take the thrown object); the bare type
+# parameter and the open-leaf instantiation keep rejection with split
+# diagnostics. Replaces err_catch_generic_type (its fam65 row removed):
+# the all-instantiations ban is gone. ---
+gen_catch_instantiation_match 0
+gen_catch_instantiation_miss 0
+err_catch_openleaf_still_rejected compile_error cannot contain a type parameter
+err_catch_bare_type_param compile_error cannot be a type parameter
 # v0.13.23 Task 9 (D-1): the first user throw captures the throw-site
 # backtrace (the f02 shape) — the caught field names the throwing frame.
 user_throw_backtrace_first_shot 0 shot=0

@@ -44,42 +44,48 @@ void VmExecutor::HeapSweepPush(int32_t idx) {
     m_heapShards.Push(m_heapShards.SweepShardOf(idx), idx);
 }
 
-int32_t VmExecutor::AllocStructOnHeap(uint16_t structIdx) {
+int32_t VmExecutor::AllocStructOnHeap(uint16_t structIdx,
+    GenericInstDescriptor* instDesc) {
     if (structIdx >= m_currModule->structs.size())
         throw std::runtime_error("NLang VM: invalid struct index in AllocStruct");
     const auto& cs = m_currModule->structs[structIdx];
-    //0.7.5 Step A2: uniform 2-cell field slots — struct field i lives at
-    //cell 2i, so the record is 2*fieldCount cells.
-    const size_t recordCells = static_cast<size_t>(cs.fieldCount)
-        * (kHeapFieldStrideBytes / kHeapCellBytes);
+    //v0.13.21 Task 2: the row table owns the record's size — totalCells
+    //sums the per-kind cell quotas, so the record is exactly that wide.
+    const size_t recordCells = cs.totalCells;
     const int32_t heapIdx = TakeHeapSlot();
     m_structHeap[static_cast<size_t>(heapIdx)].assign(recordCells, 0);
     m_slotKinds[static_cast<size_t>(heapIdx)] = RTK_Struct;
     m_slotStructIdx[static_cast<size_t>(heapIdx)] = structIdx;
-    //D5 writer side: free-list slots recycle across kinds, so this slot
-    //must not inherit a previous tenant's descriptor stamp.
-    m_instDescByHeap[static_cast<size_t>(heapIdx)] = nullptr;
+    //v0.13.21 (M-3): the caller's instantiation descriptor (OP_AllocStruct's
+    //descIdx row — the struct T-op/ctor-frame channel). Free-list slots
+    //recycle across kinds, and every caller without a descriptor passes
+    //nullptr, so the stamp never inherits a previous tenant's value.
+    m_instDescByHeap[static_cast<size_t>(heapIdx)] = instDesc;
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         if (cs.fieldTypeKinds[i] == RTK_Struct
             && cs.fieldStructIndices[i] != 0xFFFF) {
             int32_t innerIdx = AllocStructOnHeap(cs.fieldStructIndices[i]);
-            m_structHeap[static_cast<size_t>(heapIdx)][i * 2] = innerIdx;
+            m_structHeap[static_cast<size_t>(heapIdx)]
+                [cs.fieldCellOffsets[i]] = innerIdx;
         }
     }
     //0.9.11 D4: per-field compile-time defaults (v2.6 metadata) apply at
     //every allocation — independent of constructors (which run only on
     //explicit construction). RTK_Void entries keep the zero fill; brace
     //initializers and constructor stores overwrite these afterwards.
-    //Field i sits at cell 2i of the uniform 2-cell stride. The loop runs
-    //after every nested allocation: CreateNewString only grows the string
-    //table, so no reference taken here can dangle across it.
+    //Each field sits at its row-table offset (v0.13.21 Task 2), and the
+    //default's tag width matches the field's quota by construction.
+    //The loop runs after every nested allocation: CreateNewString only
+    //grows the string table, so no reference taken here can dangle
+    //across it.
     for (uint16_t i = 0; i < cs.fieldCount
          && i < cs.fieldDefaults.size(); ++i) {
         if (cs.fieldDefaults[i].tag == RTK_Void)
             continue;
         MaterializeDefaultValue(cs.fieldDefaults[i],
             reinterpret_cast<uint8_t*>(
-                &m_structHeap[static_cast<size_t>(heapIdx)][i * 2]));
+                &m_structHeap[static_cast<size_t>(heapIdx)]
+                    [cs.fieldCellOffsets[i]]));
     }
     return heapIdx;
 }
@@ -97,6 +103,30 @@ void VmExecutor::InitDescriptorTable(const CompiledModule& module) {
             ? InternDescriptorFromSpelling(entry.spelling, module)
             : nullptr);
     }
+}
+
+//v0.13.20 review fix (F3): one T-typed field's struct-kind zero record,
+//or -1 when the argument's runtime kind is not struct. The kind resolves
+//with the serializer's T-field dispatch (D-E2: the ordinal rides the
+//declaring row's parameter namespace — the classIdx slot carries it for
+//TypeParam fields). The substitution environment seeds from the
+//receiver's own descriptor — EMPTY for a non-generic subclass of a
+//generic base (the class row carries no type parameters of its own;
+//the base edge `Box<Pt>` carries the binding, and the environment
+//walk resolves it from the empty seed), which is why there is no
+//descriptor guard on the caller's arm.
+int32_t VmExecutor::StructKindFieldZero(uint16_t classIdx,
+    GenericInstDescriptor* instDesc, const VmClassLayout::Entry& field)
+{
+    if (field.kind != RTK_TypeParam)
+        return -1;
+    TypeArgDesc arg;
+    if (!ResolveTFieldArg(classIdx,
+            instDesc ? instDesc->TypeArgs() : std::vector<TypeArgDesc>(),
+            field.declRow, field.classIdx, arg)
+        || arg.resolvedKind != RTK_Struct)
+        return -1;
+    return AllocStructOnHeap(static_cast<uint16_t>(arg.rowRef));
 }
 
 int32_t VmExecutor::AllocClassOnHeap(uint16_t classIdx,
@@ -120,7 +150,19 @@ int32_t VmExecutor::AllocClassOnHeap(uint16_t classIdx,
         if (fields[i].kind == RTK_Struct && fields[i].structIdx != 0xFFFF) {
             int32_t innerIdx = AllocStructOnHeap(fields[i].structIdx);
             m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1] = innerIdx;
+            continue;
         }
+        //v0.13.20 review fix (F3): a T-typed field under a struct-kind
+        //instantiation reads as a struct value, whose documented default
+        //is the zero record — a private copy (generics §4.12.5) — so the
+        //allocation stamps one exactly like the static-known arm above.
+        //Every non-struct kind keeps the zero cell, which already
+        //spells its documented default.
+        const int32_t zeroIdx = StructKindFieldZero(classIdx, instDesc,
+            fields[i]);
+        if (zeroIdx >= 0)
+            m_structHeap[static_cast<size_t>(heapIdx)][i * 2 + 1]
+                = zeroIdx;
     }
     return heapIdx;
 }
@@ -380,16 +422,20 @@ int32_t VmExecutor::DeepCopyStruct(int32_t srcHeapIdx,
     m_structHeap[static_cast<size_t>(newHeapIdx)] = srcSlotCopy;
     m_slotKinds[static_cast<size_t>(newHeapIdx)] = RTK_Struct;
     m_slotStructIdx[static_cast<size_t>(newHeapIdx)] = structIdx;
-    //Deep-copy struct-typed fields (field i at cell 2i under the uniform
-    //stride). Class-typed fields are shallow-copied (reference semantics
-    //— the index value is copied as-is).
+    //Deep-copy struct-typed fields (each at its row-table offset —
+    //v0.13.21 Task 2; the whole-cell copy above already sizes the new
+    //record by the source's own totalCells). Class-typed fields are
+    //shallow-copied (reference semantics — the index value is copied
+    //as-is).
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         if (cs.fieldTypeKinds[i] == RTK_Struct
             && cs.fieldStructIndices[i] != 0xFFFF) {
-            int32_t innerSrcIdx = srcSlotCopy[i * 2];
+            int32_t innerSrcIdx =
+                srcSlotCopy[cs.fieldCellOffsets[i]];
             int32_t innerNewIdx = DeepCopyStruct(innerSrcIdx,
                 cs.fieldStructIndices[i]);
-            m_structHeap[static_cast<size_t>(newHeapIdx)][i * 2] = innerNewIdx;
+            m_structHeap[static_cast<size_t>(newHeapIdx)]
+                [cs.fieldCellOffsets[i]] = innerNewIdx;
         }
     }
     //Task 2 gap fix: a pure deep-copy loop allocates records without ever
@@ -418,25 +464,29 @@ int32_t VmExecutor::CopyStructInPlace(int32_t dstHeapIdx,
 
 //The unguarded cell walk: struct-typed fields recurse into the EXISTING
 //dst sub-records (both trees stay alive — no release, no allocation);
-//every other field copies its FULL 2-cell row — a wide scalar (long,
-//ulong, double) carries its value across both cells, and dropping the
-//hi cell truncates it silently (the StructValuesEqual hi-cell rule, its
-//copy-side dual). Strings carry immutable handles; class/array/func
-//fields copy the reference. dst and src trees are type-level disjoint,
-//so reading srcCells while writing dstCells cannot alias.
+//every other field copies its FULL row width — a wide scalar (long,
+//ulong, double) carries its value across both quota cells, and
+//dropping the hi cell truncates it silently (the StructValuesEqual
+//hi-cell rule, its copy-side dual). Narrow rows copy their single cell
+//(the value-extension convention keeps the payload in the lo cell
+//alone, so the uniform phase's hi-cell garbage copy is dead weight).
+//Strings carry immutable handles; class/array/func fields copy the
+//reference. dst and src trees are type-level disjoint, so reading
+//srcCells while writing dstCells cannot alias.
 void VmExecutor::CopyStructCellsInPlace(int32_t dstHeapIdx,
         int32_t srcHeapIdx, uint16_t structIdx) {
     const auto& cs = m_currModule->structs[structIdx];
     const auto& srcCells = m_structHeap[static_cast<size_t>(srcHeapIdx)];
     auto& dstCells = m_structHeap[static_cast<size_t>(dstHeapIdx)];
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        const size_t off = cs.fieldCellOffsets[i];
         if (cs.fieldTypeKinds[i] == RTK_Struct
             && cs.fieldStructIndices[i] != 0xFFFF) {
-            CopyStructCellsInPlace(dstCells[i * 2], srcCells[i * 2],
+            CopyStructCellsInPlace(dstCells[off], srcCells[off],
                 cs.fieldStructIndices[i]);
         } else {
-            dstCells[i * 2] = srcCells[i * 2];
-            dstCells[i * 2 + 1] = srcCells[i * 2 + 1];
+            for (uint8_t c = 0; c < cs.fieldCellWidths[i]; ++c)
+                dstCells[off + c] = srcCells[off + c];
         }
     }
 }

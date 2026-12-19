@@ -1,0 +1,22 @@
+// gen_static_virtual_own_count_coexist.n — v0.13.20 re-review round
+// 3 pin: the static/virtual collision station under the own-count
+// gate — a virtual generic method and a static generic method with
+// the same name and value face but DIFFERENT own counts coexist
+// (equal-count identical-face pairs still collide; the count
+// difference makes them a family). The instance call sees only the
+// virtual member; the spelled class face selects the static by
+// arity. No confusion channel exists, and the verdict matches the
+// pre-fix baseline.
+class B {
+    public B() { }
+    public virtual int h<R>(R x) { return 1; }
+    public static int h<R,S>(R x) { return 2; }
+}
+int main() {
+    B b = B();
+    if (b.h(5) != 1)
+        return 1;
+    if (B.h<int,int>(5) != 2)
+        return 2;
+    return 0;
+}

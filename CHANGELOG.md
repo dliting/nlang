@@ -1,3 +1,110 @@
+## [0.13.24] - 2026-12-19
+
+The fifth merge of the master line into the dev line: the master
+line's v0.13.20 (method-level type parameters) and v0.13.21
+(user-defined generic structs, cell-granularity layout and the
+constraint-surface polishing batch) enter the dev line as one
+release. The two lines' colliding wire minors - 2.34/2.35 meant the
+exception surface and the line table on one line, generic methods
+and constraint conjunctions on the other - collapse into one stamp:
+compiled artifacts carry NCU format v2.36; the host ABI is unchanged.
+
+### Added
+
+- **Language: generic methods.** A member method declares its own
+  type parameters - the `map<R>` shape on `List<T>` (§4.12.13):
+  call-site inference with all-or-nothing explicit spelling,
+  `this`-receiver forwarding, instantiation-receiver static calls
+  (`Tag<float>.echo<int>(5)`), the override and interface-method
+  shape contract, and the method's own constraints judged at the
+  call site; constructors ride the owner's table.
+
+- **Language: user-defined generic structs.** `struct Pair<K, V>`
+  mints a synthetic struct row per instantiation at compile time
+  (§4.12.14): the row substitutes concrete kinds into every field
+  and runs the layout engine, so serialization, deep value
+  comparison, stabilization and the GC keep working off struct rows
+  unchanged; nested struct fields with an open leaf stay refused.
+  Structs tighten from the uniform 8-byte slot to cell-granularity
+  compact layout - 8-byte kinds two cells, every other scalar and
+  enum one - for plain and generic structs alike.
+
+- **Language: constraint conjunctions.** A type parameter may
+  declare several constraints joined with `&` - `T: Pred & number`
+  (§4.12.12). Every conjunction is checked at the instantiation and
+  each unsatisfied one reports its own message; an unsatisfiable
+  conjunction is a legal declaration that simply accepts no argument.
+
+- **Language: literal operands and the bitwise family under
+  `T: number`.** A numeric literal against a number-constrained
+  type parameter, either order, admits through a domain guard that
+  re-encodes the literal into the instantiation kind's
+  representation; an out-of-domain literal raises the catchable
+  `DomainException` naming the value, the kind and the parameter
+  (§4.12.12). The bitwise family `& ^ |` and the complement `~` join
+  the kind-dispatched set with result `T`; shifts stay outside every
+  family.
+
+- **Language: constraint diagnostics anchor the use site.** A
+  violated constraint now reports the misplaced argument's own line
+  and appends the constraint's declaration position (§4.12.12),
+  instead of the generic declaration's line.
+
+- **Language: enums join the ordered family.** An
+  `ordered`-constrained type parameter admits an enum argument, and
+  the kind-dispatched relational arms compare by the underlying
+  integer; `number` still refuses enums and `bool` stays outside
+  both families (§4.12.12).
+
+- **Language: `default(T)`.** The defined-but-unassigned default of
+  a type parameter, spelled by name (§3.2); struct arguments follow
+  the zero-record semantics.
+
+- **Language: lambda annotations on user generics.** A lambda
+  parameter may annotate a single-layer user generic instantiation
+  (§2.6); a nested user generic head stays a known limitation.
+
+- **Behavior: `catch` matches a closed generic instantiation.**
+  `catch (Boxed<int> e)` catches only `Boxed<int>` values - dispatch
+  compares the instantiation identity the thrown object carries, so
+  other instantiations of the template keep propagating; open leaves
+  (a bare type parameter, or an instantiation with one) stay
+  compile-time errors (§8.2).
+
+### Changed
+
+- **Wire: NCU format version 2.36.** The merged minor carries both
+  lines' additions in one stamp: the method-own type-parameter table
+  and the call ops' own-descriptor word, the struct cell-layout
+  table and the template-struct declaration tail, constraint blocks
+  as per-parameter conjunction lists, and each try-block row's
+  parallel arm-instantiation-descriptor vector (`0xFFFF` for plain
+  classes). Images at either line's 2.34/2.35 - or any older minor -
+  are refused with the recompile diagnosis rather than misread. The
+  host ABI is unchanged.
+
+## [0.13.21] - 2026-12-19
+
+Generic structs: a struct may declare type parameters — `struct
+Pair<K, V>` — and every instantiation point synthesizes its own
+concrete struct row from the substituted argument kinds. Alongside,
+the constraint surface grows: conjunction lists with `&`, mixed
+literal operands and the bitwise family under `T: number`, and
+enums joining the `ordered` family.
+
+### Added
+
+- **Language: generic structs.** A struct may declare type parameters with the same spelling, constraint (§4.12.12) and argument rules as generic classes (§4.12.14). Each instantiation — at a declaration, a field or an expression — synthesizes its own concrete struct row: every field's kind substituted for the arguments, the storage layout computed for those kinds on the cell granularity of §4.7. Synthesized rows dedup by the instantiation's canonical spelling, so `Pair<int, string>` names one row everywhere, across a module border included. The template's constructors are the instantiation's constructors: a constructor body compiles once and serves every synthesized layout, field access resolving through the row's layout table at runtime; the struct's type-parameter table joins the per-table 127 cap (§4.12.12). A struct instantiation's arguments must be closed — a type parameter cannot stand in a nested struct field's argument position (`struct Box<T> { Pair<T, int> pair; }` is rejected at the declaration), and the same holds one level out for a class field over its own parameter; a class field itself keeps the erased-slot face. A generic struct is constructed through its instantiation spelling (`Pair<int, string>(1, "a")`), positional arguments only; the bare template name does not construct. A consumer instantiating an imported template synthesizes its own rows, and identity rides the canonical spelling: the producer's and the consumer's rows of the same arguments merge into one (§4.12.8).
+- **Language: constraint conjunctions.** A type parameter may declare several constraints joined with `&` — `T: Pred & number` (§4.12.12). Every conjunction is checked at the instantiation, and each unsatisfied one reports its own message; a same-form list (`T: number & number`) folds into one check; an unsatisfiable conjunction is a legal declaration — the arguments simply never satisfy it.
+- **Language: literal operands and the bitwise family under `T: number`.** A numeric literal against a number-constrained type parameter, either order, admits through a domain guard that validates and re-encodes the literal into the instantiation kind's representation; an out-of-domain literal (a fraction against an integer kind, an out-of-range value) raises the catchable `DomainException` naming the value, the kind and the parameter (§4.12.12). The bitwise family `& ^ |` and the complement `~` join the kind-dispatched set with result `T`; float/double instantiations carry no bitwise rows — the concrete family's named error through the same catchable channel. Shifts stay outside every family.
+- **Language: enums join the ordered family.** An ordered-constrained type parameter admits an enum argument, and the kind-dispatched relational arms compare by the underlying integer (§4.12.12). The number family still refuses enums, and bool stays outside both families.
+- **Wire: NCU format version 2.35.** Constraint blocks become per-parameter conjunction lists on every row that carries constraints — function records, class and interface rows, and the struct template's new declaration tail — so multi-constraint declarations survive the wire; category 0 is refused as a corrupt image. Struct records carry the cell layout table (a u16 offset and a u8 width per field, run-sum validated). Every generic struct shell registers a template row under its canonical spelling, anchored by a new descriptor kind (`30`), so consumer-minted instantiations merge with the provider's own across units (§28.4, §28.5). Older images are refused with the recompile diagnosis; there is no migration.
+
+### Changed
+
+- **Language: cell-granularity struct layout.** A struct field takes whole heap cells — two for the 8-byte kinds (`long`, `ulong`, `double`), one for everything else (§4.7); a field's position is the running sum of the widths ahead of it, and byte-level packing is not performed. Field access rides the row's layout table: struct field operations carry the declaration ordinal and the VM resolves the cell offset through the table.
+- **Language: constraint violations anchor at the use site.** The closed-argument constraint refusal — family and nominal alike — anchors at the spelled instantiation or the inferred call site, and its message appends the constraint's declaration position (`(the constraint is declared at <file>:<line>)`); internal canonicalizations keep the declaration anchor, and the open-position walk stays declaration-anchored by design.
+
 ## [0.13.22] - 2026-12-18
 
 Debug positions came off the instruction stream. Every function now
@@ -62,6 +169,29 @@ format v2.35; the host ABI is unchanged.
   decrement and silently skip the enclosing region's deferred calls:
   a violation of `defer`'s exactly-once promise by omission (§2.5,
   §8.2).
+
+## [0.13.20] - 2026-12-17
+
+Method-level type parameters: a member method — instance or static —
+may declare its own type parameters after its name — alongside, and
+independent of, its owning class's — plus the polish batch: catch
+matching on closed instantiations, the default(T) expression, and
+single-level user-generic lambda parameter annotations.
+
+### Added
+
+- **Language: method-level type parameters.** Methods — instance and static — declare type parameters after the method name (`public R pick<R>(R a, R b)`); constructors keep the owning class's table; the method table and the class table are independent namespaces — a same name is a conflict, and the method's own parameters shadow outer same names inside its body. Calls infer the method's arguments from actuals by default (`pick(3, 9)` infers R = int, exact match) or spell them all (`c.pick<string>("a", "b")`); spelling is all-or-nothing with a named arity diagnostic, and a non-generic method under the same shape says so directly. Instance receivers, `this` receivers (forwarding the caller's own parameters as spelled heads), bare-class statics and instantiated-receiver statics (`Tag<float>.echo<int>(5)`) all work; `func` values cannot carry method type arguments. Constraints ride the same family/nominal mechanism and are checked at each call's argument; overrides and interface implementations require the same method-table shape. Inside the body the parameters behave exactly like class type parameters — kind-dispatched equality, concatenation, printing, `as` and `typeName` — and `default(R)` reads the same default-value table.
+- **Language: catch on closed instantiations.** A `catch` clause may name a closed generic instantiation (`catch (Boxed<int> e)`) and matches by instantiation identity — other instantiations of the same template keep propagating. Open leaves (a type parameter itself, or an instantiation carrying one) stay compile-time errors.
+- **Language: default(T).** `default` followed by a type in parentheses produces that type's default value — the same table zero-initialized declarations read. For a type parameter the value comes from the bound argument's kind at run time (a zero record for struct kinds, 0 for scalars, null for reference kinds); the expression dispatches by the frame's descriptor, so the method's own parameters and the class's read the same table.
+- **Language: single-level user-generic lambda annotations.** A typed lambda parameter may name a user-generic instantiation (`(Box<int> b) -> b.get()`): the head first parses as a comparison chain and is rebuilt once the arrow confirms the parameter reading. Nested user-generic heads stay rejected (the scanner's glued-closer depth arms only for built-in template names) and remain a documented limitation; a `using` alias or a bare parameter covers them.
+- **Wire: NCU format version 2.34.** Function records carry the method-own table — a gate flag, the declared own-parameter names, and the own constraint block — so the nvm can fill the frame's second descriptor cell and the consumer's import stub rebuild labels generic methods symmetrically across all three member arms (instance, constructor, static). Try-block rows carry the catch clause's instantiation descriptor row for the identity match. Older images are refused with the recompile diagnosis; there is no migration.
+
+### Changed
+
+- **Language: per-table type-parameter cap 127.** Every type-parameter table — class, interface, method, free function — declares at most 127 parameters (was 255 per declaration): the ordinal byte's top bit now selects the frame descriptor slot and its top value stays the no-ordinal marker; the over-limit diagnostic names the limit.
+- **Language: unset struct-kind fields read the zero record.** A never-assigned T-typed field under a struct-kind instantiation reads a private zero record (the documented default, generics §4.12.5) instead of a bare 0 handle — aligned with default(T) and the static-known struct-field arm.
+- **Language: explicit method type arguments on instantiated receivers.** `Tag<float>.echo<int>(5)` and its module-qualified twin (`lib.Tag<float>.echo<int>(5)`) work: the receiver's member-call boundary survives parsing and the method head carries only the method's own arguments.
+- **Language: spelled heads bind by the caller's scope.** A spelled head naming the caller's own enclosing type parameters (`this.pick<T>(x)` inside Box<T>) resolves through the caller's lexical scope; a stray name keeps its named miss.
 
 ## [0.13.23] - 2026-12-14
 
@@ -228,7 +358,7 @@ had: the family's operators and the target's members.
 
 ### Added
 
-- **Language: family constraints.** `number` admits the ten numeric scalar kinds and unlocks `+ - * / %` and unary `-` on the `T op T` shape; `ordered` admits those plus `char` and `string` and unlocks `< <= > >=`. The result of `T op T` is `T`: the shared body compiles once, so the parameter itself is the only nameable result type. Wide kinds compute exactly like the concrete form; the narrow kinds (byte/ubyte/short/ushort) fold in their own domain where the concrete form promotes to int — `Sum<byte>(100, 28).add()` is -128, and the signed-minimum ÷ −1 point wraps alike. Mixed operands, cross-parameter forms and out-of-family operators keep their refusals, the latter with a new constraint wording (`operator "&" is not available for the type parameter "T" under its constraint.`); `ordered` does not unlock `+`, and concatenation and equality keep their existing channels untouched.
+- **Language: family constraints.** `number` admits the ten numeric scalar kinds and unlocks `+ - * / %` and unary `-` on the `T op T` shape and the four relational arms `< <= > >=`; `ordered` admits those plus `char` and `string` and unlocks the same four relational arms. The result of `T op T` is `T`: the shared body compiles once, so the parameter itself is the only nameable result type. Wide kinds compute exactly like the concrete form; the narrow kinds (byte/ubyte/short/ushort) fold in their own domain where the concrete form promotes to int — `Sum<byte>(100, 28).add()` is -128, and the signed-minimum ÷ −1 point wraps alike. Mixed operands, cross-parameter forms and out-of-family operators keep their refusals, the latter with a new constraint wording (`operator "&" is not available for the type parameter "T" under its constraint.`); `ordered` does not unlock `+`, and concatenation and equality keep their existing channels untouched.
 - **Language: nominal constraints.** A class or interface name bounds the parameter and unlocks member access — a method call resolves against the target's signatures and dispatches by name onto the argument's implementation, a field access compiles against the target's flattened-layout offset; the unlock works through parameters, fields and locals, instance and static bodies alike. An argument satisfies the target by reaching it: derived classes under a class target, implementing classes under an interface target; an interface argument never enters a class-chain walk; instantiated targets compare by substitution (`T: Comparable<int>`); the parameter may appear inside its own target (`class Ord<T: Comparable<T>>`); `T: Object` demands a class argument.
 - **Language: the constraint target face.** The position names a class, an interface or a family keyword. A type keyword is refused with a named fix (`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`); a struct, enum or another type parameter of the declaration is refused with the class-or-interface wording; a bare generic declaration name rides the provide-type-arguments family while the instantiated form is legal; the builtin face classes (`String`, `Array<int>`) cannot be named, `Object` excepted.
 - **Language: open positions.** A template's own parameter may stand in for another template's constrained argument — base edges, implements clauses, forwarded calls — and the referencing declaration proves the requirement with its own constraint: a family promise proves a family requirement it sits inside (number proves ordered), a nominal promise proves a nominal requirement through the same reach an argument walks, and an unconstrained parameter satisfies nothing. The verdict names the owner's own parameter.

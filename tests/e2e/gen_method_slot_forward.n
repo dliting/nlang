@@ -1,0 +1,21 @@
+// gen_method_slot_forward.n — v0.13.20 Task 5: a generic method
+// passing its own R as an open argument into a generic FREE function.
+// The callee's call-site row cannot spell a concrete argument, so the
+// mint composes from the caller's frame: the row's context byte
+// carries the method-own ordinal with the slot bit, and the compose at
+// the push bridge reads the method frame's own cell. The callee's T
+// operations then dispatch on the R actual (the open-position
+// forwarding generic_fn_calls_fn.n pins for free callers).
+T twice<T: number>(T v) { return v + v; }
+class Seq {
+    public Seq() { }
+    public R quad<R: number>(R x) {
+        return twice(x);
+    }
+}
+int main() {
+    Seq s = Seq();
+    if (s.quad(5) != 10) { return 1; }
+    if (s.quad(1.25) != 2.5) { return 2; }
+    return 0;
+}

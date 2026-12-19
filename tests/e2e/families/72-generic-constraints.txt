@@ -35,9 +35,13 @@ generic_constraint_arith_ok 0 ok
 generic_constraint_order_ok 0 ok
 
 # Family violation: argument verdicts, including the free
-# function's call-site inference position (Tasks 3-5).
+# function's call-site inference position (Tasks 3-5). Task 7 pins the
+# use-site anchor (the spelled instantiation's line) and the
+# declaration position's trailing parenthetical.
 err_generic_constraint_family_string compile_error does not satisfy the constraint "number"
+err_constraint_anchor compile_error (line 6, char ;: Error: the type argument "err_constraint_anchor.E" does not satisfy the constraint "ordered" of the type parameter "T" of "C" (the constraint is declared at ;err_constraint_anchor.n:2).
 err_generic_constraint_family_bool compile_error does not satisfy the constraint "number"
+err_generic_constraint_family_bool_ordered compile_error does not satisfy the constraint "ordered"
 err_generic_constraint_family_class compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_enum compile_error does not satisfy the constraint "number"
 err_generic_constraint_family_free compile_error does not satisfy the constraint "number"
@@ -89,6 +93,7 @@ err_generic_t_add_both compile_error cannot be applied to a type parameter
 err_generic_constraint_eq_mixed compile_error cannot be applied to a type parameter
 err_generic_constraint_mixed_operand compile_error cannot be applied to a type parameter
 err_generic_constraint_cross_param compile_error values of different type parameters cannot be compared
+err_generic_constraint_cross_param_relational compile_error values of different type parameters cannot be compared
 err_generic_member_call_field compile_error does not exist or is not accessible
 err_generic_member_call_free compile_error does not exist or is not accessible
 err_generic_member_call_param compile_error does not exist or is not accessible
@@ -106,3 +111,39 @@ generic_constraint_cross_module_ok 0
 err_generic_constraint_cross_module compile_error does not satisfy the constraint "number" of the type parameter "T" of "nameOf"
 err_generic_constraint_cross_module_class compile_error does not satisfy the constraint "number" of the type parameter "T" of "C"
 err_generic_constraint_cross_module_iface compile_error does not satisfy the constraint "number" of the type parameter "T" of "I"
+
+# v0.13.21 Task 5: multi-constraint conjunction — a '&' list per
+# parameter (Swift/Java &-spelling; C#-style independent per-
+# constraint checks at the instantiation point, no erasure-to-first-
+# bound since rows mint per instantiation). Same-form duplicates
+# fold; an unsatisfiable conjunction is a legal declaration whose
+# every unsatisfied constraint reports at the argument site.
+gen_constraint_multi 0
+err_constraint_multi_unsatisfiable compile_error does not satisfy the constraint "err_constraint_multi_unsatisfiable.Pred";does not satisfy the constraint "err_constraint_multi_unsatisfiable.Marker"
+
+# v0.13.21 Task 6: a numeric literal mixes with a number-constrained T
+# in both operand orders (OP_CheckLiteralDomain guards + normalizes the
+# literal against the instantiation kind before the T-op; out-of-domain
+# literals raise the catchable DomainException; in-domain narrow
+# arithmetic wraps per the kind's own domain), and the bitwise family
+# (& | ^ ~) joins the T-op face with result=T.
+gen_number_literal_mix 0
+number_literal_domain_throws 1
+gen_t_bitwise 0
+
+# v0.13.21 Task 8: enums join the ordered family — the ordered
+# constraint admits an enum instantiation and the relational arms
+# compare by the underlying integer; the number family still refuses
+# enums (err_generic_constraint_family_enum above) and bool stays
+# outside both families.
+gen_enum_ordered 0
+err_generic_constraint_family_bool_ordered compile_error does not satisfy the constraint "ordered"
+
+# v0.13.21 Task 9 (NCU 2.35): the conjunction lists cross the module
+# boundary — the imported template row's constraint block carries one
+# list per parameter and the consumer's stub rebuilds the '&'-spelled
+# targets, so a multi-constraint template instantiates at a cross-module
+# throat (ok) and an argument satisfying only part of the conjunction
+# is refused with the failing target named (err).
+gen_constraint_multi_xmodule 0
+err_gen_constraint_multi_xmodule compile_error does not satisfy the constraint "lib.Marker"

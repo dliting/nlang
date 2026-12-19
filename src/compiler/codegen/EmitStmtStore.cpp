@@ -85,6 +85,9 @@ void VmBackend::EmitContainerSubscriptSet(SnSubscriptAssignStmt& sub,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (container set(): no own
+    //arguments; stride widened to three words).
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 
@@ -189,8 +192,10 @@ void VmBackend::EmitArrayElementStore(SnSubscriptAssignStmt& sub,
     emitter.EmitUint16(static_cast<uint16_t>(rank));
 }
 
-//Field offset on a class/struct element type for the subscripted-member
-//stores; throws when the field is not found.
+//Field operand on a class/struct element type for the subscripted-member
+//stores; throws when the field is not found. Class targets carry the
+//flattened byte offset; struct targets carry the declaration ordinal
+//(struct records address fields by row index — v0.13.21 Task 1).
 uint16_t VmBackend::ResolveMemberFieldOffset(SyntaxNode* elemType,
         const std::string& fieldName) {
     if (elemType->Kind() == NK_ClassDecl) {
@@ -203,11 +208,11 @@ uint16_t VmBackend::ResolveMemberFieldOffset(SyntaxNode* elemType,
         }
         return static_cast<uint16_t>(off);
     }
-    int off = FindFieldOffset(
+    int off = FindFieldOrdinal(
         *static_cast<SnStructDecl*>(elemType), fieldName);
     if (off < 0) {
         throw std::runtime_error(
-            "NLang backend: struct field offset not found: "
+            "NLang backend: struct field ordinal not found: "
             + fieldName);
     }
     return static_cast<uint16_t>(off);
@@ -287,8 +292,11 @@ void VmBackend::EmitAssignContainerElementFieldStore(SnAssignStmt& assign,
     //v0.12.7: boundary rank check on the staged value (container
     //elements may carry an annotated field).
     EmitArrayRankBoundary(fieldType, assign.Right(), valueSlot, emitter);
+    //v0.13.21 Task 1: a struct element record addresses fields by
+    //ordinal (fieldOff already carries it); class elements keep the
+    //byte offset.
     EmitStructAwareStoreField(fieldType, objSlot, fieldOff, valueSlot,
-        emitter);
+        elemType->Kind() == NK_StructDecl, emitter);
 }
 
 //Array receiver: `arr[i].field = v`. Phase 10 audit round-3: stage
@@ -331,9 +339,11 @@ void VmBackend::EmitAssignArrayElementFieldStore(SnAssignStmt& assign,
         emitter.EmitUint16(m_currFunc->tempSlot);
     }
     //6. store_field obj=tempSlot off=fieldOff src=claim[2] (struct
-    //values deep-copy in place first, D14)
+    //values deep-copy in place first, D14). v0.13.21 Task 1: a struct
+    //element record addresses fields by ordinal (fieldOff already
+    //carries it); class elements keep the byte offset.
     EmitStructAwareStoreField(fieldType, m_currFunc->tempSlot, fieldOff,
-        valueSlot, emitter);
+        valueSlot, elemType->Kind() == NK_StructDecl, emitter);
 }
 
 } //namespace nlang

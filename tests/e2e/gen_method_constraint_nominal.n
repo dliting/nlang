@@ -1,0 +1,30 @@
+// gen_method_constraint_nominal.n — v0.13.20 Task 7: the nominal
+// constraint on a method's own type parameter, over an instantiated
+// interface target (Comparable<int>). Num implements Comparable<int>,
+// so the inferred R = Num satisfies and the call passes. The owner
+// class Gate implements the constraint target itself, so the leg also
+// pins the constraint-target binding domain for method-own parameters:
+// the target must bind in the method's own scope with the owner class's
+// interface chain visible, not a class-only view.
+interface Comparable<T> {
+    public bool less(T other);
+}
+class Num implements Comparable<int> {
+    public Num() { }
+    public bool less(int other) { return true; }
+}
+class Gate implements Comparable<int> {
+    public Gate() { }
+    public bool less(int other) { return true; }
+    public R least<R: Comparable<int>>(R x) {
+        return x;
+    }
+}
+int main() {
+    Gate g = Gate();
+    Num n = Num();
+    Num r = g.least(n);
+    if (r == null) { return 1; }
+    if (!r.less(0)) { return 2; }
+    return 0;
+}

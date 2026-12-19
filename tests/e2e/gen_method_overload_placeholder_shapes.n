@@ -1,0 +1,21 @@
+// gen_method_overload_placeholder_shapes.n — v0.13.20 re-review fix:
+// the false-positive guards of the placeholder identity — own
+// parameters at DIFFERENT in-declaration ordinals are different
+// types (h: R,U swapped), and a placeholder against a concrete row is
+// never identical (k: R vs int). Both families stay legal overloads;
+// the string argument pins that the generic k binds when the
+// concrete one cannot match. Pinning the direction the first leg
+// suite left open (five rejection legs, one arg-varying pin only).
+class B {
+    public B() { }
+    public int h<R,U>(R a, U b) { return 1; }
+    public int h<R,U>(U a, R b) { return 2; }
+    public int k<R>(R x) { return 3; }
+    public int k(int x) { return 4; }
+}
+int main() {
+    B b = B();
+    if (b.k("s") != 3)
+        return 1;
+    return 0;
+}

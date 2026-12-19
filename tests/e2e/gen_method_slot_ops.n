@@ -1,0 +1,36 @@
+// gen_method_slot_ops.n — v0.13.20 Task 5: the four kind-dispatched
+// operator families on a method's OWN parameter. The owner class is
+// not generic, so no receiver instantiation row exists at all: every
+// R operation below must read the frame's method-own descriptor cell
+// (the row the invoke mints into slot two). Pre-fix each family died
+// on the named instance-context error; the legs assert kind-correct
+// values for int, double and string instantiations.
+class Ops {
+    public Ops() { }
+    public R twice<R: number>(R x) { return x + x; }
+    public R negate<R: number>(R x) { return -x; }
+    public bool under<R: number>(R a, R b) { return a < b; }
+    public bool same<R>(R a, R b) { return a == b; }
+    public string kind<R>(R x) { return typeName(R); }
+}
+int main() {
+    Ops o = Ops();
+    // arithmetic dispatches on the own row's kind
+    if (o.twice(21) != 42) { return 1; }
+    if (o.twice(1.5) != 3.0) { return 2; }
+    if (o.negate(7) != -7) { return 3; }
+    if (o.negate(0.25) != -0.25) { return 4; }
+    // relational: the ordered face over the own row
+    if (!o.under(2, 3)) { return 5; }
+    if (o.under(3, 2)) { return 6; }
+    if (!o.under(1.5, 2.5)) { return 7; }
+    // equality: content compare under the string kind
+    if (!o.same(4, 4)) { return 8; }
+    if (!o.same("ab", "ab")) { return 9; }
+    if (o.same("ab", "cd")) { return 10; }
+    // typeName reads the own row through the ordinal byte's slot bit
+    if (o.kind(3) != "int") { return 11; }
+    if (o.kind(0.5) != "double") { return 12; }
+    if (o.kind("s") != "string") { return 13; }
+    return 0;
+}

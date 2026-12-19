@@ -1,0 +1,24 @@
+// gen_method_slot_static_dualspace.n — v0.13.20 Task 5 (plan-review
+// L6): a STATIC generic method on an instantiated receiver — the one
+// call carries BOTH rows: the owner's instantiation row in the
+// descIdx operand and the method's own row in the new own-desc
+// operand. The static body has no receiver head to lean on, so the
+// T kind proves the owner row landed and the R operations prove the
+// own row landed; a misroute shows wrong values (typeName reads the
+// owner row's kind, the doubling computes in T's kind).
+class Box<T> {
+    public Box() { }
+    public static R sm<R: number>(T t, R r) {
+        // slot one: the owner's row via the static call's descIdx
+        if (typeName(T) != "int") { return r; }
+        // slot two: the method's own row via the own-desc operand —
+        // the doubling dispatches on its kind (a misroute reads
+        // int arithmetic on double bits and yields garbage)
+        return r + r;
+    }
+}
+int main() {
+    if (Box<int>.sm(3, 2.5) != 5.0) { return 1; }
+    if (Box<int>.sm(3, 4) != 8) { return 2; }
+    return 0;
+}

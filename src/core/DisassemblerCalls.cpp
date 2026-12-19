@@ -7,41 +7,44 @@
 
 namespace nlang {
 
-void PrintCallDirect(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallDirect(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
     uint16_t descIdx = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
     out << " base=" << base << " desc=0x" << std::hex << descIdx
-        << std::dec;
+        << " own=0x" << ownDescIdx << std::dec;
     out << "\n";
 }
 
 //Bound-method direct call: "[i] name base=b" — no descriptor operand
 //(the receiver fills the cell).
-void PrintCallMethodDirect(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallMethodDirect(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
-    out << " base=" << base;
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
     out << "\n";
 }
 
 //By-name method call: method=<string-pool idx> "name" base=b.
-void PrintCallByName(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallByName(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t methodIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " method=" << methodIdx;
     if (methodIdx < module.stringConstants.size())
         out << " \"" << module.stringConstants[methodIdx] << "\"";
-    out << " base=" << base << "\n";
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
+    out << "\n";
 }
 
 //v0.13.23 defer_push: tailPc, slotBase, argCells — the staged-cell window

@@ -256,13 +256,21 @@ std::string VmExecutor::RenderStructValue(int32_t structHeapIdx,
         result += cs.fieldNames[i] + "=";
         const uint8_t kind =
             static_cast<uint8_t>(cs.fieldTypeKinds[i]);
-        const int32_t cell = static_cast<int32_t>(i) * 2;
+        //v0.13.21 Task 2: each field renders from its row-table
+        //offset; a 1-cell quota means there IS no second cell in the
+        //record (the old cell+1 read went out of bounds once narrow
+        //fields stopped padding to 2 cells) — the high word passes 0,
+        //which the formatter ignores for every narrow kind.
+        const int32_t cell =
+            static_cast<int32_t>(cs.fieldCellOffsets[i]);
+        const int32_t hi =
+            cs.fieldCellWidths[i] >= 2 ? rec[cell + 1] : 0;
         if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF)
             result += RenderStructValue(rec[cell], depth + 1);
         else if (kind == RTK_String)
             result += QuoteString(StrValCopy(rec[cell]));
         else if (ScalarPrimIndexOfRtk(kind) >= 0)
-            result += FormatScalarValue(kind, rec[cell], rec[cell + 1]);
+            result += FormatScalarValue(kind, rec[cell], hi);
         else
             result += FormatHeapValue(rec[cell], depth + 1);
     }

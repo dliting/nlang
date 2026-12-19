@@ -1,0 +1,13 @@
+// Consumer half: the constrained generic declaration must reach the
+// consumer through all three member arms (spec R-4) - the constructor
+// arm (Dual<Both>(b)), the instance arm (d.both()) and the static arm
+// (Host.fold<Both>(b), the method's own conjunction).
+import lib;
+
+int main() {
+    Both b = Both();
+    Dual<Both> d = Dual<Both>(b);
+    if (d.both() != 3) return 1;
+    if (lib.Host.fold<Both>(b) != 3) return 2;
+    return 0;
+}

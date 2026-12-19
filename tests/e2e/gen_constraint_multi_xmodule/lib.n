@@ -1,0 +1,27 @@
+// Provider half of the NCU 2.35 constraint-list wire channel (Task 9).
+// The conjunction rides every template row kind: the generic class's
+// own block (the constructor + instance arms) and the method-own block
+// of a static generic member on a plain host (the static arm). The
+// bodies use BOTH faces, so a stub rebuilt from a lead-only wire loses
+// the tail face and the consumer-side instantiation fails to resolve
+// the member calls - the red the 2.34 wire produces.
+public interface Pred {
+    public int hit();
+}
+public interface Marker {
+    public int mark();
+}
+public class Both implements Pred, Marker {
+    public int hit() { return 1; }
+    public int mark() { return 2; }
+}
+public class Dual<T: Pred & Marker> {
+    public T f;
+    public Dual(T v) { f = v; }
+    public int both() { return f.hit() + f.mark(); }
+}
+public class Host {
+    public static int fold<U: Pred & Marker>(U x) {
+        return x.hit() + x.mark();
+    }
+}

@@ -129,36 +129,37 @@ static void PatchStaticSlotOperands(OpCode op, std::vector<uint8_t>& bc,
 //(EmitArrayOpcodes.cpp). 0xFFFF is the no-descriptor sentinel, not a
 //row index, and skips (PatchDescriptorOperand). typeName's compose row
 //is always a real index, so it patches directly.
+//v0.13.20 Task 5: the two method-call ops gained their own-row operand
+//(offset 5 — methodName/funcIdx, callParamBase, ownDescIdx) and
+//OP_CallStatic its second descriptor word (offset 7 — descIdx stays
+//at 5); both carry the same sentinel pair and route through the same
+//skip.
 static void PatchDescriptorOperands(OpCode op, std::vector<uint8_t>& bc,
     size_t pos, const NcuOperandMaps& maps,
     const std::function<void(const char*, uint16_t)>& onUnmapped) {
     size_t descOff = 0;
     switch (op) {
-        case OpCode::OP_New:
-            descOff = 5;  //dst, classIdx, descIdx
-            break;
+        case OpCode::OP_New:         descOff = 5; break;  //dst, classIdx, descIdx
+        //v0.13.21 (M-3): dst, structIdx, fieldCount, descIdx — OP_New's
+        //twin descriptor channel (rows are content-addressed, so the
+        //remap is the same skip/dedup walk).
+        case OpCode::OP_AllocStruct: descOff = 7; break;
         case OpCode::OP_CallStatic:
-            descOff = 5;  //funcIdx, callParamBase, descIdx (0.13.1a)
-            break;
-        case OpCode::OP_MakeFunc:
-            descOff = 3;  //funcIdx, descIdx (v2.23 — the handle's row)
-            break;
-        case OpCode::OP_CheckCast:
-            descOff = 3;  //classIdx, descIdx
-            break;
-        case OpCode::OP_CheckCastInterface:
-            descOff = 3;  //faceIdx, descIdx (v2.31 — the edge-args walk)
-            break;
-        case OpCode::OP_CheckArrayType:
-            descOff = 7;  //dst, src, arrayTypeIdx, descIdx
-            break;
+            //funcIdx, callParamBase, descIdx (0.13.1a), ownDescIdx (Task 5)
+            PatchDescriptorOperand(bc, pos + 5, maps, onUnmapped);
+            PatchDescriptorOperand(bc, pos + 7, maps, onUnmapped);
+            return;
+        case OpCode::OP_CallMethod:
+        case OpCode::OP_CallMethodDirect:
+            descOff = 5; break;  //methodName/funcIdx, callParamBase, ownDescIdx (Task 5)
+        case OpCode::OP_MakeFunc:           descOff = 3; break;  //funcIdx, descIdx (v2.23 — the handle's row)
+        case OpCode::OP_CheckCast:          descOff = 3; break;  //classIdx, descIdx
+        case OpCode::OP_CheckCastInterface: descOff = 3; break;  //faceIdx, descIdx (v2.31 — the edge-args walk)
+        case OpCode::OP_CheckArrayType:     descOff = 7; break;  //dst, src, arrayTypeIdx, descIdx
         case OpCode::OP_AllocArrayN:
         case OpCode::OP_AssembleArrayN:
-            descOff = 9;  //four words, then the element descriptor
-            break;
-        case OpCode::OP_AllocArrayDyn:
-            descOff = 7;  //dst, typeIdx, dimsSlot, descIdx
-            break;
+            descOff = 9; break;  //four words, then the element descriptor
+        case OpCode::OP_AllocArrayDyn:      descOff = 7; break;  //dst, typeIdx, dimsSlot, descIdx
         case OpCode::OP_TypeNameCompose:
             PatchOperand(bc, pos + 3, maps.descriptors, "descriptor",
                          onUnmapped);
@@ -243,7 +244,7 @@ static void PatchTypeOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
     }
 }
 
-//v2.35: every line-table record must sit on an instruction boundary of
+//v2.36: every line-table record must sit on an instruction boundary of
 //the walk — `starts` marks the boundaries the walk visited.
 static void CheckLineTableBoundaries(const std::vector<LineTableEntry>& lineTable,
     const std::vector<uint8_t>& starts, const char* functionName) {
@@ -260,6 +261,7 @@ static void CheckLineTableBoundaries(const std::vector<LineTableEntry>& lineTabl
 
 void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
     const NcuOperandMaps& maps,
+    const std::string& context,
     const std::function<void(const char*, uint16_t)>& onUnmapped,
     const std::vector<LineTableEntry>* lineTable, const char* functionName) {
     const bool checkLineTable = lineTable != nullptr && !lineTable->empty();
@@ -269,12 +271,22 @@ void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
         OpCode op = static_cast<OpCode>(bytecode[pos]);
         if (checkLineTable)
             starts[pos] = 1;
+        //The operand patchers below read raw vector bytes up to the
+        //instruction's full stride, so a stream ending mid-instruction
+        //would walk off the vector (a Debug assert dialog, a silent
+        //out-of-bounds read in Release). Corrupt images fail by name
+        //instead — the same contract as the unmapped-index errors.
+        const size_t stride = InstructionStride(op);
+        if (pos + stride > bytecode.size())
+            throw std::runtime_error("nlink: function '" + context
+                + "': bytecode stream ends mid-instruction at byte "
+                + std::to_string(pos) + " (corrupt image)");
         PatchNameOperands(op, bytecode, pos, maps, onUnmapped);
         PatchTypeOperands(op, bytecode, pos, maps, onUnmapped);
         PatchDescriptorOperands(op, bytecode, pos, maps, onUnmapped);
         PatchStaticSlotOperands(op, bytecode, pos, maps, onUnmapped);
         PatchClassInitOperands(op, bytecode, pos, maps, onUnmapped);
-        pos += InstructionStride(op);
+        pos += stride;
     }
     if (checkLineTable)
         CheckLineTableBoundaries(*lineTable, starts, functionName);

@@ -123,11 +123,12 @@ void SnClassDecl::AddImplementsName(SnFieldExpr *pName)
 //so the tree owns them (the AddImplementsName discipline above); the
 //constraint structs' pointers stay views.
 void SnClassDecl::SetTypeParamConstraints(
-	std::vector<SnTypeConstraint> constraints)
+	std::vector<SnTypeConstraintList> constraints)
 {
-	for (auto &constraint : constraints)
-		if (constraint.pTarget)
-			AddChild(constraint.pTarget);
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
 	m_typeParamConstraints = std::move(constraints);
 }
 
@@ -161,17 +162,18 @@ bool SnClassDecl::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 		}
 	}
 	//The nominal constraint targets are the same kind of cached view.
-	for (auto &constraint : m_typeParamConstraints)
-	{
-		if (constraint.pTarget == pOld)
+	for (auto &list : m_typeParamConstraints)
+		for (auto &constraint : list)
 		{
-			ResetChild(constraint.pTarget,
-				static_cast<SnFieldExpr *>(pNew));
-			//A fresh target expression starts its bind life over.
-			constraint.bBindAttempted = false;
-			return true;
+			if (constraint.pTarget == pOld)
+			{
+				ResetChild(constraint.pTarget,
+					static_cast<SnFieldExpr *>(pNew));
+				//A fresh target expression starts its bind life over.
+				constraint.bBindAttempted = false;
+				return true;
+			}
 		}
-	}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
@@ -296,11 +298,12 @@ SnInterfaceDecl::~SnInterfaceDecl()
 //nominal constraint targets join the children list so the tree owns
 //them; the constraint structs' pointers stay views.
 void SnInterfaceDecl::SetTypeParamConstraints(
-	std::vector<SnTypeConstraint> constraints)
+	std::vector<SnTypeConstraintList> constraints)
 {
-	for (auto &constraint : constraints)
-		if (constraint.pTarget)
-			AddChild(constraint.pTarget);
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
 	m_typeParamConstraints = std::move(constraints);
 }
 
@@ -313,17 +316,18 @@ SnField *SnInterfaceDecl::EvalDataType() const
 //list (the class side's splice contract): keep them in sync on splice.
 bool SnInterfaceDecl::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 {
-	for (auto &constraint : m_typeParamConstraints)
-	{
-		if (constraint.pTarget == pOld)
+	for (auto &list : m_typeParamConstraints)
+		for (auto &constraint : list)
 		{
-			ResetChild(constraint.pTarget,
-				static_cast<SnFieldExpr *>(pNew));
-			//A fresh target expression starts its bind life over.
-			constraint.bBindAttempted = false;
-			return true;
+			if (constraint.pTarget == pOld)
+			{
+				ResetChild(constraint.pTarget,
+					static_cast<SnFieldExpr *>(pNew));
+				//A fresh target expression starts its bind life over.
+				constraint.bBindAttempted = false;
+				return true;
+			}
 		}
-	}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 

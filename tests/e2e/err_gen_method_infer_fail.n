@@ -1,0 +1,20 @@
+// err_gen_method_infer_fail.n — v0.13.20 Task 3: the named inference-
+// failure diagnostics of the method arm. (a) an un-annotated lambda is
+// the sole actual and R appears only inside the func formal — a
+// deferred argument cannot determine it, so the diagnostic names R and
+// spells the receiver form; (b) R appears only in the return type and
+// the result is discarded — no inference source, the same named family.
+class Box<T> {
+    public int tag<R>(func<R, R> f) {
+        return 1;
+    }
+    public List<R> makeArr<R>() {
+        return {};
+    }
+}
+int main() {
+    Box<int> b = Box();
+    b.tag((x) -> x + 1);
+    b.makeArr();
+    return 0;
+}

@@ -1,5 +1,5 @@
 /*---
-    LineTable.h — the per-function line table (public header, v2.35).
+    LineTable.h — the per-function line table (public header, v2.36).
     A function's source positions are data, not instructions: one
     (pc, line) record per statement start plus the synthetic intervals
     no statement owns, sorted by non-descending pc. The compiler writes

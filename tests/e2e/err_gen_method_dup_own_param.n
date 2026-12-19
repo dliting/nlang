@@ -1,0 +1,13 @@
+// err_gen_method_dup_own_param.n — v0.13.20 Task 8 review fix: a
+// duplicate method whose value face carries the method-own placeholder
+// (`g<R>(R x)` twice). The registry interns one placeholder per
+// declaring method, so the two declarations carry distinct placeholder
+// rows — the conflict check must compare them by placeholder identity
+// (same table kind + same in-declaration ordinal) instead of reading
+// the distinct pointers as legal overloads.
+class B {
+    public B() { }
+    public int g<R>(R x) { return 1; }
+    public int g<R>(R x) { return 2; }
+}
+int main() { return 0; }

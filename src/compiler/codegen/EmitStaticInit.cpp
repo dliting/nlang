@@ -57,6 +57,7 @@ void VmBackend::EmitClassInitGate(SnClassDecl& decl,
         static_cast<uint16_t>(FunctionSlotFor(*init)));
     emitter.EmitUint16(m_currFunc->callParamBase);
     emitter.EmitUint16(kInstDescNone);   //0.13.1a descriptor operand
+    emitter.EmitUint16(kInstDescNone);   //v0.13.20 Task 5 method-own
     emitter.PatchUint16(donePatch, emitter.CurrentOffset());
 }
 
@@ -79,6 +80,7 @@ void VmBackend::EmitInterfaceInitGate(SnInterfaceDecl& decl,
         static_cast<uint16_t>(FunctionSlotFor(*init)));
     emitter.EmitUint16(m_currFunc->callParamBase);
     emitter.EmitUint16(kInstDescNone);   //0.13.1a descriptor operand
+    emitter.EmitUint16(kInstDescNone);   //v0.13.20 Task 5 method-own
     emitter.PatchUint16(donePatch, emitter.CurrentOffset());
 }
 
@@ -182,7 +184,8 @@ void VmBackend::EmitStaticInitProtocolBody(uint16_t ownerIdx,
     const uint16_t excOff = AllocLocal("$init_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF}, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kNoInstDescriptor}, excOff});
     emitter.Emit(OpCode::OP_ClassInitFail);
     emitter.EmitUint16(ownerIdx);
     emitter.EmitUint16(kind);
@@ -264,7 +267,8 @@ void VmBackend::EmitStaticLocalInitSequence(SnAssignStmt& assign,
     const uint16_t excOff = AllocLocal("$slot_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF}, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kNoInstDescriptor}, excOff});
     emitter.Emit(OpCode::OP_SlotInitFail);
     emitter.EmitUint16(slotIdx);
     emitter.Emit(OpCode::OP_Rethrow);

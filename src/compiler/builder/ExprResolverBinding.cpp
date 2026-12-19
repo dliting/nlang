@@ -25,6 +25,61 @@
 namespace nlang
 {
 
+//0.13.10 Task 5 + v0.13.20 Task 3 review Important 2: the generic
+//func-reference scoring arms, split from FuncRefBindingDistance by the
+//50-line function cap (per-concern-TU precedent). rbHandled=false: not
+//a generic shape, the caller falls through to the exact-match core;
+//true: 0 when the reference unifies against the formal, -1 when the
+//shape declines.
+static int ScoreGenericFuncRefShape(BuildEnvironment &env,
+	SnFunction *pRef, SnField *pTgt, bool &rbHandled)
+{
+	rbHandled = false;
+	if (pRef->IsGenericDeclaration())
+	{
+		//v0.13.20 Task 3 review Important 2: the overload-scoring twin
+		//of BindMemberFuncRefToExpected's routing — a generic METHOD
+		//static on a generic class template never scores through the
+		//free arm (the owner class is undetermined on the receiverless
+		//channel; the bind site declines the same shape).
+		auto *pGenericOwner = pRef->Parent();
+		if (pGenericOwner && pGenericOwner->Kind() == NK_ClassDecl
+			&& static_cast<SnClassDecl*>(pGenericOwner)
+				->IsGenericDeclaration()
+			&& IsReceiverlessFuncRefTarget(*pRef))
+		{
+			rbHandled = true;
+			return -1;
+		}
+		std::vector<SnField*> inferredArgs;
+		rbHandled = true;
+		return UnifyGenericFuncRefAgainst(*pRef,
+			static_cast<SnClassDecl*>(pTgt),
+			env.Registry().DeclaredGenerics(), inferredArgs)
+			? 0 : -1;
+	}
+	//0.13.10 Task 5: a receiverless static of a generic CLASS unifies
+	//the CLASS's parameters from the formal's slots — the same channel
+	//the bind site's clone arm runs. An underdetermined signature (the
+	//CS0411 shape) scores -1 here; the bind site reports the
+	//cannot-infer diagnostic.
+	auto *pOwner = pRef->Parent();
+	if (pOwner && pOwner->Kind() == NK_ClassDecl
+		&& static_cast<SnClassDecl*>(pOwner)->IsGenericDeclaration()
+		&& IsReceiverlessFuncRefTarget(*pRef))
+	{
+		std::vector<SnField*> classArgs;
+		bool bUnderdetermined = false;
+		rbHandled = true;
+		return UnifyClassStaticRefAgainst(*pRef,
+			*static_cast<SnClassDecl*>(pOwner),
+			static_cast<SnClassDecl*>(pTgt),
+			env.Registry().DeclaredGenerics(), classArgs,
+			bUnderdetermined) ? 0 : -1;
+	}
+	return -1;
+}
+
 //Phase 13: distance contribution of a pending function-reference binding
 //(bare identifier or receiver-bound member form): 0 when the formal is a
 //func type whose signature matches the referenced function exactly, -1
@@ -50,32 +105,11 @@ static int FuncRefBindingDistance(BuildEnvironment &env,
 	//distance 0 when the expected type's slots fill every type
 	//parameter (the value channel; the call-site bind re-runs the same
 	//unification idempotently).
-	if (pRef->IsGenericDeclaration())
-	{
-		std::vector<SnField*> inferredArgs;
-		return UnifyGenericFuncRefAgainst(*pRef,
-			static_cast<SnClassDecl*>(pTgt),
-			env.Registry().DeclaredGenerics(), inferredArgs)
-			? 0 : -1;
-	}
-	//0.13.10 Task 5: a receiverless static of a generic CLASS unifies
-	//the CLASS's parameters from the formal's slots — the same channel
-	//the bind site's clone arm runs. An underdetermined signature (the
-	//CS0411 shape) scores -1 here; the bind site reports the
-	//cannot-infer diagnostic.
-	auto *pOwner = pRef->Parent();
-	if (pOwner && pOwner->Kind() == NK_ClassDecl
-		&& static_cast<SnClassDecl*>(pOwner)->IsGenericDeclaration()
-		&& IsReceiverlessFuncRefTarget(*pRef))
-	{
-		std::vector<SnField*> classArgs;
-		bool bUnderdetermined = false;
-		return UnifyClassStaticRefAgainst(*pRef,
-			*static_cast<SnClassDecl*>(pOwner),
-			static_cast<SnClassDecl*>(pTgt),
-			env.Registry().DeclaredGenerics(), classArgs,
-			bUnderdetermined) ? 0 : -1;
-	}
+	bool bGenericShape = false;
+	const int genericScore = ScoreGenericFuncRefShape(env, pRef, pTgt,
+		bGenericShape);
+	if (bGenericShape)
+		return genericScore;
 	if (!FuncRefMatchesDecl(*pRef, static_cast<SnClassDecl*>(pTgt)))
 		return -1;
 	return 0;
@@ -389,13 +423,21 @@ bool ExprResolveAccessor::ResolveDeferredArgs(
 //would consult the wrong scope). Substitution applies only to the
 //invoke shape — argsOwner an SnInvokeExpr with bound InferredTypeArgs
 //and a non-null generic callee; every other owner returns the raw
-//formal.
+//formal. v0.13.20 Task 3: the substitution window is the callee's
+//template ROW (the candidate itself for a free function; the instance
+//clone's row for a generic method — the windowTemplate contract: the
+//declaration that interned the placeholders; the clone's raw formal
+//types stay the unification surface, owner-class leaves already
+//baked).
 SnField *ExprResolveAccessor::SubstitutedFormalTarget(
 	const FormalBinding &b, SyntaxNode &argsOwner, SnFunction *pCallee)
 {
 	SnField *pTarget = b.pFormal;
-	if (pCallee && pCallee->IsGenericDeclaration()
-		&& argsOwner.Kind() == NK_InvokeExpr)
+	SnFunction *pRow = pCallee
+		? TemplateRowOfCallCandidate(m_Env.Registry().DeclaredGenerics(),
+			*pCallee)
+		: nullptr;
+	if (pRow && argsOwner.Kind() == NK_InvokeExpr)
 	{
 		auto &invoke = static_cast<SnInvokeExpr&>(argsOwner);
 		if (!invoke.InferredTypeArgs().empty())
@@ -404,7 +446,7 @@ SnField *ExprResolveAccessor::SubstitutedFormalTarget(
 			{
 				std::unique_ptr<SnFieldExpr> pSubstituted(
 					SubstituteTypeExpr(*pFormalType,
-						invoke.InferredTypeArgs()));
+						invoke.InferredTypeArgs(), *pRow));
 				if (pSubstituted && pSubstituted->IsResolved())
 					pTarget = pSubstituted->Field();
 			}

@@ -1,0 +1,18 @@
+// err_catch_openleaf_still_rejected.n — v0.13.20 Task 9 (spec D-8,
+// review round 2 M3): an OPEN-leaf instantiation stays rejected —
+// tryBlocks is a static structure and the catch row is built at
+// compile time, so a type-parameter argument has no instantiation to
+// compare against (admitting it would silently never catch). Only
+// CLOSED instantiations were un-banned.
+const class Boxed<T> : Exception {
+    public Boxed(string msg) { super(msg); }
+}
+class Holder<U> {
+    public Holder() { }
+    public int probe() {
+        try { throw Exception("x"); }
+        catch (Boxed<U> e) { return 1; }
+        return 0;
+    }
+}
+int main() { return 0; }

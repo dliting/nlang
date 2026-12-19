@@ -96,6 +96,21 @@ bool ExprResolveAccessor::MaybeRewriteGenericFunctionCall(
 		return MaybeRewriteQualifiedGenericCall(newExpr,
 			static_cast<SnQualifiedTypeExpr &>(*pBase), *pAccessor,
 			curModule);
+	//v0.13.20 Task 4: the `this.` receiver keeps its MemberExpr as
+	//the call base (the grammar's MakeCallReceiverChainBase). The
+	//in-version instantiated-receiver fix keeps the same shape with a
+	//GenericTypeExpr tail; the tail kind decides which reconstruction
+	//owns the call.
+	if (pBase->Kind() == NK_MemberExpr)
+	{
+		auto &receiverChain = static_cast<SnMemberExpr &>(*pBase);
+		auto *pReceiver = receiverChain.Outer();
+		if (pReceiver && pReceiver->Kind() == NK_GenericTypeExpr)
+			return MaybeRewriteInstantiatedReceiverGenericCall(newExpr,
+				receiverChain);
+		return MaybeRewriteThisGenericCall(newExpr, receiverChain,
+			*pAccessor);
+	}
 	return MaybeRewriteBareGenericCall(newExpr, genType, *pAccessor,
 		curModule);
 }
@@ -189,12 +204,123 @@ bool ExprResolveAccessor::MaybeRewriteBareGenericCall(SnNewExpr &newExpr,
 	return true;
 }
 
+//v0.13.20 Task 4: the member-receiver rewrites' shared tail — the
+//qualified segments rebuild as the member chain the user wrote
+//(segments[0] anchors it, the callee-named invoke closes it), the
+//spelled head riding the invoke. A value receiver and a class-name
+//receiver produce the same shape: the walk's value-first semantics
+//decides the binding (an instance method on a value, a static on a
+//class name), so no pre-pass knowledge of the first segment is needed
+//— the rewrite only asserts the construction reading is impossible.
+SnMemberExpr *ExprResolveAccessor::BuildReceiverChainCall(
+	SnNewExpr &newExpr, const std::vector<std::string> &segments,
+	const std::string &calleeName, const ISourceLocation &loc)
+{
+	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, calleeName);
+	SnExpression *pChain = new SnIdentifierExpr(
+		new std::string(segments[0]), loc);
+	for (size_t k = 1; k + 1 < segments.size(); ++k)
+		pChain = new SnMemberExpr(pChain,
+			new SnIdentifierExpr(new std::string(segments[k]), loc),
+			loc);
+	return new SnMemberExpr(pChain, pInvoke, loc);
+}
+
+//v0.13.20 Task 4: the `this.` receiver form (`this.pick<int>(7)`) —
+//the grammar kept the MemberExpr as the call base
+//(MakeCallReceiverChainBase), so the head names a method of the
+//accessor's enclosing class. Admission: the enclosing class's member
+//table holds a generic declaration method of that name (the
+//post-rewrite invoke collects the full same-name set, so a legal
+//mixed overload set admits too). The this node transfers to the
+//rebuilt chain; the emptied receiver chain rides the invoke's head
+//like every other head base (the head is a typed slot, never walked).
+//v0.13.20 in-version fix: explicit method type arguments on an
+//instantiated type-name receiver (`Tag<float>.echo<int>(5)`,
+//`Pair<int,string>.echo<R>(v)`). The scanner and grammar already
+//build the complete constructor-shaped call, but flattening the
+//receiver chain as a qualified type erased its method-call boundary.
+//MakeCallReceiverChainBase now keeps the chain when its tail is a
+//SnGenericTypeExpr. This structural shape is unambiguous (nested
+//types are not a receiver-call alternative): detach the instantiated
+//receiver, rebuild a named member invoke from the chain's identifier,
+//and carry the whole generic head as ExplicitTypeArgHead. The ordinary
+//member resolver then owns static-namespace selection, access,
+//overload resolution and the "takes no type arguments" diagnostic
+//for a non-generic member — no duplicate semantic admission logic.
+bool ExprResolveAccessor::MaybeRewriteInstantiatedReceiverGenericCall(
+	SnNewExpr &newExpr, SnMemberExpr &receiverChain)
+{
+	auto *pInner = receiverChain.Inner();
+	auto *pReceiver = receiverChain.Outer();
+	if (!pInner || pInner->Kind() != NK_IdentifierExpr
+		|| !pReceiver || pReceiver->Kind() != NK_GenericTypeExpr)
+		return false;
+	const std::string methodName =
+		static_cast<SnIdentifierExpr *>(pInner)->Name();
+	//Same surgery order as the this-receiver arm: the receiver leaves
+	//the chain before the generic head detaches from the new-expression;
+	//the head keeps the emptied chain as its typed, never-walked base.
+	pReceiver = receiverChain.DetachChild(pReceiver);
+	//The this-arm's twin: DetachChild's contract guarantees the same
+	//node back; the assert keeps the invariant visible at the surgery
+	//site (a wrong-owner detach asserts inside DetachChild itself).
+	NLANG_ASSERT(pReceiver && pReceiver->Kind() == NK_GenericTypeExpr);
+	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, methodName);
+	auto *pMember = new SnMemberExpr(pReceiver, pInvoke,
+		*receiverChain.Location());
+	newExpr.Parent()->ReplaceChildNode(&newExpr, pMember);
+	return true;
+}
+
+bool ExprResolveAccessor::MaybeRewriteThisGenericCall(SnNewExpr &newExpr,
+	SnMemberExpr &receiverChain, SnFunction &accessor)
+{
+	auto *pInner = receiverChain.Inner();
+	if (!pInner || pInner->Kind() != NK_IdentifierExpr)
+		return false;
+	const std::string methodName =
+		static_cast<SnIdentifierExpr *>(pInner)->Name();
+	auto *pOwner = accessor.Parent();
+	if (!pOwner || pOwner->Kind() != NK_ClassDecl)
+		return false;
+	bool bGeneric = false;
+	for (auto &member : static_cast<SnClassDecl *>(pOwner)->Members())
+		if (member.Kind() == NK_Function && member.Name() == methodName
+			&& static_cast<SnFunction &>(member).IsGenericDeclaration())
+		{
+			bGeneric = true;
+			break;
+		}
+	if (!bGeneric)
+		return false;
+	//The this node must leave the receiver chain BEFORE the head
+	//detaches the chain from the new-expression (the chain then rides
+	//the invoke's head, where its remaining inner slot dies unused).
+	auto *pThis = receiverChain.DetachChild(receiverChain.Outer());
+	NLANG_ASSERT(pThis && pThis->Kind() == NK_ThisExpr);
+	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, methodName);
+	auto *pMember = new SnMemberExpr(pThis, pInvoke,
+		*receiverChain.Location());
+	newExpr.Parent()->ReplaceChildNode(&newExpr, pMember);
+	return true;
+}
+
 //Qualified form (`lib.identity<int>(7)`): gate order mirrors
 //TryResolveModuleFuncValue — module functions exist, some candidate is
 //a generic declaration, the import gate admits the path, and access
 //admits the candidate. The rewrite rebuilds the native member chain
 //(`lib.identity(7)` parses as MemberExpr(Ident(lib), Invoke(identity)))
 //with the invoke as inner and the head riding it.
+//v0.13.20 Task 4: the receiver forms (`b.pick<int>(3)`,
+//`Box.echo<int>(5)`) share the qualified tree shape, so the arm gained
+//a construction-impossible dispatch: a first segment that is no known
+//module can never reach the qualified-construction reading (the
+//two-segment construction shape is module-qualified only — nested
+//classes do not parse), so the shape rewrites as the member call and
+//the walk's value-first semantics binds it. A KNOWN module keeps the
+//constructor-read-first order (spec D-2): the miss stays a decline
+//and the construction reading owns the diagnostic.
 bool ExprResolveAccessor::MaybeRewriteQualifiedGenericCall(
 	SnNewExpr &newExpr, SnQualifiedTypeExpr &qualifiedBase,
 	SnFunction &accessor, uint32_t curModule)
@@ -206,6 +332,14 @@ bool ExprResolveAccessor::MaybeRewriteQualifiedGenericCall(
 	if (qualifiedBase.IsMalformed())
 		return false;
 	const std::string modulePath = qualifiedBase.NamespacePath();
+	if (!reg.IsKnownModule(modulePath))
+	{
+		auto *pMember = BuildReceiverChainCall(newExpr,
+			qualifiedBase.Segments(), qualifiedBase.TypeName(),
+			*qualifiedBase.Location());
+		newExpr.Parent()->ReplaceChildNode(&newExpr, pMember);
+		return true;
+	}
 	auto candidates = reg.ModuleFunctions(modulePath,
 		qualifiedBase.TypeName());
 	if (candidates.empty() || !reg.ImportGateAllows(curModule, modulePath))
@@ -220,18 +354,8 @@ bool ExprResolveAccessor::MaybeRewriteQualifiedGenericCall(
 		}
 	if (!bGenericHead)
 		return false;
-	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr,
-		qualifiedBase.TypeName());
-	const auto &segments = qualifiedBase.Segments();
-	SnExpression *pChain = new SnIdentifierExpr(
-		new std::string(segments[0]), *qualifiedBase.Location());
-	for (size_t k = 1; k + 1 < segments.size(); ++k)
-		pChain = new SnMemberExpr(pChain,
-			new SnIdentifierExpr(new std::string(segments[k]),
-				*qualifiedBase.Location()),
-			*qualifiedBase.Location());
-	auto *pMember = new SnMemberExpr(pChain, pInvoke,
-		*qualifiedBase.Location());
+	auto *pMember = BuildReceiverChainCall(newExpr, qualifiedBase.Segments(),
+		qualifiedBase.TypeName(), *qualifiedBase.Location());
 	newExpr.Parent()->ReplaceChildNode(&newExpr, pMember);
 	return true;
 }
@@ -240,10 +364,17 @@ bool ExprResolveAccessor::MaybeRewriteQualifiedGenericCall(
 //explicit-spelling arity gate before inference, then the call-site
 //inference itself; a miss retains the record the named diagnosis
 //consumes (m_pGenericInferFailFunc / m_genericInferFail). Named
-//arguments decline (the ordinary path reports them).
+//arguments decline (the ordinary path reports them). v0.13.20 Task 3:
+//the two surfaces split — candidate is the UNIFICATION surface (the
+//instance clone the caller addressed; a free function is its own),
+//row the ARITY/names/window identity (the declaration that interned
+//the method's placeholders; the clone carries no typeParamNames, so
+//the arity gate and the retained record key on the row, and the
+//inference's bindings table sizes from it).
 bool ExprResolveAccessor::ScoreGenericCandidate(
 	const GenericInstanceRegistry &generics, SnInvokeExpr &invoke,
-	SnFunction &candidate, const std::vector<SnExpression*> &actuals,
+	SnFunction &candidate, SnFunction &row,
+	const std::vector<SnExpression*> &actuals,
 	std::vector<SnField*> &outTypeArgs)
 {
 	if (HasNamedArgument(invoke))
@@ -254,9 +385,9 @@ bool ExprResolveAccessor::ScoreGenericCandidate(
 	//named diagnosis (the class/interface arity text's function
 	//mirror).
 	if (!m_explicitTypeArgs.empty()
-		&& m_explicitTypeArgs.size() != TemplateTypeParamArity(candidate))
+		&& m_explicitTypeArgs.size() != TemplateTypeParamArity(row))
 	{
-		m_pGenericInferFailFunc = &candidate;
+		m_pGenericInferFailFunc = &row;
 		m_genericInferFail = TypeArgInferenceOutcome();
 		m_genericInferFail.result = TypeArgInferenceResult::ArityMismatch;
 		m_genericInferFail.spelledTypeArgCount = m_explicitTypeArgs.size();
@@ -267,17 +398,42 @@ bool ExprResolveAccessor::ScoreGenericCandidate(
 	//generic ctor arm does.
 	auto *pExpectedType = m_pAssignTargetHint
 		? m_pAssignTargetHint->EvalDataType() : nullptr;
+	SpelledSeedFits spelledSeedFits = BuildSpelledSeedFits();
 	auto outcome = InferTypeArgsForCall(generics, candidate, actuals,
 		pExpectedType,
-		m_explicitTypeArgs.empty() ? nullptr : &m_explicitTypeArgs);
+		m_explicitTypeArgs.empty() ? nullptr : &m_explicitTypeArgs,
+		&row,
+		m_explicitTypeArgs.empty() ? nullptr : &spelledSeedFits);
 	if (outcome.result != TypeArgInferenceResult::Bound)
 	{
-		m_pGenericInferFailFunc = &candidate;
+		m_pGenericInferFailFunc = &row;
 		m_genericInferFail = std::move(outcome);
 		return false;
 	}
 	outTypeArgs = std::move(outcome.bindings);
 	return true;
+}
+
+//v0.13.20 Task 4: the spelled-seed applicability predicate — the
+//ordinary per-argument distance check, so a spelled parameter's
+//disagreeing actual binds exactly like the plain (non-generic)
+//surface would bind it (the constant-fit literal admits; a
+//non-convertible actual keeps the named conflict). The seeds are
+//the accessor's own m_explicitTypeArgs entries, so the const
+//cast below only re-widens what the caller already holds
+//mutable — the distance core predates const-correctness.
+SpelledSeedFits ExprResolveAccessor::BuildSpelledSeedFits() const
+{
+	SpelledSeedFits spelledSeedFits;
+	if (!m_explicitTypeArgs.empty())
+		spelledSeedFits = [this](SnExpression &caller,
+			const SnField &seed) {
+			auto *pSrcType = caller.EvalDataType();
+			return pSrcType
+				&& TypedBindingDistance(caller, *pSrcType,
+					const_cast<SnField &>(seed)) >= 0;
+		};
+	return spelledSeedFits;
 }
 
 } //namespace nlang

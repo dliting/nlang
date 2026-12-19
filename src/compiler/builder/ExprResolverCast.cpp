@@ -13,6 +13,7 @@
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
 #include <nlang/runtime/PrimitiveTypes.h>
+#include <nlang/compiler/GenericInstanceRegistry.h>
 #include <algorithm>
 #include <cmath>
 #include <map>

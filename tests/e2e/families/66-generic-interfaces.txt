@@ -54,7 +54,7 @@ ifinst_bare_tmpl compile_error The interface "Wrapper" is a generic declaration
 # 70 + 15 = 85.
 generic_nested_xmodule 85
 err_generic_iface_const compile_error cannot have the type parameter "T" as its type
-err_generic_iface_default compile_error has no concrete kind, so no default value exists
+err_generic_iface_default compile_error has no concrete kind
 err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)
 err_generic_iface_implements_missing compile_error does not implement the method "get(Int32): Int32" required by interface "Container"
 # 0.13.1c Task 8: generic interface DISPATCH. T8-1 (same unit): instance

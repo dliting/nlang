@@ -13,6 +13,7 @@
 #include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <algorithm>
 #include <cstring>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -46,24 +47,36 @@ bool IsVetoedClause(const std::vector<CallFrame::FilterVeto>& vetoes,
 
 } // namespace
 
+//One catch arm row's reachability: the object's runtime class row walks
+//the superClassIdx chain — the table-bounds-break discipline the
+//replaced IsInstanceOrSubclass member carried: a walk leaving the class
+//table ends as a miss. Shared by the list-level matcher below and the
+//per-arm gate in MatchesCatchTypes.
+namespace {
+bool CatchTypeRowMatch(const std::vector<CompiledClass>& classes,
+                       int32_t actualClassIdx, uint16_t typeRow) {
+    int32_t cur = actualClassIdx;
+    while (cur >= 0 && static_cast<size_t>(cur) < classes.size()) {
+        if (cur == static_cast<int32_t>(typeRow))
+            return true;
+        cur = classes[static_cast<size_t>(cur)].superClassIdx;
+    }
+    return false;
+}
+} // namespace
+
 //v0.13.23 Task 7 (D-6): the handler-table matcher (declaration comment
 //in VmExecutor.h). Per-arm superClassIdx walk from the object's runtime
-//row — the table-bounds-break discipline the replaced IsInstanceOrSubclass
-//member carried: a walk leaving the class table ends as a miss.
+//row. The walk itself answers shared template rows only; the closed-
+//instantiation identity proof is layered by the member matcher below.
 bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
                            int32_t actualClassIdx,
                            const std::vector<uint16_t>& typeIndices) {
     if (IsCatchAllTypeList(typeIndices))
         return true;
-    for (uint16_t row : typeIndices) {
-        int32_t cur = actualClassIdx;
-        while (cur >= 0
-               && static_cast<size_t>(cur) < classes.size()) {
-            if (cur == static_cast<int32_t>(row))
-                return true;
-            cur = classes[static_cast<size_t>(cur)].superClassIdx;
-        }
-    }
+    for (uint16_t row : typeIndices)
+        if (CatchTypeRowMatch(classes, actualClassIdx, row))
+            return true;
     return false;
 }
 
@@ -76,9 +89,46 @@ bool VmExecutor::MatchesCatchTypes(const TryBlock& tb,
     if (excHeapIdx <= 0
         || static_cast<size_t>(excHeapIdx) >= m_structHeap.size())
         return false;
-    return CatchTypeIndicesMatch(m_currModule->classes,
-        m_structHeap[static_cast<size_t>(excHeapIdx)][0],
-        tb.typeIndices);
+    //v0.13.20 D-8 × v0.13.23 alternatives (merged in v0.13.24): the type
+    //gate tests the object against every listed arm row, and an arm over
+    //a CLOSED instantiation adds the identity proof on top. One
+    //template's instantiations share the class row (erasure), so the
+    //row walk cannot tell them apart; a mismatch declines this arm only
+    //and the scan moves on to the next arm (a plain or differently
+    //instantiated sibling stays eligible). The bound is the as-cast D6
+    //shape (anchor row + the row's arguments), so the threaded-
+    //environment walk answers subclass shapes the same way the cast
+    //path does.
+    const int32_t actualClassIdx =
+        m_structHeap[static_cast<size_t>(excHeapIdx)][0];
+    for (size_t n = 0; n < tb.typeIndices.size(); ++n) {
+        if (!CatchTypeRowMatch(m_currModule->classes, actualClassIdx,
+                               tb.typeIndices[n]))
+            continue;
+        if (tb.armDescRowIdxs[n] == kInstDescNone)
+            return true;    //plain class arm: the row walk is the gate
+        //v0.13.20 Task 9 (spec D-8), review F2: catch descriptor rows
+        //are static by the resolver gate (open-leaf instantiations are
+        //rejected before emission), so the cell must already hold a
+        //pre-interned static row — reading it directly and failing on a
+        //null or out-of-range cell keeps a corrupt image from composing
+        //into the process-global intern pool mid-unwind.
+        const GenericInstDescriptor* target =
+            tb.armDescRowIdxs[n] < m_descCache.size()
+                ? m_descCache[tb.armDescRowIdxs[n]] : nullptr;
+        if (!target)
+            throw std::runtime_error(
+                "NLang VM: missing or invalid descriptor row "
+                "in a catch clause arm");
+        TypeArgDesc bound;
+        bound.resolvedKind = RTK_Class;
+        bound.rowRef = tb.typeIndices[n];
+        bound.spelling = target->TemplateName();
+        bound.nested = target->TypeArgs();
+        if (ClassInstantiationMatches(excHeapIdx, bound))
+            return true;
+    }
+    return false;
 }
 
 const TryBlock* VmExecutor::FindCatchCandidate(

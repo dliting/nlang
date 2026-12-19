@@ -10,6 +10,7 @@
     断言；交替顺序仅经测试专用配额旋钮强制。
 ---*/
 #include "test_support/test_scratch.h"
+#include "SpinPacing.h"
 #include "nlang/compiler/ModuleBuilder.h"
 #include "nlang/compiler/BuildEnvironment.h"
 #include "nlang/compiler/Logger.h"
@@ -2528,7 +2529,7 @@ void test_window_shutdown_translates()
     CaptureIo io;
     exec.SetHostIo(&io);
     std::thread stopper([&exec] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        test::SpinFor(std::chrono::milliseconds(100));
         exec.SchedulerForTests().RequestStop();
     });
     bool threw = false;
@@ -3538,7 +3539,7 @@ static void test_gil_wait_counters_whitebox()
     const auto t2 = sched.BeginGilWait();
     CHECK(sched.GilContendedAcquires() == 1,
           "acquiring while another waiter is queued counts as contended");
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    test::SpinFor(std::chrono::milliseconds(1));
     sched.EndGilWait(t2);
     sched.EndGilWait(t1);
     CHECK(sched.GilWaitNanosTotal() > 0,
@@ -3588,8 +3589,7 @@ static void test_domain_telemetry_whitebox()
             for (int r = 0; r < kHoldRounds; ++r) {
                 DomainGuard g(exec.DomainLocksForTests(),
                               DomainId::Container);
-                std::this_thread::sleep_for(
-                    std::chrono::microseconds(1000));
+                test::SpinFor(std::chrono::microseconds(1000));
             }
             stop.store(true);
         });
@@ -3597,8 +3597,7 @@ static void test_domain_telemetry_whitebox()
             while (!stop.load()) {
                 DomainGuard g(exec.DomainLocksForTests(),
                               DomainId::Container);
-                std::this_thread::sleep_for(
-                    std::chrono::microseconds(10));
+                test::SpinFor(std::chrono::microseconds(10));
             }
         });
         holder.join();
@@ -3753,7 +3752,7 @@ static void test_debug_focus_held_wait()
           "the focus context is dispatched (now held, not queued)");
     sched.SetDebugFocusContext(focusId);    //Runnable + held: gate closed
     std::thread stopper([&sched] {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        test::SpinFor(std::chrono::milliseconds(100));
         sched.RequestStop();
     });
     const int got = sched.PopNextRunnable();
@@ -4023,8 +4022,7 @@ static void test_aux_carrier_error_confluence()
 //存活的形状；创建本身又经值形态根（RootCreatedNativeHandle）覆盖。
 static void NbWait(NativeHost*, uint8_t*, const uint8_t* args, int)
 {
-    std::this_thread::sleep_for(
-        std::chrono::milliseconds(native::ArgInt(args, 0)));
+    test::SpinFor(std::chrono::milliseconds(native::ArgInt(args, 0)));
 }
 
 static void NbEchoSlow(NativeHost* host, uint8_t* ret,
@@ -4032,8 +4030,7 @@ static void NbEchoSlow(NativeHost* host, uint8_t* ret,
 {
     const std::string s = native::ArgString(host, args, 1);
     native::ReturnString(host, ret, "echo:" + s);
-    std::this_thread::sleep_for(
-        std::chrono::milliseconds(native::ArgInt(args, 0)));
+    test::SpinFor(std::chrono::milliseconds(native::ArgInt(args, 0)));
 }
 
 //runBlockingNative：注册两个阻塞原生后执行，捕获输出；gcStress 非零时
@@ -4129,8 +4126,7 @@ static VmExecutor* s_winParkExec = nullptr;
 static std::atomic<int> s_windowDuringNative{-1};
 static void NbSampleWindow(NativeHost*, uint8_t*, const uint8_t* args, int)
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(
-        native::ArgInt(args, 0)));
+    test::SpinFor(std::chrono::milliseconds(native::ArgInt(args, 0)));
     s_windowDuringNative.store(s_winParkExec->GcExecutingSelf() ? 1 : 0);
 }
 static void test_executing_bit_off_while_native_blocked()
@@ -4179,8 +4175,7 @@ static void NbCreateHostSlow(NativeHost*, uint8_t* ret,
 {
     const int32_t handle =
         s_createHostExec->CreateHostString("hostbridge-survivor");
-    std::this_thread::sleep_for(std::chrono::milliseconds(
-        native::ArgInt(args, 0)));
+    test::SpinFor(std::chrono::milliseconds(native::ArgInt(args, 0)));
     std::memcpy(ret, &handle, sizeof(handle));
 }
 static void test_create_host_string_survives_gc()
@@ -5041,7 +5036,7 @@ static void NbReenterChurn(NativeHost*, uint8_t*,
                            const uint8_t* args, int)
 {
     const int ms = native::ArgInt(args, 0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    test::SpinFor(std::chrono::milliseconds(ms));
     uint8_t cell[8] = {};
     s_rendezvousCbExec->CallByName("k7_cb_gc.cb_body", nullptr, 0, cell);
     int32_t v = 0;
@@ -5139,8 +5134,8 @@ static void test_host_outermost_polls()
     s_hostPhase.store(0);
     s_hostLoopResult.store(-1);
     std::thread host([&] {
-        while (s_hostPhase.load() == 0)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        test::SpinUntilTrue(
+            [] { return s_hostPhase.load() != 0; });
         uint8_t cell[8] = {};
         int32_t v = -2;   //bridge failure sentinel — never deadlock main
         try {

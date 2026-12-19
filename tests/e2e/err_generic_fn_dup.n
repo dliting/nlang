@@ -1,0 +1,9 @@
+// err_generic_fn_dup.n — v0.13.20 Task 8 review fix: a duplicate
+// GENERIC FREE function (`T id<T>(T x)` twice). Placeholders are
+// interned per declaring function, so the two declarations carry
+// distinct rows and the unit-level duplicate check read them as
+// overloads — same escape class as the member-method arms, pinned
+// here on the free-function pool.
+T id<T>(T x) { return x; }
+T id<T>(T x) { return x; }
+int main() { return 0; }

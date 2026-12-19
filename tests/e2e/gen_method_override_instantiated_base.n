@@ -1,0 +1,33 @@
+// gen_method_override_instantiated_base.n — v0.13.20 Task 8 review
+// fix (controller): a same-shape override across an INSTANTIATED base —
+// the ancestor member enters the contract comparison as an
+// instantiation CLONE (Box<int>'s pick with T rebound to int, the
+// method-own R left a placeholder), and clones drop their own names,
+// so the count face must resolve the clone through its record-owning
+// template row; without that resolution the clone counts as
+// non-generic and the same-shape override false-rejects. The body
+// counts kind reads, pinning the call-side binding end to end: the
+// Sub-typed receiver mints the override's own row and typeName(R)
+// reads "int" only when that row lands in the frame's own cell.
+class Box<T> {
+    public Box() { }
+    public virtual R pick<R>(T x, R y) { return y; }
+}
+class Sub : Box<int> {
+    public int hits;
+    public int kindHits;
+    public Sub() { hits = 0; kindHits = 0; }
+    public R pick<R>(int x, R y) {
+        hits = hits + 1;
+        if (typeName(R) == "int") { kindHits = kindHits + 1; }
+        return y;
+    }
+}
+int main() {
+    Sub s = Sub();
+    int got = s.pick(41, 7);
+    if (got != 7) { return 1; }
+    if (s.hits != 1) { return 2; }
+    if (s.kindHits != 1) { return 3; }
+    return 0;
+}

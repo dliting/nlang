@@ -1,0 +1,22 @@
+// v0.13.21 Task 5: an unsatisfiable conjunction is a legal
+// declaration; at the instantiation point every unsatisfied
+// constraint reports — both named rejections for an argument that
+// implements neither target.
+interface Pred {
+    public int hit();
+}
+interface Marker {
+    public int mark();
+}
+class Neither {
+    public int plain() { return 0; }
+}
+class Demanding<T: Pred & Marker> {
+    public T f;
+    public Demanding(T v) { f = v; }
+    public int both() { return f.hit() + f.mark(); }
+}
+int main() {
+    Demanding<Neither> d = Demanding<Neither>(Neither());
+    return 0;
+}

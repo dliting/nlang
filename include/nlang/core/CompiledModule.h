@@ -259,28 +259,28 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte) would be misread as the entry count, so a wrong-count or
 //misaligned image dies at the loader's validation instead of silently
 //dropping the consumer's constraint check — refuse older.
-//v2.34 (0.13.23 Tasks 4-7): three exception-surface record changes
-//ride together — function records gained the deferredBlocks region
-//table (u16 count + per-entry two u32 pcs, the deferred-drain search
-//input), every tryBlock row grew the trailing filterPc u16 (the catch
-//filter trampoline, 0 = no filter), and the catch clause's single type
-//u16 became a variable typeIndices row (u16 arm count + that many u16
-//arm rows, the catch type alternatives). A v2.33 module lacks all
-//three: its function-record tail misparses at the deferredBlocks
-//count, clause dispatch drifts one u16 short on the missing filterPc,
-//and the old type word is read as the arm count — refuse older.
+//v2.36 (v0.13.24): the exception surface, the debug line table and the
+//generic-method wire all ride this one minor. Function records carry a
+//deferredBlocks region table (u16 count + per-entry two u32 pcs, the
+//deferred-drain search input) and a line table right after the byte-
+//code array (u32 count + per-record two u32 (pc, line): the source
+//positions by bytecode offset, one record per statement start plus
+//the synthetic intervals no statement owns, line 0), and carry the
+//method-own table after their own constraint block (u8 gate flag +
+//u16 name count + names + constraint block — the second-cell
+//resolution gate has no other source in the linked run). Every tryBlock
+//row carries the trailing filterPc u16 (the catch filter trampoline,
+//0 = no filter); the catch clause's type arm is a variable typeIndices
+//row (u16 arm count + arm rows) with a parallel armDescRowIdxs row of
+//the same length (the instantiation-identity descriptor of each catch
+//alternative, kNoInstDescriptor for plain classes). The call ops carry
+//their method-own operand word (OP_CallMethod/OP_CallMethodDirect three
+//words, OP_CallStatic four). The struct row carries its tail (cell
+//layout table + template channel) and the constraint blocks carry
+//per-parameter conjunction lists. An image of any older minor misparses
+//at whichever of these fields comes first — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-//v2.35 (0.13.22): function records carry
-//a line table right after the bytecode array — a u32 count + per
-//record two u32 (pc, line): the source positions by bytecode offset,
-//one record per statement start plus the synthetic intervals no
-//statement owns (line 0). The loader rejects a count over the ceiling,
-//a descending pc and a pc outside the bytecode; the linker's stride
-//walk rejects a pc off an instruction boundary. A v2.34 module lacks
-//the field: its tryBlock count would be read as the line-table count
-//and the function-record tail misparses — refuse older.
-//Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 35;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 36;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
@@ -297,13 +297,17 @@ inline constexpr uint16_t NCU_FORMAT_MINOR = 35;
 //eval-area claims are width-correct by construction).
 static constexpr uint16_t kFrameSlotBytes = 8;
 
-//Heap: records are vectors of int32 cells. Struct/class data fields are
-//uniform 2-cell (8-byte) slots — field i sits at cell 2i (struct) /
-//1+2i (class, cell 0 = classIdx for virtual dispatch) — which keeps the
-//positional field walks kind-free. Array elements are registry-driven:
-//1 cell for kinds up to 4 bytes, 2 cells for the long/double family.
+//Heap: records are vectors of int32 cells. Class data fields stay
+//uniform 2-cell (8-byte) slots — field i sits at cell 1+2i (cell 0 =
+//classIdx for virtual dispatch) — which keeps the positional class
+//walks kind-free. Struct fields are quota-driven since v0.13.21
+//(CellQuotaOfRtk below): each field occupies as many cells as its
+//declared kind requires, laid out densely at per-row offsets, so a
+//struct record is exactly totalCells wide. Array elements are
+//registry-driven: 1 cell for kinds up to 4 bytes, 2 cells for the
+//long/double family.
 static constexpr uint16_t kHeapCellBytes = 4;
-static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes
+static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes (class-field stride)
 //Array record header (stage-2 unified layout):
 //  [0]=RTK_Array, [1]=arrayTypeIdx, [2]=rank, [3]=elemCount,
 //  [4..4+rank-1]=dims (elements per dimension), then padding so the
@@ -393,6 +397,22 @@ inline int ArrayElemCells(uint8_t elemRtk)
 {
     int pi = ScalarPrimIndexOfRtk(elemRtk);
     return (pi >= 0 && kScalarPrims[pi].slotWidth > 4) ? 2 : 1;
+}
+
+//v0.13.21 Task 2: the struct row-table quota — heap cells one struct
+//field occupies by its declared kind. The 8-byte scalar family
+//(long/ulong/double) spans two cells; every other scalar (int, float,
+//byte, ubyte, short, ushort, uint, bool, char), enums, and every
+//handle kind — string, class, interface, array, func, type-parameter,
+//and nested struct fields, whose single cell holds the nested record's
+//handle — take one cell. Same width rule as array elements today; the
+//named entry point keeps the struct-row and array-payload layouts free
+//to evolve apart (a future struct row could pad where an array payload
+//must stay dense). The register-time fill, the loader's back-fill and
+//the compile-time offset solver all derive from this one function.
+inline uint8_t CellQuotaOfRtk(uint8_t rtk)
+{
+    return static_cast<uint8_t>(ArrayElemCells(rtk));
 }
 
 //v2.15 (v0.13.1): one generic-instantiation descriptor row. `spelling`

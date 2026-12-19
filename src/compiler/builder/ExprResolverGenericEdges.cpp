@@ -18,6 +18,12 @@ namespace nlang
 
 //One implements-edge type argument, substituted against the creation's
 //argument vector (contract on the declaration in ExprResolver.h).
+//v0.13.20: index-keyed WITHOUT the window-identity check the
+//BindSubstitutedLeaf family carries — scope-shaped safe: edge type
+//expressions sit in the class/interface HEAD, outside every method's
+//own-type-parameter scope (a method's parameters never reach the
+//implements/superclass list or the constraint targets these are
+//consumed for), so only owner-own placeholders can arrive here.
 SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
 	const std::vector<SnField*>& typeArgs)
 {
@@ -40,7 +46,7 @@ SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
 			nestedArgs.push_back(
 				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
 		if (auto* pCreated = GetDeclaredGenericInterfaceDecl(
-				*pNestedTmpl, nestedArgs))
+				*pNestedTmpl, nestedArgs, nullptr))
 			return pCreated;
 		return pArg;
 	}
@@ -56,7 +62,7 @@ SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
 			nestedArgs.push_back(
 				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
 		if (auto* pCreated = GetDeclaredGenericClassDecl(
-				*pNestedTmpl, nestedArgs))
+				*pNestedTmpl, nestedArgs, nullptr))
 			return pCreated;
 		return pArg;
 	}
@@ -91,7 +97,7 @@ void ExprResolveAccessor::FillInstanceImplementsEdges(SnClassDecl& tmpl,
 			substitutedArgs.push_back(
 				SubstitutedEdgeTypeArg(pArg, typeArgs));
 		if (auto* pSubstituted = GetDeclaredGenericInterfaceDecl(
-				*pEdgeTmpl, substitutedArgs))
+				*pEdgeTmpl, substitutedArgs, nullptr))
 			inst.AddImplements(pSubstituted);
 	}
 }

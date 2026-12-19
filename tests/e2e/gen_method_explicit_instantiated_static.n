@@ -1,0 +1,37 @@
+// v0.13.20 in-version fix: explicit METHOD type arguments on an
+// instantiated type-name receiver. The complete spelling parsed before
+// the fix, but the generic head's base was the member chain and the
+// ordinary type resolver tried to look up "Tag<Float>.echo" as one
+// generic TYPE, reporting "Malformed qualified type reference" /
+// "Cannot resolve the type". The pre-resolution rewrite now preserves
+// the instantiated receiver, moves the chain's member name to a named
+// invoke and carries the method's explicit arguments on the invoke head.
+// Both user-generic and scanner-flagged receiver names pin the same
+// structural channel; the unspelled and concrete-method controls prove
+// the change did not widen the generic-class row-static boundary. The
+// Box<T>.sm<R> tail additionally pins the double table — a generic
+// owner AND a method-own parameter — on this receiver shape.
+class Tag<T> {
+    public Tag() { }
+    public static R echo<R>(R x) { return x; }
+    public static int plain(int x) { return x + 1; }
+}
+class Pair<K, V> {
+    public Pair() { }
+    public static R echo<R>(R x) { return x; }
+}
+class Box<T> {
+    public Box() { }
+    public static R sm<R>(R x) { return x; }
+}
+int main() {
+    if (Tag<float>.echo<int>(5) != 5) { return 1; }
+    if (Pair<int, string>.echo<int>(6) != 6) { return 2; }
+    if (Tag<float>.echo(7) != 7) { return 3; }
+    if (Tag<float>.plain(3) != 4) { return 4; }
+    // Double table: a generic owner AND a method-own parameter. The
+    // synthesized signature names the method's own table; the owner's
+    // instantiation still selects the class row.
+    if (Box<int>.sm<int>(9) != 9) { return 5; }
+    return 0;
+}

@@ -61,7 +61,7 @@ bool VmBackend::EmitCastBoxDynamic(SnField* sourceType,
         return false;
     EmitPResultRefresh(emitter, resultOffset);
     emitter.Emit(OpCode::OP_Box_ObjectTypeArg);
-    emitter.EmitByte(TypeParamOrdinalOfType(*sourceType));
+    emitter.EmitByte(TypeParamOrdinalEncodedOfType(*sourceType));
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
     return true;

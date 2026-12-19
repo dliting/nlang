@@ -72,6 +72,46 @@ TypeDesc BuildTypeDesc(SnField* pType, const TypeLeafSlots& slots,
 		}
 		case NK_StructDecl:
 		{
+			auto* pStruct = static_cast<SnStructDecl*>(pType);
+			//v0.13.21 Task 9 (NCU 2.35): an instantiation shell anchors
+			//the TEMPLATE's struct row and carries the argument subtree
+			//— the same signature-tier doctrine as the class family's
+			//RTK_GenericClassInst arm. The closed row's canonical
+			//spelling is not a resolvable name on the consumer, so the
+			//consumer rebuilds the instantiation from the template row
+			//(the storage tier keeps the closed-row anchor through
+			//StructSlotFor; the static-slot table re-anchors there via
+			//StorageTierTypeDescOf). Depth cap mirrors the container
+			//arms.
+			if (pStruct->IsGenericInstantiation())
+			{
+				if (depth >= kMaxTypeDescDepth)
+				{
+					td.kind = RTK_NonSerialized;
+					return td;
+				}
+				if (!slots.structTemplateSlotOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"struct instantiation requires the struct "
+						"template-slot resolver");
+				td.kind = RTK_GenericClassStructInst;
+				td.typeIdx = static_cast<uint16_t>(
+					slots.structTemplateSlotOf(*pStruct));
+				//The qualified head spelling — the same
+				//descriptor-vocabulary channel as the class/interface
+				//families (the loader's edge converter reads it).
+				if (!slots.genericHeadSpellingOf)
+					throw std::runtime_error(
+						"type descriptor build violation: a generic "
+						"instantiation head requires the head-spelling "
+						"slot");
+				td.headSpelling = slots.genericHeadSpellingOf(*pStruct);
+				for (const auto& arg : pStruct->GenericTypeArgs())
+					td.elems.push_back(
+						BuildTypeDesc(arg, slots, depth + 1));
+				return td;
+			}
 			td.kind = RTK_Struct;
 			td.typeIdx = static_cast<uint16_t>(
 				slots.structSlotOf(*pType));

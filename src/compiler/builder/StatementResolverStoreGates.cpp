@@ -286,9 +286,23 @@ void StatementResolveAccessor::PropagateInitListTarget(SnAssignStmt &sn)
 //declared-generic ctor arm consumes it (`Channel<int> c = Channel(4);`)
 //and the generic free-function sweep unifies the return position
 //against it (`List<string> made = makeList();`).
+//v0.13.20 Task 3: a member-shaped method call RHS (`List<int> made =
+//b.makeArr();`) admits the same hint — the member wrapper resolves the
+//inner invoke against the receiver's scope, and the generic method's
+//return-position unification reads the same expected type. The gate
+//admits exactly the two invoke-bearing RHS shapes (bare invoke, member
+//wrapping an invoke); every other member expression (a field read, a
+//method reference value) keeps its no-hint resolution.
 void StatementResolveAccessor::PropagateAssignTargetHint(SnAssignStmt &sn)
 {
-	if (sn.Right()->Kind() != NK_InvokeExpr)
+	const auto kind = sn.Right()->Kind();
+	if (kind == NK_MemberExpr)
+	{
+		auto* pInner = static_cast<SnMemberExpr&>(*sn.Right()).Inner();
+		if (!pInner || pInner->Kind() != NK_InvokeExpr)
+			return;
+	}
+	else if (kind != NK_InvokeExpr)
 		return;
 	SnField* pLeftField = AssignLeftField(sn);
 	if (pLeftField)

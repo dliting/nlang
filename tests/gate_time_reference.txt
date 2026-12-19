@@ -694,3 +694,4 @@ ctest-IDE ndb_throw_pause 1.21 1 ctest-junit-serial
 ctest-Debug exitcodes_nlang_run_channel 0.57 1 ctest-junit-serial
 ctest-IDE exitcodes_nlang_run_channel 0.55 1 ctest-junit-serial
 ctest-ASan exitcodes_nlang_run_channel 3.00 1 ctest-junit-serial
+ctest-IDE struct_row_layout_tests 0.84 1 ctest-junit-serial

@@ -201,6 +201,10 @@ generic_qualified_implements_xmodule 4
 generic_qualified_call_xmodule 7
 generic_qualified_ctor_xmodule 5
 generic_qualified_static_xmodule 3
+# v0.13.20 Task 3 follow-up钉：限定实例接收者喂T型签名静态
+# （lib.Box<int>.echo(7)）——成员桩永不携带泛型声明标签（类臂占位符
+# 绑定＋实例克隆替换），姊妹行只钉无formal静态，本行补T在形参/返回位。
+generic_qualified_static_typed_xmodule 7
 # T5验收钉（既有臂，非RED面）：消费侧裸名构造Box<int>(5)今天已绿
 # （T3桩机制＋R4冒烟点），钉住限定臂落地过程不破坏裸名构造路径。
 generic_bare_ctor_xmodule 5

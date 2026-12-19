@@ -11,6 +11,7 @@ ModuleLoader.cpp — keep the two in lockstep via NCU_FORMAT_* in
 CompiledModule.h.
 ---*/
 #include "nlang/core/CompiledModule.h"
+#include "nlang/runtime/StackDump.h"
 #include "ModuleSaverRecords.h"
 
 namespace nlang {
@@ -35,21 +36,35 @@ void WriteLenPrefixedTypeDesc(std::ostream& fs, const TypeDesc& td)
 //the entry count byte is the block's whole framing, so a row without
 //own constraints (every member function record names the OWNER's
 //parameters) writes a single 0 and the reader stays position-aligned.
+//v2.36 (v0.13.21 Task 9): each entry became one parameter's conjunction
+//list — a u8 conjunction count, then that many constraint records (kind
+//byte + the nominal's descriptor or the family byte). An unconstrained
+//parameter writes the 0 list; a same-form duplicate fold at the
+//declaration keeps the list at its folded length.
 void WriteTypeParamConstraintBlock(std::ostream& fs,
-    const std::vector<TypeParamConstraintDesc>& constraints)
+    const TypeParamConstraintLists& constraints)
 {
     const uint8_t count = static_cast<uint8_t>(constraints.size());
     fs.write(reinterpret_cast<const char*>(&count), sizeof(count));
-    for (const auto& constraint : constraints) {
-        const uint8_t kind = static_cast<uint8_t>(constraint.kind);
-        fs.write(reinterpret_cast<const char*>(&kind), sizeof(kind));
-        if (constraint.kind == TypeParamConstraintKind::Nominal)
-            WriteLenPrefixedTypeDesc(fs, constraint.target);
-        else if (constraint.kind == TypeParamConstraintKind::Family) {
-            const uint8_t family =
-                static_cast<uint8_t>(constraint.family);
-            fs.write(reinterpret_cast<const char*>(&family),
-                     sizeof(family));
+    for (const auto& list : constraints) {
+        const uint8_t listCount =
+            static_cast<uint8_t>(list.size());
+        fs.write(reinterpret_cast<const char*>(&listCount),
+                 sizeof(listCount));
+        for (const auto& constraint : list) {
+            NLANG_ASSERT(constraint.kind
+                != TypeParamConstraintKind::None);
+            const uint8_t kind = static_cast<uint8_t>(constraint.kind);
+            fs.write(reinterpret_cast<const char*>(&kind), sizeof(kind));
+            if (constraint.kind == TypeParamConstraintKind::Nominal)
+                WriteLenPrefixedTypeDesc(fs, constraint.target);
+            else if (constraint.kind
+                == TypeParamConstraintKind::Family) {
+                const uint8_t family =
+                    static_cast<uint8_t>(constraint.family);
+                fs.write(reinterpret_cast<const char*>(&family),
+                         sizeof(family));
+            }
         }
     }
 }
@@ -254,6 +269,47 @@ bool WriteCompiledModule(std::ostream& fs, const CompiledModule& mod,
         //record's trailing byte.
         fs.write(reinterpret_cast<const char*>(&st.access),
                  sizeof(st.access));
+
+        //v2.36 (v0.13.21 Task 9): the row layout table — per-field cell
+        //offsets (u16) and widths (u8), the record's tail channels. The
+        //consumer reads the producer's exact table instead of
+        //recomputing it (the 2.34 back-fill arm), so a template
+        //declaration row's placeholder widths ride verbatim too. A
+        //struct's total cells are bounded far below 64K (the quota walk
+        //tops out at 2 cells per declared field), so u16 carries every
+        //realizable row; the writer asserts rather than truncates.
+        for (size_t i = 0; i < st.fieldCount; ++i) {
+            NLANG_ASSERT(st.fieldCellOffsets[i] <= 0xFFFFu);
+            const uint16_t offset =
+                static_cast<uint16_t>(st.fieldCellOffsets[i]);
+            fs.write(reinterpret_cast<const char*>(&offset),
+                     sizeof(offset));
+        }
+        for (size_t i = 0; i < st.fieldCount; ++i) {
+            fs.write(reinterpret_cast<const char*>(&st.fieldCellWidths[i]),
+                     sizeof(st.fieldCellWidths[i]));
+        }
+
+        //v2.36 (v0.13.21 Task 9): the template declaration tail,
+        //mirroring the class row's (the flag byte, the parameter names,
+        //then the constraint block — one conjunction list per
+        //parameter). Synthesized closed rows write flag=0 + the zero
+        //count; a consumer stub rebuilds the generic DECLARATION from
+        //this tail, so sourceless packages stay instantiable.
+        const bool isTemplate = !st.typeParamNames.empty();
+        const uint8_t templateFlag = isTemplate ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&templateFlag),
+                 sizeof(templateFlag));
+        const uint16_t typeParamCount =
+            static_cast<uint16_t>(st.typeParamNames.size());
+        fs.write(reinterpret_cast<const char*>(&typeParamCount),
+                 sizeof(typeParamCount));
+        for (const auto& tp : st.typeParamNames) {
+            const uint32_t tpLen = static_cast<uint32_t>(tp.size());
+            fs.write(reinterpret_cast<const char*>(&tpLen), sizeof(tpLen));
+            fs.write(tp.c_str(), tpLen);
+        }
+        WriteTypeParamConstraintBlock(fs, st.typeParamConstraints);
     }
 
     // Class descriptors (wire layout in ModuleSaverRecordsClasses.cpp —

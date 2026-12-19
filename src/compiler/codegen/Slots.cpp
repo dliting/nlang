@@ -209,6 +209,24 @@ uint32_t VmBackend::ClassSlotFor(SnClassDecl& decl) {
 }
 
 uint32_t VmBackend::StructSlotFor(SnStructDecl& decl) {
+    //v0.13.21 (NCU 2.35): a struct instantiation slots to its OWN
+    //synthesized row ("main.Pair<int,string>" or "lib.Pair<string,int>"
+    //— per-instantiation layout is what allocation and the nested-field
+    //ring resolve against). RegisterStructs registers every shell this
+    //unit names — cross-unit templates included — so the lookup keys on
+    //the shell alone; the shell node is ownerless and IsOwnUnit cannot
+    //answer for it, but its canonical spelling already carries the
+    //template's module path.
+    if (decl.IsGenericInstantiation()) {
+        if (m_pRegistry->DeclaredGenerics().InstanceOfStruct(&decl)) {
+            int idx = m_compiledModule.FindStruct(KeyOf(decl));
+            if (idx < 0)
+                throw std::runtime_error(
+                    "NLang backend: struct instantiation missing from the "
+                    "unit table: " + KeyOf(decl));
+            return static_cast<uint32_t>(idx);
+        }
+    }
     if (IsOwnUnit(decl)) {
         int idx = m_compiledModule.FindStruct(KeyOf(decl));
         if (idx < 0)
@@ -237,14 +255,59 @@ uint32_t VmBackend::EnumSlotFor(SnEnumDecl& decl) {
         SymbolSlotModulePath(*m_pRegistry, decl), KeyOf(decl));
 }
 
+uint32_t VmBackend::StructTemplateSlotFor(SnStructDecl& decl) {
+    //TypeDesc tier: a struct instantiation anchors the TEMPLATE's row
+    //(the consumer rebuilds the instantiation spelling from the
+    //template; the shell's own row stays the storage tier's anchor
+    //through StructSlotFor — the class family draws the same split
+    //inside ClassSlotFor's recursion). The recursion bottoms out: a
+    //template row is never itself an instantiation. A shell without a
+    //registered template is an upstream construction bug — the same
+    //own-miss throw doctrine as every slot helper.
+    if (decl.IsGenericInstantiation()) {
+        if (auto* pTemplate = m_pRegistry->DeclaredGenerics()
+                .InstanceOfStruct(&decl))
+            return StructTemplateSlotFor(*pTemplate);
+        throw std::runtime_error(
+            "NLang backend: struct instantiation shell has no "
+            "registered template");
+    }
+    return StructSlotFor(decl);
+}
+
+TypeDesc VmBackend::StorageTierTypeDescOf(const TypeDesc& td,
+                                          SnField* pType) {
+    //Only a top-level struct-instantiation leaf changes form: the VM's
+    //value tier reads the slot desc's TOP kind and the closed row's
+    //layout (StoreStaticSlot's in-place copy walks the closed row's
+    //cell table; nested descriptor leaves never route there). The
+    //argument subtrees are spelling-tier payload — dropped here.
+    if (td.kind != RTK_GenericClassStructInst || !pType
+        || pType->Kind() != NK_StructDecl)
+        return td;
+    TypeDesc storage = td;
+    storage.kind = RTK_Struct;
+    storage.typeIdx = static_cast<uint16_t>(
+        StructSlotFor(static_cast<SnStructDecl&>(*pType)));
+    storage.headSpelling.clear();
+    storage.elems.clear();
+    return storage;
+}
+
 //BuildTypeDesc leaf wiring (TypeDesc.h): named leaves slot through the
 //same helpers as every other table reference — the arms are kind-gated
 //in TypeDesc.cpp, so a cross-unit field or signature type lands as an
 //import placeholder instead of degrading to RTK_NonSerialized.
-TypeLeafSlots VmBackend::LeafSlotResolvers() {
+TypeLeafSlots VmBackend::LeafSlotResolvers(const SnClassDecl* pDescribed) {
     TypeLeafSlots slots;
     slots.structSlotOf = [this](SnField& typeNode) {
         return StructSlotFor(static_cast<SnStructDecl&>(typeNode));
+    };
+    //v0.13.21 Task 9 (NCU 2.35): the instantiation leaf's template-row
+    //anchor (StructTemplateSlotFor) — the signature tier's struct slot.
+    slots.structTemplateSlotOf = [this](SnField& typeNode) {
+        return StructTemplateSlotFor(
+            static_cast<SnStructDecl&>(typeNode));
     };
     slots.classSlotOf = [this](SnField& typeNode) {
         return ClassSlotFor(static_cast<SnClassDecl&>(typeNode));
@@ -264,8 +327,16 @@ TypeLeafSlots VmBackend::LeafSlotResolvers() {
     //v0.13.1 D7: the placeholder leaf's declared position — the same
     //registry interning the descriptor spellings use (TypeArgSpelling),
     //so the wire ordinal matches every other ordinal surface.
-    slots.typeParamOrdinalOf = [this](SnField& typeNode) {
-        return TypeParamOrdinalOfType(typeNode);
+    //v0.13.20 Task 5 (display channel): when the walk describes a
+    //display class's members, the placeholder leaf spells its
+    //composed-row position instead — the display instance's row is the
+    //composed list, not the owning template's table.
+    slots.typeParamOrdinalOf = [this, pDescribed](SnField& typeNode) {
+        const int displayPos = pDescribed
+            ? DisplayArgIndexOf(*pDescribed, typeNode) : -1;
+        return displayPos >= 0
+            ? static_cast<uint8_t>(displayPos)
+            : TypeParamOrdinalOfType(typeNode);
     };
     //v0.13.16 (M-1): the generic-instantiation arm's qualified head —
     //DescriptorSpellingOf is the descriptor space's sole producer

@@ -1,0 +1,52 @@
+// gen_default_operand_positions.n — v0.13.20 Task 10 review fix (F1):
+// the open arm's missing NF_Resolved flag broke default(T) in every
+// flag-checking driver — the left operand of a binary, a call
+// argument (the spec's own open-position-forwarding shape: the
+// method-own descriptor row never minted, a silent miscompile that
+// throws only at runtime), and a lambda body inside a generic method
+// (the display-channel remap). The one-line twin-parity fix marks
+// both arms resolved; this leg pins all three positions at run time
+// with exact-value assertions.
+class Box<T> {
+    public Box() { }
+    public bool same(T v) {
+        if (default(T) == v) { return true; }
+        return false;
+    }
+    public int feed<S>(S x) {
+        if (default(S) == x) { return 0; }
+        return 1;
+    }
+    //The silent pre-fix shape: default(S) as the CALL ARGUMENT of a
+    //method-own call — the unresolved flag left the call site's own
+    //row unminted (own=0xffff) and the program compiled clean but
+    //threw at runtime.
+    public int pass<S>(S s) {
+        return this.feed(s);
+    }
+    public int passZero<S>(S s) {
+        return this.feed(default(S));
+    }
+}
+class Cap {
+    public Cap() { }
+    public int check<R>(R v) {
+        func<int> g = () -> {
+            if (default(R) == v) { return 1; }
+            return 0;
+        };
+        return g();
+    }
+}
+int main() {
+    Box<int> b = Box();
+    if (b.same(5)) { return 1; }
+    if (!b.same(0)) { return 2; }
+    if (b.feed(0) != 0) { return 3; }
+    if (b.pass(0) != 0) { return 6; }
+    if (b.passZero(0) != 0) { return 7; }
+    Cap cap = Cap();
+    if (cap.check(0) != 1) { return 4; }
+    if (cap.check(5) != 0) { return 5; }
+    return 0;
+}

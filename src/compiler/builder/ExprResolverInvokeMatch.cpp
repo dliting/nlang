@@ -182,6 +182,54 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 	}
 }
 
+//v0.13.20 Task 3 review Important 1: an UNSPELLED row STATIC — the
+//candidate IS the row and a class member (Maker.echo(7) through the
+//type-name head) — never resolves through the generic arm. On a
+//GENERIC owner the class's parameters are undetermined on this
+//channel, and the emit side's direct-static arm reads no
+//InferredTypeArgs (no row minted): pre-fix the call compiled cleanly
+//and a List<R> body died at runtime with no compile signal. The
+//TemplateRowStaticCandidates guard made the same promise on the infer
+//arm; this delivers it at the sweep's throat. A generic FREE
+//function's parent is the root, not a class — the free channel is
+//unaffected.
+//v0.13.20 Task 4: the EXPLICIT spelling is the sanctioned re-opening
+//of the channel — the spelled count gates through
+//ScoreGenericCandidate's arity arm. v0.13.20 Task 5: the decline is
+//STATIC-ONLY — an unspelled INSTANCE call of the same shape carries
+//the method's own row through the member call's own-desc operand into
+//the frame's second cell (the invoke mints it; gen_method_slot_ops
+//and gen_method_slot_nongeneric_class pin non-generic owners, forward
+//and recurse pin the open-arg forwarding), and an inferred instantiated
+//static carries it the same way (gen_method_slot_static_dualspace),
+//so a body that composes its own type parameter in a descriptor-arg
+//position executes with both slots reading their own rows
+//(gen_method_slot_dualspace) instead of hitting the VM's named
+//"generic operation without an instance context" guard. Only the
+//receiverless row static keeps a compile-time boundary.
+//v0.13.20 Task 5 review: the decline needs a GENERIC owner — on a
+//non-generic class the undetermined-channel rationale is void (no
+//owner parameters exist), the method's own row alone carries the whole
+//generic context, and the direct-static arm mints it through
+//MethodOwnRowForInvoke, so the call resolves through the ordinary
+//inference arm (gen_method_slot_static_own pins the channel;
+//err_gen_method_row_static stays the generic-owner red leg).
+//True = the candidate declines the sweep's generic arm; the caller
+//passes the call's unspelled state (m_explicitTypeArgs).
+static bool DeclinesUnspelledRowStatic(SnFunction &candidate,
+	SnFunction *pRow, bool bUnspelled)
+{
+	if (pRow == &candidate && bUnspelled
+		&& candidate.ContainFlags(NF_Static))
+	{
+		auto *pOwner = candidate.Parent();
+		if (pOwner && pOwner->Kind() == NK_ClassDecl
+			&& static_cast<SnClassDecl *>(pOwner)->IsGenericDeclaration())
+			return true;
+	}
+	return false;
+}
+
 //One candidate's distance score for SweepInvokeCandidates; false = the
 //candidate declines. 0.13.1a Task 4 (D4): a generic FREE function's
 //type check is the call-site type-argument unification — the ordinary
@@ -191,6 +239,14 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 //ordinary path reports them). Task 5: the assign-published expected
 //type feeds the return-position unification arm; a failed unification
 //is retained for the named diagnosis when nothing else binds either.
+//v0.13.20 Task 3: the generic identity is the candidate's TEMPLATE
+//ROW (TemplateRowOfCallCandidate — itself for a generic free function,
+//the row for a generic method's instance CLONE), never the clone
+//(which carries no typeParamNames, so the spelled-count exclusion and
+//the arity/inference identity would misread it); the unification
+//surface stays the candidate — the substituted member the caller
+//addressed, whose owner-class leaves are baked concrete. Null row =
+//non-generic: the ordinary binding-distance core.
 bool ExprResolveAccessor::ScoreInvokeCandidate(
 	const GenericInstanceRegistry &generics, SnInvokeExpr &invoke,
 	SnFunction &candidate, const std::vector<SnExpression*> &actuals,
@@ -198,19 +254,23 @@ bool ExprResolveAccessor::ScoreInvokeCandidate(
 	std::vector<SnField*> &outTypeArgs, int &rnDistance)
 {
 	outTypeArgs.clear();
+	SnFunction *pRow = TemplateRowOfCallCandidate(generics, candidate);
 	//v0.13.14 (T6 review F1): an explicit spelling also excludes
 	//NON-generic candidates — arity 0 matches no spelled count (C#
 	//overload-resolution candidate removal), so a legal mixed overload
 	//set (generic + non-generic, same name) binds the generic instead
 	//of tying the instantiated signature against the plain overload.
-	if (!m_explicitTypeArgs.empty() && !candidate.IsGenericDeclaration())
+	if (!m_explicitTypeArgs.empty() && !pRow)
 		return false;
 	if (!TryBindArgs(actuals, candidate, outBindings))
 		return false;
-	if (candidate.IsGenericDeclaration())
+	if (pRow)
 	{
-		if (!ScoreGenericCandidate(generics, invoke, candidate, actuals,
-				outTypeArgs))
+		if (DeclinesUnspelledRowStatic(candidate, pRow,
+				m_explicitTypeArgs.empty()))
+			return false;
+		if (!ScoreGenericCandidate(generics, invoke, candidate, *pRow,
+				actuals, outTypeArgs))
 			return false;
 		rnDistance = 0;
 		return true;

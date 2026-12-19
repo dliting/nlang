@@ -1,0 +1,19 @@
+// gen_method_infer_return.n — v0.13.20 Task 3: a method type parameter
+// that appears only in the return position infers from the assignment
+// target — the free-function makeList precedent on a receiver call. The
+// composite List<R> return unifies per-layer against the declared
+// List<int> target; the body's empty-list creation composes against the
+// executing frame's row (the receiver's instantiation), which is int
+// here.
+class Box<T> {
+    public List<R> makeArr<R>() {
+        return {};
+    }
+}
+int main() {
+    Box<int> b = Box();
+    List<int> made = b.makeArr();
+    made.add(41);
+    if (made.get(0) != 41) { return 1; }
+    return 0;
+}

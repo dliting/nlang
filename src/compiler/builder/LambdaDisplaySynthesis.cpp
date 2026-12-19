@@ -21,7 +21,8 @@
          list end; every user code node generates before any display.
 
     Type expressions for synthesized nodes must be final at birth —
-    resolution never re-runs — hence SynthBornResolvedTypeExpr below.
+    resolution never re-runs — hence SynthBornResolvedTypeExpr
+    (SynthResolvedTypes.cpp).
 ---*/
 #include "LambdaCaptureAnalysis.h"
 #include "ModuleRegistry.h"
@@ -34,58 +35,6 @@
 
 namespace nlang
 {
-
-//Builds an ALREADY-RESOLVED type expression from a resolved type row.
-//An array row (either spelling) becomes a rank-annotated SnArrayTypeExpr
-//over the born element; anything else becomes a named reference with the
-//field bound and NF_Resolved set. Ordinary synthesis cannot do this: its
-//output relies on later resolution passes to bind m_pField, and none run
-//after resolution.
-SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
-	const ISourceLocation &loc)
-{
-	NLANG_ASSERT(pRow);
-	if (auto *pToken = dynamic_cast<SnArrayTypeToken *>(pRow))
-	{
-		//Annotated array spelling: the token carries element and rank.
-		auto *pElemExpr = dynamic_cast<SnFieldExpr *>(
-			SynthBornResolvedTypeExpr(pToken->ElemTypeOf(), loc));
-		NLANG_ASSERT(pElemExpr);
-		auto *pArr = new SnArrayTypeExpr(pElemExpr, loc, pToken->Rank());
-		pArr->EvalDataType(pRow);
-		pArr->m_pField = pRow;  //friend channel
-		pArr->AddFlags(NF_Resolved);
-		return pArr;
-	}
-	if (pRow->Kind() == NK_ClassDecl
-		&& static_cast<SnClassDecl *>(pRow)->IsArrayType())
-	{
-		//Array<E> generic spelling: rank-1 annotation over the element.
-		SnField *pElemRow = ArrayInstantiationElem(pRow);
-		NLANG_ASSERT(pElemRow);
-		auto *pElemExpr = dynamic_cast<SnFieldExpr *>(
-			SynthBornResolvedTypeExpr(pElemRow, loc));
-		NLANG_ASSERT(pElemExpr);
-		auto *pArr = new SnArrayTypeExpr(pElemExpr, loc, 1);
-		pArr->EvalDataType(pRow);
-		pArr->m_pField = pRow;
-		pArr->AddFlags(NF_Resolved);
-		return pArr;
-	}
-	if (IsBuiltinType(pRow->Kind()))
-	{
-		auto *pLeaf = new SnIdentifierExpr(pRow->Kind(), loc);
-		pLeaf->EvalDataType(pRow);
-		pLeaf->m_pField = pRow;
-		pLeaf->AddFlags(NF_Resolved);
-		return pLeaf;
-	}
-	auto *pNamed = new SnIdentifierExpr(new std::string(pRow->Name()), loc);
-	pNamed->EvalDataType(pRow);
-	pNamed->m_pField = pRow;
-	pNamed->AddFlags(NF_Resolved);
-	return pNamed;
-}
 
 void CapturePass::BuildDisplaysAndMethods(SnNamespace &root,
 	ModuleRegistry &registry)
@@ -103,68 +52,97 @@ void CapturePass::BuildDisplaysAndMethods(SnNamespace &root,
 //registration. Fields and methods reference parents via pointers, so
 //the classes come first.
 
-//The type-parameter context a display is synthesized under (Task 10,
-//spec 3.6): the innermost GENERIC function owns the visible parameters
-//— a plain nested function level does not shadow them — and the
+//The composed type-parameter row a display carries (Task 10 spec 3.6;
+//v0.13.20 Task 5 widened it to BOTH visible spaces): the hosting
+//class's parameters first, then the innermost generic function's own
+//— a plain nested function level does not shadow them, and the
 //hosting class ends the walk the way the resolver's class arm does
-//(BindTypeParamPlaceholderIfAny's shape). Null when no ancestor
-//declares type parameters, the ordinary case.
-static SyntaxNode *TypeParamContextOf(SnParagraph& para)
+//(BindTypeParamPlaceholderIfAny's shape). A method's own parameter
+//cannot collide with the class's names (the declaration check
+//rejects the shadowing), so the composed row is unambiguous. Empty
+//when no ancestor declares type parameters, the ordinary case.
+static std::vector<SnField*> VisibleDisplayArgsOf(SnParagraph& para,
+	ModuleRegistry &registry, std::vector<std::string>& names)
 {
+	SyntaxNode *pFnTmpl = nullptr;
+	SyntaxNode *pClassTmpl = nullptr;
 	for (SyntaxNode *p = para.Parent(); p; p = p->Parent())
 	{
 		const NodeKind kind = p->Kind();
 		if (kind == NK_Function)
 		{
-			auto& fn = static_cast<SnFunction&>(*p);
-			if (fn.IsGenericDeclaration())
-				return p;
+			if (!pFnTmpl
+				&& static_cast<SnFunction&>(*p).IsGenericDeclaration())
+				pFnTmpl = p;
 			continue;
 		}
 		if (kind == NK_ClassDecl)
-			return static_cast<SnClassDecl&>(*p).IsGenericDeclaration()
-				? p : nullptr;
+		{
+			if (static_cast<SnClassDecl&>(*p).IsGenericDeclaration())
+				pClassTmpl = p;
+			break;
+		}
 	}
-	return nullptr;
-}
-
-//The context declaration's type-parameter names (function or class arm).
-static const std::vector<std::string>& TypeParamNamesOf(SyntaxNode& ctx)
-{
-	return ctx.Kind() == NK_Function
-		? static_cast<SnFunction&>(ctx).TypeParamNames()
-		: static_cast<SnClassDecl&>(ctx).TypeParamNames();
+	//Placeholders intern under their OWNING template at their OWN index,
+	//so the composed row and the body's resolver bindings share nodes
+	//(the display channel's pointer-identity lookup keys on that).
+	std::vector<SnField*> args;
+	const auto appendTmpl = [&](SyntaxNode& tmpl)
+	{
+		const auto& tmplNames = tmpl.Kind() == NK_Function
+			? static_cast<SnFunction&>(tmpl).TypeParamNames()
+			: static_cast<SnClassDecl&>(tmpl).TypeParamNames();
+		for (size_t i = 0; i < tmplNames.size(); ++i)
+		{
+			names.push_back(tmplNames[i]);
+			args.push_back(registry.DeclaredGenerics().PlaceholderFor(
+				tmpl, tmplNames[i], i));
+		}
+	};
+	if (pClassTmpl)
+		appendTmpl(*pClassTmpl);
+	if (pFnTmpl)
+		appendTmpl(*pFnTmpl);
+	return args;
 }
 
 //Task 10 (spec 3.6): under a type-parameter context the display carries
-//the context's placeholders as its instantiation arguments — one node
-//serving as template AND instantiation row (the members are born
+//the composed visible placeholders as its instantiation arguments — one
+//node serving as template AND instantiation row (the members are born
 //resolved; no member cloning applies, and the registry never adopts it,
 //so slot throats fall through to its own class row). The backend's
 //DescriptorIndexFor then emits a TEMPLATE_HEAD + ARG_CONTEXT composition
-//row; OP_New composes it against the executing frame's descriptor cell,
+//row; OP_New composes it against the executing frame's descriptor cell
+//(class parameters through the owner cell, method-own parameters
+//through the frame's method-own cell — the routed bytes mark which),
 //the display instance's head carries the real instantiation, and T
 //operations inside lambda bodies read it through the receiver head
 //channel. No-op when no ancestor declares type parameters.
 static void MarkGenericDisplayContext(SnClassDecl &cls, SnParagraph &para,
 	ModuleRegistry &registry)
 {
-	SyntaxNode *pCtx = TypeParamContextOf(para);
-	if (!pCtx)
+	std::vector<std::string> names;
+	std::vector<SnField*> args =
+		VisibleDisplayArgsOf(para, registry, names);
+	if (args.empty())
 		return;
-	const auto& names = TypeParamNamesOf(*pCtx);
-	std::vector<SnField*> args;
-	args.reserve(names.size());
-	for (size_t i = 0; i < names.size(); ++i)
-		args.push_back(registry.DeclaredGenerics().PlaceholderFor(
-			*pCtx, names[i], i));
+	//The composed row's positions ride plain ordinal bytes whose top
+	//half stays reserved (0xFF sentinel and, on the bit-routed host
+	//frames, the slot selector) — a row past the cap would silently
+	//truncate, so the absurd-declaration case fails the build loudly.
+	if (args.size() > kMaxGenericTypeParams)
+		throw std::runtime_error(
+			"LambdaCaptureAnalysis: the display's composed type-parameter "
+			"row exceeds " + std::to_string(kMaxGenericTypeParams)
+			+ " entries (hosting class plus method) at "
+			+ para.Location()->ToString());
 	//Declaration surface AND instantiation args on one node: the
 	//declaration half drives FillGenericRecordMeta (isGeneric on the
 	//$lambda_N records, so the receiver head fills their frame descriptor
 	//cells at push), the instantiation half drives the OP_New composition
 	//row. Both faces are read post-resolution only — no binding walk
 	//revisits the synthesized tree.
-	cls.SetTypeParamNames(names);
+	cls.SetTypeParamNames(std::move(names));
 	cls.SetGenericInstantiation();
 	cls.SetBaseName(cls.Name());
 	cls.SetGenericTypeArgs(std::move(args));

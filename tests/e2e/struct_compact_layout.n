@@ -1,0 +1,131 @@
+// v0.13.21 Task 2: the cell-granularity layout compaction's regression
+// guard. `struct Mix { int a; long b; byte c; }` lays out as offsets
+// {0,1,3}/widths {1,2,1} — every 2*i/i*2 walk site must read the row
+// table or a wide store clobbers its narrow neighbor (and the sweep
+// frees live nested records). Pins, in one checksum: both adjacency
+// orders, positional + named init lists, nested struct fields, box +
+// unbox + boxed render, bytestream serialize roundtrip, deep equality
+// both polarities, a Dict with a compact key (hash/equality address
+// agreement), container stabilization, and a class whose fields ride
+// the shared field ops alongside struct records.
+import io;
+
+struct Mix {
+    int a;
+    long b;
+    byte c;
+}
+
+struct Mix2 {
+    byte x;
+    int y;
+}
+
+struct Inner {
+    int p;
+    long q;
+}
+
+struct Outer {
+    Inner inner;
+    int tail;
+}
+
+class Holder {
+    public Mix m;
+    public int n;
+    public Holder() { }
+}
+
+int main() {
+    int acc = 0;
+
+    //Wide-then-narrow and narrow-then-wide adjacency, both orders.
+    Mix m1 = {1, 2, 3};
+    if (m1.a != 1 || m1.b != 2 || m1.c != 3) { return acc + 1; }
+    Mix2 m2 = {7, 9};
+    if (m2.x != 7 || m2.y != 9) { return acc + 2; }
+
+    //Overwrite every field then read back — any clobber flips these.
+    m1.a = 100;
+    m1.b = 36028797018963904;          // 0x7FFFFFFFFFFFFF00, decimal
+    m1.c = 120;
+    if (m1.a != 100) { return acc + 3; }
+    if (m1.b != 36028797018963904) { return acc + 4; }
+    if (m1.c != 120) { return acc + 5; }
+    Mix2 m3 = {-6, 123456789};
+    if (m3.x != -6 || m3.y != 123456789) { return acc + 6; }
+
+    //Named init form.
+    Mix m4 = {b: 44, a: 40, c: -4};
+    if (m4.a != 40 || m4.b != 44 || m4.c != -4) { return acc + 7; }
+
+    //Nested struct field: write/read roundtrip through the row table,
+    //then drop an extra Outer on the floor and allocate again (the
+    //sweep's nested-slot walk must free by offsets, not 2*i).
+    //Nested structs take no ctor here (a bare inner decl + field
+    //writes is the accepted shape), and long literals are decimal —
+    //both pinned by probe before this file landed.
+    Outer o1;
+    o1.inner.p = 3;
+    o1.inner.q = 616549117771714;
+    o1.tail = 55;
+    if (o1.inner.p != 3 || o1.inner.q != 616549117771714) { return acc + 8; }
+    if (o1.tail != 55) { return acc + 9; }
+    Outer o2;
+    o2.inner.p = 9;
+    o2.inner.q = 8;
+    o2.tail = 77;
+    o2 = o1;                             // in-place copy over a live record
+    if (o2.inner.q != 616549117771714 || o2.tail != 55) { return acc + 10; }
+
+    //Box/unbox roundtrip + boxed render (RenderStructValue). The box
+    //keeps the entry value (an independent copy), so stage it after
+    //the mutations settle.
+    Object box = m1;
+    Mix back = box as Mix;
+    if (back.a != 100 || back.b != 36028797018963904 || back.c != 120) {
+        return acc + 11;
+    }
+    string rendered = box.toString();
+    if (rendered.indexOf("a=100") < 0) { return acc + 12; }
+    if (rendered.indexOf("c=120") < 0) { return acc + 13; }
+
+    //Bytestream struct roundtrip (serialize/deserialize walk the table).
+    ByteStream bs = ByteStream();
+    bs.writeStruct(m1);
+    bs.reset();
+    Mix rt = bs.readStruct("Mix");
+    if (rt.a != 100 || rt.b != 36028797018963904 || rt.c != 120) {
+        return acc + 14;
+    }
+
+    //Deep equality both polarities (StructValuesEqual walks widths).
+    Mix m5 = {100, 36028797018963904, 120};
+    Mix m6 = {100, 36028797018963904, 121};
+    if (!(m1 == m5)) { return acc + 15; }
+    if (!(m1 != m6)) { return acc + 16; }
+
+    //Dict with a compact struct key: insert/lookup demand the hash and
+    //equality walkers address the same cells.
+    Dict<Mix, int> d = {};
+    d[m1] = 41;
+    d[m6] = 43;
+    if (d[m1] != 41 || d[m6] != 43) { return acc + 17; }
+
+    //Container stabilization: a stored element must not alias the
+    //caller's record.
+    List<Mix> li = List<Mix>();
+    li.add(m1);
+    m1.a = 999;
+    Mix got = li.get(0);
+    if (got.a != 100) { return acc + 18; }
+
+    //Class fields alongside struct records through the shared ops.
+    Holder h = Holder();
+    h.m = m5;
+    h.n = 17;
+    if (h.m.a != 100 || h.m.c != 120 || h.n != 17) { return acc + 19; }
+
+    return 0;
+}

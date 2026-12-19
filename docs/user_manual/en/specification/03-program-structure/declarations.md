@@ -163,6 +163,25 @@ The type-specific declaration forms and their semantics
 are on each type's page: [Enum](../04-types/enum.md), [Struct](../04-types/struct.md),
 [Class](../04-types/class.md), [Interface](../04-types/interface.md).
 
+### The default(T) Expression
+
+`default` followed by one type in parentheses produces that type's
+default value from the table above: `default(int)` is `0`,
+`default(string)` is `""`, `default(List<int>)` is `null`, and
+`default(Pt)` (a struct) is a zero record — a private copy with
+every field at its default, equal in value to an uninitialized
+local of the same struct. For a concrete type the value is fixed
+at compile time and behaves exactly like a zero-initialized
+declaration.
+
+A type parameter may appear in the parentheses too — inside a
+generic method body or a generic class body, `default(T)` reads
+the type argument the instantiation bound, and produces that kind's
+default at run time: a zero record inside `Box<Pt>`, `0` inside
+`Box<int>`, `null` inside a reference-kind instantiation. Class
+type parameters and method-own type parameters (§4.12.13) read the
+same table.
+
 ### Type Aliases
 
 `using Name = Type;` declares a **type alias** — a shorthand for any

@@ -1,0 +1,11 @@
+// v0.13.20 Task 7: the cross-module constraint block of a generic
+// method. The wire's method-own table (NCU 2.34) carries the method's
+// own parameter names and its "number" family constraint; the
+// consumer's import stub rebuilds both, so the consumer's call throat
+// re-checks the constraint exactly as a same-module call does.
+class Meter {
+    public Meter() { }
+    public R num<R: number>(R x) {
+        return x;
+    }
+}

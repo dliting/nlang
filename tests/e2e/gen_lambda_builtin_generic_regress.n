@@ -1,0 +1,26 @@
+//v0.13.20 Task 11 regression pin: the flagged (scan-time known)
+//generic annotation arms of the lambda parameter list ride
+//ParenHeadType's own OT_TypeLt productions and must be unchanged by
+//the post-arrow reinterpretation channel this version adds for
+//user-generic heads. The func slot order reminder: the FIRST type
+//argument of func<...> is the return slot.
+int main() {
+    //Single flagged head through a func value slot.
+    func<int, List<int>> len = (List<int> xs) -> xs.length();
+    List<int> nums = List<int>();
+    nums.add(4);
+    nums.add(9);
+    if (len(nums) != 2) { return 1; }
+
+    //Multi-argument flagged head: the commas stay inside the
+    //TypeList production, never the group's item separator.
+    func<int, Dict<string, int>> count = (Dict<string, int> d) -> d.count();
+    Dict<string, int> ages = Dict<string, int>();
+    ages.set("ann", 30);
+    if (count(ages) != 1) { return 2; }
+
+    //Keyword-typed annotation rides the same twin's bare arm.
+    func<int, int> twice = (int n) -> n * 2;
+    if (twice(21) != 42) { return 3; }
+    return 0;
+}

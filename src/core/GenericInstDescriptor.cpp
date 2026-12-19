@@ -209,12 +209,15 @@ void ResolveLeafArg(const std::string& leaf, const CompiledModule& module,
 //head gate and must resolve — see ValidateDescriptorHead and
 //ResolveLeafArg). A class template resolves through the
 //bare-or-unique-suffix bridge; an interface template exact with its
-//own RTK_Interface kind and row (v0.13.16 Task 6); func is the keyword
-//builtin template — rowless under its native RTK_Func kind (v0.13.16
-//Task 8: functions are not classes, the erased rows live in the
-//function table, so the signature facts ride the bound `nested` tree).
-//A silent miss forged identity, so an unresolved head stays the named
-//corrupt-spelling diagnostic.
+//own RTK_Interface kind and row (v0.13.16 Task 6); a struct template
+//exact with its own RTK_Struct kind (v0.13.21: struct rows are
+//per-instantiation, so the head resolves the TEMPLATE row here and the
+//nested-arg parser re-resolves the closed row once the arguments are
+//in); func is the keyword builtin template — rowless under its native
+//RTK_Func kind (v0.13.16 Task 8: functions are not classes, the erased
+//rows live in the function table, so the signature facts ride the
+//bound `nested` tree). A silent miss forged identity, so an unresolved
+//head stays the named corrupt-spelling diagnostic.
 void ResolveTemplateHead(const std::string& head,
 	const CompiledModule& module, TypeArgDesc& out)
 {
@@ -227,6 +230,11 @@ void ResolveTemplateHead(const std::string& head,
 	{
 		out.resolvedKind = RTK_Interface;
 		out.rowRef = faceRow;
+	}
+	else if (int structRow = module.FindStruct(head); structRow >= 0)
+	{
+		out.resolvedKind = RTK_Struct;
+		out.rowRef = structRow;
 	}
 	else if (head == kFuncTemplateKey)
 		out.resolvedKind = RTK_Func;
@@ -261,6 +269,21 @@ bool ParseArgRange(const std::string& s, size_t begin, size_t end,
 			if (!ParseArgRange(s, aBegin, aEnd, module, arg))
 				return false;
 			out.nested.push_back(std::move(arg));
+		}
+		//v0.13.21: a struct head's row is per-instantiation — re-resolve
+		//the closed row ("gen_struct_pair.Wrap<int>") now that the
+		//arguments are in; the head arm's template row would forge the
+		//placeholder layout into value copies and zero records.
+		if (out.resolvedKind == RTK_Struct)
+		{
+			const std::string closed =
+				CanonicalSpelling(out.spelling, out.nested);
+			const int row = module.FindStruct(closed);
+			if (row < 0)
+				throw std::runtime_error(
+					"corrupt descriptor spelling: unresolved struct "
+					"instantiation row '" + closed + "'");
+			out.rowRef = row;
 		}
 		return !out.nested.empty();
 	}

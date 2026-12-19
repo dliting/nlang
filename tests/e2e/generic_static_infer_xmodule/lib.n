@@ -1,0 +1,6 @@
+//v0.13.20 Task 3 follow-up: the exported template row whose static
+//infers the class arguments from the call's actuals — the
+//cross-module twin of generic_static_infer (same unit, 0.13.1a).
+public class Maker<T> {
+    public static T pass(T v) { return v; }
+}

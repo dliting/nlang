@@ -1,0 +1,19 @@
+// err_gen_method_bind_reject.n — v0.13.20 Task 5 (spec M2): a method
+// that declares its own type parameters cannot bind to a function
+// value. The handle records carry no channel for the method's own
+// row (the receiver-head channel carries the owner row only), so the
+// bind is rejected by a named compile-time diagnostic — the
+// OpMakeFunc paired-row guard's precedent, one step earlier: refuse
+// at the bind site instead of compiling into a run-time host error.
+// Both channels are pinned: the instance bind and the static bind.
+class Box {
+    public Box() { }
+    public R pick<R>(R x) { return x; }
+    public static R echo<R>(R x) { return x; }
+}
+int main() {
+    Box b = Box();
+    func<int, int> f = b.pick;
+    func<int, int> g = Box.echo;
+    return 0;
+}

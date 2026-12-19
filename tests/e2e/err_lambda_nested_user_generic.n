@@ -1,0 +1,16 @@
+//v0.13.20 Task 11 (plan-review M4 residual, spec D-10): the NESTED
+//USER-generic head stays rejected this version. The scanner arms the
+//glued-closer depth only through scan-flagged names (the built-in
+//generics and func); a user name's plain '<' never arms it, so the
+//glued `>>` closes at depth zero and emits the shift operator — no
+//parser shape reaches the reinterpretation channel and the parameter
+//gate keeps the invalid-lambda-parameter-list rejection.
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+    public T get() { return f; }
+}
+int main() {
+    func<int, Box<Box<int>>> g = (Box<Box<int>> b) -> b.get().get();
+    return 0;
+}

@@ -1,0 +1,28 @@
+// gen_default_consistency.n — v0.13.20 Task 10 (spec D-9): the
+// consistency pin — the expression's value IS the zero the manual
+// documents for an uninitialized declaration, so default(T) and the
+// no-initializer declaration read the same value everywhere. A
+// bare local reads the frame-zero; a never-assigned field of a
+// generic class reads the record zero at the instantiated kind (the
+// manual's §4.12.2 semantics); both compare equal to the spelled
+// default. The field comparison routes the owner-class parameter
+// (no method-own bit — the ordinal reads the receiver's cell), so
+// the leg pins the owner side of the dual-slot routing next to the
+// open-position leg's method-own side.
+class Box<T> {
+    public T f;
+    public Box() { }
+    public int check() {
+        if (f == default(T)) { return 1; }
+        return 0;
+    }
+}
+int main() {
+    int x;
+    if (x != default(int)) { return 1; }
+    Box<int> bi = Box();
+    if (bi.check() != 1) { return 2; }
+    Box<string> bs = Box();
+    if (bs.check() != 1) { return 3; }
+    return 0;
+}

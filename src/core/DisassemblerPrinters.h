@@ -141,6 +141,9 @@ void PrintNew(BytecodeReader &r, std::ostringstream &out,
               const std::string &head, const CompiledModule &module);
 void PrintTypeNameArg(BytecodeReader &r, std::ostringstream &out,
                       const std::string &head, const CompiledModule &module);
+void PrintCheckLiteralDomain(BytecodeReader &r, std::ostringstream &out,
+                             const std::string &head,
+                             const CompiledModule &module);
 
 //The kind-immediate family (DisassemblerPrim.cpp): "add<int> 12 20",
 //"cmp<long> eq 4 8", "prim_cast long -> int", "prim_to_str<float>",

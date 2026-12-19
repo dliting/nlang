@@ -23,6 +23,32 @@
 namespace nlang
 {
 
+//v0.13.21 Task 6: the type-parameter placeholder test — the dispatch
+//key of the T bitwise family.
+static bool IsPlaceholderTypeNode(SnField *pType)
+{
+	return pType && pType->Kind() == NK_ClassDecl
+		&& static_cast<SnClassDecl *>(pType)->IsTypeParamPlaceholder();
+}
+
+//v0.13.21 Task 6: the shared operand-wrap tail of the bitwise
+//resolvers (the WrapShiftOperands shape generalized) — each listed
+//child slot re-wrapped in place to the carrier row (the Phase 8e-8
+//pattern); unary shapes list their one operand.
+void ExprResolveAccessor::WrapBitwiseOperand(SnBinaryExpr &sn,
+	SnField* T_result, std::initializer_list<size_t> childSlots)
+{
+	auto it = sn.Children().begin();
+	for (size_t slot : childSlots)
+	{
+		if (slot > 0)
+			++it;
+		auto& expr = static_cast<SnExpression&>(*it);
+		TypeCastInfo ci(expr.EvalDataType(), T_result);
+		FixupExprType(it, ci);
+	}
+}
+
 //v0.13.7 family entry: dispatches the four bitwise operators to
 //the binary / unary resolvers sharing the integer gate.
 bool ExprResolveAccessor::ResolveBitwise(SnBinaryExpr &sn,
@@ -53,6 +79,17 @@ bool ExprResolveAccessor::ResolveBitwiseBinary(SnBinaryExpr &sn,
 	}
 	auto* L = sn.Left()->EvalDataType();
 	auto* R = sn.Right() ? sn.Right()->EvalDataType() : nullptr;
+	//v0.13.21 Task 6: the T bitwise face — a both-placeholder pair of
+	//one number-constrained parameter rides the kind-dispatched family:
+	//result = T (a shared body cannot name a promoted carrier), no
+	//operand wraps (TCK_Same by construction). float/double
+	//instantiations carry no bitwise row — the concrete-semantics named
+	//error at runtime (the closed-face doctrine).
+	if (IsPlaceholderTypeNode(L) && R && IsPlaceholderTypeNode(R))
+	{
+		sn.EvalDataType(L);
+		return true;
+	}
 	NodeKind lk = L ? L->Kind() : NK_Int32;
 	NodeKind rk = R ? R->Kind() : NK_Int32;
 	const char* opName = op == SnBinaryExpr::OP_BitAnd ? "&"
@@ -76,17 +113,7 @@ bool ExprResolveAccessor::ResolveBitwiseBinary(SnBinaryExpr &sn,
 	sn.EvalDataType(T_result);
 	//Wrap both operands in place to the carrier row (WrapShiftOperands'
 	//pattern minus the count gate: both children go through FixupExprType).
-	auto it = sn.Children().begin();
-	auto& leftExpr = static_cast<SnExpression&>(*it);
-	TypeCastInfo leftCI(leftExpr.EvalDataType(), T_result);
-	FixupExprType(it, leftCI);
-	if (sn.Right())
-	{
-		++it;
-		auto& rightExpr = static_cast<SnExpression&>(*it);
-		TypeCastInfo rightCI(rightExpr.EvalDataType(), T_result);
-		FixupExprType(it, rightCI);
-	}
+	WrapBitwiseOperand(sn, T_result, {0, 1});
 	return true;
 }
 
@@ -104,6 +131,14 @@ bool ExprResolveAccessor::ResolveBitNot(SnBinaryExpr &sn)
 		return false;
 	}
 	auto* L = sn.Left()->EvalDataType();
+	//v0.13.21 Task 6: the complement arm of the T bitwise family —
+	//result = T, no promotion wrap (the descriptor cell names the kind
+	//at runtime).
+	if (IsPlaceholderTypeNode(L))
+	{
+		sn.EvalDataType(L);
+		return true;
+	}
 	NodeKind lk = L ? L->Kind() : NK_Int32;
 	if (!PrimKindIsInteger(lk))
 	{
@@ -117,10 +152,7 @@ bool ExprResolveAccessor::ResolveBitNot(SnBinaryExpr &sn)
 		lk = NK_Int32;
 	SnField* T_result = SnBuiltinDataType::InstanceOf(lk);
 	sn.EvalDataType(T_result);
-	auto it = sn.Children().begin();
-	auto& leftExpr = static_cast<SnExpression&>(*it);
-	TypeCastInfo leftCI(leftExpr.EvalDataType(), T_result);
-	FixupExprType(it, leftCI);
+	WrapBitwiseOperand(sn, T_result, {0});
 	return true;
 }
 

@@ -1,0 +1,20 @@
+// gen_catch_instantiation_miss.n — v0.13.20 Task 9 (spec D-8): the
+// MISS direction — the thrown Boxed<int> must fall past the
+// Boxed<string> clause (its descriptor row fails the identity check
+// and the scan continues to the next entry) and land in the Boxed<int>
+// clause. A predicate that ignored the row would catch at the FIRST
+// clause and return 1.
+const class Boxed<T> : Exception {
+    public Boxed(string msg) { super(msg); }
+}
+int main() {
+    try {
+        Boxed<int> b = Boxed("x");
+        throw b;
+    } catch (Boxed<string> e) {
+        return 1;
+    } catch (Boxed<int> e) {
+        return 0;
+    }
+    return 2;
+}

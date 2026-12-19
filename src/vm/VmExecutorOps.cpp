@@ -432,6 +432,28 @@ void VmExecutor::DispatchSegment(size_t baseDepth)
             frameDone = true;
         break;
 
+    //v0.13.20 Task 10: the open arm of default(T)
+    //(VmExecutorOpsCompose.cpp, beside the typeName arms).
+    case OpCode::OP_Default_T:
+        OpDefaultTypeParam(reader, locals);
+        break;
+
+    //v0.13.21 Task 6: the literal-domain guard and the T bitwise family
+    //(the check arm in VmExecutorOpsLiteralDomain.cpp, the bitwise arms
+    //in VmExecutorOpsDescriptor.cpp — the file-split discipline the
+    //relational family above follows).
+    case OpCode::OP_CheckLiteralDomain:
+        OpCheckLiteralDomain(reader, locals);
+        break;
+    case OpCode::OP_BitAnd_T:
+    case OpCode::OP_BitXor_T:
+    case OpCode::OP_BitOr_T:
+        OpTypeParamBitwise(reader, locals, op);
+        break;
+    case OpCode::OP_BitNot_T:
+        OpTypeParamBitNot(reader, locals);
+        break;
+
     case OpCode::OP_CallMethod:
         if (OpCallMethod(reader, locals, pResult))
             frameDone = true;

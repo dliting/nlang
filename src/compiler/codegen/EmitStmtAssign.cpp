@@ -72,7 +72,12 @@ void VmBackend::EmitAssignBareIdentifier(SnAssignStmt& assign,
     } else if (target.kind == BareIdTarget::StaticSlot) {
         EmitAssignStaticSlot(assign, field, target.slotIdx, emitter);
     } else if (target.kind == BareIdTarget::ThisField) {
-        EmitAssignToThisField(assign, target.fieldOff,
+        //v0.13.21 Task 1: a struct owner's `this` is a struct record —
+        //the operand is the field ordinal; class owners keep the byte
+        //offset (ThisFieldOperandOf).
+        EmitAssignToThisField(assign,
+            ThisFieldOperandOf(target, field),
+            target.owner && target.owner->Kind() == NK_StructDecl,
             field->EvalDataType(), emitter);
     }
 }
@@ -138,9 +143,11 @@ void VmBackend::EmitAssignToLocal(SnAssignStmt& assign, uint16_t offset,
 
 //Implicit this.<field> = value (bare member write inside a method).
 //Same opcode shape as the MemberExpr write; the declared type rides
-//along for the D14 struct deep-copy decision.
+//along for the D14 struct deep-copy decision. fieldOff is the
+//caller-computed field operand (ordinal for a struct owner —
+//v0.13.21 Task 1) and bStructReceiver routes the store throat.
 void VmBackend::EmitAssignToThisField(SnAssignStmt& assign, int fieldOff,
-        SnField* fieldType, BytecodeEmitter& emitter) {
+        bool bStructReceiver, SnField* fieldType, BytecodeEmitter& emitter) {
     EmitExpression(*assign.Right(), emitter,
         m_currFunc->tempSlot2);
     //v0.12.7: boundary rank check on the staged value.
@@ -150,7 +157,8 @@ void VmBackend::EmitAssignToThisField(SnAssignStmt& assign, int fieldOff,
     //field inside a synthetic capture frame.
     EmitReceiverLoad(m_currFunc->tempSlot, emitter);
     EmitStructAwareStoreField(fieldType, m_currFunc->tempSlot,
-        static_cast<uint16_t>(fieldOff), m_currFunc->tempSlot2, emitter);
+        static_cast<uint16_t>(fieldOff), m_currFunc->tempSlot2,
+        bStructReceiver, emitter);
 }
 
 //Member lvalue: arr[i].field / li[i].field subscripted-element stores
@@ -246,7 +254,8 @@ void VmBackend::EmitAssignClassField(SnAssignStmt& assign,
             pFieldDecl ? pFieldDecl->EvalDataType() : nullptr,
             assign.Right(), valueSlot, emitter);
         EmitStructAwareStoreField(pFieldDecl,
-            objSlot, fieldOff, valueSlot, emitter);
+            objSlot, fieldOff, valueSlot, /*bStructReceiver=*/false,
+            emitter);
     }
 }
 
@@ -259,9 +268,14 @@ void VmBackend::EmitAssignClassField(SnAssignStmt& assign,
 //a fresh record, and the resulting pair is published back to the heap
 //cell (idempotent for the from-birth family: the handle did not
 //change). Every other kind stores the 8-byte cell as-is.
+//v0.13.21 Task 1: bStructReceiver names the RECEIVER record's kind —
+//true means objSlot holds a struct record and fieldOff is the field
+//ORDINAL (carried as-is by the internal ops; the VM resolves it
+//through the row table); false is the legacy contract (class/display
+//receivers, byte offsets).
 void VmBackend::EmitStructAwareStoreField(SnField* fieldType,
         uint16_t objSlot, uint16_t fieldOff, uint16_t valueSlot,
-        BytecodeEmitter& emitter) {
+        bool bStructReceiver, BytecodeEmitter& emitter) {
     if (fieldType && RuntimeTypeKind(fieldType) == RTK_Struct
         && fieldType->Kind() == NK_StructDecl) {
         EvalAreaClaim claim(*this, 1);
@@ -284,18 +298,19 @@ void VmBackend::EmitStructAwareStoreField(SnField* fieldType,
     emitter.EmitUint16(valueSlot);
 }
 
-//Struct field assignment: resolves the field's offset and type, then
-//delegates to the deep-copy or plain store. An array-typed field
-//carries its interned array token in EvalDataType (0.7.3 B), which
-//RuntimeTypeKind files as RTK_Array — array stores stay reference
-//(heap idx) copies, with no separate IsArrayType guard.
+//Struct field assignment: resolves the field's declaration ordinal
+//(struct receivers address fields by row index — v0.13.21 Task 1)
+//and type, then delegates to the deep-copy or plain store. An
+//array-typed field carries its interned array token in EvalDataType
+//(0.7.3 B), which RuntimeTypeKind files as RTK_Array — array stores
+//stay reference (heap idx) copies, with no separate IsArrayType guard.
 void VmBackend::EmitAssignStructField(SnAssignStmt& assign,
         SnMemberExpr& memberExpr, SnStructDecl* structDecl,
         BytecodeEmitter& emitter) {
     auto* inner = memberExpr.Inner();
     if (inner->Kind() != NK_IdentifierExpr) return;
     auto fieldName = static_cast<SnIdentifierExpr*>(inner)->Name();
-    int fieldOffInt = FindFieldOffset(*structDecl, fieldName);
+    int fieldOffInt = FindFieldOrdinal(*structDecl, fieldName);
     if (fieldOffInt < 0) return;
     uint16_t fieldOff = static_cast<uint16_t>(fieldOffInt);
     SnField* fieldType = nullptr;

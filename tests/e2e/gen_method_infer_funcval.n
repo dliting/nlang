@@ -1,0 +1,17 @@
+// gen_method_infer_funcval.n — v0.13.20 Task 3: the func-value
+// signature leg — R appears only inside the func<R, R> formal, so the
+// annotated func value is the sole inference source
+// (UnifyFormalInstantiation recurses through the func instantiation's
+// arguments; the design's map use case). The return type stays concrete
+// so the leg pins the func channel alone; the body never reads R.
+class Box<T> {
+    public int tag<R>(func<R, R> f) {
+        return 1;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    func<int, int> g = (x) -> x + 1;
+    if (b.tag(g) != 1) { return 1; }
+    return 0;
+}

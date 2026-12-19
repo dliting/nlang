@@ -118,6 +118,9 @@ void VmBackend::EmitCastClassToString(BytecodeEmitter& emitter,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — the Object toString never has
+    //one; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(resultOffset);
 }
@@ -152,7 +155,7 @@ bool VmBackend::EmitCastClassSourceToString(SnCastExpr& cast,
     }
     if (static_cast<SnClassDecl*>(sourceType)->IsTypeParamPlaceholder()) {
         EmitCastTypeArgToString(emitter, resultOffset,
-            TypeParamOrdinalOfType(*sourceType));
+            TypeParamOrdinalEncodedOfType(*sourceType));
         return true;
     }
     EmitCastClassToString(emitter, resultOffset);
@@ -328,7 +331,7 @@ bool VmBackend::EmitAsTypeParamTarget(SnAsExpr& asExpr,
     if (asExpr.Operand()->EvalDataType() == pTarget)
         return true;
     EmitAsTypeParamOp(emitter, resultOffset,
-        TypeParamOrdinalOfType(*pTarget));
+        TypeParamOrdinalEncodedOfType(*pTarget));
     return true;
 }
 

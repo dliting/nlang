@@ -240,12 +240,64 @@ public:
 	CtorList &Ctors() { return *m_upCtors; }
 	const CtorList &Ctors() const { return *m_upCtors; }
 
+	//v0.13.21: one instantiation member joins the shell after
+	//construction (the mint's fill window pushes its clone). The kind
+	//views index at construction only, so the adopt re-runs their
+	//index loop for the one member — the same shape the constructor's
+	//own loop runs. Precondition: pMember is unattached.
+	void AdoptInstantiationMember(SnField *pMember)
+	{
+		Members().push_back(pMember);
+		if (pMember->Kind() == NK_StructField)
+			m_upFields->index_field(static_cast<SnStructField*>(pMember));
+		else if (pMember->Kind() == NK_Function)
+			m_upCtors->index_field(static_cast<SnFunction*>(pMember));
+	}
+
 	size_t FieldCount() const { return m_upFields->size(); }
 
 	//v0.12.4 D1: const-aggregate marker ("const struct"). Structs have
 	//no inheritance, so the query reads the own bit only.
 	bool IsConstAggregate() const { return m_bIsConstAggregate; }
 	void SetConstAggregate() { m_bIsConstAggregate = true; }
+
+	//v0.13.21: generic-struct declaration surface, mirror of the class
+	//side. The names are the type parameters written on the declaration
+	//(`struct Pair<K, V>`); template rows carry RTK_TypeParam placeholder
+	//fields until instantiation mints a shell (the create task).
+	bool IsGenericDeclaration() const { return !m_typeParamNames.empty(); }
+	const std::vector<std::string>& TypeParamNames() const
+	{ return m_typeParamNames; }
+	void SetTypeParamNames(std::vector<std::string> names)
+	{ m_typeParamNames = std::move(names); }
+	//Index-aligned with TypeParamNames() (names[i] <-> constraints[i]);
+	//constraints[i] is the parameter's '&' conjunction (D-5), mirror of
+	//the class side. Carried from the grammar; resolution binds
+	//the nominal targets' pTargetDecl views in place
+	//(ResolveTypeParamConstraintTargets).
+	const std::vector<SnTypeConstraintList>& TypeParamConstraints() const
+	{ return m_typeParamConstraints; }
+	std::vector<SnTypeConstraintList>& TypeParamConstraints()
+	{ return m_typeParamConstraints; }
+	void SetTypeParamConstraints(
+		std::vector<SnTypeConstraintList> constraints);
+
+	//v0.13.21: generic-struct instantiation surface, mirror of the class
+	//side. A shell minted at an instantiation point carries the resolved
+	//type arguments, the base name (the template's name, without <...>)
+	//and the backlink to the template row the shell was minted from.
+	bool IsGenericInstantiation() const { return m_bIsGenericInst; }
+	void SetGenericInstantiation() { m_bIsGenericInst = true; }
+	const std::vector<SnField*>& GenericTypeArgs() const
+	{ return m_genericTypeArgs; }
+	void SetGenericTypeArgs(std::vector<SnField*> args)
+	{ m_genericTypeArgs = std::move(args); }
+	const std::string& BaseName() const
+	{ return m_bIsGenericInst ? m_baseName : Name(); }
+	void SetBaseName(const std::string& name) { m_baseName = name; }
+	SnStructDecl *InstantiatedFrom() const { return m_pInstantiatedFrom; }
+	void InstantiatedFrom(SnStructDecl *pTemplate)
+	{ m_pInstantiatedFrom = pTemplate; }
 
 	//Struct type IS the type — returns itself.
 	SnField *EvalDataType() const override;
@@ -260,6 +312,12 @@ private:
 	std::unique_ptr<FieldList> m_upFields;
 	std::unique_ptr<CtorList> m_upCtors;
 	bool m_bIsConstAggregate = false;
+	bool m_bIsGenericInst = false;
+	std::vector<SnField*> m_genericTypeArgs;
+	std::string m_baseName;  //template name (without <...>) for instances
+	SnStructDecl *m_pInstantiatedFrom = nullptr;  //template row of a shell
+	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
+	std::vector<SnTypeConstraintList> m_typeParamConstraints;
 };
 
 //A class field declaration (e.g. "int x" in class Point { int x; int y; }).
@@ -481,19 +539,21 @@ public:
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
 
-	//v0.13.19 (D-1): the constraints of the type parameters, index-
-	//aligned with TypeParamNames() (names[i] <-> constraints[i]); every
-	//parameter contributes one entry (kind None when no constraint is
-	//spelled). Carried from the grammar; the family constraints are
+	//v0.13.19 (D-1), v0.13.21 conjunction (D-5): the constraints of the
+	//type parameters, index-aligned with TypeParamNames() (names[i] <->
+	//constraints[i]); constraints[i] is the parameter's '&' list, each
+	//entry checking independently at the instantiation point. Carried
+	//from the grammar; the family constraints are
 	//read at the instantiation creation throat
 	//(TypeParamConstraintChecks.cpp, Task 2).
-	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	const std::vector<SnTypeConstraintList>& TypeParamConstraints() const
 	{ return m_typeParamConstraints; }
 	//The resolution side binds the nominal targets' pTargetDecl views
 	//in place (ResolveTypeParamConstraintTargets).
-	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	std::vector<SnTypeConstraintList>& TypeParamConstraints()
 	{ return m_typeParamConstraints; }
-	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+	void SetTypeParamConstraints(
+		std::vector<SnTypeConstraintList> constraints);
 
 private:
 	SnFieldExpr *m_pSuper;
@@ -509,7 +569,7 @@ private:
 	std::vector<uint8_t> m_genericRefFlags;  //func<...> & marks
 	std::string m_baseName;  //e.g. "List" (without <T>) for generic instances
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
-	std::vector<SnTypeConstraint> m_typeParamConstraints;
+	std::vector<SnTypeConstraintList> m_typeParamConstraints;
 };
 
 //An interface type declaration (e.g. interface IPrintable { void Print(); }).
@@ -546,17 +606,21 @@ public:
 	{ return m_typeParamNames; }
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
-	//v0.13.19 (D-1): the type parameters' constraints, index-aligned
-	//with TypeParamNames(), mirror of the class side. Carried from the
-	//grammar; the family constraints are read at the instantiation
-	//creation throat (TypeParamConstraintChecks.cpp, Task 2).
-	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	//v0.13.19 (D-1), v0.13.21 conjunction (D-5): the type parameters'
+	//constraints, index-aligned with TypeParamNames() (names[i] ->
+	//constraints[i]); constraints[i] is the parameter's '&' list, each
+	//entry checking independently at the instantiation point, mirror of
+	//the class side. Carried from the grammar; the family constraints
+	//are read at the instantiation creation throat
+	//(TypeParamConstraintChecks.cpp, Task 2).
+	const std::vector<SnTypeConstraintList>& TypeParamConstraints() const
 	{ return m_typeParamConstraints; }
 	//The resolution side binds the nominal targets' pTargetDecl views
 	//in place (ResolveTypeParamConstraintTargets).
-	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	std::vector<SnTypeConstraintList>& TypeParamConstraints()
 	{ return m_typeParamConstraints; }
-	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+	void SetTypeParamConstraints(
+		std::vector<SnTypeConstraintList> constraints);
 	//Instantiated-shell markers, mirror of the class side: set by the
 	//interface create; GenericTypeArgs carries the resolved arguments and
 	//BaseName the erasure identity (the shell shares the template's
@@ -579,7 +643,7 @@ public:
 
 private:
 	std::vector<std::string> m_typeParamNames;  //declaration-side template parameters
-	std::vector<SnTypeConstraint> m_typeParamConstraints;
+	std::vector<SnTypeConstraintList> m_typeParamConstraints;
 	bool m_bIsGenericInst = false;
 	std::vector<SnField*> m_genericTypeArgs;
 	std::string m_baseName;

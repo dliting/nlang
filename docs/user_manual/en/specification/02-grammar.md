@@ -135,7 +135,8 @@ ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
 TypeParamsOpt   = [ TypeParams ] ;
 TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
 TypeParam       = <identifier> ConstraintOpt ;
-ConstraintOpt   = [ ":" TypeConstraint ] ;
+ConstraintOpt   = [ ":" TypeConstraintList ] ;
+TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
 TypeConstraint  = "number" | "ordered" | ConstraintName ;
 ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
 ClassInheritOpt = [ ":" BaseName ] ;
@@ -147,7 +148,7 @@ MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 FieldDecl       = Type <identifier> [ "=" Expression ] ";" ;
 
-StructDecl      = [ AccessType ] "struct" <identifier>
+StructDecl      = [ AccessType ] "struct" <identifier> TypeParamsOpt
                   "{" StructMemberList "}" ;
 StructMemberList = StructMember { StructMember } ;
 StructMember    = StructField | StructCtor ;
@@ -361,14 +362,21 @@ a bare name (`x`) or a typed name (`int x`, `int& x`); any other
 expression shape — `1`, `x.y`, `f()`, or the comparison chain
 `T<int> x` — is rejected as an invalid parameter list, and no item can
 carry a default value (there is no assignment expression to write one
-with). A parameter-list type head keeps the HeadType spellings except
-that the generic spelling stays reserved to the built-in template
-names (List, Dict, Array, Channel, Future, func): inside a group a
-declared template name followed by `<` is comparison, so a
-user-declared generic cannot head a parameter there, and the lambda's
-own `<T>`-style type parameters are not part of the grammar. The
-lambda's semantics — expected type, capture and the error list —
-are §7.4.
+with). A parameter-list type head keeps the HeadType spellings, with
+the generic spelling reserved to the built-in template names (List,
+Dict, Array, Channel, Future, func) and to **single-level
+user-generic heads**: inside a group a user template name followed
+by `<` first reads as a comparison chain, and once the arrow
+confirms the parameter reading, the fold channel rebuilds it as a
+generic type head — `(Box<int> b) -> b.get()` is a legal lambda
+parameter annotation. A nested user-generic head
+(`Pair<Box<int>, string> p -> ...`) stays an invalid parameter list:
+the scanner arms the glued-closer depth only for built-in template
+names, a user name's `>>` reads as the shift operator, and the
+reinterpretation channel has no parseable shape. The lambda's own
+`<T>`-style type parameters are not part of the grammar — a lambda
+has no type-parameter table of its own. The lambda's semantics —
+expected type, capture and the error list — are §7.4.
 
 ## 2.7 Operator Precedence
 

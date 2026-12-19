@@ -109,6 +109,9 @@ constexpr DisasmPrinterRow kStringPrinters[] = {
 constexpr DisasmPrinterRow kTypeArgPrinters[] = {
     {OpCode::OP_TypeNameArg, PrintTypeNameArg},
     {OpCode::OP_TypeNameCompose, PrintU16_DstComposition},
+    //v0.13.20 Task 10: the open arm of default(T) — the TypeNameArg
+    //layout exactly (dst, ordinal with the routing bit).
+    {OpCode::OP_Default_T, PrintTypeNameArg},
     {OpCode::OP_Eq_T, PrintU16_DstOrdinalLhsRhs},
     {OpCode::OP_Ne_T, PrintU16_DstOrdinalLhsRhs},
     //v0.13.19 D-3 (Task 6): the kind-dispatched T arithmetic five.
@@ -124,6 +127,15 @@ constexpr DisasmPrinterRow kTypeArgPrinters[] = {
     {OpCode::OP_Le_T, PrintU16_DstOrdinalLhsRhs},
     {OpCode::OP_Gt_T, PrintU16_DstOrdinalLhsRhs},
     {OpCode::OP_Ge_T, PrintU16_DstOrdinalLhsRhs},
+    //v0.13.21 Task 6: the T bitwise three share the arithmetic layout;
+    //the complement arm drops rhs like OP_Neg_T.
+    {OpCode::OP_BitAnd_T, PrintU16_DstOrdinalLhsRhs},
+    {OpCode::OP_BitXor_T, PrintU16_DstOrdinalLhsRhs},
+    {OpCode::OP_BitOr_T, PrintU16_DstOrdinalLhsRhs},
+    {OpCode::OP_BitNot_T, PrintU16_DstOrdinalLhs},
+    //v0.13.21 Task 6: the mixed-pair guard (slot, packed ordinal|form,
+    //name row).
+    {OpCode::OP_CheckLiteralDomain, PrintCheckLiteralDomain},
     {OpCode::OP_TypeArg_to_str, PrintU8Tag_Ordinal},
     {OpCode::OP_As_TypeParam, PrintU8Tag_Ordinal},
 };

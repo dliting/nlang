@@ -106,13 +106,18 @@ This page collects the language-level limitations visible to user programs, with
   parse fine, and function bodies are unaffected. Workaround: assignment
   initialization, `Vec p = Vec(base.x);`.
 
-- **A typed lambda parameter cannot spell a user generic
-  instantiation**: the typed-entry grammar accepts a primitive, a
-  class name, a built-in generic instance (`(List<int> xs)`) or an
-  array type, but not an instantiation of a user-declared template —
-  `(Box<int> b)` is rejected. Write the parameter bare
-  (`(b) -> b.get()`) and let the expected function type supply the
-  type — the bare entry covers every type, user generics included.
+- **Nested user-generic lambda parameter annotations**: a typed
+  entry accepts a primitive, a class name, a built-in generic
+  instance (`(List<int> xs)`), an array type, and a **single-level**
+  user-generic instantiation (`(Box<int> b) -> b.get()`, its type
+  head rebuilt after the arrow confirms the parameter reading). The
+  nested shape — `Pair<Box<int>, string> p -> ...` — stays rejected:
+  the scanner arms the glued-closer depth only for built-in template
+  names, so a `>>` inside a user-generic head reads as the shift
+  operator. Work around it by writing the parameter bare
+  (`(p) -> ...`) and letting the expected function type supply the
+  type, or by naming the instantiation with a `using` alias first
+  and annotating with the alias.
 
 - **Types and global fields have no import gate**: function visibility
   follows this file's import set (§3.3), but class, struct and enum
@@ -277,7 +282,7 @@ This page collects the language-level limitations visible to user programs, with
 ### Tools and artifacts
 
 - **Compiled artifacts do not cross toolchain versions**: the `.ncu`
-  and `.npkg` formats carry a format stamp (currently format minor 35)
+  and `.npkg` formats carry a format stamp (currently format minor 36)
   and no forward or backward compatibility is promised across versions
   — the loader refuses an artifact stamped outside the current stamp
   (`outdated; recompile with current ncc`, or a newer-ncc refusal)
