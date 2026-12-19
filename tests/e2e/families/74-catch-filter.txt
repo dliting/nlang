@@ -12,13 +12,16 @@ filter_reads_backtrace 0
 filter_suspend_run 0 evals=1
 filter_alt_combo 0 n=2
 # --- v0.13.23 catch type alternatives (D-6) ---
-# alt_instance pins the compile-time rejection of instantiated catch
-# types (dispatch matches the template row). Flip it to the runtime
-# form (exit 0) once v0.13.20's P1-4 unblocks instantiation catch.
+# alt_instance flipped to the runtime form (exit 0) per its own
+# instruction: v0.13.20's P1-4 (catch by closed instantiation) is
+# delivered and reached this corpus through the v0.13.24 merge —
+# Box<int>|Box<long> is now a legal runtime spelling, E1 takes the
+# first arm's path, main returns 0. The old compile-time rejection
+# expectation died with the merged C3 semantics.
 alt_hits_either 0
 alt_lca_binding 0
 alt_rethrow 0
-alt_instance compile_error catch type cannot be a generic instantiation
+alt_instance 0
 # v0.13.23 Task 9 (D-1) continued pin (filter_reads_backtrace
 # comment points here): a filter on a user exception reads the
 # first-throw backtrace — the snapshot precedes the search, so

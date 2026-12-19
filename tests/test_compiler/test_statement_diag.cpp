@@ -499,10 +499,14 @@ private slots:
             out, "when filter condition must be bool, not \"Int32\"."), 1);
     }
 
-    //v0.13.23 Task 3: the v0.13.1 generic-instantiation reject is a
-    //per-arm rule — with alternatives spelled, EVERY instantiation arm
-    //gets its own named diagnosis (here: both arms; the pre-alternatives
-    //resolver checked only the first and silently accepted the rest).
+    //v0.13.24 merge (C3): catch by CLOSED instantiation is admitted
+    //(spec D-8 via the merged RejectGenericCatchType — only arms with
+    //an OPEN type-parameter leaf still reject). The v0.13.23 per-arm
+    //wording this test used to pin ("cannot be a generic instantiation"
+    //x2) described the pre-P1-4 resolver; with P1-4 delivered and
+    //merged, both arms of Box<int>|Box<long> pass the generic gate and
+    //take the Exception-subclass diagnosis instead (the per-arm
+    //wording is what still pins here).
     void TestCatchAlternativeGenericInstantiationRejectedPerArm() {
         auto out = compileOne(
             "class Box<T> {\n"
@@ -519,11 +523,27 @@ private slots:
             "}\n");
         QVERIFY(!out.ok);
         QCOMPARE(countErrorsContaining(
-            out, "cannot be a generic instantiation"), 2);
-        //The generic reject names the wrong defect for a second reason,
-        //so it suppresses the Exception-subclass diagnosis per arm.
+            out, "cannot be a generic instantiation"), 0);
         QCOMPARE(countErrorsContaining(
-            out, "must be Exception or a subclass"), 0);
+            out, "must be Exception or a subclass"), 2);
+        //The open-leaf shape still rejects, naming its arm (the
+        //canonical corpus is err_catch_openleaf_still_rejected.n).
+        auto open = compileOne(
+            "const class Boxed<T> : Exception {\n"
+            "    public Boxed() { super(\"b\"); }\n"
+            "}\n"
+            "class Holder<U> {\n"
+            "    public Holder() { }\n"
+            "    public int probe() {\n"
+            "        try { throw Exception(\"x\"); }\n"
+            "        catch (Boxed<U> e) { return 1; }\n"
+            "        return 0;\n"
+            "    }\n"
+            "}\n"
+            "int main() { return 0; }\n");
+        QVERIFY(!open.ok);
+        QCOMPARE(countErrorsContaining(
+            open, "cannot contain a type parameter"), 1);
     }
 
     //v0.13.23 Task 3: the Exception-subclass gate is per-arm too — a
