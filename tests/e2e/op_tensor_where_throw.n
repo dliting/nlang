@@ -1,5 +1,5 @@
 // Float mask rejected by name: masks come from the comparison
-// operators' int output. Uncaught Exception, exit 1 by design.
+// operators' int output. Uncaught Exception, exit 101 by design.
 import tensor;
 import tensor.index;
 import tensor.kernel;

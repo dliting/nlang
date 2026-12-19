@@ -37,13 +37,6 @@ native void streamJoin(int handle);
 // deviceCount() how many devices it has (0 on cpu, 1 on mirror, the
 // CUDA count on cuda) — the bound for streamCreate(device)'s selector
 // (device 0, the main stream, is always in range).
-// Device surface (v0.14.x device line): toDevice lands a copy on the
-// active device (a view materializes into the device copy); toHost
-// lands one back. A same-residency operand returns as-is. backend()
-// reports the active backend's name ("cpu"/"mirror"/"cuda");
-// deviceCount() how many devices it has (0 on cpu, 1 on mirror, the
-// CUDA count on cuda) — the bound for streamCreate(device)'s selector
-// (device 0, the main stream, is always in range).
 native Array<float> toDevice(Array<float> a);
 native Array<double> toDevice(Array<double> a);
 native Array<int> toDevice(Array<int> a);

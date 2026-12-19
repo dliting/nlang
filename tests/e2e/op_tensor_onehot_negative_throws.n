@@ -1,4 +1,4 @@
-// Negative oneHot label: uncaught Exception, exit 1 by design. A label
+// Negative oneHot label: uncaught Exception, exit 101 by design. A label
 // cell is a data payload, not a subscript position, so it does not
 // follow the negative index law — the gate rejects any label outside
 // [0, n) (the CPU walk raises here; the device kernel writes the cell

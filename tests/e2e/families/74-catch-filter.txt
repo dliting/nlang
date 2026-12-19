@@ -18,7 +18,7 @@ filter_alt_combo 0 n=2
 alt_hits_either 0
 alt_lca_binding 0
 alt_rethrow 0
-alt_instance compile_error catch type cannot be a generic instantiation
+alt_instance 0
 # v0.13.23 Task 9 (D-1) continued pin (filter_reads_backtrace
 # comment points here): a filter on a user exception reads the
 # first-throw backtrace — the snapshot precedes the search, so

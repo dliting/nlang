@@ -1,4 +1,4 @@
-// Zero-size source: uncaught Exception, exit 1 by design (the per-line
+// Zero-size source: uncaught Exception, exit 101 by design (the per-line
 // families' empty convention — nothing to take from). Both legs raise
 // the same way: the guard precedes the residency dispatch.
 import tensor;

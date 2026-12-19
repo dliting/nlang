@@ -44,7 +44,7 @@ NCU取2.36（dev最新minor，已由自动合并落值）。宿主ABI维持17。
 
 ### D-5 编译器下沉入口
 
-数组运算符下沉维持dev D-6：包级导入驱动、候选查`tensor.kernel`。花式读/写糖（`a[indices]`读与写、切片赋值）候选改查`tensor.index`，导入准入沿用包级规则。
+数组运算符、花式读/写糖与切片赋值一律按**包级**解析：导入闸沿用`ImportGateAllowsPackage("tensor")`，候选由`ModuleFunctionsInPackage("tensor", 名)`跨全部tensor子模块收集，隐式下沉不再绑定某个物理子模块路径（模块再拆分不改变语言契约）。花式写/切片写用`ResolveLoweredInvoke`完成参数解析、候选匹配与共享成功尾，避免合成invoke绕过名字解析后的可见性拒绝。
 
 ### D-6 http与net
 
@@ -67,14 +67,27 @@ NCU取2.36（dev最新minor，已由自动合并落值）。宿主ABI维持17。
 本次收口实测（2026-12-19，Windows Debug树）：
 
 1. Debug全量构建通过（`cmake --build build-gate-dbg --config Debug`）。
-2. 受影响测试族23项全绿：`exception_unwind`、`stdlib_tests`、`stdlib_layout`、`generic_runtime_info_tests`、`library_index_tests`、`langservice_tests`、`stdlib_concurrency_tests`、`exception_grammar_tests`、`no_builtin_stdlib`、`source_size_guard`、`gate_freshness_selftest`、`stdlib_module_graph_selftest`、`stdlib_split_census_selftest`、`tier_coverage_check_selftest`、`e2e_shard_selftest`、`test_impact_selftest`、`e2e_registration_check`及其自测、`e2e_runner_stale_tool_inputs`、`e2e_runner_failure_detail`、`native_tensor_scalar/sse2/avx2`。
-3. 张量与网络e2e子集227行：224 passed、0 failed、3 env-gated skip（`op_tensor_cross_device`等按`deviceCount()`/mirror门跳过，无GPU机器同样可跑）。
-4. 文档测试118 passed、16 skipped。
+2. Debug全量ctest两轮187/187通过。
+3. 全量e2e两轮：首轮2797 passed/2 failed，修复后2798 passed、0 failed、3 env-gated skip（无GPU机器按mirror/census门跳过，CUDA能力不降级）。
+4. 文档测试118 passed、16 skipped；`manual_sync_check`漂移清零。
 5. 符号索引钉重算为628（dev线443＋张量四模块383−200＋net具名错误码2）；包清单45项。
-6. CUDA实跑留待2×RTX 4090验收盒窗口门复跑。
+6. ASan树全量构建通过，单测187/187；ASan e2e子集（T1选择器派生1056行）1056/1056。
+7. IDE树全量构建通过，ctest 224/224（`mnist_ddp_run`按`deviceCount()`门跳过）。
+8. CUDA实跑留待2×RTX 4090验收盒窗口门复跑。
+
+## 五、第三方审核与收口修复
+
+独立子代理逐面审核合并结果，发现并已修复：
+
+- **High**：`number_literal_domain_throws`清单行仍期待退出码1；v0.13.23 D-9后未捕获异常为101，改为101。
+- **Medium**：合并静默丢弃dev的`TestLoadLibrarySourceDerivesPackage`单测（连同`test_scratch.h`/`<filesystem>`/`<fstream>`与main调用），已恢复并通过。
+- **Low**：`tensor/kernel.n`与`tensor/device.n`重复注释块；`72-generic-constraints`重复清单行；18枚语料“exit 1 by design”过期注释；隐藏抛错探测器仍按`actual == 1`判定，改为101并补`_throw`/`_reject`/`_empty`/`_miss`后缀与`defer_`/`uncaught_`/`selectany_`前缀、两枚具名例外；`allowlist.json`重复数组项去重（72→65）。
+- **Info**：`tensor.n`空壳分节头清理；CHANGELOG“500行预算”改为“500行目标（两枚拆分叶子按封顶豁免）”；`AGENTS.md`/`tests/README.md`的CMake下限同步为3.19；设计D-5改为包级`ModuleFunctionsInPackage`表述。
+- 另修`alt_instance`：v0.13.20已解禁闭合实例化catch，清单行由`compile_error`改为`0`。
 
 合并中修复的两处跨线静默缺口：
 
 - `EmitStmtCompound`仍按旧五参调用`EmitFreeFunctionCall`，dev v0.13.20新增的`ownDescIdx`实参把`kNoRefDeref`(0xFF)读成描述符下标，张量复合赋值运行期报“descriptor index 255”；改为显式`kInstDescNone`。
 - 张量内核module化后，隐式下沉改用`ModuleFunctionsInPackage`按包解析；花式写/切片写改走`ResolveLoweredInvoke`（参数解析＋候选匹配＋共享成功尾），不再依赖用户拼写子模块限定名。
+
 

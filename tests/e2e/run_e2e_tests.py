@@ -587,22 +587,32 @@ def _orphan_run_stderr_sidecars(known_names):
 
 #Test name suffixes that mark intentional throw-tests. Tests ending in
 #these suffixes are excluded from the P3.7 hidden-throw detector: their
-#exit=1 is by design (runtime throws → exit 1 = expected 1).
+#exit=101 is by design (uncaught runtime throws, the v0.13.23 D-9 code).
 INTENTIONAL_THROW_SUFFIXES = (
-    '_throws', '_null', '_oob', '_bounds', '_eos',
-    '_missing', '_bad_mode', '_cycle',
+    '_throw', '_throws', '_reject', '_empty', '_null', '_oob', '_bounds',
+    '_eos', '_missing', '_miss', '_bad_mode', '_cycle',
 )
 
 #Test name prefixes that mark intentional throw-tests. Phase 9d exception
-#tests are entirely about exception behavior — uncaught exceptions exit 1
-#by design. The whole `exception_` family is intentional.
+#tests are entirely about exception behavior — uncaught exceptions exit
+#101 by design. The whole `exception_` family is intentional.
 INTENTIONAL_THROW_PREFIXES = (
-    'exception_',
+    'exception_', 'defer_', 'uncaught_', 'selectany_',
 )
+
+
+#Exact names that are intentional throw-tests but carry no
+#suffix/prefix marker (the assertion lives in the corpus).
+INTENTIONAL_THROW_NAMES = frozenset({
+    'op_tensor_slice_assign_ro',
+    'op_tensor_slice_assign_shape',
+})
 
 
 def _is_intentional_throw_test(name):
     """Return True if the test name marks it as an intentional throw-test."""
+    if name in INTENTIONAL_THROW_NAMES:
+        return True
     if any(name.endswith(suf) for suf in INTENTIONAL_THROW_SUFFIXES):
         return True
     if any(name.startswith(pfx) for pfx in INTENTIONAL_THROW_PREFIXES):
@@ -1754,14 +1764,14 @@ def main():
                               entry_started, record_file)
                 passed += 1
                 #P3.7 hidden-throw detector: a test that "passes" only
-                #because the runtime threw (exit 1) coinciding with an
-                #expected=1 manifest entry. Name-suffix allowlist filters
+                #because the runtime threw (exit 101) coinciding with an
+                #expected=101 manifest entry. Name-suffix allowlist filters
                 #out intentional throw-tests. Catches the OP_CallIntrinsic
                 #class of masked bugs (commit 862d7a7).
-                if (actual == 1 and 'Runtime error' in stderr_text
+                if (actual == 101 and 'Runtime error' in stderr_text
                         and not _is_intentional_throw_test(name)):
                     warn = (f"WARN {name} passes via throw coincidence "
-                            f"(exit 1 = expected 1, but stderr has "
+                            f"(exit 101 = expected 101, but stderr has "
                             f"'Runtime error'). Intent unclear without "
                             f"test-name suffix in allowlist.")
                     print(warn)

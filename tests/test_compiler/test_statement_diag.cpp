@@ -501,11 +501,12 @@ private slots:
             out, "when filter condition must be bool, not \"Int32\"."), 1);
     }
 
-    //v0.13.23 Task 3: the v0.13.1 generic-instantiation reject is a
-    //per-arm rule — with alternatives spelled, EVERY instantiation arm
-    //gets its own named diagnosis (here: both arms; the pre-alternatives
-    //resolver checked only the first and silently accepted the rest).
-    void TestCatchAlternativeGenericInstantiationRejectedPerArm() {
+    //v0.13.23 Task 3 (updated by v0.13.20 D-8): closed generic
+    //instantiations are legal catch types, so the per-arm gate here is
+    //the Exception-subclass rule — BOTH non-Exception arms get their
+    //own named diagnosis (the pre-alternatives resolver checked only
+    //the first and silently accepted the rest).
+    void TestCatchAlternativeGenericInstantiationSubclassGatePerArm() {
         auto out = compileOne(
             "class Box<T> {\n"
             "    public Box() {\n"
@@ -520,12 +521,12 @@ private slots:
             "    return 0;\n"
             "}\n");
         QVERIFY(!out.ok);
+        //Closed instantiations no longer carry the generic reject; the
+        //subclass gate names each arm by its instantiated spelling.
         QCOMPARE(countErrorsContaining(
-            out, "cannot be a generic instantiation"), 2);
-        //The generic reject names the wrong defect for a second reason,
-        //so it suppresses the Exception-subclass diagnosis per arm.
+            out, "cannot be a generic instantiation"), 0);
         QCOMPARE(countErrorsContaining(
-            out, "must be Exception or a subclass"), 0);
+            out, "must be Exception or a subclass"), 2);
     }
 
     //v0.13.23 Task 3: the Exception-subclass gate is per-arm too — a

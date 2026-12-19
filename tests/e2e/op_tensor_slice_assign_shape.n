@@ -1,4 +1,4 @@
-// Value-shape mismatch: uncaught Exception, exit 1 by design — the
+// Value-shape mismatch: uncaught Exception, exit 101 by design — the
 // value's shape must equal the view's (v1 carries no broadcasting;
 // numpy's misaligned-shape diagnostic is the honest failure). A
 // rank-1 float[5] against a 2x2 view mismatches both rank and count.

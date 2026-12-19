@@ -1,4 +1,4 @@
-// Zero-size source: uncaught Exception, exit 1 by design (the scatter
+// Zero-size source: uncaught Exception, exit 101 by design (the scatter
 // family's empty convention — scatterAdd keeps scatter's shape).
 import tensor;
 import tensor.index;

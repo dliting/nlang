@@ -8,11 +8,12 @@ host ABI 17 and device ABI 3.
 
 ### Added
 
-- **The standard library ships as dotted module packages** - `http`,
+- **The standard library ships as dotted module packages** — `http`,
   `regex`, `web`, `web.form`, `net`, `json` and `tensor` are split
-  along their package seams, each module under the 500-line budget,
-  with `protected` widened to the rest of the package. The tensor
-  package grows a fourth module for the device line's extra surface:
+  along their package seams, each module under the 500-line target
+  (two allowlisted split leaves carry their pinned caps), with
+  `protected` widened to the rest of the package. The tensor package
+  grows to four modules for the device line's extra surface:
   `tensor.kernel` keeps the operation kernels, `tensor.index` carries
   the selection family (`gather1d`, `where`, `sort`, `argsort`,
   `takeAlongAxis`, `unique`, `scatter`, `assignInto`), and

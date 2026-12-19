@@ -1,4 +1,4 @@
-// Empty-string byte access: uncaught Exception, exit 1 by design. The
+// Empty-string byte access: uncaught Exception, exit 101 by design. The
 // empty string carries no bytes and shares the null handle's
 // representation, so ANY byte access on it — offset 0 from the front,
 // no negative index involved — raises as a null reference rather than

@@ -4,7 +4,7 @@ dev线并入张量线。本次收口把dev线v0.13.18至v0.13.24的用户可见�
 
 ### 新增
 
-- **标准库以点分模块包交付**——`http`、`regex`、`web`、`web.form`、`net`、`json`与`tensor`按包内接缝拆分，每个模块都在500行预算内，`protected`放宽到同包其余模块。张量包因设备线新增面扩为四个模块：`tensor.kernel`保留运算内核，`tensor.index`承载选择族（`gather1d`、`where`、`sort`、`argsort`、`takeAlongAxis`、`unique`、`scatter`、`assignInto`），`tensor.device`承载流与驻留清点调用。
+- **标准库以点分模块包交付**——`http`、`regex`、`web`、`web.form`、`net`、`json`与`tensor`按包内接缝拆分，每个模块都在500行目标内（两枚拆分叶子按自身封顶豁免），`protected`放宽到同包其余模块。张量包因设备线新增面扩为四个模块：`tensor.kernel`保留运算内核，`tensor.index`承载选择族（`gather1d`、`where`、`sort`、`argsort`、`takeAlongAxis`、`unique`、`scatter`、`assignInto`），`tensor.device`承载流与驻留清点调用。
 - **泛型完善（四）（五）（六）**——名义约束与种类约束及`&`合取、方法级类型参数、用户定义泛型struct按实例化编译期mint记录行、struct按cell粒度紧凑布局。
 - **dev线的异常与调试面**——`defer`、`catch when`过滤器与`A | B`备选、按闭合实例化catch、首抛回溯、未捕获异常退出码101，以及取代`OP_DebugInfo`的行号表调试位置模型。
 

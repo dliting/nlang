@@ -1,5 +1,5 @@
 // Device-line P2 negative: mixed-residency operands raise by name
-// (spec D6's diagnostic), uncaught → exit 1 by design. Runs under
+// (spec D6's diagnostic), uncaught → exit 101 by design. Runs under
 // NLANG_TENSOR_BACKEND=mirror.
 import tensor;
 import tensor.device;

@@ -1,4 +1,4 @@
-// Out-of-range scatter index: uncaught Exception, exit 1 by design.
+// Out-of-range scatter index: uncaught Exception, exit 101 by design.
 // The device kernel writes the cell error flags (both bounds; no
 // negative wrap); the slot raises the named exception with the CPU
 // walk's message.

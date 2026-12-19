@@ -128,7 +128,6 @@ native Array<long> gather(Array<long> a, int axis, Array<int> indices);
 native Array<float> gather(Array<float> a, int axis, Array<int> indices);
 native Array<double> gather(Array<double> a, int axis, Array<int> indices);
 // Argmax/argmin along an axis: int32 indices, first-max/min tie.
-// Argmax/argmin along an axis: int32 indices, first-max/min tie.
 // All four element kinds (long joins the public spelling with
 // v0.14.23, like the axis max/min above).
 native Array<int> argmax(Array<int> a, int axis);

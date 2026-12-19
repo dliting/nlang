@@ -297,36 +297,6 @@
     "reason": "one clause emission walks its alternatives once: the per-arm type row, the parallel instantiation-descriptor row and the filter trampoline slot are written in a single pass over the clause list"
   },
   {
-    "path": "src/native/tensor/tensor_gather.cpp",
-    "function": "GatherBody",
-    "reason": "the gather template kernel: validation, device staging and the cpu-walk routing are one algorithm; splitting it fragments the staging-plus-dispatch (entry re-keyed from GatherKernel when the v0.14.21 gather1d split moved the algorithm body to GatherBody)"
-  },
-  {
-    "path": "src/native/tensor/TensorKernels.h",
-    "reason": "the kernel declaration list tracks the op set, so every op addition grows this header by design (same registration as its twin src/native/tensor/tensor_ops_cpu.cpp)"
-  },
-  {
-    "path": "src/native/tensor/tensor_gather.cpp",
-    "reason": "the gather kernel family file (gather/gather1d entries, the shared body kernel and the axis-form helpers) grows with the op set by design; the kernel itself carries the GatherBody exemption above"
-  },
-  {
-    "path": "src/native/tensor/tensor_ops_cpu.cpp",
-    "reason": "the CPU tensor-ops table initializer plus the kernels it wires are one cohesive TU; the table arm count tracks the op set, so every op addition grows this TU by design"
-  },
-  {
-    "path": "src/native/tensor_cuda/cuda_backend.cpp",
-    "reason": "the CUDA device backend: the table initializer, the kernel landing and the device hook wiring are one cohesive TU; the table arm count tracks the op set, so every op addition grows this TU by design"
-  },
-  {
-    "path": "src/vm/VmExecutorSerArray.h",
-    "function": "VmExecutor::SerializeArrayRecord",
-    "reason": "serialization template; the template type parameters force single-header instantiation (same shape as the struct/class serialization templates in VmExecutorSer.h)"
-  },
-  {
-    "path": "include/nlang/vm/NativeHost.h",
-    "reason": "the native ABI header: the NativeHost hook table plus the device/tensor hook structs are one public ABI; the hook count tracks the native surface, so every native addition grows this header by design"
-  },
-  {
     "path": "src/tools/nide/terminal/PtyProcess.cpp",
     "reason": "the platform seam for the IDE terminal's PTY process backend: the Windows ConPTY and Linux POSIX arms plus the shared spawn/resize/kill/reader/waiter Pimpl are one class; splitting fragments the Pimpl and the shared process bookkeeping"
   }

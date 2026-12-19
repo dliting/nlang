@@ -1,4 +1,4 @@
-// Out-of-range scatterAdd index: uncaught Exception, exit 1 by design
+// Out-of-range scatterAdd index: uncaught Exception, exit 101 by design
 // (the scatter family's discipline — the index and the range are
 // named; NOT the silent wrap cupy chose). Both legs raise the same
 // way: the device kernel flags the cell and the dispatcher raises

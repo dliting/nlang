@@ -1,4 +1,4 @@
-// Zero-size source: uncaught Exception, exit 1 by design (the reduce
+// Zero-size source: uncaught Exception, exit 101 by design (the reduce
 // family's empty convention — the sort walks divide the line count by
 // the axis dim). Rank 1 is the only shape user code can mint empty
 // today (the multi-dim mint raises on a zero dim); the guard covers
