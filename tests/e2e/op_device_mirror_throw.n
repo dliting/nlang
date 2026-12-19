@@ -2,6 +2,7 @@
 // (spec D6's diagnostic), uncaught → exit 1 by design. Runs under
 // NLANG_TENSOR_BACKEND=mirror.
 import tensor;
+import tensor.device;
 
 int main() {
     float[] device = tensor.full(4, 1.0f);
@@ -9,7 +10,7 @@ int main() {
     //pre-tensor-call array? Language creation follows the active
     //device, so build the host operand through toHost of a device
     //array.
-    float[] host = tensor.toHost(device);
+    float[] host = tensor.device.toHost(device);
     float[] mixed = device + host;
     return 0;
 }

@@ -4,10 +4,11 @@
 // in both directions: writing the source leaves the result alone,
 // writing the result leaves the source alone.
 import tensor;
+import tensor.kernel;
 
 int main() {
-    float[] wide = tensor.arangeF(0.0, 10.0, 1.0);      // 0..9
-    float[] step2 = tensor.slice(wide, [0], [10], [2]); // 0,2,4,6,8
+    float[] wide = tensor.kernel.arangeF(0.0, 10.0, 1.0);      // 0..9
+    float[] step2 = tensor.kernel.slice(wide, [0], [10], [2]); // 0,2,4,6,8
     int[] sidx = int[2];
     sidx[0] = 4; sidx[1] = 0;
     float[] sp = step2[sidx];                            // 8,0

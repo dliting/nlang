@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tensor SIMD kernel micro-benchmark: matmul GFLOP/s at budget shapes.
 
-Times `tensor.matmul` inside nvm (the shipped kernel path, not the
+Times `tensor.kernel.matmul` inside nvm (the shipped kernel path, not the
 unit-test harness) and reports GFLOP/s per shape, derived by two-point
 extrapolation — wall(1 round) vs wall(R rounds), so process startup and
 stdlib packing cancel out of the slope. Manual tool — intentionally NOT
@@ -38,6 +38,7 @@ SHAPES = [
 SRC_TEMPLATE = """
 import io;
 import tensor;
+import tensor.kernel;
 int main() {
     int m = @M@;
     int k = @K@;
@@ -56,9 +57,9 @@ int main() {
     }
     float[,] c = float[m, n];
     for (int r = 0; r < @ROUNDS@; r += 1) {
-        c = tensor.matmul(a, b);
+        c = tensor.kernel.matmul(a, b);
     }
-    io.print(tensor.sum(c));
+    io.print(tensor.kernel.sum(c));
     return 0;
 }
 """

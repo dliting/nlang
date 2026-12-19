@@ -240,6 +240,71 @@ private slots:
         QVERIFY(spellingMember.logger->errorsText().empty());
     }
 
+    //M-1: a generic head with a sized-allocation suffix —
+    //"Box<int>[2]" is a sized allocation, not a comparison chain. The
+    //pre-fix probe dis-arms '<' on '[' (not in the successor set), so
+    //the shape parses as comparisons and dies at the array-comparison
+    //gate ("array values support identity comparison only").
+    void TestGenericReceiverSizedAllocationParses() {
+        auto sized = compileOne(
+            "class Box<T> {\n"
+            "    public T v;\n"
+            "    public Box(T x) { v = x; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int>[] a = Box<int>[2];\n"
+            "    a[0] = Box<int>(1);\n"
+            "    a[0].v = 1;\n"
+            "    return a[0].v;\n"
+            "}\n");
+        QVERIFY(sized.ok);
+
+        //The rank-2 creation spelling rides the same arm — the comma
+        //dimension list is the creation twin T[2, 3].
+        auto multiRank = compileOne(
+            "class Box<T> {\n"
+            "    public T v;\n"
+            "    public Box(T x) { v = x; }\n"
+            "}\n"
+            "int main() {\n"
+            "    Box<int>[,] b = Box<int>[1, 1];\n"
+            "    b[0, 0] = Box<int>(1);\n"
+            "    b[0, 0].v = 1;\n"
+            "    return b[0, 0].v;\n"
+            "}\n");
+        QVERIFY(multiRank.ok);
+
+        //The allocation result also supports an immediate subscript.
+        auto chained = compileOne(
+            "class Box<T> { public T v; }\n"
+            "int main() {\n"
+            "    Box<int> first = Box<int>[2][0];\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(chained.ok);
+
+        //Ambiguity pin: `a < b > [1]` takes the type-argument reading
+        //(C# §6.2.5 keeps '[' a type-argument successor) — the receiver
+        //arms admit '[', so the shape is a subscript on a non-generic
+        //receiver and the RESOLVER rejects it; the comparison reading's
+        //right side is an array literal the array-comparison gate
+        //rejects anyway, so the type-argument reading is the only
+        //meaningful reduction. Pin the reject is the semantic
+        //not-a-generic diagnosis, not the comparison-gate wording and
+        //not a syntax error.
+        auto ambiguity = compileOne(
+            "int main() {\n"
+            "    int a = 1;\n"
+            "    int b = 2;\n"
+            "    int x = a < b > [1];\n"
+            "    return x;\n"
+            "}\n");
+        QVERIFY(!ambiguity.ok);
+        QCOMPARE(countErrorsContaining(ambiguity, "syntax error"), 0);
+        QCOMPARE(countErrorsContaining(
+                     ambiguity, "resolves to a value, not a generic type"), 1);
+    }
+
     //v0.13.13a D-3: a call on a non-function value is a value call the
     //resolver rejects with the typed not-callable diagnosis — wording
     //pinned verbatim, statement position (the postfix-call statement
@@ -301,6 +366,209 @@ private slots:
         QCOMPARE(countErrorsContaining(voidCall,
             "expression of type \"void\" is not callable; a call "
             "requires a function-typed value."), 1);
+    }
+
+    //v0.13.23 Task 3: catch alternative list — a repeated arm is dead
+    //weight (dispatch takes the first match), so the later copy is a
+    //compile error naming it.
+    void TestCatchDuplicateAlternativeNamed() {
+        auto out = compileOne(
+            "const class ExA : Exception {\n"
+            "    public ExA(string m) { super(m); }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw ExA(\"x\");\n"
+            "    } catch (ExA | ExA e) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!out.ok);
+        QCOMPARE(countErrorsContaining(
+            out, "duplicate catch alternative \"ExA\""), 1);
+    }
+
+    //v0.13.23 Task 3: an arm already covered by an earlier alternative
+    //can never be selected — the later arm is a compile error naming
+    //it. The reverse order (specific first) is the legal shape and
+    //must stay clean: dispatch still lets the base arm catch the rest.
+    void TestCatchRedundantSubtypeAlternativeNamed() {
+        auto redundant = compileOne(
+            "const class ExB : Exception {\n"
+            "    public ExB(string m) { super(m); }\n"
+            "}\n"
+            "const class ExD : ExB {\n"
+            "    public ExD(string m) { super(m); }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw ExD(\"x\");\n"
+            "    } catch (ExB | ExD e) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!redundant.ok);
+        QCOMPARE(countErrorsContaining(redundant,
+            "catch alternative \"ExD\" is unreachable after \"ExB\""), 1);
+
+        auto ordered = compileOne(
+            "const class ExB : Exception {\n"
+            "    public ExB(string m) { super(m); }\n"
+            "}\n"
+            "const class ExD : ExB {\n"
+            "    public ExD(string m) { super(m); }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw ExD(\"x\");\n"
+            "    } catch (ExD | ExB e) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(ordered.ok);
+        QCOMPARE(countErrorsContaining(ordered,
+            "is unreachable after"), 0);
+    }
+
+    //v0.13.23 Task 3 D-5: with several alternatives the catch variable
+    //binds the least common ancestor (capped at Exception): members of
+    //the common face resolve, a member unique to one alternative does
+    //not (explicit `e as Sub` is the escape hatch).
+    void TestCatchAlternativesBindCommonAncestor() {
+        auto uniqueMember = compileOne(
+            "const class ExA : Exception {\n"
+            "    public int onlyA;\n"
+            "    public ExA(string m) { super(m); onlyA = 1; }\n"
+            "}\n"
+            "const class ExB2 : Exception {\n"
+            "    public ExB2(string m) { super(m); }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw ExA(\"x\");\n"
+            "    } catch (ExA | ExB2 e) {\n"
+            "        e.onlyA = 2;\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!uniqueMember.ok);
+        QCOMPARE(countErrorsContaining(
+            uniqueMember, "Cannot resolve the field: onlyA"), 1);
+
+        auto commonFace = compileOne(
+            "const class ExA : Exception {\n"
+            "    public ExA(string m) { super(m); }\n"
+            "}\n"
+            "const class ExB2 : Exception {\n"
+            "    public ExB2(string m) { super(m); }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw ExA(\"x\");\n"
+            "    } catch (ExA | ExB2 e) {\n"
+            "        string m = e.message;\n"
+            "        return m.length();\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(commonFace.ok);
+        QVERIFY(commonFace.logger->errorsText().empty());
+    }
+
+    //v0.13.23 Task 3: the `when` filter is a condition — the same
+    //strict-bool gate as if/while/do-while/assert (CheckBoolCondition
+    //wording family; the "if" carrier wording was measured live).
+    void TestWhenFilterConditionMustBeBool() {
+        auto out = compileOne(
+            "int main() {\n"
+            "    try {\n"
+            "        throw Exception(\"x\");\n"
+            "    } catch (Exception e) when (1) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!out.ok);
+        //The wording is the if/while condition family's verbatim shape
+        //(CheckBoolCondition): the type name is EvalDataType::ToString,
+        //which spells the int literal row as "Int32" (probed via ncc on
+        //"if (1)").
+        QCOMPARE(countErrorsContaining(
+            out, "when filter condition must be bool, not \"Int32\"."), 1);
+    }
+
+    //v0.13.23 Task 3: the v0.13.1 generic-instantiation reject is a
+    //per-arm rule — with alternatives spelled, EVERY instantiation arm
+    //gets its own named diagnosis (here: both arms; the pre-alternatives
+    //resolver checked only the first and silently accepted the rest).
+    void TestCatchAlternativeGenericInstantiationRejectedPerArm() {
+        auto out = compileOne(
+            "class Box<T> {\n"
+            "    public Box() {\n"
+            "    }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw Exception(\"x\");\n"
+            "    } catch (Box<int> | Box<long> e) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!out.ok);
+        QCOMPARE(countErrorsContaining(
+            out, "cannot be a generic instantiation"), 2);
+        //The generic reject names the wrong defect for a second reason,
+        //so it suppresses the Exception-subclass diagnosis per arm.
+        QCOMPARE(countErrorsContaining(
+            out, "must be Exception or a subclass"), 0);
+    }
+
+    //v0.13.23 Task 3: the Exception-subclass gate is per-arm too — a
+    //non-Exception alternative is rejected by name while the valid arm
+    //stays accepted.
+    void TestCatchNonExceptionAlternativeNamed() {
+        auto out = compileOne(
+            "class Plain {\n"
+            "    public int v;\n"
+            "    public Plain() { v = 0; }\n"
+            "}\n"
+            "int main() {\n"
+            "    try {\n"
+            "        throw Exception(\"x\");\n"
+            "    } catch (Exception | Plain e) {\n"
+            "        return 0;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!out.ok);
+        QCOMPARE(countErrorsContaining(out,
+            "catch alternative \"Plain\" must be Exception or a "
+            "subclass."), 1);
+    }
+
+    //v0.13.23 Task 3: a defer statement resolves its operand through
+    //the ordinary call channel — an unknown callee arrives as the same
+    //named diagnostic a plain call statement gets (pre-fix the defer
+    //node was an unhandled no-op for the resolver and the operand was
+    //never resolved).
+    void TestDeferOperandResolvedAsCall() {
+        auto out = compileOne(
+            "int main() {\n"
+            "    defer boom();\n"
+            "    return 0;\n"
+            "}\n");
+        QVERIFY(!out.ok);
+        //The resolver's named unknown-callee diagnostic — the same
+        //wording a plain call statement produces — not just the callee
+        //name (any error quoting "boom" would satisfy a looser pin).
+        QCOMPARE(countErrorsContaining(out,
+            "The function \"boom\" does not exist or is not "
+            "accessible."), 1);
     }
 };
 

@@ -224,7 +224,8 @@ void ExprResolveAccessor::MaybeLogModuleHint(const std::string &name)
 //TU already imports the package: the miss then has another cause (the
 //"add import" advice would be noise). True = note logged (the caller
 //suppresses the generic visibility/module-path guesses).
-bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name)
+bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name,
+	const void* pDedupKey)
 {
 	std::string package;
 	if (!BindingPackageForName(name, package))
@@ -234,10 +235,111 @@ bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name)
 	if (curModule != ModuleRegistry::NO_OWNER
 		&& m_Env.Registry().ImportGateAllows(curModule, package))
 		return false;
-	m_Env.Log(CLL_Error,
-		"(note: \"%s\" is provided by package '%s'; "
-		"add 'import %s';)",
-		name.c_str(), package.c_str(), package.c_str());
+	//With a node key (the generic-use miss family), the note dedupes
+	//with its miss — the same re-walk would repeat both otherwise.
+	//Site tag 1: the miss itself owns tag 0 on the same node.
+	if (pDedupKey)
+		m_Env.LogClassLevelDiag(pDedupKey, 1, CLL_Error, nullptr,
+			"(note: \"%s\" is provided by package '%s'; "
+			"add 'import %s';)",
+			name.c_str(), package.c_str(), package.c_str());
+	else
+		m_Env.Log(CLL_Error,
+			"(note: \"%s\" is provided by package '%s'; "
+			"add 'import %s';)",
+			name.c_str(), package.c_str(), package.c_str());
+	return true;
+}
+
+namespace
+{
+//Render the D-9 advice line. A single candidate is quoted by name, so both
+//its qualified spelling and its import can be spelled out concretely;
+//several candidates are listed, and there the advice names the shape
+//(`<module>`) instead of repeating every path twice. needsImport is false
+//when this TU is already admitted to every listed module, which leaves the
+//qualified spelling as the whole fix.
+std::string SubmoduleNoteText(const std::string &packagePath,
+	const std::string &memberName,
+	const std::vector<std::string> &candidates, bool needsImport)
+{
+	std::string note = "(note: \"" + memberName + "\" is provided by ";
+	std::string importName = "<module>";
+	if (candidates.size() == 1)
+	{
+		note += "module '" + candidates[0] + "'; write '" + candidates[0]
+			+ "." + memberName + "'";
+		importName = candidates[0];
+	}
+	else
+	{
+		std::string listed;
+		for (const std::string &candidate : candidates)
+		{
+			if (!listed.empty())
+				listed += ", ";
+			listed = listed + "'" + candidate + "'";
+		}
+		note += "modules " + listed + "; write '<module>." + memberName + "'";
+	}
+	if (!needsImport)
+		return note + ";)";
+	return note + " and add 'import " + importName + ";' (or 'import "
+		+ packagePath + ".*');)";
+}
+} //namespace
+
+//spec D-9 (0.13.14d): the multi-module package shape turns a plain member
+//miss into "the member is one import away" - the package answered, so the
+//consumer spelled the prefix right and stopped short. Name the sub-modules
+//that declare the member and say what to do about each. A package-qualified
+//name resolves against the root module's own members only: `import k;`
+//admits that root alone, and `import k.*;` admits the sub-modules for
+//qualification without folding their names into the prefix (both forms
+//probed against a k/inner sub-module, and `k.deepTwo()` stayed a miss in
+//each), so the qualified spelling is the part of the advice that actually
+//lands - an import-only note left that miss exactly as silent as before
+//(probed). The import clause therefore only rides along for candidates this
+//TU is not yet admitted to; when every candidate is admitted, the spelling
+//is all there is to advise, and suppressing the note there would hide the
+//answer from the consumer who already followed the first round of advice.
+//With no candidate at all the miss keeps the wording it always had.
+//Candidates come in lexicographic module-path order, which the plural
+//listing pins.
+bool ExprResolveAccessor::MaybeLogSubmoduleHint(
+	const std::string &packagePath, const std::string &memberName)
+{
+	//An empty package path would make the reverse lookup walk every unit on
+	//the search path for nothing; the two callers always hold both halves.
+	if (packagePath.empty() || memberName.empty())
+		return false;
+	const uint32_t curModule =
+		m_Env.Registry().OwnerOfContext(*m_pContext);
+	std::vector<std::string> unadmitted;
+	std::vector<std::string> admitted;
+	for (const std::string &candidate
+		: m_Env.SubModulesDeclaringMember(packagePath, memberName,
+			curModule))
+	{
+		if (curModule != ModuleRegistry::NO_OWNER
+			&& m_Env.Registry().ImportGateAllows(curModule, candidate))
+			admitted.push_back(candidate);
+		else
+			unadmitted.push_back(candidate);
+	}
+	//Advice goes to the candidates that still need an import when there are
+	//any: naming an admitted one beside its own import line is noise, and
+	//the unadmitted one is where the member actually is for this file.
+	if (!unadmitted.empty())
+	{
+		m_Env.Log(CLL_Error, "%s", SubmoduleNoteText(
+			packagePath, memberName, unadmitted, true).c_str());
+		return true;
+	}
+	if (admitted.empty())
+		return false;
+	m_Env.Log(CLL_Error, "%s", SubmoduleNoteText(
+		packagePath, memberName, admitted, false).c_str());
 	return true;
 }
 

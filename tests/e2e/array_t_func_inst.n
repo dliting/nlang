@@ -1,0 +1,45 @@
+// v0.13.16 Task 12: the func element inside an array type argument —
+// both cast channels over the two signatures. The arrayTypes row is
+// the identity tier here: before the pool-row fix every func element
+// folded onto one (RTK_Func, 0xFFFF) row, so the row key could not
+// tell the signatures apart and only the allocation-time element stamp
+// carried the verdicts; the fix registers each signature's TypeDesc
+// pool row, the row key distinguishes them, and both channels keep the
+// same answers. Legs: 1=self direct (+1/+2), 2=cross direct (+4/+8),
+// 3=self binding (+16/+32), 4=cross binding (+64/+128). GREEN:
+// acc=153 (1 + 8 + 16 + 128) and "ok".
+import io;
+int add(int a, int b) { return a + b; }
+int concat(string a, int b) { return b; }
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    int acc = 0;
+    func<int, int, int>[] fs = [add];
+    func<int, string, int>[] gs = [concat];
+    Object ofs = fs;
+    Object ogs = gs;
+    try {
+        Object r1 = ofs as func<int, int, int>[];
+        acc = acc + 1;             // direct as-target, own signature
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r2 = ofs as func<int, string, int>[];
+        acc = acc + 4;             // direct as-target, cross signature
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Caster<func<int, int, int>[]> cf = Caster(fs);
+    try {
+        Object r3 = cf.asT(ofs);
+        acc = acc + 16;            // binding channel, own signature
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Object r4 = cf.asT(ogs);
+        acc = acc + 64;            // binding channel, cross signature
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 8 + 16 + 128) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

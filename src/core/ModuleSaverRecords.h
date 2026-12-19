@@ -34,10 +34,25 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod);
 //ModuleSaverRecordsFuncs.cpp — one table per TU).
 void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod);
 
+//v2.36: one function's line table (u32 count + per record two u32:
+//pc, line). Defined in LineTable.cpp; WriteFunctionRecords calls it
+//right after the bytecode array.
+void WriteLineTable(std::ostream& fs, const std::vector<LineTableEntry>& table);
+
 //Stream-level adapters shared by the saver TUs (defined in
 //ModuleSaver.cpp): one length-prefixed type descriptor and one fixed
 //default-value record.
 void WriteLenPrefixedTypeDesc(std::ostream& fs, const TypeDesc& td);
 void WriteDefaultValueDesc(std::ostream& fs, const DefaultValueDesc& dv);
+
+//v2.33 (v0.13.19 Task 8): the type-parameter constraint block shared by
+//all three template row kinds — one u8 entry count (0 = the row owns no
+//constraints of its own; member function records stay 0), then per
+//entry one parameter's conjunction list: a u8 list count and that many
+//u8 kind bytes, each with a length-prefixed TypeDesc for Nominal or a
+//u8 family byte for Family (v2.36, v0.13.21 Task 9). Defined in
+//ModuleSaver.cpp.
+void WriteTypeParamConstraintBlock(std::ostream& fs,
+    const TypeParamConstraintLists& constraints);
 
 } // namespace nlang

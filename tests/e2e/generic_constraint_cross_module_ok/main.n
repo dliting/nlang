@@ -1,0 +1,22 @@
+//0.13.19: the three template rows instantiated across the module
+//boundary — class instantiation, implements-edge instantiation, and
+//free-function call-site inference. All three arguments satisfy the
+//declared "number" family, so the leg pins the wire's positive path:
+//after NCU 2.33 the imported rows' constraint blocks ride the stub
+//rebuild and the consumer's mint throat re-checks them, exactly as the
+//same-module legs already do.
+import lib;
+
+class K implements lib.I<int> {
+    public string tag() { return "k"; }
+}
+
+int main() {
+    lib.C<int> c = lib.C<int>(7);
+    if (c.value != 7) { return 1; }
+    K k = K();
+    if (k.tag() != "k") { return 2; }
+    string s = lib.nameOf(3);
+    if (s != "num") { return 3; }
+    return 0;
+}

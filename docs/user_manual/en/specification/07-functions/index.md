@@ -19,18 +19,23 @@ type names a constructor (§4.8.6).
 A top-level function is *bare* when it carries no access modifier and no flags
 (§2.2). The declared access — `private`, `protected` or `public` — governs
 reachability from other units and is enforced at compile time: `private`
-confines the function to its own unit, `protected` admits its own unit plus
-the other units of its package, and `public` admits every unit the import gate
-opens (§3.6, §3.9). A package holds a single module today, so across units
-`protected` behaves exactly like `private` (§3.9, §4.8.2); the artifact
-already carries the distinction, for the day multi-module packages land. A
-bare function defaults to `public`. A resolution that lands on a foreign
-function its access denies reports the standard not-found diagnostic — the
-gate treats a denied function exactly like a missing one (§3.6). Within its
-own unit every top-level function is visible and callable by unqualified name,
-whatever its access. The `static` and `virtual` flags remain
-class-member-only: they are accepted at top level with no effect (§4.8). Only
-`native` carries additional meaning at top level (§7.5).
+confines the function to the module that declares it, `protected` opens it to
+the other modules of its owning package — the first segment of the dotted
+module path decides package membership (§4.8.2) — and keeps it inside its own
+module everywhere outside that package, and `public` admits every unit the
+import gate opens (§3.6, §3.9). Reaching a `protected` function from a
+same-package sibling still needs a channel: the qualified spelling after an
+exact or wildcard import of the owner, the bare name after an exact import or
+from a same-directory unit (§3.3, §3.9.3). A bare function defaults to
+`public`. A resolution that lands on a foreign function its access denies
+reports the standard not-found diagnostic — the gate treats a denied function
+exactly like a missing one (§3.6); a bare name that opened its visibility
+channel but fails the package rule instead gets the explanation naming the
+member and its package (§4.8.2). Within its own unit every top-level function
+is visible and callable by unqualified name, whatever its access. The
+`static` and `virtual` flags remain class-member-only: they are accepted at
+top level with no effect (§4.8). Only `native` carries additional meaning at
+top level (§7.5).
 
 A body written `;` declares a function without a body: a native
 function (§7.5) at top level, or an interface member with no

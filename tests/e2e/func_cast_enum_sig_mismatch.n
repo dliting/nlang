@@ -1,0 +1,28 @@
+//v0.13.16 D-3 (identity tier): the enum name distinguishes func
+//signatures in the cast verdict — `as func<int, int>` refuses a
+//record whose erased formal is `Color`, and `as func<int, Color>`
+//refuses a plain int formal. Each refusal is the catchable
+//InvalidCastException (the converter never reaches its corrupt-input
+//arm with an enum leaf); the value tier stays erased either way.
+import io;
+enum Color { Red, Green, Blue }
+int Take(Color c) { return 1; }
+int Twice(int v) { return 2; }
+int main() {
+    func<int, Color> f = Take;
+    Object o = f;
+    int acc = 0;
+    try {
+        func<int, int> g = o as func<int, int>;
+        acc = acc + 1;             // identity hole if Color/int unify
+    } catch (InvalidCastException ex) { acc = acc + 2; }
+    func<int, int> t = Twice;
+    Object o2 = t;
+    try {
+        func<int, Color> h = o2 as func<int, Color>;
+        acc = acc + 4;             // mirror direction
+    } catch (InvalidCastException ex) { acc = acc + 8; }
+    if (acc == 2 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

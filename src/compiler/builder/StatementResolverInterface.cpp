@@ -9,6 +9,7 @@
 #include "FieldInitializerChecks.hpp"
 #include "BuildEnvironment.h"
 #include "ModuleBuilderChecks.h"
+#include "TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnExpressions.h>
 
 namespace nlang
@@ -102,7 +103,9 @@ void CheckInterfaceConstantContract(BuildEnvironment &env,
 } //namespace
 
 //0.13.1c: a T-typed formal's default value has no concrete kind to
-//construct from (the class contract's gate, mirrored). The member type
+//check against (the class contract's gate, mirrored; the v0.13.20
+//Task 10 re-branch applies here too — the zero default exists, the
+//rejection is the unchecked-initializer rule). The member type
 //expressions resolved in the earlier ResolveDataTypes pass, so the
 //placeholder binding is readable here. Non-generic interfaces cannot
 //trip it (no template scope, so no placeholder binding).
@@ -115,8 +118,9 @@ void RejectTypeParamParamDefaults(BuildEnvironment &env, SnFunction &fn)
 		if (param.Value() && pParamName)
 			env.Log(CLL_Error, param.Location(),
 				"default value for parameter \"%s\": the type "
-				"parameter \"%s\" has no concrete kind, so no "
-				"default value exists.",
+				"parameter \"%s\" has no concrete kind, so the "
+				"default value cannot be checked against the "
+				"instantiation.",
 				param.Name().c_str(), pParamName->c_str());
 	}
 }
@@ -221,10 +225,16 @@ void StatementResolveAccessor::Access(SnInterfaceDecl &sn)
 		//(CheckGenericDeclContract) and free functions have theirs;
 		//the interface pass was the last arm without it, and its
 		//absence let the ordinal's uint8_t casts wrap silently (the
-		//boxing gate's "cap keeps the ordinal at 254 or below"
+		//boxing gate's "cap keeps the ordinal at 126 or below"
 		//premise holds only when every declaring pass checks).
 		CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
 			sn.Location(), m_Env);
+		CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(),
+			sn.Name(), sn.Location(), m_Env);
+		//v0.13.19 (spec D-2): the interface's own nominal constraint
+		//targets bind at its declaration pass — the creation throat
+		//binds them eagerly when an instantiation fires ahead of it.
+		ResolveTypeParamConstraintTargets(m_Env, sn);
 		//Enforce the member contract at the single point every own
 		//interface declaration passes through.
 		for (auto &field : sn.Members())

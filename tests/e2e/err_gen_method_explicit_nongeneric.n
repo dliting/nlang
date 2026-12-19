@@ -1,0 +1,15 @@
+// v0.13.20 Task 4: explicit spelling on a NON-generic method is a
+// named compile error — the spec ruling against Java's
+// ignore-the-witness behavior: the spelling is part of what the user
+// wrote, and a non-generic target cannot honor it, so the error names
+// the shape instead of silently dropping the head.
+class Box<T> {
+    public int plain(int x) {
+        return x;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    b.plain<int>(3);
+    return 0;
+}

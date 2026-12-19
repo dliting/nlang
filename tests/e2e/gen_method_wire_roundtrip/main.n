@@ -1,0 +1,16 @@
+// v0.13.20 Task 6 wire roundtrip, consumer unit: the generic-method
+// call crosses the module boundary — the imported stub must carry the
+// own table (the same rebuild the constraint pass feeds), inference
+// must bind R from the actual against the imported row, and the
+// method-own descriptor row must mint and fill the frame's second
+// cell on the linked module. Both calls assert the returned value; a
+// missing own row reads as the runtime "generic operation without an
+// instance context" throw, so the green leg pins the full channel.
+import lib;
+
+int main() {
+    Box b = Box();
+    if (b.twice(5) != 1) { return 1; }
+    if (b.twice(0) != 1) { return 2; }
+    return 0;
+}

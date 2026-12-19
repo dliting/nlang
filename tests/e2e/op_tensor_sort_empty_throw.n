@@ -4,9 +4,10 @@
 // today (the multi-dim mint raises on a zero dim); the guard covers
 // every rank as defense in depth for the slice surface.
 import tensor;
+import tensor.index;
 
 int main() {
     int[] empty = int[0];
-    int[] s = tensor.sort(empty, 0);
+    int[] s = tensor.index.sort(empty, 0);
     return 0;
 }

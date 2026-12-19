@@ -4,6 +4,8 @@
 // carrier, so the run finishes on any carrier count.
 import io;
 import http;
+import http.client;
+import http.server;
 import thread;
 import concurrent;
 

@@ -1,0 +1,15 @@
+// v0.13.23 D-9 (arch review M-5): the 101-vs-1 split is by exception
+// channel and throw site, not by report text. An uncaught user
+// exception class literally named `nlink` renders as "nlink: ..." —
+// the load-prefix proxy alone would misclassify it as a tool failure
+// (exit 1); the user-exception channel must keep 101.
+const class nlink : Exception {
+    public nlink(string message) {
+        super(message);
+    }
+}
+
+int main() {
+    throw nlink("collision");
+    return 0;
+}

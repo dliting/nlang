@@ -336,6 +336,42 @@ static void TestArrowToken() {
     }
 }
 
+// --- v0.13.23 Task 1: defer/when become hard reserved words ---
+//Code position: `defer`/`when` scan as KT_Defer/KT_When, never
+//TT_Identifier; flex's longest match keeps longer words (`deferred`)
+//identifiers. Import-path-segment position: PATH_SEGMENT_SOFT soft-read
+//stays an identifier — a dotted module path may spell a reserved word
+//(same shape as today's `try`/`catch` segments).
+static void TestDeferWhenKeywords() {
+    std::printf("defer/when keywords\n");
+    auto defer = ScanAll("defer f();\n");
+    CHECK(defer.size() >= 1);
+    if (!defer.empty())
+        CHECK(defer[0].type == KT_Defer);
+    auto when = ScanAll("when\n");
+    CHECK(when.size() >= 1);
+    if (!when.empty())
+        CHECK(when[0].type == KT_When);
+    auto prefix = ScanAll("deferred = 1;\n");
+    CHECK(prefix.size() >= 1);
+    if (!prefix.empty())
+        CHECK(prefix[0].type == TT_Identifier);
+    //Soft-read arm: KT_Import arms the path segment, so every dotted
+    //segment — including the one spelling `defer` — returns
+    //TT_Identifier.
+    auto path = ScanAll("import defer.core.utils;\n");
+    CHECK(path.size() == 7);
+    if (path.size() == 7) {
+        CHECK(path[0].type == KT_Import);
+        CHECK(path[1].type == TT_Identifier);
+        CHECK(path[2].type == '.');
+        CHECK(path[3].type == TT_Identifier);
+        CHECK(path[4].type == '.');
+        CHECK(path[5].type == TT_Identifier);
+        CHECK(path[6].type == ';');
+    }
+}
+
 int main() {
     TestColumnsWithoutComment();
     TestColumnsAfterSingleLineComment();
@@ -346,6 +382,7 @@ int main() {
     TestOpenFileEncodings();
     TestReceiverSpellingProbe();
     TestArrowToken();
+    TestDeferWhenKeywords();
     if (g_failures > 0) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

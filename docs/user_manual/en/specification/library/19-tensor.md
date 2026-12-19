@@ -13,13 +13,27 @@ device backends.
 
 ## 19.1 Package Form
 
-`tensor` is a standard library package (§3.9.4): `import tensor;`
-brings it into scope and every function is called by its fully
-qualified name (`tensor.add(a, b)`). The package name is
-single-segment (§3.3). Its declarations are the standard
+`tensor` is a standard library package (§3.9.4) with four
+modules: the package root declares the same-name creation and
+activation wrappers (`tensor.full(shape, 2.5)`), the
+`tensor.kernel` module declares the rank-generic operation
+kernels and the elementwise comparison surface, the
+`tensor.index` module declares the selection and mutation family
+(positional `gather1d`, `where`, `sort`/`argsort`,
+`takeAlongAxis`, `unique`, the `scatter` family and the
+`assignInto` write half), and the `tensor.device` module declares
+stream orchestration and the residency census/transfer calls.
+`import tensor;` brings the root wrappers into scope, and one
+`import` of a submodule brings that module's names in; every
+function is called by the fully qualified name of the module
+that declares it (`tensor.kernel.add(a, b)`,
+`tensor.index.where(mask, x, y)`, `tensor.device.deviceCount()`).
+The package name
+is single-segment (§3.3). Its declarations are the standard
 library's `.n` source; the kernels are `native` functions
 (§7.5) implemented by the native library shipped with the
-toolchain. Every kernel is a blocking native function: it
+toolchain, declared in `tensor.kernel`. Every kernel is a
+blocking native function: it
 declares a blocking section (§10.1), so the calling context
 parks and the carrier lock is released while the kernel runs.
 Argument admission is the package rule of §14.1.
@@ -121,6 +135,7 @@ documented surface.
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] shape = int[2];
@@ -128,11 +143,11 @@ int main() {
     double[,] m = tensor.full(shape, 2.5);   // 2x3, every element 2.5
     int[] six = int[1];
     six[0] = 6;
-    double[] flat = tensor.reshape(m, six);  // one dimension -> rank 1
+    double[] flat = tensor.kernel.reshape(m, six);  // one dimension -> rank 1
     io.print(flat.length());                 // 6
     int[] inferred = int[2];
     inferred[0] = -1; inferred[1] = 2;
-    double[,] rows = tensor.reshape(m, inferred);  // [-1, 2] -> [3, 2]
+    double[,] rows = tensor.kernel.reshape(m, inferred);  // [-1, 2] -> [3, 2]
     io.print(rows.length());                 // 6
     return 0;
 }
@@ -197,21 +212,22 @@ result, a step slice) with no copy, and on the device
 backend so do `matmul` and `concat` (§19.7). On the host,
 `matmul` and `concat` materialize a strided operand first —
 an invisible dense copy the program never sees. A dense
-copy as a value is an explicit decision: `tensor.contiguous`
+copy as a value is an explicit decision: `tensor.kernel.contiguous`
 (§19.2) materializes a strided view on demand.
 
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] a = tensor.arange(0.0, 1.0, 0.25);    // 0.0 0.25 0.5 0.75
     double[] b = tensor.full(4, 2.0);
-    double[] c = tensor.add(a, b);                 // 2.0 2.25 2.5 2.75
-    io.print(tensor.sum(c));                       // 9.5
-    io.print(tensor.dot(a, a));                    // 0.875
-    double[] e = tensor.exp(c);                    // element-wise e^x
-    double[] lo = tensor.max(a, 0.5);              // 0.5 0.5 0.5 0.75
+    double[] c = tensor.kernel.add(a, b);          // 2.0 2.25 2.5 2.75
+    io.print(tensor.kernel.sum(c));                // 9.5
+    io.print(tensor.kernel.dot(a, a));             // 0.875
+    double[] e = tensor.kernel.exp(c);             // element-wise e^x
+    double[] lo = tensor.kernel.max(a, 0.5);       // 0.5 0.5 0.5 0.75
     return 0;
 }
 ```
@@ -225,10 +241,11 @@ of length 1 — and on each aligned axis the two lengths must be
 equal, or one of them 1; the result takes the larger length on
 every axis, and a size-1 operand axis repeats its single value.
 
+import tensor.kernel;
 ```nlang
 double[,] m = tensor.full([3, 4], 0.0);   // see §19.2 for dims
 double[] bias = tensor.full(4, 1.0);
-double[,] biased = tensor.add(m, bias);   // (3,4)+(4,): rows repeat
+double[,] biased = tensor.kernel.add(m, bias);   // (3,4)+(4,): rows repeat
 ```
 
 An axis pair that is neither equal nor 1 raises `Exception`
@@ -257,22 +274,27 @@ strides on the device backend — the product makes no copy
 (§19.3); on the host it is materialized first (an invisible
 dense copy).
 
+import tensor.kernel;
 ```nlang
 int[,] m = [[1, 2], [3, 4]];
-int[,] t = tensor.transpose(m);      // [[1, 3], [2, 4]]
-int[] f = tensor.flatten(m);         // [1, 2, 3, 4]
-int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
+int[,] t = tensor.kernel.transpose(m);   // [[1, 3], [2, 4]]
+int[] f = tensor.kernel.flatten(m);      // [1, 2, 3, 4]
+int[,] p = tensor.kernel.matmul(m, m);   // [[7, 10], [15, 22]]
 int[,,] batch = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]; // batch of 2
-int[,,] q = tensor.matmul(batch, m); // (2,2,2): q[0]=[7,10;15,22],
+int[,,] q = tensor.kernel.matmul(batch, m); // (2,2,2): q[0]=[7,10;15,22],
                                      //       q[1]=[23,34;31,46]
 ```
 
 ## 19.5 Example Layer
 
-Six functions of the package are written in NLang itself —
-their source is the package's `.n` file, readable and
-modifiable like any library function (§3.9.4). They compose the
-native kernels instead of adding new ones:
+Six functions of the package form this example layer. Four
+of them — `relu`, `softmax`, `sigmoid` and
+`crossEntropyLoss` — are compositions written in NLang itself,
+declared in the package root's `.n` file, readable and
+modifiable like any library function (§3.9.4); they compose the
+native kernels instead of adding new ones. `tanh` and
+`reluGrad` are native kernels declared in `tensor.kernel`.
+The six functions:
 
 - `relu(a)` clips the array at zero from below
   (`max(a, 0)`), declared for `float` and `double` — an integer
@@ -296,14 +318,15 @@ native kernels instead of adding new ones:
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] logits = [2.0, 1.0, 0.1];
     double[] labels = [1.0, 0.0, 0.0];
     double loss = tensor.crossEntropyLoss(logits, labels);
     io.print(loss);                    // ≈ 0.417 (soft target of argmax)
-    double[] shifted = tensor.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
-    double[] act = tensor.relu(shifted);                     // [1, 0, 0]
+    double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
+    double[] act = tensor.relu(shifted);                             // [1, 0, 0]
     io.print(act[2]);                  // 0 — clipped at zero
     return 0;
 }
@@ -313,15 +336,18 @@ int main() {
 
 The arithmetic operators lower to the same kernels the
 `tensor` package wraps — `a + b` on two numeric arrays is
-`tensor.add(a, b)`, with the broadcasting rule of §19.3.1
-and the same element-kind rules. A scalar on either side
-rides the scalar arms (`2 * x` is `tensor.mulScalar(x, 2)`);
-`s - a` and `s / a` lower to `tensor.rsubScalar` /
-`tensor.rdivScalar` (the scalar sits on the left), `-a` to
-`tensor.neg`. Unary minus, like every elementwise form here,
+`tensor.kernel.add(a, b)`, with the broadcasting rule of
+§19.3.1 and the same element-kind rules. A scalar on either
+side rides the scalar arms (`2 * x` is
+`tensor.kernel.mulScalar(x, 2)`); `s - a` and `s / a` lower to
+`tensor.kernel.rsubScalar` / `tensor.kernel.rdivScalar` (the
+scalar sits on the left), `-a` to `tensor.kernel.neg`. Unary
+minus, like every elementwise form here,
 is declared for `int`, `long`, `float` and `double` only.
-The operators require the package to be imported — they are
-spellings of `tensor.*` calls, not a separate core surface.
+The operators require the package to be imported — any import
+inside the package (`import tensor;`, `import tensor.kernel;`,
+`import tensor.*;`, …) drives the lowering; they are spellings
+of `tensor.kernel.*` calls, not a separate core surface.
 
 ```nlang
 import tensor;
@@ -440,7 +466,7 @@ the six comparison operators are elementwise: `==`, `!=`, `>`,
 `>=`, `<`, `<=` compare cell by cell (the broadcasting rule of
 §19.3.1 applies, and either side may be a scalar) and produce
 an `int` 0/1 mask — the same mask type `eq` produces, so
-`tensor.sum(a > 0)` counts the positive cells and
+`tensor.kernel.sum(a > 0)` counts the positive cells and
 `where` consumes the masks directly. Floats follow IEEE
 ordering: NaN is false in every ordered comparison and in
 `==`, true in `!=`. Arrays of non-numeric element kinds keep
@@ -450,11 +476,12 @@ neither form lowers to a mask.
 
 ```nlang
 import tensor;
+import tensor.index;
 
 int main() {
     float[] f = tensor.arange(0.0f, 3.0f, 1.0f);
     int[] pos = f > 0.0f;              // [0, 1, 1] mask
-    float[] relu = tensor.where(pos, f, 0.0f);
+    float[] relu = tensor.index.where(pos, f, 0.0f);
                                        // the relu spelling
     return 0;
 }
@@ -500,7 +527,7 @@ write path in place: on a rank-1 numeric array,
 cell names one position to write. The assignment raises the same
 `IndexOutOfBoundsException` for an out-of-range index, and a base of
 rank different from 1 raises the catchable base `Exception`, pointing
-back at `tensor.scatter`. Its
+back at `tensor.index.scatter`. Its
 read twin is the subscript read `a[indices]`, which resolves
 to `gather1d` (§4.10.5, §19.5.2). The comparison operators'
 0/1 output is itself a position list under both forms:
@@ -512,7 +539,7 @@ selection spells through `where` (read) or the scatter family
 the subscript forms want.
 
 The slice l-value forms write through views with
-`tensor.assignInto` (the slice-assign statement, and the compound
+`tensor.index.assignInto` (the slice-assign statement, and the compound
 `m[sel] += v` family: read view, elementwise op, write the view
 back — base and items evaluated once, a broadcast-compatible
 value rides the op's shape rule). See the array chapter's slice
@@ -521,16 +548,29 @@ item's place outside the view family.
 
 ```nlang
 import tensor;
+import tensor.kernel;
+import tensor.index;
 
 int main() {
     int[] a = tensor.arange(0, 6, 1);
     int[] idx = int[2];
     idx[0] = 5; idx[1] = 0;
-    int[] scattered = tensor.scatter(a, 0, idx, 42);
+    int[] scattered = tensor.index.scatter(a, 0, idx, 42);
                                        // [42, 1, 2, 3, 4, 42]
     a[idx] = 42;                       // in place: same cells
-    int[] zeroed = tensor.where(a > 4, a, 0);
+    int[] zeroed = tensor.index.where(a > 4, a, 0);
                                        // mask select
+    float[,] logits = tensor.full([2, 3], 0.0f);
+    int[] labels = int[2];
+    labels[0] = 2; labels[1] = 0;
+    float[] picked = tensor.kernel.gather(logits, 1, labels);
+                                       // logits[i, labels[i]]
+    int[] pred = tensor.kernel.argmax(logits, 1);
+                                       // per-row winner
+    int hits = tensor.kernel.sum(tensor.kernel.eq(pred, labels));
+                                       // matching rows
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
+                                       // [len, 3] one-hot rows
     return 0;
 }
 ```
@@ -587,7 +627,8 @@ axis), raises `Exception`; without the tensor package the
 statement is a compile-time error.
 
 *Informative:* the diagnostics read like
-`tensor.matmul: shape mismatch (2x3 vs 2x2)` for `matmul` and
+`tensor.kernel.matmul: shape mismatch (2x3 vs 2x2)` for
+`matmul` and
 `tensor: shape mismatch (2x3 vs 2x2)` for the elementwise
 kernels.
 
@@ -636,8 +677,8 @@ every device path over ordinary host memory, so the device code
 can be accepted on a machine with no GPU. `cpu` always runs the
 host path.
 
-`tensor.backend()` reports the active backend by name
-(`"cpu"`, `"cuda"`, or `"mirror"`), and `tensor.deviceCount()`
+`tensor.device.backend()` reports the active backend by name
+(`"cpu"`, `"cuda"`, or `"mirror"`), and `tensor.device.deviceCount()`
 reports how many devices it has: none on `cpu`, one on `mirror`,
 the CUDA count on `cuda`. Together they let a program state its
 own device choice; `deviceCount()` is also the bound for the
@@ -653,12 +694,12 @@ and the tensor creation family all mint device-resident arrays.
 I/O buffer domain (file and network payloads), and a device
 pointer there would be a foreign dereference.
 
-Arrays move on request, not on accident. `tensor.toDevice(a)`
-lands a copy on the active device and `tensor.toHost(a)` lands
+Arrays move on request, not on accident. `tensor.device.toDevice(a)`
+lands a copy on the active device and `tensor.device.toHost(a)` lands
 one back; an operand already on the target is returned as-is, so
 both are safe to call unconditionally. Inside a stream scope the
 spelling that omits the device follows that scope's device. The
-device-spelled `tensor.toDevice(a, device)` lands the copy on a
+device-spelled `tensor.device.toDevice(a, device)` lands the copy on a
 named device: a host operand uploads, a device operand crosses
 devices — a direct peer copy where the hardware allows it, staged
 through pinned memory otherwise — and the device id must stay
@@ -669,7 +710,7 @@ both sides — the device side carries its id — and the fix:
 
 ```
 tensor: operands on different devices (cuda:0 vs host);
-        move them with tensor.toDevice/toHost
+        move them with tensor.device.toDevice/toHost
 ```
 
 ### Reading and writing a device array
@@ -684,7 +725,7 @@ element.
 
 *Informative:* a hot loop that indexes a device array one
 element at a time pays a transfer per index. Express the loop as
-a tensor kernel instead (`tensor.add`, `tensor.sum`, …) and the
+a tensor kernel instead (`tensor.kernel.add`, `tensor.kernel.sum`, …) and the
 data moves once. Element-level subscripts are for the
 interactive and I/O edges of a program, not for the inner loop.
 
@@ -699,9 +740,9 @@ and overlap the compute stream's already-enqueued kernels, with
 an event handshake keeping the two streams ordered. The results
 are guaranteed complete at every point where the program can
 observe them — reading or writing an element, printing or
-serializing, `tensor.toHost` and `tensor.toDevice`, and the
-scalar reductions (`tensor.sum`, `tensor.dot`, `tensor.max`,
-`tensor.min`, `tensor.mean`) — and each of these waits for the
+serializing, `tensor.device.toHost` and `tensor.device.toDevice`, and the
+scalar reductions (`tensor.kernel.sum`, `tensor.kernel.dot`, `tensor.kernel.max`,
+`tensor.kernel.min`, `tensor.kernel.mean`) — and each of these waits for the
 device work enqueued so far. A program cannot observe a
 half-finished device array. Device memory is stream-ordered
 (`cudaMallocAsync`/`cudaFreeAsync` under the hood): an
@@ -732,13 +773,14 @@ concurrently: the stream orchestration primitives give a program
 explicit, scoped control over which stream each operation lands
 on.
 
+import tensor.device;
 ```nlang
-int s = tensor.streamCreate();   // a new stream handle
-tensor.streamPush(s);            // ops enqueue on s from here
+int s = tensor.device.streamCreate();   // a new stream handle
+tensor.device.streamPush(s);            // ops enqueue on s from here
 //...work enqueued on the chunk stream...
-tensor.streamPop();              // back to the surrounding stream
-tensor.streamJoin(s);            // the main stream waits for s
-tensor.streamDestroy(s);         // release the handle
+tensor.device.streamPop();              // back to the surrounding stream
+tensor.device.streamJoin(s);            // the main stream waits for s
+tensor.device.streamDestroy(s);         // release the handle
 ```
 
 `streamPush`/`streamPop` nest like braces: everything enqueued
@@ -749,14 +791,14 @@ the main stream's operations see everything the joined stream
 wrote, so consuming a chunk's output after joining is race-free.
 
 On a backend with more than one device, the creation can name the
-device the stream is taken on: `tensor.streamCreate(device)`. The
+device the stream is taken on: `tensor.device.streamCreate(device)`. The
 handle carries that device, and pushing it routes the arrays the
 scope creates to that device. Computation follows the operands:
 inside a pushed scope, operands living on that device carry the
 kernel to it, and an operand still living on a foreign device
 raises `Exception` on the spot, naming the sides and the fix —
-`tensor.toDevice(a, device)` moves it across.
-`tensor.deviceCount()` reports the bound — `0` on `cpu`, `1` on
+`tensor.device.toDevice(a, device)` moves it across.
+`tensor.device.deviceCount()` reports the bound — `0` on `cpu`, `1` on
 `mirror`, the CUDA count on `cuda` — and a foreign device raises;
 device `0` is nameable on every backend, `cpu` included. The
 created handle names a stream of its own on that device, distinct
@@ -791,10 +833,10 @@ workload.
 `examples/mnist_mlp/mnist_ddp.n` exercises the same stream and
 device surface across two devices: the MNIST perceptron's
 mini-batches split one shard per device, the parameters cross over
-with the device-spelled `tensor.toDevice`, and the shard gradients
+with the device-spelled `tensor.device.toDevice`, and the shard gradients
 rejoin by mean before the update — a machine below two devices
 gets a reasoned skip, not a failure (the guard is the device count
-`tensor.deviceCount()` reports).
+`tensor.device.deviceCount()` reports).
 
 ### Deployment
 

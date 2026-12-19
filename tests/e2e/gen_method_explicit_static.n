@@ -1,0 +1,16 @@
+// v0.13.20 Task 4: the STATIC receiver form — Box.echo<int>(5) on
+// the type name. The spelled head re-opens the row-static channel the
+// Task 3 decline guards (an un-spelled Maker.echo(7) declines: the
+// emit side mints no row for a row static); the spelled leg stays
+// erasure-trivial — the body uses R only in erased value positions,
+// so the emit's direct-static arm needs no row until Task 5 wires
+// the static mint.
+class Box<T> {
+    public static R echo<R>(R x) {
+        return x;
+    }
+}
+int main() {
+    if (Box.echo<int>(5) != 5) { return 1; }
+    return 0;
+}

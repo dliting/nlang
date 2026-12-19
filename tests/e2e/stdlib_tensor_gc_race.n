@@ -5,6 +5,7 @@
 // the scalar reference each round.
 import thread;
 import tensor;
+import tensor.kernel;
 
 void churn() {
     int rounds = 0;
@@ -16,7 +17,7 @@ void churn() {
         int[] buf = int[10000];
         buf[0] = rounds;
         int[] probe = tensor.arange(0, 100, 1);
-        int s = tensor.sum(probe) + buf[0];
+        int s = tensor.kernel.sum(probe) + buf[0];
         rounds = rounds + 1;
     }
 }
@@ -31,7 +32,7 @@ int main() {
     Thread t = thread.spawn(churn);
     int ok = 0;
     for (int round = 0; round < 200; round = round + 1) {
-        double got = tensor.dot(a, a);
+        double got = tensor.kernel.dot(a, a);
         if (got == expected) ok = ok + 1;
     }
     thread.join(t);

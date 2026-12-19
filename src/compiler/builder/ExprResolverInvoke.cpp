@@ -9,6 +9,7 @@
 ---*/
 #include "ExprResolver.h"
 #include "RefBindJudgment.h"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnArrayTypeToken.h"
@@ -404,19 +405,54 @@ bool ExprResolveAccessor::ResolveInvokeWithFunc(SnInvokeExpr &invoke,
 	if (!::nlang::RejectRefBindCallArgs(m_Env, bindings))
 		return false;
 
-	if (match == FFR_ApproximateMatch)
-		FixupParamTypesWithBindings(invoke, bindings);
+	//v0.13.19 (D-2's inference-point arm): the family gate at the
+	//inference completion (a refusal leaves the call unresolved).
+	//v0.13.20 Task 3: the generic identity is the winner's template
+	//ROW (free function: row == func; a method's winner is the
+	//instance clone) — the gate and the return-substitution window
+	//key on the placeholder-interning declaration (windowTemplate
+	//contract).
+	SnFunction *pRow = TemplateRowOfCallCandidate(
+		m_Env.Registry().DeclaredGenerics(), func);
+	if (pRow && !invoke.InferredTypeArgs().empty()
+		&& RejectViolatedFuncTypeArgs(m_Env, invoke.Location(), *pRow,
+			invoke.InferredTypeArgs()))
+		return false;
+
+	ApplyPostMatchStaging(invoke, bindings, match, pRow);
 	invoke.SetBindings(std::move(bindings));
 	//A void return resolves to a null EvalDataType here — the established
 	//void-invoke convention.
 	ResolveFieldExprAs(invoke, &func);
-	//0.13.1a Task 4 (D4): the template row's placeholder return types as
-	//the inferred arguments at this call site — the value slot carries
-	//the concrete type the caller sees (`identity(3)` is an Int32 here).
-	if (func.IsGenericDeclaration() && !invoke.InferredTypeArgs().empty())
-		SubstituteInvokeReturnType(invoke, func);
+	//0.13.1a Task 4 (D4): the row's placeholder return types as the
+	//inferred arguments — the value slot carries the concrete type.
+	if (pRow && !invoke.InferredTypeArgs().empty())
+		SubstituteInvokeReturnType(invoke, *pRow);
 	BindArrayTypeToken(invoke);
 	return true;
+}
+
+//v0.13.20 Task 4: the success tail's argument-staging decision — the
+//approximate match's ordinary fixup or the generic winner's substituted
+//staging, keyed on the template row the caller computes (and reuses
+//below for the return substitution). Split out of ResolveInvokeWithFunc
+//for the source-size guard.
+void ExprResolveAccessor::ApplyPostMatchStaging(SnInvokeExpr &invoke,
+	std::vector<FormalBinding> &bindings, FindFuncResult match,
+	SnFunction *pRow)
+{
+	if (match == FFR_ApproximateMatch)
+		FixupParamTypesWithBindings(invoke, bindings);
+	//v0.13.20 Task 4: the generic winner is an exact match by score
+	//(the generic arm's distance is 0), so the ordinary fixup never
+	//runs — the substituted staging is the generic channel's own:
+	//a formal bound by the spelling or inference stages its argument
+	//at the SUBSTITUTED width (a spelled seed's constant-fit literal
+	//arrives as the seed's bits). pRow is computed above; a non-null
+	//row with empty InferredTypeArgs is a spelled-static leg (erasure
+	//trivial, nothing to substitute).
+	else if (pRow && !invoke.InferredTypeArgs().empty())
+		FixupSubstitutedParamTypes(invoke, bindings, *pRow);
 }
 
 //The failure diagnostics of the invoke paths live in

@@ -103,7 +103,7 @@ int32_t MintCrossCopy(NativeHost* host, int32_t operand,
     //No cross-device entry on this backend (mirror never reaches this
     //arm — its census is 1); name the backend that cannot cross.
     if (backend.copyD2D == nullptr)
-        Raise(host, NEXC_Base, "tensor.toDevice: backend '"
+        Raise(host, NEXC_Base, "tensor.device.toDevice: backend '"
             + backend.name + "' cannot copy between devices");
     const int32_t source = static_cast<int32_t>(v.reserved[1]);
     //refills v with a dense view on the source device (a contiguous
@@ -165,7 +165,7 @@ int32_t TransferToDeviceD(NativeHost* host, uint8_t* ret,
     //device 0 names the implicit main stream).
     if (!backend.device || device < 0 || device >= backend.deviceCount)
         Raise(host, NEXC_Base,
-              "tensor.toDevice: device " + std::to_string(device)
+              "tensor.device.toDevice: device " + std::to_string(device)
               + " beyond the device count "
               + std::to_string(backend.deviceCount));
     const int32_t operand = ArgInt(args, 0);

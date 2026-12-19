@@ -1,4 +1,4 @@
-// tensor.matmul batched multiplication (v0.14.23): rank >= 2 operands
+// tensor.kernel.matmul batched multiplication (v0.14.23): rank >= 2 operands
 // multiply over the last two axes while the leading batch axes
 // broadcast right-aligned — equal or one side 1, the larger wins.
 // Covered here: matching batch stacks, a shared rank-2 weight (empty
@@ -6,11 +6,12 @@
 // four element kinds (int wraparound / long width included).
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[,,] a = [[[1, 2, 3], [4, 5, 6]], [[1, 0, 2], [3, 1, 4]]];
     int[,,] b = [[[1, 2], [3, 4], [5, 6]], [[0, 1], [1, 0], [2, 2]]];
-    int[,,] c = tensor.matmul(a, b);
+    int[,,] c = tensor.kernel.matmul(a, b);
     if (c.rank() != 3) return 1;
     if (c.shape()[0] != 2 || c.shape()[1] != 2 || c.shape()[2] != 2) return 2;
     if (c[0, 0, 0] != 22 || c[0, 0, 1] != 28) return 3;
@@ -20,7 +21,7 @@ int main() {
 
     // shared rank-2 weight: its empty batch group broadcasts into the stack
     int[,] w = [[1, 2], [3, 4], [5, 6]];
-    int[,,] cw = tensor.matmul(a, w);
+    int[,,] cw = tensor.kernel.matmul(a, w);
     if (cw[0, 1, 1] != 64) return 7;
     if (cw[1, 0, 0] != 11 || cw[1, 0, 1] != 14) return 8;
     if (cw[1, 1, 0] != 26 || cw[1, 1, 1] != 34) return 9;
@@ -32,7 +33,7 @@ int main() {
                   [[3, 6], [9, 12], [15, 18]],
                   [[4, 8], [12, 16], [20, 24]],
                   [[5, 10], [15, 20], [25, 30]]];
-    int[,,] c5 = tensor.matmul(a1, b5);
+    int[,,] c5 = tensor.kernel.matmul(a1, b5);
     if (c5.rank() != 3 || c5.shape()[0] != 5) return 10;
     for (int i = 0; i < 5; i = i + 1) {
         int k = i + 1;
@@ -44,7 +45,7 @@ int main() {
 
     // nested rank-4: (2,1,2,3) x (5,3,2) -> (2,5,2,2)
     int[,,,] a4 = [[[[1, 2, 3], [4, 5, 6]]], [[[1, 0, 2], [3, 1, 4]]]];
-    int[,,,] c4 = tensor.matmul(a4, b5);
+    int[,,,] c4 = tensor.kernel.matmul(a4, b5);
     if (c4.rank() != 4) return 15;
     if (c4.shape()[0] != 2 || c4.shape()[1] != 5) return 16;
     if (c4.shape()[2] != 2 || c4.shape()[3] != 2) return 17;
@@ -59,7 +60,7 @@ int main() {
                     [[1.0, 1.0, 1.0], [2.0, 2.0, 2.0]]];
     float[,,] fb = [[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]],
                     [[0.0, 1.0], [1.0, 0.0], [2.0, 2.0]]];
-    float[,,] fc = tensor.matmul(fa, fb);
+    float[,,] fc = tensor.kernel.matmul(fa, fb);
     if (fc[0, 0, 0] != 10.0 || fc[0, 0, 1] != 14.0) return 20;
     if (fc[0, 1, 0] != 13.5 || fc[0, 1, 1] != 17.0) return 21;
     if (fc[1, 0, 0] != 3.0 || fc[1, 0, 1] != 3.0) return 22;
@@ -68,7 +69,7 @@ int main() {
     // double kind with a size-1 batch: (1,2,2) x (2,2,2) -> (2,2,2)
     double[,,] da = [[[0.25, 0.5], [1.0, 2.0]]];
     double[,,] db = [[[4.0, 0.0], [0.0, 8.0]], [[1.0, 1.0], [2.0, 2.0]]];
-    double[,,] dc = tensor.matmul(da, db);
+    double[,,] dc = tensor.kernel.matmul(da, db);
     if (dc.rank() != 3 || dc.shape()[0] != 2) return 24;
     if (dc[0, 0, 0] != 1.0 || dc[0, 0, 1] != 4.0) return 25;
     if (dc[0, 1, 0] != 4.0 || dc[0, 1, 1] != 16.0) return 26;
@@ -79,16 +80,16 @@ int main() {
     // which the int arm wraps to 0 — the long arm must keep the full sum
     long[,,] la = [[[1, 2, 3], [4, 5, 6]], [[1, 0, 2], [3, 1, 4]]];
     long[,,] lb = [[[1, 2], [3, 4], [5, 6]], [[0, 1], [1, 0], [2, 2]]];
-    long[,,] lc = tensor.matmul(la, lb);
+    long[,,] lc = tensor.kernel.matmul(la, lb);
     if (lc[0, 0, 0] != 22 || lc[1, 1, 1] != 11) return 29;
-    long[,,] bigL = tensor.reshape(tensor.fullL(12, 65536), [2, 2, 3]);
-    long[,,] bigL2 = tensor.reshape(tensor.fullL(12, 65536), [2, 3, 2]);
-    long[,,] wide = tensor.matmul(bigL, bigL2);
+    long[,,] bigL = tensor.kernel.reshape(tensor.kernel.fullL(12, 65536), [2, 2, 3]);
+    long[,,] bigL2 = tensor.kernel.reshape(tensor.kernel.fullL(12, 65536), [2, 3, 2]);
+    long[,,] wide = tensor.kernel.matmul(bigL, bigL2);
     if (wide[0, 0, 0] != 12884901888) return 30;
     if (wide[1, 1, 1] != 12884901888) return 31;
-    int[,,] bigI = tensor.reshape(tensor.fullI(12, 65536), [2, 2, 3]);
-    int[,,] bigI2 = tensor.reshape(tensor.fullI(12, 65536), [2, 3, 2]);
-    int[,,] wrap = tensor.matmul(bigI, bigI2);
+    int[,,] bigI = tensor.kernel.reshape(tensor.kernel.fullI(12, 65536), [2, 2, 3]);
+    int[,,] bigI2 = tensor.kernel.reshape(tensor.kernel.fullI(12, 65536), [2, 3, 2]);
+    int[,,] wrap = tensor.kernel.matmul(bigI, bigI2);
     if (wrap[0, 0, 0] != 0) return 32;
     return 0;
 }

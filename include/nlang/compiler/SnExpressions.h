@@ -571,9 +571,13 @@ public:
 	SnClassDecl *ArrayDynCtor() const { return m_pArrayDynCtor; }
 	void ArrayDynCtor(SnClassDecl *pInstance) { m_pArrayDynCtor = pInstance; }
 	//0.13.1a Task 4: the call-site inferred type arguments of a generic
-	//FREE-function callee (D4: signature-boundary substitution, no
-	//clone). Non-owning references to tree/registry-owned type fields,
-	//indexed by type-parameter ordinal; empty for ordinary calls. The
+	//callee (D4: signature-boundary substitution, no clone). v0.13.20
+	//Task 3: the slot carries a generic METHOD's own arguments too —
+	//the callee stays the instance clone the caller addressed; these
+	//are the method-own ordinals of its template row (owner-class
+	//parameters stay baked into the receiver's instantiation surface).
+	//Non-owning references to tree/registry-owned type fields, indexed
+	//by type-parameter ordinal; empty for ordinary calls. The
 	//backend spells the call's descriptor row from these; the resolver's
 	//return-type substitution consumes them at binding time.
 	const std::vector<SnField*>& InferredTypeArgs() const
@@ -1159,6 +1163,50 @@ private:
 	uint8_t m_typeParamOrdinal = kNoTypeParamOrdinal;
 };
 
+//The "default(T)" expression (v0.13.20, spec D-9): the documented
+//zero of the named type. The resolver classifies the resolved operand:
+//a BARE type parameter takes the runtime arm (the routed ordinal reads
+//the executing frame's descriptor cell and the VM materializes the
+//zero of the instantiated kind); every concrete kind folds to the
+//compile-time zero, lowered by kind at emission. An instantiation
+//over an open parameter (`default(Box<T>)` in a generic body) is a
+//reference type — it folds to null like any class kind; only the
+//bare parameter needs the runtime arm. A plain composite
+//(SnCompoundPlainExpr): the node carries a child (the type subtree)
+//but refers to no field itself — Field() stays null.
+class NLANG_COMPILER_API SnDefaultExpr : public SnCompoundPlainExpr
+{
+	typedef SnCompoundPlainExpr Super_;
+public:
+	static const NodeKind	s_Kind			= NK_DefaultExpr;
+	static const NodeBits	s_DefaultFlags	= NF_Expression;
+public:
+	SnDefaultExpr(SnFieldExpr *pType, const ISourceLocation &loc);
+
+	//The type subtree; resolved in place by the resolver.
+	SnFieldExpr *TypeRef() const { return m_pType; }
+
+	//The resolved target row, set on the concrete arm (the emitter's
+	//kind dispatch reads it).
+	SnField *ResolvedTarget() const { return m_pResolved; }
+	void SetResolved(SnField *pTarget);
+
+	//The receiver's type-argument ordinal when the operand is a bare
+	//type parameter (kNoTypeParamOrdinal otherwise); emission reads it
+	//for OP_Default_T.
+	uint8_t TypeParamOrdinal() const { return m_typeParamOrdinal; }
+	void SetTypeParamOrdinal(uint8_t ordinal) { m_typeParamOrdinal = ordinal; }
+	static constexpr uint8_t kNoTypeParamOrdinal = 0xFF;
+
+	bool IsDataExpr() const override;
+	void Accept(ISyntaxNodeVisitor &) override;
+	std::string ToString() const override;
+private:
+	SnFieldExpr *m_pType;
+	SnField *m_pResolved = nullptr;
+	uint8_t m_typeParamOrdinal = kNoTypeParamOrdinal;
+};
+
 //Array subscript access expression (e.g. arr[i]).
 //0.9.0: the node doubles as a sized array creation (`int[n]` / `Foo[n]`)
 //when the base identifier resolves as a TYPE — see NewArrayElem().
@@ -1201,12 +1249,12 @@ public:
 	void NewArrayElem(SnField *p) { m_pNewArrayElem = p; }
 
 	//v0.14.21 fancy-read lowering: an int32-array subscript item `a[idx]`
-	//resolves AS a tensor.gather1d call — resolution binds the selected
+	//resolves AS a tensor.index.gather1d call — resolution binds the selected
 	//callee overload and an emission-plan invoke whose params are the
 	//base and the index item (the v0.13.7 binary lowering channel
 	//relocated; the node is childless by design between bind and emit,
 	//and the emitter lowers the plan through the standard invoke path —
-	//the bytecode is identical to a hand-written tensor.gather1d call).
+	//the bytecode is identical to a hand-written tensor.index.gather1d call).
 	SnFunction *TensorCallee() const { return m_pTensorCallee; }
 	void TensorCallee(SnFunction *pFn) { m_pTensorCallee = pFn; }
 	SnInvokeExpr *TensorCallPlan() const { return m_upTensorCall.get(); }

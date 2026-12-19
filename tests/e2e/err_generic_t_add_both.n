@@ -1,0 +1,15 @@
+// (4) Task 6 regression pin (spec acceptance face, the p20 double-T
+// form promoted into the corpus): a + between two values of the SAME
+// unconstrained parameter stays refused — the shared body carries no
+// kind information, and addition and concatenation share the one
+// operator spelling, so admitting the shape would silently pick one
+// meaning per instantiation. A family constraint is what unlocks the
+// arithmetic arm (generic_constraint_arith_ok.n); this leg pins that
+// the unconstrained refusal did not flip.
+import io;
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+    public T add(T o) { return f + o; }
+}
+int main() { Box<int> b = Box<int>(3); io.print(b.add(4)); return 0; }

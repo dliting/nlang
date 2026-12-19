@@ -53,10 +53,15 @@ void VmBackend::EmitMakeRefOfIdentifier(uint16_t dstOffset,
         //hosts the field cells (slot 0, allocated first). Task 13: the
         //pair shape follows the field's type through the shared throat;
         //the shared temp parks the struct deref (no eval-area growth —
-        //the walkers' identifier mirror stays zero).
+        //the walkers' identifier mirror stays zero). v0.13.21 Task 2:
+        //the pair's cell offset is the quota-driven row offset
+        //(fieldOff already carries the compacted byte offset) and the
+        //Record/Handle derefs' LoadField operand comes from the owner
+        //decl (the ordinal for a struct record).
         EmitFieldRefBind(idExpr.Field()->EvalDataType(), dstOffset, 0,
-            target.fieldOff / kHeapCellBytes, m_currFunc->tempSlot,
-            emitter);
+            target.fieldOff / kHeapCellBytes,
+            StructAwareLoadOperand(*target.owner, *idExpr.Field()),
+            m_currFunc->tempSlot, emitter);
         return;
     }
     throw std::runtime_error(
@@ -102,7 +107,10 @@ void VmBackend::EmitLocalMakeRef(uint16_t dstOffset,
 
 //Compile-time cell offset of one field within its owner record: the
 //field ops' byte offsets (FindFieldOffset/FindClassFieldOffset) mapped
-//to heap cells — byref pairs address cells directly.
+//to heap cells — byref pairs address cells directly. Struct owners'
+//byte offsets are quota-driven since v0.13.21 Task 2, so the halved
+//value is the compacted row offset; class owners stay at the uniform
+//2-cell stride.
 int VmBackend::RefFieldCellOffset(SyntaxNode& ownerDecl, SnField& field)
 {
     const auto kind = ownerDecl.Kind();
@@ -131,6 +139,8 @@ VmBackend::FieldRefShape VmBackend::ShapeOfFieldBind(
     if (!pType)
         return FieldRefShape::Cell;
     auto* pField = static_cast<const SnField*>(pType);
+    //Sentinel predicate (plain helper suffices: routed values stay under
+    //the 0xFF sentinel too). The emission below takes the routed form.
     if (TypeParamOrdinalOfType(*const_cast<SnField*>(pField))
             != SnTypeNameExpr::kNoTypeParamOrdinal)
         return FieldRefShape::Descriptor;
@@ -147,12 +157,16 @@ VmBackend::FieldRefShape VmBackend::ShapeOfFieldBind(
 //of Tasks 5/6 paired every kind as a cell, which corrupted struct and
 //identity owners — an 8-byte store_field through the wrong pair
 //overwrote the owner's classIdx and field cells). cellOff is in heap
-//cells; the LoadField derefs convert to byte offsets. scratchSlot is
-//the Record arm's deref landing (the chain reuses its walk slot, the
-//ThisField arm the shared temp — two adjacent ops, nothing between,
-//and the walkers' claim mirrors stay untouched).
+//cells (the pair convention; the Cell and Descriptor arms carry it);
+//loadOperand is the Record/Handle arms' OP_LoadField operand — the
+//field ordinal for a struct-record receiver, the byte offset for a
+//class receiver (v0.13.21 Task 2; callers solve it through
+//StructAwareLoadOperand). scratchSlot is the Record arm's deref
+//landing (the chain reuses its walk slot, the ThisField arm the shared
+//temp — two adjacent ops, nothing between, and the walkers' claim
+//mirrors stay untouched).
 void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
-    uint16_t dstOffset, uint16_t baseSlot, int cellOff,
+    uint16_t dstOffset, uint16_t baseSlot, int cellOff, int loadOperand,
     uint16_t scratchSlot, BytecodeEmitter& emitter)
 {
     switch (ShapeOfFieldBind(pType)) {
@@ -165,7 +179,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
     case FieldRefShape::Descriptor: {
         auto* pField = static_cast<const SnField*>(pType);
         emitter.Emit(OpCode::OP_RefOfField_T);
-        emitter.EmitByte(TypeParamOrdinalOfType(
+        emitter.EmitByte(TypeParamOrdinalEncodedOfType(
             *const_cast<SnField*>(pField)));
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(baseSlot);
@@ -177,8 +191,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
         emitter.Emit(OpCode::OP_LoadField);
         emitter.EmitUint16(scratchSlot);
         emitter.EmitUint16(baseSlot);
-        emitter.EmitUint16(static_cast<uint16_t>(
-            cellOff * kHeapCellBytes));
+        emitter.EmitUint16(static_cast<uint16_t>(loadOperand));
         emitter.Emit(OpCode::OP_RefOfLocal);
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(scratchSlot);
@@ -189,8 +202,7 @@ void VmBackend::EmitFieldRefBind(const SyntaxNode* pType,
         emitter.Emit(OpCode::OP_LoadField);
         emitter.EmitUint16(dstOffset);
         emitter.EmitUint16(baseSlot);
-        emitter.EmitUint16(static_cast<uint16_t>(
-            cellOff * kHeapCellBytes));
+        emitter.EmitUint16(static_cast<uint16_t>(loadOperand));
         return;
     }
 }
@@ -245,17 +257,22 @@ void VmBackend::EmitMakeRefOfMemberChain(uint16_t dstOffset,
         auto* pOwnerDecl = OwningTypeOfMemberField(pField);
         NLANG_ASSERT(pOwnerDecl != nullptr);
         const int cellOff = RefFieldCellOffset(*pOwnerDecl, *pField);
+        //v0.13.21 Task 2: the record holding chain[i] is owned by
+        //pOwnerDecl — a struct owner addresses the field by ordinal
+        //(the quota-driven row offset is NOT 2*ordinal, so the operand
+        //solves from the owner), a class owner by byte offset.
+        const int loadOperand =
+            StructAwareLoadOperand(*pOwnerDecl, *pField);
         if (i == 0) {
             EmitFieldRefBind(member.EvalDataType(), dstOffset, walkSlot,
-                cellOff, walkSlot, emitter);
+                cellOff, loadOperand, walkSlot, emitter);
         } else {
             //Intermediate hop: the field cell holds the sub-record's
             //handle; keep walking from it.
             emitter.Emit(OpCode::OP_LoadField);
             emitter.EmitUint16(walkSlot);
             emitter.EmitUint16(walkSlot);
-            emitter.EmitUint16(static_cast<uint16_t>(
-                cellOff * kHeapCellBytes));
+            emitter.EmitUint16(static_cast<uint16_t>(loadOperand));
         }
     }
 }
@@ -392,7 +409,7 @@ void VmBackend::EmitMakeRefOfMemberCall(uint16_t dstOffset,
                 && pCallee->ReturnType()->ContainFlags(NF_Ref))
             : DelegateKeyHasRefReturn(invoke);
         if (bRawRefPair) {
-            auto* pOuterType = member.Outer()->EvalDataType();
+            auto* pOuterType = ConstraintLayoutOfClassReceiver(member.Outer()->EvalDataType());
             NLANG_ASSERT(pOuterType != nullptr);
             if (pOuterType->Kind() != NK_ClassDecl)
                 throw std::runtime_error(

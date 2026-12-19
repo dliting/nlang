@@ -1,0 +1,15 @@
+# --- Phase 9b-pre: collection toString (Array/List/Dict) ---
+array_tostring_basic 7
+array_tostring_empty 7
+array_tostring_strings 7
+array_tostring_float 7
+list_tostring_basic 7
+list_tostring_empty 7
+list_tostring_float 7
+list_tostring_strings 7
+list_tostring_class 7
+list_tostring_struct 7
+dict_tostring_basic 7
+dict_tostring_empty 7
+dict_tostring_insertion_order 7
+dict_tostring_int_keys 7

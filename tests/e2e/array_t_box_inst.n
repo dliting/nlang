@@ -1,0 +1,43 @@
+// v0.13.16 Task 11: the instantiated CLASS element inside an array type
+// argument (review defect 2, probe O). ArrayArgOf wrapped the element's
+// raw spelling field, which for an instantiation element is only the
+// template head — the binding's intern key degraded to "Caster<Box[]>".
+// The bare leaf resolved at load into a nested-empty argument whose
+// row-granularity path must refuse a stamped record, so the binding
+// threw on its OWN array shape (a false negative). The wrap now takes
+// the element's canonical form, so the key carries the full
+// instantiation and the allocation-time element stamp proves the match.
+// GREEN: acc=9 and "ok" (own shape admitted +1, the Box<string>[] array
+// rejected +8); the pre-fix shape: acc=10 (both legs reject) without
+// "ok".
+import io;
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Box<int> b = Box(5);
+    Box<int>[] bs = [b];
+    Caster<Box<int>[]> c = Caster(bs);
+    Object obs = bs;
+    Box<string> b2 = Box("x");
+    Box<string>[] bs2 = [b2];
+    Object obs2 = bs2;
+    int acc = 0;
+    try {
+        Object r = c.asT(obs);
+        acc = acc + 1;             // own shape: the element stamp proves it
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(obs2);
+        acc = acc + 4;             // wrong: a cross-instantiation must not pass
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

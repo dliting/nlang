@@ -1,0 +1,15 @@
+# --- Implicit this.field (bare member access in methods) ---
+implicit_this_read 42
+implicit_this_write 42
+implicit_this_ctor_init 42
+implicit_this_inherited 42
+implicit_this_compound 43
+implicit_this_local_shadow 70
+implicit_this_default 5
+# --- Member access defaults and visibility (0.9.12 D7) ---
+class_prot_in_subclass 0
+class_ctor_private_factory 7
+class_super_prot_ctor 0
+err_class_ctor_private compile_error constructor of class "Widget" is not accessible
+err_class_super_private_ctor compile_error constructor of class "Base" is not accessible
+err_class_initlist_private_ctor compile_error constructor of class "Box" is not accessible

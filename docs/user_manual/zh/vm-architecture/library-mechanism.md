@@ -19,7 +19,7 @@ mylib/
 库的接口面就是`<pkg>.n`文件本身——包名由文件相对匹配搜索根的路径派生（`vendor/graphics.n`在根`R`下即包`vendor.graphics`），文件内不再有任何包装语法。函数分两类，可以自由混合（**混合库**）：
 
 - **普通NLang函数**——有函数体；编译进自己所在包的单元映像（如`io.npkg`的成员），运行期与使用方链接后按字节码执行；
-- **`native`函数**——只有签名与文档注释（无函数体）；运行时经宿主应用二进制接口（ABI，application binary interface）分派到`nlang_<包名>.dll`（第5节；DLL按包名第一个点之前的段命名，因此多段包里的`native`声明是编译期诊断）。
+- **`native`函数**——只有签名与文档注释（无函数体）；运行时经宿主应用二进制接口（ABI，application binary interface）按**全限定键**分派到`nlang_<首段>.dll`的实现（第5节；DLL按模块路径的首段命名——第一个点之前的段——单段与点分包遵循同一规则）。
 
 标准库同形：`stdlib/`下的每份`.n`都是手写的权威声明文件；`math`、`io`、`fs`、`tensor`、`net`、`system`与`gzip`的`native`成员由`src/native/`构建的按包模块实现（`nlang_math.dll`之类）；thread的`native`声明由虚拟机本体实现（内建通道分发，无独立模块）；`url`、`http`、`concurrent`、`lang`与`containers`是纯NLang实现（无`native`成员）。
 
@@ -79,8 +79,8 @@ DLL使用**同一个有序目录列表**——前者优先，重复目录规范�
 
 native实现是普通动态库，背后只有一个稳定契约（`include/nlang/vm/NativeHost.h`）：
 
-- 文件名`nlang_<包名>.dll`（`libnlang_<包名>.so`/`.dylib`），在第4节的搜索路径上定位；
-- 仅一个导出入口`nlang_native_init`，经宏注册并同时钉住宿主ABI版本（`NLANG_HOST_ABI_VERSION`）；版本不符则加载失败并给出可读错误，无入口的模块直接拒绝；
+- 文件名`nlang_<首段>.dll`（`libnlang_<首段>.so`/`.dylib`），首段即所承载native的声明模块路径第一个点之前的段（§7.5），在第4节的搜索路径上定位；
+- 两个导出入口，均由宏生成：版本探针`nlang_abi_version`（宿主在该模块的init运行前先校验）与初始化入口`nlang_native_init`；版本不符则加载失败并给出可读错误，缺任一入口的模块直接拒绝；
 - native函数拿到一个小**宿主接口**：输入输出（IO，input/output）、伪随机数生成器（PRNG，pseudorandom number generator）与字符串访问的回调，而不是链接VM——第三方源码只需要这一个头文件；
 - 懒加载：首次调用某命名空间才触发模块加载，未用到的库零成本。
 

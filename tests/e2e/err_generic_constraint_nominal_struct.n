@@ -1,0 +1,18 @@
+// (4) Task 3: a struct argument cannot satisfy a nominal constraint —
+// structs carry no implements face and never enter the class-chain walk.
+interface IPrint {
+    public void printIt();
+}
+struct Point {
+    int x;
+    int y;
+}
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    Point p;
+    Wrap<Point> w = Wrap<Point>(p);
+    return 0;
+}

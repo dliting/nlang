@@ -98,12 +98,16 @@ void VmBackend::EmitStructDeclStorage(uint16_t offset, SnField& evalType,
     BytecodeEmitter& emitter)
 {
     auto& structDecl = static_cast<SnStructDecl&>(evalType);
+    //v0.13.21 (M-3): the descriptor word rides every OP_AllocStruct form —
+    //the stamp is what the struct T-ops read off the record.
+    const uint16_t descIdx = DescriptorIndexFor(structDecl);
     emitter.Emit(OpCode::OP_AllocStruct);
     emitter.EmitUint16(offset);
     emitter.EmitUint16(static_cast<uint16_t>(
         StructSlotFor(structDecl)));
     emitter.EmitUint16(static_cast<uint16_t>(
         structDecl.FieldCount()));
+    emitter.EmitUint16(descIdx);
 }
 
 //v0.12.6 Task 7 (spec §8): one module slot per static declarant —
@@ -124,7 +128,12 @@ void VmBackend::RegisterStaticLocalDeclarators(SnLocalDeclStmt& decl,
         slot.name = local.name;
         slot.ownerKey = m_currFunc->func->name;
         slot.ownerKind = 2;   //static local
-        slot.type = BuildTypeDesc(evalType, LeafSlotResolvers());
+        //v0.13.21 Task 9 (NCU 2.35): the slot table speaks the storage
+        //tier — a top-level struct-instantiation leaf re-anchors to the
+        //closed row (StorageTierTypeDescOf); a static local has no
+        //record twin to keep the signature tier.
+        slot.type = StorageTierTypeDescOf(
+            BuildTypeDesc(evalType, LeafSlotResolvers()), evalType);
         m_currFunc->staticLocalSlots[local.name] = slotIdx;
         //0.13.10: stamp the descriptor too — a static local captured by
         //an inner lambda resolves through the descriptor's slot index

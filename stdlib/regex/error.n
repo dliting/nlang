@@ -1,0 +1,42 @@
+/* ------------------------------------------------------------------
+ * error.n -- the regex error face (module regex.error):
+ * RegexException and quoteMeta, moved out of the regex root in the
+ * v0.13.18 module split (D-2).
+ * ------------------------------------------------------------------ */
+import io;
+
+// Raised for malformed patterns and for misuse of a compiled Regex
+// (out-of-range group indices, unknown group names). Every compile-time
+// diagnostic carries the reason; with a known position it also carries
+// the byte offset into the pattern text.
+const class RegexException : IOException {
+    public RegexException(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+// Escapes every regular-expression metacharacter in s with a leading
+// backslash, so the result matches s literally when used as a pattern.
+// The escaped set is the widely adopted one (identical to Go's
+// QuoteMeta): \ . + * ? ( ) | [ ] { } ^ $
+string quoteMeta(string s) {
+    const string meta = "\\.?+*|{}()[]^$";
+    byte[] src = io.toBytes(s);
+    byte[] metaBytes = io.toBytes(meta);
+    byte[] dst = byte[src.length() * 2 + 1];
+    byte backslash = 92;
+    int j = 0;
+    for (int i = 0; i < src.length(); i = i + 1) {
+        int v = src[i];
+        if (v < 0) { v = v + 256; }
+        bool special = false;
+        for (int k = 0; k < metaBytes.length(); k = k + 1) {
+            int w = metaBytes[k];
+            if (w < 0) { w = w + 256; }
+            if (w == v) { special = true; break; }
+        }
+        if (special) { dst[j] = backslash; j = j + 1; }
+        dst[j] = src[i]; j = j + 1;
+    }
+    return io.fromBytes(dst[0:j]);
+}

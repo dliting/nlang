@@ -1,14 +1,18 @@
 /*---
-    VmExecutorFrames.cpp — 帧机的帧构造/弹出/异常处理器走查
-    （PushFrameCore 族、RecordUnwindAndPopFrame、
-    TryEnterCatchHandler、FrameResultCell）
+    VmExecutorFrames.cpp — 帧机的帧构造/弹出（ResolveFrame*Desc 族、
+    PushFrameCore 族、RecordUnwindAndPopFrame、FrameResultCell、
+    SpliceResumedFrames）。异常处理器走查已移入
+    VmExecutorOpsUnwind.cpp（v0.13.23 搜索重构）。
     2026-10-18 并发 K1 从 VmExecutorOps.cpp 抽取（文件行数守卫），
     零行为变化。
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
+#include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <cstring>
 #include <cstdio>
 #include <exception>
+#include <stdexcept>
 
 namespace nlang {
 
@@ -48,8 +52,8 @@ void StageFrameParams(CallFrame& fr, const CompiledFunction& callee,
 //host memory and never collected, so the resolved pointer is stable
 //across the safepoint below and every later collection. Three-source
 //rule: receiver head wins, kInstDescForwardCaller inherits the caller's
-//own cell, a table index composes against the caller's frame. Non-
-//generic records skip the whole rule — one flag test, zero fill.
+//owner-context cell, a table index composes against the caller's frame.
+//Non-generic records skip the whole rule — one flag test, zero fill.
 const GenericInstDescriptor* VmExecutor::ResolveFrameInstDesc(
     const CompiledFunction& callee, uint16_t descIdx,
     int32_t receiverHeapIdx, const GenericInstDescriptor* callerInstDesc)
@@ -65,17 +69,43 @@ const GenericInstDescriptor* VmExecutor::ResolveFrameInstDesc(
     return nullptr;
 }
 
+//v0.13.20 Task 5: resolve the frame's second descriptor cell — the
+//method-own table's row, mirroring the slot-one rule minus the receiver
+//source (a method's own parameters never ride a receiver head). Gated
+//on methodOwnGeneric, never isGeneric: a non-generic class's generic
+//method is not an owner-context record, yet its own row must still
+//land here. Records without a method-own table skip the rule — one
+//flag test, zero fill. No compiler path writes kInstDescForwardCaller
+//into an own-desc operand today (a body-open recursive call re-mints
+//the row instead — the composition composes against the caller's
+//frame at push, net-inheriting the caller's own row); the arm stays
+//for hand-built streams.
+const GenericInstDescriptor* VmExecutor::ResolveFrameOwnDesc(
+    const CompiledFunction& callee, uint16_t ownDescIdx,
+    const GenericInstDescriptor* callerOwnDesc)
+{
+    if (!callee.methodOwnGeneric)
+        return nullptr;
+    if (ownDescIdx == kInstDescForwardCaller)
+        return callerOwnDesc;
+    if (ownDescIdx != kInstDescNone)
+        return CastTargetDescriptor(ownDescIdx);
+    return nullptr;
+}
+
 //Shared push core. boundThisIdx > 0 selects bound-method staging (the
 //captured receiver rides at slot 0, caller args shift one right);
 //otherwise params copy verbatim from the caller's callParamBase cells.
-//descIdx/receiverHeapIdx fill the generic record's frame descriptor
-//cell (0.13.1a): receiver head wins, kInstDescForwardCaller inherits
-//the caller's own cell, a table index composes against the caller's
-//frame (composition record rows read the caller context). Non-generic records
-//skip the whole rule — one flag test, zero fill.
+//descIdx/receiverHeapIdx fill the generic record's owner-context frame
+//descriptor cell (0.13.1a): receiver head wins, kInstDescForwardCaller
+//inherits the caller's owner-context cell, a table index composes
+//against the caller's frame (composition record rows read the caller
+//context). ownDescIdx fills the method-own cell the same way minus the
+//receiver source (v0.13.20 Task 5 — the two cells are independent: one
+//frame can carry both rows).
 uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
     uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
-    int32_t receiverHeapIdx)
+    uint16_t ownDescIdx, int32_t receiverHeapIdx)
 {
     if (EvalStack().size() >= RECURSE_LIMIT)
         throw std::runtime_error("NLang VM: recursion limit exceeded");
@@ -91,6 +121,8 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
         = EvalStack().back().instDesc;
     const GenericInstDescriptor* frameInstDesc = ResolveFrameInstDesc(
         callee, descIdx, receiverHeapIdx, callerInstDesc);
+    const GenericInstDescriptor* frameOwnDesc = ResolveFrameOwnDesc(
+        callee, ownDescIdx, EvalStack().back().ownDesc);
 
     EvalStack().emplace_back();
     CallFrame& fr = EvalStack().back();
@@ -104,6 +136,7 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
     fr.resultDstOff = resDstOff;
     fr.func = &callee;
     fr.instDesc = frameInstDesc;
+    fr.ownDesc = frameOwnDesc;
     //Safepoint at function entry (same position as the recursive engine:
     //the new frame is on EvalStack() with staged/zeroed locals).
     CheckGCSafepoint();
@@ -111,19 +144,23 @@ uint8_t* VmExecutor::PushFrameCore(const CompiledFunction& callee,
 }
 
 uint8_t* VmExecutor::PushCalleeFrame(const CompiledFunction& callee,
-    uint16_t callParamBase, uint16_t descIdx, int32_t receiverHeapIdx)
+    uint16_t callParamBase, uint16_t descIdx, uint16_t ownDescIdx,
+    int32_t receiverHeapIdx)
 {
-    return PushFrameCore(callee, callParamBase, 0, descIdx,
+    return PushFrameCore(callee, callParamBase, 0, descIdx, ownDescIdx,
                          receiverHeapIdx);
 }
 
 uint8_t* VmExecutor::PushBoundCalleeFrame(const CompiledFunction& callee,
     int32_t thisIdx, uint16_t callParamBase)
 {
-    //Bound shapes always carry a receiver — its head descriptor fills
-    //the cell (descIdx stays none; the receiver source wins anyway).
+    //Bound shapes always carry a receiver — its head descriptor fills the
+    //owner cell (descIdx stays none; the receiver source wins anyway).
+    //The own cell stays none: an own-parameter method cannot bind to a
+    //function value (the resolver's M2 rejection), so a bound frame with
+    //a method-own table is a corrupt image.
     return PushFrameCore(callee, callParamBase, thisIdx,
-                         kInstDescNone, thisIdx);
+                         kInstDescNone, kInstDescNone, thisIdx);
 }
 
 uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,
@@ -148,38 +185,20 @@ uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,
 void VmExecutor::RecordUnwindAndPopFrame()
 {
     CallFrame& frame = EvalStack().back();
+    //v0.13.23 Task 5: the NLang unwind path asserts every entry
+    //dispatched before popping (RunUnwindSearchStep) — pending defers
+    //of a left region would surface there. The non-NLang catch(...)
+    //path (RunFramesInner) intentionally drops pending defers: those
+    //failures are VM-internal errors (unknown opcode, malformed
+    //module), where running user deferred code would compound the
+    //original fault. v0.13.22: the line recorded is the frame's
+    //position where the unwinding reached it — the raising statement,
+    //or the throw point inside a finally's rethrow (FramePosition.h).
     UnwindFrames().push_back({
         frame.func ? frame.func->name : std::string("<unknown>"),
         frame.func ? frame.func->sourceFile : std::string(),
-        frame.currentLine});
+        PositionOfFrame(frame).line});
     EvalStack().pop_back();
-}
-
-bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
-{
-    //K8: lock-free — IsInstanceOrSubclass reads heap slots and the
-    //class tables, all benign under the sharing model. Runs during
-    //NLangThrow unwinding with no domain held.
-    //Scan func.tryBlocks in declaration order; the first match (range +
-    //type) handles it. frame.opPc = offset of the throwing instruction.
-    const CompiledFunction& func = *frame.func;
-    for (const auto& tb : func.tryBlocks) {
-        if (frame.opPc < tb.startPc || frame.opPc >= tb.endPc)
-            continue;
-        if (tb.exceptionClassIdx != 0xFFFF &&
-            !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
-            continue;
-        //Match. Bind catch var, push handler exception (for throw;),
-        //clear unwind frames (so a subsequent throw's backtrace starts
-        //fresh), and set the resume point to the handler.
-        std::memcpy(frame.localsBuf.data() + tb.catchLocalOff, &excHeapIdx,
-                    sizeof(int32_t));
-        frame.handlerExcStack.push_back(excHeapIdx);
-        UnwindFrames().clear();
-        frame.pc = tb.handlerPc;
-        return true;
-    }
-    return false;
 }
 
 uint8_t* VmExecutor::FrameResultCell(const CallFrame& frame)

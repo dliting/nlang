@@ -1,0 +1,460 @@
+// Standard library source for the "web.router" module of the "web" package:
+// the route table. Registration order, the exact-pattern shortcut (D-7) and
+// the late-registration close (D-25) all live here; segment matching comes
+// from web.pattern and the row shape from the package root.
+import web;
+import web.pattern;
+
+// The route table (spec §6.5, decisions D-7 to D-10). A pattern is '/'-separated
+// segments of three kinds: a literal, ':name' capturing exactly one segment, and a
+// trailing '*' eating everything below it.
+//
+// Matching consults a hash table of the fully literal patterns before it walks the
+// registration order, which is what keeps a literal path on its own handler however
+// many parameter patterns were registered ahead of it (D-7). A mount row hands off:
+// once its prefix matches, the subtree owns the answer and this table never sees the
+// request again, whatever the subtree then does with it (D-10).
+class Router {
+    private List<Route> m_routes;
+    private Dict<string, int> m_exact;           // "GET /api/list" -> the row (D-7)
+    // This table's own chain segments (D-30), read only by this table's answer entries.
+    private List<Middleware> m_use;
+    // D-25: a request has read this table, registration closes. Public because
+    // Route.use reads it across a class boundary.
+    public bool served = false;
+
+    public Router() {
+        m_routes = {};
+        m_exact = {};
+        m_use = {};
+    }
+
+    // The one registration entry point: the verb shorthands, any and mount are naming
+    // sugar over it, so the rules below live in exactly one place.
+    public Route on(string method, string pattern, func<void, RequestContext> h) {
+        List<string> methods = {};
+        methods.add(method.toUpper());
+        return this.register(methods, pattern, h, false);
+    }
+
+    public Route get(string pattern, func<void, RequestContext> h) { return this.on("GET", pattern, h); }
+    public Route post(string pattern, func<void, RequestContext> h) { return this.on("POST", pattern, h); }
+    public Route put(string pattern, func<void, RequestContext> h) { return this.on("PUT", pattern, h); }
+    public Route patch(string pattern, func<void, RequestContext> h) { return this.on("PATCH", pattern, h); }
+    public Route head(string pattern, func<void, RequestContext> h) { return this.on("HEAD", pattern, h); }
+
+    // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
+    public Route del(string pattern, func<void, RequestContext> h) { return this.on("DELETE", pattern, h); }
+
+    // One row answering every verb, for the entry that takes whatever arrives.
+    public Route any(string pattern, func<void, RequestContext> h) {
+        return this.register(this.everyMethod(), pattern, h, false);
+    }
+
+    // A prefix and everything under it (D-10).
+    public Route mount(string prefix, func<void, RequestContext> h) {
+        return this.register(this.everyMethod(), prefix, h, true);
+    }
+
+    // The Router form is sugar over serve, and that is what makes the two mount shapes
+    // one rule: handing the table the subtree's serve is handing it a function, so the
+    // subtree answers its own misses and there is no second kind of hand-off.
+    public Route mount(string prefix, Router subtree) {
+        func<void, RequestContext> serveSubtree = subtree.serve;
+        return this.mount(prefix, serveSubtree);
+    }
+
+    // Middlewares for this table's rows (D-30): they run in exactly one place, this
+    // table's own answer entry (dispatch and serve), which is also why the guard reads
+    // this table's flag rather than the app's — a mounted subtree closes on the
+    // requests it answered. One name, two shapes, as App.use already speaks them.
+    public void use(func<void, RequestContext> fn) {
+        this.refuseLateTableUse();
+        m_use.add(FuncMiddleware(fn));
+    }
+
+    public void use(Middleware m) {
+        this.refuseLateTableUse();
+        m_use.add(m);
+    }
+
+    // A named branch of this table (D-31): a child table mounted under the prefix —
+    // group and mount are one mechanism and one guard, and the prefix grammar and the
+    // shadowing rules stay in register, where they already live. The flag check comes
+    // before the mount because mount's message names route registration and would talk
+    // over a caller who asked about a group.
+    public Router group(string prefix) {
+        if (served) {
+            throw Exception("web.router.Router.group: groups must be registered before the first request.");
+        }
+        Router child = Router();
+        this.mount(prefix, child);
+        return child;
+    }
+
+    private void refuseLateTableUse() {
+        if (served) {
+            throw Exception("web.router.Router.use: middlewares must be registered before the first request.");
+        }
+    }
+
+    // Runs the row that answers this request and reports whether there was one, leaving
+    // res alone on a miss (spec §6.5): what a miss looks like is the answer face's
+    // business, and answerRows and App.routeTail speak for different tables.
+    private bool runRows(RequestContext ctx) {
+        List<string> parts = splitPath(ctx.path);
+        string method = ctx.method.toUpper();
+        if (this.runMatch(ctx, parts, method)) { return true; }
+        // D-8: a HEAD request that found no row of its own rides the GET row. Asking
+        // twice, the strict way first, is also how an explicitly registered head keeps
+        // priority over a GET row without the registration order carrying that meaning.
+        if (method == "HEAD") { return this.runMatch(ctx, parts, "GET"); }
+        return false;
+    }
+
+    // What this table answers for a request it does not serve (D-10): the verb list
+    // when the path is registered under other verbs, otherwise this table's own 404.
+    // This is serve's chain tail (D-30), which is how a table's own middlewares see a
+    // miss it produced on their return path.
+    private void answerRows(RequestContext ctx) {
+        if (this.runRows(ctx)) { return; }
+        string allow = this.allowFor(ctx.path);
+        if (allow != "") {
+            ctx.res.headers.set("Allow", allow);
+            ctx.text(405, "method not allowed: " + ctx.method);
+            return;
+        }
+        // The client asked for a path, so the answer names the path it asked for, not
+        // the prefix-stripped one this table happens to be holding.
+        ctx.text(404, "not found: " + ctx.req.url.path);
+    }
+
+    // Runs the row that answers this request and reports whether there was one. On a
+    // miss it leaves the answer for its caller — routeTail for the app's own table, and
+    // whoever called directly — and that outside answer is exactly what its chain tail
+    // never writes (D-30): the link below records, it does not respond.
+    public bool dispatch(RequestContext ctx) {
+        // Read-only from here on (D-25): this is the one place a request walks the row list,
+        // so it is also the place that closes registration — allowFor reads those rows too, to
+        // build a 405 verb list, but answering a question about the table is not serving it.
+        // Before the walk and before the chain expansion below, because a request that found
+        // no row is still being answered from this table — the 405/404 it gets are computed
+        // from these very rows, by serve for one subtree and by App.routeTail for the app's
+        // own table. The write is idempotent, so concurrent requests only ever store the
+        // same value.
+        if (!served) { this.sealRows(); }
+        served = true;
+        if (m_use.length() == 0) { return this.runRows(ctx); }
+        // The table's chain (D-30): the rows run as the segment's tail link, and whatever
+        // a middleware short-circuits on the way down is a miss as far as this report goes
+        // — the caller's 404/405 stands. The link is fresh per call, so one request that
+        // enters this table twice gets two answers that cannot alias.
+        func<bool, RequestContext> rowsFn = this.runRows;
+        DispatchLink link = DispatchLink();
+        link.answer = rowsFn;
+        List<Middleware> segs = this.tableUse();
+        segs.add(link);
+        ctx.runScope(segs);
+        return link.answered;
+    }
+
+    // The whole answer of this subtree (D-10): the row that matches, or this table's own
+    // miss. A mount row's hand-off calls exactly this, as does a direct call — one
+    // expansion point, so a table mounted at two prefixes wraps each request once.
+    public void serve(RequestContext ctx) {
+        // Closed before the expansion (D-32): the moment this table's chain starts to run,
+        // this table is being answered from, and the rows the expansion reads are the rows
+        // the request settles against. The write is idempotent, as in dispatch.
+        if (!served) { this.sealRows(); }
+        served = true;
+        if (m_use.length() == 0) { this.answerRows(ctx); return; }
+        // The table's chain (D-30), this time with the answer itself wrapped as the plain
+        // tail link: nothing is left to ask after serve returns, so the chain's answer is
+        // the response, and no caller ever reads a true/false out of it.
+        func<void, RequestContext> answerFn = this.answerRows;
+        List<Middleware> segs = this.tableUse();
+        segs.add(FuncMiddleware(answerFn));
+        ctx.runScope(segs);
+    }
+
+    // The table's own chain segments as they stand at expansion time (D-32): the live
+    // list is read on every call, so a use registered after this table was mounted is
+    // still in scope — late binding, one rule with the row chain's.
+    private List<Middleware> tableUse() {
+        List<Middleware> segs = {};
+        int i = 0;
+        while (i < m_use.length()) {
+            segs.add(m_use.get(i));
+            i = i + 1;
+        }
+        return segs;
+    }
+
+    // Every verb the same path answers, deduplicated in registration order, with HEAD
+    // written beside the GET it rides (D-8). A mount row stays out of the list: it
+    // answers all seven verbs, so including it would turn every 405 into the whole verb
+    // set, and a subtree reports its own misses with its own allowFor anyway.
+    public string allowFor(string path) {
+        List<string> parts = splitPath(path);
+        List<string> verbs = {};
+        int i = 0;
+        while (i < m_routes.length()) {
+            Route entry = m_routes.get(i);
+            if (!entry.isMount && shapeMatches(entry, parts)) {
+                int j = 0;
+                while (j < entry.methods.length()) {
+                    this.addVerb(verbs, entry.methods.get(j));
+                    j = j + 1;
+                }
+            }
+            i = i + 1;
+        }
+        string joined = "";
+        int k = 0;
+        while (k < verbs.length()) {
+            if (k > 0) { joined = joined + ", "; }
+            joined = joined + verbs.get(k);
+            k = k + 1;
+        }
+        return joined;
+    }
+
+    private void addVerb(List<string> verbs, string method) {
+        if (verbs.contains(method)) { return; }
+        verbs.add(method);
+        // HEAD rides GET at dispatch time, so it belongs beside GET in the list.
+        if (method == "GET") { this.addVerb(verbs, "HEAD"); }
+    }
+
+    // The verb half of a match. A mount answers every verb because the subtree, not
+    // this table, settles the method question below its prefix (D-10).
+    private bool answers(Route entry, string method) {
+        if (entry.isMount) { return true; }
+        return entry.methods.contains(method);
+    }
+
+    // The scan of D-7: the literal rows are hashed, so one is found before the walk
+    // that an earlier parameter row would otherwise win.
+    private bool runMatch(RequestContext ctx, List<string> parts, string method) {
+        int hit = this.exactHit(method, ctx.path);
+        if (hit >= 0) {
+            Route top = m_routes.get(hit);
+            return this.runEntry(top, ctx, parts);
+        }
+        int i = 0;
+        while (i < m_routes.length()) {
+            Route entry = m_routes.get(i);
+            if (this.answers(entry, method) && shapeMatches(entry, parts)) {
+                return this.runEntry(entry, ctx, parts);
+            }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    private int exactHit(string method, string path) {
+        string key = method + " " + path;
+        if (!m_exact.containsKey(key)) { return -1; }
+        return m_exact.get(key);
+    }
+
+    // The propagation half of the row-scoped late-use rule (D-25): the first request
+    // through this table closes registration for every row it holds, each row reading
+    // the close through its own flag — a row never points back at the table.
+    private void sealRows() {
+        int i = 0;
+        while (i < m_routes.length()) {
+            Route entry = m_routes.get(i);
+            entry.markServed();
+            i = i + 1;
+        }
+    }
+
+    // The hand-off: the captures go to the context as raw bytes, a mount first strips
+    // the prefix it matched so the subtree reads the path from its own root, and the
+    // handler gets the request. Nothing here looks back (D-10). A row that carries its
+    // own middlewares (D-33) gets them run around the handler as a fresh segment of
+    // the context's chain (D-34); a row that carries none runs exactly as it did.
+    private bool runEntry(Route entry, RequestContext ctx, List<string> parts) {
+        this.capture(entry, ctx, parts);
+        int depth = entry.segments.length();
+        // A request equal to the prefix leaves the subtree the root, and a root mount
+        // has no prefix to strip, so it leaves the request path alone.
+        if (entry.isMount && depth > 0) { ctx.path = "/" + joinFrom(parts, depth); }
+        if (entry.middlewares.length() == 0) {
+            entry.handler(ctx);
+            return true;
+        }
+        // The handler becomes the segment's tail link, which no link is ever asked to
+        // advance past; the handler lands in a typed local before the adapter reads
+        // it out of the row (D-27).
+        func<void, RequestContext> handlerFn = entry.handler;
+        List<Middleware> segs = {};
+        int i = 0;
+        while (i < entry.middlewares.length()) {
+            segs.add(entry.middlewares.get(i));
+            i = i + 1;
+        }
+        segs.add(FuncMiddleware(handlerFn));
+        ctx.runScope(segs);
+        return true;
+    }
+
+    // ':name' captures the one segment under the name it lost its colon to, and the '*'
+    // keeps the name it has in the pattern, with the remaining segments joined the way
+    // they arrived.
+    private void capture(Route entry, RequestContext ctx, List<string> parts) {
+        List<string> segments = entry.segments;
+        int n = segments.length();
+        int i = 0;
+        while (i < n) {
+            string seg = segments.get(i);
+            if (seg == "*") {
+                ctx.params.set("*", joinFrom(parts, i));
+                return;
+            }
+            if (seg.startsWith(":")) { ctx.params.set(seg.substring(1), parts.get(i)); }
+            i = i + 1;
+        }
+    }
+
+    // Registration is where a mistake gets caught (D-9): the shape of the pattern, then
+    // the same verbs on the same path twice, then a row this one would never reach. All
+    // three run before the row joins the table, so a refused registration leaves the
+    // table exactly as it was — and so does the read-only rule (D-25).
+    private Route register(List<string> methods, string pattern,
+                           func<void, RequestContext> h, bool isMount) {
+        // D-25: the table a request has already answered from stops growing. Checked before
+        // the pattern is even parsed, so the refusal does not depend on the row being
+        // well-formed and leaves the table exactly as it was — the same guarantee the three
+        // registration-time conflicts above already give.
+        if (served) {
+            throw Exception("web.router.Router: routes must be registered before the first request.");
+        }
+        List<string> segments = parsePattern(pattern, isMount);
+        Route entry = Route();
+        entry.methods = methods;
+        entry.segments = segments;
+        entry.handler = h;
+        entry.isMount = isMount;
+        entry.sourceText = pattern;
+        entry.middlewares = {};
+
+        // The exact table has one row per verb of a fully literal pattern, which is
+        // both what D-7 matches on and what says a literal path was registered twice.
+        int i = 0;
+        while (i < methods.length()) {
+            string key = methods.get(i) + " " + pattern;
+            if (m_exact.containsKey(key)) {
+                int first = m_exact.get(key);
+                Route earlier = m_routes.get(first);
+                this.rejectConflict(pattern, earlier.sourceText);
+            }
+            i = i + 1;
+        }
+        // Two rows that share no verb answer different requests, so the rules below only
+        // ever compare rows that could answer the same one.
+        int j = 0;
+        while (j < m_routes.length()) {
+            Route earlier = m_routes.get(j);
+            if (this.sharesVerb(earlier, methods) && this.swallows(earlier, entry)) {
+                this.rejectConflict(pattern, earlier.sourceText);
+            }
+            j = j + 1;
+        }
+        m_routes.add(entry);
+        if (isMount) { return entry; }
+        // Only a literal path joins the exact table: it is what makes a literal path
+        // beat every earlier parameter row, and a mount is a subtree, not a path.
+        if (isLiteral(segments)) {
+            int k = 0;
+            while (k < methods.length()) {
+                m_exact.set(methods.get(k) + " " + pattern, m_routes.length() - 1);
+                k = k + 1;
+            }
+        }
+        return entry;
+    }
+
+    private bool sharesVerb(Route earlier, List<string> methods) {
+        int i = 0;
+        while (i < earlier.methods.length()) {
+            if (methods.contains(earlier.methods.get(i))) { return true; }
+            i = i + 1;
+        }
+        return false;
+    }
+
+    // D-9's structural rules, which are one argument spelled two ways: this row would
+    // never run, because an earlier row already answers everything it could.
+    //
+    // A row that owns a subtree — a mount, or a pattern ending in '*' — owns every path
+    // that starts with its literal run, so a later row inside that ground is dead. The
+    // exception is a fully literal path, which the exact table keeps reachable whatever
+    // was registered first. A mount narrows that exception to its own boundary, because
+    // everything strictly below the prefix belongs to the subtree and not to this table
+    // (D-10); a mount can never use the exception at all, since only a literal path has
+    // a row in that table.
+    //
+    // Between rows that own no subtree the question is positional, and the first segment
+    // at which the two patterns differ decides it: a literal on the earlier side answers
+    // one path and leaves the rest to this row, while a wildcard on the earlier side
+    // already answers this position, so only a fully literal row keeps its own way out.
+    private bool swallows(Route earlier, Route candidate) {
+        List<string> head = earlier.segments;
+        List<string> tail = candidate.segments;
+        bool literalRow = isLiteral(tail) && !candidate.isMount;
+        if (this.ownsSubtree(earlier)) {
+            if (!covered(literalRun(tail), literalRun(head))) { return false; }
+            if (literalRow && !earlier.isMount) { return false; }
+            return !(literalRow && tail.length() == head.length());
+        }
+        int shared = 0;
+        while (shared < head.length() && shared < tail.length()) {
+            string a = head.get(shared);
+            string b = tail.get(shared);
+            if (a != b) { return isWildcardSegment(a) && !literalRow; }
+            shared = shared + 1;
+        }
+        // The two patterns agree as far as the shorter one goes.
+        if (head.length() > tail.length()) {
+            // The earlier row is the longer one, and it answers this row's only path
+            // whenever the cut falls on one of its wildcards.
+            return isWildcardSegment(head.get(tail.length())) && !literalRow;
+        }
+        // Identical patterns are dead weight; an earlier pattern cut short leaves this
+        // row the deeper paths, which are the ones it was registered for.
+        return head.length() == tail.length();
+    }
+
+    // Whether a row claims a whole ground of paths at once: a mount owns its prefix and
+    // everything under it, and a trailing '*' owns everything below its literal run.
+    private bool ownsSubtree(Route entry) {
+        if (entry.isMount) { return true; }
+        int n = entry.segments.length();
+        return n > 0 && entry.segments.get(n - 1) == "*";
+    }
+
+    // The verbs an any row and a mount answer. HEAD is in the set because a HEAD request
+    // has to find a row to answer it, and OPTIONS because a preflight is one of the verbs
+    // an entry has to be able to answer (D-8).
+    private List<string> everyMethod() {
+        List<string> methods = {};
+        methods.add("GET");
+        methods.add("HEAD");
+        methods.add("POST");
+        methods.add("PUT");
+        methods.add("PATCH");
+        methods.add("DELETE");
+        methods.add("OPTIONS");
+        return methods;
+    }
+
+    // The three registration-time refusals of D-9 share one sentence so their wording
+    // cannot drift apart: the pattern that was refused, the one already in the table,
+    // and the reason the table wins, which is that it was there first.
+    private void rejectConflict(string pattern, string firstPattern) {
+        throw Exception("web.router.Router: " + pattern + " conflicts with " + firstPattern
+            + " (registered first)");
+    }
+}

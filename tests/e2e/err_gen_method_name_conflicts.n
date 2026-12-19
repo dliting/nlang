@@ -1,0 +1,18 @@
+// v0.13.20 Task 1: method type-parameter name collisions — the mirror
+// of the class-level rules. (a) same name as an owning-class type
+// parameter, (b) same name as one of the method's own formal params
+// (CS0412 stance), (c) same name as a member of the owning class.
+// The colliding signatures keep the type parameter out of type
+// positions: the legs pin the name contract itself, not the later
+// scope binding (Task 2).
+class C1<T> {
+    public int m<T>(int x) { return 0; }
+}
+class C2 {
+    public int m<R>(int R) { return 0; }
+}
+class C3 {
+    public int m<R>(int x) { return 0; }
+    public int R() { return 1; }
+}
+int main() { return 0; }

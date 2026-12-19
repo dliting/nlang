@@ -1,0 +1,2 @@
+# --- #11 L3: intrinsic-by-name chained methods ---
+intrinsic_chain_l3 8

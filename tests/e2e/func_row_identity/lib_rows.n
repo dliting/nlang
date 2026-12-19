@@ -1,0 +1,32 @@
+// v0.13.16 Task 12: the row-identity corpus, provider unit. Boxer<T>
+// lives here; this unit registers the two func signatures in LIB order
+// — func<string,int>[] first — while main.n inverts the order, so the
+// two units' TypeDesc pool rows for the same signatures land at
+// opposite indices. After the nlink func-row remap each unit's array
+// rows must pair with its own signature's merged pool row either way;
+// a kept-raw producer pool index would silently mispair every
+// cross-unit row and this unit's self-match leg would reject.
+class Boxer<T> {
+    public T f;
+    public Boxer(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int neg(int x) { return -x; }
+string tag(int n) { return "tag" + n.toString(); }
+int legs() {
+    func<string, int>[] ss = [tag];      // lib order: func<string,int> first
+    func<int, int>[] ii = [neg];
+    Object oss = ss;
+    Object oii = ii;
+    Boxer<func<string, int>[]> bs = Boxer(ss);
+    int acc = 0;
+    try {
+        Object r = bs.asT(oss);
+        acc = acc + 1;             // own signature through the row's pool identity
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = bs.asT(oii);
+        acc = acc + 4;             // cross signature must not pass
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    return acc;
+}

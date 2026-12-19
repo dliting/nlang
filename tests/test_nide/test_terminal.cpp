@@ -450,10 +450,14 @@ static int InkAroundCentre(const QImage& shot, const TerminalWidget& widget,
     return ink;
 }
 
-//Counts dark pixels (all three channels below kDarkChannelMax) in a small
-//window around a cell centre: the ink probe for the light-theme test. The
-//old light-grey 0xCCCCCC foreground would leave no dark pixel at all, so this
-//probe only goes green once the text is actually black.
+//Counts dark pixels (all three channels below kDarkChannelMax) in a cell's
+//rect: the ink probe for the light-theme test. The old light-grey 0xCCCCCC
+//foreground would leave no dark pixel at all, so this probe only goes green
+//once the text is actually black. The window is the whole cell rather than
+//the narrow centre band the wide-glyph probe uses: a letter like H puts one
+//crossbar through the centre and leaves the middle column otherwise blank,
+//so a quarter-cell band leaves no margin against a font that rasterises the
+//stroke edges without antialiasing.
 static int DarkInkAroundCentre(const QImage& shot,
                                const TerminalWidget& widget,
                                int column, int row) {
@@ -461,8 +465,8 @@ static int DarkInkAroundCentre(const QImage& shot,
     //lands well under it, and the old light-grey foreground (0xCC) does not.
     constexpr int kDarkChannelMax = 0x80;
     const QPoint centre = widget.cellCenter(column, row);
-    const int halfBandW = widget.cellWidth() / 4;
-    const int halfBandH = widget.cellHeight() / 4;
+    const int halfBandW = widget.cellWidth() / 2;
+    const int halfBandH = widget.cellHeight() / 2;
     int ink = 0;
     for (int x = centre.x() - halfBandW; x <= centre.x() + halfBandW; ++x)
         for (int y = centre.y() - halfBandH; y <= centre.y() + halfBandH; ++y) {

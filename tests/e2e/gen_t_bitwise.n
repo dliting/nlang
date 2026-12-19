@@ -1,0 +1,78 @@
+// v0.13.21 Task 6: the bitwise family under `T: number` — T & T,
+// T | T, T ^ T and ~T dispatch per instantiation kind with result=T
+// (spec D-3): narrow kinds fold the value back into their own domain.
+// int/uint arms pin the exact concrete semantics; the byte arms pin
+// the wrap doctrine — inside the generic body x.xor() is byte -84, and
+// foldedXor2()'s follow-up multiply (a T * literal mixed pair) folds
+// into the byte domain (88), where an int-typed result would carry
+// -168 instead. At the CALL SITE the substituted byte result rides the
+// concrete promotion (byte -> int), so callSite pins -168 — the two
+// faces of one value, one line apart. The float instantiation compiles
+// (float satisfies number) and fails at runtime with the
+// concrete-semantics named error, caught here to keep the leg exit-0.
+import io;
+
+class Bit<T: number> {
+    public T a;
+    public T b;
+    public Bit(T x, T y) { a = x; b = y; }
+    public T and() { return a & b; }
+    public T or() { return a | b; }
+    public T xor() { return a ^ b; }
+    public T inv() { return ~a; }
+    public T foldedXor2() {
+        T folded = this.xor() * 2;
+        return folded;
+    }
+}
+
+int intArms() {
+    Bit<int> x = Bit<int>(12, 10);
+    if (x.and() != 8) { return 1; }
+    if (x.or() != 14) { return 2; }
+    if (x.xor() != 6) { return 3; }
+    if (x.inv() != -13) { return 4; }
+    return 0;
+}
+
+int byteArms() {
+    Bit<byte> x = Bit<byte>(100, -56);
+    if (x.and() != 64) { return 1; }
+    if (x.or() != -20) { return 2; }
+    if (x.xor() + 84 != 0) { return 3; }
+    if (x.inv() != -101) { return 4; }
+    if (x.foldedXor2() != 88) { return 5; }
+    int callSite = x.xor() * 2;
+    if (callSite != -168) { return 6; }
+    return 0;
+}
+
+int uintArms() {
+    uint m = 4294967295;
+    uint n = 4042322160;
+    Bit<uint> x = Bit<uint>(m, n);
+    if (x.and() != n) { return 1; }
+    if (x.or() != m) { return 2; }
+    if (x.inv() != 0) { return 3; }
+    return 0;
+}
+
+int floatFails() {
+    Bit<float> f = Bit<float>(1.5, 2.5);
+    int caught = 0;
+    try { f.and(); } catch (Exception e) { caught = 1; }
+    if (caught != 1) { return 1; }
+    return 0;
+}
+
+int main() {
+    int r = intArms();
+    if (r != 0) { return r; }
+    r = byteArms();
+    if (r != 0) { return 10 + r; }
+    r = uintArms();
+    if (r != 0) { return 20 + r; }
+    r = floatFails();
+    if (r != 0) { return 30 + r; }
+    return 0;
+}

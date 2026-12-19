@@ -4,17 +4,18 @@
 // backend so the message is hardware-independent; the uncaught form
 // (exit 1) stays covered by op_device_mirror_throw.
 import tensor;
+import tensor.device;
 
 int main() {
-    if (tensor.backend() != "mirror") return 100;
+    if (tensor.device.backend() != "mirror") return 100;
 
     float[] device = tensor.full(4, 1.0f);
-    float[] host = tensor.toHost(device);
+    float[] host = tensor.device.toHost(device);
     try {
         float[] mixed = device + host;
         return 3;
     } catch (Exception e) {
-        if (e.message != "tensor: operands on different devices (cuda:0 vs host); move them with tensor.toDevice/toHost") return 10;
+        if (e.message != "tensor: operands on different devices (cuda:0 vs host); move them with tensor.device.toDevice/toHost") return 10;
         return 0;
     }
 }

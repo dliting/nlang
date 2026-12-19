@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # Guard the manifest-registration contract in both directions: every
 # corpus under tests/e2e (a `name.n` file, or a `name/` directory
-# carrying order.txt) must have a row in the main manifest, or be
-# listed below with the channel that schedules it -- an unregistered
+# carrying order.txt) must have a row in the main manifest (the
+# tests/e2e/families bundle), or be listed below with the channel
+# that schedules it -- an unregistered
 # corpus is invisible to every e2e leg and silently never runs (the
 # class that bit 0.14.8, 0.14.16 and the 0.14.19 split pins). And every
 # manifest row must resolve to a corpus: the runner turns a missing
@@ -16,12 +17,16 @@ import os
 import re
 import sys
 
-# Corpora scheduled outside tests/e2e/manifest.txt. The regex redos
+# Corpora scheduled outside the tests/e2e/families bundle. The regex redos
 # family rides ctest as the regex_redos_{compile,run} and
 # regex_redos_perf_* halves (tests/CMakeLists.txt), not an e2e row.
 ALLOWED_UNREGISTERED = (
     "stdlib_regex_redos",
     "stdlib_regex_redos_perf",
+    #The catch-filter depth-hostdeath arm asserts the host-level report
+    #text and rides tests/check_exit_codes.py (the e2e row channel is
+    #exit-code only), per the families/74 comment.
+    "filter_depth_hostdeath",
 )
 
 # Transient corpora the timing-gate test plants in tests/e2e for the
@@ -60,6 +65,20 @@ def Corpora(e2e_dir):
         elif os.path.isdir(path) and os.path.isfile(
                 os.path.join(path, "order.txt")):
             names.add(entry)
+    return names
+
+
+def ManifestNamesFromFamilies(e2e_dir):
+    """Registered test names from the families bundle (the main tour's
+    physical manifest since v0.13.18: one name-sorted file per family
+    under tests/e2e/families)."""
+    names = set()
+    families = os.path.join(e2e_dir, "families")
+    for entry in sorted(os.listdir(families)):
+        if not entry.endswith(".txt"):
+            continue
+        with open(os.path.join(families, entry), encoding="utf-8") as f:
+            names |= ManifestNames(f.read())
     return names
 
 
@@ -102,8 +121,7 @@ def RunSelftest():
 def main():
     if "--selftest" in sys.argv:
         return RunSelftest()
-    with open(os.path.join(E2E_DIR, "manifest.txt"), encoding="utf-8") as f:
-        names = ManifestNames(f.read())
+    names = ManifestNamesFromFamilies(E2E_DIR)
     corpora = Corpora(E2E_DIR)
     missing = sorted(n for n in corpora - names - set(ALLOWED_UNREGISTERED)
                      if not TRANSIENT.match(n))

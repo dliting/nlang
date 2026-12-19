@@ -31,6 +31,17 @@ uint16_t VmBackend::RegisterArrayType(SnField* pElemType, uint8_t rank) {
         elemTypeIdx = InterfaceSlotFor(
             static_cast<SnInterfaceDecl&>(*pElemType));
     }
+    //v0.13.16 Task 12 (D-4): a func element names its signature — the
+    //identity tier registers the TypeDesc pool row (the same
+    //BuildTypeDesc serialization EmitAsFuncDowncastOp uses), so the
+    //row key tells signatures apart. The storage arm below is
+    //RTK_Class-gated and never reaches the func face class.
+    else if (elemKind == RTK_Func && pElemType
+        && pElemType->Kind() == NK_ClassDecl
+        && static_cast<SnClassDecl*>(pElemType)->IsFuncType()) {
+        elemTypeIdx = TypeDescConstantIndexFor(
+            BuildTypeDesc(pElemType, LeafSlotResolvers()));
+    }
     //Per-unit: named element types slot through the placeholder-aware
     //helpers — a cross-unit element lands as an import slot for nlink
     //to resolve. Kind-gated so the casts are safe; generic

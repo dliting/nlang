@@ -1,0 +1,51 @@
+// v0.13.16 Task 9: the Dict twin of list_base_edge_cast — a
+// builtin-container instantiation with two element positions as a
+// generic base edge argument (`Sub : Box<Dict<string, int>>`). The
+// converter's container arm keeps the wire's key/value order, which is
+// the descriptor channel's order too, so a swapped-arity or reordered
+// arm would move the exit code.
+// GREEN: acc=153 and "ok" (base self-match +1, base cross-instantiation
+// reject +8, value self-match +16, value cross-instantiation reject
+// +128).
+import io;
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+class Use : Box<Dict<string, int>> {
+    public Use(Dict<string, int> v) { super(v); }
+}
+int main() {
+    Dict<string, int> d = ["a": 1];
+    Use u = Use(d);
+    Object ou = u;
+    int acc = 0;
+    try {
+        Object got = ou as Box<Dict<string, int>>;
+        acc = acc + 1;             // own base form matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object got2 = ou as Box<Dict<string, string>>;
+        acc = acc + 4;             // cross-instantiation hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Caster<Dict<string, int>> c = Caster<Dict<string, int>>(d);
+    Object od = d;
+    Dict<string, string> ds = ["k": "v"];
+    Object ods = ds;
+    try {
+        Object r = c.asT(od);
+        acc = acc + 16;            // the loader-side binding matches
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Object r = c.asT(ods);
+        acc = acc + 64;            // loader-side cross hole if hit
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 8 + 16 + 128) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

@@ -1,0 +1,34 @@
+// v0.13.16 Task 15: cross-unit interface element array binding, entry
+// unit — the array_t_pred_inst single-unit stamp face mirrored across
+// the .ncu boundary. The element arrays are typed by the IMPORTED
+// instantiation, so the Caster<Pred<int>[]> binding admits its own
+// array only through the element stamp's identity across the merge
+// (+1), and the Pred<string>[] array must not pass through a collapsed
+// or misremapped stamp (+8).
+import io;
+import lib;
+
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Pred<int>[] pi = [lib.mkEven()];
+    Pred<string>[] ps = [lib.mkStr()];
+    Caster<Pred<int>[]> c = Caster(pi);
+    Object opi = pi;
+    Object ops = ps;
+    int acc = 0;
+    try {
+        Object r = c.asT(opi);
+        acc = acc + 1;             // own shape: the element stamp proves it
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(ops);
+        acc = acc + 4;             // wrong: a cross-instantiation must not pass
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

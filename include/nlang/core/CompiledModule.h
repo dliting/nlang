@@ -63,7 +63,9 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //v1.13 (basic types): ten new scalar RTK kinds (RTK_Byte..RTK_Char,
 //10..19; 8/9 stay the TypeDesc descriptor-only kinds), generalized
 //numeric opcodes with kind immediates, bool conditions, 8-byte scalar
-//slots (long/ulong/double) and the unified 3-slot boxed record.
+//slots (long/ulong/double) and the unified 3-slot boxed record. The
+//numeric RTK_* values are defined in PrimitiveTypes.h (scalars) and
+//RuntimeTypeCodes.h (non-scalars); this log lists wire values only.
 //v1.14 (debugger): per-local declaration PC in the locals block — the
 //debug views filter locals whose declaration the paused PC has not
 //reached yet (scope visibility). A v1.13 module lacks the two bytes per
@@ -209,8 +211,76 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //refuse older. The marker names the prelude's declared records riding
 //the image (never the image's own declarations); the consumer's stub
 //builder skips them.
+//v2.27 (0.13.15): the class record gained the generic-base edge — a u8
+//presence flag (+ a length-prefixed TypeDesc when set) right after the
+//superClassIdx. A v2.26 reader takes the flag byte for the const-
+//aggregate marker of the first generic-base record and misparses the
+//rest; refuse older.
+//v2.28 (0.13.15): the opcode set grew OP_UnboxStruct (u16 structIdx,
+//accumulator channel — the struct out-cast) and OP_Box_ObjectTypeArg
+//(u8 ordinal — the generic-body Object entry's descriptor-dispatched
+//box). A v2.27 executor walks those opcodes as unknown ops and dies
+//mid-stream; a v2.28 nvm refuses a v2.27 stdlib package at load
+//instead.
+//v2.29 (0.13.15): the opcode set grew the Object-slot outbound pair
+//OP_CheckCastInterface (u16 interfaceIdx) and OP_CheckCastFunc (u16
+//typeDescIdx), and the module gained the typeDescConstants pool — a
+//u32 row count + one length-prefixed TypeDesc per row, written between
+//the descriptor table and the function section. Bytecode addresses
+//rows by index; the linker remaps every row's row-referencing leaves
+//on merge (RemapTypeDesc). A v2.28 executor walks the new opcodes as
+//unknown ops; a v2.28 reader takes the pool's row count for the
+//function count and misparses the rest of the image — refuse older.
+//v2.30 (0.13.16 D-3wire): the TypeDesc wire gained the RTK_Enum kind —
+//enum-typed declarations carry a u16 enumKeys row (a new arm; the
+//scalar arms keep their kind-byte-only positional contract) instead of
+//degrading to a bare RTK_Int32, and the post-load bounds pass
+//validates the row against the enumKeys table (an empty table bounds
+//normally; kNoEnumCount skips it). A v2.29 reader takes the new kind
+//byte for an unknown descriptor kind and refuses the image outright;
+//a v2.30 nvm refuses a v2.29 image at the floor — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 26;
+//v2.31 (0.13.16 Task 7): OP_CheckCastInterface gained its second u16
+//(the target's instantiation descriptor row; 0xFFFF = the bare face) —
+//a v2.30 module lacks the word and misparses at the first
+//CheckCastInterface stride — refuse older.
+//v2.32 (0.13.16 M-1): the generic-instantiation descriptor arms carry
+//the qualified head spelling — a u16 length + bytes between the
+//argument count and the nested arguments. The class rows stay
+//erasure-bare (two-key contract), so the wire is the only channel that
+//can rebuild the descriptor vocabulary's head. A v2.31 module lacks
+//the field: its first nested descriptor's kind byte is misread as the
+//length prefix's low byte and everything after misparses — refuse
+//older. Minor bump: every .ncu recompiles with the current ncc.
+//v2.33 (0.13.19 Task 8): all three template row kinds — classes,
+//interfaces, free functions — carry a type-parameter constraint block
+//after the declared names (u8 entry count + per-entry bytes). A v2.32
+//module lacks the block: its first following byte (the class access
+//byte) would be misread as the entry count, so a wrong-count or
+//misaligned image dies at the loader's validation instead of silently
+//dropping the consumer's constraint check — refuse older.
+//v2.36 (v0.13.24): the exception surface, the debug line table and the
+//generic-method wire all ride this one minor. Function records carry a
+//deferredBlocks region table (u16 count + per-entry two u32 pcs, the
+//deferred-drain search input) and a line table right after the byte-
+//code array (u32 count + per-record two u32 (pc, line): the source
+//positions by bytecode offset, one record per statement start plus
+//the synthetic intervals no statement owns, line 0), and carry the
+//method-own table after their own constraint block (u8 gate flag +
+//u16 name count + names + constraint block — the second-cell
+//resolution gate has no other source in the linked run). Every tryBlock
+//row carries the trailing filterPc u16 (the catch filter trampoline,
+//0 = no filter); the catch clause's type arm is a variable typeIndices
+//row (u16 arm count + arm rows) with a parallel armDescRowIdxs row of
+//the same length (the instantiation-identity descriptor of each catch
+//alternative, kNoInstDescriptor for plain classes). The call ops carry
+//their method-own operand word (OP_CallMethod/OP_CallMethodDirect three
+//words, OP_CallStatic four). The struct row carries its tail (cell
+//layout table + template channel) and the constraint blocks carry
+//per-parameter conjunction lists. An image of any older minor misparses
+//at whichever of these fields comes first — refuse older.
+//Minor bump: every .ncu recompiles with the current ncc.
+inline constexpr uint16_t NCU_FORMAT_MINOR = 36;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
@@ -227,13 +297,17 @@ inline constexpr uint16_t NCU_FORMAT_MINOR = 26;
 //eval-area claims are width-correct by construction).
 static constexpr uint16_t kFrameSlotBytes = 8;
 
-//Heap: records are vectors of int32 cells. Struct/class data fields are
-//uniform 2-cell (8-byte) slots — field i sits at cell 2i (struct) /
-//1+2i (class, cell 0 = classIdx for virtual dispatch) — which keeps the
-//positional field walks kind-free. Array elements are registry-driven:
-//1 cell for kinds up to 4 bytes, 2 cells for the long/double family.
+//Heap: records are vectors of int32 cells. Class data fields stay
+//uniform 2-cell (8-byte) slots — field i sits at cell 1+2i (cell 0 =
+//classIdx for virtual dispatch) — which keeps the positional class
+//walks kind-free. Struct fields are quota-driven since v0.13.21
+//(CellQuotaOfRtk below): each field occupies as many cells as its
+//declared kind requires, laid out densely at per-row offsets, so a
+//struct record is exactly totalCells wide. Array elements are
+//registry-driven: 1 cell for kinds up to 4 bytes, 2 cells for the
+//long/double family.
 static constexpr uint16_t kHeapCellBytes = 4;
-static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes
+static constexpr uint16_t kHeapFieldStrideBytes = 8;  // = 2 * kHeapCellBytes (class-field stride)
 //Array record header (stage-2 unified layout):
 //  [0]=RTK_Array, [1]=arrayTypeIdx, [2]=rank, [3]=elemCount,
 //  [4..4+rank-1]=dims (elements per dimension), then padding so the
@@ -325,6 +399,22 @@ inline int ArrayElemCells(uint8_t elemRtk)
     return (pi >= 0 && kScalarPrims[pi].slotWidth > 4) ? 2 : 1;
 }
 
+//v0.13.21 Task 2: the struct row-table quota — heap cells one struct
+//field occupies by its declared kind. The 8-byte scalar family
+//(long/ulong/double) spans two cells; every other scalar (int, float,
+//byte, ubyte, short, ushort, uint, bool, char), enums, and every
+//handle kind — string, class, interface, array, func, type-parameter,
+//and nested struct fields, whose single cell holds the nested record's
+//handle — take one cell. Same width rule as array elements today; the
+//named entry point keeps the struct-row and array-payload layouts free
+//to evolve apart (a future struct row could pad where an array payload
+//must stay dense). The register-time fill, the loader's back-fill and
+//the compile-time offset solver all derive from this one function.
+inline uint8_t CellQuotaOfRtk(uint8_t rtk)
+{
+    return static_cast<uint8_t>(ArrayElemCells(rtk));
+}
+
 //v2.15 (v0.13.1): one generic-instantiation descriptor row. `spelling`
 //is the canonical no-space form ("Box<int>", see GenericInstDescriptor);
 //`composition` is empty for a static entry (the spelling is the whole fact)
@@ -359,6 +449,14 @@ struct CompiledModule {
     //between the string-constant and function sections. Bytecode
     //addresses rows by index (OP_New's descIdx operand).
     std::vector<DescriptorEntry> descriptorTable;
+    //v2.29 (0.13.15): TypeDesc constant rows addressed by bytecode —
+    //the third constant pool after stringConstants and descriptorTable.
+    //First consumer: OP_CheckCastFunc's target signature (an RTK_Func
+    //desc with the ref qualifiers in elemFlags — the descriptor table's
+    //spelling channel cannot carry them). Rows serialize through the
+    //shared TypeDesc wire form (AppendTypeDescBytes, the implementsEdges
+    //channel) and remap on link (RemapTypeDesc per row).
+    std::vector<TypeDesc> typeDescConstants;
     std::vector<CompiledStruct> structs;
     std::vector<CompiledClass> classes;
     //0.9.10 (v2.4): interface statics, keyed like enumKeys (qualified).

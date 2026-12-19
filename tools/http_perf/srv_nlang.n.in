@@ -11,6 +11,7 @@
 // main() blocks on a sleep because main returning ends the process (and with it
 // the listener); the driver script kills the process tree when its pass is over.
 import http;
+import http.server;
 import thread;
 
 class Probe {

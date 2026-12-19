@@ -1,0 +1,54 @@
+// (4) Task 1: all three declaration surfaces accept a constraint
+// position. The FBound line pins the nested `Comparable<T>>`
+// spelling — the scanner's generic-depth `>>` split in constraint
+// position (spec R1). The resolver consumes constraints from Task 2
+// on, so every instantiation below is one that stays legal after
+// the checks land.
+import io;
+interface Pred {
+    public bool test(int v);
+}
+interface Comparable<T> {
+    public bool less(T other);
+}
+interface Holder<T: number> {
+    public T value();
+}
+class Doc implements Pred {
+    public bool test(int v) { return v > 0; }
+}
+class Num implements Comparable<Num> {
+    public bool less(Num other) { return false; }
+}
+class Cell implements Holder<int> {
+    public int value() { return 1; }
+}
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+class Ord<T: ordered> {
+    public T f;
+    public Ord(T v) { f = v; }
+}
+class Wrap<T: Pred> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+class FBound<T: Comparable<T>> {
+    public T f;
+    public FBound(T v) { f = v; }
+}
+string tag<T: Pred>(T v) { return "tag"; }
+int main() {
+    Sum<int> s = Sum<int>(3);
+    Ord<char> o = Ord<char>('a');
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    Holder<int> h = Cell();
+    FBound<Num> fb = FBound<Num>(Num());
+    string r = tag(Doc());
+    if (s.f != 3) { return 1; }
+    if (o.f != 'a') { return 2; }
+    io.print("ok");
+    return 0;
+}

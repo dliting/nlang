@@ -1,7 +1,12 @@
 /*---
     ExprResolverFuncRefGeneric.cpp — 泛型静态引用的unify与clone绑定（0.13.10抽取）。
+    v0.13.19 source-size 拆分：unify引擎三函数（UnifyFuncRefSlot/
+    UnifyGenericFuncRefAgainst/UnifyClassStaticRefAgainst）迁入
+    ExprResolverFuncRefUnify.cpp。
 ---*/
 #include "ExprResolver.h"
+#include <nlang/core/TypeArgSpelling.h>
+#include "TypeParamConstraintChecks.h"
 #include "SnMisc.h"
 #include "ScriptLocation.h"
 #include "SyntaxTree.h"
@@ -12,141 +17,6 @@
 namespace nlang
 {
 
-//0.13.10 Task 5: signature-slot unification of one declared type node
-//against the expected func instantiation's slot. A declared slot that
-//IS a type-parameter placeholder binds its ordinal to the expected
-//field (a conflicting rebinding fails); any other slot demands field-
-//pointer identity — the FuncRefMatchesDecl discipline. Composite shapes
-//(T[] elements, nested instantiations) keep the exact-match failure:
-//the func-value channel stays conservative, the recursive substitution
-//shapes stay with the invoke channel's InferTypeArgsForCall.
-//bDeclaredRef/bExpectedRef carry the & marks (FuncRefMatchesDecl's
-//return-slot-vs-refFlags rule, generalized).
-static bool UnifyFuncRefSlot(GenericInstanceRegistry &generics,
-	SnField *pDeclared, bool bDeclaredRef, SnField *pExpected,
-	bool bExpectedRef, std::vector<SnField*> &bindings)
-{
-	if (bDeclaredRef != bExpectedRef)
-		return false;
-	if (pDeclared && generics.IsPlaceholder(pDeclared))
-	{
-		const size_t ordinal = generics.PlaceholderIndex(pDeclared);
-		NLANG_ASSERT(ordinal < bindings.size());
-		if (bindings[ordinal] && bindings[ordinal] != pExpected)
-			return false;
-		bindings[ordinal] = pExpected;
-		return true;
-	}
-	return pDeclared == pExpected;
-}
-
-//0.13.10 Task 5: unify a GENERIC declaration's signature against the
-//expected func instantiation — the value-binding twin of the invoke
-//channel's inference. The return slot walks typeArgs[0], parameter i
-//walks typeArgs[i + 1]; every type parameter must bind exactly once
-//(unbound ordinals and arity mismatches fail). On failure the binder
-//keeps its existing "does not match the signature" diagnostic — the
-//spec adds no new generic wording here. True = outArgs filled, indexed
-//by type-parameter ordinal. (Declared in ExprResolver.h:
-//ExprResolverBinding.cpp's FuncRefBindingDistance shares it.)
-bool UnifyGenericFuncRefAgainst(const SnFunction &func,
-	SnClassDecl *pFuncDecl, GenericInstanceRegistry &generics,
-	std::vector<SnField*> &outArgs)
-{
-	if (!func.IsGenericDeclaration())
-		return false;
-	const auto &typeArgs = GetGenericTypeArgs(pFuncDecl);
-	const auto &refFlags = GetGenericRefFlags(pFuncDecl);
-	outArgs.assign(func.TypeParamNames().size(), nullptr);
-	auto *pRet = func.ReturnType();
-	if (pRet)
-	{
-		if (!pRet->IsResolved()
-			|| !UnifyFuncRefSlot(generics, pRet->Field(),
-				pRet->ContainFlags(NF_Ref) != 0, typeArgs[0],
-				refFlags[0] != 0, outArgs))
-			return false;
-	}
-	else if (typeArgs[0]->Kind() != NK_Void || refFlags[0] != 0)
-	{
-		return false;
-	}
-	const auto &params = func.Params();
-	if (params.size() + 1 != typeArgs.size())
-		return false;
-	size_t i = 0;
-	for (auto &param : params)
-	{
-		if (!UnifyFuncRefSlot(generics, param.EvalDataType(),
-				param.ContainFlags(NF_Ref) != 0, typeArgs[i + 1],
-				refFlags[i + 1] != 0, outArgs))
-			return false;
-		++i;
-	}
-	for (SnField *pArg : outArgs)
-	{
-		if (!pArg)
-			return false;
-	}
-	return true;
-}
-
-//0.13.10 Task 5: unify a generic CLASS's type parameters from the
-//expected func instantiation's slots — the inferred static-reference
-//arm (Tag.tag against func<string>). The class template's placeholders
-//in the method's signature bind from the func slots (return slot, then
-//each parameter); every class parameter must bind. True = outBindings
-//filled, indexed by the CLASS's type-parameter ordinal. On failure with
-//rbUnderdetermined set, the slots unified cleanly but the signature
-//mentions none of the class's parameters — the expected type gives no
-//binding (the CS0411 precedent; the explicit spelling names it).
-//(Declared in ExprResolver.h: ExprResolverBinding.cpp's
-//FuncRefBindingDistance shares it.)
-bool UnifyClassStaticRefAgainst(const SnFunction &method,
-	SnClassDecl &tmpl, SnClassDecl *pFuncDecl,
-	GenericInstanceRegistry &generics, std::vector<SnField*> &outBindings,
-	bool &rbUnderdetermined)
-{
-	rbUnderdetermined = false;
-	const auto &typeArgs = GetGenericTypeArgs(pFuncDecl);
-	const auto &refFlags = GetGenericRefFlags(pFuncDecl);
-	outBindings.assign(tmpl.TypeParamNames().size(), nullptr);
-	auto *pRet = method.ReturnType();
-	if (pRet)
-	{
-		if (!pRet->IsResolved()
-			|| !UnifyFuncRefSlot(generics, pRet->Field(),
-				pRet->ContainFlags(NF_Ref) != 0, typeArgs[0],
-				refFlags[0] != 0, outBindings))
-			return false;
-	}
-	else if (typeArgs[0]->Kind() != NK_Void || refFlags[0] != 0)
-	{
-		return false;
-	}
-	const auto &params = method.Params();
-	if (params.size() + 1 != typeArgs.size())
-		return false;
-	size_t i = 0;
-	for (auto &param : params)
-	{
-		if (!UnifyFuncRefSlot(generics, param.EvalDataType(),
-				param.ContainFlags(NF_Ref) != 0, typeArgs[i + 1],
-				refFlags[i + 1] != 0, outBindings))
-			return false;
-		++i;
-	}
-	for (SnField *pArg : outBindings)
-	{
-		if (!pArg)
-		{
-			rbUnderdetermined = true;
-			return false;
-		}
-	}
-	return true;
-}
-
 //Phase 13 Step 2: a by-name binding (OP_MakeVFunc) resolves its target at
 //runtime, so a NATIVE override anywhere in the method's dispatch domain
 //would route the delegate into CallNative, which reads arguments straight
@@ -155,30 +25,34 @@ bool UnifyClassStaticRefAgainst(const SnFunction &method,
 //type declares it — for a virtual base declaration the scan must walk the
 //deriving classes, and for an interface declaration the implementers (the
 //implements clause is not modeled by SuperClass()).
-static bool HasNativeMethodOverride(SnFunction &method)
+//Is `pClass` inside the dispatch domain of `pOwner`? Class owner:
+//derive from it directly. Interface owner: the class or any ancestor
+//names it in its implements clause (the implements relation is not
+//modeled by SuperClass()).
+static bool DispatchesUnder(SnClassDecl *pClass, SyntaxNode *pOwner)
+{
+	for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass())
+	{
+		if (cur == pOwner)
+			return true;
+		if (pOwner->Kind() != NK_InterfaceDecl)
+			continue;
+		for (auto *pIface : cur->ImplementsList())
+		{
+			if (pIface == pOwner)
+				return true;
+		}
+	}
+	return false;
+}
+
+static bool HasNativeMethodOverride(
+	const GenericInstanceRegistry &generics, SnFunction &method)
 {
 	auto *pOwner = method.Parent();
 	if (!pOwner || (pOwner->Kind() != NK_ClassDecl
 		&& pOwner->Kind() != NK_InterfaceDecl))
 		return false;
-	//Is `pClass` inside the dispatch domain of `pOwner`? Class owner:
-	//derive from it directly. Interface owner: the class or any ancestor
-	//names it in its implements clause.
-	auto dispatchesUnder = [](SnClassDecl *pClass, SyntaxNode *pOwner) {
-		for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass())
-		{
-			if (cur == pOwner)
-				return true;
-			if (pOwner->Kind() != NK_InterfaceDecl)
-				continue;
-			for (auto *pIface : cur->ImplementsList())
-			{
-				if (pIface == pOwner)
-					return true;
-			}
-		}
-		return false;
-	};
 	SyntaxNode *pRoot = pOwner;
 	while (pRoot->Parent())
 		pRoot = pRoot->Parent();
@@ -188,7 +62,7 @@ static bool HasNativeMethodOverride(SnFunction &method)
 	{
 		if (pClass == pOwner)
 			continue;
-		if (!dispatchesUnder(pClass, pOwner))
+		if (!DispatchesUnder(pClass, pOwner))
 			continue;
 		for (auto &member : pClass->Members())
 		{
@@ -199,7 +73,8 @@ static bool HasNativeMethodOverride(SnFunction &method)
 				&& member.Name() == method.Name()
 				&& !member.ContainFlags(NF_Static)
 				&& member.ContainFlags(NF_Native)
-				&& static_cast<SnFunction&>(member).ConflictedWith(method))
+				&& static_cast<SnFunction&>(member).ConflictedWith(
+					method, generics))
 				return true;
 		}
 	}
@@ -285,7 +160,9 @@ static bool RejectMemberFuncRefSignature(BuildEnvironment &env,
 	if (!IsReceiverlessFuncRefTarget(*pMethod))
 	{
 		if (pMethod->ContainFlags(NF_Native)
-			|| (bDispatchesByName && HasNativeMethodOverride(*pMethod)))
+			|| (bDispatchesByName
+				&& HasNativeMethodOverride(
+					env.Registry().DeclaredGenerics(), *pMethod)))
 		{
 			env.Log(CLL_Error, snMember.Location(),
 				"cannot reference the native method \"%s\": native calls "
@@ -376,7 +253,8 @@ bool ExprResolveAccessor::BindInferredGenericStaticClone(
 				inner.Name().c_str(), pFuncDecl->Name().c_str());
 		return false;
 	}
-	auto *pInst = GetDeclaredGenericClassDecl(tmpl, classArgs);
+	auto *pInst = GetDeclaredGenericClassDecl(tmpl, classArgs,
+		snMember.Location());
 	auto *pClone = FindInstantiationClone(generics, pInst, tmplMethod);
 	if (!pClone)
 		return false;
@@ -417,6 +295,8 @@ static void LogMemberSignatureMismatch(BuildEnvironment &env,
 //0.13.10 Task 5: a module-qualified generic free function (lib.pick)
 //unifies through the same channel as the unqualified form; the stamp
 //drives the emission's descriptor row.
+//v0.13.19 (review Important 1): the same family gate as the bare
+//form's — one gate covers both stamp points of the func-value channel.
 static bool UnifyFreeGenericStaticRef(BuildEnvironment &env,
 	SnMemberExpr &snMember, SnFunction &pMethod, SnClassDecl *pFuncDecl)
 {
@@ -431,6 +311,9 @@ static bool UnifyFreeGenericStaticRef(BuildEnvironment &env,
 			inner.Name().c_str(), pFuncDecl->Name().c_str());
 		return false;
 	}
+	if (RejectViolatedFuncTypeArgs(env, snMember.Location(), pMethod,
+			inferredArgs))
+		return false;
 	snMember.SetInferredTypeArgs(std::move(inferredArgs));
 	return true;
 }
@@ -445,6 +328,80 @@ static SnClassDecl *GenericClassTemplateOwner(SnFunction *pMethod)
 		&& static_cast<SnClassDecl*>(pOwner)->IsGenericDeclaration()
 		&& IsReceiverlessFuncRefTarget(*pMethod))
 		? static_cast<SnClassDecl*>(pOwner) : nullptr;
+}
+
+//v0.13.20 Task 3 review (Important 2), split from
+//BindMemberFuncRefToExpected by the 50-line function cap: the mismatch
+//resolution chain — the three arms behind a non-matching expected
+//signature (the generic-declaration free/decline routing, the
+//generic-class clone, the ordinary mismatch log).
+static bool ResolveMemberFuncRefMismatch(BuildEnvironment &env,
+	ExprResolveAccessor *pAccessor, SnMemberExpr &snMember,
+	SnIdentifierExpr &inner, SnFunction &method,
+	SnClassDecl *pTmplOwner, SnClassDecl *pFuncDecl)
+{
+	if (method.IsGenericDeclaration())
+	{
+		//v0.13.20 Task 3 review Important 2: a generic METHOD
+		//static on a GENERIC class template never takes the free
+		//arm — the owner class's parameters are undetermined on
+		//the receiverless channel, and a signature that mentions
+		//them would ordinal-bind the class leaves into the
+		//method-own table (the mixed-signature trap's func-ref
+		//channel: Debug assert, Release out-of-bounds). A
+		//class-untouched signature is no better — the body may
+		//still need the class composition. Decline with the
+		//mismatch wording; the explicit-spelling task owns the
+		//static form. (Generic statics on NON-generic classes
+		//keep the free arm: nothing is undetermined there.)
+		if (pTmplOwner)
+		{
+			LogMemberSignatureMismatch(env, snMember, inner, method,
+				pFuncDecl);
+			return false;
+		}
+		return UnifyFreeGenericStaticRef(env, snMember, method,
+			pFuncDecl);
+	}
+	if (pTmplOwner)
+		return BindGenericStaticClone(pAccessor, env, snMember, method,
+			*pTmplOwner, pFuncDecl);
+	LogMemberSignatureMismatch(env, snMember, inner, method, pFuncDecl);
+	return false;
+}
+
+//v0.13.20 Task 5 (M2): a method that declares its own type parameters
+//cannot bind to a function value — the handle's descriptor cell carries
+//only the paired OWNER row (the receiver head), and the method-own row
+//has no handle channel (the dual-slot dispatch lands in call operands,
+//not in the paired cell). Refuse at the stamp point with the named
+//diagnostic (the OpMakeFunc paired-row guard's precedent: one step
+//earlier than a run-time host error) instead of stamping a handle that
+//would call through an unfilled cell. Placed after the mismatch chain
+//on purpose: a generic-class static with undetermined owner args
+//declines earlier with the mismatch wording
+//(err_gen_method_row_static_funcval's contract — the class leaves must
+//never ordinal-bind into the method-own table). Generic FREE functions
+//keep binding through the unify arms: their own table IS the handle's
+//cell (v0.13.10 Task 5). Keyed on the template row — the bound node may
+//be the instance clone or the declaration (clones carry no own names;
+//the row answers them). True = rejected with the named diagnostic.
+static bool RejectMethodOwnRowFuncValue(BuildEnvironment &env,
+	SnMemberExpr &snMember, SnIdentifierExpr &inner, SnFunction &method)
+{
+	SnFunction* pRow = TemplateRowOfCallCandidate(
+		env.Registry().DeclaredGenerics(), method);
+	if (!pRow)
+		pRow = &method;
+	if (pRow->TypeParamNames().empty() || !IsTypeMember(*pRow))
+		return false;
+	env.Log(CLL_Error, snMember.Location(),
+		"method \"%s\" declares its own type parameters and cannot "
+		"bind to a function value: the handle carries no channel "
+		"for the method's type arguments. Call it directly, or "
+		"wrap it in a lambda.",
+		inner.Name().c_str());
+	return true;
 }
 
 bool BindMemberFuncRefToExpected(BuildEnvironment &env,
@@ -467,27 +424,17 @@ bool BindMemberFuncRefToExpected(BuildEnvironment &env,
 	auto *pTmplOwner = GenericClassTemplateOwner(pMethod);
 	if (!FuncRefMatchesDecl(*pMethod, pFuncDecl))
 	{
-		if (pMethod->IsGenericDeclaration())
-		{
-			if (!UnifyFreeGenericStaticRef(env, snMember, *pMethod,
-					pFuncDecl))
-				return false;
-		}
-		else if (pTmplOwner)
-		{
-			if (!BindGenericStaticClone(pAccessor, env, snMember,
-					*pMethod, *pTmplOwner, pFuncDecl))
-				return false;
-		}
-		else
-		{
-			LogMemberSignatureMismatch(env, snMember, inner, *pMethod,
-				pFuncDecl);
+		if (!ResolveMemberFuncRefMismatch(env, pAccessor, snMember,
+				inner, *pMethod, pTmplOwner, pFuncDecl))
 			return false;
-		}
 	}
 	else if (pTmplOwner && !BindGenericStaticClone(pAccessor, env,
 			snMember, *pMethod, *pTmplOwner, pFuncDecl))
+		return false;
+	//v0.13.20 Task 5 (M2): the method-own-row func-value reject — placed
+	//after the mismatch chain on purpose (see RejectMethodOwnRowFuncValue
+	//for the rationale and the diagnostic).
+	if (RejectMethodOwnRowFuncValue(env, snMember, inner, *pMethod))
 		return false;
 	//Bound state is structural (same as the unqualified-name form): the
 	//member carries the func declaration while Field() stays the

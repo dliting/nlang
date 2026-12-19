@@ -9,6 +9,13 @@ namespace nlang {
 static constexpr uint16_t kInstDescNone = 0xFFFF;          //no descriptor
 static constexpr uint16_t kInstDescForwardCaller = 0xFFFE; //inherit caller frame cell
 
+//v0.13.20 Task 5: ordinal bit 7 routes a type-parameter read to the
+//frame's method-own descriptor cell (ownDesc) instead of the owner
+//context cell (instDesc) — the per-table ordinal domain caps at
+//kMaxGenericTypeParams (127), so the bit never carries arity.
+static constexpr uint8_t kTypeArgOwnSlotBit = 0x80;
+static constexpr uint8_t kTypeArgOwnSlotMask = 0x7F;
+
 enum class OpCode : uint8_t {
     // === Control flow ===
     OP_Return,          // return from function
@@ -61,10 +68,14 @@ enum class OpCode : uint8_t {
     OP_LogicalNot,      // uint16 dst, locals[dst] = !locals[dst]
 
     // === Function call ===
-    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx —
-                          // receiver-less direct call (static members, free functions);
-                          // descIdx fills a generic callee's frame descriptor cell
-                          // (0xFFFF none, 0xFFFE forward the caller's own cell)
+    OP_CallStatic,        // uint16 func_index, uint16 call_param_base, uint16 descIdx,
+                          // uint16 ownDescIdx — receiver-less direct call (static
+                          // members, free functions); descIdx fills a generic
+                          // callee's owner-context cell (0xFFFF none, 0xFFFE
+                          // forward the caller's owner-context cell); ownDescIdx
+                          // fills the method-own cell (Task 5: a free function's
+                          // own parameters re-route here — descIdx stays the owner
+                          // channel, 0xFFFF for owner-less targets)
     OP_ParaEnd,         // mark end of parameter evaluation
 
     // === Switch/case ===
@@ -83,19 +94,21 @@ enum class OpCode : uint8_t {
     OP_GreaterEqual_str,
     OP_StrLen,          // uint16 dst, uint16 src — string length → int32
 
-    // === Debug ===
-    OP_DebugInfo,       // uint16 info
-
     // === Struct operations ===
-    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount
+    OP_AllocStruct,     // uint16 dst, uint16 structIdx, uint16 fieldCount,
+                        // uint16 descIdx (0xFFFF = none) — descriptor stamp
     OP_LoadField,       // uint16 dst, uint16 obj, uint16 fieldOff
     OP_StoreField,      // uint16 obj, uint16 fieldOff, uint16 src
     OP_CopyStruct,      // uint16 dst, uint16 src, uint16 structIdx
 
     // === Class operations ===
     OP_New,             // uint16 dst, uint16 classIdx, uint16 descIdx (0xFFFF = none) — allocate object on heap
-    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase — virtual method dispatch (name-based)
-    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase — non-virtual method call
+    OP_CallMethod,      // uint16 methodNameStringIdx, uint16 callParamBase,
+                        // uint16 ownDescIdx — virtual method dispatch (name-based);
+                        // ownDescIdx fills the callee's method-own cell (Task 5;
+                        // the owner context stays on the receiver-head channel)
+    OP_CallMethodDirect,// uint16 funcIdx, uint16 callParamBase, uint16 ownDescIdx —
+                        // non-virtual method call; ownDescIdx as above
     OP_CallIntrinsic,   // uint16 intrinsicId, uint16 callParamBase — intrinsic function call
     OP_NullCheck,       // uint16 obj — throw if locals[obj] is null/invalid (hard crash, like Java NPE)
 
@@ -288,9 +301,10 @@ enum class OpCode : uint8_t {
     //Record stabilization (v0.13.9 phase ②): overwrite the dst record's
     //cells in place from src — zero allocation on the established path.
     //A null dst handle (≤ 0) establishes one fresh record instead. Same
-    //operand layout as OP_CopyStruct; appended at the table end (the
-    //enum is append-only — mid-table rows would renumber every later
-    //opcode and break every stored image).
+    //operand layout as OP_CopyStruct; appended at the table end (opcode
+    //numbers are stable only within one bytecode format version — the
+    //loader rejects stale images, so rows may move across a minor bump,
+    //as the v2.36 bump did when OP_DebugInfo left the table).
     OP_CopyStructInPlace,  // uint16 dst, uint16 src, uint16 structIdx
 
     // === v0.13.9 phase ③: the byref slot representation ===
@@ -348,10 +362,202 @@ enum class OpCode : uint8_t {
                         // place, identity kinds rebind the slot alone
                         // (T&≡T, design D9)
 
+    // === v0.13.15: struct unboxing (design D-G/D-H) ===
+    //A boxed struct record stores [RTK_Struct, structIdx, copyHandle];
+    //the out-cast needs the target struct row to verify identity and
+    //deep-copy the payload out — one u16 cannot ride OP_Unbox's single
+    //tag byte, so this fixed-shape opcode mirrors OP_CheckArrayType's
+    //dedicated-row precedent. Appended at the table end (opcode numbers
+    //are stable only within one bytecode format version — the loader
+    //rejects stale images, so rows may move across a minor bump, as the
+    //v2.36 bump did when OP_DebugInfo left the table).
+    OP_UnboxStruct,     // u16 structIdx, accumulator channel — identity
+                        // check + deep copy-out into the accumulator;
+                        // null, non-boxed slot, scalar/string payload or
+                        // wrong struct row raises the catchable
+                        // InvalidCastException (a struct unbox has no
+                        // null form, D-H)
+
+    // === v0.13.15: the generic-body Object entry (design D-K) ===
+    //A T-typed value (the frame's own placeholder) flowing into an
+    //Object slot normalizes here: scalar/string bindings box, a struct
+    //binding boxes as an independent deep copy, reference bindings pass
+    //the handle through. NOT the erased-container boundary — OP_Box_
+    //TypeArg keeps that channel (struct elements stay raw records
+    //there, uniform with the static container path); the two sites
+    //share no runtime context, so they need separate opcodes.
+    OP_Box_ObjectTypeArg,  // u8 paramOrdinal — the frame's ordinal-th
+                        // type argument decides the normalization;
+                        // emitted by the cast-table TCK_Box arms
+                        // (implicit flows and `as`) when the source
+                        // type is a placeholder
+
+    // === v0.13.15: the Object-slot outbound casts (design §四 M3) ===
+    //A value that entered an Object slot comes back through `o as T`;
+    //the two reference-kind targets whose checks the class-row channel
+    //cannot express get one dedicated opcode each, appended at the
+    //table end (append-only enum, see OP_UnboxStruct).
+    OP_CheckCastInterface,  // u16 interfaceIdx, u16 descIdx (v2.31) —
+                        // the operand's class row (up the super chain)
+                        // must carry an implements edge resolving to
+                        // the target interface row (bare or
+                        // instantiated edge alike — an instantiated
+                        // edge implements the bare face); an
+                        // instantiated target's descriptor row
+                        // additionally proves the bound arguments
+                        // through the edge-args environment walk
+                        // (0xFFFF = the bare face skips it); null
+                        // passes (an interface slot accepts null),
+                        // every non-class Object citizen (boxed/array/
+                        // func) raises the catchable
+                        // InvalidCastException — membership is false,
+                        // not a host error
+    OP_CheckCastFunc,   // u16 typeDescIdx — a row in the module's
+                        // typeDescConstants pool: the target func
+                        // signature as an RTK_Func TypeDesc (elems =
+                        // params then return, elemFlags = the ref
+                        // qualifiers). The operand must be a func
+                        // record whose resolved signature (the erased
+                        // row's, substituted through the record's
+                        // instantiation descriptor when it has one)
+                        // matches param-for-param; null passes, a
+                        // non-func operand or a signature mismatch
+                        // raises the catchable InvalidCastException.
+                        // The signature rides a TypeDesc pool row, not
+                        // the descriptor table: the spelling channel is
+                        // qualifier-blind (func<int&,int> and
+                        // func<int,int> would intern to one row) and
+                        // the fixed-stride model rules out inline bytes
+
+    // === v0.13.19 D-3 (Task 6): kind-dispatched arithmetic on a
+    // number-constrained T ===
+    //The generic body's T op T / unary-minus lift: the resolver admits
+    //these shapes only when the operand placeholder's own declared
+    //constraint is the number family, and the executing frame's
+    //descriptor cell (paramOrdinal) names the kind each arm computes
+    //under — the same channel OP_Eq_T reads. Each kind mirrors its
+    //dedicated opcode's semantics exactly (the shared registry row
+    //impls): narrow rows wrap in-domain, the signed-min / -1 division
+    //point keeps its concrete behavior, and unary minus on the
+    //unsigned rows is modular. Div/Mod keep the concrete zero-divisor
+    //exception. dst is a T-typed slot: the resolver keeps the
+    //placeholder as the result type (no compile-time unification — a
+    //body compiled once cannot name a promoted type, spec D-3).
+    OP_Add_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // locals[dst] = locals[lhs] + locals[rhs] under
+                       // the ordinal-th type argument's kind
+    OP_Sub_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // subtraction under the same dispatch
+    OP_Mul_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // multiplication under the same dispatch
+    OP_Div_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // division; a zero divisor raises the same
+                       // catchable exception as the concrete op
+    OP_Mod_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                       // remainder (fmod on the float rows); a zero
+                       // divisor raises the same catchable exception
+    OP_Neg_T,          // u16 dst, u16 paramOrdinal, u16 lhs — unary
+                       // minus: locals[dst] = -locals[lhs] under the
+                       // kind (modular on the unsigned rows)
+
+    // === v0.13.19 D-3 (Task 7): kind-dispatched relational comparison
+    // on an ordered-family-constrained T ===
+    //The number family's kinds are inside ordered, so both family
+    //constraints unlock the same four opcodes. The arm indexes the
+    //CONCRETE comparison primitives by the executing frame's descriptor
+    //cell (paramOrdinal) — scalar rows through OP_Cmp's kCmpTable rows
+    //(char by code point, the float rows keeping the concrete NaN
+    //order), string through the OP_Less_str family's comparison
+    //(bytewise; a null handle reads "") — so same-value by construction.
+    //The verdict is the concrete bool pattern (int32 0/1) in dst: a
+    //FRESH slot, no in-place fold (unlike the arithmetic family, whose
+    //row impls alias dst on lhs). A kind outside the ordered face at
+    //runtime cannot reach a body the resolver admitted (the family
+    //constraint holds at every instantiation) — the corrupt-image
+    //named failure.
+    OP_Lt_T,          // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+                      // locals[dst] = locals[lhs] < locals[rhs] under
+                      // the ordinal-th type argument's kind
+    OP_Le_T,          // ... the same dispatch, <=
+    OP_Gt_T,          // ... the same dispatch, >
+    OP_Ge_T,          // ... the same dispatch, >=
+
+    // === v0.13.20 Task 10 (spec D-9): the open arm of default(T) —
+    //materialize the zero of the ordinal-th type argument's kind
+    //(scalar 0, string "" handle, struct zero-alloc, null), the
+    //concrete kinds fold at compile time.
+    OP_Default_T,     // u16 dst, u8 paramOrdinal — bit 7 routes the
+                      // frame cell (ContextTypeArgOf)
+
+    // === v0.13.21 Task 6: the literal-domain guard + the bitwise
+    // family under `T: number` ===
+    //A numeric literal mixing with a number-constrained T is guarded
+    //before the T-op reads the pair: OP_CheckLiteralDomain validates
+    //the literal against the ordinal-th type argument's kind AND
+    //rewrites the slot into that kind's representation (the fit
+    //doctrine lives on the guard arm) — so the following T-op reads
+    //uniform kind representations. An out-of-domain literal raises
+    //the catchable DomainException (the div-zero channel); the
+    //message names the literal value, the kind and the parameter
+    //(nameIdx carries the parameter's spelling — the descriptor's
+    //own spelling is the argument's, not the parameter's).
+    OP_CheckLiteralDomain,
+                      // u16 slot, u16 paramOrdinal|form<<8, u16 nameIdx —
+                      // form: 0 int32, 1 long, 2 ulong, 3 float, 4 double
+                      // (the literal token kinds one-to-one; long vs ulong
+                      // matter because the range check is signed against a
+                      // signed kind and unsigned against an unsigned one)
+    OP_BitAnd_T,      // u16 dst, u16 paramOrdinal, u16 lhs, u16 rhs —
+    OP_BitXor_T,      // ... bitwise under the arithmetic family's exact
+    OP_BitOr_T,       // ... dispatch (result = T, narrow kinds fold the
+                      // ... value back into their own domain — spec D-3);
+                      // ... float/double instantiations fail at runtime
+                      // ... with the concrete-semantics named error (the
+                      // ... family defines the closed face — same doctrine
+                      // ... as char's arithmetic gap under ordered)
+    OP_BitNot_T,      // u16 dst, u16 paramOrdinal, u16 lhs — the unary
+                      // complement arm of the family above
+
+    //v0.13.23 defer (Task 4): registration and block LIFO execution by
+    //tail replay — the compiler duplicates the original call's tail bytes
+    //and snapshots the staged call window; execution restages the window
+    //and jumps into the copy, so every call shape (static, direct,
+    //virtual, delegate, intrinsic, native, builtin) rides the existing
+    //call-opcode pc semantics. Design details: EmitStmtDefer.cpp /
+    //VmExecutorOpsDefer.cpp.
+    OP_DeferPush,     // u16 tailPc, u16 slotBase (slot index), u16
+                      // argCells — snapshot locals[slotBase .. slotBase
+                      // +argCells) onto the frame's LIFO chain, with
+                      // the tail copy's offset
+    OP_DeferBlockEnter, // no operands — push the chain length as the
+                      // enclosing block's mark (defer-bearing blocks only)
+    OP_DeferBlockExit,  // u16 drainCount — block boundaries to unwind
+                      // (normal exit 1; return the whole depth;
+                      // break/continue the depth delta); each boundary
+                      // runs its entries LIFO by tail replay, and the
+                      // drain state survives the OP_DeferDone re-entry
+    OP_DeferDone,     // no operands — end of a tail copy: resume the
+                      // frame's armed drain position
+    //v0.13.23 Task 6 (catch filters): filter-trampoline completion —
+    //reads the verdict, enters the clause's handler (true) or rethrows
+    //the in-flight object as a veto (false). Operands are self-
+    //describing (no search-state coupling); see OpFilterResult.
+    OP_FilterResult,  // u16 tryBlocksIdx, u16 verdictSlot (bool claim)
+
     OP_Count
 };
 
-
 const char* OpCodeName(OpCode op);
+
+//v0.13.21 Task 6: the literal-form byte of OP_CheckLiteralDomain (the
+//packed ordinal word's high byte) — the literal token kinds one-to-one
+//(NK_Int32, NK_Long, NK_ULong, NK_Float, NK_Double). Wire contract:
+//the emitter packs it, the guard arm unpacks it, so the constants live
+//here beside the operand documentation.
+static constexpr uint8_t kLiteralFormInt32 = 0;
+static constexpr uint8_t kLiteralFormLong = 1;
+static constexpr uint8_t kLiteralFormUlong = 2;
+static constexpr uint8_t kLiteralFormFloat = 3;
+static constexpr uint8_t kLiteralFormDouble = 4;
 
 } // namespace nlang

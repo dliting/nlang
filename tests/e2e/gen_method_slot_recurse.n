@@ -1,0 +1,20 @@
+// gen_method_slot_recurse.n — v0.13.20 Task 5: a generic method
+// recursing into itself. Inside the body R is open, so the recursive
+// call re-mints the row from the open placeholder — an ARG_CONTEXT
+// composition byte that composes against the caller's frame at push,
+// so nested frames inherit the caller's own row — the accumulator
+// doubling must stay kind-correct across the whole chain (int wraps
+// in the int domain, double computes in the float domain).
+class Seq {
+    public Seq() { }
+    public R fib<R: number>(int n, R acc) {
+        if (n <= 0) { return acc; }
+        return this.fib(n - 1, acc + acc);
+    }
+}
+int main() {
+    Seq s = Seq();
+    if (s.fib(3, 2) != 16) { return 1; }
+    if (s.fib(2, 0.5) != 2.0) { return 2; }
+    return 0;
+}

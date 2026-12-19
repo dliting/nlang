@@ -3,11 +3,12 @@
 // negative wrap); the slot raises the named exception with the CPU
 // walk's message.
 import tensor;
+import tensor.index;
 
 int main() {
     int[] a = tensor.arange(0, 4, 1);
     int[] idx = int[1];
     idx[0] = -1;
-    int[] r = tensor.scatter(a, 0, idx, 5);
+    int[] r = tensor.index.scatter(a, 0, idx, 5);
     return 0;
 }

@@ -194,6 +194,29 @@ target_link_libraries(test_vm
 
 add_test(NAME vm_tests COMMAND test_vm)
 
+# v0.13.23 Task 5: cause-chain walk helpers (cycle guard, chain-tail
+# append) exercised directly against a raw cell heap — the free
+# functions are unit-testable without a compiled module.
+add_executable(test_exception_unwind
+    test_vm/test_exception_unwind.cpp
+)
+
+target_include_directories(test_exception_unwind
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_exception_unwind
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+)
+
+add_test(NAME exception_unwind COMMAND test_exception_unwind)
+
 # v0.12.6 lazy static initialization: emitter-shape assertions on real
 # compiled images (initializer-less fast path vs synthesized $staticInit).
 add_executable(test_static_init
@@ -752,6 +775,36 @@ target_compile_definitions(test_generic_runtime_info
 )
 
 add_test(NAME generic_runtime_info_tests COMMAND test_generic_runtime_info)
+
+# OP_CheckCast's superclass-chain walk: a subclass declared before the
+# builtins lands on class row 0 and must still walk to its base — the
+# row-0 sentinel pin (plain and generic bases, plus the control leg).
+add_executable(test_cast_chain
+    test_vm/test_cast_chain.cpp
+)
+
+target_include_directories(test_cast_chain
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_cast_chain
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+        nlang_langservice
+)
+nlang_stdlib_test(test_cast_chain)
+target_compile_definitions(test_cast_chain
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME cast_chain_tests COMMAND test_cast_chain)
 
 # lambda/closure plan Task 5: 4-slot function records + the MakeFunc
 # descIdx pairing (NCU v2.23), compile+execute in-process; the heap
@@ -1776,6 +1829,10 @@ add_executable(test_debugger
     test_vm/test_debugger_multicontext.cpp
     test_vm/test_debugger_k7.cpp
     test_vm/test_backtrace.cpp
+    test_vm/test_debug_position_probes.cpp
+    test_vm/test_disassembler_table.cpp
+    test_vm/test_debugger_linetable.cpp
+    test_vm/test_debugger_positions.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSession.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/DebugSessionInspect.cpp
     ${PROJECT_SOURCE_DIR}/src/tools/ndb/MachineFrontEnd.cpp
@@ -1866,6 +1923,22 @@ target_link_libraries(test_lambda_parse
 )
 
 add_test(NAME lambda_parse_tests COMMAND test_lambda_parse)
+
+# v0.13.23 exception-surface grammar tests: defer statement shapes and
+# rejections, catch alternative type lists with when-filters, and the
+# reserved-word occupancy diagnostics (parse only — Tasks 3-4 own the
+# resolver and codegen legs).
+add_executable(test_exception_grammar
+    test_compiler/test_exception_grammar.cpp
+)
+
+target_link_libraries(test_exception_grammar
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+)
+
+add_test(NAME exception_grammar_tests COMMAND test_exception_grammar)
 
 # Script-mode wrap unit tests (v0.9.1): entry synthesis driven in
 # process through the real build -> load -> link pipeline; entry
@@ -2548,6 +2621,42 @@ if(NLANG_BUILD_IDE)
     endif()
     nlang_add_qtest(array_property_tests test_array_property)
 
+    # v0.13.21 Task 1: struct row layout table — the CompiledStruct row
+    # carries per-field cell offsets/widths and the record's total cell
+    # count; the uniform phase pins today's byte-for-byte layout and the
+    # compaction task pins the quota engine here. Driven in-process
+    # through ModuleBuilder; the built .ncu is re-read via ModuleLoader
+    # so the assertions describe the loaded module.
+    add_executable(test_struct_row_layout
+        test_compiler/test_struct_row_layout.cpp
+    )
+    target_include_directories(test_struct_row_layout
+        PRIVATE
+            ${PROJECT_SOURCE_DIR}/src/compiler
+            ${PROJECT_SOURCE_DIR}/src/vm
+            ${PROJECT_SOURCE_DIR}/src/core
+    )
+    target_link_libraries(test_struct_row_layout
+        PRIVATE
+            nlang_compiler
+            nlang_runtime
+            nlang_vm
+            nlang_core
+            Qt5::Test
+    )
+    nlang_stdlib_test(test_struct_row_layout)
+    target_compile_definitions(test_struct_row_layout
+        PRIVATE
+            STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+    )
+    if(WIN32)
+        add_custom_command(TARGET test_struct_row_layout POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:Qt5::Core> $<TARGET_FILE:Qt5::Test>
+                $<TARGET_FILE_DIR:test_struct_row_layout>)
+    endif()
+    nlang_add_qtest(struct_row_layout_tests test_struct_row_layout)
+
     # Statement-level diagnostic behavior unit tests (0.8.3 func batch):
     # pin that local-decl initializer errors are reported ONCE — the
     # decomposition inserts an AssignStmt mid-walk and the paragraph
@@ -3169,13 +3278,36 @@ if(Python3_FOUND)
                 ${CMAKE_CURRENT_SOURCE_DIR}/check_nlang_tool.py
                 ${nlang_case} $<TARGET_FILE:nlang>)
     endforeach()
+    # v0.13.23: host-level death forms beyond the e2e manifests'
+    # exit-code-only channel (the runner cannot pin report text). One
+    # checker, one ctest entry per form; the checker takes all three
+    # run-capable tools because its cases straddle nlang, nvm and ncc.
+    foreach(exit_case IN ITEMS filter_recursion nloader_failed
+            no_entry_artifact ncc_compile_fail ncc_run_uncaught
+            nlang_run_channel)
+        add_test(NAME exitcodes_${exit_case}
+            COMMAND ${PYTHON3_EXECUTABLE}
+                ${CMAKE_CURRENT_SOURCE_DIR}/check_exit_codes.py
+                ${exit_case} $<TARGET_FILE:nlang> $<TARGET_FILE:nvm>
+                $<TARGET_FILE:ncc>)
+    endforeach()
     # .ncu byte-reproducibility guard: the same compiler and source must
     # yield identical module bytes on every run (regression net for the
-    # uninitialized class-field access serialization bug).
+    # uninitialized class-field access serialization bug). The v2.33
+    # floor arms ride nvm: outdated .ncu/.npkg stamps must be refused
+    # (v0.13.23 Task 11).
     add_test(NAME ncu_determinism
         COMMAND ${PYTHON3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/check_ncu_determinism.py
-            $<TARGET_FILE:ncc>)
+            $<TARGET_FILE:ncc> $<TARGET_FILE:nvm>)
+    # v0.13.23 Task 12: break-on-throw must stay silent inside an
+    # exception unwinding window (deferred tail drain / catch-filter
+    # evaluation); real ncc build + real ndb --machine session, the
+    # verdict from the machine event stream (v0.13.23 spec D-10).
+    add_test(NAME ndb_throw_pause
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/check_ndb_throw_pause.py
+            $<TARGET_FILE:ncc> $<TARGET_FILE:ndb>)
     # Phase 4c guard: no hardcoded standard library may return to the VM
     # (signature table, math/io/fs intrinsic families, their id blocks).
     add_test(NAME no_builtin_stdlib
@@ -3317,6 +3449,39 @@ add_test(NAME proj_bare_import_sub_run
 set_tests_properties(proj_bare_import_sub_run PROPERTIES
     DEPENDS proj_bare_import_sub_compile
     PASS_REGULAR_EXPRESSION "bare-after-import")
+
+#v0.13.18 D-2: top-level protected members of a package-internal module
+#(pv.inner) resolve for a same-package sibling module (pv) on the
+#qualified and the unqualified spelling alike, and the load-time linker
+#runs their bodies across the boundary. The fixture self-checks every
+#value before printing the sentinel, so the regex cannot pass on a wrong
+#one (the match overrides the exit code).
+add_test(NAME proj_xacc_protected_same_package_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_xacc_protected_same_package/proj_xacc_protected_same_package.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_xacc_protected_same_package.npkg)
+add_test(NAME proj_xacc_protected_same_package_run
+    COMMAND nvm ${CMAKE_BINARY_DIR}/e2e_out/proj_xacc_protected_same_package.npkg)
+set_tests_properties(proj_xacc_protected_same_package_run PROPERTIES
+    DEPENDS proj_xacc_protected_same_package_compile
+    PASS_REGULAR_EXPRESSION "protected-same-package-ok")
+
+#v0.13.18 W1+W2 (net split walls): a package sub-directory module may
+#DECLARE natives (host resolves the fully qualified key lazily at call
+#time; unregistered keys never load, so the corpus calls only plain
+#functions), and its own class body reaches the module-scope protected
+#on the bare and the self-import-qualified spelling alike. The fixture
+#self-checks the value (42) before printing, so the regex cannot pass
+#on a wrong one (the match overrides the exit code).
+add_test(NAME proj_native_submodule_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/tests/e2e/proj_native_submodule/proj_native_submodule.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/proj_native_submodule.npkg)
+add_test(NAME proj_native_submodule_run
+    COMMAND nvm ${CMAKE_BINARY_DIR}/e2e_out/proj_native_submodule.npkg)
+set_tests_properties(proj_native_submodule_run PROPERTIES
+    DEPENDS proj_native_submodule_compile
+    PASS_REGULAR_EXPRESSION "native-submodule-ok")
 
 #v0.12.7 V4: two explicitly imported modules provide the same-shape bare
 #name — an equal-distance tie is a use-site ambiguity error naming BOTH
@@ -3820,6 +3985,37 @@ else()
     message(STATUS "gate_freshness_selftest skipped: Python3 not found")
 endif()
 
+# Split-point analysis selftest (tools/stdlib_module_graph_test.py): the
+# corpus behind every future stdlib split -- it pins the region set and the
+# cross-reference matrix of the split modules, so a stdlib edit that moves a
+# class between modules fails here rather than silently changing the next
+# split point. Registered as plain Python3 (stdlib only) like the two corpora
+# above, so it runs in every configured tree instead of only the pytest-capable
+# ones; the script's own GATE verdict line is the entry's judgement.
+if(Python3_FOUND)
+    add_test(NAME stdlib_module_graph_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/stdlib_module_graph_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "stdlib_module_graph_selftest skipped: Python3 not found")
+endif()
+
+# Split census selftest (tools/stdlib_split_census_test.py): the migration
+# surface counter every split wave runs before and after its corpus
+# migration -- the two-zero completion criterion and the real-tree homes
+# guard are the regression net for stale spellings shipping (the http
+# wave's C1 class). Same plain-Python3 registration and GATE-line verdict
+# as the graph selftest above.
+if(Python3_FOUND)
+    add_test(NAME stdlib_split_census_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/stdlib_split_census_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "stdlib_split_census_selftest skipped: Python3 not found")
+endif()
+
 # Layering guard (tools/layering_guard.py): the library DAG's include/CMake
 # face per docs/dev/library_layering_design.md section 6, green ever since
 # the nlang_core split sealed the compiler/vm boundary (task 6 of
@@ -3949,6 +4145,11 @@ add_custom_target(nlang_embed_fixtures ALL
     COMMAND $<TARGET_FILE:ncc> build
         ${PROJECT_SOURCE_DIR}/tests/fixtures/embed/math.n
         -o ${embed_fixture_dir}/math.ncu
+    # v0.13.23 D-5: the catch-filter host-window fixture — guarded()'s
+    # filter parks (thread.sleep), which a host call() window rejects.
+    COMMAND $<TARGET_FILE:ncc> build
+        ${PROJECT_SOURCE_DIR}/tests/fixtures/embed/filter_demo.n
+        -o ${embed_fixture_dir}/filter_demo.ncu
     DEPENDS ncc
     VERBATIM)
 #io_demo imports the stdlib io module: ncc resolves it against the
@@ -3992,6 +4193,7 @@ target_compile_definitions(test_embed_api
         EMBED_CONTAINERS_NCU="${embed_fixture_dir}/containers_demo.ncu"
         EMBED_IO_NCU="${embed_fixture_dir}/io_demo.ncu"
         EMBED_MATH_NCU="${embed_fixture_dir}/math.ncu"
+        EMBED_FILTERDEMO_NCU="${embed_fixture_dir}/filter_demo.ncu"
         NLANG_TEST_STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}")
 add_dependencies(test_embed_api nlang_embed_fixtures)
 add_test(NAME embed_api_tests COMMAND test_embed_api)
@@ -4212,4 +4414,37 @@ if(Python3_FOUND)
             ${PROJECT_SOURCE_DIR}/tools/e2e_registration_check.py
             --selftest
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+endif()
+
+#The runner's stale-artifact refusal, tool half: the input set is the
+#sources the repository declares as its own, so a git-ignored generated
+#file (the shared in-source parser dir, re-emitted by whichever tree was
+#built last) cannot condemn a tool that does not consume it, while a human
+#edit -- tracked or not yet added -- still must. One scratch repository
+#per case; skipped cases are the ones git answers for.
+if(NLANG_RUNNER_PYTEST_PROBE EQUAL 0)
+    add_test(NAME e2e_runner_stale_tool_inputs
+        COMMAND ${NLANG_DOCS_PYTHON} -m pytest
+            ${PROJECT_SOURCE_DIR}/tests/e2e/test_runner_stale_tool_inputs.py -q
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/e2e)
+else()
+    message(STATUS "e2e_runner_stale_tool_inputs skipped: pytest is not "
+        "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
+endif()
+
+#What the runner records when a compile leaves no artifact: the compiler's
+#exit code and the head of its stderr on the "compilation failed" verdict
+#line -- the verdict line is the only record a gate leg keeps, and without
+#them a rejected source and a compiler that died are indistinguishable --
+#plus one verdict per entry when a compile is killed at its derived cap.
+#Driven in-process over stub .cmd tools, so the text that has to reach the
+#log is the stub compiler's own, not the fixture's.
+if(NLANG_RUNNER_PYTEST_PROBE EQUAL 0)
+    add_test(NAME e2e_runner_failure_detail
+        COMMAND ${NLANG_DOCS_PYTHON} -m pytest
+            ${PROJECT_SOURCE_DIR}/tests/e2e/test_runner_failure_detail.py -q
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/e2e)
+else()
+    message(STATUS "e2e_runner_failure_detail skipped: pytest is not "
+        "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()

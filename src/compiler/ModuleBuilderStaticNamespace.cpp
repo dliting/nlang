@@ -11,6 +11,7 @@ itself.
 #include "ModuleBuilder.h"
 #include "ModuleBuilderChecks.h"
 #include "SyntaxTree.h"
+#include "builder/ModuleRegistry.h"
 #include <set>
 #include <string>
 #include <vector>
@@ -69,9 +70,11 @@ bool CheckStaticVirtualCollision(SnClassDecl &cls,
 			for (auto *pOwn : funcs)
 			{
 				//ConflictedWith is the (name, parameter list) identity
-				//shared with the duplicate-declaration check.
+				//shared with the duplicate-declaration check; the
+				//registry carries the row identity relation.
 				if (!pOwn->ContainFlags(NF_Static)
-					|| !pOwn->ConflictedWith(virtualMethod)
+					|| !pOwn->ConflictedWith(virtualMethod,
+						env.Registry().DeclaredGenerics())
 					|| reported.count(pOwn))
 					continue;
 				ReportStaticVirtualCollision(*pSuper, name, virtualMethod,

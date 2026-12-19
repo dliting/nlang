@@ -1,0 +1,55 @@
+// v0.13.16 Task 15: cross-unit enum base-edge acceptance, entry unit.
+// The single-unit shapes of enum_base_edge_cast and
+// generic_base_enum_base_arg mirrored across the .ncu boundary: the
+// imported enum rides a generic base edge (leg 1) and a plain
+// instantiation's as target with no base edge (leg 2). The base edge
+// leg carries the enum placeholder-row channel - RegisterClasses'
+// edge fill slots the imported enum while the unit's own method
+// tables are still to be rebuilt, so the five enum tables must stay
+// in lockstep for the module to save at all. The cast-target leg
+// carries the descriptor-only channel: with no other enum use, the
+// leaf reaches the image only through the descriptor row's qualified
+// spelling, so the provider unit must ride the merge set for the
+// load-side resolution to find the enum row.
+import io;
+import lib;
+
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Use : Box<Color> {
+    public Use(Color v) { super(v); }
+}
+int main() {
+    int acc = 0;
+    // Leg 1: the base edge - the inherited field reads back through
+    // the cross-unit enum identity, the edge's own instantiation
+    // admits at a cast site, and a wrong-arg target must not pass.
+    Use u = Use(Color.Red);
+    if (u.f == Color.Red) {
+        acc = acc + 1;
+    } else {
+        acc = acc + 2;
+    }
+    Object ou = u;
+    try {
+        Box<Color> b = ou as Box<Color>;
+        acc = acc + 4;
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    try {
+        Object w = ou as Box<int>;
+        acc = acc + 16;            // soundness hole if hit
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    // Leg 2: cast target only - no base edge, no other enum use: the
+    // plain instantiation plus its as target.
+    Box<Color> box = Box<Color>(Color.Green);
+    Object ob = box;
+    try {
+        Object z = ob as Box<Color>;
+        acc = acc + 64;
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    if (acc == 1 + 4 + 32 + 64) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

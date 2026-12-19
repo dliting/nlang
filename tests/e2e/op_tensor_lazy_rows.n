@@ -6,6 +6,7 @@
 // "NLang VM: no array type registered".
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,,] a = [[[1.0, 2.0], [3.0, 4.0]], [[5.0, 6.0], [7.0, 8.0]]];
@@ -21,14 +22,14 @@ int main() {
         }
     }
     if (ref != 2) return 1;
-    if (tensor.sum(a == b) != ref) return 2;
-    if (tensor.sum(a != b) != 6) return 3;
+    if (tensor.kernel.sum(a == b) != ref) return 2;
+    if (tensor.kernel.sum(a != b) != 6) return 3;
 
     // rank-4 mask: the int rank-4 row is as undeclared as rank 3's
     float[] fa = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0,
                   9.0, 10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0];
-    float[,,,] d = tensor.reshape(fa, [2, 2, 2, 2]);
-    if (tensor.sum(d == d) != 16) return 4;
+    float[,,,] d = tensor.kernel.reshape(fa, [2, 2, 2, 2]);
+    if (tensor.kernel.sum(d == d) != 16) return 4;
 
     // view-mint face: broadcastTo adds leading stride-0 axes, so the
     // float rank-5 and int rank-6 view rows are declared nowhere (this
@@ -36,8 +37,8 @@ int main() {
     // int past rank 4 — the masks above are minted, never spelled); the
     // rank-6 view sits on a record that itself came from the row space
     // (the undeclared mask). Size-1 broadcast axes keep the sums.
-    if (tensor.sum(tensor.broadcastTo(a, [1, 1, 2, 2, 2])) != 36.0) return 5;
-    if (tensor.sum(tensor.broadcastTo(a == b, [1, 1, 1, 2, 2, 2])) != 2)
+    if (tensor.kernel.sum(tensor.kernel.broadcastTo(a, [1, 1, 2, 2, 2])) != 36.0) return 5;
+    if (tensor.kernel.sum(tensor.kernel.broadcastTo(a == b, [1, 1, 1, 2, 2, 2])) != 2)
         return 6;
     return 0;
 }

@@ -1,0 +1,16 @@
+// (4) Task 3: an array TYPE ARGUMENT spelling is not admitted at the
+// instantiation argument position today — the grammar rejects the
+// shape. This leg pins that existing refusal as a regression guard;
+// the nominal arm's judgment never sees this leg.
+interface IPrint {
+    public void printIt();
+}
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    int[] a = int[](4);
+    Wrap<int[]> w = Wrap<int[]>(a);
+    return 0;
+}

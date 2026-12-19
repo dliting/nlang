@@ -2,10 +2,12 @@
 preflight (tools/gate_freshness.py): the per-class input rules (tools
 carry the full src/include sweep; test executables presence-only; the
 native DLL rule's cases live in gate_freshness_native_test.py), the
-stdlib rules (their cases live in gate_freshness_package_test.py), the
-cached-ctest-interpreter rule, the VERSION-file bound, the empty-sweep
-refusals, the exact-filename required-tool check and the tree-spec
-parsing. Stub repos and trees
+stdlib package-copy rule (dotted sub-modules by relative path), the
+VERSION-file bound, the empty-sweep refusals, the exact-filename
+required-tool check and the tree-spec parsing; the per-domain stdlib
+package rules (a generated <domain>.nproj must have its package, and
+the package must be as new as source and ncc) live in
+gate_freshness_package_test.py. Stub repos and trees
 with pinned mtimes (gate_freshness_testutil.py) keep the corpus
 hermetic: no third-party imports, no build, no network. Run either
 way:
@@ -43,16 +45,22 @@ from gate_freshness_native_test import (  # noqa: E402
     test_unbuilt_native_module_keeps_sibling_dlls_fresh,
     test_unreached_public_header_edit_keeps_native_dlls_fresh)
 from gate_freshness_package_test import (  # noqa: E402
+    test_deep_submodule_copy_keeps_its_relative_path,
     test_fresh_stdlib_package_is_not_flagged,
-    test_missing_stdlib_copy_is_flagged,
     test_missing_stdlib_package_is_flagged,
+    test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
     test_one_stale_domain_package_is_flagged_on_its_own,
-    test_stale_stdlib_copy_is_flagged,
     test_stale_stdlib_package_vs_source_is_flagged,
-    test_stdlib_edit_alone_keeps_tools_fresh,
     test_stdlib_package_older_than_ncc_is_flagged,
     test_submodule_stdlib_copy_keeps_its_relative_path,
-    test_submodule_stdlib_edit_stales_the_packages)
+    test_submodule_stdlib_edit_stales_the_packages,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep)
+from gate_freshness_interpreter_test import (  # noqa: E402
+    test_cached_interpreter_below_the_floor_is_flagged,
+    test_cached_interpreter_at_the_floor_passes,
+    test_unrunnable_cached_interpreter_is_flagged,
+    test_tree_without_a_cached_interpreter_spells_no_finding,
+    test_cache_noise_entries_leave_the_filepath_entry_alone)
 from gate_freshness_testutil import (  # noqa: E402
     REPO_INPUTS, check, expect_usage_error, make_repo, make_tree,
     run_check, set_mtime, write)
@@ -122,6 +130,42 @@ def test_missing_tool_is_flagged():
         findings = run_check(repo, ["%s:Debug" % tree])
         check(any("nvm" in f for f in findings),
               "no finding names the missing nvm: %r" % findings)
+
+
+def test_missing_stdlib_copy_is_flagged():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo = make_repo(tmp / "repo")
+        tree = make_tree(tmp / "tree", stdlib=False)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("util.n" in f for f in findings),
+              "no finding names the missing copy: %r" % findings)
+
+
+def test_stale_stdlib_copy_is_flagged():
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(tree / "stdlib" / "util.n", 100)
+        set_mtime(repo / "stdlib" / "util.n", 150)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("util.n" in f for f in findings),
+              "no finding names the stale copy: %r" % findings)
+
+
+def test_stdlib_edit_alone_keeps_tools_fresh():
+    #The package rule carries stdlib (the runner's documented lesson:
+    #stdlib is not a tool input -- mixing it in pressured no-op tool
+    #rebuilds and once invited a timestamp-forging touch).
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(repo / "stdlib" / "util.n", 500)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings
+               if "ncc.exe" in f or "nlang_io.dll" in f] == [],
+              "a stdlib edit must not stale the tools: %r" % findings)
+
 
 
 def test_version_header_newer_than_artifact_is_flagged():
@@ -315,112 +359,6 @@ def test_stale_product_nide_is_still_flagged():
               "a stale product nide must stay flagged: %r" % findings)
 
 
-def test_cached_interpreter_below_the_floor_is_flagged():
-    #The 2026-12-01 shape: after the third dual-line merge the gate
-    #trees cached base 3.9.18 while the repo's python-driven ctest
-    #entries use 3.10+ forms (the write_text(newline=) site), and the
-    #batch died mid-leg on TypeErrors no mtime rule could see.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write(tree / "CMakeCache.txt",
-              b"PYTHON3_EXECUTABLE:FILEPATH=D:/py/base/python.exe\n")
-        real = gate_freshness_interpreter.interpreter_version
-        gate_freshness_interpreter.interpreter_version = lambda exe: (3, 9)
-        try:
-            findings = run_check(repo, ["%s:Debug" % tree])
-        finally:
-            gate_freshness_interpreter.interpreter_version = real
-        check(any("D:/py/base/python.exe" in f and "3.13" in f
-                  for f in findings),
-              "no finding names the cached interpreter and the floor: %r"
-              % findings)
-
-
-def test_cached_interpreter_at_the_floor_passes():
-    #The floor is the py313 the toolchain documents; pin the constant
-    #directly so moving it is a deliberate red rather than a tautology
-    #with the patched version below.
-    check(gate_freshness_interpreter.MIN_TEST_PYTHON == (3, 13),
-          "the documented interpreter floor moved: %r"
-          % (gate_freshness_interpreter.MIN_TEST_PYTHON,))
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write(tree / "CMakeCache.txt",
-              b"PYTHON3_EXECUTABLE:FILEPATH=D:/py/envs/py313/python.exe\n")
-        real = gate_freshness_interpreter.interpreter_version
-        gate_freshness_interpreter.interpreter_version = (
-            lambda exe: gate_freshness_interpreter.MIN_TEST_PYTHON)
-        try:
-            findings = run_check(repo, ["%s:Debug" % tree])
-        finally:
-            gate_freshness_interpreter.interpreter_version = real
-        check([f for f in findings if "python.exe" in f] == [],
-              "an interpreter at the floor must not be flagged: %r"
-              % findings)
-
-
-def test_unrunnable_cached_interpreter_is_flagged():
-    #An interpreter the cache spells but the machine cannot run makes
-    #every python-driven entry die at execution: the preflight says so
-    #once instead of the legs dying one by one.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write(tree / "CMakeCache.txt",
-              b"PYTHON3_EXECUTABLE:FILEPATH=D:/py/gone/python.exe\n")
-        real = gate_freshness_interpreter.interpreter_version
-        gate_freshness_interpreter.interpreter_version = lambda exe: None
-        try:
-            findings = run_check(repo, ["%s:Debug" % tree])
-        finally:
-            gate_freshness_interpreter.interpreter_version = real
-        check(any("D:/py/gone/python.exe" in f for f in findings),
-              "no finding names the unrunnable interpreter: %r" % findings)
-
-
-def test_tree_without_a_cached_interpreter_spells_no_finding():
-    #A cache naming no interpreter (a tree with no python-driven
-    #entries) is not judged: the rule bites only where the tree claims
-    #a ctest interpreter. The two extra lines are spellings every real
-    #cache carries alongside the FILEPATH entry (CMake's advanced and
-    #unset mirrors); neither may be read as the interpreter.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write(tree / "CMakeCache.txt",
-              b"// cache noise, no interpreter\n"
-              b"_Python3_EXECUTABLE:INTERNAL=D:/py/wrong/python.exe\n"
-              b"Python3_EXECUTABLE:UNINITIALIZED=D:/py/wrong/python.exe\n")
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(findings == [], "the noise-only cache must pass: %r" % findings)
-
-
-def test_cache_noise_entries_leave_the_filepath_entry_alone():
-    #The real caches spell three similar entries at once (verified on
-    #the three gate trees); only the uppercase FILEPATH entry lands in
-    #the generated ctest commands, so the finding must name it and no
-    #other -- a lost case or line anchor would read the decoy instead.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write(tree / "CMakeCache.txt",
-              b"_Python3_EXECUTABLE:INTERNAL=D:/py/wrong/python.exe\n"
-              b"PYTHON3_EXECUTABLE:FILEPATH=D:/py/pinned/python.exe\n"
-              b"Python3_EXECUTABLE:UNINITIALIZED=D:/py/wrong/python.exe\n")
-        real = gate_freshness_interpreter.interpreter_version
-        gate_freshness_interpreter.interpreter_version = lambda exe: (3, 9)
-        try:
-            findings = run_check(repo, ["%s:Debug" % tree])
-        finally:
-            gate_freshness_interpreter.interpreter_version = real
-        named = [f for f in findings if "python.exe" in f]
-        check(len(named) == 1 and "D:/py/pinned/python.exe" in named[0]
-              and "D:/py/wrong" not in named[0],
-              "only the FILEPATH entry may be judged: %r" % findings)
-
-
 TESTS = [
     test_fresh_tree_passes,
     test_stale_tool_exe_is_flagged_with_the_input_named,
@@ -457,6 +395,9 @@ TESTS = [
     test_one_stale_domain_package_is_flagged_on_its_own,
     test_submodule_stdlib_copy_keeps_its_relative_path,
     test_submodule_stdlib_edit_stales_the_packages,
+    test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep,
+    test_deep_submodule_copy_keeps_its_relative_path,
     test_version_file_binds_tools_but_not_native_dlls,
     test_version_bump_stales_native_dll_through_abi_header_only,
     test_empty_input_sweep_is_a_usage_error,

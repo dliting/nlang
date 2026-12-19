@@ -1,0 +1,123 @@
+# --- 0.9.11: a body-less, non-native constructor has no implementation
+# to run, so it is not a call candidate — the resolver matches the same
+# predicate the backend's IsRegisteredCtor uses. (0.13.1c: the class
+# forms of this family retired — a bodyless class constructor is an
+# abstract method now and the declaration itself is rejected; see
+# err_abstract_ctor. The struct twin keeps the 0.9.11 selection rule.) ---
+ctor_bodyless_arg_no_match_struct compile_error no constructor of struct "Vec" matches the argument list
+# --- 0.9.12 (NCU v2.7): the class stub rebuilds the full member surface
+# from the wire (own fields, methods, constructors), so a consumer-side
+# public field read and instance method call on an imported object
+# resolve and execute across the .ncu boundary. ---
+imported_class_field_read 21
+imported_class_method_call 42
+# --- 0.9.12 D4: a module-qualified type reference in expression
+# position (`lib.Mix.f(3)`) binds the imported class stub through the
+# same record the bare spelling (`Mix.f(3)`) uses, so both static-call
+# forms resolve and run across the .ncu boundary. 999 also pins the
+# full 32-bit exit-code comparison (bash would truncate it to 231). ---
+imported_qualified_static 999
+imported_bare_static 999
+# --- 0.13.1c: abstract obligations cross the .ncu wire. The stub rebuild
+# marks the imported abstract method, so a derived class that leaves the
+# obligation unimplemented stays abstract and instantiation is rejected
+# with the missing method named; the implementing consumer dispatches
+# through both derived-typed and base-typed receivers. ---
+abstract_crossmodule compile_error abstract method "put" has no implementation
+abstract_crossmodule_ok 0
+# --- 0.9.11: a default expression that re-enters the same function's own
+# default emission is caught by the shared DefaultEmitGuard instead of
+# recursing forever at compile time; both the free-function and the
+# receiver-bound method path trigger it (the constructor path is
+# unreachable under the default-expression grammar, so the method path
+# stands in as its receiver-bound analog). ---
+err_default_recursive_fn compile_error recursive default parameter in call to 'f'
+err_default_recursive_method compile_error recursive default parameter in call to 'm'
+# --- 0.9.11 T7 (D6): array initializers use the bracket form; the
+# brace form is reserved for collection, struct, and class initializers ---
+err_array_brace_init compile_error array initializers use '[...]'
+err_array_brace_assign compile_error array initializers use '[...]'
+err_array_brace_arg compile_error array initializers use '[...]'
+err_array_brace_empty compile_error array initializers use '[...]'
+# --- 0.9.12 D7: member access defaults and visibility rules ---
+struct_default_public 0
+struct_field_public_explicit 0
+err_struct_field_private compile_error The struct member "x" must be public.
+err_struct_ctor_protected compile_error The struct member "S" must be public.
+enum_value_public 0
+err_class_field_protected_outside compile_error Cannot resolve the field: prot.
+err_class_field_private_outside compile_error Cannot resolve the field: secret.
+# --- 0.9.12 D3/D4/D7: imported class and interface instance members
+# across the .ncu boundary — field read/write, inherited fields,
+# protected access from subclasses, private-member and private-ctor
+# rejection, struct constructors, virtual dispatch, implements with
+# interface defaults, method overloads, and GC-traced inherited
+# string fields. ---
+imported_field_write 7
+err_imported_field_private compile_error Cannot resolve the field: secret.
+err_imported_method_private compile_error The function "hidden" does not exist or is not accessible.
+imported_protected_in_subclass 6
+err_imported_protected_outside compile_error Cannot resolve the field: prot.
+err_imported_ctor_private compile_error constructor of class "Lock" is not accessible
+imported_struct_ctor 3
+imported_inherited_field 30
+imported_virtual_override 99
+imported_virtual_returned 99
+imported_nonvirtual_call 2
+implements_imported_interface 11
+imported_method_defaults 15
+imported_method_overloads 3
+gc_imported_inherited_strings 0
+# --- 0.9.12 D5/D-new-10: override and implements contracts enforced
+# across the .ncu boundary (imported stubs join the contract walk on
+# equal footing, access-agnostic — runtime dispatch is name-only). The
+# ok cases pin the two producer-side dispatch paths (inherited caller,
+# base-typed formal) and the private-virtual template-method pattern;
+# the override is written without the `virtual` keyword throughout
+# (implicit propagation by name + parameter count). ---
+cross_mod_override_ok 24
+err_cross_mod_override_mismatch compile_error claims the virtual dispatch slot of "B.f(Int32): Int32"
+err_implements_imported_interface_missing compile_error required by interface "I"
+err_implements_imported_interface_mismatch compile_error claims the virtual dispatch slot of "I.f(Int32): Int32"
+err_cross_mod_static_vs_virtual compile_error with a different signature "static f(Int32): Int32"
+err_cross_mod_private_virtual_claim compile_error does not implement the method "f(Int32): Int32" required by its inheritance contract
+cross_mod_private_virtual_ok 101
+infer_array_return 3
+list_intarr_boxing 3
+infer_foreach_bracket_source 10
+foreach_jagged_supply compile_error jagged arrays
+named_arg_brace 3
+named_arg_brace_int_formal compile_error is not compatible with the declaration
+empty_array_decl 0
+empty_array_foreach 0
+empty_array_arg 0
+nested_brace 3
+# --- 0.9.14: static method function references (D-new-1..D-new-8) ---
+static_funcref_iface 42
+static_funcref_native_static 77
+static_funcref_hof_arg 42
+static_funcref_inherited 42
+static_funcref_out_param 23
+static_funcref_identity 40
+static_funcref_void 42
+static_funcref_typename_shadow 42
+static_funcref_this_static_reject compile_error the static method "f" must be called through the type name
+static_funcref_nonfunc_reject compile_error function reference "f" requires an expected function type.
+static_funcref_default_reject compile_error functions with default parameters cannot be referenced: "f".
+static_funcref_sig_reject compile_error function "f" does not match the signature of
+static_funcref_private_reject compile_error Cannot resolve the field: f
+err_unresolved_ident_positioned compile_error (line 6, char 12): Error: Cannot resolve the field
+static_funcref_bare_in_class 42
+cross_mod_static_funcref 42
+static_funcref_hof_arg_reject compile_error function reference "Util.twice" requires an expected function type.
+# --- 0.9.15: top-level zero-arg construction (P4) ---
+top_level_zero_arg_ctor 42
+top_level_zero_arg_def 7
+top_level_zero_arg_continuation 42
+body_zero_arg_ctor 42
+err_top_level_prim_ctor compile_error "Int32" is not a class or struct type.
+err_top_level_zero_arg_with_main compile_error top-level statements cannot be combined with an explicit main() function
+top_level_const_zero_arg_ctor 42
+top_level_workaround 5
+err_top_level_rel_arg compile_error syntax error
+err_top_level_member_arg compile_error syntax error

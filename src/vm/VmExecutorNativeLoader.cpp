@@ -78,4 +78,20 @@ void VmExecutor::EnsureNativeAvailable(const std::string& name) {
         },
         &initHost.c);
 }
+void VmExecutor::PreWarmNativeRegistry(const CompiledModule& module) {
+    //GIL removal batch 1 (§7.2): pre-warm the native registry so the
+    //module table stays read-only while frames execute. A native whose
+    //module is unavailable keeps its exact lazy failure at the first
+    //call; the loader caches no failures, so the attempt the call
+    //re-makes throws the identical diagnostic.
+    for (const CompiledFunction& fn : module.functions) {
+        if (!fn.isNative)
+            continue;
+        try {
+            EnsureNativeAvailable(fn.name);
+        } catch (const std::exception&) {
+            //Tolerated by design: the first call re-attempts and reports.
+        }
+    }
+}
 } // namespace nlang

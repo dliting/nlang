@@ -34,7 +34,7 @@ inline void ValidateScatterIndices(NativeHost* host, const NativeArrayView& v)
 {
     if (v.elemKind != NEK_Int32 || v.rank != 1)
         nlang::native::Raise(host, NEXC_Base,
-            "tensor.scatter: expects a rank-1 int index array");
+            "tensor.index.scatter: expects a rank-1 int index array");
 }
 
 //The count gate (the AXIS form only, rank >= 2: one index per non-axis
@@ -49,7 +49,7 @@ inline void ValidateScatterCount(NativeHost* host, const NativeArrayView& va,
     const int64_t along = va.dims[axis];
     const int64_t nonAxisCount = va.elemCount / along;
     if (vIdx.elemCount != nonAxisCount)
-        nlang::native::Raise(host, NEXC_Base, "tensor.scatter: index count "
+        nlang::native::Raise(host, NEXC_Base, "tensor.index.scatter: index count "
             + std::to_string(vIdx.elemCount) + " does not match the "
             + std::to_string(nonAxisCount) + " non-axis positions");
 }
@@ -60,7 +60,7 @@ inline void RaiseScatterIndex(NativeHost* host, int32_t index, int32_t axis,
                        int64_t along)
 {
     nlang::native::Raise(host, NEXC_OutOfBounds,
-        "tensor.scatter: index " + std::to_string(index)
+        "tensor.index.scatter: index " + std::to_string(index)
         + " out of bounds for axis " + std::to_string(axis)
         + " with size " + std::to_string(along));
 }
@@ -115,9 +115,9 @@ inline void ReadScatterValues(NativeHost* host, const uint8_t* args, int slot,
     nlang::native::ArgArray(host, args, slot, &vals.values);
     if (vals.values.elemKind != va.elemKind)
         nlang::native::Raise(host, NEXC_Base,
-            "tensor.scatter: element type mismatch");
+            "tensor.index.scatter: element type mismatch");
     if (vals.values.elemCount != vIdx.elemCount)
-        nlang::native::Raise(host, NEXC_Base, "tensor.scatter: value count "
+        nlang::native::Raise(host, NEXC_Base, "tensor.index.scatter: value count "
             + std::to_string(vals.values.elemCount)
             + " does not match the index count "
             + std::to_string(vIdx.elemCount));

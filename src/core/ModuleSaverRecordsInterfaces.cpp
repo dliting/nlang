@@ -116,6 +116,9 @@ void WriteInterfaceRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(pNameLen));
             fs.write(paramName.c_str(), pNameLen);
         }
+        //v2.33 (v0.13.19 Task 8): the constraint block, the class-row
+        //shape (dense with the names or a lone 0 byte).
+        WriteTypeParamConstraintBlock(fs, ci.typeParamConstraints);
         //v2.20 (0.13.8 item 5): the interface's declared access, the
         //record's trailing byte (members are implicitly public by the
         //declaration contract; this gates the type name itself).

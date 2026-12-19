@@ -61,18 +61,34 @@ not `public` cannot be called from outside the class.
 
 The modifiers also govern top-level declarations (§2.2), with the
 opposite default: a top-level class, struct, interface, enum or
-function written without a modifier is `public`. A `private` or
-`protected` top-level declaration is reachable only inside the unit
-that declares it, so an importer's qualified name never finds it;
-`protected` adds nothing over `private` at top level, because a
-package holds a single module (§3.9).
+function written without a modifier is `public`. A `private`
+top-level declaration is reachable only inside the unit that
+declares it, so an importer's qualified name never finds it. A
+`protected` top-level declaration is reachable from the modules of
+its owning package: cut the module's dotted path at its first
+segment — two modules share a package when those segments match.
+`net.tcp` and `net.udp` share package `net`, `web.form` and
+`web.form.body` share package `web`, and the cross-branch pair
+`web.session` and `web.form.multipart` shares it too; `net` and
+`network.x` share only a string prefix and are not one package.
+Outside the owning package a `protected` top-level declaration is
+unreachable on both the qualified and the unqualified path
+(§3.9.3); a same-package sibling still reaches it through the
+usual channel — the qualified spelling after an exact or wildcard
+import of the owner, the bare name after an exact import or from a
+same-directory unit (§3.3).
 
 *Informative:* the diagnostics name the offending member, for
-instance `constructor of class "C" is not accessible`. A foreign
-spelling of a non-public type reports `Type 'Vault' is not a member
-of package 'lib'.`, and a foreign call of a non-public function
-reports `The function "hiddenHelper" does not exist or is not
-accessible.`
+instance `constructor of class "C" is not accessible`. A qualified
+spelling of a non-public type outside its package reports
+`Type 'Vault' is not a member of package 'lib'.`, a call of a
+non-public function from outside its package reports
+`The function "hiddenHelper" does not exist or is not accessible.`,
+and a bare name that opened its visibility channel but fails the
+package rule gets the explanation naming the member and its
+package — `Function 'familyHelper' lives in module 'xlib' but is
+not public there; only modules of package 'xlib' may use it
+unqualified.`
 
 ## 4.8.3 Fields and field initializers
 
@@ -143,8 +159,24 @@ comma-separated list; the declarator shapes are §3.8.
 The base of a class is given by `: Base`, and inheritance is
 single: one base class, no multiple class inheritance. A class may
 implement any number of interfaces, `implements I1, I2` (§4.9.1).
-A class without an explicit base implicitly extends `Object`
-(§4.11).
+A class without an explicit base implicitly extends `Object`;
+spelling `Object` as the base explicitly is equivalent to the
+implicit derivation (§4.11).
+
+The base can be a generic instantiation, in two forms: *closed* —
+`class Sub : Box<int>`, the type arguments pinned at the
+declaration; *open* — `class Wrap<T> : Box<T>`, the base
+instantiated from the class's own type parameters, so the base of
+`Wrap<Dog>` is `Box<Dog>`. Inherited members appear under the
+substituted arguments: the `value` field `Wrap<Dog>` inherits from
+`Box<Dog>` has type `Dog`; `super(...)` calls the substituted
+base's constructor (§4.8.6), and the upcast `w as Box<Dog>`
+resolves against the substituted base (§4.5). The derivation
+survives across modules (§4.8.11). The base position takes no bare
+template name — `class Sub : Box` is rejected by the general
+generic-use rule (§4.12) — and a base argument that refers back to
+the owning template — `class Wrap<T> : Box<Wrap<T>>` — forms an
+instantiation cycle, rejected at compile time too.
 
 *Informative:* the object's memory layout is `[typeId,
 ancestor_fields..., parent_fields..., own_fields...]`. The type ID
@@ -455,7 +487,7 @@ called through a `null` reference; the error is raised as a
 `NullPointerException` (chapter 8).
 
 *Informative:* `null` is heap index 0. An uncaught
-`NullPointerException` terminates the program with exit code 1
+`NullPointerException` terminates the program with exit code 101
 (chapter 9). A `string` handle reads `null` as the empty string
 instead (§4.3).
 

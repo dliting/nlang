@@ -1,0 +1,13 @@
+import lib;
+
+//v0.13.20 Task 3 follow-up: the row-receiver static inference across
+//the .ncu boundary — the stub row is a generic declaration, the
+//unlabeled static's T leaves bind to the row's placeholders, and the
+//call infers T per site (int here, string below; the string leg also
+//proves the descriptor row's GC kind for a heap argument). Exit 0.
+int main() {
+    if (Maker.pass(7) != 7) { return 1; }
+    string r = Maker.pass("t");
+    if (r != "t") { return 2; }
+    return 0;
+}

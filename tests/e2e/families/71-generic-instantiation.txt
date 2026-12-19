@@ -1,0 +1,78 @@
+# --- 0.13.15: generic instantiations as class bases. The closed form
+# (`Sub : Box<int>`) binds through the shared generic-use path the
+# grammar arms reuse, so it rides its final runtime pin from Task 1 on.
+# The open form (`Wrap<T> : Box<T>`) binds through the substituted shell
+# snapshot (Task 3): the declaration-time base shell holds the class's
+# own placeholders and the instantiation re-creates it against the
+# creation's arguments.
+generic_base_closed 0 5
+generic_base_open 0 7
+generic_base_arity_reject compile_error expects 1 type argument
+generic_base_open_arity_reject compile_error expects 1 type argument
+generic_base_assignability 0 6
+generic_base_virtual 0 sub-of-box
+generic_base_chain 0 5
+generic_base_cross_module 0
+generic_base_cross_module_open 0 7
+generic_base_cast_single_closed 0
+generic_base_cast_two_level 0
+generic_base_cast_downgrade_hole 0
+generic_base_cast_template_on_template 0
+generic_base_ser_roundtrip 0
+generic_base_ser_antiorder 0
+generic_base_bare_reject compile_error provide type arguments (like Box<int>)
+generic_base_object_ok 0
+generic_base_cycle_reject compile_error Circular class inheritance
+generic_base_mutual_reject compile_error Circular class inheritance
+generic_base_mutual_forward_reject compile_error Circular class inheritance
+plain_base_cycle_reject compile_error Circular class inheritance
+generic_base_enum_base_arg 0 ok
+generic_base_ctor_closed 0 5
+generic_base_ctor_open 0 hi
+generic_base_ctor_no_super 0 0
+# v0.13.16 D-6: func-typed invoke-result member chains (subscript / List get) + guardrail legs
+func_call_chain_index 0 ok
+func_call_chain_get 0 ok
+func_call_chain_control 0 ok
+# v0.13.16 D-3: enum type arguments on generic edges (C2 lifted, the edge converter carries the enum kind) + the func-cast identity pins
+enum_base_edge_cast 25 ok
+enum_implements_edge_unify 3 ok
+enum_nested_recursive 9 ok
+func_cast_enum_sig_roundtrip 1 ok
+func_cast_enum_sig_mismatch 10 ok
+# v0.13.16 Task 9: func/List/Dict type arguments on generic base edges (the converter's new arms) + the depth-cap degrade answering a catchable no
+func_base_edge_cast 9 ok
+list_base_edge_cast 153 ok
+dict_base_edge_cast 153 ok
+deep_nesting_base_cast 2 ok
+enum_leaf_list_edge_cast 9 ok
+# v0.13.16 M-1: instantiated heads embedded in a func signature on a base edge
+func_inst_head_edge_cast 9 ok
+# v0.13.16 Task 10: the as-T class arm's C1 confusion hole closed - a descriptor-less operand must prove an instantiated binding through the F-C1 threaded environment (the legit Sub : Box<int> shape stays green beside the reject)
+inst_as_t_confusion 26 ok
+inst_as_t_legit_nodesc 0 ok
+native_list_nodesc_cast 5 ok
+# v0.13.16 Task 11: array type arguments carry the element's full canonical spelling (the class form's false negative and the interface form's cross-instantiation forgery close in one batch with the interface-element allocation stamp)
+array_t_box_inst 9 ok
+array_t_pred_inst 9 ok
+array_pred_face_cast 1 ok
+array_t_func_inst 153 ok
+func_row_identity 153 ok
+func_object_slot_roundtrip 71 ok
+generic_base_iface_cast_regress 9 ok
+# v0.13.16 Task 15: the cross-unit acceptance faces - the generic as-T binding
+# and the interface-element array stamp across the .ncu boundary (sealed layout: the provider's implements edges and element stamps reach the consumer's binding rows only through the nlink merge)
+generic_t_cross_unit 9 ok
+array_elem_cross_unit 9 ok
+# The enum base-edge face (the registration-phase enum placeholder rows
+# must survive the method-table rebuild, and a descriptor-only enum
+# leaf must still reach the merge set) and the lazy-kind argument faces
+# (class, struct and enum leaves appearing only in instantiation spellings
+# and as targets — the provider dependency rides the descriptor row).
+enum_base_cross_unit 101 ok
+generic_kind_arg_cross_unit 201 ok
+# Nested descriptor arguments retain their identity across base edges.
+generic_nested_base_selfmatch 1 ok
+generic_nested_base_array_elem 1 ok
+generic_nested_iface_head 1 ok
+generic_nested_base_xmodule 1 ok

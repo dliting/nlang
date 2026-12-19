@@ -1,0 +1,19 @@
+//v0.13.16 D-3: an enum-typed formal keeps its identity through the
+//func outbound cast. The record's erased signature and the cast
+//target's pool row both route their enum leaf through the edge
+//converter's RTK_Enum arm (spelling = the enum name, kind = the
+//erased int32), so `as func<int, Color>` round-trips and the call
+//still runs on the erased value carrier.
+import io;
+enum Color { Red, Green, Blue }
+int Take(Color c) { return 1; }
+int main() {
+    func<int, Color> f = Take;
+    Object o = f;
+    func<int, Color> back = o as func<int, Color>;
+    int acc = 0;
+    if (back(Color.Green) == 1) { acc = acc + 1; }
+    if (acc == 1) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

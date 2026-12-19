@@ -1,0 +1,16 @@
+// The in-flight exception is e2=Exception("e2", e1); a deferred call
+// rethrows e1, the ancestor on the in-flight chain. The cycle guard
+// replaces without linking, so the report shows e1 and its own chain
+// segment only — e2 exits the propagator chain.
+void reraise(Exception e) {
+    throw e;
+}
+
+int main() {
+    Exception e1 = Exception("e1");
+    Exception e2 = Exception("e2", e1);
+    {
+        defer reraise(e1);
+        throw e2;
+    }
+}

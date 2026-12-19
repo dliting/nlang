@@ -1,0 +1,15 @@
+// (4) Task 3: an enum argument cannot satisfy a nominal constraint —
+// the identity tier classifies it as the enum kind, outside the
+// class-chain walk (the family arm's identity-tier precedent).
+interface IPrint {
+    public void printIt();
+}
+enum Color { Red, Green, Blue }
+class Wrap<T: IPrint> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    Wrap<Color> w = Wrap<Color>(Color.Green);
+    return 0;
+}

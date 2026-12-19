@@ -1,6 +1,7 @@
 #include "SnData.h"
 #include "SyntaxNodeVisitor.h"
 #include "SnMisc.h"
+#include <nlang/compiler/GenericInstanceRegistry.h>
 #include <sstream>
 
 #ifdef NLANG_ENABLE_LLVM
@@ -147,6 +148,20 @@ void SnFunction::Init()
 		AddChild(m_pReturnType);
 }
 
+//v0.13.19 (D-1): the nominal constraint targets join the children list
+//so the tree owns them (the AddImplementsName discipline); the
+//constraint structs' pointers stay views. Out-of-line for the same
+//layout-bearing reason as the other setters.
+void SnFunction::SetTypeParamConstraints(
+	std::vector<SnTypeConstraintList> constraints)
+{
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
+	m_typeParamConstraints = std::move(constraints);
+}
+
 void SnFunction::Accept(ISyntaxNodeVisitor &v)
 {
 	v.Visit(*this);
@@ -184,20 +199,37 @@ bool SnFunction::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 		m_pReturnType->Checker(&SnFieldExpr::DataTypeChecker());
 		return true;
 	}
+	//The nominal constraint targets are cached views beside the children
+	//list (the class side's splice contract): keep them in sync.
+	for (auto &list : m_typeParamConstraints)
+		for (auto &constraint : list)
+		{
+			if (constraint.pTarget == pOld)
+			{
+				ResetChild(constraint.pTarget,
+					static_cast<SnFieldExpr *>(pNew));
+				//A fresh target expression starts its bind life over.
+				constraint.bBindAttempted = false;
+				return true;
+			}
+		}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
 //Lockstep parameter-signature comparison for ConflictedWith: false as
 //soon as a position differs (different signatures = legal overloads),
-//true when every position matches. Types compare via EvalDataType —
-//the canonical resolved type node, not the per-declaration
-//SnFieldExpr. Unresolved on either side: can't determine type
-//equality, so the position counts as matching and the length walk
-//decides (matters only if called before ResolveDataTypes, e.g. from
-//MergeFrom, which intentionally lets same-count functions through for
-//DuplicateFieldChecker to catch).
-static bool ParamListsConflict(const SnFunction &funcA,
-	const SnFunction &funcB)
+//true when every position matches. Types compare through the
+//registry's row identity relation on the canonical resolved rows
+//(v0.13.20 Task 8 review fix: same-shape generic declarations intern
+//DISTINCT placeholder/shell rows, so the pre-fix pointer comparison
+//read identical signatures as legal overloads and every call site of
+//the family died "ambiguous call"). Unresolved on either side: can't
+//determine type equality, so the position counts as matching and the
+//length walk decides (matters only if called before ResolveDataTypes,
+//e.g. from MergeFrom, which intentionally lets same-count functions
+//through for DuplicateFieldChecker to catch).
+static bool ParamListsConflict(const GenericInstanceRegistry &generics,
+	const SnFunction &funcA, const SnFunction &funcB)
 {
 	auto iA		= funcA.Params().begin();
 	auto iAEnd	= funcA.Params().end();
@@ -214,7 +246,8 @@ static bool ParamListsConflict(const SnFunction &funcA,
 
 		auto *pTypeA = pParamA->EvalDataType();
 		auto *pTypeB = pParamB->EvalDataType();
-		if (pTypeA && pTypeB && pTypeA != pTypeB)
+		if (pTypeA && pTypeB
+			&& !generics.TypeRowsIdentical(pTypeA, pTypeB))
 			return false;
 
 		++iA;
@@ -222,16 +255,28 @@ static bool ParamListsConflict(const SnFunction &funcA,
 	}
 }
 
-bool SnFunction::ConflictedWith(const SnField &other) const
+bool SnFunction::ConflictedWith(const SnField &other,
+	const GenericInstanceRegistry &generics) const
 {
 	const bool bSameName = other.Name() == Name();
 	if (other.Kind() != NK_Function)
 		return bSameName;
+	auto &otherFunc = static_cast<const SnFunction &>(other);
+
+	//The full signature identity is the value surface plus the own
+	//type-parameter table (spec D-6): same value face with a different
+	//own count is a legal overload family — the higher-arity member
+	//declines inference unless every parameter is spelled, so call
+	//sites stay unambiguous (re-review ruling: restores the pre-fix
+	//behavior the pointer comparison gave this pair by accident).
+	if (generics.OwnTypeParamCountOf(*this)
+		!= generics.OwnTypeParamCountOf(otherFunc))
+		return false;
 
 	//Two functions conflict only if they have the exact same parameter
 	//types (including count). Overloads with different signatures are
 	//allowed to coexist; ambiguity is detected at the call site.
-	return ParamListsConflict(*this, static_cast<const SnFunction &>(other));
+	return ParamListsConflict(generics, *this, otherFunc);
 }
 
 SnField *SnFunction::FindField(const std::string& sName) const
@@ -255,8 +300,17 @@ bool SnFunction::HasImplementation() const
 	if (IsImported() || Body() || ContainFlags(NF_Native))
 		return true;
 	const SyntaxNode* pParent = Parent();
-	return pParent && pParent->Kind() == NK_ClassDecl
-		&& static_cast<const SnClassDecl*>(pParent)
+	//v0.13.21: struct shells join the class shell — a struct
+	//instantiation's ctor copy carries no body (the implementation stays
+	//on the template row), and the struct ctor candidate collection
+	//(EmitCtorCall's RegisteredCtor) must accept it or every spelled
+	//construction of a ctor-bearing generic struct degrades to a bare
+	//allocation.
+	if (pParent && pParent->Kind() == NK_ClassDecl
+		&& static_cast<const SnClassDecl*>(pParent)->IsGenericInstantiation())
+		return true;
+	return pParent && pParent->Kind() == NK_StructDecl
+		&& static_cast<const SnStructDecl*>(pParent)
 			->IsGenericInstantiation();
 }
 

@@ -6,7 +6,7 @@ e2e set runs the CLI adapter over this code unchanged.
 ---*/
 
 #include "DebugSessionController.h"
-#include <nlang/core/Disassembler.h>
+#include <nlang/core/LineTable.h>
 #include "nlang/core/CompiledModule.h"
 #include <algorithm>
 #include <cctype>
@@ -97,9 +97,11 @@ std::string DebugSessionController::DisplayName(const std::string& name) {
 
 // --- construction ---
 
-DebugSessionController::DebugSessionController(const CompiledModule& module,
-    IDebugFrontEnd& frontEnd)
-    : m_module(module), m_frontEnd(frontEnd) {}
+DebugSessionController::DebugSessionController(
+    const CompiledModule& module, IDebugFrontEnd& frontEnd)
+    : m_module(module), m_frontEnd(frontEnd)
+{
+}
 
 // --- breakpoint table ---
 //K7: every accessor locks — concurrent carriers scan the table from
@@ -117,12 +119,12 @@ int DebugSessionController::AddBreakpoint(const std::string& file, int line,
         if (bp.line == line && bp.key == key)
             return bp.id;
 
-    //Every function whose recorded source matches contributes ALL of the
-    //line's statement anchors: a line may hold several — consecutive
-    //(multi-declarators, one-line if/else arms) or non-adjacent (try/
-    //finally compiles each finally-body statement twice) — and every
-    //anchor is a real execution path (BuildLinePcMap keeps every anchor,
-    //no dedup).
+    //Every function whose recorded source matches contributes ALL of
+    //the line's statement positions: a line may hold several —
+    //consecutive (multi-declarators, one-line if/else arms) or
+    //non-adjacent (try/finally compiles each finally-body statement
+    //twice) — and every position is a real execution path
+    //(LineTableOffsetsForLine keeps every numbered record, no dedup).
     Breakpoint bp;
     for (size_t i = 0; i < m_module.functions.size(); ++i) {
         const auto& func = m_module.functions[i];
@@ -130,20 +132,22 @@ int DebugSessionController::AddBreakpoint(const std::string& file, int line,
             ? NormalizePath(func.sourceFile) == key
             : SourceFileMatches(func.sourceFile, file);
         if (!match) continue;
-        for (const auto& e : BuildLinePcMap(func)) {
-            //Int promotion compare: a line beyond the u16 line range must
-            //find nothing, not wrap onto a wrong line.
-            if (e.line != line) continue;
-            if (bp.anchors.empty())
-                bp.label = LabelOf(func, e.line);
-            bp.anchors.push_back({static_cast<uint16_t>(i), e.pc});
+        for (uint32_t off : LineTableOffsetsForLine(func.lineTable,
+                                                    static_cast<uint32_t>(line))) {
+            if (bp.anchors.empty()) {
+                bp.label = LabelOf(func, line);
+                bp.file = func.sourceFile;
+            }
+            bp.anchors.push_back({static_cast<uint16_t>(i),
+                                  static_cast<uint16_t>(off)});
         }
     }
     if (bp.anchors.empty())
-        return 0;   //unbound: no statement anchor on that line
+        return 0;   //unbound: no statement position on that line
     bp.id = m_nextBreakpointId++;
     bp.key = key;
     bp.line = line;
+    bp.posLine = line;
     m_breakpoints.push_back(std::move(bp));
     return m_breakpoints.back().id;
 }
@@ -160,16 +164,23 @@ int DebugSessionController::AddFunctionBreakpoint(
         if (bp.line == 0 && bp.key == funcName)
             return bp.id;
 
-    //One id covers every same-named function's first statement.
+    //One id covers every same-named function's first statement — its
+    //first numbered line-table record.
     Breakpoint bp;
     for (size_t i = 0; i < m_module.functions.size(); ++i) {
         const auto& func = m_module.functions[i];
         if (func.name != funcName) continue;
-        auto map = BuildLinePcMap(func);
-        if (map.empty()) continue;   //no statements: would never hit
-        if (bp.anchors.empty())
-            bp.label = LabelOf(func, map.front().line);
-        bp.anchors.push_back({static_cast<uint16_t>(i), map.front().pc});
+        const LineTableEntry* first = nullptr;
+        for (const LineTableEntry& e : func.lineTable)
+            if (e.line != 0) { first = &e; break; }
+        if (!first) continue;   //no statements: would never hit
+        if (bp.anchors.empty()) {
+            bp.label = LabelOf(func, static_cast<int>(first->line));
+            bp.file = func.sourceFile;
+            bp.posLine = static_cast<int>(first->line);
+        }
+        bp.anchors.push_back({static_cast<uint16_t>(i),
+                              static_cast<uint16_t>(first->pc)});
     }
     if (bp.anchors.empty())
         return 0;
@@ -276,7 +287,7 @@ DebugSessionController::BreakpointRows() const {
     std::vector<BreakpointRow> rows;
     rows.reserve(m_breakpoints.size());
     for (const auto& bp : m_breakpoints)
-        rows.push_back({bp.id, bp.label, bp.hits});
+        rows.push_back({bp.id, bp.label, bp.hits, bp.file, bp.posLine});
     return rows;
 }
 
@@ -311,35 +322,38 @@ bool DebugSessionController::ShouldStepStop(
 void DebugSessionController::OnStatement(const DebugStopInfo& stop,
     IVmDebugView& view) {
     //K7: carriers checkpoint concurrently — the hit decision (scan +
-    //hits bump) is one locked step, so a pump-side DeleteBreakpoint
+    //hits bumps) is one locked step, so a pump-side DeleteBreakpoint
     //either lands before the decision (the hitter reports the withdrawn
     //breakpoint's id — the hit was already decided) or silences every
-    //later checkpoint. No torn middle state exists.
+    //later checkpoint. No torn middle state exists. The scan collects
+    //EVERY breakpoint at this position: a function bp and a line bp can
+    //bind the same statement, and both must count the hit.
     const std::pair<uint16_t, uint16_t> anchor = {stop.funcIdx, stop.pc};
-    int hitId = 0;
+    std::vector<int> hitIds;
     bool stepStop = false;
     RunMode mode = RunMode::Continue;
     {
         std::lock_guard<std::mutex> lk(m_stateMutex);
-        auto it = std::find_if(m_breakpoints.begin(), m_breakpoints.end(),
-            [&](const Breakpoint& bp) {
-                return std::find(bp.anchors.begin(), bp.anchors.end(),
-                                 anchor) != bp.anchors.end();
-            });
-        if (it != m_breakpoints.end()) {
-            it->hits += 1;
-            hitId = it->id;
-        } else {
-            stepStop = ShouldStepStop(stop);
+        for (auto& bp : m_breakpoints) {
+            if (std::find(bp.anchors.begin(), bp.anchors.end(), anchor)
+                == bp.anchors.end())
+                continue;
+            bp.hits += 1;
+            hitIds.push_back(bp.id);
         }
+        if (hitIds.empty())
+            stepStop = ShouldStepStop(stop);
         mode = m_mode;
     }
-    //Breakpoints are global: any context hitting an anchor freezes the
+    //Breakpoints are global: any context hitting a position freezes the
     //run — including one interrupting an armed step (the front end's
-    //next command re-targets the focus).
-    if (hitId != 0) {
-        Freeze(StopInfo{StopInfo::Reason::Breakpoint, stop.contextId,
-                        hitId, stop.line, stop.funcIdx, stop.depth}, view);
+    //next command re-targets the focus). breakpointId keeps the
+    //smallest id (table order = id order).
+    if (!hitIds.empty()) {
+        StopInfo info{StopInfo::Reason::Breakpoint, stop.contextId,
+                      hitIds.front(), stop.line, stop.funcIdx, stop.depth};
+        info.breakpointIds = std::move(hitIds);
+        Freeze(info, view);
         return;
     }
     if (stepStop) {

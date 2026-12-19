@@ -17,6 +17,23 @@ namespace {
 //"unresolved").
 constexpr uint8_t kDebugKindUnresolved = 0xFF;
 
+//v0.13.21 Task 2: reverse walk over a struct row's layout table — the
+//field is the one whose [offset, offset+width) span contains the cell
+//(offsets are quota-driven, not the uniform 2-cell stride the old
+//cell/2 halving assumed). A row without its table is a malformed
+//record; the sentinel answers (never throws).
+uint8_t StructFieldKindAtCell(const CompiledStruct& cs, size_t cell) {
+    for (uint16_t f = 0; f < cs.fieldCount; ++f) {
+        if (f >= cs.fieldCellOffsets.size()
+            || f >= cs.fieldCellWidths.size())
+            return kDebugKindUnresolved;
+        if (cell >= cs.fieldCellOffsets[f]
+            && cell < cs.fieldCellOffsets[f] + cs.fieldCellWidths[f])
+            return static_cast<uint8_t>(cs.fieldTypeKinds[f]);
+    }
+    return kDebugKindUnresolved;
+}
+
 } //namespace
 
 //The cell-path arm of the kind resolution (below): the declared kind of
@@ -34,10 +51,7 @@ uint8_t VmExecutor::ByrefCellKindOf(size_t h, size_t cell) const {
                 || structIdx >= m_currModule->structs.size())
             return kDebugKindUnresolved;
         const auto& cs = m_currModule->structs[structIdx];
-        const size_t field = cell / 2;  //struct fields are 2 cells wide
-        return field < cs.fieldCount
-            ? static_cast<uint8_t>(cs.fieldTypeKinds[field])
-            : kDebugKindUnresolved;
+        return StructFieldKindAtCell(cs, cell);
     }
     case RTK_Class: {
         if (!m_currModule || record.empty())

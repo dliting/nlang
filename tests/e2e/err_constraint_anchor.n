@@ -1,0 +1,8 @@
+// Task 7: the violation anchors at the violating instantiation (line 6)
+class C<T: ordered> { public T v; public C(T x) { v = x; } }
+class E {
+}
+int main() {
+    C<E> c = C<E>(null);
+    return 0;
+}

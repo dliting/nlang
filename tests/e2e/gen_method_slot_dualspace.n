@@ -1,0 +1,31 @@
+// gen_method_slot_dualspace.n — v0.13.20 Task 5: one generic method
+// body using BOTH parameter spaces — the owner class's T (slot one,
+// the receiver's row) and the method's own R (slot two, the row the
+// invoke mints). T stays on the existing receiver-head channel while
+// every R operation routes to the own cell; a T-misread of the R slot
+// shows up as a wrong kind (typeName) or garbage arithmetic, not a
+// crash — the assertion values below only hold when both slots read
+// their own rows.
+class Box<T> {
+    public Box() { }
+    public R mix<R: number>(R r) {
+        // slot one control: the owner's T kind still reads the
+        // receiver's row (a T ordinal misreading the own cell would
+        // print "double" here for the R=double call and bail)
+        if (typeName(T) != "int") { return r; }
+        // slot two: the doubling dispatches on the own row's kind —
+        // an R ordinal misreading the owner row computes int
+        // arithmetic on double bits and yields garbage, not 5.0
+        return r + r;
+    }
+}
+int main() {
+    Box<int> b = Box();
+    // R = double, T = int: a slot-one misread bails through the T
+    // check (returns 2.5, not 5.0), a slot-two misread doubles in
+    // the int domain on double bits (garbage, not 5.0)
+    if (b.mix(2.5) != 5.0) { return 1; }
+    // same-kind twin: both slots are int, the plain positive path
+    if (b.mix(4) != 8) { return 2; }
+    return 0;
+}

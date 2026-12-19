@@ -47,9 +47,63 @@ typedef uint8 ExprResolveFlagSet;
 inline bool AccessAdmitted(const ModuleRegistry &reg,
 	const SnField &member, const SnField &accessor)
 {
-	if (reg.ForeignNamespaceAccessDenied(member,
-		reg.OwnerOfContext(accessor)))
+	const uint32_t accessorModule = reg.OwnerOfContext(accessor);
+	if (reg.ForeignNamespaceAccessDenied(member, accessorModule))
 		return false;
+	//D-2: a foreign namespace-level member is fully decided by the module
+	//tier the denial test just cleared — the geometric AllowAccess rules
+	//describe class members, and re-applying them to a namespace member
+	//would re-reject what the package rule admitted (a namespace-level
+	//protected declaration never passes AllowProtectedAccess's class-kind
+	//test). Own-module and ownerless members still answer through the
+	//geometry.
+	if (reg.ForeignNamespaceTierAdmits(member, accessorModule))
+		return true;
+	//0.13.18 (net split W2): a namespace-level member of the accessor's
+	//OWN unit is reachable at every tier from that unit's class bodies
+	//too (§3.9.3: within its own unit every member is reachable
+	//regardless of access level) — the resolver used to fall through to
+	//AllowAccess's class geometry here, which describes class-body
+	//members and wrongly rejected the same unit's private/protected
+	//free functions and module variables from method/constructor bodies.
+	//The owner tag is the only unit-precise discriminator: namespaces
+	//inline across units, so a parent-chain comparison (the geometry)
+	//cannot tell the units apart. NO_OWNER never passes — ownerless
+	//members keep the geometric verdict they always had.
+	if (accessorModule != ModuleRegistry::NO_OWNER
+		&& reg.OwnerOf(member) == accessorModule
+		&& reg.IsNamespaceLevelMember(member))
+		return true;
+	//0.13.18 (regex split): a public member of a namespace-level type is
+	//reachable wherever the type itself is. The type's tier is a module
+	//question (spec D-2, §3.9.3: same-unit consumers reach every tier,
+	//same-package consumers reach protected), but AllowPublicAccess
+	//answers a member's parent chain with class geometry, which reads a
+	//top-level protected class as unreachable outside its subclass chain
+	//and silently dropped the type's whole static face from every
+	//class-body consumer (the regex split's RENode.makeChar and
+	//REProg.kOpAlt shapes; free functions survived only through the
+	//private-sibling arm of the same walk — the asymmetry the corpus
+	//pins away). Asking the enclosing type through this same verdict is
+	//where its package admission lives: the walk climbs enclosing type
+	//through enclosing namespace up to the root namespace, whose absent
+	//parent ends the recursion and whose public-access verdict admits.
+	//Members nested
+	//one type deeper keep the full geometry (the module tier never
+	//speaks for a class-scope declaration), and the member's own
+	//protected/private access still rides the geometry below.
+	if (member.AccessType() == FA_Public)
+	{
+		const SyntaxNode *pParent = member.Parent();
+		if (pParent != nullptr && pParent->IsField())
+		{
+			const SnField &enclosing =
+				static_cast<const SnField &>(*pParent);
+			if (reg.IsNamespaceLevelMember(enclosing)
+				&& AccessAdmitted(reg, enclosing, accessor))
+				return true;
+		}
+	}
 	return member.AllowAccess(accessor);
 }
 
@@ -142,6 +196,15 @@ void AssertNoRefTypeArgs(const std::vector<SnField *> &typeArgs);
 //ExprResolverTypeArgs.cpp.
 bool RejectInvalidTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
 	const std::string &baseName, bool bFirstArg);
+
+//v0.13.16 Task 5 (D-1): per-argument reject gate of the same loop — a
+//type argument of a non-func generic use cannot contain a reference
+//parameter (TypeArgDesc carries no ref bit, so the marked signature
+//would equate with its by-value twin). func's own slots keep the mark.
+//True = rejected with the named "reference parameter" diagnostic.
+//Definition in ExprResolverTypeArgs.cpp.
+bool RejectRefParamTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
+	const std::string &baseName);
 
 /*
 Phase 13: bind a pending bare-function reference (see IsUnboundFuncRef)
@@ -260,9 +323,20 @@ std::vector<SnField*> GetGenericTypeArgs(SnClassDecl* pClass);
 const std::vector<uint8>& GetGenericRefFlags(SnClassDecl* pClass);
 //D9 fork warning: declared-template instantiation point check — a T&
 //formal whose argument binds an identity type warns (writes reach only
-//the local formal). Definition in RefBindJudgment.cpp.
+//the local formal). Definition in RefBindJudgment.cpp. The struct twin
+//covers the struct ctor's T& formals (v0.13.21).
 void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
 	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
+void WarnIdentityRefFormals(BuildEnvironment &env, const SnStructDecl &tmpl,
+	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
+
+//The resolved SuperName's shared binding contract (face reject, const
+//inheritance, the not-a-class diagnostic and the SuperClass bind
+//itself) — one authority for the two binding
+//sites: the class pass and the generic-instantiation completion, whose
+//creation can fire ahead of the class pass. Requires a SuperName.
+//Definition in ExprResolverBuiltinClasses.cpp.
+void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn);
 
 //Reference-only use below; definition in ScriptLocation.h.
 class ScriptLocation;
@@ -420,6 +494,14 @@ class ExprResolveAccessor : public ChildNodeListController,
 {
 	friend class ExprResolver;
 public:
+	//Implicit-lowering invoke: resolve the params, then bind the callee
+	//from an explicit package-wide candidate set (the physical module
+	//that declares it is not part of the language contract). Sets the
+	//invoke's field, bindings and result type so codegen sees an
+	//ordinary resolved call; false = a diagnostic fired.
+	bool ResolveLoweredInvoke(SnInvokeExpr &invoke,
+		const std::vector<SnFunction*> &candidates);
+
 	void Access(SnLiteralExpr &);
 
 	void Access(SnNameExpr &);
@@ -485,6 +567,11 @@ public:
 	//instantiation at run time (rejected in static members).
 	void Access(SnTypeNameExpr &);
 
+	//Resolve default(Type) (v0.13.20, spec D-9): a bare type parameter
+	//takes the runtime arm (the routed ordinal); every concrete kind
+	//folds to the compile-time zero, lowered by kind at emission.
+	void Access(SnDefaultExpr &);
+
 	//0.13.10: resolve a lambda `(p) -> body`. Current scope: the
 	//parameter-shape gate — every cover-list item that arrived as a raw
 	//expression is rejected by name (spec §3.5). Typing through the
@@ -534,6 +621,18 @@ public:
 	Definition in ExprResolverGenericRewrite.cpp.
 	*/
 	bool MaybeRewriteGenericFunctionCall(SnNewExpr &newExpr);
+
+	//One type argument substituted against a creation's argument
+	//vector: a placeholder maps to the creation's concrete arg, a
+	//nested instantiation re-creates with substituted arguments (the
+	//class and interface registry channels both carry the
+	//instance→template reverse lookup), a concrete argument passes
+	//through. v0.13.19 (spec D-2): public — the nominal-constraint
+	//satisfaction primitive (TypeParamConstraintChecks.cpp) rides the
+	//same canonicalization the implements edges do, so an F-bounded
+	//target and an implements edge judge one canonical node.
+	SnField* SubstitutedEdgeTypeArg(SnField* pArg,
+		const std::vector<SnField*>& typeArgs);
 private:
 	explicit ExprResolveAccessor(BuildEnvironment &env) : m_Env(env),
 		m_pVisitor(nullptr), m_pContext(nullptr), m_pAccessor(nullptr)
@@ -663,8 +762,19 @@ private:
 	//D10 (concurrency import redesign): an unqualified-name miss where a stamped
 	//package declares the name — note the package and the import fix.
 	//True = note logged (the caller suppresses the generic visibility /
-	//module-path guesses: a package hit is the specific answer).
-	bool MaybeLogPackageHint(const std::string &name);
+	//module-path guesses: a package hit is the specific answer). With a
+	//node key the note dedupes through LogClassLevelDiag alongside the
+	//miss it accompanies.
+	bool MaybeLogPackageHint(const std::string &name,
+		const void* pDedupKey = nullptr);
+
+	//spec D-9 (0.13.14d): a qualified name whose package prefix resolved but
+	//whose member did not — name the sub-module that declares the member and
+	//the import that would have admitted it. Candidates the TU already
+	//imported drop out, so the advice never repeats an import line the file
+	//has. True = note logged (the miss's own wording stays as it was).
+	bool MaybeLogSubmoduleHint(const std::string &packagePath,
+		const std::string &memberName);
 
 	//0.9.10: nearest enclosing function of the current resolution context —
 	//the static-method gates (this / implicit this) inspect its NF_Static
@@ -772,6 +882,13 @@ private:
 	bool TryResolveFuncHandleMethod(SnMemberExpr &snMember,
 		SnFieldExpr *pInnerExpr, SyntaxNode *pSavedContext);
 	void ResolveInvokeArgsInCallerScope(SnFieldExpr *pInnerExpr,
+		SyntaxNode *pSavedContext);
+	//v0.13.20 Task 4 fix round (review F1): the spelled head's twin of
+	//the argument carve-out above — resolve a member-receiver invoke's
+	//EXPLICIT TYPE-ARGUMENT HEAD expressions in the caller's scope
+	//(resolve only; extraction/validation stay at the convergence
+	//point, TryResolveGenericTypeArgs).
+	void ResolveExplicitHeadInCallerScope(SnFieldExpr *pInnerExpr,
 		SyntaxNode *pSavedContext);
 	void FinishResolvedMember(SnMemberExpr &snMember,
 		SnFieldExpr *pInnerExpr);
@@ -900,9 +1017,26 @@ private:
 	void SearchEnumScope(SnEnumDecl &enumDecl,
 		const std::string &sFuncName, InvokeReceiverForm form,
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch);
+	//v0.13.19 Task 4 (spec D-4): the constraint-target side-lookup of the
+	//method channel — the member-unlock arm of CollectInvokeCandidates.
+	//Definition in ExprResolverInvokeScopes.cpp.
+	void SearchConstraintTargetScope(SyntaxNode &context,
+		const std::string &sFuncName, uint32_t curModule,
+		InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
+		bool &rbImportedMatch);
 	bool CollectInvokeCandidates(SnInvokeExpr &invoke, bool bSearchInAncestor,
 		std::vector<SnFunction*> &candidates, bool &rbImportedMatch,
 		bool &rbVisibilityHintLogged);
+	/*
+	The plain scope-chain walk of candidate collection — the loop half
+	split out of CollectInvokeCandidates (2026-12-09 source-size split,
+	zero behavior change): every function-parent and enum scope from the
+	resolution context upward, each searched through the shared primitives
+	above. Definition in ExprResolverInvokeScopes.cpp.
+	*/
+	void WalkScopeChainForCandidates(const std::string &sFuncName,
+		uint32_t curModule, InvokeReceiverForm form, bool bSearchInAncestor,
+		std::vector<SnFunction*> &candidates, bool &rbImportedMatch);
 	bool TryBindDelegateCall(SnInvokeExpr &snInvoke);
 
 	/*
@@ -938,6 +1072,32 @@ private:
 	bool MaybeRewriteQualifiedGenericCall(SnNewExpr &newExpr,
 		SnQualifiedTypeExpr &qualifiedBase, SnFunction &accessor,
 		uint32_t curModule);
+	//v0.13.20 Task 4: the `this.` receiver probe — the grammar keeps
+	//the MemberExpr as the call base (MakeCallReceiverChainBase), so
+	//the head names a method of the accessor's enclosing class; the
+	//enclosing class's member table admits on a generic declaration
+	//method of that name, and the rewrite rebuilds the member call
+	//with the spelled head.
+	bool MaybeRewriteThisGenericCall(SnNewExpr &newExpr,
+		SnMemberExpr &receiverChain, SnFunction &accessor);
+	//v0.13.20 in-version fix: the instantiated type-name receiver
+	//twin (`Tag<float>.echo<int>(5)`). The grammar keeps the same
+	//MemberExpr base when its receiver tail is a GenericTypeExpr;
+	//the rewrite is structural and delegates every semantic judgment
+	//to the ordinary member resolver.
+	bool MaybeRewriteInstantiatedReceiverGenericCall(
+		SnNewExpr &newExpr, SnMemberExpr &receiverChain);
+	//v0.13.20 Task 4: the shared tail of the member-receiver rewrites
+	//— rebuilds the member chain the qualified segments spell
+	//(segments[0] anchors the chain, the invoke closes it with the
+	//spelled head riding it). The class-name and value receivers
+	//share the shape: the post-rewrite member call follows the
+	//language's value-first semantics, so a value receiver binding a
+	//method and a class-name receiver binding a static dispatch by the
+	//walk itself.
+	SnMemberExpr *BuildReceiverChainCall(SnNewExpr &newExpr,
+		const std::vector<std::string> &segments,
+		const std::string &calleeName, const ISourceLocation &loc);
 	//v0.13.14 (T6 review F1): the bare-form probe's admission scan.
 	//The post-rewrite invoke collects the FULL same-name overload set
 	//from every function-parent scope (SearchFuncScope's equal_range),
@@ -1047,10 +1207,20 @@ private:
 	//inference; a miss retains the record the named diagnosis consumes
 	//(m_pGenericInferFailFunc / m_genericInferFail). Lives in
 	//ExprResolverGenericRewrite.cpp with the generic-call machinery.
+	//v0.13.20 Task 3: candidate is the unification surface (the
+	//instance clone the caller addressed; a free function is its own);
+	//row the arity/names/window identity (the template row — the
+	//retained failure record and the arity gate key on it).
 	bool ScoreGenericCandidate(const GenericInstanceRegistry &generics,
-		SnInvokeExpr &invoke, SnFunction &candidate,
+		SnInvokeExpr &invoke, SnFunction &candidate, SnFunction &row,
 		const std::vector<SnExpression*> &actuals,
 		std::vector<SnField*> &outTypeArgs);
+
+	//v0.13.20 Task 4: the spelled-seed applicability predicate built
+	//from the accessor's own explicit spelling — empty when the call
+	//spelled none (the exact-match rule then governs). Split out of
+	//ScoreGenericCandidate for the source-size guard.
+	SpelledSeedFits BuildSpelledSeedFits() const;
 
 	//0.13.1a Task 5: the named diagnosis for the sweep's retained
 	//generic-inference failure (conflicting type arguments / unbound
@@ -1059,10 +1229,29 @@ private:
 	bool MaybeLogGenericInferFailure(SnInvokeExpr &invoke,
 		const std::vector<SnFunction*> &candidates);
 
+	//v0.13.20 Task 4: the spelled-non-generic-target escape of
+	//LogIncompatibleInvoke — a call carries an explicit type-argument
+	//head and every same-name candidate is non-generic (the spelling
+	//excluded them all at scoring), so the user's target cannot honor
+	//the head: the diagnosis names the target and the is-not-generic
+	//text (the function head's LogValueHeadMiss wording mirrored for
+	//the method face — the spec ruling against Java's
+	//ignore-the-witness behavior). False (nothing logged) when the
+	//spelling is absent, the candidate set is empty, or any candidate
+	//is generic (the inference-failure diagnosis above owns that
+	//call).
+	bool MaybeLogNonGenericSpelledTarget(SnInvokeExpr &invoke,
+		const std::vector<SnFunction*> &candidates);
+
 	//v0.13.14 (T6, D7): the unbound-parameter arm of the diagnosis
 	//above — the deferred-formal / return-only / plain wordings.
+	//v0.13.20 Task 4 size split: lives in ExprResolverGenericMiss.cpp;
+	//bMethodOwned is the caller's IsMethodOwnedCandidate verdict (the
+	//discriminator stays with its other consumers in
+	//ExprResolverInvokeDiag.cpp).
 	void LogUnboundTypeArg(SnInvokeExpr &invoke,
-		const TypeArgInferenceOutcome &outcome, const SnFunction &failed);
+		const TypeArgInferenceOutcome &outcome, const SnFunction &failed,
+		bool bMethodOwned);
 
 	//The FFR_Incompatible arm of LogInvokeFailure — the escape ladder
 	//(ambiguity already reported, the type-argument head's own complete
@@ -1103,6 +1292,15 @@ private:
 	*/
 	bool ResolveInvokeWithFunc(SnInvokeExpr &invoke, SnFunction &func,
 		FindFuncResult match, std::vector<FormalBinding> &bindings);
+
+	//v0.13.20 Task 4: the post-match argument-staging decision of the
+	//success tail above — the approximate match's ordinary fixup or the
+	//generic winner's substituted staging, keyed on the winner's
+	//template row. Split out of ResolveInvokeWithFunc for the
+	//source-size guard.
+	void ApplyPostMatchStaging(SnInvokeExpr &invoke,
+		std::vector<FormalBinding> &bindings, FindFuncResult match,
+		SnFunction *pRow);
 
 	//Phase 13: the func-ref argument binder of ResolveInvokeWithFunc
 	//(source-size split) — binds unbound identifier/member function
@@ -1257,6 +1455,22 @@ private:
 	*/
 	void FixupParamTypesWithBindings(SyntaxNode &argsOwner,
 		std::vector<FormalBinding> &bindings);
+
+	/*
+	v0.13.20 Task 4: the generic winner's argument staging — a formal
+	whose type is a bound placeholder stages the argument at the
+	SUBSTITUTED width (the spelling's or the inference's concrete type),
+	never at the actual's own width: the erased callee round-trips the
+	slot bits, so a constant-fit literal a spelled seed admitted
+	(pick<float>(0.5)) must arrive as Float bits exactly like the plain
+	non-generic surface stages it. Exact-type actuals substitute to
+	their own type and splice nothing (the earlier legs' behavior).
+	Only the direct placeholder leaf participates — a nested formal
+	(List<R>) never admits a converting actual (the inference conflict
+	owns that call), so the leaf substitution is the whole surface.
+	*/
+	void FixupSubstitutedParamTypes(SnInvokeExpr &invoke,
+		std::vector<FormalBinding> &bindings, const SnFunction &row);
 
 	/*
 	0.9.0 (D11): resolve the deferred arguments once the overload is
@@ -1457,7 +1671,7 @@ private:
 	//v0.14.21: the fancy-read lowering (ExprResolverFancyRead.cpp) —
 	//the same channel shape as the binary lowering above, over the
 	//subscript node: an array-valued item over an array base binds the
-	//tensor.gather1d callee and plan onto the node (true = consumed).
+	//tensor.index.gather1d callee and plan onto the node (true = consumed).
 	//The helpers, same TU: the unsupported-shape diagnostic ladder,
 	//the detached plan build and resolve, and the callee/plan binding
 	//— the source-size-guard split of the TryTensorBinary* family.
@@ -1489,6 +1703,11 @@ private:
 		const ISourceLocation *pLoc, const char *opName);
 	bool WrapShiftOperands(SnBinaryExpr &sn, SnField* T_result,
 		const char* opName);
+	//v0.13.21 Task 6: the bitwise families' shared operand-wrap tail —
+	//each listed child slot re-wrapped in place to the carrier row
+	//(see ExprResolverBitwise.cpp).
+	void WrapBitwiseOperand(SnBinaryExpr &sn, SnField* T_result,
+		std::initializer_list<size_t> childSlots);
 	SnField *SelectArithmeticResultType(SnBinaryExpr &sn,
 		SnBinaryExpr::Operator op);
 	//v0.13.7: bitwise family `&`/`^`/`|`/`~` — integer-only gate (same
@@ -1647,6 +1866,14 @@ private:
 	//after RHS resolution otherwise.
 	SnField *m_pAssignTargetHint = nullptr;
 
+	//v0.13.21: the field whose declared type is being resolved by
+	//ResolveDataTypes (NK_ClassField / NK_StructField only — formals
+	//and returns stay null). The struct mint's open-position refusal
+	//reads it to anchor the field-level diagnostic (spec D-2's
+	//wording names the field); null everywhere else, so a mint from a
+	//local, a formal or an expression takes the top-level wording.
+	SnField *m_pFieldDeclContext = nullptr;
+
 	//0.13.10: the lambda block body's back-channel (ILambdaBodyResolver
 	//above). Set by the statement resolver at construction; null means
 	//no statement pass owns this resolution (a named diagnostic fires).
@@ -1682,8 +1909,12 @@ private:
 	//self-reference (Node<T> inside Node<T>) binds to the instance
 	//being created; the creation entry carries the instantiation-depth
 	//guard (kMaxGenericInstantiationDepth) for genuinely growing keys.
+	//pUseLoc anchors the constraint refusal at the spelling site
+	//(v0.13.21 Task 7; null from internal canonicalizations keeps the
+	//declaration anchor).
 	SnClassDecl* GetDeclaredGenericClassDecl(SnClassDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
 	//GetDeclaredGenericClassDecl's depth guard: true when the entry
 	//must refuse (diagnostic logged once per template per build). The
 	//key is node identity — the interface instantiation shares the guard.
@@ -1702,15 +1933,9 @@ private:
 	//are module-global and copied directly.
 	void FillInstanceImplementsEdges(SnClassDecl& tmpl,
 		const std::vector<SnField*>& typeArgs, SnClassDecl& inst);
-	//One implements-edge type argument substituted against the creation's
-	//argument vector: a placeholder maps to the creation's concrete arg, a
-	//nested instantiation re-creates with substituted arguments (the
-	//class and interface registry channels both carry the
-	//instance→template reverse lookup), a concrete argument passes
-	//through.
-	SnField* SubstitutedEdgeTypeArg(SnField* pArg,
-		const std::vector<SnField*>& typeArgs);
-	//Template-completion preamble of the creation: signatures resolved and
+	//SubstitutedEdgeTypeArg moved to the public section (v0.13.19: the
+	//constraint walk is its second consumer). Template-completion
+	//preamble of the creation: signatures resolved and
 	//the implicit Object superclass linked before any cloning (the
 	//depth claim must span this — completing a self-referential
 	//template re-enters the creation from here).
@@ -1754,29 +1979,87 @@ private:
 	//signatures deep-copied with placeholders substituted, cached in
 	//the registry's interface channel. Same two-phase
 	//publish-then-fill contract and the same depth guard.
+	//0.13.1c: the interface twin of GetDeclaredGenericClassDecl — the
+	//same pUseLoc contract (the constraint refusal's spelling-site
+	//anchor; null keeps the declaration anchor).
 	SnInterfaceDecl* GetDeclaredGenericInterfaceDecl(SnInterfaceDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
+	//v0.13.21: the struct twin of the mint throat — the synthesized
+	//SnStructDecl shell for typeArgs (per-instantiation layout), cached
+	//in the registry's struct channel. Same two-phase publish-then-fill
+	//contract and depth guard; the open-position gate fires at this
+	//single throat (a struct row cannot close over a placeholder).
+	//pUseLoc is the spelling site the top-level open refusal anchors at
+	//(the field-level refusal anchors at the field the
+	//m_pFieldDeclContext hint carries).
+	SnStructDecl* GetDeclaredGenericStructDecl(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
+	//GetDeclaredGenericStructDecl's fill window (the creation's second
+	//phase): template completion, then the member-clone fill.
+	void FillStructInstanceWindow(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct member-fill loop over the same CloneGenericMember
+	//machinery (fields clone with substituted types; ctor signatures
+	//clone like the class face). False = an unclonable member shape
+	//(diagnostic logged, fill stopped).
+	bool FillStructInstanceMembers(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct template's completion preamble (CompleteTemplate-
+	//ForInstantiation's twin: signature resolution only — a struct has
+	//no superclass or implements edges to complete).
+	void CompleteStructTemplateForInstantiation(SnStructDecl& tmpl);
 	//Deep-copy one resolved type expression from a template signature,
 	//rebinding type-parameter placeholders to the instantiation's type
-	//arguments. Null = a shape the substitution does not carry (the
-	//creator rejects the member).
+	//arguments. windowTemplate is the declaration whose parameters the
+	//arguments substitute; a placeholder owned by any OTHER declaration
+	//keeps its binding (BindSubstitutedLeaf). Null = a shape the
+	//substitution does not carry (the creator rejects the member).
 	SnFieldExpr* SubstituteTypeExpr(SnFieldExpr& srcType,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's name-leaf arms' shared tail: bind the copy
-	//from the source leaf — a placeholder resolves to the instantiation's
-	//actual argument, any other resolved leaf transfers its binding
-	//(ResolveFieldExprAs's idempotence contract covers the transfer); an
-	//unresolved leaf stays unresolved.
+	//from the source leaf — a placeholder OWNED BY THE WINDOW'S
+	//TEMPLATE resolves to the instantiation's actual argument (any
+	//other resolved leaf transfers its binding — ResolveFieldExprAs's
+	//idempotence contract covers the transfer; an unresolved leaf stays
+	//unresolved). v0.13.20 (spec R6): a placeholder owned by any OTHER
+	//declaration — a method-own parameter seen by the owner-class
+	//window; its argument arrives with the call's own-args row, the
+	//later dispatch task — keeps its binding. The kept leaf's OWNER is
+	//the TEMPLATE method node (the declaration that interned the
+	//placeholder); the instance's member CLONE is not — CloneGenericMember
+	//builds clones without the template's typeParamNames, so a clone
+	//is never a generic declaration — and a method-own-args window must
+	//pass that TEMPLATE node (OwningTemplateOfPlaceholder on the kept
+	//leaf, RecordOwnerOfMember on the clone): passing the clone fails
+	//the identity comparison and silently keeps R. The keep-binding
+	//path still routes through ResolveFieldExprAs on purpose (the 8e-3
+	//trap family: it (re)writes the node's EvalDataType alongside
+	//Field()), so the clone's eval channel stays identical to the
+	//template's for a kept leaf instead of drifting stale on the
+	//copied node.
 	void BindSubstitutedLeaf(SnFieldExpr& copy, const SnFieldExpr& srcLeaf,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's array arm: substitute the element, re-intern
 	//the token over it.
 	SnFieldExpr* SubstituteArrayTypeExpr(SnArrayTypeExpr& arr,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
 	//SubstituteTypeExpr's nested-instantiation arm (`Future<T>`,
 	//`List<T>`): substitute base and arguments, then resolve the copy.
 	SnFieldExpr* SubstituteGenericTypeExpr(SnGenericTypeExpr& gen,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const SyntaxNode& windowTemplate);
+	//The resolved-copy tail of the arm above: the resolved source's
+	//instance answers its template row (InstanceOf), and the copy
+	//instantiates that row directly — the name probe would run in the
+	//accessor's context, which a detached-instantiation receiver makes
+	//a dead end (definition comment has the full contract).
+	void SubstituteResolvedGenericType(SnGenericTypeExpr& copy,
+		const SnGenericTypeExpr& src);
 	//Deep-copy one constant-expression default for a member clone
 	//(definition family in ExprResolverGenericDefaults.cpp).
 	//Accessor member: the operator arm stamps EvalDataType and the
@@ -1801,7 +2084,21 @@ private:
 	//walks the identifier's ancestors for an enclosing generic
 	//declaration declaring this name as a type parameter; inside that
 	//declaration's scope every reference to the parameter (field, param,
-	//return, body) binds to the placeholder alike.
+	//return, body) binds to the placeholder alike. v0.13.20: every
+	//level falls through on a miss — generic or not, a level that does
+	//not name the parameter never shadows, and the walk continues
+	//outward (the same-name collision the blocking shape used to guard
+	//against is impossible at the declaration contract,
+	//CheckMethodTypeParamContracts family (a); distinct names stay
+	//visible: `int pick<R>(K k, ...)` inside Pair<K, V> resolves both
+	//tables). v0.13.20 in-version fix: a leaf whose own chain dead-ends
+	//(a detached subtree — the rewritten call's ExplicitTypeArgHead is
+	//owned out of the child list, so its argument leaves stop at the
+	//head) falls back to the resolution context's chain: the head names
+	//types by the caller's lexical scope
+	//(ResolveExplicitHeadInCallerScope restores that context), so
+	//`this.pick<T>` inside Box<T> binds the class's own parameter
+	//exactly as an attached reference would.
 	enum class TypeParamBindResult { NotApplicable, Bound };
 	//The placeholder-binding walk's declaration-arm shared tail: the
 	//declaration's parameter list either names this type (bind the
@@ -1810,6 +2107,12 @@ private:
 	TypeParamBindResult BindTypeParamInDecl(
 		const std::vector<std::string>& params, const std::string& name,
 		SyntaxNode& tmpl, SnIdentifierExpr& idExpr);
+	//One scope-chain node's bind attempt: a generic function, class, or
+	//interface declaration naming the parameter binds the placeholder;
+	//every other node (and every miss) is NotApplicable. Shared by the
+	//identifier's own-chain walk and the resolution-context fallback.
+	TypeParamBindResult TryBindTypeParamAtDeclaration(SyntaxNode& decl,
+		const std::string& name, SnIdentifierExpr& idExpr);
 	TypeParamBindResult BindTypeParamPlaceholderIfAny(
 		SnIdentifierExpr& idExpr);
 
@@ -1974,6 +2277,12 @@ private:
 	bool TryResolveDeclaredGenericClassInstance(
 		SnGenericTypeExpr &genType, const std::string &baseName,
 		SnClassDecl &tmpl);
+	//The arm's struct face (v0.13.21): the probe answered a generic
+	//struct declaration — arity check, create-and-bind; the mint
+	//throat's open-position gate carries the spec's refusals.
+	bool TryResolveDeclaredGenericStructInstance(
+		SnGenericTypeExpr &genType, const std::string &baseName,
+		SnStructDecl &tmpl);
 	//The arm's scope probe: a generic-declaration class or interface
 	//under the unqualified name answers (node identity — the caller branches
 	//on Kind()); a non-generic type is reported back for the miss
@@ -2007,6 +2316,10 @@ private:
 	//usings fallback. Null = not found (the caller reports it).
 	SnField *FindBareValueField(SnIdentifierExpr &idExpr,
 		uint32_t curModule);
+	//v0.13.19 Task 4 (spec D-4): the field channel's constraint-target
+	//side-lookup — the member-unlock arm of Access(SnIdentifierExpr&).
+	//Definition in ExprResolverMemberFields.cpp.
+	SnField *FindConstraintTargetField(const SnIdentifierExpr &idExpr);
 	//v0.13.13b D-1: the cross-unit half of the module-variable bare arm
 	//(FindBareValueField's usings branch): a module variable of a unit
 	//whose bare name space the accessor shares — exact-imported or same
@@ -2410,7 +2723,15 @@ public:
 	}
 private:
 
-	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType);
+	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType,
+		SnField *pAccessor = nullptr);
+
+	//v0.13.21: one non-function data field's declared-type resolution —
+	//the field-context wrapper (the struct mint's open-position refusal
+	//reads the hint for the field-level wording) + jagged rejection.
+	//A member, not a file-static helper: it calls ResolveDataType and
+	//reaches m_Accessor's field-context hint.
+	bool ResolveDataFieldTypes(SnField & sn, SnField & outerType);
 
 	bool ResolveChildFields(SnField & sn);
 	ExprResolveAccessor m_Accessor;

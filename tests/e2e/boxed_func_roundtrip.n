@@ -1,0 +1,31 @@
+//0.13.15: the func outbound cast — a value that entered an Object slot
+//as a func handle comes back through `o as func<...>`: the runtime
+//matches the handle's record signature against the TypeDesc constant
+//pool row (param count, per-position ref qualifiers, leaf spelling of
+//every parameter and the return) and raises the catchable
+//InvalidCastException on every mismatch. Both record shapes round-trip:
+//a free function (static form, empty receiver) and a bound instance
+//method (static form with a receiver). Null passes through — no
+//signature to check.
+import io;
+int Twice(int v) {
+    return v * 2;
+}
+class Sq {
+    public int area() { return 6; }
+}
+int main() {
+    func<int, int> f = Twice;
+    Object o = f;
+    func<int, int> back = o as func<int, int>;
+    assert(back(21) == 42);
+    Sq s = Sq();
+    func<int> fm = s.area;
+    Object om = fm;
+    func<int> backm = om as func<int>;
+    assert(backm() == 6);
+    Object n = null;
+    func<int, int> nf = n as func<int, int>;
+    io.print("func-roundtrip-ok");
+    return 0;
+}

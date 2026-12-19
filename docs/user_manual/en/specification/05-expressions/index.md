@@ -188,16 +188,17 @@ At run time:
   reference when the value is an instance of that class or of a
   subclass of it; otherwise it raises a catchable run-time error
   (chapter 8);
-- an unboxing of `Object` to a scalar primitive or `string`
-  reads the boxed value out when the box holds a value of the
-  target type; otherwise it fails at the host level (chapter 8);
-  an unboxing to an enumeration reads the boxed `int` value
-  when the box holds one, failing at the host level otherwise
-  (chapter 8); the value is not checked against the member table
-  of §4.6;
-- a downcast or an unboxing of a `null` reference fails at the
-  host level (chapter 8), while an upcast of a `null` reference
-  yields `null`;
+- an unboxing of `Object` to a scalar primitive, `string` or
+  enumeration reads the boxed value out when the box holds a
+  value of the target type; otherwise it raises a catchable
+  `InvalidCastException` (chapter 8); an unboxing to an
+  enumeration reads the boxed integer value when the box holds
+  one, raising the same catchable error otherwise (chapter 8);
+  the value is not checked against the member table of §4.6;
+- an unboxing of a `null` reference raises the same catchable
+  `InvalidCastException` (chapter 8); a downcast of a `null`
+  reference to a class type fails at the host level (chapter 8),
+  while an upcast of a `null` reference yields `null`;
 - an enumeration cast is unchecked (§4.6).
 
 ## 5.6 Calls

@@ -3,13 +3,14 @@
 // numpy's misaligned-shape diagnostic is the honest failure). A
 // rank-1 float[5] against a 2x2 view mismatches both rank and count.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[] flat = tensor.full(16, 1.0f);
     int[] shape = int[2];
     shape[0] = 4;
     shape[1] = 4;
-    float[,] m = tensor.reshape(flat, shape);
+    float[,] m = tensor.kernel.reshape(flat, shape);
     float[] v = tensor.full(5, 0.0f);
     m[0:2, 0:2] = v;
     return 0;

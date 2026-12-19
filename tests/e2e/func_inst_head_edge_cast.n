@@ -1,0 +1,33 @@
+// v0.13.16 M-1: instantiated class heads inside a func signature on a
+// generic base edge — Box<func<Box<int>, Box<int>>>. The func arm
+// recurses into the same converter as the class arm, so the embedded
+// Box<int> heads must read the wire-carried qualified spellings, exactly
+// like directly nested heads. The self-match admits; a signature with a
+// plain int in the parameter head position rejects.
+// GREEN: acc=9 and "ok" (self-match +1, diverged-head reject +8).
+import io;
+class Box<T> {
+    public T value;
+    public Box(T item) { value = item; }
+}
+class Use : Box<func<Box<int>, Box<int>>> {
+    public Use(func<Box<int>, Box<int>> item) { super(item); }
+}
+Box<int> reflect(Box<int> item) { return item; }
+int main() {
+    func<Box<int>, Box<int>> embedded = reflect;
+    Use u = Use(embedded);
+    Object objectValue = u;
+    int acc = 0;
+    try {
+        Object matched = objectValue as Box<func<Box<int>, Box<int>>>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object mismatched = objectValue as Box<func<int, Box<int>>>;
+        acc = acc + 4;
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    io.print("acc=" + acc.toString());
+    if (acc == 9) io.print("ok");
+    return acc;
+}

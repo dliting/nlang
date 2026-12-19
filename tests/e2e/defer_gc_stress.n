@@ -1,0 +1,60 @@
+// v0.13.23 Task 5 GC surface: the propagating exception must survive
+// forced collections through the deferred user-code window (the frame's
+// search.inflightExcHeapIdx is its only anchor there). Two nested
+// defer-bearing blocks, deferred calls carrying heap arguments (the
+// frozen array handles), and the replacement linking a cause chain
+// across frames — all under --gc-stress=8's collection rhythm, where
+// every allocation arms a collection that must mark the in-flight
+// object and the chain cells. A missing root leaves a dangling index
+// that shows up as a wrong chain or a crash (exit != 0).
+int[] soak(int n) {
+    int[] buf = int[n];
+    int i = 0;
+    while (i < n) {
+        buf[i] = i * 3 + 1;
+        i = i + 1;
+    }
+    return buf;
+}
+
+int sum(int[] a) {
+    int s = 0;
+    int i = 0;
+    while (i < 10) {
+        s = s + a[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+void boom(Exception mark) {
+    throw Exception("boom", mark);
+}
+
+void run(Exception mark) {
+    {
+        int[] outer = soak(50);
+        {
+            int[] inner = soak(70);
+            if (sum(inner) == 0) { throw Exception("dead"); }
+            defer boom(mark);
+            defer sum(outer);
+            throw Exception("orig");
+        }
+    }
+}
+
+int main() {
+    Exception mark = Exception("mark");
+    try {
+        run(mark);
+        return 9;
+    } catch (Exception e) {
+        if (e.message != "boom") { return 1; }
+        if (e.cause.message != "mark") { return 2; }
+        if (e.cause.cause.message != "orig") { return 3; }
+        if (e.cause.cause.cause != null) { return 4; }
+        if (mark.message != "mark") { return 5; }
+        return 0;
+    }
+}

@@ -1,0 +1,23 @@
+// Runtime pin for the manual 8.2 defer-operand enumeration: `defer` of a
+// call with explicit type arguments (the generic-receiver spelling). The
+// parse-level pin (test_exception_grammar) only proves the shape parses;
+// this corpus runs the registered generic-receiver call through an
+// unwinding drain and pins the order (deferred before handler, spec
+// 0.13.23 D-3).
+// Pin: DCA (the generic call ran during the unwind, then the catch body,
+// then the tail), rc = 0.
+import io;
+
+T identity<T>(T v) { io.write("D"); return v; }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    try {
+        defer identity<int>(7);
+        bad();
+    } catch (Exception e) {
+        io.write("C");
+    }
+    io.write("A");
+    return 0;
+}

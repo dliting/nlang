@@ -1,0 +1,21 @@
+// (4) Task 3: an interface argument against a BASE-CLASS constraint is
+// refused by name — interfaces carry no superclass chain and never enter
+// the class-chain walk (spec D-2's judgment lattice).
+class Base {
+    public int tag() { return 1; }
+}
+interface IPrint {
+    public void printIt();
+}
+class Wrap<T: Base> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+class Doc implements IPrint {
+    public void printIt() { }
+}
+int main() {
+    Doc d = Doc();
+    Wrap<IPrint> w = Wrap<IPrint>(d);
+    return 0;
+}

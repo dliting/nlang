@@ -30,7 +30,7 @@ public:
 	//NK_Int32 (SnEnumMember::EvalDataType), and enum-typed variables carry
 	//NK_EnumDecl — both map to Int, making enum and int labels one family.
 	//Nested here because SwitchLabelKey keys on it; the kind→family mapper
-	//is a file-static helper in StatementResolverSwitchTry.cpp (sole consumer).
+	//is a file-static helper in StatementResolverSwitch.cpp (sole consumer).
 	enum class SwitchFamily { None, Int, Float, String };
 
 	//--- Phase 12 Step 1: switch family gating (D1/D2/D8) ---------------
@@ -326,6 +326,11 @@ private:
 	//for plain class members. Logs all diagnostics; never mutates the AST.
 	//Definition in StatementResolverDeclCtor.cpp.
 	void CheckCtorDeclarationContract(SnFunction &sn);
+	//Phase 9c: the parameter-count sanity ceiling at declaration time —
+	//the VM frame layout sizes callParamBase dynamically per caller, so
+	//kMaxFuncParams only caps unreasonably large frames. Definition in
+	//StatementResolverDecls.cpp.
+	void CheckFunctionParamCeiling(SnFunction &sn);
 	//v0.13.0 D5: the modifier contract — NF_Const has no meaning on a
 	//function (functions are not rebindable; const-aggregates are a type
 	//concept). Names the rule for every created function (public spellings,
@@ -360,8 +365,8 @@ private:
 	void PropagateAssignTargetHint(SnAssignStmt &sn);
 	bool TryBindSubscriptStoreFuncRef(SnSubscriptAssignStmt &sn);
 	//v0.14.2/0.14.8: the tensor assignment lowerings — the fancy-index
-	//form lowers to tensor.scatterInto, the slice-carrying form to
-	//tensor.assignInto over the slice view. True = consumed (the tensor
+	//form lowers to tensor.index.scatterInto, the slice-carrying form to
+	//tensor.index.assignInto over the slice view. True = consumed (the tensor
 	//body bound; the plain store paths skip). Defined in
 	//StatementResolverTensorAssign.cpp.
 	bool TryTensorScatterInto(SnSubscriptAssignStmt &sn);
@@ -509,6 +514,10 @@ public:
 	void AssignEnumMemberValues(SnEnumDecl &sn);
 	void Access(SnEnumMember &sn);
 	void Access(SnStructDecl &sn);
+	//v0.13.21: one struct declaration's member walk — the per-field
+	//contract checks plus the field type/initializer resolution.
+	//Extracted from Access(SnStructDecl&) for the source-size cap.
+	void ResolveStructMembers(SnStructDecl &sn);
 	void Access(SnStructField &sn);
 	void Access(SnClassDecl &sn);
 	void Access(SnClassField &sn);
@@ -519,8 +528,26 @@ public:
 	void Access(SnTryStmt &sn);
 	void Access(SnCatchClause &sn);
 	void Access(SnThrowStmt &sn);
+	void Access(SnDeferStmt &sn);
 	void Access(SnSuperCallStmt &sn);
 	bool IsExceptionSubclass(SnField *t);
+	//v0.13.23 D-5: least common ancestor of two catch rows along the
+	//substituted SuperClass chain — the compiler ruling shared by the
+	//catch-alternative binding, the Task 6 emission and Task 7 matching.
+	//nullptr = the rows share no chain (already-diagnosed rejected arm).
+	SnField *CommonAncestorOf(SnField *a, SnField *b);
+	//v0.13.23 Task 3: the catch-clause resolution pipeline, split into its
+	//four responsibilities (the Access(SnCatchClause&) body reads as the
+	//ordered steps and each guard stays under the source-size cap).
+	//GateCatchTypeArms resolves every listed arm and runs the per-arm
+	//generic/Exception gates; CheckCatchDeadArms rejects duplicate and
+	//covered alternatives; CatchBindingRow folds the listed rows to the
+	//binding's least common ancestor; RegisterCatchVariable scopes and
+	//publishes the catch var typed by that row.
+	void GateCatchTypeArms(SnCatchClause &sn);
+	void CheckCatchDeadArms(SnCatchClause &sn);
+	SnField *CatchBindingRow(SnCatchClause &sn);
+	void RegisterCatchVariable(SnCatchClause &sn, SnField *pBindType);
 	void Access(SnSubscriptAssignStmt &sn);
 	//v0.12.7 Task 11: resolve the subscript store's indices; a slice
 	//index rejects the statement ("slice assignment is not supported

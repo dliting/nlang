@@ -63,7 +63,7 @@ std::vector<int32_t> TakeAlongValidate(NativeHost* host,
                                        int32_t axis,
                                        const NativeArrayView& vIdx)
 {
-    const char* who = "tensor.takeAlongAxis";
+    const char* who = "tensor.index.takeAlongAxis";
     if (vIdx.elemKind != NEK_Int32)
         Raise(host, NEXC_Base, std::string(who)
             + ": indices must be int (argsort's output kind)");
@@ -155,8 +155,8 @@ void TakeAlongRun(NativeHost* host, uint8_t* ret, const uint8_t* args)
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
-    RejectAxisOutOfRange(host, "tensor.takeAlongAxis", va, axis);
-    RejectZeroSizeSource(host, "tensor.takeAlongAxis", va);
+    RejectAxisOutOfRange(host, "tensor.index.takeAlongAxis", va, axis);
+    RejectZeroSizeSource(host, "tensor.index.takeAlongAxis", va);
     NativeArrayView vIdx;
     ArgArray(host, args, 2, &vIdx);
     //Metadata staging (the gather C4 pattern): the indices read on

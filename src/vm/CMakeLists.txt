@@ -18,22 +18,32 @@ add_library(nlang_vm
     VmExecutorDebugContainers.cpp
     VmExecutorDebugStatics.cpp
     VmExecutorDebugSlots.cpp
+    VmExecutorArrival.cpp
     VmExecutorFreeze.cpp
     VmExecutorOps.cpp
     VmExecutorFrames.cpp
+    FramePosition.cpp
     VmExecutorOpsArith.cpp
     VmExecutorOpsPrim.cpp
     VmExecutorOpsBit.cpp
     VmExecutorOpsControl.cpp
     VmExecutorOpsCalls.cpp
+    VmExecutorOpsDefer.cpp
+    VmExecutorOpsUnwind.cpp
     VmExecutorOpsStrings.cpp
     VmExecutorOpsArrayN.cpp
     VmExecutorOpsAssemble.cpp
     VmExecutorOpsSlice.cpp
     VmExecutorOpsArrayCheck.cpp
     VmExecutorOpsObjects.cpp
+    VmExecutorOpsBox.cpp
+    VmExecutorOpsCastEnv.cpp
+    VmExecutorOpsOutboundCast.cpp
     VmExecutorOpsRef.cpp
     VmExecutorOpsDescriptor.cpp
+    VmExecutorOpsCompose.cpp
+    VmExecutorOpsAsTypeParam.cpp
+    VmExecutorOpsLiteralDomain.cpp
     VmExecutorOpsStaticInit.cpp
     VmExecutorGC.cpp
     VmExecutorGCContainers.cpp

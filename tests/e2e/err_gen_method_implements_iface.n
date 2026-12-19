@@ -1,0 +1,17 @@
+// err_gen_method_implements_iface.n — v0.13.20 Task 8 (spec D-6,
+// review round 1): a method that declares its own type parameters
+// cannot implement an interface method. V1 interface members take no
+// type parameters, and under name-based dispatch the implementing
+// face must equal the implemented one — an interface-typed call site
+// mints no own row, while the dispatched generic body would read slot
+// two. Pre-Task-8 this compiled cleanly (nothing compared the
+// type-parameter tables, and the value signature matched), which is
+// exactly the silent hole the ban closes.
+interface Picker {
+    int pick(int x);
+}
+class C implements Picker {
+    public C() { }
+    public int pick<Q>(int x) { return x; }
+}
+int main() { return 0; }

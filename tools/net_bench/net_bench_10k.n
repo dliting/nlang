@@ -4,6 +4,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 import system;
 
 class BenchClient {
@@ -32,7 +33,7 @@ class BenchServe {
     public TcpStream conn;
     public void run() {
         string line = conn.readLine(60000);
-        if (line != null) { conn.write(line + "\n"); }
+        conn.write(line + "\n");       // EOF gives "", echo it back harmlessly
         conn.close();
     }
 }

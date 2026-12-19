@@ -152,15 +152,11 @@ std::string VmExecutor::FormatHeapValue(int32_t heapIdx, int depth) {
     uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
     const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     switch (kind) {
-    case RTK_Boxed: {
-        //0.7.5: boxed records are {tag, lo, hi} — the whole scalar
-        //family renders through the canonical registry renderer; only
-        //the string tag keeps its own (quoting) arm.
-        if (slot[0] == RTK_String)
-            return QuoteString(StrVal(slot[1]));
-        return FormatScalarValue(static_cast<uint8_t>(slot[0]),
-            slot[1], slot[2]);
-    }
+    case RTK_Boxed:
+        //0.13.15 (Task 12): the box family's own render — strings
+        //quoted, scalars through the canonical renderer, struct
+        //payloads through RenderStructValue (VmExecutorOpsBox.cpp).
+        return FormatBoxedRecord(heapIdx, depth);
     case RTK_Class: {
         int32_t classIdx = slot[0];
         if (classIdx == m_listClassIdx) {

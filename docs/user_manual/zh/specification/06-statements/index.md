@@ -120,7 +120,7 @@ x &= y ;  x |= y ;  x ^= y ;
 
 ## 6.5 断言
 
-`assert(c);`要求`bool`表达式（§5.1）。值为`false`时，该语句抛出可捕获的`AssertionException`，其消息为`assertion failed`（第8章）。断言在语句的每次执行都求值：没有任何构建模式会剥离它。未捕获的`AssertionException`以退出码1终止程序（第9章）。
+`assert(c);`要求`bool`表达式（§5.1）。值为`false`时，该语句抛出可捕获的`AssertionException`，其消息为`assertion failed`（第8章）。断言在语句的每次执行都求值：没有任何构建模式会剥离它。未捕获的`AssertionException`以退出码101终止程序（第9章）。
 
 ## 6.6 返回
 

@@ -1,8 +1,9 @@
 //Multi-item shapes carrying an array-valued item stay rejected on
 //the store side (the read twin's shape gate): the item array would
-//fold into a scalar axis offset — tensor.scatter names the explicit
+//fold into a scalar axis offset — tensor.index.scatter names the explicit
 //fancy face instead (§4.10.5).
 import tensor;
+import tensor.index;
 
 int[,] m = int[2,2];
 

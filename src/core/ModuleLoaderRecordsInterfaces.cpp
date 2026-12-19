@@ -147,7 +147,8 @@ static void ReadInterfaceHeader(std::istream& fs, CompiledInterface& ci)
 
 //v2.19 (0.13.1c Task 8): the generic-declaration tail, the class-record
 //shape and validation caps (the compiler caps a declaration at
-//kMaxGenericTypeParams = 255; u8-fitting counts only). The static
+//kMaxGenericTypeParams = 127; the wire bound here stays the u8-fitting
+//one). The static
 //function records already carry their generic flag and parameter names
 //from the v2.17 function tail — this tail is what the consumer stub
 //rebuilds the DECLARATION from.
@@ -178,6 +179,11 @@ static void ReadInterfaceGenericTail(std::istream& fs,
             throw std::runtime_error(
                 "Invalid module: truncated type-parameter names");
     }
+
+    //v2.33 (v0.13.19 Task 8): the constraint block, the class-record
+    //shape and position.
+    ci.typeParamConstraints =
+        ReadTypeParamConstraintBlock(fs, typeParamCount);
 }
 
 //0.9.10 v2.4: interface statics table — per interface a u16-length-

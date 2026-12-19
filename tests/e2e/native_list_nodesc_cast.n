@@ -1,0 +1,38 @@
+// v0.13.16 Task 10 (rev-t10 L2): the leaf-anchor arm's live reachable
+// face — a NATIVE descriptor-less List instance (Dict.keys() allocates
+// without a per-object descriptor stamp; the row IS the whole identity
+// the runtime ever had) against an instantiated as-T binding
+// `Caster<List<int>>` and the direct-channel mirror `o as List<int>`.
+// Both channels admit the same-row operand with identical verdicts —
+// the passthrough the narrowing deliberately kept (mirroring
+// CheckCastLeafAnchor's null-leaf rule), so removing or over-tightening
+// the leaf-anchor arm later turns this corpus's legs into catchable
+// rejects and the exit code moves.
+// GREEN: acc=5 and "ok" (as-T admission +1, direct admission +4);
+// any reject on either leg flips the acc and fails the pin.
+import io;
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Dict<string, int> d = Dict<string, int>();
+    d.set("a", 1);
+    List<string> ks = d.keys();
+    Object o = ks;
+    List<int> li = [1];
+    Caster<List<int>> c = Caster<List<int>>(li);
+    int acc = 0;
+    try {
+        Object r = c.asT(o);
+        acc = acc + 1;             // native no-descriptor List through as-T
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object w = o as List<int>;
+        acc = acc + 4;             // direct-channel mirror
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 4) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     // Named-connect semantics: "localhost" is resolved and connected.

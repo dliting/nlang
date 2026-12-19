@@ -1,0 +1,16 @@
+// err_gen_method_dup_open_inst.n — v0.13.20 Task 8 review fix: a
+// duplicate method whose param is a DECLARED-GENERIC instantiation
+// over the method-own placeholder (`g<R>(Box<R> b)` twice). The two
+// declarations intern distinct Box shells (the instance key carries
+// the distinct placeholder rows), so the pointer comparison let the
+// duplicate read as a legal overload; the identity relation must
+// compare shells by template + argument trees.
+class Box<T> {
+    public Box() { }
+}
+class B {
+    public B() { }
+    public int g<R>(Box<R> b) { return 1; }
+    public int g<R>(Box<R> b) { return 2; }
+}
+int main() { return 0; }

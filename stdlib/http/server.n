@@ -1,0 +1,368 @@
+/* ------------------------------------------------------------------
+ * server.n — the threaded HTTP server (module http.server, package
+ * http): listener, accept loop, per-connection threads, session
+ * accounting and the graceful drain ladder. The per-connection request
+ * loop stays on HttpConn (module http.conn); the server reaches it
+ * only through the HttpConnPolicy closures (spec split doc, break ③).
+ * ------------------------------------------------------------------ */
+import http;
+import http.conn;
+import net.tcp;
+import concurrent;
+import thread;
+import system;
+
+// Accept thread + one thread per connection (D6). start() is non-blocking;
+// serve() runs the same loop on the calling thread. Releasing the server is two
+// entry points, not one (D-22): drain() stops accepting, overrules every
+// response written from then on with Connection: close, force-closes the
+// connections parked in their keep-alive wait and waits only for requests still
+// in flight; close() drops everything at once. Both wake the blocked accept
+// (D14), and both can be called twice.
+class HttpServer {
+    public int maxHeaderBytes = 65536;
+    public int maxHeaders = 100;
+    public long maxBodyBytes = 16777216;
+    public int keepAliveTimeoutMs = 30000;
+    public int headerTimeoutMs = 10000;
+    public int bodyTimeoutMs = 10000;
+    public int writeTimeoutMs = 10000;
+    public int maxConnections = 0;              // 0 = unlimited
+    public int maxRequestsPerConnection = 0;    // 0 = unlimited
+
+    // m_state replaces the old closing flag (D-22): "accept no new request" is
+    // exactly "not serving", so keeping both could only let them disagree. It
+    // also carries the draining state, which the flag had no way to say.
+    private static const int STATE_SERVING = 0;
+    private static const int STATE_DRAINING = 1;
+    private static const int STATE_CLOSED = 2;
+
+    // A grace long enough for a slow upload and an ordinary handler to finish,
+    // and short enough to stay under the process-exit grace an orchestrator
+    // allows by default (Kubernetes: 30 s) — drain() is meant to be called from
+    // a signal handler that then returns from main. It deliberately does not
+    // relate to keepAliveTimeoutMs: an idle connection is closed by drain(), it
+    // never gets to run its own keep-alive timeout down.
+    private static const int DEFAULT_DRAIN_GRACE_MS = 15000;
+    // close() is the blunt entry point, so its join is short: the sockets are
+    // already closed under the connection threads, and what is left is a
+    // handler that will not return. Bounded, because close() must not hang.
+    private static const int DEFAULT_CLOSE_JOIN_MS = 2000;
+    private static const int DEFAULT_JOIN_POLL_MS = 10;
+
+    private TcpListener m_listener;
+    private func<HttpResponse, HttpRequest> m_handler;
+    // Connections, counted at accept and released when run() returns; the
+    // maxConnections budget only. Not a shutdown measure: an idle browser
+    // connection holds its slot for the whole keepAliveTimeoutMs.
+    private AtomicInt m_active;
+    private AtomicInt m_state;
+    // Requests inside serveOne, server-wide — the quantity drain() waits for
+    // (D-22). Kept apart from m_active for that reason, not as a second view
+    // of the same fact.
+    private AtomicInt m_inFlight;
+
+    // Live connections by id (D-22), so drain() can reach the ones parked
+    // inside readRequest: those never come back to the isServing() check at the
+    // top of the request loop, so a state check alone would leave them waiting
+    // out keepAliveTimeoutMs and report them as residual. An id rather than a
+    // bare list because a connection ends one at a time, and unregistering must
+    // not copy the whole table. Every read and write of the table, and the
+    // idle/decision pair in drain(), happen under m_connsLock.
+    private Dict<int, HttpConn> m_conns;
+    private Mutex m_connsLock;
+    private AtomicInt m_nextConnId;
+    // When the first drain() gave up waiting. Published by the state change
+    // below, so a caller that arrives mid-drain sees it and waits the remainder
+    // instead of handing out a fresh grace.
+    private long m_drainDeadline;
+
+    // A spawn-per-rejection storm is bounded only by the client's willingness
+    // to connect, so the accept loop stops spawning past this many rejections
+    // in flight and closes the socket instead: an over-capacity client that
+    // gets no answer at all is a fine overload signal, and the accept loop
+    // keeps accepting (D7).
+    private static const int MAX_INFLIGHT_REJECTIONS = 64;
+    private AtomicInt m_rejecting;
+
+    public HttpServer() {
+        m_active = AtomicInt(0);
+        // STATE_CLOSED is the "nothing is running" baseline, so the three cases
+        // that share it behave alike without a listener check anywhere: an
+        // instance that was never started, one whose bind() threw (a busy port
+        // is an ordinary outcome a caller catches), and one already closed.
+        m_state = AtomicInt(STATE_CLOSED);
+        m_inFlight = AtomicInt(0);
+        m_conns = Dict<int, HttpConn>();
+        m_connsLock = Mutex();
+        m_nextConnId = AtomicInt(0);
+        m_drainDeadline = 0;
+        m_rejecting = AtomicInt(0);
+    }
+
+    // Binds and starts accepting; returns as soon as the listening socket is
+    // up, so a caller (or a test) can connect immediately.
+    public void start(string host, int port, func<HttpResponse, HttpRequest> handler) {
+        this.beginStart("start", handler);
+        m_listener = TcpListener.bind(host, port);
+        // Serving only once there is a listener behind the state: bind() may
+        // throw, and everything the caller does afterwards has to see a server
+        // with nothing running, not one it believes it can drain.
+        m_state.store(STATE_SERVING);
+        thread.spawn(this.acceptLoop);
+    }
+
+    // Binds and serves until close(), on the calling thread: the entry point
+    // for a standalone server process, whose main() must not return.
+    public void serve(string host, int port, func<HttpResponse, HttpRequest> handler) {
+        this.beginStart("serve", handler);
+        m_listener = TcpListener.bind(host, port);
+        m_state.store(STATE_SERVING);       // same reasoning as start()
+        this.acceptLoop();
+    }
+
+    public string localAddress() { return m_listener.localAddress(); }
+    public int localPort() { return m_listener.localPort(); }
+
+    // True while the server accepts new requests; false before the first
+    // start(), for the whole of drain(), and after close(), which is what a
+    // long-lived handler (SSE, long polling) polls to decide to wrap up (D-22).
+    public bool isServing() { return m_state.load() == STATE_SERVING; }
+
+    // Stops accepting and lets what is in flight finish. From the state change
+    // on, every response is written with Connection: close (serveOne adds it to
+    // the summary the writer acts on, so a handler that asked for keep-alive —
+    // or an SSE stream that asked for it — still loses the reuse while its own
+    // body runs to the end); the connections parked in their keep-alive wait
+    // are closed at once, since the only thing they were waiting for is a next
+    // request that will not come; requests in flight are waited out up to
+    // graceMs. Returns 0 when they all finished inside that window; when the
+    // window runs out it force-closes every connection still in the registry
+    // and returns how many were still there.
+    // Repeatable: on a server with nothing running — already closed, or never
+    // started — it returns 0 at once, close() having settled the same residual.
+    public int drain(int graceMs = DEFAULT_DRAIN_GRACE_MS) {
+        if (m_state.load() == STATE_CLOSED) { return 0; }
+        // Published before the state change so a caller that arrives mid-drain
+        // sees a deadline; only the caller that still finds the server serving
+        // hands one out, so a second drain() waits the first one's remainder.
+        if (m_state.load() == STATE_SERVING) { m_drainDeadline = system.monoMs() + graceMs; }
+        if (m_state.compareExchange(STATE_SERVING, STATE_DRAINING)) {
+            // Read the field once into a local: close() releases it so a later
+            // start() can bind afresh, and a close() running in another context
+            // may null it between the state change above and this line. The
+            // snapshot still names the listening socket the state change
+            // committed this drain to closing, and closing a listener twice is
+            // harmless — the same reason close() itself may be called twice.
+            TcpListener listener = m_listener;
+            if (listener != null) { listener.close(); }  // wakes accept() with SocketException
+            // Judge and close under one lock, so a parked connection cannot be
+            // handed a new request between the two steps.
+            m_connsLock.lock();
+            List<int> ids = m_conns.keys();
+            for (int i = 0; i < ids.length(); i = i + 1) {
+                HttpConn conn = m_conns.get(ids[i]);
+                if (conn != null && !conn.servingRequest()) { conn.forceClose(); }
+            }
+            m_connsLock.unlock();
+        }
+        while (m_inFlight.load() > 0) {
+            if (system.monoMs() > m_drainDeadline) { return this.forceCloseResidual(); }
+            thread.sleep(DEFAULT_JOIN_POLL_MS);
+        }
+        return 0;
+    }
+
+    // Releases the server now: the listening socket and every live connection
+    // go at once, and the connection threads are joined for up to
+    // DEFAULT_CLOSE_JOIN_MS — bounded, because close() is what a caller uses
+    // when waiting is not an option, so a handler that never returns may leave
+    // its thread behind rather than hang the caller. Repeatable — a second call,
+    // like a first one on a server that never got a listener, returns without
+    // touching anything — and because the listener field is released below, a
+    // later start() on the same instance is a fresh start, not a refusal.
+    public void close() {
+        if (!m_state.compareExchange(STATE_SERVING, STATE_CLOSED)
+            && !m_state.compareExchange(STATE_DRAINING, STATE_CLOSED)) {
+            return;
+        }
+        m_listener.close();           // wakes accept() with SocketException
+        m_listener = null;            // the listener is gone: start() may bind again
+        m_connsLock.lock();
+        List<int> ids = m_conns.keys();
+        m_connsLock.unlock();
+        // forceClose() does not take the lock, and a connection that finishes
+        // in the meantime unregisters itself; closing an already closed stream
+        // is harmless, so the sweep needs no protection beyond the snapshot.
+        for (int i = 0; i < ids.length(); i = i + 1) {
+            HttpConn conn = this.connById(ids[i]);
+            if (conn != null) { conn.forceClose(); }
+        }
+        long deadline = system.monoMs() + DEFAULT_CLOSE_JOIN_MS;
+        while (m_active.load() > 0) {
+            if (system.monoMs() > deadline) { return; }
+            thread.sleep(DEFAULT_JOIN_POLL_MS);
+        }
+    }
+
+    private void acceptLoop() {
+        while (true) {
+            TcpStream sock = null;
+            try {
+                sock = m_listener.accept(0);
+            } catch (Exception e) {
+                // The listener was closed (the intended exit), or a transient
+                // accept failure worth retrying.
+                if (m_state.load() != STATE_SERVING) { return; }
+                thread.sleep(10);
+                continue;
+            }
+            // Count every accepted connection unconditionally: run()'s
+            // connDone() decrements unconditionally, so short-circuiting the
+            // increment here would drift the counter negative.
+            int active = m_active.getAndIncrement();
+            HttpConnPolicy policy = this.sessionPolicy();
+            HttpConn conn = HttpConn(sock, policy);
+            if (maxConnections > 0 && active >= maxConnections) {
+                m_active.addAndGet(-1);
+                if (m_rejecting.getAndIncrement() < MAX_INFLIGHT_REJECTIONS) {
+                    thread.spawn(conn.reject503);
+                } else {
+                    m_rejecting.addAndGet(-1);
+                    // No drain here on purpose: the grace wait is exactly what
+                    // must not happen on the accept thread (D7).
+                    try { sock.close(); } catch (Exception e) { }
+                }
+                // Not registered, on either path: a rejected connection never
+                // runs run() and so never reaches connDone(), so an entry here
+                // would never leave the table and drain() would count a dead
+                // socket as residual (D-22).
+                continue;
+            }
+            // The connDone closure carries the registry id between
+            // registration and the spawn, so run() can end with
+            // m_policy.connDone() and the id never becomes conn state.
+            int id = this.register(conn);
+            policy.connDone = () -> { this.connDone(id); };
+            thread.spawn(conn.run);
+        }
+    }
+
+    // Common prologue of start() and serve(): a restart has to reset the state
+    // machine, the counters and the registry, or the new accept thread quits at
+    // the first accept failure and the old connections keep their entries. A
+    // second start on a live listener is refused rather than leave the first
+    // accept thread unreachable forever. The state goes to closed, not serving:
+    // the listener does not exist yet, and the caller below promotes the state
+    // once it does.
+    private void beginStart(string face, func<HttpResponse, HttpRequest> handler) {
+        if (m_listener != null) {
+            throw Exception("http.server.HttpServer." + face + ": already started by this instance.");
+        }
+        m_handler = handler;
+        m_state.store(STATE_CLOSED);
+        m_active.store(0);
+        m_inFlight.store(0);
+        m_rejecting.store(0);
+        m_nextConnId.store(0);
+        m_drainDeadline = 0;
+        m_connsLock.lock();
+        m_conns.clear();
+        m_connsLock.unlock();
+    }
+
+    // The per-connection view handed to HttpConn (v0.13.18 module split,
+    // break ③): the eight config values are seeded here and re-read at the
+    // top of every request through the refresh closure (refreshPolicy), so
+    // an edit to a server field reaches the next request on a live keep-
+    // alive connection; the six session operations arrive as closures bound
+    // here. The connDone closure still lacks the registry id: the accept
+    // path fills it in between register() and the run() spawn.
+    private HttpConnPolicy sessionPolicy() {
+        HttpConnPolicy p = HttpConnPolicy();
+        this.refreshPolicy(p);
+        p.refresh = () -> { this.refreshPolicy(p); };
+        p.isServing = () -> { return this.isServing(); };
+        p.resolveHandler = () -> { return this.handler(); };
+        p.requestStarted = () -> { this.requestStarted(); };
+        p.requestDone = () -> { this.requestDone(); };
+        p.rejectDone = () -> { this.rejectDone(); };
+        return p;
+    }
+
+    // Re-reads the eight session config values into the policy: the server
+    // fields are read live, so the next request rides the current values —
+    // the same per-request freshness as the pre-split server reference
+    // (stdlib_web_multipart_limits leg D pins it).
+    private void refreshPolicy(HttpConnPolicy p) {
+        p.keepAliveTimeoutMs = keepAliveTimeoutMs;
+        p.headerTimeoutMs = headerTimeoutMs;
+        p.maxHeaderBytes = maxHeaderBytes;
+        p.maxHeaders = maxHeaders;
+        p.writeTimeoutMs = writeTimeoutMs;
+        p.maxBodyBytes = maxBodyBytes;
+        p.bodyTimeoutMs = bodyTimeoutMs;
+        p.maxRequestsPerConnection = maxRequestsPerConnection;
+    }
+
+    // Registers a connection just before its thread is spawned, so no observed
+    // state has the thread running without the table knowing about it. The id
+    // goes back to the accept path, which binds it into the connDone closure;
+    // the connection itself never stores it (break ③).
+    private int register(HttpConn conn) {
+        m_connsLock.lock();
+        int id = m_nextConnId.getAndIncrement();
+        m_conns.set(id, conn);
+        m_connsLock.unlock();
+        return id;
+    }
+
+    // What drain() reports when the grace window runs out: every connection
+    // still registered is a request that did not finish. They are closed here,
+    // each one by the id rather than by a sweep that holds the lock across a
+    // socket close, so a connection ending concurrently still unregisters.
+    private int forceCloseResidual() {
+        m_connsLock.lock();
+        List<int> ids = m_conns.keys();
+        m_connsLock.unlock();
+        for (int i = 0; i < ids.length(); i = i + 1) {
+            HttpConn conn = this.connById(ids[i]);
+            if (conn != null) { conn.forceClose(); }
+        }
+        return ids.length();
+    }
+
+    // Looks a snapshotted id up again. Dict.get() throws on a missing key, and
+    // the entry is gone by the time a snapshot-based sweep gets here whenever
+    // the connection thread unregisters itself in between — which is the case
+    // this lookup exists to tolerate, so the key is tested first and a vanished
+    // entry reads as null: nothing left to close.
+    private HttpConn connById(int id) {
+        m_connsLock.lock();
+        HttpConn conn = null;
+        if (m_conns.containsKey(id)) { conn = m_conns.get(id); }
+        m_connsLock.unlock();
+        return conn;
+    }
+
+    // Internal helpers for HttpConn: nlang has no friend access, so they are
+    // public but are not part of the documented user surface.
+    public func<HttpResponse, HttpRequest> handler() { return m_handler; }
+    // The in-flight window (D-22): requestStarted() opens it as serveOne is
+    // about to call the handler, requestDone() closes it once the response has
+    // been written, so a streaming body is still counted while its pump runs.
+    // Each connection pairs the count with its own in-handler flag, which is
+    // what drain() reads to tell an idle keep-alive wait from work in flight;
+    // a connection that slips into a request while drain() is deciding loses
+    // it, the same accepted outcome as a client whose next request arrives
+    // during a drain (RFC 9110 §9.2.2).
+    public void requestStarted() { m_inFlight.getAndIncrement(); }
+    public void requestDone() { m_inFlight.addAndGet(-1); }
+    public void connDone(int id) {
+        m_connsLock.lock();
+        m_conns.remove(id);
+        m_connsLock.unlock();
+        m_active.addAndGet(-1);
+    }
+    public void rejectDone() { m_rejecting.addAndGet(-1); }
+}

@@ -11,6 +11,7 @@
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
+#include "InheritanceCycleGuard.hpp"
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/core/Intrinsics.h>
 #include <map>
@@ -146,6 +147,87 @@ void EnsureImplicitObjectSuperclass(SnClassDecl &sn,
 	if (!pObject || pObject == &sn)
 		return;
 	sn.SuperClass(pObject);
+}
+
+//v0.12.4 D1 (user ruling 2026-10-31), both directions: const classes
+//are extended by const classes only. A sealed base with a mutable
+//subclass would need per-subclass seal bookkeeping; a const subclass
+//of a mutable base is sealed in name only — the base's own
+//constructors and methods keep writing the inherited fields. Object
+//is the exempt hierarchy root: it declares no fields, and every const
+//class reaches it. Fires on the first binding only (the != guard
+//holds either way — later re-bindings skip).
+namespace
+{
+void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
+	SnClassDecl &super)
+{
+	if (super.IsConstAggregate()
+		&& !sn.IsDeclaredConstAggregate()
+		&& sn.SuperClass() != &super)
+		env.Log(CLL_Error, sn.SuperName()->Location(),
+			"The class \"%s\" extends the const class \"%s\": "
+			"subclasses of a const class must be const too.",
+			sn.Name().c_str(), super.Name().c_str());
+	else if (sn.IsDeclaredConstAggregate()
+		&& !super.IsConstAggregate()
+		&& sn.SuperClass() != &super
+		&& &super != FindPreludeClassDecl(env.Registry(), "Object"))
+		env.Log(CLL_Error, sn.SuperName()->Location(),
+			"The class \"%s\" extends the mutable class \"%s\": "
+			"a const class may extend const classes only.",
+			sn.Name().c_str(), super.Name().c_str());
+}
+} //namespace
+
+//The resolved SuperName's shared binding contract — the expression
+//pass (ExprResolveAccessor::Access), the class pass (ResolveClassBases)
+//and the generic-instantiation completion (CompleteTemplateForInstantiation,
+//which can fire ahead of the class pass) are its three callers; one
+//authority so the face reject, the cycle refusal and the
+//const-inheritance check cannot drift between binding sites. Face
+//bases are rejected — the class stays baseless (faces own no instances
+//or dispatch shapes to inherit).
+void BindSuperclassIfClass(BuildEnvironment &env, SnClassDecl &sn)
+{
+	if (!sn.SuperName()->IsResolved())
+		return;
+	auto pSuperField = sn.SuperName()->Field();
+	if (pSuperField && pSuperField->Kind() == NK_ClassDecl
+		&& RejectPreludeFaceUse(env, pSuperField,
+			sn.SuperName()->Location(), "extended"))
+	{
+	}
+	else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
+	{
+		auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
+		//v0.13.15: cycle refusal is part of the BINDING contract, not a
+		//post-resolution check — the resolution phase's chain-walking
+		//consumers (static-init need memo, dispatch search, base-name
+		//resolution itself) run before any checks pass and hang or
+		//overflow on a cyclic SuperClass link. Refusing the edge here
+		//keeps the bound graph acyclic at every moment (the invariant
+		//all ~20 chain walkers rely on); the checks pass re-verifies as
+		//a backstop. Both callers of this contract (the class pass and
+		//the generic completion) get the guard — the template-level
+		//mutual shapes refuse here first, which also starves the
+		//instantiation cascade its re-drive.
+		std::vector<SnClassDecl*> cyclePath;
+		if (BaseEdgeClosesCycle(env, sn, pSuperDecl, cyclePath))
+		{
+			env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+				sn.SuperName()->Location(),
+				"Circular class inheritance: %s.",
+				FoldCyclePathToTemplates(env, cyclePath).c_str());
+			return;
+		}
+		CheckConstInheritance(env, sn, *pSuperDecl);
+		sn.SuperClass(pSuperDecl);
+	}
+	else
+		env.LogClassLevelDiag(sn.SuperName(), CLL_Error,
+			sn.SuperName()->Location(),
+			"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
 }
 
 //--- static faces on builtin generic type names --------------------------------

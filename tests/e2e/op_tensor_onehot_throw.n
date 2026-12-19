@@ -2,11 +2,12 @@
 // device kernel writes the cell error flags for a label outside [0, n);
 // the slot must raise the named exception (the CPU walk does the same).
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] labels = int[2];
     labels[0] = 0;
     labels[1] = 5;
-    float[,] hot = tensor.oneHot(labels, 3);
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
     return 0;
 }

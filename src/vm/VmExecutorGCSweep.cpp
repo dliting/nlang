@@ -135,6 +135,10 @@ void VmExecutor::FreeOwnedStructs(int32_t heapIdx) {
     int32_t classIdx = m_structHeap[heapIdx][0];
     //0.9.12 T1: declared field kinds come from the layout view (the GC
     //trusts the cell-0 classIdx, same as MarkClassFields).
+    //v0.13.21 Task 2: this walk stays on the CLASS record's uniform
+    //2-cell stride (field i at cell 1+2i) — class rows are not struct
+    //rows; the nested STRUCT record it hands off to is walked by
+    //FreeNestedStructs through the row table.
     const auto& fields = m_classLayout.Fields(static_cast<size_t>(classIdx));
     for (size_t i = 0; i < fields.size(); ++i) {
         if (fields[i].kind == RTK_Struct && fields[i].structIdx != 0xFFFF) {
@@ -155,7 +159,11 @@ void VmExecutor::FreeNestedStructs(int32_t heapIdx, uint16_t structIdx) {
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         if (cs.fieldTypeKinds[i] == RTK_Struct
             && cs.fieldStructIndices[i] != 0xFFFF) {
-            int32_t nestedIdx = m_structHeap[heapIdx][i * 2];
+            //v0.13.21 Task 2: nested handles sit at the row-table
+            //offsets — a stale uniform stride here frees a LIVE nested
+            //record (the compaction hazard this walk pins).
+            int32_t nestedIdx =
+                m_structHeap[heapIdx][cs.fieldCellOffsets[i]];
             if (nestedIdx > 0 && static_cast<size_t>(nestedIdx) < m_slotKinds.size()
                 && m_slotKinds[nestedIdx] == RTK_Struct) {
                 FreeNestedStructs(nestedIdx, cs.fieldStructIndices[i]);

@@ -3,8 +3,9 @@
 // unbalanced Pop would silently misroute subsequent ops to the wrong
 // stream).
 import tensor;
+import tensor.device;
 
 int main() {
-    tensor.streamPop();
+    tensor.device.streamPop();
     return 0;
 }

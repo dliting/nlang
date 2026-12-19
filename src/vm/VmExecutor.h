@@ -63,9 +63,11 @@ struct DeferredNlangRaise {
 //build (both used to fabricate "<module>.n" for every frame).
 //file is the frame function's compiled translation unit (absolute path);
 //empty falls back to the legacy "<module>.n" spelling (theoretical:
-//synthetic stubs). line 0 prints "?" (the existing convention).
+//synthetic stubs). line 0 prints "?" (the existing convention). line is
+//uint32_t (v0.13.22): source lines are uncapped, the line table carries
+//them whole.
 std::string FormatBacktraceFrame(const std::string& funcName,
-    const std::string& file, uint16_t line,
+    const std::string& file, uint32_t line,
     const std::string& fallbackModule);
 
 //Phase 13: slot[2] of a function-handle record — selects the dispatch
@@ -85,8 +87,14 @@ public:
     int Execute(const CompiledModule& module);
 
     //ndb: install a debugger front end. null (default) = previous
-    //behavior; checkpoints then cost one null test per statement.
-    void SetDebugHooks(IDebugHooks* hooks) { m_pDebugHooks = hooks; }
+    //behavior; checkpoints then cost one null test per instruction.
+    //v0.13.22 Task 6: installing or clearing the front end drops the
+    //cached statement-start bitmaps (rebuilt from the line tables on
+    //the next arrival check — see StatementStartBitsOf).
+    void SetDebugHooks(IDebugHooks* hooks) {
+        m_pDebugHooks = hooks;
+        RebuildStatementStartBits();
+    }
 
     //Machine mode / IDE front ends: install a host I/O sink. null
     //(default) = the executor keeps its stdout/stdin behavior.
@@ -386,6 +394,12 @@ public:
     int32_t ReadHeapRecordCellForTests(int32_t handle, size_t cell) const {
         return m_structHeap[static_cast<size_t>(handle)][cell];
     }
+    //v0.13.21 Task 2: the record's total cell count — compacted rows
+    //are quota-driven, so test scans that walk records need the bound
+    //from the row itself (a fixed 2*i walk reads past the end).
+    size_t HeapRecordCellCountForTests(int32_t handle) const {
+        return m_structHeap[static_cast<size_t>(handle)].size();
+    }
     //v0.13.1 D1: the object's instantiation descriptor — null when the
     //slot carries none (non-instantiation objects, non-objects, free
     //slots, out-of-range handles). The read-only view consumed by cast
@@ -638,18 +652,105 @@ private:
     //(a resumed joiner over a FAILED target) inside the handler-search
     //try — no-op unless the carrier armed ResumeThrowExcIdxRef().
     void ConsumeResumeThrow();
-    void DispatchFrames(size_t baseDepth);   //inner loop; throws on error
-    //Bind a catch handler for the in-flight exception in this frame
-    //(tryBlocks walk at the throwing instruction's opPc). Returns false
-    //when no clause takes it — the caller unwinds one frame.
-    bool TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx);
+    void DispatchFrames(size_t baseDepth);   //segment selector; throws on error
+    //v0.13.22 Task 7 (design §双路径): the instruction loop as a
+    //bool template — the debug path carries the statement-arrival
+    //check, the production path compiles without it. DispatchFrames
+    //picks the path at each segment edge from the hook state; the
+    //definition and both explicit instantiations live in
+    //VmExecutorOps.cpp.
+    template <bool kDebug>
+    void DispatchSegment(size_t baseDepth);
+    //v0.13.23 Task 5: unwinding search (definitions in
+    //VmExecutorOpsUnwind.cpp). RouteThrowJunction classifies the
+    //NLangThrow that just reached RunFrames' handler-search try: it
+    //links replacements into cause chains (cycle-guarded), registers
+    //crossed-statement clause exclusions, and returns the frame whose
+    //recorded searchPc continues this search (nullptr = new origin —
+    //the search starts fresh at each frame's opPc). RunUnwindSearchStep
+    //advances the walk by one frame: enter the catch handler, arm the
+    //next crossed-block deferred entry (dispatch re-enters), arm the
+    //candidate's `when` filter trampoline (dispatch re-enters, spec
+    //D-5 filter-before-unwind), or pop the visited frame (pending
+    //defers must all be dispatched).
+    enum class UnwindStep { kHandlerEntered, kReArmed, kFilterArmed,
+                            kFramePopped };
+    CallFrame* RouteThrowJunction(int32_t excHeapIdx);
+    //v0.13.23 Task 6 (filters): the filter-owner arm of the junction —
+    //link the replacement, clear the filter arm, register the filtering
+    //clause's own group as crossed (the drain origin's visited-set
+    //replay does not apply here; see the definition's comment).
+    CallFrame* RouteFilterThrow(CallFrame& owner, int32_t excHeapIdx);
+    UnwindStep RunUnwindSearchStep(int32_t excHeapIdx,
+                                   CallFrame* searchOwner);
+    //Search-step helpers (VmExecutorOpsUnwind.cpp): the stack's search
+    //owner (any frame carrying a drain- or filter-arm flag, innermost
+    //first — at most one per stack, single-search invariant); the
+    //f14b consumption at a frame visit (the finally body's pending
+    //exception becomes a cause link); the failed-search frame exit
+    //chain-emptiness assert + record/pop.
+    CallFrame* FindSearchOwner();
+    void ConsumeFinallyPending(CallFrame& frame, int32_t excHeapIdx);
+    void CompleteFrameUnwind();
+    //Candidate clause for (exc, pc) in this function: declaration-order
+    //first match (innermost first, exclusion, veto and type filtered).
+    const TryBlock* FindCatchCandidate(
+        const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
+        const std::vector<CallFrame::ExclusionEntry>& exclusions,
+        const std::vector<CallFrame::FilterVeto>& vetoes);
+    //Clause type gate (v0.13.23 Task 7): the guard row admits
+    //everything; a resolved row list admits the object when its runtime
+    //class row reaches one of the listed arm rows. An arm whose parallel
+    //descriptor entry (TryBlock::armDescRowIdxs, v0.13.20 D-8) is not
+    //kInstDescNone adds the closed-instantiation identity proof on top;
+    //a mismatch declines that arm only and the scan continues.
+    bool MatchesCatchTypes(const TryBlock& tb, int32_t excHeapIdx);
+    //Bind the catch var, push the handler exception (for throw;) with
+    //its throw point (HandlerEntry.throwLine: the line of originPc —
+    //the offset the propagation reached this clause from, or the one
+    //its armed search started at; a rethrow from a finally reports it),
+    //clear the unwind records, set the resume pc; the catch-all
+    //(finally) arm additionally records finallyPendingExc (f14b linking
+    //hook).
+    void EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
+                           const TryBlock& tb, uint32_t originPc);
+    //Deferred-chain legs: the next undispatched entry of a block region
+    //containing pc but not the candidate's handler (crossed blocks,
+    //innermost block first, chain back-to-front within a block); null +
+    //outIdx untouched when nothing is armable.
+    CallFrame::DeferredEntry* FindCrossedDeferredEntry(
+        CallFrame& frame, uint32_t pc, const TryBlock* pCand,
+        size_t& outIdx);
+    //Arm one entry: dispatched flag, window restage, frame.pc = tailPc,
+    //search state (inflight root, searchPc, pendingExcl = the clause
+    //groups the candidate scan crossed at searchPc before pCand — the
+    //transited statements, spec ②).
+    void ArmDeferredDrain(CallFrame& frame, CallFrame::DeferredEntry& entry,
+                          size_t entryIdx, int32_t excHeapIdx,
+                          uint32_t searchPc, const TryBlock* pCand);
+    //v0.13.23 Task 6 (filters): arm one candidate clause's filter
+    //trampoline: write the catch binding (the same runtime write
+    //EnterCatchHandler applies at handler entry — idempotent on the
+    //true arm), register the (object, clause) veto before evaluating,
+    //set the search state (inflight root, searchPc, filterEvalPending,
+    //filterTryIdx) and park frame.pc at tb.filterPc. Definition in
+    //VmExecutorOpsUnwind.cpp.
+    void ArmFilterEval(CallFrame& frame, const TryBlock& tb,
+                       uint32_t searchPc, int32_t excHeapIdx);
+    //Cause-linking core shared by the drain-replacement junction and
+    //the f14b finally linking: replace-only when either chain already
+    //reaches the other node (cycle guard), direct cause when the
+    //replacement's cause slot is empty, chain-tail append otherwise.
+    void LinkReplacementJunction(int32_t newer, int32_t older);
     //Push/pop. PushCalleeFrame stages params from the caller's
     //callParamBase cells and inherits the caller's result cell.
-    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's frame
-    //descriptor cell (PushFrameCore's three-source rule). Returns the
-    //new top frame's locals pointer.
+    //0.13.1a: descIdx/receiverHeapIdx fill the generic record's owner
+    //frame cell (PushFrameCore's three-source rule); ownDescIdx fills
+    //the method-own cell (v0.13.20 Task 5 — the second table's row,
+    //no receiver source). Returns the new top frame's locals pointer.
     uint8_t* PushCalleeFrame(const CompiledFunction& callee,
-        uint16_t callParamBase, uint16_t descIdx, int32_t receiverHeapIdx);
+        uint16_t callParamBase, uint16_t descIdx, uint16_t ownDescIdx,
+        int32_t receiverHeapIdx);
     uint8_t* PushBoundCalleeFrame(const CompiledFunction& callee,
         int32_t thisIdx, uint16_t callParamBase);
     //Root/toString/host windows. deferSafepoint: callers that stage raw
@@ -662,11 +763,13 @@ private:
         uint8_t* externalResult, bool deferSafepoint = false);
     //Shared push core (boundThisIdx > 0 = bound staging), and the unwind
     //bookkeeping both exception paths in RunFrames share. descIdx/
-    //receiverHeapIdx fill the generic frame's descriptor cell (0.13.1a
-    //three-source rule: receiver head, caller forward, table row).
+    //receiverHeapIdx fill the generic frame's owner descriptor cell
+    //(0.13.1a three-source rule: receiver head, caller forward, table
+    //row); ownDescIdx fills the method-own cell (Task 5 — the same rule
+    //minus the receiver source).
     uint8_t* PushFrameCore(const CompiledFunction& callee,
         uint16_t callParamBase, int32_t boundThisIdx, uint16_t descIdx,
-        int32_t receiverHeapIdx);
+        uint16_t ownDescIdx, int32_t receiverHeapIdx);
     //0.13.1a: PushFrameCore's descriptor-cell resolution — the
     //three-source rule (receiver head, caller forward, table row);
     //null for non-generic records. Must run BEFORE the push (the
@@ -675,6 +778,12 @@ private:
         const CompiledFunction& callee, uint16_t descIdx,
         int32_t receiverHeapIdx,
         const GenericInstDescriptor* callerInstDesc);
+    //v0.13.20 Task 5: the method-own cell's twin of the resolve above —
+    //the own table's row (caller forward or table row; no receiver
+    //source). Null for records without a method-own table.
+    const GenericInstDescriptor* ResolveFrameOwnDesc(
+        const CompiledFunction& callee, uint16_t ownDescIdx,
+        const GenericInstDescriptor* callerOwnDesc);
     void RecordUnwindAndPopFrame();
     //The frame's result cell: the external C++ cell (root/toString/host
     //windows) or a slot in another frame — resolved fresh, never cached
@@ -725,7 +834,6 @@ private:
     void OpJumpIfNot(BytecodeReader& reader, uint8_t* locals);
     void OpSwitch(BytecodeReader& reader);
     void OpCase(BytecodeReader& reader);
-    void OpDebugInfo(BytecodeReader& reader, uint16_t opPc);
     void OpEnum_to_str(BytecodeReader& reader, uint8_t* pResult);
     void OpArray_to_str(uint8_t* pResult);
     //v0.12.7 Task 5: shared array toString — null/stale/kind validation,
@@ -794,6 +902,51 @@ private:
     void OpFunc_to_str(uint8_t* pResult);
     bool OpCallMethodDirect(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     bool OpCallMethod(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
+    //v0.13.23 defer opcode family (implementations in VmExecutorOpsDefer.cpp):
+    //registration snapshots the staged call window plus the call-tail copy
+    //offset onto the current frame's chain, the Enter/Exit pair brackets
+    //each defer-bearing block, and the exit handler drives the LIFO drain
+    //by tail replay — restage + Seek into the copy; the copy's own call
+    //opcode pushes frames through its standard case arm, so the drain
+    //handler itself never switches frames (the dispatch loop's frameDone
+    //protocol is untouched). The handler is re-entrant: the copy ends at
+    //OP_DeferDone, which Seeks back to the Exit (deferResumePc), whose
+    //re-entry retires the dispatched entry and continues LIFO
+    //(exactly-once via the entry's dispatched flag). Resume points inside
+    //the copy (a parked native, a parking intrinsic, a callee return)
+    //ride the existing call-op pc parking — the copy is ordinary bytecode.
+    void OpDeferPush(BytecodeReader& reader, uint8_t* locals);
+    void OpDeferBlockEnter();
+    void OpDeferBlockExit(BytecodeReader& reader, uint8_t* locals);
+    //LIFO drain advance for OpDeferBlockExit: retire dispatched entries,
+    //pop exhausted block marks, and return the next entry to dispatch
+    //(null once the whole drain finished — the caller clears the armed
+    //state). Pushes no frame, so the returned pointer stays valid.
+    CallFrame::DeferredEntry* NextDeferEntry(CallFrame& frame);
+    //End of a duplicated call-tail copy: Seek the reader back to the
+    //frame's armed drain position (the OP_DeferBlockExit that dispatched
+    //the entry) and park frame.pc there for any later suspension resume.
+    void OpDeferDone(BytecodeReader& reader);
+    //v0.13.23 Task 5: the unwind-driven DeferDone half (drain-owner
+    //frame): retire-and-rescan (re-arm at the next crossed entry) or
+    //complete-and-rethrow (continues the same search). Return = the
+    //reader stands at the next dispatch target; throw = completion.
+    void DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader);
+    //v0.13.23 Task 14 (arch review C-1): retire the normal block-exit
+    //drain that a propagating exception interrupted (its dispatched
+    //deferred tail threw). Handler entry is the only mid-frame resume
+    //point — the search already ran the abandoned block's entries as
+    //crossed entries, so a surviving armed state would hijack the
+    //handler's continuation (caller: EnterCatchHandler; the definition
+    //carries the mark-retirement rule).
+    void RetireInterruptedDrain(CallFrame& frame, uint32_t handlerPc);
+    //v0.13.23 Task 6 (filters): end of a `when` filter trampoline
+    //(operands: the clause's tryBlocks row + the verdict claim slot).
+    //True: EnterCatchHandler on the still-topmost frame and Seek to the
+    //handler. False: the veto-completion rethrow of the same object
+    //(filterDoneFlag routes it back into the same search). A malformed
+    //or un-armed completion is the named corrupt-image failure.
+    void OpFilterResult(BytecodeReader& reader);
     //Virtual-dispatch target resolution: validate the receiver, read its
     //class header, walk the hierarchy by name. Every rejection happens
     //before any callee frame exists — the backtrace shows the caller
@@ -802,6 +955,12 @@ private:
         const std::string& methodName);
     void OpCallIntrinsic(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     void OpAllocStruct(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 1: resolve a field operand against a heap slot —
+    //struct records read the row's layout table (ordinal → cell offset
+    //+ copy width); every other slot kind keeps the legacy byte-offset
+    //contract. False = out of bounds (caller throws the named error).
+    bool ResolveFieldOperand(int32_t heapIdx, uint16_t fieldOperand,
+                             size_t& cellOff, size_t& copyBytes);
     void OpLoadField(BytecodeReader& reader, uint8_t* locals);
     void OpStoreField(BytecodeReader& reader, uint8_t* locals);
     //v0.13.9 phase ③: the byref slot representation. The RefOf* family
@@ -879,6 +1038,10 @@ private:
     //composition (implementations beside OpNew).
     void OpTypeNameArg(BytecodeReader& reader, uint8_t* locals);
     void OpTypeNameCompose(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.20 Task 10 (spec D-9): the open arm of default(T) — the
+    //kind-dispatched zero materialization off the frame's cell
+    //(implementation beside the typeName arms in VmExecutorOpsCompose).
+    void OpDefaultTypeParam(BytecodeReader& reader, uint8_t* locals);
     void OpNullCheck(BytecodeReader& reader, uint8_t* locals);
     void OpCopyStruct(BytecodeReader& reader, uint8_t* locals);
     //Record stabilization: same operand layout as OP_CopyStruct, but the
@@ -1006,6 +1169,73 @@ private:
                                uint8_t rank);
     void OpBox(BytecodeReader& reader, uint8_t* pResult);
     void OpUnbox(BytecodeReader& reader, uint8_t* pResult);
+    //v0.13.15: the struct box/unbox pair (design D-G/D-H/D-K). The box
+    //resolves the struct row from the source record's own stamp and
+    //deep-copies into an independent [RTK_Struct, structIdx, copy]
+    //record; the unbox verifies identity against the operand's struct
+    //row and deep-copies the payload out, raising the catchable
+    //InvalidCastException on every mismatch (no null form, D-H).
+    void OpUnboxStruct(BytecodeReader& reader, uint8_t* pResult);
+    void BoxStructAccumulator(uint8_t* pResult);
+    void UnboxStructFromSlot(uint16_t structIdx, uint8_t* pResult);
+    //v0.13.15 Task 11: the Object-slot outbound cast pair (accumulator
+    //channel like the box family). The interface arm walks the operand
+    //class chain's implements edges — an edge resolving to the target
+    //face row admits, bare or instantiated alike (an interface's extends
+    //closure is itself: NLang interfaces declare no extends clause), and
+    //every non-class Object citizen (boxed/array/func) fails as a
+    //catchable InvalidCastException, membership being false rather than
+    //a host error; null passes. The func arm matches the func record's
+    //resolved signature (the erased row's, substituted through the
+    //record's instantiation descriptor) against the TypeDesc constant
+    //pool's target — param count, per-position ref flags, then leaves
+    //by canonical spelling; null passes, anything else raises the
+    //catchable family.
+    void OpCheckCastInterface(BytecodeReader& reader, uint8_t* pResult);
+    void OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult);
+    //v2.29 (0.13.15): the outbound pair's shared helpers — the
+    //catchable-raise construction (both spellings ride one
+    //InvalidCastException), the protocol-citizen reject both arms
+    //print the same way, the class-chain membership walk, the func
+    //record's erased-row resolution and instantiation environment, the
+    //record's user-facing signature render (declared formals — the
+    //this slot is not a formal), the non-func operand reject, and the
+    //count/ref/spelling compare.
+    std::function<void(const std::string&)> OutboundCastRejectTo(
+        const std::string& expectedSpelling);
+    void RaiseProtocolCitizenReject(
+        int32_t heapIdx,
+        const std::function<void(const std::string&)>& fail) const;
+    bool ClassChainImplementsFace(int32_t classIdx, uint16_t faceIdx) const;
+    int32_t ResolveFuncRecordTarget(
+        const std::vector<int32_t>& rec) const;
+    std::vector<TypeArgDesc> FuncRecordInstantiationEnv(
+        const std::vector<int32_t>& rec, const CompiledFunction& erased);
+    size_t RenderFuncRecordArgs(const CompiledFunction& erased,
+        const std::vector<TypeArgDesc>& env,
+        std::vector<TypeArgDesc>& gotArgs) const;
+    //v0.13.16 Task 14: the display-only order rotation of a func
+    //signature — the wire order (params in declaration order, return
+    //last) becomes the user-facing order (return first, the order the
+    //descriptor channel spells and users declare). Comparison sites
+    //keep the wire order as their contract; only diagnostics rotate.
+    //An empty vector is returned unchanged (the arm's defense).
+    static std::vector<TypeArgDesc> FuncArgsUserFacingOrder(
+        const std::vector<TypeArgDesc>& wireArgs);
+    void RejectNonFuncOperand(
+        int32_t heapIdx, uint8_t slotKind,
+        const std::function<void(const std::string&)>& fail) const;
+    bool FuncRecordMatchesTarget(const TypeDesc& target,
+        const std::vector<TypeArgDesc>& targetArgs,
+        const std::vector<ParamTypeDesc>& paramDescs,
+        const std::vector<TypeArgDesc>& gotArgs,
+        size_t declaredParams) const;
+    //v0.13.15: the generic-body Object entry's descriptor-dispatched box
+    //— the frame's ordinal-th type argument decides the normalization
+    //(scalar/string box, struct boxes as an independent copy, reference
+    //kinds pass the handle through). NOT the container boundary: struct
+    //elements stay raw records there, uniform with the static path.
+    void OpBoxObjectTypeArg(BytecodeReader& reader, uint8_t* pResult);
     //0.13.1a Task 5: the descriptor-dispatched container-boundary
     //normalization pair (the uniform-T-representation invariant) —
     //the executing frame's ordinal-th type argument decides whether
@@ -1039,22 +1269,30 @@ private:
     //v0.13.1 D6: the argument-descriptor form of the element check —
     //the as-T array arm dispatches without a face-target descriptor row.
     bool ArrayElemArgMatchesTarget(int32_t heapIdx, const TypeArgDesc& arg);
+    bool FuncArrayRowMatchesSignature(const CompiledArrayType& row,
+                                      const std::vector<TypeArgDesc>& nested);
     //v0.13.1 D5: the record's element type spelling for cast diagnostics.
     std::string ArrayElemSpellingOf(int32_t heapIdx);
     //v0.13.1 D5: the element-instantiation tail of a matching
     //OP_CheckArrayType row (0xFFFF never reaches here).
     void CheckArrayTypeElemDescriptor(int32_t heapIdx, uint16_t descIdx);
     //v0.13.1 D6, 0.13.1a D3: the executing frame's ordinal-th type
-    //argument — the kind the T operations dispatch on (the frame's
-    //descriptor cell, not the slot-0 receiver; instance frames carry
-    //the same descriptor their receiver's head does, and static/free
-    //frames carry the call-site's).
+    //argument — the kind the T operations dispatch on. v0.13.20 Task 5:
+    //ordinal bit 7 routes the read to the frame's method-own cell
+    //(the stripped low 7 bits index it); plain ordinals stay on the
+    //owner context cell as before.
     const TypeArgDesc& ContextTypeArgOf(uint8_t ordinal);
     //0.13.1a D1: the executing frame's instantiation context — the
     //cell every T operation and composition-record read. Null for
     //non-generic frames and erased-row degradation.
     const GenericInstDescriptor* ContextInstDescOf() const {
         return EvalStack().back().instDesc;
+    }
+    //v0.13.20 Task 5: the executing frame's method-own context — the
+    //cell every bit-7-ordinal read and own-row composition resolves.
+    //Null for frames without a method-own table.
+    const GenericInstDescriptor* ContextOwnDescOf() const {
+        return EvalStack().back().ownDesc;
     }
     //v0.13.1 D6: two T-typed slot values under the resolved kind, each
     //kind mirroring its dedicated equality opcode.
@@ -1064,6 +1302,37 @@ private:
     //(0xFFFF marks the null-literal side).
     void OpTypeParamEquality(BytecodeReader& reader, uint8_t* locals,
                              OpCode op);
+    //v0.13.19 D-3 (Task 6): OP_Add_T/OP_Sub_T/OP_Mul_T/OP_Div_T/
+    //OP_Mod_T — the kind-dispatched arithmetic on a number-constrained
+    //T (the resolver admits the shape only under that constraint); each
+    //kind's arm is its dedicated opcode's registry row impl, the div/
+    //mod zero-divisor exception included.
+    void OpTypeParamArithmetic(BytecodeReader& reader, uint8_t* locals,
+                               OpCode op);
+    //v0.13.19 D-3 (Task 6): OP_Neg_T — the unary-minus arm of the
+    //family above (no rhs operand).
+    void OpTypeParamNegate(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.19 D-3 (Task 7): OP_Lt_T/OP_Le_T/OP_Gt_T/OP_Ge_T — the
+    //kind-dispatched relational comparison on an ordered-family-
+    //constrained T (the number family's kinds are inside ordered). The
+    //caller emits the precedented binary-tail shape (dst == lhs): the
+    //handler reads both operands in full before writing the verdict,
+    //so the alias never observes a half-written result.
+    void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
+                               OpCode op);
+    //v0.13.21 Task 6: OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T — the T
+    //bitwise family over the concrete bitwise tables (result = T, the
+    //arithmetic arm's fold shape); OP_BitNot_T its complement arm. A
+    //float/double instantiation has no bitwise row — the concrete
+    //family's named error through the catchable channel.
+    void OpTypeParamBitwise(BytecodeReader& reader, uint8_t* locals,
+                            OpCode op);
+    void OpTypeParamBitNot(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 6: OP_CheckLiteralDomain — the mixed-pair guard:
+    //validate the literal against the ordinal-th type argument's kind
+    //and rewrite the slot into that kind's representation; an
+    //out-of-domain literal raises the catchable DomainException.
+    void OpCheckLiteralDomain(BytecodeReader& reader, uint8_t* locals);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,
@@ -1073,21 +1342,162 @@ private:
     void OpAsTypeParam(BytecodeReader& reader, const uint8_t* locals,
                        uint8_t* pResult);
     //v0.13.1 D6: the reference-operand arms — string handle identity,
-    //struct row, class super chain + instantiation, array rank + element.
+    //struct row, class super chain + instantiation, interface
+    //implements membership (v0.13.16 Task 6), array rank + element,
+    //and the func signature arm (v0.13.16 Task 8).
     bool AsReferenceMatchesArg(const TypeArgDesc& arg, int32_t heapIdx,
                                size_t slot, uint8_t slotKind);
+    //v0.13.16 Task 8 (D-2): the func binding's arm of
+    //AsReferenceMatchesArg — the operand record's erased signature
+    //renders through its instantiation environment and compares against
+    //the bound nested tree (the return-first D-1 order adapts to the
+    //record side's params-then-return order here) through the shared
+    //judgment body FuncRecordMatchesTarget.
+    bool AsFuncMatchesArg(const TypeArgDesc& bound, int32_t heapIdx,
+                          size_t slot);
     //v0.13.1 D6: the boxed-operand arm — tag match against the argument's
     //resolved kind, then the OP_Unbox payload extract.
     bool AsBoxedToArg(const TypeArgDesc& arg, size_t slot, uint8_t* pResult);
-    //v0.13.1 D6: the operand's own instantiation must spell the
-    //argument's canonical form when it carries a descriptor.
+    //v0.13.1 D6, v0.13.16 Task 10: the class operand's instantiation
+    //proof — a descriptor compares its spelling; a bare binding keeps
+    //the row passthrough; an instantiated binding demands the F-C1
+    //environment proof from a descriptor-less operand (the leaf anchor
+    //mirrors CheckCastLeafAnchor).
     bool ClassInstantiationMatches(int32_t heapIdx, const TypeArgDesc& arg);
+    //v0.13.16 Task 14: the func operand's own spelling — the record's
+    //signature rendered through the AsFuncMatchesArg chain in the
+    //user-facing order, so the binding arm's "got" side matches the
+    //direct OP_CheckCastFunc channel byte for byte.
+    std::string FuncRecordSpellingOf(const std::vector<int32_t>& rec);
     //v0.13.1 D6: the as-T diagnostics — the operand's kind spelling and
     //the catchable InvalidCastException naming both sides.
     std::string AsOperandSpellingOf(int32_t heapIdx);
     void RaiseAsTypeParamMismatch(const TypeArgDesc& arg, int32_t heapIdx);
     //The instantiation-matching tail of OpCheckCast (0xFFFF skips).
-    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx);
+    //targetClassIdx is the already-passed row-check target — the erased
+    //row the generic-base anchor resolves against (v0.13.15 C2).
+    void CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
+                                uint16_t targetClassIdx);
+    //v0.13.16 Task 7: the instantiated-target tail of
+    //OpCheckCastInterface (0xFFFF skips — a bare face's identity is
+    //its row, the membership that already passed) — the descriptor
+    //row's bound arguments prove through the implements-edge
+    //environment walk, the same single entry the as-T arm runs.
+    void CheckCastInterfaceInstantiation(uint16_t descIdx,
+        int32_t heapIdx, uint16_t faceIdx, int32_t operandClassIdx);
+    //One wire TypeDesc argument's runtime form for the generic-base
+    //chain (v0.13.15 C2): keyword leaves through the shared vocabulary
+    //table, the rest through the link-key arm. Throws on a kind no
+    //base-argument position admits.
+    TypeArgDesc EdgeArgToTypeArg(const TypeDesc& td) const;
+    //The link-key arm of EdgeArgToTypeArg: a thin dispatcher over the
+    //per-kind helpers below. Declared leaves spell their row key (=
+    //the descriptor spelling, the two-key contract's producer side),
+    //nested instantiations recurse, and the func/List/Dict/NonSerialized
+    //kinds convert through their dedicated arms (v0.13.16 Task 9);
+    //anything else is a kind no base-argument position admits.
+    TypeArgDesc EdgeArgLinkKeyToTypeArg(const TypeDesc& td) const;
+    //A table-row leaf argument: the row-key spelling, its runtime kind,
+    //and the row that carries the identity (the serializer's T-field
+    //arms and the as-T membership walks read it). Interfaces file under
+    //their own kind with their row since Task 9 — the RTK_Class
+    //disguise starved those consumers of the row; enums spell their
+    //row name but resolve as the erased int32 the value layer keeps.
+    TypeArgDesc EdgeRowArgOf(const std::string& name, uint8_t kind,
+                             int32_t row) const;
+    //A nested instantiation head: the template's row name with the
+    //argument tree converted recursively. An interface head keeps its
+    //own kind and row (the loader's ResolveTemplateHead pair) — the
+    //class-kind disguise this arm used to file forged a class row out
+    //of an interface.
+    TypeArgDesc EdgeInstArgOf(const TypeDesc& td) const;
+    //An array argument: the element converts recursively and the
+    //spelling is the canonical array form (rank commas included) —
+    //the nested element is dispatch structure, never part of the
+    //render (the CanonicalArgSpelling rule).
+    TypeArgDesc EdgeArrayArgOf(const TypeDesc& td) const;
+    //A func type argument: the keyword builtin template, rowless under
+    //its native RTK_Func kind (the loader's kFuncTemplateKey pair).
+    //The wire speaks params in declaration order with the return last;
+    //the descriptor channel spells the return first (D-1), so this is
+    //the wire side's one order adaptation ([P1..Pn, R] into [R,
+    //P1..Pn]) — the bound side adapts the same seam in
+    //AsFuncMatchesArg.
+    TypeArgDesc EdgeFuncArgOf(const TypeDesc& td) const;
+    //A builtin container instantiation (List/Dict): the wire kind
+    //carries no row, so the face-class row resolves at runtime through
+    //the bare-or-unique-suffix bridge (the same lookup the loader's
+    //ResolveTemplateHead runs) and the spelling is the builtin leaf
+    //name. Elements convert recursively in wire order, which is the
+    //descriptor channel's order too (T; K, V).
+    TypeArgDesc EdgeContainerArgOf(const TypeDesc& td) const;
+    //The depth cap's degrade marker (RTK_NonSerialized): the wire
+    //dropped the argument's structure, so no position can be proven.
+    //The answer is a never-matching sentinel, not a host error — the
+    //"?" spelling is diagnostic-only (identifiers cannot carry "?", so
+    //no real argument spells it) and every comparison against a real
+    //tree fails, turning the cast sites' verdict catchable; the kind
+    //lets the wire-to-wire comparison (the func signature arm) reject
+    //the position outright.
+    TypeArgDesc EdgeNonSerializedArgOf() const;
+    //Substitute one type argument against a binding environment (the
+    //leaf step of the threaded substitution, v0.13.15): a parameter
+    //leaf reads its ordinal's binding, a nested tree substitutes
+    //recursively, everything else passes through. An open position with
+    //no binding raises — the compiler refuses every shape that could
+    //reach one. Shared by the generic-base chain and the func-record
+    //signature check (Task 11).
+    static TypeArgDesc SubstituteTypeArg(const TypeArgDesc& arg,
+                                        const std::vector<TypeArgDesc>& env);
+    //The threaded substitution environment (v0.13.15 C2, spec D-E): the
+    //leaf row's parameter bindings seed from the operand's own
+    //descriptor, each v2.27 superclass edge rebinds the row it enters
+    //with the accumulated environment substituted in, and the anchor
+    //row's bindings come out in outBindings. The anchor row sits on the
+    //erased chain by construction (the row check passed), so false
+    //means corrupt state — the caller raises the host error.
+    bool ResolveGenericEnvironment(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t targetClassIdx, std::vector<TypeArgDesc>& outBindings);
+    //Per-argument identity of the anchor bindings against the target's
+    //arguments: canonical spellings are unique per identity, so a
+    //tree-complete string compare of both sides is the whole check.
+    bool BoundArgsMatch(const std::vector<TypeArgDesc>& targetArgs,
+                        const std::vector<TypeArgDesc>& bindings) const;
+    //v0.13.16 Task 7 (D-2④): the implements-edge environment walk —
+    //the instantiated interface binding's argument proof. The operand
+    //heap record's class chain walks with the environment threaded
+    //through the superclass edges (ResolveGenericEnvironment's rebind
+    //rules); every anchor edge resolving to the bound face row
+    //substitutes its open positions through the row's environment and
+    //compares per position — a mismatching edge is no verdict (a row
+    //may carry several to the one face and an ancestor's edge may
+    //prove what a descendant's own cannot, rev-t7 F-1). The operand's
+    //own instantiation seeds from its per-object descriptor; an
+    //unresolved open position answers "no" (the wrapper raises the
+    //catchable InvalidCastException). Single entry — Task 10/11/12
+    //consume the same walk.
+    bool ImplementsEdgeArgsMatch(int32_t heapIdx,
+                                 const TypeArgDesc& bound) const;
+    //The anchor-edge argument comparison of the walk above: one edge's
+    //wire arguments substituted through the row's environment, then
+    //BoundArgsMatch against the bound arguments.
+    bool ImplementsEdgeArgsResolve(const TypeDesc& edge,
+        const std::vector<TypeArgDesc>& env,
+        const std::vector<TypeArgDesc>& bound) const;
+    //Leaf-name rendering of one instantiation for the user-facing cast
+    //message ("Box<Cat>") — the row-check arm's leaf convention
+    //(LeafNameOfKey) applied to the argument tree.
+    static std::string LeafSpellingOfArgs(
+        const std::string& templateName,
+        const std::vector<TypeArgDesc>& args);
+    //The leaf==anchor arm of the cast tail: the erasure model gives
+    //same-named generic templates of different packages one shared row,
+    //so the leaf descriptor's qualified head spelling is the
+    //distinguishing fact; raises on a mismatch, passes through without
+    //a descriptor (the D6 ClassInstantiationMatches rule).
+    void CheckCastLeafAnchor(const GenericInstDescriptor& target,
+                             const GenericInstDescriptor* leaf);
     //The class a checked-cast operand dispatches on: a class record's
     //own header; boxed values and arrays (owned or view) resolve their
     //protocol roots (Object / the Array face — spec 4.1, final-review
@@ -1144,10 +1554,13 @@ private:
 
     template<typename Reader, typename StreamState>
     void DeserializeClassFields(uint16_t declaredClassIdx, int32_t& outHeapIdx,
-        Reader&& read, StreamState& st, int depth);
+        Reader&& read, StreamState& st, int depth,
+        bool declaredRowIsInterface = false);
 
     //Len-prefixed string field body shared by every string arm of the
-    //serialization templates (definitions in VmExecutorSer.h).
+    //serialization templates (definitions in VmExecutorSerStruct.h —
+    //the struct half of the ser family, split from VmExecutorSer.h in
+    //v0.13.16).
     template<typename Writer>
     void WriteStringBody(const std::string& s, Writer&& write);
 
@@ -1167,13 +1580,64 @@ private:
         GenericInstDescriptor*& instDescOut, const CompiledModule& module);
 
     template<typename Writer, typename StreamState>
-    void SerializeTypeArgField(const GenericInstDescriptor* instDesc,
-        uint16_t ordinal, const std::vector<int32_t>& slot,
+    void SerializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, const std::vector<int32_t>& slot,
         size_t cellOffset, Writer&& write, StreamState& st, int depth);
 
     template<typename Reader, typename StreamState>
     void DeserializeTypeArgField(int32_t heapIdx, uint16_t ordinal,
+        uint16_t declaringRowIdx, size_t cellOffset, Reader&& read,
+        StreamState& st, int depth);
+
+    //v0.13.15 D-E2: the per-kind payload switches the field wrappers
+    //delegate to after the environment resolves the field's argument —
+    //one write, one read, mirroring each other arm by arm (definitions
+    //in VmExecutorSerInstDesc.h).
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgPayload(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgPayload(const TypeArgDesc& arg, int32_t heapIdx,
         size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //v0.13.16: the per-kind payload arms the dispatchers above route to
+    //— one small helper per arm, write and read mirroring arm by arm (the
+    //string and array arms stay inline in the dispatchers: each is one
+    //call into the shared ser functions). Definitions in
+    //VmExecutorSerInstDesc.h.
+    template<typename Writer>
+    void WriteTypeArgScalar(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgStruct(const TypeArgDesc& arg,
+        const std::vector<int32_t>& slot, size_t cellOffset,
+        Writer&& write, StreamState& st, int depth);
+    template<typename Writer, typename StreamState>
+    void WriteTypeArgClass(int32_t heapIdx,
+        Writer&& write, StreamState& st, int depth);
+
+    template<typename Reader>
+    void ReadTypeArgScalar(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgStruct(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgClass(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    void ReadTypeArgInterface(const TypeArgDesc& arg, int32_t heapIdx,
+        size_t cellOffset, Reader&& read, StreamState& st, int depth);
+
+    //One T field's argument, resolved through the threaded substitution
+    //environment from the receiver's row up to the field's declaring row
+    //(see VmExecutorOpsCastEnv.cpp).
+    bool ResolveTFieldArg(int32_t operandClassIdx,
+        const std::vector<TypeArgDesc>& leafBindings,
+        uint16_t declaringRowIdx, uint16_t ordinal, TypeArgDesc& outArg);
 
     //v0.12.7 Task 13: array content serialization — writeObject's array
     //arm and the array fields of struct/class graphs. Tag 3 in the
@@ -1211,12 +1675,24 @@ private:
 
     //Final-review C4: boxed values in Object-typed positions — tag 4 in
     //the class-ref tag space. Payload: the wrapped kind byte, then a
-    //string (length-prefixed) or a scalar at the registry width. Boxes
-    //are immutable values: no back-reference, each read creates fresh.
-    template<typename Writer>
-    void WriteBoxedRecord(int32_t heapIdx, Writer&& write);
-    template<typename Reader>
-    int32_t ReadBoxedRecord(Reader&& read);
+    //string (length-prefixed), a scalar at the registry width, or a
+    //boxed struct (0.13.15: the struct table key by name, mirroring the
+    //array header's struct elements, then the payload record through
+    //the struct field channel; nested references resolve through the
+    //caller's back-ref tables). Boxes are immutable values: the box
+    //itself never takes a back-reference, each read creates fresh.
+    template<typename Writer, typename StreamState>
+    void WriteBoxedRecord(int32_t heapIdx, Writer&& write,
+        StreamState& st, int depth);
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedRecord(Reader&& read, StreamState& st, int depth);
+    //0.13.15 (Task 12): the boxed-struct read half of the pair above —
+    //the name-keyed row resolution, the payload's deep allocation, the
+    //struct field read and the fresh box wrap (extracted for the size
+    //budget).
+    template<typename Reader, typename StreamState>
+    int32_t ReadBoxedStructRecord(Reader&& read, StreamState& st,
+        int depth);
 
     //Materialize a view record into a fresh owning record of the view's
     //dims (per-element affine copy). Returns the new heap index; the
@@ -1239,7 +1715,19 @@ private:
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
-    int32_t AllocStructOnHeap(uint16_t structIdx);
+    //v0.13.21 (M-3): the instantiation descriptor for the receiver stamp —
+    //OP_New's twin channel (OpAllocStruct resolves the descIdx row and
+    //passes it); nested/default callers keep nullptr.
+    int32_t AllocStructOnHeap(uint16_t structIdx,
+        GenericInstDescriptor* instDesc = nullptr);
+    //v0.13.20 review fix (F3): one T-typed instance field's struct-kind
+    //zero record (the documented default under a struct instantiation,
+    //a private copy), or -1 when the argument's runtime kind is not
+    //struct — AllocClassOnHeap's stamping arm. Resolves the kind with
+    //the serializer's T-field dispatch; see the definition for the
+    //empty-seed (non-generic subclass of a generic base) note.
+    int32_t StructKindFieldZero(uint16_t classIdx,
+        GenericInstDescriptor* instDesc, const VmClassLayout::Entry& field);
     //K8 sharding: own-shard lock-free pop, Growth-locked block refill.
     int32_t TakeHeapSlot();
     int32_t TakeStringSlot();
@@ -1261,6 +1749,21 @@ private:
     //Returns the formatted result; throws on depth overflow.
     std::string QuoteString(const std::string& s) const;
     std::string FormatHeapValue(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): one boxed record's toString contribution —
+    //strings quoted, scalars through the canonical renderer, struct
+    //payloads through RenderStructValue. FormatHeapValue's boxed arm
+    //delegates here; both live with the box family
+    //(VmExecutorOpsBox.cpp) — every render consumer of the box layout
+    //sits in one TU.
+    std::string FormatBoxedRecord(int32_t heapIdx, int depth);
+    //v0.13.15 (Task 12): a struct record rendered as its user-facing
+    //value — LeafName{field=value, ...}, nested struct fields recursing
+    //(the same depth cap as FormatHeapValue), strings quoted, reference-
+    //shaped fields through FormatHeapValue (a class field's user
+    //toString override runs — the execution half makes this non-const,
+    //like FormatHeapValue). Shared by the boxed struct's toString
+    //(INTR_Object_toString) and the collection/element display.
+    std::string RenderStructValue(int32_t structHeapIdx, int depth);
     //0.7.5: canonical scalar renderer — one value in little-endian cell
     //form (lo cell + hi cell; narrow rows ignore hi), formatted through
     //the registry's RnBuiltinDataType row, the same single source
@@ -1431,6 +1934,14 @@ private:
     //heap-index domains: over-marking is safe (GC is non-moving), and
     //frame zero-init rejects never-written cells.
     void MarkFrameBand(const CallFrame& frame, std::vector<int32_t>& worklist);
+    //v0.13.23 defer: root one frame's deferred-entry snapshot cells. The
+    //entries outlive the windows they were staged from (the window gets
+    //restaged or reused; the entry keeps the registration copy), so after
+    //reuse the entry is the only anchor for the captured objects. Cells are
+    //value-tested through TestRootValue — they came from band slots, and a
+    //staged window re-staged with a different type makes the mask class of
+    //the original slot meaningless; over-marking is safe (GC is non-moving).
+    void MarkFrameDeferred(const CallFrame& frame, std::vector<int32_t>& worklist);
     //Both frame-root surfaces — the published carrier stacks (GcStop
     //registry scan) and the registry ctx->frames — under ONE scheduler
     //lock bracket so frame-ownership transfers cannot slip between the
@@ -1472,7 +1983,10 @@ private:
     //handle vs heap idx); a cross-domain hit can only over-mark.
     void TestRootValue(int32_t val, std::vector<int32_t>& worklist);
     void MarkFuncReceiver(int32_t idx, std::vector<int32_t>& worklist);
-    void MarkBoxedPayload(int32_t idx);
+    //v0.13.15: the worklist parameter — a boxed struct record's payload
+    //cell[2] is a traceable record (the independent copy), so the mark
+    //arms must enqueue it like every other reference edge.
+    void MarkBoxedPayload(int32_t idx, std::vector<int32_t>& worklist);
     void MarkClassFields(int32_t idx, std::vector<int32_t>& worklist);
     //Pre-guard field-root routing: declared kinds whose cell holds
     //something other than a plain struct-heap index (string handle,
@@ -2106,6 +2620,10 @@ private:
     //OP_Box: slot[0]=tag, slot[1]=value bits). Shared by OP_Box and the
     //string split / fs.listFiles intrinsics.
     int32_t AllocBoxedValue(uint8_t typeTag, int64_t val);
+    //v0.13.15: allocate one boxed-struct heap slot — [0]=RTK_Struct,
+    //[1]=structIdx, [2]=the independent copy's record handle; the
+    //same RTK_Boxed slot kind as every box (design D-I).
+    int32_t AllocBoxedStruct(uint16_t structIdx, int32_t copyHeapIdx);
 
     //Phase 13: allocate one function-handle heap record (4 slots:
     //[0]=target, [1]=this, [2]=form, [3]=descriptor row (v2.23;
@@ -2235,6 +2753,11 @@ private:
                             int count);
     NativeLibraryLoader& EnsureNativeLoader();
     void EnsureNativeAvailable(const std::string& name);
+    //Run-bind native pre-warm: resolve every native the module declares
+    //once, so the table stays read-only while frames execute. A missing
+    //module keeps its exact lazy failure at the first call (the loader
+    //caches no failures; CallNative's lazy path is the cold fallback).
+    void PreWarmNativeRegistry(const CompiledModule& module);
     //NativeHost function-table callbacks (static; they restore the
     //VmExecutor through the VmNativeHost wrapper whose first member is the
     //public table). v13: the string family carries byte lengths, because a
@@ -2363,6 +2886,18 @@ private:
     //copy path stores. Cell-granularity — no record-level lock (see the
     //m_slotKinds block).
     bool StructValuesEqual(int32_t a, int32_t b) const;
+
+    //v0.13.15 (Task 12): the hash twins of the two comparators above —
+    //INTR_Object_GetHashCode routes every RTK_Boxed receiver here so
+    //the protocol keeps its equals => hash contract (value-equal boxes
+    //hash equal). BoxedValueHashCode mirrors BoxedValuesEqual's arms
+    //(string by content, the same std::hash the String face uses;
+    //scalar by payload at the row's width; struct through the recursive
+    //field walk); StructValueHashCode mirrors StructValuesEqual field
+    //for field. Reference kinds never enter — the caller keeps their
+    //identity hash.
+    int32_t BoxedValueHashCode(int32_t a) const;
+    int32_t StructValueHashCode(uint16_t typeIdx, int32_t recordIdx) const;
 
     //v0.13.0 D4: content equality for two RTK_Func records — the
     //OpFuncEquality triple (target, receiver, form) lifted into a const
@@ -2497,6 +3032,15 @@ private:
     //ndb: debugger front end (null = disabled).
     IDebugHooks* m_pDebugHooks = nullptr;
 
+    //v0.13.22 Task 6: per-function statement-start bitmaps — one bit
+    //per instruction offset, set where the function's line table
+    //records a numbered statement start. The dispatch loop's arrival
+    //check tests one bit per instruction (the debug opcode this
+    //replaces is gone: record, position and checkpoint are one thing).
+    //Indexed by functions[] index; dropped whenever the module or the
+    //hooks change, self-built on first use in between.
+    std::vector<std::vector<uint64_t>> m_statementStartBits;
+
     //Host I/O sink (null = write stdout / read stdin as before).
     IHostIo* m_pHostIo = nullptr;
 
@@ -2545,10 +3089,72 @@ private:
     //invariants; its status parks in the backend's sticky register).
     void RaiseDeviceStatus(const TensorDeviceStatus& st);
     //(built-in RaiseNlangException, OP_Throw, OP_Rethrow) before the
-    //throw, so the full NLang stack is still alive. pc/line use the
-    //frame's current statement anchor — a raise has no OP_DebugInfo of
-    //its own. Definition in VmExecutorDebug.cpp.
+    //throw, so the full NLang stack is still alive. pc/line are the
+    //frame's position (PositionOfFrame): the interval of the raising
+    //instruction, or the throw point when that interval is synthetic.
+    //Definition in VmExecutorDebug.cpp.
     void FireOnThrow();
+
+    //v0.13.22 Task 6: the OnStatement checkpoint, fired by the arrival
+    //check in DispatchSegment<true> when the in-flight instruction
+    //opens a statement — the offset holds a numbered line-table
+    //record, so the record, the reported position and the checkpoint
+    //are one thing (design §到达规则). opPc is that offset; the frame
+    //has already stored it, so PositionOfFrame reads this statement's
+    //interval. The re-entry that re-opens an already-reported
+    //statement is exempted by the segment's one-shot resumeArrival,
+    //not here. Definition in VmExecutorArrival.cpp.
+    void FireOnStatementArrival(uint16_t opPc);
+
+    //v0.13.22 Task 7: the arrival check queries this bitmap of every
+    //instruction it dispatches, so the cache-hit path is defined
+    //inline here; the cold (re)build lives in VmExecutorArrival.cpp.
+    //Under a front end the whole cache is prebuilt at run start
+    //(InitializeForRun) and at every hook change (SetDebugHooks), so
+    //the dispatch loop never pays the builder. An empty vector means
+    //a stripped artifact or no module: no statement ever arrives.
+    const std::vector<uint64_t>& StatementStartBitsOf(
+        const CompiledFunction& func) {
+        static const std::vector<uint64_t> kNoBits;
+        if (!m_currModule)
+            return kNoBits;
+        const size_t idx =
+            static_cast<size_t>(&func - m_currModule->functions.data());
+        if (idx < m_currModule->functions.size()
+            && idx < m_statementStartBits.size()) {
+            const std::vector<uint64_t>& bits = m_statementStartBits[idx];
+            if (!bits.empty())
+                return bits;
+        }
+        return BuildStatementStartBitsOf(func);
+    }
+
+    //Cold builder behind the inline lookup: validates func against
+    //the loaded module, allocates the cache row when missing, fills
+    //it from the line table's numbered records, and returns the
+    //cache reference. Definition in VmExecutorArrival.cpp.
+    const std::vector<uint64_t>& BuildStatementStartBitsOf(
+        const CompiledFunction& func);
+
+    //Drop the cached bitmaps; the next use rebuilds them from the
+    //current module's line tables. Called when the module changes
+    //(InitializeForRun) and when the hooks change (SetDebugHooks).
+    void RebuildStatementStartBits();
+
+    //v0.13.23 Task 12 (spec D-10): true while any frame of the running
+    //context has an armed unwinding search — the deferred tail drain or
+    //a catch-filter evaluation window (the armed flag is per-frame, so
+    //the scan covers throws raised inside tail/filter calls; it doubles
+    //as the propagating exception's GC root, CallFrame.h). FireOnThrow
+    //suppresses the freeze inside that window: a pause there would
+    //resume with the drain/filter bookkeeping still armed and shift the
+    //recovery semantics.
+    bool UnwindSearchInFlight() const {
+        for (const auto& frame : EvalStack())
+            if (frame.search.inflightExcHeapIdx != 0)
+                return true;
+        return false;
+    }
 
     //ndb: shallow value formatters + view plumbing. Definitions live in
     //VmExecutorDebug.cpp (separate TU: the executor core only gains
@@ -2876,6 +3482,7 @@ private:
     int16_t m_ioExcClassIdx = -1;       //Phase 11: IOException
     int16_t m_initExcClassIdx = -1;  //v0.12.6 D12: InitializationException
     int16_t m_channelClosedExcClassIdx = -1;  //K3: ChannelClosedException
+    int16_t m_domainExcClassIdx = -1;  //v0.13.21 Task 6: DomainException
 
     //Phase 11 Q9: PRNG for math.random/randomi. Bare MT19937 arithmetic
     //only — std::uniform_*_distribution is implementation-defined and
@@ -2906,6 +3513,14 @@ private:
     //innermost-first. Returns the list's heap idx (-1 when the List
     //class is not registered).
     int32_t CreateBacktraceList();
+    //v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by
+    //OP_Throw/OP_Rethrow. An Exception ctor initializes the backtrace
+    //field (cell[3]) to an empty List; the FIRST throw over the object
+    //writes the CreateBacktraceList snapshot (the VM-raise f02 shape),
+    //any later throw reads a non-empty list and leaves the first shot.
+    //Non-exception-shaped slots (too-short record, stale idx) are no-ops
+    //— the raise's own report paths own malformed-operand diagnosis.
+    void CaptureBacktraceOnFirstThrow(int32_t excHeapIdx);
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic
@@ -2921,9 +3536,12 @@ private:
     //v0.12.4 D8: the failure-report rendering of one exception object —
     //"<Type>: <message>" (bare "<Type>" when the message is empty) plus
     //one "\nCaused by: <Type>: <message>" line per cause hop. Cause
-    //links live at cell[5] (D7 layout); cycles are impossible by
-    //construction (a cause argument is evaluated before the wrapping
-    //object exists), so the walk needs only per-hop bounds checks.
+    //links live at cell[5] (D7 layout). v0.13.23: the unwind-time
+    //chain-tail append (AppendCauseChainTail) can make a shared cause
+    //node reach back into a wrapper's chain, so cycles are no longer
+    //impossible by construction — both walks bound their hop count by
+    //kMaxCauseChainWalk (defensive; a user-visible chain stays far
+    //below the cap).
     //FormatCauseChainTail is the hops-only suffix, shared by this and
     //the unobserved-failure report (which composes its own top line).
     std::string FormatExceptionChain(int32_t excHeapIdx) const;
@@ -2934,12 +3552,6 @@ private:
     //Defined in IntrinsicsString.cpp; users are that family TU and the
     //public host bridge wrapper RaiseHostException.
     [[noreturn]] void RaiseNlangExceptionBase(const std::string& msg);
-
-    //Phase 9d: returns true if the heap object at heapIdx is an instance of
-    //the given target class or any of its subclasses. Walks the superClassIdx
-    //chain (same pattern as OP_CheckCast). Used by the try/catch handler
-    //lookup to decide whether a catch clause can handle the thrown exception.
-    bool IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx);
 
     //Frames captured during exception unwinding (records live on the
     //carrier slot via UnwindFrames(); the UnwindFrame struct itself
@@ -3139,5 +3751,51 @@ private:
     //element renderers in VmExecutorDebug*.cpp share it.
     static constexpr int kMaxElementsShown = 5;
 };
+
+//v0.13.23 Task 5: cause-chain walk helpers for the unwind-time
+//replacement junction (spec section 5: shared-tail append with a
+//bidirectional cycle guard). The
+//cause slot is cell[5] (D7 layout). External linkage, declared in the
+//VM-internal header so the unit-test TU includes them directly (the
+//brief's link decision: static internal linkage is unreachable from
+//the test binary); definitions in VmExecutorRaise.cpp, one template
+//implementation per operation behind two thin overloads — the
+//production heap (ChunkedArray<StructSlot>) and the test's raw
+//cell vector share the walk.
+//Hop cap (kMaxCauseChainWalk): the guard must terminate even on a
+//cyclic chain — the shared-tail append can close a cycle
+//(wrapper A's chain gains wrapper B whose chain already contains A's
+//shared cause node), and a hang inside the unwinder search is worse
+//than a skipped link.
+constexpr uint32_t kMaxCauseChainWalk = 1024;
+
+//True when the cause chain of fromHead (inclusive: identity hits)
+//reaches target; bounded walk, misses on out-of-range or malformed
+//cells.
+bool CauseChainContains(const ChunkedArray<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+bool CauseChainContains(const std::vector<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+//Walk the cause chain of newerHead to its terminal cell (cause slot 0)
+//and write older there; a non-positive/out-of-range head or a cap hit
+//(no terminal cell found within kMaxCauseChainWalk hops — a cyclic
+//chain) is a defensive no-op.
+void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
+void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
+
+//v0.13.23 Task 7 (D-6): handler-table matcher — true when the runtime
+//class row reaches one of the listed catch-arm rows through the
+//superClassIdx chain (every arm matches its own class and its
+//subclasses; several arms match when any one hits). The guard row
+//(0xFFFF first) answers before the walk; a walk leaving the table is a
+//miss. This answers the shared template rows only: instantiations of one
+//template share the row (erasure), so the closed-instantiation identity
+//proof for descriptor-carrying arms (v0.13.20 D-8) is layered by
+//VmExecutor::MatchesCatchTypes. External linkage for the unit test.
+bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
+                           int32_t actualClassIdx,
+                           const std::vector<uint16_t>& typeIndices);
 
 } // namespace nlang

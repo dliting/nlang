@@ -1,1 +1,1 @@
-Runtime error: tensor.sum: axis -1 out of range for rank 2
+Runtime error: tensor.kernel.sum: axis -1 out of range for rank 2

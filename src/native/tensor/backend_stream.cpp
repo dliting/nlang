@@ -59,7 +59,7 @@ int32_t BackendStreamCreate(NativeHost* host, int32_t device) {
         || (device > 0 && device < backend.deviceCount);
     if (!accepted)
         Raise(host, NEXC_Base,
-              "tensor.streamCreate: device " + std::to_string(device)
+              "tensor.device.streamCreate: device " + std::to_string(device)
               + " beyond the device count "
               + std::to_string(backend.deviceCount));
     if (backend.streamCreate)
@@ -79,7 +79,7 @@ void BackendStreamPush(NativeHost* host, int32_t handle) {
     //the fault instead of corrupting the stack.
     if (g_streamPushDepth >= kNativeMaxStreamPushDepth)
         Raise(host, NEXC_Base,
-              "tensor.streamPush: stream nesting deeper than "
+              "tensor.device.streamPush: stream nesting deeper than "
               + std::to_string(kNativeMaxStreamPushDepth));
     const DeviceBackendState& backend = ActiveDeviceBackend();
     if (backend.streamPush)
@@ -94,7 +94,7 @@ void BackendStreamPush(NativeHost* host, int32_t handle) {
 void BackendStreamPop(NativeHost* host) {
     if (g_streamPushDepth == 0)
         Raise(host, NEXC_Base,
-              "tensor.streamPop: no matching streamPush");
+              "tensor.device.streamPop: no matching streamPush");
     const DeviceBackendState& backend = ActiveDeviceBackend();
     if (backend.streamPop)
         backend.streamPop();

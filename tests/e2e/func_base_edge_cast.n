@@ -1,0 +1,46 @@
+// v0.13.16 Task 9: a func type argument on a generic base edge. The
+// converter's func arm adapts the wire order (params in declaration
+// order, return last) to the descriptor channel's spelling order
+// (return first), so `Sub : Box<func<...>>` casts against its own base
+// form. The symmetric int/int face pins the plain admission; the
+// asymmetric face is the one that can tell the adaptation is there —
+// with params and return of different types a missing reorder passes
+// the wrong leg and the exit code moves.
+// GREEN: acc=9 and "ok" (asym self-match +1, cross-signature reject +8;
+// the int/int face must reach the legs uncaught at all).
+import io;
+int twice(int x) { return x * 2; }
+string show(int x) { return "v"; }
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Use : Box<func<int, int>> {
+    public Use(func<int, int> v) { super(v); }
+}
+class UseAsym : Box<func<string, int>> {
+    public UseAsym(func<string, int> v) { super(v); }
+}
+int main() {
+    Use u = Use(twice);
+    Object ou = u;
+    Object got = ou as Box<func<int, int>>;
+    // A bare function name needs its expected type at the bind, so the
+    // operand flows through a typed local (func_no_expected_type).
+    func<string, int> f = show;
+    UseAsym ua = UseAsym(f);
+    Object oua = ua;
+    int acc = 0;
+    try {
+        Object got2 = oua as Box<func<string, int>>;
+        acc = acc + 1;             // same signature matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object got3 = oua as Box<func<int, string>>;
+        acc = acc + 4;             // order hole if hit (a swapped
+                                   // nesting would match this leg)
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

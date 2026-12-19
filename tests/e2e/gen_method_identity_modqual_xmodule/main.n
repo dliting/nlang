@@ -1,0 +1,9 @@
+// Consumer half: the module-qualified spelled head names the imported
+// user class as the type argument.
+import lib;
+int main() {
+    Base b = Base();
+    Base r = lib.identity<Base>(b);
+    if (r.tag() != 7) { return 1; }
+    return 0;
+}

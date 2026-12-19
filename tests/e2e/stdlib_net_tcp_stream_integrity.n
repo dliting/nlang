@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 // Real-socket stream integrity: one writer pushes 1 MiB + 32 MiB
 // through a loopback TCP stream while a server thread counts every

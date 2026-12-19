@@ -1,0 +1,13 @@
+// v0.13.20 Task 6 wire roundtrip, provider unit: a class whose METHOD
+// declares its own type parameters with a constraint — the method
+// record's own-table flag, own-parameter names and own constraint
+// block cross the module boundary on the wire (NCU 2.34 arms), the
+// consumer's nlink merge pools them, and the frame's second cell
+// fills from the own row at the call.
+public class Box {
+    public Box() { }
+    public int twice<R: number>(R v) {
+        if (v == v) { return 1; }
+        return 0;
+    }
+}

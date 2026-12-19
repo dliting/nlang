@@ -6,7 +6,7 @@
 #include "DebugSessionController.h"
 #include "MachineFrontEnd.h"
 #include "TestNatives.h"
-#include <nlang/core/Disassembler.h>
+#include <nlang/core/LineTable.h>
 #include "CrashReporter.h"
 #include "nlang/common/LibrarySearchPath.h"
 #include "nlang/langservice/SymbolIndex.h"
@@ -121,7 +121,7 @@ static int RunMachine(const char* modulePath,
         //v0.8.5: a stripped artifact (--no-debug-info) cannot host
         //breakpoints or stepping; say so once instead of failing
         //silently. stderr in both modes (machine stdout is protocol).
-        if (!ModuleHasDebugAnchors(module))
+        if (!ModuleHasSourcePositions(module))
             std::cerr << "warning: module '" << module.name
                       << "' has no debug info; breakpoints and stepping "
                          "unavailable\n";
@@ -254,7 +254,7 @@ int main(int argc, char* argv[]) {
             verbose ? &std::cout : nullptr);
         //v0.8.5: stripped-artifact warning (same contract as machine
         //mode above).
-        if (!ModuleHasDebugAnchors(module))
+        if (!ModuleHasSourcePositions(module))
             std::cerr << "warning: module '" << module.name
                       << "' has no debug info; breakpoints and stepping "
                          "unavailable\n";

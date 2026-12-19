@@ -1,0 +1,16 @@
+// (4) Task 6 regression pin (spec acceptance face, the rev08 variable
+// form promoted into the corpus): a string VARIABLE side with the
+// other operand an unconstrained T is the same pre-existing
+// concatenation unlock as the literal form — the emitter keys the
+// concat on the string-typed side, so the variable spelling must not
+// regress the arm into a literal-only judgment.
+import io;
+class Wrap<T> {
+    public string tag(T v, string prefix) { return prefix + v; }
+}
+int main() {
+    Wrap<int> wi = Wrap<int>();
+    string p = "y";
+    io.print(wi.tag(7, p));
+    return 0;
+}

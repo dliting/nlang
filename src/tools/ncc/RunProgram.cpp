@@ -11,6 +11,7 @@
 #include "VmExecutor.h"
 #include <nlang/langservice/SymbolIndex.h>
 #include <nlang/core/CompiledModule.h>
+#include <nlang/core/ExitCodes.h>
 #include <filesystem>
 #include <cstdlib>
 #include <iostream>
@@ -80,7 +81,17 @@ int RunProgramArtifact(const std::string& artifact,
         const auto& bt = executor.Backtrace();
         if (!bt.empty())
             std::cerr << "Backtrace:\n" << bt;
-        return 1;
+        //v0.13.23 D-9: runtime death (101) vs load/entry tool failure
+        //(1), judged by the throw site — carried as the exception
+        //channel: NLangThrow is the user-exception channel (its report
+        //line "<Type>: <message>" can name a user class nlink/nloader
+        //and would collide with the load prefixes), while the load/
+        //entry throws are host std::runtime_error from sites before
+        //the program's first instruction.
+        const bool loadOrEntry =
+            dynamic_cast<const NLangThrow*>(&e) == nullptr
+            && IsLoadOrEntryFailure(e.what());
+        return loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
     }
 }
 

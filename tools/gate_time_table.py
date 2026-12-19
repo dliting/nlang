@@ -55,6 +55,26 @@ DECISION_TREES = {"ctest-Debug": "build",
                   "ctest-IDE": "build-ide",
                   "ctest-ASan": "build-asan"}
 
+
+def main_manifest_files(e2e_dir):
+    """The main e2e manifest's physical files, in run order (Task 16's
+    split layout): every *.txt member of <e2e_dir>/families sorted by
+    name -- the zero-padded family numbers keep name order the
+    manifest's Phase order. An absent or hollow families directory is
+    a broken tree, refused by name (the single-file layout the split
+    retired survives only as the NLANG_E2E_MANIFEST override contract).
+    Whatever the physical files, the bundle's LOGICAL scope name stays
+    "manifest.txt" (MANIFEST_SCOPES): scope rows price the whole sweep,
+    never one family file."""
+    families = Path(e2e_dir) / "families"
+    files = sorted(path for path in families.glob("*.txt")
+                   if path.is_file())
+    if not files:
+        raise ValueError(
+            "the main e2e manifest is the families bundle -- no *.txt "
+            "files under %s" % families)
+    return files
+
 # One line of the claim roster (D-11): `claim <resource-name> <ctest
 # entry>...` in tools/gate_tiers.txt. The resource-name charset is the
 # one tools/gate.sh enforces at acquisition, so the lock directory name
@@ -151,6 +171,20 @@ def caps_values(ref_s, work_factor, scalar):
     budget = min(max(ref_s * ratio * scalar * SAFETY_MULTIPLIER,
                      float(MIN_CAP_S)), watchdog)
     return budget, watchdog
+
+
+def floor_note(value, floor_s, label):
+    """Suffix naming a cap that a D-1 floor, rather than the reference row,
+    produced. A verdict quoting `budget=60.00` alone reads as a row that
+    recorded 60, which hides how far below the floor the reference sits: the
+    2026-12-01 T2 batch met a stale ctest-IDE row of 32.76 only as a 60.00
+    budget crossed by 60.89, and the row behind the floor stayed invisible.
+    Empty when the value is the row's own cap (exact comparison: caps_values
+    returns the floor constant itself when the floor wins)."""
+    if value != float(floor_s):
+        return ""
+    return " (%s floored at %.0f s; the row's reference sits below that " \
+           "floor)" % (label, float(floor_s))
 
 
 def resolve_row(rows, config, entry):

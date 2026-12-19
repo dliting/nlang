@@ -101,13 +101,15 @@ void VmBackend::EmitDelegateCalleeLoad(const SnInvokeExpr& invoke,
         emitter.EmitUint16(calleeSlot);
         emitter.EmitUint16(target.slotIdx);
     } else if (target.kind == BareIdTarget::ThisField) {
-        //Implicit this.<field> — same load shape as the
-        //identifier arm's ThisField branch.
+        //Implicit this.<field> — same load shape as the identifier
+        //arm's ThisField branch; ThisFieldOperandOf carries the
+        //struct-ordinal / class-byte-offset switch (v0.13.21 Task 1).
         EmitReceiverLoad(calleeSlot, emitter);
         emitter.Emit(OpCode::OP_LoadField);
         emitter.EmitUint16(calleeSlot);
         emitter.EmitUint16(calleeSlot);
-        emitter.EmitUint16(static_cast<uint16_t>(target.fieldOff));
+        emitter.EmitUint16(static_cast<uint16_t>(
+            ThisFieldOperandOf(target, invoke.Field())));
     } else {
         throw std::runtime_error(
             "NLang backend: delegate callee has no codegen "

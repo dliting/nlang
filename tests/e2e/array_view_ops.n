@@ -4,12 +4,13 @@
 // reader), the zero-stride store rejection, negative strides, stores
 // aliasing through to the owner, and array formatting.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] a = [0, 11, 22, 33, 44, 55];
 
     //Strided view: v[i] == a[1 + 2i] for i in 0..2.
-    int[] v = tensor.strideViewI(a, 3, 2, 1);
+    int[] v = tensor.kernel.strideViewI(a, 3, 2, 1);
     if (v.length() != 3) return 1;
     if (v[0] != 11 || v[1] != 33 || v[2] != 55) return 2;
     v[1] = 30;                       //store through the view aliases
@@ -22,7 +23,7 @@ int main() {
     if (a[1] != 10) return 5;
 
     //Negative stride: w[i] == a[2 - i].
-    int[] w = tensor.strideViewI(a, 3, -1, 2);
+    int[] w = tensor.kernel.strideViewI(a, 3, -1, 2);
     if (w[0] != 22 || w[1] != 10 || w[2] != 0) return 6;
     w[2] = 99;                       //first logical cell hits owner head
     if (a[0] != 99) return 7;
@@ -30,7 +31,7 @@ int main() {
     //Zero-stride (broadcast) view: loads repeat the target cell (a[1]
     //holds 10 by now), every store is rejected with the catchable
     //broadcast message.
-    int[] z = tensor.strideViewI(a, 3, 0, 1);
+    int[] z = tensor.kernel.strideViewI(a, 3, 0, 1);
     if (z[0] != 10 || z[2] != 10) return 8;
     int caught = 0;
     try {

@@ -1,0 +1,7 @@
+# --- C-period Task 6: exact-match gate + declaration-side jagged pin ---
+foreach_var_mismatch_reject compile_error does not match the element type
+foreach_var_widen_reject compile_error does not match the element type
+generic_arg_jagged_reject compile_error jagged arrays
+generic_arg_jagged_field_reject compile_error jagged arrays
+alias_array_typearg 0 11
+dict_identical_content_keys 30 2

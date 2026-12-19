@@ -1,0 +1,32 @@
+// v0.13.16 Task 11: the Array<E> FACE cast with an instantiated
+// interface element (review defect 10, review probe r5). The face
+// target's element argument is nested-non-empty, so
+// ArrayElemArgMatchesTarget demands the allocation-time element stamp —
+// but ElemDescriptorIndexFor stamped CLASS elements only, so
+// `oPi as Array<Pred<int>>` refused the array's OWN shape (a permanent
+// false negative, independent of the as-T binding channel). The
+// interface arm now stamps the element instantiation like the class
+// arm, and the face cast passes on the honest shape.
+// GREEN: acc=1 and "ok" (own shape admitted); the pre-fix shape:
+// acc=2 (the InvalidCastException leg) without "ok".
+import io;
+interface Pred<T> {
+    public bool test(T v);
+}
+class EvenPred implements Pred<int> {
+    public bool test(int v) { return v % 2 == 0; }
+}
+int main() {
+    EvenPred ep = EvenPred();
+    Pred<int>[] pi = [ep];
+    Object oPi = pi;
+    int acc = 0;
+    try {
+        Array<Pred<int>> face = oPi as Array<Pred<int>>;
+        acc = acc + 1;             // own shape through the face channel
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    catch (Exception e) { acc = acc + 4; }
+    if (acc == 1) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

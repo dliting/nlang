@@ -14,6 +14,7 @@
 # follows.
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_tier_sandbox import (EXPECTED_LEGS, build_sandbox, check,  # pyright: ignore[reportMissingImports]
                                failures, find_git_bash, run_tier)
 from gate_tier_scenarios import (run_conservative_round,  # pyright: ignore[reportMissingImports]
-                                 run_listing_rounds, run_mapped_round)
+                                 run_content_round, run_listing_rounds,
+                                 run_mapped_round)
+from gate_time_table import main_manifest_files  # pyright: ignore[reportMissingImports]
 
 
 def run_smoke():
@@ -36,8 +39,14 @@ def run_smoke():
     sandbox = Path(tempfile.mkdtemp(prefix="gate-tier-smoke-"))
     try:
         build_sandbox(sandbox)
-
-        # The value producers own their machine-readable channel's line
+        gate_script = (sandbox / "tools" / "gate_tier.sh").read_text(
+            encoding="utf-8")
+        check('[ -s "$FULL_MANIFEST" ]' in gate_script,
+              "derive_full_manifest must reject an empty derived manifest")
+        check('--e2e-dir "$REPO/tests/e2e"' in gate_script,
+              "T0 must provide the real e2e directory to impact mapping")
+        check('if [ "$unit_regex" != "." ]' in gate_script,
+              "T0 must skip guard-six mapping when unit selector is dot")
         # endings (Task 12, run-set replay contract): bash command
         # substitution KEEPS a carriage return, and a CR riding into a
         # ctest -R/-E argv silently changes the regex (a CR-anchored
@@ -53,7 +62,8 @@ def run_smoke():
             ("gate_time_check.py", ["print-slow", "ctest-Debug",
                                     "--table",
                                     "tests/gate_time_reference.txt"]),
-            ("test_impact.py", ["tools/test_families.txt",
+            ("test_impact.py", ["--e2e-dir", "tests/e2e",
+                                "tools/test_families.txt",
                                 "src/native/tensor/x.cpp"]),
         ):
             probe = subprocess.run(
@@ -214,11 +224,37 @@ def run_smoke():
                   f"e2e leg lost its judging --config: {body!r}")
             # T1 is the full-scan tier, so its e2e legs sweep the whole
             # manifest (D-7: slow exclusions are T0-round-only); the
-            # explicit env pin also fixes the judging universe.
-            check("NLANG_E2E_MANIFEST=" in body
-                  and "tests/e2e/manifest.txt" in body,
-                  "T1-debug-e2e must sweep the FULL manifest: "
-                  f"{body!r}")
+            # explicit env pin also fixes the judging universe. The
+            # repository's manifest is physically the families
+            # directory since the Task 16 split, so the batch derives
+            # one full-manifest file into its scratch and the leg
+            # names THAT file -- pinned by content, not path spelling:
+            # the token's file must be the name-ordered concatenation
+            # of the sandbox's main manifest files (the same resolver
+            # the runner defaults to) under the manifest.txt basename
+            # the scope rows and the carrier price.
+            manifest_token = re.search(r"NLANG_E2E_MANIFEST=(\S+)", body)
+            check(manifest_token is not None,
+                  "T1-debug-e2e must sweep the FULL manifest through "
+                  f"NLANG_E2E_MANIFEST: {body!r}")
+            if manifest_token is not None:
+                derived = Path(manifest_token.group(1))
+                check(derived.name == "manifest.txt",
+                      "the derived full manifest lost its manifest.txt "
+                      "basename (the runner prices the sweep through "
+                      f"that scope name): {derived!s}")
+                check(derived.is_file(),
+                      "T1-debug-e2e names a manifest file that does "
+                      f"not exist: {body!r}")
+                if derived.is_file():
+                    expected = b"".join(
+                        Path(path).read_bytes()
+                        for path in main_manifest_files(
+                            sandbox / "tests" / "e2e"))
+                    check(derived.read_bytes() == expected,
+                          "the derived full manifest is not the "
+                          "concatenation of the sandbox's main "
+                          f"manifest files: {body!r}")
         # Slow-set exclusions (D-16/D-17): the baseline rows' seconds
         # against SLOW_MIN_REF_S are the single source for the slow
         # names, the perf differential (D-6) for the perf names -- the
@@ -362,6 +398,7 @@ def run_smoke():
 
         run_mapped_round(bash, sandbox)
         run_conservative_round(bash, sandbox)
+        run_content_round(bash, sandbox)
         run_listing_rounds(bash, sandbox)
         return not failures
     finally:

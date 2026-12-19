@@ -1,0 +1,38 @@
+// v0.13.16 Task 7: `as T` with T bound to an INSTANTIATED interface —
+// the implements-edge environment walk proves the binding's arguments.
+// The self instantiation matches (EvenPred implements Pred<int>); the
+// cross instantiation (StrPred implements Pred<string>) must raise the
+// catchable InvalidCastException.
+// GREEN: acc=9 and "ok" (member +1, cross-instantiation reject +8).
+import io;
+interface Pred<T> {
+    public bool test(T v);
+}
+class EvenPred implements Pred<int> {
+    public bool test(int v) { return v % 2 == 0; }
+}
+class StrPred implements Pred<string> {
+    public bool test(string v) { return v.length() > 0; }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<Pred<int>> c = Caster<Pred<int>>(EvenPred());
+    Object oe = EvenPred();
+    Object os = StrPred();
+    int acc = 0;
+    try {
+        Object r = c.asT(oe);
+        acc = acc + 1;             // self instantiation matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(os);
+        acc = acc + 4;             // cross instantiation hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

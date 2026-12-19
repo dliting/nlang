@@ -1,0 +1,19 @@
+// (4) Task 4: an UNCONSTRAINED T's member call on a parameter stays
+// refused — the constraint-free placeholder has no member face (the
+// p05 probe shape promoted into the corpus).
+import io;
+class Doc {
+    public int hit() { return 7; }
+}
+class Wrap<T> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public int call(T v) { return v.hit(); }
+}
+int main() {
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    int r = w.call(Doc());
+    io.print("r=" + r.toString());
+    if (r != 7) { return 3; }
+    return 0;
+}

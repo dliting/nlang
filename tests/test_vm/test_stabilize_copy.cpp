@@ -114,8 +114,8 @@ int main() {
 )";
 
 //Locate the two P records by their cell fingerprints and report P's
-//struct-table index. Field i lives at cell 2i (the uniform 2-cell
-//stride), so x is cell 0 and y is cell 2.
+//struct-table index. v0.13.21 Task 2: both int fields are 1-cell and
+//dense — x is cell 0 and y is cell 1 (no 2-cell stride padding).
 static bool findRecords(VmExecutor& exec, int32_t pX, int32_t pY,
                         int32_t qX, int32_t qY, int32_t& pH, int32_t& qH,
                         uint16_t& structIdx)
@@ -126,10 +126,10 @@ static bool findRecords(VmExecutor& exec, int32_t pX, int32_t pY,
         if (exec.HeapSlotKindForTests(h) != RTK_Struct)
             continue;
         if (exec.ReadHeapRecordCellForTests(h, 0) == pX
-            && exec.ReadHeapRecordCellForTests(h, 2) == pY)
+            && exec.ReadHeapRecordCellForTests(h, 1) == pY)
             pH = h;
         if (exec.ReadHeapRecordCellForTests(h, 0) == qX
-            && exec.ReadHeapRecordCellForTests(h, 2) == qY)
+            && exec.ReadHeapRecordCellForTests(h, 1) == qY)
             qH = h;
         if (pH != 0 && qH != 0) {
             structIdx = exec.HeapStructIdxForTests(pH);
@@ -162,9 +162,9 @@ int main() {
 }
 )";
 
-//Locate the two Outer records: c at cell 2 (103/203 disambiguate from
-//any Inner record) and the Inner child at cell 0 carrying (a, b) at its
-//own cells (0, 2).
+//Locate the two Outer records: c at cell 1 (103/203 disambiguate from
+//any Inner record; the Inner handle is cell 0) and the Inner child
+//carrying (a, b) at its own dense cells (0, 1) — v0.13.21 Task 2.
 static bool findOuterRecords(VmExecutor& exec, int32_t& pH, int32_t& qH,
                              uint16_t& structIdx)
 {
@@ -173,7 +173,7 @@ static bool findOuterRecords(VmExecutor& exec, int32_t& pH, int32_t& qH,
     for (int32_t h = 1; h < count; ++h) {
         if (exec.HeapSlotKindForTests(h) != RTK_Struct)
             continue;
-        const int32_t c = exec.ReadHeapRecordCellForTests(h, 2);
+        const int32_t c = exec.ReadHeapRecordCellForTests(h, 1);
         if (c != 103 && c != 203)
             continue;
         const int32_t innerH = exec.ReadHeapRecordCellForTests(h, 0);
@@ -181,7 +181,7 @@ static bool findOuterRecords(VmExecutor& exec, int32_t& pH, int32_t& qH,
             || exec.HeapSlotKindForTests(innerH) != RTK_Struct)
             continue;
         const int32_t a = exec.ReadHeapRecordCellForTests(innerH, 0);
-        const int32_t b = exec.ReadHeapRecordCellForTests(innerH, 2);
+        const int32_t b = exec.ReadHeapRecordCellForTests(innerH, 1);
         if (a == 11 && b == 12 && c == 103)
             pH = h;
         if (a == 21 && b == 22 && c == 203)
@@ -219,7 +219,9 @@ int main() {
 )";
 
 //Locate the W records by their tag cell (cell 4; 7 and 8 disambiguate
-//src from dst): id at cells (0, 1), ratio at cells (2, 3), tag at cell 4.
+//src from dst): id at cells (0, 1), ratio at cells (2, 3), tag at cell
+//4 — the wide rows keep these offsets under compaction (long 2 cells,
+//double 2 cells, byte 1: tag lands at 2+2).
 static bool findWideRecords(VmExecutor& exec, int32_t& aH, int32_t& bH,
                             uint16_t& structIdx)
 {
@@ -297,7 +299,7 @@ static void testInPlaceAssignZeroAlloc()
     CHECK(r.exec->HeapAllocCountForTests() - before == 0,
           "1000 in-place assigns must allocate nothing");
     CHECK(r.exec->ReadHeapRecordCellForTests(qH, 0) == 1, "q.x copied");
-    CHECK(r.exec->ReadHeapRecordCellForTests(qH, 2) == 2, "q.y copied");
+    CHECK(r.exec->ReadHeapRecordCellForTests(qH, 1) == 2, "q.y copied");
     CHECK(r.exec->ReadHeapRecordCellForTests(pH, 0) == 1, "p.x untouched");
     PASS();
 }
@@ -316,7 +318,7 @@ static void testSelfAssignNoOp()
     CHECK(r.exec->HeapAllocCountForTests() - before == 0,
           "self-assign must allocate nothing");
     CHECK(r.exec->ReadHeapRecordCellForTests(pH, 0) == 1, "p.x intact");
-    CHECK(r.exec->ReadHeapRecordCellForTests(pH, 2) == 2, "p.y intact");
+    CHECK(r.exec->ReadHeapRecordCellForTests(pH, 1) == 2, "p.y intact");
     PASS();
 }
 
@@ -338,7 +340,7 @@ static void testEstablishOnNullDst()
     CHECK(r.exec->HeapSlotKindForTests(fresh) == RTK_Struct,
           "fresh record is a struct");
     CHECK(r.exec->ReadHeapRecordCellForTests(fresh, 0) == 1, "fresh.x");
-    CHECK(r.exec->ReadHeapRecordCellForTests(fresh, 2) == 2, "fresh.y");
+    CHECK(r.exec->ReadHeapRecordCellForTests(fresh, 1) == 2, "fresh.y");
     CHECK(r.exec->ReadHeapRecordCellForTests(pH, 0) == 1, "src untouched");
     PASS();
 }
@@ -363,7 +365,7 @@ static void testNestedRecords()
     CHECK(r.exec->HeapAllocCountForTests() - before == 2,
           "establish allocates the whole subtree (outer + inner)");
     CHECK(r.exec->HeapSlotKindForTests(fresh) == RTK_Struct, "fresh outer");
-    CHECK(r.exec->ReadHeapRecordCellForTests(fresh, 2) == 103, "fresh.c");
+    CHECK(r.exec->ReadHeapRecordCellForTests(fresh, 1) == 103, "fresh.c");
     const int32_t freshInner =
         r.exec->ReadHeapRecordCellForTests(fresh, 0);
     CHECK(freshInner != pInner, "fresh subtree, not shared with src");
@@ -371,7 +373,7 @@ static void testNestedRecords()
           "fresh inner");
     CHECK(r.exec->ReadHeapRecordCellForTests(freshInner, 0) == 11,
           "fresh inner.a");
-    CHECK(r.exec->ReadHeapRecordCellForTests(freshInner, 2) == 12,
+    CHECK(r.exec->ReadHeapRecordCellForTests(freshInner, 1) == 12,
           "fresh inner.b");
 
     //In-place nested copy: q's own inner record is REUSED.
@@ -382,8 +384,8 @@ static void testNestedRecords()
     CHECK(r.exec->ReadHeapRecordCellForTests(qH, 0) == qInner,
           "dst sub-record reused");
     CHECK(r.exec->ReadHeapRecordCellForTests(qInner, 0) == 11, "q inner.a");
-    CHECK(r.exec->ReadHeapRecordCellForTests(qInner, 2) == 12, "q inner.b");
-    CHECK(r.exec->ReadHeapRecordCellForTests(qH, 2) == 103, "q.c copied");
+    CHECK(r.exec->ReadHeapRecordCellForTests(qInner, 1) == 12, "q inner.b");
+    CHECK(r.exec->ReadHeapRecordCellForTests(qH, 1) == 103, "q.c copied");
     PASS();
 }
 

@@ -74,6 +74,10 @@ int f[100] = [7, 8];      // declaration position, partial init: rest zero-fille
   `[1, 2, 3]` is the collection-literal form; the brace form
   `{...}` is reserved for collection, struct and class initializers
   and is rejected for array targets (§4.10.8).
+- The creation head's element type may be a generic instantiation —
+  `List<int>[2]` creates an array of `List<int>` elements, at any
+  rank (`List<int>[1, 2]`), with a qualified imported head
+  (`lib.Box<int>[2]`) working alike (§4.12.5).
 - In **declaration position**, `int d[3];` declares a fixed-length
   array directly; with an initializer, elements not listed keep
   their defaults. Every declarator of a comma-separated list may
@@ -146,7 +150,7 @@ A numeric array's subscript can also carry an *array-valued item*:
 with the tensor package imported (§19), a single `int[]` item
 selects positions — `a[indices]` yields a fresh contiguous array
 with `out[i] = a[indices[i]]`, the exact result of
-`tensor.gather1d(a, indices)` (§19.5.2). The result is a copy, not
+`tensor.index.gather1d(a, indices)` (§19.5.2). The result is a copy, not
 a view: stores through it — chained (`a[indices][0] = v`) or
 through a reference bound to it — never reach `a`. The write-side
 twin is the fancy-index assignment `a[indices] = values`
@@ -159,15 +163,16 @@ base raises the catchable
 range. Without the tensor import the subscript is a compile-time
 error that names the missing import. An array-valued item alongside
 another subscript item — another coordinate or a slice item — stays
-a named compile error pointing at `tensor.gather`.
+a named compile error pointing at `tensor.kernel.gather`.
 
 ```nlang
 import tensor;
+import tensor.index;
 int[] a = tensor.arange(0, 6, 1);
 int[] idx = int[2];
 idx[0] = 4; idx[1] = 0;
-int[] picked = a[idx];   // the same result as tensor.gather1d(a, idx)
-int[] top = a[tensor.argsort(a, 0)];  // the sorted-order spelling
+int[] picked = a[idx];   // the same result as tensor.index.gather1d(a, idx)
+int[] top = a[tensor.index.argsort(a, 0)];  // the sorted-order spelling
 ```
 
 A subscript left-value takes compound assignment (`a[i] += 1`)
@@ -376,7 +381,7 @@ broadcasts over the selected cells (a scalar covers every cell;
 an array broadcasts over the view when broadcast-compatible (per-dim equal-or-1, right-aligned; the rank must match) — numpy-aligned, matching the compound op= forms), a broadcast axis
 (read-only, below) rejects the statement, and an empty selection
 writes nothing. On numeric arrays with the tensor package the
-lowering goes through `tensor.assignInto` (§19.5.4); without the
+lowering goes through `tensor.index.assignInto` (§19.5.4); without the
 import the statement is a compile-time error.
 
 The selected cells can also be updated in place with the compound

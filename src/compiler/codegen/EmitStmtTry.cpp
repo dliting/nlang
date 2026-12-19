@@ -97,20 +97,38 @@ void VmBackend::Access(SnTryStmt& stmt) {
         return;
 }
 
-//Catch clause's exception class index, resolved from CatchType's
-//EvalDataType (a SnClassDecl*): the class slot directly (own entry or
-//import placeholder). If unresolved (earlier resolver error), 0xFFFF —
-//at runtime a catch-all, but unresolved types only occur after a
-//reported compile error.
-uint16_t VmBackend::FindCatchExceptionClassIdx(SnCatchClause& pCatch) {
-    if (pCatch.CatchType()->IsResolved()
-        && pCatch.CatchType()->Field()) {
-        auto* pType = pCatch.CatchType()->Field();
-        if (pType && pType->Kind() == NK_ClassDecl)
-            return static_cast<uint16_t>(
-                ClassSlotFor(static_cast<SnClassDecl&>(*pType)));
+//Catch clause's type rows, one per listed alternative arm, resolved
+//from each arm's EvalDataType (a SnClassDecl*): the class slot
+//directly (own entry or import placeholder). If any arm is unresolved
+//(earlier resolver error), the whole list collapses to {0xFFFF} — at
+//runtime a catch-all, but unresolved types only occur after a reported
+//compile error (v0.13.23 Task 7: the clause keeps one handler row; the
+//listed arms ride inside it as several type rows).
+//The parallel identity rows (v0.13.24) mint per arm: a catch over a
+//CLOSED generic instantiation matches by instantiation identity
+//(v0.13.20 Task 9, spec D-8) — each arm carries its own descriptor
+//row alongside the class row; plain classes keep kNoInstDescriptor.
+//The resolver already rejected open-leaf and bare-parameter shapes at
+//its own gate, so every resolved arm is either a plain class row or a
+//closed instantiation. The identity vector collapses in lockstep with
+//the type vector (the collapsed catch-all carries the sentinel).
+void VmBackend::FindCatchTypeIndices(SnCatchClause& pCatch,
+    std::vector<uint16_t>& typeRows, std::vector<uint16_t>& armDescRowIdxs) {
+    for (auto* pType : pCatch.AlternativeTypeNodes()) {
+        auto* pDecl = (pType->IsResolved()) ? pType->Field() : nullptr;
+        if (!pDecl || pDecl->Kind() != NK_ClassDecl) {
+            typeRows.assign(1, 0xFFFF);
+            armDescRowIdxs.assign(1, kNoInstDescriptor);
+            return;
+        }
+        auto& cls = static_cast<SnClassDecl&>(*pDecl);
+        typeRows.push_back(static_cast<uint16_t>(ClassSlotFor(cls)));
+        armDescRowIdxs.push_back(DescriptorIndexFor(cls));
     }
-    return 0xFFFF;
+    if (typeRows.empty()) {
+        typeRows.push_back(0xFFFF);
+        armDescRowIdxs.push_back(kNoInstDescriptor);
+    }
 }
 
 //Per catch clause: register the tryBlocks entry ([tryStart, tryEnd) →
@@ -123,7 +141,13 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
     std::vector<size_t> catchEndJumpPatches;
     for (auto* pCatch : ts.Catches()) {
         uint16_t handlerPc = static_cast<uint16_t>(emitter.CurrentOffset());
-        uint16_t excClassIdx = FindCatchExceptionClassIdx(*pCatch);
+        //v0.13.22: the handler entry is a position. The clause's first
+        //statement replaces this record when it starts right here; a
+        //captured catch variable's display copy keeps it synthetic.
+        EmitSyntheticRecord(emitter);
+        std::vector<uint16_t> typeRows;
+        std::vector<uint16_t> armDescRowIdxs;
+        FindCatchTypeIndices(*pCatch, typeRows, armDescRowIdxs);
         //catchLocalOff: allocate a local slot for the catch var. This
         //is where the runtime writes the caught Exception heap idx on
         //handler entry, and where the body's IdentifierExpr resolves.
@@ -132,8 +156,18 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         uint8_t typeKind = RTK_Class;
         uint16_t catchOff = AllocDeclSlot(pCatch->VarLocal(),
                                           pCatch->VarName(), typeKind);
+        const uint16_t tryIdx = static_cast<uint16_t>(
+            m_currFunc->func->tryBlocks.size());
         m_currFunc->func->tryBlocks.push_back(
-            {tryStart, tryEnd, handlerPc, excClassIdx, catchOff});
+            {tryStart, tryEnd, handlerPc, std::move(typeRows),
+             std::move(armDescRowIdxs), catchOff});
+        //v0.13.23 Task 6 (catch filters): a clause with a `when` filter
+        //gets a function-tail trampoline the search arms before the
+        //handler runs — register the pending emission keyed by the row
+        //(filterPc patches at finalize; see EmitPendingFilterTrampolines).
+        if (pCatch->FilterExpr())
+            m_currFunc->pendingFilters.push_back(
+                {tryIdx, catchOff, pCatch});
         //I2: a captured catch variable reads through display storage;
         //the runtime landed the exception in the frame slot, so the
         //handler's first instruction bridges it into the display field
@@ -153,6 +187,44 @@ std::vector<size_t> VmBackend::EmitTryCatchClauses(SnTryStmt& ts,
         emitter.EmitUint16(0);  //placeholder
     }
     return catchEndJumpPatches;
+}
+
+//v0.13.23 Task 6 (catch filters): the finalize-time trampoline pass
+//(GenerateFunction runs it after EmitBodyAndImplicitReturn, before
+//TakeBytes). Layout per pending clause:
+//   filterPc:
+//     [catch-var display copy, if captured]  ;same I2 bridge the handler
+//                                            ;body opens with (idempotent
+//                                            ;at the same value)
+//     <filter expression> → claim slot
+//     OP_FilterResult tryBlocksIdx verdictSlot
+//The trampoline sits past the body's implicit return, so it is never
+//fall-through reachable, and it lies outside every tryBlocks range (all
+//ranges end at tryEnd, before the tail) — a throw inside the filter's
+//call tree is routed through the armed search (filterEvalPending)
+//instead of re-matching this region, the same placement argument as the
+//finally body copies above. No peak-isolation dance is needed (unlike
+//the defer staging windows): EvalAreaClaim's ctor records the observed
+//peak and the slice's GC class, and TryStmtPeakDepth folds the filter's
+//depth into the frame's reserved evalArea.
+void VmBackend::EmitPendingFilterTrampolines(FuncContext& ctx,
+                                             BytecodeEmitter& emitter) {
+    for (const auto& pf : ctx.pendingFilters) {
+        auto& tb = ctx.func->tryBlocks[pf.tryBlocksIdx];
+        tb.filterPc = static_cast<uint16_t>(emitter.CurrentOffset());
+        EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the trampoline
+        if (pf.pCatch->VarLocal()
+            && pf.pCatch->VarLocal()->ContainFlags(NF_Captured))
+            EmitCatchVarDisplayCopy(*pf.pCatch, pf.catchOff, emitter);
+        //Verdict slot: the concrete bool pattern (int32 0/1 at the slot
+        //offset — the same value OpJumpIfNot tests); the VM's
+        //OP_FilterResult reads it back (see VmExecutorOpsUnwind.cpp).
+        EvalAreaClaim claim(*this, 1);
+        EmitExpression(*pf.pCatch->FilterExpr(), emitter, claim.base());
+        emitter.Emit(OpCode::OP_FilterResult);
+        emitter.EmitUint16(pf.tryBlocksIdx);
+        emitter.EmitUint16(claim.base());
+    }
 }
 
 //Finally layout. The finally entry's covered range extends past the
@@ -175,8 +247,15 @@ void VmBackend::EmitTryFinallyTail(SnStatement* pFinally,
     uint16_t finallyExcOff = AllocLocal("$finally_exc", kFrameSlotBytes,
                                         RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, rangeEnd, finallyHandlerPc, 0xFFFF, finallyExcOff});
+        {tryStart, rangeEnd, finallyHandlerPc,
+         std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kNoInstDescriptor}, finallyExcOff});
+    //v0.13.22: the handler entry is a position (the body's first
+    //statement replaces the record when it starts right here), and the
+    //rethrow opens a synthetic interval no statement owns.
+    EmitSyntheticRecord(emitter);
     EmitStatement(*pFinally, emitter);
+    EmitSyntheticRecord(emitter);
     emitter.Emit(OpCode::OP_Rethrow);
     //finallyNormal: normal and catch-completion path — body copy, then
     //jump past the region.
@@ -245,7 +324,6 @@ void VmBackend::EmitSuperCtorCall(SnSuperCallStmt& sc, SnClassDecl* pParent) {
         ctorIdx = CtorSlotFor(*pParent, parentClassIdx);
     if (ctorIdx == 0xFFFF)
         return;  //no parent call to emit; args were rejected by resolver
-
     //Defaults-aware bindings (P3): the builtin table path carries no
     //AST ctor, so BuildCtorBindings returns the caller-arg count and
     //leaves the bindings empty — EmitCtorCallBindings then falls
@@ -279,6 +357,7 @@ void VmBackend::EmitSuperCtorCall(SnSuperCallStmt& sc, SnClassDecl* pParent) {
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(ctorIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    emitter.EmitUint16(kInstDescNone);  //own-desc word: ctors declare none
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

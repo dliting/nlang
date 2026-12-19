@@ -1,0 +1,16 @@
+// err_gen_method_explicit_undeclared_head.n — the negative control for
+// the own-param head fix: a spelled head naming a type parameter that
+// NO enclosing declaration declares stays a named miss. The
+// context-chain fallback only binds parameters the caller's scope
+// actually declares; a stray name keeps the "Cannot resolve type
+// argument" family instead of silently binding anything.
+class Box<T> {
+    public Box() { }
+    public R pick<R>(R x) { return x; }
+    public int miss(T x) {
+        return this.pick<Q>(x);
+    }
+}
+int main() {
+    return 0;
+}

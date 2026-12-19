@@ -1,0 +1,9 @@
+// Provider half of the instantiated-receiver explicit-method-head
+// channel. The class and method records cross the module boundary; the
+// consumer's receiver is a qualified generic instance and the method's
+// own explicit row must still bind after import-stub reconstruction.
+public class Tag<T> {
+    public Tag() { }
+    public static R echo<R>(R x) { return x; }
+    public static int plain(int x) { return x + 1; }
+}

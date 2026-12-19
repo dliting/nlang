@@ -47,9 +47,10 @@ void CollectInitializedStatics(SnClassDecl& decl,
 }
 
 //D4 chain rule with memo: a class needs $staticInit when it or any
-//ancestor declares an initialized static. Bases are linked by
-//PreResolveClassBases (which rejects inheritance cycles), so the walk
-//terminates; the memo keeps deep chains linear.
+//ancestor declares an initialized static. Bases are linked through
+//BindSuperclassIfClass, which refuses inheritance cycles at the
+//binding, so the bound chain is always finite; the memo keeps deep
+//chains linear.
 bool ClassNeedsStaticInit(SnClassDecl& decl,
 	std::unordered_map<SnClassDecl*, bool>& memo)
 {

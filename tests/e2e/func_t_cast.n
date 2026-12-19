@@ -1,0 +1,40 @@
+// v0.13.16 Task 8: `as T` with T bound to a func type — the native
+// RTK_Func argument's signature arm. The operand must be a func record
+// whose erased signature matches the binding's spelled signature
+// (return first, then parameters); a wrong signature raises the
+// catchable InvalidCastException, null passes through.
+// GREEN: acc=25 and "ok" (match +1, wrong signature +8, null +16).
+import io;
+int twice(int x) { return x * 2; }
+string shout(int x) { return "hi"; }
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<func<int, int>> c = Caster<func<int, int>>(twice);
+    //A bare function name needs its expected type at the bind, so the
+    //Object operands flow through typed locals (func_no_expected_type).
+    func<int, int> ft = twice;
+    func<string, int> fs = shout;
+    Object ot = ft;
+    Object os = fs;
+    int acc = 0;
+    try {
+        Object r = c.asT(ot);
+        acc = acc + 1;             // same signature matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(os);
+        acc = acc + 4;             // wrong signature hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    Object on = null;
+    try {
+        Object r = c.asT(on);
+        acc = acc + 16;            // null passthrough
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    if (acc == 1 + 8 + 16) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

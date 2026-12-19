@@ -1,12 +1,11 @@
-/*--- SymbolIndex.cpp - parse library .n declaration files ---------------*/
+/*--- SymbolIndex.cpp - library symbol index: file loading, package
+identity and the query faces. The line-level declaration scan lives in
+SymbolIndexParse.cpp. ---------------------------------------------------*/
 #include "nlang/langservice/SymbolIndex.h"
 
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
-#include <fstream>
-#include <regex>
-#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -14,70 +13,6 @@ namespace nlang {
 namespace langservice {
 
 namespace {
-
-std::string Trim(const std::string& s) {
-    size_t b = 0, e = s.size();
-    while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
-    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
-    return s.substr(b, e - b);
-}
-
-// Split "string path, List<string> items" into ParamInfo.
-std::vector<ParamInfo> ParseParams(const std::string& text) {
-    std::vector<ParamInfo> params;
-    std::string trimmed = Trim(text);
-    if (trimmed.empty())
-        return params;
-    int depth = 0;
-    std::string cur;
-    std::vector<std::string> items;
-    for (char ch : trimmed) {
-        if (ch == '<') ++depth;
-        else if (ch == '>') --depth;
-        if (ch == ',' && depth == 0) {
-            items.push_back(cur);
-            cur.clear();
-        } else {
-            cur += ch;
-        }
-    }
-    items.push_back(cur);
-
-    for (const std::string& item : items) {
-        std::string t = Trim(item);
-        if (t.empty())
-            continue;
-        // Parameter name is the final whitespace-delimited token.
-        size_t sp = t.find_last_of(" \t");
-        if (sp == std::string::npos) {
-            ParamInfo p{t, "", TypeKindFromName(t)};
-            params.push_back(std::move(p));
-        } else {
-            std::string type = Trim(t.substr(0, sp));
-            ParamInfo p{type, Trim(t.substr(sp + 1)), TypeKindFromName(type)};
-            params.push_back(std::move(p));
-        }
-    }
-    return params;
-}
-
-// Build a SymbolInfo from a declaration regex match.
-SymbolInfo BuildSymbol(const std::smatch& m,
-                       const std::string& package,
-                       const std::vector<std::string>& pendingDoc,
-                       const std::string& path, int lineNo) {
-    SymbolInfo sym;
-    sym.pkg = package;
-    sym.native = m[1].matched;
-    sym.returnType = Trim(m[2].str());
-    sym.returnKind = TypeKindFromName(sym.returnType);
-    sym.name = m[3].str();
-    sym.params = ParseParams(m[4].str());
-    sym.doc = pendingDoc;
-    sym.filePath = path;
-    sym.line = lineNo;
-    return sym;
-}
 
 // The symbol's package = the file's path made relative to the library root
 // and dotted ("net/http.n" -> "net.http"), falling back to the file stem
@@ -106,82 +41,6 @@ std::string PackageFromFilePath(const fs::path& file, const fs::path& root) {
     return file.stem().string();
 }
 
-// Net '{' minus '}' on a line, ignoring braces inside string/char
-// literals, after a '//' comment and inside /* ... */ block comments
-// (the block state carries across lines through inBlockComment), so a
-// '}' written in text or a comment does not change the body depth.
-int NetBraces(const std::string& line, bool& inBlockComment) {
-    int net = 0;
-    bool inLiteral = false;
-    char quote = 0;
-    for (size_t i = 0; i < line.size(); ++i) {
-        const char ch = line[i];
-        if (inBlockComment) {
-            if (ch == '*' && i + 1 < line.size() && line[i + 1] == '/') {
-                inBlockComment = false;
-                ++i;  // consume the closing '/'
-            }
-            continue;
-        }
-        if (inLiteral) {
-            if (ch == '\\' && i + 1 < line.size()) { ++i; continue; }
-            if (ch == quote) inLiteral = false;
-            continue;
-        }
-        if (ch == '"' || ch == '\'') { inLiteral = true; quote = ch; continue; }
-        if (ch == '/' && i + 1 < line.size()) {
-            if (line[i + 1] == '/') break;
-            if (line[i + 1] == '*') { inBlockComment = true; ++i; continue; }
-        }
-        if (ch == '{') ++net;
-        else if (ch == '}') --net;
-    }
-    return net;
-}
-
-//Consume one source line during indexing: a body's braces, doc comments,
-//or a declaration. Updates pendingDoc/bodyDepth and appends a recognized
-//declaration to symbols. Every declaration belongs to `package` — the
-//file's path-derived package; there is no in-file scope syntax anymore.
-bool ConsumeIndexLine(const std::string& line, const std::string& trimmed,
-    const std::string& package, std::vector<std::string>& pendingDoc,
-    int& bodyDepth, bool& inBlockComment, const std::string& path,
-    int lineNo, std::vector<SymbolInfo>& symbols) {
-    if (bodyDepth > 0) {
-        bodyDepth += NetBraces(line, inBlockComment);
-        if (bodyDepth < 0) bodyDepth = 0;
-        return false;
-    }
-    if (inBlockComment) {
-        //The line starts inside a block comment: no declaration can
-        //live before its closing '*/'. Code after a same-line close is
-        //rare; only its braces are honored (a '*/ class C {' line
-        //still enters the body-skip state below).
-        bodyDepth = std::max(0, NetBraces(line, inBlockComment));
-        return false;
-    }
-    if (trimmed.substr(0, 2) == "//") {
-        pendingDoc.push_back(Trim(trimmed.substr(2)));
-        return false;
-    }
-    static const std::regex kDecl(
-        R"(^\s*(native\s+)?(.+?)\s+([A-Za-z_]\w*)\s*\((.*)\)\s*[;{]\s*$)");
-    std::smatch m;
-    if (std::regex_match(line, m, kDecl)) {
-        symbols.push_back(
-            BuildSymbol(m, package, pendingDoc, path, lineNo));
-        pendingDoc.clear();
-    } else if (!trimmed.empty()) {
-        pendingDoc.clear();
-    }
-    //Any other top-level line that opens braces (a class/struct/enum
-    //head, a legacy wrapper block) starts a scope the index skips:
-    //only file-level declarations are indexed — a method inside a
-    //class body is not a package function.
-    bodyDepth = std::max(0, NetBraces(line, inBlockComment));
-    return false;
-}
-
 //Key of a library dir for the parsed-once guard: folded "." / ".."
 //segments, one separator form, ASCII case folded on Windows (drive
 //letters and Latin segments — the common spelling variants). The
@@ -199,31 +58,6 @@ std::string DirKey(const std::string& dir) {
 }
 
 } // namespace
-
-TypeKind TypeKindFromName(const std::string& name) {
-    std::string n = Trim(name);
-    if (n == "void") return TypeKind::Void;
-    if (n == "int") return TypeKind::Int;
-    if (n == "long") return TypeKind::Long;
-    if (n == "float") return TypeKind::Float;
-    if (n == "double") return TypeKind::Double;
-    if (n == "string") return TypeKind::String;
-    if (n == "List<string>") return TypeKind::ListString;
-    return TypeKind::Unknown;
-}
-
-std::string NameOfTypeKind(TypeKind kind) {
-    switch (kind) {
-    case TypeKind::Void: return "void";
-    case TypeKind::Int: return "int";
-    case TypeKind::Long: return "long";
-    case TypeKind::Float: return "float";
-    case TypeKind::Double: return "double";
-    case TypeKind::String: return "string";
-    case TypeKind::ListString: return "List<string>";
-    default: return "unknown";
-    }
-}
 
 void SymbolIndex::Clear() {
     m_symbols.clear();
@@ -297,31 +131,6 @@ void SymbolIndex::LoadLibraryDirOnce(const std::string& dir) {
     if (!m_loadedDirs.insert(DirKey(dir)).second)
         return;
     LoadLibraryDir(dir);
-}
-
-void SymbolIndex::LoadFileWithPackage(const std::string& path,
-    const std::string& package) {
-    std::ifstream in(path);
-    if (!in)
-        return;
-    //File-based package truth: recorded on first load only (emplace
-    //keeps the winner), so it cannot disagree with Resolve's
-    //first-match rule when two layers declare one package.
-    m_packageFiles.emplace(package, path);
-    std::vector<std::string> pendingDoc;
-    std::string line;
-    int lineNo = 0;
-    //Brace depth inside the function body currently being scanned, so a
-    //body's '}' is not mistaken for a declaration boundary. 0 = top level,
-    //where declarations are recognized. inBlockComment carries the
-    //unterminated /* state across lines of one file.
-    int bodyDepth = 0;
-    bool inBlockComment = false;
-    while (std::getline(in, line)) {
-        ++lineNo;
-        ConsumeIndexLine(line, Trim(line), package, pendingDoc, bodyDepth,
-            inBlockComment, path, lineNo, m_symbols);
-    }
 }
 
 const SymbolInfo* SymbolIndex::Resolve(const std::string& ns,

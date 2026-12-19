@@ -1,0 +1,37 @@
+// v0.13.16 Task 9 (rev-t9 L1): the composed shape the converter's new
+// List arm must survive — a generic base edge whose argument is a
+// builtin container carrying an enum leaf (the Task 4 RTK_Enum arm
+// feeds the Task 9 RTK_List arm, nested conversion all the way down).
+// The same-instantiation cast passes; a cross-instantiation cast with a
+// different enum spelling raises a catchable InvalidCastException.
+import io;
+enum Color { Red, Green }
+class Box<T> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Sub : Box<List<Color>> {
+    public Sub(List<Color> v) { super(v); }
+}
+class Other : Box<List<int>> {
+    public Other(List<int> v) { super(v); }
+}
+int main() {
+    List<Color> xs = {};
+    Sub s = Sub(xs);
+    List<int> empty = {};
+    Other o = Other(empty);
+    Object os = s;
+    int acc = 0;
+    try {
+        Object r = os as Box<List<Color>>;
+        acc = acc + 1;             // same instantiation matches
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = os as Box<List<int>>;
+        acc = acc + 4;             // hole if the enum leaf compares equal
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    if (acc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

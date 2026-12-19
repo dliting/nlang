@@ -279,7 +279,11 @@ void ScriptScanner::ProbeTypeArgumentOpener(size_t line, size_t column)
 	if (follow < m_sScanText.size())
 	{
 		const char terminator = m_sScanText[follow];
-		m_bPendingReceiverLt = (terminator == '.' || terminator == '(');
+		//v0.13.16 (M-1): '[' joins the receiver successors — a sized
+		//allocation head ("Box<int>[2]") is a valid type-argument
+		//reading (C# §6.2.5 keeps the type-argument reading on '[').
+		m_bPendingReceiverLt = (terminator == '.' || terminator == '('
+			|| terminator == '[');
 	}
 }
 

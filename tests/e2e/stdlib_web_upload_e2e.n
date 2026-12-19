@@ -17,6 +17,7 @@
 import io;
 import url;
 import http;
+import http.client;
 import fs;
 import web.*;
 
@@ -62,12 +63,12 @@ http.HttpResponse askMp(string urlText, string contentType, byte[] body) {
     req.url = Url.parse(urlText);
     req.headers.set("Content-Type", contentType);
     req.body = body;
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // One file-part upload under field "doc", message built by MultipartBody.
 http.HttpResponse uploadFile(string urlText, string filename, byte[] data) {
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addFile("doc", filename, "application/octet-stream", data);
     return askMp(urlText, mp.contentType(), mp.toBytes());
 }
@@ -287,7 +288,7 @@ int main() {
     fs.makeDirs(upAs());
     clearDir(upRoot());
     clearDir(upAs());
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/save", saveHandler);
     app.post("/saveGone", saveGoneHandler);
     app.post("/saveAs", saveAsHandler);

@@ -36,9 +36,11 @@ void VmClassLayout::Build(const std::vector<CompiledClass>& classes) {
         for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
             const auto& cc = classes[*it];
             out.reserve(out.size() + cc.fieldCount);
+            const auto declRow = static_cast<uint16_t>(*it);
             for (uint16_t i = 0; i < cc.fieldCount; ++i) {
                 out.push_back(Entry{&cc.fieldNames[i], cc.fieldTypeKinds[i],
-                                    cc.fieldStructIndices[i], cc.fieldClassIndices[i]});
+                                    cc.fieldStructIndices[i],
+                                    cc.fieldClassIndices[i], declRow});
             }
         }
     }

@@ -4,13 +4,14 @@
 // (m[:, 1] = v), row clearing (m[1, :] = s), a three-axis mix, and
 // the write-through invariant (unselected cells untouched).
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[] flat = tensor.arange(0.0f, 12.0f, 1.0f);
     int[] shape = int[2];
     shape[0] = 3;
     shape[1] = 4;
-    float[,] m = tensor.reshape(flat, shape);
+    float[,] m = tensor.kernel.reshape(flat, shape);
     // Column injection: every row, column 1.
     float[] col = tensor.full(3, -1.0f);
     m[:, 1] = col;

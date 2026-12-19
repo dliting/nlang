@@ -1,0 +1,21 @@
+// (4) Task 4: a constrained T's method call resolves against the
+// constraint target and dispatches by name onto the implementer.
+import io;
+interface Pred {
+    public int hit();
+}
+class Doc implements Pred {
+    public int hit() { return 7; }
+}
+class Wrap<T: Pred> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public int call(T v) { return v.hit(); }
+}
+int main() {
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    int r = w.call(Doc());
+    if (r != 7) { return 3; }
+    io.print("ok");
+    return 0;
+}

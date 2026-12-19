@@ -1,0 +1,16 @@
+//v0.13.16 Task 5 (D-1): the type-argument position does not accept the
+//reference mark — a func signature carrying `&` in a type argument would
+//compare equal to its by-value twin (TypeArgDesc has no ref bit), so the
+//spelling is refused with the named "reference parameter" diagnostic.
+//Before Task 5 this compiled, ran and printed "ok" (review probe r1).
+import io;
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+}
+int inc(int& x) { return x + 1; }
+int main() {
+    Caster<func<int, int&>> c = Caster(inc);
+    io.print("ok");
+    return 0;
+}

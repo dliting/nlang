@@ -1,0 +1,18 @@
+// (4) Task 6 (v0.13.21 re-adjudication): a numeric LITERAL now mixes
+// with a number-constrained T (OP_CheckLiteralDomain guards it at
+// runtime), so the over-admission canary here is a NON-literal
+// concrete operand — its kind is already fixed, so the pair has no
+// single dispatch and the in-family operator keeps the pre-existing
+// type-parameter refusal family.
+class Half<T: number> {
+    public T a;
+    public Half(T x) { a = x; }
+    public T plusStep() {
+        int step = 1;
+        return a + step;
+    }
+}
+int main() {
+    Half<int> h = Half<int>(3);
+    return h.plusStep();
+}

@@ -1,0 +1,13 @@
+//0.13.15: a bare generic template as a base. The base name resolves
+//through the same NameExpr channel every type use takes, so the bare
+//generic-use guard reports its provide-type-arguments diagnostic — the
+//base position gains no silent bare-form escape.
+class Box<T>
+{
+}
+class Sub : Box
+{
+}
+int main() {
+    return 0;
+}

@@ -289,8 +289,9 @@ bool StatementResolveAccessor::TryTensorCompound(SnCompoundAssignStmt &sn)
 	//cell value (the probe wrote the handle's bit pattern into every
 	//cell: 7e-45).
 	const char *writeFn = "assignInto";
-	if (m_Env.Registry().ModuleFunctions("tensor", opFn).empty()
-		|| m_Env.Registry().ModuleFunctions("tensor", writeFn).empty())
+	if (m_Env.Registry().ModuleFunctionsInPackage("tensor", opFn).empty()
+		|| m_Env.Registry().ModuleFunctionsInPackage("tensor",
+			writeFn).empty())
 	{
 		m_Env.Log(CLL_Error, sn.Location(),
 			"tensor compound assignment requires the tensor package.");

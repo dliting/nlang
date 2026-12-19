@@ -106,6 +106,7 @@ void VmExecutor::CacheBuiltinClassIndexes(const CompiledModule& module) {
     cacheExcClass("InvalidCastException",     &m_invalidCastExcClassIdx);
     cacheExcClass("InitializationException",  &m_initExcClassIdx);
     cacheExcClass("ChannelClosedException",   &m_channelClosedExcClassIdx);
+    cacheExcClass("DomainException",          &m_domainExcClassIdx);
 
     //K1 Slice 6: cache the Thread class index (spawn creates instances).
     int threadIdx = module.FindClassBareOrUniqueSuffix("Thread");
@@ -174,6 +175,8 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
     //future REPL), an early throw below must not expose stale frames
     //or backtrace from a previous run.
     m_currModule = &module;
+    //v0.13.22 Task 6: the statement-start bitmaps belong to the module.
+    RebuildStatementStartBits();
     m_classLayout.Build(module.classes);
     //0.14.24 D1: build the immutable array-type row space at bind.
     BuildArrayRowSpace();
@@ -201,23 +204,10 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
         const int32_t heapIdx = AllocStructOnHeap(slot.type.typeIdx);
         std::memcpy(m_staticSlots.Cell(i), &heapIdx, sizeof(heapIdx));
     }
-    //GIL removal batch 1 (§7.2): pre-warm the native registry so the
-    //module table stays read-only while frames execute — every native
-    //the merged module declares is resolved here, at run init. A native
-    //whose module is unavailable must keep its exact lazy failure at
-    //the first call: the loader does not cache failures, so the attempt
-    //the call re-makes throws the identical diagnostic. CallNative's
-    //lazy path stays as that cold fallback.
-    for (const CompiledFunction& fn : module.functions) {
-        if (!fn.isNative)
-            continue;
-        try {
-            EnsureNativeAvailable(fn.name);
-        } catch (const std::exception&) {
-            //Tolerated by design (see above): the first call re-attempts
-            //and reports.
-        }
-    }
+    //GIL removal batch 1 (§7.2): resolve every declared native once, so
+    //the module table stays read-only while frames execute (the helper
+    //keeps the tolerated-lazy-failure contract).
+    PreWarmNativeRegistry(module);
 }
 
 int VmExecutor::Execute(const CompiledModule& module) {

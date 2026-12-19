@@ -1,0 +1,33 @@
+//0.13.15: the boxed struct's payload record is a GC root edge
+//(design D-I — MarkBoxedPayload's struct arm enqueues the copy's
+//record handle, MarkStructFields then traces its fields, including
+//the string field's store handle). This corpus boxes a struct holding
+//a string, churns garbage until a collection fires, then unboxes:
+//the field must read back with its content intact. Without the trace
+//arm the sweep frees both the copy record and its string while the
+//box still points at them — the unbox then reads a dangling record.
+import io;
+struct Named {
+    string name;
+    int n;
+}
+int main() {
+    Named v;
+    v.name = "payload-keep";
+    v.n = 41;
+    Object o = v;
+    int i = 0;
+    while (i < 800) {
+        string garbage = "churn-" + i;
+        Named scratch;
+        scratch.name = garbage;
+        scratch.n = i;
+        Object b = scratch;      //box garbage too — pressure on the arm
+        i = i + 1;
+    }
+    Named back = o as Named;
+    assert(back.name == "payload-keep");
+    assert(back.n == 41);
+    io.print("gc-ok");
+    return 0;
+}

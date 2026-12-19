@@ -16,26 +16,25 @@ namespace nlang
 
 namespace
 {
-//A member named like one of the declaration's type parameters would
-//shadow the parameter inside the declaration's scope, where the
-//parameter name IS a type (spec §8: collision is a declaration-level
-//error, checked for every member kind).
-void CheckMemberNotTypeParamName(const SnClassDecl &cls,
-	const SnField &member, BuildEnvironment &env)
+//The per-member pieces of the generic declaration contract that only
+//need the declared type slots: the bare-type-parameter initializer
+//rejection. Shared between the class field arm (CheckGenericDeclContract)
+//and any other data-field spelling with the same two faces.
+void CheckDataFieldBareTypeParamInitializer(BuildEnvironment &env,
+	const SnFieldExpr *pType, const SnExpression *pInitializer,
+	const std::string &fieldName, const std::string &declKind,
+	const std::string &declName, const ISourceLocation *pLoc)
 {
-	const auto &names = cls.TypeParamNames();
-	const std::string &memberName = member.Name();
-	for (const auto &paramName : names)
-		if (memberName == paramName)
-		{
-			env.Log(CLL_Error, member.Location(),
-				"The class \"%s\" is a generic declaration: the member "
-				"\"%s\" collides with the type parameter \"%s\" (the "
-				"parameter name is a type in this declaration's scope).",
-				cls.Name().c_str(), memberName.c_str(),
-				paramName.c_str());
-			return;
-		}
+	const std::string *pParamName = BareTypeParamName(pType, env);
+	if (pInitializer && pParamName)
+		env.Log(CLL_Error, pLoc,
+			"The field \"%s\" of generic %s \"%s\" cannot "
+			"have an initializer: the type parameter \"%s\" "
+			"has no concrete kind, so the initializer cannot "
+			"be checked against the instantiation (constructors "
+			"may initialize it).",
+			fieldName.c_str(), declKind.c_str(), declName.c_str(),
+			pParamName->c_str());
 }
 
 } //namespace
@@ -67,21 +66,18 @@ const std::string *BareTypeParamName(const SnFieldExpr *pType,
 
 namespace
 {
-
-//NK_ClassField arm of CheckGenericDeclContract: a bare type-parameter
-//field type has no concrete kind, so no initial value exists.
+//NK_ClassField arm of CheckGenericDeclContract — the shared
+//bare-type-parameter initializer rule (v0.13.20 Task 10, spec D-7: the
+//zero default now exists — default(T) spells it, and the un-initialized
+//field already reads it — so the reason is the unchecked-initializer
+//rule, no longer "no initial value exists"), spelled with the
+//declaration kind.
 void CheckClassFieldInitializer(const SnClassDecl &cls,
 	const SnClassField &field, BuildEnvironment &env)
 {
-	const std::string *pParamName = BareTypeParamName(field.Type(), env);
-	if (field.Initializer() && pParamName)
-		env.Log(CLL_Error, field.Location(),
-			"The field \"%s\" of generic class \"%s\" cannot "
-			"have an initializer: the type parameter \"%s\" "
-			"has no concrete kind, so no initial value exists "
-			"(constructors may initialize it).",
-			field.Name().c_str(), cls.Name().c_str(),
-			pParamName->c_str());
+	CheckDataFieldBareTypeParamInitializer(env, field.Type(),
+		field.Initializer(), field.Name(), "class", cls.Name(),
+		field.Location());
 }
 } //namespace
 
@@ -107,11 +103,14 @@ bool RejectTypeParamArrayElement(SnField *pElemField,
 }
 
 //0.13.1b: declaration-time cap, shared by the class path (from
-//CheckGenericDeclContract) and the free-function path (from the
-//statement resolver's function contract). Ordinals are 0-based and
-//the typeName/T-equality ordinal byte reserves its top value (0xFF)
-//as the no-ordinal marker, so a 256th parameter would silently
-//collide with the sentinel — reject at the declaration instead.
+//CheckGenericDeclContract), the free-function path (from the
+//statement resolver's function contract), and — v0.13.20 — the
+//member-method path (CheckMethodTypeParamContracts). Ordinals are
+//0-based and travel one byte per descriptor table, whose top bit
+//(bit 7) is the slot selector — the owning declaration's table vs the
+//method's own — and whose top value (0xFF) stays the no-ordinal marker
+//(SnTypeNameExpr::kNoTypeParamOrdinal). Each table therefore spans
+//ordinals 0-126; reject a larger list at the declaration instead.
 void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 	const std::string &declName, const ISourceLocation *pLoc,
 	BuildEnvironment &env)
@@ -120,9 +119,56 @@ void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 		return;
 	env.Log(CLL_Error, pLoc,
 		"The declaration \"%s\" declares %zu type parameters; at most "
-		"%zu are supported (the runtime reserves the top ordinal as "
-		"a marker).",
+		"%zu are supported (each table's ordinals span 0-126: the "
+		"byte's top bit is the descriptor-slot selector and its top "
+		"value stays the no-ordinal marker).",
 		declName.c_str(), names.size(), kMaxGenericTypeParams);
+}
+
+//v0.13.21: one placeholder per name (PlaceholderFor keys on the
+//{template, name} pair), so a duplicated parameter name would bind the
+//second occurrence's references to the first ordinal — a silent
+//misbind, reported at the declaration instead. First duplicate only:
+//one diagnostic per declaration keeps the error list readable.
+void CheckGenericTypeParamNamesDistinct(
+	const std::vector<std::string> &names, const std::string &declName,
+	const ISourceLocation *pLoc, BuildEnvironment &env)
+{
+	for (size_t i = 0; i < names.size(); ++i)
+		for (size_t j = i + 1; j < names.size(); ++j)
+			if (names[i] == names[j])
+			{
+				env.Log(CLL_Error, pLoc,
+					"The declaration \"%s\" declares the type "
+					"parameter \"%s\" more than once; each type "
+					"parameter needs a distinct name.",
+					declName.c_str(), names[i].c_str());
+				return;
+			}
+}
+
+//A member named like one of the declaration's type parameters would
+//shadow the parameter inside the declaration's scope, where the
+//parameter name IS a type (spec §8: collision is a declaration-level
+//error, checked for every member kind). v0.13.21: shared by the class
+//and struct declaring passes; declKind spells the declaration kind in
+//the diagnostic.
+void CheckMemberNotTypeParamName(const std::vector<std::string> &names,
+	const char *declKind, const std::string &declName,
+	const std::string &memberName, const ISourceLocation *pLoc,
+	BuildEnvironment &env)
+{
+	for (const auto &paramName : names)
+		if (memberName == paramName)
+		{
+			env.Log(CLL_Error, pLoc,
+				"The %s \"%s\" is a generic declaration: the member "
+				"\"%s\" collides with the type parameter \"%s\" (the "
+				"parameter name is a type in this declaration's scope).",
+				declKind, declName.c_str(), memberName.c_str(),
+				paramName.c_str());
+			return;
+		}
 }
 
 //v0.12.3 dictionary model: a generic declaration is one template row —
@@ -138,9 +184,12 @@ void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env)
 		return;
 	CheckGenericTypeParamCount(cls.TypeParamNames(), cls.Name(),
 		cls.Location(), env);
+	CheckGenericTypeParamNamesDistinct(cls.TypeParamNames(), cls.Name(),
+		cls.Location(), env);
 	for (auto &member : cls.Members())
 	{
-		CheckMemberNotTypeParamName(cls, member, env);
+		CheckMemberNotTypeParamName(cls.TypeParamNames(), "class",
+			cls.Name(), member.Name(), member.Location(), env);
 		if (member.Kind() == NK_ClassField)
 		{
 			//A class field IS an SnClassField (not an SnDataField —
@@ -175,6 +224,103 @@ void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env)
 					"parameter \"%s\" has no concrete kind, so no "
 					"default value exists.",
 					param.Name().c_str(), pParamName->c_str());
+		}
+	}
+}
+
+namespace
+{
+
+//Family (a): a method type parameter named like one of the owning
+//class's type parameters — the method's parameter would shadow the
+//class's parameter inside the method scope.
+void CheckMethodParamShadowsClassParam(const SnClassDecl &cls,
+	const SnFunction &func, const std::string &tpName,
+	BuildEnvironment &env)
+{
+	for (const auto &classParam : cls.TypeParamNames())
+		if (tpName == classParam)
+		{
+			env.Log(CLL_Error, func.Location(),
+				"The method \"%s\" of class \"%s\" is a generic "
+				"declaration: its type parameter \"%s\" collides "
+				"with the type parameter \"%s\" of the owning "
+				"class (the method's parameter would shadow the "
+				"class's parameter in the method scope).",
+				func.Name().c_str(), cls.Name().c_str(),
+				tpName.c_str(), classParam.c_str());
+			return;
+		}
+}
+
+//Family (b): a name cannot be a type and a value in one signature.
+void CheckMethodParamShadowsOwnFormal(const SnFunction &func,
+	const std::string &tpName, BuildEnvironment &env)
+{
+	for (auto &param : func.Params())
+		if (tpName == param.Name())
+		{
+			env.Log(CLL_Error, param.Location(),
+				"The method \"%s\" is a generic declaration: the "
+				"type parameter \"%s\" collides with its own "
+				"parameter name \"%s\" (a name cannot be a type "
+				"and a value in the same signature).",
+				func.Name().c_str(), tpName.c_str(),
+				param.Name().c_str());
+			return;
+		}
+}
+
+//Family (c): the type parameter shadows another member's name in the
+//method scope.
+void CheckMethodParamShadowsMember(const SnClassDecl &cls,
+	const SnFunction &func, const std::string &tpName,
+	BuildEnvironment &env)
+{
+	for (auto &other : cls.Members())
+		if (tpName == other.Name())
+		{
+			env.Log(CLL_Error, func.Location(),
+				"The method \"%s\" of class \"%s\" is a generic "
+				"declaration: the type parameter \"%s\" collides "
+				"with the member \"%s\" (the type parameter "
+				"shadows the member name in the method scope).",
+				func.Name().c_str(), cls.Name().c_str(),
+				tpName.c_str(), other.Name().c_str());
+			return;
+		}
+}
+
+} //namespace
+
+//v0.13.20: method-level type parameters — the declaration contract for
+//a member's OWN type-parameter list. Runs for every method of every
+//class (a non-generic class declares generic methods just as well, so
+//unlike CheckGenericDeclContract there is no class-level early-out;
+//the per-method empty-list skip is the gate). Local names may still
+//shadow inside a body (bodies are the method's own scope), mirroring
+//the class-level stance; the three collision families live in the
+//helpers above.
+void CheckMethodTypeParamContracts(SnClassDecl &cls,
+	BuildEnvironment &env)
+{
+	for (auto &member : cls.Members())
+	{
+		if (member.Kind() != NK_Function)
+			continue;
+		auto &func = static_cast<SnFunction &>(member);
+		const auto &names = func.TypeParamNames();
+		if (names.empty())
+			continue;
+		CheckGenericTypeParamCount(names, func.Name(),
+			member.Location(), env);
+		CheckGenericTypeParamNamesDistinct(names, func.Name(),
+			member.Location(), env);
+		for (const auto &tpName : names)
+		{
+			CheckMethodParamShadowsClassParam(cls, func, tpName, env);
+			CheckMethodParamShadowsOwnFormal(func, tpName, env);
+			CheckMethodParamShadowsMember(cls, func, tpName, env);
 		}
 	}
 }

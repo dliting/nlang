@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cstdio>
 #include <exception>
+#include <functional>
 
 namespace nlang {
 
@@ -150,6 +151,14 @@ bool VmExecutor::BoxedValuesEqual(int32_t a, int32_t b) const
         return StrValCopy(recA[kBoxedValueSlot])
             == StrValCopy(recB[kBoxedValueSlot]);
     }
+    //0.13.15 (Task 12): a boxed struct — same struct type, then the two
+    //payload records compare field by field (AllocBoxedStruct's layout:
+    //cell 1 the structIdx, cell 2 the independent copy's handle).
+    if (recA[0] == RTK_Struct) {
+        return recA[kBoxedValueSlot] == recB[kBoxedValueSlot]
+            && StructValuesEqual(recA[kBoxedValueSlot + 1],
+                                 recB[kBoxedValueSlot + 1]);
+    }
     int row = ScalarPrimIndexOfRtk(static_cast<uint8_t>(recA[0]));
     if (row < 0)
         return false;
@@ -183,12 +192,13 @@ bool VmExecutor::StructValuesEqual(int32_t a, int32_t b) const
     const auto& cs = m_currModule->structs[typeIdx];
     const auto& recA = m_structHeap[static_cast<size_t>(a)];
     const auto& recB = m_structHeap[static_cast<size_t>(b)];
-    //Field i lives at cell 2i (uniform stride). The walk mirrors
-    //DeepCopyStruct's member rule — its recursion arm here recurses,
-    //its verbatim-copy arms compare handles.
+    //Each field lives at its row-table offset (v0.13.21 Task 2). The
+    //walk mirrors DeepCopyStruct's member rule — its recursion arm here
+    //recurses, its verbatim-copy arms compare handles.
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         const uint8_t kind = cs.fieldTypeKinds[i];
-        const int32_t cell = i * 2;
+        const int32_t cell =
+            static_cast<int32_t>(cs.fieldCellOffsets[i]);
         if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF) {
             if (!StructValuesEqual(recA[cell], recB[cell]))
                 return false;
@@ -225,6 +235,97 @@ bool VmExecutor::FuncRecordValuesEqual(int32_t a, int32_t b) const
     const auto& recB = m_structHeap[static_cast<size_t>(b)];
     return recA[0] == recB[0] && recA[1] == recB[1] && recA[2] == recB[2]
         && recA[3] == recB[3];
+}
+
+namespace {
+//The payload hash of a scalar at the row's registry width — narrow rows
+//hash the value-extended lo cell alone, 8-byte rows the combined pair
+//(the BoxedValuesEqual cell discipline; float hashes its value bits).
+//Free function on plain cells — both hash walks below feed it.
+int32_t HashScalarPayload(int32_t lo, int32_t hi, size_t slotWidth) {
+    if (slotWidth < 8)
+        return static_cast<int32_t>(std::hash<int32_t>{}(lo));
+    const uint64_t bits = static_cast<uint32_t>(lo)
+        | (static_cast<uint64_t>(static_cast<uint32_t>(hi)) << 32);
+    return static_cast<int32_t>(std::hash<uint64_t>{}(bits));
+}
+} //namespace
+
+//v0.13.15 (Task 12): the hash twin of BoxedValuesEqual — one RTK_Boxed
+//record's value hash, arm for arm: strings by content through the same
+//std::hash the String face's getHashCode uses (a boxed "xy" and the
+//plain "xy" hash alike), scalars by payload at the row's width, structs
+//through the recursive field walk. An unknown tag falls back to the
+//identity hash — the caller's contract stays intact, never a crash.
+int32_t VmExecutor::BoxedValueHashCode(int32_t a) const
+{
+    if (a <= 0 || static_cast<size_t>(a) >= m_structHeap.size())
+        return 0;
+    const auto& rec = m_structHeap[static_cast<size_t>(a)];
+    if (rec[0] == RTK_String)
+        return static_cast<int32_t>(std::hash<std::string>{}(
+            StrValCopy(rec[kBoxedValueSlot])));
+    if (rec[0] == RTK_Struct)
+        return StructValueHashCode(static_cast<uint16_t>(
+                                       rec[kBoxedValueSlot]),
+                                   rec[kBoxedValueSlot + 1]);
+    const int row = ScalarPrimIndexOfRtk(static_cast<uint8_t>(rec[0]));
+    if (row < 0)
+        return a;
+    return HashScalarPayload(rec[kBoxedValueSlot],
+                             rec[kBoxedValueSlot + 1],
+                             kScalarPrims[row].slotWidth);
+}
+
+//v0.13.15 (Task 12): the hash twin of StructValuesEqual — the same
+//field walk (nested structs recurse, strings hash content, scalars hash
+//payload at the row's width, reference-shaped fields hash the handle
+//that is both what the copy path stores and what equality compares).
+//Java-style rolling combine: deterministic and order-sensitive; the
+//struct index seeds the walk, free to include since different struct
+//types are never equal.
+int32_t VmExecutor::StructValueHashCode(uint16_t typeIdx,
+                                        int32_t recordIdx) const
+{
+    if (!m_currModule
+        || typeIdx >= m_currModule->structs.size()
+        || recordIdx <= 0
+        || static_cast<size_t>(recordIdx) >= m_structHeap.size())
+        return 0;
+    const CompiledStruct& cs = m_currModule->structs[typeIdx];
+    const auto& rec = m_structHeap[static_cast<size_t>(recordIdx)];
+    int32_t hash = static_cast<int32_t>(typeIdx);
+    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        const uint8_t kind = cs.fieldTypeKinds[i];
+        //Same address source as StructValuesEqual — the row-table
+        //offset (v0.13.21 Task 2); a hash/equality disagreement on
+        //one field breaks Dict's contract.
+        const int32_t cell =
+            static_cast<int32_t>(cs.fieldCellOffsets[i]);
+        int32_t fieldHash;
+        if (kind == RTK_Struct && cs.fieldStructIndices[i] != 0xFFFF) {
+            fieldHash = StructValueHashCode(cs.fieldStructIndices[i],
+                                            rec[cell]);
+        } else if (kind == RTK_String) {
+            fieldHash = static_cast<int32_t>(
+                std::hash<std::string>{}(StrValCopy(rec[cell])));
+        } else if (int row = ScalarPrimIndexOfRtk(kind); row >= 0) {
+            //v0.13.21 Task 2: a 1-cell quota means no hi cell exists in
+            //the record — the high word passes 0 (HashScalarPayload
+            //reads only slotWidth bytes; 0 hashes uniformly).
+            fieldHash = HashScalarPayload(
+                rec[cell],
+                cs.fieldCellWidths[i] >= 2 ? rec[cell + 1] : 0,
+                kScalarPrims[row].slotWidth);
+        } else {
+            //Reference-shaped fields (class/array/interface/func): the
+            //handle — the dual of the comparator's verbatim arm.
+            fieldHash = static_cast<int32_t>(
+                std::hash<int32_t>{}(rec[cell]));
+        }
+        hash = hash * 31 + fieldHash;
+    }
+    return hash;
 }
 
 //Phase 8e-3 fix-up: read this.__handle from callParamBase[0] for a List

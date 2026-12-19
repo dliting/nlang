@@ -7,22 +7,32 @@ sessions, mounted static-file serving, server-sent events (SSE) and
 form parsing for both encodings a browser sends. It owns no sockets
 of its own — `App` wraps an `HttpServer`, and the transport frame
 (body caps, timeouts, connection pooling) stays exactly where chapter
-23 documents it. The package is pure NLang source in four modules:
-`stdlib/web.n` for the core, `stdlib/web/static.n` for static files,
-`stdlib/web/sse.n` for event streams and `stdlib/web/form.n` for
-forms. It declares no exception classes of its own: a refused request
+23 documents it. The package is pure NLang source in twelve
+modules: `stdlib/web.n` for the core, `stdlib/web/router.n` for the
+route table, `stdlib/web/pattern.n` for the segment matching helpers,
+`stdlib/web/session.n` for sessions and the store face,
+`stdlib/web/app.n` for the facade, `stdlib/web/static.n` for static
+files, `stdlib/web/sse.n` for event streams, `stdlib/web/form.n` for
+the form data model, `stdlib/web/form/body.n` for the request-body
+parser, `stdlib/web/form/multipart.n` for the multipart builder, and
+`stdlib/web/multipart_scan.n` and `stdlib/web/media_type.n` for the
+scanners behind that parser. It declares no exception classes of its own: a refused request
 arrives as the `HttpException` of chapter 23, a transport failure as
 the `SocketException` of chapter 21, and a framework misuse as a
 plain `Exception` (chapter 8).
 
-The four modules spell one package. `import web;` binds the
+The twelve modules spell one package. `import web;` binds the
 package-level module under the name `web`; a type that lives in a
-submodule needs that submodule imported too — `import web.static;`,
-`import web.sse;` or `import web.form;` — or one `import web.*;`,
+submodule needs that submodule imported too — `import web.app;`, `import
+web.router;`, `import web.session;`, `import web.static;`, `import
+web.sse;`, `import web.form;`, `import web.form.body;` or `import
+web.form.multipart;` — or one `import web.*;`,
 which merges the package module with all of its submodules and is
-what the tour below uses. Once a module is in scope its members answer
-in both spellings: `Form.parse(ctx)` and `web.form.Form.parse(ctx)`
-are the same call, and a program may pick whichever reads better.
+what the tour below uses. Once a module is in scope its type members
+answer in both spellings: `Form.parse(ctx)` and
+`web.form.body.Form.parse(ctx)` are the same call, and a program may pick
+whichever reads better. Free functions behave differently — a bare one
+needs its own module imported (§3.9.3).
 When a type spelled in one module appears in a name written in
 another — a handler signature naming `web.form.FormData` — the module
 qualification stays on the name. A user package named `web` collides
@@ -30,27 +40,30 @@ with the standard library and is refused by the duplicate-package rule
 (§11.1).
 
 Everything that shapes how the app answers closes the moment its
-first request is handled: `use`, `useSessions` and the route
+first request is handled: `use`, `useSessions`, `group` and the route
 registrations all name that refusal in §27.2 and §27.5. The two hooks
 that fill one slot each — `onError` and `setNotFound` — may be
 replaced at any time, because a late write only means the requests
 before it were answered in the other shape. The package also carries
 a few framework-internal helpers (the hex spelling shared by session
 ids and upload names, the value bag under sessions and attributes, the
-function adapter behind `use`); they are visible in the source but are
-not part of this chapter.
+function adapter behind `use`, the delimiter matcher and the media
+type scanner behind form parsing); they are visible in the source but
+are not part of this chapter.
 
 The package declares:
 
-- `App`, the facade that owns the server (§27.2);
+- `web.app.App`, the facade that owns the server (§27.2);
 - `RequestContext`, the per-request state (§27.3);
 - `Middleware`, the chain link (§27.4);
-- `Router`, the route table (§27.5);
-- `Session`, `SessionStore` and `MemorySessionStore` (§27.6);
+- `web.router.Router`, the route table (§27.5);
+- `Route`, the handle for a registered row (§27.5);
+- `web.session.Session`, `SessionStore` and `MemorySessionStore` (§27.6);
 - `web.static.StaticFiles`, the mounted file handler (§27.7);
 - `web.sse.Sse`, the event-stream helper (§27.8);
-- `web.form.Form`, `FormOptions`, `FormData`, `FormFile` and
-  `MultipartBody`, the form face (§27.9).
+- `web.form.body.Form`, `web.form.FormOptions`, `web.form.FormData`,
+  `web.form.FormFile` and `web.form.multipart.MultipartBody`, the form
+  face (§27.9).
 
 ## 27.1 A tour
 
@@ -59,14 +72,17 @@ server, walks every route with its own client and ends by itself, so
 `main` can return and the process exits.
 
 ```nlang
-// Example: a small web app that runs itself. Two middleware styles, a `:id`
-// route, a session that survives a login rotation, an SSE feed, a mounted
-// static handler, and a client that walks every route and checks the reply.
+// Example: a small web app that runs itself. Two middleware styles, a route
+// group with its own middleware, a `:id` route, a session that survives a
+// login rotation, an SSE feed, a mounted static handler, and a client that
+// walks every route and checks the reply.
 // `listen` starts the server on a throwaway port and returns, so main() keeps
 // going and the process ends by itself — no serve() loop, no dangling thread.
 // The manual's web chapter reproduces this file verbatim as its tour.
 import fs;
 import http;
+import http.client;
+import http.server;
 import io;
 import system;
 import url;
@@ -78,6 +94,13 @@ void requireKey(web.RequestContext ctx) {
         ctx.text(401, "missing key");
         return;
     }
+    ctx.next();
+}
+
+// Group-scoped middleware: registered on a group, it wraps every route
+// registered on that group and nothing else.
+void auditCount(web.RequestContext ctx) {
+    ctx.res.headers.set("X-Audit-Count", "1");
     ctx.next();
 }
 
@@ -94,8 +117,12 @@ void showItem(web.RequestContext ctx) {
     ctx.text(200, "item " + ctx.param("id") + " query " + ctx.query);
 }
 
+void ping(web.RequestContext ctx) {
+    ctx.text(200, "pong");
+}
+
 void login(web.RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "dlite");
     s.rotate();                       // a privilege change needs a new id (D-12)
     ctx.text(200, "logged in");
@@ -114,7 +141,7 @@ void feed(web.RequestContext ctx) {
 
 // One client-side builder for every leg: they differ only by method, path,
 // key and session cookie.
-http.HttpResponse ask(http.HttpServer srv, string method, string path,
+http.HttpResponse ask(http.server.HttpServer srv, string method, string path,
                       string key, string cookie) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
@@ -125,7 +152,7 @@ http.HttpResponse ask(http.HttpServer srv, string method, string path,
     if (cookie != "") {
         req.headers.set("Cookie", cookie);
     }
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // The first name=value pair of a Set-Cookie header: attributes end at ';'.
@@ -142,10 +169,13 @@ int main() {
     fs.makeDirs("public");
     io.writeFile(fs.join("public", "index.html"), "<h1>hello web</h1>");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Timing());
     app.use(requireKey);
-    app.useSessions(web.MemorySessionStore());
+    app.useSessions(web.session.MemorySessionStore());
+    web.router.Router api = app.group("/api");
+    api.use(auditCount);                 // group-scoped: every route under /api runs inside it
+    api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);
     app.post("/login", login);
     app.get("/whoami", whoami);
@@ -153,7 +183,7 @@ int main() {
     web.static.StaticFiles assets = web.static.StaticFiles("public");
     app.mount("/static", assets.serve);
     app.listen("127.0.0.1", 0);                    // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
 
@@ -168,6 +198,14 @@ int main() {
     io.print("elapsed=" + res.headers.has("X-Elapsed-Ms").toString());
     ok = ok && (res.bodyText() == "item 7 query v=list");
     ok = ok && res.headers.has("X-Elapsed-Ms");
+
+    // The group's middleware wraps the group's own route: the reply carries
+    // the header auditCount set on its way through.
+    res = ask(srv, "GET", "/api/ping", "demo", "");
+    io.print("ping=" + res.bodyText()
+             + " audited=" + res.headers.has("X-Audit-Count").toString());
+    ok = ok && (res.bodyText() == "pong");
+    ok = ok && res.headers.has("X-Audit-Count");
 
     // A login writes the session, so this reply carries the session cookie.
     res = ask(srv, "POST", "/login", "demo", "");
@@ -232,6 +270,10 @@ the transcript, the legs show the whole framework at work:
   string as it arrived; `elapsed=true` is the class middleware
   stamping its header after `next()` returned, around the route
   handler (§27.5).
+- `ping=pong audited=true` — the middleware registered on a group
+  wraps every route registered on that group and nothing else, and
+  the reply carries the header `auditCount` set on its way through
+  (§27.5.1).
 - `login=200 issued=true` — the login wrote the session and rotated
   its id, so the reply carries the session cookie
   `nlang_session=<id>`; `whoami=user dlite` reads it back, and
@@ -260,6 +302,9 @@ its decision settled, so the tags only trace a rule back to it.
 `App()` is the whole facade: it collects the middleware chain,
 forwards the registrations to one route table, owns the `HttpServer`
 and turns whatever the chain does or throws into a single response.
+Every registration hands back something: `on`, the verb shorthands
+and `mount` return the `Route` row they created (§27.5), and `group`
+returns the branch's own route table (§27.5.1).
 
 | Registration | Notes |
 | --- | --- |
@@ -268,6 +313,7 @@ and turns whatever the chain does or throws into a single response.
 | `useSessions(SessionStore store, bool secureCookies = false, bool hostPrefix = false)` | Turns sessions on (§27.6). The two switches are the session cookie's `Secure` attribute and the `__Host-` name prefix; asking for the prefix without `Secure` is refused at once, because a browser would silently drop the prefixed cookie rather than register it. |
 | `on(string method, string pattern, func<void, RequestContext> h)` | Registers a route; `get`, `post`, `put`, `patch`, `head`, `del` and `any` are the verb shorthands (`del` because `delete` is a keyword, as in §23.7) (§27.5). |
 | `mount(string prefix, func<void, RequestContext> h)` / `mount(string prefix, Router subtree)` | Hands the subtree under `prefix` to a handler or to another route table (§27.5). |
+| `group(string prefix)` | Registers a mount row under `prefix` and hands back the branch's own route table, so a whole branch's routes and middlewares are written at once (§27.5.1). |
 | `setNotFound(func<void, RequestContext> h)` | The app's own answer for a path no route serves. |
 | `onError(func<void, RequestContext, Exception> h)` | Reshapes a failure after the plain 500 has been rebuilt (§27.2 below). |
 
@@ -281,13 +327,15 @@ and turns whatever the chain does or throws into a single response.
 
 Registration closes with the first request, because what a running
 app looks like is a question with one answer: `use` then answers
-`web.App.use: middlewares must be registered before the first request.`,
+`web.app.App.use: middlewares must be registered before the first request.`,
 `useSessions` answers
-`web.App.useSessions: sessions must be configured before the first request.`,
-and a route registration arrives at the `web.Router`
-message of §27.5. `useSessions` with `hostPrefix` and no
+`web.app.App.useSessions: sessions must be configured before the first request.`,
+and a route registration arrives at the `web.router.Router`
+message of §27.5 — as do a late `group`, a late table-level `use` and
+a late row-level `use`, each naming its own call there.
+`useSessions` with `hostPrefix` and no
 `secureCookies` answers
-`web.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`
+`web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.`
 even before that first request.
 
 A failure inside the chain gets one treatment. An `HttpException`
@@ -311,8 +359,8 @@ leaves their names alone because `listen` and `serve` share one start
 path, so the same failure keeps the same message whichever door it
 arrives through. Starting a server that is
 already running answers
-`http.HttpServer.start: already started by this instance.` (or
-`http.HttpServer.serve: ...` through `serve`). A port another process
+`http.server.HttpServer.start: already started by this instance.` (or
+`http.server.HttpServer.serve: ...` through `serve`). A port another process
 holds answers the `SocketException` of chapter 21,
 `net: bind <host>:<port> failed: <system text>` — an ordinary
 outcome a caller catches, and the failed start leaves the app
@@ -329,7 +377,7 @@ the request through these fields:
 | --- | --- |
 | `req`, `res` | The `HttpRequest` and `HttpResponse` of chapter 23, the pair the response helpers below write. |
 | `method` | The request method as it arrived. |
-| `path` | The raw, undecoded path; the router matches on these bytes, and decoding is the handler's own `param()` (§22, §27.5). |
+| `path` | The raw, undecoded path **as the route table that is answering holds it**: the app's own routes see the full path, and after each mount or group hand-off the prefix-stripped one arrives here, so a branch's handler reads its own root-relative path from it while `ctx.req.url.path` keeps the full path as it arrived (§27.5). The hand-off does not undo its rewrite on the way back either: once a subtree has answered — even with its own `404` or `405` — a middleware registered above the mount still reads the subtree's view from this field, and reads the full path from `ctx.req.url.path` the same way. The router matches on these bytes, and decoding is the handler's own `param()` (§22, §27.5). |
 | `query` | The raw, undecoded query string; `url.percentDecode` and the parsing faces of chapter 22 read it however the route wants. |
 | `params` | The captured segments as the router left them; a handler reads them through `param()` below. |
 
@@ -347,7 +395,7 @@ the request through these fields:
 
 | Session | Notes |
 | --- | --- |
-| `session()` | This request's session (§27.6), loaded from the store on first use and cached afterwards, so every link in one chain shares one object. Reaching for it on an app that never called `useSessions` answers `web.App.useSessions: no session store configured.` |
+| `session()` | This request's session (§27.6), loaded from the store on first use and cached afterwards, so every link in one chain shares one object. Reaching for it on an app that never called `useSessions` answers `web.app.App.useSessions: no session store configured.` |
 
 | Response helpers | Notes |
 | --- | --- |
@@ -397,11 +445,17 @@ ever sees the request. A plain function needs no class: `use(fn)`
 wraps a `func<void, RequestContext>` into the same chain, which is
 what lets the tour register `requireKey` and `Timing()` side by side.
 
-Registration order is onion order: the first `use` runs first and
-returns last, and the route table rides the chain as its last link.
-A shared middleware instance serves every request, so it must keep no
-per-request state in its own fields — that is what the attribute store
-of §27.3 is for.
+Middlewares live at three levels with three scopes. `App.use` wraps
+every request the app handles, whatever route finally answers it.
+`Router.use` belongs to one route table and wraps only the requests
+that table is asked to answer — a branch's table wraps its branch and
+nothing outside it (§27.5.1). `Route.use` wraps the one registered
+row, running closest to its handler (§27.5). Within any one level,
+registration order is onion order: the first registered link runs
+first and returns last, and the app's route table rides the app's
+chain as its last link. A shared middleware instance serves every
+request, so it must keep no per-request state in its own fields —
+that is what the attribute store of §27.3 is for.
 
 ## 27.5 Routing
 
@@ -437,7 +491,12 @@ own misses the same way: `Router.serve` is the subtree's answer for a
 request it does not serve, which is what makes a miss under
 `/static/` say so with the subtree's own table (§27.7). The 405 also
 skips `setNotFound` — a path the table knows under another verb is a
-method mistake, not an unknown path.
+method mistake, not an unknown path. A direct `Router.dispatch` call
+is the one entry that answers nothing of its own: it reports whether a
+row was reached and leaves the response exactly as it found it, so the
+caller writes the `404`/`405` — `Allow` included — itself; the table
+composes `Allow` only where it answers, through `serve` or through the
+app.
 
 `mount(prefix, subtree)` hands the subtree its requests with the
 prefix stripped: under `mount("/static", ...)`, `/static/img/logo.png`
@@ -454,9 +513,79 @@ registration leaves the table exactly as it was:
 
 | Refusal | Message shape |
 | --- | --- |
-| The same verb on the same path twice, or a row that an earlier one already answers | `web.Router: /a/:x conflicts with /a/b (registered first)` — the row that would never run is refused. |
-| A malformed pattern | `web.Router: invalid pattern "<pattern>": <reason>` — the reasons name the mistake: the empty pattern, a missing leading `/`, a trailing `/`, an empty segment, a `*` anywhere but last, a `:` segment with no name, one segment name used twice, and a mount prefix that is not fully literal. |
-| A registration after the first request | `web.Router: routes must be registered before the first request.` — the table a request has answered from stops growing (§27.2). |
+| The same verb on the same path twice, or a row that an earlier one already answers | `web.router.Router: /a/:x conflicts with /a/b (registered first)` — the row that would never run is refused. A group or mount row owns everything under its prefix, so any later row anywhere below it is refused whatever verb it asks for, and a prefix cannot be grouped twice: the second `group` is the first row spelled again. |
+| A malformed pattern | `web.router.Router: invalid pattern "<pattern>": <reason>` — the reasons name the mistake: the empty pattern, a missing leading `/`, a trailing `/`, an empty segment, a `*` anywhere but last, a `:` segment with no name, one segment name used twice, and a mount prefix that is not fully literal. A group adds no wording of its own: `group("/api/*")` answers this same sentence naming `a mount prefix must be literal`. |
+| A registration after the first request | `web.router.Router: routes must be registered before the first request.` — the table a request has answered from stops growing (§27.2). |
+| A `group` after its table was asked to answer | `web.router.Router.group: groups must be registered before the first request.` — the message names the call that was made. |
+| A table-level `use` after that table was asked to answer | `web.router.Router.use: middlewares must be registered before the first request.` — the message names the call that was made. |
+| A row-level `use` after the table that registered the row was asked to answer | `web.Route.use: middlewares must be registered before the first request.` — the message names the call that was made, with the `Route` row's own table closing it. |
+
+Every registration hands back the `Route` row it created. It is a
+handle, not a knob: what a program touches on it is `use`, which
+registers middlewares for that row alone — they run around its
+handler inside every wider layer (§27.4). Its closing rule belongs to
+the table that registered the row, not to whichever table routed the
+request: a row of a mounted branch is closed when that branch was
+asked to answer, and stays open as long as it was not.
+
+A table closes on its own first answer. The table asked to answer a
+request — through the app, through a mount or group hand-off, or
+through a direct `dispatch` or `serve` call — stops growing from that
+moment on, whatever that answer turns out to be: the `404` and `405`
+of a miss are computed from these very rows, so answering a miss
+closes the table too. A table the request never reached stays open,
+and a request a middleware short-circuited before any routing happened
+closes nothing.
+
+### 27.5.1 Router groups
+
+`group(prefix)` carves a named branch out of a table: it registers a
+mount row under `prefix` and hands back the branch's own `Router`, so
+a whole branch's routes and middlewares can be written at once. On an
+`App` it acts on the app's own table. Routes on the branch are spelled
+relative to the prefix: under `app.group("/api")`, `get("/ping", ping)`
+answers `/api/ping`, and the handler sees the stripped path while
+`ctx.req.url.path` keeps the full one (§27.3). The hand-off is the
+full one any mount gets: once the prefix matches, the branch owns the
+answer — a miss is its own, its `Allow` list built from its own rows,
+its `404` still naming the full path the client asked for, and the
+app's `setNotFound` hook never seeing a branch miss. A `HEAD` request
+with no `HEAD` row of the branch rides the branch's `GET` row exactly
+as at the top level, wrapped by the same layers.
+
+```nlang
+web.router.Router api = app.group("/api");
+api.use(auditCount);                 // group-scoped: every route under /api runs inside it
+api.get("/ping", ping);              // inside the group's onion layer
+```
+
+A middleware registered with `use` on the branch's table wraps every
+route under that branch — the branch's own rows and anything mounted
+or grouped beneath them — and nothing else; it runs inside the app's
+chain and inside every enclosing branch's chain, and around the
+branch's walk. A `use` on a row handle (`Route`, above) narrows that
+further to a single row. Each entry into a table — a mount or group
+hand-off, the app's own routing, or a direct `dispatch` or `serve`
+call — runs its own fresh copy of the table's middlewares, so a
+request that enters one table twice gets them twice, once per entry.
+
+A group and a mount are one mechanism, so a branch inherits every rule
+of the row it is built from, and the boundaries it cannot cross are
+theirs:
+
+- `group("/")` is legal, and it owns every later path of its table: a
+  row registered in that table after it is refused as a conflict
+  whatever verb it asks for, while a row registered before it stays
+  registerable — shadowing only reads earlier rows.
+- A fully literal row exactly as long as the prefix (`/api` itself
+  under a group at `/api`) registers and keeps its own handler,
+  because the exact-match lookup answers it before the walk (§27.5);
+  a strictly deeper literal row under the prefix is refused.
+- Growing a closed table is refused where it stands: `group`, the
+  table's `use` and a row's `use` each answer their own sentence, and
+  the closing happens before the table's chain runs — a middleware
+  body that tries to grow its own table is refused, not queued for
+  later.
 
 ## 27.6 Sessions
 
@@ -613,8 +742,10 @@ handler writes events instead of bytes.
 
 ## 27.9 Forms and uploads
 
-The `web.form` module reads both encodings a browser sends and builds
-the multipart one on the client side. `Form.parse(ctx)` is the entry
+The `web.form.body` module reads both encodings a browser sends,
+`web.form.multipart` builds the multipart one on the client side, and
+the `web.form` module carries the data model the two hand back and
+forth. `Form.parse(ctx)` is the entry
 point; `FormOptions` carries the three budgets — `maxBytes` (8 MiB of
 body, both encodings), `maxParts` (1000) and `maxPartBytes` (4 MiB
 each) — and `Form.parse(ctx, opts)` runs under a custom set. The
@@ -622,21 +753,21 @@ steps land in a fixed order: an empty body answers an empty form
 before the content type is even consulted; a content type that is
 neither `application/x-www-form-urlencoded` nor
 `multipart/form-data` answers `415`
-`web.form.Form.parse: unsupported content type for form parsing.`
+`web.form.body.Form.parse: unsupported content type for form parsing.`
 without reading a body byte (the http layer drains it and the
 connection stays reusable, §23.4); a malformed boundary parameter and
 each grammar overrun answer their own named `400` or `413`:
 
 | Verdict | Message shape |
 | --- | --- |
-| 413 over the body budget | `web.form.Form.parse: form body exceeds maxBytes (<n> bytes).` |
-| 413 over the part count | `web.form.Form.parse: form exceeds maxParts (<n> parts).` |
-| 413 over one part's body | `web.form.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
-| 400 missing, empty or repeated `boundary` parameter | `web.form.Form.parse: missing boundary parameter.` / `web.form.Form.parse: multiple boundary parameters in content type.` |
-| 400 no delimiter line, or a body that never closes | `web.form.Form.parse: no boundary delimiter in multipart body.` / `web.form.Form.parse: missing closing boundary delimiter.` |
-| 400 a part without a `form-data` disposition, without a `name`, or with a name past 100 bytes | `web.form.Form.parse: part missing form-data content-disposition.` / `web.form.Form.parse: part content-disposition has no name parameter.` / `web.form.Form.parse: field name exceeds 100 bytes.` |
-| 400 a part's header block past 16384 bytes | `web.form.Form.parse: part headers exceed 16384 bytes.` |
-| 400 a urlencoded value with a broken `%` escape | `web.form.Form: malformed percent escape in form body.` |
+| 413 over the body budget | `web.form.body.Form.parse: form body exceeds maxBytes (<n> bytes).` |
+| 413 over the part count | `web.form.body.Form.parse: form exceeds maxParts (<n> parts).` |
+| 413 over one part's body | `web.form.body.Form.parse: part exceeds maxPartBytes (<n> bytes).` |
+| 400 missing, empty or repeated `boundary` parameter | `web.form.body.Form.parse: missing boundary parameter.` / `web.form.body.Form.parse: multiple boundary parameters in content type.` |
+| 400 no delimiter line, or a body that never closes | `web.form.body.Form.parse: no boundary delimiter in multipart body.` / `web.form.body.Form.parse: missing closing boundary delimiter.` |
+| 400 a part without a `form-data` disposition, without a `name`, or with a name past 100 bytes | `web.form.body.Form.parse: part missing form-data content-disposition.` / `web.form.body.Form.parse: part content-disposition has no name parameter.` / `web.form.body.Form.parse: field name exceeds 100 bytes.` |
+| 400 a part's header block past 16384 bytes | `web.form.body.Form.parse: part headers exceed 16384 bytes.` |
+| 400 a urlencoded value with a broken `%` escape | `web.form.body.Form: malformed percent escape in form body.` |
 
 Every one of these is an `HttpException` (§23.8), so the app answers
 it with exactly that status and message; the count budget outranks the
@@ -686,7 +817,7 @@ A file part is a `FormFile`: `field`, `filename`, `contentType` and
 client posting to such an endpoint:
 
 ```nlang
-web.form.MultipartBody mp = web.form.MultipartBody();
+web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
 mp.addField("note", "hello web");
 mp.addFile("doc", "report.txt", "text/plain", io.toBytes(text));
 req.headers.set("Content-Type", mp.contentType());
@@ -704,9 +835,9 @@ behind:
 
 | Call | Rejection |
 | --- | --- |
-| `addField` with an empty name | `web.form.MultipartBody.addField: name must not be empty.` |
-| `addFile` with an empty field | `web.form.MultipartBody.addFile: field must not be empty.` |
-| `addFile` with a `contentType` carrying CR or LF | `web.form.MultipartBody.addFile: contentType must not contain CR or LF.` |
+| `addField` with an empty name | `web.form.multipart.MultipartBody.addField: name must not be empty.` |
+| `addFile` with an empty field | `web.form.multipart.MultipartBody.addFile: field must not be empty.` |
+| `addFile` with a `contentType` carrying CR or LF | `web.form.multipart.MultipartBody.addFile: contentType must not contain CR or LF.` |
 
 In the two quoted parameter values (`name` and `filename`) the
 builder escapes exactly the quote and the two newline characters —
@@ -743,6 +874,8 @@ client then checks what landed on disk.
 // under a sanitized name, and the client then checks what landed on disk.
 import fs;
 import http;
+import http.client;
+import http.server;
 import io;
 import url;
 import web.*;
@@ -759,29 +892,29 @@ void upload(web.RequestContext ctx) {
 }
 
 // The client side of one POST: only the multipart body changes between legs.
-http.HttpResponse sendForm(http.HttpServer srv, web.form.MultipartBody form) {
+http.HttpResponse sendForm(http.server.HttpServer srv, web.form.multipart.MultipartBody form) {
     http.HttpRequest req = http.HttpRequest();
     req.method = "POST";
     req.url = Url.parse("http://127.0.0.1:" + srv.localPort().toString() + "/upload");
     req.headers.set("Content-Type", form.contentType());
     req.body = form.toBytes();
-    return http.request(req);
+    return http.client.request(req);
 }
 
 int main() {
     fs.makeDirs("uploads");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.post("/upload", upload);
     app.listen("127.0.0.1", 0);       // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
     string text = "line one\nline two\n";
 
     // A browser sends the whole path as filename; the server echoes only the
     // last segment and writes the file under an even safer name.
-    web.form.MultipartBody mp = web.form.MultipartBody();
+    web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
     io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
@@ -807,7 +940,7 @@ int main() {
     ok = ok && (io.fromBytes(fs.readBytes(disk)) == text);
 
     // A form with nothing but a field: the handler's "no file" branch.
-    web.form.MultipartBody onlyField = web.form.MultipartBody();
+    web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
     io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");

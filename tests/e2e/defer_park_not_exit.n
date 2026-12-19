@@ -1,0 +1,31 @@
+//Mid-block parking (timer sleep) is not a block exit: a defer registered
+//before the park point stays pending across park/resume and fires only
+//at the real block exit. The chain migrates with the parked frame; the
+//sequence 1 (after wake), 3 (defer at block exit), 2 (after the block)
+//separates every wrong firing point — a drain at the park itself would
+//reorder to 3 first.
+import thread;
+
+class Log {
+    public int seq;
+    public void add(int v) {
+        seq = seq * 10 + v;
+    }
+}
+
+int probe(Log g) {
+    {
+        defer g.add(3);
+        thread.sleep(30);   // parks the context mid-block
+        g.add(1);           // runs after the wake, defer still pending
+    }
+    g.add(2);               // after the block exit: defer already ran
+    return 0;
+}
+
+int main() {
+    Log g = Log();
+    probe(g);
+    if (g.seq != 132) { return 1; }
+    return 0;
+}

@@ -4,11 +4,12 @@
 // [0, n) (the CPU walk raises here; the device kernel writes the cell
 // error flags for the same range).
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] labels = int[2];
     labels[0] = 1;
     labels[1] = -1;
-    float[,] hot = tensor.oneHot(labels, 3);
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
     return 0;
 }

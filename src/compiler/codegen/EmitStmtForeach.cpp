@@ -186,6 +186,7 @@ void VmBackend::EmitForeachIndexed(SnForeachStmt& fe, bool isArray,
         emitter.EmitInt32(0);
         emitter.Emit(OpCode::OP_Assign);
         emitter.EmitUint16(slots.iSlot);
+        EmitForeachLoopHeadRecord(fe, emitter);   //v0.13.22: the back-edge landing
         size_t loopStart = EmitForeachLoopHead(slots.iSlot, slots.nSlot,
             emitter, !isArray, slots.iterSlot);
         EmitLoopDisplayActivation(*fe.BodyParagraph(), false, emitter);
@@ -254,6 +255,9 @@ void VmBackend::EmitForeachDictKeysPrelude(uint16_t iterSlot,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(keysIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — the foreach protocol sugar has
+    //no own-type-argument binding; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(iterSlot);
     emitter.Emit(OpCode::OP_ParaEnd);
@@ -282,6 +286,8 @@ void VmBackend::EmitForeachLength(bool isArray, uint16_t iterSlot,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (foreach protocol sugar).
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(nSlot);
     emitter.Emit(OpCode::OP_ParaEnd);
@@ -354,6 +360,8 @@ void VmBackend::EmitForeachLoadElement(bool isArray, SnField* pElemType,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (foreach protocol sugar).
+    emitter.EmitUint16(kInstDescNone);
     if (elemBox.needsBox && !bRefLoop)
         EmitBoundaryUnbox(elemBox, emitter);
     emitter.Emit(OpCode::OP_Assign);

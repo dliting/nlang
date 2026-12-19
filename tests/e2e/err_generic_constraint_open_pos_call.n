@@ -1,0 +1,7 @@
+// (4) Task 5: the call-inference position — g requires number and
+// f's T carries no constraint, so the inferred open argument of the
+// call inside f's body is refused at f's declaration point (f must
+// restate the constraint the way the ok leg's f<T: number> does).
+int g<T: number>(T v) { return 1; }
+int f<T>(T x) { return g(x); }
+int main() { return 0; }

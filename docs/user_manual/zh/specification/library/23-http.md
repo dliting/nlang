@@ -2,7 +2,7 @@
 
 # 23. http包
 
-`http`包说HTTP/1.1（RFC 9112）：一个服务器与一个客户端，构建在`net`包的传输控制协议（TCP）类之上（第21章）。它负责线格式——请求与响应解析、正文分帧、加固规则——而不管上层：路由、中间件、session与模板属于架在本包之上的web框架层。整包纯`nlang`源码（`stdlib/http.n`），没有自己的`native`成员；用到的标准库包只有`net`、`url`（第22章）与`gzip`（第24章）。
+`http`包说HTTP/1.1（RFC 9112）：一个服务器与一个客户端，构建在`net`包的传输控制协议（TCP）类之上（第21章）。它负责线格式——请求与响应解析、正文分帧、加固规则——而不管上层：路由、中间件、session与模板属于架在本包之上的web框架层。这个包用NLang本身写成，分两个模块：服务端与消息框架在`stdlib/http.n`，客户端面在`stdlib/http/client.n`；整包没有自己的`native`成员，用到的标准库包只有`net`、`url`（第22章）与`gzip`（第24章）。
 
 四件事有意划在界外，各自给出理由。传输层安全协议（TLS）：`net`包不提供，故`https`URL在打开套接字之前就被拒绝，消息说明原因。请求流水线：一条连接同一时刻只承载一个请求，与现代HTTP/1.1客户端一致——并发来自复用多条连接，不是在一条连接上交错请求。WebSocket升级：`Upgrade`头原样抵达处理器，本包不接管连接。一条连接的双向复用：客户端把请求正文全部写完，才开始读响应。
 
@@ -10,11 +10,27 @@
 
 - `HttpRequest`与`HttpResponse`，消息对象（§23.2）；
 - `HttpHeaders`，大小写无关的多值头映射（§23.3）；
-- `HttpBodyReader`，流式正文背后的分帧感知读取器（§23.4）；
-- `HttpServer`，一条accept线程加每连接一条线程（§23.5）；
-- `HttpClient`，按源站划分的连接池，带重定向与超时（§23.6）；
+- `http.body.HttpBodyReader`，流式正文背后的分帧感知读取器（§23.4）；
+- `http.server.HttpServer`，一条accept线程加每连接一条线程（§23.5）；
+- `http.client.HttpClient`，按源站划分的连接池，带重定向与超时（§23.6）；
 - `HttpException`，失败类，失败带有HTTP状态时携带该状态（§23.8、§8.3）；
-- 自由函数`http.get`、`http.post`、`http.put`、`http.del`、`http.request`与`http.defaultClient`（§23.7）。
+- 自由函数`http.client.get`、`http.client.post`、`http.client.put`、`http.client.del`、`http.client.request`与`http.client.defaultClient`（§23.7）。
+
+声明清单里没带模块前缀的名字都在包级模块里；每个带前缀的名字住在其前缀点名的子模块里。后文还会提到的另外两个类同样住在子模块：`http.wire.HttpParser`是§23.2分帧字段与§23.3头部辅助函数背后的解析器，`http.pool.HttpPool`是`http.client.HttpClient`所搭建其上的按源站连接池。`import http;`只把包级模块绑定到名字`http`上，所以子模块的面每次都是同样的两条路：补上该子模块的导入——`import http.client;`、`import http.server;`、`import http.body;`、`import http.wire;`或`import http.pool;`——此后裸名与限定名两种写法都应答（`get(url)`与`http.client.get(url)`是同一个调用）；或者写一条`import http.*;`，它把包模块与其全部子模块一并纳入限定名——六枚自由函数的裸名仍需各自的显式导入，类型名则随通配装载即可裸用。只`import http;`而按包前缀写`http.get(...)`会红：限定名只对包模块自己的成员解析，编译器随即点名提供该成员的模块，并给出能编过的拼写与导入。
+
+```nlang
+import http;
+
+int main() {
+    HttpResponse res = http.get("http://127.0.0.1:1/");
+    return 0;
+}
+```
+
+```text
+Error: The function "get" does not exist or is not accessible.
+Error: (note: "get" is provided by module 'http.client'; write 'http.client.get' and add 'import http.client;' (or 'import http.*');)
+```
 
 用户包若命名为`http`将与标准库冲突，按重复包规则被拒绝（§11.1）。
 
@@ -23,6 +39,8 @@
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();
@@ -39,9 +57,9 @@ int main() {
     srv.start("127.0.0.1", 0, handle);
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
-    HttpResponse res = http.get(base + "/world");
+    HttpResponse res = http.client.get(base + "/world");
     io.print(res.statusCode.toString() + " " + res.bodyText());
-    HttpResponse echoed = http.post(base + "/echo", "round trip");
+    HttpResponse echoed = http.client.post(base + "/echo", "round trip");
     io.print(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
@@ -55,7 +73,7 @@ int main() {
 
 - 处理器是一个接收`HttpRequest`、返回`HttpResponse`的函数——类型`func<HttpResponse, HttpRequest>`。如上文的顶层函数`handle`、绑定方法、或该类型的变量，都是处理器。
 - `start(host, port, handler)`绑定监听套接字、启动accept线程后返回，于是同一进程还能当客户端。端口`0`请求任意空闲端口，随后`localPort()`（连同`localAddress()`）报出实际选定的端口——本例因此无需占用固定端口。
-- `http.get`与`http.post`是§23.7的自由函数，跑在共享客户端上。请求正文是`byte[]`；`io.toBytes`按Unicode转换格式（UTF-8）把文本编成字节（§14.5），`bodyText()`再解码回来。
+- `http.client.get`与`http.client.post`是§23.7的自由函数，跑在共享客户端上。请求正文是`byte[]`；`io.toBytes`按Unicode转换格式（UTF-8）把文本编成字节（§14.5），`bodyText()`再解码回来。
 - `srv.close()`释放监听套接字并终结服务器——温和形式是`srv.drain(...)`（§23.5）。要给别的机器用的服务器绑定`0.0.0.0`而非`127.0.0.1`；独立服务器进程调用`serve(...)`而非`start(...)`，因为`main`返回即进程结束（§10.9）。
 
 随附示例在同一形态上展开：`examples/http_hello.n`跨多个请求保持连接存活，`examples/http_conc_bench.n`用一个客户端驱动一千个并发工作者，`examples/http_sse.n`推送事件流并在客户端挂断时停止生产者。
@@ -128,6 +146,8 @@ int main() {
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -213,7 +233,7 @@ int main() {
 | `maxConnections` | 0 | `0`为不限。超过上限时新连接得到503并被关闭；这样的作答最多并发64个，再多出的连接直接关闭而不作答，客户端读到空响应。 |
 | `maxRequestsPerConnection` | 0 | `0`为不限。第N条响应之后同时关闭连接。 |
 
-`start(host, port, handler)`在套接字开始监听后即返回；`serve(host, port, handler)`在调用线程上跑同一条accept循环，是独立服务器的入口，其`main`不得返回（§10.9）。在已有监听的实例上再次启动会抛出点名所用入口的基类`Exception`——经`start`是`http.HttpServer.start: already started by this instance.`，经`serve`是`http.HttpServer.serve: ...`——因为双份accept循环会让第一个永远够不着。
+`start(host, port, handler)`在套接字开始监听后即返回；`serve(host, port, handler)`在调用线程上跑同一条accept循环，是独立服务器的入口，其`main`不得返回（§10.9）。在已有监听的实例上再次启动会抛出点名所用入口的基类`Exception`——经`start`是`http.server.HttpServer.start: already started by this instance.`，经`serve`是`http.server.HttpServer.serve: ...`——因为双份accept循环会让第一个永远够不着。
 
 停止accept循环有两个开关。`drain(graceMs = 15000)`是优雅停机的开关：停止接受新连接，此后的应答都带上`Connection: close`，空闲的keep-alive等待即刻关闭，正在处理的请求则被等待做完——它返回宽限期耗尽时被强制关闭的连接数，全部在宽限期内做完就返回`0`。`close()`是立即关闭的开关：关闭监听套接字（阻塞中的`accept`经`SocketException`唤醒），强制关闭仍打开的连接，并最多等待两秒让运行中的处理器收尾。两个开关都可重复调用，这样停掉的服务器还能再启动——之后的`start()`会重新绑定地址。`isServing()`报告accept循环是否在跑：首次`start()`之前、`drain`排空期间、`close()`之后都是`false`——这正是轮询式关停循环要盯的旗标，形态就是§21.2为`accept`超时描述的那个。两个`drain`是两回事：服务器的`drain(graceMs)`是本节讲的停机开关，而`HttpBodyReader.drain(maxBytes)`（§23.4）消费的是单个响应剩下的正文字节，好让那条连接可以复用。
 
@@ -263,6 +283,8 @@ accept循环每连接派生一条线程（§10），每条线程按顺序服务�
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -336,12 +358,12 @@ int main() {
 
 | 函数 | 说明 |
 | --- | --- |
-| `http.get(url, timeoutMs = 0)` | `GET`，响应正文缓冲。 |
-| `http.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST`，`body`按UTF-8编码。 |
-| `http.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT`，`body`按UTF-8编码。 |
-| `http.del(url, timeoutMs = 0)` | `DELETE`——自由函数取名`del`，因为`delete`是关键字。 |
-| `http.request(req, timeoutMs = 0)` | 任意请求，缓冲。 |
-| `http.defaultClient()` | 其余函数共用的客户端，首次调用时创建。通过它配置（`defaultHeaders`、各超时、`maxRedirects`、`maxConnsPerHost`），或把你自己的客户端赋给`HttpClient.shared`。 |
+| `http.client.get(url, timeoutMs = 0)` | `GET`，响应正文缓冲。 |
+| `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST`，`body`按UTF-8编码。 |
+| `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT`，`body`按UTF-8编码。 |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE`——自由函数取名`del`，因为`delete`是关键字。 |
+| `http.client.request(req, timeoutMs = 0)` | 任意请求，缓冲。 |
+| `http.client.defaultClient()` | 其余函数共用的客户端，首次调用时创建。通过它配置（`defaultHeaders`、各超时、`maxRedirects`、`maxConnsPerHost`），或把你自己的客户端赋给`HttpClient.shared`。 |
 
 `url`是`string`，按第22章解析。`timeoutMs > 0`约束该次调用，覆盖共享客户端的`callTimeoutMs`。这些函数一律缓冲：正文很大或要流式时，自己构造请求并调用`HttpClient.open()`（§23.6）。与所有其他客户端入口一样，`4xx`或`5xx`返回响应而非抛异常——只有传输或协议失败才抛。
 

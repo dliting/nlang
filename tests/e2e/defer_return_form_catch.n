@@ -1,0 +1,23 @@
+// Return-form block exit with a throw: the deferred call registered
+// before a return runs as the function exits and its exception unwinds
+// back into the same function's try statement — the catch clause
+// supplies the result (2), the return value (1) never materializes.
+void thrower() {
+    throw Exception("R");
+}
+
+int helper() {
+    try {
+        defer thrower();
+        return 1;
+    } catch (Exception e) {
+        return 2;
+    }
+}
+
+int main() {
+    if (helper() != 2) {
+        return 1;
+    }
+    return 0;
+}

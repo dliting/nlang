@@ -9,6 +9,7 @@
     heap read under the sharing model.
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include <cstring>
 #include <cstdio>
 #include <exception>
@@ -107,30 +108,6 @@ void VmExecutor::OpCase(BytecodeReader& reader) {
     reader.ReadUint16();
 }
 
-void VmExecutor::OpDebugInfo(BytecodeReader& reader, uint16_t opPc) {
-    uint16_t line = reader.ReadUint16();
-    if (!EvalStack().empty()) {
-        EvalStack().back().currentLine = line;
-        EvalStack().back().currentPc = opPc;
-    }
-    //Debugger checkpoint: the callback runs with the program
-    //frozen at this statement; returning resumes in place.
-    //Front ends must not let exceptions escape into the VM
-    //(they would cross the NLang try/catch boundary).
-    //K4: every context checkpoints (breakpoints and stepping cover
-    //spawned contexts; the stop payload identifies which one).
-    if (DebugHooksActive()) {
-        DebugStopInfo stop;
-        stop.contextId = m_spScheduler->CurrentContextId();
-        stop.pc = opPc;
-        stop.line = line;
-        stop.funcIdx = CurrentFuncIdx();
-        stop.depth = EvalStack().size();
-        m_pDebugHooks->OnStatement(stop, *this);
-        SyncDebugFocus();
-    }
-}
-
 //K1 decision 5 — back-edge quota. Called only from the back-edge
 //safepoint beside CheckGCSafepoint (OpJump). Nested evaluation windows
 //are exempt: their frames are a bounded re-entrant slice (formatting,
@@ -217,11 +194,13 @@ int32_t VmExecutor::CreateBacktraceList() {
         for (auto it = EvalStack().rbegin(); it != EvalStack().rend(); ++it) {
             //v0.8.5: real per-frame source file (same helper/format as
             //FormatBacktrace — the two surfaces must not drift). The
-            //create/box/store tail is the existing code, unchanged.
+            //line joined them in v0.13.22: both surfaces read the
+            //frame's position. The create/box/store tail below is the
+            //existing code, unchanged.
             const std::string frame = FormatBacktraceFrame(
                 it->func ? it->func->name : std::string("<unknown>"),
                 it->func ? it->func->sourceFile : std::string(),
-                it->currentLine, moduleName);
+                PositionOfFrame(*it).line, moduleName);
             //Box the string so the List element is a real RTK_Boxed
             //record — the old raw pool index made e.backtrace.get(i)
             //raise "unbox on null/invalid reference".
@@ -276,7 +255,9 @@ std::string VmExecutor::FormatExceptionChain(int32_t excHeapIdx) const {
 
 //v0.12.4 D8: the "Caused by:" tail — one line per cause link, walking
 //cell[5] while it addresses a live class slot. Bounds-checked per hop;
-//cycles are impossible by construction (see the header).
+//v0.13.23 Task 5: the shared-tail append can close a cycle through a
+//node shared by two chains, so the walk is capped (kMaxCauseChainWalk)
+//rather than assuming acyclicity.
 std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
     std::string tail;
     int32_t cause = 0;
@@ -286,9 +267,11 @@ std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
         if (slot.size() > 5)
             cause = slot[5];
     }
-    while (cause > 0
-           && static_cast<size_t>(cause) < m_structHeap.size()
-           && m_slotKinds[static_cast<size_t>(cause)] == RTK_Class) {
+    for (uint32_t hops = 0;
+         cause > 0 && hops < kMaxCauseChainWalk
+         && static_cast<size_t>(cause) < m_structHeap.size()
+         && m_slotKinds[static_cast<size_t>(cause)] == RTK_Class;
+         ++hops) {
         const StructSlot& slot = m_structHeap[static_cast<size_t>(cause)];
         std::string typeName = "exception";
         if (m_currModule != nullptr) {
@@ -310,9 +293,10 @@ std::string VmExecutor::FormatCauseChainTail(int32_t excHeapIdx) const {
 
 void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
     //Throw arm keeps the store lock: FireOnThrow's debug checkpoint
-    //(OnThrow + scheduler focus) is serialized only by it (OP_DebugInfo
-    //is non-pure for the same reason); ThrownMessageOf itself is a
-    //lock-free heap read under the sharing model.
+    //(OnThrow + scheduler focus) is serialized only by it (the
+    //statement checkpoint the arrival check fires is non-pure for the
+    //same reason); ThrownMessageOf itself is a lock-free heap read
+    //under the sharing model.
     GilEnsureGuard g(*this);
     //Phase 9d: user `throw <expr>;` — read heap idx from src slot,
     //raise NLangThrow carrying the heap idx. Catch block above will
@@ -320,6 +304,11 @@ void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
     uint16_t src = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + src, sizeof(heapIdx));
+    //v0.13.23 Task 9 (D-1): the first-throw backtrace snapshot, written
+    //BEFORE the debugger checkpoint so the throw-site freeze and the
+    //variable view already carry the field, and dispatch (catch filters
+    //included) reads the same first-shot list.
+    CaptureBacktraceOnFirstThrow(heapIdx);
     //Debugger checkpoint at the throw site, before unwinding
     //starts (user throws do not pass through
     //RaiseNlangException — same checkpoint, shared helper).
@@ -329,9 +318,10 @@ void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
 
 void VmExecutor::OpRethrow() {
     //Throw arm keeps the store lock: FireOnThrow's debug checkpoint
-    //(OnThrow + scheduler focus) is serialized only by it (OP_DebugInfo
-    //is non-pure for the same reason); ThrownMessageOf itself is a
-    //lock-free heap read under the sharing model.
+    //(OnThrow + scheduler focus) is serialized only by it (the
+    //statement checkpoint the arrival check fires is non-pure for the
+    //same reason); ThrownMessageOf itself is a lock-free heap read
+    //under the sharing model.
     GilEnsureGuard g(*this);
     //Phase 9d: `throw;` — re-raise the currently-caught exception.
     //Pops nothing; the matching OP_PopHandler at catch-block exit
@@ -340,7 +330,12 @@ void VmExecutor::OpRethrow() {
     if (s.empty())
         throw std::runtime_error(
             "NLang VM: rethrow outside catch handler");
-    int32_t h = s.back();
+    int32_t h = s.back().excHeapIdx;
+    //v0.13.23 Task 9 (D-1): the same first-throw judgement as OP_Throw
+    //— a bound exception has always been thrown once, so this normally
+    //reads the non-empty list and leaves the first snapshot; the capture
+    //only fires for an object that reaches a bare rethrow un-shot.
+    CaptureBacktraceOnFirstThrow(h);
     //Debugger checkpoint at the rethrow site (same contract as
     //OP_Throw / RaiseNlangException).
     FireOnThrow();

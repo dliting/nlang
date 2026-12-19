@@ -1,0 +1,48 @@
+// v0.13.16 Task 7 (R3): the OPEN implements edge — `class Wrap<T>
+// implements Pred<T>` binds the interface's parameter to the class's
+// own, so the walk resolves it through the operand's instantiation
+// descriptor; the two-level form (Wrap2<T> : Wrap<T>) threads the same
+// environment across the superclass edge. Wrap<int> matches
+// Caster<Pred<int>>, Wrap<string> must raise, and Wrap2<int> matches
+// through the accumulated chain.
+// GREEN: acc=25 and "ok" (member +1, cross-instantiation reject +8,
+// two-level member +16).
+import io;
+interface Pred<T> {
+    public bool test(T v);
+}
+class Wrap<T> implements Pred<T> {
+    public T v;
+    public Wrap(T v) { this.v = v; }
+    public bool test(T x) { return true; }
+}
+class Wrap2<T> : Wrap<T> {
+    public Wrap2(T v) { super(v); }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    Caster<Pred<int>> c = Caster<Pred<int>>(Wrap<int>(1));
+    Object wi = Wrap<int>(2);
+    Object ws = Wrap<string>("s");
+    Object w2 = Wrap2<int>(3);
+    int acc = 0;
+    try {
+        Object r = c.asT(wi);
+        acc = acc + 1;             // open edge resolved to int — member
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = c.asT(ws);
+        acc = acc + 4;             // cross instantiation hole if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    try {
+        Object r = c.asT(w2);
+        acc = acc + 16;            // two-level chain through the super edge
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    if (acc == 1 + 8 + 16) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

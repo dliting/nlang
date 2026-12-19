@@ -65,17 +65,19 @@ void VmBackend::EmitSealedFieldCopyIfNeeded(SnField* pField,
 }
 
 //Struct field read tail: OP_LoadField of `fieldName` into resultOffset
-//(the receiver heap index is already emitted).
+//(the receiver heap index is already emitted). v0.13.21 Task 1: the
+//receiver is a struct record, so the operand is the field ORDINAL —
+//the VM resolves it through the row's layout table.
 void VmBackend::EmitStructFieldLoad(SnStructDecl& structDecl,
                                     const std::string& fieldName,
                                     BytecodeEmitter& emitter,
                                     uint16_t resultOffset) {
-    int off = FindFieldOffset(structDecl, fieldName);
+    int off = FindFieldOrdinal(structDecl, fieldName);
     if (off < 0) {
-        //Round-12: field offset not found — internal error after
+        //Round-12: field ordinal not found — internal error after
         //type resolution should have caught this.
         throw std::runtime_error(
-            "NLang backend: struct field offset not found: "
+            "NLang backend: struct field ordinal not found: "
             + fieldName);
     }
     emitter.Emit(OpCode::OP_LoadField);

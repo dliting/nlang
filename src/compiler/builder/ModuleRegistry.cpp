@@ -271,6 +271,37 @@ bool ModuleRegistry::IsModuleImported(uint32_t moduleIndex,
 	return false;
 }
 
+//Package-level admission (v0.13.18 split spec D-6): the gate must hold
+//ANY import inside the package — the exact root, a submodule entry
+//(exact or wildcard), or the root wildcard. Wildcard prefixes are stored
+//as whole dotted paths, so a prefix that is a strict prefix of "pkg."
+//can only be the root itself (ImportGateAllows covers the exact root and
+//the root wildcard); the loops below add the submodule entries.
+bool ModuleRegistry::ImportGateAllowsPackage(uint32_t moduleIndex,
+	const std::string& pkgRoot) const
+{
+	if (IsExternal(moduleIndex))
+		return true;
+	//NO_OWNER context never passes a gate (no m_modules[NO_OWNER]).
+	if (moduleIndex >= m_modules.size())
+		return false;
+	if (IsModuleImported(moduleIndex, pkgRoot))
+		return true;
+	const std::string sub = pkgRoot + ".";
+	const ImportGate& gate = m_modules[moduleIndex].gate;
+	for (const std::string& path : gate.exact)
+	{
+		if (path.rfind(sub, 0) == 0)
+			return true;
+	}
+	for (const std::string& prefix : gate.wildcards)
+	{
+		if (prefix.rfind(sub, 0) == 0)
+			return true;
+	}
+	return false;
+}
+
 //v0.12.7 name-resolution design V1: the bare-pool admission half of the
 //import gate — the owner module is in the importer's EXACT list (the
 //same-directory auto-adds D7 and the explicit imports alike). Wildcards
@@ -353,6 +384,7 @@ std::vector<SnFunction*> ModuleRegistry::ModuleFunctions(
 	return std::vector<SnFunction*>{};
 }
 
+
 namespace {
 
 //The source-level declarations a `path.Type` reference can bind.
@@ -434,39 +466,6 @@ uint32_t ModuleRegistry::OwnerOfContext(const SyntaxNode& context) const
 		}
 	}
 	return NO_OWNER;
-}
-
-//0.13.8 item 5 (Task 4): see the declaration. The kind test is the
-//Parent() shape: root-pushed stubs have Parent() == Root (wired
-//containers), R10-1 detached stubs have a null parent — both are
-//namespace-level; class members fail the arm and keep the geometric
-//rules.
-bool ModuleRegistry::ForeignNamespaceAccessDenied(const SnField& member,
-	uint32_t accessorModule) const
-{
-	const uint32_t owner = OwnerOf(member);
-	if (owner == NO_OWNER || owner == accessorModule)
-		return false;
-	const SyntaxNode* pParent = member.Parent();
-	if (pParent != nullptr && pParent->Kind() != NK_Namespace)
-		return false;
-	//Protected's package rule (spec D5.2): same-package sibling modules
-	//would compare package paths here once dotted multi-module packages
-	//exist; today package == module, so every foreign accessor denies.
-	return member.AccessType() != FA_Public;
-}
-
-std::string ModuleRegistry::PackageOf(const SnField& member) const
-{
-	//The unit's dotted path is the package name; an untagged member
-	//(built-in type, synthetic generic instantiation) has no package.
-	//Deliberately NOT derived from the AST namespace chain: the container
-	//exists only where a library file literally writes `namespace <path>`,
-	//so the chain cannot express a path-derived package for project units.
-	const uint32_t owner = OwnerOf(member);
-	if (owner == NO_OWNER || owner >= m_modules.size())
-		return std::string();
-	return m_modules[owner].path;
 }
 
 std::string ModuleRegistry::QualifiedName(const SnField& member) const

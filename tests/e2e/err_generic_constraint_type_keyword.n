@@ -1,0 +1,6 @@
+// (4) Task 1: a type keyword in the constraint position gets a named
+// diagnostic, not a bare syntax error.
+class Bad<T: int> {
+    public T f;
+}
+int main() { return 0; }

@@ -1,0 +1,7 @@
+//e2e dbg_pos_multibp: one breakpoint on a two-statement line fires at
+//both positions.
+int main() {
+    int z = 0;
+    int a = 1, b = 2;
+    return a + b;
+}

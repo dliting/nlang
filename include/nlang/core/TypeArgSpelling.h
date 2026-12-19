@@ -6,6 +6,7 @@
     （转型比较、intern键、typeName显示随之失配）。
 ---*/
 #pragma once
+#include <nlang/core/BytecodeOps.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RuntimeTypeCodes.h>
 #include <cstdint>
@@ -17,6 +18,7 @@ namespace nlang
 
 class SnClassDecl;
 class SnInterfaceDecl;
+class SnStructDecl;
 class SnField;
 class ModuleRegistry;
 class SyntaxNode;
@@ -87,8 +89,12 @@ bool IsTypeMember(const SyntaxNode& node);
 //form is always derived through CanonicalArgSpelling (reversibility
 //per Rust RFC 2603: the structure defines the spelling, so feeding a
 //descriptor's stored fields back in reproduces the same key).
-//`rowRef` carries the class/interface row index for class-typed
-//arguments and the struct row for struct-typed ones, -1 otherwise.
+//`rowRef` carries the resolved table row once the loader fills it: the
+//class/interface row for class- and interface-typed arguments, the
+//struct row for struct-typed ones, the enumKeys row for enum-typed
+//ones (D-3's identity tier). Rows are a load-side fact — producers
+//have no merged tables, so their leaf arguments keep the -1 default
+//(only the type-parameter placeholder encoding writes another base).
 //`rank` is the array rank for RTK_Array arguments (the spelling carries
 //the same fact for display; runtime array checks read the field).
 struct TypeArgDesc
@@ -106,18 +112,56 @@ struct TypeArgDesc
 //never join the raw spelling fields of nested arguments.
 std::string CanonicalArgSpelling(const TypeArgDesc& arg);
 
+//Array-argument spelling: element spelling + one bracket pair whose
+//inner comma count encodes the rank ("int[]", "int[,]"). Shared with
+//the runtime-side TypeDesc consumers so both sides of a comparison
+//render the same string — any side inventing its own bracket form
+//drifts from the others (the drift this header exists to prevent).
+std::string ArrayArgSpelling(const std::string& elemSpelling, uint8_t rank);
+
 //Type-parameter arguments are runtime-composable: rowRef encodes the
 //parameter POSITION the argument reads from the receiver object's
 //descriptor (the composition-record detector below). Base keeps the plain -1 row
 //domain disjoint from every legal row index.
+//v0.13.20 Task 5: the encoding widens by one slot bit (kTypeArgOwnSlotBit):
+//the argument's owning template is a FUNCTION (a method's own table or a
+//re-routed generic free function) → it reads the frame's method-own cell,
+//otherwise the owner-context cell. The bit rides the code at the single
+//producer (BuildTypeArgOf's placeholder arm, where the template identity
+//is known); every byte/u16 write channel renders it through
+//TypeParamRoutedOrdinalOf. Plain accessors (TypeParamOrdinalOf) mask it
+//out, so the wire/record ordinal surfaces stay bit-free by construction.
 constexpr int32_t kTypeParamArgBase = -2;
 inline bool IsTypeParamArg(const TypeArgDesc& arg)
 {
     return arg.rowRef <= kTypeParamArgBase;
 }
-inline int32_t TypeParamOrdinalOf(const TypeArgDesc& arg)
+//The code the rowRef carries: ordinal 0-127 plain (owner slot),
+//ordinal | kTypeArgOwnSlotBit (method-own slot).
+inline int32_t TypeParamArgCodeOf(const TypeArgDesc& arg)
 {
     return kTypeParamArgBase - arg.rowRef;
+}
+inline int32_t TypeParamOrdinalOf(const TypeArgDesc& arg)
+{
+    return TypeParamArgCodeOf(arg) & kTypeArgOwnSlotMask;
+}
+inline bool IsTypeParamOwnSlotArg(const TypeArgDesc& arg)
+{
+    return (TypeParamArgCodeOf(arg) & kTypeArgOwnSlotBit) != 0;
+}
+//The routed read-side form: the ordinal with the slot selector bit set
+//as ContextTypeArgOf expects it. Precondition: IsTypeParamArg(arg).
+inline uint8_t TypeParamRoutedOrdinalOf(const TypeArgDesc& arg)
+{
+    return static_cast<uint8_t>(TypeParamOrdinalOf(arg))
+        | (IsTypeParamOwnSlotArg(arg) ? kTypeArgOwnSlotBit : 0);
+}
+//The producer's form (BuildTypeArgOf's placeholder arm).
+inline int32_t TypeParamArgRowRefFor(int32_t ordinal, bool bOwnSlot)
+{
+    return kTypeParamArgBase
+        - (ordinal | (bOwnSlot ? kTypeArgOwnSlotBit : 0));
 }
 
 //The link identity one field keys the VM tables under — the same
@@ -156,14 +200,39 @@ std::string DescriptorSpellingOf(const ModuleRegistry& reg,
 //element descriptor nested, nested instantiations recursively, and a
 //type-parameter placeholder as the position encoding above (its
 //spelling is the parameter name, diagnostic-only).
+//v0.13.20 Task 5 (display channel): the trailing `pDisplay` argument
+//(here and in BuildTypeArgOf below) is non-null while emitting inside
+//a synthetic capture frame, or while describing a display class's own
+//members — a placeholder found in that display's composed row then
+//encodes its DISPLAY position instead of the routed template
+//position, so the emitted bytes read the frame's receiver-head
+//channel (the frame's method-own cell is always empty there). Null
+//keeps the routed encoding (the resolver-side bakes and every
+//host-frame build).
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
-	const SnClassDecl& inst);
+	const SnClassDecl& inst, const SnClassDecl* pDisplay = nullptr);
+
+//Position of `type` in a synthesized display class's composed
+//instantiation row ([host class params, method-own params] order;
+//capture analysis is the only NF_Generated class producer and the
+//only placeholder-composed instantiation row). -1 when the class is
+//not a display or the type is not one of its composed placeholders.
+//The display channel's single lookup: the frame-emission ordinal
+//members and the display's own member descriptions remap through it.
+int DisplayArgIndexOf(const SnClassDecl& display, const SnField& type);
 
 //The interface instantiation twin: same argument walk over the
 //interface's GenericTypeArgs() (0.13.1c Task 8 — a generic interface's
 //frame descriptor rows key the same canonical vocabulary).
 std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
-	const SnInterfaceDecl& inst);
+	const SnInterfaceDecl& inst, const SnClassDecl* pDisplay = nullptr);
+
+//v0.13.21: the struct shell twin — the synthesized struct row's
+//argument list over GenericTypeArgs() (row keys and descriptor rows
+//both render through it; the shell's substituted rows are per-
+//instantiation, so its identity rides the argument trees).
+std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
+	const SnStructDecl& inst, const SnClassDecl* pDisplay = nullptr);
 
 //One resolved type's descriptor argument — the shared per-type spelling
 //and dispatch structure. Exported for the resolver's typeName fold
@@ -172,7 +241,8 @@ std::vector<TypeArgDesc> BuildTypeArgsOf(const ModuleRegistry& reg,
 //have is spelled here; a kind outside that set throws instead of
 //degrading, because an unspellable leaf is an intern key the load side
 //cannot resolve (the image is then refused as corrupt).
-TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& type);
+TypeArgDesc BuildTypeArgOf(const ModuleRegistry& reg, const SnField& type,
+	const SnClassDecl* pDisplay = nullptr);
 
 //True when any argument is a type parameter — the instantiation's
 //descriptor cannot be spelled at compile time and the emission must

@@ -17,6 +17,11 @@ are `Dict<string, int>` and `Dict<string, long>`. Calls are checked
 against the substituted signature: with `nums` declared
 `List<int>`, `nums.add("wrong")` is a compile-time error.
 
+An instantiation can also serve as a base class: `class Sub : Box<int>`
+pins the base to one concrete instantiation, and `class Wrap<T> : Box<T>`
+lets it follow the class's own type parameters — inherited members appear
+under the substituted arguments; the rules are in §4.8.5.
+
 A generic instance is an ordinary class instance: a reference-type
 value, default `null`, assignable to `Object` (§4.8, §4.11).
 
@@ -34,10 +39,9 @@ parameter, return and local types. Members carry bodies like any
 other class — methods and constructors compile once against the
 type parameters. Every method of a generic class must be `native`
 or have a body. A member name must not repeat a type parameter
-name. A declaration declares at most 255 type parameters — the
-runtime carries a type parameter's ordinal in one byte and reserves
-the top value as a marker, so the last usable ordinal is 254; the
-limit covers generic free functions too (§4.12.10).
+name. Every type-parameter table declares at most 127 type
+parameters (§4.12.13); the limit covers each table of a class, an
+interface, a method, and a free function alike.
 
 ```nlang
 class Pair<K, V> {
@@ -52,14 +56,18 @@ class Pair<K, V> {
 ```
 
 A field whose type is a bare type parameter cannot carry an
-initializer: the type parameter has no concrete kind, so no initial
-value exists; a constructor may assign it. A field of a concrete
+initializer: in the declaring context the type parameter has no
+concrete kind, so the initializer cannot be checked against the
+instantiation; a constructor may assign it. A field of a concrete
 type may carry an initializer like any field (§4.8.3). Likewise a
 formal whose type is a bare type parameter cannot carry a default
 value (§7.2). A type-parameter field that is never assigned reads
-as the default value of the type argument it was instantiated with:
-`0` for an integer argument, `""` for a `string` argument, `null`
-for a class argument.
+as the default value of the type argument it was instantiated with —
+the same table `default(T)` uses (§3.2): `0` for an integer
+argument, `""` for a `string` argument, its underlying zero for an
+enum argument, a zero record (a private copy with each field at its
+own default) for a struct argument, and `null` for class, interface
+and array arguments.
 
 A type parameter may be an array element type in a type position —
 `T[]` is a legal field type — but array creation over a type
@@ -136,9 +144,14 @@ int main() {
 A call that leaves a type parameter without a supplying actual is a
 compile-time error naming the fix (`cannot infer type argument for
 "K, V" in "Pair.eq(...)"; spell the instantiation: Pair<K, V>(...)`).
-A function of a generic class cannot be referenced as a `func` value
-through either spelling — the handle record has no slot for the
-instantiation context; call it directly.
+A function of a generic class references as a `func` value through
+the instantiation spelling (`func<int> f = Box<int>.tag;`) or, when
+the signature alone mentions every parameter, through the bare name
+with the expected type supplying the arguments (`func<int> f =
+Box.pick;`, the rules of §7.4) — the value denotes that one
+instantiation (§4.12.9). A constrained parameter keeps its gate on
+this channel too: a violated binding is refused at the reference
+exactly as at a call.
 
 *Informative:* a default argument on a generic member carries into
 instantiations only in constant-expression shapes — a literal, an
@@ -211,10 +224,13 @@ A type argument may be a scalar primitive, `string`, an enumeration,
 a class type, an interface type, a struct type, an array type, a
 function type, or another generic instantiation. A `void` type
 argument is a compile-time error
-(§7.4). A type argument carries no `&` marker — `List<int&>` is a
-syntax error: references cannot be stored as elements (§4.7.9); the
-`&` spelling appears only in the type arguments of function types
-(§7.4).
+(§7.4). A type argument carries no `&` marker: `List<int&>` is a
+syntax error — references cannot be stored as elements (§4.7.9) —
+and a function type with a `&` formal is refused in the argument
+position alike — `Caster<func<int, int&>>` is a compile-time error
+(`a type argument of "Caster" cannot contain a reference
+parameter.`). The `&` spelling appears only in a function type
+declared directly (§7.4).
 
 Function type arguments are admitted too: a function value is one
 heap handle, exactly like a class value — assignment, argument
@@ -242,9 +258,12 @@ compile-time error wherever the type is written. An unannotated
 `Array<T>` is a plain type argument: `List<Array<T>>` inside a
 generic class declares a list of arrays of the type parameter.
 
-An instantiation works as an element type in the declaration-site
-array form — `List<int> arr[2];` — while the creation form
-`List<int>[2]` in an expression is a syntax error (§4.10.2). A type
+An instantiation works as an element type in both array forms: the
+declaration-site form — `List<int> arr[2];` — and the creation form
+in an expression — `List<int>[2]` creates an array of two
+`List<int>` elements, at any rank (`List<int>[1, 2]` creates a
+rank-2 array), with a qualified imported head working alike
+(`lib.Box<int>[2]`, §4.10.2). A type
 alias may name an instantiation (§3.4): after `using IL =
 List<int>;`, `IL` works as a type and as a construction target.
 
@@ -435,7 +454,10 @@ An `as` cast whose target is a type parameter — `o as T` —
 dispatches on the kind of the receiver's argument into the existing
 cast runtimes: boxed scalars and `string` unbox, structs row-check,
 classes walk the superclass chain and compare the argument's own
-instantiation, arrays go by element type, enums by the integer
+instantiation, interfaces walk the implements rows along the class
+chain and compare the interface edge's arguments, functions compare
+signatures position by position, arrays go by element type, enums by
+the integer
 value. A mismatched target raises a catchable `InvalidCastException`
 whose message names the target spelling; a `null` operand passes
 through. Casts distinguish instantiations: an instance of
@@ -571,9 +593,12 @@ string label<T>(T v) { return typeName(T); }
 // composes over its result
 ```
 
-A generic free function cannot be referenced as a `func` value — the
-handle record has no slot for the instantiation context, like a
-generic class's functions (§4.12.2); call it directly. Across
+A generic free function references as a `func` value when a
+function type is expected (`func<int, int> h = twice;`): the type
+arguments are inferred from the expected function type like a
+generic class's functions (§4.12.2), a family constraint gates the
+binding like the call site, and the value denotes that one
+instantiation (§7.4). Across
 compile units, an imported generic free function is fully usable
 from the importing unit: inference, forwarding and `typeName`
 dispatch work through the imported signature exactly as within one
@@ -655,3 +680,362 @@ compile units the imported template is usable exactly as within
 one unit (§4.12.8): after `import lib;`, `Pipe<int>.echo(21)`
 calls the imported interface's static with the call site's
 instantiation.
+
+## 4.12.12 Type-parameter constraints
+
+A type parameter may declare a constraint after its name, inside the
+angle brackets of the generic declarations — a class (§4.12.2), an
+interface (§4.12.11), a generic free function (§4.12.10), a method's
+own parameters (§4.12.13) or a generic struct (§4.12.14). Each
+parameter carries a conjunction list — one or more constraints joined
+by `&` (below) — and every parameter may carry its own:
+
+```nlang
+class Sum<T: number> {
+    public T a;
+    public T b;
+    public Sum(T x, T y) { a = x; b = y; }
+    public T add() { return a + b; }
+}
+interface Measurer<T: number> { public T scale(T v); }
+T pick<T: Pred>(T x, T y) { return x; }
+```
+
+A constraint is either a family keyword — `number` or `ordered`, both
+reserved words (§1.4) — or the name of a class or an interface. A
+family constraint admits only argument kinds of the family and
+unlocks the family's operators on the parameter inside the body; a
+nominal constraint admits every argument that reaches the named
+class or interface and unlocks member access on the parameter.
+
+**Conjunctions.** The constraint position takes a list — `T: Pred &
+number` conjoins constraints with `&`. A comma cannot separate them
+(it is the parameter separator inside the angle brackets), and `+`
+is an arithmetic token, so `&` carries the conjunction. Family and
+nominal constraints compose freely, and several nominal constraints
+mean the argument must reach every target, each through its own
+walk. A repeated constraint folds in the same form — `T: number &
+number` is one check. Every constraint in the list is judged where
+the argument becomes concrete, and each unsatisfied constraint
+reports its own rejection at that site; an unsatisfiable
+conjunction — two nominal targets no argument reaches at once, say
+— is a legal declaration that simply accepts no argument.
+
+**Family constraints.** `number` admits the ten numeric scalar kinds
+— `byte`, `ubyte`, `short`, `ushort`, `int`, `uint`, `long`,
+`ulong`, `float` and `double`. `ordered` admits those ten plus
+`char`, `string` and the enumeration kinds — an enum orders by its
+underlying integer value. No other kind enters either family:
+`bool`, a struct, a class, an interface, an array and a function
+type are refused by both, an enumeration is refused by `number`
+alone, and the verdict names every party:
+
+`the type argument "string" does not satisfy the constraint "number" of the type parameter "T" of "Sum".`
+
+The check runs where the argument becomes concrete — the
+instantiation of a class or interface (§4.12.1) and the call-site
+inference of a free function (§4.12.10). The refusal anchors at that
+site and appends the constraint's declaration position: the verdict
+gains `(the constraint is declared at <file>:<line>)`. Inside the body,
+`number`
+unlocks `+`, `-`, `*`, `/`, `%` and unary `-`, together with the
+bitwise face `&`, `|`, `^` and unary `~`; both family keywords
+unlock the four relational arms `<`, `<=`, `>` and `>=` — the
+numeric kinds order, so a `number` parameter carries the same
+relational face an `ordered` one does. All of it applies to the
+`T op T` shape: two
+operands of the same constrained parameter — and to the mixed
+shape of one constrained parameter against a numeric literal,
+either order.
+
+The result of `T op T` is `T` — the body compiles once for every
+instantiation, so the parameter itself is the only result type the
+shared body can name, and `T s = a + b;` type-checks. Each
+instantiation then computes in its argument's own kind. The wide
+kinds behave exactly like the concrete form — `Sum<int>(7, 3).add()`
+is 10, `Sum<uint>(5, 1).neg()` is 4294967291 (unsigned unary minus
+is modular, as it is on `uint` directly), and division by zero
+raises the same catchable exception. The narrow kinds — `byte`,
+`ubyte`, `short`, `ushort` — fold in the argument's own domain,
+where the same expression written on the concrete kind promotes to
+`int`: `Sum<byte>(100, 28).add()` is -128, and the signed-minimum
+÷ −1 point wraps alike — `Sum<byte>(-128, -1).div()` is -128, not
+the mathematical 128. Narrow-domain arithmetic that must not wrap
+instantiates with `int`.
+
+Only shapes within one parameter unlock. A numeric literal mixes
+with a `number`-constrained parameter in either order — `a + 1`
+and `1 + a` compile, and the relational arm follows the same
+ruling (`a < 3` compiles like `a + 1`) — and the instantiation
+kind validates the
+literal where the operation runs: a literal outside the kind's
+domain (a fractional literal against `int`, a value past `byte`'s
+range) raises `DomainException` (§8.3) before the operation reads
+it. Bitwise operations compile for every `number` instantiation; a
+`float` or `double` instantiation has no bitwise row, and the
+operation raises a catchable `Exception` at runtime — the family
+defines the closed face, the instantiation picks the kinds. A
+non-literal concrete operand keeps the type-parameter refusal of
+§4.12.2, and so do cross-parameter forms (`k + v` in
+`class Mix<K: number, V: number>`): one operator binds one
+parameter. An operator outside the family's face reports the
+constraint wording — `operator "<<" is not available for the type
+parameter "T" under its constraint.` (the shifts sit outside every
+family: `number` promises numeric kinds, not every integer-only
+operator) — and `ordered` does not unlock `+`: the family promises
+the relational face, and `+` has no one meaning across it
+(addition for numbers, concatenation for strings). Concatenation keeps its existing channel (§4.12.2):
+`"" + a + b` folds the `T` values through the instantiation's
+string form as it always did. The equality channel is likewise
+untouched — `==` and `!=` dispatch on the instantiation kind for
+every parameter, constrained or not.
+
+The families nest: `number` sits inside `ordered`, so a
+`number`-constrained parameter satisfies an `ordered`-constrained
+argument position (open positions below); the reverse never holds —
+`char` and `string` are ordered but not numbers.
+
+**Nominal constraints.** A class or interface name in the constraint
+position bounds the parameter: the target binds once per declaration,
+and member expressions on the parameter resolve against the target —
+a method call resolves against the target's declared signatures and
+dispatches at runtime by name onto the argument's implementation, a
+field access compiles against the target's flattened-layout offset.
+The unlock follows the parameter through parameters, fields and
+locals, in instance and `static` bodies alike:
+
+```nlang
+interface Pred {
+    public int hit();
+}
+class Doc implements Pred {
+    public int hit() { return 7; }
+}
+class Wrap<T: Pred> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public int call(T v) { return v.hit(); }
+}
+int main() {
+    Wrap<Doc> w = Wrap<Doc>(Doc());
+    if (w.call(Doc()) == 7) { return 2; }
+    return 1;
+}
+```
+
+An argument satisfies a nominal target by reaching it: a class
+target accepts the target class and every class derived from it; an
+interface target accepts every implementing class. An interface
+argument satisfies the same interface target — `Caster<IPrint>`
+under `T: IPrint` — but never enters a class-chain walk, so `T:
+Base` refuses an interface argument. An instantiated target compares
+by substitution: `T: Comparable<int>` wants an argument implementing
+`Comparable<int>` and refuses one implementing
+`Comparable<string>` (§4.12.11); the parameter may appear inside its
+own target — `class Ord<T: Comparable<T>>` — and the argument then
+implements the interface at its own type. `Object` names the class
+root (§4.11.1): `T: Object` demands a class argument — scalars,
+structs, arrays and `string` are all refused. A missed target names
+the argument and the constraint, anchored at the instantiation and
+appended with the constraint's declaration position:
+
+`the type argument "Point" does not satisfy the constraint "demo.IPrint" of the type parameter "T" of "Wrap".`
+
+**The constraint target.** The position names a class, an interface,
+`number` or `ordered`; everything else is refused with a message
+that names the fix. A type keyword — `T: int` — reports
+`a type keyword cannot name a constraint; use "number"/"ordered" or a class or interface name.`
+A struct or enum name, or another type parameter of the declaration,
+reports `"Point" is not a class or an interface; a constraint names a class, an interface, or a family keyword.`
+A bare generic declaration name rides the provide-type-arguments
+family (§4.12.1) — `T: Box` against a generic `Box` reports
+`The class "Box" is a generic declaration; provide type arguments (like Box<int>) at every use.`
+— while the instantiated `T: Box<int>` is a legal constraint. The
+builtin face classes (§4.10.4) cannot be named — `T: String` and
+`T: Array<int>` both report `"String" is a builtin face class; it
+cannot name a constraint.` — and an unresolved name takes the
+ordinary not-found diagnostic. `Object` is the exception among the
+builtin names: as the root of the class chain it names a real
+bound — the class-argument constraint above.
+
+**Open positions.** A template's own parameter may stand in for
+another template's constrained argument — a base edge (`class Sub<T>
+: Box<T>`), an implements clause (`class Impl<T> : Ord<T>`), a
+forwarded call. The check runs at every template reference, and the
+referencing declaration must prove the requirement with its own
+constraint on that parameter — an unconstrained parameter satisfies
+nothing. A family promise proves a family requirement when it sits
+inside it (`number` proves `ordered`); a nominal promise proves a
+nominal requirement through the same reach an argument walks (a
+`Pred` promise proves a `Pred` requirement); no family promise
+proves a nominal requirement, and no nominal promise proves a
+family one. A missed proof names the owner's own parameter:
+
+`the type parameter "T" of "Sub" does not satisfy the constraint "number" of the type parameter "T" of "Box".`
+
+**Across compile units.** The declared constraints travel with the
+template on the wire (§28.3, §28.4), and the consumer's stub rebuild
+replays them, so an imported template's arguments are judged at the
+consumer's own instantiation throat exactly as inside the producer
+(§4.12.8).
+
+
+## 4.12.13 Method-level type parameters
+
+Member methods — instance and static — may declare their own type
+parameters — written in angle brackets after the method name —
+alongside the owning class's parameters: the class table provides
+the instantiation context, the method table serves only that call's
+signature and in-body type positions. A constructor never declares
+its own: its type parameters are the owning class's. Each method
+compiles once, shared by every instantiation and every call.
+
+```nlang
+class Cell<T> {
+    public Cell() { }
+    public T held;
+    public R pick<R>(R a, R b) { return a; }
+    public string tag<R>(R v) { return typeName(R); }
+}
+int main() {
+    Cell<int> c = Cell<int>();
+    c.held = 7;
+    if (c.pick(3, 9) == 3                       // R = int, inferred
+            && c.pick<string>("a", "b") == "a"  // spelled explicitly
+            && c.tag(2.5) == "double") {        // R = double
+        return 1;
+    }
+    return 0;
+}
+```
+
+A non-generic class may declare generic methods just as well — the
+method table does not require a generic owner; the two are
+independent. Interface members do not carry method-level type
+parameters — the `<R>` spelling on an interface member is a syntax
+error; a generic operation written against an interface rides the
+generic free function (§4.12.10).
+
+**Two tables and names.** The method table and the class table are
+two independent namespaces: a same name is a conflict — a method
+must not declare a type parameter named like one of its class's
+(`class Pair<K, V> { public K pick<K>(K x) ... }` is a duplicate
+declaration). A method's own type parameter shadows every outer
+same name inside its body; the class's parameters stay visible in
+the method body and, unshadowed, read through the owning
+instantiation.
+
+**Inference and spelling.** A call infers the method's type
+arguments from its actuals by default — `pick(3, 9)` infers
+`R = int`; inference is exact match, and conflicting kinds report
+the same diagnostic the free function does (§4.12.10). Spelling is
+all-or-nothing: `c.pick<string>("a", "b")` spells every argument
+the declaration takes, an arity mismatch reports
+`The generic method "pick" expects 1 type argument(s), but got 2.`,
+and spelling none leaves everything to inference. A non-generic
+method under the same shape says so directly (`The method "plain"
+is not generic: it takes no type arguments.`). `func` values
+cannot carry method type arguments — method-own generics do not
+enter the `func` reference channel (§7.4); the binding is rejected
+with a named diagnostic.
+
+**Call positions.** Instance methods are called on a value receiver
+(`c.pick(3, 9)`) and on the `this` receiver (in a method body,
+`this.pick<R>(x)` forwards the method's own parameter — the spelled
+head resolves by the caller's lexical scope, so both the class's
+and the method's own type parameters may be spelled). Static
+methods are called through the bare class name (`Box.sm(7)`,
+inferred) or through a spelled instantiation
+(`Pair<int, string>.sm(7)`, `Tag<float>.echo<int>(5)` — the
+receiver's instantiation fixes the class table, the method head
+fixes the method table). A generic class's or interface's static
+methods still require the class arguments pinned first
+(§4.12.2, §4.12.11); an instantiated receiver does not relax
+that. Across compile units the imported generic method is fully
+usable at the consumer: inference, spelling and constraint checks
+run through the imported signature, exactly as inside the producer
+(§4.12.8).
+
+**Constraints.** Method type parameters may each declare a
+constraint (§4.12.12), checked wherever the method's type argument
+becomes concrete — inferred actuals and spelled arguments pass the
+same gate. At the declaration, the override, and the interface
+implementation, the constraint shape must agree: an overriding
+method's table matches the overridden method's arity and each
+parameter's constraint.
+
+**Overrides and interface implementation.** When a generic method
+overrides a generic method both tables take part in the shape
+comparison: same method arity, same class shape, same constraint
+per method type parameter. A non-generic method cannot override a
+generic one, nor the reverse. Implementing an interface method
+requires the same method-table shape — a method with its own type
+parameters does not substitute for an interface method without
+them, nor the reverse.
+
+**In-body semantics.** Inside the body, a method's own type
+parameters behave exactly like class type parameters: once
+inferred they dispatch equality, concatenation, printing, `as` and
+`typeName` by the actual kind; relational and arithmetic operators
+stay rejected on type parameters unless a family constraint is
+declared (§4.12.12). A formal of a bare method type parameter
+carries no default value (§7.2); `default(R)` reads the kind's
+default from the same table as `default(T)` (§3.2). Methods have no
+fields, so no field-level rule exists for the method table.
+
+**Per-table cap.** Every type-parameter table — the class's, the
+interface's, the struct's, the method's, the free function's — declares at most
+127 type parameters: `The declaration "m" declares 128 type
+parameters; at most 127 are supported ...`. The runtime carries each
+table's ordinals in one byte: the top bit selects the frame
+descriptor slot (the owning class's or the method's own), ordinals
+0-126 are the table's usable range, and the top value stays the
+no-ordinal marker.
+
+## 4.12.14 Generic structs
+
+A struct may declare type parameters like a class — `struct Pair<K,
+V> { ... }` — with the same spelling, constraint (§4.12.12) and
+argument rules. What differs is the runtime shape a value-type
+template can have:
+
+- **Synthesized rows.** A generic struct has no runtime shape of its
+  own. Each instantiation — `Pair<int, string>` at a declaration, a
+  field, an expression — synthesizes its own concrete struct row at
+  the instantiation point: every field's kind substituted for the
+  arguments, the storage layout computed for those kinds on the
+  cell granularity of §4.7. Synthesized rows dedup by the
+  instantiation's canonical spelling, so `Pair<int, string>` names
+  one row everywhere — within a unit and, across a module border,
+  wherever both sides spell the same arguments (§4.12.8).
+- **Constructors.** The template's constructors are the
+  instantiation's constructors. A constructor body compiles once and
+  serves every synthesized layout: field access inside it resolves
+  through the row's layout table at runtime, so one body works over
+  the layouts that differ per instantiation. A synthesized row
+  carries the template's constructor surface.
+- **Closed arguments.** A struct instantiation's arguments must be
+  closed. A type parameter cannot stand in a nested struct field's
+  argument position — `struct Box<T> { Pair<T, int> pair; }` is
+  rejected at the declaration (`cannot lay out the struct
+  instantiation "Pair<T,int>": the argument of field "pair" is an
+  open type parameter; instantiate through a closed instantiation
+  instead.`) — because the layout of `Pair<T, int>` cannot be
+  computed while `T` is open. The same holds one level out: a class body may not
+  declare a field of `Box<U>` over its own parameter `U` — a field
+  needs a closed row, and an open instantiation synthesizes none. A
+  class field has no such restriction (`class Sub<T> { Wrap<T> f; }`
+  compiles: a class field is one erased slot) — the asymmetry is the
+  layout model's consequence, not an arbitrary rule.
+- **Construction.** A generic struct is constructed through its
+  instantiation spelling — `Pair<int, string>(1, "a")` — positional
+  arguments only (§4.7.3). The bare template name does not
+  construct; the diagnostic names the spelling fix, as with generic
+  classes (§4.12.3).
+- **Across units.** A consumer instantiating an imported template
+  synthesizes its own closed rows, and identity rides the canonical
+  spelling: the producer's and the consumer's rows of the same
+  arguments merge into one (§4.12.8). The template row itself —
+  parameter names and constraint lists — rides the image's
+  declaration face, so a sourceless package stays instantiable
+  (§28.4).

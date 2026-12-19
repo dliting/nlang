@@ -1,0 +1,9 @@
+// (4) Task 2: the free-function inference point — a string actual
+// infers T = string, which does not satisfy the number family
+// constraint, so the call is refused once inference completes (spec
+// D-2's inference-point arm).
+string nameOf<T: number>(T v) { return "n"; }
+int main() {
+    string r = nameOf("x");
+    return 0;
+}

@@ -246,7 +246,7 @@ const TensorOps& OpsForResidency(NativeHost* host,
                   + std::to_string(primary.reserved[1])
                   + " operands inside a " + g_backend.name + ":"
                   + std::to_string(CurrentScopeDevice())
-                  + " stream scope; move them with tensor.toDevice");
+                  + " stream scope; move them with tensor.device.toDevice");
         }
     }
     return OpsForSourceTable(primary);
@@ -373,7 +373,7 @@ void AssertSameDevice(NativeHost* host, const NativeArrayView* operands,
             msg += operands[i].reserved[0] == 1
                 ? "cuda:" + std::to_string(operands[i].reserved[1])
                 : "host";
-            msg += "); move them with tensor.toDevice/toHost";
+            msg += "); move them with tensor.device.toDevice/toHost";
             Raise(host, NEXC_Base, msg);
         }
     }

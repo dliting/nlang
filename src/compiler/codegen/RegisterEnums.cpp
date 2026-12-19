@@ -6,6 +6,7 @@
 #include "VmBackend.h"
 #include <nlang/compiler/SyntaxTree.h>
 #include <nlang/compiler/SnMisc.h>
+#include <nlang/runtime/StackDump.h>
 
 namespace nlang {
 
@@ -19,9 +20,11 @@ void VmBackend::RegisterEnums(SnNamespace& root) {
     m_compiledModule.enumNames.clear();
     m_compiledModule.enumKeys.clear();
     m_compiledModule.enumAccess.clear();
-    //Placeholder slots are appended AFTER registration (codegen), so
-    //clearing the import table here can never wipe a live placeholder —
-    //it only keeps a premature one from leaving an orphan import entry.
+    //Placeholder slots are appended only AFTER this pass — by the
+    //later registration passes' EnumSlotFor fills (the D-3 edge/field
+    //sites) and by codegen — so clearing the import table here can
+    //never wipe a live placeholder; it only keeps a premature one from
+    //leaving an orphan import entry.
     m_compiledModule.enumImports.clear();
     auto registerEnum = [&](SnEnumDecl& sn) {
         auto defIdx = m_compiledModule.enumNames.size();
@@ -66,11 +69,27 @@ void VmBackend::RegisterEnums(SnNamespace& root) {
 //functions (a body or a native binding) own a function record, so
 //m_funcIndexMap is the registration filter; the access byte rides the
 //declared modifier (nlang.y EnumMethod carries one). Same walk + filter
-//+ push order as RegisterEnums, so the four vectors stay parallel by
-//construction.
+//+ push order as RegisterEnums, so the own prefix lands row-for-row on
+//enumNames' own rows.
+//v0.13.16 Task 15: the method tables already hold the PLACEHOLDER tail
+//rows at entry — the D-3 edge/field fills slot imported enums through
+//EnumSlotFor DURING the registration passes above (EnumSymbolSlot
+//appends to all five tables in lockstep), so the old clear() wiped live
+//placeholder rows while enumNames/enumKeys kept theirs and the save
+//chokepoint refused the image ("Failed to write module"). Detach the
+//tail, rebuild the own prefix, re-append: the five tables stay parallel.
 void VmBackend::RegisterEnumMethods(SnNamespace& root) {
+    std::vector<std::vector<uint16_t>> tailIndices = std::move(
+        m_compiledModule.enumMethodIndices);
+    std::vector<std::vector<uint8_t>> tailAccess = std::move(
+        m_compiledModule.enumMethodAccess);
     m_compiledModule.enumMethodIndices.clear();
     m_compiledModule.enumMethodAccess.clear();
+    //Every placeholder row owns exactly one enumImports entry (the
+    //EnumSymbolSlot lockstep); a divergence here would desync the save.
+    NLANG_ASSERT(tailIndices.size() == m_compiledModule.enumImports.size()
+        && tailAccess.size() == m_compiledModule.enumImports.size()
+        && "enum placeholder rows diverged from the import table");
     ForEachDeclNode(root, [&](SnField& node) {
         if (node.Kind() != NK_EnumDecl || node.IsImported()
             || !IsOwnUnit(node))
@@ -88,6 +107,10 @@ void VmBackend::RegisterEnumMethods(SnNamespace& root) {
         m_compiledModule.enumMethodIndices.push_back(std::move(indices));
         m_compiledModule.enumMethodAccess.push_back(std::move(access));
     });
+    for (auto& row : tailIndices)
+        m_compiledModule.enumMethodIndices.push_back(std::move(row));
+    for (auto& row : tailAccess)
+        m_compiledModule.enumMethodAccess.push_back(std::move(row));
 }
 
 } // namespace nlang

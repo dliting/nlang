@@ -1,0 +1,14 @@
+# --- Phase 9b: string interpolation (${identifier} only) ---
+interp_basic 7
+interp_int 7
+interp_float 7
+interp_multiple 7
+interp_escape_dollar 7
+interp_escape_dollar2 7
+interp_plain 7
+interp_two_idents 7
+interp_ident_first 7
+interp_empty_error compile_error
+interp_invalid_ident compile_error
+interp_array_elem 7
+interp_undefined_var compile_error

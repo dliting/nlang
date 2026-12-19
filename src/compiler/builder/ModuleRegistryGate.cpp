@@ -166,4 +166,35 @@ bool ModuleRegistry::BuildGate(uint32_t moduleIndex,
 	return true;
 }
 
-} //namespace nlang
+//Package-wide surface: implicit lowerings name a primitive, not the
+//physical module that declares it. The package's import gate has
+//already admitted the caller (ImportGateAllowsPackage); this walk
+//collects every unit of the package — the root and its dotted
+//submodules — so a later split does not change the language contract.
+std::vector<SnFunction*> ModuleRegistry::ModuleFunctionsInPackage(
+	const std::string& pkgRoot, const std::string& calleeName) const
+{
+	std::vector<SnFunction*> matches;
+	const std::string prefix = pkgRoot + ".";
+	for (uint32_t i = 0; i < m_modules.size(); ++i)
+	{
+		const std::string& path = m_modules[i].path;
+		if (path != pkgRoot && path.rfind(prefix, 0) != 0)
+			continue;
+		if (m_modules[i].isExternal)
+		{
+			const auto iFound = m_externalStubs.find(i);
+			if (iFound == m_externalStubs.end())
+				continue;
+			for (SnFunction* pStub : iFound->second)
+				if (pStub->Name() == calleeName)
+					matches.push_back(pStub);
+			continue;
+		}
+		std::vector<SnFunction*> owned =
+			CompiledInFunctions(i, calleeName);
+		matches.insert(matches.end(), owned.begin(), owned.end());
+	}
+	return matches;
+}
+} // namespace nlang

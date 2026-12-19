@@ -1,0 +1,41 @@
+//0.13.15 C2 (F-C1): the two-level closed chain. `Sub : Wrap<int>` over
+//`Wrap<T> : Box<T>`: the traversal climbs Sub's closed edge to Wrap,
+//rebinds Wrap's parameter through its open edge, and compares against
+//the target at the Box anchor. The old operand-descriptor comparison
+//cannot see either edge (the operand has no descriptor at all).
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Wrap<T> : Box<T> {
+    public Wrap(T v) {
+        super(v);
+    }
+}
+class Sub : Wrap<int> {
+    public Sub() {
+        super(7);
+    }
+}
+int main() {
+    Sub s = Sub();
+    Object o = s;
+    int acc = 0;
+    try {
+        Box<int> b = o as Box<int>;
+        if (b.value != 7) { return 1; }
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        return 2;
+    }
+    try {
+        Box<string> wrong = o as Box<string>;
+        return 3;
+    } catch (InvalidCastException e) {
+        if (e.message.indexOf("Box<string>") < 0) { return 4; }
+        acc = acc + 2;
+    }
+    if (acc != 3) { return 5; }
+    return 0;
+}

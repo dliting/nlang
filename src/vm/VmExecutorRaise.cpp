@@ -24,7 +24,7 @@ std::string VmExecutor::FormatBacktrace() const {
     //current module (single-file builds only looked right by accident).
     for (const auto& f : UnwindFrames())
         out += "  at "
-            + FormatBacktraceFrame(f.funcName, f.sourceFile, f.currentLine,
+            + FormatBacktraceFrame(f.funcName, f.sourceFile, f.line,
                                    moduleName)
             + "\n";
     return out;
@@ -33,14 +33,13 @@ std::string VmExecutor::FormatBacktrace() const {
 //v0.8.5: see the header. std::string concatenation, not snprintf: paths
 //on Windows exceed no buffer and need no truncation policy.
 std::string FormatBacktraceFrame(const std::string& funcName,
-    const std::string& file, uint16_t line,
+    const std::string& file, uint32_t line,
     const std::string& fallbackModule) {
     //Legacy spelling: "<module>.n" — the fallback owns the suffix so
     //callers pass the bare module name.
     const std::string loc = !file.empty() ? file : fallbackModule + ".n";
     return funcName + " (" + loc + ":"
-        + (line != 0 ? std::to_string(static_cast<unsigned>(line))
-                     : std::string("?")) + ")";
+        + (line != 0 ? std::to_string(line) : std::string("?")) + ")";
 }
 //Phase 9d: build a fresh Exception instance of the requested subclass,
 //populate message + backtrace, then throw NLangThrow to unwind to the
@@ -144,6 +143,37 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     return heapIdx;
 }
 
+//v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by
+//OP_Throw/OP_Rethrow — shot once on the first throw, never re-shot. The
+//Exception ctor intrinsic initializes cell[3] to a live but EMPTY List
+//(the usable-empty contract), so "empty" is an empty list or the 0 a
+//List-less artifact build leaves behind. The Container-domain lock is
+//CreateBacktraceList's caller contract (the BuildNlangException K8
+//shape); OP_Throw/OP_Rethrow already hold the store lock, so the lock
+//nesting matches the raise path's exactly.
+void VmExecutor::CaptureBacktraceOnFirstThrow(int32_t excHeapIdx) {
+    if (excHeapIdx <= 0
+        || static_cast<size_t>(excHeapIdx) >= m_structHeap.size()
+        || m_structHeap[static_cast<size_t>(excHeapIdx)].size() <= 3)
+        return;   //malformed or non-exception-shaped: nothing to write
+    const int32_t bt =
+        m_structHeap[static_cast<size_t>(excHeapIdx)][3];
+    if (bt > 0 && static_cast<size_t>(bt) < m_structHeap.size()
+        && m_slotKinds[static_cast<size_t>(bt)] == RTK_Class) {
+        const int32_t handle = m_structHeap[static_cast<size_t>(bt)][1];
+        if (handle >= 1 && static_cast<size_t>(handle) <= m_listStore.size()
+            && !m_listStore[static_cast<size_t>(handle) - 1]
+                  .elements.empty())
+            return;   //already shot: rethrows keep the first snapshot
+    }
+    DomainGuard dg(m_domainLocks, DomainId::Container);
+    const int32_t listHeapIdx = CreateBacktraceList();
+    //CreateBacktraceList may grow m_structHeap (vector reallocation) —
+    //write through the index, never a held reference.
+    if (listHeapIdx > 0)
+        m_structHeap[static_cast<size_t>(excHeapIdx)][3] = listHeapIdx;
+}
+
 //0.13.1c: a name-based dispatch landing on an abstract record means the
 //artifact escaped the compiler's instantiation gate (third-party
 //producer or tampering) — the record has no bytecode to run. Same
@@ -153,4 +183,76 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     throw std::runtime_error("NLang VM: abstract method \"" + methodName
         + "\" has no implementation.");
 }
+
+//v0.13.23 Task 5: cause-chain walks shared by the replacement junction
+//(VmExecutorOpsUnwind.cpp) and the unit tests (raw cell heap). Cell
+//layout: cause slot is [5] (D7); heap idx 0 or below = chain end;
+//malformed or out-of-range cells end the walk as a miss / no-op. The
+//hop cap bounds the walk even on cycles closed by the shared-tail
+//append (see kMaxCauseChainWalk in VmExecutor.h).
+namespace {
+
+template <class Heap>
+bool CauseChainContainsImpl(const Heap& heap, int32_t fromHead,
+                            int32_t target) {
+    int32_t cur = fromHead;
+    for (uint32_t hops = 0; cur > 0 && hops < kMaxCauseChainWalk; ++hops) {
+        //Inclusive start: a chain always contains its own head (the
+        //identity form of the guard).
+        if (cur == target)
+            return true;
+        if (static_cast<size_t>(cur) >= heap.size())
+            return false;
+        const auto& cell = heap[static_cast<size_t>(cur)];
+        if (cell.size() <= 5)
+            return false;   //not exception-shaped: chain ends here
+        cur = cell[5];
+    }
+    return false;   //null end, or cap hit without a hit
+}
+
+template <class Heap>
+void AppendCauseChainTailImpl(Heap& heap, int32_t newerHead,
+                              int32_t older) {
+    if (newerHead <= 0 || older <= 0)
+        return;
+    int32_t cur = newerHead;
+    for (uint32_t hops = 0; cur > 0 && hops < kMaxCauseChainWalk; ++hops) {
+        if (static_cast<size_t>(cur) >= heap.size())
+            return;
+        auto& cell = heap[static_cast<size_t>(cur)];
+        if (cell.size() <= 5)
+            return;
+        if (cell[5] <= 0) {
+            cell[5] = older;   //terminal cell reached: hang older below
+            return;
+        }
+        cur = cell[5];
+    }
+    //Cap hit (cyclic newer-chain) or malformed cell: skip the write
+    //rather than corrupting the cycle.
+}
+
+} // namespace
+
+bool CauseChainContains(const ChunkedArray<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target) {
+    return CauseChainContainsImpl(heap, fromHead, target);
+}
+
+bool CauseChainContains(const std::vector<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target) {
+    return CauseChainContainsImpl(heap, fromHead, target);
+}
+
+void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older) {
+    AppendCauseChainTailImpl(heap, newerHead, older);
+}
+
+void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older) {
+    AppendCauseChainTailImpl(heap, newerHead, older);
+}
+
 } // namespace nlang

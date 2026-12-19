@@ -12,8 +12,10 @@
     includes this one — consumers keep including CompiledModule.h alone.
 ---*/
 #pragma once
+#include "DefaultValueDesc.h"
 #include "Intrinsics.h"
 #include "TypeDesc.h"
+#include "LineTable.h"
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <nlang/runtime/RuntimeTypeCodes.h>
 #include <cstdint>
@@ -30,57 +32,13 @@ struct LocalDescriptor {
     //Debugger scope visibility (v1.14): bytecode offset where the local
     //joins its function's flat frame. 0 = live from entry (params and
     //the implicit this receiver). The debug views hide a local while the
-    //paused statement PC (frame.currentPc) is below this value; the GC
-    //root scan deliberately ignores it — slots are zero-initialized at
-    //every call, so tracing the whole table from entry is safe.
+    //frame's position (its line table interval, FramePosition.h) starts
+    //below this value; the GC root scan deliberately ignores it — slots
+    //are zero-initialized at every call, so tracing from entry is safe.
     uint16_t declPc = 0;
     std::string name;
 };
 
-//Option B: per-formal default-value descriptor for cross-module import.
-//Tag determines which payload field is meaningful:
-//  RTK_Null   — null literal for any reference type (class/string/array). No payload.
-//  RTK_Int32  — intValue holds the int32 default.
-//  RTK_Float  — floatValue holds the float default.
-//  RTK_String — stringIdx is an index into the PRODUCER module's stringConstants.
-//               The consumer loader remaps this into its own stringConstants.
-//  RTK_Long   — longValue holds the long default (0.7.5).
-//  RTK_ULong  — longValue holds the ulong default's bit pattern (0.7.5).
-//  RTK_Double — doubleValue holds the double default (0.7.5; payloads
-//               exist ahead of double literals landing in Task 7).
-//  RTK_Void   — sentinel: this formal has no default. Used to keep the vector
-//               dense (always == paramCount entries; entries without defaults
-//               carry RTK_Void so positional alignment is preserved).
-//
-//Constant-foldable negative int literals (`-5`) are folded at write time into
-//a single RTK_Int32 with negative intValue — no separate tag needed.
-//
-//v2.3: defaults outside the constant-foldable subset ride RTK_Expr — the
-//wire carries a serialized ExprDesc tree in exprBytes (u16 length prefix;
-//grammar and reader in ExprDesc.h). The consumer rebuilds an unresolved
-//AST from it and lets
-//the normal declaration-side resolution pass bind it (formal references,
-//module-qualified calls). RTK_Unfoldable remains the reject stamp for
-//expressions outside the ExprDesc subset (casts, …).
-//
-//0.9.11 D4: struct field defaults (v2.6) ride the same descriptor — the
-//declaration-side check admits only the constant-foldable subset, so
-//field entries never carry RTK_Expr/RTK_Unfoldable tags.
-struct DefaultValueDesc {
-    uint8_t  tag = RTK_Void;
-    uint32_t intValue = 0;     // RTK_Int32 / RTK_Bool / RTK_Char
-    float    floatValue = 0.0f;// RTK_Float
-    uint32_t stringIdx = 0;    // RTK_String (producer-side index)
-    //0.7.5: 8-byte scalar channels (RTK_Long/RTK_ULong/RTK_Double).
-    int64_t  longValue = 0;
-    double   doubleValue = 0.0;
-    //v2.3: non-empty only when tag == RTK_Expr. ED_Literal_String arms
-    //hold PRODUCER-side stringConstants indices — the import merge
-    //remaps them (NcuLinker::FinalizeFunction, like stringIdx above).
-    std::vector<uint8_t> exprBytes;
-
-    bool hasDefault() const { return tag != RTK_Void; }
-};
 
 struct CompiledStruct {
     std::string name;
@@ -121,34 +79,124 @@ struct CompiledStruct {
     //AllocStructOnHeap; RTK_String entries carry producer-pool indices
     //that the import merge remaps.
     std::vector<DefaultValueDesc> fieldDefaults;
+    //v0.13.21 Task 1: the row layout table. Cell offsets and widths
+    //per field (cells, not bytes — the heap's word is kHeapCellBytes)
+    //plus the record's total cell count. Task 2's quota engine fills
+    //them per declared kind (CellQuotaOfRtk): 2 cells for the 8-byte
+    //scalar family (long/ulong/double), 1 cell for every other scalar,
+    //enum and handle kind — nested struct fields included, their one
+    //cell holding the nested record's handle. Offsets are the running
+    //sum of widths; totalCells is the sum. Field ops address struct
+    //slots by ORDINAL and resolve through this table at runtime (class
+    //slots keep byte offsets — see OP_LoadField/OP_StoreField).
+    std::vector<uint32_t> fieldCellOffsets;
+    std::vector<uint8_t> fieldCellWidths;
+    uint32_t totalCells = 0;
+    //v2.36 (v0.13.21 Task 9): the template struct row's declaration
+    //tail, mirroring CompiledClass::isTemplate/typeParamNames — a
+    //generic struct registers its declaration row (the wire tail is
+    //what a consumer stub rebuilds a generic DECLARATION from, so
+    //sourceless packages stay instantiable). Template-ness derives
+    //from a non-empty typeParamNames (the grammar cannot declare a
+    //generic with zero parameters); synthesized closed rows carry the
+    //defaults.
+    std::vector<std::string> typeParamNames;
+    //v2.36 (v0.13.21 Task 9): the row's constraint block — mirrors
+    //CompiledClass::typeParamConstraints (the struct is the third
+    //template row kind; one conjunction list per parameter).
+    TypeParamConstraintLists typeParamConstraints;
 };
 
 struct CompiledArrayType {
-    uint8_t  elemKind = 0;       // RTK_Int32/RTK_Float/RTK_String/RTK_Struct/RTK_Class
-    uint16_t elemTypeIdx = 0xFFFF; // struct/class index (0xFFFF for primitives)
+    uint8_t  elemKind = 0;       // scalar kinds/RTK_String/RTK_Struct/RTK_Class/RTK_Interface (0.13.9 D14)/RTK_Func
+    uint16_t elemTypeIdx = 0xFFFF; // struct/class/interface table row (0xFFFF for primitives; func rows carry no signature identity yet)
     uint8_t  rank = 1;           // stage-2: 1 for T[], 2 for T[,], ...
 };
 
-//Phase 9d: try/catch descriptor. One entry per catch clause. At throw time,
-//VmExecutor linearly scans func.tryBlocks for the first entry where
-//startPc <= opPc < endPc and (exceptionClassIdx == 0xFFFF or the thrown
-//class is instance-of-target); on match, control jumps to handlerPc with
-//the exception heap idx bound to locals[catchLocalOff].
-//  exceptionClassIdx: 0xFFFF = unused/invalid (defensive default)
-//                      any other value = CompiledClass index of catch type
-//                      (Exception base class catches all subclasses via
-//                      IsInstanceOrSubclass walk).
+//Phase 9d: try/catch descriptor. One entry per catch clause. At throw
+//time, VmExecutor linearly scans func.tryBlocks for the first entry where
+//startPc <= opPc < endPc and (the row is a guard row or the thrown class
+//reaches one of the listed type rows via CatchTypeIndicesMatch); on
+//match, control jumps to handlerPc with the exception heap idx bound to
+//locals[catchLocalOff].
+//  typeIndices: the catch clause's type rows in declaration order
+//               (v0.13.23 Task 7: catch alternatives — size >= 1, a
+//               single-type clause carries the one-element list; an arm
+//               matches its own class and every subclass). The finally
+//               and static-init guard legs carry the single 0xFFFF row.
+//               0xFFFF never mixes into a resolved list: an unresolved
+//               arm (post-compile-error only) collapses the whole list
+//               to the catch-all.
+//  armDescRowIdxs: parallel to typeIndices, one row per arm — the
+//               instantiation-identity descriptor of that arm
+//               (v0.13.20 Task 9, spec D-8: a catch over a CLOSED
+//               generic instantiation matches by instantiation identity;
+//               the runtime appends the identity check after the class
+//               walk, the same D6 rule the as-cast path uses).
+//               0xFFFF (kInstDescNone; the emit side spells it
+//               kNoInstDescriptor) = no instantiation constraint (plain
+//               class or Exception row — the class walk alone decides);
+//               any other value = descriptorTable row whose composition
+//               the thrown instance must match. Guard rows and the
+//               defensive unresolved-arm collapse carry the sentinel on
+//               every arm.
+//Guard-row sentinel for TryBlock::typeIndices: the finally/static-init
+//legs (and the defensive unresolved-arm collapse) carry this row and
+//match every thrown object. Same value as the frame-side kNoFilterTry
+//et al., but a different meaning — each subsystem names its own.
+constexpr uint16_t kCatchAllTypeRow = 0xFFFF;
+
 struct TryBlock {
     uint16_t startPc = 0;
     uint16_t endPc = 0;
     uint16_t handlerPc = 0;
-    uint16_t exceptionClassIdx = 0xFFFF;
+    std::vector<uint16_t> typeIndices{kCatchAllTypeRow};
+    //Parallel to typeIndices (equal length on the wire; the loader
+    //rejects a mismatch) — see the TryBlock comment above.
+    std::vector<uint16_t> armDescRowIdxs{};
     uint16_t catchLocalOff = 0;
+    //v0.13.23 Task 6 (filters): offset of the clause's `when` filter
+    //trampoline — [display copy if captured][expression][OP_FilterResult].
+    //The unwinding search arms it between the type hit and the unwind
+    //(filterPc 0 = no filter; the trampoline sits past the function's
+    //implicit return, so offset 0 is never a real filter entry). The
+    //linker carries it through untouched: like the other pc fields it is
+    //an absolute in-function offset.
+    uint16_t filterPc = 0;
+};
+
+//Guard-row test: see kCatchAllTypeRow. The list-level form is shared
+//with the VM's handler-table matcher (CatchTypeIndicesMatch).
+inline bool IsCatchAllTypeList(const std::vector<uint16_t>& typeIndices) {
+    return !typeIndices.empty() && typeIndices[0] == kCatchAllTypeRow;
+}
+inline bool IsCatchAllRow(const TryBlock& tb) { return IsCatchAllTypeList(tb.typeIndices); }
+
+//Per-record count caps for the loader's corrupt-image early reject
+//(before any resize). The wire counts are u16; the cap sits far above
+//the largest real table while staying small enough that a resize
+//cannot exhaust memory on a hostile header. Shared by every record
+//family the loader parses; the writer keeps tables under the same
+//ceiling. (v0.13.23: tryBlock/deferredBlock/catch-type counts.)
+constexpr uint16_t kMaxPerFunctionRecords = 1024;
+constexpr uint16_t kMaxCatchTypesPerClause = 1024;
+
+//v0.13.23 Task 5: one entry per defer-bearing block, emitted by the
+//DeferBlockEnter..DeferBlockExit wrapper ([startPc, endPc), half-open
+//like TryBlock). The unwinder attributes a frame's pending deferred
+//chain to blocks by containing pc (a chain entry's tailPc sits inside
+//its block's region — the Go d.sp frame attribution in isomorphic
+//form) and runs the crossed blocks innermost-first.
+struct DeferredBlock {
+    uint32_t startPc = 0;
+    uint32_t endPc = 0;
 };
 
 struct CompiledFunction {
     std::string name;
     std::vector<uint8_t> bytecode;
+    //v2.36: (pc, line) records by bytecode offset — the function's source positions (LineTable.h).
+    std::vector<LineTableEntry> lineTable;
     std::vector<LocalDescriptor> locals;
     uint16_t localsSize = 0;
     uint16_t paramCount = 0;
@@ -185,13 +233,38 @@ struct CompiledFunction {
     //descriptor cell filled at push (receiver head, caller forward, or
     //call-site descriptor row); T operations read it. Non-generic
     //records leave the cell null and pay nothing.
+    //v0.13.20 Task 5: this flag now means the OWNER context only —
+    //a generic class/interface row member or a generic FREE function.
+    //A method with its own type parameters on a NON-generic class must
+    //NOT set it: the receiver-head read gate (isGeneric &&
+    //isInstanceMethod) would read a plain receiver as an instantiation
+    //head. The method-own table lands on methodOwnGeneric below.
     bool isGeneric = false;
+    //v0.13.20 Task 5: the method-own parameter table — set for every
+    //record declaring its own type parameters (member methods and the
+    //generic free functions whose own row re-routes to the frame's
+    //second cell). On the wire since v2.36: the linked run's records
+    //come from the image alone, and the second-cell resolution gate
+    //branches on this flag (ruling R-T5-1 — an in-memory flag left
+    //every linked generic-method frame's own cell unfilled).
+    bool methodOwnGeneric = false;
+    std::vector<std::string> methodOwnTypeParamNames;
+    //v2.36 (v0.13.21 Task 9): one conjunction list per parameter on
+    //every template row kind.
+    TypeParamConstraintLists methodOwnTypeParamConstraints;
     //v2.23: a lambda function record, independent of its synthetic name.
     bool isLambda = false;
     //v2.17: declared type-parameter names (generic records only). The
     //stub rebuild matches these to bind placeholder leaves in
     //signatures, mirroring CompiledClass::typeParamNames.
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the record's OWN constraint block —
+    //filled only for generic FREE functions (the third template row
+    //kind; FillGenericRecordMeta's own-parameters arm). Member records
+    //of a generic class/interface name the OWNER's parameters and keep
+    //this empty; the owner row's block carries the constraints.
+    //v2.36 (v0.13.21 Task 9): one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //Option B: per-formal default values. Free functions: size ==
     //paramCount. Methods and constructors: paramCount counts the
     //implicit __this slot (locals[0], isParam), so size == paramCount-1
@@ -200,6 +273,9 @@ struct CompiledFunction {
     std::vector<DefaultValueDesc> defaultValues;
     //Phase 9d: try/catch table. Empty for functions without try blocks.
     std::vector<TryBlock> tryBlocks;
+    //v0.13.23 Task 5: defer-block region table (see DeferredBlock).
+    //Empty for functions without defer statements.
+    std::vector<DeferredBlock> deferredBlocks;
     //v1.9 (debugger): source file path this function was compiled from,
     //as recorded by the TU (empty for intrinsics/unknown). Survives the
     //import merge so breakpoints can address imported functions.
@@ -327,6 +403,12 @@ struct CompiledClass {
     //the defaults.
     bool isTemplate = false;
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the row's constraint block, dense and
+    //index-aligned with typeParamNames when non-empty — the consumer
+    //stub rebuild re-creates the declaration's constraints from it, so
+    //the instantiation throat re-checks what the producer declared.
+    //v2.36 (v0.13.21 Task 9): one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //v2.20 (0.13.8 item 5): the CLASS's declared access (FA_*), the
     //record's trailing wire byte — the consumer stub rebuilds the type
     //declaration's visibility from it (the member tables above carry the
@@ -344,6 +426,16 @@ struct CompiledClass {
     //true tail); carried through the merge remap (RemapTypeDesc per
     //edge). Empty = no edges (the pre-v2.25 shape).
     std::vector<TypeDesc> implementsEdges;
+    //v2.27 (0.13.15): the generic-base edge — the superclass's
+    //declaration shape when the base is a generic instantiation (an
+    //RTK_GenericClassInst leaf anchored on the template row, open-T
+    //argument positions as RTK_TypeParam). The erased superClassIdx
+    //stays the runtime chain link; the edge is the wire's witness of
+    //that link's instantiation shape, and the consumer's stub rebuild
+    //re-creates the base expression from it (LinkSuperclassStub).
+    //Non-instantiation base = the default desc (empty); the loader
+    //refuses a set edge that does not anchor the superClassIdx row.
+    TypeDesc superClassEdge;
     //v2.26 (0.13.14): the prelude-mirror marker — this row is a prelude
     //member's declared record riding the image (IsOwnUnit's prelude
     //arm: each prelude unit is a library TU that never generates, so
@@ -411,6 +503,11 @@ struct CompiledInterface {
     //packages stay instantiable. Non-template rows carry the defaults.
     bool isTemplate = false;
     std::vector<std::string> typeParamNames;
+    //v2.33 (v0.13.19 Task 8): the row's constraint block — mirrors
+    //CompiledClass::typeParamConstraints (the interface is the second
+    //template row kind; the stub rebuild re-creates the declaration's
+    //constraints from it). v2.36: one conjunction list per parameter.
+    TypeParamConstraintLists typeParamConstraints;
     //v2.20 (0.13.8 item 5): the INTERFACE's declared access (FA_*), the
     //record's trailing wire byte. Members are implicitly public by the
     //declaration contract (see CompiledInterfaceMethod), so this byte

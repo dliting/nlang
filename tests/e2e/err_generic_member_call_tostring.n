@@ -1,0 +1,15 @@
+// (4) Task 4: the universal member (toString) is NOT exempt from the
+// UNCONSTRAINED T member-call rejection — the body faces the
+// placeholder, never the instantiating argument (the p11 probe shape
+// promoted into the corpus).
+import io;
+class Wrap<T> {
+    public T f;
+    public Wrap(T v) { f = v; }
+    public string tag() { return f.toString(); }
+}
+int main() {
+    Wrap<int> wi = Wrap<int>(5);
+    io.print("tag=" + wi.tag());
+    return 0;
+}

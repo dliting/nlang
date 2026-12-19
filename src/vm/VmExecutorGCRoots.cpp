@@ -105,6 +105,35 @@ void VmExecutor::MarkFrameBand(const CallFrame& frame,
     }
 }
 
+//Root scan: one frame's deferred-entry snapshot cells (v0.13.23). The
+//entries outlive the windows they were staged from — OP_DeferBlockExit
+//restages a window from the entry's own copy, and any later staging
+//overwrites it — so after that point the entry cells are the only
+//anchor for the captured objects (the GC-lesson shape: an index whose
+//only anchor was a stale window copy). Cells are value-tested through
+//TestRootValue in both domains: the mask class of the original slot is
+//meaningless once the window was restaged with a different type, and
+//cross-domain hits only over-mark (GC is non-moving). The GC-visible
+//handle/index is the low 4 bytes of the 8-byte cell, exactly where the
+//band scan reads the slot (a byref pair cell marks its base record —
+//the resolved address a & parameter reads through, D-2).
+void VmExecutor::MarkFrameDeferred(const CallFrame& frame,
+                                   std::vector<int32_t>& worklist) {
+    for (const CallFrame::DeferredEntry& entry : frame.deferredChain) {
+        for (uint64_t cell : entry.cells) {
+            int32_t val;
+            std::memcpy(&val, &cell, sizeof(val));
+            TestRootValue(val, worklist);
+        }
+    }
+    //v0.13.23 Task 5: the propagating exception through the deferred
+    //user-code window (unwind-driven drain). While the armed tail runs,
+    //this frame is the object's only anchor: no catch var binds it yet,
+    //and the handler-search C++ exception_ptr is invisible to the GC.
+    //Value-tested like the cells (0 = no search state: no-op).
+    TestRootValue(frame.search.inflightExcHeapIdx, worklist);
+}
+
 //K2 slice 4: the conservative value test shared by the frame band scan
 //and the staged native-call roots (VmExecutorGC.cpp). Both domains are
 //tested; see MarkFrameBand for the over-mark-only argument.
@@ -338,6 +367,7 @@ void VmExecutor::MarkSchedulerRoots(std::vector<int32_t>& worklist) {
             MarkFrameLocals(parkedFrame, worklist);
             MarkFrameResult(parkedFrame, worklist);
             MarkFrameBand(parkedFrame, worklist);
+            MarkFrameDeferred(parkedFrame, worklist);
         }
         const int32_t ctxRoots[3] = { ctx->threadObjHeapIdx,
                                       ctx->failExcHeapIdx,

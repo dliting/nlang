@@ -1,0 +1,15 @@
+// v0.13.20 Task 7: the violating method call across the module
+// boundary — R infers to string against the imported stub's restored
+// method-own constraint block. The consumer's compile must refuse with
+// the satisfy diagnostic named at the method (rc 1); a silent pass is
+// the pre-stub-rebuild hole (the stub carried no method-own names, so
+// the generic arm never engaged and the call died as an ordinary
+// signature mismatch instead).
+import lib;
+
+int main() {
+    Meter m = Meter();
+    string s = m.num("x");
+    if (s == null) { return 1; }
+    return 0;
+}

@@ -1,0 +1,10 @@
+//e2e dbg_pos_loops: loop heads checkpoint every round — the exiting
+//condition test and an empty body included.
+int main() {
+    int i = 0;
+    while (i < 2) {
+        i = i + 1;
+    }
+    while (i < 2) { }
+    return i;
+}

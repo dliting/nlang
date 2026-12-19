@@ -1,0 +1,35 @@
+// The break-shaped sibling of defer_stale_drain_multi_return: a throw
+// from a deferred tail interrupts a two-boundary drain (break out of a
+// try region inside a defer-bearing loop body), the same-statement catch
+// lands inside the loop body, and the stale try-region mark makes the
+// next boundary drain retire it instead of the loop body's deferred
+// call. The function-level deferred calls then run at the wrong
+// boundary or not at all before the report drains.
+// Pin: t=CLF! (C from the handler, L from the loop-boundary drain at the
+// second break, F from the function-level drain, report last), rc = 0.
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+void report(Trace t) { io.write("t=" + t.s + "!"); }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    Trace t = Trace();
+    defer report(t);
+    defer p(t, "F");
+    while (true) {
+        defer p(t, "L");
+        try {
+            defer bad();
+            break;
+        } catch (Exception e) {
+            p(t, "C");
+        }
+        break;
+    }
+    return 0;
+}

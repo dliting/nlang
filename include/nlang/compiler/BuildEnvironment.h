@@ -11,6 +11,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <set>
 #include <unordered_map>
 
 //Forward declarations.
@@ -72,10 +73,10 @@ struct BuildParams
 	//0.7.5: suppress precision-loss warnings (--no-warn). Errors are
 	//never suppressed — only the lossy-conversion warning family.
 	bool m_bNoWarn = false;
-	//v0.8.5: strip per-statement debug anchors (ncc --no-debug-info).
+	//v0.8.5: strip per-statement line-table records (ncc --no-debug-info).
 	//The artifact keeps sourceFile metadata but loses line numbers:
 	//backtraces print (file:?), breakpoints and statement stepping
-	//cannot bind (OP_DebugInfo is the debugger's statement checkpoint).
+	//cannot bind (the records are the debugger's statement checkpoints).
 	bool m_bStripDebugInfo = false;
 };
 
@@ -130,6 +131,9 @@ public:
 
 	//Compile-time module registry (internal type, opaque here).
 	ModuleRegistry& Registry();
+	//Read-only view for the const seams (the candidate reverse lookup
+	//resolves the accessor's module path through here).
+	const ModuleRegistry& Registry() const;
 
 	//Index of library declaration files (stdlib/*.n); the authority
 	//for function signatures during type checking and codegen.
@@ -175,6 +179,31 @@ public:
 	{
 		m_fnArtifactKnowability = fnProbe;
 	}
+
+	//Every module strictly under the dotted packagePath that declares
+	//memberName among its own top-level members, as module paths sorted
+	//lexicographically: the reverse lookup a qualified member miss needs,
+	//because "which sub-module would have admitted it" is exactly what
+	//forward resolution could not know. The package root never joins - the
+	//miss already said the member is not a member of it. Both forms a
+	//package can reach a consumer in are searched: the library sources
+	//under the effective library dirs, and the member tables of the search
+	//path's packages. The access tier joins the candidate rule through
+	//accessorModule: FA_Public members are always advertised, FA_Protected
+	//ones only to consumers whose module shares the declaring module's
+	//package (spec D-2) — an accessor outside that package must not get a
+	//note for a member it could never use, and NO_OWNER (or a stale index)
+	//resolves to the empty path and advertises protected candidates to
+	//nobody. The probe leaves the build's own state alone: the
+	//source face parses candidate declaration files into a throwaway
+	//index, and the artifact face reads candidate unit images without
+	//adopting them, so a diagnostic cannot make a later pass resolve what
+	//no import admitted. Definition in BuildEnvironment.cpp, beside the
+	//library-source probes of the same search path.
+	std::vector<std::string> SubModulesDeclaringMember(
+		const std::string& packagePath,
+		const std::string& memberName,
+		uint32_t accessorModule) const;
 
 	//Get the current module been compiled.
 	Module* CurrModule() const
@@ -231,6 +260,33 @@ public:
 	void VLog(CompileLogLevel, const ISourceLocation&, const char* szFormat,
 		va_list&);
 
+private:
+	//The LogClassLevelDiag bodies funnel here: both overloads capture
+	//their va_list, the memo probe is shared.
+	void LogReportedClassLevelDiag(const void* pDiagKey, uintptr_t siteTag,
+		CompileLogLevel level, const ISourceLocation* pLoc,
+		const char* szFormat, va_list& ap);
+
+public:
+	//Class-level base/implements diagnostics: a class's base and
+	//implements names are resolved by the pre-pass (the chain must be
+	//live for virtual propagation) and re-walked by the document-order
+	//pass, so a persistent failure would log its diagnosis on both
+	//passes. Keyed on the diagnosis's AST node plus a site tag that
+	//separates distinct diagnostics about the same node (the generic
+	//miss and its package hint), each report logs once per build;
+	//single-walk sites are unaffected. Two overloads rather than a
+	//defaulted site tag: a CompileLogLevel enum converts implicitly to
+	//the integer tag, so a defaulted (key, tag = 0, level, ...) shape
+	//would silently bind the old call spelling with every argument
+	//shifted one slot.
+	void LogClassLevelDiag(const void* pDiagKey, CompileLogLevel level,
+		const ISourceLocation* pLoc, const char* szFormat, ...);
+
+	void LogClassLevelDiag(const void* pDiagKey, uintptr_t siteTag,
+		CompileLogLevel level, const ISourceLocation* pLoc,
+		const char* szFormat, ...);
+
 	bool HasError() const
 	{
 		return m_Logger.Errors() + m_Logger.Fatals() > 0;
@@ -259,6 +315,10 @@ private:
 	//Memoized existence probes of HasLibrarySource: mutable so the const
 	//probe can cache (a legal deep chain asks each prefix once per build).
 	mutable std::unordered_map<std::string, bool> m_LibrarySourceProbes;
+	//(AST node, site tag) pairs whose class-level diagnosis already
+	//logged this build (LogClassLevelDiag); node pointers are owned by
+	//the AST. std::set is fine: entries exist only on failing builds.
+	std::set<std::pair<const void*, uintptr_t>> m_ReportedClassLevelDiagKeys;
 	//0.7.3 B: interned array tokens, keyed by element field. Owns the
 	//tokens for this environment's lifetime.
 	//Key = (element type, rank): T[] and T[,] are distinct identities.

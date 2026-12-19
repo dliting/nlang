@@ -1,0 +1,45 @@
+# --- 0.7.5: switch labels must fit the discriminant's value range ---
+switch_label_long_range_reject compile_error out of range
+switch_label_ulong_signed_reject compile_error out of range
+switch_label_narrow_reject compile_error out of range
+switch_label_enum_narrow_reject compile_error out of range
+switch_label_double_float_reject compile_error out of range
+int_sci_literal 0
+int_sci_overflow compile_error
+int_sci_fractional compile_error
+switch_struct_discriminant compile_error
+switch_null_discriminant compile_error
+enum_method_basic 0
+enum_method_args 0
+enum_method_chain 0
+enum_method_switch_this 0
+enum_method_string_return 0
+enum_method_default_public 0
+enum_method_void 0 101
+enum_semicolon_tail 0
+enum_method_abstract compile_error
+enum_method_default_param compile_error
+enum_method_out_param compile_error out parameters are retired
+enum_method_tostring_reserved compile_error
+enum_method_on_int compile_error
+switch_dup_label_enum_method compile_error
+enum_method_bare_call compile_error
+class_bare_method_call compile_error
+enum_method_this_member 7
+enum_method_this_field compile_error
+enum_method_array_receiver 0
+string_array_method_call 2
+class_array_method_call compile_error
+alias_basic 5
+alias_to_class 5
+alias_to_array 9
+alias_in_generic 7
+alias_in_params_return 4
+alias_chain 6
+alias_new_expr 2
+alias_as_target 3
+alias_cycle compile_error
+alias_redef compile_error
+alias_clash_class compile_error
+alias_fwd_alias compile_error
+alias_clash_builtin compile_error

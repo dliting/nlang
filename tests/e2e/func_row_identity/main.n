@@ -1,0 +1,31 @@
+// v0.13.16 Task 12: the row-identity corpus, entry unit. This unit
+// registers the two func signatures in the order INVERTED from
+// lib_rows.n — func<int,int>[] first — instantiating the provider's
+// Boxer<T> for both signatures. GREEN: this unit's legs and the
+// provider's legs both admit own-signature arrays (+1) and reject
+// cross-signature arrays (+8), so "ok" prints and the exit code is
+// 153 (main legs 9 * 16 + provider legs 9).
+import io;
+import lib_rows;
+int mainNeg(int x) { return x + x; }
+string mainTag(int n) { return "tag" + n.toString(); }
+int main() {
+    func<int, int>[] ii = [mainNeg];     // main order: func<int,int> first
+    func<string, int>[] ss = [mainTag];
+    Object oii = ii;
+    Object oss = ss;
+    lib_rows.Boxer<func<int, int>[]> bi = lib_rows.Boxer<func<int, int>[]>(ii);
+    int acc = 0;
+    try {
+        Object r = bi.asT(oii);
+        acc = acc + 1;             // own signature through the row's pool identity
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = bi.asT(oss);
+        acc = acc + 4;             // cross signature must not pass
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    int libAcc = lib_rows.legs();
+    if (acc == 1 + 8 && libAcc == 1 + 8) { io.print("ok"); }
+    io.print("acc=" + acc.toString() + " libAcc=" + libAcc.toString());
+    return acc * 16 + libAcc;
+}

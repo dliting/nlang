@@ -1,0 +1,31 @@
+// A multi-boundary drain (return inside a try region with a function-level
+// defer outstanding) interrupted by a throwing deferred tail leaves the
+// inner block mark behind: the handler's own return arms a one-boundary
+// drain, the stale mark absorbs its only decrement, and the function-level
+// deferred call never runs — spec 0.13.23 D-3's exactly-once violated by
+// omission. The report runs after the cleanup (LIFO) so its output counts
+// the cleanups that actually executed.
+// Pin: t=CF! (C from the handler, F from the function-level defer, the
+// report last), rc = 2 (the handler's return, not the abandoned return 1).
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+void report(Trace t) { io.write("t=" + t.s + "!"); }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    Trace t = Trace();
+    defer report(t);
+    defer p(t, "F");
+    try {
+        defer bad();
+        return 1;
+    } catch (Exception e) {
+        p(t, "C");
+        return 2;
+    }
+}

@@ -1,0 +1,7 @@
+//v0.13.16 (T5-triage): the type-argument `&` reject on a CLASS field walks
+//the same statement-pass arm as the jagged field pin — the named
+//"reference parameter" diagnostic must fire as a clean compile_error, not
+//the resolve-context assert crash the un-pinned field pass used to hit.
+class Caster<T> { public T f; }
+class Holder { public Caster<func<int, int&>[]> c; }
+int main() { return 0; }

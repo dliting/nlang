@@ -1,0 +1,33 @@
+// Normal-exit drain with a handler on the same try statement: the
+// deferred call throws, the exception is caught by that statement's
+// catch clause (the deferred tail sits inside the try-body region, so
+// the search candidate is the same statement), and the finally body
+// still runs after the handler. catch writes 1, finally writes 2.
+class Log {
+    public int order;
+    public void f() {
+        order = order * 10 + 1;
+    }
+    public void g() {
+        order = order * 10 + 2;
+    }
+}
+
+void thrower() {
+    throw Exception("T");
+}
+
+int main() {
+    Log l = Log();
+    try {
+        defer thrower();
+    } catch (Exception e) {
+        l.f();
+    } finally {
+        l.g();
+    }
+    if (l.order != 12) {
+        return 1;
+    }
+    return 0;
+}

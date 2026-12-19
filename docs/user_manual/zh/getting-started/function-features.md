@@ -63,7 +63,7 @@ native int natAdd(int a, int b);          // 无函数体：实现由宿主提�
 int quad(int x) { return natAdd(x, x); }  // NLang函数可以包装native函数
 ```
 
-输出：无——本片段只展示声明侧（能通过编译；真正调用需要宿主侧实现）。`native`函数没有函数体，实现由宿主进程提供：自由函数以`<包名>.<函数名>`为键，命令行工具按包名在搜索路径上定位`nlang_<包名>.dll`，嵌入宿主则按名称注册实现。标准库的`io.print`就是这样一个native函数（`stdlib/io.n`中声明为`native void print(string)`，实现随`nlang_io.dll`分发）。调用直接交给内建实现执行，不在NLang侧产生函数调用（不占用调用栈）；NLang侧的包装函数（如`quad`）则是普通函数。
+输出：无——本片段只展示声明侧（能通过编译；真正调用需要宿主侧实现）。`native`函数没有函数体，实现由宿主进程提供：自由函数以`<包名>.<函数名>`为键，命令行工具在搜索路径上定位`nlang_<首段>.dll`——首段即`<包名>`第一个点之前的段（§7.5）——嵌入宿主则按名称注册实现。标准库的`io.print`就是这样一个native函数（`stdlib/io.n`中声明为`native void print(string)`，实现随`nlang_io.dll`分发）。调用直接交给内建实现执行，不在NLang侧产生函数调用（不占用调用栈）；NLang侧的包装函数（如`quad`）则是普通函数。
 
 详见[规范/函数](../specification/07-functions/index.md)。
 

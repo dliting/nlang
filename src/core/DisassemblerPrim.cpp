@@ -5,9 +5,8 @@
     "add<int>", "cmp<long> eq") and the wire-kind display names for the
     descriptor surfaces (DisasmTypeKindName: i8/u8/... style).
 ---*/
-#include "DisassemblerPrim.h"
+#include "DisassemblerPrinters.h"
 #include <nlang/core/Disassembler.h>
-#include <nlang/core/BytecodeReader.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 
 namespace nlang {
@@ -48,6 +47,7 @@ const char *DisasmTypeKindName(uint16_t kind) {
     case RTK_Array:  return "array";
     case RTK_Boxed:  return "boxed";
     case RTK_Func:   return "func";
+    case RTK_TypeParam: return "typeparam";
     default:         return "unknown";
     }
 }
@@ -57,16 +57,16 @@ static const char *const kCmpOpNames[6] = {
     "less", "le", "greater", "ge", "eq", "ne"
 };
 
-void DisasmPrimBinOp(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+void PrintPrimBinOp(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
     const char *kind = PrimKindName(r.ReadByte());
     uint16_t dst = r.ReadUint16();
     uint16_t src = r.ReadUint16();
     out << head << "<" << kind << "> " << dst << " " << src << "\n";
 }
 
-void DisasmPrimCmp(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+void PrintPrimCmp(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
     const char *kind = PrimKindName(r.ReadByte());
     const char *cmp = kCmpOpNames[r.ReadByte() % 6];
     uint16_t lhs = r.ReadUint16();
@@ -75,72 +75,23 @@ void DisasmPrimCmp(BytecodeReader &r, std::ostringstream &out,
         << rhs << "\n";
 }
 
-void DisasmPrimCast(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+void PrintPrimCast(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
     const char *src = PrimKindName(r.ReadByte());
     const char *dst = PrimKindName(r.ReadByte());
     out << head << " " << src << " -> " << dst << "\n";
 }
 
-void DisasmPrimToStr(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+void PrintPrimToStr(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
     out << head << "<" << PrimKindName(r.ReadByte()) << ">\n";
 }
 
-void DisasmPrimNeg(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head) {
+void PrintPrimNeg(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
     const char *kind = PrimKindName(r.ReadByte());
     uint16_t dst = r.ReadUint16();
     out << head << "<" << kind << "> " << dst << "\n";
-}
-
-//The stage-2/3 array-record family (moved to this size-split file
-//from Disassembler.cpp when OP_MakeArrayView outgrew that file's
-//budget; it had already moved once from DisasmObjectOps).
-bool DisasmArrayRecordOps(OpCode op, BytecodeReader &r,
-    std::ostringstream &out, const std::string &head) {
-    switch (op) {
-        case OpCode::OP_AllocArrayN:
-            DisasmU16xN(5, r, out, head,
-                " dst=%u type=%u rank=%u dimsBase=%u desc=%u");
-            return true;
-        case OpCode::OP_AssembleArrayN:
-            DisasmU16xN(5, r, out, head,
-                " dst=%u type=%u elems=%u count=%u desc=%u");
-            return true;
-        case OpCode::OP_LoadElementN:
-        case OpCode::OP_LoadElementDyn:
-            DisasmU16xN(4, r, out, head, " dst=%u arr=%u idxBase=%u rank=%u");
-            return true;
-        case OpCode::OP_StoreElementN:
-        case OpCode::OP_StoreElementDyn:
-            DisasmU16xN(4, r, out, head, " arr=%u idxBase=%u src=%u rank=%u");
-            return true;
-        case OpCode::OP_LoadElementFlat:
-            DisasmU16xN(3, r, out, head, " dst=%u arr=%u flatIdx=%u");
-            return true;
-        case OpCode::OP_CheckArrayRank:
-            DisasmU16xN(3, r, out, head, " dst=%u src=%u expect=%u");
-            return true;
-        case OpCode::OP_CheckArrayType:
-            DisasmU16xN(4, r, out, head,
-                " dst=%u src=%u expect=%u desc=%u");
-            return true;
-        case OpCode::OP_AllocArrayDyn:
-            DisasmU16xN(4, r, out, head,
-                " dst=%u type=%u dims=%u desc=%u");
-            return true;
-        case OpCode::OP_ArrayShape:
-        case OpCode::OP_ArrayLength:
-            DisasmU16xN(2, r, out, head, " dst=%u arr=%u");
-            return true;
-        case OpCode::OP_MakeArrayView:
-            DisasmU16xN(5, r, out, head,
-                " dst=%u arr=%u type=%u rank=%u params=%u");
-            return true;
-        default:
-            return false;
-    }
 }
 
 } //namespace nlang

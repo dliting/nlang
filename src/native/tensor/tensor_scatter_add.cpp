@@ -232,8 +232,8 @@ void ScatterAddEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
-    RejectAxisOutOfRange(host, "tensor.scatterAdd", va, axis);
-    RejectZeroSizeSource(host, "tensor.scatterAdd", va);
+    RejectAxisOutOfRange(host, "tensor.index.scatterAdd", va, axis);
+    RejectZeroSizeSource(host, "tensor.index.scatterAdd", va);
     NativeArrayView vIdx;
     ArgArray(host, args, 2, &vIdx);
     ValidateScatterIndices(host, vIdx);
@@ -262,7 +262,7 @@ void ScatterAddEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
             break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.scatterAdd: unsupported element kind");
+                "tensor.index.scatterAdd: unsupported element kind");
     }
 }
 
@@ -294,7 +294,7 @@ void ScatterAddIntoDispatch(NativeHost* host, NativeArrayView& va,
             break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.scatterAddInto: unsupported element kind");
+                "tensor.index.scatterAddInto: unsupported element kind");
     }
 }
 
@@ -311,10 +311,10 @@ void ScatterAddIntoEntry(NativeHost* host, uint8_t* ret,
     //The assignment form is (a, indices, values) — rank-1, axis 0
     //implicit (no axis argument).
     const int32_t axis = 0;
-    RejectZeroSizeSource(host, "tensor.scatterAddInto", va);
+    RejectZeroSizeSource(host, "tensor.index.scatterAddInto", va);
     if (va.rank != 1)
         Raise(host, NEXC_Base,
-            "tensor.scatterAddInto: the assignment form expects a "
+            "tensor.index.scatterAddInto: the assignment form expects a "
             "rank-1 array (use tensor.scatterAdd for the axis forms)");
     NativeArrayView vIdx;
     ArgArray(host, args, 1, &vIdx);

@@ -239,9 +239,11 @@ public:
 	//the scanner's flag set, and in expression position a plain '<'
 	//after an identifier is genuinely ambiguous (comparison vs
 	//spelling) — no parser state can split it. So an identifier that is
-	//immediately followed by a balanced <...> whose terminator is '.'
-	//or '(' (exactly the two shapes the grammar creates: static member
-	//call, constructor call) arms a one-shot flag and the following '<'
+	//immediately followed by a balanced <...> whose terminator is '.',
+	//'(' or '[' (exactly the three shapes the grammar creates: static
+	//member call, constructor call, sized allocation on the
+	//instantiation head — v0.13.16 M-1, the C# type-argument successor
+	//set of ECMA-334 §7.6.4.2) arms a one-shot flag and the following '<'
 	//arrives as OT_TypeLt, distinct from the comparison opener by
 	//construction; a call whose arguments are comparisons colliding
 	//with the shape — `f(a < b, c > (d))` — reads as the spelling too

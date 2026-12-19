@@ -4,6 +4,7 @@
 ---*/
 #include "VmBackend.h"
 #include "builder/FieldInitializerChecks.hpp"
+#include "builder/TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/compiler/SnData.h>
@@ -46,6 +47,31 @@ SnField* VmBackend::OwningTypeOfMemberField(SnField* pField)
         && pParent->Kind() == NK_StructDecl)
         return static_cast<SnStructDecl*>(pParent);
     return nullptr;
+}
+
+//v0.13.19 Task 4 (spec D-4): the layout face of a member receiver — see
+//the header declaration. The placeholder itself has an empty member
+//table, so an offset solved "on the placeholder" always misses; the
+//constraint target's flattened layout is the face the argument shares.
+//A null m_pEnv (the in-process test host drives the backend without a
+//full environment) passes the receiver through unchanged.
+SnField* VmBackend::ConstraintLayoutOfClassReceiver(SnField* pType) {
+    if (!m_pEnv || !pType || pType->Kind() != NK_ClassDecl)
+        return pType;
+    if (!static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder())
+        return pType;
+    //v0.13.21 (D-5): the conjunction's layout face is the first
+    //class-kind nominal target — fields solve on its flattened layout
+    //and class-method dispatch runs on it. With no class face the
+    //first face passes through: interface dispatch is by name with the
+    //resolver-bound callee, so any interface face serves the arm
+    //choice, exactly as the single-face shape did.
+    std::vector<SnField*> targets;
+    CollectNominalTargetsOfPlaceholder(*m_pEnv, *pType, targets);
+    for (auto* pTarget : targets)
+        if (pTarget->Kind() == NK_ClassDecl)
+            return pTarget;
+    return targets.empty() ? pType : targets.front();
 }
 
 //Member-expression entry: snapshots the emission context, then walks the
@@ -322,10 +348,12 @@ void VmBackend::EmitStructMemberAccess(SnMemberExpr& member,
             throw std::runtime_error(
                 "NLang backend: struct receiver invoke without a "
                 "func-typed field: " + invoke.CalleeName());
-        int off = FindFieldOffset(structDecl, invoke.CalleeName());
+        //v0.13.21 Task 1: the receiver is a struct record — the
+        //delegate field's operand is the declaration ordinal.
+        int off = FindFieldOrdinal(structDecl, invoke.CalleeName());
         if (off < 0)
             throw std::runtime_error(
-                "NLang backend: struct field offset not found: "
+                "NLang backend: struct field ordinal not found: "
                 + invoke.CalleeName());
         EmitMemberDelegateInvoke(invoke, off, emitter, resultOffset,
                                  bRawRefResult);
@@ -342,6 +370,17 @@ bool VmBackend::EmitMemberTypedReceiverDispatch(SnMemberExpr& member,
                                                 BytecodeEmitter& emitter,
                                                 uint16_t resultOffset,
                                                 bool bRawRefResult) {
+    //v0.13.19 Task 4: a placeholder class receiver adopts the nominal
+    //constraint target's member face at this throat — the single point
+    //every read-side member emission flows through. Field offsets then
+    //solve on the target's flattened layout (the argument-point check
+    //guarantees the argument shares it) and method calls dispatch on
+    //the target's own arms: interface targets ride the by-name arm,
+    //class targets ride NLang's own dispatch (virtual methods by name,
+    //non-virtual by slot — an override can only exist when the base
+    //method is virtual, so the slot arm has no override to miss).
+    //Unconstrained or family-constrained placeholders pass through.
+    outerType = ConstraintLayoutOfClassReceiver(outerType);
     //Struct member access (e.g. pt.x, pt.inner.x, w.h(14))
     if (outerType && outerType->Kind() == NK_StructDecl) {
         EmitStructMemberAccess(member,

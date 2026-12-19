@@ -364,6 +364,14 @@ bool VmExecutor::HostBoxedRead(int32_t boxHeapIdx, uint8_t& tagOut,
     if (slot.size() < 3)
         return false;
     tagOut = static_cast<uint8_t>(slot[0]);
+    //0.13.15 (Task 12): a boxed struct's cells are {tag, structIdx,
+    //payload handle} — the single meaningful payload for the host is
+    //the record handle (cell 2); the lo|hi fold below belongs to the
+    //scalar/string layout only.
+    if (tagOut == RTK_Struct) {
+        bitsOut = slot[kBoxedValueSlot + 1];
+        return true;
+    }
     const int64_t lo = static_cast<int64_t>(
         static_cast<uint32_t>(slot[kBoxedValueSlot]));
     const int64_t hi = static_cast<int64_t>(
@@ -377,8 +385,9 @@ bool VmExecutor::HostBoxedRead(int32_t boxHeapIdx, uint8_t& tagOut,
 //slot[0] and the field surface from the VmClassLayout view (0.9.12 T1);
 //RTK_Struct reads m_slotStructIdx and the record (structs[] is a
 //separate table). CompiledStruct and CompiledClass are UNRELATED types
-//(no inheritance, CompiledModule.h:148/:384). Both use the uniform
-//2-cells-per-field stride.
+//(no inheritance, CompiledModule.h:148/:384). Class fields keep the
+//uniform 2-cells-per-field stride (cell 1+2i); struct fields address
+//their quota-driven row-table offsets (v0.13.21 Task 2).
 uint16_t VmExecutor::ResolveHostField(
         int32_t heapIdx, uint16_t fieldIndex, size_t& baseOut) const {
     if (heapIdx < 0
@@ -395,8 +404,10 @@ uint16_t VmExecutor::ResolveHostField(
         const CompiledStruct& st = m_currModule->structs[idx];
         if (fieldIndex >= st.fieldCount)
             throw std::runtime_error("NLang VM: field index out of range");
-        baseOut = static_cast<size_t>(fieldIndex) * 2;   //uniform stride
-        if (baseOut + 1 >= slot.size())
+        //Row-table offset; the bounds check is width-aware — a 1-cell
+        //field legitimately ends at the record's last cell.
+        baseOut = st.fieldCellOffsets[fieldIndex];
+        if (baseOut + st.fieldCellWidths[fieldIndex] > slot.size())
             throw std::runtime_error("NLang VM: instance slot too small");
         return st.fieldTypeKinds[fieldIndex];
     }
@@ -477,21 +488,6 @@ bool VmExecutor::HostFieldNameToIndex(int32_t heapIdx,
         }
     }
     return false;
-}
-
-std::string VmExecutor::HostClassName(int32_t heapIdx) const {
-    if (heapIdx < 0
-            || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        throw std::runtime_error(
-            "NLang VM: host class name on bad heap idx");
-    const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
-    if (slot.empty() || m_slotKinds[static_cast<size_t>(heapIdx)] != RTK_Class)
-        throw std::runtime_error(
-            "NLang VM: host class name on non-class slot");
-    const uint16_t idx = static_cast<uint16_t>(slot[0]);
-    if (idx >= m_currModule->classes.size())
-        throw std::runtime_error("NLang VM: class idx out of range");
-    return m_currModule->classes[idx].name;
 }
 
 }  // namespace nlang

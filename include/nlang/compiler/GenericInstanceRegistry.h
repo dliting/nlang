@@ -35,16 +35,19 @@ namespace nlang
 {
 
 //0.13.1b: declaration-time cap on a generic declaration's type
-//parameters. Ordinals are 0-based and travel in one byte on two
-//channels — the frame's boundary-box plan and the typeName/T-equality
-//byte, whose top value (0xFF) is the no-ordinal marker
-//(SnTypeNameExpr::kNoTypeParamOrdinal). The 256th parameter's ordinal
-//would collide with that sentinel; the cap keeps every ordinal ≤ 254.
-constexpr size_t kMaxGenericTypeParams = 255;
+//parameters. Ordinals are 0-based and travel one byte per descriptor
+//table, whose top bit (bit 7) is the slot selector — the owning
+//declaration's table vs the method's own (v0.13.20) — and whose top
+//value (0xFF) stays the no-ordinal marker
+//(SnTypeNameExpr::kNoTypeParamOrdinal). Each table therefore spans
+//ordinals 0-126; the cap keeps every per-table ordinal in range.
+constexpr size_t kMaxGenericTypeParams = 127;
 
 class SnClassDecl;
 class SnField;
+class SnFunction;
 class SnInterfaceDecl;
+class SnStructDecl;
 class SyntaxNode;
 
 class GenericInstanceRegistry
@@ -66,6 +69,39 @@ public:
 	//The parameter position a placeholder stands for (an index into the
 	//template's TypeParamNames()). Precondition: IsPlaceholder.
 	size_t PlaceholderIndex(const SnField* pPlaceholder) const;
+
+	//v0.13.19 Task 4: the template that interned this placeholder; null
+	//when the field is not a placeholder. The resolution arm and the
+	//backend read the owner's constraint list from here — the placeholder
+	//node itself stays empty (unconstrained placeholders must remain
+	//byte-identical, pinned by the err legs).
+	SyntaxNode* OwningTemplateOfPlaceholder(
+		const SnField* pPlaceholder) const;
+
+	//v0.13.20 Task 8 review fix: the identity relation over resolved
+	//type rows — the one comparison every same-shape pair question
+	//consults (duplicate-declaration conflicts, the override bijection
+	//via the TypeExprsIdentical seam). Two rows are identical when they
+	//are the same node, or placeholders of the same table kind at the
+	//same in-declaration ordinal, or instantiation shells of the same
+	//template (declared shells: registered template row + identical
+	//argument trees; builtin shells: base name + identical argument
+	//trees), or array tokens with identical element rows. Everything
+	//else — distinct concrete rows, a placeholder against a concrete
+	//row — is different. Interning mints one node per type for
+	//everything else, so structural comparison matters exactly where a
+	//second same-shape declaration mints distinct nodes.
+	bool TypeRowsIdentical(const SnField* pRowA, const SnField* pRowB) const;
+
+	//v0.13.20 re-review fix: the size of a function's own type-parameter
+	//table — direct from the declaration, or through the record-owning
+	//template row for instantiation clones (clones drop the own names
+	//with the rest of the declaration face). The full signature identity
+	//(spec D-6) is the value surface PLUS this count, so the duplicate
+	//gate reads it too: same value face with different own tables is a
+	//legal overload family (the higher-arity member declines inference
+	//unless every parameter is spelled), not a redefinition.
+	size_t OwnTypeParamCountOf(const SnFunction& f) const;
 
 	//The template a declared instantiation was created from; null when
 	//the field is not a declared-generic instantiation.
@@ -140,6 +176,24 @@ public:
 	SnInterfaceDecl* InstanceOfInterface(
 		const SnInterfaceDecl* pInstance) const;
 
+	//v0.13.21: the struct channel, parallel to the class maps. Struct
+	//instantiations materialize layout (per-instantiation rows), so the
+	//shells are first-class compile-time surfaces: RegisterStructs walks
+	//them through ForEachStructInstance, and the two-key naming contract
+	//resolves their template through InstanceOfStruct. GetDeclared-
+	//GenericStructDecl is the only writer, via the same two-phase
+	//publish-then-fill contract (AdoptStructInstance before the
+	//recursive fill window; the adopt also stamps the shell's
+	//InstantiatedFrom backlink, mirroring AdoptInstance).
+	SnStructDecl* FindStructInstance(const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs) const;
+	void AdoptStructInstance(SnStructDecl* pInstance,
+		const SnStructDecl* pTemplate,
+		const std::vector<const SnField*>& typeArgs);
+	SnStructDecl* InstanceOfStruct(const SnStructDecl* pInstance) const;
+	void ForEachStructInstance(
+		const std::function<void(SnStructDecl&)>& visitor) const;
+
 	//Concurrent-instantiation depth, the live instantiation chain: nested creations
 	//fire synchronously inside BOTH phases of the creation window — the
 	//template-completion preamble resolves member types and the member
@@ -164,6 +218,25 @@ public:
 	bool MarkDepthLimitReported(const SyntaxNode* pTemplate)
 	{
 		return m_depthLimitReportedTmpls.insert(pTemplate).second;
+	}
+
+	//v0.13.19 (spec D-2/D-3): constraint-refusal diagnostic bookkeeping —
+	//the MarkDepthLimitReported discipline applied to the argument-point
+	//check (family and nominal constraints alike). A refused
+	//instantiation never caches (the check sits before the two-phase
+	//publish), so every later reference to the same (template,
+	//arguments) re-trips the creation throat and would repeat the
+	//identical named diagnostic. True on the FIRST refusal of this key
+	//— the caller logs then; later trips stay silent.
+	//Presentation-only dedup — never gates the refusal itself, which is
+	//the null return either way. Per-build state; the key is node
+	//identity, and the class and interface templates share the set
+	//through implicit upcast (m_depthLimitReportedTmpls' doctrine).
+	bool MarkConstraintRefusalReported(const SyntaxNode* pTemplate,
+		const std::vector<const SnField*>& typeArgs)
+	{
+		return m_constraintRefusalReported.insert(
+			ConstraintRefusalKey{pTemplate, typeArgs}).second;
 	}
 
 private:
@@ -200,9 +273,30 @@ private:
 			return name < rhs.name;
 		}
 	};
+	//v0.13.19: the constraint-refusal memo's key — the template node plus
+	//the refused argument identity (InstanceKey's comparison shape,
+	//SyntaxNode-typed so the class and interface channels share one
+	//set).
+	struct ConstraintRefusalKey
+	{
+		const SyntaxNode* pTemplate;
+		std::vector<const SnField*> typeArgs;
+		bool operator<(const ConstraintRefusalKey& rhs) const
+		{
+			if (pTemplate != rhs.pTemplate)
+				return pTemplate < rhs.pTemplate;
+			if (typeArgs.size() != rhs.typeArgs.size())
+				return typeArgs.size() < rhs.typeArgs.size();
+			for (size_t i = 0; i < typeArgs.size(); ++i)
+				if (typeArgs[i] != rhs.typeArgs[i])
+					return typeArgs[i] < rhs.typeArgs[i];
+			return false;
+		}
+	};
 
 	std::map<PlaceholderKey, SnField*> m_placeholders;
 	std::map<const SnField*, size_t> m_placeholderIndex;
+	std::map<const SnField*, SyntaxNode*> m_placeholderTemplate;
 	std::map<InstanceKey<SnClassDecl>, SnClassDecl*> m_instances;
 	std::map<const SnClassDecl*, const SnClassDecl*> m_instanceTemplate;
 	//0.13.1c interface channel, parallel to the class maps (kept exact
@@ -210,6 +304,10 @@ private:
 	std::map<InstanceKey<SnInterfaceDecl>, SnInterfaceDecl*> m_ifaceInstances;
 	std::map<const SnInterfaceDecl*, const SnInterfaceDecl*>
 		m_ifaceInstanceTemplate;
+	//v0.13.21 struct channel, same minimal-channel ruling.
+	std::map<InstanceKey<SnStructDecl>, SnStructDecl*> m_structInstances;
+	std::map<const SnStructDecl*, const SnStructDecl*>
+		m_structInstanceTemplate;
 	std::map<const SnField*, const SnField*> m_memberRecordOwner;
 	std::map<const SnField*, const SnClassDecl*> m_memberInstantiation;
 	//0.13.1c Task 8: the interface twin of m_memberInstantiation (the
@@ -217,6 +315,7 @@ private:
 	std::map<const SnField*, const SnInterfaceDecl*> m_ifaceCloneInstantiation;
 	int m_iGenericInstantiationDepth = 0;
 	std::set<const SyntaxNode*> m_depthLimitReportedTmpls;
+	std::set<ConstraintRefusalKey> m_constraintRefusalReported;
 };
 
 } //namespace nlang

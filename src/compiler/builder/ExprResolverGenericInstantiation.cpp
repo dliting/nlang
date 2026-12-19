@@ -1,10 +1,12 @@
 /*--- ExprResolverGenericInstantiation.cpp — 声明泛型的实例化机器：实例注册表实现、
     成员签名深拷贝（占位符替换）与实例化咽喉点 GetDeclaredGenericClassDecl。
-    从 ExprResolverGenerics.cpp 抽取（source-size 守卫驱动的拆分，零行为变化）。
+    从 ExprResolverGenerics.cpp 抽取（source-size 守卫驱动的拆分，零行为变化）；
+    v0.13.20 收尾时类型参数占位符绑定器拆往 ExprResolverTypeParamBind.cpp。
 ---*/
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"
 #include "GenericMemberClone.hpp"
+#include "TypeParamConstraintChecks.h"
 #include "SnExtraTypes.h"
 #include "SnMisc.h"
 #include "SnData.h"
@@ -56,8 +58,8 @@ bool ExprResolveAccessor::FillInstanceMembers(SnClassDecl& tmpl,
 		//slot throats resolve record reads back to it
 		//(AdoptMemberClone below).
 		auto* pCopy = CloneGenericMember(member, typeArgs,
-			[this, &typeArgs](SnFieldExpr& srcType)
-			{ return SubstituteTypeExpr(srcType, typeArgs); },
+			[this, &tmpl, &typeArgs](SnFieldExpr& srcType)
+			{ return SubstituteTypeExpr(srcType, typeArgs, tmpl); },
 			[this](SnExpression* pSrcDefault)
 			{ return CloneConstantDefaultExpr(pSrcDefault); });
 		if (!pCopy)
@@ -138,10 +140,26 @@ static SnClassDecl *CreateInstanceShell(const SnClassDecl &tmpl,
 //resolve through the same expr channel the class pass uses; the
 //pass's AddImplements is pointer-idempotent, and a name that still
 //fails to resolve reports through the class pass's own diagnostics.
+//v0.13.15 (F-NEW-1): the base binding rides the same contract. A
+//creation can fire from a signature ahead of the template's class
+//pass (a ctor parameter typed Wrap<int> inside SubNested :
+//Box<Wrap<int>> resolves the Wrap<int> instantiation while Wrap's own
+//base is still unbound); FillInstanceWindow then substitutes from
+//tmpl.SuperClass() — null — and bakes a superclass-less shell into
+//the two-phase cache, whose hits never re-fill (the derived class's
+//inherited-member chain died at the shell). Resolve + bind the
+//SuperName here through the same BindSuperclassIfClass contract the
+//class pass runs; the pass's own later binding is idempotent and the
+//class-level diagnostics are memoized per build.
 void ExprResolveAccessor::CompleteTemplateForInstantiation(SnClassDecl& tmpl)
 {
 	ExprResolver templateCompleter(m_Env);
 	templateCompleter.ResolveDataTypes(tmpl, tmpl);
+	if (tmpl.SuperName() && !tmpl.SuperClass())
+	{
+		templateCompleter.Resolve(*tmpl.SuperName(), tmpl, tmpl, ERF_None);
+		BindSuperclassIfClass(m_Env, tmpl);
+	}
 	for (auto* pName : tmpl.ImplementsNames())
 	{
 		if (!pName || pName->IsResolved())
@@ -190,13 +208,14 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	const std::vector<SnField*>& typeArgs, SnClassDecl& inst)
 {
 	CompleteTemplateForInstantiation(tmpl);
-	//The shell snapshotted tmpl.SuperClass() before completion: the
-	//create can fire ahead of the template's own class pass, when the
-	//implicit Object chain is not linked yet, and a published instance
-	//keeps whatever it snapshotted forever. Refresh from the completed
-	//template so inheritance-distance checks (an equals(Object)
-	//argument binding) see the chain.
-	inst.SuperClass(tmpl.SuperClass());
+	//Refresh from the completed template (the create can fire ahead of
+	//the class pass). v0.13.15 open bases: re-create an instantiation
+	//base against the creation's arguments (implements-edge channel);
+	//plain/closed bases and a null base carry through unchanged.
+	inst.SuperClass(tmpl.SuperClass()
+		? static_cast<SnClassDecl *>(SubstitutedEdgeTypeArg(
+			tmpl.SuperClass(), typeArgs))
+		: nullptr);
 	//The template's implements edges were resolved against its own
 	//placeholders; the instantiation re-creates them against its concrete
 	//arguments (Box<X> implements Wrapper<X> makes Box<string> a
@@ -208,88 +227,24 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 	FillInstanceMembers(tmpl, typeArgs, inst);
 }
 
-//One implements-edge type argument, substituted against the creation's
-//argument vector (contract on the declaration in ExprResolver.h).
-SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
-	const std::vector<SnField*>& typeArgs)
-{
-	auto& generics = m_Env.Registry().DeclaredGenerics();
-	if (generics.IsPlaceholder(pArg))
-		return typeArgs[generics.PlaceholderIndex(pArg)];
-	//A nested instantiation whose arguments embed placeholders
-	//(`Wrapper<Box<X>>` as an edge argument): re-create it substituted —
-	//the same registry channels the use-site resolution reaches, so
-	//both paths land on one canonical node.
-	if (pArg->Kind() == NK_InterfaceDecl)
-	{
-		auto* pNested = static_cast<SnInterfaceDecl*>(pArg);
-		auto* pNestedTmpl = generics.InstanceOfInterface(pNested);
-		if (!pNestedTmpl)
-			return pArg;
-		std::vector<SnField*> nestedArgs;
-		nestedArgs.reserve(pNested->GenericTypeArgs().size());
-		for (auto* pNestedArg : pNested->GenericTypeArgs())
-			nestedArgs.push_back(
-				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
-		if (auto* pCreated = GetDeclaredGenericInterfaceDecl(
-				*pNestedTmpl, nestedArgs))
-			return pCreated;
-		return pArg;
-	}
-	if (pArg->Kind() == NK_ClassDecl)
-	{
-		auto* pNested = static_cast<SnClassDecl*>(pArg);
-		auto* pNestedTmpl = generics.InstanceOf(pNested);
-		if (!pNestedTmpl)
-			return pArg;
-		std::vector<SnField*> nestedArgs;
-		nestedArgs.reserve(pNested->GenericTypeArgs().size());
-		for (auto* pNestedArg : pNested->GenericTypeArgs())
-			nestedArgs.push_back(
-				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
-		if (auto* pCreated = GetDeclaredGenericClassDecl(
-				*pNestedTmpl, nestedArgs))
-			return pCreated;
-		return pArg;
-	}
-	return pArg;
-}
+//SubstitutedEdgeTypeArg / FillInstanceImplementsEdges live in
+//ExprResolverGenericEdges.cpp (a size-guard split; the edge
+//substitution family lives in one place).
 
-//The creation's implements-edge substitution (contract on the declaration
-//in ExprResolver.h).
-void ExprResolveAccessor::FillInstanceImplementsEdges(SnClassDecl& tmpl,
-	const std::vector<SnField*>& typeArgs, SnClassDecl& inst)
-{
-	auto& generics = m_Env.Registry().DeclaredGenerics();
-	for (auto* pEdge : tmpl.ImplementsList())
-	{
-		if (!pEdge->IsGenericInstantiation())
-		{
-			//Bare interface: module-global node, shared directly.
-			inst.AddImplements(pEdge);
-			continue;
-		}
-		auto* pEdgeTmpl = generics.InstanceOfInterface(pEdge);
-		if (!pEdgeTmpl)
-		{
-			//Defensive: an unresolved edge cannot be substituted —
-			//share it and let the template's own contract check speak.
-			inst.AddImplements(pEdge);
-			continue;
-		}
-		std::vector<SnField*> substitutedArgs;
-		substitutedArgs.reserve(pEdge->GenericTypeArgs().size());
-		for (auto* pArg : pEdge->GenericTypeArgs())
-			substitutedArgs.push_back(
-				SubstitutedEdgeTypeArg(pArg, typeArgs));
-		if (auto* pSubstituted = GetDeclaredGenericInterfaceDecl(
-				*pEdgeTmpl, substitutedArgs))
-			inst.AddImplements(pSubstituted);
-	}
-}
-
+//The mint throat's two-phase publish contract (Clang's
+//InstantiatingSpecializations technique): the shell — name, erasure
+//markers, type arguments — is published in the cache BEFORE the
+//recursive window. A fixed-key self-reference (Node<T> inside Node<T>)
+//re-enters the creation for the same key while this frame is still
+//filling its shell; the cache hit binds the member to the very
+//instance being created and the recursion terminates at depth one.
+//Publishing after the window — the previous shape — left every
+//re-entry creating a fresh instance: the stack overflow, the
+//fixed-key rejection and the exponential diagnostic cascade were all
+//that one defect.
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
-	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)
+	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs,
+	const ISourceLocation* pUseLoc)
 {
 	auto& generics = m_Env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
@@ -301,37 +256,77 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 		return nullptr;
 	//The claim spans EVERYTHING below the guard, not just the member
 	//cloning: completing the template below resolves its member types,
-	//and a self-referential member type re-enters the creation from there —
-	//the recursion point the guard exists to cut.
+	//and a self-referential member type re-enters the creation from
+	//there — the recursion point the guard exists to cut. The nominal
+	//arm adds the same reach: canonicalizing an instantiated target
+	//against these arguments creates nested instantiations inside the
+	//walk below, so the check must sit behind the claim exactly like
+	//the fill window does.
 	InstantiationDepthClaim depthClaim(generics);
 
-	//Two-phase construction (Clang's InstantiatingSpecializations
-	//technique): the shell — name, erasure markers, type arguments — is
-	//published in the cache BEFORE the recursive window. A fixed-key
-	//self-reference (Node<T> inside Node<T>) re-enters the creation for the
-	//same key while this frame is still filling its shell; the cache
-	//hit binds the member to the very instance being created and the
-	//recursion terminates at depth one. Publishing after the window —
-	//the previous shape — left every re-entry creating a fresh instance:
-	//the stack overflow, the fixed-key rejection and the exponential
-	//diagnostic cascade were all that one defect.
+	//v0.13.19 (spec D-2): bind the nominal constraint targets before
+	//the walk reads them — the creation can fire ahead of the
+	//template's own declaration pass (the eager discipline). Target
+	//resolution reads the constraint spelling only, never the members;
+	//template COMPLETION stays in the fill window on purpose — a
+	//self-referential member re-enters this creation, and that
+	//re-entry terminates on the published shell, so completion must
+	//never run before the publish.
+	ResolveTypeParamConstraintTargets(m_Env, tmpl);
+
+	//v0.13.19 (spec D-2/D-3): the argument-point check — the single
+	//creation throat, so every path (explicit spellings, stub
+	//rebuilds, class-side inference, nested creations inside the fill
+	//window) funnels through this one gate.
+	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs, pUseLoc))
+		return nullptr;
+
+	//Two-phase construction: publish the shell BEFORE the recursive
+	//window (the contract comment above).
 	auto* pInstance = CreateInstanceShell(tmpl, typeArgs);
 	generics.AdoptInstance(pInstance, &tmpl, keyArgs);
 	FillInstanceWindow(tmpl, typeArgs, *pInstance);
 	return pInstance;
 }
 
+//The struct mint machinery (v0.13.21) lives in
+//ExprResolverGenericInstantiationStruct.cpp (source-size split, family
+//per TU — the shell synthesis, the clone fill and the mint throat
+//travel together; zero behavior change).
+
 //SubstituteTypeExpr's name-leaf arms' shared tail (definition moved out
 //of the arms for the source-size cap — see the declaration comment).
 void ExprResolveAccessor::BindSubstitutedLeaf(SnFieldExpr& copy,
-	const SnFieldExpr& srcLeaf, const std::vector<SnField*>& typeArgs)
+	const SnFieldExpr& srcLeaf, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
 	if (!srcLeaf.IsResolved())
 		return;
 	auto& generics = m_Env.Registry().DeclaredGenerics();
-	auto* pBinding = generics.IsPlaceholder(srcLeaf.Field())
-		? typeArgs[generics.PlaceholderIndex(srcLeaf.Field())]
-		: srcLeaf.Field();
+	auto* pBinding = srcLeaf.Field();
+	if (generics.IsPlaceholder(pBinding))
+	{
+		//v0.13.20 (spec R6): a window substitutes the parameters of the
+		//declaration it instantiates ONLY. Keyed on the owning
+		//declaration's IDENTITY against the window template, never on
+		//the node KIND — a free function's own placeholder is
+		//NK_Function exactly like a method's, and the free-function
+		//invoke window must substitute it (kind-keying routed that
+		//leaf to the keep-binding path and left the call result a
+		//bare placeholder) — and never on the index either: a method-
+		//own ordinal indexes the METHOD's vector, and reading typeArgs
+		//with it would silently bind the method's R to the class's
+		//first argument. A placeholder owned by any OTHER declaration
+		//— a method-own parameter seen by the owner-class window; its
+		//argument arrives with the call's own-args row, the later
+		//dispatch task — keeps its binding and flows into the shared
+		//tail below unchanged.
+		if (generics.OwningTemplateOfPlaceholder(pBinding)
+			== &windowTemplate)
+		{
+			pBinding = typeArgs[generics.PlaceholderIndex(pBinding)];
+		}
+	}
 	ResolveFieldExprAs(copy, pBinding);
 	//v0.13.9 phase 3: the & spelling rides the template's leaf — the
 	//instance's cloned signature must keep it (RefReturnDerefKind and
@@ -347,9 +342,11 @@ void ExprResolveAccessor::BindSubstitutedLeaf(SnFieldExpr& copy,
 //token over it — ResolveFieldExprAs exactly like Access(SnArrayTypeExpr),
 //because a formal's type is read via Type()->Field() (the token binding).
 SnFieldExpr* ExprResolveAccessor::SubstituteArrayTypeExpr(
-	SnArrayTypeExpr& arr, const std::vector<SnField*>& typeArgs)
+	SnArrayTypeExpr& arr, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
-	auto* pElemCopy = SubstituteTypeExpr(*arr.ElementType(), typeArgs);
+	auto* pElemCopy = SubstituteTypeExpr(*arr.ElementType(), typeArgs,
+		windowTemplate);
 	if (!pElemCopy)
 		return nullptr;
 	auto* pCopy = new SnArrayTypeExpr(pElemCopy, *arr.Location(),
@@ -363,7 +360,8 @@ SnFieldExpr* ExprResolveAccessor::SubstituteArrayTypeExpr(
 }
 
 SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
-	SnFieldExpr& srcType, const std::vector<SnField*>& typeArgs)
+	SnFieldExpr& srcType, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
 	//Name leaf: transfer the source binding; a placeholder leaf binds to
 	//the actual argument instead (unresolved leaves stay unresolved — the
@@ -377,7 +375,7 @@ SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
 		auto* pCopy = new SnNameExpr(
 			new SnIdentifierExpr(new std::string(pInner->Name()),
 				*srcType.Location()), *srcType.Location());
-		BindSubstitutedLeaf(*pCopy, name, typeArgs);
+		BindSubstitutedLeaf(*pCopy, name, typeArgs, windowTemplate);
 		return pCopy;
 	}
 	//v0.13.1 D7: the PRE-BOUND builtin leaf family (SnIdentifierExpr
@@ -397,30 +395,33 @@ SnFieldExpr* ExprResolveAccessor::SubstituteTypeExpr(
 		NLANG_ASSERT(TemplateSignatureLeavesAreCanonical(&srcType));
 		auto* pCopy = new SnIdentifierExpr(
 			new std::string(id.Name()), *srcType.Location());
-		BindSubstitutedLeaf(*pCopy, id, typeArgs);
+		BindSubstitutedLeaf(*pCopy, id, typeArgs, windowTemplate);
 		return pCopy;
 	}
 	if (srcType.Kind() == NK_ArrayTypeExpr)
 		return SubstituteArrayTypeExpr(
-			static_cast<SnArrayTypeExpr&>(srcType), typeArgs);
+			static_cast<SnArrayTypeExpr&>(srcType), typeArgs, windowTemplate);
 	//Nested instantiation (`Future<T>`, `List<T>`): substitute base and
 	//arguments, then resolve — the cache creates the ACTUAL instantiation.
 	if (srcType.Kind() == NK_GenericTypeExpr)
 		return SubstituteGenericTypeExpr(
-			static_cast<SnGenericTypeExpr&>(srcType), typeArgs);
+			static_cast<SnGenericTypeExpr&>(srcType), typeArgs, windowTemplate);
 	return nullptr;
 }
 
 SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
-	SnGenericTypeExpr& gen, const std::vector<SnField*>& typeArgs)
+	SnGenericTypeExpr& gen, const std::vector<SnField*>& typeArgs,
+	const SyntaxNode& windowTemplate)
 {
-	auto* pBaseCopy = SubstituteTypeExpr(*gen.Base(), typeArgs);
+	auto* pBaseCopy = SubstituteTypeExpr(*gen.Base(), typeArgs,
+		windowTemplate);
 	if (!pBaseCopy)
 		return nullptr;
 	auto* pArgs = new std::vector<SnFieldExpr*>;
 	for (auto* pArg : gen.TypeArgs())
 	{
-		auto* pArgCopy = SubstituteTypeExpr(*pArg, typeArgs);
+		auto* pArgCopy = SubstituteTypeExpr(*pArg, typeArgs,
+			windowTemplate);
 		if (!pArgCopy)
 			return nullptr;
 		pArgs->push_back(pArgCopy);
@@ -428,71 +429,8 @@ SnFieldExpr* ExprResolveAccessor::SubstituteGenericTypeExpr(
 	auto* pCopy = new SnGenericTypeExpr(pBaseCopy, pArgs,
 		*gen.Location());
 	if (gen.IsResolved())
-		Access(*pCopy);
+		SubstituteResolvedGenericType(*pCopy, gen);
 	return pCopy;
-}
-
-ExprResolveAccessor::TypeParamBindResult
-ExprResolveAccessor::BindTypeParamInDecl(
-	const std::vector<std::string>& params, const std::string& name,
-	SyntaxNode& tmpl, SnIdentifierExpr& idExpr)
-{
-	const auto paramIt = std::find(params.begin(), params.end(), name);
-	if (paramIt == params.end())
-		return TypeParamBindResult::NotApplicable;
-	auto* pPlaceholder = m_Env.Registry().DeclaredGenerics()
-		.PlaceholderFor(tmpl, name,
-			static_cast<size_t>(paramIt - params.begin()));
-	ResolveFieldExprAs(idExpr, pPlaceholder);
-	return TypeParamBindResult::Bound;
-}
-
-ExprResolveAccessor::TypeParamBindResult
-ExprResolveAccessor::BindTypeParamPlaceholderIfAny(SnIdentifierExpr& idExpr)
-{
-	const std::string& name = idExpr.Name();
-	for (SyntaxNode* p = idExpr.Parent(); p; p = p->Parent())
-	{
-		const auto kind = p->Kind();
-		//0.13.1a: a type parameter of a generic FREE function. Checked
-		//before the class arm so the innermost declaration that names the
-		//parameter wins (a nested function inside a generic class method
-		//shadows the class parameters); a non-generic function level must
-		//not shadow — the walk continues to the enclosing class.
-		if (kind == NK_Function)
-		{
-			auto& fn = static_cast<SnFunction&>(*p);
-			if (!fn.IsGenericDeclaration())
-				continue;
-			return BindTypeParamInDecl(fn.TypeParamNames(), name, fn,
-				idExpr);
-		}
-		if (kind == NK_ClassDecl)
-		{
-			auto& cls = static_cast<SnClassDecl&>(*p);
-			if (!cls.IsGenericDeclaration())
-				return TypeParamBindResult::NotApplicable;
-			//Every T-typed member is one value slot (scalars inline in
-			//the low half, heap kinds as handles), so the single shared
-			//template layout holds for every instantiation — T fields
-			//bind to the placeholder like any other T reference.
-			return BindTypeParamInDecl(cls.TypeParamNames(), name, cls,
-				idExpr);
-		}
-		//0.13.1c: a type parameter of a generic INTERFACE declaration.
-		//Interface T references are signature positions only (members,
-		//formals, constant TYPES) — the placeholder binds exactly like
-		//the class arm's; no storage kind is ever asked of it.
-		if (kind == NK_InterfaceDecl)
-		{
-			auto& iface = static_cast<SnInterfaceDecl&>(*p);
-			if (!iface.IsGenericDeclaration())
-				return TypeParamBindResult::NotApplicable;
-			return BindTypeParamInDecl(iface.TypeParamNames(), name,
-				iface, idExpr);
-		}
-	}
-	return TypeParamBindResult::NotApplicable;
 }
 
 } //namespace nlang

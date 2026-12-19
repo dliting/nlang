@@ -1,0 +1,7 @@
+// v0.13.20 Task 2: the method-own type parameter resolves in its own
+// formal param type (the e2e face of the scope binding; body reads of
+// R arrive with the inference task).
+class C {
+    public int pick<R>(R r) { return 1; }
+}
+int main() { return 0; }

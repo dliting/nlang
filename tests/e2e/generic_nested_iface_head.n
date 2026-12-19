@@ -1,0 +1,29 @@
+// Interface instantiation arguments remain valid on generic base edges.
+import io;
+interface IFace<T> {
+    public T get();
+}
+class Impl implements IFace<int> {
+    public int get() { return 7; }
+}
+class Box<T> {
+    public T value;
+    public Box(T item) { value = item; }
+}
+class Use : Box<IFace<int>> {
+    public Use(IFace<int> item) { super(item); }
+}
+int main() {
+    Use value = Use(Impl());
+    Object objectValue = value;
+    int acc = 0;
+    try {
+        Object matched = objectValue as Box<IFace<int>>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) {
+        acc = acc + 2;
+    }
+    io.print("acc=" + acc.toString());
+    if (acc == 1) io.print("ok");
+    return acc;
+}

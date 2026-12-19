@@ -1,0 +1,50 @@
+// A filter that throws replaces the in-flight exception (the D-5
+// deviation from C#'s swallow-as-false): the new exception links the
+// old one as its cause, and the ENTIRE try statement's clause group
+// is excluded for the replacement — the filtering clause itself never
+// re-catches (E2 is an E1, so a naive re-search would land right back
+// in it) and its sibling clause stays out too. The outer statement
+// catches the replacement normally.
+const class E1 : Exception {
+    public E1(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+const class E2 : E1 {
+    public E2(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+bool kaboom() {
+    throw E2("from-filter");
+}
+
+int main() {
+    int hit = 0;
+    try {
+        try {
+            throw E1("first");
+        } catch (E2 e) {                      // sibling: same group, stays out
+            hit = hit * 10 + 2;
+        } catch (E1 e) when (kaboom()) {      // filters, then throws E2
+            hit = hit * 10 + 1;
+        }
+    } catch (Exception caught) {
+        if (caught.message != "from-filter") {
+            return 2;
+        }
+        if (caught.cause.message != "first") {
+            return 3;
+        }
+        if (caught.cause.cause != null) {
+            return 4;
+        }
+        hit = hit * 10 + 9;
+    }
+    if (hit != 9) {
+        return 1;
+    }
+    return 0;
+}

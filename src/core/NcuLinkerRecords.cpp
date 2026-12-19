@@ -9,6 +9,7 @@
 #include "NcuLinkerRemap.h"
 #include <nlang/core/ExprDesc.h>
 #include <nlang/core/TypeDesc.h>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 
@@ -31,11 +32,13 @@ static void MergeArrayTypes(const CompiledModule& u, CompiledModule& merged,
     for (uint32_t i = 0; i < u.arrayTypes.size(); ++i) {
         CompiledArrayType at = u.arrayTypes[i];
         //Row-identity remap: the element's named table picks the map;
-        //interface rows (Task 12 D14 identity tier) dedup after it.
+        //interface rows (Task 12 D14 identity tier) and func rows
+        // (v0.13.16 D-4, riding the TypeDesc pool map) dedup after it.
         if (at.elemTypeIdx != 0xFFFF) {
             const auto* rowMap = at.elemKind == RTK_Struct ? &m.structs
                 : at.elemKind == RTK_Class ? &m.classes
-                : at.elemKind == RTK_Interface ? &m.interfaces : nullptr;
+                : at.elemKind == RTK_Interface ? &m.interfaces
+                : at.elemKind == RTK_Func ? &m.typeDescs : nullptr;
             if (rowMap)
                 at.elemTypeIdx = static_cast<uint16_t>(
                     Lookup(*rowMap, at.elemTypeIdx));
@@ -47,6 +50,61 @@ static void MergeArrayTypes(const CompiledModule& u, CompiledModule& merged,
         }
         m.arrayTypes[i] = static_cast<uint32_t>(merged.arrayTypes.size());
         merged.arrayTypes.push_back(at);
+    }
+}
+
+//v2.29 (0.13.15): the TypeDesc constant pool merges remap-first, like
+//the array-type table above: a row copy remaps through THIS unit's
+//complete maps (placeholder leaves — imported interfaces — are resolved
+//by the time this pass runs), then dedups by the remapped row's wire
+//bytes. Byte-identity after remap is true identity in the merged image;
+//raw-byte dedup at Pass A would be unsound (unit-local indices from two
+//units can spell different types). Rows are final at push — no record
+//pass follows.
+static void MergeTypeDescConstants(
+    const CompiledModule& u, CompiledModule& merged, NcuOperandMaps& m,
+    std::map<std::vector<uint8_t>, uint32_t>& interned) {
+    for (uint32_t i = 0; i < u.typeDescConstants.size(); ++i) {
+        TypeDesc td = u.typeDescConstants[i];
+        RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
+        std::vector<uint8_t> bytes;
+        AppendTypeDescBytes(bytes, td);
+        auto it = interned.find(bytes);
+        if (it != interned.end()) {
+            m.typeDescs[i] = it->second;
+            continue;
+        }
+        m.typeDescs[i] =
+            static_cast<uint32_t>(merged.typeDescConstants.size());
+        merged.typeDescConstants.push_back(std::move(td));
+        interned.emplace(std::move(bytes), m.typeDescs[i]);
+    }
+}
+
+//v2.33 (v0.13.19 Task 8): the constraint block's nominal targets are
+//unit-local rows — remap each like the edges. Shared by the class,
+//struct, function and interface metadata arms. v2.36: the block is one
+//conjunction list per parameter; every record's nominal target remaps.
+static void RemapConstraintTargets(
+    TypeParamConstraintLists& constraints,
+    const NcuOperandMaps& m)
+{
+    for (auto& list : constraints)
+        for (auto& constraint : list)
+            if (constraint.kind == TypeParamConstraintKind::Nominal)
+                RemapTypeDesc(constraint.target, m.structs, m.classes,
+                    m.interfaces, m.enums);
+}
+
+//v2.13 (v0.12.6): declared static fields — slotIdx addresses the merged
+//storage table, the type descriptor the merged type tables.
+static void RemapStaticFieldRecords(
+    std::vector<CompiledStaticField>& fields, const NcuOperandMaps& m)
+{
+    for (auto& sf : fields) {
+        if (sf.slotIdx != 0xFFFF)
+            sf.slotIdx = static_cast<uint16_t>(Lookup(m.slots, sf.slotIdx));
+        RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces, m.enums);
     }
 }
 
@@ -79,21 +137,21 @@ static void RemapClassMetadata(CompiledModule& merged,
             cc.staticInitFuncIdx = static_cast<uint16_t>(
                 Lookup(m.functions, cc.staticInitFuncIdx));
         for (auto& td : cc.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
-        //v2.13 (v0.12.6): declared static fields — slotIdx addresses the
-        //merged storage table, the type descriptor the merged type tables.
-        for (auto& sf : cc.staticFields) {
-            if (sf.slotIdx != 0xFFFF)
-                sf.slotIdx = static_cast<uint16_t>(
-                    Lookup(m.slots, sf.slotIdx));
-            RemapTypeDesc(sf.type, m.structs, m.classes, m.interfaces);
-        }
+            RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.27 (0.13.15): the generic-base edge rides the same recursive
+        //remap machine (anchor and argument rows alike) as the erased link.
+        if (cc.superClassEdge.kind != RTK_NonSerialized)
+            RemapTypeDesc(cc.superClassEdge, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.13 (v0.12.6): declared static fields (RemapStaticFieldRecords).
+        RemapStaticFieldRecords(cc.staticFields, m);
         //v2.25 (0.13.14 D3): the implements edges carry unit-local
         //interface/template row indices — remap each through the same
         //recursive machine as the field descriptors (the machine walks
         //into the instantiation leaves' argument rows itself).
         for (auto& edge : cc.implementsEdges)
-            RemapTypeDesc(edge, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(edge, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.33 (v0.13.19 Task 8): the constraint block (RemapConstraintTargets).
+        RemapConstraintTargets(cc.typeParamConstraints, m);
     }
 }
 
@@ -103,7 +161,7 @@ static void RemapStaticSlotMetadata(CompiledModule& merged,
                                     const NcuOperandMaps& m,
                                     const std::vector<uint32_t>& pushed) {
     for (uint32_t idx : pushed)
-        RemapTypeDesc(merged.staticSlots[idx].type, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(merged.staticSlots[idx].type, m.structs, m.classes, m.interfaces, m.enums);
 }
 
 //默认值的字符串通道持有生产者侧下标（CompiledModule.h 的
@@ -130,14 +188,23 @@ static void RemapStructMetadata(CompiledModule& merged,
         CompiledStruct& cs = merged.structs[idx];
         for (auto& i : cs.fieldStructIndices)
             if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.structs, i));
-        for (auto& i : cs.fieldClassIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.classes, i));
+        //v2.36 (v0.13.21 Task 9): a T-typed field of a template struct
+        //row carries its parameter ordinal in the class-index slot (the
+        //class arm's shape) — not a class row, nothing to remap.
+        for (size_t fi = 0; fi < cs.fieldClassIndices.size(); ++fi)
+            if (cs.fieldClassIndices[fi] != 0xFFFF
+                && cs.fieldTypeKinds[fi] != RTK_TypeParam)
+                cs.fieldClassIndices[fi] = static_cast<uint16_t>(
+                    Lookup(m.classes, cs.fieldClassIndices[fi]));
         //v2.6: ctor indices are function-table indices (the ordinal
         //position in the list is the cross-unit ownerOrdinal).
         for (auto& i : cs.constructorIndices)
             if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
         for (auto& td : cs.fieldTypeDescs)
-            RemapTypeDesc(td, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.36 (v0.13.21 Task 9): the template row's constraint block —
+        //nominal targets remap like the class row's.
+        RemapConstraintTargets(cs.typeParamConstraints, m);
         //v2.6: field defaults carry producer-pool string indices.
         const std::string context = "struct '" + cs.name + "'";
         for (auto& dv : cs.fieldDefaults)
@@ -159,23 +226,38 @@ static void RemapEnumMethodIndices(CompiledModule& merged,
 //合并记录已整体拷贝（含单元局部编码的 bytecode/描述符/默认值），这里
 //以本单元映射原地重映射。
 static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
-    NcuRemapBytecodeOperands(f.bytecode, m,
+    NcuRemapBytecodeOperands(f.bytecode, m, f.name,
         [&f](const char* tableKind, uint16_t idx) {
             throw std::runtime_error(std::string("nlink: function '")
                 + f.name + "': bytecode operand references " + tableKind
                 + " index " + std::to_string(idx)
                 + " outside the unit's table (corrupt image)");
-        });
-    for (auto& tb : f.tryBlocks)
-        if (tb.exceptionClassIdx != 0xFFFF)
-            tb.exceptionClassIdx = static_cast<uint16_t>(
-                Lookup(m.classes, tb.exceptionClassIdx));
+        }, &f.lineTable, f.name.c_str());
+    //The catch clause's arm vectors ride their own merge maps: every
+    //listed type arm row remaps through the class map (the catch-all
+    //guard row keeps its sentinel), and the parallel identity rows
+    //through the descriptor map (kInstDescNone keeps its sentinel —
+    //a closed-instantiation catch row is a descriptor-table index,
+    //the same merge map as OP_New's descIdx operand).
+    for (auto& tb : f.tryBlocks) {
+        for (auto& idx : tb.typeIndices) {
+            if (idx != kCatchAllTypeRow)
+                idx = static_cast<uint16_t>(Lookup(m.classes, idx));
+        }
+        for (auto& idx : tb.armDescRowIdxs) {
+            if (idx != kInstDescNone)
+                idx = static_cast<uint16_t>(Lookup(m.descriptors, idx));
+        }
+    }
     for (auto& ptd : f.paramTypeDescs)
-        RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-    RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
+    RemapTypeDesc(f.returnTypeDesc, m.structs, m.classes, m.interfaces, m.enums);
     const std::string context = "function '" + f.name + "'";
     for (auto& dv : f.defaultValues)
         RemapDefaultValueStrings(dv, m, context);
+    //v2.33 (v0.13.19 Task 8): a generic free function's own constraint
+    //block carries unit-local target rows — remap like the param descs.
+    RemapConstraintTargets(f.typeParamConstraints, m);
 }
 
 //0.9.10 v2.4: interface static indices are function-table indices —
@@ -194,7 +276,7 @@ static void RemapInterfaceMetadata(CompiledInterface& iface,
         iface.staticInitFuncIdx = static_cast<uint16_t>(
             Lookup(m.functions, iface.staticInitFuncIdx));
     for (auto& constant : iface.constants) {
-        RemapTypeDesc(constant.type, m.structs, m.classes, m.interfaces);
+        RemapTypeDesc(constant.type, m.structs, m.classes, m.interfaces, m.enums);
         //v0.12.6 Task 7 (D11): a runtime constant's slot addresses the
         //merged storage table (the class staticFields shape); folded
         //constants keep their 0xFFFF marker untouched.
@@ -205,11 +287,14 @@ static void RemapInterfaceMetadata(CompiledInterface& iface,
     }
     for (auto& sig : iface.instanceMethods) {
         for (auto& ptd : sig.paramTypeDescs)
-            RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces);
-        RemapTypeDesc(sig.returnType, m.structs, m.classes, m.interfaces);
+            RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);
+        RemapTypeDesc(sig.returnType, m.structs, m.classes, m.interfaces, m.enums);
         for (auto& dv : sig.defaultValues)
             RemapDefaultValueStrings(dv, m, context);
     }
+    //v2.33 (v0.13.19 Task 8): the interface row's constraint block —
+    //remap the nominal targets like the constants above.
+    RemapConstraintTargets(iface.typeParamConstraints, m);
 }
 
 } //namespace
@@ -218,7 +303,17 @@ void FinalizeUnits(const std::vector<CompiledModule>& units,
                    CompiledModule& merged,
                    std::vector<NcuOperandMaps>& maps,
                    const std::vector<UnitPushes>& pushes) {
+    std::map<std::vector<uint8_t>, uint32_t> internedTypeDescs;
     for (size_t ui = 0; ui < units.size(); ++ui) {
+        //v0.13.16 Task 12 (D-4): the pool merge must precede the array
+        // merge — a func-element row carries its signature's POOL index,
+        // so the row dedup reads maps.typeDescs, and that map only
+        // exists after this unit's pool rows merge (remap-first, the
+        // pool's own discipline). The v2.29 contract survives the swap:
+        // both merges still precede the function-bytecode loop below,
+        // whose patches read both maps.
+        MergeTypeDescConstants(units[ui], merged, maps[ui],
+                               internedTypeDescs);
         MergeArrayTypes(units[ui], merged, maps[ui]);
         RemapClassMetadata(merged, maps[ui], pushes[ui].classes);
         RemapStructMetadata(merged, maps[ui], pushes[ui].structs);

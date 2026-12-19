@@ -1,0 +1,17 @@
+//0.13.19 cross-module type-parameter constraints (ok): the lib exports
+//one constrained template of each row kind — class, interface, free
+//function — and the consumer instantiates all three through the import
+//stubs. The .ncu wire is the only carrier of the constraint blocks
+//(NCU 2.33), and the consumer's creation throat re-checks them; every
+//argument here satisfies, so the leg is green both before the wire work
+//(the check simply did not cross the boundary) and after.
+class C<T: number> {
+    public T value;
+    public C(T v) { value = v; }
+}
+
+interface I<T: number> {
+    string tag();
+}
+
+string nameOf<T: number>(T v) { return "num"; }

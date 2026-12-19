@@ -1,0 +1,437 @@
+/* ------------------------------------------------------------------
+ * nodes.n -- the regex engine's shared data plane (module
+ * regex.nodes): the pattern syntax tree RENode, the program builder
+ * REBuilder and the frozen program REProg, the syntax constants the
+ * parser and compiler share, and the UTF-8 decoder used by both
+ * sides, moved out of the regex root in the v0.13.18 module split
+ * (D-2). The engine classes are package-protected: only the regex
+ * modules use them.
+ * ------------------------------------------------------------------ */
+import regex.error;
+
+// A node of the pattern syntax tree produced by REParser and consumed
+// by RECompile. Quantified repeats, captures and character classes
+// carry their payload in the shared fields below.
+protected class RENode {
+    public static const int kChar = 0;
+    public static const int kClass = 1;
+    public static const int kAny = 2;
+    public static const int kAlt = 3;
+    public static const int kConcat = 4;
+    public static const int kRepeat = 5;
+    public static const int kCapture = 6;
+    public static const int kEmpty = 7;
+    public static const int kAnchor = 8;
+
+    public int kind;
+    public int ch;              // kChar: the literal code point
+    public int clsNeg;          // kClass: 1 = the '^' form of the set
+    public List<int> clsLo;     // kClass: members as inclusive range pairs
+    public List<int> clsHi;     // kClass: matching upper bounds
+    public int anyNotNewline;   // kAny: 1 = "." excludes newline
+    public int fold;            // kChar/kClass: 1 = ASCII case fold (flag (?i))
+    public int min;             // kRepeat: minimum count
+    public int max;             // kRepeat: maximum count, -1 = unbounded
+    public int lazy;            // kRepeat: 1 = prefer fewer repetitions
+    public int index;           // kCapture: pair index (slots 2i, 2i+1)
+    public string name;         // kCapture: optional group name
+    public int anchorOp;        // kAnchor: which REProg anchor instruction
+    public int anchorA1;        // kAnchor: WordBoundary want (1 boundary, 0 word)
+    public List<RENode> children;
+
+    public RENode(int k) {
+        kind = k;
+        ch = 0;
+        clsNeg = 0;
+        clsLo = {};
+        clsHi = {};
+        anyNotNewline = 0;
+        fold = 0;
+        min = 0;
+        max = 0;
+        lazy = 0;
+        index = 0;
+        name = "";
+        anchorOp = 0;
+        anchorA1 = 0;
+        children = {};
+    }
+
+    public static RENode makeChar(int c) {
+        RENode n = RENode(kChar);
+        n.ch = c;
+        return n;
+    }
+
+    public static RENode makeAnchor(int op, int a1) {
+        RENode n = RENode(kAnchor);
+        n.anchorOp = op;
+        n.anchorA1 = a1;
+        return n;
+    }
+}
+
+// Mutable assembly companion of REProg: RECompile appends instructions
+// and class ranges here, then hands the builder to REProg's constructor,
+// which copies the tables. Keeping growth out of REProg is what lets a
+// compiled program be a const class — the language hands a const class's
+// container fields out as shallow copies, so a const REProg could never
+// append to its own tables and keep the result.
+protected class REBuilder {
+    public List<int> ops;
+    public List<int> arg1;
+    public List<int> arg2;
+    public List<int> arg3;
+    public List<int> clsLo;         // inclusive range bounds, flat pairs
+    public List<int> clsHi;         // inclusive range bounds, flat pairs
+    public List<int> clsStart;      // class id -> first pair index
+    public List<int> clsNeg;        // class id -> negation flag
+    public List<int> clsFold;       // class id -> case-fold flag
+
+    public REBuilder() {
+        ops = {};
+        arg1 = {};
+        arg2 = {};
+        arg3 = {};
+        clsLo = {};
+        clsHi = {};
+        clsStart = {};
+        clsNeg = {};
+        clsFold = {};
+    }
+
+    public int addInst(int op, int p1, int p2, int p3) {
+        if (ops.length() >= REProg.kMaxProgInsts) {
+            throw RegexException("regex: pattern too large (max "
+                + REProg.kMaxProgInsts + " instructions)");
+        }
+        int id = ops.length();
+        ops.add(op);
+        arg1.add(p1);
+        arg2.add(p2);
+        arg3.add(p3);
+        return id;
+    }
+
+    // Character classes: beginClass opens a class (id = its index in
+    // the per-class tables), then addClass appends inclusive ranges
+    // to the class opened last. Pair counts are implicit: a class
+    // spans clsStart[id] .. clsStart[id + 1], the last one to the
+    // end of the range table.
+    public int beginClass(int neg, int fold) {
+        int id = clsStart.length();
+        clsStart.add(clsLo.length());
+        clsNeg.add(neg);
+        clsFold.add(fold);
+        return id;
+    }
+
+    public void addClass(int lo, int hi) {
+        clsLo.add(lo);
+        clsHi.add(hi);
+    }
+
+    // Forward references: RECompile reserves a slot with addInst (zero
+    // operands) and patches it once the target instruction index is
+    // known, mirroring Go's compile-time patch lists.
+    public void patch(int id, int op, int p1, int p2, int p3) {
+        ops[id] = op;
+        arg1[id] = p1;
+        arg2[id] = p2;
+        arg3[id] = p3;
+    }
+}
+
+// The compiled NFA: a flat instruction table with parallel operand
+// lists, plus the character-class table shared by kOpClass operands.
+// Instruction operands are instruction indices for the branching
+// kinds and payload values for the rest; straight-line successors are
+// always index + 1, so RECompile must emit each thread contiguously.
+// A const class: the tables are frozen at construction from a finished
+// REBuilder, and one Regex's program may then be read by many threads.
+protected const class REProg {
+    public static const int kOpFail = 0;
+    public static const int kOpNop = 1;
+    public static const int kOpAlt = 2;          // a1 = first exit, a2 = second
+    public static const int kOpMark = 3;         // a1 = slot number (2i open, 2i+1 close)
+    public static const int kOpChar = 4;         // a1 = code point, a2 = fold flag
+    public static const int kOpClass = 5;        // a1 = class id, a2 = fold flag
+    public static const int kOpAny = 6;          // a2 = 1 means newline is excluded
+    public static const int kOpBeginText = 7;
+    public static const int kOpEndText = 8;
+    public static const int kOpEndTextNl = 9;    // $ without (?m): end, or before a final newline
+    public static const int kOpBeginLine = 10;
+    public static const int kOpEndLine = 11;
+    public static const int kOpWordBoundary = 12; // a1: 1 = expect a boundary, 0 = expect none
+    public static const int kOpMatch = 13;       // a1 = slot count (2 per group)
+    public static const int kMaxProgInsts = 20000;
+
+    // Code points the engine and the parser inspect directly.
+    public static const int kCpBackslash = 92;
+    public static const int kCpNewline = 10;
+    public static const int kCpUpperA = 65;
+    public static const int kCpUpperZ = 90;
+    public static const int kCpLowerA = 97;
+    public static const int kCpLowerZ = 122;
+    public static const int kCpCaseGap = 32;     // 'a' minus 'A' inside ASCII
+
+    // ASCII case fold for (?i): 'A'-'Z' map to their lowercase twins and
+    // everything else (every non-ASCII code point included) stays as
+    // written -- the registered differential D4 against Go's full
+    // Unicode fold. Both the pattern side (at compile time) and the
+    // input side (in RESim) run through here, so folded matching is
+    // plain equality on lowercase ASCII.
+    public static int foldAscii(int cp) {
+        if (cp >= kCpUpperA && cp <= kCpUpperZ) { return cp + kCpCaseGap; }
+        return cp;
+    }
+
+    private List<int> mOp;
+    private List<int> mA1;
+    private List<int> mA2;
+    private List<int> mA3;
+    private List<int> mClsLo;       // inclusive range bounds, flat pairs
+    private List<int> mClsHi;       // inclusive range bounds, flat pairs
+    private List<int> mClsStart;    // class id -> first pair index
+    private List<int> mClsNeg;      // class id -> negation flag
+    private List<int> mClsFold;     // class id -> case-fold flag
+
+    public REProg(REBuilder b) {
+        mOp = b.ops.copy();
+        mA1 = b.arg1.copy();
+        mA2 = b.arg2.copy();
+        mA3 = b.arg3.copy();
+        mClsLo = b.clsLo.copy();
+        mClsHi = b.clsHi.copy();
+        mClsStart = b.clsStart.copy();
+        mClsNeg = b.clsNeg.copy();
+        mClsFold = b.clsFold.copy();
+    }
+
+    public int instCount() { return mOp.length(); }
+
+    // Bulk table snapshots: reading a const class container field
+    // yields a shallow copy, so a consumer that walks a table (RESim)
+    // pulls each table once instead of copying per element. The class
+    // range pair counts are implicit, as in REBuilder.beginClass: a
+    // class spans clsStarts()[id] .. clsStarts()[id + 1], the last one
+    // to the end of clsLos().
+    public List<int> ops() { return mOp; }
+    public List<int> a1s() { return mA1; }
+    public List<int> a2s() { return mA2; }
+    public List<int> a3s() { return mA3; }
+    public List<int> clsLos() { return mClsLo; }
+    public List<int> clsHis() { return mClsHi; }
+    public List<int> clsStarts() { return mClsStart; }
+    public List<int> clsNegs() { return mClsNeg; }
+    public List<int> clsFolds() { return mClsFold; }
+}
+
+// Syntax constants (moved from REParser, D-2): the characters the
+// grammar branches on and the ASCII bounds of the Perl/POSIX class
+// tables.
+
+protected const int kMaxNestHeight = 120;
+
+// Syntax characters the grammar branches on.
+protected const int kCpDot = 46;
+protected const int kCpStar = 42;
+protected const int kCpPlus = 43;
+protected const int kCpQuestion = 63;
+protected const int kCpLParen = 40;
+protected const int kCpRParen = 41;
+protected const int kCpPipe = 124;
+protected const int kCpColon = 58;
+protected const int kCpBraceOpen = 123;
+protected const int kCpBraceClose = 125;
+protected const int kCpComma = 44;
+protected const int kCpBracketOpen = 91;
+protected const int kCpBracketClose = 93;
+protected const int kCpCaret = 94;
+protected const int kCpMinus = 45;
+protected const int kCpDollar = 36;
+protected const int kCpEqual = 61;       // '='
+protected const int kCpLess = 60;        // '<'
+protected const int kCpGreater = 62;     // '>'
+
+// ASCII bounds the Perl and POSIX class range tables are built
+// from (Go's regexp/syntax doc.go sets). kCpMin/kCpMax close the
+// code point domain for the complement classes (\D \S \W).
+protected const int kCpMin = 0;
+protected const int kCpExcl = 33;          // '!'
+protected const int kCpUnitSep = 31;       // US
+protected const int kCpShiftOut = 14;      // SO
+protected const int kCpSlash = 47;         // '/'
+protected const int kCpAt = 64;            // '@'
+protected const int kCpUnderscore = 95;    // '_'
+protected const int kCpGrave = 96;         // '`'
+protected const int kCpTilde = 126;        // '~'
+protected const int kCpDel = 127;          // DEL
+protected const int kCpSpace = 32;         // ' '
+protected const int kCpUpperF = 70;        // 'F'
+protected const int kCpLowerF = 102;       // 'f'
+protected const int kCpMax = 1114111;      // last code point
+
+// Backslash escape letters with a defined meaning. Everything else
+// alphanumeric is rejected as an invalid escape sequence; escaped
+// punctuation stands for the literal character.
+protected const int kChD = 68;
+protected const int kChS = 83;
+protected const int kChW = 87;
+protected const int kChLowerD = 100;
+protected const int kChLowerS = 115;
+protected const int kChLowerW = 119;
+// \a \f \n \r \t \v map to the C control codes. \b is a word
+// boundary outside a class and the backspace character inside one
+// (Perl-family consensus), so parseEscape and classAtom both read
+// kChB; the surrounding letters name the remaining anchors.
+protected const int kChUpperA = 65;
+protected const int kChUpperB = 66;
+protected const int kChB = 98;
+protected const int kChZ = 122;
+protected const int kChA = 97;
+// '(?...' letters: 'P' opens the '(?P<name>' spelling of a named
+// group; 'i' (kChLowerI), 'm' and 's' (kChLowerS) are the inline
+// flag letters.
+protected const int kChUpperP = 80;
+protected const int kChM = 109;
+protected const int kChLowerI = 105;
+// Inline flag bits carried in mFlags by '(?flags)' and '(?flags:re)'
+// (Go doc.go's three flag letters; D4 limits 'i' to ASCII folding).
+protected const int kFlagFold = 1;
+protected const int kFlagLine = 2;
+protected const int kFlagDot = 4;
+protected const int kAllFlags = 7;      // union of the bits above
+protected const int kChF = 102;
+protected const int kChN = 110;
+// '\x' selects the hex escapes and '\Q' / '\E' delimit a quoted
+// literal span (Perl family; Go accepts both spellings as well).
+protected const int kChX = 120;
+protected const int kChUpperQ = 81;
+protected const int kChUpperE = 69;
+protected const int kChR = 114;
+protected const int kChT = 116;
+protected const int kChV = 118;
+protected const int kCodeBell = 7;
+protected const int kCodeBackspace = 8;
+protected const int kCodeTab = 9;
+protected const int kCodeLF = 10;
+protected const int kCodeFF = 12;
+protected const int kCodeCR = 13;
+protected const int kCodeVT = 11;
+
+// ASCII letter and digit bounds: alphanumeric escape letters are
+// reserved for metacharacter syntax.
+protected const int kCpZero = 48;
+protected const int kCpSeven = 55;     // '7', the last octal digit
+protected const int kCpEight = 56;     // '8'
+protected const int kCpNine = 57;
+protected const int kCpUpperA = 65;
+protected const int kCpUpperZ = 90;
+protected const int kCpLowerA = 97;
+protected const int kCpLowerZ = 122;
+
+protected const int kMaxRepeatCount = 1000;   // Go's syntax limit
+
+// UTF-8 decode constants (RFC 3629). Any byte outside a valid
+// sequence decodes to one U+FFFD replacement code point one byte
+// wide (Go's RuneError rule); the text itself is never rewritten
+// — manual §25.6.
+protected const int kRepl = 0xFFFD;
+protected const int kAsciiLim = 0x80;
+protected const int kContLo = 0x80;
+protected const int kContHi = 0xBF;
+protected const int kContMask = 0x3F;
+protected const int kLead2Lo = 0xC2;
+protected const int kLead2Hi = 0xDF;
+protected const int kLead3Lo = 0xE0;
+protected const int kLead3Hi = 0xEF;
+protected const int kLead4Lo = 0xF0;
+protected const int kLead4Hi = 0xF4;
+protected const int kMin2 = 0x80;
+protected const int kMin3 = 0x800;
+protected const int kSurrLo = 0xD800;
+protected const int kSurrHi = 0xDFFF;
+protected const int kMin4 = 0x10000;
+protected const int kUniMax = 0x10FFFF;
+
+// Decodes raw bytes into parallel code point / byte offset lists. Shared
+// by regex.parser (pattern side) and regex.vm (input side).
+protected void decodeUtf8(byte[] src, List<int> cps, List<int> cpByte) {
+    int n = src.length();
+    int i = 0;
+    while (i < n) {
+        int b = src[i];
+        if (b < 0) { b = b + 256; }
+        int cp = kRepl;
+        int w = 1;
+        int need = 0;
+        if (b < kAsciiLim) {
+            cp = b;
+        } else if (b >= kLead2Lo && b <= kLead2Hi) {
+            need = 1; cp = b & 0x1F;
+        } else if (b >= kLead3Lo && b <= kLead3Hi) {
+            need = 2; cp = b & 0x0F;
+        } else if (b >= kLead4Lo && b <= kLead4Hi) {
+            need = 3; cp = b & 0x07;
+        }
+        if (need > 0) {
+            bool ok = true;
+            for (int k = 1; k <= need; k = k + 1) {
+                int c = contAt(src, i + k);
+                if (c < 0) { ok = false; break; }
+                cp = (cp << 6) | c;
+            }
+            if (ok && !cpWellFormed(cp, need + 1)) { ok = false; }
+            if (ok) { w = need + 1; } else { cp = kRepl; }
+        }
+        cps.add(cp);
+        cpByte.add(i);
+        i = i + w;
+    }
+}
+
+protected int contAt(byte[] src, int j) {
+    if (j >= src.length()) { return -1; }
+    int c = src[j];
+    if (c < 0) { c = c + 256; }
+    if (c < kContLo || c > kContHi) { return -1; }
+    return c & kContMask;
+}
+
+protected bool cpWellFormed(int cp, int width) {
+    if (width == 2) { return cp >= kMin2; }
+    if (width == 3) {
+        return cp >= kMin3 && !(cp >= kSurrLo && cp <= kSurrHi);
+    }
+    return cp >= kMin4 && cp <= kUniMax;
+}
+
+// Resolves a code point index to its byte offset in the pattern
+// text; one past the last code point yields the byte length itself.
+// regex.parser's REParser.byteOfCp forwards here and regex.charset
+// passes its own decode results in, keeping the module graph acyclic
+// (v0.13.18 module split, D-2).
+protected int byteOfCp(List<int> cpByte, int patternBytes,
+    int cpCount, int cpPos) {
+    if (cpPos >= cpCount) { return patternBytes; }
+    return cpByte[cpPos];
+}
+
+// The shared pattern diagnostic "regex: <reason> at byte N of
+// pattern"; the message wording is unchanged by the move, only the
+// definition site moves here so both scanners throw through it.
+protected void errAt(List<int> cpByte, int patternBytes,
+    int cpCount, int cpPos, string reason) {
+    throw RegexException("regex: " + reason + " at byte "
+        + byteOfCp(cpByte, patternBytes, cpCount, cpPos)
+        + " of pattern");
+}
+
+// ASCII letter-or-digit test shared by both escape paths (moved out
+// of REParser, D-2).
+protected bool isAlnumCp(int cp) {
+    if (cp >= kCpZero && cp <= kCpNine) { return true; }
+    if (cp >= kCpUpperA && cp <= kCpUpperZ) { return true; }
+    return cp >= kCpLowerA && cp <= kCpLowerZ;
+}

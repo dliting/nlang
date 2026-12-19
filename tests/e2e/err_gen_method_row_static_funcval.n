@@ -1,0 +1,14 @@
+//err_gen_method_row_static_funcval.n — v0.13.20 Task 3 review
+//Important 2: a receiverless static generic method of a GENERIC class
+//taken as a func value (Pair.second against func<int,int,string>).
+//The class-owned V leaf must never ordinal-bind into the method-own R
+//table (pre-fix: Debug assert trip, Release out-of-bounds write), and
+//the class's parameters are undetermined on the receiverless channel,
+//so the reference declines with the signature-mismatch wording.
+class Pair<K,V> {
+    public static V second<R>(K k, V v) { return v; }
+}
+int main() {
+    func<int,int,string> f = Pair.second;
+    return 0;
+}

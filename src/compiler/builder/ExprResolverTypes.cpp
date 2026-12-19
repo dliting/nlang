@@ -99,7 +99,9 @@ void ExprResolveAccessor::Access(SnQualifiedTypeExpr &qtype)
 
 //Access(SnQualifiedTypeExpr&)'s tail. 0.13.8 item 5 (Task 4): the
 //foreign non-public admission folds into not-found — the lookup arm
-//already logs the exact not-a-member wording for both shapes.
+//already logs the exact not-a-member wording for both shapes. Both
+//channels now go through LogModuleTypeNotFound, so the wording and the
+//sub-module advice (spec D-9) stay one emitter's job.
 void ExprResolveAccessor::BindModuleQualifiedType(
 	SnQualifiedTypeExpr &qtype, ModuleRegistry &reg,
 	const std::string &nsPath, uint32_t curModule)
@@ -109,9 +111,7 @@ void ExprResolveAccessor::BindModuleQualifiedType(
 		curModule, bDenied);
 	if (pType == nullptr)
 	{
-		m_Env.Log(CLL_Error, qtype.Location(),
-			"Type '%s' is not a member of package '%s'.",
-			qtype.TypeName().c_str(), nsPath.c_str());
+		LogModuleTypeNotFound(qtype, qtype.TypeName(), nsPath);
 		return;
 	}
 
@@ -350,6 +350,14 @@ void ExprResolveAccessor::Access(SnIdentifierExpr &idExpr)
 	//computed once and shared by the lookup filter and the hint below.
 	const uint32_t curModule = m_Env.Registry().OwnerOfContext(*m_pContext);
 	SnField *pField = FindBareValueField(idExpr, curModule);
+	//v0.13.19 Task 4 (spec D-4): a constrained type-parameter receiver's
+	//field name resolves against the constraint target's chain — the
+	//side-lookup answers only after the plain walk missed, and an
+	//unconstrained placeholder answers nothing there, so the not-found
+	//fallback below stands unchanged (pinned byte-identical by the err
+	//legs).
+	if (!pField)
+		pField = FindConstraintTargetField(idExpr);
 	if (!pField)
 	{
 		TryResolveBuiltinNameFallback(idExpr, curModule);
@@ -430,23 +438,11 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		sn.SuperName()->Accept(*m_pVisitor);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-				sn.SuperClass(static_cast<SnClassDecl*>(pSuperField));
-			else
-				m_Env.Log(CLL_Error, sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		//One binding authority (face reject, cycle refusal, const and
+		//enum checks): this pass binds first and the statement pass
+		//re-binds idempotently — a duplicated inline binding here is
+		//how a cycle could bypass the guard's throat.
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	//Resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
 	for (auto *pName : sn.ImplementsNames())
@@ -458,7 +454,7 @@ void ExprResolveAccessor::Access(SnClassDecl &sn)
 			if (pField && pField->Kind() == NK_InterfaceDecl)
 				sn.AddImplements(static_cast<SnInterfaceDecl*>(pField));
 			else
-				m_Env.Log(CLL_Error, pName->Location(),
+				m_Env.LogClassLevelDiag(pName, CLL_Error, pName->Location(),
 					"\"%s\" is not an interface type.",
 					pName->ToString().c_str());
 		}

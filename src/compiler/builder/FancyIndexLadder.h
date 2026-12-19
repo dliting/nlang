@@ -28,7 +28,7 @@ bool IsFancySelectionElementKind(const SnField *pElemRow);
 
 //The ladder rungs shared by the read and store ladders, worded once
 //here and parameterized by the lowering each side points the user at
-//(tensor.gather on the read, tensor.scatter on the store); each logs
+//(tensor.kernel.gather on the read, tensor.index.scatter on the store); each logs
 //at the item's location.
 void LogFancyMultiItemRejection(BuildEnvironment &env,
 	const SnExpression &item, const char *pTargetName);

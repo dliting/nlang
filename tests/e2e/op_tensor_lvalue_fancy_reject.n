@@ -3,6 +3,7 @@
 // array handle into a scalar axis offset — a silent miswrite. The
 // corpus is a compile_error row: the diagnostic is the contract.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] idx = int[1];
@@ -11,7 +12,7 @@ int main() {
     int[] shape = int[2];
     shape[0] = 3;
     shape[1] = 4;
-    float[,] m = tensor.reshape(flat, shape);
+    float[,] m = tensor.kernel.reshape(flat, shape);
     m[0:2, idx] = 0.0f;
     return 0;
 }

@@ -1,0 +1,5 @@
+# --- P3.8: lock array negative-index throws (mirrors list_negative_index_throws) ---
+array_negative_index_throws 101
+array_negative_wrap 0
+array_negative_underlow_throws 101
+compound_rhs_negative 0

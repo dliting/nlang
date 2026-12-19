@@ -6,7 +6,7 @@
 
 ## 19.1 包形态
 
-`tensor`是标准库包（§3.9.4）：`import tensor;`把它带入作用域，每个函数都以全限定名调用（`tensor.add(a, b)`）。包名是单段的（§3.3）。它的声明是标准库的`.n`源码；核函数是由随工具链发布的原生库实现的`native`函数（§7.5）。每个核函数都是阻塞的原生函数：它声明阻塞段（§10.1），所以在核函数运行期间调用上下文停泊、载体锁被释放。实参准入是§14.1的包规则。
+`tensor`是由四个模块构成的标准库包（§3.9.4）：包根声明同名的创建与激活包装函数（`tensor.full(shape, 2.5)`），`tensor.kernel`模块声明秩通用的操作核函数与逐元素比较面，`tensor.index`模块声明选择与改写族（按位置选择的`gather1d`、`where`、`sort`/`argsort`、`takeAlongAxis`、`unique`、`scatter`族与`assignInto`写入半），`tensor.device`模块声明流编排与驻留清点/传输调用。`import tensor;`把包装函数带入作用域，导入某个子模块则带入该模块的名字；每个函数都以声明它的模块的全限定名调用（`tensor.kernel.add(a, b)`、`tensor.index.where(mask, x, y)`、`tensor.device.deviceCount()`）。包名是单段的（§3.3）。它的声明是标准库的`.n`源码；核函数是由随工具链发布的原生库实现的`native`函数（§7.5），声明在`tensor.kernel`里。每个核函数都是阻塞的原生函数：它声明阻塞段（§10.1），所以在核函数运行期间调用上下文停泊、载体锁被释放。实参准入是§14.1的包规则。
 
 每个家族都使用同名重载：编译器按实参类型挑选声明，所以元素种类来自带类型的实参——`full`的填充值、`arange`的数列三元组、其余各处的数组操作数。精确的实参匹配优先于更宽的匹配：`arange(0, 10, -3)`选中`int`重载，传`long`实参则选中`long`重载。带后缀的按种类声明（`fullI`、`arangeD`及其家族）是重载的内部实现，不属于文档面。
 
@@ -28,6 +28,7 @@
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] shape = int[2];
@@ -35,11 +36,11 @@ int main() {
     double[,] m = tensor.full(shape, 2.5);   // 2x3，每个元素都是2.5
     int[] six = int[1];
     six[0] = 6;
-    double[] flat = tensor.reshape(m, six);  // 单个维度 -> 秩1
+    double[] flat = tensor.kernel.reshape(m, six);  // 单个维度 -> 秩1
     io.print(flat.length());                 // 6
     int[] inferred = int[2];
     inferred[0] = -1; inferred[1] = 2;
-    double[,] rows = tensor.reshape(m, inferred);  // [-1, 2] -> [3, 2]
+    double[,] rows = tensor.kernel.reshape(m, inferred);  // [-1, 2] -> [3, 2]
     io.print(rows.length());                 // 6
     return 0;
 }
@@ -56,20 +57,21 @@ int main() {
 - `mean(a)`对每种元素类型都以`double`返回算术平均值；空数组抛出`Exception`。
 - `dot(a, b)`返回两个等长数组的内积。`int`与`long`重载以64位累加并返回`long`；`float`与`double`重载返回自身类型。空数组产出零。
 
-对秩2操作数，逐元素核函数保持操作数的形状，归约则按行主序把各元素摊平后进行。视图是普通操作数：每个核函数按视图自己的形状与步长读取——归约与`dot`直接接受步长视图（`transpose`的结果、步长切片）且不做拷贝，设备后端上`matmul`与`concat`同样直接接受（§19.7）。宿主上`matmul`与`concat`会先物化步长操作数——一份程序看不见的稠密拷贝。把稠密副本当作值使用是显式的决定：`tensor.contiguous`（§19.2）按需物化步长视图。
+对秩2操作数，逐元素核函数保持操作数的形状，归约则按行主序把各元素摊平后进行。视图是普通操作数：每个核函数按视图自己的形状与步长读取——归约与`dot`直接接受步长视图（`transpose`的结果、步长切片）且不做拷贝，设备后端上`matmul`与`concat`同样直接接受（§19.7）。宿主上`matmul`与`concat`会先物化步长操作数——一份程序看不见的稠密拷贝。把稠密副本当作值使用是显式的决定：`tensor.kernel.contiguous`（§19.2）按需物化步长视图。
 
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] a = tensor.arange(0.0, 1.0, 0.25);    // 0.0 0.25 0.5 0.75
     double[] b = tensor.full(4, 2.0);
-    double[] c = tensor.add(a, b);                 // 2.0 2.25 2.5 2.75
-    io.print(tensor.sum(c));                       // 9.5
-    io.print(tensor.dot(a, a));                    // 0.875
-    double[] e = tensor.exp(c);                    // 逐元素e^x
-    double[] lo = tensor.max(a, 0.5);              // 0.5 0.5 0.5 0.75
+    double[] c = tensor.kernel.add(a, b);                 // 2.0 2.25 2.5 2.75
+    io.print(tensor.kernel.sum(c));                       // 9.5
+    io.print(tensor.kernel.dot(a, a));                    // 0.875
+    double[] e = tensor.kernel.exp(c);                    // 逐元素e^x
+    double[] lo = tensor.kernel.max(a, 0.5);              // 0.5 0.5 0.5 0.75
     return 0;
 }
 ```
@@ -78,10 +80,11 @@ int main() {
 
 双数组核函数按右对齐的广播规则配对元素，与NumPy的规则相同：秩可以不同——维数较少的操作数在前面补上长度1的轴——每个对齐轴上两个长度必须相等、或其中之一为1；结果在每个轴上取较大的长度，长度1的操作数轴重复其单一取值。
 
+import tensor.kernel;
 ```nlang
 double[,] m = tensor.full([3, 4], 0.0);   // dims的写法见§19.2
 double[] bias = tensor.full(4, 1.0);
-double[,] biased = tensor.add(m, bias);   // (3,4)+(4,)：各行重复
+double[,] biased = tensor.kernel.add(m, bias);   // (3,4)+(4,)：各行重复
 ```
 
 既不相等也不为1的轴对抛出`Exception`，消息携带两个形状（§19.6）。
@@ -90,19 +93,20 @@ double[,] biased = tensor.add(m, bias);   // (3,4)+(4,)：各行重复
 
 `matmul(a, b)`返回两个数组的矩阵乘积。两个矩阵轴就是最后两维：`[aRows, aCols] * [bRows, bCols]`产出`[aRows, bCols]`，且内部维度必须匹配。秩3及以上的实参按批处理：矩阵轴之前的各维构成批网格，两个网格按§19.3.1的方式右对齐——秩2实参就是一个矩阵，共享给对方的整个批。批轴必须相等、或其中之一为1；为1的一边拉伸到对方的长度，零角也不例外：批维为0的实参配秩2矩阵仍是空批——没有行可复制。其余情形抛出`Exception`，消息携带两个形状（§19.6）。秩1实参抛出`Exception`——两个向量的乘积是`dot`（§19.3）。算术遵循全语言统一的规则（§4.2）：`int`与`long`回绕，`float`与`double`遵循IEEE。步长操作数（`transpose`的结果、整行切片）在设备后端上按记录的步长读取——乘法不做拷贝（§19.3）；宿主上先物化（一份看不见的稠密拷贝）。
 
+import tensor.kernel;
 ```nlang
 int[,] m = [[1, 2], [3, 4]];
-int[,] t = tensor.transpose(m);      // [[1, 3], [2, 4]]
-int[] f = tensor.flatten(m);         // [1, 2, 3, 4]
-int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
+int[,] t = tensor.kernel.transpose(m);      // [[1, 3], [2, 4]]
+int[] f = tensor.kernel.flatten(m);         // [1, 2, 3, 4]
+int[,] p = tensor.kernel.matmul(m, m);      // [[7, 10], [15, 22]]
 int[,,] batch = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]]; // 批大小2
-int[,,] q = tensor.matmul(batch, m); // (2,2,2)：q[0]=[7,10;15,22]，
+int[,,] q = tensor.kernel.matmul(batch, m); // (2,2,2)：q[0]=[7,10;15,22]，
                                      //       q[1]=[23,34;31,46]
 ```
 
 ## 19.5 示范层
 
-该包的六个函数用NLang本身编写——其源码是该包的`.n`文件，像任何库函数一样可读可改（§3.9.4）。它们组合native核函数，而不是新增核函数：
+该包的六个函数构成这一示范层。其中四个——`relu`、`softmax`、`sigmoid`与`crossEntropyLoss`——是用NLang本身编写的组合，声明在包根的`.n`文件里，像任何库函数一样可读可改（§3.9.4），组合native核函数而不新增核函数；`tanh`与`reluGrad`是声明在`tensor.kernel`里的native核函数。六个函数如下：
 
 - `relu(a)`从下方把数组截到零（`max(a, 0)`），为`float`与`double`声明——整数元素没有激活语义。
 - `softmax(x)`对平移后的元素（`x - max(x)`，防止大输入让`exp`溢出）取指数，再按它们的和归一；结果总和为1。双数组形式`softmax(x, axis)`改为沿轴归一：秩2的logit批次用`softmax(logits, 1)`对每行做softmax。轴臂要求秩>=2。
@@ -114,13 +118,14 @@ int[,,] q = tensor.matmul(batch, m); // (2,2,2)：q[0]=[7,10;15,22]，
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] logits = [2.0, 1.0, 0.1];
     double[] labels = [1.0, 0.0, 0.0];
     double loss = tensor.crossEntropyLoss(logits, labels);
     io.print(loss);                    // ≈ 0.417（argmax的软目标）
-    double[] shifted = tensor.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
+    double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
     double[] act = tensor.relu(shifted);                     // [1, 0, 0]
     io.print(act[2]);                  // 0——截到零
     return 0;
@@ -129,7 +134,7 @@ int main() {
 
 ## 19.5.1 数组算术运算符
 
-算术运算符下沉到与`tensor`包相同的内核——数值数组上的`a + b`即`tensor.add(a, b)`，广播规则同§19.3.1，元素种类规则也一致。标量在任意一侧走标量臂（`2 * x`即`tensor.mulScalar(x, 2)`）；`s - a`与`s / a`下沉到`tensor.rsubScalar`/`tensor.rdivScalar`（标量在左），`-a`下沉到`tensor.neg`。一元负号与此处的所有逐元素形式一样，只为`int`、`long`、`float`、`double`声明。运算符要求先导入包——它们是`tensor.*`调用的拼写，不是独立的核心表面。
+算术运算符下沉到与`tensor`包相同的内核——数值数组上的`a + b`即`tensor.kernel.add(a, b)`，广播规则同§19.3.1，元素种类规则也一致。标量在任意一侧走标量臂（`2 * x`即`tensor.kernel.mulScalar(x, 2)`）；`s - a`与`s / a`下沉到`tensor.kernel.rsubScalar`/`tensor.kernel.rdivScalar`（标量在左），`-a`下沉到`tensor.kernel.neg`。一元负号与此处的所有逐元素形式一样，只为`int`、`long`、`float`、`double`声明。运算符要求先导入包——包内任意一条导入都驱动下沉（`import tensor;`、`import tensor.kernel;`、`import tensor.*;`……）——它们是`tensor.kernel.*`调用的拼写，不是独立的核心表面。
 
 ```nlang
 import tensor;
@@ -164,16 +169,29 @@ int main() {
 
 ### 19.5.3 比较算子与掩码
 
-在数值元素数组（`int`、`long`、`float`、`double`）上，六个比较算子都是逐元素的：`==`、`!=`、`>`、`>=`、`<`、`<=`逐格比较（适用§19.3.1的广播规则，任一侧可为标量），产出int的0/1掩码——与`eq`产出的掩码同型，所以`tensor.sum(a > 0)`数出正元个数，`where`直接消费这些掩码。浮点遵循IEEE排序：NaN在一切有序比较与`==`中为假、在`!=`中为真。非数值元素种类的数组，其`==`/`!=`保持恒等比较（同一数组的两个名字比较为真），`a == null`也保持null判别——两种形式都不降低为掩码。
+在数值元素数组（`int`、`long`、`float`、`double`）上，六个比较算子都是逐元素的：`==`、`!=`、`>`、`>=`、`<`、`<=`逐格比较（适用§19.3.1的广播规则，任一侧可为标量），产出int的0/1掩码——与`eq`产出的掩码同型，所以`tensor.kernel.sum(a > 0)`数出正元个数，`where`直接消费这些掩码。浮点遵循IEEE排序：NaN在一切有序比较与`==`中为假、在`!=`中为真。非数值元素种类的数组，其`==`/`!=`保持恒等比较（同一数组的两个名字比较为真），`a == null`也保持null判别——两种形式都不降低为掩码。
 
 ```nlang
 import tensor;
+import tensor.kernel;
+import tensor.index;
 
 int main() {
     float[] f = tensor.arange(0.0f, 3.0f, 1.0f);
     int[] pos = f > 0.0f;              // [0, 1, 1]掩码
-    float[] relu = tensor.where(pos, f, 0.0f);
+    float[] relu = tensor.index.where(pos, f, 0.0f);
                                        // relu拼写
+    float[,] logits = tensor.full([2, 3], 0.0f);
+    int[] labels = int[2];
+    labels[0] = 2; labels[1] = 0;
+    float[] picked = tensor.kernel.gather(logits, 1, labels);
+                                       // logits[i, labels[i]]
+    int[] pred = tensor.kernel.argmax(logits, 1);
+                                       // 每行的胜者
+    int hits = tensor.kernel.sum(tensor.kernel.eq(pred, labels));
+                                       // 命中的行数
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
+                                       // [len, 3]独热行
     return 0;
 }
 ```
@@ -185,24 +203,25 @@ int main() {
 - `scatterAdd(a, axis, indices, values)`是累加孪生：逐位置加上`out[position][indices[i]] += values[i]`，重复下标累加——每次贡献都落账，反向传播的拼写正需要它（embedding的backward对每个token出现加一次，绝非last-write）。值语义与`scatter`一致；越界抛出同一个异常。
 - `scatterAddInto(a, indices, values)`是秩1数组的原地累加——梯度缓冲的拼写；加法落在`a`自身的格上，其余与`scatterAdd`一致。设备后端下标相撞时，浮点累加顺序在ULP级不确定（atomic的契约；PyTorch记载同样行为）——小整数的和保持精确。
 
-语言的花式索引赋值降低到同一条写路径的原地形态：在秩1数值数组上，`a[indices] = values`（values为数组或标量）原地变异`a`自身的格——`indices`是位置清单：每个下标格命名一个被写的位。赋值对越界下标抛出同一个`IndexOutOfBoundsException`；基座不是秩1时抛出可捕获的基类`Exception`，指回`tensor.scatter`。它的读取孪生是下标读取`a[indices]`，解析为`gather1d`（§4.10.5、§19.5.2）。比较算符的0/1输出在这两种形态下本身就是位置清单：`a[a > 0]`读出的是位0和位1的元素（每个位按其在下标格中出现的次数读取），不是非零位的元素——按谓词选择要用`where`（读）或scatter家族（写）拼写，而`argsort`这类排列才是下标形态想要的位置清单。
+语言的花式索引赋值降低到同一条写路径的原地形态：在秩1数值数组上，`a[indices] = values`（values为数组或标量）原地变异`a`自身的格——`indices`是位置清单：每个下标格命名一个被写的位。赋值对越界下标抛出同一个`IndexOutOfBoundsException`；基座不是秩1时抛出可捕获的基类`Exception`，指回`tensor.index.scatter`。它的读取孪生是下标读取`a[indices]`，解析为`gather1d`（§4.10.5、§19.5.2）。比较算符的0/1输出在这两种形态下本身就是位置清单：`a[a > 0]`读出的是位0和位1的元素（每个位按其在下标格中出现的次数读取），不是非零位的元素——按谓词选择要用`where`（读）或scatter家族（写）拼写，而`argsort`这类排列才是下标形态想要的位置清单。
 
-切片左值形态经`tensor.assignInto`写穿视图（切片赋值语句，以及复合
+切片左值形态经`tensor.index.assignInto`写穿视图（切片赋值语句，以及复合
 `m[sel] += v`族：读取视图、逐格算术、经同一视图写回——base与下标
 只求值一次，广播兼容的value由算符形状规则承载）。混合slice+整型
 下标，以及数组值下标项在视图家族之外的定位，见数组章节的切片一节。
 
 ```nlang
 import tensor;
+import tensor.index;
 
 int main() {
     int[] a = tensor.arange(0, 6, 1);
     int[] idx = int[2];
     idx[0] = 5; idx[1] = 0;
-    int[] scattered = tensor.scatter(a, 0, idx, 42);
+    int[] scattered = tensor.index.scatter(a, 0, idx, 42);
                                        // [42, 1, 2, 3, 4, 42]
     a[idx] = 42;                       // 原地：同一批格
-    int[] zeroed = tensor.where(a > 4, a, 0);
+    int[] zeroed = tensor.index.where(a > 4, a, 0);
                                        // 掩码选择
     return 0;
 }
@@ -214,7 +233,7 @@ int main() {
 
 每次张量失败都是`Exception`家族的一个可捕获值（§8.3）。`null`数组实参抛出`NullPointerException`。负的创建长度、或越过§4.10创建上限的元素数，在创建位置抛出`IndexOutOfBoundsException`；负的`reshape`维度（单个推断的`-1`除外）抛出同一个类。`arange`在生成之前检查其元素数，数列会超出上限时抛出`Exception`。零的`arange`步长、或无法朝`stop`推进的步长，抛出`Exception`。双操作数核函数中的广播不匹配、`reshape`的形状其长度与目标秩不符、其乘积与元素数不符或其`-1`推断不整除、`transpose`的重排漏掉或重复某个轴、`broadcastTo`的目标形状源形状无法填满、`sum`、`maxAxis`、`minAxis`、`argmax`、`argmin`、`sort`、`argsort`、`takeAlongAxis`或`scatterAdd`的轴在数组的秩之外、`slice`的列表长度与秩不符、`concat`的操作数在秩或非`axis`维上不一致，以及对零尺寸源调用`max`、`min`、`maxAxis`、`minAxis`、`argmax`、`argmin`、`mean`、`sort`、`argsort`、`takeAlongAxis`或`scatterAdd`，都抛出`Exception`；形状与长度不匹配的消息会点名两侧，轴类消息会点名轴与秩。`gather`或`takeAlongAxis`的某个下标越过轴范围、`oneHot`的某个标签越过类别范围，或`scatter`、`scatterAdd`、`scatterAddInto`（含花式索引赋值）经越界下标写入，抛出`IndexOutOfBoundsException`，消息点名下标与范围；`gather`的下标个数与非轴位置个数不符，抛出`Exception`。`gather`的采集轴是零维时抛出`Exception`；零尺寸的源数组只要采集轴非零维，就采集出空结果（其非轴位置个数为零）。`uniform`的`low`大于`high`抛出`Exception`。切片赋值的value形状与视图形状不符、或视图只读（广播轴），抛出`Exception`；无tensor包时语句是编译期错误。
 
-*资料性：*诊断消息的写法形如`matmul`的`tensor.matmul: shape mismatch (2x3 vs 2x2)`、逐元素核函数的`tensor: shape mismatch (2x3 vs 2x2)`。
+*资料性：*诊断消息的写法形如`matmul`的`tensor.kernel.matmul: shape mismatch (2x3 vs 2x2)`、逐元素核函数的`tensor: shape mismatch (2x3 vs 2x2)`。
 
 > 实现注记。核函数在`nlang_tensor.dll`中以原生代码运行，经由固定视图读写数组载荷，所以一次核函数调用取代一整个解释器循环。*资料性：*对随包发布的构建实测，逐元素加法约为手写循环的49倍，`dot`约为117倍；这些数字描述当前实现，并非语言承诺。
 
@@ -234,28 +253,28 @@ nvm --tensor-backend cuda app.npkg
 
 默认值是`auto`。`auto`探测已安装的设备后端，使用第一个驱动成功启动的；若一个都没有，则无提示地落回`cpu`。因此一次构建处处可运行：在有GPU的机器上核函数被加速，在没有的机器上在宿主运行，程序不变。在CUDA插件缺席时选择`cuda`是错误而不是落回——点名一个你期望的后端却静默跑在宿主上，是一种谎话。插件在场但启动失败同理：`auto`向错误流写一行并继续跑在`cpu`上，因为装坏了值得一次报告。`mirror`是宿主侧的测试后端：它在普通宿主内存上跑遍每条设备路径，使得设备代码可以在没有GPU的机器上验收。`cpu`始终走宿主路径。
 
-`tensor.backend()`按名报告活动后端（`"cpu"`、`"cuda"`或`"mirror"`），`tensor.deviceCount()`报告它有几个设备：`cpu`没有、`mirror`恰好一个、`cuda`报告CUDA设备数。两者合起来让程序可以陈述自己的设备选择；`deviceCount()`同时也是创建流时可点名设备的上界。
+`tensor.device.backend()`按名报告活动后端（`"cpu"`、`"cuda"`或`"mirror"`），`tensor.device.deviceCount()`报告它有几个设备：`cpu`没有、`mirror`恰好一个、`cuda`报告CUDA设备数。两者合起来让程序可以陈述自己的设备选择；`deviceCount()`同时也是创建流时可点名设备的上界。
 
 ### 数组驻留在哪里
 
 当有设备后端活动时，语言创建的四个数值元素种类（`int`、`long`、`float`、`double`）跟随设备（§4.10.2）：`float[3]`、`Array(dims)`与张量创建家族都铸出设备驻留数组。`byte`与`ubyte`数组从不离开宿主——它们是I/O缓冲域（文件与网络载荷），那里出现设备指针就成了外部解引用。
 
-数组按需移动，而非意外移动。`tensor.toDevice(a)`把一份拷贝落到活动设备上，`tensor.toHost(a)`落回一份；已在目标上的操作数原样返回，所以两者都可无条件调用；在流作用域里，省略设备的写法跟随作用域的设备。点名设备的写法`tensor.toDevice(a, device)`把拷贝落到指定设备上：宿主操作数上传，设备操作数跨设备搬运——硬件允许点对点访问时直传，否则经锁页内存中转——设备编号必须小于`deviceCount()`，越界抛出。视图的`toDevice`把视图的元素物化进设备拷贝。操作数驻留不一致的核函数抛出`Exception`，点名两侧（设备侧带编号）与修法：
+数组按需移动，而非意外移动。`tensor.device.toDevice(a)`把一份拷贝落到活动设备上，`tensor.device.toHost(a)`落回一份；已在目标上的操作数原样返回，所以两者都可无条件调用；在流作用域里，省略设备的写法跟随作用域的设备。点名设备的写法`tensor.device.toDevice(a, device)`把拷贝落到指定设备上：宿主操作数上传，设备操作数跨设备搬运——硬件允许点对点访问时直传，否则经锁页内存中转——设备编号必须小于`deviceCount()`，越界抛出。视图的`toDevice`把视图的元素物化进设备拷贝。操作数驻留不一致的核函数抛出`Exception`，点名两侧（设备侧带编号）与修法：
 
 ```
 tensor: operands on different devices (cuda:0 vs host);
-        move them with tensor.toDevice/toHost
+        move them with tensor.device.toDevice/toHost
 ```
 
 ### 读写一个设备数组
 
 对设备数组做下标时，每次访问读写一个元素，每次都把该元素跨设备边界传输一次。这与PyTorch或CuPy数组上的`tensor[0]`是同一语义——透明的元素访问，不是整个数组的拷贝。打印或序列化一个设备数组时，载荷被一次性整块传输，而非逐元素。
 
-*资料性：*逐元素索引设备数组的热循环，每个下标都付一次传输。把循环改写成张量核函数（`tensor.add`、`tensor.sum`等），数据就只移动一次。元素级下标适用于程序的交互与I/O边缘，而不是内循环。
+*资料性：*逐元素索引设备数组的热循环，每个下标都付一次传输。把循环改写成张量核函数（`tensor.kernel.add`、`tensor.kernel.sum`等），数据就只移动一次。元素级下标适用于程序的交互与I/O边缘，而不是内循环。
 
 ### 执行模型
 
-设备工作是异步的：张量操作把内核排入设备后即返回、不等它完成，一串设备操作因此流水线化，而不必每个操作付一次等待。整块传输（整数组staging或`toHost`/`toDevice`块）在第二条流上运行，与计算流已排队的内核重叠，事件握手保持两条流的先后。在程序能观察到结果的每个点上，结果都保证完整——读写一个元素、打印或序列化、`tensor.toHost`与`tensor.toDevice`、标量归约（`tensor.sum`、`tensor.dot`、`tensor.max`、`tensor.min`、`tensor.mean`）——这些点会等待此前排入的全部设备工作。程序观察不到做了一半的设备数组。设备内存是流有序的（底层即`cudaMallocAsync`/`cudaFreeAsync`）：分配与释放在流内排序，如同任何内核；同流复用由驱动自身的序列化保证安全；跨同步时内存保持驻留。
+设备工作是异步的：张量操作把内核排入设备后即返回、不等它完成，一串设备操作因此流水线化，而不必每个操作付一次等待。整块传输（整数组staging或`toHost`/`toDevice`块）在第二条流上运行，与计算流已排队的内核重叠，事件握手保持两条流的先后。在程序能观察到结果的每个点上，结果都保证完整——读写一个元素、打印或序列化、`tensor.device.toHost`与`tensor.device.toDevice`、标量归约（`tensor.kernel.sum`、`tensor.kernel.dot`、`tensor.kernel.max`、`tensor.kernel.min`、`tensor.kernel.mean`）——这些点会等待此前排入的全部设备工作。程序观察不到做了一半的设备数组。设备内存是流有序的（底层即`cudaMallocAsync`/`cudaFreeAsync`）：分配与释放在流内排序，如同任何内核；同流复用由驱动自身的序列化保证安全；跨同步时内存保持驻留。
 
 语言层面抛出的设备错误——整数除零、负的`gather`下标、越界的`oneHot`标签——都在操作当场抛出，与宿主路径一致。设备运行内核期间发现的故障（例如非法访问）在下一个观察点浮出，而不是在引发它的操作处——设备后端把失败保存在粘性寄存器里，每个观察点先以数据形式排空它再做自己的工作，故障不会丢失；见下方已知限制。同一契约覆盖设备自身的资源失败：设备内存耗尽在分配位点抛出；垃圾回收的释放路径从不抛异常——释放失败进入粘性寄存器，在下一个观察点浮出。
 
@@ -263,22 +282,23 @@ tensor: operands on different devices (cuda:0 vs host);
 
 上面的执行模型把操作在一条设备流上流水线化。相互独立的任务块还能更进一步、并发运行：流编排原语让程序显式地、按作用域地控制每个操作落在哪条流上。
 
+import tensor.device;
 ```nlang
-int s = tensor.streamCreate();   //新流句柄
-tensor.streamPush(s);            //此后操作排入s
+int s = tensor.device.streamCreate();   //新流句柄
+tensor.device.streamPush(s);            //此后操作排入s
 //……任务块的工作排入这条流……
-tensor.streamPop();              //回到外层流
-tensor.streamJoin(s);            //主流等待s
-tensor.streamDestroy(s);         //释放句柄
+tensor.device.streamPop();              //回到外层流
+tensor.device.streamJoin(s);            //主流等待s
+tensor.device.streamDestroy(s);         //释放句柄
 ```
 
 `streamPush`/`streamPop`像花括号一样嵌套：两者之间的所有操作都落在被推入的流上，嵌套的底层是主流。没有配对`streamPush`的`streamPop`抛出异常。`streamJoin`固定交接顺序：join之后，主流的操作能看到被汇合流写入的一切，因此join后再消费该流的产出没有数据竞争。
 
-多设备后端上，创建可以点名流取自哪个设备：`tensor.streamCreate(device)`。句柄携带该设备，推入它就把该作用域新建的数组路由到那个设备。计算跟随操作数：推入作用域内，活在该设备上的操作数就把核函数带到那个设备上执行；仍活在别的设备上的操作数当场抛出`Exception`，点名两侧与修法——`tensor.toDevice(a, device)`把它搬过来。`tensor.deviceCount()`报告上界——`cpu`是`0`、`mirror`是`1`、`cuda`是CUDA设备数——越界的设备抛出；设备`0`在每个后端都可点名，`cpu`也不例外。新建的句柄在那个设备上指一条自己的流，与该设备的主流是两回事；主流在每个后端都有自己的名字：句柄`0`。推入`0`就把作用域路由到设备`0`上、跑在主流上；`cpu`与`mirror`上每个界内的创建都交回那个`0`。省略设备的写法的含义不变：在创建它的作用域所属的设备上创建，在主流上就是设备0。
+多设备后端上，创建可以点名流取自哪个设备：`tensor.device.streamCreate(device)`。句柄携带该设备，推入它就把该作用域新建的数组路由到那个设备。计算跟随操作数：推入作用域内，活在该设备上的操作数就把核函数带到那个设备上执行；仍活在别的设备上的操作数当场抛出`Exception`，点名两侧与修法——`tensor.device.toDevice(a, device)`把它搬过来。`tensor.device.deviceCount()`报告上界——`cpu`是`0`、`mirror`是`1`、`cuda`是CUDA设备数——越界的设备抛出；设备`0`在每个后端都可点名，`cpu`也不例外。新建的句柄在那个设备上指一条自己的流，与该设备的主流是两回事；主流在每个后端都有自己的名字：句柄`0`。推入`0`就把作用域路由到设备`0`上、跑在主流上；`cpu`与`mirror`上每个界内的创建都交回那个`0`。省略设备的写法的含义不变：在创建它的作用域所属的设备上创建，在主流上就是设备0。
 
 并发之下随机数依然协调：push作用域内的`tensor.uniform`取到全局随机序列中一段私有、互不重叠的窗口，窗口在调用发生的时刻固定（按程序顺序，与执行顺序无关）——各任务块不会取到彼此的数。主流上（任何push作用域之外）取的uniform直接沿这条序列走。引擎每次运行从任意种子出发；`tensor.seed(s)`把它钉住——种子化的程序每一次运行都重放同样的取值，主流与每个push作用域皆然。
 
-在`cpu`与`mirror`后端上，每个界内的流调用都成功且不做任何事——设备上界检查加入了这些写法本就处处共享的行为：同样的程序文本、同样的取值、同样的结果，`deviceCount()`的上界拒绝也一样——只有墙钟不同。`examples/mc_streams`用四条并发流在这个表面上估计π；`tests/bench/mc_streams_torch_bench.py`把它的墙钟与同一负载的PyTorch写法做对比。`examples/mnist_mlp/mnist_ddp.n`则把同一个表面用在两块设备上：MNIST感知机的每个小批次按设备各切一个分片，参数经点名设备的`tensor.toDevice`搬过去，梯度各自算完再以均值归并后更新——不足两块设备的机器得到带理由的跳过而非失败（守卫就是`tensor.deviceCount()`报出的设备数）。
+在`cpu`与`mirror`后端上，每个界内的流调用都成功且不做任何事——设备上界检查加入了这些写法本就处处共享的行为：同样的程序文本、同样的取值、同样的结果，`deviceCount()`的上界拒绝也一样——只有墙钟不同。`examples/mc_streams`用四条并发流在这个表面上估计π；`tests/bench/mc_streams_torch_bench.py`把它的墙钟与同一负载的PyTorch写法做对比。`examples/mnist_mlp/mnist_ddp.n`则把同一个表面用在两块设备上：MNIST感知机的每个小批次按设备各切一个分片，参数经点名设备的`tensor.device.toDevice`搬过去，梯度各自算完再以均值归并后更新——不足两块设备的机器得到带理由的跳过而非失败（守卫就是`tensor.device.deviceCount()`报出的设备数）。
 
 ### 部署
 

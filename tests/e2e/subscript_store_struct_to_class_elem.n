@@ -1,0 +1,17 @@
+//A struct value converts to no class — the 0.13.15 box channel opens
+//the Object element only, so storing a struct into a user-class array
+//element stays a compile error (subscript_store_int_to_class_elem pins
+//the same boundary for scalars).
+struct Point {
+    int x;
+}
+class Thing {
+    public int x;
+}
+int main() {
+    Thing[] a = Thing[2];
+    Point p;
+    p.x = 1;
+    a[0] = p;
+    return 0;
+}

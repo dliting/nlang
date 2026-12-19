@@ -1,0 +1,8 @@
+//v0.13.16 (T5-triage): a jagged generic type argument on a CLASS field
+//resolves through the statement-walk field pass, where SnGenericTypeExpr
+//has no dedicated Access arm and used to fall into the generic expression
+//arm that asserts a resolve context — a crash after its own diagnostic
+//fired. The named jagged diagnostic must stand as a clean compile_error.
+class Caster<T> { public T f; }
+class Holder { public Caster<int[][]> c; }
+int main() { return 0; }

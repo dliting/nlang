@@ -232,6 +232,9 @@ void VmBackend::StageContainerGetCall(SnExpression& receiver,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — the container get() protocol
+    //binds no own type arguments; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
 }
 
 //Subscript arm: the get() call itself — emits through EvalAreaClaim so

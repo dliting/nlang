@@ -111,3 +111,19 @@ void run_debugger_k7_tests();
 //v0.8.5: runtime error reporting (backtrace file paths, throw messages,
 //InvalidCastException, --no-debug-info anchors) — test_backtrace.cpp.
 void run_backtrace_tests();
+//v0.13.22: the debug-position probes (statement traces, throw pauses
+//and uncaught backtrace lines of the try/finally/loop shapes the line
+//table switches) — test_debug_position_probes.cpp.
+void run_debug_position_probe_tests();
+//v0.13.22: the disassembler's per-opcode printer table (one line per
+//stride boundary; the static-slot opcodes print their operands) —
+//test_disassembler_table.cpp.
+void run_disassembler_table_tests();
+//v0.13.22: the per-function line table (lookup rules, the record shape
+//of the handler and loop forms, the wire round trip, the loader's and
+//the linker's corrupt-image rejects) — test_debugger_linetable.cpp.
+void run_debugger_linetable_tests();
+//v0.13.22 Task 6: the arrival check (no debug opcode in the encoding,
+//the resume exemption, the fresh frame's first instruction, same-line
+//statements) — test_debugger_positions.cpp.
+void run_debugger_positions_tests();

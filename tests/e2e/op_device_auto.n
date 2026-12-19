@@ -6,14 +6,16 @@
 // implement on every backend (mean/max/min are named cuda stubs), so the
 // arithmetic assertions key on sum alone.
 import tensor;
+import tensor.kernel;
+import tensor.device;
 
 int main() {
-    string b = tensor.backend();
+    string b = tensor.device.backend();
     if (b != "cpu" && b != "cuda") return 1;
 
     float[] a = tensor.full(3, 1.5f);
-    if (tensor.sum(a) != 4.5f) return 2;
+    if (tensor.kernel.sum(a) != 4.5f) return 2;
     float[] c = tensor.full(2, 2.0f);
-    if (tensor.sum(c) != 4.0f) return 3;
+    if (tensor.kernel.sum(c) != 4.0f) return 3;
     return 0;
 }

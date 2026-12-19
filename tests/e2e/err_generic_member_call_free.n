@@ -1,0 +1,17 @@
+// (4) Task 4: an UNCONSTRAINED T's member call inside a FREE generic
+// function stays refused — the free-function form of the
+// constraint-free rejection (the p10 probe shape promoted into the
+// corpus).
+import io;
+class Doc {
+    public int hit() { return 7; }
+}
+int freeCall<T>(T v) {
+    return v.hit();
+}
+int main() {
+    int r = freeCall(Doc());
+    io.print("r=" + r.toString());
+    if (r != 7) { return 3; }
+    return 0;
+}

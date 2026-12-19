@@ -1,5 +1,5 @@
 /*---
-    EmitStmtFlow.cpp — 简单语句与循环发射：行锚点、return/调用/段落、if/while/do/for、break/continue、语句兜底。
+    EmitStmtFlow.cpp — 简单语句与循环发射：行记录、return/调用/段落、if/while/do/for、break/continue、语句兜底。
     从 VmBackend.cpp 抽取（2026-09-25 可维护性重构，零行为变化）。
 ---*/
 #include "VmBackend.h"
@@ -19,23 +19,23 @@
 
 namespace nlang {
 
-void VmBackend::EmitStatementAnchor(SnStatement& stmt, BytecodeEmitter& emitter)
+void VmBackend::EmitStatementRecord(SnStatement& stmt, BytecodeEmitter& emitter)
 {
-    //v0.8.5: --no-debug-info strips every statement anchor (3 bytes
-    //each). OP_DebugInfo is both the line tracker and the debugger's
-    //statement checkpoint, so a stripped module also loses breakpoint
-    //binding and statement stepping — ndb warns when it loads one.
-    //Null env (no BuildEnvironment injected): default to keeping them.
-    if (m_pEnv && m_pEnv->Params().m_bStripDebugInfo)
+    //v0.8.5: --no-debug-info strips every statement record. The line
+    //table is both the position source and (through the dispatch loop's
+    //arrival check) the debugger's statement checkpoint, so a stripped
+    //module also loses breakpoint binding and statement stepping — ndb
+    //warns when it loads one. Null env (no BuildEnvironment injected):
+    //default to keeping them.
+    //v0.13.22: the record carries the line uncapped; a statement
+    //without a script line has no position and no record. There is no
+    //anchor instruction — the record alone opens the statement.
+    if (LineTableStripped())
         return;
-    if (auto* pLoc = stmt.Location()) {
-        if (auto* pScript = dynamic_cast<const ScriptLocation*>(pLoc)) {
-            uint16_t line = static_cast<uint16_t>(
-                pScript->m_nStartLine & 0xFFFF);
-            emitter.Emit(OpCode::OP_DebugInfo);
-            emitter.EmitUint16(line);
-        }
-}
+    const uint32_t line = StatementLine(stmt);
+    if (line == 0)
+        return;
+    EmitLineRecord(emitter, line);
 }
 
 void VmBackend::Access(SnReturnStmt& stmt) {
@@ -59,6 +59,16 @@ void VmBackend::Access(SnReturnStmt& stmt) {
                 EmitArrayRankBoundary(m_currFunc->pDeclaredReturnType,
                     ret.Result(), m_currFunc->returnSlot, emitter);
             }
+        }
+        //v0.13.23 defer: a return exits every defer-bearing block in this
+        //function — one drain instruction unwinds the whole depth (each
+        //boundary runs its entries LIFO). It sits between the result
+        //evaluation and the finally copies: defer-before-finally ordering
+        //(D-3). Skip when the return path entered no defer blocks — no
+        //marks exist and a drain would have nothing to unwind.
+        if (m_deferBlockDepth > 0) {
+            emitter.Emit(OpCode::OP_DeferBlockExit);
+            emitter.EmitUint16(static_cast<uint16_t>(m_deferBlockDepth));
         }
         //Phase 9d-2: a return leaving try/finally regions runs each
         //finally body inline (innermost first). returnSlot is a reserved
@@ -87,9 +97,20 @@ void VmBackend::Access(SnInvokeStmt& stmt) {
 void VmBackend::Access(SnParagraph& stmt) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
         auto& para = static_cast<SnParagraph&>(stmt);
-        for (auto& child : para.Statements())
-            EmitStatement(child, emitter);
-        return;
+        //v0.13.23 defer: a paragraph is a block (D-3) — when it contains
+        //a defer, bracket its statements with a block mark so the
+        //normal-exit drain runs this block's registrations LIFO before
+        //execution continues past the paragraph. Defer-free paragraphs
+        //emit exactly as before.
+        if (!ContainsDefer(para)) {
+            for (auto& child : para.Statements())
+                EmitStatement(child, emitter);
+            return;
+        }
+        EmitDeferBracket(emitter, [&] {
+            for (auto& child : para.Statements())
+                EmitStatement(child, emitter);
+        });
 }
 
     //Local variable declaration.
@@ -115,8 +136,9 @@ void VmBackend::Access(SnIfStmt& stmt) {
             emitter.EmitUint16(0);  //placeholder for target
             emitter.EmitUint16(condSlot);  //local offset to check
         }
-        //Then branch
-        EmitStatement(*ifStmt.ThenStmt(), emitter);
+        //Then branch (v0.13.23: through EmitDeferBlock — a bare
+        //single-statement body containing a defer is a block too)
+        EmitDeferBlock(*ifStmt.ThenStmt(), emitter);
         //Jump to endif (skip else branch)
         emitter.Emit(OpCode::OP_Jump);
         size_t jumpToEnd = emitter.CurrentOffset();
@@ -124,7 +146,7 @@ void VmBackend::Access(SnIfStmt& stmt) {
         //Else branch
         size_t elseStart = emitter.CurrentOffset();
         if (ifStmt.ElseStmt())
-            EmitStatement(*ifStmt.ElseStmt(), emitter);
+            EmitDeferBlock(*ifStmt.ElseStmt(), emitter);
         //Fixup jumps
         size_t endPos = emitter.CurrentOffset();
         emitter.PatchUint16(jumpToElse, static_cast<uint16_t>(elseStart));
@@ -139,7 +161,7 @@ void VmBackend::Access(SnWhileStmt& stmt) {
         size_t loopStart = emitter.CurrentOffset();
         //Back-edge landing: the re-jump and `continue` both target
         //loopStart, so the while line re-fires every iteration.
-        EmitStatementAnchor(whileStmt, emitter);
+        EmitStatementRecord(whileStmt, emitter);
 
         PushLoopContext();
 
@@ -186,10 +208,10 @@ void VmBackend::Access(SnDoStmt& stmt) {
 
         //2. Continue target: condition check
         size_t continueTarget = emitter.CurrentOffset();
-        //Anchor at the tail condition re-check — the per-iteration pass
+        //Record at the tail condition re-check — the per-iteration pass
         //point for do-while (first iteration falls through from entry;
-        //see EmitStatementAnchor).
-        EmitStatementAnchor(doStmt, emitter);
+        //see EmitStatementRecord).
+        EmitStatementRecord(doStmt, emitter);
 
         //3. Condition check (claim staging — see WhileStmt above)
         size_t jumpToEnd = EmitLoopCondition(*doStmt.Cond(), emitter);
@@ -219,7 +241,7 @@ void VmBackend::Access(SnForStmt& stmt) {
         size_t loopStart = emitter.CurrentOffset();
         //Back-edge landing: the re-jump reaches here after fini, so the
         //for line re-fires every iteration (see WhileStmt).
-        EmitStatementAnchor(forStmt, emitter);
+        EmitStatementRecord(forStmt, emitter);
 
         //3. Enter loop context
         PushLoopContext();
@@ -318,6 +340,17 @@ void VmBackend::Access(SnBreakStmt& stmt) {
         int pops = m_catchBodyDepth - m_loopStack.back().catchBodyDepthAtEntry;
         for (int i = 0; i < pops; ++i)
             emitter.Emit(OpCode::OP_PopHandler);
+        //v0.13.23 defer: drain the defer-bearing blocks this break leaves
+        //— everything entered since the loop body began. Their own Exit
+        //instructions are jumped over, so this one instruction carries
+        //the count. Sits before the finally copies (defer-before-finally,
+        //D-3). Skip when the break path entered none — no marks exist.
+        const int deferDepth = m_deferBlockDepth
+            - m_loopStack.back().deferBlockDepthAtEntry;
+        if (deferDepth > 0) {
+            emitter.Emit(OpCode::OP_DeferBlockExit);
+            emitter.EmitUint16(static_cast<uint16_t>(deferDepth));
+        }
         //Phase 9d-2: run inline copies of the finally bodies this break
         //passes through (regions entered after the target loop), innermost
         //first, then jump to the loop's break target.
@@ -351,6 +384,14 @@ void VmBackend::Access(SnContinueStmt& stmt) {
         int pops = m_catchBodyDepth - it->catchBodyDepthAtEntry;
         for (int i = 0; i < pops; ++i)
             emitter.Emit(OpCode::OP_PopHandler);
+        //v0.13.23 defer: same block-mark drain as break (see above),
+        //against this loop's entry snapshot.
+        const int deferDepth = m_deferBlockDepth
+            - it->deferBlockDepthAtEntry;
+        if (deferDepth > 0) {
+            emitter.Emit(OpCode::OP_DeferBlockExit);
+            emitter.EmitUint16(static_cast<uint16_t>(deferDepth));
+        }
         //Phase 9d-2: same finally trampolines as break, targeting this
         //loop's continue target.
         for (size_t i = m_finallyStack.size();

@@ -17,54 +17,56 @@
 // and fails the check deterministically).
 import io;
 import tensor;
+import tensor.kernel;
+import tensor.device;
 
 int main() {
     int perStream = 1000000;
     int total = 4 * perStream;
     tensor.seed(7);
 
-    int s1 = tensor.streamCreate();
-    int s2 = tensor.streamCreate();
-    int s3 = tensor.streamCreate();
-    int s4 = tensor.streamCreate();
+    int s1 = tensor.device.streamCreate();
+    int s2 = tensor.device.streamCreate();
+    int s3 = tensor.device.streamCreate();
+    int s4 = tensor.device.streamCreate();
 
     //Each chunk stream draws uniforms from its own disjoint PRNG
     //window and keeps the inside mask device-resident (the window is
     //snapshotted at enqueue time, so execution order never matters).
-    tensor.streamPush(s1);
+    tensor.device.streamPush(s1);
     Array<float> x1 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<float> y1 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<int> in1 = (x1 * x1 + y1 * y1) <= 1.0f;
-    tensor.streamPop();
+    tensor.device.streamPop();
 
-    tensor.streamPush(s2);
+    tensor.device.streamPush(s2);
     Array<float> x2 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<float> y2 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<int> in2 = (x2 * x2 + y2 * y2) <= 1.0f;
-    tensor.streamPop();
+    tensor.device.streamPop();
 
-    tensor.streamPush(s3);
+    tensor.device.streamPush(s3);
     Array<float> x3 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<float> y3 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<int> in3 = (x3 * x3 + y3 * y3) <= 1.0f;
-    tensor.streamPop();
+    tensor.device.streamPop();
 
-    tensor.streamPush(s4);
+    tensor.device.streamPush(s4);
     Array<float> x4 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<float> y4 = tensor.uniform([1000000], 0.0f, 1.0f);
     Array<int> in4 = (x4 * x4 + y4 * y4) <= 1.0f;
-    tensor.streamPop();
+    tensor.device.streamPop();
 
     //The main stream joins all four chunk streams before reading their
     //outputs — the join fixes the cross-stream visibility of the
     //stream-ordered allocations.
-    tensor.streamJoin(s1);
-    tensor.streamJoin(s2);
-    tensor.streamJoin(s3);
-    tensor.streamJoin(s4);
+    tensor.device.streamJoin(s1);
+    tensor.device.streamJoin(s2);
+    tensor.device.streamJoin(s3);
+    tensor.device.streamJoin(s4);
 
-    int inside = tensor.sum(in1) + tensor.sum(in2)
-        + tensor.sum(in3) + tensor.sum(in4);
+    int inside = tensor.kernel.sum(in1) + tensor.kernel.sum(in2)
+        + tensor.kernel.sum(in3) + tensor.kernel.sum(in4);
     //The int→float conversions are exact here (4e6 < 2^24); the
     //double arithmetic keeps the estimate honest past float's 24-bit
     //mantissa, and the final narrowing is explicit.
@@ -77,10 +79,10 @@ int main() {
     io.write(total);
     io.print(")");
 
-    tensor.streamDestroy(s1);
-    tensor.streamDestroy(s2);
-    tensor.streamDestroy(s3);
-    tensor.streamDestroy(s4);
+    tensor.device.streamDestroy(s1);
+    tensor.device.streamDestroy(s2);
+    tensor.device.streamDestroy(s3);
+    tensor.device.streamDestroy(s4);
 
     if (estimate < 3.13f || estimate > 3.15f) return 1;
     return 0;

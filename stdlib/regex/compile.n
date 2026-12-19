@@ -1,0 +1,171 @@
+/* ------------------------------------------------------------------
+ * compile.n -- the regex program compiler (module regex.compile):
+ * RECompile expands the regex.nodes syntax tree into the REProg
+ * NFA tables (v0.13.18 module split, D-2).
+ * ------------------------------------------------------------------ */
+import regex.nodes;
+
+// AST to REProg. Repetition expansion mirrors Go's syntax compiler:
+// plus is the body followed by a loop Alt that either re-enters the
+// body or exits, star puts a skip Alt in front of the same loop, and
+// a counted {n,m} chains (m-n) optional copies (the shape Go's parser
+// folds {n,m} into) whose skip edge moves to the next copy. Greedy
+// forms expose the body edge first at every Alt, lazy forms expose
+// the other, so match priority lives entirely in edge order.
+// Alternatives join at a head Alt whose first exit is the left
+// branch. Whole-match marks wrap the body; each capture node emits its
+// own mark pair around its subtree. The builder tables are assembled here and
+// frozen by REProg's constructor, so compile returns a finished
+// const program.
+protected class RECompile {
+
+    public static REProg compile(RENode root, int groupCount) {
+        REBuilder b = REBuilder();
+        b.addInst(REProg.kOpMark, 0, 0, 0);
+        RECompile.emit(root, b);
+        b.addInst(REProg.kOpMark, 1, 0, 0);
+        b.addInst(REProg.kOpMatch, 2 * groupCount, 0, 0);
+        return REProg(b);
+    }
+
+    private static void emit(RENode n, REBuilder b) {
+        if (n.kind == RENode.kChar) {
+            // Under (?i) the pattern letter is lowered here and the
+            // input is lowered in RESim, so matching stays equality.
+            int ch = n.ch;
+            if (n.fold == 1) { ch = REProg.foldAscii(ch); }
+            b.addInst(REProg.kOpChar, ch, n.fold, 0);
+        } else if (n.kind == RENode.kClass) {
+            b.addInst(REProg.kOpClass, RECompile.classIdFor(n, b), n.fold, 0);
+        } else if (n.kind == RENode.kAny) {
+            b.addInst(REProg.kOpAny, 0, n.anyNotNewline, 0);
+        } else if (n.kind == RENode.kAnchor) {
+            b.addInst(n.anchorOp, n.anchorA1, 0, 0);
+        } else if (n.kind == RENode.kAlt) {
+            RECompile.emitAlt(n, b);
+        } else if (n.kind == RENode.kRepeat) {
+            RECompile.emitRepeat(n, b);
+        } else if (n.kind == RENode.kCapture) {
+            b.addInst(REProg.kOpMark, 2 * n.index, 0, 0);
+            RECompile.emit(n.children[0], b);
+            b.addInst(REProg.kOpMark, 2 * n.index + 1, 0, 0);
+        } else if (n.kind == RENode.kConcat) {
+            for (int i = 0; i < n.children.length(); i = i + 1) {
+                RECompile.emit(n.children[i], b);
+            }
+        }
+        // kEmpty and an empty sequence emit no instruction: they match
+        // the empty string and the next instruction follows in line.
+    }
+
+    // Alternation: the head Alt prefers the left branch; a left-branch
+    // thread jumps over the right branch at its tail (Go patches both
+    // branch outs to the continuation; here the right tail falls
+    // through to it and the left tail jumps).
+    private static void emitAlt(RENode n, REBuilder b) {
+        int head = b.addInst(REProg.kOpAlt, 0, 0, 0);
+        int startLeft = b.ops.length();
+        RECompile.emit(n.children[0], b);
+        int jmp = b.addInst(REProg.kOpAlt, 0, 0, 0);
+        int startRight = b.ops.length();
+        RECompile.emit(n.children[1], b);
+        int after = b.ops.length();
+        b.patch(head, REProg.kOpAlt, startLeft, startRight, 0);
+        b.patch(jmp, REProg.kOpAlt, after, after, 0);
+    }
+
+    private static void emitRepeat(RENode n, REBuilder b) {
+        RENode body = n.children[0];
+        int min = n.min;
+        int max = n.max;
+        int lazy = n.lazy;
+        if (max == 0) { return; }                 // x{0} matches nothing
+        if (max < 0) {
+            if (min == 0) {
+                // x*: a skip Alt in front, the loop Alt behind the
+                // body, whose tail edge re-enters the head. The exit
+                // is then offered before the first body copy and again
+                // after each iteration (Go's loop frag reached through
+                // its Alt).
+                int head = b.addInst(REProg.kOpAlt, 0, 0, 0);
+                int bodyStart = b.ops.length();
+                RECompile.emit(body, b);
+                int tail = b.addInst(REProg.kOpAlt, 0, 0, 0);
+                int exit = b.ops.length();
+                if (lazy == 0) {
+                    b.patch(head, REProg.kOpAlt, bodyStart, exit, 0);
+                    b.patch(tail, REProg.kOpAlt, head, exit, 0);
+                } else {
+                    b.patch(head, REProg.kOpAlt, exit, bodyStart, 0);
+                    b.patch(tail, REProg.kOpAlt, exit, head, 0);
+                }
+            } else {
+                // x{min,}: min forced copies; the loop Alt re-enters
+                // the last one (Go folds x{min,} into copies plus x+).
+                int bodyStart = b.ops.length();
+                for (int i = 0; i < min; i = i + 1) {
+                    bodyStart = b.ops.length();
+                    RECompile.emit(body, b);
+                }
+                int tail = b.addInst(REProg.kOpAlt, 0, 0, 0);
+                int exit = b.ops.length();
+                if (lazy == 0) {
+                    b.patch(tail, REProg.kOpAlt, bodyStart, exit, 0);
+                } else {
+                    b.patch(tail, REProg.kOpAlt, exit, bodyStart, 0);
+                }
+            }
+            return;
+        }
+        // {min,max}: min forced copies, then (max-min) optional copies
+        // chained so skipping one copy offers the next (the reading
+        // Go's parser folds {n,m} into); x? is {0,1}.
+        for (int i = 0; i < min; i = i + 1) { RECompile.emit(body, b); }
+        for (int i = min; i < max; i = i + 1) {
+            int head = b.addInst(REProg.kOpAlt, 0, 0, 0);
+            RECompile.emit(body, b);
+            int next = b.ops.length();
+            if (lazy == 0) {
+                b.patch(head, REProg.kOpAlt, head + 1, next, 0);
+            } else {
+                b.patch(head, REProg.kOpAlt, next, head + 1, 0);
+            }
+        }
+    }
+
+    // The class ranges ride in RENode.clsLo/clsHi from the parser
+    // (bracket classes parse them directly; the escape letters expand
+    // there), so the builder only copies pairs into the shared table.
+    private static int classIdFor(RENode n, REBuilder b) {
+        int id = b.beginClass(n.clsNeg, n.fold);
+        for (int i = 0; i < n.clsLo.length(); i = i + 1) {
+            b.addClass(n.clsLo[i], n.clsHi[i]);
+            if (n.fold == 1) { RECompile.addFolded(b, n.clsLo[i], n.clsHi[i]); }
+        }
+        return id;
+    }
+
+    // Under (?i) a class also accepts the ASCII case counterpart of the
+    // letter part of its range. Counterpart pairs are added at compile
+    // time rather than folding the input at match time: a range like
+    // '[A-c]' spans the case gap, so its endpoints cannot simply be
+    // folded. Go/RE2 expand folded classes the same way. Duplicates
+    // against an already-case-covering range are harmless to the
+    // linear-scan classMatch.
+    private static void addFolded(REBuilder b, int lo, int hi) {
+        if (lo <= REProg.kCpUpperZ && hi >= REProg.kCpUpperA) {
+            int l = lo;
+            int h = hi;
+            if (l < REProg.kCpUpperA) { l = REProg.kCpUpperA; }
+            if (h > REProg.kCpUpperZ) { h = REProg.kCpUpperZ; }
+            b.addClass(l + REProg.kCpCaseGap, h + REProg.kCpCaseGap);
+        }
+        if (lo <= REProg.kCpLowerZ && hi >= REProg.kCpLowerA) {
+            int l = lo;
+            int h = hi;
+            if (l < REProg.kCpLowerA) { l = REProg.kCpLowerA; }
+            if (h > REProg.kCpLowerZ) { h = REProg.kCpLowerZ; }
+            b.addClass(l - REProg.kCpCaseGap, h - REProg.kCpCaseGap);
+        }
+    }
+}

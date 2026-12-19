@@ -1,0 +1,25 @@
+// Consumer half: the imported generic struct stub must carry the full
+// declaration, so both the factory's returned value and the consumer's
+// own instantiations read fields through consumer-minted synthesized
+// rows (the row name is the canonical spelling - spec M-3).
+import lib;
+
+int main() {
+    Pair<int, string> p = lib.makePair(3, "hi");
+    if (p.first != 3 || p.second != "hi") return 1;
+    Pair<int, string> q = Pair<int, string>(7, "x");
+    if (q.first != 7 || q.second != "x") return 2;
+    if (q.first + p.first != 10) return 3;
+    Pair<string, int> r = Pair<string, int>("k", 9);
+    if (r.first != "k" || r.second != 9) return 4;
+    // The struct-element array face: the imported factory's array and
+    // the consumer's own creation share one merged element row (the
+    // canonical spelling resolves both sides at link time - M-3).
+    Pair<int, string>[] arr = lib.makePairArray();
+    if (arr[0].first != 1 || arr[1].second != "two") return 5;
+    Pair<int, string>[] own = Pair<int, string>[2];
+    own[1] = Pair<int, string>(4, "four");
+    if (own[1].first != 4) return 6;
+    if (arr[0].first + own[1].first != 5) return 7;
+    return 0;
+}

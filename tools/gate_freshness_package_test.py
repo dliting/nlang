@@ -1,53 +1,24 @@
-"""gate_freshness_package_test.py -- the stdlib rules' cases of the
-freshness self-test corpus: the per-tree package-copy rule (every repo
-stdlib source must exist in the tree as a same-or-newer copy, dotted
-sub-modules at their relative path) and the compiled-package rule (a
-generated <domain>.nproj demands its package, and the package must be
-as new as both the newest stdlib source and the ncc beside it). Entry
-point: gate_freshness_test.py (its TESTS list names these cases).
-Stdlib only.
+"""gate_freshness_package_test.py -- the per-domain stdlib package
+rules of the freshness self-test corpus. A generated <domain>.nproj
+must have its package in the tree, and the package must be as new as
+its newest stdlib source (sub-module sources included, dotted copies
+judged at their relative path) and as new as the ncc beside it;
+each domain package is judged on its own stamp, one case proves the
+directory-driven source sweep reaches a non-web unit's sub-module,
+and two prove the sweep and the copy rule reach a two-level-deep
+sub-module (D-8 recursive packaging). Entry point:
+gate_freshness_test.py (its TESTS list names these cases). Stdlib
+only.
 """
+import glob
+import os
 import tempfile
 from pathlib import Path
 
-from gate_freshness_testutil import (check, make_repo, make_tree, run_check,
-                                     set_mtime, write, write_package,
-                                     write_package_project)
-
-
-def test_missing_stdlib_copy_is_flagged():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo = make_repo(tmp / "repo")
-        tree = make_tree(tmp / "tree", stdlib=False)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("util.n" in f for f in findings),
-              "no finding names the missing copy: %r" % findings)
-
-
-def test_stale_stdlib_copy_is_flagged():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        set_mtime(tree / "stdlib" / "util.n", 100)
-        set_mtime(repo / "stdlib" / "util.n", 150)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("util.n" in f for f in findings),
-              "no finding names the stale copy: %r" % findings)
-
-
-def test_stdlib_edit_alone_keeps_tools_fresh():
-    #The package rule carries stdlib (the runner's documented lesson:
-    #stdlib is not a tool input -- mixing it in pressured no-op tool
-    #rebuilds and once invited a timestamp-forging touch).
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        set_mtime(repo / "stdlib" / "util.n", 500)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check([f for f in findings
-               if "ncc.exe" in f or "nlang_io.dll" in f] == [],
-              "a stdlib edit must not stale the tools: %r" % findings)
+import gate_freshness
+from gate_freshness_testutil import (
+    check, make_repo, make_tree, run_check, set_mtime, write,
+    write_package, write_package_project)
 
 
 def test_stale_stdlib_package_vs_source_is_flagged():
@@ -142,3 +113,57 @@ def test_submodule_stdlib_edit_stales_the_packages():
         check(any("io.npkg" in f and "static.n" in f for f in findings),
               "no finding names the package and the sub-module: %r"
               % findings)
+
+
+def test_non_web_unit_dir_submodule_matches_the_stdlib_sweep():
+    #The sweep is directory-driven rather than package-named: a sub-module
+    #under any unit directory is a stdlib source (stdlib/http/client.n =
+    #module "http.client"), so the pattern set must reach it.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo = tmp / "repo"
+        write(repo / "stdlib" / "http" / "client.n")
+        hits = []
+        for pattern in gate_freshness.STDLIB_SOURCE_PATTERNS:
+            hits += glob.glob(str(repo / pattern))
+        check(any(os.path.basename(path) == "client.n" for path in hits),
+              "the sweep misses a non-web unit's sub-module: %r" % hits)
+
+
+def test_two_levels_deep_submodule_matches_the_stdlib_sweep():
+    #stdlib/web/form/body.n is a package source today (D-8 recursive
+    #packaging): the freshness sweep must see it, and a stale one reds.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "stdlib" / "web" / "form" / "body.n"), 500)
+        hits = [path
+                for pattern in gate_freshness.STDLIB_SOURCE_PATTERNS
+                for path in glob.glob(str(repo / pattern))]
+        check(any(os.path.basename(path) == "body.n" for path in hits),
+              "the sweep misses the two-level sub-module: %r" % hits)
+        write_package(tree, mtime=250)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check(any("io.npkg" in f and "body.n" in f for f in findings),
+              "no finding names the package and the deep source: %r"
+              % findings)
+
+
+def test_deep_submodule_copy_keeps_its_relative_path():
+    #The tree copy of stdlib/web/form/body.n lands at
+    #<tree>/stdlib/web/form/body.n, not flattened one level up: the
+    #rule must demand the copy at the deep relative path, and a fresh
+    #copy placed there satisfies it.
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
+        set_mtime(write(repo / "stdlib" / "web" / "form" / "body.n"), 100)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        deep_copy = str(tree / "stdlib" / "web" / "form" / "body.n")
+        check(any("MISSING" in f and deep_copy in f for f in findings),
+              "no finding demands the copy at %s: %r"
+              % (deep_copy, findings))
+        set_mtime(write(tree / "stdlib" / "web" / "form" / "body.n"), 400)
+        findings = run_check(repo, ["%s:Debug" % tree])
+        check([f for f in findings if "body.n" in f] == [],
+              "a fresh deep copy must not be flagged: %r" % findings)

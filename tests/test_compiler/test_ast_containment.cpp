@@ -128,12 +128,98 @@ static void TestDetachChild()
     delete pIndex;
 }
 
+//v0.13.23 SnCatchClause: the alternative type list, the body, and the
+//optional filter are all regular children, added in the ctor order
+//type table -> body -> filter. Typed accessors stay in sync, and both
+//a type slot and the filter slot splice through ReplaceChildNode.
+static void TestCatchClauseContainment()
+{
+    auto *pTypeA = MakeIdent("A");
+    auto *pTypeB = MakeIdent("B");
+    //A rethrow keeps the body an ordinary SnStatement without pulling
+    //any runtime singleton into the fixture.
+    auto *pBody = new nlang::SnThrowStmt(nullptr, Loc());
+    auto *pFilter = MakeIdent("x");
+    std::vector<nlang::SnFieldExpr*> types;
+    types.push_back(pTypeA);
+    types.push_back(pTypeB);
+    nlang::SnCatchClause clause(types, "e", pBody, pFilter, Loc());
+
+    CHECK(clause.AlternativeTypeNodes().size() == 2);
+    CHECK(clause.AlternativeTypeNodes()[0] == pTypeA);
+    CHECK(clause.AlternativeTypeNodes()[1] == pTypeB);
+    CHECK(clause.Body() == pBody);
+    CHECK(clause.FilterExpr() == pFilter);
+
+    //Child order pins the "type table -> body -> filter" registration.
+    nlang::SyntaxNode *expected[] = {pTypeA, pTypeB, pBody, pFilter};
+    std::vector<nlang::Node*> kids;
+    for (auto &ch : clause.Children())
+        kids.push_back(&ch);
+    CHECK(kids.size() == 4);
+    for (size_t i = 0; i < kids.size() && i < 4; ++i)
+        CHECK(kids[i] == expected[i]);
+    CHECK(pTypeA->Parent() == &clause);
+    CHECK(pTypeB->Parent() == &clause);
+    CHECK(pBody->Parent() == &clause);
+    CHECK(pFilter->Parent() == &clause);
+
+    //A type slot splices: accessor vector and child list stay in sync.
+    auto *pTypeC = MakeIdent("C");
+    CHECK(clause.ReplaceChildNode(pTypeA, pTypeC));
+    CHECK(clause.AlternativeTypeNodes()[0] == pTypeC);
+    CHECK(pTypeC->Parent() == &clause);
+    CHECK(clause.Children().find(pTypeA) == clause.Children().end());
+    CHECK(clause.Children().find(pTypeC) != clause.Children().end());
+
+    //The filter slot splices the same way.
+    auto *pFilter2 = MakeIdent("y");
+    CHECK(clause.ReplaceChildNode(pFilter, pFilter2));
+    CHECK(clause.FilterExpr() == pFilter2);
+    CHECK(pFilter2->Parent() == &clause);
+
+    //A plain clause (one type, no filter): the optional slots stay out
+    //of the list and FilterExpr() reports nullptr.
+    auto *pTypeD = MakeIdent("D");
+    auto *pBody2 = new nlang::SnThrowStmt(nullptr, Loc());
+    std::vector<nlang::SnFieldExpr*> oneType;
+    oneType.push_back(pTypeD);
+    nlang::SnCatchClause plain(oneType, "e", pBody2, nullptr, Loc());
+    CHECK(plain.AlternativeTypeNodes().size() == 1);
+    CHECK(plain.FilterExpr() == nullptr);
+    std::vector<nlang::Node*> plainKids;
+    for (auto &ch : plain.Children())
+        plainKids.push_back(&ch);
+    CHECK(plainKids.size() == 2);
+    //Replaced-out nodes are deleted inside DoResetChild — the fixture
+    //owns nothing left over.
+}
+
+//v0.13.23 SnDeferStmt: the wrapped call is a regular child.
+static void TestDeferContainment()
+{
+    auto *pCall = MakeIdent("f");
+    nlang::SnDeferStmt stmt(pCall, Loc());
+    CHECK(stmt.Call() == pCall);
+    CHECK(stmt.Children().find(pCall) != stmt.Children().end());
+    CHECK(pCall->Parent() == &stmt);
+
+    auto *pCall2 = MakeIdent("g");
+    CHECK(stmt.ReplaceChildNode(pCall, pCall2));
+    CHECK(stmt.Call() == pCall2);
+    CHECK(pCall2->Parent() == &stmt);
+    CHECK(stmt.Children().find(pCall) == stmt.Children().end());
+    //pCall was deleted inside DoResetChild.
+}
+
 int main()
 {
     TestNewArrayContainment();
     TestSubscriptContainment();
     TestLocalDeclContainment();
     TestDetachChild();
+    TestCatchClauseContainment();
+    TestDeferContainment();
     if (g_failures == 0)
         std::printf("ast_containment: all passed\n");
     else

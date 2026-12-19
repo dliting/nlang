@@ -1,0 +1,33 @@
+// v0.13.16 Task 6: the `Caster<IPrint[]>` binding's self-match through
+// the array element arm — a row-granularity regression pin for the
+// RTK_Interface nativization. A bare interface element must keep
+// matching its own array row once the RTK_Class spelling disguise and
+// the tier bridge are gone (the review r12 probe pinned this green
+// before the flip).
+import io;
+interface IPrint {
+    public void p();
+}
+class Doc implements IPrint {
+    public int v;
+    public Doc(int x) { v = x; }
+    public void p() { io.print("doc" + v.toString()); }
+}
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    IPrint[] arr = [Doc(1), Doc(2)];
+    Caster<IPrint[]> c = Caster(arr);
+    Object oa = arr;
+    try {
+        Object r = c.asT(oa);
+        io.print("ok");
+        return 0;
+    } catch (InvalidCastException e) {
+        io.print("self-match rejected");
+        return 1;
+    }
+}

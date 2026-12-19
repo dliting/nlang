@@ -1,0 +1,19 @@
+//0.13.15: a derived ctor without super(...) leaves the generic base's
+//field at its zero default — no implicit base-constructor chain runs
+//at all (the manual's established ruling; the plain-base probes c2/c3
+//pin the same). The base instantiation's parameterized ctor simply
+//never executes, and the int field reads 0.
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+    }
+}
+int main() {
+    Sub s = Sub();
+    io.print(s.value);
+    return 0;
+}

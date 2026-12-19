@@ -1,0 +1,10 @@
+// (4) Task 3: a nonexistent name as the constraint target rides the
+// existing not-found diagnostic family once the target resolves — zero
+// new copy.
+class Wrap<T: NoSuch> {
+    public T f;
+    public Wrap(T v) { f = v; }
+}
+int main() {
+    return 0;
+}

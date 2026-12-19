@@ -1,0 +1,67 @@
+// v0.13.16 Task 15: cross-unit lazy-kind argument acceptance, entry
+// unit. Box is constructed through its parameterless ctor on purpose:
+// the provider's class, struct and enum leaves must appear ONLY in
+// instantiation spellings and as targets, so no Doc-, Pt- or
+// Color-typed local, field or call can exist here - any of those
+// would record a class/struct/function import and pull the provider
+// into the merge set through that channel instead of the
+// descriptor-argument dependency this corpus exists to pin. Before
+// that dependency is recorded, the load-side spelling resolution
+// throws the corrupt-descriptor diagnostic naming the provider key;
+// after it, the provider rows merge and all three legs adjudicate
+// normally.
+import io;
+import lib;
+
+class Box<T> {
+    public T f;
+    public Box() { }
+}
+class Local {
+}
+int main() {
+    int acc = 0;
+    // Class leg: the provider's class leaf in descriptor positions.
+    Box<Doc> bd = Box<Doc>();
+    Object obd = bd;
+    try {
+        Object r = obd as Box<Doc>;
+        acc = acc + 1;
+    } catch (InvalidCastException e) { acc = acc + 2; }
+    try {
+        Object r = obd as Box<Local>;
+        acc = acc + 4;             // row forgery if hit
+    } catch (InvalidCastException e) { acc = acc + 8; }
+    // Struct leg: the provider's struct leaf in descriptor positions.
+    Box<Pt> bp = Box<Pt>();
+    Object obp = bp;
+    try {
+        Object r = obp as Box<Pt>;
+        acc = acc + 16;
+    } catch (InvalidCastException e) { acc = acc + 32; }
+    try {
+        Object r = obp as Box<int>;
+        acc = acc + 64;            // kind forgery if hit
+    } catch (InvalidCastException e) { acc = acc + 128; }
+    // Enum leg (rev-t15 F-1): the provider's enum leaf alone in
+    // descriptor positions - the one lazy-kind arm no other corpus
+    // pins in strict isolation (enum_base_cross_unit's cast-target
+    // leg rides the base edge's registration-phase import, so an
+    // emit-arm regression there is masked). The leg reuses other
+    // legs' arm weights - the 255 exit-code cap leaves no fresh
+    // powers of two.
+    Box<Color> bc = Box<Color>();
+    Object obc = bc;
+    try {
+        Object r = obc as Box<Color>;
+        acc = acc + 32;
+    } catch (InvalidCastException e) { acc = acc + 64; }
+    try {
+        Object r = obc as Box<Local>;
+        acc = acc + 8;             // row forgery if hit
+    } catch (InvalidCastException e) { acc = acc + 16; }
+    // Full green = class 1+8 + struct 16+128 + enum 32+16 = 201.
+    if (acc == 1 + 8 + 16 + 128 + 32 + 16) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

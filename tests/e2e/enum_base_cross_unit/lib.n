@@ -1,0 +1,5 @@
+// v0.13.16 Task 15: cross-unit enum base-edge acceptance, provider
+// unit. The enum is the only export: the consumer binds it on a
+// generic base edge and on a plain instantiation's as target, so both
+// faces ride the imported enum identity alone.
+public enum Color { Red, Green, Blue }

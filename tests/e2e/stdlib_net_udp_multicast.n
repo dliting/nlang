@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 int main() {
     //Two-socket multicast, both sockets on the wildcard address — the

@@ -35,6 +35,7 @@ typedef UniquePtrList<SnUsing> UsingList;
 
 class SnField;
 class SnFieldExpr;
+class GenericInstanceRegistry;
 
 //The abstract base class of all the other syntax node classes in an AST.
 class NLANG_COMPILER_API SyntaxNode: public Node
@@ -267,8 +268,13 @@ public:
 	/*
 	Is this field conflicted with the given field?
 	This method is often used to compare two child fields in a same parent.
+	The registry carries the row identity relation (placeholder
+	binding, instantiation shells) — the caller passes it because the
+	nodes hold no registry handle; function signatures compare
+	parameter rows through it (v0.13.20 duplicate-declaration fix).
 	*/
-	virtual bool ConflictedWith(const SnField &other) const;
+	virtual bool ConflictedWith(const SnField &other,
+		const GenericInstanceRegistry &generics) const;
 
 	std::string ToString() const override;
 

@@ -26,21 +26,60 @@ static bool IsTypeParamType(SnField* pType)
         && static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder();
 }
 
+//v0.13.21 Task 6: a numeric literal operand — the mixed-pair rekey
+//test. The gate (ExprResolverTypeGates.cpp) admits exactly these
+//kinds beside a constrained placeholder; the string literal is
+//excluded here so `s + a` keeps its concat admission (the T side
+//rides the cast-to-string wrap, never the T arm).
+static bool IsNumericLiteralOperand(SnExpression* pExpr)
+{
+    if (!pExpr || pExpr->Kind() != NK_LiteralExpr)
+        return false;
+    if (pExpr->ContainFlags(NF_NullLiteral))
+        return false;
+    auto* pType = pExpr->EvalDataType();
+    if (!pType)
+        return false;
+    switch (pType->Kind()) {
+    case NK_Int32:
+    case NK_Long:
+    case NK_ULong:
+    case NK_Float:
+    case NK_Double:
+        return true;
+    default:
+        return false;
+    }
+}
+
 //Unary arm: evaluate operand to resultOffset, then negate or bit-complement
 //in-place (kind immediate keys on the operand's EvalDataType); LogicalNot
-//normalizes to {0,1}.
+//normalizes to {0,1}. v0.13.19 D-3 (Task 6): a placeholder operand routes
+//to OP_Neg_T — the kind rides the frame's descriptor cell, so no kind
+//immediate exists to key on.
 void VmBackend::EmitUnaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
                             uint16_t resultOffset) {
     auto op = bin.Op();
     EmitExpression(*bin.Left(), emitter, resultOffset);
     if (op == SnBinaryExpr::OP_Neg) {
         auto* evalType = bin.Left()->EvalDataType();
+        if (IsTypeParamType(evalType)) {
+            EmitTypeParamNegateOp(bin, emitter, resultOffset);
+            return;
+        }
         EmitNeg(emitter, BinNumericKindOf(
             evalType ? evalType->Kind() : NK_Int32), resultOffset);
     } else if (op == SnBinaryExpr::OP_BitNot) {
+        auto* evalType = bin.Left()->EvalDataType();
+        if (IsTypeParamType(evalType)) {
+            //v0.13.21 Task 6: the complement arm of the T bitwise
+            //family (no kind immediate to key on — the frame's
+            //descriptor cell names the kind).
+            EmitTypeParamBitNotOp(bin, emitter, resultOffset);
+            return;
+        }
         //Resolver promotes the operand to its integer carrier before
         //emission, so the kind immediate keys on it like OP_Neg does.
-        auto* evalType = bin.Left()->EvalDataType();
         EmitBitNot(emitter, BinNumericKindOf(
             evalType ? evalType->Kind() : NK_Int32), resultOffset);
     } else {
@@ -49,86 +88,41 @@ void VmBackend::EmitUnaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
     }
 }
 
-//&& arm: emit left, jump-if-false to the end, then emit + normalize right.
-//Invariant: JumpIfNot only jumps when the slot's int32 is
-//exactly 0, so the jump target lands with resultOffset
-//already normalized to 0 — no store needed on the false
-//path, and no trailing Jump (false path and end coincide).
-void VmBackend::EmitShortCircuitAnd(SnExpression& leftChild,
-                                    SnExpression& rightChild,
-                                    BytecodeEmitter& emitter,
-                                    uint16_t resultOffset) {
-    EmitExpression(leftChild, emitter, resultOffset);
-    emitter.Emit(OpCode::OP_JumpIfNot);
-    size_t jumpToEndAnd = emitter.CurrentOffset();
-    emitter.EmitUint16(0);  //placeholder
-    emitter.EmitUint16(resultOffset);
-    EmitExpression(rightChild, emitter, resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.PatchUint16(jumpToEndAnd,
-        static_cast<uint16_t>(emitter.CurrentOffset()));
-}
-
-//|| arm: normalize the left operand, jump to the right operand on false,
-//else jump to the end; the right side emits + normalizes.
-void VmBackend::EmitShortCircuitOr(SnExpression& leftChild,
-                                   SnExpression& rightChild,
-                                   BytecodeEmitter& emitter,
-                                   uint16_t resultOffset) {
-    EmitExpression(leftChild, emitter, resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.Emit(OpCode::OP_JumpIfNot);
-    size_t jumpToRight = emitter.CurrentOffset();
-    emitter.EmitUint16(0);  //placeholder
-    emitter.EmitUint16(resultOffset);
-    emitter.Emit(OpCode::OP_Jump);
-    size_t jumpToEndOr = emitter.CurrentOffset();
-    emitter.EmitUint16(0);  //placeholder
-    size_t rightStart = emitter.CurrentOffset();
-    EmitExpression(rightChild, emitter, resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.Emit(OpCode::OP_LogicalNot);
-    emitter.EmitUint16(resultOffset);
-    emitter.PatchUint16(jumpToRight,
-        static_cast<uint16_t>(rightStart));
-    emitter.PatchUint16(jumpToEndOr,
-        static_cast<uint16_t>(emitter.CurrentOffset()));
-}
-
-//Short-circuit lowering (2026-08-31): && and || must not evaluate
-//the skipped operand. Lowered entirely from existing primitives —
-//OP_JumpIfNot for the branch and double OP_LogicalNot as the raw
-//int32 -> {0,1} normalization. The logical node claims NO
-//eval-area slot: both operands emit into resultOffset
-//sequentially (the right one only on the fall-through path).
-//ExprPeakDepth's BinaryExpr case mirrors this shape — keep them
-//symmetric.
-void VmBackend::EmitShortCircuitOp(SnBinaryExpr& bin,
-                                   BytecodeEmitter& emitter,
-                                   uint16_t resultOffset) {
-    auto op = bin.Op();
-    auto& logicChildren = bin.Children();
-    auto logicIt = logicChildren.begin();
-    auto& leftChild = static_cast<SnExpression&>(*logicIt);
-    ++logicIt;
-    auto& rightChild = static_cast<SnExpression&>(*logicIt);
-
-    if (op == SnBinaryExpr::OP_LogicalAnd) {
-        EmitShortCircuitAnd(leftChild, rightChild, emitter, resultOffset);
-        return;
-    }
-
-    //op == OP_LogicalOr: normalize the LEFT operand first — the
-    //true path keeps resultOffset = 1, but a raw truthy left value
-    //(e.g. 5) must not leak out as the result.
-    EmitShortCircuitOr(leftChild, rightChild, emitter, resultOffset);
+//Dispatch-key selection for the binary tail: the resolver keys on the
+//LEFT operand, but two admitted shapes name a TYPE-PARAMETER operand
+//on the other side and rekey onto it.
+//v0.13.9 phase 3: the equality family rekeys on the TYPE-PARAMETER
+//operand when the other side is the null literal, so `null == b`
+//rides the same Eq_T/Ne_T dispatch as `b == null` (left-keying
+//alone sent it to cmp<int>, where an assigned zero scalar read
+//equal to the null literal).
+//v0.13.21 Task 6: the mixed literal pair rekeys the same way — the
+//placeholder side names the dispatch, so `1 + a` follows the T arm
+//keyed on `a` (the gate admits exactly the numeric-literal kinds
+//beside the placeholder, on the arithmetic and relational faces).
+static SnField* RekeyBinaryDispatchKey(SnBinaryExpr& bin,
+                                       SnExpression& leftChild,
+                                       SnExpression& rightChild,
+                                       SnField* evalType) {
+    if ((bin.Op() == SnBinaryExpr::OP_Equal
+            || bin.Op() == SnBinaryExpr::OP_NotEqual)
+        && leftChild.ContainFlags(NF_NullLiteral)
+        && IsTypeParamType(rightChild.EvalDataType()))
+        return rightChild.EvalDataType();
+    const auto op = bin.Op();
+    const bool mixedFaceOp =
+        op == SnBinaryExpr::OP_Add || op == SnBinaryExpr::OP_Sub
+        || op == SnBinaryExpr::OP_Mul || op == SnBinaryExpr::OP_Div
+        || op == SnBinaryExpr::OP_Mod
+        || op == SnBinaryExpr::OP_Less
+        || op == SnBinaryExpr::OP_LessEqual
+        || op == SnBinaryExpr::OP_Greater
+        || op == SnBinaryExpr::OP_GreaterEqual;
+    if (mixedFaceOp && !IsTypeParamType(evalType)
+        && IsTypeParamType(rightChild.EvalDataType())
+        && IsNumericLiteralOperand(&leftChild))
+        return rightChild.EvalDataType();
+    return evalType;
 }
 
 //Binary tail: evaluate left to resultOffset, right to a different slot,
@@ -168,17 +162,8 @@ void VmBackend::EmitBinaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
     EmitExpression(leftChild, emitter, resultOffset);
     EmitExpression(rightChild, emitter, rightSlot);
 
-    auto* evalType = leftChild.EvalDataType();
-    //v0.13.9 phase 3: the equality family rekeys on the TYPE-PARAMETER
-    //operand when the other side is the null literal, so `null == b`
-    //rides the same Eq_T/Ne_T dispatch as `b == null` (left-keying
-    //alone sent it to cmp<int>, where an assigned zero scalar read
-    //equal to the null literal).
-    if ((bin.Op() == SnBinaryExpr::OP_Equal
-            || bin.Op() == SnBinaryExpr::OP_NotEqual)
-        && leftChild.ContainFlags(NF_NullLiteral)
-        && IsTypeParamType(rightChild.EvalDataType()))
-        evalType = rightChild.EvalDataType();
+    auto* evalType = RekeyBinaryDispatchKey(bin, leftChild,
+        rightChild, leftChild.EvalDataType());
     //0.7.5: the numeric family keys on the LEFT operand's kind
     //(enum≡int32 normalized; string/func keep their dedicated opcodes).
     NodeKind numKind = BinNumericKindOf(
@@ -203,6 +188,26 @@ void VmBackend::EmitBinaryOp(SnBinaryExpr& bin, BytecodeEmitter& emitter,
 
 //Opcode dispatch on the resolved left-operand kind; the family emitters
 //below hold the arm bodies. Unsupported operators are an internal error.
+//v0.13.19 D-3 (Task 6): the arithmetic case's dispatch split — a
+//placeholder operand lifts to the kind-dispatched T arithmetic
+//(OP_Add_T..OP_Mod_T; the body in EmitExprTypeParamArith.cpp). The
+//resolver admits this shape only as a both-placeholder pair of one
+//number-constrained parameter — the string-side + never reaches here
+//as a placeholder: the resolver's concat admission wraps the T side
+//in a cast-to-string node, so evalType is concrete by emission and
+//this branch never hijacks the concat arm.
+void VmBackend::EmitArithmeticCase(SnBinaryExpr& bin, NodeKind numKind,
+                                    bool isString, bool isTypeParam,
+                                    BytecodeEmitter& emitter,
+                                    uint16_t resultOffset,
+                                    uint16_t rightSlot) {
+    if (isTypeParam)
+        EmitTypeParamArithmeticOp(bin, emitter, resultOffset, rightSlot);
+    else
+        EmitBinaryArithmeticOp(bin, numKind, isString, emitter,
+                               resultOffset, rightSlot);
+}
+
 void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
                                  bool isString, bool isFunc, bool isStruct,
                                  bool isTypeParam, BytecodeEmitter& emitter,
@@ -214,15 +219,15 @@ void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
     case SnBinaryExpr::OP_Mul:
     case SnBinaryExpr::OP_Div:
     case SnBinaryExpr::OP_Mod:
-        EmitBinaryArithmeticOp(bin, numKind, isString, emitter,
-                               resultOffset, rightSlot);
+        EmitArithmeticCase(bin, numKind, isString, isTypeParam, emitter,
+                           resultOffset, rightSlot);
         break;
     case SnBinaryExpr::OP_Less:
     case SnBinaryExpr::OP_LessEqual:
     case SnBinaryExpr::OP_Greater:
     case SnBinaryExpr::OP_GreaterEqual:
-        EmitBinaryRelationalOp(bin, numKind, isString, emitter,
-                               resultOffset, rightSlot);
+        EmitRelationalCase(bin, numKind, isString, isTypeParam, emitter,
+                           resultOffset, rightSlot);
         break;
     case SnBinaryExpr::OP_Equal:
     case SnBinaryExpr::OP_NotEqual:
@@ -243,7 +248,7 @@ void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
     case SnBinaryExpr::OP_BitAnd:
     case SnBinaryExpr::OP_BitOr:
     case SnBinaryExpr::OP_BitXor:
-        EmitBitwiseOp(bin, numKind, emitter,
+        EmitBitwiseOp(bin, numKind, isTypeParam, emitter,
                       resultOffset, rightSlot);
         break;
     default:
@@ -254,9 +259,17 @@ void VmBackend::EmitBinaryOpCode(SnBinaryExpr& bin, NodeKind numKind,
 
 //Bitwise arm bodies: the resolver has already cast both operands to a
 //shared integer carrier row; the opcode follows the node's operator.
+//v0.13.21 Task 6: a placeholder operand lifts to the kind-dispatched
+//T bitwise family instead (both-placeholder pairs under `T: number`;
+//the body lives in EmitExprTypeParamArith.cpp beside the other T
+//emitters).
 void VmBackend::EmitBitwiseOp(SnBinaryExpr& bin, NodeKind numKind,
-                              BytecodeEmitter& emitter,
+                              bool isTypeParam, BytecodeEmitter& emitter,
                               uint16_t resultOffset, uint16_t rightSlot) {
+    if (isTypeParam) {
+        EmitTypeParamBitwiseOp(bin, emitter, resultOffset, rightSlot);
+        return;
+    }
     auto opc = bin.Op() == SnBinaryExpr::OP_BitAnd ? OpCode::OP_BitAnd
            : bin.Op() == SnBinaryExpr::OP_BitOr ? OpCode::OP_BitOr
                                                 : OpCode::OP_BitXor;
@@ -341,42 +354,6 @@ void VmBackend::EmitBinaryRelationalOp(SnBinaryExpr& bin, NodeKind numKind,
     default:                           cmpOp = kCmpGreaterEqual; break;
     }
     EmitCmp(emitter, numKind, cmpOp, resultOffset, rightSlot);
-}
-
-//v0.13.1 D6 equality arm: a type-parameter operand compares through the
-//receiver's instantiation kind (OP_Eq_T/OP_Ne_T); the null-literal side
-//passes the 0xFFFF no-slot marker so the scalar-never-null rule stays
-//reachable (a plain 0 slot would read as a zero scalar and match the
-//identity fast path).
-void VmBackend::EmitTypeParamEqualityOp(SnBinaryExpr& bin,
-                                        BytecodeEmitter& emitter,
-                                        uint16_t resultOffset,
-                                        uint16_t rightSlot) {
-    auto childIt = bin.Children().begin();
-    auto& leftChild = static_cast<SnExpression&>(*childIt);
-    //The ordinal comes from the type-parameter operand, which may sit
-    //on either side (`b == null` / `null == b` — the null-first spelling
-    //was rekeyed onto this arm in v0.13.9 phase 3).
-    SnField* pType = leftChild.EvalDataType();
-    ++childIt;
-    auto& rightChild = static_cast<SnExpression&>(*childIt);
-    SnField* pOther = rightChild.EvalDataType();
-    if (!IsTypeParamType(pType))
-        std::swap(pType, pOther);
-    const uint8_t ordinal = TypeParamOrdinalOfType(*pType);
-    NLANG_ASSERT(ordinal != SnTypeNameExpr::kNoTypeParamOrdinal);
-    constexpr uint16_t kNoSlot = 0xFFFF;
-    const uint16_t lhsSlot = bin.Left()->ContainFlags(NF_NullLiteral)
-        ? kNoSlot : resultOffset;
-    const uint16_t rhsSlot = bin.Right()
-        && bin.Right()->ContainFlags(NF_NullLiteral)
-        ? kNoSlot : rightSlot;
-    emitter.Emit(bin.Op() == SnBinaryExpr::OP_Equal
-        ? OpCode::OP_Eq_T : OpCode::OP_Ne_T);
-    emitter.EmitUint16(resultOffset);
-    emitter.EmitUint16(ordinal);
-    emitter.EmitUint16(lhsSlot);
-    emitter.EmitUint16(rhsSlot);
 }
 
 //Equality arm bodies: struct values compare by field value (OP_*_struct,

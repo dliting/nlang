@@ -33,7 +33,7 @@ SyntaxHighlighter::HighlightType SyntaxHighlighter::typeOf(int tokenType) {
     //literal range after TT_Float.
     if (tokenType >= TT_Int && tokenType <= TT_Double)
         return HTT_Number;
-    if (tokenType >= KT_Bool && tokenType <= KT_While)
+    if (tokenType >= KT_Bool && tokenType <= KT_When)
         return HTT_Keyword;
     switch (tokenType) {
     case TT_Char: return HTT_Char;

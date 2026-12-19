@@ -1,0 +1,41 @@
+//0.13.15: boxed values as Dict<Object, int> keys — key matching goes by
+//value through BoxedValuesEqual (DictKeysEqual's boxed arm): two
+//same-value struct boxes are one key (the second set overwrites the
+//first), a mutated field is a distinct key, and scalar box keys follow
+//the same value rule.
+import io;
+struct Point {
+    int x;
+    int y;
+}
+int main() {
+    Dict<Object, int> d = {};
+    Point p;
+    p.x = 1;
+    p.y = 2;
+    Object b1 = p;
+    d.set(b1, 10);
+    Point q;
+    q.x = 1;
+    q.y = 2;
+    Object b2 = q;              //same field values — one key by value
+    d.set(b2, 20);
+    assert(d.count() == 1);
+    assert(d.get(b1) == 20);    //the overwrite landed on the same key
+    assert(d.get(b2) == 20);
+    q.x = 9;
+    Object b3 = q;              //a mutated field is a distinct key
+    d.set(b3, 30);
+    assert(d.count() == 2);
+    assert(d.get(b3) == 30);
+    //Scalar box keys follow the same value rule.
+    Dict<Object, int> e = {};
+    Object five = 5;
+    e.set(five, 1);
+    Object five2 = 5;
+    e.set(five2, 2);
+    assert(e.count() == 1);
+    assert(e.get(five2) == 2);
+    io.print("boxed-dict-key-ok");
+    return 0;
+}

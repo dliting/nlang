@@ -88,7 +88,7 @@ void CpuBinary(NativeHost* host, BinaryKernelOp op,
         if constexpr (std::is_integral_v<T>) {
             if (op == BinaryKernelOp::Div && cb[addB] == T(0))
                 Raise(host, NEXC_DivideByZero,
-                      "tensor.div: integer division by zero");
+                      "tensor.kernel.div: integer division by zero");
         }
         cout[i] = ApplyBinWrap<T>(op, ca[addA], cb[addB]);
         BroadcastAdvance(sa, sb, vout.dims, vout.rank, idx, &addA, &addB);
@@ -114,7 +114,7 @@ void CpuBinaryScalar(NativeHost* host, BinaryKernelOp op,
         //the array/array walk (the scalar walk's own contract).
         if (op == BinaryKernelOp::Rdiv && cells[addr] == T(0))
             Raise(host, NEXC_DivideByZero,
-                  "tensor.div: integer division by zero");
+                  "tensor.kernel.div: integer division by zero");
         cout[at++] = ApplyBinWrap<T>(op, cells[addr], scalar);
     });
     (void)host;
@@ -291,7 +291,7 @@ void CpuGather(NativeHost* host, const NativeArrayView& va, int32_t axis,
             const int32_t index = indices[i];
             if (index < 0 || index >= along)
                 Raise(host, NEXC_OutOfBounds,
-                      "tensor.gather: index " + std::to_string(index)
+                      "tensor.kernel.gather: index " + std::to_string(index)
                       + " out of bounds for axis 0 with size "
                       + std::to_string(along));
             outCells[i] = cells[va.offset + index * va.strides[0]];
@@ -302,7 +302,7 @@ void CpuGather(NativeHost* host, const NativeArrayView& va, int32_t axis,
                 [&](int64_t addr, int64_t, int32_t index) {
         if (index < 0 || index >= along)
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.gather: index " + std::to_string(index)
+                  "tensor.kernel.gather: index " + std::to_string(index)
                   + " out of bounds for axis " + std::to_string(axis)
                   + " with size " + std::to_string(along));
         *outCells++ = cells[addr + index * va.strides[axis]];
@@ -1136,7 +1136,7 @@ TensorOps MakeCpuTable() {
         for (int32_t i = 0; i < len; ++i) {
             if (labelsCells[addr] < 0 || labelsCells[addr] >= n)
                 Raise(host, NEXC_OutOfBounds,
-                      "tensor.oneHot: label "
+                      "tensor.kernel.oneHot: label "
                       + std::to_string(labelsCells[addr])
                       + " out of range for " + std::to_string(n)
                       + " classes");

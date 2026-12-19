@@ -1,0 +1,10 @@
+// (4) Task 2 (review Important 1): the free-function VALUE binding
+// channel — `func<string, string> h = nameOf;` unifies T = string from
+// the expected signature's slots (UnifyGenericFuncRefAgainst), and
+// string does not satisfy the number family constraint, so the binding
+// is refused right after the unification completes.
+string nameOf<T: number>(T v) { return "n"; }
+int main() {
+    func<string, string> h = nameOf;
+    return 0;
+}

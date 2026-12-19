@@ -802,7 +802,9 @@ private:
 
 /*
 Phase 9d: catch (Type name) body clause in a try statement.
-CatchType is the declared exception class type (Exception or subclass).
+v0.13.23 widens the single type to an alternative list (`catch (A | B e)`
+— the types are Exception or subclasses, declaration order preserved)
+and adds the optional `when` filter (FilterExpr, nullptr when absent).
 VarName is the bound exception variable visible inside Body.
 */
 class NLANG_COMPILER_API SnCatchClause : public SyntaxNode
@@ -812,10 +814,26 @@ public:
 	static const NodeKind	s_Kind			= NK_CatchClause;
 	static const NodeBits	s_DefaultFlags	= NF_NONE;
 
-	SnCatchClause(SnFieldExpr *pType, const std::string& varName,
-		SnStatement *pBody, const ISourceLocation &loc);
+	SnCatchClause(std::vector<SnFieldExpr*> types, const std::string& varName,
+		SnStatement *pBody, SnExpression *pFilter, const ISourceLocation &loc);
 
-	SnFieldExpr *CatchType() const { return m_pType; }
+	//The declared exception types in alternative order (one or more).
+	const std::vector<SnFieldExpr*> &AlternativeTypeNodes() const
+	{
+		return m_types;
+	}
+
+	//The first declared alternative — the spelling the single-type
+	//consumers (resolver type check, try-block emission) read until the
+	//v0.13.23 tasks widen them to the full list.
+	SnFieldExpr *CatchType() const
+	{
+		return m_types.empty() ? nullptr : m_types[0];
+	}
+
+	//The `when (expr)` filter, nullptr when the clause has none.
+	SnExpression *FilterExpr() const { return m_pFilter; }
+
 	const std::string& VarName() const { return m_sVarName; }
 	SnStatement *Body() const { return m_pBody; }
 
@@ -832,9 +850,10 @@ public:
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override;
 private:
 	ImmutableNodeList *ChildrenPtr() const override;
-	SnFieldExpr *m_pType;
+	std::vector<SnFieldExpr*> m_types;
 	std::string m_sVarName;
 	SnStatement *m_pBody;
+	SnExpression *m_pFilter;
 	SnLocalVar *m_pVarLocal = nullptr;
 	std::unique_ptr<ImmutableNodeList> m_upChildren;
 };
@@ -896,6 +915,31 @@ public:
 private:
 	SnExpression *m_pExpr;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnThrowStmt.m_pExpr
+};
+
+/*
+v0.13.23: `defer <call>;` statement. The grammar gates Call() to the
+D-2 call spellings (see IsDeferrableCall in nlang.y); the registration
+and the LIFO execution at function exit are emitted in the following
+tasks.
+*/
+class NLANG_COMPILER_API SnDeferStmt : public SnStatement
+{
+	typedef SnStatement Super_;
+public:
+	static const NodeKind	s_Kind			= NK_DeferStmt;
+	static const NodeBits	s_DefaultFlags	= NF_Statement;
+
+	SnDeferStmt(SnExpression *pCall, const ISourceLocation &loc);
+
+	SnExpression *Call() const { return m_pCall; }
+
+	std::string ToString() const override;
+	SnField *FindField(const std::string& sName) const override;
+	void Accept(nlang::ISyntaxNodeVisitor&) override;
+	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnDeferStmt.m_pCall
+private:
+	SnExpression *m_pCall;
 };
 
 /*

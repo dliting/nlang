@@ -157,11 +157,11 @@ uint8_t WhereReadArmOperands(NativeHost* host, const uint8_t* args,
             anchorKind = ops.y.elemKind;
         else if (ops.y.elemKind != anchorKind)
             Raise(host, NEXC_Base,
-                "tensor.where: x and y must share one element kind");
+                "tensor.index.where: x and y must share one element kind");
     }
     if (xScalar && yScalar)
         Raise(host, NEXC_Base,
-            "tensor.where: at least one of x and y must be an array");
+            "tensor.index.where: at least one of x and y must be an array");
     if (xScalar) {
         switch (anchorKind) {
             case NEK_Int32: ops.isx = ArgInt(args, xSlot); break;
@@ -212,7 +212,7 @@ void WhereEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
     ArgArray(host, args, 0, &ops.mask);
     if (!WhereMaskKindOk(ops.mask.elemKind))
         Raise(host, NEXC_Base,
-            "tensor.where: the mask must be an int or long array "
+            "tensor.index.where: the mask must be an int or long array "
             "(the comparison operators' output)");
     //The x/y arms: the arrays fill the views, the scalars ride the
     //twins; the anchor kind (the shared element kind) comes back.
@@ -242,7 +242,7 @@ void WhereEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
             WhereRun<double>(host, ret, args, ops); break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.where: unsupported element kind");
+                "tensor.index.where: unsupported element kind");
     }
 }
 

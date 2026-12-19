@@ -1,0 +1,18 @@
+// A filter whose evaluation never terminates dies at the host level
+// (the RECURSE_LIMIT frame bound, spec §7.1): the depth error is a
+// plain host-level death — no nlang clause can catch it, no in-flight
+// report, no cause chain. The process takes the dedicated runtime-
+// termination code rc 101 (v0.13.23 D-9) with the "Runtime error"
+// report; tests/check_exit_codes.py (filter_recursion) pins both.
+bool forever(Exception e) {
+    return forever(e);
+}
+
+int main() {
+    try {
+        throw Exception("drown");
+    } catch (Exception e) when (forever(e)) {
+        return 0;
+    }
+    return 1;
+}

@@ -1,0 +1,7 @@
+//e2e dbg_pos_disasm: the disassembler annotates statement starts with
+//their lines.
+int main() {
+    int a = 6;
+    int b = a * 7;
+    return b - 42;
+}

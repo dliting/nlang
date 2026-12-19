@@ -8,12 +8,14 @@ programs and libraries ship as `.npkg` package archives (end of this
 page). To inspect an artifact's contents directly, disassemble it on
 the command line with [ndisasm](../cli-tools/ndisasm.md).
 
-Compiled unit images are saved as `.ncu` files with this layout:
+Compiled unit images are saved as `.ncu` files with this layout
+(field-level detail is [The `.ncu` Unit
+Image](../specification/formats/28-ncu.md)'s subject):
 
 ```text
 "NLANGCU "    magic (8 bytes, NUL-padded)
 uint16 majorVer = 2
-uint16 minorVer = 12
+uint16 minorVer = 35
 string modulePath        v2.0: this unit's dotted module path (package identity)
 string moduleName
 string entryKey          v2.0: the entry function's qualified name; empty = no entry
@@ -41,7 +43,7 @@ uniformly, and no opcode distinction is needed. The entry is no longer
 serialized as an index: the program package's entry record (in the
 `.npkg` header) or the bare unit's `<modulePath>.main` convention
 resolves it to a table index by qualified name at load time. The
-minimum format version only rises with the toolchain (currently 2.14;
+minimum format version only rises with the toolchain (currently 2.35;
 from 2.2 the type descriptors carry `func` signatures, from 2.3
 default-value expressions serialize with the image — imported stubs
 bind the formal names the function records always carried, from 2.4
@@ -62,9 +64,35 @@ from 2.10 array type records carry a rank byte, from 2.11 the array arm
 of the type descriptors carries a rank byte, from 2.12 every struct
 and class record carries a const-aggregate marker byte (after
 fieldCount in struct records, after superClassIdx in class records),
-and from 2.14 the opcode set includes the struct equality pair
+from 2.14 the opcode set includes the struct equality pair
 (`OP_Eq_struct` / `OP_Ne_struct`; struct comparisons in a 2.13 image
-silently compare heap indices, so those images are refused):
+silently compare heap indices, so those images are refused), from
+2.15 the template table joins the file between the string constants
+and the functions, from 2.16 every function record gains an
+instance-method flag, from 2.17 a generic flag with its
+type-parameter names plus a descriptor operand on the free-call
+opcodes, from 2.18 an abstract flag so abstract methods travel as
+signature-only records, from 2.19 interface records gain a generic
+declaration tail, from 2.20 free functions, top-level types and
+enums carry declared access bytes, from 2.21 `&` and `const` marks
+ride the formal descriptor flags, from 2.22 the `out` wire forms are
+gone, from 2.23 `OP_MakeFunc` gains its instantiation-descriptor
+operand and function records the is-lambda flag, from 2.24 the type
+descriptors gain the generic-instantiation leaves, from 2.25 class
+records gain an implements-edge tail, from 2.26 a prelude-mirror
+marker, from 2.27 a generic-base edge, from 2.28 the opcode set
+grows `OP_UnboxStruct` and `OP_Box_ObjectTypeArg`, from 2.29 the
+Object-slot casts `OP_CheckCastInterface` / `OP_CheckCastFunc` and
+the type-descriptor pool, from 2.30 enum-typed declarations carry
+their own descriptor arm, from 2.31 `OP_CheckCastInterface` gains
+its instantiation operand, from 2.32 every instantiation descriptor
+row carries its qualified head spelling, from 2.33 every template
+row gains a type-parameter constraint block, from 2.34 function
+records gain the deferred-block region, each try row a catch-filter
+offset, and the catch clause type a row of type alternatives, and
+from 2.35 every function record carries a line table right after
+its bytecode array (§28.3 of [The `.ncu` Unit
+Image](../specification/formats/28-ncu.md)):
 the loader refuses any image
 below the current version, so older modules must be recompiled.
 

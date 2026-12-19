@@ -1,0 +1,59 @@
+// (4) Task 3: the nominal satisfaction lattice — interface-argument
+// identity, instantiated-target identity, bare and instantiated
+// base-class chain walks, and the Object constraint.
+interface IPrint {
+    public void printIt();
+}
+interface Comparable<T> {
+    public bool less(T other);
+}
+class Doc implements IPrint {
+    public void printIt() { }
+}
+class Num implements Comparable<int> {
+    public bool less(int other) { return false; }
+}
+class A {
+    public int tag() { return 1; }
+}
+class B : A {
+    public B() { }
+}
+class GBox<T> {
+    public T f;
+    public GBox(T v) { f = v; }
+}
+class IntBox : GBox<int> {
+    public IntBox() { super(1); }
+}
+class Box<T: Object> {
+    public T f;
+    public Box(T v) { f = v; }
+}
+class Caster<T: IPrint> {
+    public T f;
+    public Caster(T v) { f = v; }
+}
+class NumBox<T: Comparable<int>> {
+    public T f;
+    public NumBox(T v) { f = v; }
+}
+class Hold<T: A> {
+    public T f;
+    public Hold(T v) { f = v; }
+}
+class Keep<T: GBox<int>> {
+    public T f;
+    public Keep(T v) { f = v; }
+}
+int main() {
+    Doc d = Doc();
+    Caster<IPrint> c = Caster<IPrint>(d);
+    NumBox<Comparable<int>> n = NumBox<Comparable<int>>(Num());
+    Box<Doc> b = Box<Doc>(d);
+    Hold<B> hb = Hold<B>(B());
+    Hold<A> ha = Hold<A>(A());
+    Keep<IntBox> k = Keep<IntBox>(IntBox());
+    if (hb == null) { return 1; }
+    return 0;
+}

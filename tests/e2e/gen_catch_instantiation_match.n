@@ -1,0 +1,19 @@
+// gen_catch_instantiation_match.n — v0.13.20 Task 9 (spec D-8, polish
+// item 1): a catch clause over a CLOSED instantiation matches by
+// instantiation identity — the tryBlocks entry carries the catch type's
+// descriptor row and the runtime appends the identity check after the
+// class-row walk (the same D6 rule the as-cast path uses), so dispatch
+// now tells instantiations apart instead of matching every Boxed<...>
+// alike.
+const class Boxed<T> : Exception {
+    public Boxed(string msg) { super(msg); }
+}
+int main() {
+    try {
+        Boxed<int> b = Boxed("x");
+        throw b;
+    } catch (Boxed<int> e) {
+        return 0;
+    }
+    return 1;
+}

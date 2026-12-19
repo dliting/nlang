@@ -11,20 +11,78 @@
 
 namespace nlang {
 
-//Heap field addressing (0.7.5 Task 6 Step A2): every struct/class data
-//field occupies a uniform 2-cell slot (kHeapFieldStrideBytes = 8) so
-//64-bit scalars fit without per-field width logic. Struct field i sits
-//at cell 2i; class data starts after the classIdx cell (field i at
-//cell 1+2i). Compile-time offsets here must match runtime
-//AllocStructOnHeap/AllocClassOnHeap in VmExecutor.
+//Heap field addressing (0.7.5 Task 6 Step A2): class data fields are
+//uniform 2-cell slots (kHeapFieldStrideBytes = 8) — class field i sits
+//at cell 1+2i (cell 0 = classIdx), so the class walks here stay
+//stride-arithmetical. Struct rows are quota-driven since v0.13.21: the
+//byte offset of struct field i is fieldCellOffsets[i] * kHeapCellBytes
+//— the walk below accumulates the same per-kind quotas the row table
+//carries (CellQuotaOfRtk), so the compile-time value and the runtime
+//table agree.
+//v0.13.21 Task 2: FindFieldOffset stays the BYTE-offset solver — the
+//byref pair's cell offsets (RefFieldCellOffset) derive from it (÷
+//kHeapCellBytes). The field OPS on struct records carry the declaration
+//ordinal instead (FindFieldOrdinal below); class records keep
+//byte-offset operands.
 int VmBackend::FindFieldOffset(SnStructDecl& structDecl, const std::string& fieldName) {
-    uint16_t off = 0;
+    uint32_t off = 0;
     for (auto& sf : structDecl.Fields()) {
         if (sf.Name() == fieldName)
-            return off;
-        off += kHeapFieldStrideBytes;
+            return static_cast<int>(off);
+        auto* fieldType = sf.EvalDataType();
+        off += CellQuotaOfRtk(RuntimeTypeKind(fieldType))
+               * kHeapCellBytes;
     }
     return -1;
+}
+
+//v0.13.21 Task 1: the field's declaration ordinal — the index of the
+//field's own entry in the row's field list. Struct-record slots carry
+//this ordinal as their OP_LoadField/OP_StoreField operand and the VM
+//resolves it through the row's layout table (fieldCellOffsets/
+//fieldCellWidths); every other slot kind keeps the byte-offset
+//operand contract. Same name walk as FindFieldOffset; -1 when absent.
+int VmBackend::FindFieldOrdinal(SnStructDecl& structDecl, const std::string& fieldName) {
+    int ordinal = 0;
+    for (auto& sf : structDecl.Fields()) {
+        if (sf.Name() == fieldName)
+            return ordinal;
+        ++ordinal;
+    }
+    return -1;
+}
+
+//v0.13.21 Task 1: the field-op operand for an implicit this.<field>
+//access. A struct owner's `this` is a struct record — the operand is
+//the declaration ordinal (the RTK_Struct slot contract); class owners
+//keep the flattened byte offset (the legacy slot-kind contract).
+//target.owner is the declaring type decl ResolveThisFieldTarget
+//recorded, so every ThisField dispatch site routes through here.
+int VmBackend::ThisFieldOperandOf(const BareIdTarget& target, SnField* field) {
+    auto* pOwner = target.owner;
+    if (pOwner && pOwner->Kind() == NK_StructDecl)
+        return FindFieldOrdinal(static_cast<SnStructDecl&>(*pOwner),
+                                field->Name());
+    return target.fieldOff;
+}
+
+//v0.13.21 Task 2: the OP_LoadField operand of a ref-bind deref — the
+//field ORDINAL for a struct-record receiver (the VM resolves it through
+//the row's layout table), the flattened byte offset for a class
+//receiver (FindClassFieldOffset; generated displays included). The
+//uniform-phase halving of the cell offset is gone: compacted offsets
+//are not 2*ordinal, so the operand comes from the owner decl directly.
+int VmBackend::StructAwareLoadOperand(SyntaxNode& ownerDecl, SnField& field) {
+    const auto kind = ownerDecl.Kind();
+    if (kind == NK_StructDecl)
+        return FindFieldOrdinal(static_cast<SnStructDecl&>(ownerDecl),
+                                field.Name());
+    if (kind == NK_ClassDecl)
+        return FindClassFieldOffset(static_cast<SnClassDecl&>(ownerDecl),
+                                    field.Name());
+    throw std::runtime_error(
+        "NLang backend: ref-bind deref through a non-record owner "
+        "(resolver gate missed)");
 }
 
 //Returns class field offset in bytes (including +4 for classIdx slot), or -1.

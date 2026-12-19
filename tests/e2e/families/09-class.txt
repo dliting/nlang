@@ -1,0 +1,49 @@
+# --- class ---
+class_basic 42
+class_method 30
+class_param 30
+class_constructor 7
+class_ctor_no_rettype 7
+class_ctor_no_args 7
+err_ctor_typed_rettype compile_error constructor "C" must not declare a return type
+err_ctor_void_rettype compile_error constructor "C" must not declare 'void'; remove the return type
+err_ctor_static compile_error constructor "C" cannot be declared static, virtual, or const
+err_ctor_virtual compile_error constructor "C" cannot be declared static, virtual, or const
+err_ctor_const compile_error constructor "C" cannot be declared static, virtual, or const
+err_ctor_return_value compile_error constructor "C" cannot return a value
+err_member_no_rettype compile_error function "B" must declare a return type
+class_null 1
+class_nested 10
+class_return 7
+class_struct_field 42
+class_inherit_simple 42
+class_inherit 8
+class_virtual 2
+class_virtual_fields 42
+class_deep_inherit 42
+class_null_field 42
+class_this_inherit 8
+class_field_null_init 10
+class_super_ctor 42
+class_null_check 1
+class_data_only 42
+class_virtual_param_count 2
+class_deep_ctor 42
+class_method_chain 9
+class_override 2
+class_no_ctor 42
+# --- abstract functions (0.13.1c) ---
+abstract_polymorphism 0
+abstract_reabstract 0
+abstract_iface_coexist 0
+err_abstract_static compile_error The static method "lookup" cannot be abstract
+err_abstract_ctor compile_error The constructor of "Rect" cannot be abstract
+err_abstract_instantiate compile_error Cannot instantiate the abstract class "Shape"
+err_abstract_reabstract compile_error Cannot instantiate the abstract class "Middle"
+err_abstract_generic compile_error Cannot instantiate the abstract class "Box"
+#Func handle bound on an abstract-typed variable re-dispatches by name on
+#the concrete runtime object — the override's result comes back (12).
+abstract_fnhandle 12
+# --- struct-class interop ---
+struct_class_field 42
+struct_class_field_copy 99

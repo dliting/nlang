@@ -7,8 +7,10 @@
 #pragma once
 #include <nlang/core/BytecodeOps.h>
 #include <nlang/core/BytecodeStrides.h>
+#include <nlang/core/LineTable.h>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -37,14 +39,28 @@ struct NcuOperandMaps
 	//descIdx operand — rows merge by full entry (spelling + composition), so
 	//byte-identical rows from two units share one merged index.
 	std::unordered_map<uint32_t, uint32_t> descriptors;
+	//v2.29 (0.13.15): TypeDesc-constant-pool rows are unit-local in
+	//OP_CheckCastFunc's operand. Rows merge remap-first (MergeTypeDescConstants
+	//walks a row copy through the unit's complete maps, then dedups by the
+	//remapped row's wire bytes — byte-identity after remap is true identity),
+	//the same contract as the array-type table.
+	std::unordered_map<uint32_t, uint32_t> typeDescs;
 };
 
 //原地改写全部表索引操作数（11 个重映射相关操作码族）。onUnmapped(
 //tableKind, index) 在操作数查不到映射时触发。操作数偏移以
-//BytecodeOps.h 的逐操作数注释为准。
+//BytecodeOps.h 的逐操作数注释为准。context 是所属函数记录名：流在指令
+//中途截断时（corrupt image）以该名抛出，操作数读取不越界。
+//传入 lineTable 时，同一次步长游走顺带校验行号表——每条记录的
+//pc 必须落在指令边界上，否则抛 std::runtime_error（映像损坏，消息点名
+//functionName 与该条记录）。pc 在合并前后不变（每个函数的字节码自成
+//一体），所以记录无需重映射。
 void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
 	const NcuOperandMaps& maps,
+	const std::string& context,
 	const std::function<void(const char* tableKind, uint16_t index)>&
-		onUnmapped);
+		onUnmapped,
+	const std::vector<LineTableEntry>* lineTable = nullptr,
+	const char* functionName = nullptr);
 
 } //namespace nlang

@@ -1,0 +1,41 @@
+# --- P3: ctor default parameters at construction call sites ---
+ctor_default 8
+ctor_default_formal_ref 10
+ctor_default_nested 11
+ctor_struct_arg_copy 10
+super_default 12
+ctor_default_missing_required compile_error no constructor of class "Vec" matches the argument list
+ctor_default_over_range compile_error no constructor of class "Vec" matches the argument list
+ctor_default_zero_args 0
+# --- P3 review fixes: MaxArgs default descent + this-reference rejection ---
+ctor_default_bigcall 7
+ctor_default_this_reject compile_error cannot reference 'this'
+ctor_default_field_reject compile_error cannot access instance member "Vec.a"
+# --- 0.13.13a D-5: ctor defaults may reference static members (all four
+# spellings assert the static value reaches the constructor); instance
+# member accesses get the member-naming wording ---
+lang_ctor_default_statics 0
+ctor_default_instance_member_reject compile_error cannot access instance member "Seed.v"
+# --- 0.13.13a D-1: defaults may be lambdas or named function references;
+# the call site builds the closure, so each call captures its own
+# arguments (two call sites, two receivers, an explicit override, the
+# by-name static form). Instance state inside a constructor default
+# lambda keeps the member-naming rejection, and the lambda's own
+# expected-type rejection must no longer appear ---
+lang_default_func_values 0
+ctor_default_lambda_instance_reject compile_error cannot access instance member "Cfg.m_base";cannot access instance member "CfgBare.m_base";!cannot reference 'this';!a lambda expression requires an expected function type
+# --- 0.13.13a D-2(a): function references and lambdas as bare ctor-call
+# arguments (the selected ctor's func-typed formal supplies the expected
+# function type); a signature mismatch names the formal and the ctor, and
+# `new` stays juxtaposition syntax (both probe diagnostics pinned) ---
+lang_ctor_arg_func_values 0
+ctor_arg_funcref_mismatch compile_error does not match parameter "cb" of constructor "App"
+new_two_identifiers_reject compile_error syntax error;Invalid statement.
+# --- 0.13.13a D-2(b): function references and lambdas at the generic
+# instantiation ctor call `T<A>(args)` (the selected instance ctor's formal
+# supplies the expected function type; the instance field stores the bound
+# function value like any class-typed value) ---
+lang_generic_ctor_funcref 0
+# --- 0.9.8: MaxArgs default descent for the function and method arms ---
+fn_default_bigcall 0
+method_default_bigcall 0

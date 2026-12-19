@@ -16,9 +16,11 @@ whose exit status other tools inspect should stay within `0` to
 
 Reaching the end of the entry function returns the default value
 of `int`, so the program exits with status `0` (§6.6). An
-uncaught exception ends the program with status `1` (§8.1), and a
-host-level run-time error (§7.1) likewise ends the program with
-status `1`.
+uncaught exception ends the program with status `101` (§8.1), and
+a host-level run-time error (§7.1) likewise ends the program with
+status `101`. The report shape — `Runtime error: ...` followed by
+a call backtrace — is identical for the two; the exit code
+distinguishes a run that died from a program's own `return 1;`.
 
 ### What the tools return
 
@@ -42,18 +44,22 @@ Negative return values are not recommended: the unsigned and the
 truncated views are both surprising.
 
 Failures of ncc, nvm, and nlang themselves always exit 1, kept
-distinct from program exit codes:
+distinct from program exit codes; a run of the user's program
+that dies — an uncaught nlang exception or a host-level run-time
+error — exits 101 on all three tools:
 
 - **ncc**: usage/argument errors, compilation failure (`Compilation
   failed.`), compiler internal errors (`Compiler internal error:`) → 1;
   `ncc build` success → 0; `ncc run`/direct-run mode finishing normally
-  → `main`'s return value, runtime error → 1.
-- **nvm**: module load failure, runtime error (including an uncaught
-  NLang exception) → 1, printing `Runtime error: ...` and a call
+  → `main`'s return value, runtime error → 101.
+- **nvm**: module load failure and a missing entry point → 1;
+  runtime error (an uncaught NLang exception or a host-level
+  error) → 101, printing `Runtime error: ...` and a call
   backtrace to stderr; normal completion → `main`'s return value.
-- **nlang**: usage/argument errors, compilation failure, runtime errors
-  (including uncaught exceptions) → 1 (same shape as nvm); normal
-  completion → the top-level `return` value (or the handwritten
+- **nlang**: usage/argument errors, compilation failure → 1;
+  runtime errors (uncaught exceptions and host-level errors) →
+  101 (same shape as nvm); normal completion → the top-level
+  `return` value (or the handwritten
   `main()`'s return value); no top-level return → 0.
   **An empty script (no executable statements) exits 0.** This is
   deliberate and differs from nvm, which exits 1 for an artifact

@@ -1,13 +1,14 @@
-// tensor.matmul shape mismatch: 2x3 * 2x3 raises the base Exception
+// tensor.kernel.matmul shape mismatch: 2x3 * 2x3 raises the base Exception
 // naming both shapes; the message is caught and printed for the
 // manifest stdout pin.
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[,] a = [[1, 2, 3], [4, 5, 6]];
     try {
-        tensor.matmul(a, a);
+        tensor.kernel.matmul(a, a);
     } catch (Exception e) {
         io.print(e.message);
         return 0;

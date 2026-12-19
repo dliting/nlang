@@ -1,5 +1,6 @@
 add_library(nlang_langservice
     SymbolIndex.cpp
+    SymbolIndexParse.cpp
 )
 
 target_include_directories(nlang_langservice

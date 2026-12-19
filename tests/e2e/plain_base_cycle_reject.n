@@ -1,0 +1,14 @@
+//0.13.15: a plain two-class inheritance cycle. The base binding is the
+//single materialization point of a superclass edge, so the cycle is
+//refused there — the edge never links, no consumer ever walks a cyclic
+//chain, and the build fails with the shared circular-inheritance
+//diagnostic instead of crashing the compiler.
+class A : B
+{
+}
+class B : A
+{
+}
+int main() {
+    return 0;
+}

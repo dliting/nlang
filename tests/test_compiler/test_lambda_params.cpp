@@ -147,17 +147,34 @@ private slots:
             out, "invalid lambda parameter list"), 1);
     }
 
-    //The generic-parameter-list spelling `(T<int> x) -> 1` (spec §3.5
-    //"lambda带泛型参数表"): the grammar has no `<T>` slot; the plain-'<'
-    //comparison reading owns the tokens, the chain arrives raw and the
-    //gate rejects it.
+    //The generic-parameter-list spelling `(T<int> x) -> 1` stays a
+    //compile error, but since the post-arrow reinterpretation (v0.13.20)
+    //the tokens no longer arrive raw: `T<int>` is re-read as a parameter
+    //type annotation, so the undeclared name fails at type resolution
+    //instead of the parameter-list gate. A lambda still has no `<T>`
+    //generic parameter table (manual limitation "lambda带泛型参数表").
     void TestGenericListSpellingRejected() {
         const auto body = QString(kInitializerWrapper)
             .arg("(T<int> x) -> 1").toStdString();
         auto out = compileOne(body.c_str());
         QVERIFY(!out.ok);
         QCOMPARE(countErrorsContaining(
-            out, "invalid lambda parameter list"), 1);
+            out, "Cannot resolve the type: \"T\""), 1);
+    }
+
+    //The same shape with a declared single-layer user-generic head
+    //annotates successfully (the v0.13.20 feature): the annotation is
+    //the parameter's type and the call-site contract holds.
+    void TestGenericSpellingDeclaredHeadAccepted() {
+        const std::string body =
+            "class Box<T> {\n"
+            "    public Box() { }\n"
+            "    public T v;\n"
+            "}\n"
+            "int take(func<int, Box<int>> f) { return f(Box<int>()); }\n"
+            "int main() { return take((Box<int> x) -> 1); }\n";
+        auto out = compileOne(body.c_str());
+        QVERIFY(out.ok);
     }
 
     //A deeper bit-and chain stays raw: only the two-bare-operand shape

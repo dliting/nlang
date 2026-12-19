@@ -140,10 +140,12 @@ static void test_link_two_units() {
         em.Emit(OpCode::OP_ConstString); em.EmitUint16(0);
         em.Emit(OpCode::OP_CallStatic);    em.EmitUint16(1); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);  //0.13.1a: descIdx operand (none here)
+        em.EmitUint16(0xFFFF);  //v0.13.20: ownDescIdx operand (none here)
         em.Emit(OpCode::OP_New);         em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);  //v0.13.1: descIdx operand (none here)
         em.Emit(OpCode::OP_AllocStruct); em.EmitUint16(3);
         em.EmitUint16(0); em.EmitUint16(1);
+        em.EmitUint16(0xFFFF);  //v0.13.21: descIdx operand (none here)
         em.Emit(OpCode::OP_Enum_to_str); em.EmitUint16(0);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
@@ -201,6 +203,7 @@ static void test_link_two_units() {
     CHECK(rd.ReadUint16() == 2, "function slot 1 -> merged lib.f at 2");
     rd.ReadUint16();   //callParamBase
     CHECK(rd.ReadUint16() == 0xFFFF, "descIdx sentinel untouched by remap");
+    CHECK(rd.ReadUint16() == 0xFFFF, "ownDescIdx sentinel untouched by remap");
     CHECK(rd.ReadOp() == OpCode::OP_New, "New opcode");
     CHECK(rd.ReadUint16() == 2, "New dst operand untouched by remap");
     CHECK(rd.ReadUint16() == 1, "class slot 0 -> merged lib.Rec at 1");
@@ -209,6 +212,7 @@ static void test_link_two_units() {
     CHECK(rd.ReadUint16() == 3, "AllocStruct dst operand untouched");
     CHECK(rd.ReadUint16() == 1, "struct slot 0 -> merged lib.Point at 1");
     CHECK(rd.ReadUint16() == 1, "fieldCount operand untouched");
+    CHECK(rd.ReadUint16() == 0xFFFF, "AllocStruct descIdx sentinel untouched");
     CHECK(rd.ReadOp() == OpCode::OP_Enum_to_str && rd.ReadUint16() == 1,
           "enum slot 0 -> merged lib.Color at 1");
     CHECK(rd.ReadOp() == OpCode::OP_Return && rd.Eof(), "Return terminator");
@@ -396,13 +400,19 @@ static void test_link_function_metadata_remap() {
     lib.structs.push_back(MakeStruct("lib.S2"));
     lib.classes.push_back(MakeClass("lib.Ex"));
     lib.classes.push_back(MakeClass("lib.Ex2"));
+    //v0.13.20 Task 9: the catch row's instantiation-identity descriptor —
+    //one static row, lib-local index 0, remapped through the merge below.
+    lib.descriptorTable.push_back({"lib.Ex<int>", {}});
     CompiledFunction lf = MakeFunc("lib.f", 1);
     DefaultValueDesc dv;
     dv.tag = RTK_String;
     dv.stringIdx = 0;               //producer-side string index
     lf.defaultValues.push_back(dv);
     TryBlock tb;
-    tb.exceptionClassIdx = 0;       //lib-local class index
+    tb.typeIndices = {0, 1};      //lib.Ex + lib.Ex2 (lib-local indices)
+    //Arm 0 rides the lib-local descriptor row (closed instantiation),
+    //arm 1 is a plain class arm (the sentinel must survive remap).
+    tb.armDescRowIdxs = {0, kInstDescNone};
     lf.tryBlocks.push_back(tb);
     ParamTypeDesc pd;
     pd.type.kind = RTK_Struct;
@@ -418,6 +428,10 @@ static void test_link_function_metadata_remap() {
     app.stringConstants = {"app-str"};
     app.structs.push_back(MakeStruct("app.PS"));
     app.classes.push_back(MakeClass("app.PC"));
+    //Distinct spelling: app's row merges first (merged 0), so lib's
+    //catch row must land at 1 — the assertion would pass trivially on
+    //an identity remap.
+    app.descriptorTable.push_back({"app.PC<long>", {}});
     app.functions.push_back(MakeFunc("app.main", 0));
     app.functions.push_back(MakeFunc("lib.f", 1));   //slot 1
     app.functionImports.push_back({"lib", "lib.f", 1});
@@ -431,8 +445,12 @@ static void test_link_function_metadata_remap() {
     CHECK(f.defaultValues[0].tag == RTK_String
        && f.defaultValues[0].stringIdx == 1,
           "defaultValues stringIdx remapped via the string table");
-    CHECK(f.tryBlocks[0].exceptionClassIdx == 1,
-          "tryBlock exceptionClassIdx remapped (lib.Ex lands at 1)");
+    CHECK(f.tryBlocks[0].typeIndices == std::vector<uint16_t>({1, 2}),
+          "tryBlock typeIndices remapped arm by arm (lib.Ex lands at 1, "
+          "lib.Ex2 at 2)");
+    CHECK(f.tryBlocks[0].armDescRowIdxs == std::vector<uint16_t>({1, kInstDescNone}),
+          "tryBlock armDescRowIdxs remapped arm by arm (lib.Ex<int> "
+          "lands at 1, the plain arm keeps the sentinel)");
     CHECK(f.paramTypeDescs[0].type.typeIdx == 2,
           "param type descriptor remapped (lib.S2 lands at 2)");
     CHECK(f.returnTypeDesc.typeIdx == 2,
@@ -677,6 +695,7 @@ static void test_link_cyclic_closure() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);   //0.13.1a: descIdx operand (none)
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx operand (none)
         em.Emit(OpCode::OP_Return);
         a.functions[0].bytecode = em.TakeBytes();
     }
@@ -690,6 +709,7 @@ static void test_link_cyclic_closure() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
         em.EmitUint16(0xFFFF);   //0.13.1a: descIdx operand (none)
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx operand (none)
         em.Emit(OpCode::OP_Return);
         b.functions[1].bytecode = em.TakeBytes();
     }
@@ -771,8 +791,10 @@ static void test_function_slot_keyed_by_module() {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic);
         em.EmitUint16(gfxSlot); em.EmitUint16(0); em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx (none)
         em.Emit(OpCode::OP_CallStatic);
         em.EmitUint16(ioSlot); em.EmitUint16(0); em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF);   //v0.13.20: ownDescIdx (none)
         em.Emit(OpCode::OP_Return);
         app.functions[0].bytecode = em.TakeBytes();
     }
@@ -790,6 +812,7 @@ static void test_function_slot_keyed_by_module() {
           "gfx slot resolves into the gfx unit's own region");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 3,
           "io slot resolves into the io unit's own region");
     CHECK(merged.functions[2].name == "gfx.run"
@@ -826,11 +849,11 @@ static void test_link_owner_keyed_methods() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(3); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -856,10 +879,12 @@ static void test_link_owner_keyed_methods() {
           "lib.A.add slot 1 -> merged 1");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 3,
           "lib.B.add slot 2 -> merged 3");
     r0.ReadUint16();   //callParamBase
     r0.ReadUint16();   //descIdx sentinel
+    r0.ReadUint16();   //ownDescIdx sentinel
     CHECK(r0.ReadOp() == OpCode::OP_CallStatic && r0.ReadUint16() == 4,
           "lib.B ctor slot 3 -> merged 4 (ownerOrdinal path)");
     CHECK(merged.classes.size() == 2, "both classes merged");
@@ -952,7 +977,7 @@ static void test_link_struct_ctor_metadata() {
         {
             BytecodeEmitter em;
             em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-            em.EmitUint16(0xFFFF);
+            em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
             em.Emit(OpCode::OP_Return);
             mainf.bytecode = em.TakeBytes();
         }
@@ -1211,6 +1236,366 @@ static void test_link_implements_edge_oob_refused() {
     PASS();
 }
 
+//v2.27 (0.13.15): the generic-base edge rides the same recursive remap
+//machine as the implements edges — the anchor row must land on the
+//merged class table, and the erased superClassIdx link beside it must
+//move with the same map (the loader's anchor==link verdict re-fires on
+//the merged image). The clean control shifts both rows by the app's own
+//class count; the forged arm names no row and is refused at the merge.
+static void test_link_superclass_edge_remapped() {
+    TEST(link_superclass_edge_remapped);
+
+    //lib: the base template at unit-local row 0 and the subclass at row
+    //1; the subclass's erased link and its edge anchor both name row 0
+    //(the unit-local row space owns first, import placeholders tail).
+    auto makeLib = [](uint16_t edgeRow) {
+        CompiledModule lib = MakeUnit("lib");
+        CompiledClass box = MakeClass("lib.Box");
+        box.isTemplate = true;
+        box.typeParamNames = {"T"};
+        lib.classes.push_back(std::move(box));
+        CompiledClass sub = MakeClass("lib.Sub");
+        sub.superClassIdx = 0;
+        TypeDesc edge;
+        edge.kind = RTK_GenericClassInst;
+        edge.typeIdx = edgeRow;
+        edge.headSpelling = "lib.Box";
+        edge.elems.push_back(TypeDesc{RTK_Int32});
+        sub.superClassEdge = edge;
+        lib.classes.push_back(std::move(sub));
+        return lib;
+    };
+
+    //app: one own class shifts every lib class row by one on merge.
+    auto makeApp = []() {
+        CompiledModule app = MakeUnit("app");
+        app.classes.push_back(MakeClass("app.Host"));
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        BytecodeEmitter em;
+        em.Emit(OpCode::OP_Return);
+        mainf.bytecode = em.TakeBytes();
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    //Control: in-bounds edge — lib's own rows 0/1 land at merged 1/2,
+    //so both the erased link and the edge anchor must move 0→1.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(0));
+        CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+        const int boxIdx = merged.FindClass("lib.Box");
+        const int subIdx = merged.FindClass("lib.Sub");
+        CHECK(boxIdx == 1 && subIdx == 2,
+              "lib rows land shifted by the app's own class count");
+        CHECK(merged.classes[subIdx].superClassIdx == boxIdx,
+              "the erased superclass link rides the merge map");
+        const TypeDesc& edge = merged.classes[subIdx].superClassEdge;
+        CHECK(edge.kind == RTK_GenericClassInst
+           && edge.typeIdx == static_cast<uint16_t>(boxIdx)
+           && edge.headSpelling == "lib.Box"
+           && edge.elems.size() == 1
+           && edge.elems[0].kind == RTK_Int32,
+              "the generic-base edge survives the merge remapped");
+    }
+
+    //Forged: row 5 names no lib class — the remap must refuse the link
+    //rather than carry the stale anchor into the merged image.
+    {
+        std::vector<CompiledModule> units;
+        units.push_back(makeApp());
+        units.push_back(makeLib(5));
+        std::string msg;
+        CHECK(LinkThrows(std::move(units), "app.main", &msg),
+              "a base edge past the unit's class table is refused at the merge");
+    }
+
+    PASS();
+}
+
+//v2.29 (0.13.15): the TypeDesc constant pool merges remap-first and
+//dedups by the REMAPPED row's wire bytes — the merge ORDER is the pin.
+//Two raw-byte-identical rows that name different structs (each unit's
+//local index 0) must stay two rows; two raw-byte-different rows that
+//remap onto the same struct (app's import placeholder vs lib's own row)
+//must collapse to one, and both units' OP_CheckCastFunc operands must
+//land on it. The OP_CheckCastInterface operand rides the interface
+//table's map like any other face reference (its v2.31 second word is
+//the 0xFFFF bare-face skip here; real descriptor rows ride the
+//descriptor map).
+static void test_link_type_desc_constants_remapped() {
+    TEST(link_type_desc_constants_remapped);
+
+    //lib: two filler structs force the shared struct to local row 2, so
+    //lib's pool row for it carries a leaf index that differs from app's
+    //raw bytes for the same type. One rich face (the CheckCastInterface
+    //target) and one function whose operands name both pool rows and
+    //the face.
+    auto makeLib = []() {
+        CompiledModule lib = MakeUnit("lib");
+        lib.structs.push_back(MakeStruct("lib.F"));      //own 0 -> merged 1
+        lib.structs.push_back(MakeStruct("lib.G"));      //own 1 -> merged 2
+        lib.structs.push_back(MakeStruct("lib.Point"));  //own 2 -> merged 3
+        CompiledInterface face;
+        face.name = "lib.Face";
+        CompiledInterfaceMethod sig;
+        sig.name = "hi";
+        sig.paramCount = 0;
+        sig.returnType.kind = RTK_Int32;
+        face.instanceMethods.push_back(std::move(sig));
+        lib.interfaces.push_back(std::move(face));      //own 0 -> merged 1
+        TypeDesc leafF;        //names lib.F (unit-local struct 0)
+        leafF.kind = RTK_Struct;
+        leafF.typeIdx = 0;
+        lib.typeDescConstants.push_back(leafF);          //pool row 0
+        TypeDesc leafPoint;    //names lib.Point (unit-local struct 2)
+        leafPoint.kind = RTK_Struct;
+        leafPoint.typeIdx = 2;
+        lib.typeDescConstants.push_back(leafPoint);      //pool row 1
+        CompiledFunction f = MakeFunc("lib.f", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(0);
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(1);
+            em.Emit(OpCode::OP_CheckCastInterface);
+            em.EmitUint16(0);       //face row
+            em.EmitUint16(0xFFFF);  //v2.31: the bare-face skip word
+            em.Emit(OpCode::OP_Return);
+            f.bytecode = em.TakeBytes();
+        }
+        lib.functions.push_back(std::move(f));
+        return lib;
+    };
+
+    //app: its own struct shifts every lib struct row by one; its own
+    //rich face shifts lib's face the same way. The import placeholder
+    //for lib.Point names the same type lib's own row 2 does — through
+    //a different local index, so only a remap-first dedup can see the
+    //identity.
+    auto makeApp = []() {
+        CompiledModule app = MakeUnit("app");
+        app.structs.push_back(MakeStruct("app.Point"));  //own 0 -> merged 0
+        app.structs.push_back(MakeStruct("lib.Point"));  //import slot 1
+        app.structImports.push_back({"lib", "lib.Point", 1});
+        CompiledInterface ownFace;
+        ownFace.name = "app.OwnFace";
+        CompiledInterfaceMethod sig;
+        sig.name = "hey";
+        sig.paramCount = 0;
+        sig.returnType.kind = RTK_Int32;
+        ownFace.instanceMethods.push_back(std::move(sig));
+        app.interfaces.push_back(std::move(ownFace));   //own 0 -> merged 0
+        app.interfaces.push_back(CompiledInterface{}); //placeholder row 1
+        app.interfaces.back().name = "lib.Face";        //rich-swapped in place
+        TypeDesc leafOwn;      //names app.Point (unit-local struct 0)
+        leafOwn.kind = RTK_Struct;
+        leafOwn.typeIdx = 0;
+        app.typeDescConstants.push_back(leafOwn);       //pool row 0
+        TypeDesc leafImport;  //names lib.Point through the import slot
+        leafImport.kind = RTK_Struct;
+        leafImport.typeIdx = 1;
+        app.typeDescConstants.push_back(leafImport);   //pool row 1
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(0);
+            em.Emit(OpCode::OP_CheckCastFunc);      em.EmitUint16(1);
+            em.Emit(OpCode::OP_Return);
+            mainf.bytecode = em.TakeBytes();
+        }
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    std::vector<CompiledModule> units;
+    units.push_back(makeApp());
+    units.push_back(makeLib());
+    CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+
+    //Struct merge order: app.Point 0, lib.F 1, lib.G 2, lib.Point 3
+    //(the import slot never copies).
+    CHECK(merged.structs.size() == 4, "import slot never copies");
+    CHECK(merged.structs[3].name == "lib.Point", "shared struct lands once");
+
+    //The pool: app row 0 ({Struct,0} -> merged 0 = app.Point) and lib
+    //row 0 ({Struct,0} -> merged 1 = lib.F) spell byte-identical rows
+    //that name DIFFERENT types — they must stay two rows. App row 1
+    //({Struct,1} -> merged 3) and lib row 1 ({Struct,2} -> merged 3)
+    //spell different bytes for the SAME type — they must collapse.
+    CHECK(merged.typeDescConstants.size() == 3,
+          "raw-identical rows naming different structs stay; same-type rows dedup");
+    CHECK(merged.typeDescConstants[0].kind == RTK_Struct
+       && merged.typeDescConstants[0].typeIdx == 0,
+          "pool row 0 keeps app.Point");
+    CHECK(merged.typeDescConstants[1].kind == RTK_Struct
+       && merged.typeDescConstants[1].typeIdx == 3,
+          "pool row 1 is the shared lib.Point leaf");
+    CHECK(merged.typeDescConstants[2].kind == RTK_Struct
+       && merged.typeDescConstants[2].typeIdx == 1,
+          "pool row 2 is lib.F — the raw-identical stranger stays separate");
+
+    //Interface merge: app's placeholder row is swapped in place, so the
+    //rich lib.Face sits at merged 1 beside app.OwnFace at 0.
+    CHECK(merged.interfaces.size() == 2
+       && merged.interfaces[1].name == "lib.Face"
+       && merged.interfaces[1].instanceMethods.size() == 1,
+          "the rich provider row wins the placeholder slot in place");
+
+    //app.main: pool operands keep their unit numbering (identity
+    //merge), but the rows they name now carry merged struct leaves.
+    BytecodeReader rm(merged.functions[0].bytecode.data(),
+                      merged.functions[0].bytecode.size());
+    CHECK(rm.ReadOp() == OpCode::OP_CheckCastFunc && rm.ReadUint16() == 0,
+          "app pool row 0 stays merged row 0");
+    CHECK(rm.ReadOp() == OpCode::OP_CheckCastFunc && rm.ReadUint16() == 1,
+          "app pool row 1 stays merged row 1");
+    CHECK(rm.ReadOp() == OpCode::OP_Return && rm.Eof(), "Return terminator");
+
+    //lib.f: the dedup hit — lib's operand 1 must land on pool row 1
+    //(app's row), not a fourth row; operand 0 lands on the stranger at
+    //row 2; the face operand rides the interface map onto merged row 1.
+    BytecodeReader rf(merged.functions[1].bytecode.data(),
+                      merged.functions[1].bytecode.size());
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastFunc && rf.ReadUint16() == 2,
+          "lib pool row 0 remaps onto the stranger row 2");
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastFunc && rf.ReadUint16() == 1,
+          "lib pool row 1 dedups onto app's shared row 1");
+    CHECK(rf.ReadOp() == OpCode::OP_CheckCastInterface
+              && rf.ReadUint16() == 1 && rf.ReadUint16() == 0xFFFF,
+          "lib face 0 remaps onto the merged placeholder row 1");
+    CHECK(rf.ReadOp() == OpCode::OP_Return && rf.Eof(), "Return terminator");
+
+    PASS();
+}
+
+//v0.13.16 Task 12 (D-4): a func-element array row references its
+//signature's TypeDesc pool row, so the link pass must remap that pool
+//reference through the unit's typeDescs map before the row-key dedup —
+//the pool merge first, the array merge second (the mirror of the
+//remap-first discipline the pool itself applies). Two units registering
+//the same two signatures in OPPOSITE pool orders pin the remap: without
+//the func arm each row would keep its raw producer index and the second
+//unit's rows would pair with the wrong signatures while still deduping
+//(the silent mispairing the inverted order exists to expose).
+static void test_link_array_func_rows_remapped() {
+    TEST(link_array_func_rows_remapped);
+
+    //The two signatures: func<int,int> and func<int,string> (one param,
+    //return last on the wire — TypeDesc.h's RTK_Func arm).
+    auto sigIntInt = []() {
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_Int32}};
+        return sig;
+    };
+    auto sigIntString = []() {
+        TypeDesc sig;
+        sig.kind = RTK_Func;
+        sig.elems = {TypeDesc{RTK_Int32}, TypeDesc{RTK_String}};
+        return sig;
+    };
+
+    //app: pool order [int,string; int,int]; rows reference them raw;
+    //main allocates from its own row 1 (the func<int,int> row).
+    auto makeApp = [&]() {
+        CompiledModule app = MakeUnit("app");
+        app.typeDescConstants.push_back(sigIntString());  //pool row 0
+        app.typeDescConstants.push_back(sigIntInt());    //pool row 1
+        app.arrayTypes.push_back({RTK_Func, 0, 1});      //func<int,string>[]
+        app.arrayTypes.push_back({RTK_Func, 1, 1});      //func<int,int>[]
+        CompiledFunction mainf = MakeFunc("app.main", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_AllocArrayN);
+            em.EmitUint16(0);    //dst
+            em.EmitUint16(1);    //type: app's func<int,int> row
+            em.EmitUint16(1);    //rank
+            em.EmitUint16(0);    //dimsBase
+            em.EmitUint16(0xFFFF);   //no element descriptor
+            em.Emit(OpCode::OP_Return);
+            mainf.bytecode = em.TakeBytes();
+        }
+        app.functions.push_back(std::move(mainf));
+        return app;
+    };
+
+    //lib: the OPPOSITE pool order [int,int; int,string] — its row 0 is
+    //func<int,int>, whose merged pool index is 1, not 0.
+    auto makeLib = [&]() {
+        CompiledModule lib = MakeUnit("lib");
+        lib.typeDescConstants.push_back(sigIntInt());    //pool row 0
+        lib.typeDescConstants.push_back(sigIntString());  //pool row 1
+        lib.arrayTypes.push_back({RTK_Func, 0, 1});      //func<int,int>[]
+        lib.arrayTypes.push_back({RTK_Func, 1, 1});      //func<int,string>[]
+        CompiledFunction f = MakeFunc("lib.f", 0);
+        {
+            BytecodeEmitter em;
+            em.Emit(OpCode::OP_AllocArrayN);
+            em.EmitUint16(0);    //dst
+            em.EmitUint16(0);    //type: lib's func<int,int> row
+            em.EmitUint16(1);    //rank
+            em.EmitUint16(0);    //dimsBase
+            em.EmitUint16(0xFFFF);   //no element descriptor
+            em.Emit(OpCode::OP_Return);
+            f.bytecode = em.TakeBytes();
+        }
+        lib.functions.push_back(std::move(f));
+        return lib;
+    };
+
+    std::vector<CompiledModule> units;
+    units.push_back(makeApp());
+    units.push_back(makeLib());
+    CompiledModule merged = NcuLinker::Link(std::move(units), "app.main");
+
+    //The pool: byte-identical signatures across units collapse to one
+    //row each, in app's order (app row 0 = func<int,string>, row 1 =
+    //func<int,int>).
+    CHECK(merged.typeDescConstants.size() == 2,
+          "the two signatures dedup to two pool rows");
+    CHECK(merged.typeDescConstants[0].kind == RTK_Func
+              && merged.typeDescConstants[0].elems.size() == 2
+              && merged.typeDescConstants[0].elems[1].kind == RTK_String,
+          "merged pool row 0 is func<int,string>");
+    CHECK(merged.typeDescConstants[1].kind == RTK_Func
+              && merged.typeDescConstants[1].elems.size() == 2
+              && merged.typeDescConstants[1].elems[1].kind == RTK_Int32,
+          "merged pool row 1 is func<int,int>");
+
+    //The array rows: app's two rows land first; lib's remap through the
+    //pool map and fold onto them (no third or fourth row).
+    CHECK(merged.arrayTypes.size() == 2,
+          "the func array rows dedup across units");
+    CHECK(merged.arrayTypes[0].elemKind == RTK_Func
+              && merged.arrayTypes[0].elemTypeIdx == 0
+              && merged.arrayTypes[0].rank == 1,
+          "merged array row 0 references pool row 0 (func<int,string>)");
+    CHECK(merged.arrayTypes[1].elemKind == RTK_Func
+              && merged.arrayTypes[1].elemTypeIdx == 1
+              && merged.arrayTypes[1].rank == 1,
+          "merged array row 1 references pool row 1 (func<int,int>)");
+
+    //app.main: the operand already addresses merged row 1.
+    BytecodeReader rm(merged.functions[0].bytecode.data(),
+                      merged.functions[0].bytecode.size());
+    CHECK(rm.ReadOp() == OpCode::OP_AllocArrayN
+              && rm.ReadUint16() == 0 && rm.ReadUint16() == 1,
+          "app's func<int,int> operand stays merged row 1");
+
+    //lib.f: the pin — lib's raw row 0 (func<int,int>) must land on
+    //merged row 1, proving the elemTypeIdx remapped through the pool
+    //map (a kept-raw 0 would silently allocate the func<int,string>
+    //row instead).
+    BytecodeReader rf(merged.functions[1].bytecode.data(),
+                      merged.functions[1].bytecode.size());
+    CHECK(rf.ReadOp() == OpCode::OP_AllocArrayN
+              && rf.ReadUint16() == 0 && rf.ReadUint16() == 1,
+          "lib's func<int,int> row remaps onto merged row 1");
+
+    PASS();
+}
+
 //0.12.6 (v2.13): the lazy static-initialization channel — a class's
 //staticInitFuncIdx (and an interface's reserved twin) addresses the
 //merged FUNCTION table, and OP_ClassInitGate/Done/Fail carry a merged
@@ -1403,7 +1788,7 @@ static void test_namespace_ordinal_single_select() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -1482,9 +1867,9 @@ static void test_two_namespace_records_same_arity() {
     {
         BytecodeEmitter em;
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(1); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_CallStatic); em.EmitUint16(2); em.EmitUint16(0);
-        em.EmitUint16(0xFFFF);
+        em.EmitUint16(0xFFFF); em.EmitUint16(0xFFFF);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
     }
@@ -1504,6 +1889,7 @@ static void test_two_namespace_records_same_arity() {
     CHECK(rd.ReadUint16() == 1, "ordinal 0 -> merged record 1");
     rd.ReadUint16();   //callParamBase
     rd.ReadUint16();   //descIdx sentinel
+    rd.ReadUint16();   //ownDescIdx sentinel
     CHECK(rd.ReadOp() == OpCode::OP_CallStatic, "second call");
     CHECK(rd.ReadUint16() == 2, "ordinal 1 -> merged record 2");
     PASS();
@@ -1546,6 +1932,36 @@ static void test_descriptor_table_merge() {
           "app's Hold appends");
     CHECK(merged.descriptorTable[3].spelling == "Pair<int,string>",
           "lib's Pair appends; identical compositions folded");
+    PASS();
+}
+
+// --- input invariant: the bytecode stream must end on an instruction
+// boundary ---
+//v0.13.20 Task 5 (live incident root cause): the remap walk reads
+//operand bytes by raw vector index up to each instruction's full
+//stride, so a stream ending mid-instruction walks off the vector — a
+//Debug assert dialog, a silent out-of-bounds read in Release. The walk
+//must refuse it with the named corrupt-image error instead.
+static void test_truncated_operand_stream_refused() {
+    TEST(truncated_operand_stream_refused);
+    CompiledModule app = MakeUnit("app");
+    CompiledFunction mainf = MakeFunc("app.main", 0);
+    {
+        BytecodeEmitter em;
+        //OP_CallStatic's full extent is nine bytes (funcIdx,
+        //callParamBase, descIdx, ownDescIdx); emit the opcode and one
+        //word so the stream ends mid-instruction.
+        em.Emit(OpCode::OP_CallStatic); em.EmitUint16(0);
+        mainf.bytecode = em.TakeBytes();
+    }
+    app.functions.push_back(std::move(mainf));
+    std::vector<CompiledModule> units;
+    units.push_back(std::move(app));
+    std::string msg;
+    CHECK(LinkThrows(std::move(units), "app.main", &msg)
+          && Contains(msg, "mid-instruction")
+          && Contains(msg, "app.main"),
+          "truncated operand stream refused with the named error");
     PASS();
 }
 
@@ -1639,6 +2055,21 @@ int main() {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;
     }
+    try { test_link_superclass_edge_remapped(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_type_desc_constants_remapped(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_link_array_func_rows_remapped(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
     try { test_link_static_init_remap(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
@@ -1665,6 +2096,11 @@ int main() {
         g_fail++;
     }
     try { test_two_namespace_records_same_arity(); }
+    catch (const std::exception& e) {
+        std::cerr << "FAILED (exception: " << e.what() << ")\n";
+        g_fail++;
+    }
+    try { test_truncated_operand_stream_refused(); }
     catch (const std::exception& e) {
         std::cerr << "FAILED (exception: " << e.what() << ")\n";
         g_fail++;

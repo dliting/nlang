@@ -47,8 +47,8 @@ void UnaryReduceKernel(NativeHost* host, uint8_t* ret,
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
     if (op != RedOp::Sum)
-        RejectZeroSizeSource(host, op == RedOp::Max ? "tensor.max"
-                                                    : "tensor.min", v);
+        RejectZeroSizeSource(host, op == RedOp::Max ? "tensor.kernel.max"
+                                                    : "tensor.kernel.min", v);
     const TensorOps& ops = OpsForResidency(host, v);
     if (op == RedOp::Sum) {
         double acc = 0.0;
@@ -95,7 +95,7 @@ template <typename T>
 void MeanKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
-    RejectZeroSizeSource(host, "tensor.mean", v);
+    RejectZeroSizeSource(host, "tensor.kernel.mean", v);
     double mean = 0.0;
     const TensorOps& ops = OpsForResidency(host, v);
     if constexpr (std::is_same_v<T, float>) {
@@ -209,10 +209,10 @@ void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
     const int32_t axis = ArgInt(args, 1);
-    RejectAxisOutOfRange(host, "tensor.sum", v, axis);
+    RejectAxisOutOfRange(host, "tensor.kernel.sum", v, axis);
     const int32_t outRank = v.rank - 1;
     if (outRank == 0)
-        Raise(host, NEXC_Base, "tensor.sum: rank-1 arrays reduce with "
+        Raise(host, NEXC_Base, "tensor.kernel.sum: rank-1 arrays reduce with "
               "sum(a), not an axis arm");
     int32_t outDims[nlang::kMaxArrayRank];
     AxisRemovedDims(v, axis, outDims);
@@ -239,12 +239,12 @@ void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
 //keeps the axis/empty/rank-1 validations; the arm mints and routes.
 //The prefix names the callable verb (the registry name — public for all four
 //element kinds since v0.14.23, same convention as the argmax arm's
-//"tensor.argmax"): the float/double max(a, axis) wrappers land here too, and
+//"tensor.kernel.argmax"): the float/double max(a, axis) wrappers land here too, and
 //the rank-1 redirect points them back at max(a).
 template <typename T>
 void ExtremeAxisKernel(NativeHost* host, uint8_t* ret,
                        const uint8_t* args, bool isMax) {
-    const char* who = isMax ? "tensor.maxAxis" : "tensor.minAxis";
+    const char* who = isMax ? "tensor.kernel.maxAxis" : "tensor.kernel.minAxis";
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
     const int32_t axis = ArgInt(args, 1);

@@ -1,0 +1,27 @@
+// gen_func_type_ref_overload.n — v0.13.20 re-review fix: func
+// instantiations differing only in a type argument's REF PROFILE are
+// distinct types. The shell intern key carries normalized reference
+// marks alongside the base name, and the row identity reads them —
+// the first draft compared base name + argument trees only, which
+// merged func<int,int> with func<int,int&> and false-conflicted this
+// legal overload pair (probed legal at BASE, rejected at the first
+// fix). The ref binding (func<int,int&> from a by-ref callee) and
+// the inout write-through are pinned green by the fam68 refbind and
+// func_out legs; this leg pins the OVERLOAD dimension alone.
+int echo(int x) { return x; }
+int get(int& r) { r = r + 1; return r; }
+class B {
+    public B() { }
+    public int g(func<int,int> f) { return f(2); }
+    public int g(func<int,int&> f) { int v = 5; return f(v); }
+}
+int main() {
+    B b = B();
+    func<int, int> fe = echo;
+    func<int, int&> fr = get;
+    if (b.g(fe) != 2)
+        return 1;
+    if (b.g(fr) != 6)
+        return 2;
+    return 0;
+}

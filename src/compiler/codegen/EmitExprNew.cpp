@@ -168,18 +168,23 @@ void VmBackend::EmitStructCtor(SnStructDecl& structDecl,
         static_cast<uint16_t>(StructSlotFor(structDecl));
     const uint16_t fieldCount =
         static_cast<uint16_t>(structDecl.FieldCount());
+    //v0.13.21 (M-3): the instantiation descriptor rides every OP_AllocStruct
+    //form (kNoInstDescriptor for non-instantiations) — AllocStructOnHeap
+    //stamps it, and the ctor frame's ResolveFrameInstDesc reads the stamp.
+    const uint16_t descIdx = DescriptorIndexFor(structDecl);
     SnFunction* pRegistered = RegisteredCtor(pCtorFn);
     if (!pRegistered) {
         emitter.Emit(OpCode::OP_AllocStruct);
         emitter.EmitUint16(resultOffset);
         emitter.EmitUint16(structIdx);
         emitter.EmitUint16(fieldCount);
+        emitter.EmitUint16(descIdx);
         return;
     }
     const uint16_t ctorIdx =
         static_cast<uint16_t>(FunctionSlotFor(*pRegistered));
     EmitCtorInvocation(pRegistered, ctorArgs, emitter, ctorIdx,
-                       CtorAlloc{true, structIdx, fieldCount},
+                       CtorAlloc{true, structIdx, fieldCount, descIdx},
                        resultOffset);
 }
 

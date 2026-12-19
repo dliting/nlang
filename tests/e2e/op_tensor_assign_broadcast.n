@@ -6,19 +6,20 @@
 // family's shape text). numpy-aligned, matching the compound op=
 // family since 0.14.17.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[] flat = tensor.arange(0.0f, 16.0f, 1.0f);
     int[] shape = int[2];
     shape[0] = 4;
     shape[1] = 4;
-    float[,] m = tensor.reshape(flat, shape);
+    float[,] m = tensor.kernel.reshape(flat, shape);
     // Broadcast-compatible row value ([1,4] over a [1,4] selection).
     float[] rowv = tensor.arange(10.0f, 14.0f, 1.0f);
     int[] rshape = int[2];
     rshape[0] = 1;
     rshape[1] = 4;
-    float[,] rowm = tensor.reshape(rowv, rshape);
+    float[,] rowm = tensor.kernel.reshape(rowv, rshape);
     m[0:1, 0:4] = rowm;
     if (m[0, 0] != 10.0f || m[0, 3] != 13.0f || m[1, 0] != 4.0f) return 1;
     // Column write through a mixed slice+int l-value.
@@ -41,7 +42,7 @@ int main() {
     int[] wshape = int[2];
     wshape[0] = 1;
     wshape[1] = 5;
-    float[,] widem = tensor.reshape(wide, wshape);
+    float[,] widem = tensor.kernel.reshape(wide, wshape);
     caught = 0;
     try {
         m[2:3, 0:4] = widem;

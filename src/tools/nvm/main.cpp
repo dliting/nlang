@@ -6,6 +6,7 @@
 #include "TestNatives.h"
 #include "CrashReporter.h"
 #include "nlang/common/LibrarySearchPath.h"
+#include <nlang/core/ExitCodes.h>
 #include <nlang/runtime/Runtime.h>
 #ifdef _WIN32
 #include <windows.h>  //SetErrorMode/ExitProcess (was transitive via CrashReporter.h)
@@ -257,6 +258,17 @@ int main(int argc, char* argv[]) {
         if (!bt.empty()) {
             std::cerr << "Backtrace:\n" << bt;
         }
+        //v0.13.23 D-9: the report shape is shared by both classes; the
+        //exit code separates a runtime death (101) from a load/entry
+        //tool failure (1) — those throws all fire before the user
+        //program's first instruction. The channel decides: NLangThrow
+        //is always a runtime death (a user class named nlink would
+        //elsewhere collide with the load prefixes); the prefixes are
+        //matched only on the host-error channel.
+        const bool loadOrEntry =
+            dynamic_cast<const NLangThrow*>(&e) == nullptr
+            && IsLoadOrEntryFailure(e.what());
+        result = loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
 #ifdef _WIN32
         ExitProcessFlushed(static_cast<UINT>(result));
 #else

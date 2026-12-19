@@ -1,64 +1,67 @@
 /*---
-    DisassemblerCalls.cpp — the call and func-value operand families
-    (0.13.1a split from Disassembler.cpp; the emitters print the
-    descriptor operand the frame-cell channel carries).
+    DisassemblerCalls.cpp — the call and func-value printers (0.13.1a
+    split from Disassembler.cpp; the printers decode the descriptor
+    operand the frame-cell channel carries).
 ---*/
-#include "DisassemblerCalls.h"
-#include "DisassemblerFormat.h"
+#include "DisassemblerPrinters.h"
 
 namespace nlang {
 
-static void EmitCallDirect(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallDirect(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
     uint16_t descIdx = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
     out << " base=" << base << " desc=0x" << std::hex << descIdx
-        << std::dec;
+        << " own=0x" << ownDescIdx << std::dec;
     out << "\n";
 }
 
 //Bound-method direct call: "[i] name base=b" — no descriptor operand
 //(the receiver fills the cell).
-static void EmitCallMethodDirect(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallMethodDirect(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " [" << funcIdx << "]";
     if (funcIdx < module.functions.size())
         out << " " << module.functions[funcIdx].name;
-    out << " base=" << base;
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
     out << "\n";
 }
 
 //By-name method call: method=<string-pool idx> "name" base=b.
-static void EmitCallByName(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
+void PrintCallByName(BytecodeReader &r, std::ostringstream &out,    const std::string &head, const CompiledModule &module) {
     uint16_t methodIdx = r.ReadUint16();
     uint16_t base = r.ReadUint16();
+    uint16_t ownDescIdx = r.ReadUint16();
     out << head << " method=" << methodIdx;
     if (methodIdx < module.stringConstants.size())
         out << " \"" << module.stringConstants[methodIdx] << "\"";
-    out << " base=" << base << "\n";
+    out << " base=" << base << " own=0x" << std::hex << ownDescIdx
+        << std::dec;
+    out << "\n";
 }
 
-//funcIdx line with "(name)" suffix (MakeBoundFunc only — MakeFunc
-//carries the second descriptor word and renders below).
-static void EmitMakeFuncIdx(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head, const CompiledModule &module) {
-    uint16_t funcIdx = r.ReadUint16();
-    out << head << " funcIdx=" << funcIdx;
-    if (funcIdx < module.functions.size())
-        out << " (" << module.functions[funcIdx].name << ")";
-    out << "\n";
+//v0.13.23 defer_push: tailPc, slotBase, argCells — the staged-cell window
+//plus the offset of the compiler-duplicated call-tail copy the drain
+//jumps into (the copy ends at defer_done).
+void PrintDeferPush(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &) {
+    uint16_t tailPc = r.ReadUint16();
+    uint16_t slotBase = r.ReadUint16();
+    uint16_t argCells = r.ReadUint16();
+    out << head << " tail=" << tailPc
+        << " base=" << slotBase << " cells=" << argCells << "\n";
 }
 
 //MakeFunc: funcIdx + descriptor row (v2.23) — the desc= token mirrors
 //the direct-call lines (the descriptor table names the row).
-static void EmitMakeFuncDesc(BytecodeReader &r, std::ostringstream &out,
+void PrintMakeFuncDesc(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t funcIdx = r.ReadUint16();
     uint16_t descIdx = r.ReadUint16();
@@ -72,64 +75,24 @@ static void EmitMakeFuncDesc(BytecodeReader &r, std::ostringstream &out,
     out << "\n";
 }
 
-static void EmitMakeVFunc(BytecodeReader &r, std::ostringstream &out,
+//funcIdx line with "(name)" suffix (MakeBoundFunc only — MakeFunc
+//carries the second descriptor word and renders above).
+void PrintMakeFuncIdx(BytecodeReader &r, std::ostringstream &out,
+    const std::string &head, const CompiledModule &module) {
+    uint16_t funcIdx = r.ReadUint16();
+    out << head << " funcIdx=" << funcIdx;
+    if (funcIdx < module.functions.size())
+        out << " (" << module.functions[funcIdx].name << ")";
+    out << "\n";
+}
+
+void PrintMakeVFunc(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t nameIdx = r.ReadUint16();
     out << head << " nameIdx=" << nameIdx;
     if (nameIdx < module.stringConstants.size())
         out << " (" << module.stringConstants[nameIdx] << ")";
     out << "\n";
-}
-
-bool DisasmCallOps(OpCode op, BytecodeReader &r,
-    std::ostringstream &out, const std::string &head,
-    const CompiledModule &module) {
-    switch (op) {
-        case OpCode::OP_CallStatic:
-            EmitCallDirect(r, out, head, module);
-            return true;
-        case OpCode::OP_CallMethodDirect:
-            EmitCallMethodDirect(r, out, head, module);
-            return true;
-        case OpCode::OP_CallMethod:
-            EmitCallByName(r, out, head, module);
-            return true;
-        case OpCode::OP_CallIntrinsic:
-            DisasmU16xN(2, r, out, head, " id=%u base=%u");
-            return true;
-        case OpCode::OP_CallDelegate:
-            DisasmU16xN(2, r, out, head, " callee=%u base=%u");
-            return true;
-        default:
-            return false;
-    }
-}
-
-bool DisasmFuncValueOps(OpCode op, BytecodeReader &r,
-    std::ostringstream &out, const std::string &head,
-    const CompiledModule &module) {
-    switch (op) {
-        case OpCode::OP_MakeFunc:
-            EmitMakeFuncDesc(r, out, head, module);
-            return true;
-        case OpCode::OP_MakeBoundFunc:
-            EmitMakeFuncIdx(r, out, head, module);
-            return true;
-        case OpCode::OP_MakeVFunc:
-            EmitMakeVFunc(r, out, head, module);
-            return true;
-        case OpCode::OP_Eq_func:
-        case OpCode::OP_Ne_func:
-        case OpCode::OP_Eq_struct:
-        case OpCode::OP_Ne_struct:
-            DisasmU16xN(2, r, out, head, " lhs=%u rhs=%u");
-            return true;
-        case OpCode::OP_Func_to_str:
-            EmitPlain(out, head);
-            return true;
-        default:
-            return false;
-    }
 }
 
 } // namespace nlang

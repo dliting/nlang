@@ -1,7 +1,10 @@
 /*---
-    ExprResolverInvokeMatch.cpp — 调用候选收集与重载匹配
+    ExprResolverInvokeMatch.cpp — 调用重载匹配核心：FindFuncByInvoke 入口、
+    MatchInvokeAgainst 候选扫掠与平局裁决（SweepInvokeCandidates / ScoreInvokeCandidate /
+    BreakEqualDistanceTie）、显式类型实参头解析与构造调用匹配（MatchCtorAgainst）。
     从 ExprResolverInvoke.cpp 抽取（2026-10-12 source-size 拆分，零行为变化）；
-    接收者分类家族移居 ExprResolverInvokeReceiver.cpp（2026-10-30）。
+    接收者分类家族移居 ExprResolverInvokeReceiver.cpp（2026-10-30）；
+    候选收集与作用域搜索族移居 ExprResolverInvokeScopes.cpp（2026-12-09）。
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -20,163 +23,6 @@
 
 namespace nlang
 {
-
-namespace
-{
-
-bool MatchesReceiverForm(const SnFunction &func, InvokeReceiverForm form)
-{
-	if (form == InvokeReceiverForm::TypeName)
-		return func.ContainFlags(NF_Static);
-	if (form == InvokeReceiverForm::Value)
-		return !func.ContainFlags(NF_Static);
-	return true;
-}
-
-//0.9.12 D-new-6: a non-static member named after its class is that
-//class's ctor (T1.5c makes every other same-name shape illegal). It
-//stays out of the bare-invoke pool — a bare binding hides the ctor
-//fallback (TryResolveCtorInvoke); other forms/statics keep their paths.
-bool IsConstructorMember(const SnFunction &func, const SnField &parent)
-{
-	return parent.Kind() == NK_ClassDecl
-		&& !func.ContainFlags(NF_Static)
-		&& func.Name() == static_cast<const SnClassDecl &>(parent).Name();
-}
-
-} //namespace
-
-//Search a single scope's NameDict for matching functions. Bare-pool
-//scopes (root / namespaces) additionally drop foreign owned functions
-//(D1/D7) — skipped entirely, so they never set bImportedMatch either.
-//Candidates are filtered by call form first: statics and instance
-//members live in separate namespaces (0.9.10 D2.4).
-void ExprResolveAccessor::SearchFuncScope(SnFunctionParentField &parent,
-	bool bBarePool, const std::string &sFuncName, uint32_t curModule,
-	InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
-	bool &rbImportedMatch)
-{
-	auto range = parent.Members().NameDict().equal_range(sFuncName);
-	for (auto iField = range.first; iField != range.second; ++iField)
-	{
-		SnField *pField = iField->second;
-		if (pField->Kind() != NK_Function)
-			continue;
-
-		auto pFunc = static_cast<SnFunction *>(pField);
-		if (!MatchesReceiverForm(*pFunc, form))
-			continue;
-		if (form == InvokeReceiverForm::Bare && IsConstructorMember(*pFunc, parent))
-			continue;
-		if (!AccessAdmitted(m_Env.Registry(), *pFunc, *m_pAccessor))
-			continue;
-		if (bBarePool && !IsBareVisible(*pFunc, curModule))
-			continue;
-
-		if (pFunc->ContainFlags(NF_Imported))
-			rbImportedMatch = true;
-		candidates.push_back(pFunc);
-	}
-}
-
-//Phase 12: enum method scan. SnEnumDecl is not a SnFunctionParentField —
-//its members and methods are separate kind-filtered child lists — so
-//SearchFuncScope cannot be reused. Enums have no inheritance chain and
-//no bare-pool filtering (methods are owned by the enum itself).
-void ExprResolveAccessor::SearchEnumScope(SnEnumDecl &enumDecl,
-	const std::string &sFuncName, InvokeReceiverForm form,
-	std::vector<SnFunction*> &candidates, bool &rbImportedMatch)
-{
-	auto range = enumDecl.Methods().NameDict().equal_range(sFuncName);
-	for (auto iField = range.first; iField != range.second; ++iField)
-	{
-		auto *pFunc = static_cast<SnFunction *>(iField->second);
-		if (!MatchesReceiverForm(*pFunc, form))
-			continue;
-		if (!AccessAdmitted(m_Env.Registry(), *pFunc, *m_pAccessor))
-			continue;
-		if (pFunc->ContainFlags(NF_Imported))
-			rbImportedMatch = true;
-		candidates.push_back(pFunc);
-	}
-}
-
-//For class contexts, also search the inheritance chain when the method
-//is not found in the current class's Members(). A superclass is a class
-//scope, never a bare-pool scope.
-void ExprResolveAccessor::SearchSuperclassChain(SnClassDecl &classDecl,
-	const std::string &sFuncName, uint32_t curModule,
-	InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
-	bool &rbImportedMatch)
-{
-	auto *pSuper = classDecl.SuperClass();
-	while (pSuper && candidates.empty())
-	{
-		SearchFuncScope(*pSuper, false, sFuncName, curModule, form,
-			candidates, rbImportedMatch);
-		pSuper = pSuper->SuperClass();
-	}
-}
-
-//Phase 9c candidate collection for the bare invoke path: walk the scope
-//chain from the resolution context, searching every function-parent and
-//enum scope for accessible same-name functions. A member-call context
-//(ERF_SearchInParentOnly) stops at its own scope — method-call syntax
-//does not fall through to namespace scope. Returns false when the pool
-//came up empty, with the F20 visibility hint already adjudicated
-//(rbVisibilityHintLogged set when it fired).
-//
-//D1/D7: the bare pool only spans the current TU's directory; the
-//candidate filter below is fed with the context owner computed once.
-//This is the BARE-POOL owner filter (ShareBarePool), not the import
-//gate — the gate policy lives in ModuleRegistry::ImportGateAllows.
-//0.9.10 D2.4: the receiver form selects which method namespace this
-//invoke may bind to (statics vs instance members).
-bool ExprResolveAccessor::CollectInvokeCandidates(SnInvokeExpr &invoke,
-	bool bSearchInAncestor, std::vector<SnFunction*> &candidates,
-	bool &rbImportedMatch, bool &rbVisibilityHintLogged)
-{
-	auto &sFuncName = invoke.CalleeName();
-	const uint32_t curModule = m_Env.Registry().OwnerOfContext(*m_pContext);
-	const InvokeReceiverForm form = ClassifyInvokeReceiver(invoke);
-
-	SyntaxNode *pParent = m_pContext;
-	while (pParent)
-	{
-		if (CanBeFuncParentEx(pParent->Kind()))
-		{
-			auto pParentType = static_cast<SnFunctionParentField*>(pParent);
-			//Root and namespaces are the bare pool (IsBarePoolScope); class
-			//and interface scopes keep full visibility (D1/D7).
-			SearchFuncScope(*pParentType, IsBarePoolScope(*pParent),
-				sFuncName, curModule, form, candidates, rbImportedMatch);
-			if (pParent->Kind() == NK_ClassDecl && candidates.empty())
-				SearchSuperclassChain(
-					*static_cast<SnClassDecl*>(pParent), sFuncName,
-					curModule, form, candidates, rbImportedMatch);
-			if (!bSearchInAncestor)
-				break;
-		}
-		else if (pParent->Kind() == NK_EnumDecl)
-		{
-			SearchEnumScope(static_cast<SnEnumDecl&>(*pParent), sFuncName,
-				form, candidates, rbImportedMatch);
-			if (!bSearchInAncestor)
-				break;
-		}
-		pParent = pParent->Parent();
-	}
-
-	//F20: nothing on the (narrowed) bare pool carries the name. When the
-	//name does exist elsewhere on the pool's surface, the visibility hint
-	//is the real diagnosis — rbVisibilityHintLogged tells the caller to
-	//skip its generic text (M4). The verdict stays FuncNameNotFound: the
-	//name IS unknown to this pool, no type mismatch happened.
-	if (candidates.empty()
-		&& MaybeLogVisibilityHint(sFuncName, invoke.Location(), curModule))
-		rbVisibilityHintLogged = true;
-	return !candidates.empty();
-}
 
 //M3b: the TryBindArgs / type-distance core of FindFuncByInvoke — the
 //single matching implementation shared by the bare path (candidates
@@ -336,6 +182,54 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 	}
 }
 
+//v0.13.20 Task 3 review Important 1: an UNSPELLED row STATIC — the
+//candidate IS the row and a class member (Maker.echo(7) through the
+//type-name head) — never resolves through the generic arm. On a
+//GENERIC owner the class's parameters are undetermined on this
+//channel, and the emit side's direct-static arm reads no
+//InferredTypeArgs (no row minted): pre-fix the call compiled cleanly
+//and a List<R> body died at runtime with no compile signal. The
+//TemplateRowStaticCandidates guard made the same promise on the infer
+//arm; this delivers it at the sweep's throat. A generic FREE
+//function's parent is the root, not a class — the free channel is
+//unaffected.
+//v0.13.20 Task 4: the EXPLICIT spelling is the sanctioned re-opening
+//of the channel — the spelled count gates through
+//ScoreGenericCandidate's arity arm. v0.13.20 Task 5: the decline is
+//STATIC-ONLY — an unspelled INSTANCE call of the same shape carries
+//the method's own row through the member call's own-desc operand into
+//the frame's second cell (the invoke mints it; gen_method_slot_ops
+//and gen_method_slot_nongeneric_class pin non-generic owners, forward
+//and recurse pin the open-arg forwarding), and an inferred instantiated
+//static carries it the same way (gen_method_slot_static_dualspace),
+//so a body that composes its own type parameter in a descriptor-arg
+//position executes with both slots reading their own rows
+//(gen_method_slot_dualspace) instead of hitting the VM's named
+//"generic operation without an instance context" guard. Only the
+//receiverless row static keeps a compile-time boundary.
+//v0.13.20 Task 5 review: the decline needs a GENERIC owner — on a
+//non-generic class the undetermined-channel rationale is void (no
+//owner parameters exist), the method's own row alone carries the whole
+//generic context, and the direct-static arm mints it through
+//MethodOwnRowForInvoke, so the call resolves through the ordinary
+//inference arm (gen_method_slot_static_own pins the channel;
+//err_gen_method_row_static stays the generic-owner red leg).
+//True = the candidate declines the sweep's generic arm; the caller
+//passes the call's unspelled state (m_explicitTypeArgs).
+static bool DeclinesUnspelledRowStatic(SnFunction &candidate,
+	SnFunction *pRow, bool bUnspelled)
+{
+	if (pRow == &candidate && bUnspelled
+		&& candidate.ContainFlags(NF_Static))
+	{
+		auto *pOwner = candidate.Parent();
+		if (pOwner && pOwner->Kind() == NK_ClassDecl
+			&& static_cast<SnClassDecl *>(pOwner)->IsGenericDeclaration())
+			return true;
+	}
+	return false;
+}
+
 //One candidate's distance score for SweepInvokeCandidates; false = the
 //candidate declines. 0.13.1a Task 4 (D4): a generic FREE function's
 //type check is the call-site type-argument unification — the ordinary
@@ -345,6 +239,14 @@ static void BreakEqualDistanceTie(const ModuleRegistry &reg,
 //ordinary path reports them). Task 5: the assign-published expected
 //type feeds the return-position unification arm; a failed unification
 //is retained for the named diagnosis when nothing else binds either.
+//v0.13.20 Task 3: the generic identity is the candidate's TEMPLATE
+//ROW (TemplateRowOfCallCandidate — itself for a generic free function,
+//the row for a generic method's instance CLONE), never the clone
+//(which carries no typeParamNames, so the spelled-count exclusion and
+//the arity/inference identity would misread it); the unification
+//surface stays the candidate — the substituted member the caller
+//addressed, whose owner-class leaves are baked concrete. Null row =
+//non-generic: the ordinary binding-distance core.
 bool ExprResolveAccessor::ScoreInvokeCandidate(
 	const GenericInstanceRegistry &generics, SnInvokeExpr &invoke,
 	SnFunction &candidate, const std::vector<SnExpression*> &actuals,
@@ -352,19 +254,23 @@ bool ExprResolveAccessor::ScoreInvokeCandidate(
 	std::vector<SnField*> &outTypeArgs, int &rnDistance)
 {
 	outTypeArgs.clear();
+	SnFunction *pRow = TemplateRowOfCallCandidate(generics, candidate);
 	//v0.13.14 (T6 review F1): an explicit spelling also excludes
 	//NON-generic candidates — arity 0 matches no spelled count (C#
 	//overload-resolution candidate removal), so a legal mixed overload
 	//set (generic + non-generic, same name) binds the generic instead
 	//of tying the instantiated signature against the plain overload.
-	if (!m_explicitTypeArgs.empty() && !candidate.IsGenericDeclaration())
+	if (!m_explicitTypeArgs.empty() && !pRow)
 		return false;
 	if (!TryBindArgs(actuals, candidate, outBindings))
 		return false;
-	if (candidate.IsGenericDeclaration())
+	if (pRow)
 	{
-		if (!ScoreGenericCandidate(generics, invoke, candidate, actuals,
-				outTypeArgs))
+		if (DeclinesUnspelledRowStatic(candidate, pRow,
+				m_explicitTypeArgs.empty()))
+			return false;
+		if (!ScoreGenericCandidate(generics, invoke, candidate, *pRow,
+				actuals, outTypeArgs))
 			return false;
 		rnDistance = 0;
 		return true;

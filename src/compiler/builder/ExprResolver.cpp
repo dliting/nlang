@@ -263,6 +263,39 @@ template void ExprResolveAccessor::ApplyRescueStash<SnExpressionList>(
 template void ExprResolveAccessor::ApplyRescueStash<SnInvokeParamList>(
 	SnInvokeParamList &);
 
+//v0.13.21: one non-function data field's declared-type resolution — the
+//field-context wrapper (the struct mint's open-position refusal reads
+//the hint for the field-level wording) + jagged rejection. Extracted
+//from ResolveDataTypes for the source-size cap.
+bool ExprResolver::ResolveDataFieldTypes(SnField &sn, SnField &outerType)
+{
+	//Mixed kinds reach here (struct/class fields, formal
+	//params); the field classes are siblings that each keep
+	//their own type slot, so the type expression comes through
+	//the virtual, never a static_cast between the siblings.
+	SnFieldExpr *pDeclaredType = sn.DeclaredTypeExpr();
+	NLANG_ASSERT(pDeclaredType);
+	//v0.13.21: field contexts publish themselves for the struct
+	//mint's open-position refusal (the field-level wording
+	//names the field). Only the field kinds — formals and
+	//returns are not layout-bearing declarations, so a mint
+	//from them takes the top-level wording.
+	const bool bFieldContext = sn.Kind() == NK_ClassField
+		|| sn.Kind() == NK_StructField;
+	if (bFieldContext)
+		m_Accessor.m_pFieldDeclContext = &sn;
+	const bool bTypeResolved = ResolveDataType(*pDeclaredType,
+		outerType);
+	if (bFieldContext)
+		m_Accessor.m_pFieldDeclContext = nullptr;
+	if (!bTypeResolved)
+		return false;
+	//Array redesign B: jagged declarations (T[][]) have no VM
+	//layout and used to degrade silently — reject here.
+	RejectJaggedDeclaration(m_Accessor.m_Env, *pDeclaredType, sn);
+	return true;
+}
+
 bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 {
 	if (sn.IsDataField())
@@ -271,25 +304,21 @@ bool ExprResolver::ResolveDataTypes(SnField &sn, SnField &outerType)
 			return true;
 
 		if (sn.Kind() != NK_Function)
-		{
-			//Mixed kinds reach here (struct/class fields, formal
-			//params); the field classes are siblings that each keep
-			//their own type slot, so the type expression comes through
-			//the virtual, never a static_cast between the siblings.
-			SnFieldExpr *pDeclaredType = sn.DeclaredTypeExpr();
-			NLANG_ASSERT(pDeclaredType);
-			if (!ResolveDataType(*pDeclaredType, outerType))
-				return false;
-			//Array redesign B: jagged declarations (T[][]) have no VM
-			//layout and used to degrade silently — reject here.
-			RejectJaggedDeclaration(m_Accessor.m_Env, *pDeclaredType, sn);
-			return true;
-		}
+			return ResolveDataFieldTypes(sn, outerType);
 
 		auto pReturnType = static_cast<SnFunction &>(sn).ReturnType();
 		if (pReturnType)
 		{
-			if (!ResolveDataType(*pReturnType, outerType))
+						//0.13.18 (regex split): resolve the return type with the
+			//function itself as the access accessor — the module-tier
+			//arms of AccessAdmitted need an accessor with a unit identity,
+			//and the program root carries none (NO_OWNER), which held
+			//return types to public classes while the formals and the
+			//body reached the protected tier (the §3.9.3 package reach of
+			//top-level declarations). The name walk keeps the caller's
+			//context: the detached-import-stub path resolves signatures
+			//against the root pool and needs the pool to answer names.
+			if (!ResolveDataType(*pReturnType, outerType, &sn))
 				return false;
 			//Array redesign B: jagged return types are rejected like the
 			//other declaration forms (no VM layout).
@@ -333,9 +362,16 @@ bool ExprResolver::ResolveDetachedImportStub(SnFunction &stub,
 	return bOK;
 }
 
-bool ExprResolver::ResolveDataType(SnFieldExpr &typeExpr, SnField &outerType)
+bool ExprResolver::ResolveDataType(SnFieldExpr &typeExpr, SnField &outerType,
+	SnField *pAccessor)
 {
-	if (!Resolve(typeExpr, outerType, outerType, ERF_None))
+	//The context argument anchors the name walk; the optional accessor
+	//override decides the access verdict through AccessAdmitted. They
+	//separate only where the walk's owner context carries no unit
+	//identity for the tier arms — see the return-type call site in
+	//ResolveDataTypes (v0.13.18 regex split).
+	if (!Resolve(typeExpr, outerType, pAccessor ? *pAccessor : outerType,
+		ERF_None))
 	{
 		typeExpr.AddFlags(NF_Invalid);
 		return false;

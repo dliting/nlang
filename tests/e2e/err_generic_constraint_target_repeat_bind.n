@@ -1,0 +1,24 @@
+//v0.13.19 Task 3 fix round: a refused constraint target must log its
+//refusal ONCE, no matter how many distinct instantiations the template
+//takes — the one-defect-one-diagnostic discipline (the declaration
+//pass refuses the struct target; without the bind-attempted marker
+//every distinct-key creation trip re-attempted the bind and repeated
+//the identical diagnostic; three instantiations below, two distinct
+//keys, exactly one refusal must stand).
+struct Point
+{
+    int x = 0;
+}
+
+class Box<T: Point>
+{
+    T v;
+}
+
+int main()
+{
+    Box<int> a;
+    Box<string> b;
+    Box<int> c;
+    return 0;
+}

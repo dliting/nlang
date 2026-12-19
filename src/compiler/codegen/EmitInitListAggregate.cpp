@@ -57,14 +57,15 @@ void VmBackend::EmitInitListClassForm(SnInitListExpr& initList,
             //4.7.4/4.7.5).
             EmitStructAwareStoreField(pFillDecl,
                 resultOffset, static_cast<uint16_t>(off), valueSlot,
-                emitter);
+                /*bStructReceiver=*/false, emitter);
         }
     }
 }
 
 //Arm: struct init form — allocate a fresh struct via OP_AllocStruct,
-//then per-field OP_StoreField using the struct-specific FindFieldOffset
-//(linear scan, no inheritance).
+//then per-field OP_StoreField using the struct-specific FindFieldOrdinal
+//(declaration ordinals — the fresh record is a struct slot,
+//v0.13.21 Task 1; linear scan, no inheritance).
 void VmBackend::EmitInitListStructForm(SnInitListExpr& initList,
                                        SnStructDecl& structDecl,
                                        BytecodeEmitter& emitter,
@@ -76,15 +77,20 @@ void VmBackend::EmitInitListStructForm(SnInitListExpr& initList,
     //identical to the table for own entries).
     const uint16_t structIdx = static_cast<uint16_t>(
         StructSlotFor(structDecl));
+    //v0.13.21 (M-3): the descriptor word rides every OP_AllocStruct form.
+    const uint16_t descIdx = DescriptorIndexFor(structDecl);
     emitter.Emit(OpCode::OP_AllocStruct);
     emitter.EmitUint16(resultOffset);
     emitter.EmitUint16(structIdx);
     emitter.EmitUint16(static_cast<uint16_t>(structDecl.FieldCount()));
+    emitter.EmitUint16(descIdx);
     EmitInitListStructEntries(initList, structDecl, emitter, resultOffset);
 }
 
-//Struct-form per-field store. FindFieldOffset returns byte offset within the
-//struct's data area (no classIdx slot like classes have).
+//Struct-form per-field store. v0.13.21 Task 1: the receiver is the
+//fresh struct record (resultOffset holds the OP_AllocStruct handle),
+//so the operand is the field ORDINAL — identifier keys resolve by
+//name, positional entries carry their declaration index directly.
 //Identifier keys address by name; value-only entries (the
 //`{ v1, v2 }` form) fill fields in DECLARATION ORDER — skipping
 //them silently zeroed every field (Phase 8e-6 declared
@@ -110,7 +116,7 @@ void VmBackend::EmitInitListStructEntries(SnInitListExpr& initList,
         if (KeyIsIdentifier(entry)) {
             const std::string keyName =
                 static_cast<SnIdentifierExpr*>(entry.pKey)->Name();
-            off = FindFieldOffset(structDecl, keyName);
+            off = FindFieldOrdinal(structDecl, keyName);
             for (auto& sf : structDecl.Fields()) {
                 if (sf.Name() == keyName) {
                     fieldType = sf.EvalDataType();
@@ -118,10 +124,10 @@ void VmBackend::EmitInitListStructEntries(SnInitListExpr& initList,
                 }
             }
         } else if (ordinal < structDecl.Fields().size()) {
-            //Declaration-order positional entry: field ordinal i sits at
-            //byte offset i * kHeapFieldStrideBytes under the uniform
-            //2-cell heap field stride (Step A2).
-            off = static_cast<int>(ordinal * kHeapFieldStrideBytes);
+            //Declaration-order positional entry: the operand is the
+            //field's declaration ordinal itself (fieldCellOffsets[i]
+            //keeps the old i * kHeapFieldStrideBytes byte layout).
+            off = static_cast<int>(ordinal);
             size_t fi = 0;
             for (auto& sf : structDecl.Fields()) {
                 if (fi == ordinal) {
@@ -140,7 +146,8 @@ void VmBackend::EmitInitListStructEntries(SnInitListExpr& initList,
         //is written into the field's established record in place —
         //the brace fill is a field assignment (manual 4.7.4/4.7.5).
         EmitStructAwareStoreField(fieldType, resultOffset,
-            static_cast<uint16_t>(off), valueSlot, emitter);
+            static_cast<uint16_t>(off), valueSlot,
+            /*bStructReceiver=*/true, emitter);
     }
 }
 

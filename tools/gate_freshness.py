@@ -44,7 +44,8 @@ their
 per-target input graph is the build system's, which no mtime sweep
 replicates, and an over-approximation there is unactionable -- the
 rebuild the finding demands is the one the build system just judged
-unnecessary. stdlib/*.n is NOT a tool input (the tools compile it as
+unnecessary. stdlib .n sources at any depth are NOT a tool input (the
+tools compile them as
 data -- mixing it in pressured no-op tool rebuilds and once invited a
 timestamp-forging touch); it belongs to the per-tree package-copy
 check, and the compiled stdlib packages are judged by the runner's
@@ -233,11 +234,14 @@ def native_shared_inputs(repo):
             for path in glob.glob(str(native_dir / pattern))]
 
 
-#The sources the stdlib packages compile: the packing target's own globs
-#(CMakeLists.txt, nlang_stdlib_package), mirrored into the tree at the
-#same relative path -- the top-level units and the web package's dotted
-#sub-module arm.
-STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/web/*.n")
+#The sources the stdlib packages compile: the packing target's own glob
+#(CMakeLists.txt, nlang_stdlib_package -- recursive under every unit's
+#directory), mirrored here as one pattern per depth because glob.glob's
+#"*" does not cross path separators. Three arms cover the deepest shape
+#the split wave lays down (stdlib/<unit>/<sub>/<name>.n is module
+#"<unit>.<sub>.<name>"); a deeper package needs a fourth arm here and in
+#the runner's inline copy (tests/e2e/run_e2e_tests.py).
+STDLIB_SOURCE_PATTERNS = ("stdlib/*.n", "stdlib/*/*.n", "stdlib/*/*/*.n")
 
 
 def stdlib_sources(repo):

@@ -170,6 +170,11 @@ public:
 		//TODO — LLVM IR path not used by VM backend.
 	}
 
+	void Access(SnDefaultExpr &sn)
+	{
+		//TODO — LLVM IR path not used by VM backend.
+	}
+
 	//Default action.
 	void Access(SyntaxNode &sn)
 	{

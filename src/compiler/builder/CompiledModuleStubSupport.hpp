@@ -226,6 +226,19 @@ inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 				return SynthGenericInstExpr(td, cm.classes[td.typeIdx],
 					cm, loc, typeParamNames);
 			break;
+		//v0.13.21 Task 9 (NCU 2.35): the struct family — the leaf
+		//anchors the TEMPLATE's struct row (its typeParamNames carry
+		//the arity check since the constraint lists landed), and the
+		//shared body rebuilds the module-anchored instantiation
+		//spelling, the same node hand-written `lib.Pair<int,string>`
+		//source produces. The consumer's resolution therefore reuses
+		//its own instantiation path and lands on the same shell its
+		//direct spellings resolve to.
+		case RTK_GenericClassStructInst:
+			if (td.typeIdx < cm.structs.size())
+				return SynthGenericInstExpr(td, cm.structs[td.typeIdx],
+					cm, loc, typeParamNames);
+			break;
 		case RTK_GenericInterfaceInst:
 			if (td.typeIdx < cm.interfaces.size())
 				return SynthGenericInstExpr(td,
@@ -326,6 +339,42 @@ inline SnFieldExpr *SynthTypeExprFromDesc(const TypeDesc &td,
 			break;
 	}
 	return PreboundLeafExpr(NK_Int32, loc);
+}
+
+//v2.33 (v0.13.19 Task 8): rebuild one template row's constraint list
+//from its wire descriptors — the stub-arm mirror of the producer's
+//BuildTypeParamConstraintDescs. A family entry copies its byte; a
+//nominal entry synthesizes the target expression through the shared
+//descriptor channel above (the row's own typeParamNames bind nested
+//RTK_TypeParam leaves of an instantiated target); the entries stay
+//dense and index-aligned with the names. The caller's SetTypeParam-
+//Constraints takes the pTarget exprs into the children list (the
+//AddImplementsName discipline), and the consumer's resolver binds
+//pTargetDecl on first use — the fresh entries' bBindAttempted is
+//false by construction. v2.35 (v0.13.21 Task 9): each entry is one
+//parameter's whole conjunction list; every constraint rebuilds.
+inline std::vector<SnTypeConstraintList> RebuildTypeParamConstraints(
+	const TypeParamConstraintLists& constraints,
+	const CompiledModule &cm, const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames)
+{
+	std::vector<SnTypeConstraintList> out;
+	out.reserve(constraints.size());
+	for (const auto& list : constraints) {
+		SnTypeConstraintList rebuiltList;
+		rebuiltList.reserve(list.size());
+		for (const auto& constraint : list) {
+			SnTypeConstraint rebuilt;
+			rebuilt.kind = constraint.kind;
+			rebuilt.family = constraint.family;
+			if (constraint.kind == TypeParamConstraintKind::Nominal)
+				rebuilt.pTarget = SynthTypeExprFromDesc(
+					constraint.target, cm, loc, typeParamNames);
+			rebuiltList.push_back(std::move(rebuilt));
+		}
+		out.push_back(std::move(rebuiltList));
+	}
+	return out;
 }
 
 } //namespace nlang

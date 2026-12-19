@@ -3,18 +3,19 @@
 // handle 0 and streamCreate(1) raises with the census spelled in the
 // message — on every machine, GPU present or not.
 import tensor;
+import tensor.device;
 
 int main() {
-    if (tensor.backend() != "mirror") return 100;
-    int h = tensor.streamCreate(0);
+    if (tensor.device.backend() != "mirror") return 100;
+    int h = tensor.device.streamCreate(0);
     if (h != 0) return 1;
-    tensor.streamDestroy(h);
+    tensor.device.streamDestroy(h);
     try {
-        int bad = tensor.streamCreate(1);
+        int bad = tensor.device.streamCreate(1);
         return 2;
     } catch (Exception e) {
         if (e.message !=
-            "tensor.streamCreate: device 1 beyond the device count 1")
+            "tensor.device.streamCreate: device 1 beyond the device count 1")
             return 10;
         return 0;
     }

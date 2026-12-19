@@ -1,0 +1,372 @@
+/* ------------------------------------------------------------------
+ * charset.n -- the bracket-class and escape scanners of the
+ * regex parser (module regex.charset): the fourteen package-
+ * protected free functions behind REParser's character classes,
+ * quoted spans and octal/hex/control escapes (v0.13.18 module
+ * split, D-2). The scanners take the decoded pattern slices and
+ * the cursor (a reference parameter) as arguments rather than
+ * the parser object, so this module needs only regex.nodes and
+ * the import graph stays acyclic.
+ * ------------------------------------------------------------------ */
+import regex.nodes;
+
+// Bracket class: '[' optional '^' then members until ']'. ']' is a
+// literal member when it comes first (also right after '^'), '-'
+// when first or just before ']', and x-y is an inclusive range
+// otherwise (Go's member rules). '&' and '~' stay plain members:
+// no class set operators exist (spec D3). The ranges and the '^'
+// negation ride in the node; RECompile only copies them out.
+protected RENode parseClass(List<int> cps,
+    List<int> cpByte, int patternBytes, string text,
+    int& pos) {
+    int start = pos;
+    pos = pos + 1;                        // consume '['
+    RENode n = RENode(RENode.kClass);
+    if (pos < cps.length() && cps[pos] == kCpCaret) {
+        n.clsNeg = 1;
+        pos = pos + 1;
+    }
+    bool first = true;
+    while (pos < cps.length()) {
+        int cp = cps[pos];
+        if (cp == kCpBracketClose && !first) {
+            pos = pos + 1;                // consume ']'
+            return n;
+        }
+        first = false;
+        int q = pos;      // reference parameters never forward
+        int lo = classAtom(cps, cpByte, patternBytes, text, n, q);   // -1: a set member was merged
+        pos = q;
+        if (lo >= 0) {
+            // A '-' between two single characters with a character
+            // after it opens a range; anywhere else it is a member.
+            bool dashRange = pos + 1 < cps.length()
+                && cps[pos] == kCpMinus
+                && cps[pos + 1] != kCpBracketClose;
+            if (dashRange) {
+                pos = pos + 1;            // consume '-'
+                int qh = pos;
+                int hi = classAtom(cps, cpByte, patternBytes, text, n, qh);
+                pos = qh;
+                if (hi < 0 || lo > hi) {
+                    errAt(cpByte, patternBytes, cps.length(), start, "invalid character class range");
+                }
+                addClsRange(n, lo, hi);
+            } else {
+                addClsRange(n, lo, lo);
+            }
+        }
+    }
+    errAt(cpByte, patternBytes, cps.length(), start, "missing closing ]");
+    return n;                             // unreachable: errAt throws
+}
+
+// One class member: a single character, possibly escaped, or a
+// Perl class letter / POSIX name whose ranges merge into n.
+// Returns the literal code point, or -1 when a set was merged so
+// no range endpoint exists (a set cannot bound a range).
+protected int classAtom(List<int> cps, List<int> cpByte,
+    int patternBytes, string text, RENode n, int& pos) {
+    int cp = cps[pos];
+    if (cp == kCpBracketOpen && pos + 1 < cps.length()
+        && cps[pos + 1] == kCpColon) {
+        int q = pos;
+        int rv = posixClass(cps, cpByte, patternBytes, text, n, q);
+        pos = q;
+        return rv;                    // consumes '[:name:]'
+    }
+    if (cp != REProg.kCpBackslash) { pos = pos + 1; return cp; }
+    int esc = pos;
+    pos = pos + 1;
+    if (pos >= cps.length()) { errAt(cpByte, patternBytes, cps.length(), esc, "trailing \\ in pattern"); }
+    int e = cps[pos];
+    pos = pos + 1;
+    if (e >= kCpZero && e <= kCpNine) {
+        int q = pos;
+        int rv = digitEscapeValue(cps, cpByte, patternBytes, q);
+        pos = q;
+        return rv;
+    }
+    if (e == kChX) {
+        int q = pos;
+        int rv = parseHexEscape(cps, cpByte, patternBytes, esc, q);
+        pos = q;
+        return rv;
+    }
+    if (isPerlClassLetter(e)) {
+        addPerlRanges(n, e);
+        return -1;
+    }
+    if (e == kChB) { return kCodeBackspace; }      // class \b = backspace
+    int lit = controlValue(e);
+    if (lit >= 0) { return lit; }
+    if (isAlnumCp(e)) {
+        errAt(cpByte, patternBytes, cps.length(), pos - 1, "invalid escape sequence");
+    }
+    return e;                             // escaped punctuation
+}
+
+// POSIX class name '[ :' name ':]'. An unclosed '[:' falls back to
+// ordinary members: '[' merges into n here, ':' follows as the
+// next plain member (Go's parser does the same).
+protected int posixClass(List<int> cps, List<int> cpByte,
+    int patternBytes, string text, RENode n, int& pos) {
+    int start = pos;                      // the '[' of '[:'
+    int q = pos + 2;                      // after '[:'
+    int nameLo = q;
+    while (q < cps.length() && cps[q] != kCpColon) { q = q + 1; }
+    if (q + 1 >= cps.length() || cps[q + 1] != kCpBracketClose) {
+        addClsRange(n, kCpBracketOpen, kCpBracketOpen);
+        pos = pos + 1;                    // '[' is a plain member
+        return -1;
+    }
+    string name = text.substring(byteOfCp(cpByte, patternBytes, cps.length(), nameLo),
+        byteOfCp(cpByte, patternBytes, cps.length(), q));
+    if (!posixRanges(n, name)) {
+        errAt(cpByte, patternBytes, cps.length(), start, "invalid character class name");
+    }
+    pos = q + 2;                          // past ':]'
+    return -1;
+}
+
+// The POSIX ASCII classes, one entry per doc.go name. [[:space:]]
+// includes \v while \s does not: doc.go keeps the difference and
+// so do we. "word" is \w exactly. False = unknown name.
+protected bool posixRanges(RENode n, string name) {
+    if (name == "alnum") {
+        addClsRange(n, kCpZero, kCpNine);
+        addClsRange(n, kCpUpperA, kCpUpperZ);
+        addClsRange(n, kCpLowerA, kCpLowerZ);
+        return true;
+    }
+    if (name == "alpha") {
+        addClsRange(n, kCpUpperA, kCpUpperZ);
+        addClsRange(n, kCpLowerA, kCpLowerZ);
+        return true;
+    }
+    if (name == "ascii") {
+        addClsRange(n, kCpMin, kCpDel);
+        return true;
+    }
+    if (name == "blank") {
+        addClsRange(n, kCodeTab, kCodeTab);
+        addClsRange(n, kCpSpace, kCpSpace);
+        return true;
+    }
+    if (name == "cntrl") {
+        addClsRange(n, kCpMin, kCpUnitSep);
+        addClsRange(n, kCpDel, kCpDel);
+        return true;
+    }
+    if (name == "digit") {
+        addClsRange(n, kCpZero, kCpNine);
+        return true;
+    }
+    if (name == "graph") {
+        addClsRange(n, kCpExcl, kCpTilde);
+        return true;
+    }
+    if (name == "lower") {
+        addClsRange(n, kCpLowerA, kCpLowerZ);
+        return true;
+    }
+    if (name == "print") {
+        addClsRange(n, kCpSpace, kCpTilde);
+        return true;
+    }
+    if (name == "punct") {
+        addClsRange(n, kCpExcl, kCpSlash);
+        addClsRange(n, kCpColon, kCpAt);
+        addClsRange(n, kCpBracketOpen, kCpGrave);
+        addClsRange(n, kCpBraceOpen, kCpTilde);
+        return true;
+    }
+    if (name == "space") {
+        addClsRange(n, kCodeTab, kCodeCR);             // includes \v
+        addClsRange(n, kCpSpace, kCpSpace);
+        return true;
+    }
+    if (name == "upper") {
+        addClsRange(n, kCpUpperA, kCpUpperZ);
+        return true;
+    }
+    if (name == "word") {
+        addPerlRanges(n, kChLowerW);
+        return true;
+    }
+    if (name == "xdigit") {
+        addClsRange(n, kCpZero, kCpNine);
+        addClsRange(n, kCpUpperA, kCpUpperF);
+        addClsRange(n, kCpLowerA, kCpLowerF);
+        return true;
+    }
+    return false;
+}
+
+// Perl class letters as ASCII ranges; the uppercase letters are
+// materialized as complements (Go's parser folds negated classes
+// the same way), so a class stays "ranges plus one neg flag" and
+// clsNeg belongs to the '^' syntax alone. \s excludes \v.
+protected void addPerlRanges(RENode n, int e) {
+    if (e == kChLowerD) {
+        addClsRange(n, kCpZero, kCpNine);
+    } else if (e == kChD) {
+        addClsRange(n, kCpMin, kCpSlash);
+        addClsRange(n, kCpColon, kCpMax);
+    } else if (e == kChLowerS) {
+        addClsRange(n, kCodeTab, kCodeLF);
+        addClsRange(n, kCodeFF, kCodeCR);
+        addClsRange(n, kCpSpace, kCpSpace);
+    } else if (e == kChS) {
+        addClsRange(n, kCpMin, kCodeBackspace);
+        addClsRange(n, kCodeVT, kCodeVT);
+        addClsRange(n, kCpShiftOut, kCpUnitSep);
+        addClsRange(n, kCpExcl, kCpMax);
+    } else if (e == kChLowerW) {
+        addClsRange(n, kCpZero, kCpNine);
+        addClsRange(n, kCpUpperA, kCpUpperZ);
+        addClsRange(n, kCpUnderscore, kCpUnderscore);
+        addClsRange(n, kCpLowerA, kCpLowerZ);
+    } else {                              // kChW
+        addClsRange(n, kCpMin, kCpSlash);
+        addClsRange(n, kCpColon, kCpAt);
+        addClsRange(n, kCpBracketOpen, kCpCaret);
+        addClsRange(n, kCpGrave, kCpGrave);
+        addClsRange(n, kCpBraceOpen, kCpMax);
+    }
+}
+
+protected void addClsRange(RENode n, int lo, int hi) {
+    n.clsLo.add(lo);
+    n.clsHi.add(hi);
+}
+
+// \Q...\E: every code point up to '\E' — or up to the end of the
+// pattern, as Go leaves it unterminated (parse.go:1030) — becomes a
+// literal; a backslash inside the span stays literal unless it
+// spells '\E'. The span returns as one concat atom so quantifiers
+// and grouping never see the text inside it (a quantifier written
+// after the span binds the whole span, one of Go's small
+// differences here).
+protected RENode parseQuotedSpan(List<int> cps,
+    int flags, int& pos) {
+    RENode seq = RENode(RENode.kConcat);
+    pos = pos + 2;                        // '\Q'
+    while (pos < cps.length()) {
+        int c = cps[pos];
+        if (c == REProg.kCpBackslash && pos + 1 < cps.length()
+            && cps[pos + 1] == kChUpperE) {
+            pos = pos + 2;                // '\E'
+            return seq;
+        }
+        pos = pos + 1;
+        RENode n = RENode.makeChar(c);
+        n.fold = flags & kFlagFold;       // Go folds quoted runes too
+        seq.children.add(n);
+    }
+    return seq;                           // unterminated \Q runs to the end
+}
+
+protected bool isPerlClassLetter(int e) {
+    if (e == kChD || e == kChLowerD) { return true; }
+    if (e == kChS || e == kChLowerS) { return true; }
+    return e == kChW || e == kChLowerW;
+}
+
+protected int controlValue(int e) {
+    if (e == kChA) { return kCodeBell; }
+    if (e == kChF) { return kCodeFF; }
+    if (e == kChN) { return kCodeLF; }
+    if (e == kChR) { return kCodeCR; }
+    if (e == kChT) { return kCodeTab; }
+    if (e == kChV) { return kCodeVT; }
+    return -1;
+}
+
+// Digit escapes, the one table both escape entry points share. Go's
+// rule (parse.go:1467-1483): a leading '0' opens an octal escape,
+// and a non-zero digit immediately followed by octal digits does
+// too; a lone \1-\7 stays the back-reference rejection (back
+// references are out of scope), and \8 / \9 are simply invalid.
+// The cursor must sit right after the first digit.
+protected int digitEscapeValue(List<int> cps, List<int> cpByte,
+    int patternBytes, int& pos) {
+    int e = cps[pos - 1];
+    if (e == kCpEight || e == kCpNine) {
+        errAt(cpByte, patternBytes, cps.length(), pos - 1, "invalid escape sequence");
+    }
+    if (e == kCpZero || (pos < cps.length() && isOctal(cps[pos]))) {
+        int q = pos;
+        int rv = escapeOctal(cps, e, q);
+        pos = q;
+        return rv;
+    }
+    errAt(cpByte, patternBytes, cps.length(), pos - 1, "back references are not supported");
+    return -1;                            // unreachable: errAt throws
+}
+
+// Octal escape body: the first digit is given and up to two more
+// octal digits join the value (three digits total, the largest
+// being 0777 — always a valid code point, so no range gate).
+protected int escapeOctal(List<int> cps, int first, int& pos) {
+    int val = first - kCpZero;
+    int taken = 0;
+    while (taken < 2 && pos < cps.length() && isOctal(cps[pos])) {
+        val = val * 8 + (cps[pos] - kCpZero);
+        pos = pos + 1;
+        taken = taken + 1;
+    }
+    return val;
+}
+
+protected bool isOctal(int cp) { return cp >= kCpZero && cp <= kCpSeven; }
+
+// Hex escapes in both Go spellings: '\xHH' takes exactly two hex
+// digits, '\x{...}' takes any positive number. Values above the
+// last code point in the brace form get the codepoint-out-of-range
+// message; any other malformed sequence is an invalid escape. The
+// cursor sits right after the 'x'.
+protected int parseHexEscape(List<int> cps, List<int> cpByte,
+    int patternBytes, int esc, int& pos) {
+    if (pos < cps.length() && cps[pos] == kCpBraceOpen) {
+        pos = pos + 1;                    // '{'
+        int val = 0;
+        int digits = 0;
+        while (pos < cps.length() && cps[pos] != kCpBraceClose) {
+            int d = hexDigit(cps[pos]);
+            if (d < 0) {
+                errAt(cpByte, patternBytes, cps.length(), esc, "invalid escape sequence");
+            }
+            // Past the last code point the value stops growing, so
+            // an arbitrarily long digit run cannot overflow.
+            if (val <= kCpMax) { val = val * 16 + d; }
+            digits = digits + 1;
+            pos = pos + 1;
+        }
+        if (digits == 0 || pos >= cps.length()) {
+            errAt(cpByte, patternBytes, cps.length(), esc, "invalid escape sequence");
+        }
+        pos = pos + 1;                    // '}'
+        if (val > kCpMax) {
+            errAt(cpByte, patternBytes, cps.length(), esc, "codepoint out of range");
+        }
+        return val;
+    }
+    if (pos + 1 >= cps.length()) {
+        errAt(cpByte, patternBytes, cps.length(), esc, "invalid escape sequence");
+    }
+    int hi = hexDigit(cps[pos]);
+    int lo = hexDigit(cps[pos + 1]);
+    if (hi < 0 || lo < 0) {
+        errAt(cpByte, patternBytes, cps.length(), esc, "invalid escape sequence");
+    }
+    pos = pos + 2;
+    return hi * 16 + lo;
+}
+
+protected int hexDigit(int cp) {
+    if (cp >= kCpZero && cp <= kCpNine) { return cp - kCpZero; }
+    if (cp >= kCpUpperA && cp <= kCpUpperF) { return cp - kCpUpperA + 10; }
+    if (cp >= kCpLowerA && cp <= kCpLowerF) { return cp - kCpLowerA + 10; }
+    return -1;
+}

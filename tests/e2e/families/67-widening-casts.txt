@@ -1,0 +1,23 @@
+# --- v0.13.11: a constructor call stages an implicitly widened argument at
+# the formal's width, not the argument's own (bare call, direct
+# initialization, struct spellings, super(...), module-qualified call).
+ctor_arg_implicit_widen 0
+# --- v0.13.11: `as` is the explicit spelling of a scalar conversion the
+# language admits implicitly (widening long -> double/float, int ->
+# long/double), warning-free; an enum operand of `as` collapses to the
+# int32 it is at runtime.
+scalar_widen_as 0 ok
+cast_as_enum 0 ok
+stdlib_json_unicode 0
+stdlib_json_serialize 0
+stdlib_json_depth 0
+stdlib_json_roundtrip 0
+stdlib_json_edit 0
+stabilize_list_set 42
+stabilize_dict_set 42
+stabilize_static_store 42
+compile_error_struct_compound compile_error compound assignment is not supported on struct
+stabilize_concurrent_write 42
+stabilize_indep_sweep 42
+stdlib_dict_struct_key 42
+stdlib_stabilize_uncoordinated_race 42

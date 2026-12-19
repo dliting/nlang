@@ -44,9 +44,9 @@ class SpecialNode : Node {
 
 同样的规则跨模块边界成立：导入的类只有其`public`成员可到达，例外是子类体内的`protected`成员（§4.8.11）。不是`public`的构造器不能在类外调用。
 
-修饰符同样管辖顶层声明（§2.2），只是默认相反：不带修饰符书写的顶层类、结构体、接口、枚举或函数是`public`。`private`或`protected`的顶层声明只在声明它的单元内可到达，所以导入方的限定名永远找不到它；在顶层，`protected`相比`private`并不多出什么，因为一个包只含一个模块（§3.9）。
+修饰符同样管辖顶层声明（§2.2），只是默认相反：不带修饰符书写的顶层类、结构体、接口、枚举或函数是`public`。`private`的顶层声明只在声明它的单元内可到达，导入方的限定名永远找不到它。`protected`的顶层声明对所属包的模块可到达：把模块的点分路径按首段切分，首段相同即同包——`net.tcp`与`net.udp`同包，`web.form`与`web.form.body`同包，跨枝的`web.session`与`web.form.multipart`也同包；而`net`与`network.x`只共享字符串前缀，不是同包。包外的模块无论走限定名还是非限定名都找不到`protected`的顶层声明（§3.9.3）；同包兄弟模块到达它仍要走正常渠道——限定拼写先把属主模块打开（精确导入或通配符），裸名还要一条精确导入或同目录（§3.3）。
 
-*资料性：*诊断会点名涉事成员，例如`constructor of class "C" is not accessible`。在别的模块里写一个非公共类型的名字，报`Type 'Vault' is not a member of package 'lib'.`；在别的模块里调用一个非公共函数，报`The function "hiddenHelper" does not exist or is not accessible.`。
+*资料性：*诊断会点名涉事成员，例如`constructor of class "C" is not accessible`。包外的限定名写一个非公共类型的名字，报`Type 'Vault' is not a member of package 'lib'.`；在包外的模块里调用一个非公共函数，报`The function "hiddenHelper" does not exist or is not accessible.`；裸名已越过可见性渠道而被包规则拒绝时，诊断改为点名成员与所属包，报`Function 'familyHelper' lives in module 'xlib' but is not public there; only modules of package 'xlib' may use it unqualified.`。
 
 ## 4.8.3 字段与字段初始化器
 
@@ -81,7 +81,9 @@ Node c;                   // 只声明：c是null
 
 ## 4.8.5 继承与实例布局
 
-类的基类由`: Base`给出，且继承是单继承：一个基类，没有多类继承。一个类可以实现任意多个接口，`implements I1, I2`（§4.9.1）。没有显式基类的类隐式扩展`Object`（§4.11）。
+类的基类由`: Base`给出，且继承是单继承：一个基类，没有多类继承。一个类可以实现任意多个接口，`implements I1, I2`（§4.9.1）。没有显式基类的类隐式扩展`Object`；把`Object`显式写为基类与隐式派生等价（§4.11）。
+
+基类可以是泛型实例化，两种形态：*封闭*——`class Sub : Box<int>`，类型实参在声明处钉死；*开放*——`class Wrap<T> : Box<T>`，基类随自身的类型参数实例化，`Wrap<Dog>`的基类即`Box<Dog>`。继承成员按代入后的实参出现：`Wrap<Dog>`从`Box<Dog>`继承的`value`字段是`Dog`类型；`super(...)`调用代入后的基类构造器（§4.8.6），`w as Box<Dog>`的向上转换按代入后的基类解析（§4.5）。这样的继承关系跨模块存活（§4.8.11）。基类位置不接受裸模板名——`class Sub : Box`按泛型使用的通用规则拒绝（§4.12）；基类实参回引所属模板——`class Wrap<T> : Box<Wrap<T>>`——构成实例化环，同样在编译期拒绝。
 
 *资料性：*对象的内存布局是`[类型ID, 祖先字段..., 父类字段..., 自身字段...]`。首格的类型ID记录对象的实际类，虚分派在运行期据此选中实现（§4.8.9）。
 
@@ -238,7 +240,7 @@ method "area" has no implementation.
 
 经由`null`引用访问成员或调用方法时，是执行期错误；错误以`NullPointerException`抛出（第8章）。
 
-*资料性：*`null`即堆索引0。未捕获的`NullPointerException`使程序以退出码1终止（第9章）。`string`句柄的`null`则读作空串（§4.3）。
+*资料性：*`null`即堆索引0。未捕获的`NullPointerException`使程序以退出码101终止（第9章）。`string`句柄的`null`则读作空串（§4.3）。
 
 ## 4.8.11 跨模块的类
 

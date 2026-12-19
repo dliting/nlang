@@ -1,0 +1,25 @@
+// gen_method_slot_nongeneric_class.n — v0.13.20 Task 5 (review
+// focus: the isGeneric split): a generic method on a NON-generic
+// class. isGeneric stays false (nothing reads a receiver head — the
+// receiver has no instantiation row to read), while the new own-
+// generic flag drives the slot-two assembly. Both dispatch polarities
+// are pinned: the virtual method goes through the by-name op and the
+// plain methods through the direct-index op; each asserts exact
+// values, so a misrouted slot yields wrong kinds or arithmetic, not
+// just a missing crash.
+class C {
+    public C() { }
+    public virtual R twice<R: number>(R x) { return x + x; }
+    public R negate<R: number>(R x) { return -x; }
+    public string kind<R>(R x) { return typeName(R); }
+}
+int main() {
+    C c = C();
+    if (c.twice(21) != 42) { return 1; }
+    if (c.twice(1.5) != 3.0) { return 2; }
+    if (c.negate(9) != -9) { return 3; }
+    if (c.negate(2.5) != -2.5) { return 4; }
+    if (c.kind(3) != "int") { return 5; }
+    if (c.kind("s") != "string") { return 6; }
+    return 0;
+}

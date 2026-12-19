@@ -1,0 +1,288 @@
+# --- v0.12.3 Task 1: mixed-member generic template compiles (declaration face) ---
+generic_mixed_members_compile 0
+# --- v0.12.3 Task 5: the registration flip — bodied members execute ---
+generic_mixed_members_run 1
+generic_two_instantiations 0
+generic_nested_instantiation 0
+generic_arg_domain 0
+# --- 0.13.8 item 8 / D8.4: source-inline library + qualified generic
+# --- cast/new family (the shape proj_generic_cross_unit never covers).
+xgen_source_inline 10
+kl_generic_struct_arg 0
+kl_generic_struct_independence 0
+kl_generic_struct_transfer_corner 0
+generic_func_arg 14
+generic_gc_tslot_survives 0
+# Task 1's transient window gates flip with instance execution:
+generic_body_method_call 1
+generic_bodied_ctor_args 0
+generic_type_param_array 0
+# Sized T declarator = array creation (new T[3] family): stays rejected.
+generic_sized_type_param_array compile_error Cannot create an array of the type parameter
+generic_method_value_binding 1
+generic_invoke_default_degrade compile_error not compatible with the declaration
+# Concrete-typed field initializers now execute with instance construction
+# (T-typed ones stay rejected by the declaration contract).
+generic_field_init_window 5
+generic_depth_limit compile_error instantiation depth
+# --- v0.12.3 Task 2: two-phase create — fixed-key self-reference compiles (growing key stays rejected above) ---
+generic_selfref 0
+generic_mutual_pair 0
+# --- v0.13.20 Task 1: method-level type parameter declarations —
+# grammar twin arms, name-collision contract, per-table arity cap
+# (parse-only legs; scope binding, inference and dispatch arrive with
+# the later tasks). ---
+gen_method_decl_basic 0
+err_gen_method_name_conflicts compile_error collides with the type parameter;collides with its own parameter name;collides with the member
+err_gen_method_arity_cap compile_error at most 127
+
+# --- v0.13.20 Task 2: scope binding + instantiation-window preserve
+# (the method's own table binds its names with owner-class parameters
+# staying visible on a miss; windows substitute owner-class leaves
+# only, method-own placeholders pass through untouched). ---
+gen_method_scope_owner_visible 0
+gen_method_scope_param_type 0
+gen_method_scope_shadow 0
+
+# --- v0.13.20 Task 3: call-site inference of method-own type arguments
+# (the matched candidate is the instance-surface clone; unification binds
+# method-own placeholders only — owner-class args stay baked into the
+# clone surface; the success tail keys the constraint gate and the
+# return substitution on the template row while the callee stays the
+# clone the user addressed; the minted method row rides the invoke
+# until Task 5 gives it the frame landing). ---
+gen_method_infer_basic 0
+gen_method_infer_return 0
+gen_method_infer_nested 0
+gen_method_infer_funcval 0
+gen_method_infer_mixed 0
+err_gen_method_infer_fail compile_error cannot infer type argument for R in tag(...);cannot infer type argument for R in makeArr(...)
+# --- v0.13.20 Task 3 review, Important 1 + 2: the row-static decline
+# legs. A generic method's own parameters never resolve while the owner
+# class's parameters are undetermined — the type-name invoke channel
+# (Maker.echo(7): pre-fix compiled cleanly, a List<R> body then died at
+# runtime with no compile signal — the emit side mints no row for a row
+# static) and the receiverless func-value channel (Pair.second: the
+# class-owned V leaf ordinal-bound into the 1-slot method-own table —
+# Debug assert trip, Release out-of-bounds write) both decline with the
+# ordinary diagnostics until the explicit-spelling/static-emit tasks
+# define the forms. ---
+err_gen_method_row_static compile_error not compatible
+err_gen_method_row_static_funcval compile_error does not match the signature
+
+# --- v0.13.20 Task 4: explicit method type-argument spelling — the
+# receiver forms (value `b.pick<int>(3)`, `this.pick<int>(7)` inside a
+# sibling method, static `Box.echo<int>(5)`) reopen the spelled channel
+# the Task 3 decline guards admit; the legs stay erasure-trivial (the
+# body uses R in erased value positions only, the Task 5 frame mint is
+# not wired yet). A spelled seed admits a constant-fit actual through
+# the ordinary call-surface conversion (`f.pick<float>(0.5)` — the
+# double literal binds float exactly like the plain non-generic
+# surface; the free-function twin pins the shared core in fam65); a
+# non-generic target under the spelling names itself; a partial
+# spelling keeps the arity text with the method face; a non-fitting
+# actual (a double variable) keeps the exact-match conflict. ---
+gen_method_explicit_value 0
+gen_method_explicit_this 0
+gen_method_explicit_static 0
+err_gen_method_explicit_nongeneric compile_error it takes no type arguments
+err_gen_method_partial_spell compile_error expects 2 type argument(s), but got 1
+err_gen_method_explicit_nofit compile_error conflicting type arguments for R
+
+# --- v0.13.20 Task 4 fix round (review F1): the spelled head's TYPE
+# ARGUMENTS resolve in the caller's lexical scope — the argument
+# carve-out's twin. Pre-fix the head resolved under the receiver-
+# switched member context (ERF_SearchInParentOnly stops the scope walk
+# at the receiver's scope), so a module-level user class as the head
+# failed on every receiver form ("Cannot resolve the field: Base.")
+# while the free-function twin passed; the corpus masked it spelling
+# int/float only. Legs: the user-class head on the value / this /
+# static receivers, and a nested instantiation head (List<int> — a
+# different pre-fix failure shape: the receiver context cannot see the
+# module scope's imports either). ---
+gen_method_head_userclass_value 0
+gen_method_head_userclass_this 0
+gen_method_head_userclass_static 0
+gen_method_head_nested 0
+
+# --- v0.13.20 Task 5: the dual-slot frame landing — the frame gains a
+# second descriptor cell (ownDesc) beside instDesc and the three call
+# ops carry the method's own-row operand. Legs: the four kind-
+# dispatched operator families on the own R (a non-generic owner, so
+# no receiver row exists at all); the dual parameter space (owner T on
+# slot one, own R on slot two — T!=R makes a misread observable as a
+# wrong kind/garbage value); the static twin through an instantiated
+# receiver (owner row in descIdx and own row in ownDescIdx on the same
+# call); the container/Object boundaries (the List<R> element row and
+# box trio carry the own ordinal — toString catches what a pointer-
+# transparent round-trip masks; the R->Object entry boxes under R's
+# own kind); self-recursion (the forward sentinel inherits the own
+# cell across the chain); open forwarding into a generic free function
+# (the row composes from the method frame's own cell); the isGeneric
+# split on a non-generic class (both dispatch polarities assert exact
+# values — a misread is a wrong value, never just a missing crash);
+# and the M2 binding rejection (own-parameter methods refuse the func
+# value with a named diagnostic at the bind site). ---
+gen_method_slot_ops 0
+gen_method_slot_dualspace 0
+gen_method_slot_static_dualspace 0
+gen_method_slot_boundary 0
+gen_method_slot_recurse 0
+gen_method_slot_lambda 0
+gen_method_slot_forward 0
+gen_method_slot_nongeneric_class 0
+err_gen_method_bind_reject compile_error declares its own type parameters and cannot bind
+
+# --- v0.13.20 Task 7: method-own constraints at the call throat — the
+# single checkpoint (the success tail keyed on the template row) reads
+# the method's own constraint block, family and nominal alike; the
+# cross-module leg rides the NCU 2.34 method-own table and the consumer
+# stub rebuild (the free-function row arm's channel). The nominal leg
+# doubles as the constraint-target binding-domain pin: the target names
+# an interface the owner class implements, so it must bind in the
+# method's own scope, not a class-only view. ---
+gen_method_constraint_number 0
+gen_method_constraint_nominal 0
+err_gen_method_constraint_violation compile_error does not satisfy the constraint "number" of the type parameter "R" of "num";does not satisfy the constraint "err_gen_method_constraint_violation.Comparable<int>" of the type parameter "R" of "least"
+gen_method_constraint_cross_module compile_error does not satisfy the constraint "number" of the type parameter "R" of "num"
+
+
+# --- v0.13.20 Task 5 review (R-T5-R3): the two unpinned producer arms.
+# The direct static arm (a static generic method on a NON-generic class)
+# and the enum-method arm mint the method-own row exactly like the class
+# arms but had no runtime evidence — a future refactor of either arm
+# would regress silently. Both legs assert kind-correct arithmetic off
+# the own row (a misroute reads int arithmetic on double bits) and the
+# typeName spelling through the ordinal byte's slot bit. ---
+gen_method_slot_static_own 0
+gen_method_slot_enum_own 0
+
+# --- v0.13.20 Task 8: override contracts for method type parameters
+# (spec D-6). The comparator gains the placeholder arm (two leaves
+# equivalent iff same table kind + same in-declaration ordinal — the
+# registry interns one node per declaring method, so the pointer
+# comparison rejected every same-shape override); the face comparison
+# adds the type-parameter table count, resolved through the record-
+# owning template row for instantiation clones (clones drop the own
+# names by Task 2's design); the CS0460-stance restate rejection; and
+# the own-parameter interface-implementation ban (the bijection
+# pre-pass for methods the class declares, the completeness walk for
+# inherited dispatch winners — one wording). The dispatch leg is the
+# plan's Review-Focus 2: the base-typed call site assembles the own
+# row for the statically bound record while name dispatch picks the
+# subclass override — same-shape is what makes the transfer sound. ---
+gen_method_override_same_shape 0
+gen_method_virtual_dispatch 0
+err_gen_method_override_count compile_error with a different type-parameter list
+err_gen_method_override_shape compile_error claims the virtual dispatch slot
+err_gen_method_override_restate compile_error inherited from the base method
+err_gen_method_implements_iface compile_error cannot implement the interface method
+err_gen_method_override_nongeneric compile_error claims the virtual dispatch slot
+# --- v0.13.20 Task 8 review fix: pin the two arms the seven legs left
+# unpinned — the completeness walk's inherited-winner ban (the
+# declared-method bijection never sees an ancestor's own-param method)
+# and the count face's clone resolution under an instantiated base
+# (clones drop their own names; the count resolves through the
+# record-owning template row). ---
+err_gen_method_iface_inherited_winner compile_error cannot implement the interface method
+gen_method_override_instantiated_base 0
+# --- v0.13.20 Task 8 review fix: the duplicate-declaration gate for
+# GENERIC signatures. Same-shape declarations intern distinct rows
+# (placeholders per declaring method/class; instantiation shells per
+# type-argument pointers), so the pointer comparison read identical
+# signatures as legal overloads and every call site died "ambiguous
+# call". The gate now compares through the registry's identity
+# relation (placeholder: table kind + ordinal; shells: template +
+# argument trees; builtin shells: base name + argument trees) —
+# five rejection arms plus the no-over-merge pin: distinct closed
+# instantiations stay legal overloads. ---
+err_gen_method_dup_own_param compile_error conflicts with an existing definition
+err_gen_method_dup_open_inst compile_error conflicts with an existing definition
+err_gen_method_dup_builtin_inst compile_error conflicts with an existing definition
+err_gen_method_dup_iface_inst compile_error conflicts with an existing definition
+err_generic_fn_dup compile_error conflicts with an existing definition
+gen_method_overload_rows_distinct 0
+# --- v0.13.20 re-review fix round: the six dimensions the first
+# escape-fix suite left open — the false-POSITIVE direction guards
+# (an identity that over-merges false-conflicts legal overloads)
+# plus the two ref/own-count arms. The ref-profile pair: func
+# instantiations differing only in a type argument's reference marks
+# are distinct (the intern key's third component joined the identity
+# — the first draft merged func<int,int> with func<int,int&>,
+# false-conflicting the green leg and silently passing the
+# wrong-signature override into the dispatch slot). The own-count
+# pair: same value face with a different own table is a legal
+# overload family (the higher-arity member declines inference when a
+# parameter is not spelled; the unspelled call binds the
+# one-parameter member). The array-nested duplicate: rank + element
+# shell recursion catches a dup reached through Box<R>[]. The
+# placeholder/rank legs pin the surviving legal families. ---
+gen_func_type_ref_overload 0
+err_gen_method_override_ref_profile compile_error claims the virtual dispatch slot
+gen_method_overload_own_count 0
+err_gen_method_dup_array_shell compile_error conflicts with an existing definition
+gen_method_overload_placeholder_shapes 0
+gen_method_overload_array_ranks 0
+# --- v0.13.20 re-review round 3 (Minor pinning gap): the own-count
+# gate's two secondary stations and the 0-vs-1 boundary, unpinned by
+# the method-station leg. The namespace station: a plain free
+# function and a one-own-parameter generic with the same value face
+# are a legal family (pre-fix false conflict; the unused R declines
+# inference so the unspelled call binds the concrete member, the
+# explicit spelling reaches the generic). The method boundary: same
+# shape on the member station — the 1-vs-2 leg leaves 0-vs-1 open. ---
+gen_fn_overload_own_count_zero_one 0
+gen_method_overload_own_count_zero_one 0
+# --- v0.13.20 Task 10 review fix (F3, pre-existing defect): a
+# never-assigned T field under a struct-kind instantiation reads the
+# zero record (the allocation resolves the runtime kind through the
+# receiver's descriptor — the serializer's T-field dispatch — and
+# stamps one; the erased layout row alone left a bare 0 handle that
+# crashed the VM on read). Store-through, T-equality vs default(T),
+# and the non-struct instantiation stay pinned.
+gen_generic_struct_field_zero 0
+# --- v0.13.20 Task 6 (wire NCU 2.34): the method-own table crossing
+# the module boundary — the provider's method record carries the own
+# flag, names and constraint block; the consumer's inference binds R
+# against the imported row and the call's own row fills the linked
+# frame's second cell (a missing row throws at runtime, so the green
+# leg pins the full channel).
+gen_method_wire_roundtrip 0
+# --- v0.13.20 in-version language fix: explicit METHOD type
+# arguments on an INSTANTIATED type-name receiver. The full tree was
+# already present, but the constructor-shaped generic-call pre-pass did
+# not recognize the chain-tail shape and the generic type resolver read
+# "Tag<Float>.echo" as one type. The structural rewrite now preserves
+# the instantiated receiver, moves the chain member to a named invoke
+# and carries only the method's explicit head. User/flagged names,
+# module qualification, the unspelled controls and the non-generic
+# refusal are all pinned.
+gen_method_explicit_instantiated_static 0
+err_gen_method_explicit_instantiated_nongeneric compile_error takes no type arguments
+gen_method_explicit_instantiated_static_xmodule 0
+# --- v0.13.20 in-version fix: a spelled head naming the caller's own
+# enclosing type parameters. The detached explicit head's argument
+# leaves dead-ended at the head (owned out of the child list, no
+# parent link), so the binder now falls back to the resolution
+# context's chain: the class's own parameter and a generic caller
+# method's own parameter bind as heads; a name no declaration
+# declares keeps the miss.
+gen_method_explicit_own_param_head 0
+err_gen_method_explicit_undeclared_head compile_error Cannot resolve the field
+# The module-qualified spelled head with an imported user class as the
+# type argument (standing coverage item from the Task 4 review).
+gen_method_identity_modqual_xmodule 0
+# --- v0.13.21 Task 4: user-defined generic structs — instantiation-point
+# synthesized rows. The kind spectrum, nested struct-instantiation
+# arguments and the dedup contract; open-position and bare-name
+# rejections carry the spec's verbatim wordings.
+gen_struct_pair 0
+err_gen_struct_open_position compile_error the argument of field "f" is an open type parameter;cannot synthesize the struct row "Box<K>": the type argument "K" is an open type parameter
+err_gen_struct_bare_name compile_error cannot be constructed by bare name;spell the instantiation: Pair<K, V>(...)
+# --- v0.13.21 Task 9 (NCU 2.35): the template struct row crosses the
+# module boundary — the provider exports the template row (layout
+# table + parameter names + constraint block) beside its synthesized
+# closed rows, and the imported signature's instantiation leaf
+# rebuilds the module-anchored spelling on the consumer, so the
+# factory's return type and the direct spellings resolve to one row.
+gen_struct_pair_xmodule 0

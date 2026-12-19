@@ -49,7 +49,7 @@ TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
                 | "const" HeadType <identifier> [ "=" Expression ] ";" ;
 ```
 
-顶层函数不带访问修饰符且不带标志时即为*裸函数*（第7章）；`TopModHeader`要求二者至少居其一，这正是区分两种形式的判据。两个泛型变体在函数名与形参表之间带类型参数名表（`TypeParams`，与泛型类的声明一致），声明泛型自由函数。
+顶层函数不带访问修饰符且不带标志时即为*裸函数*（第7章）；`TopModHeader`要求二者至少居其一，这正是区分两种形式的判据。两个泛型变体在函数名与形参表之间带类型参数表（`TypeParams`，与泛型类的声明一致），声明泛型自由函数。表中每个参数可在名字后携带一个内联约束（`T: number`、`T: Pred`）；该位接受的拼写由`TypeConstraint`（§2.4）定义。
 
 写在文件作用域的变量声明是*模块变量*（§3.1）：其编译单元的顶层成员，而非语句。访问修饰符可选；`static`修饰符被接受且冗余——它指称同一份单元所属的存储——`const`加上常量约束（§6.1）。关键字顺序固定：`static const T x = e;`被接受，`const static`是语法错误。`native`与`virtual`标志在模块变量上被拒绝：`The "native" modifier is not allowed on module variables.`，同一句把名字换成`virtual`。`&`声明符、定长声明符与逗号分隔的多声明符表没有模块变量形式：写在文件作用域时它们仍是语句（§2.5），进脚本体（§3.2）。
 
@@ -71,7 +71,8 @@ TypeName        = NameExpr | QualifiedType ;
 NameExpr        = IdentifierExpr ;
 QualifiedType   = NameExpr "." <identifier> { "." <identifier> } ;
 NameList        = ImplementsName { "," ImplementsName } ;
-ImplementsName  = TypeName | <identifier> "<" TypeList ">" ;
+ImplementsName  = TypeName | TypeName "<" TypeList ">" ;
+BaseName        = TypeName | TypeName "<" TypeList ">" ;
 HeadType        = ( IdentifierExpr [ "<" TypeArgs ">" ]
                   | "func" "<" FuncTypeArgs ">" | MemberExpr )
                   { "[]" | "[,,]" } ;
@@ -92,8 +93,13 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" <identifier> { "," <identifier> } ">" ;
-ClassInheritOpt = [ ":" TypeName ] ;
+TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParam       = <identifier> ConstraintOpt ;
+ConstraintOpt   = [ ":" TypeConstraintList ] ;
+TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
+TypeConstraint  = "number" | "ordered" | ConstraintName ;
+ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
+ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;
 ClassMember     = [ AccessType ]
@@ -102,7 +108,7 @@ MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 FieldDecl       = Type <identifier> [ "=" Expression ] ";" ;
 
-StructDecl      = [ AccessType ] "struct" <identifier>
+StructDecl      = [ AccessType ] "struct" <identifier> TypeParamsOpt
                   "{" StructMemberList "}" ;
 StructMemberList = StructMember { StructMember } ;
 StructMember    = StructField | StructCtor ;
@@ -143,7 +149,8 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | AssignStmt | CompoundAssignStmt | AssertStmt
                 | SubscriptAssignStmt | IfStmt | WhileStmt | DoStmt
                 | ForStmt | ForeachStmt | SwitchStmt | BreakStmt
-                | ContinueStmt | TryStmt | ThrowStmt | SuperCallStmt
+                | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
+                | SuperCallStmt
                 | Paragraph ;
 StatementList   = { Statement } ;
 Paragraph       = "{" StatementList "}" ;
@@ -194,15 +201,19 @@ DefaultCase     = [ "default" ":" StatementList ] ;
 
 TryStmt         = "try" Statement CatchClauseList FinallyClauseOpt ;
 CatchClauseList = { CatchClause } ;
-CatchClause     = "catch" "(" Type <identifier> ")" Statement ;
+CatchClause     = "catch" "(" CatchTypeList <identifier> ")"
+                  WhenClauseOpt Statement ;
+CatchTypeList   = Type { "|" Type } ;
+WhenClauseOpt   = [ "when" "(" Expression ")" ] ;
 FinallyClauseOpt = [ "finally" Statement ] ;
 ThrowStmt       = "throw" [ Expression ] ";" ;
+DeferStmt       = "defer" Expression ";" ;
 AssertStmt      = "assert" "(" Expression ")" ";" ;
 BreakStmt       = "break" ";" ;
 ContinueStmt    = "continue" ";" ;
 ```
 
-`for`语句要求给出条件：`for (i = 0; ; i += 1)`是语法错误。`else`归属于最近的外层`if`（§2.7）。局部声明最多带一个前导关键字：静态局部的两种形式是`static T x = e;`与`static const T x = e;`，顺序固定——`const static`是语法错误（§6.1）。`ε`表示空体。
+`for`语句要求给出条件：`for (i = 0; ; i += 1)`是语法错误。`else`归属于最近的外层`if`（§2.7）。局部声明最多带一个前导关键字：静态局部的两种形式是`static T x = e;`与`static const T x = e;`，顺序固定——`const static`是语法错误（§6.1）。`defer`的操作数必须是一个调用，对值或非调用成员访问使用`defer`是编译错误。`catch`头部可用`|`并列多个异常类型，过滤器在类型命中之后执行（§8）。`ε`表示空体。
 
 ## 2.6 表达式
 
@@ -267,7 +278,7 @@ ConcreteParam   = <identifier> "=" ( Expression | BracedInitExpr )
 
 `IdentifierExpr`容纳基本类型关键字，使类型名可以出现在期望表达式头部的位置（静态风格的成员访问与类型实参头部）。`func<...>(...)`形式是函数值表达式（第7章）。`AsGenericTarget`是泛型`as`目标，即`e as Box<int>`及其数组后缀形式`e as Box<int>[]`；内建模板与用户声明模板同样适用。`QualifiedGenericReceiver`是表达式位的显式实例化拼写——`Pair<int, string>.sig()`与`Hold<int>(5)`（§4.12.2，§4.12.3）。在表达式位，`<`是否开启拼写按形状规则判定，不做大小写检验也不查名字表：成对尖括号段在`.`或`(`之前闭合时保持拼写解读，标识符后其余的`<`一律按比较解读。因此`a < b > c`这类比较链保持比较解读，而实参为比较运算的调用可能与形状相撞——`both(a < b, c > (d))`会被读成拼写`a<b, c>(d)`。此时编译器具名指出碰撞而非笼统的`Cannot resolve the type`错误：头部名字解析为值时，诊断说明这一点并给出加括号形式`f((a < b), (c > d))`；头部名字解析为函数时，诊断说明调用不携带类型实参拼写；名字解析为不接收类型实参的类型时，诊断说明该类型不是泛型。接收者名字的解析与裸模板名一致。
 
-括号组与lambda参数表共用一个前缀。括号内的记号先按表达式列表读取；闭括号后出现`->`即确认参数解读，同一前缀成为lambda——`(x, y) -> x + y`——其余后随记号保持组解读。组必须恰好携带一个表达式：空组、类型标注、多元素组各有一条具名诊断。参数表中每个元素必须是裸名字（`x`）或带类型的名字（`int x`、`int& x`）；任何其他表达式形状——`1`、`x.y`、`f()`、比较链`T<int> x`——都会被作为无效参数表拒绝，且元素不能带默认值（语言没有赋值表达式可用来书写）。参数表的类型头保留HeadType的拼写，唯独泛型拼写保留给内建模板名（List、Dict、Array、Channel、Future、func）：组内声明模板名后随`<`按比较解读，因此用户声明的泛型不能在组内作参数类型头，lambda自身的`<T>`式类型参数也不在文法之内。lambda的语义——期望类型、捕获与错误清单——见§7.4。
+括号组与lambda参数表共用一个前缀。括号内的记号先按表达式列表读取；闭括号后出现`->`即确认参数解读，同一前缀成为lambda——`(x, y) -> x + y`——其余后随记号保持组解读。组必须恰好携带一个表达式：空组、类型标注、多元素组各有一条具名诊断。参数表中每个元素必须是裸名字（`x`）或带类型的名字（`int x`、`int& x`）；任何其他表达式形状——`1`、`x.y`、`f()`、比较链`T<int> x`——都会被作为无效参数表拒绝，且元素不能带默认值（语言没有赋值表达式可用来书写）。参数表的类型头保留HeadType的拼写，泛型拼写保留给内建模板名（List、Dict、Array、Channel、Future、func）与**用户声明的单层泛型头**：用户泛型名在组内随`<`先按比较链解读，箭头确认参数解读后由折叠通道重建为泛型类型头——`(Box<int> b) -> b.get()`是合法的lambda参数注解。嵌套的用户泛型头（`Pair<Box<int>, string> p -> ...`）仍是无效参数表：扫描器的闭尖括号深度识别只对内建模板名武装，用户名的`>>`按移位运算符解读，重建通道没有可解析的形状。lambda自身的`<T>`式类型参数不在文法之内——lambda没有自己的类型参数表。lambda的语义——期望类型、捕获与错误清单——见§7.4。
 
 ## 2.7 运算符优先级
 

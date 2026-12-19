@@ -1,0 +1,24 @@
+//v0.13.16 D-6 guardrails: the invoke-chain shapes that were already
+//green before the postfix-invoke receiver fix (free function chain,
+//local func-var chain, bare subscript invoke, int subscript chain,
+//element-field func chain) — the fix must not regress any of them.
+import io;
+int twice(int x) { return x * 2; }
+class Holder {
+    public func<int, int> handler;
+}
+int main() {
+    func<int, int> g = twice;
+    func<int, int>[] fs = [twice];
+    int[] is = [5];
+    Holder h = Holder();
+    h.handler = twice;
+    Holder[] arr = [h];
+    string s1 = twice(5).toString();
+    string s2 = g(5).toString();
+    int y = fs[0](5);
+    string s4 = is[0].toString();
+    string s5 = arr[0].handler(5).toString();
+    if (s1 == "10" && s2 == "10" && y == 10 && s4 == "5" && s5 == "10") { io.print("ok"); }
+    return 0;
+}

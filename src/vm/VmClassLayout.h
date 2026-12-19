@@ -29,11 +29,17 @@ class VmClassLayout {
 public:
     // One instance field: declared name plus the RTK kind and the
     // nested-type indices (0xFFFF when the field is not a struct/class).
+    // declRow is the class row that declared the field — the joined
+    // view flattens the super chain base-first, and a TypeParam field's
+    // ordinal only means anything in its declaring row's parameter
+    // namespace (the serializer's T-field arm resolves it there,
+    // v0.13.15 D-E2).
     struct Entry {
         const std::string* name;
         uint16_t kind;
         uint16_t structIdx;
         uint16_t classIdx;
+        uint16_t declRow;
     };
 
     void Build(const std::vector<CompiledClass>& classes);

@@ -1,0 +1,17 @@
+// Three-level chain e1(cause=e2(cause=e3)) with e3 in flight; a
+// deferred call rethrows e1 (the chain contains e3 — cycle guard hits,
+// replace without linking). e3 loses the propagator role; the report
+// walks e1's own chain: top line plus two "Caused by:" lines.
+void reraise(Exception e) {
+    throw e;
+}
+
+int main() {
+    Exception e3 = Exception("e3");
+    Exception e2 = Exception("e2", e3);
+    Exception e1 = Exception("e1", e2);
+    {
+        defer reraise(e1);
+        throw e3;
+    }
+}

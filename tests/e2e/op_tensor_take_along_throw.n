@@ -3,6 +3,7 @@
 // NOT the silent wrap cupy chose). Both legs raise the same way: the
 // bounds ride the host-side check over the staged indices.
 import tensor;
+import tensor.index;
 
 int main() {
     float[] a = tensor.full(3, 1.0f);
@@ -10,6 +11,6 @@ int main() {
     idx[0] = 0;
     idx[1] = 5;
     idx[2] = 1;
-    float[] boom = tensor.takeAlongAxis(a, 0, idx);
+    float[] boom = tensor.index.takeAlongAxis(a, 0, idx);
     return 0;
 }

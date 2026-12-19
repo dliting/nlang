@@ -46,6 +46,7 @@ on every merged TU member (top-level and container members).
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifndef STDLIB_DIR
@@ -174,6 +175,23 @@ bool containsError(const std::vector<std::string>& errors,
     return false;
 }
 
+//True when szNoteLine is the diagnostic logged directly after the first
+//one matching szMissNeedle. MemLogger stores one message per log call
+//with no location prefix, so an exact compare pins the advice text whole
+//— quotes, semicolons and the "(note: …)" wrapper included — while the
+//adjacency requirement is what makes it the miss's remedy rather than
+//another line of the same compile log.
+bool noteFollowsVerbatim(const std::vector<std::string>& errors,
+    const char* szMissNeedle, const char* szNoteLine)
+{
+    for (size_t i = 0; i + 1 < errors.size(); ++i)
+    {
+        if (errors[i].find(szMissNeedle) != std::string::npos)
+            return errors[i + 1] == szNoteLine;
+    }
+    return false;
+}
+
 //Registry index of the module with the given path; NO_OWNER when the
 //path is not registered.
 uint32_t moduleIndexOfPath(const ModuleRegistry& reg,
@@ -285,6 +303,37 @@ std::vector<std::string> compileUnit(const std::filesystem::path& source,
     return ok ? std::vector<std::string>() : logger.errorsText();
 }
 
+//Packs one library package in project mode: the sources listed with
+//absolute paths all belong to one project rooted at projectDir, the
+//package name (and so the <name>.npkg file name) is packageName, and
+//each unit's member path is its source path relative to projectDir —
+//which is why a package file may hold members no project of its own
+//is named after. Empty import dirs, like every fixture here, so a
+//stray same-named .n in the process CWD can never shadow the artifact.
+//False when the build failed or the package is missing.
+bool packProjectPackage(const std::filesystem::path& projectDir,
+    const std::vector<std::filesystem::path>& sources,
+    const std::string& packageName, const std::filesystem::path& pkgOut)
+{
+    BuildParams params;
+    params.m_bProjectMode = true;
+    params.m_sProjectDir = projectDir.string();
+    for (const std::filesystem::path& source : sources)
+        params.m_SourceFiles.push_back(source.string());
+    params.m_ImportDirs.clear();
+    params.m_sOutputModule = packageName;
+    params.m_sOutputDir = pkgOut.string();
+    params.m_sTempDir = pkgOut.string();
+    params.m_sStdLibDir = STDLIB_DIR;
+    MemLogger logger;
+    ModuleBuilder builder(params, logger);
+    bool ok = false;
+    try { ok = builder.BuildArtifacts(); }
+    catch (const std::exception&) { ok = false; }
+    return ok
+        && std::filesystem::exists(pkgOut / (packageName + ".npkg"));
+}
+
 //The third-party package under test in artifact form: pkgsrc/tp.n,
 //pkgsrc/tp/core.n, pkgsrc/tp/helper.n and pkgsrc/tp/sub.n (package tp;
 //tp calls its helper; core is the transitive surface — sub's
@@ -321,16 +370,222 @@ bool buildThirdPartyPackage(const std::filesystem::path& pkgOut,
     {
         return false;
     }
+    if (!packProjectPackage(src,
+            {src / "tp.n", src / "tp" / "core.n",
+             src / "tp" / "helper.n", src / "tp" / "sub.n"},
+            "tp", pkgOut))
+    {
+        return false;
+    }
+    if (std::string(szPackageFile) != "tp.npkg")
+        fs::rename(pkgOut / "tp.npkg", pkgOut / szPackageFile, fsError);
+    return !fsError && fs::exists(pkgOut / szPackageFile);
+}
+
+//The two-sub-module package under test in artifact form. Sibling units
+//of one project share a single global scope, so two sub-modules of one
+//package may not declare the same top-level name — the plural-candidate
+//shape therefore needs TWO package files on one search dir:
+//pkgsrc2/d.n + pkgsrc2/d/one.n pack to d.npkg (project d, members d and
+//d.one) while pkgsrc2more/d/two.n packs to dmore.npkg (project dmore,
+//member d.two — member paths follow the source path under the project
+//dir, not the project name). Both sub-modules declare the SAME names, a
+//class Widget and a free make(), so the member miss has two candidates
+//and the advice has to enumerate instead of naming one import. No d
+//source stays on a search path. False when either build failed or a
+//package is missing.
+bool buildSplitTwoSubPackage(const std::filesystem::path& pkgOut)
+{
+    namespace fs = std::filesystem;
+    const fs::path src =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc2";
+    const fs::path srcMore =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc2more";
+    std::error_code fsError;
+    fs::remove_all(src, fsError);
+    fs::remove_all(srcMore, fsError);
+    fs::create_directories(src / "d", fsError);
+    fs::create_directories(srcMore / "d", fsError);
+    if (!writeSourceFile(src / "d.n",
+            "public int top() { return 1; }\n") ||
+        !writeSourceFile(src / "d" / "one.n",
+            "public class Widget { public int w() { return 1; } }\n"
+            "public int make() { return 2; }\n") ||
+        !writeSourceFile(srcMore / "d" / "two.n",
+            "public class Widget { public int w() { return 3; } }\n"
+            "public int make() { return 4; }\n"))
+    {
+        return false;
+    }
+    return packProjectPackage(src, {src / "d.n", src / "d" / "one.n"},
+            "d", pkgOut)
+        && packProjectPackage(srcMore, {srcMore / "d" / "two.n"},
+            "dmore", pkgOut);
+}
+
+//The access-shaped package under test in artifact form: pkgsrc3/pv.n +
+//pkgsrc3/pv/inner.n (package pv, one sub-module pv.inner). inner declares
+//every top-level member kind TWICE, once private and once public, because the
+//sub-module note has to tell the two apart, and carries the name `Hidden`
+//twice more — private in the package root, public in the sub-module — for the
+//case where the package prefix answers with the root's unreachable name
+//(qualifiedMissOnPrivateRootNamesakeStillAdvises). A root declaration and a
+//sub-module declaration of one name pack side by side (probed: a private
+//`Gear` in `q.n` beside a public `Gear` in `q/parts.n` packs rc=0), while two
+//sub-modules of one project may not share a top-level name. Packing and
+//binding were once different here: while the root owned the leaf name, the
+//consumer could not bind the sub-module's *type* through the dotted spelling
+//(the dev line's R10-1 nameExistsInRoot stub skip). The 0.13.14 v2.26
+//import-collision policy — same-named type stubs coexist in root, owner-
+//tagged — merged into the dev line at 0.13.17 and closed that gap: the
+//dotted spelling binds past the root namesake and resolves to the sub-
+//module's class (qualifiedSubModuleTypeBindsPastRootNamesake), and the same
+//namesake on the free-function table always bound (probed: `temp/d9_probe10/`
+//case D packs a private `fn` in `pd.n` beside a public `fn` in `pd/inner.n` and
+//the consumer's `pd.inner.fn()` compiles rc=0).
+//Importing the sub-module admits
+//the module, not a member the language keeps from a foreign package
+//(ModuleRegistry::ForeignNamespaceAccessDenied admits a foreign
+//namespace-level member only when it was declared public), so advising a
+//private one sends the consumer to a qualified spelling that is still the same
+//miss — while the public sibling in the very same unit keeps its advice. Those
+//kinds are exactly the declaration tables the reverse lookup reads (free
+//functions, classes, structs, enums, interfaces), each of which carries the
+//declared access on the wire. No pv source stays on a search path, so a note
+//here can only come out of the packaged tables. False when the build failed
+//or the package is missing.
+bool buildPrivateMemberPackage(const std::filesystem::path& pkgOut)
+{
+    namespace fs = std::filesystem;
+    const fs::path src =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc3";
+    std::error_code fsError;
+    fs::remove_all(src, fsError);
+    fs::create_directories(src / "pv", fsError);
+    if (!writeSourceFile(src / "pv.n",
+            "public int top() { return 1; }\n"
+            "private class Hidden { public int h() { return 5; } }\n") ||
+        !writeSourceFile(src / "pv" / "inner.n",
+            "private class Secret { public int s() { return 1; } }\n"
+            "public class Hidden { public int h() { return 6; } }\n"
+            "public class Visible { public int v() { return 2; } }\n"
+            "private struct Shape { int s; }\n"
+            "public struct Figure { int f; }\n"
+            "private enum Mode { Left, Right }\n"
+            "public enum Kind { On, Off }\n"
+            "private interface Speakable { public string say(); }\n"
+            "public interface Sayable { public string say(); }\n"
+            "private int hidden() { return 3; }\n"
+            "public int shown() { return 4; }\n"))
+    {
+        return false;
+    }
+    return packProjectPackage(src, {src / "pv.n", src / "pv" / "inner.n"},
+            "pv", pkgOut);
+}
+
+//Task 4 (D-2): the same access-shaped package in PROTECTED form — package
+//pv with root pv and sub-module pv.inner. The sub-module declares each
+//top-level kind the reverse lookup reads once protected (the tier D-2
+//relaxes for same-package siblings) and once public (the control proving a
+//silent arm is the access filter and not a missed candidate), plus a
+//second protected pair (PShield/pforge) so the cross-branch consumer's
+//miss keeps its own needles apart from the direct sibling's. Module
+//variables carry the initializer the corpus declaration shape requires
+//(tests/e2e/module_var_protected_same.n). The function headers keep the
+//brace on the declaration line: the reverse lookup's source arm reads the
+//declaration index, and that index saw a function only where the header
+//line ended at ';' or '{' (SymbolIndex's kDecl — see the k/inner.n note in
+//the gate scaffold); the continuation joining that closes this shape gap
+//lands with this task's step 3 and is pinned in
+//tests/test_langservice/test_symbol_index.cpp, not smuggled through these
+//fixtures.
+constexpr const char* kProtectedRootBody =
+    "public int top() { return 1; }\n";
+constexpr const char* kProtectedInnerBody =
+    "protected class PGuard {\n    public int g() { return 7; }\n}\n"
+    "protected class PShield {\n    public int s() { return 8; }\n}\n"
+    "public class Visible { public int v() { return 2; } }\n"
+    "protected int pmake() {\n    return 11;\n}\n"
+    "protected int pforge() {\n    return 15;\n}\n"
+    "public int shown() {\n    return 12;\n}\n"
+    "protected int secret = 13;\n"
+    "public int openVal = 14;\n";
+
+//The protected-member package in artifact form: pkgsrc4/pv.n +
+//pkgsrc4/pv/inner.n packed as pv.npkg. A package-outside consumer reaches
+//it through the member tables only (no pv source stays on a search path);
+//the same-package consumers are the members of a second package packed
+//against it (buildProtectedConsumerPackage). The pack itself is green
+//before AND after D-2 — declaring protected members was always legal,
+//only the foreign consumer's verdict moves. False when the build failed
+//or the package is missing.
+bool buildProtectedMemberPackage(const std::filesystem::path& pkgOut)
+{
+    namespace fs = std::filesystem;
+    const fs::path src =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc4";
+    std::error_code fsError;
+    fs::remove_all(src, fsError);
+    fs::create_directories(src / "pv", fsError);
+    if (!writeSourceFile(src / "pv.n", kProtectedRootBody) ||
+        !writeSourceFile(src / "pv" / "inner.n", kProtectedInnerBody))
+    {
+        return false;
+    }
+    return packProjectPackage(src, {src / "pv.n", src / "pv" / "inner.n"},
+            "pv", pkgOut);
+}
+
+//The string-prefix-trap provider of the same protected surface: package
+//net (pkgsrc6/net.n + pkgsrc6/net/inner.n packed as net.npkg). The
+//consumer lives in package network — its first segment shares net's
+//spelling as a STRING PREFIX while sharing no segment, so only the
+//full-segment rule keeps that consumer outside
+//(bareProtectedNameOutsidePackageGetsNamedExplanation's trap leg). False
+//when the build failed or the package is missing.
+bool buildProtectedNetPackage(const std::filesystem::path& pkgOut)
+{
+    namespace fs = std::filesystem;
+    const fs::path src =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc6";
+    std::error_code fsError;
+    fs::remove_all(src, fsError);
+    fs::create_directories(src / "net", fsError);
+    if (!writeSourceFile(src / "net.n",
+            "public int netTop() { return 1; }\n") ||
+        !writeSourceFile(src / "net" / "inner.n",
+            "protected int trapFn() {\n    return 17;\n}\n"))
+    {
+        return false;
+    }
+    return packProjectPackage(src, {src / "net.n", src / "net" / "inner.n"},
+            "net", pkgOut);
+}
+
+//Pack one library package with an extra import dir on the search path:
+//the consumer split of Task 4 packs its project while the provider
+//package whose member tables the candidate arm must read already sits in
+//pkgOut. The consumer pack is expected to FAIL (the miss is the arm's
+//assertion and the note is its content), so the diagnostics must survive
+//the false return — packProjectPackage's bool would throw them away.
+struct PackOutcome { bool ok = false; std::vector<std::string> errors; };
+PackOutcome packProjectPackageImporting(
+    const std::filesystem::path& projectDir,
+    const std::vector<std::filesystem::path>& sources,
+    const std::string& packageName, const std::filesystem::path& pkgOut)
+{
     BuildParams params;
     params.m_bProjectMode = true;
-    params.m_sProjectDir = src.string();
-    params.m_SourceFiles.push_back((src / "tp.n").string());
-    params.m_SourceFiles.push_back((src / "tp" / "core.n").string());
-    params.m_SourceFiles.push_back((src / "tp" / "helper.n").string());
-    params.m_SourceFiles.push_back((src / "tp" / "sub.n").string());
-    //Same hermeticity rule as compileUnit: absolute paths only.
+    params.m_sProjectDir = projectDir.string();
+    for (const std::filesystem::path& source : sources)
+        params.m_SourceFiles.push_back(source.string());
+    //Hermetic except for pkgOut: the provider package is the only library
+    //the consumer project may consult (same rule as packProjectPackage's
+    //empty dirs, relaxed only for the artifact under test).
     params.m_ImportDirs.clear();
-    params.m_sOutputModule = "tp";
+    params.m_ImportDirs.push_back(pkgOut.string());
+    params.m_sOutputModule = packageName;
     params.m_sOutputDir = pkgOut.string();
     params.m_sTempDir = pkgOut.string();
     params.m_sStdLibDir = STDLIB_DIR;
@@ -339,12 +594,102 @@ bool buildThirdPartyPackage(const std::filesystem::path& pkgOut,
     bool ok = false;
     try { ok = builder.BuildArtifacts(); }
     catch (const std::exception&) { ok = false; }
-    if (!ok)
-        return false;
-    const fs::path built = pkgOut / "tp.npkg";
-    if (std::string(szPackageFile) != "tp.npkg")
-        fs::rename(built, pkgOut / szPackageFile, fsError);
-    return !fsError && fs::exists(pkgOut / szPackageFile);
+    PackOutcome res;
+    res.ok = ok && std::filesystem::exists(pkgOut / (packageName + ".npkg"));
+    res.errors = logger.errorsText();
+    return res;
+}
+
+//The same-package consumer package in artifact form: pkgsrc5/pv/peer.n
+//and pkgsrc5/pv/peer/deep.n packed as pvmore.npkg. Member paths pv.peer
+//and pv.peer.deep make both consumers pv-package members (first segment
+//pv) — one direct sibling, one cross-branch grandchild — while their
+//qualified miss spellings target pv.PGuard/pv.pmake and
+//pv.PShield/pv.pforge (distinct names keep each miss's needles separable
+//across the one build). The caller pre-builds buildProtectedMemberPackage
+//into the same pkgOut, which is also the consumer's only import dir. The
+//pack fails before AND after D-2 (the members live in pv.inner, not at
+//the pv root); only the candidate note moves.
+PackOutcome buildProtectedConsumerPackage(
+    const std::filesystem::path& pkgOut)
+{
+    namespace fs = std::filesystem;
+    const fs::path src =
+        nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc5";
+    std::error_code fsError;
+    fs::remove_all(src, fsError);
+    fs::create_directories(src / "pv" / "peer", fsError);
+    if (!writeSourceFile(src / "pv" / "peer.n",
+            "import pv;\n"
+            "int peerType() {\n    pv.PGuard m;\n    return 0;\n}\n"
+            "int peerFn() {\n    return pv.pmake();\n}\n") ||
+        !writeSourceFile(src / "pv" / "peer" / "deep.n",
+            "import pv;\n"
+            "int deepType() {\n    pv.PShield m;\n    return 0;\n}\n"
+            "int deepFn() {\n    return pv.pforge();\n}\n"))
+    {
+        PackOutcome res;
+        res.errors.push_back("consumer fixture source could not be written");
+        return res;
+    }
+    return packProjectPackageImporting(src,
+        {src / "pv" / "peer.n", src / "pv" / "peer" / "deep.n"},
+        "pvmore", pkgOut);
+}
+
+//In-process project compile of a written file map (project-relative path
+//-> body): the D-2 bare-name and source-face arms need real dotted module
+//paths, and neither the gate scaffold's fixed project nor the flat e2e
+//staging can host a pv.* consumer module — the project root makes every
+//unit register with its dotted path (DeriveModulePath), which is exactly
+//what the same-package comparison reads. useSearchRoot additionally puts
+//the project dir on the import path, so the reverse lookup's disk walk
+//sees the same files as loose library sources (the source face of the
+//candidate arm; passing the project root is sound because already-
+//registered units answer their imports before any disk discovery could
+//inline a duplicate).
+CompileOutcome compilePackageProject(const std::string& tag,
+    const std::vector<std::pair<std::string, const char*>>& files,
+    bool useSearchRoot = false)
+{
+    namespace fs = std::filesystem;
+    const auto dir =
+        nlang::test::ScratchDir("nlang_module_import_tests") / ("pkg_" + tag);
+    const auto outDir = nlang::test::ScratchDir("nlang_module_import_tests");
+    std::error_code fsError;
+    fs::remove_all(dir, fsError);
+    std::vector<std::string> sources;
+    for (const auto& file : files)
+    {
+        const fs::path path = dir / file.first;
+        fs::create_directories(path.parent_path(), fsError);
+        if (!writeSourceFile(path, file.second))
+            return CompileOutcome{};
+        sources.push_back(path.string());
+    }
+    BuildParams params;
+    params.m_bProjectMode = true;
+    params.m_sProjectDir = dir.string();
+    for (const std::string& source : sources)
+        params.m_SourceFiles.push_back(source);
+    params.m_ImportDirs.clear();
+    if (useSearchRoot)
+        params.m_ImportDirs.push_back(dir.string());
+    params.m_sOutputModule = tag;
+    params.m_sOutputDir = outDir.string();
+    params.m_sTempDir = outDir.string();
+    params.m_sStdLibDir = STDLIB_DIR;
+    MemLogger logger;
+    ModuleBuilder builder(params, logger);
+    CompileOutcome outcome;
+    //Full artifact build (not BuildUnitImages): these arms assert on the
+    //resolved verdict — the bare-name arms must stay green after D-2, and
+    //the note arms need the artifact-import candidate face a stub-only
+    //pass would skip.
+    try { outcome.ok = builder.BuildArtifacts(); }
+    catch (const std::exception&) { outcome.ok = false; }
+    outcome.errors = logger.errorsText();
+    return outcome;
 }
 
 //A PROGRAM package whose run-time closure carries tp.sub. Program
@@ -729,11 +1074,18 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "private class Vault { int f() { return 4; } }\n"
                 "public class OpenBox { int f() { return 5; } }\n"
                 "public int helper() { return 9; }\n")) &&
+        //The sub-module's function header keeps its brace on the declaration
+        //line: the reverse lookup behind the sub-module note reads the
+        //declaration index, and that index sees a function only where the
+        //header line ends at ';' or '{' (SymbolIndex's kDecl) — a one-line
+        //body and an allman brace are both invisible to it. The library
+        //sources follow the same rule for the same reason (stdlib/io.n:51-58).
         (!useLibraryTree ||
             (writeFile(libTree / "k.n",
                 "int top() { return 1; }\n") &&
              writeFile(libTree / "k" / "inner.n",
-                "int deepTwo() { return 2; }\n"))) &&
+                "int deepTwo() {\n    return 2;\n}\n"
+                "private int deepHidden() {\n    return 3;\n}\n"))) &&
         (!opts.withThirdPartySource ||
             (writeFile(tplib / "tp.n",
                 "int top() { return 11; }\n") &&
@@ -1155,6 +1507,1333 @@ private slots:
         QVERIFY(reg.IsModuleImported(0, "k.inner"));
     }
 
+    //=== A qualified member miss names the missing sub-module import ===
+    //The multi-module package shape makes "package prefix resolved, member
+    //not found" the common miss: the member still exists, the consumer file
+    //is one import short. The advice line is user-visible copy, so every
+    //case below pins it whole and in place — a substring assert would let
+    //the wording, the semicolon or the quote shape drift unnoticed.
+
+    //Source face: the member lives in the library source k/inner.n, which
+    //the compiler can read without any artifact.
+    void qualifiedFuncMissInSubmoduleNamesImport()
+    {
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
+            "import k;\n"
+            "int main()\n"
+            "{\n"
+            "    return k.deepTwo();\n"
+            "}\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unimported sub-module member must fail");
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "The function \"deepTwo\" does not exist or is not accessible.",
+            "(note: \"deepTwo\" is provided by module 'k.inner'; write "
+            "'k.inner.deepTwo' and add 'import k.inner;' "
+            "(or 'import k.*');)"),
+            ("the miss must be followed by the import that admits it; "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //Artifact face: the consumer reaches tp through a member table only,
+    //so the class name has to be read out of tp.helper's own type table —
+    //the shape an installed third-party package gives.
+    void qualifiedTypeMissInSubmoduleNamesImport()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import tp;\n"
+            "int main()\n"
+            "{\n"
+            "    tp.Fn f = tp.Fn.f();\n"
+            "    return 0;\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir = [&fixtureOk](const std::filesystem::path& pkgOut)
+        {
+            fixtureOk = fixtureOk
+                && buildThirdPartyPackage(pkgOut, "tp.npkg");
+        };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the third-party package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unimported sub-module class must fail");
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "Type 'Fn' is not a member of package 'tp'.",
+            "(note: \"Fn\" is provided by module 'tp.helper'; write "
+            "'tp.helper.Fn' and add 'import tp.helper;' "
+            "(or 'import tp.*');)"),
+            ("the miss must be followed by the import that admits it; "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //Reverse case: the advice may not generalize. A member no sub-module
+    //declares keeps the bare miss wording and gains no advice line. One
+    //case per face: QTest stops at the first failing check, so a single
+    //two-face body would lose the surviving face's signal exactly when the
+    //other face regresses.
+    void qualifiedFuncMissWithNoSubmoduleHitKeepsOriginal()
+    {
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
+            "import k;\n"
+            "int main()\n"
+            "{\n"
+            "    return k.nope();\n"
+            "}\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unknown qualified function must fail");
+        QVERIFY2(containsError(res.errors,
+            "The function \"nope\" does not exist or is not accessible."),
+            ("the function-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a zero-hit function miss must gain no advice; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    void qualifiedTypeMissWithNoSubmoduleHitKeepsOriginal()
+    {
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
+            "import k;\n"
+            "int main()\n"
+            "{\n"
+            "    k.Nope n;\n"
+            "    return 0;\n"
+            "}\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an unknown qualified type must fail");
+        QVERIFY2(containsError(res.errors,
+            "Type 'Nope' is not a member of package 'k'."),
+            ("the type-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a zero-hit type miss must gain no advice; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //Two sub-modules declaring the same member name: the advice cannot
+    //name one import, so it enumerates. The candidate order is the module
+    //path's lexicographic order — pinned verbatim here so it may not
+    //follow the module table's insertion order instead (which would make
+    //this case depend on which package happened to be opened first).
+    void qualifiedMissInTwoSubmodulesEnumerates()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import d;\n"
+            "int main()\n"
+            "{\n"
+            "    d.Widget w;\n"
+            "    return 0;\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir = [&fixtureOk](const std::filesystem::path& pkgOut)
+        {
+            fixtureOk = fixtureOk && buildSplitTwoSubPackage(pkgOut);
+        };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the two-sub-module package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an ambiguous unimported member must fail");
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "Type 'Widget' is not a member of package 'd'.",
+            "(note: \"Widget\" is provided by modules 'd.one', 'd.two'; "
+            "write '<module>.Widget' and add 'import <module>;' "
+            "(or 'import d.*');)"),
+            ("the miss must be followed by both candidate imports; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //The same ambiguity on the function face — the miss a user of the
+    //split stdlib actually hits when a moved free function is still
+    //written with the old package prefix.
+    void qualifiedFuncMissInTwoSubmodulesEnumerates()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import d;\n"
+            "int main()\n"
+            "{\n"
+            "    return d.make();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir = [&fixtureOk](const std::filesystem::path& pkgOut)
+        {
+            fixtureOk = fixtureOk && buildSplitTwoSubPackage(pkgOut);
+        };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the two-sub-module package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, "an ambiguous unimported member must fail");
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "The function \"make\" does not exist or is not accessible.",
+            "(note: \"make\" is provided by modules 'd.one', 'd.two'; "
+            "write '<module>.make' and add 'import <module>;' "
+            "(or 'import d.*');)"),
+            ("the miss must be followed by both candidate imports; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //The advice's import clause tracks the import gate: a candidate this TU
+    //can already reach needs no import line, so only the unimported
+    //candidates are listed with one. Here d.one is imported and d.two is
+    //not, so the note names d.two alone — the reachable candidate must not
+    //show up asking for an import the file already has.
+    void qualifiedMissWithOneSubmoduleImportedNamesTheOther()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import d;\n"
+            "import d.one;\n"
+            "int main()\n"
+            "{\n"
+            "    return d.make();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir = [&fixtureOk](const std::filesystem::path& pkgOut)
+        {
+            fixtureOk = fixtureOk && buildSplitTwoSubPackage(pkgOut);
+        };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the two-sub-module package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("the package prefix never reaches a sub-module "
+             "member, even beside an import of the other one; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "The function \"make\" does not exist or is not accessible.",
+            "(note: \"make\" is provided by module 'd.two'; write "
+            "'d.two.make' and add 'import d.two;' (or 'import d.*');)"),
+            ("only the unimported candidate may be advised with an import; "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //The consumer who already followed the advice is the one the note must
+    //still answer: with the sub-module imported the package prefix keeps
+    //resolving to the root module's own members, so the miss stays — and the
+    //only thing left to say is the qualified spelling. The import clause
+    //would repeat the line the file already has, so it drops out.
+    //Both import spellings admit the sub-module — the module named exactly
+    //and the package wildcard (spec D-29 rule 2) — and neither folds its
+    //member names into the `k.` prefix, so both arms report the same note.
+    //The wildcard arm is what pins the wildcard half of the admission filter:
+    //an admitted candidate loses the import clause whichever spelling
+    //admitted it, not only the one that matches the module path verbatim.
+    void qualifiedFuncMissWithSubmoduleImportedNamesSpellingOnly()
+    {
+        static const char* const imports[] = {
+            "import k.inner;",   // named exactly
+            "import k.*;",       // admitted through the package wildcard
+        };
+        std::string unanswered;
+        std::string lastErrors;
+        for (const char* szImport : imports)
+        {
+            const std::string body =
+                std::string("import k;\n") + szImport + "\n"
+                "int main()\n"
+                "{\n"
+                "    return k.deepTwo();\n"
+                "}\n";
+            GateProjectOptions opts;
+            opts.withLibraryTree = true;
+            opts.szMainBody = body.c_str();
+            const GateResult res = buildGateProject(opts);
+            QVERIFY2(res.builder != nullptr,
+                ("gate scaffold failed before the gate stage; errors: "
+                 + joinErrors(res.errors)).c_str());
+            QVERIFY2(!res.ok, ("importing the sub-module must not make the "
+                 "package-prefix spelling resolve; errors: "
+                 + joinErrors(res.errors)).c_str());
+            if (!noteFollowsVerbatim(res.errors,
+                "The function \"deepTwo\" does not exist or is not "
+                "accessible.",
+                "(note: \"deepTwo\" is provided by module 'k.inner'; write "
+                "'k.inner.deepTwo';)"))
+            {
+                unanswered += std::string(szImport) + " ";
+                lastErrors = joinErrors(res.errors);
+            }
+        }
+        QVERIFY2(unanswered.empty(),
+            ("an already-admitted candidate must still be named with its "
+             "qualified spelling and no import clause; unanswered: "
+             + unanswered + "; errors: " + lastErrors).c_str());
+    }
+
+    //With every candidate already imported there is no import left to
+    //advise, and the miss is still there (the package prefix stays the root
+    //module's own member list). What the consumer is missing is the
+    //qualified spelling, so the note says exactly that and nothing about
+    //imports — a bare silent miss here is what sends the reader to the
+    //compiler source.
+    void qualifiedMissWithAllSubmodulesImportedNamesSpellingOnly()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import d;\n"
+            "import d.one;\n"
+            "import d.two;\n"
+            "int main()\n"
+            "{\n"
+            "    d.Widget w;\n"
+            "    return 0;\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir = [&fixtureOk](const std::filesystem::path& pkgOut)
+        {
+            fixtureOk = fixtureOk && buildSplitTwoSubPackage(pkgOut);
+        };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the two-sub-module package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("importing the sub-modules must not make the "
+             "package-prefix spelling resolve; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "Type 'Widget' is not a member of package 'd'.",
+            "(note: \"Widget\" is provided by modules 'd.one', 'd.two'; "
+            "write '<module>.Widget';)"),
+            ("an all-imported miss still names the qualified spelling; "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //=== The advice may not name a member the consumer cannot reach ===
+    //The note's whole promise is "write this spelling, add this import, and
+    //the name resolves". A sub-module's private member breaks that promise
+    //twice over: the package prefix never reaches a sub-module member, and
+    //even with 'import pv.inner;' already in the file the qualified spelling
+    //stays the same miss, because a foreign module sees a namespace-level
+    //member only when it was declared public
+    //(ModuleRegistry::ForeignNamespaceAccessDenied; a package is foreign to
+    //its consumer, and there is no same-package protected rule to relax it).
+    //A note that cannot land sends the reader back to the compiler source, so
+    //the reverse lookup reports only candidates the consumer could use.
+
+    //Artifact face, one kind per table: pv.inner's private class, struct and
+    //enum. Every kind needs its own compile because each table is a separate
+    //lookup, and every kind is reported even after one fails — the set of
+    //still-advised kinds is what distinguishes the filter from a table the
+    //lookup never reads at all (the public siblings below pin that each of
+    //these tables does answer). The local-declaration position is the
+    //plainest place a type name has to resolve, and the one every
+    //artifact-face type pin above already uses.
+    //The interface table stays out of both loops: a sub-module interface never
+    //reaches the miss diagnostic in the first place, because the consumer
+    //rebuilds the producer's foreign-interface placeholder rows as own stubs
+    //(packageQualifiedSubModuleInterfaceBindsLeakilyToday pins that gap, and
+    //the roadmap ledger entry on class/enum-qualified member-miss candidates
+    //adds the interface import count the wire
+    //still lacks). Probing an interface here would assert the note's absence
+    //for a reason that has nothing to do with reachability.
+    void qualifiedPrivateTypeMissInSubmoduleStaysSilent()
+    {
+        struct TypeProbe { const char* szName; const char* szSpelling; };
+        static const TypeProbe probes[] = {
+            {"Secret", "pv.Secret"},   // class table
+            {"Shape", "pv.Shape"},     // struct table
+            {"Mode", "pv.Mode"},       // enum table
+        };
+        std::string advised;
+        for (const TypeProbe& probe : probes)
+        {
+            bool fixtureOk = true;
+            GateProjectOptions opts;
+            const std::string body =
+                std::string("import pv;\n"
+                    "int main()\n"
+                    "{\n    ") + probe.szSpelling + " m;\n"
+                    "    return 0;\n"
+                    "}\n";
+            opts.szMainBody = body.c_str();
+            opts.withThirdPartyPackage = true;
+            opts.preparePackageDir =
+                [&fixtureOk](const std::filesystem::path& pkgOut)
+                {
+                    fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+                };
+            const GateResult res = buildGateProject(opts);
+            QVERIFY2(fixtureOk,
+                "the private-member package fixture could not be built");
+            QVERIFY2(res.builder != nullptr,
+                ("gate scaffold failed before the gate stage; errors: "
+                 + joinErrors(res.errors)).c_str());
+            QVERIFY2(!res.ok, ("an unimported private sub-module type must "
+                 "fail; errors: " + joinErrors(res.errors)).c_str());
+            if (containsError(res.errors, "provided by module"))
+                advised += std::string(probe.szName) + " ";
+        }
+        QVERIFY2(advised.empty(),
+            ("a private member is the one import cannot fix, so it must not "
+             "be advised; still advised: " + advised).c_str());
+    }
+
+    //The same three tables with pv.inner's public sibling in the same position:
+    //the reachability filter drops the unusable candidate and nothing else, so
+    //each table still answers with its advice line.
+    void qualifiedPublicTypeMissInSubmoduleStillAdvised()
+    {
+        struct TypeProbe { const char* szName; const char* szSpelling; };
+        static const TypeProbe probes[] = {
+            {"Visible", "pv.Visible"},   // class table
+            {"Figure", "pv.Figure"},     // struct table
+            {"Kind", "pv.Kind"},         // enum table
+        };
+        std::string unanswered;
+        std::string lastErrors;
+        for (const TypeProbe& probe : probes)
+        {
+            bool fixtureOk = true;
+            GateProjectOptions opts;
+            const std::string body =
+                std::string("import pv;\n"
+                    "int main()\n"
+                    "{\n    ") + probe.szSpelling + " m;\n"
+                    "    return 0;\n"
+                    "}\n";
+            opts.szMainBody = body.c_str();
+            opts.withThirdPartyPackage = true;
+            opts.preparePackageDir =
+                [&fixtureOk](const std::filesystem::path& pkgOut)
+                {
+                    fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+                };
+            const GateResult res = buildGateProject(opts);
+            QVERIFY2(fixtureOk,
+                "the private-member package fixture could not be built");
+            QVERIFY2(res.builder != nullptr,
+                ("gate scaffold failed before the gate stage; errors: "
+                 + joinErrors(res.errors)).c_str());
+            QVERIFY2(!res.ok, ("an unimported public sub-module type must "
+                 "still fail; errors: " + joinErrors(res.errors)).c_str());
+            const std::string miss =
+                std::string("Type '") + probe.szName +
+                "' is not a member of package 'pv'.";
+            const std::string note =
+                std::string("(note: \"") + probe.szName +
+                "\" is provided by module 'pv.inner'; write 'pv.inner." +
+                probe.szName + "' and add 'import pv.inner;' "
+                "(or 'import pv.*');)";
+            if (!noteFollowsVerbatim(res.errors, miss.c_str(), note.c_str()))
+            {
+                unanswered += std::string(probe.szName) + " ";
+                lastErrors = joinErrors(res.errors);
+            }
+        }
+        QVERIFY2(unanswered.empty(),
+            ("every table must still advise its public member; unanswered: "
+             + unanswered + "; errors: " + lastErrors).c_str());
+    }
+
+    //The interface table's own gap, pinned so its future fix cannot land
+    //silently: a sub-module interface name binds through the package prefix
+    //whether it is public or private. The producer's image pushes contentless
+    //placeholder rows for the interfaces of every foreign unit in its tree
+    //(VmBackend::RegisterForeignInterfacePlaceholders), and the interface
+    //table is the one member table whose import count never reaches the wire
+    //(CompiledModule has functionImports/structImports/classImports/
+    //enumImports and no interface counterpart), so the consumer's stub rebuild
+    //has no own-range cut to apply and registers those rows as if the
+    //importing unit owned them. The bound stub carries no members, which is
+    //why a later member access on such a variable reports a missing member
+    //rather than an unreachable type. The roadmap entry that puts the
+    //interface import count on the wire flips this pin to the
+    //miss-plus-advice shape of the two loops above.
+    void packageQualifiedSubModuleInterfaceBindsLeakilyToday()
+    {
+        static const char* const spellings[] = {
+            "pv.Sayable",     // declared public in pv.inner
+            "pv.Speakable",   // declared private in pv.inner
+        };
+        std::string reported;
+        for (const char* szSpelling : spellings)
+        {
+            bool fixtureOk = true;
+            GateProjectOptions opts;
+            const std::string body =
+                std::string("import pv;\n"
+                    "int main()\n"
+                    "{\n    ") + szSpelling + " m;\n"
+                    "    return 0;\n"
+                    "}\n";
+            opts.szMainBody = body.c_str();
+            opts.withThirdPartyPackage = true;
+            opts.preparePackageDir =
+                [&fixtureOk](const std::filesystem::path& pkgOut)
+                {
+                    fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+                };
+            const GateResult res = buildGateProject(opts);
+            QVERIFY2(fixtureOk,
+                "the private-member package fixture could not be built");
+            QVERIFY2(res.builder != nullptr,
+                ("gate scaffold failed before the gate stage; errors: "
+                 + joinErrors(res.errors)).c_str());
+            if (!res.ok)
+                reported += std::string(szSpelling) + " ";
+        }
+        QVERIFY2(reported.empty(),
+            ("the pin says today's compiler accepts a package-qualified "
+             "sub-module interface name; a change here is the roadmap fix, "
+             "not this task: " + reported).c_str());
+    }
+
+    //The one miss shape where the member WAS found: the package root declares
+    //the name privately, so the prefix answers, the foreign-access rule denies
+    //it, and the denial folds into the same "not a member of package" line.
+    //A review asked to suppress the note on that fold, reasoning that the
+    //advised import leaves `pv.Hidden` unresolved. The advice stays: the
+    //root's private name is unreachable by construction and the folded miss
+    //names no candidate of its own, so pv.inner is the only module the note
+    //can point at, and pointing there is what the note is for. Silencing it
+    //would trade an actionable line for the silent miss the feature exists to
+    //remove. Whether the advised spelling itself binds is a separate question,
+    //pinned beside this test rather than folded into it: the 0.13.14 v2.26
+    //import-collision policy — merged into the dev line at 0.13.17 — binds the
+    //dotted `pv.inner.Hidden` to the sub-module's class, so the note's remedy
+    //walks end to end (qualifiedSubModuleTypeBindsPastRootNamesake; the dev
+    //line's measurements from before that policy landed are recorded in
+    //docs/dev/http_pkg_split_design.md D-10).
+
+    //Compiles `body` against the private-member package `pv`, so a shadowing
+    //pin spells out only the body it is about. `fixtureOk` reports whether the
+    //package built: a missing artifact would otherwise read as a member miss
+    //in the caller. Reported through a reference because a test macro cannot
+    //return a value, which is how the other package fixtures in this file
+    //carry the same guard.
+    GateResult compileOnPrivateMemberPackage(const char* body, bool& fixtureOk)
+    {
+        GateProjectOptions opts;
+        opts.szMainBody = body;
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        return buildGateProject(opts);
+    }
+
+    //Compiles `body` against the protected-member package `pv` (the D-2
+    //fixture), same guard shape as compileOnPrivateMemberPackage above.
+    GateResult compileOnProtectedMemberPackage(const char* body,
+        bool& fixtureOk)
+    {
+        GateProjectOptions opts;
+        opts.szMainBody = body;
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildProtectedMemberPackage(pkgOut);
+            };
+        return buildGateProject(opts);
+    }
+
+    void qualifiedMissOnPrivateRootNamesakeStillAdvises()
+    {
+        //The miss: the prefix resolves to the root's private class.
+        bool fixtureOk = true;
+        const GateResult miss = compileOnPrivateMemberPackage(
+            "import pv;\n"
+            "int main()\n"
+            "{\n    pv.Hidden m;\n"
+            "    return 0;\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(miss.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(miss.errors)).c_str());
+        QVERIFY2(!miss.ok, ("the root's private class must stay unbindable "
+            "through the prefix; errors: " + joinErrors(miss.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(miss.errors,
+            "Type 'Hidden' is not a member of package 'pv'.",
+            "(note: \"Hidden\" is provided by module 'pv.inner'; write "
+            "'pv.inner.Hidden' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the folded denial must still name the reachable namesake; "
+             "errors: " + joinErrors(miss.errors)).c_str());
+    }
+
+    //The dotted spelling across a root namesake. The dev line pinned this
+    //shape as unreachable: the consumer-side type-stub skip
+    //(CompiledModuleNodeBuilder's nameExistsInRoot guard, //R10-1) kept the
+    //sub-module's class out of the consumer's scope while the package root
+    //owned the leaf name, and the skip reached past the namesake — two
+    //sibling packages declaring one type name also lost the second one in a
+    //single TU (`temp/d9_probe12/` case K: `ka.Shared` binds, `kb.Shared`
+    //reports the miss) — while the free-function table, resolving through the
+    //package-qualified table keys instead of the shared root scope, was
+    //unaffected either way. The 0.13.14 v2.26 import-collision policy that
+    //arrived with the 0.13.17 merge removes that skip: same-named type stubs
+    //coexist in root, owner-tagged by RegisterExternalStubs, and
+    //FindModuleType's owner-filtered scan resolves the dotted spelling to the
+    //sub-module's class. The runtime leg below is the contract: the dotted
+    //ctor-invoke constructs and the dotted declaration dispatches to the
+    //sub-module's Hidden (h() = 6), not the root's private namesake
+    //(h() = 5, and a private foreign type would not even admit the ctor).
+    //The bare spelling's rules (own unit wins,
+    //foreign-only collisions go ambiguous) ride that same 0.13.14 wire work
+    //and are not this pin's face.
+    void qualifiedSubModuleTypeBindsPastRootNamesake()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import pv;\n"
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n    pv.inner.Hidden m = pv.inner.Hidden();\n"
+            "    return m.h();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        const GateRunResult run = runGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(run.ok, runFailureText(run,
+            "the dotted spelling must bind past the root namesake").c_str());
+        QVERIFY2(run.runtimeError.empty(), runFailureText(run,
+            "execution must be clean").c_str());
+        QVERIFY2(run.exitValue == 6, runFailureText(run,
+            "the dotted spelling must dispatch to the sub-module's Hidden "
+            "(h() = 6), not the root's private namesake (h() = 5)").c_str());
+
+        //The control: the same dotted spelling, on a name the root does not
+        //own, binds — so the leg above is about the namesake, not about the
+        //dotted form or the import.
+        bool controlFixtureOk = true;
+        const GateResult unshadowed = compileOnPrivateMemberPackage(
+            "import pv;\n"
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n    pv.inner.Visible m;\n"
+            "    return 0;\n"
+            "}\n", controlFixtureOk);
+        QVERIFY2(controlFixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(unshadowed.ok, ("a sub-module type the root does not shadow "
+            "must bind through the dotted spelling; errors: "
+            + joinErrors(unshadowed.errors)).c_str());
+    }
+
+    //The same reachability rule on the free-function table, private side.
+    void qualifiedPrivateFuncMissInPackageTableStaysSilent()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import pv;\n"
+            "int main()\n"
+            "{\n"
+            "    return pv.hidden();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("an unimported private sub-module function must "
+             "fail; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "The function \"hidden\" does not exist or is not accessible."),
+            ("the function-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a private member must not be advised; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //…and public side: the sibling in the very same unit keeps its advice, so
+    //the silence above is the access filter and not a missed candidate.
+    void qualifiedPublicFuncMissInPackageTableStillAdvised()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import pv;\n"
+            "int main()\n"
+            "{\n"
+            "    return pv.shown();\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("an unimported public sub-module function must "
+             "fail; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "The function \"shown\" does not exist or is not accessible.",
+            "(note: \"shown\" is provided by module 'pv.inner'; write "
+            "'pv.inner.shown' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the public sibling must keep its advice; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //The filter has to run before the import gate splits the candidates, not
+    //only in the unadmitted branch: here pv.inner IS imported, so the
+    //admitted-only branch is the one that answers, and its spelling-only form
+    //("write 'pv.inner.Secret';") is the same dead end. With no usable
+    //candidate left there is no advice at all, not a shorter one. The
+    //protected sibling of this exact shape no longer stays silent — inside
+    //the package it is advertised (qualifiedProtectedTypeAdvertisedToSamePackage
+    //Consumer) — but this outsider keeps the silence, pinned by
+    //qualifiedProtectedTypeSilentToOutsideConsumer.
+    void qualifiedPrivateTypeMissWithSubmoduleImportedStaysSilentOutsidePackage()
+    {
+        bool fixtureOk = true;
+        GateProjectOptions opts;
+        opts.szMainBody =
+            "import pv;\n"
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n"
+            "    pv.Secret m;\n"
+            "    return 0;\n"
+            "}\n";
+        opts.withThirdPartyPackage = true;
+        opts.preparePackageDir =
+            [&fixtureOk](const std::filesystem::path& pkgOut)
+            {
+                fixtureOk = fixtureOk && buildPrivateMemberPackage(pkgOut);
+            };
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(fixtureOk,
+            "the private-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("importing the sub-module must not make the "
+             "package-prefix spelling of a private member resolve; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("the spelling-only form must not advise a private member either; "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //Source face (the declaration index, no artifact in sight): the same rule
+    //for a private function in the library source k/inner.n.
+    void qualifiedPrivateFuncMissInLibrarySourceStaysSilent()
+    {
+        GateProjectOptions opts;
+        opts.withLibraryTree = true;
+        opts.szMainBody =
+            "import k;\n"
+            "int main()\n"
+            "{\n"
+            "    return k.deepHidden();\n"
+            "}\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("an unimported private sub-module function must "
+             "fail; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "The function \"deepHidden\" does not exist or is not accessible."),
+            ("the function-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a private member must not be advised; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //---- Task 4 (D-2): top-level protected admitted to same-package
+    //---- siblings. Package identity is the first full dotted segment of
+    //---- the module path (spec D-2 ruling 1, 2026-12-09 refinement):
+    //---- net.tcp and net.udp share package net while network shares none
+    //---- with net, and web.session and web.form.multipart share package
+    //---- web without sharing a prefix or a tail. The visibility change
+    //---- is one predicate (ForeignNamespaceAccessDenied); the candidate
+    //---- arm, its two faces, and the bare-name hint fork ride the same
+    //---- batch — every arm below pins one consumer verdict.
+
+    //The protected twin of the private silent arm: a package-OUTSIDE
+    //consumer of the protected sub-module member stays silent, exactly as
+    //before the change (today's flat rule already treats protected as
+    //private for a foreigner). Green before D-2 and green after — this is
+    //the pin that the relaxation stops at the package boundary.
+    void qualifiedProtectedTypeSilentToOutsideConsumer()
+    {
+        bool fixtureOk = true;
+        const GateResult res = compileOnProtectedMemberPackage(
+            "import pv;\n"
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n"
+            "    pv.PGuard m;\n"
+            "    return 0;\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("importing the sub-module must not make the "
+             "package-prefix spelling of a protected foreign member "
+             "resolve; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "Type 'PGuard' is not a member of package 'pv'."),
+            ("the not-found wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a protected member of a foreign package must not be "
+             "advised; errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    void qualifiedProtectedFuncSilentToOutsideConsumer()
+    {
+        bool fixtureOk = true;
+        const GateResult res = compileOnProtectedMemberPackage(
+            "import pv;\n"
+            "int main()\n"
+            "{\n"
+            "    return pv.pmake();\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("an unimported protected sub-module function "
+             "must fail; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "The function \"pmake\" does not exist or is not accessible."),
+            ("the function-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("a protected member of a foreign package must not be "
+             "advised; errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //The same-package consumer's qualified miss lists pv.inner as the
+    //candidate: member paths pv.peer and pv.inner share the package root
+    //segment, so the protected member IS reachable through the import the
+    //note advises. Red before D-2 (the candidate arm read FA_Public only),
+    //green after. The pack still fails — the root spelling itself is the
+    //miss, and the note is the assertion (same shape as the public-advice
+    //arms above).
+    void qualifiedProtectedTypeAdvertisedToSamePackageConsumer()
+    {
+        const std::filesystem::path pkg =
+            nlang::test::ScratchDir("nlang_module_import_tests")
+                / "task4_type_pkg";
+        std::error_code fsError;
+        std::filesystem::remove_all(pkg, fsError);
+        std::filesystem::create_directories(pkg, fsError);
+        QVERIFY2(buildProtectedMemberPackage(pkg),
+            "the protected-member package fixture could not be built");
+        const PackOutcome pack = buildProtectedConsumerPackage(pkg);
+        QVERIFY2(!pack.ok, ("the consumer pack must still fail on the root "
+            "spelling; errors: " + joinErrors(pack.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(pack.errors,
+            "Type 'PGuard' is not a member of package 'pv'.",
+            "(note: \"PGuard\" is provided by module 'pv.inner'; write "
+            "'pv.inner.PGuard' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the same-package consumer must see pv.inner as a candidate; "
+             "errors: " + joinErrors(pack.errors)).c_str());
+    }
+
+    void qualifiedProtectedFuncAdvertisedToSamePackageConsumer()
+    {
+        const std::filesystem::path pkg =
+            nlang::test::ScratchDir("nlang_module_import_tests")
+                / "task4_fn_pkg";
+        std::error_code fsError;
+        std::filesystem::remove_all(pkg, fsError);
+        std::filesystem::create_directories(pkg, fsError);
+        QVERIFY2(buildProtectedMemberPackage(pkg),
+            "the protected-member package fixture could not be built");
+        const PackOutcome pack = buildProtectedConsumerPackage(pkg);
+        QVERIFY2(!pack.ok, ("the consumer pack must still fail on the root "
+            "spelling; errors: " + joinErrors(pack.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(pack.errors,
+            "The function \"pmake\" does not exist or is not accessible.",
+            "(note: \"pmake\" is provided by module 'pv.inner'; write "
+            "'pv.inner.pmake' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the same-package consumer must see pv.inner as a candidate; "
+             "errors: " + joinErrors(pack.errors)).c_str());
+    }
+
+    //The F1 discriminator, artifact face: pv.peer.deep shares no string
+    //prefix and no tail-segment relation with pv.inner — the pre-2026-12-09
+    //formalisations of the package rule had to leave this arm silent, and
+    //under the first-segment rule both of its misses list pv.inner. The
+    //distinct names (PShield/pforge) keep the needles separable from the
+    //direct sibling's in the one build.
+    void qualifiedProtectedAdvertisedToCrossBranchSubmoduleConsumer()
+    {
+        const std::filesystem::path pkg =
+            nlang::test::ScratchDir("nlang_module_import_tests")
+                / "task4_f1_pkg";
+        std::error_code fsError;
+        std::filesystem::remove_all(pkg, fsError);
+        std::filesystem::create_directories(pkg, fsError);
+        QVERIFY2(buildProtectedMemberPackage(pkg),
+            "the protected-member package fixture could not be built");
+        const PackOutcome pack = buildProtectedConsumerPackage(pkg);
+        QVERIFY2(!pack.ok, ("the consumer pack must still fail on the root "
+            "spelling; errors: " + joinErrors(pack.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(pack.errors,
+            "Type 'PShield' is not a member of package 'pv'.",
+            "(note: \"PShield\" is provided by module 'pv.inner'; write "
+            "'pv.inner.PShield' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the cross-branch grandchild must see pv.inner as a "
+             "candidate (first-segment rule); errors: "
+             + joinErrors(pack.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(pack.errors,
+            "The function \"pforge\" does not exist or is not accessible.",
+            "(note: \"pforge\" is provided by module 'pv.inner'; write "
+            "'pv.inner.pforge' and add 'import pv.inner;' "
+            "(or 'import pv.*');)"),
+            ("the cross-branch function miss must list pv.inner too; "
+             "errors: " + joinErrors(pack.errors)).c_str());
+    }
+
+    //The source face of the same-package candidate arm: the project root
+    //is also the library search root, so the reverse lookup reads
+    //pv/inner.n from disk through the declaration index — the type-record
+    //debt of that index (the source arm listed functions only) is pinned
+    //end-to-end here: the protected FUNCTION miss and the protected TYPE
+    //miss both have to list pv.inner. Red before D-2 (the source arm's
+    //access filter read public-only AND knew no type records), green
+    //after both step-3 items land. The consumer pv/adv.n sits in inner.n's
+    //directory, so the D7 same-directory auto-import already lists
+    //pv.inner in its gate: the note's 'and add' advice is keyed to the
+    //consumer's own gate (ImportGateAllows), so the sibling arm spells the
+    //qualified call only — unlike the cross-branch consumer above, whose
+    //gate lacks the owner and keeps the advice.
+    void qualifiedProtectedCandidateAdvertisedToSamePackageConsumerInSourceForm()
+    {
+        const CompileOutcome res = compilePackageProject("srcform", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/adv.n",
+                "import pv;\n"
+                "int advType() {\n    pv.PGuard m;\n    return 0;\n}\n"
+                "int advFn() {\n    return pv.pforge();\n}\n"},
+        }, true);
+        QVERIFY2(!res.ok, ("the root spelling stays a miss; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "The function \"pforge\" does not exist or is not accessible.",
+            "(note: \"pforge\" is provided by module 'pv.inner'; write "
+            "'pv.inner.pforge';)"),
+            ("the source face must list the protected function; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(noteFollowsVerbatim(res.errors,
+            "Type 'PGuard' is not a member of package 'pv'.",
+            "(note: \"PGuard\" is provided by module 'pv.inner'; write "
+            "'pv.inner.PGuard';)"),
+            ("the source face must list the protected type too (the "
+             "symbol index's type-record gap closes in this batch); "
+             "errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //…and the source face stays silent for a package-outside consumer of
+    //the same loose sources (module consumer.main vs pv.inner): green
+    //before (public-only filter) and green after (first segments differ).
+    void qualifiedProtectedFuncSilentToOutsideConsumerInSourceForm()
+    {
+        const CompileOutcome res = compilePackageProject("srcform_out", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"consumer/main.n",
+                "import pv;\n"
+                "int useForge() {\n    return pv.pforge();\n}\n"},
+        }, true);
+        QVERIFY2(!res.ok, ("the protected function stays a miss for an "
+             "outsider; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "The function \"pforge\" does not exist or is not accessible."),
+            ("the function-miss wording must stay verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "provided by module"),
+            ("the source face must not list a protected member to an "
+             "outsider; errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //0.13.18 (regex split): the member forms the stdlib engine-face split
+    //needs from a protected top-level class — a free function's return
+    //type spelled with the class (own unit and a same-package sibling's),
+    //and the class's static face qualified from a class body (own unit
+    //and a same-package sibling's). §3.9.3 promises the protected tier
+    //reaches a same-package consumer on every member form; these shapes
+    //were still refused: the return type resolved with the root namespace
+    //(NO_OWNER) as accessor context, so no module-tier arm could admit
+    //the type, and the qualified static read re-judged the type's tier
+    //through AllowPublicAccess's parent-chain class geometry. Red before
+    //the paired fix (ExprResolver.cpp ResolveDataTypes return arm,
+    //ExprResolver.h AccessAdmitted enclosing-type arm), green after.
+    void protectedClassReachesReturnTypeAndStaticQualifierFormsSamePackage()
+    {
+        const CompileOutcome res = compilePackageProject("tier_forms", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n",
+                "protected class PGuard {\n"
+                "    public static const int KTIER = 21;\n"
+                "    public int g() { return 7; }\n"
+                "}\n"
+                "protected class PStatic {\n"
+                "    public static const int KC = 9;\n"
+                "    public static int stat() { return 23; }\n"
+                "}\n"
+                "protected PGuard pmk() {\n    return PGuard();\n}\n"
+                "class PUsec {\n"
+                "    public int readC() { return PStatic.KC; }\n"
+                "}\n"},
+            {"pv/peer.n",
+                "import pv.inner;\n"
+                "PGuard wrap() { return pmk(); }\n"
+                "class PConsumer {\n"
+                "    public int tier() { return PGuard.KTIER; }\n"
+                "    public int callStat() { return PStatic.stat(); }\n"
+                "}\n"
+                "int useTier() { return PGuard.KTIER; }\n"
+                "int readGuard() { return wrap().g(); }\n"},
+        });
+        QVERIFY2(res.ok, ("every protected-class member form must reach a "
+            "same-package consumer (return types and qualified statics "
+            "included); errors: " + joinErrors(res.errors)).c_str());
+    }
+
+    //The outsider control of the same arms: a package-outside consumer's
+    //protected return type stays a miss (the type's tier is decided by the
+    //module rule, and a foreign package fails the protected tier), with
+    //the not-found wording the miss has always carried. Green before and
+    //after the fix — it pins that the enclosing-type arm does not widen
+    //the tier for outsiders.
+    void protectedClassReturnTypeStaysDeniedToPackageOutsider()
+    {
+        const CompileOutcome res = compilePackageProject("tier_forms_out", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"consumer/main.n",
+                "import pv.inner;\n"
+                "PGuard wrap() { return PGuard(); }\n"},
+        }, true);
+        QVERIFY2(!res.ok, ("a package-outside return type of a protected "
+            "class stays a miss; errors: "
+            + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "Cannot resolve the field: PGuard."),
+            ("the protected foreign type must keep the not-found "
+             "wording at the return-type position; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //The bare-name face of the same relaxation. Admission stays exactly
+    //four channels (no owner / own module / exact import / same-directory
+    //pool) — D-2 moves only the access tier behind them, so the import
+    //channel arm and the pool arm below both pin "channel open AND same
+    //package", and the zero-channel arm pins that no channel, however
+    //same-package, admits the bare name.
+    void bareProtectedNameVisibleToSamePackageSiblingAfterImport()
+    {
+        const CompileOutcome res = compilePackageProject("bare_import", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/peer.n",
+                "import pv.inner;\n"
+                "int peerUse() {\n    return pmake();\n}\n"},
+        });
+        QVERIFY2(res.ok, ("the same-package sibling's bare use after the "
+            "owner import must build; errors: "
+            + joinErrors(res.errors)).c_str());
+    }
+
+    //The same-directory bare-pool variant (spec D-2 ruling 2): sibling
+    //units written in one directory pool their names without any import,
+    //and the protected tier now rides that pool for same-package members.
+    void bareProtectedNameVisibleToSamePackageSiblingViaSameDirectoryPool()
+    {
+        const CompileOutcome res = compilePackageProject("bare_pool", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/sibling.n",
+                "int sibUse() {\n    return pmake();\n}\n"},
+        });
+        QVERIFY2(res.ok, ("the same-directory pool must carry the "
+            "protected member to the same-package sibling; errors: "
+            + joinErrors(res.errors)).c_str());
+    }
+
+    //The F1 discriminator, bare face (the N3-corrected shape): the
+    //consumer TU lives in pv/peer/, a DIFFERENT directory from the owner
+    //pv/, so its bare name reaches pv.inner only through the exact import
+    //channel — pinning the admission channel, not the pool coincidence.
+    //pv.peer.deep vs pv.inner defeats both old clause-formalisations
+    //(no true prefix, no tail-drop equality), so this arm is red under
+    //them and green under the first-segment rule.
+    void bareProtectedNameVisibleToCrossBranchSubmoduleAfterImport()
+    {
+        const CompileOutcome res = compilePackageProject("bare_f1", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/peer/deep.n",
+                "import pv.inner;\n"
+                "int deepUse() {\n    return pforge();\n}\n"},
+        });
+        QVERIFY2(res.ok, ("the cross-branch grandchild's bare use after "
+            "the owner import must build (first-segment rule); errors: "
+            + joinErrors(res.errors)).c_str());
+    }
+
+    //…and the zero-channel control (N3): the same-position consumer
+    //imports a different module (pv.peer.deep — same package, wrong
+    //owner) and stays red: same package WITHOUT a channel does not
+    //admit the bare name. Pinning this green would forge a fifth
+    //admission channel and strip Task 7/8's import commitments of their
+    //guard. Green before and after.
+    void bareProtectedNameWithoutChannelStaysInvisible()
+    {
+        const CompileOutcome res = compilePackageProject("bare_nochan", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/peer/deep.n",
+                "import pv.inner;\n"
+                "int deepUse() {\n    return pforge();\n}\n"},
+            {"pv/peer/deep2.n",
+                "import pv.peer.deep;\n"
+                "int deep2Use() {\n    return pmake();\n}\n"},
+        });
+        QVERIFY2(!res.ok, ("a same-package consumer with no channel to "
+            "the owner must stay red; errors: "
+            + joinErrors(res.errors)).c_str());
+    }
+
+    //The hint fork (N3's named scene): the outsider opened the channel —
+    //the owner module is exactly imported and loaded — yet the access
+    //tier refuses, so the diagnosis must name the owner instead of
+    //advising an import that changes nothing. The two-slot sentence is
+    //pinned whole (M4): module slot the full module path, package slot
+    //the FIRST SEGMENT. Red before D-2 (the channel-open candidate was
+    //excluded from the hidden set — silent not-found), green after.
+    void bareProtectedNameOutsidePackageGetsNamedExplanation()
+    {
+        bool fixtureOk = true;
+        const GateResult res = compileOnProtectedMemberPackage(
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n"
+            "    return pmake();\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("a protected foreign member must stay "
+            "unreachable bare; errors: " + joinErrors(res.errors)).c_str());
+        QVERIFY2(containsError(res.errors,
+            "Function 'pmake' lives in module 'pv.inner' but is not "
+            "public there; only modules of package 'pv' may use it "
+            "unqualified."),
+            ("the named explanation must be logged verbatim; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "Add an explicit import"),
+            ("the explanation must not offer the import advice for a "
+             "refusal an import cannot fix; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors,
+            "does not exist or is not accessible"),
+            ("the named explanation replaces the plain miss; errors: "
+             + joinErrors(res.errors)).c_str());
+
+        //The string-prefix trap, packaged: package network consumes
+        //package net's protected name. Segment equality, not spelling
+        //containment, is what keeps the consumer outside — and the
+        //package slot must read the first segment 'net', proving the slot
+        //derivation neither echoes the module path 'net.inner' nor drops
+        //a tail segment.
+        const std::filesystem::path pkg =
+            nlang::test::ScratchDir("nlang_module_import_tests")
+                / "task4_trap_pkg";
+        std::error_code fsError;
+        std::filesystem::remove_all(pkg, fsError);
+        std::filesystem::create_directories(pkg, fsError);
+        QVERIFY2(buildProtectedNetPackage(pkg),
+            "the net provider package fixture could not be built");
+        const std::filesystem::path trapSrc =
+            nlang::test::ScratchDir("nlang_import_gate") / "pkgsrc7";
+        std::filesystem::remove_all(trapSrc, fsError);
+        std::filesystem::create_directories(trapSrc / "network", fsError);
+        QVERIFY2(writeSourceFile(trapSrc / "network" / "consumer.n",
+                "import net.inner;\n"
+                "int useTrap() {\n    return trapFn();\n}\n"),
+            "the network consumer fixture source could not be written");
+        const PackOutcome trap = packProjectPackageImporting(trapSrc,
+            {trapSrc / "network" / "consumer.n"}, "network", pkg);
+        QVERIFY2(!trap.ok, ("the prefix-neighbor must stay outside "
+            "package net; errors: " + joinErrors(trap.errors)).c_str());
+        QVERIFY2(containsError(trap.errors,
+            "Function 'trapFn' lives in module 'net.inner' but is not "
+            "public there; only modules of package 'net' may use it "
+            "unqualified."),
+            ("the trap's explanation must read package 'net' as the "
+             "first segment of net.inner; errors: "
+             + joinErrors(trap.errors)).c_str());
+    }
+
+    //The wildcard must not flip green with the tier change: the bare
+    //function never rides the wildcard union, so the verdict stays red —
+    //and the D-2 explanation must not appear (the refusal is the channel,
+    //not the tier, and the existing wording keeps that shape; its
+    //sentence is pinned by the pre-existing bare-hint arms).
+    void wildcardImportDoesNotAdmitProtectedFreeFunctionBareName()
+    {
+        bool fixtureOk = true;
+        const GateResult res = compileOnProtectedMemberPackage(
+            "import pv.*;\n"
+            "int main()\n"
+            "{\n"
+            "    return pmake();\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(res.builder != nullptr,
+            ("gate scaffold failed before the gate stage; errors: "
+             + joinErrors(res.errors)).c_str());
+        QVERIFY2(!res.ok, ("the wildcard must not admit the protected "
+            "free function bare; errors: "
+            + joinErrors(res.errors)).c_str());
+        QVERIFY2(!containsError(res.errors, "may use it unqualified"),
+            ("the D-2 explanation belongs to the access refusal, not to "
+             "the wildcard's channel refusal; errors: "
+             + joinErrors(res.errors)).c_str());
+    }
+
+    //The module-variable face (M5): the cross-unit bare read walks the
+    //same four channels then AccessAdmitted, so ① relaxing makes the
+    //same-package sibling green automatically — and automatic benefits
+    //still need their pin. Both package-outside spellings (owner exactly
+    //imported, package root imported without the owner) stay refused:
+    //the channel opens but the tier does not move for a foreigner. Red
+    //before D-2 through the same-package leg, green after.
+    void moduleVarProtectedBareReadBySamePackageSibling()
+    {
+        const CompileOutcome inside = compilePackageProject("var_same", {
+            {"pv.n", kProtectedRootBody},
+            {"pv/inner.n", kProtectedInnerBody},
+            {"pv/peer.n",
+                "import pv.inner;\n"
+                "int readSecret() {\n    return secret;\n}\n"},
+        });
+        QVERIFY2(inside.ok, ("the same-package sibling must read the "
+            "protected module variable bare after the owner import; "
+            "errors: " + joinErrors(inside.errors)).c_str());
+
+        bool fixtureOk = true;
+        const GateResult ownerImported = compileOnProtectedMemberPackage(
+            "import pv.inner;\n"
+            "int main()\n"
+            "{\n"
+            "    return secret;\n"
+            "}\n", fixtureOk);
+        QVERIFY2(fixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(!ownerImported.ok, ("the outsider's bare read must stay "
+            "refused even with the owner imported; errors: "
+            + joinErrors(ownerImported.errors)).c_str());
+
+        bool rootFixtureOk = true;
+        const GateResult rootImported = compileOnProtectedMemberPackage(
+            "import pv;\n"
+            "int main()\n"
+            "{\n"
+            "    return secret;\n"
+            "}\n", rootFixtureOk);
+        QVERIFY2(rootFixtureOk,
+            "the protected-member package fixture could not be built");
+        QVERIFY2(!rootImported.ok, ("the outsider's bare read must stay "
+            "refused with only the package root imported; errors: "
+            + joinErrors(rootImported.errors)).c_str());
+    }
+
+    //The package predicate itself, spelled at the string layer the
+    //candidate arm consumes: first FULL segment, never a string prefix,
+    //never a tail-segment drop. The false pairs are the trap in one
+    //direction and the true pairs the F1 discriminator in the other.
+    void samePackagePathsComparesFirstFullSegment()
+    {
+        QVERIFY2(!ModuleRegistry::SamePackagePaths("net.tcp", "network.x"),
+            "net and network share a string prefix but no segment");
+        QVERIFY2(!ModuleRegistry::SamePackagePaths("net", "network.x"),
+            "a package root segment compares whole");
+        QVERIFY2(!ModuleRegistry::SamePackagePaths("web", "webservice"),
+            "containment is not a segment match");
+        QVERIFY2(ModuleRegistry::SamePackagePaths("net.tcp", "net.udp"),
+            "spec D-2 ruling 1 example");
+        QVERIFY2(ModuleRegistry::SamePackagePaths("web", "web.app"),
+            "a single-segment module is its own package root");
+        QVERIFY2(ModuleRegistry::SamePackagePaths(
+                "web.form.multipart", "web.session"),
+            "cross-branch siblings share the package (F1)");
+        QVERIFY2(ModuleRegistry::SamePackagePaths("pv.peer.deep", "pv.inner"),
+            "the fixtures' own cross-branch pair");
+        QVERIFY2(ModuleRegistry::SamePackagePaths("pv", "pv"),
+            "identity stays same-package");
+    }
+
     //Rule 1, static method of a library class: the qualified spelling must
     //resolve and run, not merely parse.
     void qualifiedLibraryStaticCallRuns()
@@ -1177,17 +2856,19 @@ private slots:
             runFailureText(run, "reasonPhraseFor(404) must answer").c_str());
     }
 
-    //Rule 1, static constant of a library class: the bare spelling
-    //HttpParser.MODE_LENGTH already works, so the qualified one must match
-    //it instead of being refused (D-29 rule 3's remedy must itself work).
+    //Rule 1, static constant of a library class: the v0.13.18 http split
+    //moved HttpParser into http.wire, where the bare spelling
+    //HttpParser.MODE_LENGTH already works under 'import http.wire;', so
+    //the qualified one must match it instead of being refused (D-29 rule
+    //3's remedy must itself work).
     void qualifiedLibraryStaticConstRuns()
     {
         GateProjectOptions opts;
         opts.szMainBody =
-            "import http;\n"
+            "import http.wire;\n"
             "int main()\n"
             "{\n"
-            "    if (http.HttpParser.MODE_LENGTH != 0) { return 5; }\n"
+            "    if (http.wire.HttpParser.MODE_LENGTH != 0) { return 5; }\n"
             "    return 4;\n"
             "}\n";
         auto run = runGateProject(opts);
@@ -1252,20 +2933,21 @@ private slots:
     }
 
     //Rule 1 binds admission as well as lookup: the qualified spelling must
-    //admit exactly what the bare spelling admits. READALL_WINDOW is a private
-    //class static const (stdlib/http.n:722), so both spellings must land on
-    //the member lookup's own wording; a route that binds the member without
-    //the access admission would accept the qualified form alone and widen the
-    //language surface silently (measured with the pre-fix and post-fix ncc on
-    //the same corpus, probe temp/t19_acc_src/).
+    //admit exactly what the bare spelling admits. READALL_WINDOW is a
+    //private class static const (stdlib/http/body.n:19, the v0.13.18 http
+    //split's body module), so both spellings must land on the member
+    //lookup's own wording; a route that binds the member without the
+    //access admission would accept the qualified form alone and widen the
+    //language surface silently (measured with the pre-fix and post-fix ncc
+    //on the same corpus, probe temp/t19_acc_src/).
     void qualifiedLibraryPrivateStaticStaysDenied()
     {
         GateProjectOptions qualifiedOpts;
         qualifiedOpts.szMainBody =
-            "import http;\n"
+            "import http.body;\n"
             "int main()\n"
             "{\n"
-            "    int w = http.HttpBodyReader.READALL_WINDOW;\n"
+            "    int w = http.body.HttpBodyReader.READALL_WINDOW;\n"
             "    return w;\n"
             "}\n";
         auto qualifiedRes = buildGateProject(qualifiedOpts);
@@ -1287,7 +2969,7 @@ private slots:
         //diverge in either direction.
         GateProjectOptions bareOpts;
         bareOpts.szMainBody =
-            "import http;\n"
+            "import http.body;\n"
             "int main()\n"
             "{\n"
             "    int w = HttpBodyReader.READALL_WINDOW;\n"
@@ -3905,8 +5587,15 @@ private slots:
             "a bare foreign protected call must fail the build");
         QVERIFY2(containsError(outcome.errors, "familyHelper"),
             joinErrors(outcome.errors).c_str());
+        //D-2 superseded the 0.13.8 wording here: the flat-directory pool
+        //channel is open for the sibling unit, so the refusal is the tier
+        //and the diagnosis names it (spec D-2: an out-of-package bare miss
+        //gets the module+package explanation whether or not the owner is
+        //imported). The private twin above keeps the classic wording.
         QVERIFY2(containsError(outcome.errors,
-            "does not exist or is not accessible"),
+            "Function 'familyHelper' lives in module 'xlib' but is not "
+            "public there; only modules of package 'xlib' may use it "
+            "unqualified."),
             joinErrors(outcome.errors).c_str());
     }
 
@@ -3952,6 +5641,103 @@ private slots:
         QVERIFY2(outcome.ok,
             "own-module private use and foreign public must stay "
             "admitted");
+    }
+
+    //v0.13.18 W2: WITHIN its own unit every namespace-scope member is
+    //reachable from a class body at its declared tier (manual §3.9.3) —
+    //the geometric sibling fallback used to refuse the private and the
+    //protected sibling from ctor/method bodies (free bodies always
+    //passed). The qualified spelling shares the one admission predicate
+    //once a self-import opens the gate (the self edge drops in the cycle
+    //pass); the module-variable carrier ($mod_) rides the same arm.
+    //Witness: temp/g19/t6/probe_inline (compile rc=0 AND nvm rc=0 on the
+    //exact spellings below).
+    void sourceInlineOwnTiersFromClassBodyAdmitted()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_ownbody");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "import xlib;\n"
+               "private int hiddenHelper() { return 1; }\n"
+               "protected int familyHelper() { return 2; }\n"
+               "int counter = 0;\n"
+               "public class Probe {\n"
+               "    private int acc;\n"
+               "    public Probe() { acc = hiddenHelper(); }\n"
+               "    public int bump() {\n"
+               "        counter = counter + 1;\n"
+               "        return acc + familyHelper() + "
+               "xlib.familyHelper() + counter;\n"
+               "    }\n"
+               "}\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "int main() { Probe p = Probe(); return p.bump(); }\n";
+        const auto outcome = compile("access_inline_ownbody",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(outcome.ok, joinErrors(outcome.errors).c_str());
+    }
+
+    //W2 must not widen the foreign side: the geometric-merge trap the
+    //OwnerOf discriminator exists for — a source-inline sibling's class
+    //body sees the merged root namespace, but OwnerOf says the units
+    //differ, so the foreign private stays refused with the classic
+    //not-accessible wording (the free-site twin at the top of this block
+    //pins the same verdict from a top-level body).
+    void sourceInlineForeignPrivateFromClassBodyRejected()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_forpriv");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "private int hiddenHelper() { return 1; }\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "public class Probe {\n"
+               "    public int m() { return hiddenHelper(); }\n"
+               "}\n"
+               "int main() { Probe p = Probe(); return p.m(); }\n";
+        const auto outcome = compile("access_inline_forpriv",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(!outcome.ok,
+            "a foreign unit's class body must not reach the private");
+        QVERIFY2(containsError(outcome.errors, "hiddenHelper"),
+            joinErrors(outcome.errors).c_str());
+        QVERIFY2(containsError(outcome.errors,
+            "does not exist or is not accessible"),
+            joinErrors(outcome.errors).c_str());
+    }
+
+    //The foreign protected class-body site keeps the D-2 tier wording
+    //unchanged (the e2e pin xacc_classbody_foreign_protected covers the
+    //package shape; this arm keeps the source-inline shape honest).
+    void sourceInlineForeignProtectedFromClassBodyRejected()
+    {
+        namespace fs = std::filesystem;
+        const auto dir = nlang::test::ScratchDir("nlang_access_inline_forprot");
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        std::ofstream(dir / "xlib.n", std::ios::binary)
+            << "protected int familyHelper() { return 2; }\n";
+        std::ofstream(dir / "main.n", std::ios::binary)
+            << "public class Probe {\n"
+               "    public int m() { return familyHelper(); }\n"
+               "}\n"
+               "int main() { Probe p = Probe(); return p.m(); }\n";
+        const auto outcome = compile("access_inline_forprot",
+            {(dir / "main.n").string(), (dir / "xlib.n").string()},
+            dir.string());
+        QVERIFY2(!outcome.ok,
+            "a foreign unit's class body must not reach the protected "
+            "bare");
+        QVERIFY2(containsError(outcome.errors,
+            "Function 'familyHelper' lives in module 'xlib' but is not "
+            "public there; only modules of package 'xlib' may use it "
+            "unqualified."),
+            joinErrors(outcome.errors).c_str());
     }
 
     //Case 1 (external): `import xlib;` admits the names to the bare

@@ -1,10 +1,11 @@
 // Out-of-range gather index: uncaught Exception, exit 1 by design.
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] one = float[1, 4];
     int[] bad = int[1];
     bad[0] = 4;
-    float[] boom = tensor.gather(one, 1, bad);
+    float[] boom = tensor.kernel.gather(one, 1, bad);
     return 0;
 }

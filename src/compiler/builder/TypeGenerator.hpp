@@ -66,6 +66,9 @@ public:
 	//Phase 8e-1.5: `expr as T` is not a runtime type declaration.
 	void Access(SnAsExpr &) {}
 
+	//v0.13.20: default(T) is not a runtime type declaration.
+	void Access(SnDefaultExpr &) {}
+
 	//Phase 8e-3: `List<T>` is not a runtime type declaration (VM-registered).
 	void Access(SnGenericTypeExpr &) {}
 

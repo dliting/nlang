@@ -4,6 +4,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 class Connection {
     public TcpStream conn;

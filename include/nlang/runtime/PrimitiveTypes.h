@@ -7,6 +7,7 @@
 #define NLANG_RUNTIME_PRIMITIVE_TYPES_H
 
 #include "NodeConsts.h"
+#include "RuntimeTypeCodes.h"  // RTK_String for the ordered family set below
 #include "TypeDef.h"   // repo int8/uint8/int32/... typedefs (no _t suffix, same idiom as RnTypes)
 
 #include <cstdint>
@@ -72,11 +73,13 @@ struct ScalarPrimInfo
 
 //RTK codes for scalar primitives — the serialization kind AND the
 //instruction kind immediate. Defined here (runtime layer) so compiler
-//and VM share one numbering; RuntimeTypeCodes.h keeps the non-scalar
-//RTK_* constants (String/Struct/Class/Array/Boxed/Func, plus
-//RTK_TypeParam = 20 for declared type-parameter slots), and
-//TypeDesc.h's descriptor-only RTK_List/RTK_Dict keep 8/9 — new scalars
-//start at 10 to stay clear of both (2026-09-27 review finding).
+//and VM share one numbering; the non-scalar RTK_* constants live in
+//RuntimeTypeCodes.h (String..Func, TypeParam = 20 ..
+//GenericInterfaceInst = 28), and TypeDesc.h keeps the descriptor-only
+//RTK_List/RTK_Dict (8/9) plus the RTK_Enum = 29 identity arm — new
+//scalars start at 10 to stay clear of both (2026-09-27 review
+//finding; true-source pointers corrected in the v0.13.16 kind-model
+//pass).
 static constexpr uint8_t RTK_Int32  = 0;   // legacy wire values, do not renumber
 static constexpr uint8_t RTK_Float  = 1;   // legacy wire values, do not renumber
 static constexpr uint8_t RTK_Byte   = 10;
@@ -92,6 +95,28 @@ static constexpr uint8_t RTK_Char   = 19;
 //Range is non-dense (0,1 scalars; 2..7 legacy non-scalars; 8,9
 //descriptor-only; 10..19 scalars) — membership tests go through
 //ScalarPrimIndexOfRtk, never a range compare.
+
+//v0.13.19 (spec D-3): the kind-byte sets of the constraint families —
+//number = the ten numeric kinds, ordered = number plus char, string
+//and enum (v0.13.21 Task 8: the enum's identity byte RTK_Enum joins
+//ordered; its descriptor row stays RTK_Int32, so the runtime
+//relational arms compare the underlying integer through the int32
+//row). The FAMILY VALUES (wire bytes 0/1) live in
+//TypeParamConstraintFamily (SnData.h) — one definition, reused by the
+//wire; these arrays are the membership truth the argument-point check
+//scans (KindInFamily, TypeParamConstraintChecks.cpp). The RTK range
+//is non-dense, so no range compare could serve here either.
+static constexpr uint8_t kNumberFamilyKinds[] =
+{
+    RTK_Int32, RTK_Float, RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort,
+    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double
+};
+static constexpr uint8_t kOrderedFamilyKinds[] =
+{
+    RTK_Int32, RTK_Float, RTK_Byte, RTK_UByte, RTK_Short, RTK_UShort,
+    RTK_UInt32, RTK_Long, RTK_ULong, RTK_Double, RTK_Char, RTK_String,
+    RTK_Enum
+};
 
 //Registry access. Index order == SCALAR_PRIMITIVE_DECL order.
 extern const ScalarPrimInfo kScalarPrims[];

@@ -1,11 +1,12 @@
 //A length-one slice axis keeps a real stride: element stores through
 //it must not trip the broadcast (zero-stride) store gate. Both slice
-//spellings (subscript and the tensor.slice function form), the
+//spellings (subscript and the tensor.kernel.slice function form), the
 //negative-step singleton and the empty slice stay writable (or
 //store-free) with writes visible in the owner. A size-1 broadcast
 //axis is the same story — it shares no owner cell, so only a
 //broadcast axis that spans more than one element blocks stores.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] arr = [1, 2, 3, 4];
@@ -25,7 +26,7 @@ int main() {
     int[] starts = [1];
     int[] stops = [2];
     int[] steps = [1];
-    int[] f = tensor.slice(arr, starts, stops, steps);
+    int[] f = tensor.kernel.slice(arr, starts, stops, steps);
     f[0] = 20;
     int g = arr[1];
 
@@ -33,7 +34,7 @@ int main() {
     int d = none.length();
 
     int[] shape14 = [1, 4];
-    int[,] bcast = tensor.broadcastTo(arr, shape14);
+    int[,] bcast = tensor.kernel.broadcastTo(arr, shape14);
     bcast[0, 2] = 7;
     int h = arr[2];
 

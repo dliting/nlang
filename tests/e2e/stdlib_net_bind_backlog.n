@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 // 0.12.9 net pass M-5: bind takes an explicit listen backlog — the
 // hidden 512 default overflowed under the 10k benchmark's connect

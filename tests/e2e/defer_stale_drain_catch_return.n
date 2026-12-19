@@ -1,0 +1,33 @@
+// A deferred tail that throws during a normal block-exit drain hands
+// control to the same-statement catch while the interrupted block's
+// drain is still armed. The catch body's own defer block must run its
+// entries at its own boundary and the handler must complete — the
+// abandoned return path must not hijack control back into the try
+// region (spec 0.13.23 D-3/D-4; the stale drain replayed the interrupted
+// `return 1` site and returned the abandoned value).
+// Pin: C, then the defer D, then A (handler tail ran), rc = 2 (the
+// handler's return, not the abandoned return 1).
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    Trace t = Trace();
+    try {
+        defer bad();
+        return 1;
+    } catch (Exception e) {
+        {
+            p(t, "C");
+            defer p(t, "D");
+        }
+        p(t, "A");
+        io.write("t=" + t.s);
+        return 2;
+    }
+}

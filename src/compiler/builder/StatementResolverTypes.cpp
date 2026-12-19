@@ -5,45 +5,14 @@
 #include "StatementResolver.h"
 #include "FieldInitializerChecks.hpp"
 #include "ConstAggregateSurface.hpp"
+#include "ModuleBuilderChecks.h"
+#include "TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/runtime/StackDump.h>
 
 namespace nlang
 {
-
-namespace
-{
-
-//v0.12.4 D1 (user ruling 2026-10-31), both directions: const classes
-//are extended by const classes only. A sealed base with a mutable
-//subclass would need per-subclass seal bookkeeping; a const subclass
-//of a mutable base is sealed in name only — the base's own
-//constructors and methods keep writing the inherited fields. Object
-//is the exempt hierarchy root: it declares no fields, and every const
-//class reaches it. Fires on the first binding only (PreResolveClassBases
-//re-runs with SuperClass still unbound; the != guard holds either way).
-void CheckConstInheritance(BuildEnvironment &env, SnClassDecl &sn,
-	SnClassDecl &super)
-{
-	if (super.IsConstAggregate()
-		&& !sn.IsDeclaredConstAggregate()
-		&& sn.SuperClass() != &super)
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the const class \"%s\": "
-			"subclasses of a const class must be const too.",
-			sn.Name().c_str(), super.Name().c_str());
-	else if (sn.IsDeclaredConstAggregate()
-		&& !super.IsConstAggregate()
-		&& sn.SuperClass() != &super
-		&& &super != FindPreludeClassDecl(env.Registry(), "Object"))
-		env.Log(CLL_Error, sn.SuperName()->Location(),
-			"The class \"%s\" extends the mutable class \"%s\": "
-			"a const class may extend const classes only.",
-			sn.Name().c_str(), super.Name().c_str());
-}
-
-} //namespace
 
 //0.9.0 semantic restriction gate: a variable-style declaration — local,
 //formal parameter, catch parameter, loop variable, or class/struct
@@ -64,9 +33,11 @@ void StatementResolveAccessor::RejectTypeNameVariable(
 			name.c_str());
 }
 
-void StatementResolveAccessor::Access(SnStructDecl &sn)
+//v0.13.21: one struct declaration's member walk — the per-field contract
+//checks plus the field type/initializer resolution. Extracted from
+//Access(SnStructDecl&) for the source-size cap.
+void StatementResolveAccessor::ResolveStructMembers(SnStructDecl &sn)
 {
-	NLANG_ASSERT(m_pVisitor);
 	for (auto &field : sn.Fields())
 	{
 		//0.9.12 D7 (D-new-2): a struct is a public data record — every
@@ -80,6 +51,11 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		//0.9.0 semantic restriction: struct field names may not reuse
 		//visible type names.
 		RejectTypeNameVariable(field.Name(), sn, sn, field.Location());
+		//v0.13.21: a field named like a type parameter would shadow the
+		//parameter, where the parameter name IS a type in this
+		//declaration's scope (the class member rule, shared).
+		CheckMemberNotTypeParamName(sn.TypeParamNames(), "struct",
+			sn.Name(), field.Name(), field.Location(), m_Env);
 		//v0.12.6 D8 defense-in-depth: StructField takes no grammar flags,
 		//so a flagged struct field is unparseable today — the check keeps
 		//a future flag arm from silently admitting statics.
@@ -97,6 +73,21 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		if (sn.IsConstAggregate())
 			CheckConstAggregateFieldSurface(m_Env, sn, "struct", field);
 	}
+}
+
+void StatementResolveAccessor::Access(SnStructDecl &sn)
+{
+	NLANG_ASSERT(m_pVisitor);
+	//v0.13.21: the struct declaration's generic contract — the same
+	//diagnostic family the class pass runs: the 127 cap, the distinct
+	//names, and the constraint targets' binding (empty lists no-op all
+	//three; the per-field rules live in the member walk below).
+	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	ResolveTypeParamConstraintTargets(m_Env, sn);
+	ResolveStructMembers(sn);
 	//0.9.11 D2: struct constructors. The member contract rejects plain
 	//function members; the flag contract is shared with class through
 	//IsCtorNameShape and fires from CheckCtorDeclarationContract when the
@@ -115,6 +106,10 @@ void StatementResolveAccessor::Access(SnStructField &sn)
 {
 }
 
+//The SuperName arm of ResolveClassBases (BindSuperclassIfClass) moved
+//to ExprResolverBuiltinClasses.cpp: the generic-instantiation
+//completion is a second binding site and shares the contract.
+
 //Resolve super class reference using ExprResolver (not the
 //StatementResolver visitor, which lacks Access(SnNameExpr&)), then
 //resolve "implements I1, I2" names into SnInterfaceDecl* pointers.
@@ -123,33 +118,7 @@ void StatementResolveAccessor::ResolveClassBases(SnClassDecl &sn)
 	if (sn.SuperName())
 	{
 		m_ExprResolver.Resolve(*sn.SuperName(), sn, sn, ERF_None);
-		if (sn.SuperName()->IsResolved())
-		{
-			auto pSuperField = sn.SuperName()->Field();
-			if (pSuperField && pSuperField->Kind() == NK_ClassDecl
-				&& RejectPreludeFaceUse(m_Env, pSuperField,
-					sn.SuperName()->Location(), "extended"))
-			{
-				//v0.12.2: face bases are rejected — the class stays
-				//baseless (faces own no instances or dispatch shapes
-				//to inherit).
-			}
-			else if (pSuperField && pSuperField->Kind() == NK_ClassDecl)
-			{
-				auto *pSuperDecl = static_cast<SnClassDecl*>(pSuperField);
-				//v0.12.4 D1 (user ruling 2026-10-31): const classes are
-				//extended by const classes only — a mixed hierarchy
-				//(sealed base, mutable subclass) would need per-subclass
-				//seal bookkeeping later. PreResolveClassBases re-runs this
-				//binding in order, so the diagnostic fires on the first
-				//binding only (SuperClass is still unbound then).
-				CheckConstInheritance(m_Env, sn, *pSuperDecl);
-				sn.SuperClass(pSuperDecl);
-			}
-			else
-				m_Env.Log(CLL_Error, sn.SuperName()->Location(),
-					"\"%s\" is not a class type.", sn.SuperName()->ToString().c_str());
-		}
+		BindSuperclassIfClass(m_Env, sn);
 	}
 	for (auto *pName : sn.ImplementsNames())
 	{
@@ -160,7 +129,7 @@ void StatementResolveAccessor::ResolveClassBases(SnClassDecl &sn)
 			if (pField && pField->Kind() == NK_InterfaceDecl)
 				sn.AddImplements(static_cast<SnInterfaceDecl*>(pField));
 			else
-				m_Env.Log(CLL_Error, pName->Location(),
+				m_Env.LogClassLevelDiag(pName, CLL_Error, pName->Location(),
 					"\"%s\" is not an interface type.",
 					pName->ToString().c_str());
 		}
@@ -277,6 +246,11 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 	//live before PropagateVirtualOverrides walks the ancestors.
 	EnsureImplicitObjectSuperclass(sn, m_Env.Registry());
 	ResolveClassBases(sn);
+	//v0.13.19 (spec D-2): bind this declaration's nominal constraint
+	//targets right after its bases — the target names resolve through
+	//the same scope channel, and the argument-point checks (the mint
+	//throat, the free-function gate) read the bound views.
+	ResolveTypeParamConstraintTargets(m_Env, sn);
 	PropagateVirtualOverrides(sn);
 	//0.13.1c: abstract declaration contracts. Imported stubs passed the
 	//contract at the producer. Runs before member resolution so the
@@ -300,6 +274,19 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 //guard; every per-field check keeps its contract comment at its arm.
 void StatementResolveAccessor::ResolveClassFields(SnClassDecl &sn)
 {
+	//v0.13.16 (T5-triage): a class-field type expression (e.g. the
+	//`Caster<...>` of a field decl) is an SnGenericTypeExpr, which the
+	//statement walk dispatches to the generic Access(SnExpression&)
+	//arm — and that arm resolves against m_pCurrType, which only
+	//Access(SnFunction&) ever set. A field type therefore crashed the
+	//assert whenever its own diagnostic fired but the walk continued
+	//(jagged arrays, the type-argument `&` reject, unresolvable bases).
+	//The owning class IS the type context a field's expression legally
+	//resolves in (its members are mutually visible), so pin it for the
+	//field pass the same way Access(SnFunction&) pins the function.
+	//Resolve is idempotent on resolved nodes; a field whose type already
+	//resolved in the earlier ResolveDataTypes pass just re-confirms.
+	m_pCurrType = &sn;
 	for (auto &field : sn.Members())
 	{
 		if (field.Kind() == NK_ClassField)
@@ -376,6 +363,29 @@ bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
 		cur = cur->SuperClass();
 	}
 	return false;
+}
+
+//v0.13.23 D-5: the deepest row two catch types share, walked along the
+//SuperClass() chains (the IsExceptionSubclass walk shape). Interned
+//instantiation rows make this the substituted-shape answer directly:
+//distinct instantiations of one template carry no edge between them
+//(instantiation invariance) and meet only at shared ancestors, while
+//the same template row with the same arguments is pointer-identical.
+//Exception caps the result from above by construction — every accepted
+//catch chain runs through it. nullptr = no shared row (a non-class or
+//rejected arm; the caller already logged its own diagnostic).
+SnField *StatementResolveAccessor::CommonAncestorOf(SnField *a, SnField *b)
+{
+	auto *pClassA = dynamic_cast<SnClassDecl*>(a);
+	auto *pClassB = dynamic_cast<SnClassDecl*>(b);
+	if (!pClassA || !pClassB)
+		return nullptr;
+	for (SnClassDecl *pA = pClassA; pA; pA = pA->SuperClass()) {
+		for (SnClassDecl *pB = pClassB; pB; pB = pB->SuperClass())
+			if (pA == pB)
+				return pA;
+	}
+	return nullptr;
 }
 
 } //namespace nlang

@@ -1,0 +1,11 @@
+// (4) Task 2: a bool argument does not satisfy the number family
+// constraint — bool sits outside both families (spec D-3), so the
+// instantiation is refused at the mint throat.
+class Sum<T: number> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+int main() {
+    Sum<bool> s = Sum<bool>(true);
+    return 0;
+}

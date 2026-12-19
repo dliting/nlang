@@ -16,6 +16,10 @@
     "reason": "wire-format contract file: the record structs, the version constants and the full version history must stay together, and every format bump appends a history entry — file length tracks the format history by design"
   },
   {
+    "path": "include/nlang/core/BytecodeOps.h",
+    "reason": "wire-format contract file: the opcode enum and its per-op operand-shape docs are one contract surface — each opcode addition adds an enumerator plus its operand doc, so file length tracks the opcode set by design (the CompiledModule.h precedent)"
+  },
+  {
     "path": "src/compiler/builder/ExprResolver.h",
     "reason": "resolver class pair plus the shared helper-declaration surface of the resolver TU family; C++ has no partial class, splitting would fragment the pair"
   },
@@ -96,7 +100,7 @@
     "reason": "field-by-field wire-format record parser in on-disk order; the layout is the spec"
   },
   {
-    "path": "src/core/ModuleLoaderRecords.cpp",
+    "path": "src/core/ModuleLoaderRecordsStructs.cpp",
     "function": "ReadStructRecords",
     "reason": "field-by-field wire-format record parser in on-disk order; the layout is the spec"
   },
@@ -127,8 +131,8 @@
   },
   {
     "path": "src/vm/VmExecutorOps.cpp",
-    "function": "VmExecutor::DispatchFrames",
-    "reason": "flat dispatch skeleton: the opcode switch routes each case to a short Op helper call"
+    "function": "VmExecutor::DispatchSegment",
+    "reason": "flat dispatch skeleton: the opcode switch routes each case to a short Op helper call; instantiated twice (debug/production dispatch paths)"
   },
   {
     "path": "src/vm/VmExecutorSer.h",
@@ -136,7 +140,7 @@
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
   {
-    "path": "src/vm/VmExecutorSer.h",
+    "path": "src/vm/VmExecutorSerStruct.h",
     "function": "VmExecutor::DeserializeStructFields",
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
@@ -146,14 +150,9 @@
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
   },
   {
-    "path": "src/vm/VmExecutorSer.h",
+    "path": "src/vm/VmExecutorSerStruct.h",
     "function": "VmExecutor::SerializeStructFields",
     "reason": "recursive serialization template; lambda type parameters force single-header instantiation"
-  },
-  {
-    "path": "src/core/DisassemblerWalk.cpp",
-    "function": "InstructionStride",
-    "reason": "table-driven opcode stride switch (one case label per opcode, data table in switch form)"
   },
   {
     "path": "src/vm/VmScheduler.h",
@@ -248,6 +247,11 @@
     "reason": "per-tag default-expression dispatcher; each arm is a short handler (same shape as the per-intrinsic switches)"
   },
   {
+    "path": "src/compiler/builder/CompiledModuleStubMembers.hpp",
+    "function": "CreateClassStub",
+    "reason": "one imported class row's member-surface assembly in wire order; every member family already delegates to its own family helper, and each block's version comment is a consumer contract — the assembly order is the record"
+  },
+  {
     "path": "src/compiler/builder/ClassFieldInitializerInjection.cpp",
     "function": "CloneConstantInitializer",
     "reason": "per-fold-kind dispatcher; each arm rebuilds one constant family through the grammar's own literal shape"
@@ -263,7 +267,64 @@
   },
   {
     "path": "tools/nlang-docs/tests/test_snippets.py",
-    "reason": "pre-existing 513-line flat pytest corpus surfaced when the tools/ Python scan was added; pay-off (split into two topic-scoped pytest corpora) tracked in docs/roadmap.md v0.13.12 pay-off items (registered 2026-11-21)"
+    "reason": "pre-existing 513-line flat pytest corpus surfaced when the tools/ Python scan was added; pay-off (split into two topic-scoped pytest corpora) tracked in docs/roadmap.md (registered 2026-11-21)"
+  },
+  {
+    "path": "stdlib/http/conn.n",
+    "maxLines": 560,
+    "reason": "http split leaf (v0.13.18): HttpConn is one 488-line class (the connection lifecycle including the server-session cluster, which cannot be separated without a conn-server import cycle); the HttpConnPolicy contract lives in this module for the same cycle reason"
+  },
+  {
+    "path": "stdlib/regex/parser.n",
+    "maxLines": 502,
+    "reason": "regex split leaf (v0.13.18): two lines over the default cap for the file header and the cross-module import group the split requires"
+  },
+  {
+    "path": "include/nlang/core/CompiledModuleRecords.h",
+    "reason": "wire-format contract file: the per-record struct declarations sit beside the module-file contract they encode (the CompiledModule.h precedent); the v0.13.24 merge appended the method-own table, cell-layout and arm-descriptor fields"
+  },
+  {
+    "path": "src/vm/VmExecutorOpsUnwind.cpp",
+    "reason": "one unwinding state machine: the deferred-drain LIFO walk, catch-filter verdicts and per-arm instantiation-identity comparison are arms of the same throw path; splitting the file would separate the search from the semantics it feeds"
+  },
+  {
+    "path": "src/vm/VmExecutorDebug.cpp",
+    "reason": "the debug-position segment of the dispatch loop: the line-table arrival check, breakpoint binding and step rules are one position surface and grow with each position-semantics feature (the v0.13.22 line-table rework precedent)"
+  },
+  {
+    "path": "src/compiler/codegen/EmitStmtTry.cpp",
+    "function": "VmBackend::EmitTryCatchClauses",
+    "reason": "one clause emission walks its alternatives once: the per-arm type row, the parallel instantiation-descriptor row and the filter trampoline slot are written in a single pass over the clause list"
+  },
+  {
+    "path": "src/native/tensor/tensor_gather.cpp",
+    "function": "GatherBody",
+    "reason": "the gather template kernel: validation, device staging and the cpu-walk routing are one algorithm; splitting it fragments the staging-plus-dispatch (entry re-keyed from GatherKernel when the v0.14.21 gather1d split moved the algorithm body to GatherBody)"
+  },
+  {
+    "path": "src/native/tensor/TensorKernels.h",
+    "reason": "the kernel declaration list tracks the op set, so every op addition grows this header by design (same registration as its twin src/native/tensor/tensor_ops_cpu.cpp)"
+  },
+  {
+    "path": "src/native/tensor/tensor_gather.cpp",
+    "reason": "the gather kernel family file (gather/gather1d entries, the shared body kernel and the axis-form helpers) grows with the op set by design; the kernel itself carries the GatherBody exemption above"
+  },
+  {
+    "path": "src/native/tensor/tensor_ops_cpu.cpp",
+    "reason": "the CPU tensor-ops table initializer plus the kernels it wires are one cohesive TU; the table arm count tracks the op set, so every op addition grows this TU by design"
+  },
+  {
+    "path": "src/native/tensor_cuda/cuda_backend.cpp",
+    "reason": "the CUDA device backend: the table initializer, the kernel landing and the device hook wiring are one cohesive TU; the table arm count tracks the op set, so every op addition grows this TU by design"
+  },
+  {
+    "path": "src/vm/VmExecutorSerArray.h",
+    "function": "VmExecutor::SerializeArrayRecord",
+    "reason": "serialization template; the template type parameters force single-header instantiation (same shape as the struct/class serialization templates in VmExecutorSer.h)"
+  },
+  {
+    "path": "include/nlang/vm/NativeHost.h",
+    "reason": "the native ABI header: the NativeHost hook table plus the device/tensor hook structs are one public ABI; the hook count tracks the native surface, so every native addition grows this header by design"
   },
   {
     "path": "src/tools/nide/terminal/PtyProcess.cpp",

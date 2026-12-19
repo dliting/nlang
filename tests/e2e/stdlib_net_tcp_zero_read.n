@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 // External review M12: a zero-length read must not masquerade as EOF
 // — 0 is reserved for the end-of-stream signal, so an empty buffer is

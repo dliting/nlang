@@ -41,6 +41,7 @@ typedef NodeBits SyntaxNodeBits;
 	MACRO_IMPL(InitListExpr)			/* [e1,e2] / {k:v} / new T{} (Phase 8e-6) */	\
 	MACRO_IMPL(ThisExpr)					/* this expression */				\
 	MACRO_IMPL(TypeNameExpr)				/* typeName(T) expression (v0.13.1 D4) */	\
+	MACRO_IMPL(DefaultExpr)			/* default(T) zero-value expression (v0.13.20) */	\
 	MACRO_IMPL(LambdaExpr)				/* lambda expression `(p) -> body` (0.13.10) */	\
 	MACRO_IMPL(SubscriptExpr)				/* array subscript access */		\
 	MACRO_IMPL(SliceItemExpr)			/* slice item h:s:st (v0.12.7 T11) */	\
@@ -61,6 +62,7 @@ typedef NodeBits SyntaxNodeBits;
 	MACRO_IMPL(TryStmt)				/* try statement (Phase 9d) */			\
 	MACRO_IMPL(CatchClause)			/* catch clause (Phase 9d) */			\
 	MACRO_IMPL(ThrowStmt)			/* throw statement (Phase 9d) */		\
+	MACRO_IMPL(DeferStmt)				/* defer <call> statement (v0.13.23) */	\
 	MACRO_IMPL(SuperCallStmt)		/* super(...) ctor-chain call (Phase 9d-2) */	\
 	MACRO_IMPL(BreakStmt)				/* break statement */					\
 	MACRO_IMPL(ContinueStmt)			/* continue statement */				\

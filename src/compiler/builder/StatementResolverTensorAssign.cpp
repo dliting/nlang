@@ -70,7 +70,7 @@ bool StatementResolveAccessor::ResolveSubscriptAssignOperands(
 //The fancy-index assignment lowering. Shape gate: a single array-
 //valued int index on a numeric array base (the rank-1 fancy form; the
 //rank gate rides the native's named check). The three operands detach
-//into a resolved tensor.scatterInto invoke (the binary-lowering
+//into a resolved tensor.index.scatterInto invoke (the binary-lowering
 //pattern: the children release, the invoke adopts, the statement
 //holds the body). True = consumed.
 //The shape gate: a single array-valued int index on a numeric array
@@ -136,13 +136,13 @@ bool StatementResolveAccessor::LogUnsupportedFancyStore(
 {
 	if (sn.Indices().size() != 1)
 	{
-		LogFancyMultiItemRejection(m_Env, item, "tensor.scatter");
+		LogFancyMultiItemRejection(m_Env, item, "tensor.index.scatter");
 		return true;
 	}
 	auto *pItemRow = ArrayElementRowOf(item.EvalDataType());
 	if (pItemRow->Kind() != NK_Int32)
 	{
-		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.scatter");
+		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.index.scatter");
 		return true;
 	}
 	//IsArrayValued (the entry gate) and ArrayElementRowOf share the
@@ -161,14 +161,14 @@ bool StatementResolveAccessor::LogUnsupportedFancyStore(
 	//scatter overloads do not cover), whose own diagnostic already
 	//fired. Only the empty registry names the missing import (the
 	//array-operator wording family; the target name pairs the read
-	//ladder's "lowers to tensor.gather1d").
-	if (!m_Env.Registry().ModuleFunctions("tensor", "scatterInto")
+	//ladder's "lowers to tensor.index.gather1d").
+	if (!m_Env.Registry().ModuleFunctionsInPackage("tensor", "scatterInto")
 		.empty())
 		return false;
 	m_Env.Log(CLL_Error, item.Location(),
 		"Package 'tensor' is not imported. Add 'import tensor;'"
 		" at the top of this file (an array-valued subscript store"
-		" lowers to tensor.scatterInto).");
+		" lowers to tensor.index.scatterInto).");
 	return true;
 }
 
@@ -184,7 +184,7 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
 	const char *fnName = pValRow ? "scatterInto" : "scatterIntoS";
-	auto candidates = m_Env.Registry().ModuleFunctions("tensor", fnName);
+	auto candidates = m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName);
 	if (candidates.empty())
 		return false;   //no tensor import: RejectUnsupportedFancyStore
 		                //names the missing import on the fall-through.
@@ -205,7 +205,7 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 	}
 	auto pPlan = new SnInvokeExpr(
 		new std::string(fnName), std::move(params), *sn.Location());
-	if (!m_ExprResolver.Resolve(*pPlan, sn, *m_pCurrType, ERF_None))
+	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*pPlan, candidates))
 	{
 		//The invoke's diagnostic is logged; unwind the operands back
 		//to the statement (the binary's UnwindTensorCallPlan shape:
@@ -271,7 +271,7 @@ bool StatementResolveAccessor::RejectMixedFancySlice(
 		return false;
 	m_Env.Log(CLL_Error, pFancy->Location(),
 		"an array-valued subscript item cannot be mixed with a slice "
-		"item; use tensor.gather for the fancy selection first.");
+		"item; use tensor.kernel.gather for the fancy selection first.");
 	return true;
 }
 
@@ -290,7 +290,7 @@ bool StatementResolveAccessor::ResolveSliceAssignView(
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
 	const char *fnName = pValRow ? "assignInto" : "assignIntoS";
-	if (m_Env.Registry().ModuleFunctions("tensor", fnName).empty())
+	if (m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName).empty())
 		return false;   //no tensor import: the plain store path's
 		                //type diagnostic is the honest failure.
 	//The operands detach FIRST (AddChild asserts a null parent — the
@@ -325,7 +325,7 @@ bool StatementResolveAccessor::ResolveSliceAssignView(
 }
 
 //The slice-assign lowering body: the read half yields the slice view,
-//the write half binds tensor.assignInto(view, value). True = the
+//the write half binds tensor.index.assignInto(view, value). True = the
 //statement consumed (the tensor body bound); false = a diagnostic
 //fired and the operands rolled back into the statement.
 bool StatementResolveAccessor::LowerTensorSliceAssign(
@@ -335,8 +335,9 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 	//gate the fancy assignment uses) — checked before any detachment.
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
-	if (m_Env.Registry().ModuleFunctions("tensor",
-		pValRow ? "assignInto" : "assignIntoS").empty())
+	auto candidates = m_Env.Registry().ModuleFunctionsInPackage(
+		"tensor", pValRow ? "assignInto" : "assignIntoS");
+	if (candidates.empty())
 		return false;   //no tensor import: the plain store path's
 		                //type diagnostic is the honest failure.
 	SnExpression *pView = nullptr;
@@ -348,7 +349,7 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 		//unreachable).
 		return true;
 	}
-	//The write half: tensor.assignInto(<subscript read>, value) — the
+	//The write half: tensor.index.assignInto(<subscript read>, value) — the
 	//view detaches into the invoke's params (the ownership moves; the
 	//raw pointer stays valid for ToString/unwind).
 	SnExpression *pValue = sn.Value();
@@ -360,7 +361,7 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 	auto pPlan = new SnInvokeExpr(
 		new std::string(pValRow2 ? "assignInto" : "assignIntoS"),
 		std::move(params), *sn.Location());
-	if (!m_ExprResolver.Resolve(*pPlan, sn, *m_pCurrType, ERF_None))
+	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*pPlan, candidates))
 	{
 		//The invoke's diagnostic is logged; the operands roll back two
 		//levels into the statement (the view first, so its children keep
@@ -388,7 +389,7 @@ bool StatementResolveAccessor::TryTensorSliceAssign(
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
 	const char *fnName = pValRow ? "assignInto" : "assignIntoS";
-	if (m_Env.Registry().ModuleFunctions("tensor", fnName).empty())
+	if (m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName).empty())
 	{
 		//No tensor import: the plain store paths have no slice-item arm
 		//— the honest rejection names the statement (the classification

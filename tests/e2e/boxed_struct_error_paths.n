@@ -1,0 +1,48 @@
+//0.13.15: the struct unbox error paths (design D-H) — a wrong-struct
+//identity and a null operand both raise the catchable
+//InvalidCastException (a struct unbox has no null form, unlike a class
+//downcast which accepts null), and a successful round-trip carries the
+//field values across. The generic-body channel gets the same null pin:
+//`o as T` with a struct binding refuses null through OP_As_TypeParam
+//(the raw 0 would land in a struct-typed frame cell otherwise).
+import io;
+struct Point {
+    int x;
+}
+struct Other {
+    int z;
+}
+class Unboxer<T> {
+    public Unboxer() { }
+    public T grab(Object o) {
+        return o as T;
+    }
+}
+int main() {
+    Point p;
+    p.x = 3;
+    Object o = p;
+    int acc = 0;
+    try {
+        Other x = o as Other;   //wrong struct identity
+    } catch (InvalidCastException e) {
+        acc = acc + 1;
+    }
+    try {
+        Object n = null;
+        Point y = n as Point;    //null has no struct identity
+    } catch (InvalidCastException e) {
+        acc = acc + 2;
+    }
+    try {
+        Unboxer<Point> u = Unboxer();
+        Object z = null;
+        Point w = u.grab(z);     //generic-body null unbox — same rule
+    } catch (InvalidCastException e) {
+        acc = acc + 4;
+    }
+    Point q = o as Point;       //the right identity still works
+    assert(q.x == 3);
+    io.print("paths");
+    return acc;                 //7 = all three error paths fired
+}

@@ -1,0 +1,29 @@
+//v0.13.20 Task 11 regression pin: the bare-identifier fold of the
+//lambda parameter list — the arrow confirms the parameter reading
+//and every bare identifier item takes its name slot. Multi-item and
+//mixed lists are the shapes no earlier leg pins verbatim
+//(lambda_ref_chain owns the `int& x` reference arm).
+int sum3(func<int, int, int, int> g) { return g(2, 3, 4); }
+
+int main() {
+    //Multiple bare parameters in one list.
+    func<int, int, int> add = (a, b) -> a + b;
+    if (add(20, 3) != 23) { return 1; }
+
+    //Mixed list: an annotated item beside a bare item.
+    func<int, int, int> bias = (int k, x) -> k + x;
+    if (bias(10, 5) != 15) { return 2; }
+
+    //A reference-declarator item (the `int& x` fold) beside typed
+    //and bare items in one list: each item folds independently.
+    func<int, int&, int, int> mix = (int& r, int w, u) -> {
+        r = w + u;
+        return r;
+    };
+    int cell = 0;
+    if (mix(cell, 3, 4) != 7 || cell != 7) { return 3; }
+
+    //Three bare items through a call's func-typed argument.
+    if (sum3((x, y, z) -> x * y * z) != 24) { return 4; }
+    return 0;
+}

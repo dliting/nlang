@@ -42,8 +42,10 @@ Visibility:
 - Unqualified-name resolution covers the own file, same-directory files, and
   every module this file imports by its exact path: after
   `import lib;` the unqualified `f()` and the qualified `lib.f()` are both
-  admissible. A wildcard import contributes no unqualified names — it admits
-  qualified calls only. Ownerless symbols (root built-ins such as the
+  admissible. A wildcard import contributes no unqualified names for free
+  functions — it admits qualified calls only; type names are not bound by
+  that limit, once a module is loaded its types are reachable by their
+  unqualified names (§3.9.3). Ownerless symbols (root built-ins such as the
   `Exception` class family, native host bindings) stay globally
   unqualified-visible.
 - Wildcard `import utils.*;` is a **recursive prefix match** in module
@@ -160,6 +162,25 @@ assigned non-zero values may default to 0, which lands on no member.
 The type-specific declaration forms and their semantics
 are on each type's page: [Enum](../04-types/enum.md), [Struct](../04-types/struct.md),
 [Class](../04-types/class.md), [Interface](../04-types/interface.md).
+
+### The default(T) Expression
+
+`default` followed by one type in parentheses produces that type's
+default value from the table above: `default(int)` is `0`,
+`default(string)` is `""`, `default(List<int>)` is `null`, and
+`default(Pt)` (a struct) is a zero record — a private copy with
+every field at its default, equal in value to an uninitialized
+local of the same struct. For a concrete type the value is fixed
+at compile time and behaves exactly like a zero-initialized
+declaration.
+
+A type parameter may appear in the parentheses too — inside a
+generic method body or a generic class body, `default(T)` reads
+the type argument the instantiation bound, and produces that kind's
+default at run time: a zero record inside `Box<Pt>`, `0` inside
+`Box<int>`, `null` inside a reference-kind instantiation. Class
+type parameters and method-own type parameters (§4.12.13) read the
+same table.
 
 ### Type Aliases
 

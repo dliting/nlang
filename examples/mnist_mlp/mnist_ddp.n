@@ -36,9 +36,10 @@ import data;
 import layers;
 import math;
 import tensor;
+import tensor.device;
 
 int main() {
-    int count = tensor.deviceCount();
+    int count = tensor.device.deviceCount();
     if (count < 2) {
         io.eprint("skip: deviceCount() = " + count + " < 2");
         return 90;
@@ -88,7 +89,7 @@ int main() {
     // allreduce's other half).
     Params p1;
 
-    int s1 = tensor.streamCreate(1);
+    int s1 = tensor.device.streamCreate(1);
 
     double firstLoss = 0.0;
     double lastLoss = 0.0;
@@ -102,9 +103,9 @@ int main() {
             // device is 0, so these device-0 residents run on device
             // 0's main stream, ordered with the loss read below and
             // with the SGD step that produced p.
-            float[,] x0 = tensor.toDevice(
+            float[,] x0 = tensor.device.toDevice(
                 data.batchImages(train, first, half), 0);
-            int[] l0 = tensor.toDevice(
+            int[] l0 = tensor.device.toDevice(
                 data.batchLabels(train, first, half), 0);
             Forward f0 = layers.forward(p, x0);
             float[,] probs0 = layers.softmaxRows(f0.logits);
@@ -113,24 +114,24 @@ int main() {
             // Shard 1 on the device-1 chunk: the parameter copies and
             // the shard upload cross into the scope by transfer, then
             // the same layer functions run on device-1 residents.
-            tensor.streamPush(s1);
-            p1.w1 = tensor.toDevice(p.w1, 1);
-            p1.b1 = tensor.toDevice(p.b1, 1);
-            p1.w2 = tensor.toDevice(p.w2, 1);
-            p1.b2 = tensor.toDevice(p.b2, 1);
-            float[,] x1 = tensor.toDevice(
+            tensor.device.streamPush(s1);
+            p1.w1 = tensor.device.toDevice(p.w1, 1);
+            p1.b1 = tensor.device.toDevice(p.b1, 1);
+            p1.w2 = tensor.device.toDevice(p.w2, 1);
+            p1.b2 = tensor.device.toDevice(p.b2, 1);
+            float[,] x1 = tensor.device.toDevice(
                 data.batchImages(train, first + half, half), 1);
-            int[] l1 = tensor.toDevice(
+            int[] l1 = tensor.device.toDevice(
                 data.batchLabels(train, first + half, half), 1);
             Forward f1 = layers.forward(p1, x1);
             float[,] probs1 = layers.softmaxRows(f1.logits);
             Grads g1 = layers.backward(p1, x1, f1.hidden, probs1, l1);
-            tensor.streamPop();
+            tensor.device.streamPop();
 
             // Device 1's current stream waits for the chunk's writes
             // before anything reads them: first the loss, then the
             // gradient copies out.
-            tensor.streamJoin(s1);
+            tensor.device.streamJoin(s1);
             double loss0 = layers.meanCrossEntropy(f0.logits, l0);
             double loss1 = layers.meanCrossEntropy(f1.logits, l1);
             epochLoss = epochLoss + (loss0 + loss1) * 0.5;
@@ -140,10 +141,10 @@ int main() {
             // sum of the two shard-means is 2x the full-batch mean —
             // the 0.5 below is load-bearing.
             Grads g;
-            g.w1 = (g0.w1 + tensor.toDevice(g1.w1, 0)) * 0.5f;
-            g.b1 = (g0.b1 + tensor.toDevice(g1.b1, 0)) * 0.5f;
-            g.w2 = (g0.w2 + tensor.toDevice(g1.w2, 0)) * 0.5f;
-            g.b2 = (g0.b2 + tensor.toDevice(g1.b2, 0)) * 0.5f;
+            g.w1 = (g0.w1 + tensor.device.toDevice(g1.w1, 0)) * 0.5f;
+            g.b1 = (g0.b1 + tensor.device.toDevice(g1.b1, 0)) * 0.5f;
+            g.w2 = (g0.w2 + tensor.device.toDevice(g1.w2, 0)) * 0.5f;
+            g.b2 = (g0.b2 + tensor.device.toDevice(g1.b2, 0)) * 0.5f;
             p = layers.sgdStep(p, g, lr);
         }
         epochLoss = epochLoss / batches;
@@ -155,8 +156,8 @@ int main() {
     }
 
     // Final evaluation on device 0: the whole test plane uploads once.
-    float[,] testImages = tensor.toDevice(test.images, 0);
-    int[] testLabels = tensor.toDevice(test.labels, 0);
+    float[,] testImages = tensor.device.toDevice(test.images, 0);
+    int[] testLabels = tensor.device.toDevice(test.labels, 0);
     float[,] testProbs = layers.softmaxRows(
         layers.forward(p, testImages).logits);
     double acc = layers.accuracy(testProbs, testLabels);
@@ -166,6 +167,6 @@ int main() {
     // the mean loss, and the frozen baseline must be met.
     assert(lastLoss < firstLoss);
     assert(acc >= baseline);
-    tensor.streamDestroy(s1);
+    tensor.device.streamDestroy(s1);
     return 0;
 }

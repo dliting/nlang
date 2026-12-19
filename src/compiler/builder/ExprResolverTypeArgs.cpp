@@ -6,6 +6,8 @@
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
 #include "SnExpressions.h"
+#include "SnMisc.h"
+#include "SnArrayTypeToken.h"
 #include "SyntaxTree.h"
 #include "BuildEnvironment.h"
 #include "BuiltinNames.h"
@@ -93,6 +95,55 @@ bool RejectInvalidTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
 		return true;
 	}
 	return false;
+}
+
+//v0.13.16 Task 5 (D-1): true when a resolved type argument carries a
+//reference parameter anywhere in its func signatures — directly, through
+//an array wrapper (`func<int, int&>[]`), or nested inside another
+//signature's slots. Non-func instantiations need no descent: their own
+//argument collection already passed this gate.
+static bool TypeArgCarriesRefParam(const SnField *pArg)
+{
+	if (!pArg)
+		return false;
+	if (pArg->Kind() == NK_ArrayTypeToken)
+		return TypeArgCarriesRefParam(
+			static_cast<const SnArrayTypeToken*>(pArg)->ElemTypeOf());
+	if (pArg->Kind() != NK_ClassDecl)
+		return false;
+	auto *pFunc = static_cast<const SnClassDecl*>(pArg);
+	if (!pFunc->IsFuncType())
+		return false;
+	for (uint8_t mark : pFunc->GenericRefFlags())
+		if (mark)
+			return true;
+	for (const SnField *pNested : pFunc->GenericTypeArgs())
+		if (TypeArgCarriesRefParam(pNested))
+			return true;
+	return false;
+}
+
+//v0.13.16 Task 5 (D-1): the type-argument position does not accept the
+//reference mark — TypeArgDesc carries no ref bit, so admitting a func
+//signature with a reference parameter would equate it with its by-value
+//twin in every spelling comparison. One gate at the single collection
+//throat every generic use funnels through (declared templates, built-in
+//synthetics, invoke heads, imported-instantiation stubs). func's OWN
+//slots keep the mark — it keys the instantiation (GenericRefFlags) and
+//the by-value/by-ref binding discipline reads it — so only a non-func
+//generic use refusing the marked signature is the reject here. True =
+//rejected with the named diagnostic.
+bool RejectRefParamTypeArg(BuildEnvironment &env, SnFieldExpr *pTA,
+	const std::string &baseName)
+{
+	if (baseName == kBuiltinFuncTypeName)
+		return false;
+	if (!TypeArgCarriesRefParam(pTA->Field()))
+		return false;
+	env.Log(CLL_Error, pTA->Location(),
+		"a type argument of \"%s\" cannot contain a reference parameter.",
+		baseName.c_str());
+	return true;
 }
 
 } //namespace nlang

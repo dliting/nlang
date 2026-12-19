@@ -206,7 +206,10 @@ int main(int argc, char* argv[]) {
         return 1;
 
     const RunOutcome outcome = RunTarget(opts);
-    const int result = outcome.ok ? outcome.exitCode : 1;
+    //v0.13.23 D-9: every failure outcome already carries its class
+    //code (tool-layer sites default to 1, an uncaught runtime death to
+    //101), so the process code is the outcome's exitCode on every path.
+    const int result = outcome.exitCode;
 #ifdef _WIN32
     //ExitProcess latches the exit code before CRT teardown, so a
     //crashing static destructor cannot corrupt it (nvm/ncc precedent).

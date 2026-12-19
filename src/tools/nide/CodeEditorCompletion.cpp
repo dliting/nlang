@@ -108,8 +108,18 @@ void CodeEditor::triggerPackageCompletion() {
     //The chain left of the just-typed '.' must be a known package.
     const auto candidates =
         m_symbolIndex->CompletePackage(pkg.toStdString());
-    if (!candidates.empty())
-        showCompletionPopup(candidates);
+    //The completion surface stays function-only (spec D-2 follow-up): the
+    //index now also records type headers, and adopting those here is the
+    //IDE's own later work — until then type records must not join the
+    //popup or the filter list.
+    std::vector<const langservice::SymbolInfo*> functions;
+    for (const langservice::SymbolInfo* symbol : candidates)
+    {
+        if (symbol->kind == langservice::SymbolKind::Function)
+            functions.push_back(symbol);
+    }
+    if (!functions.empty())
+        showCompletionPopup(functions);
 }
 
 void CodeEditor::applyCompletion(QListWidgetItem* item) {

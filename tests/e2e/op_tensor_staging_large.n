@@ -5,6 +5,7 @@
 // (stable ascending, argsort permutation identity).
 import io;
 import tensor;
+import tensor.index;
 
 int main() {
     int n = 100000;
@@ -16,7 +17,7 @@ int main() {
         i = i + 1;
     }
     // Sort the reversed range: stable ascending must restore 0..n-1.
-    int[] s = tensor.sort(r, 0);
+    int[] s = tensor.index.sort(r, 0);
     i = 0;
     while (i < n) {
         if (s[i] != i) { return 1; }
@@ -24,7 +25,7 @@ int main() {
     }
     // argsort of the reversed range = the reversed permutation; the
     // permutation identity holds: sorted-by-argsort equals sort.
-    int[] ord = tensor.argsort(r, 0);
+    int[] ord = tensor.index.argsort(r, 0);
     i = 0;
     while (i < n) {
         if (r[ord[i]] != s[i]) { return 2; }

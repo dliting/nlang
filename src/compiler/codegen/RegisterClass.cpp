@@ -1,9 +1,12 @@
 /*---
-    RegisterClass.cpp — 类注册族：自有字段收集、类元数据解析、
-    隐式 Object 继承与类方法表（含访问级别/虚标志）填充。
+    RegisterClass.cpp — 类注册族：自有字段收集与类元数据解析、
+    隐式 Object 继承；类/结构方法表填充见 RegisterClassMethods.cpp
+    （v0.13.21 源尺寸守卫拆分，零行为变化）。
     从 Register.cpp 拆出（2026-09-25 可维护性重构，零行为变化）。
     0.9.12 (v2.7)：字段列表改为仅自有字段，继承字段由运行期沿
     superClassIdx 链拼接（VmClassLayout），线格式不再重复携带。
+    三个延迟 wire 描述符填充（implements 边/类型参数约束/泛型基类
+    超类边）住在 RegisterClassEdges.cpp（源尺寸守卫拆分，零行为变化）。
 ---*/
 #include "VmBackend.h"
 #include "builder/ModuleRegistry.h"
@@ -16,6 +19,7 @@
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <nlang/runtime/StackDump.h>
 
 namespace nlang {
 
@@ -82,11 +86,13 @@ void VmBackend::CollectOwnClassFields(SnClassDecl& sn, CompiledClass& cc) {
             //ordinal in the class-index slot (0xFFFF otherwise) — the
             //serializer's T-field arm maps the field onto the receiver
             //instantiation's argument through it; the erased row alone
-            //cannot know the runtime kind.
+            //cannot know the runtime kind. v0.13.20 Task 5 (display
+            //channel): a display class's row is its composed [class,
+            //method-own] list, so its placeholder-typed fields record
+            //their DISPLAY positions there.
             cc.fieldClassIndices.push_back(
                 ftk == RTK_TypeParam
-                    ? static_cast<uint16_t>(
-                        TypeParamOrdinalOfType(*cf.EvalDataType()))
+                    ? DisplayAwareFieldOrdinal(sn, *cf.EvalDataType())
                     : 0xFFFF);
             cc.fieldAccess.push_back(static_cast<uint8_t>(cf.AccessType()));
         }
@@ -146,8 +152,15 @@ void VmBackend::BuildStaticFieldTypeDescs(SnClassDecl* pDecl,
         //Folded consts (slotIdx 0xFFFF) own no slot row — the class
         //record's staticFields entry still carries the declared type.
         auto slotIt = m_staticSlotByField.find(&cf);
-        if (slotIt != m_staticSlotByField.end())
-            m_compiledModule.staticSlots.at(slotIt->second).type = td;
+        if (slotIt != m_staticSlotByField.end()) {
+            //v0.13.21 Task 9 (NCU 2.35): the slot table speaks the
+            //storage tier — a top-level struct-instantiation leaf
+            //re-anchors to the closed row (StorageTierTypeDescOf);
+            //the record's entry keeps the signature tier for the
+            //consumer's stub rebuild.
+            m_compiledModule.staticSlots.at(slotIt->second).type =
+                StorageTierTypeDescOf(td, cf.EvalDataType());
+        }
         m_compiledModule.classes[classIdx].staticFields[si].type =
             std::move(td);
         ++si;
@@ -257,26 +270,12 @@ void VmBackend::BuildClassFieldTypeDescs(SnClassDecl* pDecl, size_t classIdx) {
         //and a member-call receiver must not predate that append.
         TypeDesc td;  //default = NonSerialized
         if (pField && pField->Kind() == NK_ClassField)
+            //v0.13.20 Task 5: pDecl threads as the described class so a
+            //display's placeholder-typed fields spell their composed-row
+            //positions (the wire twin of the fieldClassIndices arm).
             td = BuildTypeDesc(pField->EvalDataType(),
-                               LeafSlotResolvers());
+                               LeafSlotResolvers(pDecl));
         m_compiledModule.classes[classIdx].fieldTypeDescs.push_back(td);
-    }
-}
-
-//v2.25 (0.13.14 D3): the implements edges, one TypeDesc per edge — the
-//deferred sibling of the field/static desc fills (same index-discipline:
-//BuildTypeDesc's leaf slots can append import placeholders mid-loop).
-//A bare edge leaf is RTK_Interface, an instantiated edge the
-//RTK_GenericInterfaceInst leaf; open-T argument positions recurse as
-//RTK_TypeParam with the owning row's ordinal (the D2 ruling).
-void VmBackend::BuildClassImplementsEdges(SnClassDecl* pDecl,
-    size_t classIdx) {
-    for (SnInterfaceDecl* pIface : pDecl->ImplementsList()) {
-        if (!pIface)
-            continue;
-        TypeDesc td = BuildTypeDesc(pIface, LeafSlotResolvers());
-        m_compiledModule.classes[classIdx].implementsEdges.push_back(
-            std::move(td));
     }
 }
 
@@ -302,12 +301,29 @@ void VmBackend::ResolveClassMetadata(
             //through the own branch as before.
             int16_t superIdx = static_cast<int16_t>(
                 ClassSlotFor(*pDecl->SuperClass()));
+            //C1 (0.13.15 generic bases): an explicit base — a plain
+            //decl or an erased generic-instantiation shell reduced to
+            //its template row — always slots to a real class record;
+            //only the baseless/implicit-Object arm keeps -1.
+            NLANG_ASSERT(superIdx >= 0);
             m_compiledModule.classes[ci].superClassIdx = superIdx;
         }
         ResolveClassFieldRefs(pDecl, ci);
         BuildClassFieldTypeDescs(pDecl, ci);
         BuildStaticFieldTypeDescs(pDecl, ci);
+        BuildClassSuperclassEdge(pDecl, ci);
         BuildClassImplementsEdges(pDecl, ci);
+        //v2.33 (v0.13.19 Task 8): the constraint block — deferred with
+        //the siblings above so a nominal target declared later in the
+        //unit slots after every row is registered. The local-then-move
+        //shape keeps the element reference clear of the placeholder
+        //appends the descriptor build can make mid-call.
+        if (pDecl->IsGenericDeclaration()) {
+            auto constraints = BuildTypeParamConstraintDescs(
+                pDecl->TypeParamConstraints());
+            m_compiledModule.classes[ci].typeParamConstraints =
+                std::move(constraints);
+        }
     }
 }
 
@@ -359,116 +375,6 @@ void VmBackend::RegisterClasses(SnNamespace& root) {
     });
     ResolveClassMetadata(declMap);
     ApplyImplicitObjectInheritance();
-}
-
-//PopulateClassMethods worker: one class's method/ctor tables from its AST
-//members in declaration order (keys on m_funcIndexMap, hence a member).
-void VmBackend::AppendClassMemberMethods(SnClassDecl& sn, CompiledClass& cc) {
-    for (auto& child : sn.Members()) {
-        if (child.Kind() != NK_Function)
-            continue;
-        //v0.12.6 D2: the synthesized "$staticInit" member is not part
-        //of the callable surface — a consumer stub must not rebuild it
-        //as a ghost method. Its index rides staticInitFuncIdx instead.
-        if (IsStaticInitName(child.Name())) {
-            auto it = m_funcIndexMap.find(static_cast<SnFunction*>(&child));
-            if (it != m_funcIndexMap.end())
-                cc.staticInitFuncIdx = static_cast<uint16_t>(it->second);
-            continue;
-        }
-        auto it = m_funcIndexMap.find(static_cast<SnFunction*>(&child));
-        if (it == m_funcIndexMap.end())
-            continue;
-        uint16_t funcIdx = static_cast<uint16_t>(it->second);
-        //0.9.12 (v2.7): the method table carries every member function —
-        //static and instance — with its declared access and virtuality in
-        //parallel byte arrays, so a consumer stub rebuilds the same
-        //visibility the producer compiled. The v2.4 public-static index
-        //block is gone: staticness already rides CompiledFunction
-        //.isStatic, and private statics now travel on the wire for the
-        //consumer's contract checks (they stay call-invisible through the
-        //rebuilt stub's access).
-        cc.methodIndices.push_back(funcIdx);
-        cc.methodAccess.push_back(
-            static_cast<uint8_t>(child.AccessType()));
-        cc.methodVirtual.push_back(
-            child.ContainFlags(NF_Virtual) ? 1 : 0);
-        //0.9.10 D2.4: a same-name static method is not the constructor
-        //(declaration order must not matter). 0.9.11 (v2.6): plural
-        //record in declaration order — the ordinal within this vector is
-        //the cross-module ownerOrdinal selector (overloads share the bare
-        //name). 0.9.12 (v2.7): constructorAccess parallels it so the
-        //consumer rebuilds each ctor with its declared access.
-        if (child.Name() == sn.Name()
-            && !child.ContainFlags(NF_Static))
-        {
-            cc.constructorIndices.push_back(funcIdx);
-            cc.constructorAccess.push_back(
-                static_cast<uint8_t>(child.AccessType()));
-        }
-    }
-}
-
-void VmBackend::PopulateClassMethods(SnNamespace& root) {
-    ForEachDeclNode(root, [&](SnField& node) {
-        if (node.Kind() != NK_ClassDecl)
-            return;
-        //Per-unit: a class stub has no AST methods, and foreign units'
-        //classes keep their own image's method table — neither
-        //contributes here. A shadowed prelude class skips entirely:
-        //this pass CLEAR-AND-REFILLS the tables it touches, so letting a
-        //shadowed prelude class through would replace the user class's
-        //method table with the (retired) prelude one.
-        if (node.IsImported() || !IsOwnUnit(node)
-            || IsShadowedPreludeDecl(node))
-            return;
-        auto& sn = static_cast<SnClassDecl&>(node);
-        int ccIdx = m_compiledModule.FindClass(KeyOf(sn));
-        if (ccIdx < 0) return;
-        auto& cc = m_compiledModule.classes[static_cast<size_t>(ccIdx)];
-        cc.methodIndices.clear();
-        cc.methodAccess.clear();
-        cc.methodVirtual.clear();
-        cc.constructorIndices.clear();
-        cc.constructorAccess.clear();
-        AppendClassMemberMethods(sn, cc);
-    });
-}
-
-//0.9.11 D2: struct constructors are registered unqualified-name members (a
-//struct declares no general methods), so the declaration-order ordinal
-//within constructorIndices is the only stable cross-module selector
-//(SymbolImport::ownerOrdinal). Only registered functions — a body or a
-//native binding — own a function record; m_funcIndexMap is exactly that
-//set, so an unregistered ctor contributes nothing.
-void VmBackend::PopulateStructMethods(SnNamespace& root) {
-    ForEachDeclNode(root, [&](SnField& node) {
-        if (node.Kind() != NK_StructDecl)
-            return;
-        //Per-unit: a struct stub has no AST members, and foreign units'
-        //structs keep their own image's metadata — neither contributes.
-        if (node.IsImported() || !IsOwnUnit(node))
-            return;
-        auto& sn = static_cast<SnStructDecl&>(node);
-        int csIdx = m_compiledModule.FindStruct(KeyOf(sn));
-        if (csIdx < 0) return;
-        auto& cs = m_compiledModule.structs[static_cast<size_t>(csIdx)];
-        cs.constructorIndices.clear();
-        cs.constructorAccess.clear();
-        for (auto& child : sn.Ctors()) {
-            auto it = m_funcIndexMap.find(static_cast<SnFunction*>(&child));
-            if (it != m_funcIndexMap.end()) {
-                cs.constructorIndices.push_back(
-                    static_cast<uint16_t>(it->second));
-                //0.9.12 (v2.7): declared access parallel to the index
-                //vector — the consumer stub rebuilds each ctor with its
-                //visibility (a private struct ctor stays private across
-                //the module border).
-                cs.constructorAccess.push_back(
-                    static_cast<uint8_t>(child.AccessType()));
-            }
-        }
-    });
 }
 
 } //namespace nlang

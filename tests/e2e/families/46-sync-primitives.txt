@@ -1,0 +1,26 @@
+# --- 0.10.21: ReentrantMutex declared class ---
+#Method composition through one reentrant lock.
+rmutex_composition 5 outer+inner+done
+#Recursive acquisition, depth 8, balanced to zero.
+rmutex_recursion 6 depth=8
+#Mutex and ReentrantMutex coexist.
+rmutex_mutex_independent 8 r+rm+done
+
+# --- 0.10.22: AtomicInt declared class ---
+#Four-way concurrent increments land exactly (4 carriers via .flags).
+atomic_counter 0 total=10000
+#CAS-as-flag: exactly one winner.
+atomic_flag_once 0 winner=1
+#AtomicInt beside Mutex/ReentrantMutex: ops=101, x+y=3, then done.
+atomic_mixed 0 done
+#Phase 13 Step 0 fix round (superpowers r1): crash repros + coverage locks.
+alias_foreach 6
+alias_initlist 42
+alias_param_checker compile_error does not name a type.
+alias_catch 5
+alias_super 3
+alias_newarray_elem 7
+alias_multi_decl 4
+alias_struct_field 6
+alias_iface_method 5
+alias_subscript 12

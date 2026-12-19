@@ -1,0 +1,14 @@
+// err_gen_method_dup_iface_inst.n — v0.13.20 Task 8 review fix: a
+// duplicate method whose param is a declared-generic INTERFACE
+// instantiation over the method-own placeholder (`g<R>(IWrap<R> w)`
+// twice). Interface shells are keyed per (template, type-argument
+// pointers), so the two declarations carry distinct shells and the
+// duplicate escaped the pointer comparison; the identity relation
+// covers interface shells the same way as class shells.
+interface IWrap<T> { }
+class B {
+    public B() { }
+    public int g<R>(IWrap<R> w) { return 1; }
+    public int g<R>(IWrap<R> w) { return 2; }
+}
+int main() { return 0; }

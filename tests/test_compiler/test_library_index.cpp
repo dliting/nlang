@@ -27,10 +27,11 @@ static int g_failures = 0;
 #define STDLIB_DIR "."
 #endif
 
-//Pin for the stdlib free-function surface (per-package breakdown in
-//TestLoadsStdLib); the printer turns any future drift into a
+//Pin for the stdlib declaration surface: the free-function face plus the
+//top-level type headers the scanner records since spec D-2 (per-package
+//breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 521;
+constexpr std::size_t kStdlibSymbolPin = 628;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -57,38 +58,78 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 521 free functions across 13 packages: fs 12, gzip 4, http 6, io 22,
-    // json 1, math 26, net 56, regex 1, system 2, tensor 379, thread 7,
-    // url 4, web 1. The index counts declaration lines; each symbol's
-    // package comes from the file's path (the stem), not from any
-    // in-file head. Per-package free-function surface (class methods
-    // are not free functions and do not count):
-    //   io 22: the console/input natives, the typed readers, the file
-    //     natives, the park native, the byte helpers and the base64 codecs.
-    //   fs 12: the binary read pair readBytes/readFloats plus writeBytes
-    //     and modifiedTimeMs.
-    //   json 1: parse (the JSON entry point; the Json* classes are not
-    //     free functions).
-    //   math 26: the scalar/integer math surface plus randomBytes.
-    //   net 56: the script ping, the internal natives and the _tcp*/_udp*/
-    //     _icmp* native families.
-    //   system 2: the wall and monotonic clocks.
-    //   tensor 379: the branch's full tensor surface (broadcasting
-    //     elementwise, the view family, axis reductions, generic reshape,
-    //     elementwise exp/log/clamp, concat, batch matmul, the
-    //     four-kind axis extrema/index arms, the fancy-selection
-    //     line gather/gather1d/scatter, the plain-NLang layer, the
-    //     vector-ops layer, and the device line toDevice/toHost/
-    //     backend()/deviceCount/streamCreate with device-spelled transfer).
-    //   thread 7: the K3 materialized package plus the failure probes.
-    //   url 4: the percent and form codecs.
-    //   gzip 4: the compress/decompress wrappers and the two native codec
-    //     declarations.
-    //   http 6: the buffered convenience calls get/post/put/del/request
-    //     plus the lazy defaultClient.
-    //   regex 1: the quoteMeta escaping helper.
-    //   web 1: hexEncode (the App/Route/Session classes are not free
-    //     functions).
+    // 628 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
+    // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
+    // natives and the byte helpers moved from net), math 26 (the
+    // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
+    // pair readBytes/readFloats, plus the v0.13.12 writeBytes and
+    // modifiedTimeMs),
+    // thread 7 (the K3 materialized package plus
+    // the P2-2 failure probes), tensor 200 (the v0.12.7 surface:
+    // broadcasting elementwise with scalar arms, the view family
+    // transpose(+axes)/flatten/slice/broadcastTo, axis sums, generic
+    // reshape with -1 inference, elementwise exp/log/clamp, concat,
+    // matmul, and the plain-NLang layer relu/softmax/crossEntropyLoss;
+    // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
+    // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
+    // the activation additions reluGrad/tanh),
+    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
+    // _throwNet/_ping/resolveList, the 4 _tcpResolve* natives that stay
+    // in the root, the internal _toBytes/_fromBytes, and the 5 _icmp*
+    // natives), net.tcp 16 (the _tcp* natives incl. the option setters),
+    // net.udp 20 (the _udp* natives), system 2 (the wall and
+    // monotonic clocks), url 4 (the percent and form codecs),
+    // gzip 4 (the compress/decompress wrappers and the
+    // two native codec declarations), http.client 7 (the buffered
+    // convenience calls get/post/put/del/request, the lazy
+    // defaultClient, and the response-head bridge readResponse — all
+    // free functions in the http/client.n sub-module after the split),
+    // regex.charset 14 (the character-class atoms and range builders the
+    // v0.13.18 regex split freed from the engine classes), regex.error 1
+    // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
+    // and error-position helpers),
+    // json.parse 1 (the parse entry point, resident in json/parse.n),
+    // web.session 1 (hexEncode, the byte-to-hex helper behind the
+    // session id), web.pattern 9 (the segment matching helpers),
+    // web.multipart_scan 4 (the delimiter matching and part-header walk
+    // behind the multipart parser) and web.media_type 2 (the content-type
+    // header readers behind both form arms)
+    // — plus the 67 top-level type headers spec D-2 added: io 2
+    // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
+    // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
+    // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
+    // regex.nodes 2 (RENode, REBuilder), regex.compile 1 (RECompile),
+    // regex.parser 1 (REParser) and regex.vm 1 (RESim) — the engine
+    // classes the v0.13.18 regex split moved out of the root,
+    // web 5 (the chain links, RequestContext and Route), web.router 1
+    // (Router), web.session 4 (ValueBag, Session and the store classes),
+    // web.app 1 (App), http 5 (the Http* root classes the v0.13.18 http
+    // split left resident: HttpHeaders, HttpRequest, HttpResponse,
+    // HttpDate and the HttpBodySource interface — the package's
+    // public message plane), http.wire 1 (HttpParser), http.body 1
+    // (HttpBodyReader), http.conn 2 (HttpConn and HttpConnPolicy),
+    // http.conn_buffer 1 (HttpConnBuffer), http.server 1 (HttpServer)
+    // and http.pool 1 (HttpPool) — the protocol classes the split moved
+    // out of the root, http.client 1
+    // (HttpClient), concurrent 6 (the handle classes), containers 3
+    // (List, Dict, Set), lang 3, web.form 3 (the form data model),
+    // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
+    // web.sse 1, web.static 1
+    // (the last six are type-only packages that now appear on the
+    // list). Methods inside a body are indexed on neither face, and the
+    // scanner's type-header rule reads no `const class` head — so the
+    // const Regex/Match classes of the regex root and the const
+    // RegexException of regex.error stay off the index, as every
+    // const-class stdlib type always has.
+    // The index counts declaration lines; each symbol's package comes
+    // from the file's path under the library root, dotted for
+    // sub-directories (stdlib/http/client.n indexes as http.client),
+    // not from any in-file head.
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (env.LibraryIndex().size() != kStdlibSymbolPin)
         PrintIndexShape(env.LibraryIndex());
     CHECK(env.LibraryIndex().size() == kStdlibSymbolPin);

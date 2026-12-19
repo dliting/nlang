@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     // Port 1 on loopback: nothing listens. A healthy stack refuses the

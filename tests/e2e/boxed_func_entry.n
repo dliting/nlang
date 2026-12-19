@@ -1,0 +1,21 @@
+//0.13.15: func values enter Object slots — the three documented entry
+//points. A func handle is a heap reference (the closure record), so
+//the entry is a passthrough: the Object slot stores the same handle
+//with no conversion op. The func's own call channel stays untouched;
+//the handle identity survives into the outbound `as` cast, asserted by
+//the cast task's corpus.
+import io;
+int Twice(int v) {
+    return v * 2;
+}
+void Show(Object o) {
+    io.print("obj");
+}
+int main() {
+    func<int, int> f = Twice;
+    Object a = f;
+    a = f;
+    Show(f);
+    io.print("entry-ok");
+    return 0;
+}

@@ -1,5 +1,6 @@
 #include <nlang/core/ModuleLoader.h>
 #include "ModuleLoaderRecords.h"
+#include "ModuleLoaderValidation.h"
 #include <nlang/runtime/NodeConsts.h>
 #include <fstream>
 #include <sstream>
@@ -125,6 +126,19 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
                     compositionLen);
     }
 
+    //v2.29 (0.13.15): the TypeDesc constant pool, mirroring the saver's
+    //section (u32 count; per row the shared length-prefixed wire form).
+    //Rows are bytecode-addressed type shapes (first consumer:
+    //OP_CheckCastFunc's target signatures); their index leaves join the
+    //family bounds pass below.
+    uint32_t typeDescCount = 0;
+    fs.read(reinterpret_cast<char*>(&typeDescCount), sizeof(typeDescCount));
+    if (!fs.good() || typeDescCount > (1u << 24))
+        throw std::runtime_error("Invalid module: bad type-desc count");
+    mod.typeDescConstants.resize(typeDescCount);
+    for (uint32_t i = 0; i < typeDescCount; ++i)
+        mod.typeDescConstants[i] = ReadTypeDesc(fs);
+
     //Composite record tables parse in this stream order; the per-field
     //parsers live in ModuleLoaderRecords.cpp (source-size split, zero
     //behavior change).
@@ -135,77 +149,9 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
     //array-type sections.
     ReadInterfaceRecords(fs, mod);
 
-    //v1.12: descriptors reference struct/class indices of THIS module —
-    //the function records were parsed before the tables, so bounds are
-    //only checkable now. Any violation is a corrupt or hostile module.
-    //v1.13: the version gate is gone — the floor subsumes 12.
-    {
-        for (const auto& func : mod.functions) {
-            for (const auto& ptd : func.paramTypeDescs)
-                ValidateTypeDescIndices(ptd.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            ValidateTypeDescIndices(func.returnTypeDesc, mod.structs.size(),
-                mod.classes.size(), mod.interfaces.size());
-        }
-        for (const auto& st : mod.structs)
-            for (const auto& td : st.fieldTypeDescs)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        for (const auto& cc : mod.classes)
-            for (const auto& td : cc.fieldTypeDescs)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //v2.25 (0.13.14 D3): the implements edges are a descriptor
-        //surface like the field descs above. The pass is the family
-        //bounds check: a forged row dies here, while an in-range
-        //class-family leaf (edges are interface semantics only) flows
-        //into the stub rebuild and dies at the consumer's edge-name
-        //resolution with "is not an interface type" — the two stages
-        //refuse every bad edge leaf.
-        for (const auto& cc : mod.classes)
-            for (const auto& td : cc.implementsEdges)
-                ValidateTypeDescIndices(td, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //v2.25 (0.13.14 D3): the declared static fields are the one
-        //descriptor surface the pass never covered — a class-row or
-        //family-row leaf past the table would otherwise flow into the
-        //consumer stub silently. Same loop, same verdict.
-        for (const auto& cc : mod.classes)
-            for (const auto& sf : cc.staticFields)
-                ValidateTypeDescIndices(sf.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-        //0.9.10 D3: interface constant declared types carry descriptors
-        //like any other exported type. 0.9.12 (v2.7): so do the
-        //instance-method signatures (formals and return).
-        for (const auto& iface : mod.interfaces) {
-            for (const auto& constant : iface.constants)
-                ValidateTypeDescIndices(constant.type, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            for (const auto& sig : iface.instanceMethods) {
-                for (const auto& ptd : sig.paramTypeDescs)
-                    ValidateTypeDescIndices(ptd.type, mod.structs.size(),
-                        mod.classes.size(), mod.interfaces.size());
-                ValidateTypeDescIndices(sig.returnType, mod.structs.size(),
-                    mod.classes.size(), mod.interfaces.size());
-            }
-        }
-    }
-
-    //Array type descriptors
-    uint32_t arrayTypeCount;
-    fs.read(reinterpret_cast<char*>(&arrayTypeCount), sizeof(arrayTypeCount));
-    if (!fs.good() || arrayTypeCount > (1u << 24))
-        throw std::runtime_error("Invalid module: bad array type count");
-    mod.arrayTypes.resize(arrayTypeCount);
-    for (uint32_t i = 0; i < arrayTypeCount; ++i) {
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemKind),
-                sizeof(mod.arrayTypes[i].elemKind));
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemTypeIdx),
-                sizeof(mod.arrayTypes[i].elemTypeIdx));
-        //Stage-2: rank rides the record (v2.10).
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].rank),
-                sizeof(mod.arrayTypes[i].rank));
-    }
+    //Array type descriptors (per-field parser in ModuleLoaderRecords.cpp;
+    //the v0.13.16 D-4 func-row pool-reference validation rides it).
+    ReadArrayTypeRecords(fs, mod);
 
     //Phase 8e-9b: enum name tables.
     {
@@ -280,6 +226,21 @@ CompiledModule ModuleLoader::LoadFromBytes(const std::string& filePath,
         if (!fs.good())
             throw std::runtime_error("Invalid module: truncated enum keys");
     }
+
+    //v1.12: descriptors reference struct/class indices of THIS module —
+    //the bounds are only checkable after the record reads (the pass's
+    //own charter lives in ModuleLoaderValidation.h).
+    //v1.13: the version gate is gone — the floor subsumes 12.
+    //v2.30 (v0.13.16 D-3wire): the pass runs after the enum name
+    //tables — an RTK_Enum arm bounds-checks against the enumKeys
+    //table, which is only populated there; the deferred-behind read
+    //sections (array types, enum tables) dereference no descriptor,
+    //and under double corruption the array reader's diagnostic lands
+    //first — pass order picks the message category, not the verdict.
+    //The pass body lives in ModuleLoaderValidation.cpp (source-size
+    //split, per-family helpers; every new descriptor surface appends
+    //there).
+    ValidateDescriptorSurfaces(mod);
 
     //v2.13 (v0.12.6): the module's static slot table (see the saver's
     //section). Per slot: u32 name, u32 ownerKey, the ownerKind /

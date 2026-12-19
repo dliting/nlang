@@ -1,0 +1,460 @@
+/* ------------------------------------------------------------------
+ * kernel.n -- the tensor kernel surface (module tensor.kernel): the
+ * fifty operation names with their typed overloads, the per-kind
+ * creation natives the root's wrappers dispatch to, and the view
+ * helpers. Public: an importer reaches these through
+ * `import tensor.kernel;` or by spelling `tensor.kernel.<name>`;
+ * the root module re-enters here for the array-operator lowering
+ * (spec D-6). The root file keeps the thin same-name wrappers, the
+ * activation compositions and the error model prose.
+ * ------------------------------------------------------------------ */
+
+// Internal per-kind natives (implementation of the overloads above;
+// not part of the documented surface).
+native int[] fullI(int n, int value);
+native long[] fullL(int n, long value);
+native float[] fullF(int n, float value);
+native double[] fullD(int n, double value);
+native Array<int> fullDimsI(int[] dims, int value);
+native Array<long> fullDimsL(int[] dims, long value);
+native Array<float> fullDimsF(int[] dims, float value);
+native Array<double> fullDimsD(int[] dims, double value);
+native int[] arangeI(int start, int stop, int step);
+native long[] arangeL(long start, long stop, long step);
+native float[] arangeF(float start, float stop, float step);
+native double[] arangeD(double start, double stop, double step);
+// Internal ABI-v10 exercise pair (native host ABI v10: view creation
+// and stride-aware views). strideViewI creates a rank-1 view of target
+// (len elements starting at offset, step stride — both in elements);
+// viewSumI sums any rank-1 int array or view through the pinned view
+// (the owning arm computes row-major strides, the view arm reads the
+// record's). They exist to exercise the host entry points end to end.
+native int[] strideViewI(int[] target, int len, int stride, int offset);
+native int viewSumI(int[] v);
+// Elementwise e^x; the operand rank flows through unchanged.
+native Array<float> exp(Array<float> a);
+native Array<double> exp(Array<double> a);
+// Elementwise natural logarithm; the operand rank flows through
+// unchanged. Negative operands follow IEEE (NaN).
+native Array<float> log(Array<float> a);
+native Array<double> log(Array<double> a);
+//--- elementwise binary (same-name overloads; runtime element-kind dispatch) --
+// Two array operands broadcast by the right-aligned rule: a missing
+// leading axis or a size-1 axis repeats its cell, incompatible shapes
+// raise the base Exception naming both, and the result is a fresh
+// owning record of the broadcast shape. The scalar arm keeps the
+// operand shape. Integer division by zero raises DivByZeroException;
+// float/double division by zero yields IEEE Inf/NaN.
+native Array<int> add(Array<int> a, Array<int> b);
+native Array<long> add(Array<long> a, Array<long> b);
+native Array<float> add(Array<float> a, Array<float> b);
+native Array<double> add(Array<double> a, Array<double> b);
+native Array<int> sub(Array<int> a, Array<int> b);
+native Array<long> sub(Array<long> a, Array<long> b);
+native Array<float> sub(Array<float> a, Array<float> b);
+native Array<double> sub(Array<double> a, Array<double> b);
+native Array<int> mul(Array<int> a, Array<int> b);
+native Array<long> mul(Array<long> a, Array<long> b);
+native Array<float> mul(Array<float> a, Array<float> b);
+native Array<double> mul(Array<double> a, Array<double> b);
+native Array<int> div(Array<int> a, Array<int> b);
+native Array<long> div(Array<long> a, Array<long> b);
+native Array<float> div(Array<float> a, Array<float> b);
+native Array<double> div(Array<double> a, Array<double> b);
+// Scalar arms (internal addScalar/... names: the array and scalar
+// forms share argc 2, so they cannot ride one registered name).
+native Array<int> addScalar(Array<int> a, int value);
+native Array<long> addScalar(Array<long> a, long value);
+native Array<float> addScalar(Array<float> a, float value);
+native Array<double> addScalar(Array<double> a, double value);
+native Array<int> subScalar(Array<int> a, int value);
+native Array<long> subScalar(Array<long> a, long value);
+native Array<float> subScalar(Array<float> a, float value);
+native Array<double> subScalar(Array<double> a, double value);
+native Array<int> mulScalar(Array<int> a, int value);
+native Array<long> mulScalar(Array<long> a, long value);
+native Array<float> mulScalar(Array<float> a, float value);
+native Array<double> mulScalar(Array<double> a, double value);
+native Array<int> divScalar(Array<int> a, int value);
+native Array<long> divScalar(Array<long> a, long value);
+native Array<float> divScalar(Array<float> a, float value);
+native Array<double> divScalar(Array<double> a, double value);
+// Reversed scalar arms (v0.13.7): the scalar sits on the LEFT, so
+// `s - a` and `s / a` stay whole-array calls. int rdiv by zero raises
+// like divScalar; float division follows IEEE.
+native Array<int> rsubScalar(Array<int> a, int value);
+native Array<long> rsubScalar(Array<long> a, long value);
+native Array<float> rsubScalar(Array<float> a, float value);
+native Array<double> rsubScalar(Array<double> a, double value);
+native Array<int> rdivScalar(Array<int> a, int value);
+native Array<long> rdivScalar(Array<long> a, long value);
+native Array<float> rdivScalar(Array<float> a, float value);
+native Array<double> rdivScalar(Array<double> a, double value);
+// Elementwise unary minus (v0.13.7): int/long wrap like language
+// arithmetic; float negation is the SIMD sign-flip lane.
+native Array<int> neg(Array<int> a);
+native Array<long> neg(Array<long> a);
+native Array<float> neg(Array<float> a);
+native Array<double> neg(Array<double> a);
+// Axis max/min: the axis dim is eliminated — the symmetric arm of the
+// sum axis family. All four element kinds; int/long join the public
+// spelling with v0.14.23 (the natives always served them). The clamp
+// reading stays owned by max(a, b): an int second argument over an int
+// array is a bound, never an axis — spell the axis arm by name for
+// int/long.
+native Array<int> maxAxis(Array<int> a, int axis);
+native Array<long> maxAxis(Array<long> a, int axis);
+native Array<float> maxAxis(Array<float> a, int axis);
+native Array<double> maxAxis(Array<double> a, int axis);
+native Array<int> minAxis(Array<int> a, int axis);
+native Array<long> minAxis(Array<long> a, int axis);
+native Array<float> minAxis(Array<float> a, int axis);
+native Array<double> minAxis(Array<double> a, int axis);
+// Activation backward and tanh (v0.13.7): reluGrad(dOut, z) = where
+// z > 0 the gradient flows, else zero (z = 0 gates off); tanh rides
+// the vector math lane. float/double only.
+native Array<float> reluGrad(Array<float> dOut, Array<float> z);
+native Array<double> reluGrad(Array<double> dOut, Array<double> z);
+native Array<float> tanh(Array<float> x);
+native Array<double> tanh(Array<double> x);
+// Gather along an axis with a rank-1 int index array. Rank >= 2: out
+// drops the axis dim and out[flat] = a[... indices[outer] ...] at the
+// same non-axis position. Rank-1 sources degenerate to plain fancy
+// indexing (out[i] = a[indices[i]], out length = indices length).
+// Index out of range raises IndexOutOfBoundsException; an empty source
+// raises the base Exception.
+native Array<int> gather(Array<int> a, int axis, Array<int> indices);
+native Array<long> gather(Array<long> a, int axis, Array<int> indices);
+native Array<float> gather(Array<float> a, int axis, Array<int> indices);
+native Array<double> gather(Array<double> a, int axis, Array<int> indices);
+// Argmax/argmin along an axis: int32 indices, first-max/min tie.
+// Argmax/argmin along an axis: int32 indices, first-max/min tie.
+// All four element kinds (long joins the public spelling with
+// v0.14.23, like the axis max/min above).
+native Array<int> argmax(Array<int> a, int axis);
+native Array<int> argmax(Array<long> a, int axis);
+native Array<int> argmax(Array<float> a, int axis);
+native Array<int> argmax(Array<double> a, int axis);
+native Array<int> argmin(Array<int> a, int axis);
+native Array<int> argmin(Array<long> a, int axis);
+native Array<int> argmin(Array<float> a, int axis);
+native Array<int> argmin(Array<double> a, int axis);
+
+// Elementwise comparisons: int32 0/1 mask out (IEEE ordering for the
+// float kinds — NaN is false in every ordered compare and in eq, true
+// in ne). The language's comparison operators lower to these spellings.
+native Array<int> eq(Array<int> a, Array<int> b);
+native Array<int> eq(Array<long> a, Array<long> b);
+native Array<int> eq(Array<float> a, Array<float> b);
+native Array<int> eq(Array<double> a, Array<double> b);
+native Array<int> ne(Array<int> a, Array<int> b);
+native Array<int> ne(Array<long> a, Array<long> b);
+native Array<int> ne(Array<float> a, Array<float> b);
+native Array<int> ne(Array<double> a, Array<double> b);
+native Array<int> gt(Array<int> a, Array<int> b);
+native Array<int> gt(Array<long> a, Array<long> b);
+native Array<int> gt(Array<float> a, Array<float> b);
+native Array<int> gt(Array<double> a, Array<double> b);
+native Array<int> ge(Array<int> a, Array<int> b);
+native Array<int> ge(Array<long> a, Array<long> b);
+native Array<int> ge(Array<float> a, Array<float> b);
+native Array<int> ge(Array<double> a, Array<double> b);
+native Array<int> lt(Array<int> a, Array<int> b);
+native Array<int> lt(Array<long> a, Array<long> b);
+native Array<int> lt(Array<float> a, Array<float> b);
+native Array<int> lt(Array<double> a, Array<double> b);
+native Array<int> le(Array<int> a, Array<int> b);
+native Array<int> le(Array<long> a, Array<long> b);
+native Array<int> le(Array<float> a, Array<float> b);
+native Array<int> le(Array<double> a, Array<double> b);
+// Scalar overloads at the base spellings: the (Array, scalar) arm
+// delegates to the *Scalar native — overload resolution picks it when
+// the right operand is a scalar (the add/mul precedent).
+Array<int> eq(Array<int> a, int value) {
+    return eqScalar(a, value);
+}
+Array<int> eq(Array<long> a, long value) {
+    return eqScalar(a, value);
+}
+Array<int> eq(Array<float> a, float value) {
+    return eqScalar(a, value);
+}
+Array<int> eq(Array<double> a, double value) {
+    return eqScalar(a, value);
+}
+Array<int> ne(Array<int> a, int value) {
+    return neScalar(a, value);
+}
+Array<int> ne(Array<long> a, long value) {
+    return neScalar(a, value);
+}
+Array<int> ne(Array<float> a, float value) {
+    return neScalar(a, value);
+}
+Array<int> ne(Array<double> a, double value) {
+    return neScalar(a, value);
+}
+Array<int> gt(Array<int> a, int value) {
+    return gtScalar(a, value);
+}
+Array<int> gt(Array<long> a, long value) {
+    return gtScalar(a, value);
+}
+Array<int> gt(Array<float> a, float value) {
+    return gtScalar(a, value);
+}
+Array<int> gt(Array<double> a, double value) {
+    return gtScalar(a, value);
+}
+Array<int> ge(Array<int> a, int value) {
+    return geScalar(a, value);
+}
+Array<int> ge(Array<long> a, long value) {
+    return geScalar(a, value);
+}
+Array<int> ge(Array<float> a, float value) {
+    return geScalar(a, value);
+}
+Array<int> ge(Array<double> a, double value) {
+    return geScalar(a, value);
+}
+Array<int> lt(Array<int> a, int value) {
+    return ltScalar(a, value);
+}
+Array<int> lt(Array<long> a, long value) {
+    return ltScalar(a, value);
+}
+Array<int> lt(Array<float> a, float value) {
+    return ltScalar(a, value);
+}
+Array<int> lt(Array<double> a, double value) {
+    return ltScalar(a, value);
+}
+Array<int> le(Array<int> a, int value) {
+    return leScalar(a, value);
+}
+Array<int> le(Array<long> a, long value) {
+    return leScalar(a, value);
+}
+Array<int> le(Array<float> a, float value) {
+    return leScalar(a, value);
+}
+Array<int> le(Array<double> a, double value) {
+    return leScalar(a, value);
+}
+// The scalar arm natives (the language's `a > 5` spellings; the
+// scalar-left forms are the compiler's reflected operators — 5 < a
+// lowers to ltScalar with the operands unchanged).
+native Array<int> eqScalar(Array<int> a, int value);
+native Array<int> eqScalar(Array<long> a, long value);
+native Array<int> eqScalar(Array<float> a, float value);
+native Array<int> eqScalar(Array<double> a, double value);
+native Array<int> neScalar(Array<int> a, int value);
+native Array<int> neScalar(Array<long> a, long value);
+native Array<int> neScalar(Array<float> a, float value);
+native Array<int> neScalar(Array<double> a, double value);
+native Array<int> gtScalar(Array<int> a, int value);
+native Array<int> gtScalar(Array<long> a, long value);
+native Array<int> gtScalar(Array<float> a, float value);
+native Array<int> gtScalar(Array<double> a, double value);
+native Array<int> geScalar(Array<int> a, int value);
+native Array<int> geScalar(Array<long> a, long value);
+native Array<int> geScalar(Array<float> a, float value);
+native Array<int> geScalar(Array<double> a, double value);
+native Array<int> ltScalar(Array<int> a, int value);
+native Array<int> ltScalar(Array<long> a, long value);
+native Array<int> ltScalar(Array<float> a, float value);
+native Array<int> ltScalar(Array<double> a, double value);
+native Array<int> leScalar(Array<int> a, int value);
+native Array<int> leScalar(Array<long> a, long value);
+native Array<int> leScalar(Array<float> a, float value);
+native Array<int> leScalar(Array<double> a, double value);
+
+// One-hot expansion: float[len, n], row i ones at labels[i].
+native Array<float> oneHot(Array<int> labels, int n);
+native Array<float> uniformF(int[] dims, float low, float high);
+native Array<double> uniformD(int[] dims, double low, double high);
+Array<int> add(Array<int> a, int value) {
+    return addScalar(a, value);
+}
+Array<long> add(Array<long> a, long value) {
+    return addScalar(a, value);
+}
+Array<float> add(Array<float> a, float value) {
+    return addScalar(a, value);
+}
+Array<double> add(Array<double> a, double value) {
+    return addScalar(a, value);
+}
+Array<int> sub(Array<int> a, int value) {
+    return subScalar(a, value);
+}
+Array<long> sub(Array<long> a, long value) {
+    return subScalar(a, value);
+}
+Array<float> sub(Array<float> a, float value) {
+    return subScalar(a, value);
+}
+Array<double> sub(Array<double> a, double value) {
+    return subScalar(a, value);
+}
+Array<int> mul(Array<int> a, int value) {
+    return mulScalar(a, value);
+}
+Array<long> mul(Array<long> a, long value) {
+    return mulScalar(a, value);
+}
+Array<float> mul(Array<float> a, float value) {
+    return mulScalar(a, value);
+}
+Array<double> mul(Array<double> a, double value) {
+    return mulScalar(a, value);
+}
+Array<int> div(Array<int> a, int value) {
+    return divScalar(a, value);
+}
+Array<long> div(Array<long> a, long value) {
+    return divScalar(a, value);
+}
+Array<float> div(Array<float> a, float value) {
+    return divScalar(a, value);
+}
+Array<double> div(Array<double> a, double value) {
+    return divScalar(a, value);
+}
+// Elementwise maximum of a and bound; the operand rank flows through.
+native Array<int> max(Array<int> a, int bound);
+native Array<long> max(Array<long> a, long bound);
+native Array<float> max(Array<float> a, float bound);
+native Array<double> max(Array<double> a, double bound);
+// Elementwise minimum of a and bound; the operand rank flows through.
+native Array<int> min(Array<int> a, int bound);
+native Array<long> min(Array<long> a, long bound);
+native Array<float> min(Array<float> a, float bound);
+native Array<double> min(Array<double> a, double bound);
+// Sum of all elements. The empty array yields the type's zero.
+native int sum(Array<int> a);
+native long sum(Array<long> a);
+native float sum(Array<float> a);
+native double sum(Array<double> a);
+// Sum along one axis: the axis dim is eliminated and the rank drops by
+// one (a rank-1 source with axis 0 returns the scalar). An axis
+// outside [0, rank) raises the base Exception naming axis and rank.
+native Array<int> sum(Array<int> a, int axis);
+native Array<long> sum(Array<long> a, int axis);
+native Array<float> sum(Array<float> a, int axis);
+native Array<double> sum(Array<double> a, int axis);
+// Largest element; an empty array raises the base Exception.
+native int max(Array<int> a);
+native long max(Array<long> a);
+native float max(Array<float> a);
+native double max(Array<double> a);
+// Smallest element; an empty array raises the base Exception.
+native int min(Array<int> a);
+native long min(Array<long> a);
+native float min(Array<float> a);
+native double min(Array<double> a);
+// Arithmetic mean; always double, for every element kind. An empty
+// array raises the base Exception.
+native double mean(int[] a);
+native double mean(long[] a);
+native double mean(float[] a);
+native double mean(double[] a);
+native double mean(int[,] a);
+native double mean(long[,] a);
+native double mean(float[,] a);
+native double mean(double[,] a);
+// Inner product of two arrays of the same length. Integer kinds
+// accumulate in 64 bits and return long — a single int product always
+// fits 64 bits, and the running sum wraps like language arithmetic; the
+// empty array yields zero.
+native long dot(int[] a, int[] b);
+native long dot(long[] a, long[] b);
+native float dot(float[] a, float[] b);
+native double dot(double[] a, double[] b);
+// Transpose as a view: without axes every axis reverses (rank 2 is
+// the familiar [rows, cols] -> [cols, rows]); with axes the view's
+// axis d reads the source axis axes[d] — axes must be a permutation of
+// 0..rank-1 or the base Exception raises.
+native Array<int> transpose(Array<int> a);
+native Array<long> transpose(Array<long> a);
+native Array<float> transpose(Array<float> a);
+native Array<double> transpose(Array<double> a);
+native Array<int> transpose(Array<int> a, int[] axes);
+native Array<long> transpose(Array<long> a, int[] axes);
+native Array<float> transpose(Array<float> a, int[] axes);
+native Array<double> transpose(Array<double> a, int[] axes);
+// Flatten to rank 1: a view over a contiguous source, a dense copy
+// otherwise (a strided source has no rank-1 reinterpretation).
+native Array<int> flatten(Array<int> a);
+native Array<long> flatten(Array<long> a);
+native Array<float> flatten(Array<float> a);
+native Array<double> flatten(Array<double> a);
+// Slice every axis at once, the function form of the colon subscript:
+// starts/stops/steps each carry one entry per axis (negative endpoints
+// count from the end; a zero step raises the base Exception).
+native Array<int> slice(Array<int> a, int[] starts, int[] stops, int[] steps);
+native Array<long> slice(Array<long> a, int[] starts, int[] stops, int[] steps);
+native Array<float> slice(Array<float> a, int[] starts, int[] stops, int[] steps);
+native Array<double> slice(Array<double> a, int[] starts, int[] stops, int[] steps);
+// Read-only broadcast view: leading axes the source lacks and size-1
+// source axes repeat (zero stride). Aligned dims must match or have
+// source size 1; stores through the view reject (a repeated write
+// would corrupt aliases).
+native Array<int> broadcastTo(Array<int> a, int[] shape);
+native Array<long> broadcastTo(Array<long> a, int[] shape);
+native Array<float> broadcastTo(Array<float> a, int[] shape);
+native Array<double> broadcastTo(Array<double> a, int[] shape);
+//contiguous: a dense row-major copy when the source's strides do not
+//already describe one; otherwise the source itself. The device line's
+//kernels consume dense payloads.
+native Array<int> contiguous(Array<int> a);
+native Array<long> contiguous(Array<long> a);
+native Array<float> contiguous(Array<float> a);
+native Array<double> contiguous(Array<double> a);
+// Reshape re-views a contiguous source at the same offset (O(1)); a
+// strided source materializes a dense copy first. Exactly one shape
+// dim may be
+// -1: it is inferred as elemCount divided by the product of the other
+// dims, which must divide evenly — otherwise the base Exception raises
+// with both numbers spelled out. Any other negative dim raises the
+// bounds family (matching sized creation).
+native Array<int> reshape(Array<int> a, int[] shape);
+native Array<long> reshape(Array<long> a, int[] shape);
+native Array<float> reshape(Array<float> a, int[] shape);
+native Array<double> reshape(Array<double> a, int[] shape);
+// Concatenate two arrays of equal rank along axis: every dim must match
+// except the axis dim, which sums. An out-of-range axis raises the
+// bounds family.
+native Array<int> concat(Array<int> a, Array<int> b, int axis);
+native Array<long> concat(Array<long> a, Array<long> b, int axis);
+native Array<float> concat(Array<float> a, Array<float> b, int axis);
+native Array<double> concat(Array<double> a, Array<double> b, int axis);
+// Matrix product: the last two axes carry the matrix —
+// [..., n, k] * [..., k, m] -> [..., n, m]. The inner dimension k must
+// match exactly (it never broadcasts); the leading batch axes broadcast
+// like the elementwise family (right-aligned, each pair equal or one
+// side 1), and a rank-2 operand's empty batch group broadcasts into any
+// stack. rank-1 operands reject — dot owns the inner product. Shape
+// mismatches raise the base Exception naming both shapes. Arithmetic
+// follows the language-wide rules: int/long wrap around, float/double
+// follow IEEE.
+native Array<int> matmul(Array<int> a, Array<int> b);
+native Array<long> matmul(Array<long> a, Array<long> b);
+native Array<float> matmul(Array<float> a, Array<float> b);
+native Array<double> matmul(Array<double> a, Array<double> b);
+// Axis arms: `max(a, 3)` with an int axis reduces along that axis; the
+// float-bound overloads above keep the clamp reading. rank-1 + axis 0
+// is the full reduction (the scalar overload's value).
+Array<float> max(Array<float> a, int axis) {
+    return maxAxis(a, axis);
+}
+Array<double> max(Array<double> a, int axis) {
+    return maxAxis(a, axis);
+}
+Array<float> min(Array<float> a, int axis) {
+    return minAxis(a, axis);
+}
+Array<double> min(Array<double> a, int axis) {
+    return minAxis(a, axis);
+}

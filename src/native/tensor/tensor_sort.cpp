@@ -171,8 +171,8 @@ void SortRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
 {
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
-    const std::string who = withIndices ? "tensor.argsort"
-        : "tensor.sort";
+    const std::string who = withIndices ? "tensor.index.argsort"
+        : "tensor.index.sort";
     const int32_t axis = ArgInt(args, 1);
     RejectAxisOutOfRange(host, who, va, axis);
     RejectZeroSizeSource(host, who, va);
@@ -228,7 +228,7 @@ void TensorSort(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64: SortRun<double>(host, ret, args, false); break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.sort: unsupported element kind");
+                "tensor.index.sort: unsupported element kind");
     }
 }
 
@@ -244,7 +244,7 @@ void TensorArgSort(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64: SortRun<double>(host, ret, args, true); break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.argsort: unsupported element kind");
+                "tensor.index.argsort: unsupported element kind");
     }
 }
 

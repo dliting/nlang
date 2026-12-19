@@ -68,7 +68,7 @@ bool ExprResolveAccessor::RejectBareGenericTypeUse(
 		if (!static_cast<SnInterfaceDecl*>(pBareType)
 				->IsGenericDeclaration())
 			return false;
-		m_Env.Log(CLL_Error, pLoc,
+		m_Env.LogClassLevelDiag(&fieldExpr, CLL_Error, pLoc,
 			"The interface \"%s\" is a generic declaration; provide "
 			"type arguments (like %s<int>) at every use.",
 			pBareType->Name().c_str(), pBareType->Name().c_str());
@@ -77,7 +77,7 @@ bool ExprResolveAccessor::RejectBareGenericTypeUse(
 	if (pBareType->Kind() != NK_ClassDecl
 		|| !static_cast<SnClassDecl*>(pBareType)->IsGenericDeclaration())
 		return false;
-	m_Env.Log(CLL_Error, pLoc,
+	m_Env.LogClassLevelDiag(&fieldExpr, CLL_Error, pLoc,
 		"The class \"%s\" is a generic declaration; provide type "
 		"arguments (like %s<int>) at every use.",
 		pBareType->Name().c_str(), pBareType->Name().c_str());
@@ -471,8 +471,11 @@ void ExprResolveAccessor::Access(SnTypeNameExpr &sn)
 	if (bNeedsContext)
 	{
 		if (IsTypeParamArg(arg))
-			sn.SetTypeParamOrdinal(
-				static_cast<uint8_t>(TypeParamOrdinalOf(arg)));
+			//v0.13.20 Task 5 (channel 2): the stored byte is the routed
+			//form (ordinal | slot bit) — OP_TypeNameArg reads it through
+			//ContextTypeArgOf, which dispatches the frame cell on the
+			//bit. The routed values stay under the 0xFF sentinel.
+			sn.SetTypeParamOrdinal(TypeParamRoutedOrdinalOf(arg));
 		//Type-parameter-argument instantiations keep the resolved decl
 		//for the emission-side composition-record registration.
 	}

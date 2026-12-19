@@ -84,7 +84,7 @@ void ScalarKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
     if constexpr (std::is_integral_v<T>) {
         if (op == BinOp::Div && scalar == T(0))
             Raise(host, NEXC_DivideByZero,
-                  "tensor.div: integer division by zero");
+                  "tensor.kernel.div: integer division by zero");
     }
     const int32_t handle = MintOutputLike(host, kind, v.rank, v.dims, v);
     NativeArrayView vout;

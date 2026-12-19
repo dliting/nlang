@@ -24,8 +24,10 @@ void DisasmU16xN(int n, BytecodeReader &r, std::ostringstream &out,
 void DisasmTagU16xN(int n, BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const char *fmt);
 
-//Read the uint8 type tag and emit it as " typeTag=<signed>".
+//Read the uint8 tag byte and emit it as " <label>=<signed>" — the
+//callers name what the byte means (a type tag, a type-argument
+//ordinal, ...).
 void EmitU8Tag(BytecodeReader &r, std::ostringstream &out,
-    const std::string &head);
+    const std::string &head, const char *label);
 
 } // namespace nlang

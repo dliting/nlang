@@ -1,0 +1,27 @@
+//0.13.15: a derived instance of an instantiated base is assignable to
+//the base's parameter type — through a closed base (Sub feeds a
+//Box<int> formal) and through an open base's substituted shell
+//(Wrap<int> feeds the same formal).
+import io;
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+}
+class Sub : Box<int> {
+    public Sub() {
+        super(6);
+    }
+}
+class Wrap<T> : Box<T> {
+    public Wrap(T v) {
+        super(v);
+    }
+}
+void take(Box<int> b) {
+    io.print(b.value);
+}
+int main() {
+    take(Sub());
+    take(Wrap<int>(5));
+    return 0;
+}

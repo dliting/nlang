@@ -47,6 +47,20 @@ inline SnField* CloneGenericMember(SnField& src,
 		return new SnClassField(pTypeCopy, new std::string(field.Name()),
 			field.AccessType(), *field.Location());
 	}
+	//v0.13.21: the struct field twin — struct shells copy their fields
+	//with substituted types (per-instantiation layout reads the shell's
+	//field rows). A default initializer stays with the template row like
+	//the class constant's folded value: layout, not values, is what a
+	//shell owns.
+	if (src.Kind() == NK_StructField)
+	{
+		auto& field = static_cast<SnStructField&>(src);
+		auto* pTypeCopy = field.Type()
+			? substitute(*field.Type()) : nullptr;
+		return new SnStructField(pTypeCopy, new std::string(field.Name()),
+			field.AccessType(), *field.Location(),
+			cloneDefault(field.Initializer()));
+	}
 	return nullptr;
 }
 

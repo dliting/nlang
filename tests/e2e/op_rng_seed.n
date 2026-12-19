@@ -3,9 +3,10 @@
 // so a seeded program is reproducible run to run. Exit 0 when every
 // check holds.
 import tensor;
+import tensor.device;
 
 int main() {
-    int s = tensor.streamCreate();
+    int s = tensor.device.streamCreate();
     tensor.seed(42);
     Array<float> w1 = tensor.uniform([4], 0.0f, 1.0f);
     tensor.seed(42);
@@ -20,13 +21,13 @@ int main() {
     //The chunk windows reset with the seed: the same seed replays the
     //same window in a push scope.
     tensor.seed(42);
-    tensor.streamPush(s);
+    tensor.device.streamPush(s);
     Array<float> c1 = tensor.uniform([4], 0.0f, 1.0f);
-    tensor.streamPop();
+    tensor.device.streamPop();
     tensor.seed(42);
-    tensor.streamPush(s);
+    tensor.device.streamPush(s);
     Array<float> c2 = tensor.uniform([4], 0.0f, 1.0f);
-    tensor.streamPop();
+    tensor.device.streamPop();
     for (int i = 0; i < 4; i = i + 1)
         if (c1[i] != c2[i]) return 3;
     //The window is a private slice: the main stream's next draws do
@@ -34,12 +35,12 @@ int main() {
     //sequence stood when the window was taken).
     tensor.seed(42);
     Array<float> m1 = tensor.uniform([4], 0.0f, 1.0f);
-    tensor.streamPush(s);
+    tensor.device.streamPush(s);
     Array<float> ignored = tensor.uniform([8], 0.0f, 1.0f);
-    tensor.streamPop();
+    tensor.device.streamPop();
     Array<float> m2 = tensor.uniform([4], 0.0f, 1.0f);
     for (int i = 0; i < 4; i = i + 1)
         if (m1[i] == m2[i]) return 4;
-    tensor.streamDestroy(s);
+    tensor.device.streamDestroy(s);
     return 0;
 }

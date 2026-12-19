@@ -58,7 +58,7 @@ int32_t GatherOutShape(NativeHost* host, const NativeArrayView& va,
     const int32_t along = va.dims[axis];
     const int64_t nonAxisCount = va.elemCount / along;
     if (indexCount != nonAxisCount)
-        Raise(host, NEXC_Base, "tensor.gather: index count "
+        Raise(host, NEXC_Base, "tensor.kernel.gather: index count "
               + std::to_string(indexCount) + " does not match the "
               + std::to_string(nonAxisCount) + " non-axis positions");
     AxisRemovedDims(va, axis, outDims);
@@ -80,10 +80,10 @@ int32_t GatherOutShape(NativeHost* host, const NativeArrayView& va,
 static int32_t CheckGatherAxis(NativeHost* host, NativeArrayView &va,
                                int32_t axis)
 {
-    RejectAxisOutOfRange(host, "tensor.gather", va, axis);
+    RejectAxisOutOfRange(host, "tensor.kernel.gather", va, axis);
     const int32_t along = va.dims[axis];
     if (along == 0)
-        Raise(host, NEXC_Base, "tensor.gather: empty array");
+        Raise(host, NEXC_Base, "tensor.kernel.gather: empty array");
     return along;
 }
 
@@ -97,12 +97,12 @@ static int32_t CheckGatherAxis(NativeHost* host, NativeArrayView &va,
 //read, fixing the diagnostic precedence). The diagnostics name the
 //gather family throughout — the sugar surfaces show the lowering
 //target's wording, as the v0.14.2 write sugar already did with
-//"tensor.scatter".
+//"tensor.index.scatter".
 template <typename T>
 void GatherBody(NativeHost* host, uint8_t* ret, NativeArrayView &va,
                 int32_t axis, int32_t along, NativeArrayView vIdx)
 {
-    ValidateIndexArray(host, vIdx, "tensor.gather");
+    ValidateIndexArray(host, vIdx, "tensor.kernel.gather");
     {
         const NativeArrayView operands[] = {va, vIdx};
         AssertSameDevice(host, operands, 2);
@@ -122,7 +122,7 @@ void GatherBody(NativeHost* host, uint8_t* ret, NativeArrayView &va,
             const int32_t index = cells[vIdx.offset + i];
             if (index < 0 || index >= along)
                 Raise(host, NEXC_OutOfBounds,
-                    "tensor.gather: index " + std::to_string(index)
+                    "tensor.kernel.gather: index " + std::to_string(index)
                     + " out of bounds for axis " + std::to_string(axis)
                     + " with size " + std::to_string(along));
         }
@@ -188,8 +188,8 @@ void Gather1DKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     ArgArray(host, args, 0, &va);
     if (va.rank != 1)
         Raise(host, NEXC_Base,
-            "tensor.gather1d: expected a rank-1 array "
-            "(use tensor.gather for axis selection)");
+            "tensor.index.gather1d: expected a rank-1 array "
+            "(use tensor.kernel.gather for axis selection)");
     const int32_t along = CheckGatherAxis(host, va, 0);
     NativeArrayView vIdx;
     ArgArray(host, args, 1, &vIdx);
@@ -203,7 +203,7 @@ template <typename T>
 void ExtremeAxisIndicesKernel(NativeHost* host, uint8_t* ret,
                               const uint8_t* args, bool isMax)
 {
-    const char* who = isMax ? "tensor.argmax" : "tensor.argmin";
+    const char* who = isMax ? "tensor.kernel.argmax" : "tensor.kernel.argmin";
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
@@ -240,7 +240,7 @@ void EqKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
     ArgArray(host, args, 0, &va);
     ArgArray(host, args, 1, &vb);
     if (va.elemKind != vb.elemKind)
-        Raise(host, NEXC_Base, "tensor.eq: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.eq: element type mismatch");
     int32_t outDims[nlang::kMaxArrayRank];
     const int32_t outRank = BroadcastShapes(host, va, vb, outDims);
     const int32_t handle = MintOutputLike(host, NEK_Int32, outRank,
@@ -271,10 +271,10 @@ void OneHotKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     ArgArray(host, args, 0, &v);
     if (v.elemKind != NEK_Int32 || v.rank != 1)
         Raise(host, NEXC_Base,
-              "tensor.oneHot: expects a rank-1 int label array");
+              "tensor.kernel.oneHot: expects a rank-1 int label array");
     const int32_t n = ArgInt(args, 1);
     if (n <= 0)
-        Raise(host, NEXC_Base, "tensor.oneHot: class count must be "
+        Raise(host, NEXC_Base, "tensor.kernel.oneHot: class count must be "
               "positive");
     std::vector<uint8_t> labelStage;
     v = StageOperandToHost(host, v, &labelStage);
@@ -307,7 +307,7 @@ void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
             GatherKernel<double>(host, ret, args); break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.gather: unsupported element kind");
+                  "tensor.kernel.gather: unsupported element kind");
     }
 }
 
@@ -327,7 +327,7 @@ void TensorGather1D(NativeHost* host, uint8_t* ret, const uint8_t* args,
             Gather1DKernel<double>(host, ret, args); break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.gather1d: unsupported element kind");
+                  "tensor.index.gather1d: unsupported element kind");
     }
 }
 
@@ -351,7 +351,7 @@ void TensorArgMax(NativeHost* host, uint8_t* ret, const uint8_t* args,
             break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.argmax: unsupported element kind");
+                  "tensor.kernel.argmax: unsupported element kind");
     }
 }
 
@@ -375,7 +375,7 @@ void TensorArgMin(NativeHost* host, uint8_t* ret, const uint8_t* args,
             break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.argmin: unsupported element kind");
+                  "tensor.kernel.argmin: unsupported element kind");
     }
 }
 

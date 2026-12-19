@@ -147,7 +147,7 @@ void TensorUnique(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64: UniqueRun<double>(host, ret, args, false); break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.unique: unsupported element kind");
+                "tensor.index.unique: unsupported element kind");
     }
 }
 
@@ -163,7 +163,7 @@ void TensorUniqueCounts(NativeHost* host, uint8_t* ret,
         case NEK_Float64: UniqueRun<double>(host, ret, args, true); break;
         default:
             Raise(host, NEXC_Base,
-                "tensor.uniqueCounts: unsupported element kind");
+                "tensor.index.uniqueCounts: unsupported element kind");
     }
 }
 

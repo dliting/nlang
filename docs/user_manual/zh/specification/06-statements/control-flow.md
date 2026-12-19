@@ -53,7 +53,7 @@ switch (value) {
 assert(condition);
 ```
 
-求值`condition`。若为假，抛出一个可被`try/catch`块捕获的`AssertionException`。若未捕获，以退出码1终止程序。仅单实参形式（不支持自定义失败消息）。条件必须是`bool`（见[语句](index.md)「条件类型」）。
+求值`condition`。若为假，抛出一个可被`try/catch`块捕获的`AssertionException`。若未捕获，以退出码101终止程序。仅单实参形式（不支持自定义失败消息）。条件必须是`bool`（见[语句](index.md)「条件类型」）。
 
 ```nlang
 int x = 5;

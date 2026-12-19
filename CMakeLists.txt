@@ -202,17 +202,124 @@ endif()
 # directory-bound, so the sweep cannot run centrally); the recursion below
 # covers the directory's whole subtree. cl.exe shares its directory with
 # the clang_rt runtime DLLs, so the compiler path is the lookup.
+#Both sanitizer runtimes ship beside cl.exe and both are provisioned: a
+#Debug-link picks clang_rt.asan_dbg_dynamic-x86_64.dll (the debug-CRT
+#sanitizer build the /fsanitize flag path selects for -C Debug) while a
+#Release-link picks clang_rt.asan_dynamic-x86_64.dll — the gate legs judge
+#both configurations (ctest -C Debug on the ASan tree, the ASan e2e tools),
+#so copying only the plain runtime leaves every Debug instrumented exe dead
+#at load (0xc0000135, seen 2026-12-18 when the ASan tree's stdlib packing
+#step could not start the freshly linked ncc). A Debug-link also imports the
+#debug CRT (MSVCP140D, VCRUNTIME140D, VCRUNTIME140_1D, CONCRT140D and
+#ucrtbased), which sit in the VC redist debug_nonredist tree and the SDK
+#bin, not on a bare shell's PATH; an instrumented tree only runs from a
+#shell it was never provisioned for once those are staged beside the exe
+#too (placing the sanitizer DLL on PATH alone was found ineffective — the
+#ledger note on the 0.13.4-era ASan tree).
 function(nlang_copy_asan_runtime target)
     get_filename_component(_asan_bin_dir "${CMAKE_CXX_COMPILER}" DIRECTORY)
-    set(_asan_dll "${_asan_bin_dir}/clang_rt.asan_dynamic-x86_64.dll")
-    if(NOT EXISTS "${_asan_dll}")
-        message(FATAL_ERROR "AddressSanitizer runtime DLL not found beside "
-            "the compiler: ${_asan_dll}")
+    foreach(_asan_dll clang_rt.asan_dynamic-x86_64.dll
+                      clang_rt.asan_dbg_dynamic-x86_64.dll)
+        if(NOT EXISTS "${_asan_bin_dir}/${_asan_dll}")
+            message(FATAL_ERROR "AddressSanitizer runtime DLL not found "
+                "beside the compiler: ${_asan_bin_dir}/${_asan_dll}")
+        endif()
+    endforeach()
+    if(NOT DEFINED _NLANG_ASAN_DBG_CRT_DIR OR
+       NOT EXISTS "${_NLANG_ASAN_DBG_CRT_DIR}" OR
+       NOT EXISTS "${_NLANG_ASAN_UCRTBASED}")
+        _nlang_locate_asan_debug_crt()
     endif()
     add_custom_command(TARGET ${target} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${_asan_dll}" $<TARGET_FILE_DIR:${target}>
+            "${_asan_bin_dir}/clang_rt.asan_dynamic-x86_64.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_asan_bin_dir}/clang_rt.asan_dbg_dynamic-x86_64.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_NLANG_ASAN_DBG_CRT_DIR}/msvcp140d.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_NLANG_ASAN_DBG_CRT_DIR}/vcruntime140d.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_NLANG_ASAN_DBG_CRT_DIR}/vcruntime140_1d.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_NLANG_ASAN_DBG_CRT_DIR}/concrt140d.dll"
+            $<TARGET_FILE_DIR:${target}>
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${_NLANG_ASAN_UCRTBASED}"
+            $<TARGET_FILE_DIR:${target}>
         VERBATIM)
+endfunction()
+
+#Locate the debug CRT a Debug-link of an instrumented exe imports: the
+#MSVCP140D family lives in <VC>/Redist/MSVC/<ver>/debug_nonredist/<arch>/
+#Microsoft.VC*DebugCRT, found by walking the compiler path up to its VC
+#component (the fixed count of steps under VC depends on the host/target
+#pair and the toolset version, so the walk stops on the directory name
+#instead); ucrtbased.dll lives in <Kits>/bin/<sdk ver>/<arch>/ucrt, with
+#the kits root taken from the VS-generator variable and falling back to
+#the Installed Roots registry key (the variable came back empty on the
+#2026-12-18 VS2019 configure). Versioned directories sort newest-wins.
+#The result is cached INTERNAL so the lookup runs once per configure, not
+#once per executable target.
+function(_nlang_locate_asan_debug_crt)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        set(_asan_arch x64)
+    else()
+        set(_asan_arch x86)
+    endif()
+    set(_asan_up "${CMAKE_CXX_COMPILER}")
+    set(_asan_vc "")
+    while(NOT _asan_up STREQUAL "")
+        get_filename_component(_asan_next "${_asan_up}" DIRECTORY)
+        get_filename_component(_asan_name "${_asan_next}" NAME)
+        if(_asan_name STREQUAL "VC")
+            set(_asan_vc "${_asan_next}")
+            break()
+        endif()
+        if(_asan_next STREQUAL _asan_up)
+            break()
+        endif()
+        set(_asan_up "${_asan_next}")
+    endwhile()
+    if(_asan_vc)
+        file(GLOB _asan_crt_dirs
+            "${_asan_vc}/Redist/MSVC/*/debug_nonredist/${_asan_arch}/Microsoft.VC*DebugCRT")
+    endif()
+    set(_asan_kits "${CMAKE_WINDOWS_KITS_10_DIR}")
+    if(NOT _asan_kits)
+        execute_process(COMMAND reg query
+            "HKLM\\SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots"
+            /v KitsRoot10
+            OUTPUT_VARIABLE _asan_reg ERROR_QUIET
+            OUTPUT_STRIP_TRAILING_WHITESPACE)
+        string(REGEX MATCH "KitsRoot10[ \t]+REG_SZ[ \t]+[^\r\n]+"
+            _asan_hit "${_asan_reg}")
+        string(REGEX REPLACE "^KitsRoot10[ \t]+REG_SZ[ \t]+" ""
+            _asan_kits "${_asan_hit}")
+        string(REGEX REPLACE "[/\\\\]+$" "" _asan_kits "${_asan_kits}")
+    endif()
+    file(TO_CMAKE_PATH "${_asan_kits}" _asan_kits)
+    file(GLOB _asan_ucrt_bases "${_asan_kits}/bin/*/${_asan_arch}/ucrt/ucrtbased.dll")
+    list(SORT _asan_crt_dirs)
+    list(REVERSE _asan_crt_dirs)
+    list(SORT _asan_ucrt_bases)
+    list(REVERSE _asan_ucrt_bases)
+    if(NOT _asan_crt_dirs OR NOT _asan_ucrt_bases)
+        message(FATAL_ERROR
+            "debug CRT for the AddressSanitizer Debug link not found "
+            "(vc dir: ${_asan_vc}; kits root: ${_asan_kits})")
+    endif()
+    list(GET _asan_crt_dirs 0 _asan_crt_dir)
+    list(GET _asan_ucrt_bases 0 _asan_ucrt_based)
+    set(_NLANG_ASAN_DBG_CRT_DIR "${_asan_crt_dir}" CACHE INTERNAL
+        "VC debug CRT directory for ASan trees" FORCE)
+    set(_NLANG_ASAN_UCRTBASED "${_asan_ucrt_based}" CACHE INTERNAL
+        "ucrtbased.dll for ASan trees" FORCE)
 endfunction()
 
 #Attach the provisioning to every executable target created in dir.
@@ -297,12 +404,6 @@ file(MAKE_DIRECTORY ${NLANG_STDLIB_BUILD_DIR})
 #copy is the canonical prelude source for compile-time resolution.
 file(GLOB NLANG_STDLIB_UNIT_SOURCES CONFIGURE_DEPENDS
     ${PROJECT_SOURCE_DIR}/stdlib/*.n)
-#Dotted sub-modules of a unit: stdlib/web/<name>.n is module "web.<name>"
-#(a module path is the source path relative to the project root, dotted),
-#so their copy keeps the relative path. Globbed: web.npkg picks a
-#sub-module up without touching this file.
-file(GLOB NLANG_STDLIB_WEB_SOURCES CONFIGURE_DEPENDS
-    ${PROJECT_SOURCE_DIR}/stdlib/web/*.n)
 #<domain>.npkg -> the units making up its member table (spec D4). Named,
 #not globbed: this table is where a unit's package is decided, and it maps
 #one-to-one onto the spec's.
@@ -332,17 +433,16 @@ set(NLANG_STDLIB_PACKAGE_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         ${NLANG_STDLIB_UNIT_SOURCES}
         ${NLANG_STDLIB_BUILD_DIR})
-if(NLANG_STDLIB_WEB_SOURCES)
-    list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            ${NLANG_STDLIB_BUILD_DIR}/web)
-    foreach(submodule IN LISTS NLANG_STDLIB_WEB_SOURCES)
-        get_filename_component(name "${submodule}" NAME)
-        list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                ${submodule} ${NLANG_STDLIB_BUILD_DIR}/web/${name})
-    endforeach()
-endif()
+#A unit's dotted sub-modules live at any depth under stdlib/<unit>/: the
+#module path is the source path relative to the stdlib root, dotted, so the
+#copy lands at that relative path and the nproj registers it (D-8 widened
+#the old one-level shape: stdlib/web/form/body.n is module "web.form.body").
+#Directory-driven: no per-package branch, so http (and any third-party
+#multi-level layout) needs no CMake edit. The two freshness mirrors
+#(gate_freshness.py, run_e2e_tests.py) spell the depth out in patterns
+#because glob's "*" does not cross separators — a new deepest shape needs
+#one more arm there, a collection-tool extension point, not a language
+#limit.
 foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     string(TOUPPER ${domain} DOMAIN)
     #One string argument, not two: a multi-value set() joins with ";" and
@@ -351,16 +451,27 @@ foreach(domain IN LISTS NLANG_STDLIB_DOMAINS)
     set(nproj "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<Project name=\"${domain}\">\n  <Sources>\n")
     foreach(unit IN LISTS NLANG_STDLIB_${DOMAIN}_UNITS)
         string(APPEND nproj "    <File path=\"${unit}.n\"/>\n")
-    endforeach()
-    #The web package's sources are the explicit unit plus the globbed
-    #sub-module arm: today web is the flat stdlib/web.n, so a sub-module
-    #glob alone would pack an empty package and drop the unit.
-    if(domain STREQUAL "web")
-        foreach(submodule IN LISTS NLANG_STDLIB_WEB_SOURCES)
-            get_filename_component(name "${submodule}" NAME)
-            string(APPEND nproj "    <File path=\"web/${name}\"/>\n")
+        file(GLOB_RECURSE NLANG_STDLIB_SUBMODULE_SOURCES CONFIGURE_DEPENDS
+            ${PROJECT_SOURCE_DIR}/stdlib/${unit}/*.n)
+        #The nproj paths resolve against the nproj's own dir (the build-tree
+        #stdlib dir), so the unit's copies are queued here — ahead of this
+        #domain's pack command in the target's command list. make_directory
+        #is idempotent, so one command per file covers every depth without
+        #queueing a directory nobody copies into.
+        foreach(submodule IN LISTS NLANG_STDLIB_SUBMODULE_SOURCES)
+            file(RELATIVE_PATH rel "${PROJECT_SOURCE_DIR}/stdlib"
+                "${submodule}")
+            get_filename_component(dest_dir
+                "${NLANG_STDLIB_BUILD_DIR}/${rel}" DIRECTORY)
+            list(APPEND NLANG_STDLIB_PACKAGE_COMMANDS
+                COMMAND ${CMAKE_COMMAND} -E make_directory ${dest_dir}
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    ${submodule}
+                    ${NLANG_STDLIB_BUILD_DIR}/${rel})
+            string(APPEND nproj
+                "    <File path=\"${rel}\"/>\n")
         endforeach()
-    endif()
+    endforeach()
     string(APPEND nproj "  </Sources>\n</Project>\n")
     file(WRITE ${NLANG_STDLIB_BUILD_DIR}/${domain}.nproj "${nproj}")
     list(APPEND NLANG_STDLIB_PACKAGES ${NLANG_STDLIB_BUILD_DIR}/${domain}.npkg)

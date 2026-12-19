@@ -19,6 +19,9 @@
 # math: the claim roster never selects manifest rows.
 #
 # Usage: python tier_coverage_check.py <manifest> <tiers-file>
+# <manifest> is one manifest file or the e2e directory (its families
+# bundle IS the main manifest and concatenates in the runner's read
+# order).
 # Verdict line: "GATE tier_coverage_check: PASS" (or FAIL), exit code
 # follows.
 
@@ -27,7 +30,20 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gate_time_table import parse_claim_line
+from gate_time_table import main_manifest_files, parse_claim_line
+
+
+def _manifest_text(path):
+    """The manifest's text: one file read as-is, or the e2e directory
+    whose families bundle IS the main manifest -- resolved through the
+    gate-time table's one definition of the bundle, so the guard reads
+    the same files in the same order the runner does. A directory
+    without the bundle is refused by name (main_manifest_files)."""
+    path = Path(path)
+    if path.is_dir():
+        return "".join(p.read_text(encoding="utf-8")
+                       for p in main_manifest_files(path))
+    return path.read_text(encoding="utf-8")
 
 
 def _manifest_names(manifest_text):
@@ -79,7 +95,11 @@ def main():
     if len(sys.argv) != 3:
         print("usage: tier_coverage_check.py <manifest> <tiers-file>")
         return 2
-    manifest_text = Path(sys.argv[1]).read_text(encoding="utf-8")
+    try:
+        manifest_text = _manifest_text(sys.argv[1])
+    except ValueError as exc:
+        print("ERROR: %s" % exc)
+        return 1
     tiers_text = Path(sys.argv[2]).read_text(encoding="utf-8")
     ok, uncovered, dead = check_coverage(manifest_text, tiers_text)
     for name in uncovered:

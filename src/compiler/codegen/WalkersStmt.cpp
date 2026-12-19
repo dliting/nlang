@@ -22,6 +22,8 @@ uint16_t VmBackend::StmtPeakDepth(SnStatement& stmt,
         //Claim 1 stages the discarded result (codegen, round-9).
         return 1 + ExprPeakDepth(*invoke.Expr(), visited);
     }
+    if (kind == NK_DeferStmt)
+        return DeferStmtPeakDepth(stmt, visited);
     if (kind == NK_LocalDeclStmt) {
         auto& decl = static_cast<SnLocalDeclStmt&>(stmt);
         //Initializer is handled by a subsequent AssignStmt.
@@ -290,6 +292,11 @@ uint16_t VmBackend::TryStmtPeakDepth(SnStatement& stmt,
     uint16_t d = 0;
     if (ts.TryBody()) { uint16_t bd = StmtPeakDepth(*ts.TryBody(), visited); if (bd > d) d = bd; }
     for (auto* c : ts.Catches()) {
+        //v0.13.23 Task 6 (catch filters): mirror the trampoline's
+        //claim(1) + the filter expression's own peak (the tail emission
+        //runs at claim depth 0, so the frame's reserved evalArea must
+        //still cover it — same shape as the AssertStmt condition arm).
+        if (c->FilterExpr()) { uint16_t fd = 1 + ExprPeakDepth(*c->FilterExpr(), visited); if (fd > d) d = fd; }
         if (c->Body()) { uint16_t bd = StmtPeakDepth(*c->Body(), visited); if (bd > d) d = bd; }
     }
     if (ts.FinallyBody()) { uint16_t fd = StmtPeakDepth(*ts.FinallyBody(), visited); if (fd > d) d = fd; }
@@ -416,6 +423,18 @@ uint16_t VmBackend::SubscriptAssignStmtPeakDepth(SnStatement& stmt,
     uint16_t m = d > v ? d : v;
     if (a > m) m = a;
     return claim + m;
+}
+
+//NK_DeferStmt arm of StmtPeakDepth (v0.13.23 defer).
+uint16_t VmBackend::DeferStmtPeakDepth(SnStatement& stmt,
+    const std::unordered_set<SnFunction*>& visited) {
+    auto& defer = static_cast<SnDeferStmt&>(stmt);
+    //Claim 1 stages the discarded result: the deferred call stages
+    //exactly like an invoke statement's expression at registration time
+    //(Access(SnDeferStmt) mirrors Access(SnInvokeStmt) claim-for-claim;
+    //the drain replays the staged tail inside the same frame band, so it
+    //demands nothing beyond this arm).
+    return 1 + ExprPeakDepth(*defer.Call(), visited);
 }
 
 VmBackend::CallSlotStats VmBackend::ComputeCallSlotStats(SnFunction& sn) {

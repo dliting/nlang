@@ -65,26 +65,26 @@ void ConcatKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     ContiguousOperand(host, args, 0, &a);
     ContiguousOperand(host, args, 1, &b);
     if (a.elemKind != b.elemKind)
-        Raise(host, NEXC_Base, "tensor.concat: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.concat: element type mismatch");
     {
         const NativeArrayView operands[] = {a, b};
         AssertSameDevice(host, operands, 2);
     }
     if (a.rank != b.rank) {
-        Raise(host, NEXC_Base, "tensor.concat: rank mismatch (" + ShapeText(a)
+        Raise(host, NEXC_Base, "tensor.kernel.concat: rank mismatch (" + ShapeText(a)
                                    + " vs " + ShapeText(b) + ")");
     }
     const int32_t axis = ArgInt(args, 2);
     if (axis < 0 || axis >= a.rank)
         Raise(host, NEXC_OutOfBounds,
-              "tensor.concat: axis out of range");
+              "tensor.kernel.concat: axis out of range");
     int32_t outDims[nlang::kMaxArrayRank];
     for (int32_t d = 0; d < a.rank; ++d) {
         if (d == axis)
             continue;
         if (a.dims[d] != b.dims[d]) {
             Raise(host, NEXC_Base,
-                  std::string("tensor.concat: shape mismatch (")
+                  std::string("tensor.kernel.concat: shape mismatch (")
                       + ShapeText(a) + " vs " + ShapeText(b) + ")");
         }
         outDims[d] = a.dims[d];
@@ -104,7 +104,7 @@ void ConcatKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
         case NEK_Float64:
             ops.concatF64(host, a, b, axis, out); break;
         default:
-            Raise(host, NEXC_Base, "tensor.concat: unknown element kind");
+            Raise(host, NEXC_Base, "tensor.kernel.concat: unknown element kind");
     }
     ReturnInt(ret, handle);
 }
@@ -145,7 +145,7 @@ void Rank2Window(NativeArrayView* w, const NativeArrayView& src,
 //user never has to re-derive which side moved.
 void RaiseMatMulShapeMismatch(NativeHost* host, NativeArrayView& a,
                               NativeArrayView& b) {
-    Raise(host, NEXC_Base, std::string("tensor.matmul: shape mismatch (")
+    Raise(host, NEXC_Base, std::string("tensor.kernel.matmul: shape mismatch (")
           + ShapeText(a) + " vs " + ShapeText(b) + ")");
 }
 
@@ -160,10 +160,10 @@ void MatMulGates(NativeHost* host, NativeArrayView& a,
                  NativeArrayView& b) {
     if (a.rank < 2 || b.rank < 2)
         Raise(host, NEXC_Base,
-              "tensor.matmul: rank-1 operands reduce with dot, "
+              "tensor.kernel.matmul: rank-1 operands reduce with dot, "
               "not a matmul arm");
     if (a.elemKind != b.elemKind)
-        Raise(host, NEXC_Base, "tensor.matmul: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.matmul: element type mismatch");
     {
         const NativeArrayView operands[] = {a, b};
         AssertSameDevice(host, operands, 2);
@@ -324,7 +324,7 @@ void TensorMatmul(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64:
             MatMulTyped<double>(host, ret, a, b); break;
         default:
-            Raise(host, NEXC_Base, "tensor.matmul: unknown element kind");
+            Raise(host, NEXC_Base, "tensor.kernel.matmul: unknown element kind");
     }
 }
 

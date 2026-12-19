@@ -82,7 +82,10 @@ static constexpr uint8_t RTK_Promoted = 23;
 static constexpr uint8_t RTK_ByrefCell = 24;
 //v0.13.9 phase ③ Task 12: the IDENTITY-tier kind of an interface type —
 //TypeDesc channels (static-slot/param/return descriptors, field
-//descriptors) and arrayTypes element rows. It names WHICH interface the
+//descriptors), arrayTypes element rows and, since v0.13.16 Task 6,
+//instantiation descriptor arguments (TypeArgDesc's resolvedKind — the
+//as-T membership arm and the T-field serializer dispatch on it). It
+//names WHICH interface the
 //declaration carries: the type-index/elem-index cell holds the
 //interfaces-table row, so cast rows and linker merges keep interface
 //identity (a shared sentinel row would let `I[] as J[]` pass; the old
@@ -116,6 +119,38 @@ static constexpr uint8_t RTK_ByrefBase = 26;
 //plain heap arm).
 static constexpr uint8_t RTK_GenericClassInst = 27;
 static constexpr uint8_t RTK_GenericInterfaceInst = 28;
+//v0.13.16 (D-3wire): the enum identity kind. Like RTK_Interface it
+//splits identity from storage: a TypeDesc leaf names the enumKeys row,
+//while every storage-tier byte (fieldTypeKinds, locals, record
+//headers) keeps the erased RTK_Int32. v0.13.21 Task 8: the ordered
+//constraint family set consumes the identity byte too. The first free
+//slot after the identity block; the value is a wire constant and may
+//never be renumbered.
+static constexpr uint8_t RTK_Enum = 29;
+//v0.13.21 Task 9 (NCU 2.35): the struct family of the instantiation
+//leaves — the leaf anchors the TEMPLATE row of the structs table and
+//carries the argument descriptors (the same wire form as 27/28). The
+//class/interface leaves anchor template rows because those tables
+//have no closed rows (erasure identity); the struct family anchors
+//the template because the CONSUMER rebuilds the instantiation
+//spelling from it — the closed row's canonical spelling is not a
+//resolvable name (the two-tier split: signature descs speak this
+//leaf, the static-slot table re-anchors to the closed row for the
+//VM's value tier). Storage bytes never file this kind: a struct
+//instantiation value keeps RTK_Struct + the closed row everywhere
+//allocation and records are concerned. A struct value is not a heap
+//reference under the GC's reference kinds — only the aggregate's
+//pinned record is, and that rides RTK_Struct's routing.
+static constexpr uint8_t RTK_GenericClassStructInst = 30;
+//The instantiation-leaf family test: the three wire kinds sharing the
+//u16 template row + argCount + head-spelling form (the same shape in
+//AppendTypeDescBytes/ParseOne and every consumer-side dispatcher).
+constexpr bool IsGenericInstLeafKind(uint8_t kind)
+{
+    return kind == RTK_GenericClassInst
+        || kind == RTK_GenericInterfaceInst
+        || kind == RTK_GenericClassStructInst;
+}
 //Descriptor-only kinds RTK_List / RTK_Dict / RTK_NonSerialized live in
 //TypeDesc.h (they appear inside TypeDesc, never in these legacy bytes).
 static constexpr uint8_t RTK_Null   = 0xFD;  //Option B: null default value (any reference type)

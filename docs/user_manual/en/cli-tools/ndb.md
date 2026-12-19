@@ -34,13 +34,24 @@ reads commands from stdin one per line; stdin end of file (EOF) behaves like `q`
 | `info locals` | info | Locals of the selected frame (synthesized names filtered; the receiver shows as `this`) |
 | `p <name>` | print | Print one local |
 | `l [line]` | list | Source window (current line marked `->`) |
-| `x` | — | Disassembly of the selected frame (current instruction marked `>>`) |
-| `catch on\|off` | — | Break on throw (default off) |
+| `x` | — | Disassembly of the selected frame (current instruction marked `>>`, statement starts annotated `; line N`) |
+| `catch on\|off` | — | Break on throw (default off); a throw during exception unwinding does not pause |
 | `help` | — | Command help |
 | `q` | quit | Quit (kills the debugged program) |
 
 The short forms are the canonical command surface (matching the `help`
 output); long aliases are accepted as equivalents.
+
+A source line can carry more than one stop position. A line with two
+declarations, a loop head reached again each round, and a `finally` body
+compiled for both the normal and the exceptional path each own several
+positions, and one breakpoint on such a line covers all of them: it
+fires at every position in program order. A breakpoint set on a `try {`
+line binds to the block's first statement, and both the set echo and
+the stop report that statement's line rather than the `try` line. A
+`foreach` line matches `while` and `for` behavior: a breakpoint there
+stops on loop entry and once more at the head of each following round.
+Two breakpoints set on one position are reported together at the stop.
 
 A complete session (debugging `examples/hello_project`, breakpoint set
 by qualified function name in the second file):
@@ -88,7 +99,10 @@ ndb itself with 0.
 Contexts spawned by `thread.spawn` are equally under the debugger's
 control: a breakpoint hit or a throw in any context stops everything —
 after the stop no virtual thread starts executing, and each in-flight
-segment finishes and then halts. `threads` prints one row per context:
+segment finishes and then halts. A throw raised while another exception
+is already unwinding — inside a deferred call or a `when` filter — is
+not a stop event even with `catch on`: the pause marks the original
+throw only. `threads` prints one row per context:
 the focus marker (`*`), the id, the scheduling state (suffixed
 `@<carrier>` while a carrier — the operating-system thread running
 it — executes it; this is where running-now differs from queued

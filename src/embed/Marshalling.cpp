@@ -95,6 +95,10 @@ void EncodeScalarCell(const Value& v, uint16_t declaredKind, uint8_t outCell[8])
     case RTK_UShort: EncodeUnsigned(v, kUint16Max, "ushort", outCell); break;
     case RTK_Int32:  EncodeSigned(v, kInt32Min, kInt32Max, "int", outCell); break;
     case RTK_UInt32: EncodeUnsigned(v, kUint32Max, "uint", outCell); break;
+    //v0.13.16 (D-3wire): an enum-typed declaration encodes on the erased
+    //RTK_Int32 row — the descriptor carries the identity, the cell is an
+    //int32 (value tier).
+    case RTK_Enum:   EncodeSigned(v, kInt32Min, kInt32Max, "enum", outCell); break;
     case RTK_Long:  EncodeLongRow(v, "long", false, outCell); break;
     case RTK_ULong: EncodeLongRow(v, "ulong", true, outCell); break;
     case RTK_Float: {
@@ -128,7 +132,10 @@ void EncodeScalarCell(const Value& v, uint16_t declaredKind, uint8_t outCell[8])
 
 Value DecodeScalarCell(const uint8_t cell[8], uint16_t declaredKind) {
     switch (declaredKind) {
-    case RTK_Byte: case RTK_Short: case RTK_Int32:
+    //RTK_Enum decodes through the erased int32 row (v0.13.16 D-3wire):
+    //the host keeps seeing enum ordinals as Int, as before the identity
+    //arm existed.
+    case RTK_Byte: case RTK_Short: case RTK_Int32: case RTK_Enum:
         return Value(static_cast<int32_t>(ReadCell(cell, 4)));
     case RTK_UByte: case RTK_UShort:
         return Value(static_cast<int32_t>(ReadCell(cell, 4)));

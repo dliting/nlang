@@ -10,7 +10,7 @@
 | 目录/文件 | 内容 |
 |---|---|
 | `bin\` | nlang.exe、ncc.exe、nvm.exe、ndisasm.exe、ndb.exe、nide.exe、embed_host.exe（C++嵌入示例宿主）、Qt运行时与标准库的native动态库（`nlang_io.dll`、`nlang_net.dll`等） |
-| `stdlib\` | 标准库声明：两个嵌入式预置模块使用`lang.n`和`containers.n`，十四个运行期库单元各有一份`.n`源码；十三个已编译领域包（`concurrent.npkg`、`io.npkg`、`math.npkg`、`fs.npkg`、`tensor.npkg`、`net.npkg`、`http.npkg`、`url.npkg`、`system.npkg`、`gzip.npkg`、`regex.npkg`、`json.npkg`、`web.npkg`）提供这些运行期单元 |
+| `stdlib\` | 标准库声明：两个嵌入式预置模块使用`lang.n`和`containers.n`，每个运行期库单元各有一份`.n`源码，模块路径带点号的子模块也包括在内（子模块的源码放在`stdlib\`下的同名子目录里，如`http\client.n`、`web\form.n`）；十三个已编译领域包（`concurrent.npkg`、`io.npkg`、`math.npkg`、`fs.npkg`、`tensor.npkg`、`net.npkg`、`http.npkg`、`url.npkg`、`system.npkg`、`gzip.npkg`、`regex.npkg`、`json.npkg`、`web.npkg`）提供这些运行期单元 |
 | `examples\` | 全部示例程序，含多文件项目`hello_project` |
 | `docs\site\` | 本帮助文档站——nide内嵌帮助窗口加载的正是它 |
 | `LICENSE`、`README.md`、`README.zh-CN.md`、`CHANGELOG.md`、`CHANGELOG.zh-CN.md` | 许可证、项目说明与版本记录，各有中英文两版 |

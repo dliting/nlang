@@ -64,9 +64,11 @@ TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
 A top-level function is *bare* when it carries no access modifier and
 no flags (chapter 7); `TopModHeader` requires at least one of the
 two, which is what separates the two forms. The two generic variants
-carry a type-parameter name list (`TypeParams`, the declaration shape
+carry a type-parameter list (`TypeParams`, the declaration shape
 a generic class uses) between the function name and the formal list,
-declaring a generic free function.
+declaring a generic free function. Each parameter in the list may
+carry one inline constraint after its name (`T: number`, `T: Pred`);
+`TypeConstraint` (§2.4) defines the spellings the position accepts.
 
 A variable declaration written at file scope is a *module variable*
 (§3.1): a top-level member of its compilation unit, not a statement.
@@ -99,7 +101,8 @@ TypeName        = NameExpr | QualifiedType ;
 NameExpr        = IdentifierExpr ;
 QualifiedType   = NameExpr "." <identifier> { "." <identifier> } ;
 NameList        = ImplementsName { "," ImplementsName } ;
-ImplementsName  = TypeName | <identifier> "<" TypeList ">" ;
+ImplementsName  = TypeName | TypeName "<" TypeList ">" ;
+BaseName        = TypeName | TypeName "<" TypeList ">" ;
 HeadType        = ( IdentifierExpr [ "<" TypeArgs ">" ]
                   | "func" "<" FuncTypeArgs ">" | MemberExpr )
                   { "[]" | "[,,]" } ;
@@ -130,8 +133,13 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" <identifier> { "," <identifier> } ">" ;
-ClassInheritOpt = [ ":" TypeName ] ;
+TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParam       = <identifier> ConstraintOpt ;
+ConstraintOpt   = [ ":" TypeConstraintList ] ;
+TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
+TypeConstraint  = "number" | "ordered" | ConstraintName ;
+ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
+ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;
 ClassMember     = [ AccessType ]
@@ -140,7 +148,7 @@ MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 FieldDecl       = Type <identifier> [ "=" Expression ] ";" ;
 
-StructDecl      = [ AccessType ] "struct" <identifier>
+StructDecl      = [ AccessType ] "struct" <identifier> TypeParamsOpt
                   "{" StructMemberList "}" ;
 StructMemberList = StructMember { StructMember } ;
 StructMember    = StructField | StructCtor ;
@@ -184,7 +192,8 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | AssignStmt | CompoundAssignStmt | AssertStmt
                 | SubscriptAssignStmt | IfStmt | WhileStmt | DoStmt
                 | ForStmt | ForeachStmt | SwitchStmt | BreakStmt
-                | ContinueStmt | TryStmt | ThrowStmt | SuperCallStmt
+                | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
+                | SuperCallStmt
                 | Paragraph ;
 StatementList   = { Statement } ;
 Paragraph       = "{" StatementList "}" ;
@@ -235,9 +244,13 @@ DefaultCase     = [ "default" ":" StatementList ] ;
 
 TryStmt         = "try" Statement CatchClauseList FinallyClauseOpt ;
 CatchClauseList = { CatchClause } ;
-CatchClause     = "catch" "(" Type <identifier> ")" Statement ;
+CatchClause     = "catch" "(" CatchTypeList <identifier> ")"
+                  WhenClauseOpt Statement ;
+CatchTypeList   = Type { "|" Type } ;
+WhenClauseOpt   = [ "when" "(" Expression ")" ] ;
 FinallyClauseOpt = [ "finally" Statement ] ;
 ThrowStmt       = "throw" [ Expression ] ";" ;
+DeferStmt       = "defer" Expression ";" ;
 AssertStmt      = "assert" "(" Expression ")" ";" ;
 BreakStmt       = "break" ";" ;
 ContinueStmt    = "continue" ";" ;
@@ -248,6 +261,9 @@ is a syntax error. An `else` belongs to the nearest enclosing `if`
 (§2.7). A local declaration takes at most one leading keyword: the
 static-local forms are `static T x = e;` and `static const T x = e;`
 in that fixed order — `const static` is a syntax error (§6.1).
+Only a call can be deferred: `defer` on a value or a non-call member
+access is a compile error. A `catch` head may list several exception
+types separated by `|`, and its filter runs after the type match (§8).
 `ε` denotes the empty body.
 
 ## 2.6 Expressions
@@ -346,14 +362,21 @@ a bare name (`x`) or a typed name (`int x`, `int& x`); any other
 expression shape — `1`, `x.y`, `f()`, or the comparison chain
 `T<int> x` — is rejected as an invalid parameter list, and no item can
 carry a default value (there is no assignment expression to write one
-with). A parameter-list type head keeps the HeadType spellings except
-that the generic spelling stays reserved to the built-in template
-names (List, Dict, Array, Channel, Future, func): inside a group a
-declared template name followed by `<` is comparison, so a
-user-declared generic cannot head a parameter there, and the lambda's
-own `<T>`-style type parameters are not part of the grammar. The
-lambda's semantics — expected type, capture and the error list —
-are §7.4.
+with). A parameter-list type head keeps the HeadType spellings, with
+the generic spelling reserved to the built-in template names (List,
+Dict, Array, Channel, Future, func) and to **single-level
+user-generic heads**: inside a group a user template name followed
+by `<` first reads as a comparison chain, and once the arrow
+confirms the parameter reading, the fold channel rebuilds it as a
+generic type head — `(Box<int> b) -> b.get()` is a legal lambda
+parameter annotation. A nested user-generic head
+(`Pair<Box<int>, string> p -> ...`) stays an invalid parameter list:
+the scanner arms the glued-closer depth only for built-in template
+names, a user name's `>>` reads as the shift operator, and the
+reinterpretation channel has no parseable shape. The lambda's own
+`<T>`-style type parameters are not part of the grammar — a lambda
+has no type-parameter table of its own. The lambda's semantics —
+expected type, capture and the error list — are §7.4.
 
 ## 2.7 Operator Precedence
 

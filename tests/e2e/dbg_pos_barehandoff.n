@@ -1,0 +1,15 @@
+//e2e dbg_pos_barehandoff: a breakpoint on a bare `return;`
+//leaving try/finally binds to the shared position and fires
+//when the finally body runs, reporting the body line.
+void g() {
+    int log = 0;
+    try {
+        return;
+    } finally {
+        log = 7;
+    }
+}
+int main() {
+    g();
+    return 0;
+}

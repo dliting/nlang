@@ -205,11 +205,12 @@ SnField *ExprResolveAccessor::ProbeCtorType(const std::string &name,
 	return ProbeAliasType(name, pLoc);
 }
 
-//TryResolveCtorInvoke's no-class arm: the probe found no declaration —
-//a bare generic name is rejected with the fix-naming diagnostic. Since
-//the phase-2 source-of-truth migration List/Dict/Channel/Future are
-//declared templates the probe resolves (a user class of the same name
-//shadows them and constructs too) — only func still reaches here (no
+//TryResolveCtorInvoke's no-class arm, and the module-qualified twin's
+//reject (TryResolveQualifiedCtorInvoke): a builtin generic name is
+//rejected with the fix-naming diagnostic. Since the phase-2
+//source-of-truth migration List/Dict/Channel/Future are declared
+//templates the probe resolves (a user class of the same name shadows
+//them and constructs too) — only func still reaches the bare arm (no
 //declaration can ever exist). True = consumed.
 bool ExprResolveAccessor::RejectBareGenericCtorInvoke(
 	SnInvokeExpr &snInvoke)
@@ -250,112 +251,47 @@ SnClassDecl *ExprResolveAccessor::ResolveDeclaredGenericCtorTarget(
 	return pInstance;
 }
 
-//v0.12.7: bind `Array(dims)` — exactly one array-valued dims argument;
-//the element type comes from the declared instantiation (Array<int> →
-//int). The args are already resolved (this runs in the invoke failure
-//branch). True = consumed (bound or rejected with a named diagnostic).
-bool ExprResolveAccessor::BindArrayDynCtorInvoke(SnInvokeExpr &snInvoke,
-	SnClassDecl &instance)
+namespace
 {
-	size_t argCount = 0;
-	for (auto &param : snInvoke.Params())
-		++argCount;
-	if (argCount != 1)
+
+//The bare-name rejection's instantiation spelling ("Pair<K, V>") — the
+//template name with its parameter names, comma-space joined (the
+//frozen D-4 wording quotes it as the fix).
+std::string GenericStructInstantiationSpelling(const SnStructDecl &st)
+{
+	std::string spelling = st.Name();
+	spelling += "<";
+	const auto &params = st.TypeParamNames();
+	for (size_t i = 0; i < params.size(); ++i)
 	{
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"Array(...) expects exactly one dims argument, got %u.",
-			static_cast<unsigned>(argCount));
-		return true;
+		if (i)
+			spelling += ", ";
+		spelling += params[i];
 	}
-	if (!snInvoke.Params().begin()->IsArrayValued())
-	{
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"Array(...): the dims argument must be an array.");
-		return true;
-	}
-	//The VM reads the extents as int32 cells (spec: dims is int[]) — a
-	//non-int element kind would decode its bit pattern as extents.
-	auto *pDimsType = snInvoke.Params().begin()->EvalDataType();
-	auto *pElem = pDimsType->Kind() == NK_ArrayTypeToken
-		? static_cast<SnArrayTypeToken *>(pDimsType)->ElemTypeOf()
-		: ArrayInstantiationElem(pDimsType);
-	if (!pElem || pElem->Kind() != NK_Int32)
-	{
-		m_Env.Log(CLL_Error, snInvoke.Location(),
-			"Array(...): the dims argument must be int[].");
-		return true;
-	}
-	snInvoke.ArrayDynCtor(&instance);
-	snInvoke.EvalDataType(&instance);
-	snInvoke.AddFlags(NF_Resolved);
+	spelling += ">";
+	return spelling;
+}
+
+} //namespace
+
+//v0.13.21 (spec D-4): the shared bare-name generic-struct rejection of
+//the bare and module-qualified ctor invoke paths — layout is
+//per-instantiation, so the instantiation spelling is the only
+//admission and the bare name is rejected with the fix. True (with the
+//diagnostic logged) when `type` is a generic struct template.
+static bool RejectBareGenericStructCtor(BuildEnvironment &env,
+	SnField &type, const ISourceLocation *pLoc)
+{
+	if (type.Kind() != NK_StructDecl
+		|| !static_cast<SnStructDecl&>(type).IsGenericDeclaration())
+		return false;
+	auto &st = static_cast<SnStructDecl&>(type);
+	env.Log(CLL_Error, pLoc,
+		"generic struct \"%s\" cannot be constructed by bare "
+		"name; spell the instantiation: %s(...)",
+		st.Name().c_str(),
+		GenericStructInstantiationSpelling(st).c_str());
 	return true;
-}
-
-//v0.12.7: the Array face's dynamic-rank ctor arm of TryResolveCtorInvoke —
-//`Array<int> a = Array(dims);` names the face TEMPLATE, the assign-published
-//target supplies <E>. Runs before the face gate: success binds the
-//ArrayDynCtor form; failure (no typed target) is consumed by the
-//declared-generic diagnostic, which names the exact fix. True = consumed.
-bool ExprResolveAccessor::TryResolveArrayDynCtorInvoke(SnInvokeExpr &snInvoke,
-	SnField *pTypeDecl)
-{
-	if (pTypeDecl->Kind() != NK_ClassDecl
-		|| !IsPreludeFaceClass(m_Env.Registry(),
-			static_cast<SnClassDecl &>(*pTypeDecl))
-		|| !static_cast<SnClassDecl *>(pTypeDecl)->IsGenericDeclaration())
-		return false;
-	auto *pInstance = ResolveDeclaredGenericCtorTarget(snInvoke,
-		static_cast<SnClassDecl &>(*pTypeDecl));
-	if (!pInstance)
-		return true;
-	return BindArrayDynCtorInvoke(snInvoke, *pInstance);
-}
-
-//v0.12.7 M1: `Array([2, 3])` — a bracket literal at the dims position is
-//a deferred init-list argument, and the ctor-fallback gate requires an
-//empty deferred set ("no formal to infer the target from"). The Array
-//dims formal IS known (int[], spec), so this arm hands each deferred
-//literal that target and re-resolves it; the reopened gate then runs
-//the ordinary TryResolveArrayDynCtorInvoke flow. Mirrors
-//ResolveDeferredArgs' wrapper discipline: named arguments keep
-//their SnNamedArgExpr wrapper accepted (its Access propagates the inner
-//resolution into the invoke's child list).
-bool ExprResolveAccessor::TryInferArrayDimsDeferredArgs(
-	SnInvokeExpr &snInvoke,
-	const std::vector<SnExpression*> &deferredArgs, bool &rbSwept)
-{
-	rbSwept = false;
-	auto *pTypeDecl = ProbeCtorType(snInvoke.CalleeName(),
-		snInvoke.Location());
-	if (!pTypeDecl || pTypeDecl->Kind() != NK_ClassDecl
-		|| !IsPreludeFaceClass(m_Env.Registry(),
-			static_cast<SnClassDecl &>(*pTypeDecl))
-		|| !static_cast<SnClassDecl *>(pTypeDecl)->IsGenericDeclaration())
-		return false;
-	//The dims formal is int[] (spec): the interned rank-1 token over the
-	//built-in int type — the same declaration-channel shape every
-	//InferredTarget consumer expects.
-	auto *pDimsTarget = m_Env.InternArrayTypeToken(
-		SnBuiltinDataType::InstanceOf(NK_Int32), 1);
-	bool bAllResolved = true;
-	for (auto *pArg : deferredArgs)
-	{
-		SnExpression *pInner = pArg;
-		if (pArg->Kind() == NK_NamedArgExpr)
-			pInner = static_cast<SnNamedArgExpr&>(*pArg).Inner();
-		auto *pInitList = UntypedInitListOf(*pInner);
-		if (!pInitList)
-			continue;
-		pInitList->InferredTarget(pDimsTarget);
-		pArg->Accept(*m_pVisitor);
-		if (!pArg->IsResolved())
-			bAllResolved = false;
-	}
-	//Every argument went through an Accept — unresolved ones carry their
-	//own named diagnostic; re-accepting them in the failure tail would
-	//duplicate it.
-	rbSwept = true;
-	return bAllResolved;
 }
 
 //Bare `Foo(args)` without new: bind the invoke as a constructor call.
@@ -390,6 +326,10 @@ bool ExprResolveAccessor::TryResolveCtorInvoke(SnInvokeExpr &snInvoke)
 			return true;
 		pTypeDecl = pInstance;
 	}
+	//v0.13.21 (spec D-4): a generic struct has no assign-published
+	//target channel — the shared rejection answers with the fix.
+	if (RejectBareGenericStructCtor(m_Env, *pTypeDecl, snInvoke.Location()))
+		return true;
 	//0.13.1c: the bare-ctor spelling gates like the new-expression path.
 	if (pTypeDecl->Kind() == NK_ClassDecl
 		&& RejectAbstractInstantiation(
@@ -438,27 +378,25 @@ bool ExprResolveAccessor::TryResolveQualifiedCtorInvoke(SnMemberExpr &snMember,
 	if (!pType
 		|| (pType->Kind() != NK_ClassDecl && pType->Kind() != NK_StructDecl))
 	{
-		//0.9.0: the qualified twin of the bare-name reject. Builtin generics
-		//own no module declaration (FindModuleType scans unit-owned AST
-		//members only), so without this check `shapes.List()` would fall
-		//through to the generic function-not-found text; an imported class
-		//named List is legal and must construct. Consuming with the logged
-		//error mirrors RejectUnimportedModuleCall — the caller's
-		//FinishConsumedMember flags the member; codegen stays out.
-		if (IsBuiltinGenericTypeName(invoke.CalleeName()))
-		{
-			m_Env.Log(CLL_Error, invoke.Location(),
-				"generic class \"%s\" cannot be constructed by bare name; "
-				"use [] or {} with a typed declaration",
-				invoke.CalleeName().c_str());
-			return true;
-		}
-		return false;
+		//0.9.0: the qualified twin of the bare-name reject (the same
+		//shared rejection — builtin generics own no module declaration
+		//(FindModuleType scans unit-owned AST members only), so without
+		//this check `shapes.List()` would fall through to the generic
+		//function-not-found text; an imported class named List is legal
+		//and must construct). Consuming with the logged error mirrors
+		//RejectUnimportedModuleCall — the caller's FinishConsumedMember
+		//flags the member; codegen stays out.
+		return RejectBareGenericCtorInvoke(invoke);
 	}
 	//0.13.1c: the module-qualified spelling gates like the bare form.
 	if (pType->Kind() == NK_ClassDecl
 		&& RejectAbstractInstantiation(static_cast<SnClassDecl&>(*pType),
 			invoke.Location()))
+		return true;
+	//v0.13.21: the qualified twin of the bare struct rejection — the
+	//module-qualified spelling names the template row, and the
+	//instantiation spelling is the only admission.
+	if (RejectBareGenericStructCtor(m_Env, *pType, invoke.Location()))
 		return true;
 	BindQualifiedCtorTail(snMember, invoke, *pType);
 	return true;

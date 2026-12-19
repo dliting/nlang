@@ -11,6 +11,9 @@
     record-level lock anywhere (concurrent shared-record coordination is
     the user's duty, spec §10.1). Every op below is lock-free on the
     struct-copy path.
+    v0.13.15: the boxing/unboxing family (OP_Box/OP_Unbox/OP_UnboxStruct
+    and the shared accumulator bodies) moved to VmExecutorOpsBox.cpp
+    (size budget); this file keeps the struct/field/class/cast arms.
 ---*/
 #include "VmExecutor.h"
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -20,13 +23,68 @@
 
 namespace nlang {
 
+//v0.13.21 (M-3): the op gained OP_New's fourth word — the instantiation
+//descriptor row (0xFFFF = none). The cache was interned at run start; a
+//row index past the table is a corrupt image, not a user error. The
+//stamp is what a generic struct instantiation's T-ops and ctor frame
+//read off the receiver.
 void VmExecutor::OpAllocStruct(BytecodeReader& reader, uint8_t* locals) {
     uint16_t dst = reader.ReadUint16();
     uint16_t structIdx = reader.ReadUint16();
     uint16_t fieldCount = reader.ReadUint16();
-    int32_t heapIdx = AllocStructOnHeap(structIdx);
+    uint16_t descIdx = reader.ReadUint16();
+    GenericInstDescriptor* instDesc = nullptr;
+    if (descIdx != 0xFFFF) {
+        if (descIdx >= m_descCache.size())
+            throw std::runtime_error(
+                "NLang VM: invalid descriptor index in OP_AllocStruct");
+        instDesc = m_descCache[descIdx];
+        if (!instDesc)
+            instDesc = ComposeInstDescriptor(
+                m_currModule->descriptorTable[descIdx].composition);
+    }
+    int32_t heapIdx = AllocStructOnHeap(structIdx, instDesc);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();
+}
+
+//v0.13.21 Task 1: resolve a field operand against a heap slot. For a
+//struct-record slot the operand is a FIELD ORDINAL resolved through the
+//row's layout table (fieldCellOffsets/fieldCellWidths — the uniform
+//phase keeps 2*i/2, the compaction engine varies them); every other
+//slot kind (class records share this heap) keeps the legacy contract:
+//the operand is a byte offset, the copy is the uniform 2-cell stride.
+//Returns false with cellOff/copyBytes untouched when the access is
+//out of bounds (the caller throws the named error).
+bool VmExecutor::ResolveFieldOperand(int32_t heapIdx, uint16_t fieldOperand,
+                                     size_t& cellOff, size_t& copyBytes) {
+    const size_t hi = static_cast<size_t>(heapIdx);
+    if (heapIdx < 0 || hi >= m_structHeap.size())
+        return false;
+    const uint8_t slotKind = m_slotKinds[hi];
+    if (slotKind == RTK_Struct) {
+        const auto& row = m_currModule->structs[
+            static_cast<size_t>(m_slotStructIdx[hi])];
+        const size_t ordinal = fieldOperand;
+        if (ordinal >= row.fieldCellOffsets.size()
+            || row.totalCells
+                   > m_structHeap[hi].size())
+            return false;
+        cellOff = row.fieldCellOffsets[ordinal];
+        copyBytes = static_cast<size_t>(row.fieldCellWidths[ordinal])
+                    * kHeapCellBytes;
+        if (cellOff + copyBytes / kHeapCellBytes
+                > m_structHeap[hi].size())
+            return false;
+        return true;
+    }
+    const size_t fieldIdx = fieldOperand / kHeapCellBytes;
+    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
+    if (fieldIdx + kFieldCells > m_structHeap[hi].size())
+        return false;
+    cellOff = fieldIdx;
+    copyBytes = kHeapFieldStrideBytes;
+    return true;
 }
 
 void VmExecutor::OpLoadField(BytecodeReader& reader, uint8_t* locals) {
@@ -35,20 +93,12 @@ void VmExecutor::OpLoadField(BytecodeReader& reader, uint8_t* locals) {
     uint16_t fieldOff = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + obj, sizeof(heapIdx));
-    //Every struct/class data field is a uniform 2-cell (8-byte) heap
-    //slot (0.7.5 Step A2); fieldOff is the emission-side byte offset.
-    //The 8-byte copy fills the whole frame slot — narrow kinds read the
-    //low half, so the upper bytes ride along harmlessly.
-    int32_t fieldIdx = static_cast<int32_t>(fieldOff / kHeapCellBytes);
-    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
-    if (heapIdx < 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size()
-        || fieldIdx < 0
-        || static_cast<size_t>(fieldIdx) + kFieldCells
-            > m_structHeap[static_cast<size_t>(heapIdx)].size())
+    size_t cellOff = 0, copyBytes = 0;
+    if (!ResolveFieldOperand(heapIdx, fieldOff, cellOff, copyBytes))
         throw std::runtime_error("NLang VM: struct field access out of bounds");
     std::memcpy(locals + dst,
-                &m_structHeap[static_cast<size_t>(heapIdx)][static_cast<size_t>(fieldIdx)],
-                kHeapFieldStrideBytes);
+                &m_structHeap[static_cast<size_t>(heapIdx)][cellOff],
+                copyBytes);
 }
 
 void VmExecutor::OpStoreField(BytecodeReader& reader, uint8_t* locals) {
@@ -57,15 +107,11 @@ void VmExecutor::OpStoreField(BytecodeReader& reader, uint8_t* locals) {
     uint16_t src = reader.ReadUint16();
     int32_t heapIdx;
     std::memcpy(&heapIdx, locals + obj, sizeof(heapIdx));
-    int32_t fieldIdx = static_cast<int32_t>(fieldOff / kHeapCellBytes);
-    const size_t kFieldCells = kHeapFieldStrideBytes / kHeapCellBytes;
-    if (heapIdx < 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size()
-        || fieldIdx < 0
-        || static_cast<size_t>(fieldIdx) + kFieldCells
-            > m_structHeap[static_cast<size_t>(heapIdx)].size())
+    size_t cellOff = 0, copyBytes = 0;
+    if (!ResolveFieldOperand(heapIdx, fieldOff, cellOff, copyBytes))
         throw std::runtime_error("NLang VM: struct field store out of bounds");
-    std::memcpy(&m_structHeap[static_cast<size_t>(heapIdx)][static_cast<size_t>(fieldIdx)],
-                locals + src, kHeapFieldStrideBytes);
+    std::memcpy(&m_structHeap[static_cast<size_t>(heapIdx)][cellOff],
+                locals + src, copyBytes);
 }
 
 void VmExecutor::OpLoadStatic(BytecodeReader& reader, uint8_t* locals) {
@@ -199,76 +245,6 @@ void VmExecutor::OpCopyStructInPlace(BytecodeReader& reader,
 }
 
 
-void VmExecutor::OpBox(BytecodeReader& reader, uint8_t* pResult) {
-    BoxAccumulatorAs(reader.ReadByte(), pResult);
-}
-
-void VmExecutor::OpUnbox(BytecodeReader& reader, uint8_t* pResult) {
-    UnboxAccumulatorAs(reader.ReadByte(), pResult);
-}
-
-//The OpBox body over an explicit tag (shared with the descriptor-
-//dispatched boundary pair, which resolves the tag from the frame
-//context at runtime).
-void VmExecutor::BoxAccumulatorAs(uint8_t typeTag, uint8_t* pResult) {
-    //0.7.5: payload width from the registry — 8-byte rows (long/ulong)
-    //read the full slot; ≤4-byte tags keep the legacy 4-byte read (the
-    //upper half of the slot can be stale for narrow writers).
-    int pi = ScalarPrimIndexOfRtk(typeTag);
-    bool wide = pi >= 0 && kScalarPrims[pi].slotWidth == 8;
-    int64_t val = 0;
-    std::memcpy(&val, pResult, wide ? sizeof(val) : sizeof(int32_t));
-    //Allocation (incl. the always-allocate invariant for val==0)
-    //lives in AllocBoxedValue — shared with IntrinsicsString.cpp.
-    int32_t heapIdx = AllocBoxedValue(typeTag, val);
-    std::memcpy(pResult, &heapIdx, sizeof(heapIdx));
-}
-
-//The OpUnbox body over an explicit tag (shared with the descriptor-
-//dispatched boundary pair).
-void VmExecutor::UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult) {
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, pResult, sizeof(heapIdx));
-    if (heapIdx <= 0
-        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        throw std::runtime_error(
-            "NLang VM: unbox on null/invalid reference");
-    if (m_slotKinds[static_cast<size_t>(heapIdx)] != RTK_Boxed)
-        throw std::runtime_error(
-            "NLang VM: unbox target is not a boxed primitive");
-    int32_t actualTag = m_structHeap[static_cast<size_t>(heapIdx)][0];
-    if (static_cast<uint8_t>(actualTag) != expectedTag)
-    {
-        //0.7.5: names come from the scalar registry so every primitive
-        //kind (bool today, the full family in P4) reports correctly.
-        auto tagName = [](uint8_t rtk) {
-            int i = ScalarPrimIndexOfRtk(rtk);
-            return i < 0 && rtk == RTK_String ? "string"
-                 : i < 0 ? "unknown" : kScalarPrims[i].name;
-        };
-        throw std::runtime_error(std::string(
-            "NLang VM: invalid unbox - expected ") + tagName(expectedTag) +
-            ", got " + tagName(static_cast<uint8_t>(actualTag)));
-    }
-    //0.7.5: payload width from the registry (mirror of OpBox) — 8-byte
-    //rows rebuild the value from cells [1..2]; ≤4-byte tags read
-    //cell[1].
-    int pi = ScalarPrimIndexOfRtk(expectedTag);
-    if (pi >= 0 && kScalarPrims[pi].slotWidth == 8)
-    {
-        auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
-        uint64_t bits = static_cast<uint32_t>(rec[1])
-            | (static_cast<uint64_t>(
-                static_cast<uint32_t>(rec[2])) << 32);
-        std::memcpy(pResult, &bits, sizeof(bits));
-    }
-    else
-    {
-        int32_t val = m_structHeap[static_cast<size_t>(heapIdx)][1];
-        std::memcpy(pResult, &val, sizeof(val));
-    }
-}
-
 int32_t VmExecutor::CastOperandClassIndex(int32_t heapIdx) const {
     const uint8_t slotKind = m_slotKinds[static_cast<size_t>(heapIdx)];
     if (slotKind == RTK_Boxed)
@@ -285,8 +261,15 @@ bool VmExecutor::ClassMatchesTarget(int32_t actualClassIdx,
                                     uint16_t targetClassIdx) const {
     if (actualClassIdx == static_cast<int32_t>(targetClassIdx))
         return true;
+    //Row 0 is a legitimate class row (a user class declared before the
+    //builtins is the unit's first own row), so the walk must start
+    //there — the >= 0 discipline every other superclass-chain walk
+    //(CatchTypeIndicesMatch, ResolveGenericEnvironment, the interface
+    //membership walks) already carries. A `cur > 0` sentinel here
+    //skipped the whole chain for a row-0 subclass and falsely rejected
+    //every as-cast to its base.
     int32_t cur = actualClassIdx;
-    while (cur > 0)
+    while (cur >= 0)
     {
         if (static_cast<size_t>(cur) >= m_currModule->classes.size())
             break;
@@ -356,19 +339,26 @@ void VmExecutor::OpCheckCast(BytecodeReader& reader, uint8_t* locals,
     }
     //v0.13.1 D5: the row check cannot distinguish instantiations of one
     //template — the named descriptor row must also match.
-    CheckCastInstantiation(descIdx, heapIdx);
+    CheckCastInstantiation(descIdx, heapIdx, targetClassIdx);
     //Result: same heap idx, unchanged.
 }
 
-//v0.13.1 D5: the instantiation tail of OP_CheckCast — the target's
-//descriptor row must match the operand's own instantiation spelling.
-//An operand WITHOUT a descriptor (a subclass of an instantiation, an
-//erased builtin row) degrades to the row check that already passed;
-//every direct construction of a template row carries one.
+//The instantiation tail of OP_CheckCast (0xFFFF skips — a non-generic
+//target's identity IS its row, the check that already passed).
 //An ARRAY operand reaching here passed the Array face row check — the
 //record's heap cell holds its ELEMENT's descriptor, so the element side
 //takes its own comparison instead of the object identity compare.
-void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx) {
+//v0.13.15 C2: a class operand resolves the target's instantiation
+//identity through the threaded substitution environment over the v2.27
+//superclass edges — the leaf row's bindings seed from the operand's own
+//descriptor (a subclass of an instantiation carries none), the anchor
+//row's bindings come out substituted, and a mismatch raises with both
+//spellings. The old descriptor-pointer compare blind-spotted every
+//operand that reaches a generic base through an edge (the downgrade
+//hole): a no-descriptor operand degraded to the bare row check and a
+//descriptor-carrying one false-negatived across its open edge.
+void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
+                                        uint16_t targetClassIdx) {
     if (descIdx == 0xFFFF)
         return;
     const GenericInstDescriptor* target =
@@ -382,30 +372,29 @@ void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx) {
                 + ArrayElemSpellingOf(heapIdx) + ">`");
         return;
     }
-    const GenericInstDescriptor* actual = InstDescriptorOf(heapIdx);
-    if (actual && target && actual != target)
+    std::vector<TypeArgDesc> leafBindings;
+    const GenericInstDescriptor* leaf = InstDescriptorOf(heapIdx);
+    if (leaf)
+        leafBindings = leaf->TypeArgs();
+    const int32_t operandClassIdx = CastOperandClassIndex(heapIdx);
+    if (operandClassIdx == static_cast<int32_t>(targetClassIdx))
+    {
+        CheckCastLeafAnchor(*target, leaf);
+        return;
+    }
+    std::vector<TypeArgDesc> bindings;
+    if (!ResolveGenericEnvironment(operandClassIdx,
+            leafBindings, targetClassIdx, bindings))
+        //The anchor row sits on the erased chain by construction (the
+        //row check passed) — falling off the end is corrupt state.
+        throw std::runtime_error(
+            "NLang VM: cast anchor row left the erased superclass chain");
+    if (!BoundArgsMatch(target->TypeArgs(), bindings))
         RaiseNlangException(m_invalidCastExcClassIdx, std::string(
             "NLang VM: invalid cast - expected `")
-            + target->Spelling() + "`, got `"
-            + actual->Spelling() + "`");
-}
-
-//Phase 9d: walk superClassIdx chain starting from the actual class at
-//heapIdx's slot[0]. Returns true if targetClassIdx appears anywhere in
-//the chain (i.e., the object is an instance of target or a subclass).
-bool VmExecutor::IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx) {
-    if (heapIdx <= 0
-        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        return false;
-    int16_t cur = static_cast<int16_t>(m_structHeap[static_cast<size_t>(heapIdx)][0]);
-    while (cur >= 0) {
-        if (cur == static_cast<int16_t>(targetClassIdx))
-            return true;
-        if (static_cast<size_t>(cur) >= m_currModule->classes.size())
-            return false;
-        cur = m_currModule->classes[static_cast<size_t>(cur)].superClassIdx;
-    }
-    return false;
+            + LeafSpellingOfArgs(target->TemplateName(), target->TypeArgs())
+            + "`, got `"
+            + LeafSpellingOfArgs(target->TemplateName(), bindings) + "`");
 }
 
 //Phase 8d — polymorphism check for class-typed deserialization.
@@ -455,5 +444,45 @@ int32_t VmExecutor::ReceiverClassIndex(int32_t heapIdx) const {
         return ArrayFaceClassIdx();
     return m_structHeap[static_cast<size_t>(heapIdx)][0];
 }
+
+int32_t VmExecutor::CopyStructInPlace(int32_t dstHeapIdx,
+        int32_t srcHeapIdx, uint16_t structIdx) {
+    if (dstHeapIdx == srcHeapIdx)
+        return dstHeapIdx;
+    if (dstHeapIdx <= 0)
+        return DeepCopyStruct(srcHeapIdx, structIdx);
+    CopyStructCellsInPlace(dstHeapIdx, srcHeapIdx, structIdx);
+    return dstHeapIdx;
+}
+
+//The unguarded cell walk: struct-typed fields recurse into the EXISTING
+//dst sub-records (both trees stay alive — no release, no allocation);
+//every other field copies its FULL row width — a wide scalar (long,
+//ulong, double) carries its value across both quota cells, and
+//dropping the hi cell truncates it silently (the StructValuesEqual
+//hi-cell rule, its copy-side dual). Narrow rows copy their single cell
+//(the value-extension convention keeps the payload in the lo cell
+//alone, so the uniform phase's hi-cell garbage copy is dead weight).
+//Strings carry immutable handles; class/array/func fields copy the
+//reference. dst and src trees are type-level disjoint, so reading
+//srcCells while writing dstCells cannot alias.
+void VmExecutor::CopyStructCellsInPlace(int32_t dstHeapIdx,
+        int32_t srcHeapIdx, uint16_t structIdx) {
+    const auto& cs = m_currModule->structs[structIdx];
+    const auto& srcCells = m_structHeap[static_cast<size_t>(srcHeapIdx)];
+    auto& dstCells = m_structHeap[static_cast<size_t>(dstHeapIdx)];
+    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        const size_t off = cs.fieldCellOffsets[i];
+        if (cs.fieldTypeKinds[i] == RTK_Struct
+            && cs.fieldStructIndices[i] != 0xFFFF) {
+            CopyStructCellsInPlace(dstCells[off], srcCells[off],
+                cs.fieldStructIndices[i]);
+        } else {
+            for (uint8_t c = 0; c < cs.fieldCellWidths[i]; ++c)
+                dstCells[off + c] = srcCells[off + c];
+        }
+    }
+}
+
 
 } // namespace nlang

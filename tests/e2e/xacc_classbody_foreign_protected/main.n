@@ -1,0 +1,16 @@
+// v0.13.18 (net split W2 regression pin): the same-package tier relief
+// never crosses the package border — a FOREIGN unit's CLASS body calling
+// lib's protected top-level stays refused with the D-2 wording. The
+// W2 own-module arm must not widen this (OwnerOf discriminates units).
+import lib;
+class FProbe {
+    private int a;
+    public FProbe() {
+        a = pfn();
+    }
+    public int get() { return a; }
+}
+int main() {
+    FProbe p = FProbe();
+    return p.get();
+}

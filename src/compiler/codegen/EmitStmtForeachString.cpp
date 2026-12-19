@@ -58,6 +58,7 @@ void VmBackend::EmitStringForeach(SnForeachStmt& fe,
     emitter.EmitInt32(0);
     emitter.Emit(OpCode::OP_Assign);
     emitter.EmitUint16(slots.offSlot);
+    EmitForeachLoopHeadRecord(fe, emitter);   //v0.13.22: the back-edge landing
     //Loop head = the step. Miss-jump doubles as the break target.
     size_t loopStart = emitter.CurrentOffset();
     PushLoopContext();

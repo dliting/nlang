@@ -46,7 +46,16 @@ bool VmExecutor::StabilizeContainerElement(int32_t oldHeapIdx,
         NLANG_ASSERT(oldRec[0] == freshRec[0]
             && "boxed element stores keep one declared payload type");
         oldRec[1] = freshRec[1];
-        oldRec[2] = freshRec[2];
+        //0.13.15 (Task 12): a boxed struct's cell 2 is the payload
+        //record HANDLE — the stabilized element deep-copies it (design
+        //D-G: the box owns an independent copy), never shares the
+        //source's record. Scalar/string boxes carry value cells;
+        //verbatim stays correct for them.
+        if (oldRec[0] == RTK_Struct)
+            oldRec[2] = DeepCopyStruct(freshRec[2],
+                static_cast<uint16_t>(freshRec[1]));
+        else
+            oldRec[2] = freshRec[2];
         return true;
     }
     return false;
@@ -64,6 +73,15 @@ int32_t VmExecutor::CloneValueCarrier(int32_t heapIdx)
     if (kind == RTK_Boxed) {
         const auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
         const uint8_t tag = static_cast<uint8_t>(rec[0]);
+        //0.13.15 (Task 12): a boxed struct clones as a deep copy of the
+        //payload record wrapped in a fresh box (design D-G — the box
+        //owns its copy); the scalar/string fallthrough below would
+        //rebuild {tag, structIdx, 0} and lose the payload.
+        if (tag == RTK_Struct) {
+            const auto structIdx = static_cast<uint16_t>(rec[1]);
+            return AllocBoxedStruct(structIdx,
+                DeepCopyStruct(rec[2], structIdx));
+        }
         const int prim = ScalarPrimIndexOfRtk(tag);
         int64_t val;
         if (prim >= 0 && kScalarPrims[prim].slotWidth == 8) {

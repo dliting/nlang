@@ -8,16 +8,17 @@
 // (Language-side shape/element reads of a view are Task 10's
 // dual-shape ops; this fixture stays on the ABI-owned surface.)
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] a = [0, 11, 22, 33, 44, 55];
-    int[] v = tensor.strideViewI(a, 3, 2, 1);
-    if (tensor.viewSumI(v) != 99) return 1;    //11 + 33 + 55
-    if (tensor.viewSumI(a) != 165) return 2;   //0 + 11 + ... + 55
+    int[] v = tensor.kernel.strideViewI(a, 3, 2, 1);
+    if (tensor.kernel.viewSumI(v) != 99) return 1;    //11 + 33 + 55
+    if (tensor.kernel.viewSumI(a) != 165) return 2;   //0 + 11 + ... + 55
     //offset 4 + (3-1)*2 = 8 exceeds the owner's 6 elements.
     int caught = 0;
     try {
-        int[] bad = tensor.strideViewI(a, 3, 2, 4);
+        int[] bad = tensor.kernel.strideViewI(a, 3, 2, 4);
         caught = 2;
     } catch (IndexOutOfBoundsException e) {
         caught = 1;

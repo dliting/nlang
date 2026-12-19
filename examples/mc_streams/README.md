@@ -7,8 +7,8 @@ and merges the partial counts.
 
 ## The shape
 
-- `tensor.streamCreate()` mints a stream handle; every op enqueued
-  between `tensor.streamPush(s)` and `tensor.streamPop()` lands on that
+- `tensor.device.streamCreate()` mints a stream handle; every op enqueued
+  between `tensor.device.streamPush(s)` and `tensor.device.streamPop()` lands on that
   stream, so the four chunks' kernels run concurrently on the device.
 - The PRNG windows are disjoint by construction: each chunk's
   `tensor.uniform` snapshot is fixed at enqueue time (host-thread
@@ -19,7 +19,7 @@ and merges the partial counts.
   run; without a seed the engine starts from an arbitrary seed
   per run and the estimate lands anywhere within its statistical
   error.
-- `tensor.streamJoin(s)` orders the handoff: the main stream's
+- `tensor.device.streamJoin(s)` orders the handoff: the main stream's
   subsequent reads see the chunk's completed writes.
 - On the `cpu` and `mirror` backends every stream call is a no-op that
   keeps the program identical — same draws, same estimate, one backend

@@ -12,10 +12,18 @@
 namespace nlang {
 
 //String objectization: a boxed string's payload (slot[1]) is a
-//string handle. Other boxed tags carry raw bits (no children).
-void VmExecutor::MarkBoxedPayload(int32_t idx) {
+//string handle. Other boxed tags carry raw bits (no children) —
+//except the v0.13.15 struct box (design D-I): cell[0]=RTK_Struct,
+//cell[1]=structIdx, cell[2]=the independent copy's record handle,
+//which is a live struct record the mark phase must enqueue (it then
+//walks as RTK_Struct through MarkStructFields — reference fields
+//covered by the existing layout walk).
+void VmExecutor::MarkBoxedPayload(int32_t idx,
+                                  std::vector<int32_t>& worklist) {
     if (m_structHeap[idx][0] == RTK_String)
         MarkString(m_structHeap[idx][1]);
+    else if (static_cast<uint8_t>(m_structHeap[idx][0]) == RTK_Struct)
+        PushMarked(m_structHeap[idx][2], worklist);
 }
 
 namespace {
@@ -118,7 +126,7 @@ void VmExecutor::MarkStructFields(int32_t idx,
     uint16_t structIdx = m_slotStructIdx[idx];
     auto& cs = m_currModule->structs[structIdx];
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
-        int32_t refIdx = m_structHeap[idx][i * 2];
+        int32_t refIdx = m_structHeap[idx][cs.fieldCellOffsets[i]];
         //String fields carry a string-store handle, not a heap
         //index — same pre-guard routing as the class field arm.
         if (cs.fieldTypeKinds[i] == RTK_String) {

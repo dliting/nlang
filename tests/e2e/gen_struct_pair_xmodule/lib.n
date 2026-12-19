@@ -1,0 +1,25 @@
+// Provider half of the NCU 2.35 generic-struct wire channel (Task 9).
+// The generic struct declaration (the template struct row: type
+// parameter names + constraint block) must cross the module boundary
+// so the consumer can mint its own synthesized closed rows from the
+// imported stub.
+public struct Pair<K, V> {
+    public K first;
+    public V second;
+    public Pair(K a, V b) { first = a; second = b; }
+}
+
+public Pair<int, string> makePair(int a, string b) {
+    return Pair<int, string>(a, b);
+}
+
+// The struct-element array face (spec M-3, Review Focus 4): the
+// array row's element names the synthesized closed row by the
+// canonical spelling; the consumer's own array rows must resolve the
+// same spelling at link time.
+public Pair<int, string>[] makePairArray() {
+    Pair<int, string>[] arr = Pair<int, string>[2];
+    arr[0] = Pair<int, string>(1, "one");
+    arr[1] = Pair<int, string>(2, "two");
+    return arr;
+}

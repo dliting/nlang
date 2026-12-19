@@ -1,0 +1,24 @@
+// (4) Task 4: an F-bounded constraint — the owning template's own
+// parameter flows into the target spelling — resolves the member call
+// against the interface face and dispatches by name onto the
+// implementer.
+import io;
+interface Comparable<T> {
+    public bool less(T o);
+}
+class Doc implements Comparable<Doc> {
+    public Doc() { }
+    public bool less(Doc o) { return true; }
+}
+class Ord<T: Comparable<T>> {
+    public T f;
+    public Ord(T v) { f = v; }
+    public bool first(T a, T b) { return a.less(b); }
+}
+int main() {
+    Ord<Doc> o = Ord<Doc>(Doc());
+    bool r = o.first(Doc(), Doc());
+    if (!r) { return 2; }
+    io.print("ok");
+    return 0;
+}

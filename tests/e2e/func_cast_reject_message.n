@@ -1,0 +1,47 @@
+//v0.13.16 Task 14: the func cast rejection messages, byte-exact on both
+//channels, in the user-facing order. Users declare `func<string,int>`
+//return first (f(int) -> string) while the wire pool rows and the func
+//record renderers speak params-first order, so the direct as-target
+//(OP_CheckCastFunc) must rotate its expected/got spellings to the
+//user-facing order, and the binding arm's operand side
+//(AsOperandSpellingOf) must spell the record's signature instead of
+//"?". Weights: channel A message +1, channel A admission +8 (must
+//reject), channel B message +2, channel B admission +16 (must reject)
+//— msgs=3 iff both messages are byte-exact (an order-only fix reads
+//1, an operand-spelling-only fix reads 2, today reads 0).
+import io;
+int neg(int x) { return -x; }
+string tag(int n) { return "tag" + n.toString(); }
+class Caster<T> {
+    public T f;
+    public Caster(T v) { f = v; }
+    public Object asT(Object o) { return o as T; }
+}
+int main() {
+    func<int, int> fn = neg;
+    Object ofn = fn;
+    int acc = 0;
+    //Channel A: the direct as-target on a func<int,int> record — the
+    //expected and got spellings both come from the wire-order render.
+    try {
+        func<string, int> g = ofn as func<string, int>;
+        acc = acc + 8;
+    } catch (InvalidCastException e) {
+        if (e.message == "NLang VM: invalid cast - expected `func<string,int>`, got `func<int,int>`")
+            acc = acc + 1;
+    }
+    //Channel B: the as-T binding arm — the operand side's spelling
+    //rides AsOperandSpellingOf, the expected side the canonical
+    //spelling (return first already).
+    func<string, int> ft = tag;
+    Caster<func<string, int>> c = Caster<func<string, int>>(ft);
+    try {
+        Object r = c.asT(ofn);
+        acc = acc + 16;
+    } catch (InvalidCastException e) {
+        if (e.message == "NLang VM: invalid cast - expected `func<string,int>`, got `func<int,int>`")
+            acc = acc + 2;
+    }
+    io.print("msgs=" + acc.toString());
+    return acc;
+}

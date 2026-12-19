@@ -1,0 +1,10 @@
+// v0.13.20 Task 2 (spec D-3): a body-local name may shadow the
+// method's own type parameter — mirroring the class-level allowance
+// (value channel vs type channel; no rejection).
+class C {
+    public int m<R>(int x) {
+        int R = 3;
+        return x + R;
+    }
+}
+int main() { return 0; }

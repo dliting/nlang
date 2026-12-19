@@ -1,6 +1,9 @@
 /*---
     ExprResolverInvokeDiag.cpp — 调用失败诊断（歧义、导入桩、pending 函数引用、通用不兼容/未找到）
     从 ExprResolverInvoke.cpp 抽取（2026-09-27 可维护性重构，零行为变化）。
+    未绑定类型实参措辞（LogUnboundTypeArg / LogUnboundMethodTypeArg）移居
+    ExprResolverGenericMiss.cpp、参数名助手 ParamDisplayName 移居
+    TypeArgInference.cpp（2026-12-12 source-size guard 拆分，零行为变化）。
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -128,105 +131,132 @@ bool ExprResolveAccessor::MaybeLogPendingFuncRef(SnInvokeExpr &invoke)
 	return false;
 }
 
-//The type parameter's declared name at an ordinal ("T" when the
-//declaration spelled none).
-static std::string ParamDisplayName(const SnFunction &failed,
-	size_t ordinal)
+//v0.13.20 Task 3: the method-form discriminator of the unbound arm — a
+//failed candidate (always a template row or a free function; the sweep
+//retains the ROW) owned by a type declaration reports the receiver call
+//shape; free-function texts stay byte-identical below. A wording
+//discriminator only — ownership decisions stay identity-keyed
+//(the dispatch-prep ruling).
+static bool IsMethodOwnedCandidate(const SnFunction &failed)
 {
-	const auto &paramNames = failed.TypeParamNames();
-	return ordinal < paramNames.size() ? paramNames[ordinal] : "T";
+	auto *pParent = failed.Parent();
+	if (!pParent)
+		return false;
+	switch (pParent->Kind())
+	{
+	case NK_ClassDecl:
+	case NK_InterfaceDecl:
+	case NK_StructDecl:
+	case NK_EnumDecl:
+		return true;
+	default:
+		return false;
+	}
+}
+
+//v0.13.14 (T6): the spelled count disagrees with the declaration —
+//the class/interface arity text's function mirror. v0.13.20 Task 4:
+//the method face names the receiver shape (the free-function text
+//stays byte-identical). Split out of MaybeLogGenericInferFailure
+//for the source-size guard.
+static bool LogSpelledArityMismatch(BuildEnvironment &env,
+	SnInvokeExpr &invoke, const SnFunction &failed,
+	size_t spelledTypeArgCount)
+{
+	const char *pFace = IsMethodOwnedCandidate(failed)
+		? "method" : "function";
+	env.Log(CLL_Error, invoke.Location(),
+		"The generic %s \"%s\" expects %zu type argument(s), "
+		"but got %zu.",
+		pFace, failed.Name().c_str(),
+		TemplateTypeParamArity(failed),
+		spelledTypeArgCount);
+	return true;
 }
 
 //0.13.1a Task 5: the named diagnosis for the sweep's retained
-//generic-inference failure (see ExprResolveAccessor::
-//m_pGenericInferFailFunc). Two formals disagreeing on one placeholder
-//report the conflict with both candidate types (exact match, no
-//implicit numeric promotion — Go/C# precedent); a placeholder bound
-//nowhere reports unbound; when the return type is a parameter's only
-//mention the text names the working call shape — the assignment
-//target IS an inference source (the return-position unification arm
-//binds from the expected type; a discarded result has none). Consumes
-//the record; false
-//(nothing logged) when no failure belongs to this call — the ordinary
+//generic-inference failure (m_pGenericInferFailFunc). Two formals
+//disagreeing on one placeholder report the conflict with both
+//candidate types (exact match, no promotion); a placeholder bound
+//nowhere reports unbound (the return-only text names the assignment
+//target — the inference source). Consumes the record; false (nothing
+//logged) when no failure belongs to this call — the ordinary
 //incompatibility report then stands.
 bool ExprResolveAccessor::MaybeLogGenericInferFailure(
 	SnInvokeExpr &invoke, const std::vector<SnFunction*> &candidates)
 {
 	SnFunction *pFailed = m_pGenericInferFailFunc;
 	m_pGenericInferFailFunc = nullptr;
-	if (!pFailed || !std::count(candidates.begin(), candidates.end(),
-			pFailed))
+	//v0.13.20 Task 3: the retained record is the failed candidate's
+	//template ROW while the pool holds the nodes the caller addressed
+	//(the instance clones) — a candidate's own row belongs to this
+	//call just like the candidate itself (free functions: row ==
+	//candidate, byte-identical behavior).
+	auto &generics = m_Env.Registry().DeclaredGenerics();
+	const bool bBelongsToCall = pFailed && std::any_of(
+		candidates.begin(), candidates.end(),
+		[&](SnFunction *pCandidate)
+		{ return pCandidate == pFailed
+			|| TemplateRowOfCallCandidate(generics, *pCandidate)
+				== pFailed; });
+	if (!bBelongsToCall)
 		return false;
 	const auto &outcome = m_genericInferFail;
 	if (outcome.result == TypeArgInferenceResult::Mismatched
 		&& outcome.conflict.pFirst)
 	{
-		const std::string name = ParamDisplayName(*pFailed,
-			outcome.conflict.ordinal);
 		m_Env.Log(CLL_Error, invoke.Location(),
 			"conflicting type arguments for %s: \"%s\" vs \"%s\" "
 			"(inference is exact match; pass arguments of one type).",
-			name.c_str(),
+			ParamDisplayName(*pFailed, outcome.conflict.ordinal).c_str(),
 			outcome.conflict.pFirst->ToString().c_str(),
 			outcome.conflict.pSecond->ToString().c_str());
 		return true;
 	}
 	if (outcome.result == TypeArgInferenceResult::Unbound)
 	{
-		LogUnboundTypeArg(invoke, outcome, *pFailed);
+		LogUnboundTypeArg(invoke, outcome, *pFailed,
+			IsMethodOwnedCandidate(*pFailed));
 		return true;
 	}
-	//v0.13.14 (T6): the explicit spelling's count disagrees with the
-	//declaration — the sweep declined before inference. Same wording
-	//shape as the class/interface arity report (the generic class
-	//text's function mirror).
 	if (outcome.result == TypeArgInferenceResult::ArityMismatch)
-	{
-		m_Env.Log(CLL_Error, invoke.Location(),
-			"The generic function \"%s\" expects %zu type argument(s), "
-			"but got %zu.",
-			pFailed->Name().c_str(),
-			TemplateTypeParamArity(*pFailed),
+		return LogSpelledArityMismatch(m_Env, invoke, *pFailed,
 			outcome.spelledTypeArgCount);
-		return true;
-	}
 	return false;
 }
 
-//v0.13.14 (T6, D7): the unbound-parameter arm of
-//MaybeLogGenericInferFailure — locates the first unbound ordinal, then
-//picks the wording by what bound: a deferred argument's formal mentions
-//the parameter (the return-only hint would misdirect — the fix is not
-//an assignment target; C# CS0411 precedent), a return-only parameter
-//points at an assignment target, the plain shape names the parameter
-//alone.
-void ExprResolveAccessor::LogUnboundTypeArg(SnInvokeExpr &invoke,
-	const TypeArgInferenceOutcome &outcome, const SnFunction &failed)
+//v0.13.20 Task 4 size split: the unbound wordings (LogUnboundTypeArg
+//with its LogUnboundMethodTypeArg method arm) moved to
+//ExprResolverGenericMiss.cpp — the declared-template miss home; the
+//method-owned discriminator (IsMethodOwnedCandidate above) is computed
+//here and passed down.
+
+//v0.13.20 Task 4: the spelled-non-generic-target escape — the call
+//carries an explicit type-argument head and every same-name candidate
+//is non-generic (the spelling excluded them all at scoring), so the
+//user's target cannot honor the head. The wording mirrors the
+//function head's LogValueHeadMiss text on the method face — the spec
+//ruling against Java's ignore-the-witness behavior. False (nothing
+//logged) when the spelling is absent, the head itself failed to
+//resolve (the earlier escape owns that), the candidate set is empty,
+//or any candidate is generic (the inference-failure diagnosis owns
+//that call).
+bool ExprResolveAccessor::MaybeLogNonGenericSpelledTarget(
+	SnInvokeExpr &invoke, const std::vector<SnFunction*> &candidates)
 {
-	size_t unboundOrdinal = outcome.bindings.size();
-	for (size_t o = 0; o < outcome.bindings.size(); ++o)
-		if (!outcome.bindings[o])
-		{
-			unboundOrdinal = o;
-			break;
-		}
-	const std::string name = ParamDisplayName(failed, unboundOrdinal);
-	if (outcome.bMentionedInDeferredFormal)
-		m_Env.Log(CLL_Error, invoke.Location(),
-			"cannot infer the type argument %s for the function "
-			"\"%s\": a deferred argument binds it only through its "
-			"formal; pass a non-deferred argument or spell the "
-			"type arguments explicitly.",
-			name.c_str(), failed.Name().c_str());
-	else if (outcome.bReturnOnlyUnbound)
-		m_Env.Log(CLL_Error, invoke.Location(),
-			"cannot infer type argument for %s: %s appears only in "
-			"the return type; assign the result to a typed target.",
-			name.c_str(), name.c_str());
-	else
-		m_Env.Log(CLL_Error, invoke.Location(),
-			"cannot infer type argument for %s from this call.",
-			name.c_str());
+	if (!invoke.ExplicitTypeArgHead() || candidates.empty())
+		return false;
+	NLANG_ASSERT(!m_bGenericTypeHeadFailed);
+	auto &generics = m_Env.Registry().DeclaredGenerics();
+	for (auto *pCandidate : candidates)
+		if (TemplateRowOfCallCandidate(generics, *pCandidate))
+			return false;
+	const char *pFace = IsMethodOwnedCandidate(*candidates.front())
+		? "method" : "function";
+	m_Env.Log(CLL_Error, invoke.Location(),
+		"The %s \"%s\" is not generic: it takes no type arguments.",
+		pFace, invoke.CalleeName().c_str());
+	return true;
 }
 
 //The failure branch of Access(SnInvokeExpr) — not-found, imported-stub
@@ -282,6 +312,11 @@ void ExprResolveAccessor::LogIncompatibleInvoke(SnInvokeExpr &invoke,
 	//gets the named diagnosis (conflict / unbound) instead of the
 	//incompatibility noise ("class T expected" per-argument notes).
 	if (MaybeLogGenericInferFailure(invoke, candidates))
+		return;
+	//v0.13.20 Task 4: every same-name candidate declined because the
+	//spelling excludes non-generic targets — the head's target cannot
+	//honor it, so name the target instead of reporting argument noise.
+	if (MaybeLogNonGenericSpelledTarget(invoke, candidates))
 		return;
 	//pCallee is null by contract on the imported-stub path; the flag
 	//comes from the name-matched candidate scan.

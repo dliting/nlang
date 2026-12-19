@@ -6,6 +6,7 @@
 // at load time.
 import fs;
 import tensor;
+import tensor.kernel;
 
 struct Dataset {
     float[,] images;   // count x pixels
@@ -31,7 +32,7 @@ Dataset loadDataset(string imageFile, string labelFile, int count,
     shape[0] = count;
     shape[1] = pixels;
     Dataset d;
-    d.images = tensor.reshape(flatImages, shape);
+    d.images = tensor.kernel.reshape(flatImages, shape);
     d.labels = labels;
     d.count = count;
     return d;

@@ -1,0 +1,53 @@
+// v0.13.18 D-2: top-level protected members of a package-internal module
+// reach a same-package sibling module on both spellings — qualified
+// through the opened gate, bare through the unqualified-name pool the
+// exact import opens (§3.9.3). Every arm self-checks before the sentinel
+// print, so a wrong value never passes the run regex.
+import io;
+import pv.inner;
+
+// §3.9.3 protected-package arms: the sibling's protected class
+// as this unit's free-function return type (the stdlib engine-face
+// spelling), and the sibling's protected classes qualified as static
+// receivers from this unit's class bodies.
+PGuard wrap() {
+    return pmk();
+}
+
+class PConsumer {
+    public int tier() {
+        return PGuard.KTIER;
+    }
+    public int callStat() {
+        return PStatic.stat();
+    }
+}
+
+int main() {
+    // Qualified arm: the exact import opens pv.inner in this unit's gate.
+    pv.inner.PGuard a = pv.inner.PGuard();
+    if (a.g() != 7) return 1;
+    if (pv.inner.pmake() != 11) return 2;
+    if (pv.inner.secret != 13) return 3;
+    // Bare arm: the same import admits the module's members to this
+    // unit's unqualified-name pool, and the protected tier no longer
+    // refuses a same-package caller on any member form.
+    PGuard b = PGuard();
+    if (b.g() != 7) return 4;
+    if (pmake() != 11) return 5;
+    if (secret != 13) return 6;
+    // §3.9.3 protected-package arms: the protected class as a return
+    // type (own spelling and consumer-spelled), and its static face
+    // qualified from function and class bodies, bare and qualified.
+    if (pv.inner.pmk().g() != 7) return 7;
+    if (pmk().g() != 7) return 8;
+    if (wrap().g() != 7) return 9;
+    if (PUsec().readC() != 9) return 10;
+    if (pv.inner.PGuard.KTIER != 21) return 11;
+    if (PGuard.KTIER != 21) return 12;
+    if (PStatic.stat() != 23) return 13;
+    if (PConsumer().tier() != 21) return 14;
+    if (PConsumer().callStat() != 23) return 15;
+    io.print("protected-same-package-ok");
+    return 0;
+}

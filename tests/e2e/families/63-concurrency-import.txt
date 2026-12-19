@@ -1,0 +1,13 @@
+# --- concurrency import redesign: unimported-use anchors (flip turns these green) ---
+err_no_import_mutex compile_error provided by package 'concurrent'
+err_no_import_channel compile_error provided by package 'concurrent'
+err_no_import_thread_class compile_error Cannot resolve the field: Thread; !provided by package
+err_no_import_spawn compile_error add 'import thread'
+
+# --- concurrency import redesign: imported-surface e2e (Task 5 Step 7) ---
+concurrent_pkg_smoke 0
+generic_channel_import 0
+future_selectany_import 0
+thread_pkg_spawn 0
+concurrent_churn_gc 0
+

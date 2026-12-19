@@ -3,22 +3,29 @@
 // build. The native functions are implemented in the host (nlang_tensor.dll);
 // any plain NLang function would compile from this file. Edit freely.
 //
+// The rank-generic operation kernels and the natives the wrappers dispatch
+// to live in the tensor.kernel module (imported below); this root file keeps
+// the same-name creation wrappers and the activation compositions.
+//
 // The public surface uses ONE naming discipline: same-name overloads, the
 // element kind carried by the typed arguments (the fill value for full,
 // the progression triple for arange, the array operands everywhere else).
 // Rank-generic operations are declared over the unannotated Array<T> —
 // one declaration serves every rank, and the caller's variable annotation
-// provides the rank check at run time. The suffixed natives below
-// (fullI/fullL/..., arangeI/...) are internal implementation the typed
-// wrappers dispatch to — the native ABI passes raw value cells without
-// kind metadata, so one native cannot see which scalar kind a call
-// carried. Zero-filled arrays need no kernel at all: the language's
-// sized creation `T[n]` is zero-initialized.
+// provides the rank check at run time. The suffixed natives
+// (fullI/fullL/..., arangeI/...) the typed wrappers dispatch to are
+// internal implementation in the tensor.kernel module — the native ABI
+// passes raw value cells without kind metadata, so one native cannot see
+// which scalar kind a call carried. Zero-filled arrays need no kernel at
+// all: the language's sized creation `T[n]` is zero-initialized.
 //
 // Error model: null arrays raise NullPointerException, negative lengths
 // or lengths past the 100M-element cap raise IndexOutOfBoundsException,
 // length/shape mismatches, zero arange steps and empty reductions raise
 // the base Exception.
+
+import tensor.kernel;
+import tensor.index;
 
 //--- creation (public overloads over internal per-kind natives) ---------------
 
@@ -69,503 +76,21 @@ double[] arange(double start, double stop, double step) {
     return arangeD(start, stop, step);
 }
 
-// Internal per-kind natives (implementation of the overloads above;
-// not part of the documented surface).
-native int[] fullI(int n, int value);
-native long[] fullL(int n, long value);
-native float[] fullF(int n, float value);
-native double[] fullD(int n, double value);
-native Array<int> fullDimsI(int[] dims, int value);
-native Array<long> fullDimsL(int[] dims, long value);
-native Array<float> fullDimsF(int[] dims, float value);
-native Array<double> fullDimsD(int[] dims, double value);
-native int[] arangeI(int start, int stop, int step);
-native long[] arangeL(long start, long stop, long step);
-native float[] arangeF(float start, float stop, float step);
-native double[] arangeD(double start, double stop, double step);
 
-// Internal ABI-v10 exercise pair (native host ABI v10: view creation
-// and stride-aware views). strideViewI creates a rank-1 view of target
-// (len elements starting at offset, step stride — both in elements);
-// viewSumI sums any rank-1 int array or view through the pinned view
-// (the owning arm computes row-major strides, the view arm reads the
-// record's). They exist to exercise the host entry points end to end.
-native int[] strideViewI(int[] target, int len, int stride, int offset);
-native int viewSumI(int[] v);
 
 //--- unary elementwise (float/double; integers have no exp semantics) ---------
 
-// Elementwise e^x; the operand rank flows through unchanged.
-native Array<float> exp(Array<float> a);
-native Array<double> exp(Array<double> a);
 
-// Elementwise natural logarithm; the operand rank flows through
-// unchanged. Negative operands follow IEEE (NaN).
-native Array<float> log(Array<float> a);
-native Array<double> log(Array<double> a);
 
-//--- elementwise binary (same-name overloads; runtime element-kind dispatch) --
-// Two array operands broadcast by the right-aligned rule: a missing
-// leading axis or a size-1 axis repeats its cell, incompatible shapes
-// raise the base Exception naming both, and the result is a fresh
-// owning record of the broadcast shape. The scalar arm keeps the
-// operand shape. Integer division by zero raises DivByZeroException;
-// float/double division by zero yields IEEE Inf/NaN.
-native Array<int> add(Array<int> a, Array<int> b);
-native Array<long> add(Array<long> a, Array<long> b);
-native Array<float> add(Array<float> a, Array<float> b);
-native Array<double> add(Array<double> a, Array<double> b);
-native Array<int> sub(Array<int> a, Array<int> b);
-native Array<long> sub(Array<long> a, Array<long> b);
-native Array<float> sub(Array<float> a, Array<float> b);
-native Array<double> sub(Array<double> a, Array<double> b);
-native Array<int> mul(Array<int> a, Array<int> b);
-native Array<long> mul(Array<long> a, Array<long> b);
-native Array<float> mul(Array<float> a, Array<float> b);
-native Array<double> mul(Array<double> a, Array<double> b);
-native Array<int> div(Array<int> a, Array<int> b);
-native Array<long> div(Array<long> a, Array<long> b);
-native Array<float> div(Array<float> a, Array<float> b);
-native Array<double> div(Array<double> a, Array<double> b);
 
-// Scalar arms (internal addScalar/... names: the array and scalar
-// forms share argc 2, so they cannot ride one registered name).
-native Array<int> addScalar(Array<int> a, int value);
-native Array<long> addScalar(Array<long> a, long value);
-native Array<float> addScalar(Array<float> a, float value);
-native Array<double> addScalar(Array<double> a, double value);
-native Array<int> subScalar(Array<int> a, int value);
-native Array<long> subScalar(Array<long> a, long value);
-native Array<float> subScalar(Array<float> a, float value);
-native Array<double> subScalar(Array<double> a, double value);
-native Array<int> mulScalar(Array<int> a, int value);
-native Array<long> mulScalar(Array<long> a, long value);
-native Array<float> mulScalar(Array<float> a, float value);
-native Array<double> mulScalar(Array<double> a, double value);
-native Array<int> divScalar(Array<int> a, int value);
-native Array<long> divScalar(Array<long> a, long value);
-native Array<float> divScalar(Array<float> a, float value);
-native Array<double> divScalar(Array<double> a, double value);
 
-// Reversed scalar arms (v0.13.7): the scalar sits on the LEFT, so
-// `s - a` and `s / a` stay whole-array calls. int rdiv by zero raises
-// like divScalar; float division follows IEEE.
-native Array<int> rsubScalar(Array<int> a, int value);
-native Array<long> rsubScalar(Array<long> a, long value);
-native Array<float> rsubScalar(Array<float> a, float value);
-native Array<double> rsubScalar(Array<double> a, double value);
-native Array<int> rdivScalar(Array<int> a, int value);
-native Array<long> rdivScalar(Array<long> a, long value);
-native Array<float> rdivScalar(Array<float> a, float value);
-native Array<double> rdivScalar(Array<double> a, double value);
 
-// Elementwise unary minus (v0.13.7): int/long wrap like language
-// arithmetic; float negation is the SIMD sign-flip lane.
-native Array<int> neg(Array<int> a);
-native Array<long> neg(Array<long> a);
-native Array<float> neg(Array<float> a);
-native Array<double> neg(Array<double> a);
 
-// Axis max/min (v0.13.7): the axis dim is eliminated — the symmetric
-// arm of the sum axis family. All four element kinds; int/long join
-// the public spelling with v0.14.23 (the natives always served them).
-// The clamp reading stays owned by max(a, b): an int second argument
-// over an int array is a bound, never an axis — spell the axis arm by
-// name for int/long.
-native Array<int> maxAxis(Array<int> a, int axis);
-native Array<long> maxAxis(Array<long> a, int axis);
-native Array<float> maxAxis(Array<float> a, int axis);
-native Array<double> maxAxis(Array<double> a, int axis);
-native Array<int> minAxis(Array<int> a, int axis);
-native Array<long> minAxis(Array<long> a, int axis);
-native Array<float> minAxis(Array<float> a, int axis);
-native Array<double> minAxis(Array<double> a, int axis);
 
-// Activation backward and tanh (v0.13.7): reluGrad(dOut, z) = where
-// z > 0 the gradient flows, else zero (z = 0 gates off); tanh rides
-// the vector math lane. float/double only.
-native Array<float> reluGrad(Array<float> dOut, Array<float> z);
-native Array<double> reluGrad(Array<double> dOut, Array<double> z);
-native Array<float> tanh(Array<float> x);
-native Array<double> tanh(Array<double> x);
 
-// Gather along an axis with a rank-1 int index array. Rank >= 2: out
-// drops the axis dim and out[flat] = a[... indices[outer] ...] at the
-// same non-axis position. Rank-1 sources degenerate to plain fancy
-// indexing (out[i] = a[indices[i]], out length = indices length).
-// Index out of range raises IndexOutOfBoundsException; an empty source
-// raises the base Exception.
-native Array<int> gather(Array<int> a, int axis, Array<int> indices);
-native Array<long> gather(Array<long> a, int axis, Array<int> indices);
-native Array<float> gather(Array<float> a, int axis, Array<int> indices);
-native Array<double> gather(Array<double> a, int axis, Array<int> indices);
 
-// Rank-1 positional selection: gather1d(a, indices) returns a fresh
-// array with out[i] = a[indices[i]] — the read twin of the
-// `a[indices] = values` assignment lowering (the language's
-// single-int-array subscript `a[indices]` lowers to this call).
-// Fresh array; both bounds, no negative wrap; empty indices over a
-// non-empty source yield an empty result (an empty source raises the
-// gather family's empty-array Exception); any source residency is
-// addressed by its recorded strides. A source with rank != 1 raises
-// the base Exception pointing at tensor.gather.
-native Array<int> gather1d(Array<int> a, Array<int> indices);
-native Array<long> gather1d(Array<long> a, Array<int> indices);
-native Array<float> gather1d(Array<float> a, Array<int> indices);
-native Array<double> gather1d(Array<double> a, Array<int> indices);
 
-// Argmax/argmin along an axis: int32 indices, first-max/min tie.
-// All four element kinds (long joins the public spelling with
-// v0.14.23, like the axis max/min above).
-native Array<int> argmax(Array<int> a, int axis);
-native Array<int> argmax(Array<long> a, int axis);
-native Array<int> argmax(Array<float> a, int axis);
-native Array<int> argmax(Array<double> a, int axis);
-native Array<int> argmin(Array<int> a, int axis);
-native Array<int> argmin(Array<long> a, int axis);
-native Array<int> argmin(Array<float> a, int axis);
-native Array<int> argmin(Array<double> a, int axis);
 
-// Elementwise comparisons: int32 0/1 mask out (IEEE ordering for the
-// float kinds — NaN is false in every ordered compare and in eq, true
-// in ne). The language's comparison operators lower to these spellings.
-native Array<int> eq(Array<int> a, Array<int> b);
-native Array<int> eq(Array<long> a, Array<long> b);
-native Array<int> eq(Array<float> a, Array<float> b);
-native Array<int> eq(Array<double> a, Array<double> b);
-native Array<int> ne(Array<int> a, Array<int> b);
-native Array<int> ne(Array<long> a, Array<long> b);
-native Array<int> ne(Array<float> a, Array<float> b);
-native Array<int> ne(Array<double> a, Array<double> b);
-native Array<int> gt(Array<int> a, Array<int> b);
-native Array<int> gt(Array<long> a, Array<long> b);
-native Array<int> gt(Array<float> a, Array<float> b);
-native Array<int> gt(Array<double> a, Array<double> b);
-native Array<int> ge(Array<int> a, Array<int> b);
-native Array<int> ge(Array<long> a, Array<long> b);
-native Array<int> ge(Array<float> a, Array<float> b);
-native Array<int> ge(Array<double> a, Array<double> b);
-native Array<int> lt(Array<int> a, Array<int> b);
-native Array<int> lt(Array<long> a, Array<long> b);
-native Array<int> lt(Array<float> a, Array<float> b);
-native Array<int> lt(Array<double> a, Array<double> b);
-native Array<int> le(Array<int> a, Array<int> b);
-native Array<int> le(Array<long> a, Array<long> b);
-native Array<int> le(Array<float> a, Array<float> b);
-// Scalar overloads at the base spellings: the (Array, scalar) arm
-// delegates to the *Scalar native — overload resolution picks it when
-// the right operand is a scalar (the add/mul precedent).
-Array<int> eq(Array<int> a, int value) {
-    return eqScalar(a, value);
-}
-Array<int> eq(Array<long> a, long value) {
-    return eqScalar(a, value);
-}
-Array<int> eq(Array<float> a, float value) {
-    return eqScalar(a, value);
-}
-Array<int> eq(Array<double> a, double value) {
-    return eqScalar(a, value);
-}
-Array<int> ne(Array<int> a, int value) {
-    return neScalar(a, value);
-}
-Array<int> ne(Array<long> a, long value) {
-    return neScalar(a, value);
-}
-Array<int> ne(Array<float> a, float value) {
-    return neScalar(a, value);
-}
-Array<int> ne(Array<double> a, double value) {
-    return neScalar(a, value);
-}
-Array<int> gt(Array<int> a, int value) {
-    return gtScalar(a, value);
-}
-Array<int> gt(Array<long> a, long value) {
-    return gtScalar(a, value);
-}
-Array<int> gt(Array<float> a, float value) {
-    return gtScalar(a, value);
-}
-Array<int> gt(Array<double> a, double value) {
-    return gtScalar(a, value);
-}
-Array<int> ge(Array<int> a, int value) {
-    return geScalar(a, value);
-}
-Array<int> ge(Array<long> a, long value) {
-    return geScalar(a, value);
-}
-Array<int> ge(Array<float> a, float value) {
-    return geScalar(a, value);
-}
-Array<int> ge(Array<double> a, double value) {
-    return geScalar(a, value);
-}
-Array<int> lt(Array<int> a, int value) {
-    return ltScalar(a, value);
-}
-Array<int> lt(Array<long> a, long value) {
-    return ltScalar(a, value);
-}
-Array<int> lt(Array<float> a, float value) {
-    return ltScalar(a, value);
-}
-Array<int> lt(Array<double> a, double value) {
-    return ltScalar(a, value);
-}
-Array<int> le(Array<int> a, int value) {
-    return leScalar(a, value);
-}
-Array<int> le(Array<long> a, long value) {
-    return leScalar(a, value);
-}
-Array<int> le(Array<float> a, float value) {
-    return leScalar(a, value);
-}
-Array<int> le(Array<double> a, double value) {
-    return leScalar(a, value);
-}
-// The scalar arm natives (the language's `a > 5` spellings; the
-// scalar-left forms are the compiler's reflected operators — 5 < a
-// lowers to ltScalar with the operands unchanged).
-native Array<int> eqScalar(Array<int> a, int value);
-native Array<int> eqScalar(Array<long> a, long value);
-native Array<int> eqScalar(Array<float> a, float value);
-native Array<int> eqScalar(Array<double> a, double value);
-native Array<int> neScalar(Array<int> a, int value);
-native Array<int> neScalar(Array<long> a, long value);
-native Array<int> neScalar(Array<float> a, float value);
-native Array<int> neScalar(Array<double> a, double value);
-native Array<int> gtScalar(Array<int> a, int value);
-native Array<int> gtScalar(Array<long> a, long value);
-native Array<int> gtScalar(Array<float> a, float value);
-native Array<int> gtScalar(Array<double> a, double value);
-native Array<int> geScalar(Array<int> a, int value);
-native Array<int> geScalar(Array<long> a, long value);
-native Array<int> geScalar(Array<float> a, float value);
-native Array<int> geScalar(Array<double> a, double value);
-native Array<int> ltScalar(Array<int> a, int value);
-native Array<int> ltScalar(Array<long> a, long value);
-native Array<int> ltScalar(Array<float> a, float value);
-native Array<int> ltScalar(Array<double> a, double value);
-native Array<int> leScalar(Array<int> a, int value);
-native Array<int> leScalar(Array<long> a, long value);
-native Array<int> leScalar(Array<float> a, float value);
-native Array<int> leScalar(Array<double> a, double value);
-
-// Mask select: mask != 0 picks x else y; the three operands broadcast
-// together (the comparison operators' int 0/1 masks are the producers).
-native Array<float> where(Array<int> mask, Array<float> x, Array<float> y);
-native Array<double> where(Array<int> mask, Array<double> x, Array<double> y);
-native Array<int> where(Array<int> mask, Array<int> x, Array<int> y);
-native Array<long> where(Array<int> mask, Array<long> x, Array<long> y);
-native Array<float> whereYScalar(Array<int> mask, Array<float> x, float y);
-native Array<double> whereYScalar(Array<int> mask, Array<double> x, double y);
-native Array<int> whereYScalar(Array<int> mask, Array<int> x, int y);
-native Array<long> whereYScalar(Array<int> mask, Array<long> x, long y);
-native Array<float> whereXScalar(Array<int> mask, float x, Array<float> y);
-native Array<double> whereXScalar(Array<int> mask, double x, Array<double> y);
-native Array<int> whereXScalar(Array<int> mask, int x, Array<int> y);
-native Array<long> whereXScalar(Array<int> mask, long x, Array<long> y);
-// The scalar-arm overloads at the base spelling (the add/mul precedent).
-Array<float> where(Array<int> mask, Array<float> x, float y) {
-    return whereYScalar(mask, x, y);
-}
-Array<double> where(Array<int> mask, Array<double> x, double y) {
-    return whereYScalar(mask, x, y);
-}
-Array<int> where(Array<int> mask, Array<int> x, int y) {
-    return whereYScalar(mask, x, y);
-}
-Array<long> where(Array<int> mask, Array<long> x, long y) {
-    return whereYScalar(mask, x, y);
-}
-Array<float> where(Array<int> mask, float x, Array<float> y) {
-    return whereXScalar(mask, x, y);
-}
-Array<double> where(Array<int> mask, double x, Array<double> y) {
-    return whereXScalar(mask, x, y);
-}
-Array<int> where(Array<int> mask, int x, Array<int> y) {
-    return whereXScalar(mask, x, y);
-}
-Array<long> where(Array<int> mask, long x, Array<long> y) {
-    return whereXScalar(mask, x, y);
-}
-// Long-mask forms (a long comparison mask has no producer today; kept
-// for symmetry with the mask gate).
-native Array<float> where(Array<long> mask, Array<float> x, Array<float> y);
-native Array<double> where(Array<long> mask, Array<double> x, Array<double> y);
-native Array<int> where(Array<long> mask, Array<int> x, Array<int> y);
-native Array<long> where(Array<long> mask, Array<long> x, Array<long> y);
-
-// Stable ascending sort per axis line (numpy NaN-to-the-end; argsort
-// returns the int32 permutation, stable). Rank-1 with axis 0 is the
-// flat spelling.
-native Array<int> sort(Array<int> a, int axis);
-native Array<long> sort(Array<long> a, int axis);
-native Array<float> sort(Array<float> a, int axis);
-native Array<double> sort(Array<double> a, int axis);
-native Array<int> argsort(Array<int> a, int axis);
-native Array<long> argsort(Array<long> a, int axis);
-native Array<int> argsort(Array<float> a, int axis);
-native Array<int> argsort(Array<double> a, int axis);
-
-// Take values by matching 1-D slices along the axis — the argsort
-// consumer: takeAlongAxis(a, axis, argsort(a, axis)) is the sorted
-// array. The indices share the source's shape (int cells,
-// bounds-checked); the output has the indices' shape.
-native Array<int> takeAlongAxis(Array<int> a, int axis, Array<int> indices);
-native Array<long> takeAlongAxis(Array<long> a, int axis, Array<int> indices);
-native Array<float> takeAlongAxis(Array<float> a, int axis, Array<int> indices);
-native Array<double> takeAlongAxis(Array<double> a, int axis, Array<int> indices);
-
-// unique(a): the sorted unique values of the flattened array (any
-// rank; one trailing NaN under the modern-numpy rule). uniqueCounts(a):
-// the counts aligned with unique's output (sum == a.length()).
-native Array<int> unique(Array<int> a);
-native Array<long> unique(Array<long> a);
-native Array<float> unique(Array<float> a);
-native Array<double> unique(Array<double> a);
-native Array<int> uniqueCounts(Array<int> a);
-native Array<int> uniqueCounts(Array<long> a);
-native Array<int> uniqueCounts(Array<float> a);
-native Array<int> uniqueCounts(Array<double> a);
-
-// Scatter: the write twin of gather — per position i,
-// out[position(i)][indices[i]] = values[i]; value semantics (returns a
-// new array, `a` unchanged). Out-of-range indices raise
-// IndexOutOfBoundsException (both bounds; no negative wrap).
-native Array<float> scatter(Array<float> a, int axis, Array<int> indices, Array<float> values);
-native Array<double> scatter(Array<double> a, int axis, Array<int> indices, Array<double> values);
-native Array<int> scatter(Array<int> a, int axis, Array<int> indices, Array<int> values);
-native Array<long> scatter(Array<long> a, int axis, Array<int> indices, Array<long> values);
-// The scalar-values arm (broadcast — the numpy put_along_axis rule).
-native Array<float> scatterScalar(Array<float> a, int axis, Array<int> indices, float value);
-native Array<double> scatterScalar(Array<double> a, int axis, Array<int> indices, double value);
-native Array<int> scatterScalar(Array<int> a, int axis, Array<int> indices, int value);
-native Array<long> scatterScalar(Array<long> a, int axis, Array<int> indices, long value);
-// The in-place assignment forms (the language's `a[indices] = values`
-// lowering; void — the write lands in `a`'s own payload).
-native void scatterInto(Array<int> a, Array<int> indices, Array<int> values);
-native void scatterInto(Array<long> a, Array<int> indices, Array<long> values);
-native void scatterInto(Array<float> a, Array<int> indices, Array<float> values);
-native void scatterInto(Array<double> a, Array<int> indices, Array<double> values);
-native void scatterIntoS(Array<int> a, Array<int> indices, int value);
-native void scatterIntoS(Array<long> a, Array<int> indices, long value);
-native void scatterIntoS(Array<float> a, Array<int> indices, float value);
-native void scatterIntoS(Array<double> a, Array<int> indices, double value);
-
-// scatterAdd: the accumulate twin of scatter — per position i,
-// out[position(i)][indices[i]] += values[i]; duplicate indices
-// ACCUMULATE (never last-write — the gradient spelling; the device
-// atomics' float order is nondeterministic at the ULP level).
-// Value semantics (returns a new array, `a` unchanged).
-native Array<float> scatterAdd(Array<float> a, int axis, Array<int> indices, Array<float> values);
-native Array<double> scatterAdd(Array<double> a, int axis, Array<int> indices, Array<double> values);
-native Array<int> scatterAdd(Array<int> a, int axis, Array<int> indices, Array<int> values);
-native Array<long> scatterAdd(Array<long> a, int axis, Array<int> indices, Array<long> values);
-// The in-place accumulation (the gradient-buffer spelling; writes
-// land in `a`'s own payload).
-native void scatterAddInto(Array<int> a, Array<int> indices, Array<int> values);
-native void scatterAddInto(Array<long> a, Array<int> indices, Array<long> values);
-native void scatterAddInto(Array<float> a, Array<int> indices, Array<float> values);
-native void scatterAddInto(Array<double> a, Array<int> indices, Array<double> values);
-
-// assignInto: the slice-assignment write half — the resolver lowers
-// `m[0:2, 0:2] = v` onto these. The values' shape must equal the
-// view's (cell-for-cell) or the scalar broadcast covers every cell;
-// a broadcast-axis view is read-only.
-native void assignInto(Array<float> view, Array<float> values);
-native void assignInto(Array<double> view, Array<double> values);
-native void assignInto(Array<int> view, Array<int> values);
-native void assignInto(Array<long> view, Array<long> values);
-native void assignIntoS(Array<float> view, float value);
-native void assignIntoS(Array<double> view, double value);
-native void assignIntoS(Array<int> view, int value);
-native void assignIntoS(Array<long> view, long value);
-
-// Stream orchestration (v0.14.9): the multi-stream pool for
-// embarrassingly parallel workloads (Monte Carlo batches, model
-// ensembles). Push/Pop are a stack — the ops between them launch on
-// the pushed stream; Join makes the current stream wait for a chunk
-// stream's completion. No-ops on cpu/mirror (host memory, no streams).
-native int streamCreate();
-// The device-spelled creation: the pool slot is taken on the named
-// device and the handle encodes it; streamPush routes the arrays the
-// scope creates — and the toDevice results that omit the device —
-// to that device, and an operand living on another device raises
-// inside the scope (move it with the device-spelled toDevice).
-// Device 0 is nameable on every backend; otherwise the device must
-// exist (deviceCount() reports how many) and a foreign id raises.
-// The handle names a stream of its own on that device, distinct
-// from that device's main stream: the main stream keeps its own
-// handle, 0, everywhere — pushing 0 routes a scope to device 0 on
-// the main stream, and cpu/mirror return that same 0 for every
-// in-range creation.
-native int streamCreate(int device);
-native void streamDestroy(int handle);
-native void streamPush(int handle);
-native void streamPop();
-native void streamJoin(int handle);
-
-// Reseed the global random engine the creation family draws from
-// (uniform and friends). The engine starts from an arbitrary seed
-// each run; after seed(s) the whole draw sequence — main-stream and
-// per-stream windows alike — replays identically on every run, so a
-// seeded program is reproducible. Negative seeds raise.
-native void seed(int s);
-
-// The scalar overload at the base spelling.
-Array<float> scatter(Array<float> a, int axis, Array<int> indices,
-    float value) {
-    return scatterScalar(a, axis, indices, value);
-}
-Array<double> scatter(Array<double> a, int axis, Array<int> indices,
-    double value) {
-    return scatterScalar(a, axis, indices, value);
-}
-Array<int> scatter(Array<int> a, int axis, Array<int> indices, int value) {
-    return scatterScalar(a, axis, indices, value);
-}
-Array<long> scatter(Array<long> a, int axis, Array<int> indices,
-    long value) {
-    return scatterScalar(a, axis, indices, value);
-}
-
-// One-hot expansion: float[len, n], row i ones at labels[i].
-native Array<float> oneHot(Array<int> labels, int n);
-
-// Device surface (v0.14.x device line): toDevice lands a copy on the
-// active device (a view materializes into the device copy); toHost
-// lands one back. A same-residency operand returns as-is. backend()
-// reports the active backend's name ("cpu"/"mirror"/"cuda");
-// deviceCount() how many devices it has (0 on cpu, 1 on mirror, the
-// CUDA count on cuda) — the bound for streamCreate(device)'s selector
-// (device 0, the main stream, is always in range).
-native Array<float> toDevice(Array<float> a);
-native Array<double> toDevice(Array<double> a);
-native Array<int> toDevice(Array<int> a);
-native Array<long> toDevice(Array<long> a);
-// The device-spelled transfer (the device-mirroring
-// streamCreate(int device)): the copy lands on the named device. A
-// host operand moves host-to-device; a device operand crosses devices
-// (peer copy where the hardware allows, staged through pinned memory
-// otherwise). The id must exist — deviceCount() reports how many —
-// and a foreign id raises. Inside a stream scope, the spelling above
-// (the one that omits the device) follows the scope's device.
-native Array<float> toDevice(Array<float> a, int device);
-native Array<double> toDevice(Array<double> a, int device);
-native Array<int> toDevice(Array<int> a, int device);
-native Array<long> toDevice(Array<long> a, int device);
-native Array<float> toHost(Array<float> a);
-native Array<double> toHost(Array<double> a);
-native Array<int> toHost(Array<int> a);
-native Array<long> toHost(Array<long> a);
-native string backend();
-native int deviceCount();
 
 // Whole-array random fill: dims-shaped array, each element drawn
 // uniformly from [low, high) in row-major order. The draws ride the
@@ -578,8 +103,14 @@ Array<float> uniform(int[] dims, float low, float high) {
 Array<double> uniform(int[] dims, double low, double high) {
     return uniformD(dims, low, high);
 }
-native Array<float> uniformF(int[] dims, float low, float high);
-native Array<double> uniformD(int[] dims, double low, double high);
+
+// Reseed the global random engine the creation family draws from
+// (uniform and friends). The engine starts from an arbitrary seed
+// each run; after seed(s) the whole draw sequence — main-stream and
+// per-stream windows alike — replays identically on every run, so a
+// seeded program is reproducible. Negative seeds raise.
+native void seed(int s);
+
 
 
 
@@ -588,203 +119,30 @@ Array<int> arange(int n) {
     return arangeI(0, n, 1);
 }
 
-Array<int> add(Array<int> a, int value) {
-    return addScalar(a, value);
-}
-Array<long> add(Array<long> a, long value) {
-    return addScalar(a, value);
-}
-Array<float> add(Array<float> a, float value) {
-    return addScalar(a, value);
-}
-Array<double> add(Array<double> a, double value) {
-    return addScalar(a, value);
-}
-Array<int> sub(Array<int> a, int value) {
-    return subScalar(a, value);
-}
-Array<long> sub(Array<long> a, long value) {
-    return subScalar(a, value);
-}
-Array<float> sub(Array<float> a, float value) {
-    return subScalar(a, value);
-}
-Array<double> sub(Array<double> a, double value) {
-    return subScalar(a, value);
-}
-Array<int> mul(Array<int> a, int value) {
-    return mulScalar(a, value);
-}
-Array<long> mul(Array<long> a, long value) {
-    return mulScalar(a, value);
-}
-Array<float> mul(Array<float> a, float value) {
-    return mulScalar(a, value);
-}
-Array<double> mul(Array<double> a, double value) {
-    return mulScalar(a, value);
-}
-Array<int> div(Array<int> a, int value) {
-    return divScalar(a, value);
-}
-Array<long> div(Array<long> a, long value) {
-    return divScalar(a, value);
-}
-Array<float> div(Array<float> a, float value) {
-    return divScalar(a, value);
-}
-Array<double> div(Array<double> a, double value) {
-    return divScalar(a, value);
-}
 
 
 //--- clamp (elementwise bound; the clamp pair shares names with the
 //--- reductions and is arity-dispatched) ---------------------------------------
 
-// Elementwise maximum of a and bound; the operand rank flows through.
-native Array<int> max(Array<int> a, int bound);
-native Array<long> max(Array<long> a, long bound);
-native Array<float> max(Array<float> a, float bound);
-native Array<double> max(Array<double> a, double bound);
 
-// Elementwise minimum of a and bound; the operand rank flows through.
-native Array<int> min(Array<int> a, int bound);
-native Array<long> min(Array<long> a, long bound);
-native Array<float> min(Array<float> a, float bound);
-native Array<double> min(Array<double> a, double bound);
 
 //--- reductions (same-name overloads; runtime element-kind dispatch) -----------
 // Rank-generic: one unannotated declaration covers every rank; the
 // payload is flattened in row-major order.
 
-// Sum of all elements. The empty array yields the type's zero.
-native int sum(Array<int> a);
-native long sum(Array<long> a);
-native float sum(Array<float> a);
-native double sum(Array<double> a);
-// Sum along one axis: the axis dim is eliminated and the rank drops by
-// one, so the arm needs rank 2 or more — a rank-1 source raises the
-// base Exception pointing back at the sum(a) spelling, the same law as
-// the maxAxis and argmax arms. An axis outside [0, rank) raises the
-// base Exception naming axis and rank.
-native Array<int> sum(Array<int> a, int axis);
-native Array<long> sum(Array<long> a, int axis);
-native Array<float> sum(Array<float> a, int axis);
-native Array<double> sum(Array<double> a, int axis);
 
-// Largest element; an empty array raises the base Exception.
-native int max(Array<int> a);
-native long max(Array<long> a);
-native float max(Array<float> a);
-native double max(Array<double> a);
 
-// Smallest element; an empty array raises the base Exception.
-native int min(Array<int> a);
-native long min(Array<long> a);
-native float min(Array<float> a);
-native double min(Array<double> a);
 
-// Arithmetic mean; always double, for every element kind. An empty
-// array raises the base Exception.
-native double mean(int[] a);
-native double mean(long[] a);
-native double mean(float[] a);
-native double mean(double[] a);
-native double mean(int[,] a);
-native double mean(long[,] a);
-native double mean(float[,] a);
-native double mean(double[,] a);
 
-// Inner product of two arrays of the same length. Integer kinds
-// accumulate in 64 bits and return long — a single int product always
-// fits 64 bits, and the running sum wraps like language arithmetic; the
-// empty array yields zero.
-native long dot(int[] a, int[] b);
-native long dot(long[] a, long[] b);
-native float dot(float[] a, float[] b);
-native double dot(double[] a, double[] b);
 
 //--- matrix family --------------------------------------------------------------
 
-// Transpose as a view: without axes every axis reverses (rank 2 is
-// the familiar [rows, cols] -> [cols, rows]); with axes the view's
-// axis d reads the source axis axes[d] — axes must be a permutation of
-// 0..rank-1 or the base Exception raises.
-native Array<int> transpose(Array<int> a);
-native Array<long> transpose(Array<long> a);
-native Array<float> transpose(Array<float> a);
-native Array<double> transpose(Array<double> a);
-native Array<int> transpose(Array<int> a, int[] axes);
-native Array<long> transpose(Array<long> a, int[] axes);
-native Array<float> transpose(Array<float> a, int[] axes);
-native Array<double> transpose(Array<double> a, int[] axes);
 
-// Flatten to rank 1: a view over a contiguous source, a dense copy
-// otherwise (a strided source has no rank-1 reinterpretation).
-native Array<int> flatten(Array<int> a);
-native Array<long> flatten(Array<long> a);
-native Array<float> flatten(Array<float> a);
-native Array<double> flatten(Array<double> a);
 
-// Slice every axis at once, the function form of the colon subscript:
-// starts/stops/steps each carry one entry per axis (negative endpoints
-// count from the end; a zero step raises the base Exception).
-native Array<int> slice(Array<int> a, int[] starts, int[] stops, int[] steps);
-native Array<long> slice(Array<long> a, int[] starts, int[] stops, int[] steps);
-native Array<float> slice(Array<float> a, int[] starts, int[] stops, int[] steps);
-native Array<double> slice(Array<double> a, int[] starts, int[] stops, int[] steps);
 
-// Read-only broadcast view: leading axes the source lacks and size-1
-// source axes repeat (zero stride). Aligned dims must match or have
-// source size 1; stores through the view reject (a repeated write
-// would corrupt aliases).
-native Array<int> broadcastTo(Array<int> a, int[] shape);
-native Array<long> broadcastTo(Array<long> a, int[] shape);
-native Array<float> broadcastTo(Array<float> a, int[] shape);
-native Array<double> broadcastTo(Array<double> a, int[] shape);
 
-// Materialize to a dense row-major copy: the original handle is
-// returned when the source is already contiguous, a dense copy
-// otherwise (PyTorch's contiguous). The copy keeps the source's
-// residency (a device view stays on device).
-native Array<int> contiguous(Array<int> a);
-native Array<long> contiguous(Array<long> a);
-native Array<float> contiguous(Array<float> a);
-native Array<double> contiguous(Array<double> a);
 
-// Reshape re-views a contiguous source at the same offset (O(1)); a
-// strided source materializes a dense copy first. Exactly one shape
-// dim may be
-// -1: it is inferred as elemCount divided by the product of the other
-// dims, which must divide evenly — otherwise the base Exception raises
-// with both numbers spelled out. Any other negative dim raises the
-// bounds family (matching sized creation).
-native Array<int> reshape(Array<int> a, int[] shape);
-native Array<long> reshape(Array<long> a, int[] shape);
-native Array<float> reshape(Array<float> a, int[] shape);
-native Array<double> reshape(Array<double> a, int[] shape);
 
-// Concatenate two arrays of equal rank along axis: every dim must match
-// except the axis dim, which sums. An out-of-range axis raises the
-// bounds family.
-native Array<int> concat(Array<int> a, Array<int> b, int axis);
-native Array<long> concat(Array<long> a, Array<long> b, int axis);
-native Array<float> concat(Array<float> a, Array<float> b, int axis);
-native Array<double> concat(Array<double> a, Array<double> b, int axis);
-
-// Matrix product: the last two axes carry the matrix —
-// [..., n, k] * [..., k, m] -> [..., n, m]. The inner dimension k must
-// match exactly (it never broadcasts); the leading batch axes broadcast
-// like the elementwise family (right-aligned, each pair equal or one
-// side 1), and a rank-2 operand's empty batch group broadcasts into any
-// stack. rank-1 operands reject — dot owns the inner product. Shape
-// mismatches raise the base Exception naming both shapes. Arithmetic
-// follows the language-wide rules: int/long wrap around, float/double
-// follow IEEE.
-native Array<int> matmul(Array<int> a, Array<int> b);
-native Array<long> matmul(Array<long> a, Array<long> b);
-native Array<float> matmul(Array<float> a, Array<float> b);
-native Array<double> matmul(Array<double> a, Array<double> b);
 
 //--- plain-NLang layer: the small neural-net composition the kernels
 //--- above are built for. float and double overloads; integers have no
@@ -808,7 +166,7 @@ Array<double> relu(Array<double> a) {
 // spelling on purpose: an unannotated `Array<T>` formal matches any
 // rank, and passing one to the rank-split mul family would be
 // ambiguous (rank-1 and rank-2 rows both match). Rank-2 batches
-// flatten first (tensor.flatten).
+// flatten first (tensor.kernel.flatten).
 float crossEntropyLoss(float[] logits, float[] labels) {
     float[] p = softmax(logits);
     float[] lp = log(p);
@@ -827,22 +185,6 @@ double crossEntropyLoss(double[] logits, double[] labels) {
 // rsubScalar, rdivScalar, reluGrad and tanh bind the kind-dispatching
 // natives directly.
 
-// Axis arms: `max(a, 3)` with an int axis reduces along that axis; the
-// float-bound overloads above keep the clamp reading. A rank-1 source
-// raises the family redirect back at the scalar spelling max(a) —
-// the axis arm never yields a scalar (v0.14.23).
-Array<float> max(Array<float> a, int axis) {
-    return maxAxis(a, axis);
-}
-Array<double> max(Array<double> a, int axis) {
-    return maxAxis(a, axis);
-}
-Array<float> min(Array<float> a, int axis) {
-    return minAxis(a, axis);
-}
-Array<double> min(Array<double> a, int axis) {
-    return minAxis(a, axis);
-}
 
 // Logistic sigmoid: 1 / (1 + exp(-x)) — every step a whole-array call
 // (neg, exp, addScalar, rdivScalar), no element loops.

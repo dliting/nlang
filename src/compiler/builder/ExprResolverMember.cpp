@@ -50,6 +50,57 @@ void ExprResolveAccessor::ResolveInvokeArgsInCallerScope(
 	}
 }
 
+//v0.13.20 Task 4 fix round (review F1): a spelled method invoke's
+//HEAD type arguments must resolve in the caller's scope too — the
+//ARGUMENT carve-out above's twin. The spelled head rides the rewritten
+//invoke (ExplicitTypeArgHead) and resolves at MatchInvokeAgainst's
+//convergence point, deep under Access(SnInvokeExpr) — still inside
+//the receiver's context with ERF_SearchInParentOnly set (the scope
+//walk stops at the receiver's scope), so a module-level user class or
+//an imported type as the head failed with "Cannot resolve the field:
+//Base." while the free-function twin passed. Existing tests never hit
+//this because the spelled heads only spelled int/float. Resolve the
+//head's type-argument expressions in the caller scope here (resolve
+//ONLY — extraction and validation stay at the convergence point,
+//TryResolveGenericTypeArgs), then re-enter the receiver scope so the
+//callee lookup keeps its discipline: the head names TYPES by the
+//caller's lexical scope, the callee NAME stays the receiver's.
+//Already-resolved arguments skip (idempotent); a caller-scope miss
+//leaves the argument unresolved for the convergence point's own
+//Accept, which keeps every pre-existing miss behavior.
+void ExprResolveAccessor::ResolveExplicitHeadInCallerScope(
+	SnFieldExpr *pInnerExpr, SyntaxNode *pSavedContext)
+{
+	if (pInnerExpr->Kind() != NK_InvokeExpr)
+		return;
+	auto &invoke = static_cast<SnInvokeExpr &>(*pInnerExpr);
+	auto *pHead = invoke.ExplicitTypeArgHead();
+	if (!pHead)
+		return;
+	bool bAnyUnresolved = false;
+	for (auto *pTA : pHead->TypeArgs())
+	{
+		if (pTA && !pTA->IsResolved())
+		{
+			bAnyUnresolved = true;
+			break;
+		}
+	}
+	if (!bAnyUnresolved)
+		return;
+	auto *pClassCtx = m_pContext;
+	m_pContext = pSavedContext;
+	RemoveFlags(ERF_SearchInParentOnly);
+	for (auto *pTA : pHead->TypeArgs())
+	{
+		if (!pTA || pTA->IsResolved())
+			continue;
+		pTA->Accept(*m_pVisitor);
+	}
+	m_pContext = pClassCtx;
+	AddFlags(ERF_SearchInParentOnly);
+}
+
 //Tail of the normal (non-builtin) path: the inner expression resolved.
 //Delegate invokes keep the invoke's own return type (ResolveFieldExprAs
 //would re-type the member as the delegate VALUE's declared type).
@@ -70,13 +121,38 @@ void ExprResolveAccessor::FinishResolvedMember(SnMemberExpr &snMember,
 			snMember.EvalDataType(pInnerExpr->EvalDataType());
 		snMember.AddFlags(NF_Resolved);
 		BindArrayTypeToken(snMember);
+		return;
 	}
-	else
+	//v0.13.20 Task 3: an inferred generic method invoke (obj.pick(3))
+	//takes the value-is-the-call-result discipline — the callee (the
+	//instance clone; the sweep consulted its template ROW) spells the
+	//method's own placeholder in its declared return, while the
+	//invoke's EvalDataType already holds the call-site substitution
+	//(the row is SubstituteInvokeReturnType's window). A module-
+	//qualified generic free function's rewritten call takes the same
+	//arm (its row is the function itself). An inferred generic never
+	//reaches here with empty InferredTypeArgs; non-generic method
+	//calls keep the ResolveFieldExprAs tail unchanged.
+	if (pInnerExpr->Kind() == NK_InvokeExpr && pInnerExpr->Field()
+		&& pInnerExpr->Field()->Kind() == NK_Function)
 	{
-		ResolveFieldExprAs(snMember, pInnerExpr->Field());
-		//Plain member-field path: the shared helper above sets NF_Resolved internally.
-		BindArrayTypeToken(snMember);
+		auto &invoke = static_cast<SnInvokeExpr &>(*pInnerExpr);
+		auto *pCallee = static_cast<SnFunction *>(pInnerExpr->Field());
+		if (TemplateRowOfCallCandidate(
+				m_Env.Registry().DeclaredGenerics(), *pCallee)
+			&& !invoke.InferredTypeArgs().empty())
+		{
+			snMember.m_pField = pCallee;
+			if (invoke.EvalDataType())
+				snMember.EvalDataType(invoke.EvalDataType());
+			snMember.AddFlags(NF_Resolved);
+			BindArrayTypeToken(snMember);
+			return;
+		}
 	}
+	ResolveFieldExprAs(snMember, pInnerExpr->Field());
+	//Plain member-field path: the shared helper above sets NF_Resolved internally.
+	BindArrayTypeToken(snMember);
 }
 
 //Round-12/14 shared rejection for the builtin by-name method families:
@@ -141,7 +217,20 @@ void ExprResolveAccessor::RebindCtorShadowedQualifier(
 void ExprResolveAccessor::SwitchContextToReceiver(SnMemberExpr &snMember)
 {
 	RebindCtorShadowedQualifier(snMember);
-	if (snMember.Outer()->IsDataExpr())
+	//v0.13.16 D-6: a postfix invoke on a func-typed value (fs[0](5),
+	//fs.get(0)(5)) binds no callee field — codegen evaluates the callee
+	//expression itself, so ResolveCalleeExprInvoke closes the call with
+	//a null value field — and the field-based IsDataExpr() test below
+	//asserted on that null. A call result is a data value by
+	//construction: name-shape invokes already reach the data branch
+	//through their function field (a function is a data value), so an
+	//invoke receiver takes the expression-receiver path directly. The
+	//non-data arm owns type/namespace/enum receivers, which a call
+	//never is (module-qualified calls are consumed at the chain head),
+	//and a void call result keeps leaving EvalDataType null so the
+	//void-receiver guard in Access names it.
+	if (snMember.Outer()->Kind() == NK_InvokeExpr
+		|| snMember.Outer()->IsDataExpr())
 		m_pContext = snMember.Outer()->EvalDataType();
 	else
 	{
@@ -382,6 +471,9 @@ void ExprResolveAccessor::Access(SnMemberExpr &snMember)
 		return;
 
 	ResolveInvokeArgsInCallerScope(pInnerExpr, pSavedContext);
+	//v0.13.20 Task 4 fix round: the spelled head's caller-scope twin of
+	//the argument carve-out above (review F1).
+	ResolveExplicitHeadInCallerScope(pInnerExpr, pSavedContext);
 
 	//Element-typed actuals (an int into List<Object>.add) wrap against
 	//the type argument before the ordinary binding — the strict type

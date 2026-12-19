@@ -1,0 +1,44 @@
+//v0.13.16 Task 14: promotion of probe L (temp/g16/probe_l_object_func)
+//into a regression corpus — the func value's Object roundtrip. Pins
+//the D-K/D-7 dispatch facts: the container T-slot keeps bare records
+//and the Object entrance boxes struct/class entries, while a func
+//value crosses the Object slot as its own bare record (never boxed),
+//keeps func identity through the roundtrip, and the wrong-signature
+//direct cast rejects catchably. Weights follow the probe verbatim:
+//+1 the Object slot entry, +2 the func-typed direct cast back,
+//+4 the call through the recovered value, +64 the wrong-signature
+//rejection, +16 the outer face-1 Exception leg (kept so a broken
+//Object entry can never read as a passing total) — 71 is the only
+//green total.
+import io;
+int twice(int x) { return x * 2; }
+int main() {
+    func<int, int> f = twice;
+    // face 1: func value into an Object slot
+    int acc = 0;
+    try {
+        Object of = f;
+        acc = acc + 1;
+        // face 2: func-typed direct cast back out of the Object slot
+        try {
+            func<int, int> g = of as func<int, int>;
+            acc = acc + 2;
+            if (g(5) == 10) acc = acc + 4;
+        } catch (InvalidCastException e) {
+            acc = acc + 8;
+        }
+    } catch (Exception e) {
+        acc = acc + 16;
+        io.print("face1 exc=" + acc.toString());
+    }
+    // face 3: wrong-signature cast out of the Object slot
+    Object of2 = f;
+    try {
+        func<string, int> g2 = of2 as func<string, int>;
+        acc = acc + 32;
+    } catch (InvalidCastException e) {
+        acc = acc + 64;
+    }
+    if (acc == 71) { io.print("ok"); }
+    return acc;
+}

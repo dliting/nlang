@@ -1,0 +1,17 @@
+//0.13.15: a template-level instantiation cycle. The base clause's
+//argument references the owning template (Wrap<X> : Box<Wrap<X>>), so
+//letting the edge link would grow one more instantiation level per
+//nesting, and the name-chain pointer walk can never see the family —
+//every level is a fresh node. The binding throat refuses the closing
+//edge before it materializes (Wrap -> Box -> Wrap), which also starves
+//the instantiation cascade its re-drive; the checks pass re-verifies
+//the same graph as a backstop.
+class Box<T>
+{
+}
+class Wrap<T> : Box<Wrap<T>>
+{
+}
+int main() {
+    return 0;
+}

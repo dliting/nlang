@@ -1,0 +1,35 @@
+# --- P3.8: lock class field default values (int/float/string/class-ref) ---
+class_field_defaults 7
+# --- P3.8: cover switch on string discriminator ---
+switch_string 2
+# --- P3.8: cover nested struct zero-init (recursive materialization) ---
+struct_nested_default 7
+# --- P3.8: cover deep virtual dispatch through 4-level inheritance ---
+virtual_deep_dispatch 4
+# --- P3.8: cover implicit upcast (Dog → Animal) ---
+class_implicit_upcast 4
+# --- P3.8: GC stress for arrays (cross 1024-allocation threshold) ---
+gc_stress_array 7
+# --- P3.8: lock implicit return 0 for fall-through function ---
+func_implicit_return 7
+# --- P3.8: cover mixed promotion + coercion chain (8e-8 + 8e-9a) ---
+string_concat_mixed_chain 8
+# --- P3.8: lock switch no-fallthrough (Java/C# style, not C/C++ style) ---
+switch_no_fallthrough 10
+# --- P3.8: lock integer division truncates toward zero (C-style, not Python floor) ---
+int_div_negative_truncate 7
+# --- P3.8: lock float-to-int truncates toward zero (negative case disambiguates from floor) ---
+cast_float_to_int_truncate 7
+# --- P3.8: lock string relational comparison (<,>,<=,>=) as strcmp-style ASCII ordering ---
+string_relational_cmp 7
+# --- P3.8: lock string length() returns byte count (not Unicode code-point count) ---
+string_length_is_bytes 7
+# --- P3.8 revised 2026-08-31: logical && || short-circuit (C-style; skipped operand not evaluated) ---
+logical_short_circuit 7
+logical_short_circuit_values 42
+logical_short_circuit_side_effect 42
+logical_short_circuit_nested 7
+# --- 2026-08-31: logical/! operands must be int (aligns with if/while condition gate) ---
+logical_operand_float compile_error operator '&&' requires bool operands
+logical_operand_string compile_error operator '||' requires bool operands
+not_operand_float compile_error operator '!' requires a bool operand

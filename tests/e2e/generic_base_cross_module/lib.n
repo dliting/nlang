@@ -1,0 +1,7 @@
+//0.13.15 cross-module generic base: the lib exports the Box<T> template
+//the consumer bases on through the qualified spelling lib.Box<int>.
+class Box<T> {
+    public T value;
+    public Box(T v) { value = v; }
+    public string origin() { return "lib"; }
+}

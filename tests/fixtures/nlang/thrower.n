@@ -1,4 +1,5 @@
 // Uncaught top-level throw: the runner surfaces the exception's message
-// and backtrace on stderr and exits 1 — the same surface nvm gives the
-// compiled form of the same program.
+// and backtrace on stderr and exits 101 (v0.13.23 D-9: the dedicated
+// runtime-termination code) — the same surface nvm gives the compiled
+// form of the same program.
 throw Exception("boom");

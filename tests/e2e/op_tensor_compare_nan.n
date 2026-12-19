@@ -4,9 +4,10 @@
 // the pin exercises the real quiet-NaN bit pattern. Exit 0 when the
 // ordering holds; any leaked NaN cell returns non-zero.
 import tensor;
+import tensor.kernel;
 
 int main() {
-    float[] big = tensor.fullF(2, 1e30f);
+    float[] big = tensor.kernel.fullF(2, 1e30f);
     float[] x = big * 1000.0f;
     x = x * 1000.0f;
     x = x * 1000.0f;

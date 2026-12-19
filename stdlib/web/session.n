@@ -1,0 +1,345 @@
+// Standard library source for the "web.session" module of the "web" package:
+// the attribute/session value bag, the per-request session and the store
+// faces behind them (ruling 14). hexEncode feeds the session ids and the
+// multipart boundary; the sweep rides on request arrivals, not a background
+// thread (ruling 36).
+import math;
+import system;
+import concurrent;
+
+// The one spelling of bytes as lower-case hex in the web package (ruling 36): the session id here,
+// and the multipart boundary and the saveTo() file name of web/form.n later, all get
+// their digits through it. The random bytes come from the caller, so each use says how
+// many it wants (D-13). It is protected to its package (spec D-2), framework-internal
+// and not in the manual (ruling 19).
+protected string hexEncode(byte[] raw) {
+    const string digits = "0123456789abcdef";
+    string acc = "";
+    int i = 0;
+    while (i < raw.length()) {
+        int v = raw[i] & 0xFF;                 // byte is signed, so the top bit comes off
+        acc = acc + digits.substring(v / 16, v / 16 + 1)
+            + digits.substring(v % 16, v % 16 + 1);
+        i = i + 1;
+    }
+    return acc;
+}
+
+// The key-value bag the request attribute face and a session's data are both built on
+// (ruling 14): the reading of a boxed value and the answer to "was this written?" then
+// have one spelling in the whole tree. Public, and framework-internal like hexEncode.
+class ValueBag {
+    private Dict<string, Object> m_data;
+    private bool m_dirty;
+
+    public ValueBag() {
+        m_data = {};
+    }
+
+    public bool has(string key) {
+        return m_data.containsKey(key);
+    }
+
+    public Object get(string key, Object def = null) {
+        Object value = this.storedValue(key);
+        if (value == null) { return def; }
+        return value;
+    }
+
+    public string getString(string key, string def = "") {
+        Object value = this.storedValue(key);
+        if (value == null) { return def; }
+        return value.toString();
+    }
+
+    public int getInt(string key, int def = 0) {
+        Object value = this.storedValue(key);
+        if (value == null) { return def; }
+        // A boxed value reads back through its own text, so a handler that stored a
+        // string of digits gets the number and vice versa (ruling 9). A value that is
+        // no number at all is the caller's default, not an error (ruling 10).
+        string text = value.toString();
+        try {
+            return text.toInt();
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    public bool getBool(string key, bool def = false) {
+        Object value = this.storedValue(key);
+        if (value == null) { return def; }
+        string text = value.toString();
+        if (text.equalsIgnoreCase("true") || text.equalsIgnoreCase("1")) { return true; }
+        if (text.equalsIgnoreCase("false") || text.equalsIgnoreCase("0")) { return false; }
+        return def;
+    }
+
+    public void set(string key, Object value) {
+        m_data.set(key, value);
+        m_dirty = true;
+    }
+
+    public void remove(string key) {
+        m_data.remove(key);
+        m_dirty = true;
+    }
+
+    // Emptying the table is a write as well, which is what makes destroy() a change the
+    // store has to hear about.
+    public void clear() {
+        m_data.clear();
+        m_dirty = true;
+    }
+
+    public bool isDirty() {
+        return m_dirty;
+    }
+
+    // The snapshot a store keeps (ruling 14's last paragraph): the container itself has
+    // no lock, so the store copies inside its own, and the object the app holds never
+    // shares a table with the record the next request is handed. A copy is not dirty —
+    // reading a record back is not writing to it.
+    public ValueBag copy() {
+        ValueBag dup = ValueBag();
+        dup.m_data = m_data.copy();
+        return dup;
+    }
+
+    private Object storedValue(string key) {
+        // Dict.get raises on a missing key (D-27), so the accessor face checks first and
+        // a miss is the caller's default rather than an exception.
+        if (!m_data.containsKey(key)) { return null; }
+        return m_data.get(key);
+    }
+}
+
+// One session's server-side state (spec §6.6, D-12): the id the client holds, the data
+// the app keeps behind it, and the two flags that say where this request stands. The
+// fields are public because RequestContext and a store read them across a class
+// boundary; the data itself stays behind the forwarding face below.
+class Session {
+    // 16 bytes = 128 bits, which is what makes a guessed id worthless (D-13).
+    private static const int DEFAULT_ID_BYTES = 16;
+
+    public string id;
+    public bool isNew;
+    public bool isExpired;
+    public long expiresAtMs;                 // monoMs domain (D-12), and -1 once destroyed
+    private ValueBag m_bag;
+
+    // The empty record a store implementation may build: no id, nothing stored, and no
+    // expiry instant until the first save(). Public because a custom store is another
+    // class and has to be able to make one.
+    public Session() {
+        m_bag = ValueBag();
+    }
+
+    public bool has(string key) { return m_bag.has(key); }
+
+    public Object get(string key, Object def = null) { return m_bag.get(key, def); }
+
+    public string getString(string key, string def = "") { return m_bag.getString(key, def); }
+
+    public int getInt(string key, int def = 0) { return m_bag.getInt(key, def); }
+
+    public void set(string key, Object value) { m_bag.set(key, value); }
+
+    public void remove(string key) { m_bag.remove(key); }
+
+    public bool isDirty() { return m_bag.isDirty(); }
+
+    // Forgets this session at once: the data goes, the server's record goes with it (the
+    // write-back below reads the sentinel and calls destroy on the store), and the cookie
+    // in the client is dropped with Max-Age: 0 (D-12). expiresAtMs = -1 is the destroyed
+    // sentinel that tells the write-back this happened (ruling 14).
+    public void destroy() {
+        m_bag.clear();
+        expiresAtMs = -1;
+        isExpired = true;
+    }
+
+    // A new id over the same data, which is what a login owes session fixation (D-12):
+    // DEFAULT_ID_BYTES bytes off the OS CSPRNG (D-13), the one place in the package a
+    // session id is made, so a request that never had one comes by it the same way. The
+    // data did not change, so nothing is marked dirty: the id change drives its own
+    // write-back and cookie (ruling 24), kept separate from the data rule on purpose.
+    public void rotate() {
+        id = hexEncode(math.randomBytes(DEFAULT_ID_BYTES));
+    }
+
+    // The snapshot a store keeps. It has to be a method of this class: a private member
+    // of another class is out of a store's reach in nlang, so no outside code could read
+    // the data table or fill a fresh record's one.
+    //
+    // The two flags do not travel. They answer how *this request* came by its session —
+    // minted one, or found one nobody recognised — and a snapshot is by definition the
+    // record an earlier request left, which the store hands back only while it is alive.
+    // Carried along, isNew would make every returning session look new to the next
+    // request, and isExpired would keep a live session reporting itself expired for the
+    // rest of its life, because the store writes back whatever it is handed.
+    public Session copy() {
+        Session dup = Session();
+        dup.id = id;
+        dup.expiresAtMs = expiresAtMs;
+        dup.m_bag = m_bag.copy();
+        return dup;
+    }
+}
+
+// What a session store owes (spec §6.6): three members with no bodies, so a user's own
+// store — a database, a cache — implements them and the framework only ever talks to a
+// store through this type. One store serves every request of one app, so an
+// implementation has to be safe to call from several threads at once (D-25).
+class SessionStore {
+    // The record of this id, or null when there is none or it has expired.
+    public virtual Session load(string id);
+
+    // Stores the record under its own id, refreshing the expiry instant in it.
+    public virtual void save(Session s);
+
+    public virtual void destroy(string id);
+}
+
+// The store an app gets by asking for sessions (D-12): a locked table in this process's
+// memory, expiry sliding forward on every write, and a sweep that rides the store's own
+// calls rather than a background thread. It keeps snapshots, so a handler that still
+// holds its session cannot reach into what the next request is handed.
+class MemorySessionStore : SessionStore {
+    // Half an hour without a write (ruling 23): a session the app keeps saving to stays
+    // alive, and an id nobody writes to any more does not stay valid for a working day.
+    private static const int DEFAULT_SESSION_TTL_MS = 1800000;
+    // At most one sweep a minute (ruling 23): walking the table is cheap next to the
+    // request that triggers it, and the gate keeps even that off the hot path.
+    private static const int DEFAULT_SESSION_SWEEP_MS = 60000;
+
+    private Dict<string, Session> m_records;
+    private Mutex m_lock;
+    private int m_idleTtlMs;
+    private int m_sweepIntervalMs;
+    private long m_lastSweepMonoMs;
+
+    // The three arities of one store (ruling 23 pins the two defaults). A constructor
+    // default is evaluated at the call site, where the object does not exist yet, so it
+    // cannot read the class's own constants; the overloads are the same face, spelled in
+    // the one way the language allows. The values stay in the constants above.
+    public MemorySessionStore() {
+        this.init(DEFAULT_SESSION_TTL_MS, DEFAULT_SESSION_SWEEP_MS);
+    }
+
+    public MemorySessionStore(int idleTtlMs) {
+        this.init(idleTtlMs, DEFAULT_SESSION_SWEEP_MS);
+    }
+
+    public MemorySessionStore(int idleTtlMs, int sweepIntervalMs) {
+        this.init(idleTtlMs, sweepIntervalMs);
+    }
+
+    private void init(int idleTtlMs, int sweepIntervalMs) {
+        m_records = {};
+        m_lock = Mutex();
+        m_idleTtlMs = idleTtlMs;
+        m_sweepIntervalMs = sweepIntervalMs;
+        m_lastSweepMonoMs = system.monoMs();
+    }
+
+    public Session load(string id) {
+        if (id == "") { return null; }           // no cookie is not a lookup
+        m_lock.lock();
+        try {
+            long nowMs = system.monoMs();
+            this.sweepAlongLocked(nowMs);
+            if (!m_records.containsKey(id)) { return null; }
+            Session rec = m_records.get(id);
+            if (this.isExpiredAt(rec.expiresAtMs, nowMs)) {
+                m_records.remove(id);            // an expired record is not worth keeping
+                return null;
+            }
+            return rec.copy();
+        } finally {
+            m_lock.unlock();
+        }
+    }
+
+    public void save(Session s) {
+        long nowMs = system.monoMs();
+        m_lock.lock();
+        try {
+            // A destroyed session has no record left to refresh; the write-back destroys
+            // it as well, so this only keeps a stray save() from resurrecting one.
+            if (s.expiresAtMs < 0) {
+                m_records.remove(s.id);
+                return;
+            }
+            // Expiry slides forward with the write (D-12), and the instant goes into the
+            // caller's own session, so a handler can read when its session will expire.
+            s.expiresAtMs = nowMs + m_idleTtlMs;
+            m_records.set(s.id, s.copy());
+            this.sweepAlongLocked(nowMs);
+        } finally {
+            m_lock.unlock();
+        }
+    }
+
+    public void destroy(string id) {
+        m_lock.lock();
+        try {
+            m_records.remove(id);
+        } finally {
+            m_lock.unlock();
+        }
+    }
+
+    // Removes every record that expired by nowMs and answers how many went. The instant
+    // is a parameter instead of the clock so the boundary can be pinned to the
+    // millisecond, which is what makes a sweep testable without waiting (D-12).
+    public int sweepExpired(long nowMs) {
+        int removed = 0;
+        m_lock.lock();
+        try {
+            removed = this.sweepAtLocked(nowMs);
+        } finally {
+            m_lock.unlock();
+        }
+        return removed;
+    }
+
+    // The one expiry judgement, shared by load, save and both sweeps, because a second
+    // spelling of it is where they would start to disagree: the deadline instant itself
+    // is still valid, so only a now strictly past it is expired (D-12). A negative
+    // instant is the destroyed sentinel, which is never a live record.
+    private bool isExpiredAt(long expiresAtMs, long nowMs) {
+        return expiresAtMs < 0 || nowMs > expiresAtMs;
+    }
+
+    // The lazy sweep of D-12: it runs inside an ordinary store call, gated by the minimum
+    // interval, and no background thread exists. Nothing asserts when it fires — that
+    // depends on time actually passing — and what it removes is sweepExpired's business.
+    private void sweepAlongLocked(long nowMs) {
+        if (m_sweepIntervalMs <= 0) { return; }
+        if (nowMs - m_lastSweepMonoMs < m_sweepIntervalMs) { return; }
+        m_lastSweepMonoMs = nowMs;
+        this.sweepAtLocked(nowMs);
+    }
+
+    // keys() hands back a fresh list, so the walk runs over a snapshot of the ids while the
+    // removals go to the table itself, and every id in the snapshot is still in the table
+    // (the lock is held throughout, and this walk only ever drops ids it has already
+    // visited). Mutex is not reentrant, so the public members come through these helpers
+    // rather than each other.
+    private int sweepAtLocked(long nowMs) {
+        List<string> ids = m_records.keys();
+        int removed = 0;
+        int i = 0;
+        while (i < ids.length()) {
+            string id = ids.get(i);
+            Session rec = m_records.get(id);
+            if (this.isExpiredAt(rec.expiresAtMs, nowMs)) {
+                m_records.remove(id);
+                removed = removed + 1;
+            }
+            i = i + 1;
+        }
+        return removed;
+    }
+}

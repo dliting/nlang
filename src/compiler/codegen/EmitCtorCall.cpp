@@ -90,7 +90,8 @@ void VmBackend::EmitCtorCallBindings(
 //follows CtorAlloc: OP_New for a class, OP_AllocStruct for a struct
 //(0.9.11 D2 — the struct operands mirror the OP_AllocStruct emission in
 //Access(SnLocalDeclStmt); the executor sizes the object from the struct
-//table, the operands are disassembly/linker aids).
+//table). v0.13.21 (M-3): the descriptor word is semantic on both
+//allocators — it stamps the record's instantiation descriptor.
 void VmBackend::EmitCtorCallTail(uint16_t allocSlot, uint16_t claimBase,
         uint16_t slotCount, const CtorAlloc& alloc, uint16_t ctorIdx,
         BytecodeEmitter& emitter) {
@@ -99,6 +100,8 @@ void VmBackend::EmitCtorCallTail(uint16_t allocSlot, uint16_t claimBase,
         emitter.EmitUint16(allocSlot);
         emitter.EmitUint16(alloc.typeIdx);
         emitter.EmitUint16(alloc.fieldCount);
+        //v0.13.21 (M-3): the descriptor word, OP_New's twin operand.
+        emitter.EmitUint16(alloc.descIdx);
     } else {
         emitter.Emit(OpCode::OP_New);
         emitter.EmitUint16(allocSlot);
@@ -115,6 +118,9 @@ void VmBackend::EmitCtorCallTail(uint16_t allocSlot, uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethodDirect);
     emitter.EmitUint16(ctorIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — ctors declare no own type
+    //parameters; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

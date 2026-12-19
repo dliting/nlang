@@ -57,9 +57,9 @@ void VmBackend::EmitTensorCompound(SnCompoundAssignStmt& ca,
     uint16_t sumSlot = claimBase + 2 * kFrameSlotBytes;
     EmitExpression(*ca.TensorRead(), emitter, claimBase);
     EmitExpression(*ca.Right(), emitter, valSlot);
-    auto opCallees = m_pRegistry->ModuleFunctions("tensor",
+    auto opCallees = m_pRegistry->ModuleFunctionsInPackage("tensor",
         *ca.TensorOpFn());
-    auto writeCallees = m_pRegistry->ModuleFunctions("tensor",
+    auto writeCallees = m_pRegistry->ModuleFunctionsInPackage("tensor",
         *ca.TensorWriteFn());
     if (opCallees.empty() || writeCallees.empty())
         throw std::runtime_error(
@@ -68,7 +68,7 @@ void VmBackend::EmitTensorCompound(SnCompoundAssignStmt& ca,
     SnFunction* writeCallee = *writeCallees.begin();
     CopyClaimToCallParams(claimBase, 2, emitter);
     EmitFreeFunctionCall(static_cast<int>(FunctionSlotFor(*opCallee)),
-        emitter, sumSlot, StaticCallDescIdxFor(*opCallee), kNoRefDeref);
+        emitter, sumSlot, StaticCallDescIdxFor(*opCallee), kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
     emitter.Emit(OpCode::OP_VarLocal);
     emitter.EmitUint16(sumSlot);
@@ -77,7 +77,7 @@ void VmBackend::EmitTensorCompound(SnCompoundAssignStmt& ca,
     CopyClaimToCallParams(claimBase, 2, emitter);
     EmitFreeFunctionCall(
         static_cast<int>(FunctionSlotFor(*writeCallee)),
-        emitter, 0, StaticCallDescIdxFor(*writeCallee), kNoRefDeref);
+        emitter, 0, StaticCallDescIdxFor(*writeCallee), kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 
@@ -118,8 +118,11 @@ void VmBackend::EmitCompoundAssignBareIdentifier(SnCompoundAssignStmt& ca,
         EmitCompoundAssignStaticField(ca, target.slotIdx,
             field->EvalDataType(), op, emitter);
     } else if (target.kind == BareIdTarget::ThisField) {
-        EmitCompoundAssignThisField(ca, field, target.fieldOff, op,
-            emitter);
+        //v0.13.21 Task 1: a struct owner's `this` is a struct record —
+        //the read-modify-write operand is the field ordinal; class
+        //owners keep the byte offset (ThisFieldOperandOf).
+        EmitCompoundAssignThisField(ca, field,
+            ThisFieldOperandOf(target, field), op, emitter);
     }
 }
 
@@ -199,7 +202,7 @@ void VmBackend::EmitCompoundAssignMemberField(SnCompoundAssignStmt& ca,
             memberExpr.EvalDataType(), op, emitter);
         return;
     }
-    auto* outerType = memberExpr.Outer()->EvalDataType();
+    auto* outerType = ConstraintLayoutOfClassReceiver(memberExpr.Outer()->EvalDataType());
     if (!outerType) return;
     auto* inner = memberExpr.Inner();
     if (inner->Kind() != NK_IdentifierExpr) return;
@@ -323,6 +326,9 @@ void VmBackend::EmitSubscriptGetFromClaim(uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand — the container get() protocol
+    //binds no own type arguments; the op's stride widened to three words.
+    emitter.EmitUint16(kInstDescNone);
     if (valBox.needsBox)
         EmitBoundaryUnbox(valBox, emitter);
     emitter.Emit(OpCode::OP_Assign);
@@ -344,6 +350,9 @@ void VmBackend::EmitSubscriptSetFromClaim(uint16_t claimBase,
     emitter.Emit(OpCode::OP_CallMethod);
     emitter.EmitUint16(nameIdx);
     emitter.EmitUint16(m_currFunc->callParamBase);
+    //v0.13.20 Task 5: method-own operand (container set(): no own
+    //arguments; stride widened to three words).
+    emitter.EmitUint16(kInstDescNone);
     emitter.Emit(OpCode::OP_ParaEnd);
 }
 

@@ -1,0 +1,37 @@
+# --- v0.13.23 defer registration (deferred actions) ---
+defer_lifo_order 0
+defer_loop_per_iter 0
+defer_return_path 0
+defer_break_continue 0
+defer_try_before_finally 0
+defer_switch_case_body 0
+defer_in_catch_finally 0
+defer_arg_snapshot 0
+defer_lambda_frame 0
+defer_park_not_exit 0
+defer_unwind_runs_chain 0
+defer_throw_replaces_and_links 0
+defer_normal_chain_runs_all 0
+defer_rethrow_identity_no_cycle 0
+defer_ancestor_two_level 101
+defer_ancestor_multi 101
+defer_shared_tail 0
+defer_append_nonempty_cause 0
+finally_call_throw_links 0
+defer_try_before_finally_unwind 0
+defer_try_same_catch_normal 0
+defer_return_form_catch 0
+defer_endpc_boundary 0
+defer_unwind_clause_excluded 0
+defer_gc_stress 0
+# v0.13.23 Task 14 (arch review): stale armed block-exit drain surviving
+# EnterCatchHandler (both shapes) and bare try/catch body blocks (D-3).
+defer_stale_drain_catch_return 2 t=CDA
+defer_stale_drain_handler_tail 0 t=BACE
+defer_bare_try_finally_order 0 t=DF
+defer_bare_catch_body_drain 0 t=CA
+# Round-2 review: multi-boundary interrupted drains leave stale marks
+# (return/break shapes), and the defer generic-receiver call runs live.
+defer_stale_drain_multi_return 2 t=CF!
+defer_stale_drain_break_loop 0 t=CLF!
+defer_generic_receiver 0 DCA

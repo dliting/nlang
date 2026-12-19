@@ -259,6 +259,7 @@ LineComment	\/\/[^\n]*
 "continue"  { PATH_SEGMENT_SOFT(); return KT_Continue; }
 "do"        { PATH_SEGMENT_SOFT(); return KT_Do; }
 "default"   { PATH_SEGMENT_SOFT(); return KT_Default; }
+"defer"     { PATH_SEGMENT_SOFT(); return KT_Defer; }
 "double"    { PATH_SEGMENT_SOFT(); return KT_Double; }
 "else"      { PATH_SEGMENT_SOFT(); return KT_Else; }
 "enum"      { PATH_SEGMENT_SOFT(); return KT_Enum; }
@@ -298,6 +299,16 @@ LineComment	\/\/[^\n]*
 "long"      { PATH_SEGMENT_SOFT(); return KT_Long; }
 "native"    { PATH_SEGMENT_SOFT(); return KT_Native; }
 "null"      { PATH_SEGMENT_SOFT(); return KT_Null; }
+"number"    {
+                //v0.13.19 (D-1/D-3): the built-in kind-family names of
+                //the type-parameter constraint position (`class Sum<T:
+                //number>`). Keywords, not identifiers, so they cannot
+                //be shadowed into ambiguity; zero standard-library
+                //identifier usage verified at spec time.
+                PATH_SEGMENT_SOFT();
+                return KT_Number;
+            }
+"ordered"   { PATH_SEGMENT_SOFT(); return KT_Ordered; }
 "out"       { PATH_SEGMENT_SOFT(); return KT_Out; }
 "private"   { PATH_SEGMENT_SOFT(); return KT_Private; }
 "protected" { PATH_SEGMENT_SOFT(); return KT_Protected; }
@@ -326,6 +337,7 @@ LineComment	\/\/[^\n]*
 "virtual"   { PATH_SEGMENT_SOFT(); return KT_Virtual; }
 "void"      { PATH_SEGMENT_SOFT(); return KT_Void; }
 "while"     { PATH_SEGMENT_SOFT(); return KT_While; }
+"when"      { PATH_SEGMENT_SOFT(); return KT_When; }
 
             /* double-character operators */
 "<<"        { return OT_LSH; }

@@ -1,8 +1,9 @@
 //The store twin of the read family's rank gate: a fancy assignment
 //over a rank-2 base compiles (rank stays a run-time gate, §19.5.4)
 //and raises the catchable base Exception at the op, pointing back at
-//tensor.scatter. Exit 0 when the raise lands.
+//tensor.index.scatter. Exit 0 when the raise lands.
 import tensor;
+import tensor.index;
 
 int main() {
     int[,] mm = int[2, 2];

@@ -1,6 +1,6 @@
 # 字节码指令
 
-本页是NLang字节码指令集的参考表：编译器（`VmBackend`）把抽象语法树（AST，abstract syntax tree）翻译成这些指令，执行器（`VmExecutor`）逐条解释。多数指令围绕结果寄存器`pResult`与局部变量槽位读写。`OP_*`名称是源码中的真实标识符，可作为检索起点。
+本页是NLang字节码指令集的参考表：编译器（`VmBackend`）把抽象语法树（AST，abstract syntax tree）翻译成这些指令，执行器（`VmExecutor`）逐条解释。多数指令围绕结果寄存器`pResult`与局部变量槽位读写。`OP_*`名称是源码中的真实标识符，可作为检索起点。源码位置不占用指令码：每个函数携带一张把指令偏移映射到源码行的行号表（见[调试支持](debugging.md)）。
 
 数值指令不在名字里编码类型：单一指令码用`u8 kind`立即数携带操作数类型（标量RTK编码，经登记表实例化的运算表分派）。编译器如何选定kind见[二元表达式提升](binary-expression-promotion.md)。
 
@@ -200,9 +200,3 @@ switch编译为逐标签比较与条件跳转组成的链——没有跳转表�
 - 调用在接收者表达式求值进求值暂存区的槽0之后（接收者优先的形状，与`s.equals`相同）发射`OP_CallMethodDirect funcIdx callParamBase`。
 - 被调帧的`this`局部变量以typeKind `RTK_Int32`分配（类方法用`RTK_Class`）。这一点很关键：垃圾回收（GC，garbage collection）根扫描按typeKind遍历局部变量——枚举的`this`若按class建档，就会被当作堆索引追踪并破坏堆。
 - 表示决策：枚举在运行期保持nominal int32——`==`、`switch`、实参传递与`.ncu`序列化全部不受影响。Java式的堆单例枚举需要模块级实例初始化子系统（init函数执行顺序 + GC根），当前不支持。
-
-### 其他
-
-| 操作码       | 操作数         | 说明                     |
-|--------------|----------------|--------------------------|
-| OP_DebugInfo | uint16 line    | 调试行信息（兼调试器检查点） |

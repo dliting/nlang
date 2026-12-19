@@ -44,7 +44,7 @@ void RejectReadOnlyView(NativeHost* host, const NativeArrayView& view) {
     for (int32_t d = 0; d < view.rank; ++d) {
         if (view.strides[d] == 0 && view.dims[d] > 1)
             Raise(host, NEXC_Base,
-                "tensor.assignInto: the view is read-only (a broadcast "
+                "tensor.index.assignInto: the view is read-only (a broadcast "
                 "axis folds several coordinates onto one cell)");
     }
 }
@@ -62,7 +62,7 @@ void RejectShapeMismatch(NativeHost* host, const NativeArrayView& view,
                          const NativeArrayView& values) {
     if (values.rank != view.rank) {
         Raise(host, NEXC_Base,
-              "tensor.assignInto: value rank " + std::to_string(values.rank)
+              "tensor.index.assignInto: value rank " + std::to_string(values.rank)
               + " does not match the view rank "
               + std::to_string(view.rank));
     }
@@ -71,7 +71,7 @@ void RejectShapeMismatch(NativeHost* host, const NativeArrayView& view,
     for (int32_t d = 0; d < view.rank; ++d) {
         if (outDims[d] != view.dims[d])
             Raise(host, NEXC_Base,
-                  "tensor.assignInto: value shape "
+                  "tensor.index.assignInto: value shape "
                   + ShapeText(values) + " does not match the view shape "
                   + ShapeText(view));
     }
@@ -235,7 +235,7 @@ void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
         ArgArray(host, args, 1, &values);
         if (values.elemKind != view.elemKind)
             Raise(host, NEXC_Base,
-                  "tensor.assignInto: element type mismatch");
+                  "tensor.index.assignInto: element type mismatch");
         RejectShapeMismatch(host, view, values);
         //Metadata staging (the gather C4 pattern): a device-resident
         //values view stages to host before any read.

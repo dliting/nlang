@@ -1,0 +1,22 @@
+//v0.13.16 D-3: the implements edge admitted enum arguments all along
+//(the C2 refusal only guarded the base-class edge); this pin keeps
+//that admission green after the lift — the declaration, the interface
+//binding and the enum-valued call all work.
+import io;
+enum Color { Red, Green, Blue }
+interface Pred<T> {
+    bool Test(T v);
+}
+class En implements Pred<Color> {
+    public bool Test(Color v) { return v == Color.Red; }
+}
+int main() {
+    En e = En();
+    Pred<Color> p = e as Pred<Color>;
+    int acc = 0;
+    if (p.Test(Color.Red)) { acc = acc + 1; }
+    if (!p.Test(Color.Blue)) { acc = acc + 2; }
+    if (acc == 1 + 2) { io.print("ok"); }
+    io.print("acc=" + acc.toString());
+    return acc;
+}

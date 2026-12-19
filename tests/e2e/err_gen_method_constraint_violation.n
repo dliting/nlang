@@ -1,0 +1,33 @@
+// err_gen_method_constraint_violation.n — v0.13.20 Task 7: the two
+// violating shapes of a constrained generic method call, same module.
+// A string actual infers R = string against the "number" family, and a
+// non-implementing class infers R = Plain against the instantiated
+// nominal target Comparable<int> — both must refuse at the call throat
+// with the (四) satisfy wording named at the method, exactly like the
+// free-function single checkpoint.
+interface Comparable<T> {
+    public bool less(T other);
+}
+class Num implements Comparable<int> {
+    public Num() { }
+    public bool less(int other) { return true; }
+}
+class Plain {
+    public Plain() { }
+}
+class Meter {
+    public Meter() { }
+    public R num<R: number>(R x) {
+        return x;
+    }
+    public R least<R: Comparable<int>>(R x) {
+        return x;
+    }
+}
+int main() {
+    Meter m = Meter();
+    string s = m.num("x");
+    Plain r = m.least(Plain());
+    if (s == null && r == null) { return 1; }
+    return 0;
+}

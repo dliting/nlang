@@ -307,7 +307,7 @@ void TensorStreamCreate(NativeHost* host, uint8_t* ret, const uint8_t* args,
     const int32_t handle = BackendStreamCreate(host, device);
     if (handle < 0)
         Raise(host, NEXC_Base,
-              "tensor.streamCreate: cannot create a stream on the "
+              "tensor.device.streamCreate: cannot create a stream on the "
               "current device");
     ReturnInt(ret, handle);
 }
@@ -358,122 +358,122 @@ void TensorSeed(NativeHost* host, uint8_t* ret, const uint8_t* args,
 } // namespace tensor
 
 NLANG_DEFINE_NATIVE_INIT {
-    regBlocking(registry, "tensor", "fullI", &tensor::FullI);
-    regBlocking(registry, "tensor", "fullL", &tensor::FullL);
-    regBlocking(registry, "tensor", "fullF", &tensor::FullF);
-    regBlocking(registry, "tensor", "fullD", &tensor::FullD);
-    regBlocking(registry, "tensor", "fullDimsI", &tensor::FullDimsI);
-    regBlocking(registry, "tensor", "fullDimsL", &tensor::FullDimsL);
-    regBlocking(registry, "tensor", "fullDimsF", &tensor::FullDimsF);
-    regBlocking(registry, "tensor", "fullDimsD", &tensor::FullDimsD);
-    regBlocking(registry, "tensor", "arangeI", &tensor::ArangeI);
-    regBlocking(registry, "tensor", "arangeL", &tensor::ArangeL);
-    regBlocking(registry, "tensor", "arangeF", &tensor::ArangeF);
-    regBlocking(registry, "tensor", "arangeD", &tensor::ArangeD);
-    regBlocking(registry, "tensor", "uniformF", &tensor::TensorUniformF);
-    regBlocking(registry, "tensor", "uniformD", &tensor::TensorUniformD);
-    regBlocking(registry, "tensor", "strideViewI", &tensor::StrideViewI);
-    regBlocking(registry, "tensor", "viewSumI", &tensor::ViewSumI);
-    regBlocking(registry, "tensor", "add", &tensor::TensorAdd);
-    regBlocking(registry, "tensor", "sub", &tensor::TensorSub);
-    regBlocking(registry, "tensor", "mul", &tensor::TensorMul);
-    regBlocking(registry, "tensor", "div", &tensor::TensorDiv);
-    regBlocking(registry, "tensor", "exp", &tensor::TensorExp);
-    regBlocking(registry, "tensor", "log", &tensor::TensorLog);
-    regBlocking(registry, "tensor", "sum", &tensor::TensorSum);
-    regBlocking(registry, "tensor", "max", &tensor::TensorMax);
-    regBlocking(registry, "tensor", "min", &tensor::TensorMin);
-    regBlocking(registry, "tensor", "mean", &tensor::TensorMean);
-    regBlocking(registry, "tensor", "dot", &tensor::TensorDot);
-    regBlocking(registry, "tensor", "transpose", &tensor::TensorTranspose);
-    regBlocking(registry, "tensor", "flatten", &tensor::TensorFlatten);
+    regBlocking(registry, "tensor.kernel", "fullI", &tensor::FullI);
+    regBlocking(registry, "tensor.kernel", "fullL", &tensor::FullL);
+    regBlocking(registry, "tensor.kernel", "fullF", &tensor::FullF);
+    regBlocking(registry, "tensor.kernel", "fullD", &tensor::FullD);
+    regBlocking(registry, "tensor.kernel", "fullDimsI", &tensor::FullDimsI);
+    regBlocking(registry, "tensor.kernel", "fullDimsL", &tensor::FullDimsL);
+    regBlocking(registry, "tensor.kernel", "fullDimsF", &tensor::FullDimsF);
+    regBlocking(registry, "tensor.kernel", "fullDimsD", &tensor::FullDimsD);
+    regBlocking(registry, "tensor.kernel", "arangeI", &tensor::ArangeI);
+    regBlocking(registry, "tensor.kernel", "arangeL", &tensor::ArangeL);
+    regBlocking(registry, "tensor.kernel", "arangeF", &tensor::ArangeF);
+    regBlocking(registry, "tensor.kernel", "arangeD", &tensor::ArangeD);
+    regBlocking(registry, "tensor.kernel", "uniformF", &tensor::TensorUniformF);
+    regBlocking(registry, "tensor.kernel", "uniformD", &tensor::TensorUniformD);
+    regBlocking(registry, "tensor.kernel", "strideViewI", &tensor::StrideViewI);
+    regBlocking(registry, "tensor.kernel", "viewSumI", &tensor::ViewSumI);
+    regBlocking(registry, "tensor.kernel", "add", &tensor::TensorAdd);
+    regBlocking(registry, "tensor.kernel", "sub", &tensor::TensorSub);
+    regBlocking(registry, "tensor.kernel", "mul", &tensor::TensorMul);
+    regBlocking(registry, "tensor.kernel", "div", &tensor::TensorDiv);
+    regBlocking(registry, "tensor.kernel", "exp", &tensor::TensorExp);
+    regBlocking(registry, "tensor.kernel", "log", &tensor::TensorLog);
+    regBlocking(registry, "tensor.kernel", "sum", &tensor::TensorSum);
+    regBlocking(registry, "tensor.kernel", "max", &tensor::TensorMax);
+    regBlocking(registry, "tensor.kernel", "min", &tensor::TensorMin);
+    regBlocking(registry, "tensor.kernel", "mean", &tensor::TensorMean);
+    regBlocking(registry, "tensor.kernel", "dot", &tensor::TensorDot);
+    regBlocking(registry, "tensor.kernel", "transpose", &tensor::TensorTranspose);
+    regBlocking(registry, "tensor.kernel", "flatten", &tensor::TensorFlatten);
     //One reshape entry: the target shape rides the int[] argument.
-    regBlocking(registry, "tensor", "reshape", &tensor::TensorReshape);
-    regBlocking(registry, "tensor", "concat", &tensor::TensorConcat);
-    regBlocking(registry, "tensor", "matmul", &tensor::TensorMatmul);
+    regBlocking(registry, "tensor.kernel", "reshape", &tensor::TensorReshape);
+    regBlocking(registry, "tensor.kernel", "concat", &tensor::TensorConcat);
+    regBlocking(registry, "tensor.kernel", "matmul", &tensor::TensorMatmul);
     //v0.12.7 Task 12: the view family and the scalar arms.
-    regBlocking(registry, "tensor", "slice", &tensor::TensorSlice);
-    regBlocking(registry, "tensor", "broadcastTo",
+    regBlocking(registry, "tensor.kernel", "slice", &tensor::TensorSlice);
+    regBlocking(registry, "tensor.kernel", "broadcastTo",
                 &tensor::TensorBroadcastTo);
-    regBlocking(registry, "tensor", "contiguous",
+    regBlocking(registry, "tensor.kernel", "contiguous",
                 &tensor::TensorContiguous);
-    regBlocking(registry, "tensor", "addScalar",
+    regBlocking(registry, "tensor.kernel", "addScalar",
                 &tensor::TensorAddScalar);
-    regBlocking(registry, "tensor", "subScalar",
+    regBlocking(registry, "tensor.kernel", "subScalar",
                 &tensor::TensorSubScalar);
-    regBlocking(registry, "tensor", "mulScalar",
+    regBlocking(registry, "tensor.kernel", "mulScalar",
                 &tensor::TensorMulScalar);
-    regBlocking(registry, "tensor", "divScalar",
+    regBlocking(registry, "tensor.kernel", "divScalar",
                 &tensor::TensorDivScalar);
     //v0.13.7 vector-ops surface.
-    regBlocking(registry, "tensor", "neg", &tensor::TensorNeg);
-    regBlocking(registry, "tensor", "rsubScalar",
+    regBlocking(registry, "tensor.kernel", "neg", &tensor::TensorNeg);
+    regBlocking(registry, "tensor.kernel", "rsubScalar",
                 &tensor::TensorRsubScalar);
-    regBlocking(registry, "tensor", "rdivScalar",
+    regBlocking(registry, "tensor.kernel", "rdivScalar",
                 &tensor::TensorRdivScalar);
-    regBlocking(registry, "tensor", "maxAxis", &tensor::TensorMaxAxis);
-    regBlocking(registry, "tensor", "minAxis", &tensor::TensorMinAxis);
-    regBlocking(registry, "tensor", "reluGrad", &tensor::TensorReluGrad);
-    regBlocking(registry, "tensor", "tanh", &tensor::TensorTanh);
+    regBlocking(registry, "tensor.kernel", "maxAxis", &tensor::TensorMaxAxis);
+    regBlocking(registry, "tensor.kernel", "minAxis", &tensor::TensorMinAxis);
+    regBlocking(registry, "tensor.kernel", "reluGrad", &tensor::TensorReluGrad);
+    regBlocking(registry, "tensor.kernel", "tanh", &tensor::TensorTanh);
     //v0.13.7 phase 2: index/expression surface.
-    regBlocking(registry, "tensor", "gather", &tensor::TensorGather);
-    regBlocking(registry, "tensor", "gather1d", &tensor::TensorGather1D);
-    regBlocking(registry, "tensor", "argmax", &tensor::TensorArgMax);
-    regBlocking(registry, "tensor", "argmin", &tensor::TensorArgMin);
-    regBlocking(registry, "tensor", "eq", &tensor::TensorEq);
-    regBlocking(registry, "tensor", "ne", &tensor::TensorNe);
-    regBlocking(registry, "tensor", "gt", &tensor::TensorGt);
-    regBlocking(registry, "tensor", "ge", &tensor::TensorGe);
-    regBlocking(registry, "tensor", "lt", &tensor::TensorLt);
-    regBlocking(registry, "tensor", "le", &tensor::TensorLe);
-    regBlocking(registry, "tensor", "eqScalar", &tensor::TensorEqScalar);
-    regBlocking(registry, "tensor", "neScalar", &tensor::TensorNeScalar);
-    regBlocking(registry, "tensor", "gtScalar", &tensor::TensorGtScalar);
-    regBlocking(registry, "tensor", "geScalar", &tensor::TensorGeScalar);
-    regBlocking(registry, "tensor", "ltScalar", &tensor::TensorLtScalar);
-    regBlocking(registry, "tensor", "leScalar", &tensor::TensorLeScalar);
-    regBlocking(registry, "tensor", "where", &tensor::TensorWhere);
-    regBlocking(registry, "tensor", "whereYScalar",
+    regBlocking(registry, "tensor.kernel", "gather", &tensor::TensorGather);
+    regBlocking(registry, "tensor.index", "gather1d", &tensor::TensorGather1D);
+    regBlocking(registry, "tensor.kernel", "argmax", &tensor::TensorArgMax);
+    regBlocking(registry, "tensor.kernel", "argmin", &tensor::TensorArgMin);
+    regBlocking(registry, "tensor.kernel", "eq", &tensor::TensorEq);
+    regBlocking(registry, "tensor.kernel", "ne", &tensor::TensorNe);
+    regBlocking(registry, "tensor.kernel", "gt", &tensor::TensorGt);
+    regBlocking(registry, "tensor.kernel", "ge", &tensor::TensorGe);
+    regBlocking(registry, "tensor.kernel", "lt", &tensor::TensorLt);
+    regBlocking(registry, "tensor.kernel", "le", &tensor::TensorLe);
+    regBlocking(registry, "tensor.kernel", "eqScalar", &tensor::TensorEqScalar);
+    regBlocking(registry, "tensor.kernel", "neScalar", &tensor::TensorNeScalar);
+    regBlocking(registry, "tensor.kernel", "gtScalar", &tensor::TensorGtScalar);
+    regBlocking(registry, "tensor.kernel", "geScalar", &tensor::TensorGeScalar);
+    regBlocking(registry, "tensor.kernel", "ltScalar", &tensor::TensorLtScalar);
+    regBlocking(registry, "tensor.kernel", "leScalar", &tensor::TensorLeScalar);
+    regBlocking(registry, "tensor.index", "where", &tensor::TensorWhere);
+    regBlocking(registry, "tensor.index", "whereYScalar",
         &tensor::TensorWhereYScalar);
-    regBlocking(registry, "tensor", "whereXScalar",
+    regBlocking(registry, "tensor.index", "whereXScalar",
         &tensor::TensorWhereXScalar);
-    regBlocking(registry, "tensor", "scatter", &tensor::TensorScatter);
-    regBlocking(registry, "tensor", "scatterScalar",
+    regBlocking(registry, "tensor.index", "scatter", &tensor::TensorScatter);
+    regBlocking(registry, "tensor.index", "scatterScalar",
         &tensor::TensorScatterScalar);
-    regBlocking(registry, "tensor", "scatterInto",
+    regBlocking(registry, "tensor.index", "scatterInto",
         &tensor::TensorScatterInto);
-    regBlocking(registry, "tensor", "scatterIntoS",
+    regBlocking(registry, "tensor.index", "scatterIntoS",
         &tensor::TensorScatterIntoScalar);
-    regBlocking(registry, "tensor", "scatterAdd",
+    regBlocking(registry, "tensor.index", "scatterAdd",
         &tensor::TensorScatterAdd);
-    regBlocking(registry, "tensor", "scatterAddInto",
+    regBlocking(registry, "tensor.index", "scatterAddInto",
         &tensor::TensorScatterAddInto);
-    regBlocking(registry, "tensor", "assignInto",
+    regBlocking(registry, "tensor.index", "assignInto",
         &tensor::TensorAssignInto);
-    regBlocking(registry, "tensor", "assignIntoS",
+    regBlocking(registry, "tensor.index", "assignIntoS",
         &tensor::TensorAssignIntoS);
-    regBlocking(registry, "tensor", "streamCreate",
+    regBlocking(registry, "tensor.device", "streamCreate",
         &tensor::TensorStreamCreate);
-    regBlocking(registry, "tensor", "streamDestroy",
+    regBlocking(registry, "tensor.device", "streamDestroy",
         &tensor::TensorStreamDestroy);
-    regBlocking(registry, "tensor", "streamPush",
+    regBlocking(registry, "tensor.device", "streamPush",
         &tensor::TensorStreamPush);
-    regBlocking(registry, "tensor", "streamPop", &tensor::TensorStreamPop);
-    regBlocking(registry, "tensor", "streamJoin",
+    regBlocking(registry, "tensor.device", "streamPop", &tensor::TensorStreamPop);
+    regBlocking(registry, "tensor.device", "streamJoin",
         &tensor::TensorStreamJoin);
     regBlocking(registry, "tensor", "seed", &tensor::TensorSeed);
-    regBlocking(registry, "tensor", "sort", &tensor::TensorSort);
-    regBlocking(registry, "tensor", "argsort", &tensor::TensorArgSort);
-    regBlocking(registry, "tensor", "takeAlongAxis",
+    regBlocking(registry, "tensor.index", "sort", &tensor::TensorSort);
+    regBlocking(registry, "tensor.index", "argsort", &tensor::TensorArgSort);
+    regBlocking(registry, "tensor.index", "takeAlongAxis",
         &tensor::TensorTakeAlong);
-    regBlocking(registry, "tensor", "unique", &tensor::TensorUnique);
-    regBlocking(registry, "tensor", "uniqueCounts",
+    regBlocking(registry, "tensor.index", "unique", &tensor::TensorUnique);
+    regBlocking(registry, "tensor.index", "uniqueCounts",
         &tensor::TensorUniqueCounts);
-    regBlocking(registry, "tensor", "oneHot", &tensor::TensorOneHot);
-    regBlocking(registry, "tensor", "toDevice", &tensor::TensorToDevice);
-    regBlocking(registry, "tensor", "toHost", &tensor::TensorToHost);
-    reg(registry, "tensor", "backend", &tensor::TensorBackend);
-    reg(registry, "tensor", "deviceCount", &tensor::TensorDeviceCount);
+    regBlocking(registry, "tensor.kernel", "oneHot", &tensor::TensorOneHot);
+    regBlocking(registry, "tensor.device", "toDevice", &tensor::TensorToDevice);
+    regBlocking(registry, "tensor.device", "toHost", &tensor::TensorToHost);
+    reg(registry, "tensor.device", "backend", &tensor::TensorBackend);
+    reg(registry, "tensor.device", "deviceCount", &tensor::TensorDeviceCount);
         tensor::InitBackendSelection(host);
     return NLANG_HOST_ABI_VERSION;
 }

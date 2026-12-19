@@ -21,10 +21,11 @@ follows the program.
 // step when either changes.
 import io;
 import json;
+import json.parse;
 
 int main() {
     string text = "{\"books\": [{\"title\": \"The Art\", \"year\": 1999, \"available\": true}, {\"title\": \"Compilers\", \"year\": 2006, \"available\": false}], \"count\": 2}";
-    JsonValue doc = json.parse(text);
+    JsonValue doc = json.parse.parse(text);
     JsonObject root = doc.getObject();
     JsonArray books = root.get("books").getArray();
     int i = 0;
@@ -43,7 +44,7 @@ int main() {
     // A syntax error arrives as a catchable JsonException carrying the
     // byte offset where the document went wrong.
     try {
-        json.parse("{\"year\": 199");
+        json.parse.parse("{\"year\": 199");
     } catch (JsonException e) {
         io.print("rejected: " + e.message);
     }
@@ -111,7 +112,10 @@ Two `JsonValue` variables are `==` only when they name the same object;
 ## 26.3 Parsing
 
 ```nlang
-JsonValue doc = json.parse(text);
+import json;
+import json.parse;
+
+JsonValue doc = json.parse.parse(text);
 ```
 
 `parse` accepts exactly the grammar of RFC 8259 and nothing more:

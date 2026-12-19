@@ -1,0 +1,132 @@
+// Standard library source for the "web.pattern" module of the "web" package:
+// the segment-level matching helpers extracted from the router's own members
+// (D-7, D-10). Package-protected: web.router is their only caller, and the
+// pattern language itself stays out of the manual.
+import web;
+
+// The structure half of a match: the segment count and what each segment is. A
+// mount and a trailing '*' take everything below them; everything else wants the
+// exact count, which is what binds a parameter row to one segment (D-7).
+protected bool shapeMatches(Route entry, List<string> parts) {
+    List<string> segments = entry.segments;
+    int n = segments.length();
+    if (entry.isMount) {
+        if (parts.length() < n) { return false; }
+    } else if (n > 0 && segments.get(n - 1) == "*") {
+        if (parts.length() < n - 1) { return false; }
+    } else if (parts.length() != n) {
+        return false;
+    }
+    int i = 0;
+    while (i < n) {
+        string seg = segments.get(i);
+        if (seg == "*") { return true; }          // it has eaten the rest already
+        if (isWildcardSegment(seg)) { i = i + 1; continue; }
+        if (seg != parts.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// A request path is split the way a pattern is, with no normalizing of its own: a
+// trailing slash stays a segment, so /x/ and /x are different paths (D-10), and the
+// empty piece the leading slash produces is dropped.
+protected List<string> splitPath(string path) {
+    List<string> segs = {};
+    if (path == "/") { return segs; }            // the root has no segments
+    List<string> raw = path.split("/");
+    int i = 0;
+    if (raw.length() > 0 && raw.get(0) == "") { i = 1; }
+    while (i < raw.length()) {
+        segs.add(raw.get(i));
+        i = i + 1;
+    }
+    return segs;
+}
+
+// The segments from one index on, joined with single slashes between them and none
+// at either end: both the '*' capture and the stripped path are made of that.
+protected string joinFrom(List<string> parts, int from) {
+    string joined = "";
+    int i = from;
+    while (i < parts.length()) {
+        if (i > from) { joined = joined + "/"; }
+        joined = joined + parts.get(i);
+        i = i + 1;
+    }
+    return joined;
+}
+
+// The literal segments at the front of a pattern, which is the ground a subtree
+// owner claims and the part two patterns can be compared on safely.
+protected List<string> literalRun(List<string> segments) {
+    List<string> run = {};
+    int i = 0;
+    while (i < segments.length()) {
+        string seg = segments.get(i);
+        if (isWildcardSegment(seg)) { return run; }
+        run.add(seg);
+        i = i + 1;
+    }
+    return run;
+}
+
+protected bool isLiteral(List<string> segments) {
+    return literalRun(segments).length() == segments.length();
+}
+
+// A segment standing for more than one literal path.
+protected bool isWildcardSegment(string seg) {
+    return seg.startsWith(":") || seg == "*";
+}
+
+// Whether path begins with ground, segment for segment.
+protected bool covered(List<string> path, List<string> ground) {
+    int i = 0;
+    while (i < ground.length()) {
+        if (i >= path.length()) { return false; }
+        if (path.get(i) != ground.get(i)) { return false; }
+        i = i + 1;
+    }
+    return true;
+}
+
+// The shapes that cannot mean anything: no pattern at all, a missing or an extra
+// slash, a '*' anywhere but last, a ':' segment with no name, one segment name used
+// twice, and a mount prefix that is anything but a run of literal segments. These
+// have no earlier row to name, so they answer with the reason instead.
+protected List<string> parsePattern(string pattern, bool isMount) {
+    if (pattern.length() == 0) { rejectPattern(pattern, "it is empty"); }
+    if (!pattern.startsWith("/")) { rejectPattern(pattern, "it must start with '/'"); }
+    if (pattern != "/" && pattern.endsWith("/")) {
+        rejectPattern(pattern, "a trailing '/' is not a segment");
+    }
+    if (pattern == "/") { return {}; }           // the root: no segments at all
+    List<string> segments = splitPath(pattern);
+    List<string> names = {};
+    int n = segments.length();
+    int i = 0;
+    while (i < n) {
+        string seg = segments.get(i);
+        if (seg == "*") {
+            if (isMount) { rejectPattern(pattern, "a mount prefix must be literal"); }
+            if (i != n - 1) { rejectPattern(pattern, "'*' must be the last segment"); }
+        } else if (seg.startsWith(":")) {
+            if (isMount) { rejectPattern(pattern, "a mount prefix must be literal"); }
+            string name = seg.substring(1);
+            if (name.length() == 0) { rejectPattern(pattern, "a ':' segment needs a name"); }
+            if (names.contains(name)) {
+                rejectPattern(pattern, "the segment name '" + name + "' is used twice");
+            }
+            names.add(name);
+        } else if (seg.length() == 0) {
+            rejectPattern(pattern, "an empty segment is not a segment");
+        }
+        i = i + 1;
+    }
+    return segments;
+}
+
+protected void rejectPattern(string pattern, string reason) {
+    throw Exception("web.router.Router: invalid pattern \"" + pattern + "\": " + reason);
+}

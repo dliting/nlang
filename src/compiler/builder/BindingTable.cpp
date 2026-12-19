@@ -77,6 +77,7 @@ static const BindingRow s_LiteralRows[] = {
 	{"lang", "Exception/2",                 INTR_Exception_Ctor},
 	{"lang", "NullPointerException/2",      INTR_NullPointerException_Ctor},
 	{"lang", "DivByZeroException/2",        INTR_DivByZeroException_Ctor},
+	{"lang", "DomainException/2",           INTR_DomainException_Ctor},
 	{"lang", "IndexOutOfBoundsException/2", INTR_IndexOutOfBoundsException_Ctor},
 	{"lang", "AssertionException/2",        INTR_AssertionException_Ctor},
 	{"lang", "IOException/2",               INTR_IOException_Ctor},

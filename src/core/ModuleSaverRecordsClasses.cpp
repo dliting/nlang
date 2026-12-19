@@ -32,6 +32,17 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
         fs.write(reinterpret_cast<const char*>(&cc.superClassIdx),
                  sizeof(cc.superClassIdx));
 
+        //v2.27 (0.13.15): the generic-base edge — u8 presence flag, then
+        //one length-prefixed TypeDesc only when the base is a generic
+        //instantiation (see CompiledClass). Most records carry just the
+        //flag byte; the erased superClassIdx stays the runtime chain.
+        const uint8_t baseEdgeFlag =
+            cc.superClassEdge.kind != RTK_NonSerialized ? 1 : 0;
+        fs.write(reinterpret_cast<const char*>(&baseEdgeFlag),
+                 sizeof(baseEdgeFlag));
+        if (baseEdgeFlag)
+            WriteLenPrefixedTypeDesc(fs, cc.superClassEdge);
+
         //v2.12 (v0.12.4): const-aggregate marker (see CompiledClass).
         fs.write(reinterpret_cast<const char*>(&cc.isConstAggregate),
                  sizeof(cc.isConstAggregate));
@@ -159,6 +170,13 @@ void WriteClassRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(reinterpret_cast<const char*>(&tpLen), sizeof(tpLen));
             fs.write(tp.c_str(), tpLen);
         }
+
+        //v2.33 (v0.13.19 Task 8): the constraint block follows the
+        //names — dense with them when the row declares constraints, a
+        //lone 0 byte otherwise. The consumer's stub rebuild re-creates
+        //the declaration's constraints from it, so the instantiation
+        //throat re-checks what the producer declared.
+        WriteTypeParamConstraintBlock(fs, cc.typeParamConstraints);
 
         //v2.20 (0.13.8 item 5): the class's declared access (the member
         //tables above carry the members').

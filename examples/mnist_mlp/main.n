@@ -17,6 +17,7 @@ import data;
 import layers;
 import math;
 import tensor;
+import tensor.device;
 
 int main() {
     // Fixed by tools/mnist_subset.py: first N records in file order.
@@ -48,10 +49,10 @@ int main() {
     //fs reads are host-channel buffers — spec D2's mechanism gate), so
     //every downstream op runs where the weights live. toDevice is a
     //no-op on backend=cpu — the same source runs on both backends.
-    train.images = tensor.toDevice(train.images);
-    train.labels = tensor.toDevice(train.labels);
-    test.images = tensor.toDevice(test.images);
-    test.labels = tensor.toDevice(test.labels);
+    train.images = tensor.device.toDevice(train.images);
+    train.labels = tensor.device.toDevice(train.labels);
+    test.images = tensor.device.toDevice(test.images);
+    test.labels = tensor.device.toDevice(test.labels);
 
     math.srand(42);
     //Seed the draw engine before the weight init: the Xavier uniforms

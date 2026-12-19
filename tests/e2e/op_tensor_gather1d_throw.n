@@ -2,11 +2,13 @@
 // catchable IndexOutOfBoundsException with the lowering target's
 // wording verbatim, prefix and size tail included (both bounds, no
 // negative wrap); a rank >= 2 base raises the base Exception naming
-// gather1d and pointing at tensor.gather for the axis forms; an empty
+// gather1d and pointing at tensor.kernel.gather for the axis forms; an empty
 // source raises the gather family's empty-array Exception before the
 // indices operand is even read (the family's diagnostic precedence).
 // The host walk and the device cell-error flags land the same text.
 import tensor;
+import tensor.kernel;
+import tensor.index;
 
 int main() {
     int[] src = tensor.arange(0, 4, 1);
@@ -16,19 +18,19 @@ int main() {
     over[0] = 4;
     int caught = 0;
     try {
-        int[] boom = tensor.gather1d(src, neg);
+        int[] boom = tensor.index.gather1d(src, neg);
     } catch (IndexOutOfBoundsException e) {
         if (e.message.indexOf(
-                "tensor.gather: index -1 out of bounds for axis 0 with size 4") >= 0)
+                "tensor.kernel.gather: index -1 out of bounds for axis 0 with size 4") >= 0)
             caught = 1;
     }
     if (caught != 1) return 1;
     caught = 0;
     try {
-        int[] boom = tensor.gather1d(src, over);
+        int[] boom = tensor.index.gather1d(src, over);
     } catch (IndexOutOfBoundsException e) {
         if (e.message.indexOf(
-                "tensor.gather: index 4 out of bounds for axis 0 with size 4") >= 0)
+                "tensor.kernel.gather: index 4 out of bounds for axis 0 with size 4") >= 0)
             caught = 1;
     }
     if (caught != 1) return 2;
@@ -38,10 +40,10 @@ int main() {
     int[] one = int[1];
     one[0] = 0;
     try {
-        float[] boom = tensor.gather1d(m, one);
+        float[] boom = tensor.index.gather1d(m, one);
     } catch (Exception e) {
         if (e.message.indexOf(
-                "tensor.gather1d: expected a rank-1 array (use tensor.gather for axis selection)") >= 0)
+                "tensor.index.gather1d: expected a rank-1 array (use tensor.kernel.gather for axis selection)") >= 0)
             caught = 1;
     }
     if (caught != 1) return 3;
@@ -52,9 +54,9 @@ int main() {
     int[] oneMore = int[1];
     oneMore[0] = 0;
     try {
-        int[] boom = tensor.gather1d(emptySrc, oneMore);
+        int[] boom = tensor.index.gather1d(emptySrc, oneMore);
     } catch (Exception e) {
-        if (e.message.indexOf("tensor.gather: empty array") >= 0) caught = 1;
+        if (e.message.indexOf("tensor.kernel.gather: empty array") >= 0) caught = 1;
     }
     if (caught != 1) return 4;
     return 0;

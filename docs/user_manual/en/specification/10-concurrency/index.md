@@ -115,7 +115,11 @@ resumes in place. The one exception is a host `call()` window
 with no carrier in flight (outside a run): there the suspending
 operations are rejected as *host-level* run-time errors (§8.1),
 and `thread.spawn` is rejected the same way — no carrier exists
-to schedule anything while the window waits.
+to schedule anything while the window waits. Exception state
+belongs to its context across these windows: the `backtrace`
+snapshot an object takes at its first throw names the throwing
+context's frames only, and rethrowing the object in another
+context never retakes it (§8.3).
 
 ## 10.2 Mutex and ReentrantMutex
 

@@ -287,10 +287,15 @@ void test_session_disasm_marker()
         "    return b - 42;\n" //4
         "}\n",
         "x\nc\n");
-    //`x` at the initial stop: the first statement's pc carries the
-    //>> marker; the rest are blank-marked disassembly lines.
+    //`x` at the initial stop: the frame's position (the line table
+    //interval start) carries the >> marker, and every statement-start
+    //instruction carries its line annotation.
     CHECK(out.find(">>  00") != std::string::npos,
         "current pc is marked with >>");
+    CHECK(out.find(" ; line 2\n") != std::string::npos
+        && out.find(" ; line 3\n") != std::string::npos
+        && out.find(" ; line 4\n") != std::string::npos,
+        "each statement's record carries its line annotation");
     CHECK(out.find("    00") != std::string::npos,
         "other instructions are blank-marked");
     PASS();
@@ -336,8 +341,8 @@ void test_session_catch_throw()
         "    }\n"                                    //7
         "}\n",
         "catch on\nc\nc\n");
-    //The throw statement's own OP_DebugInfo sets currentLine=4 before
-    //OP_Throw runs, so the Throw: report anchors at line 4 with the
+    //OP_Throw runs inside the throw statement's interval (line 4 of the
+    //line table), so the Throw: report anchors at line 4 with the
     //stack still alive; the second c completes the unwind into catch.
     CHECK(out.find("Break on throw: on") != std::string::npos,
         "catch on echoes the new state");

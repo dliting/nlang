@@ -2,13 +2,13 @@
     ExprResolverFancyRead.cpp — v0.14.21 fancy-read subscript sugar.
     `a[indices]` over a numeric-element array base resolves AS a
     tensor call: the subscript node keeps its position in the tree and
-    resolution binds onto it the selected tensor.gather1d overload
+    resolution binds onto it the selected tensor.index.gather1d overload
     plus a detached emission-plan invoke whose params are the node's
     own items (base then index), the read twin of the v0.14.2
     `a[indices] = values` write sugar. Codegen emits the plan through
     the standard invoke path (EmitExprSubscript), so the emitted
     bytecode is indistinguishable from a hand-written
-    tensor.gather1d(a, indices).
+    tensor.index.gather1d(a, indices).
 
     The lowering lives in its own TU (split from
     ExprResolverSubscript.cpp at the 500-line source-size guard, the
@@ -72,7 +72,7 @@ static void UnwindFancyReadPlan(SnSubscriptExpr &sn, SnInvokeExpr &plan)
 
 /*
 v0.14.21: an array-valued subscript item over an array base is the
-fancy read — `a[indices]` lowers to tensor.gather1d(a, indices), the
+fancy read — `a[indices]` lowers to tensor.index.gather1d(a, indices), the
 read twin of the v0.14.2 `a[indices] = values` write sugar (which
 intercepts the assignment statement before this read ever runs). The
 shape was named-rejected before the sugar (the scalar-axis fold would
@@ -103,24 +103,33 @@ bool ExprResolveAccessor::TryFancyReadLowering(
 		return false;
 	if (RejectUnsupportedFancyRead(sn, *pItem, arrayType))
 		return true;
-	auto candidates = m_Env.Registry().ModuleFunctions("tensor",
-		"gather1d");
+	auto &reg = m_Env.Registry();
+	if (!reg.ImportGateAllowsPackage(reg.OwnerOfContext(sn), "tensor"))
+	{
+		m_Env.Log(CLL_Error, pItem->Location(),
+			"Package 'tensor' is not imported. Add 'import tensor;'"
+			" at the top of this file (an array-valued subscript"
+			" read lowers to tensor.index.gather1d).");
+		ConsumeInvalidFancyRead(sn);
+		return true;
+	}
+	auto candidates = reg.ModuleFunctionsInPackage("tensor", "gather1d");
 	return BuildFancyReadPlan(sn, *pItem, candidates);
 }
 
 //The diagnostic ladder for the shapes the lowering cannot take: every
 //rung consumes the node and answers true = consumed. The rung wording
 //is the family's shared implementation (FancyIndexLadder.h) — the
-//store ladder logs the same rungs naming tensor.scatter.
+//store ladder logs the same rungs naming tensor.index.scatter.
 bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	SnSubscriptExpr &sn, SnExpression &item, SnField *arrayType)
 {
 	//Only the single-item spelling lowers: one index slot, one
 	//gather1d call. A multi-item subscript carrying an array row is a
-	//rank-mixed shape that keeps the pre-sugar pointer at tensor.gather.
+	//rank-mixed shape that keeps the pre-sugar pointer at tensor.kernel.gather.
 	if (sn.Indices().size() != 1)
 	{
-		LogFancyMultiItemRejection(m_Env, item, "tensor.gather");
+		LogFancyMultiItemRejection(m_Env, item, "tensor.kernel.gather");
 		ConsumeInvalidFancyRead(sn);
 		return true;
 	}
@@ -129,7 +138,7 @@ bool ExprResolveAccessor::RejectUnsupportedFancyRead(
 	auto *pItemRow = ArrayElementRowOf(item.EvalDataType());
 	if (pItemRow->Kind() != NK_Int32)
 	{
-		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.gather");
+		LogFancyIndexCellsRejection(m_Env, item, pItemRow, "tensor.kernel.gather");
 		ConsumeInvalidFancyRead(sn);
 		return true;
 	}
@@ -162,9 +171,7 @@ bool ExprResolveAccessor::BuildFancyReadPlan(SnSubscriptExpr &sn,
 	if (candidates.empty())
 	{
 		m_Env.Log(CLL_Error, item.Location(),
-			"Package 'tensor' is not imported. Add 'import tensor;'"
-			" at the top of this file (an array-valued subscript"
-			" read lowers to tensor.gather1d).");
+			"the tensor package exposes no \"gather1d\" primitive.");
 		ConsumeInvalidFancyRead(sn);
 		return true;
 	}
@@ -227,4 +234,34 @@ bool ExprResolveAccessor::BindFancyReadInvoke(SnSubscriptExpr &sn,
 	return true;
 }
 
+//Bind an implicit-lowering invoke against its package-wide candidate
+//set. The invoke carries the operation's spelling, not a user-visible
+//qualified name, so the ordinary name-resolution visibility gate must
+//not run here: the package import gate already admitted the caller and
+//ModuleFunctionsInPackage supplied every overload. Params resolve in
+//the caller's scope as usual; the callee/result row/bindings land on
+//the plan exactly like a hand-written call.
+bool ExprResolveAccessor::ResolveLoweredInvoke(SnInvokeExpr &invoke,
+	const std::vector<SnFunction*> &candidates)
+{
+	if (!ResolveExpressionList(invoke.Params()))
+		return false;
+	SnFunction *pCallee = nullptr;
+	std::vector<FormalBinding> bindings;
+	bool bAmbiguous = false;
+	auto match = MatchInvokeAgainst(invoke, candidates, pCallee,
+		bindings, bAmbiguous);
+	if (match != FFR_ExactMatch && match != FFR_ApproximateMatch)
+	{
+		//The ordinary call's failure wording ("not compatible with the
+		//declaration"), so the implicit surface reads like a hand-written
+		//call when no overload fits.
+		LogInvokeFailure(invoke, match, pCallee, true, candidates, false);
+		return false;
+	}
+	//The shared success tail: func-ref argument rebinding, the
+	//approximate match's wrappers, binding storage and the resolved
+	//type (a void return leaves a null EvalDataType).
+	return ResolveInvokeWithFunc(invoke, *pCallee, match, bindings);
+}
 } //namespace nlang

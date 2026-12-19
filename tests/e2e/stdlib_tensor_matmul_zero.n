@@ -5,6 +5,7 @@
 // (never uninitialized memory).
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[,,] c = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];
@@ -13,7 +14,7 @@ int main() {
     // empty batch meets a rank-2 weight: the broadcast of () into (0,)
     // gives an empty stack with the full matrix plane
     int[,,] z = c[0:0, :, :];                 // (0,2,2)
-    int[,,] rz = tensor.matmul(z, w);
+    int[,,] rz = tensor.kernel.matmul(z, w);
     if (rz.rank() != 3) return 1;
     if (rz.shape()[0] != 0) return 2;
     if (rz.shape()[1] != 2 || rz.shape()[2] != 2) return 3;
@@ -23,7 +24,7 @@ int main() {
     int[,] m = [[1, 2], [3, 4], [5, 6]];
     int[,] x = m[:, 0:0];                     // (3,0)
     int[,] y = m[0:0, :];                     // (0,2)
-    int[,] r0 = tensor.matmul(x, y);
+    int[,] r0 = tensor.kernel.matmul(x, y);
     if (r0.shape()[0] != 3 || r0.shape()[1] != 2) return 5;
     for (int i = 0; i < 3; i = i + 1) {
         if (r0[i, 0] != 0 || r0[i, 1] != 0) return 6;
@@ -32,7 +33,7 @@ int main() {
     // zero inner dim inside a batch: (2,2,0) x (2,0,2) -> (2,2,2) zeros
     int[,,] xb = c[:, :, 0:0];                // (2,2,0)
     int[,,] yb = c[:, 0:0, :];                // (2,0,2)
-    int[,,] rb = tensor.matmul(xb, yb);
+    int[,,] rb = tensor.kernel.matmul(xb, yb);
     if (rb.rank() != 3) return 7;
     if (rb.shape()[0] != 2 || rb.shape()[1] != 2 || rb.shape()[2] != 2) return 8;
     if (rb.length() != 8) return 9;

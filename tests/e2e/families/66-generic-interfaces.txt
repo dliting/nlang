@@ -1,0 +1,211 @@
+# --- 0.13.1c: generic interface declarations. `interface I<T>` declares
+# the template; `implements I<Args>` binds the class to the INSTANTIATED
+# interface (the completeness check reads the substituted signatures), and
+# dispatch through an instantiated-interface-typed value reaches the
+# implementing class. Diagnostics: a T-typed interface constant, a
+# T-typed formal default, an arity miss, and a missing obligation against
+# the instantiation. ---
+generic_iface_basic 0
+generic_iface_impl_param 0
+generic_iface_two_params 0
+# 0.13.14 T2: generic interface instantiation in the three descriptor
+# type positions (field / parameter / return) — the write side anchors
+# the template interface row, previously "interface without a table
+# index". Distinct nonzero exits pin that dispatch really ran.
+ifinst_field 7
+ifinst_param 9
+ifinst_ret 3
+# T2 pins: the writer-side depth cap on the user-generic arms (ten-level
+# chain, degrade-not-reject) and the GC mutual lock — a static slot typed
+# by an instantiation must stay rooted through a churn (gc-stress flag).
+generic_inst_desc_depth_degrade 6
+generic_static_field_gc_survive 0
+# 0.13.14 T3: the read side. generic_class_xmodule_ret — the consumer
+# rebuilds Box<int> from the v2.24 leaf in makeBox's return descriptor
+# and dispatches through the instantiation (R4 smoke). generic_import_
+# zero_use — a module exporting a public generic class the consumer
+# never names must not poison its other members' stubs (the v0.13.14
+# pre-fix shape: the whole import died on the Box stub).
+generic_class_xmodule_ret 5
+generic_import_zero_use 3
+# T3 S4: the anti-shadow pin — the consumer's own same-named Box<T> and
+# the imported one coexist; the bare spelling binds the local template
+# (fetch) and the synthesized return shell keeps the lib shape (get),
+# so 73 needs both bindings live. Either mis-binding direction dies at
+# a member lookup instead of reaching the exit.
+generic_shadow_coexist 73
+# T3 S5: the identity boundary — the lib Box<int> shell and the
+# consumer's own Box<int> come from two template rows, and template
+# identity is nominal (each declaration instantiates its own family,
+# the C# namespace-qualified rule), so the cross-row assignment must
+# be rejected. A silent row unification would compile this corpus and
+# turn shadow-coexistence into name-merging.
+generic_shadow_cross_assign compile_error Incompatible type "lib.makeBox(3)"
+# T3 S5: the bare-use guard's interface arm — a bare generic interface
+# name in a type position is rejected naming the interface family
+# (defect 7b: silently passed before the arm existed).
+ifinst_bare_tmpl compile_error The interface "Wrapper" is a generic declaration
+# T3 S5 (review M-4): the nested two-level cross-module round trip —
+# lib mentions Box<Wrapper<int>> in a return position and a field
+# position; the consumer writes the same nested instantiation in
+# source, so the rebuilt shells must equal it (same template rows,
+# same argument fields) and the member chain dispatches through both
+# levels. makeBoxedWrapper scales by ten, Holder.load by five:
+# 70 + 15 = 85.
+generic_nested_xmodule 85
+err_generic_iface_const compile_error cannot have the type parameter "T" as its type
+err_generic_iface_default compile_error has no concrete kind
+err_generic_iface_arity compile_error The generic interface "I" expects 1 type argument(s)
+err_generic_iface_implements_missing compile_error does not implement the method "get(Int32): Int32" required by interface "Container"
+# 0.13.1c Task 8: generic interface DISPATCH. T8-1 (same unit): instance
+# calls through an instantiated-interface-typed receiver across two
+# argument orders, plus a static call spelled through the instantiation
+# (the template-row record + call-site descriptor). T8-2 (cross module):
+# the producer exports the generic interface; the consumer instantiates
+# it against a local implementing class (stub rebuild = the v2.19
+# generic-declaration tail) and calls through the imported factory's
+# row, then repeats with a consumer-local implementation of the imported
+# template (the stub's IsGenericDeclaration arm). ---
+generic_iface_boxing 0
+generic_iface_crossmodule 0
+generic_iface_crossmodule_stub 0
+stdlib_tensor_neg 0
+stdlib_tensor_axis_max 0
+stdlib_tensor_axis_max_int 0 tensor.kernel.maxAxis: rank-1 arrays reduce with max(a)
+stdlib_tensor_axis_nan 0
+stdlib_tensor_axis_rank1 0
+stdlib_tensor_rsub_rdiv 0
+stdlib_tensor_softmax2d 0
+stdlib_tensor_sigmoid_tanh 0
+stdlib_tensor_relugrad 0
+op_array_arithmetic 0
+op_array_rsub_rdiv 0
+op_array_positions 0
+op_array_nesting 0
+op_array_foreach_lowered 0 9
+op_array_match_fail_reject compile_error no matching tensor primitive
+op_array_compound_reject compile_error compound assignment is not supported on arrays
+op_array_compound_assign_source compile_error not supported on this target
+op_array_callarg_initlist 42
+op_array_foreach_decl_valuesem 42
+op_array_store_deepcopy 42
+op_array_empty_initlist_add 42
+op_array_initlist_store 42
+op_tensor_gather_zero_axis 42
+op_tensor_gather 0
+op_tensor_reduce2 0
+op_tensor_gather_throw 101
+op_tensor_gather_empty 101
+op_tensor_gather1d 0
+op_tensor_gather1d_throw 0
+op_tensor_fancy_read 0
+op_tensor_fancy_read_copyview 0
+op_tensor_fancy_read_tempstore 0
+op_tensor_fancy_read_long_idx compile_error must be int32 index cells
+op_tensor_fancy_read_nonnumeric compile_error needs a numeric element kind
+op_tensor_fancy_read_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_mixed_long_idx compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_read_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_read_compound_reject compile_error compound assignment is not supported on arrays
+op_tensor_fancy_assign_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_assign_long_idx compile_error must be int32 index cells
+op_tensor_fancy_assign_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_assign_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_assign_val_reject compile_error not compatible with the declaration
+op_tensor_fancy_assign_rank 0
+op_tensor_fancy_capture 0
+op_tensor_reduce_empty 101
+tensor_import_required compile_error Package 'tensor' is not imported
+# the split's package-level lowering gate (v0.13.18 spec D-6): any import
+# inside the tensor package drives the array-operator lowering
+op_tensor_lower_root_import 0
+op_tensor_lower_kernel_import 0
+op_tensor_lower_wildcard 0
+stdlib_tensor_uniform 0
+stdlib_tensor_uniform_throw 101
+op_device_mirror 0
+op_device_mirror_throw 101
+op_device_mixed_message 0
+op_device_backend 0
+op_device_auto 0
+op_device_unknown_env 0
+op_device_bad_flag 2
+op_device_count 0
+op_device_count_mirror 0
+op_stream_device_guard 0
+op_stream_device_guard_mirror 0
+op_device_transfer_guard 0
+op_device_transfer_guard_mirror 0
+dbgm_device_record 0 float[4]{2, 2, 2, 2}
+dbgm_device_view 0 view(strides=[1], offset=0){2, 2}
+op_tensor_extreme_inf 0
+op_tensor_strided_reduce 0
+op_tensor_strided_matmul 0
+op_tensor_lazy_rows 0
+op_tensor_contiguous 0
+op_tensor_concat_axis_inner 0
+op_tensor_scalar_divzero_throw 101
+op_tensor_onehot_throw 101
+op_tensor_gather_negative_throw 101
+op_tensor_rdiv_byzero_throw 101
+op_tensor_scalar_rdiv 0
+op_tensor_onehot_empty 0
+op_tensor_compare 0
+op_tensor_compare_nan 0
+op_tensor_compare_null 0
+op_tensor_where 0
+op_tensor_where_throw compile_error has type "Float[]"
+op_tensor_scatter 0
+op_tensor_scatter_throw 101
+op_tensor_fancy_assign 0
+op_tensor_fancy_assign_throw 101
+op_tensor_int64_scalar 0
+op_tensor_gather_positive_throw 101
+op_tensor_clamp_int 0
+op_tensor_reduce_axis_mid 0
+op_tensor_sort 0
+op_tensor_sort_empty_throw 101
+op_tensor_take_along_axis 0
+op_tensor_take_along_throw 101
+op_tensor_take_along_empty 101
+op_tensor_slice_assign 0
+op_tensor_slice_assign_ro 101
+op_tensor_slice_assign_shape 101
+op_tensor_slice_assign_empty 0
+op_tensor_lvalue_mixed 0
+op_tensor_lvalue_compound 0
+op_tensor_lvalue_fancy_reject compile_error
+op_tensor_staging_large 0
+op_tensor_assign_broadcast 0
+op_tensor_unique 0
+op_tensor_scatter_add 0
+op_tensor_scatter_add_throw 101
+op_tensor_scatter_add_empty 101
+array_struct_identity 4
+stabilize_local_assign 42
+stabilize_field_store 42
+stabilize_nested_field 42
+stabilize_array_store 42
+stabilize_array_oob 101
+xacc_fn_private_bare compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_fn_private_qualified compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_fn_private_unqualified compile_error The function "hiddenHelper" does not exist or is not accessible.
+xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.
+xacc_ok_public 28
+# 0.13.18 (net split W2): own-unit class bodies reach their own unit's
+# namespace-scope members at every tier (§3.9.3 — within its own unit
+# every member is reachable regardless of access level): the constructor
+# body bare-calls the private halfSecret and the protected bump, the
+# method body bare-calls bump. main exits 0 only when both arms computed
+# right, so a wrong value never passes as green.
+xacc_classbody_own_tiers 0
+# W2's regression pin: the tier relief never crosses the package border —
+# a FOREIGN unit's class body bare-calling the other package's protected
+# top-level stays refused with the D-2 wording (the own-unit arm
+# discriminates by owner tag and must not widen this).
+xacc_classbody_foreign_protected compile_error Function 'pfn' lives in module 'lib' but is not public there
+stdlib_json_parse_basic 0
+stdlib_json_parse_reject 0
+stdlib_json_token_construction 0
+stdlib_json_numbers 0
