@@ -23,6 +23,8 @@ GenericInstanceRegistry::~GenericInstanceRegistry()
 		delete kv.second;
 	for (auto& kv : m_ifaceInstances)
 		delete kv.second;
+	for (auto& kv : m_structInstances)
+		delete kv.second;
 	for (auto& kv : m_placeholders)
 		delete kv.second;
 }
@@ -315,6 +317,43 @@ SnInterfaceDecl* GenericInstanceRegistry::InstanceOfInterface(
 	auto it = m_ifaceInstanceTemplate.find(pInstance);
 	return it != m_ifaceInstanceTemplate.end()
 		? const_cast<SnInterfaceDecl*>(it->second) : nullptr;
+}
+
+SnStructDecl* GenericInstanceRegistry::FindStructInstance(
+	const SnStructDecl* pTemplate,
+	const std::vector<const SnField*>& typeArgs) const
+{
+	auto it = m_structInstances.find(
+		InstanceKey<SnStructDecl>{pTemplate, typeArgs});
+	return it != m_structInstances.end() ? it->second : nullptr;
+}
+
+void GenericInstanceRegistry::AdoptStructInstance(SnStructDecl* pInstance,
+	const SnStructDecl* pTemplate,
+	const std::vector<const SnField*>& typeArgs)
+{
+	InstanceKey<SnStructDecl> key{pTemplate, typeArgs};
+	m_structInstances[key] = pInstance;
+	m_structInstanceTemplate[pInstance] = pTemplate;
+	//Node-side mirror of m_structInstanceTemplate (AdoptInstance's
+	//doctrine): the naming contract's QualifiedName arm reads the
+	//backlink from the record with no registry handle.
+	pInstance->InstantiatedFrom(const_cast<SnStructDecl*>(pTemplate));
+}
+
+SnStructDecl* GenericInstanceRegistry::InstanceOfStruct(
+	const SnStructDecl* pInstance) const
+{
+	auto it = m_structInstanceTemplate.find(pInstance);
+	return it != m_structInstanceTemplate.end()
+		? const_cast<SnStructDecl*>(it->second) : nullptr;
+}
+
+void GenericInstanceRegistry::ForEachStructInstance(
+	const std::function<void(SnStructDecl&)>& visitor) const
+{
+	for (const auto& kv : m_structInstances)
+		visitor(*kv.second);
 }
 
 } //namespace nlang

@@ -1,0 +1,12 @@
+// v0.13.21 Task 8: bool stays outside BOTH families when enums join
+// ordered — the ordered admission grows by exactly RTK_Enum, so the
+// instantiation is refused at the mint throat like the number family's
+// bool refusal is.
+class Sum<T: ordered> {
+    public T f;
+    public Sum(T v) { f = v; }
+}
+int main() {
+    Sum<bool> s = Sum<bool>(true);
+    return 0;
+}

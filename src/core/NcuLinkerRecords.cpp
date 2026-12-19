@@ -83,15 +83,17 @@ static void MergeTypeDescConstants(
 
 //v2.33 (v0.13.19 Task 8): the constraint block's nominal targets are
 //unit-local rows — remap each like the edges. Shared by the class,
-//function and interface metadata arms.
+//struct, function and interface metadata arms. v2.36: the block is one
+//conjunction list per parameter; every record's nominal target remaps.
 static void RemapConstraintTargets(
-    std::vector<TypeParamConstraintDesc>& constraints,
+    TypeParamConstraintLists& constraints,
     const NcuOperandMaps& m)
 {
-    for (auto& constraint : constraints)
-        if (constraint.kind == TypeParamConstraintKind::Nominal)
-            RemapTypeDesc(constraint.target, m.structs, m.classes,
-                m.interfaces, m.enums);
+    for (auto& list : constraints)
+        for (auto& constraint : list)
+            if (constraint.kind == TypeParamConstraintKind::Nominal)
+                RemapTypeDesc(constraint.target, m.structs, m.classes,
+                    m.interfaces, m.enums);
 }
 
 //v2.13 (v0.12.6): declared static fields — slotIdx addresses the merged
@@ -186,14 +188,23 @@ static void RemapStructMetadata(CompiledModule& merged,
         CompiledStruct& cs = merged.structs[idx];
         for (auto& i : cs.fieldStructIndices)
             if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.structs, i));
-        for (auto& i : cs.fieldClassIndices)
-            if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.classes, i));
+        //v2.36 (v0.13.21 Task 9): a T-typed field of a template struct
+        //row carries its parameter ordinal in the class-index slot (the
+        //class arm's shape) — not a class row, nothing to remap.
+        for (size_t fi = 0; fi < cs.fieldClassIndices.size(); ++fi)
+            if (cs.fieldClassIndices[fi] != 0xFFFF
+                && cs.fieldTypeKinds[fi] != RTK_TypeParam)
+                cs.fieldClassIndices[fi] = static_cast<uint16_t>(
+                    Lookup(m.classes, cs.fieldClassIndices[fi]));
         //v2.6: ctor indices are function-table indices (the ordinal
         //position in the list is the cross-unit ownerOrdinal).
         for (auto& i : cs.constructorIndices)
             if (i != 0xFFFF) i = static_cast<uint16_t>(Lookup(m.functions, i));
         for (auto& td : cs.fieldTypeDescs)
             RemapTypeDesc(td, m.structs, m.classes, m.interfaces, m.enums);
+        //v2.36 (v0.13.21 Task 9): the template row's constraint block —
+        //nominal targets remap like the class row's.
+        RemapConstraintTargets(cs.typeParamConstraints, m);
         //v2.6: field defaults carry producer-pool string indices.
         const std::string context = "struct '" + cs.name + "'";
         for (auto& dv : cs.fieldDefaults)
@@ -221,17 +232,22 @@ static void FinalizeFunction(CompiledFunction& f, const NcuOperandMaps& m) {
                 + f.name + "': bytecode operand references " + tableKind
                 + " index " + std::to_string(idx)
                 + " outside the unit's table (corrupt image)");
-        });
+        }, &f.lineTable, f.name.c_str());
+    //The catch clause's arm vectors ride their own merge maps: every
+    //listed type arm row remaps through the class map (the catch-all
+    //guard row keeps its sentinel), and the parallel identity rows
+    //through the descriptor map (kInstDescNone keeps its sentinel —
+    //a closed-instantiation catch row is a descriptor-table index,
+    //the same merge map as OP_New's descIdx operand).
     for (auto& tb : f.tryBlocks) {
-        if (tb.exceptionClassIdx != 0xFFFF)
-            tb.exceptionClassIdx = static_cast<uint16_t>(
-                Lookup(m.classes, tb.exceptionClassIdx));
-        //v0.13.20 Task 9: a closed-instantiation catch row is a
-        //descriptor-table index — rides the same merge map as OP_New's
-        //descIdx operand.
-        if (tb.excDescRowIdx != 0xFFFF)
-            tb.excDescRowIdx = static_cast<uint16_t>(
-                Lookup(m.descriptors, tb.excDescRowIdx));
+        for (auto& idx : tb.typeIndices) {
+            if (idx != kCatchAllTypeRow)
+                idx = static_cast<uint16_t>(Lookup(m.classes, idx));
+        }
+        for (auto& idx : tb.armDescRowIdxs) {
+            if (idx != kInstDescNone)
+                idx = static_cast<uint16_t>(Lookup(m.descriptors, idx));
+        }
     }
     for (auto& ptd : f.paramTypeDescs)
         RemapTypeDesc(ptd.type, m.structs, m.classes, m.interfaces, m.enums);

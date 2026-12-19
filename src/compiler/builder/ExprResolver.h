@@ -47,9 +47,63 @@ typedef uint8 ExprResolveFlagSet;
 inline bool AccessAdmitted(const ModuleRegistry &reg,
 	const SnField &member, const SnField &accessor)
 {
-	if (reg.ForeignNamespaceAccessDenied(member,
-		reg.OwnerOfContext(accessor)))
+	const uint32_t accessorModule = reg.OwnerOfContext(accessor);
+	if (reg.ForeignNamespaceAccessDenied(member, accessorModule))
 		return false;
+	//D-2: a foreign namespace-level member is fully decided by the module
+	//tier the denial test just cleared — the geometric AllowAccess rules
+	//describe class members, and re-applying them to a namespace member
+	//would re-reject what the package rule admitted (a namespace-level
+	//protected declaration never passes AllowProtectedAccess's class-kind
+	//test). Own-module and ownerless members still answer through the
+	//geometry.
+	if (reg.ForeignNamespaceTierAdmits(member, accessorModule))
+		return true;
+	//0.13.18 (net split W2): a namespace-level member of the accessor's
+	//OWN unit is reachable at every tier from that unit's class bodies
+	//too (§3.9.3: within its own unit every member is reachable
+	//regardless of access level) — the resolver used to fall through to
+	//AllowAccess's class geometry here, which describes class-body
+	//members and wrongly rejected the same unit's private/protected
+	//free functions and module variables from method/constructor bodies.
+	//The owner tag is the only unit-precise discriminator: namespaces
+	//inline across units, so a parent-chain comparison (the geometry)
+	//cannot tell the units apart. NO_OWNER never passes — ownerless
+	//members keep the geometric verdict they always had.
+	if (accessorModule != ModuleRegistry::NO_OWNER
+		&& reg.OwnerOf(member) == accessorModule
+		&& reg.IsNamespaceLevelMember(member))
+		return true;
+	//0.13.18 (regex split): a public member of a namespace-level type is
+	//reachable wherever the type itself is. The type's tier is a module
+	//question (spec D-2, §3.9.3: same-unit consumers reach every tier,
+	//same-package consumers reach protected), but AllowPublicAccess
+	//answers a member's parent chain with class geometry, which reads a
+	//top-level protected class as unreachable outside its subclass chain
+	//and silently dropped the type's whole static face from every
+	//class-body consumer (the regex split's RENode.makeChar and
+	//REProg.kOpAlt shapes; free functions survived only through the
+	//private-sibling arm of the same walk — the asymmetry the corpus
+	//pins away). Asking the enclosing type through this same verdict is
+	//where its package admission lives: the walk climbs enclosing type
+	//through enclosing namespace up to the root namespace, whose absent
+	//parent ends the recursion and whose public-access verdict admits.
+	//Members nested
+	//one type deeper keep the full geometry (the module tier never
+	//speaks for a class-scope declaration), and the member's own
+	//protected/private access still rides the geometry below.
+	if (member.AccessType() == FA_Public)
+	{
+		const SyntaxNode *pParent = member.Parent();
+		if (pParent != nullptr && pParent->IsField())
+		{
+			const SnField &enclosing =
+				static_cast<const SnField &>(*pParent);
+			if (reg.IsNamespaceLevelMember(enclosing)
+				&& AccessAdmitted(reg, enclosing, accessor))
+				return true;
+		}
+	}
 	return member.AllowAccess(accessor);
 }
 
@@ -269,8 +323,11 @@ std::vector<SnField*> GetGenericTypeArgs(SnClassDecl* pClass);
 const std::vector<uint8>& GetGenericRefFlags(SnClassDecl* pClass);
 //D9 fork warning: declared-template instantiation point check — a T&
 //formal whose argument binds an identity type warns (writes reach only
-//the local formal). Definition in RefBindJudgment.cpp.
+//the local formal). Definition in RefBindJudgment.cpp. The struct twin
+//covers the struct ctor's T& formals (v0.13.21).
 void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
+	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
+void WarnIdentityRefFormals(BuildEnvironment &env, const SnStructDecl &tmpl,
 	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc);
 
 //The resolved SuperName's shared binding contract (face reject, const
@@ -702,6 +759,14 @@ private:
 	//miss it accompanies.
 	bool MaybeLogPackageHint(const std::string &name,
 		const void* pDedupKey = nullptr);
+
+	//spec D-9 (0.13.14d): a qualified name whose package prefix resolved but
+	//whose member did not — name the sub-module that declares the member and
+	//the import that would have admitted it. Candidates the TU already
+	//imported drop out, so the advice never repeats an import line the file
+	//has. True = note logged (the miss's own wording stays as it was).
+	bool MaybeLogSubmoduleHint(const std::string &packagePath,
+		const std::string &memberName);
 
 	//0.9.10: nearest enclosing function of the current resolution context —
 	//the static-method gates (this / implicit this) inspect its NF_Static
@@ -1609,6 +1674,11 @@ private:
 		const ISourceLocation *pLoc, const char *opName);
 	bool WrapShiftOperands(SnBinaryExpr &sn, SnField* T_result,
 		const char* opName);
+	//v0.13.21 Task 6: the bitwise families' shared operand-wrap tail —
+	//each listed child slot re-wrapped in place to the carrier row
+	//(see ExprResolverBitwise.cpp).
+	void WrapBitwiseOperand(SnBinaryExpr &sn, SnField* T_result,
+		std::initializer_list<size_t> childSlots);
 	SnField *SelectArithmeticResultType(SnBinaryExpr &sn,
 		SnBinaryExpr::Operator op);
 	//v0.13.7: bitwise family `&`/`^`/`|`/`~` — integer-only gate (same
@@ -1767,6 +1837,14 @@ private:
 	//after RHS resolution otherwise.
 	SnField *m_pAssignTargetHint = nullptr;
 
+	//v0.13.21: the field whose declared type is being resolved by
+	//ResolveDataTypes (NK_ClassField / NK_StructField only — formals
+	//and returns stay null). The struct mint's open-position refusal
+	//reads it to anchor the field-level diagnostic (spec D-2's
+	//wording names the field); null everywhere else, so a mint from a
+	//local, a formal or an expression takes the top-level wording.
+	SnField *m_pFieldDeclContext = nullptr;
+
 	//0.13.10: the lambda block body's back-channel (ILambdaBodyResolver
 	//above). Set by the statement resolver at construction; null means
 	//no statement pass owns this resolution (a named diagnostic fires).
@@ -1802,8 +1880,12 @@ private:
 	//self-reference (Node<T> inside Node<T>) binds to the instance
 	//being created; the creation entry carries the instantiation-depth
 	//guard (kMaxGenericInstantiationDepth) for genuinely growing keys.
+	//pUseLoc anchors the constraint refusal at the spelling site
+	//(v0.13.21 Task 7; null from internal canonicalizations keeps the
+	//declaration anchor).
 	SnClassDecl* GetDeclaredGenericClassDecl(SnClassDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
 	//GetDeclaredGenericClassDecl's depth guard: true when the entry
 	//must refuse (diagnostic logged once per template per build). The
 	//key is node identity — the interface instantiation shares the guard.
@@ -1868,8 +1950,37 @@ private:
 	//signatures deep-copied with placeholders substituted, cached in
 	//the registry's interface channel. Same two-phase
 	//publish-then-fill contract and the same depth guard.
+	//0.13.1c: the interface twin of GetDeclaredGenericClassDecl — the
+	//same pUseLoc contract (the constraint refusal's spelling-site
+	//anchor; null keeps the declaration anchor).
 	SnInterfaceDecl* GetDeclaredGenericInterfaceDecl(SnInterfaceDecl& tmpl,
-		const std::vector<SnField*>& typeArgs);
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
+	//v0.13.21: the struct twin of the mint throat — the synthesized
+	//SnStructDecl shell for typeArgs (per-instantiation layout), cached
+	//in the registry's struct channel. Same two-phase publish-then-fill
+	//contract and depth guard; the open-position gate fires at this
+	//single throat (a struct row cannot close over a placeholder).
+	//pUseLoc is the spelling site the top-level open refusal anchors at
+	//(the field-level refusal anchors at the field the
+	//m_pFieldDeclContext hint carries).
+	SnStructDecl* GetDeclaredGenericStructDecl(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs,
+		const ISourceLocation* pUseLoc);
+	//GetDeclaredGenericStructDecl's fill window (the creation's second
+	//phase): template completion, then the member-clone fill.
+	void FillStructInstanceWindow(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct member-fill loop over the same CloneGenericMember
+	//machinery (fields clone with substituted types; ctor signatures
+	//clone like the class face). False = an unclonable member shape
+	//(diagnostic logged, fill stopped).
+	bool FillStructInstanceMembers(SnStructDecl& tmpl,
+		const std::vector<SnField*>& typeArgs, SnStructDecl& inst);
+	//The struct template's completion preamble (CompleteTemplate-
+	//ForInstantiation's twin: signature resolution only — a struct has
+	//no superclass or implements edges to complete).
+	void CompleteStructTemplateForInstantiation(SnStructDecl& tmpl);
 	//Deep-copy one resolved type expression from a template signature,
 	//rebinding type-parameter placeholders to the instantiation's type
 	//arguments. windowTemplate is the declaration whose parameters the
@@ -2137,6 +2248,12 @@ private:
 	bool TryResolveDeclaredGenericClassInstance(
 		SnGenericTypeExpr &genType, const std::string &baseName,
 		SnClassDecl &tmpl);
+	//The arm's struct face (v0.13.21): the probe answered a generic
+	//struct declaration — arity check, create-and-bind; the mint
+	//throat's open-position gate carries the spec's refusals.
+	bool TryResolveDeclaredGenericStructInstance(
+		SnGenericTypeExpr &genType, const std::string &baseName,
+		SnStructDecl &tmpl);
 	//The arm's scope probe: a generic-declaration class or interface
 	//under the unqualified name answers (node identity — the caller branches
 	//on Kind()); a non-generic type is reported back for the miss
@@ -2577,7 +2694,15 @@ public:
 	}
 private:
 
-	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType);
+	bool ResolveDataType(SnFieldExpr & typeExpr, SnField & outerType,
+		SnField *pAccessor = nullptr);
+
+	//v0.13.21: one non-function data field's declared-type resolution —
+	//the field-context wrapper (the struct mint's open-position refusal
+	//reads the hint for the field-level wording) + jagged rejection.
+	//A member, not a file-static helper: it calls ResolveDataType and
+	//reaches m_Accessor's field-context hint.
+	bool ResolveDataFieldTypes(SnField & sn, SnField & outerType);
 
 	bool ResolveChildFields(SnField & sn);
 	ExprResolveAccessor m_Accessor;

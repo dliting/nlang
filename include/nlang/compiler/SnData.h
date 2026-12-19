@@ -149,6 +149,12 @@ struct SnTypeConstraint
 	bool bBindAttempted = false;
 };
 
+//v0.13.21 (D-5): one type parameter's constraint conjunction — the
+//'&'-spelled list at the declaration. Every entry checks
+//independently at the instantiation point; the wire stays
+//single-valued per parameter until NCU 2.35 (Task 9).
+using SnTypeConstraintList = std::vector<SnTypeConstraint>;
+
 //A syntax node of function declaration.
 class NLANG_COMPILER_API SnFunction : public SnCompoundField
 {
@@ -214,19 +220,21 @@ public:
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
 
-	//v0.13.19 (D-1): the constraints of the type parameters, index-
-	//aligned with TypeParamNames() (names[i] <-> constraints[i]); every
-	//parameter contributes one entry (kind None when no constraint is
-	//spelled). Carried from the grammar; the family constraints are
-	//read at the free-function call's inference completion
+	//v0.13.19 (D-1), v0.13.21 conjunction (D-5): the constraints of the
+	//type parameters, index-aligned with TypeParamNames() (names[i] <->
+	//constraints[i]); constraints[i] is the parameter's '&' list, each
+	//entry checking independently at the instantiation point. Carried
+	//from the grammar; the family constraints are read at the free-
+	//function call's inference completion
 	//(TypeParamConstraintChecks.cpp, Task 2).
-	const std::vector<SnTypeConstraint>& TypeParamConstraints() const
+	const std::vector<SnTypeConstraintList>& TypeParamConstraints() const
 	{ return m_typeParamConstraints; }
 	//The resolution side binds the nominal targets' pTargetDecl views
 	//in place (ResolveTypeParamConstraintTargets).
-	std::vector<SnTypeConstraint>& TypeParamConstraints()
+	std::vector<SnTypeConstraintList>& TypeParamConstraints()
 	{ return m_typeParamConstraints; }
-	void SetTypeParamConstraints(std::vector<SnTypeConstraint> constraints);
+	void SetTypeParamConstraints(
+		std::vector<SnTypeConstraintList> constraints);
 
 	//Does this function have an implementation a call can run? True when
 	//it carries a body (source), the native flag (a host-table binding),
@@ -286,7 +294,7 @@ private:
 	std::unique_ptr<ParamList> m_upParams;
 	SnParagraph *m_pBody;
 	std::vector<std::string> m_typeParamNames;
-	std::vector<SnTypeConstraint> m_typeParamConstraints;
+	std::vector<SnTypeConstraintList> m_typeParamConstraints;
 };
 
 } //namespace nlang

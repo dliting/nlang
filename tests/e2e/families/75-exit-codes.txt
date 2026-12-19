@@ -1,0 +1,11 @@
+# --- v0.13.23 D-9: the exit-code surface. Uncaught nlang exceptions and
+# host-level runtime errors terminate with the dedicated 101; tool-layer
+# failures (the nloader/nlink families, the no-entry artifact) keep 1 and
+# ride the report-text carrier tests/check_exit_codes.py; main's return
+# value still passes through one-for-one. ---
+uncaught_user_exc_101 101
+uncaught_vm_exc_101 101
+uncaught_hostfail_101 101
+return_one_stays_one 1
+return_101_passthrough 101
+uncaught_nlink_named_class_101 101

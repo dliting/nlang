@@ -180,6 +180,24 @@ static bool SelectTypeParamResultArm(SnField *L, SnField *R,
 		T_result = L;
 		return true;
 	}
+	//v0.13.21 Task 6: the mixed arm — the placeholder against a numeric
+	//literal, either order (the type gate admitted exactly this shape,
+	//so a numeric-kind side beside the placeholder is the guarded
+	//literal). The placeholder stays the result type — a shared body
+	//cannot name a promoted concrete kind — and the literal is guarded
+	//+ normalized at runtime (OP_CheckLiteralDomain).
+	if (R && PrimKindIsNumeric(R->Kind())
+		&& IsPlaceholderTypeNode(L))
+	{
+		T_result = L;
+		return true;
+	}
+	if (R && IsPlaceholderTypeNode(R)
+		&& PrimKindIsNumeric(L ? L->Kind() : NK_Int32))
+	{
+		T_result = R;
+		return true;
+	}
 	return false;
 }
 
@@ -269,6 +287,16 @@ bool ExprResolveAccessor::ResolveArithmeticBinary(SnBinaryExpr &sn,
 	if (!T_result)
 		return false;
 	sn.EvalDataType(T_result);
+	//v0.13.21 Task 6: a mixed T pair keeps both operands unwrapped —
+	//the placeholder side IS the result (TCK_Same by construction) and
+	//the literal side is guarded + normalized at runtime by
+	//OP_CheckLiteralDomain (a compile-time cast-to-T wrap would reject
+	//the very shapes the mixed faces admit).
+	if (IsPlaceholderTypeNode(T_result)
+		&& (IsPlaceholderTypeNode(sn.Left()->EvalDataType())
+			!= static_cast<bool>(sn.Right()
+				&& IsPlaceholderTypeNode(sn.Right()->EvalDataType()))))
+		return true;
 
 	//Wrap each operand (in-place via FixupExprType) if its type differs
 	//from T_result. After wrap, sn.Children()[0]/[1] hold the (possibly

@@ -7,7 +7,9 @@
 #2026-10-31 lesson: a full sweep ran green against a stale package).
 #The function only stats the tools, never runs them, so empty
 #placeholder files laid out like a build root are enough; stamps are
-#pinned with os.utime, never by sleeping.
+#pinned with os.utime, never by sleeping. A nested stub pair pins the
+#fourth D-8 location: a two-level-deep source (stdlib/web/form/body.n)
+#joins the same bound set once the recursive packaging puts one in play.
 import os
 import sys
 
@@ -18,11 +20,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import run_e2e_tests as runner
 
 #Pinned stamps on one timeline: a package at PACKAGE_STAMP is older than
-#a source at NEW_SOURCE_STAMP and newer than one at OLD_SOURCE_STAMP.
+#a source at NEW_SOURCE_STAMP and newer than one at OLD_SOURCE_STAMP;
+#REBUILT_PACKAGE_STAMP is a package repacked past that same edit.
 EPOCH = 1
 PACKAGE_STAMP = 1000
 NEW_SOURCE_STAMP = 2000
 OLD_SOURCE_STAMP = 500
+REBUILT_PACKAGE_STAMP = 3000
 
 
 def pin(path, stamp):
@@ -93,15 +97,15 @@ def test_tree_without_projects_is_not_judged(tmp_path):
     runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])
 
 
-def make_repo_with_submodule(root):
+def make_repo_with_submodule(root, unit='web', submodule='static'):
     """A repo whose newest stdlib source is a dotted sub-module under
-    stdlib/web/ -- the web package's sub-module arm."""
+    stdlib/<unit>/ -- the <unit>/<name>.n form, whichever unit owns it."""
     stdlib = root / 'stdlib'
-    (stdlib / 'web').mkdir(parents=True)
-    for rel in ('util.n', 'web/static.n'):
+    (stdlib / unit).mkdir(parents=True)
+    for rel in ('util.n', '%s/%s.n' % (unit, submodule)):
         (stdlib / rel).write_text('// stub source', encoding='utf-8')
     pin(stdlib / 'util.n', OLD_SOURCE_STAMP)
-    return stdlib / 'web' / 'static.n'
+    return stdlib / unit / ('%s.n' % submodule)
 
 
 def test_submodule_source_older_than_package_passes(
@@ -129,3 +133,65 @@ def test_submodule_source_edit_stales_the_package(tmp_path, capsys,
     out = capsys.readouterr().out
     assert 'web.npkg' in out
     assert 'static.n' in out
+
+
+def test_non_web_submodule_source_joins_the_stale_set(tmp_path, capsys,
+                                                      monkeypatch):
+    #The sub-module sweep must follow the unit directory instead of one
+    #named package: editing stdlib/http/client.n bounds http.npkg the way
+    #editing web/static.n bounds web.npkg, or a sub-module edit rebuilds
+    #no package and the run reads the stale one.
+    tools = make_tree(tmp_path, ('http',))
+    client_n = make_repo_with_submodule(tmp_path / 'repo', unit='http',
+                                        submodule='client')
+    pin(client_n, NEW_SOURCE_STAMP)
+    pin(tools['ncc'], EPOCH)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path / 'repo'))
+    pin(tmp_path / 'stdlib' / 'http.npkg', PACKAGE_STAMP)
+    refuse(tools)
+    out = capsys.readouterr().out
+    assert 'http.npkg' in out
+    assert 'client.n' in out
+
+
+def make_repo_with_nested_submodule(root, unit='web', sub='form',
+                                    leaf='body'):
+    """A repo whose newest stdlib source is a sub-module two directories
+    under stdlib/ -- the <unit>/<sub>/<name>.n form the recursive
+    packaging (D-8) puts in play; the one-level stubs never see it."""
+    stdlib = root / 'stdlib'
+    (stdlib / unit / sub).mkdir(parents=True)
+    for rel in ('util.n', '%s/%s/%s.n' % (unit, sub, leaf)):
+        (stdlib / rel).write_text('// stub source', encoding='utf-8')
+    pin(stdlib / 'util.n', OLD_SOURCE_STAMP)
+    return stdlib / unit / sub / ('%s.n' % leaf)
+
+
+def test_nested_stdlib_source_stale_reds_the_runner_guard(tmp_path, capsys,
+                                                          monkeypatch):
+    #stdlib/web/form/body.n two levels deep: editing it past the npkg
+    #timestamp must red the runner's inline freshness guard (D-8's
+    #fourth location) -- today's one-level stubs never see this depth.
+    tools = make_tree(tmp_path, ('web',))
+    body_n = make_repo_with_nested_submodule(tmp_path / 'repo')
+    pin(body_n, NEW_SOURCE_STAMP)
+    pin(tools['ncc'], EPOCH)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path / 'repo'))
+    pin(tmp_path / 'stdlib' / 'web.npkg', PACKAGE_STAMP)
+    refuse(tools)
+    out = capsys.readouterr().out
+    assert 'web.npkg' in out
+    assert 'body.n' in out
+
+
+def test_nested_stdlib_source_fresh_passes_the_runner_guard(
+        tmp_path, monkeypatch):
+    #Same tree, package rebuilt: the guard passes and the corpus runs --
+    #widening the sweep to nested sources must not refuse a fresh pair.
+    tools = make_tree(tmp_path, ('web',))
+    body_n = make_repo_with_nested_submodule(tmp_path / 'repo')
+    pin(body_n, NEW_SOURCE_STAMP)
+    pin(tools['ncc'], EPOCH)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path / 'repo'))
+    pin(tmp_path / 'stdlib' / 'web.npkg', REBUILT_PACKAGE_STAMP)
+    runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])

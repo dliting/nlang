@@ -151,6 +151,18 @@ int main() {
 how mainstream languages with value aggregates treat
 reference-typed members.
 
+*Informative:* a struct record's storage is computed in heap cells
+(4 bytes each): every field takes whole cells — two for the 8-byte
+kinds (`long`, `ulong`, `double`), one for everything else (the
+smaller scalars, enums, and every reference-shaped field:
+`string`, class, interface, array, `func`), nested struct fields
+included — the nested field's one cell holds the nested record's
+handle. A field's position is the running sum of the widths ahead
+of it; byte-level packing is not performed, so a `bool` field
+occupies a whole cell and a `long` field may start at an odd cell.
+A generic struct computes each instantiation's layout by the same
+walk with the arguments substituted (§4.12.14).
+
 ## 4.7.5 Creation and initialization
 
 A brace initializer list fills fields by name or by position;

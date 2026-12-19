@@ -1,0 +1,28 @@
+// Half-open boundary: the defer tail sits as the last statement of an
+// inner block region. The DeferredBlock entry [startPc, endPc) must
+// still attribute that tail to the inner block when the enclosing
+// function unwinds — an endPc off-by-one would drain the outer region
+// first (or skip the tail entirely) and the return value would leak
+// through instead of the handler's.
+void thrower() {
+    throw Exception("B");
+}
+
+int helper() {
+    try {
+        if (true) {
+            defer thrower();
+            return 1;
+        }
+    } catch (Exception e) {
+        return 2;
+    }
+    return 3;
+}
+
+int main() {
+    if (helper() != 2) {
+        return 1;
+    }
+    return 0;
+}

@@ -32,10 +32,12 @@ An **uncaught** exception in a spawned context propagates to neither the
 host nor main: the context is marked failed and its call stack is dropped
 (§10.1). The failure surfaces only on the waiting side — `join` and
 `Future.get` rethrow the task's original exception object — so put the
-`try`/`catch` where you wait, not where you spawn. A failure nobody ever
-waited for is not silently lost: at run end the VM prints one stderr
-warning per such task (task id, exception type and message, followed
-by one `Caused by:` line per cause link, §8.1).
+`try`/`catch` where you wait, not where you spawn. The rethrown object
+keeps the `backtrace` snapshot taken when it was first thrown, so the
+frames it names are the task context's own, not the waiting context's
+(§8.3). A failure nobody ever waited for is not silently lost: at run end
+the VM prints one stderr warning per such task (task id, exception type
+and message, followed by one `Caused by:` line per cause link, §8.1).
 
 ### Main-exit policy and the deadlock report
 
@@ -82,8 +84,10 @@ the new task becomes schedulable at once.
 One shape still rejects suspension: an embedding host's `call()` window
 **outside a run**. With no scheduler carrier in flight, nothing could run
 other contexts while the window waits, so the wait points — and
-`thread.spawn`, which would never be scheduled — fail fast with a catchable
-runtime error (the message contains `cannot suspend`); see [Embedding
+`thread.spawn`, which would never be scheduled — fail fast with a host-level
+runtime error: the embedding host receives a `std::runtime_error`, and an
+nlang `catch` cannot observe it (the message contains `cannot suspend`); see
+[Embedding
 NLang](../../libraries/embedding-api.md). Host callbacks that fire
 **during** a run suspend normally, like any other wait. The implicit
 `toString` call a string-concatenation expression (`"x" + obj`) makes on a

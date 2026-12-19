@@ -379,11 +379,18 @@ bool RejectRefBindTarget(BuildEnvironment &env, SnExpression &expr,
 //T& formal so the silent fork is named at the spelling that chose it.
 //Warning-level — the program stays legal (spec 3.1 declares T&≡T for
 //identity types).
-void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
+namespace
+{
+
+//The warning's member walk (the class and struct twins' shared core —
+//both declarations expose the merged ChildFieldList<SnField> member
+//pool).
+void WarnIdentityRefFormalsOnMembers(BuildEnvironment &env,
+	const ChildFieldList<SnField> &members,
 	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc)
 {
 	auto &generics = env.Registry().DeclaredGenerics();
-	for (const SnField &member : tmpl.Members())
+	for (const SnField &member : members)
 	{
 		if (member.Kind() != NK_Function)
 			continue;
@@ -415,6 +422,22 @@ void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
 			}
 		}
 	}
+}
+
+} //namespace
+
+void WarnIdentityRefFormals(BuildEnvironment &env, const SnClassDecl &tmpl,
+	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc)
+{
+	WarnIdentityRefFormalsOnMembers(env, tmpl.Members(), typeArgs, pLoc);
+}
+
+//v0.13.21: the struct twin — the struct ctor's T& formals warn the
+//same identity-binding fork at the instantiation point.
+void WarnIdentityRefFormals(BuildEnvironment &env, const SnStructDecl &tmpl,
+	const std::vector<SnField*> &typeArgs, const ISourceLocation *pLoc)
+{
+	WarnIdentityRefFormalsOnMembers(env, tmpl.Members(), typeArgs, pLoc);
 }
 
 } //namespace nlang

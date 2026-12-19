@@ -54,8 +54,14 @@ boxed_protocol 0 boxed-protocol-ok
 boxed_dict_key 0 boxed-dict-key-ok
 # --- Phase 8e-1.5: explicit unbox/downcast via `expr as T` ---
 unbox_primitive 5
-unbox_type_mismatch_throws 1
+unbox_type_mismatch_throws 101
 class_downcast_valid 1
-class_downcast_invalid_throws 1
+class_downcast_invalid_throws 101
 object_equals_override 1
 unbox_float_and_string 1
+# --- v0.13.23 Task 8 (D-7): unbox failures raise the catchable
+# InvalidCastException (unified wording, six message-pinned arms plus
+# the probe-confirmed unboxed-class arm); the reference-target null
+# passthrough stays untouched.
+unbox_catchable_six_arms 0
+unbox_null_passthrough 0

@@ -135,7 +135,8 @@ ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
 TypeParamsOpt   = [ TypeParams ] ;
 TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
 TypeParam       = <identifier> ConstraintOpt ;
-ConstraintOpt   = [ ":" TypeConstraint ] ;
+ConstraintOpt   = [ ":" TypeConstraintList ] ;
+TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
 TypeConstraint  = "number" | "ordered" | ConstraintName ;
 ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
 ClassInheritOpt = [ ":" BaseName ] ;
@@ -147,7 +148,7 @@ MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 FieldDecl       = Type <identifier> [ "=" Expression ] ";" ;
 
-StructDecl      = [ AccessType ] "struct" <identifier>
+StructDecl      = [ AccessType ] "struct" <identifier> TypeParamsOpt
                   "{" StructMemberList "}" ;
 StructMemberList = StructMember { StructMember } ;
 StructMember    = StructField | StructCtor ;
@@ -191,7 +192,8 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | AssignStmt | CompoundAssignStmt | AssertStmt
                 | SubscriptAssignStmt | IfStmt | WhileStmt | DoStmt
                 | ForStmt | ForeachStmt | SwitchStmt | BreakStmt
-                | ContinueStmt | TryStmt | ThrowStmt | SuperCallStmt
+                | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
+                | SuperCallStmt
                 | Paragraph ;
 StatementList   = { Statement } ;
 Paragraph       = "{" StatementList "}" ;
@@ -242,9 +244,13 @@ DefaultCase     = [ "default" ":" StatementList ] ;
 
 TryStmt         = "try" Statement CatchClauseList FinallyClauseOpt ;
 CatchClauseList = { CatchClause } ;
-CatchClause     = "catch" "(" Type <identifier> ")" Statement ;
+CatchClause     = "catch" "(" CatchTypeList <identifier> ")"
+                  WhenClauseOpt Statement ;
+CatchTypeList   = Type { "|" Type } ;
+WhenClauseOpt   = [ "when" "(" Expression ")" ] ;
 FinallyClauseOpt = [ "finally" Statement ] ;
 ThrowStmt       = "throw" [ Expression ] ";" ;
+DeferStmt       = "defer" Expression ";" ;
 AssertStmt      = "assert" "(" Expression ")" ";" ;
 BreakStmt       = "break" ";" ;
 ContinueStmt    = "continue" ";" ;
@@ -255,6 +261,9 @@ is a syntax error. An `else` belongs to the nearest enclosing `if`
 (§2.7). A local declaration takes at most one leading keyword: the
 static-local forms are `static T x = e;` and `static const T x = e;`
 in that fixed order — `const static` is a syntax error (§6.1).
+Only a call can be deferred: `defer` on a value or a non-call member
+access is a compile error. A `catch` head may list several exception
+types separated by `|`, and its filter runs after the type match (§8).
 `ε` denotes the empty body.
 
 ## 2.6 Expressions

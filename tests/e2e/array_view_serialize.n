@@ -3,11 +3,12 @@
 // so the round trip yields an independent copy with the view's shape.
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[,] m = double[3,4];
     m[2, 3] = 7.0;
-    double[,] t = tensor.transpose(m);  // view: axes reversed (4,3)
+    double[,] t = tensor.kernel.transpose(m);  // view: axes reversed (4,3)
     ByteStream bs = ByteStream();
     bs.writeObject(t);
     bs.reset();

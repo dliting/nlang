@@ -46,7 +46,7 @@ SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
 			nestedArgs.push_back(
 				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
 		if (auto* pCreated = GetDeclaredGenericInterfaceDecl(
-				*pNestedTmpl, nestedArgs))
+				*pNestedTmpl, nestedArgs, nullptr))
 			return pCreated;
 		return pArg;
 	}
@@ -62,7 +62,7 @@ SnField* ExprResolveAccessor::SubstitutedEdgeTypeArg(SnField* pArg,
 			nestedArgs.push_back(
 				SubstitutedEdgeTypeArg(pNestedArg, typeArgs));
 		if (auto* pCreated = GetDeclaredGenericClassDecl(
-				*pNestedTmpl, nestedArgs))
+				*pNestedTmpl, nestedArgs, nullptr))
 			return pCreated;
 		return pArg;
 	}
@@ -97,7 +97,7 @@ void ExprResolveAccessor::FillInstanceImplementsEdges(SnClassDecl& tmpl,
 			substitutedArgs.push_back(
 				SubstitutedEdgeTypeArg(pArg, typeArgs));
 		if (auto* pSubstituted = GetDeclaredGenericInterfaceDecl(
-				*pEdgeTmpl, substitutedArgs))
+				*pEdgeTmpl, substitutedArgs, nullptr))
 			inst.AddImplements(pSubstituted);
 	}
 }

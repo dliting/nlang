@@ -30,10 +30,11 @@ static int g_failures = 0;
 #define STDLIB_DIR "."
 #endif
 
-//Pin for the stdlib free-function surface (per-package breakdown in
-//TestLoadsStdLib); the printer turns any future drift into a
+//Pin for the stdlib declaration surface: the free-function face plus the
+//top-level type headers the scanner records since spec D-2 (per-package
+//breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 340;
+constexpr std::size_t kStdlibSymbolPin = 443;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -60,11 +61,12 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 340 functions: io 22 (13 natives + 5 typed-reader wrappers + the
-    // 4 base64 codecs; the v11 clock/park natives and the byte helpers
-    // moved from net), math 26 (the v0.13.12 CSPRNG byte surface
-    // randomBytes), fs 12 (the binary read pair readBytes/readFloats,
-    // plus the v0.13.12 writeBytes and modifiedTimeMs),
+    // 443 records: the free-function surface — io 22 (13 natives + 5
+    // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
+    // natives and the byte helpers moved from net), math 26 (the
+    // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
+    // pair readBytes/readFloats, plus the v0.13.12 writeBytes and
+    // modifiedTimeMs),
     // thread 7 (the K3 materialized package plus
     // the P2-2 failure probes), tensor 200 (the v0.12.7 surface:
     // broadcasting elementwise with scalar arms, the view family
@@ -74,25 +76,58 @@ static void TestLoadsStdLib()
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 54 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
-    // _throwNet/_ping/resolveList, the _tcp* natives incl. the option
-    // setters and the internal _toBytes/_fromBytes, the 20 _udp*
-    // natives and the 5 _icmp* natives; class methods are not free
-    // functions), system 2 (the wall and monotonic clocks), url 4 (the
-    // percent and form codecs; the Url class members are not free
-    // functions), gzip 4 (the compress/decompress wrappers and the two
-    // native codec declarations), http 6 (the buffered convenience calls
-    // get/post/put/del/request plus the lazy defaultClient; the Http*
-    // class members are not free functions), regex 1 (the quoteMeta
-    // escaping helper; the Regex/Match classes and the engine classes
-    // are not free functions), json 1 (the parse entry point; the
-    // JsonValue class family and the parser classes are not free
-    // functions), web 1 (hexEncode, the byte-to-hex helper behind the
-    // session id, with web/form.n's multipart boundary to come; the App,
-    // Router, Session and MemorySessionStore class members are not free
-    // functions).
+    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/_lastErrorCode/
+    // _throwNet/_ping/resolveList, the 4 _tcpResolve* natives that stay
+    // in the root, the internal _toBytes/_fromBytes, and the 5 _icmp*
+    // natives), net.tcp 16 (the _tcp* natives incl. the option setters),
+    // net.udp 20 (the _udp* natives), system 2 (the wall and
+    // monotonic clocks), url 4 (the percent and form codecs),
+    // gzip 4 (the compress/decompress wrappers and the
+    // two native codec declarations), http.client 7 (the buffered
+    // convenience calls get/post/put/del/request, the lazy
+    // defaultClient, and the response-head bridge readResponse — all
+    // free functions in the http/client.n sub-module after the split),
+    // regex.charset 14 (the character-class atoms and range builders the
+    // v0.13.18 regex split freed from the engine classes), regex.error 1
+    // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
+    // and error-position helpers),
+    // json.parse 1 (the parse entry point, resident in json/parse.n),
+    // web.session 1 (hexEncode, the byte-to-hex helper behind the
+    // session id), web.pattern 9 (the segment matching helpers),
+    // web.multipart_scan 4 (the delimiter matching and part-header walk
+    // behind the multipart parser) and web.media_type 2 (the content-type
+    // header readers behind both form arms)
+    // — plus the 67 top-level type headers spec D-2 added: io 2
+    // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
+    // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
+    // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
+    // regex.nodes 2 (RENode, REBuilder), regex.compile 1 (RECompile),
+    // regex.parser 1 (REParser) and regex.vm 1 (RESim) — the engine
+    // classes the v0.13.18 regex split moved out of the root,
+    // web 5 (the chain links, RequestContext and Route), web.router 1
+    // (Router), web.session 4 (ValueBag, Session and the store classes),
+    // web.app 1 (App), http 5 (the Http* root classes the v0.13.18 http
+    // split left resident: HttpHeaders, HttpRequest, HttpResponse,
+    // HttpDate and the HttpBodySource interface — the package's
+    // public message plane), http.wire 1 (HttpParser), http.body 1
+    // (HttpBodyReader), http.conn 2 (HttpConn and HttpConnPolicy),
+    // http.conn_buffer 1 (HttpConnBuffer), http.server 1 (HttpServer)
+    // and http.pool 1 (HttpPool) — the protocol classes the split moved
+    // out of the root, http.client 1
+    // (HttpClient), concurrent 6 (the handle classes), containers 3
+    // (List, Dict, Set), lang 3, web.form 3 (the form data model),
+    // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
+    // web.sse 1, web.static 1
+    // (the last six are type-only packages that now appear on the
+    // list). Methods inside a body are indexed on neither face, and the
+    // scanner's type-header rule reads no `const class` head — so the
+    // const Regex/Match classes of the regex root and the const
+    // RegexException of regex.error stay off the index, as every
+    // const-class stdlib type always has.
     // The index counts declaration lines; each symbol's package comes
-    // from the file's path (the stem), not from any in-file head.
+    // from the file's path under the library root, dotted for
+    // sub-directories (stdlib/http/client.n indexes as http.client),
+    // not from any in-file head.
     if (env.LibraryIndex().size() != kStdlibSymbolPin)
         PrintIndexShape(env.LibraryIndex());
     CHECK(env.LibraryIndex().size() == kStdlibSymbolPin);

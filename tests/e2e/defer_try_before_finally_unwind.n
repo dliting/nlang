@@ -1,0 +1,30 @@
+// Unwind path ordering: a defer registered inside the try body is
+// drained when the throw crosses the block boundary, and its deferred
+// call still runs before the finally body (mirror of the normal-exit
+// corpus defer_try_before_finally on the exception path).
+class Log {
+    public int order;
+    public void f() {
+        order = order * 10 + 1;
+    }
+    public void g() {
+        order = order * 10 + 2;
+    }
+}
+
+int main() {
+    Log l = Log();
+    try {
+        try {
+            defer l.f();
+            throw Exception("x");
+        } finally {
+            l.g();
+        }
+    } catch (Exception e) {
+    }
+    if (l.order != 12) {
+        return 1;
+    }
+    return 0;
+}

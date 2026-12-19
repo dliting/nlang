@@ -39,9 +39,10 @@ freely mixed (a *mixed library*):
   the consumer at run time, then executed as bytecode;
 - **`native` functions** — signature plus documentation comment only (no
   body); at run time dispatched through the host application binary interface (ABI) into
-  `nlang_<package>.dll` (section 5; the dynamic-link library (DLL) is named by the package
-  segment before the first dot, so a `native` in a multi-segment
-  package is a compile-time diagnostic).
+  `nlang_<first-segment>.dll` by their **fully qualified key**
+  (section 5; the dynamic-link library (DLL) is named by the first
+  segment of the module path — the segment before the first dot —
+  one rule for single-segment and dotted packages).
 
 The standard library follows the same shape: every `stdlib/*.n` is a
 hand-written authoritative declaration file; the `math`, `io`, `fs`,
@@ -182,7 +183,8 @@ re-parses it from disk.
 Native implementations are ordinary shared libraries behind one stable
 contract (`include/nlang/vm/NativeHost.h`):
 
-- file name `nlang_<package>.dll` (`libnlang_<package>.so`/`.dylib`), located on
+- file name `nlang_<first-segment>.dll` (`libnlang_<first-segment>.so`/`.dylib`) — the first
+  segment of the declaring module path of the natives it carries (§7.5) — located on
   the section-4 search path;
 - two exported entries, both emitted by the macro: `nlang_abi_version`
   (the host validates it before the module's init runs) and

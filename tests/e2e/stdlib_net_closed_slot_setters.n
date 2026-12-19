@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 // External review M11: a handle whose close is still deferred by a
 // parked waiter is closed for every arm. The option setters and

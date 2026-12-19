@@ -153,11 +153,12 @@ void SnFunction::Init()
 //constraint structs' pointers stay views. Out-of-line for the same
 //layout-bearing reason as the other setters.
 void SnFunction::SetTypeParamConstraints(
-	std::vector<SnTypeConstraint> constraints)
+	std::vector<SnTypeConstraintList> constraints)
 {
-	for (auto &constraint : constraints)
-		if (constraint.pTarget)
-			AddChild(constraint.pTarget);
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
 	m_typeParamConstraints = std::move(constraints);
 }
 
@@ -200,17 +201,18 @@ bool SnFunction::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
 	}
 	//The nominal constraint targets are cached views beside the children
 	//list (the class side's splice contract): keep them in sync.
-	for (auto &constraint : m_typeParamConstraints)
-	{
-		if (constraint.pTarget == pOld)
+	for (auto &list : m_typeParamConstraints)
+		for (auto &constraint : list)
 		{
-			ResetChild(constraint.pTarget,
-				static_cast<SnFieldExpr *>(pNew));
-			//A fresh target expression starts its bind life over.
-			constraint.bBindAttempted = false;
-			return true;
+			if (constraint.pTarget == pOld)
+			{
+				ResetChild(constraint.pTarget,
+					static_cast<SnFieldExpr *>(pNew));
+				//A fresh target expression starts its bind life over.
+				constraint.bBindAttempted = false;
+				return true;
+			}
 		}
-	}
 	return Super_::ReplaceChildNode(pOld, pNew);
 }
 
@@ -298,8 +300,17 @@ bool SnFunction::HasImplementation() const
 	if (IsImported() || Body() || ContainFlags(NF_Native))
 		return true;
 	const SyntaxNode* pParent = Parent();
-	return pParent && pParent->Kind() == NK_ClassDecl
-		&& static_cast<const SnClassDecl*>(pParent)
+	//v0.13.21: struct shells join the class shell — a struct
+	//instantiation's ctor copy carries no body (the implementation stays
+	//on the template row), and the struct ctor candidate collection
+	//(EmitCtorCall's RegisteredCtor) must accept it or every spelled
+	//construction of a ctor-bearing generic struct degrades to a bare
+	//allocation.
+	if (pParent && pParent->Kind() == NK_ClassDecl
+		&& static_cast<const SnClassDecl*>(pParent)->IsGenericInstantiation())
+		return true;
+	return pParent && pParent->Kind() == NK_StructDecl
+		&& static_cast<const SnStructDecl*>(pParent)
 			->IsGenericInstantiation();
 }
 

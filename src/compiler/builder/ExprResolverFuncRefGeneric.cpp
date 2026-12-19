@@ -253,7 +253,8 @@ bool ExprResolveAccessor::BindInferredGenericStaticClone(
 				inner.Name().c_str(), pFuncDecl->Name().c_str());
 		return false;
 	}
-	auto *pInst = GetDeclaredGenericClassDecl(tmpl, classArgs);
+	auto *pInst = GetDeclaredGenericClassDecl(tmpl, classArgs,
+		snMember.Location());
 	auto *pClone = FindInstantiationClone(generics, pInst, tmplMethod);
 	if (!pClone)
 		return false;

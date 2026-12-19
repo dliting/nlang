@@ -21,8 +21,8 @@ NLang moves code in four kinds of file.
   ships as thirteen domain packages, including `io.npkg` and
   `math.npkg` (§3.9.4). The format is chapter 29.
 - **Native host library.** The host dynamic library that carries
-  `native` implementations, named from the declaring module, which
-  is necessarily single-segment (§7.5).
+  `native` implementations, named from the module path's first
+  segment — one rule for single-segment and dotted modules (§7.5).
 
 A module path comes from that one source — the path under a search
 root — and nothing else:
@@ -41,9 +41,14 @@ package: importable by other builds, not runnable.
 
 *Informative:* a `native` declaration's host dynamic-link library
 (DLL) is named from the module path's first segment
-(`nlang_<segment>.dll`), so `native` inside a multi-segment module
-(`gfx.color.deep`) cannot name a host library and is a
-compile-time diagnostic.
+(`nlang_<segment>.dll`). Members resolve by their **fully qualified
+key** (the module path plus the member name, e.g.
+`net.tcp._tcpBind`) at call time: the VM first checks the registered
+members, loads the named host library on a miss and retries, and
+reports the missing member when that fails too. Resolution is
+lazy — declaring a `native` never requires the host to be registered
+ahead, and a multi-segment module is exactly the case here as a
+single-segment one.
 
 ## 3.9.2 Import Resolution
 
@@ -216,14 +221,21 @@ scope.
 An explicit import opens both spellings: after `import lib;` the
 qualified `lib.f()` and the unqualified `f()` are both admissible — the
 import adds `lib`'s functions to this file's unqualified-name pool. A wildcard
-import opens qualified calls only. Same-directory files share the
-directory's unqualified-name pool without any import.
+import opens qualified calls only: it loads the module but leaves the
+unqualified-name pool untouched, so a free function of `lib` has exactly
+one spelling, `lib.f()`, and its bare name waits for an explicit
+import. Type names are not bound by that limit — once a module is
+loaded its types are reachable by their unqualified names, whichever
+import brought it in (see below and §3.6). Same-directory files share
+the directory's unqualified-name pool without any import.
 
 Each member's declared access applies on top of the gate.
 `private` confines a member to its own unit; `protected` opens a
 class member to the bodies of its subclasses, foreign subclasses
-included (§4.8.2, §4.8.11), and adds nothing over `private` for a
-top-level declaration while a package holds a single module (§7.1);
+included (§4.8.2, §4.8.11), and opens a top-level declaration to
+the other modules of its owning package — the first segment of the
+module path decides package membership (§4.8.2, §7.1) — while
+`private` stays inside the declaring unit there too;
 `public` — the default for top-level functions and types — admits
 every gated unit. A denied member is invisible to lookup rather
 than rejected after the fact: a foreign private type does not
@@ -300,7 +312,7 @@ are §4.12.8.
 The standard library ships with the toolchain in two forms: `.n`
 sources, discovered through the standard-library directory for
 compile-time declaration analysis, and thirteen library packages,
-loaded at run time from that directory. The packages contain fourteen
+loaded at run time from that directory. The packages contain forty-one
 library units:
 
 | Package archive | Module members |
@@ -310,14 +322,14 @@ library units:
 | `math.npkg` | `math` |
 | `fs.npkg` | `fs` |
 | `tensor.npkg` | `tensor` |
-| `net.npkg` | `net` |
-| `http.npkg` | `http` |
+| `net.npkg` | `net`, `net.tcp`, `net.udp` |
+| `http.npkg` | `http`, `http.body`, `http.client`, `http.conn`, `http.conn_buffer`, `http.pool`, `http.server`, `http.wire` |
 | `url.npkg` | `url` |
 | `system.npkg` | `system` |
 | `gzip.npkg` | `gzip` |
-| `regex.npkg` | `regex` |
-| `json.npkg` | `json` |
-| `web.npkg` | `web` |
+| `regex.npkg` | `regex`, `regex.charset`, `regex.compile`, `regex.error`, `regex.nodes`, `regex.parser`, `regex.vm` |
+| `json.npkg` | `json`, `json.parse` |
+| `web.npkg` | `web`, `web.app`, `web.form`, `web.form.body`, `web.form.multipart`, `web.media_type`, `web.multipart_scan`, `web.pattern`, `web.router`, `web.session`, `web.sse`, `web.static` |
 
 The standard-library directory is a system-default search entry
 (§3.9.2), so an ordinary build finds both forms without configuration.

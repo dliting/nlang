@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     // Dual-stack listener: "localhost" resolves ::1 first, and a v4-only

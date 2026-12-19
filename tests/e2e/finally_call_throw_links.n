@@ -1,0 +1,24 @@
+// f14b: the finally body calls a method whose throw replaces the
+// propagating exception. The replacement escapes the finally region
+// (the try-finally entry covers [tryStart, rangeEnd), so nothing in the
+// finally body re-enters it); the original exception must not be lost —
+// the linking rule attaches it under the replacement as the cause.
+void throwFin() {
+    throw Exception("fin");
+}
+
+int main() {
+    try {
+        try {
+            throw Exception("orig");
+        } finally {
+            throwFin();
+        }
+    } catch (Exception e) {
+        if (e.message != "fin") { return 1; }
+        if (e.cause.message != "orig") { return 2; }
+        if (e.cause.cause != null) { return 3; }
+        return 0;
+    }
+    return 4;
+}

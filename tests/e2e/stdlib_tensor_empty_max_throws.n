@@ -1,8 +1,9 @@
 // tensor max of an empty array: uncaught base Exception, exit 1.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] e = int[0];
-    int m = tensor.max(e);
+    int m = tensor.kernel.max(e);
     return m;
 }

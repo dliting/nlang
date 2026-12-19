@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 class FrameServer {
     public TcpStream conn;

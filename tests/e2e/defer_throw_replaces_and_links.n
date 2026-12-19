@@ -1,0 +1,28 @@
+// A deferred call's throw replaces the in-flight exception: second's
+// exception takes over the propagation and the replaced exception is
+// linked as its cause (exactly one ring - the new exception had no
+// cause of its own, so the replaced one becomes its direct cause).
+// The catch lives in the caller: the replacement point in f's block
+// lies in no try statement, so no clause group is excluded there.
+void second() {
+    throw Exception("second");
+}
+
+void f() {
+    {
+        defer second();
+        throw Exception("first");
+    }
+}
+
+int main() {
+    try {
+        f();
+    } catch (Exception e) {
+        if (e.message != "second") { return 1; }
+        if (e.cause.message != "first") { return 2; }
+        if (e.cause.cause != null) { return 3; }
+        return 0;
+    }
+    return 4;
+}

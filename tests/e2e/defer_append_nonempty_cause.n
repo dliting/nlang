@@ -1,0 +1,30 @@
+// The replacing exception already carries a cause (w = Exception
+// ("outer", inner)), so the replaced exception is appended to that
+// chain's tail instead of becoming the direct cause: three rings
+// outer -> inner -> x (the AppendCauseChainTail main path). The catch
+// lives in the caller: no clause group at the replacement point.
+void reraise(Exception w) {
+    throw w;
+}
+
+void run(Exception w) {
+    {
+        defer reraise(w);
+        throw Exception("x");
+    }
+}
+
+int main() {
+    Exception inner = Exception("inner");
+    Exception w = Exception("outer", inner);
+    try {
+        run(w);
+    } catch (Exception e) {
+        if (e.message != "outer") { return 1; }
+        if (e.cause.message != "inner") { return 2; }
+        if (e.cause.cause.message != "x") { return 3; }
+        if (e.cause.cause.cause != null) { return 4; }
+        return 0;
+    }
+    return 5;
+}

@@ -10,8 +10,11 @@ front ends" model).
 
 - `IDebugHooks` (src/vm/IDebugHooks.h) — the callback face. Two
   checkpoints:
-  - `OnStatement` fires after every `OP_DebugInfo` (each statement is
-    preceded by one, carrying its source line).
+  - `OnStatement` fires when execution reaches a statement position:
+    every bytecode offset the function's line table has a record for.
+    No instruction marks these spots; the dispatch loop tests arrival
+    against the line table, and that test is compiled out of the
+    dispatch path when no front end is installed.
   - `OnThrow` fires at every raise site (built-in failures in
     `RaiseNlangException`, user `throw` and `rethrow` at their opcodes)
     after the exception object exists but **before** unwinding starts —
@@ -23,10 +26,11 @@ front ends" model).
   strings.
 
 Installing hooks (`VmExecutor::SetDebugHooks`) is optional; with no
-front end installed the checkpoints cost one null test per statement.
-The anchor instruction is emitted by `ncc` by default; a module
-compiled with `--no-debug-info` carries no anchors — breakpoints and
-statement-level stepping are unavailable on it (`ndb` warns at load).
+front end installed the dispatch loop runs the checkpoint-free path,
+so the line table costs ordinary execution nothing. The line table is
+emitted by `ncc` by default; a module compiled with `--no-debug-info`
+carries empty tables — breakpoints and statement-level stepping are
+unavailable on it (`ndb` warns at load).
 
 ## Stop semantics
 
@@ -37,7 +41,7 @@ present). Not returning keeps it frozen; returning resumes in place.
 ndb's command loop runs inside the callback.
 
 Concurrency semantics: hooks install on the executor and cover **every
-context** — a breakpoint, throw or step anchor hit in main or in a
+context** — a breakpoint, throw or step arrival in main or in a
 `thread.spawn`-derived context triggers an **all-stop**: the carrier
 suspends its evaluation window — releasing the domain lock first when the
 checkpoint landed inside a store segment — and arms a
@@ -56,18 +60,33 @@ queued, but everything waits for the resume before it dispatches.
 Statement granularity: one stop per statement. Two statements on the
 same line stop twice; a statement spanning lines stops once.
 
-## Loop anchors hit every iteration
+A frame's reported position comes from the function's line table: the
+lookup returns the start of the interval covering the current
+instruction (`pc` in `DebugStopInfo` and `DebugFrameInfo`) and the
+last line number recorded at that position (`line`). The two differ
+only inside `line=0` intervals: those synthesized regions carry no
+number of their own, `pc` names the instruction about to execute, and
+`line` still reports the source position the region was generated
+from, so a throw from such code lands on a real line. Recorded line
+numbers are full 32-bit values, so a source file longer than 65535
+lines keeps exact numbers.
 
-The loop statements carry their debug anchor on the back edge, so a
-breakpoint on the anchor line — or stepping — stops on **every**
-iteration, not only at loop entry (gdb semantics): the condition entry
-for `while`/`for` — evaluated once per iteration, including the final
-evaluation that ends the loop — and the tail condition for `do-while`.
-The anchor is the statement
-line the grammar records for the loop header, so `b <file>:<loop line>`
-behaves the way line-oriented debuggers have always behaved; a `for`
-header also carries its init and increment statements on that line, and
-each of those anchors stops under the line's single breakpoint id.
+## Loop heads hit every iteration
+
+Loop heads are checked positions, so a breakpoint on a loop line — or
+stepping — stops on **every** iteration, not only at loop entry (gdb
+semantics): the condition entry for `while`/`for` — evaluated once per
+iteration, including the final evaluation that ends the loop — and the
+tail condition for `do-while`. `foreach` carries an entry position
+plus a loop head checked once per round, so it stops on entry and at
+the head of each following round, like the other loops. The loop
+head's position records the header line the grammar binds to the
+loop, so `b <file>:<loop line>` behaves the way line-oriented
+debuggers have always behaved; a `for` header also carries its init
+and increment positions on that line, and each of them stops under
+the line's single breakpoint id. A line with no instructions of its
+own — a bare `try {` — is not a position at all: stepping and
+breakpoints act at the block's first statement instead.
 
 ## Session layering
 
@@ -84,11 +103,14 @@ resume commands and the debug view outside that window are a front-end
 programming error (`std::logic_error`).
 
 Breakpoint identity is **one id per source line**: a line carrying
-several statement anchors (e.g. two statements written on one line)
-merges them under a single breakpoint id, so set/delete/list are
-unambiguous and identical across both front ends. Statement-level
-granularity is unchanged — every anchor under the id still stops; the
-stop reports the shared id.
+several positions (two statements written on one line, a loop head, or
+a `finally` body compiled for both paths) binds them all under a
+single breakpoint id, so set/delete/list are unambiguous and identical
+across both front ends. Statement-level granularity is unchanged —
+every position under the id still stops; the stop reports the shared
+id. A breakpoint set while the session is already stopped on that line
+does not stop again at the same place: the first arrival after the
+resume is exempted exactly once, at the position the stop reported.
 
 ## Machine mode
 
@@ -114,6 +136,12 @@ their data events then `done` (`bt` → `frame`* + `done`, `locals` →
 receipt, and the remaining selection and mutation commands answer
 `done` alone — `frame` events never appear outside a `bt` response, so a
 consumer can append one stack row per `frame` event without duplication.
+The line inside a `bp` receipt is the position the breakpoint actually
+bound to, not the requested one: a requested line with no instruction
+of its own binds to the next position, and the echo names that line; a
+request that bound to nothing echoes the request as-is with the
+`unbound` flag. One stop can satisfy several breakpoint ids at once,
+and `stopped` names the smallest of the hit ids.
 Frame numbering: `stopped`'s depth is 1-based and always
 equals the frame count (a stop freezes the innermost frame), while
 `bt`/`frame` index 0-based, innermost = 0. Multiple contexts: the last
@@ -164,12 +192,16 @@ the declared kind, so a plain int never reaches the ref-tag path.
 ## Breakpoint addressing
 
 Each function records the path of the translation unit it was compiled
-from (`CompiledFunction::sourceFile`). `b file.n:LINE` suffix-matches
-recorded paths, `b LINE` resolves in the selected frame's file,
-`b funcName` stops at the function's first statement. The load-time
-linker merges each unit with its `sourceFile` and `locals` records, so
-imported functions are breakpoint-addressable and their frames
-inspectable.
+from (`CompiledFunction::sourceFile`) and carries a line table of its
+positions. `b file.n:LINE` suffix-matches recorded paths and binds
+every position the line holds; a line without positions of its own
+binds to the file's next position, and the set echo and the later
+stops report that position's line. `b LINE` resolves in the selected
+frame's file, `b funcName` stops at the function's first statement.
+The load-time linker merges each unit with its `sourceFile`, `locals`
+and line-table records (remapping the table's offsets with the
+bytecode), so imported functions are breakpoint-addressable and their
+frames inspectable.
 
 ## Known limits
 
@@ -178,7 +210,7 @@ hits; function names render bare (no `Class.method` qualification); the
 exception object is not exposed as a pseudo-variable at the throw stop;
 no attach to running processes;
 native calls step through transparently;
-throw stops anchor at the statement's pc approximation; pc values are
+pc values are
 16-bit bytecode offsets (the executor's existing `uint16_t opPc` — a
 function with >64 KiB of
 bytecode would wrap; a pre-existing VM bound, not a debugger limit); a

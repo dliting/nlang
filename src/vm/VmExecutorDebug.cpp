@@ -6,6 +6,7 @@
 // allocate on the NLang heap — frozen and consistent at checkpoint time.
 
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include "IDebugHooks.h"
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -84,11 +85,19 @@ void VmExecutor::FireOnThrow() {
     //K4: every context reports throws (break-on-throw covers spawned
     //contexts; the payload identifies which one).
     if (!DebugHooksActive()) return;
+    //v0.13.23 Task 12 (spec D-10): mid-unwind throws (deferred tails,
+    //filter re-entry) never freeze — the pause point would land inside
+    //the search with its bookkeeping still armed; see the predicate.
+    //A throw on a normal execution leg keeps the documented pause.
+    if (UnwindSearchInFlight()) return;
     DebugStopInfo stop;
     stop.contextId = m_spScheduler->CurrentContextId();
     if (!EvalStack().empty()) {
-        stop.pc = EvalStack().back().currentPc;
-        stop.line = EvalStack().back().currentLine;
+        //v0.13.22: the raising instruction's position (its statement,
+        //or the throw point of synthetic code — FramePosition.h).
+        const FramePosition pos = PositionOfFrame(EvalStack().back());
+        stop.pc = static_cast<uint16_t>(pos.intervalStart);
+        stop.line = pos.line;
     }
     stop.funcIdx = CurrentFuncIdx();
     stop.depth = EvalStack().size();
@@ -152,7 +161,7 @@ DebugContextInfo VmExecutor::ContextInfo(int contextId) const {
             info.funcName = innermost.func->name;
             info.sourceFile = innermost.func->sourceFile;
         }
-        info.line = innermost.currentLine;
+        info.line = PositionOfFrame(innermost).line;
     }
     return info;
 }
@@ -201,8 +210,9 @@ DebugFrameInfo VmExecutor::FrameInfo(int contextId, size_t depth) const {
     } else {
         info.funcName = "<unknown>";
     }
-    info.line = frame.currentLine;
-    info.pc = frame.currentPc;
+    const FramePosition pos = PositionOfFrame(frame);
+    info.line = pos.line;
+    info.pc = static_cast<uint16_t>(pos.intervalStart);
     return info;
 }
 
@@ -214,19 +224,20 @@ std::vector<DebugLocalValue> VmExecutor::FrameLocals(int contextId,
     if (!frames || depth >= frames->size()) return out;
     const auto& frame = (*frames)[frames->size() - 1 - depth];
     if (!frame.func) return out;
+    //The offset the frame has reached (0 when it has no position).
+    const FramePosition pos = PositionOfFrame(frame);
+    const uint32_t reached = pos.hasRecord ? pos.intervalStart : 0;
     for (const auto& ld : frame.func->locals) {
         //Scope visibility: the frame is flat (slots exist from entry),
-        //but a local joins the display only once the paused statement
-        //PC reaches its declaration — declPc equals the anchor of the
-        //declaring statement, and currentPc is the last executed
-        //anchor, so pausing ON the decl line still shows the local with
-        //its zero value (gdb/VS convention). The zero slot itself is
-        //meaningful and must stay allocated: the GC root scan walks the
-        //whole table from function entry. Same-name redeclarations
-        //reuse the first declaration's position (over-approximation:
-        //strictly fewer false leaks than no filter). Parked frames
-        //apply the same rule against their stolen-window anchor pc.
-        if (ld.declPc > frame.currentPc)
+        //but a local joins the display only once the frame's position
+        //reaches its declaration: declPc is the offset of the declaring
+        //statement's record, so pausing ON the decl line still shows
+        //the local with its zero value (gdb/VS convention). The zero
+        //slot itself is meaningful and must stay allocated — the GC
+        //root scan walks the whole table from entry. Same-name
+        //redeclarations reuse the first declaration's position
+        //(fewer false leaks than no filter); parked frames likewise.
+        if (ld.declPc > reached)
             continue;
         DebugLocalValue v;
         v.name = ld.name;
@@ -250,7 +261,6 @@ std::vector<DebugLocalValue> VmExecutor::FrameLocals(int contextId,
     }
     return out;
 }
-
 
 // --- formatters ---
 

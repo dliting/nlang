@@ -145,21 +145,22 @@ bool ReportRestatedConstraints(const SnFunction &own,
 	const SnFunction &base, const std::string &baseOwner,
 	BuildEnvironment &env)
 {
-	for (auto &constraint : own.TypeParamConstraints())
-		if (constraint.kind != TypeParamConstraintKind::None)
-		{
-			env.Log(CLL_Error, own.Location(),
-				"Constraints for the overriding method \"%s\" are "
-				"inherited from the base method and cannot be "
-				"specified explicitly. Remove the constraint list "
-				"from the override.",
-				own.Name().c_str());
-			env.Log(CLL_More, base.Location(),
-				"See also the declaration of \"%s.%s\".",
-				baseOwner.c_str(),
-				FormatSignature(base.Name(), base).c_str());
-			return true;
-		}
+	for (auto &list : own.TypeParamConstraints())
+		for (auto &constraint : list)
+			if (constraint.kind != TypeParamConstraintKind::None)
+			{
+				env.Log(CLL_Error, own.Location(),
+					"Constraints for the overriding method \"%s\" are "
+					"inherited from the base method and cannot be "
+					"specified explicitly. Remove the constraint list "
+					"from the override.",
+					own.Name().c_str());
+				env.Log(CLL_More, base.Location(),
+					"See also the declaration of \"%s.%s\".",
+					baseOwner.c_str(),
+					FormatSignature(base.Name(), base).c_str());
+				return true;
+			}
 	return false;
 }
 

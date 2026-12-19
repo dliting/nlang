@@ -242,9 +242,12 @@ void VmBackend::EmitBodyAndImplicitReturn(SnFunction& func, FuncContext& ctx,
     }
     // Generate bytecode for body
     if (func.Body()) {
-        for (auto& stmt : func.Body()->Statements()) {
-            EmitStatement(stmt, emitter);
-        }
+        //v0.13.23 defer: the function body block is the outermost defer
+        //boundary (D-3: the top level is the function body block) —
+        //route through EmitDeferBlock so a body-level defer drains at
+        //the implicit return's fall-through. Bare statement lists get
+        //the same treatment as paragraphs.
+        EmitDeferBlock(*func.Body(), emitter);
     }
 
     // Append implicit return (fallback for functions that don't hit an
@@ -312,24 +315,24 @@ void VmBackend::EmitStatement(SnStatement& stmt, BytecodeEmitter& emitter) {
     m_pCurrEmitter = &emitter;
     NodeKind kind = stmt.Kind();
 
-    //Emit a line marker at every statement so the VM can produce source
-    //location info in backtraces and runtime errors. Skipped for
+    //Emit a line-table record at every statement so the VM can produce
+    //source location info in backtraces and runtime errors. Skipped for
     //paragraphs (they are containers, not statements with their own
     //source location) and local declarations: the decomposition pattern
     //inserts an auto-created AssignStmt per initializer at the same
-    //source line, so a declaration anchor would double every
+    //source line, so a declaration record would double every
     //`int x = init;` stop (ndb steps one stop per user statement; each
-    //declarator's initializer keeps its own AssignStmt anchor, and a
+    //declarator's initializer keeps its own AssignStmt record, and a
     //bare `int x;` emits nothing executable beyond struct slot
     //allocation, which cannot raise).
-    //Loop statements skip the prologue too: their anchor is emitted at
-    //the back-edge landing inside each loop emitter (EmitStatementAnchor
+    //Loop statements skip the prologue too: their record is emitted at
+    //the back-edge landing inside each loop emitter (EmitStatementRecord
     //there), so the loop line fires every iteration instead of only on
     //entry — an empty-body loop otherwise has zero checkpoints per
     //iteration and a break on its line can never re-hit.
     if (kind != NK_Paragraph && kind != NK_LocalDeclStmt
         && kind != NK_WhileStmt && kind != NK_DoStmt && kind != NK_ForStmt) {
-        EmitStatementAnchor(stmt, emitter);
+        EmitStatementRecord(stmt, emitter);
     }
 
     stmt.Accept(m_EmitVisitor);
@@ -359,10 +362,10 @@ uint16_t VmBackend::AllocLocal(const std::string& name, uint16_t size,
     desc.typeKind = typeKind;
     desc.isParam = isParam ? 1 : 0;
     //Where the local's slot first matters at run time: the next emitted
-    //instruction. For a body local that is exactly the anchor of its
-    //declaring statement (declarations emit no anchor themselves — a
+    //instruction. For a body local that is inside its declaring
+    //statement's record (declarations emit no record themselves — a
     //struct declaration does emit its allocation code, but before any
-    //anchor), so the debug views show it from the moment execution
+    //record), so the debug views show it from the moment execution
     //pauses on that statement. Emission-time synthesized locals (foreach
     //iterators, catch variables) pick up their genuine first-use
     //position. Null emitter = allocation phase before body emission

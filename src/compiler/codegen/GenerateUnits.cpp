@@ -37,15 +37,52 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     CollectSignatureTypeDescs(func, compiledFunc);
 
     if (func.ContainFlags(NF_Native) || func.ContainFlags(NF_Abstract)) {
-        //Body-less records (native Phase 9f / abstract 0.13.1c): the
-        //multi-segment native refusal already happened in the whole-tree
-        //pre-check, and the signature descriptors are collected above.
+        //Body-less records (native Phase 9f / abstract 0.13.1c). A
+        //dotted module's native is admitted since 0.13.18: the loader
+        //resolves the qualified key at call time, host DLL = first segment.
         EmitBodylessFunctionRecord(func, compiledFunc);
         m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
         return;
     }
 
     FuncContext ctx;
+    InitFunctionContext(func, ctx, compiledFunc);
+
+    AllocParamsAndDefaults(func, ctx, compiledFunc);
+    CallSlotStats stats = ReserveReturnAndCallSlots(func, ctx, compiledFunc);
+
+    BytecodeEmitter emitter;
+    EmitBodyAndImplicitReturn(func, ctx, emitter);
+    //v0.13.23 Task 6 (catch filters): `when` filter trampolines emit at
+    //the tail (outside every tryBlocks range) and patch the rows'
+    //filterPc before the bytecode is taken.
+    EmitPendingFilterTrampolines(ctx, emitter);
+
+    compiledFunc.bytecode = emitter.TakeBytes();
+    compiledFunc.localsSize = ctx.nextOffset;
+
+    //Size check before the drift tripwire: user-facing limit (logged)
+    //outranks internal invariant (throws) when both fire.
+    CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
+    CheckEvalAreaWalkerDrift(func, ctx, stats);
+    CheckLineTableInvariants(func, compiledFunc);
+    BuildEvalAreaHandleMask(compiledFunc, ctx);
+
+    m_currFunc = nullptr;
+    m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
+}
+
+//Per-function emission context: the FuncContext fields the return-
+//boundary checks read, plus the backend members that must not leak the
+//previous function's state — the current context pointer; the defer
+//block depth (0 by construction, functions emit sequentially — the
+//reset only guards a mid-emission exception leaving it stale); and the
+//current emitter, nulled so AllocLocal (which runs for params before
+//body emission) reads a defined null instead of the previous function's
+//destroyed emitter and records declPc 0 ("live from entry") for
+//params/__this.
+void VmBackend::InitFunctionContext(SnFunction& func, FuncContext& ctx,
+                                    CompiledFunction& compiledFunc) {
     ctx.func = &compiledFunc;
     ctx.nextOffset = 0;
     //v0.12.7 Task 3: the return-boundary rank check reads the declared
@@ -55,35 +92,13 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     ctx.pDeclaredReturnType = pRetType ? pRetType->Field() : nullptr;
     ctx.bDeclaredReturnRef = pRetType && pRetType->ContainFlags(NF_Ref);
     m_currFunc = &ctx;
-    //The emitter pointer only ever points at this function's stack
-    //emitter (set by EmitStatement/EmitExpression). Null it here so
-    //AllocLocal — which runs for params before body emission — reads a
-    //defined null instead of the previous function's destroyed emitter
-    //and records declPc 0 ("live from entry") for params/__this.
+    m_deferBlockDepth = 0;
     m_pCurrEmitter = nullptr;
-
-    AllocParamsAndDefaults(func, ctx, compiledFunc);
-    CallSlotStats stats = ReserveReturnAndCallSlots(func, ctx, compiledFunc);
-
-    BytecodeEmitter emitter;
-    EmitBodyAndImplicitReturn(func, ctx, emitter);
-
-    compiledFunc.bytecode = emitter.TakeBytes();
-    compiledFunc.localsSize = ctx.nextOffset;
-
-    //Size check before the drift tripwire: user-facing limit (logged)
-    //outranks internal invariant (throws) when both fire.
-    CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
-    CheckEvalAreaWalkerDrift(func, ctx, stats);
-    BuildEvalAreaHandleMask(compiledFunc, ctx);
-
-    m_currFunc = nullptr;
-    m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
 }
 
 //Finalize-time limit check: the executor reads a jump operand as an
 //absolute in-function uint16 pc (VmExecutor::OpJump: ReadUint16 then
-//Seek), and the debug line table carries the same u16 pc — so a function
+//Seek), and the debug line table records the same offsets — so a function
 //whose code reaches kMaxFunctionBytecodeBytes has branch targets that
 //silently wrap to low addresses (the differential-fixture silent-exit
 //family: a 65 KiB main skipped its tail with no error anywhere). Reject
@@ -223,11 +238,12 @@ uint8_t VmBackend::EmitGateRankOf(const SnExpression& expr)
 
 VmBackend::UnitBuildResult VmBackend::GenerateUnits(
     SnNamespace& root, const std::vector<uint32_t>& unitIdxs) {
-    //Whole-tree pre-checks, before any image is built: both concerns
-    //span units, so neither is judgeable from inside the per-unit loop
-    //(library TUs never reach codegen, and each unit's entry scan only
-    //sees its own candidates). Either refusal logs and fails the build.
-    if (RejectAmbiguousUnitEntries(root) || RejectMultiSegmentNatives(root))
+    //Whole-tree pre-check, before any image is built: the ambiguity
+    //concern spans units, so it is not judgeable from inside the
+    //per-unit loop (library TUs never reach codegen, and each unit's
+    //entry scan only sees its own candidates). The refusal logs and
+    //fails the build.
+    if (RejectAmbiguousUnitEntries(root))
         return {};
     //Whole-tree, once: which prelude unqualified names a foreign declaration
     //claims (spec §6.8) — the registration walks below consult the set.

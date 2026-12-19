@@ -110,7 +110,7 @@ int32_t GatherOutShape(NativeHost* host, const NativeArrayView& va,
     const int32_t along = va.dims[axis];
     const int64_t nonAxisCount = va.elemCount / along;
     if (static_cast<int64_t>(indices.size()) != nonAxisCount)
-        Raise(host, NEXC_Base, "tensor.gather: index count "
+        Raise(host, NEXC_Base, "tensor.kernel.gather: index count "
               + std::to_string(indices.size()) + " does not match the "
               + std::to_string(nonAxisCount) + " non-axis positions");
     AxisRemovedDims(va, axis, outDims);
@@ -161,7 +161,7 @@ void GatherRank1(NativeHost* host, NativeArrayView& va, int32_t along,
         const int32_t index = indices[i];
         if (index < 0 || index >= along)
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.gather: index " + std::to_string(index)
+                  "tensor.kernel.gather: index " + std::to_string(index)
                   + " out of bounds for axis 0 with size "
                   + std::to_string(along));
         outCells[i] = cells[va.offset + index * va.strides[0]];
@@ -176,7 +176,7 @@ void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
     if (axis < 0 || axis >= va.rank)
-        Raise(host, NEXC_Base, "tensor.gather: axis "
+        Raise(host, NEXC_Base, "tensor.kernel.gather: axis "
               + std::to_string(axis) + " out of range for rank "
               + std::to_string(va.rank));
     //The empty guard keys on the GATHER AXIS being the zero dim — the
@@ -184,8 +184,8 @@ void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     //source with a nonzero axis gathers empty (take-per-position).
     const int32_t along = va.dims[axis];
     if (along == 0)
-        Raise(host, NEXC_Base, "tensor.gather: empty array");
-    auto indices = ReadIndexArray(host, args, 2, "tensor.gather");
+        Raise(host, NEXC_Base, "tensor.kernel.gather: empty array");
+    auto indices = ReadIndexArray(host, args, 2, "tensor.kernel.gather");
     int32_t outDims[nlang::kMaxArrayRank];
     int32_t outRank = va.rank - 1;
     if (va.rank == 1)
@@ -213,7 +213,7 @@ void GatherKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
                 [&](int64_t addr, int64_t flat, int32_t index) {
         if (index < 0 || index >= along)
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.gather: index " + std::to_string(index)
+                  "tensor.kernel.gather: index " + std::to_string(index)
                   + " out of bounds for axis " + std::to_string(axis)
                   + " with size " + std::to_string(along));
         *outCells++ = cells[addr + index * va.strides[axis]];
@@ -227,7 +227,7 @@ template <typename T>
 void ExtremeAxisIndicesKernel(NativeHost* host, uint8_t* ret,
                               const uint8_t* args, bool isMax)
 {
-    const char* who = isMax ? "tensor.argmax" : "tensor.argmin";
+    const char* who = isMax ? "tensor.kernel.argmax" : "tensor.kernel.argmin";
     NativeArrayView va;
     ArgArray(host, args, 0, &va);
     const int32_t axis = ArgInt(args, 1);
@@ -279,7 +279,7 @@ void EqKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     ArgArray(host, args, 0, &va);
     ArgArray(host, args, 1, &vb);
     if (va.elemKind != vb.elemKind)
-        Raise(host, NEXC_Base, "tensor.eq: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.eq: element type mismatch");
     int32_t outDims[nlang::kMaxArrayRank];
     const int32_t outRank = BroadcastShapes(host, va, vb, outDims);
     const int32_t handle = NewArrayShaped(host, NEK_Int32, outRank,
@@ -314,10 +314,10 @@ void OneHotKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     ArgArray(host, args, 0, &v);
     if (v.elemKind != NEK_Int32 || v.rank != 1)
         Raise(host, NEXC_Base,
-              "tensor.oneHot: expects a rank-1 int label array");
+              "tensor.kernel.oneHot: expects a rank-1 int label array");
     const int32_t n = ArgInt(args, 1);
     if (n <= 0)
-        Raise(host, NEXC_Base, "tensor.oneHot: class count must be "
+        Raise(host, NEXC_Base, "tensor.kernel.oneHot: class count must be "
               "positive");
     const int32_t len = v.dims[0];
     const int32_t* labels = static_cast<const int32_t*>(v.data);
@@ -326,7 +326,7 @@ void OneHotKernel(NativeHost* host, uint8_t* ret, const uint8_t* args)
     {
         if (labels[addr] < 0 || labels[addr] >= n)
             Raise(host, NEXC_OutOfBounds,
-                  "tensor.oneHot: label " + std::to_string(labels[addr])
+                  "tensor.kernel.oneHot: label " + std::to_string(labels[addr])
                   + " out of range for " + std::to_string(n)
                   + " classes");
         addr += v.strides[0];
@@ -368,7 +368,7 @@ void TensorGather(NativeHost* host, uint8_t* ret, const uint8_t* args,
             GatherKernel<double>(host, ret, args); break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.gather: unsupported element kind");
+                  "tensor.kernel.gather: unsupported element kind");
     }
 }
 
@@ -392,7 +392,7 @@ void TensorArgMax(NativeHost* host, uint8_t* ret, const uint8_t* args,
             break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.argmax: unsupported element kind");
+                  "tensor.kernel.argmax: unsupported element kind");
     }
 }
 
@@ -416,7 +416,7 @@ void TensorArgMin(NativeHost* host, uint8_t* ret, const uint8_t* args,
             break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.argmin: unsupported element kind");
+                  "tensor.kernel.argmin: unsupported element kind");
     }
 }
 
@@ -435,7 +435,7 @@ void TensorEq(NativeHost* host, uint8_t* ret, const uint8_t* args,
         case NEK_Float64:
             EqKernel<double>(host, ret, args); break;
         default:
-            Raise(host, NEXC_Base, "tensor.eq: unsupported element kind");
+            Raise(host, NEXC_Base, "tensor.kernel.eq: unsupported element kind");
     }
 }
 

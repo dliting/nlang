@@ -6,7 +6,9 @@
 // a head that passes maxHeaderBytes with no blank line yet is answered 431.
 import io;
 import net;
+import net.tcp;
 import http;
+import http.server;
 
 HttpResponse okHandler(HttpRequest req) {
     HttpResponse res = HttpResponse();

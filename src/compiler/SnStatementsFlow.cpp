@@ -1,9 +1,10 @@
 /*-----------------------------------------------------------------------------
 	SnStatementsFlow.cpp
-	Control-flow and exception statement syntax nodes: if/while/do/for/
-	foreach/break/continue, switch case clauses, try/catch/throw. Split
-	from SnStatements.cpp (2026-09-27 maintainability refactor, zero
-	behavior change).
+	Control-flow statement syntax nodes: if/while/do/for/foreach/
+	break/continue and switch case clauses. Split from SnStatements.cpp
+	(2026-09-27 maintainability refactor, zero behavior change); the
+	exception-handling nodes moved to SnStatementsException.cpp
+	(2026-12-13 source-size guard split, zero behavior change).
 -----------------------------------------------------------------------------*/
 
 #include "SnStatements.h"
@@ -369,123 +370,6 @@ SnField *SnSwitchStmt::FindField(const std::string& sName) const
 }
 
 void SnSwitchStmt::Accept(nlang::ISyntaxNodeVisitor& v)
-{
-	v.Visit(*this);
-}
-
-//SnCatchClause (Phase 9d)
-
-SnCatchClause::SnCatchClause(SnFieldExpr *pType, const std::string& varName,
-	SnStatement *pBody, const ISourceLocation &loc) :
-	Super_(s_Kind, FA_Public, s_DefaultFlags, loc), m_pType(pType),
-	m_sVarName(varName), m_pBody(pBody), m_upChildren(new ImmutableNodeList())
-{
-	NLANG_ASSERT(m_pType);
-	AddChild(m_pType);
-	if (m_pBody)
-		AddChild(m_pBody);
-}
-
-std::string SnCatchClause::ToString() const
-{
-	return "catch (" + m_pType->ToString() + " " + m_sVarName + ") " +
-		(m_pBody ? m_pBody->ToString() : std::string("{}"));
-}
-
-bool SnCatchClause::ReplaceChildNode(SyntaxNode *pOld, SyntaxNode *pNew)
-{
-	if (m_pType == pOld)
-	{
-		ResetChild(m_pType, static_cast<SnFieldExpr *>(pNew));
-		return true;
-	}
-	return Super_::ReplaceChildNode(pOld, pNew);
-}
-
-void SnCatchClause::Accept(nlang::ISyntaxNodeVisitor& v)
-{
-	v.Visit(*this);
-}
-
-SnField *SnCatchClause::FindField(const std::string& sName) const
-{
-	return nullptr;
-}
-
-ImmutableNodeList *SnCatchClause::ChildrenPtr() const
-{
-	return m_upChildren.get();
-}
-
-//SnTryStmt (Phase 9d)
-
-SnTryStmt::SnTryStmt(SnStatement *pTryBody,
-	std::vector<SnCatchClause*> *pCatches, SnStatement *pFinallyBody,
-	const ISourceLocation &loc) :
-	Super_(s_Kind, loc), m_pTryBody(pTryBody), m_upCatches(pCatches),
-	m_pFinallyBody(pFinallyBody)
-{
-	if (m_pTryBody)
-		AddChild(m_pTryBody);
-	if (m_upCatches) {
-		for (auto* pCatch : *m_upCatches)
-			AddChild(pCatch);
-	}
-	if (m_pFinallyBody)
-		AddChild(m_pFinallyBody);
-}
-
-SnTryStmt::~SnTryStmt()
-{
-	//Catches are owned by the child list — no manual delete.
-}
-
-std::string SnTryStmt::ToString() const
-{
-	std::stringstream ss;
-	ss << "try " << (m_pTryBody ? m_pTryBody->ToString() : std::string("{}"));
-	if (m_upCatches) {
-		for (auto* pCatch : *m_upCatches)
-			ss << " " << pCatch->ToString();
-	}
-	if (m_pFinallyBody)
-		ss << " finally " << m_pFinallyBody->ToString();
-	ss << "\n";
-	return ss.str();
-}
-
-SnField *SnTryStmt::FindField(const std::string& sName) const
-{
-	return nullptr;
-}
-
-void SnTryStmt::Accept(nlang::ISyntaxNodeVisitor& v)
-{
-	v.Visit(*this);
-}
-
-//SnThrowStmt (Phase 9d)
-
-SnThrowStmt::SnThrowStmt(SnExpression *pExpr, const ISourceLocation &loc) :
-	Super_(s_Kind, loc), m_pExpr(pExpr)
-{
-	if (m_pExpr)
-		AddChild(m_pExpr);
-}
-
-std::string SnThrowStmt::ToString() const
-{
-	if (m_pExpr)
-		return "throw " + m_pExpr->ToString() + ";";
-	return "throw;";
-}
-
-SnField *SnThrowStmt::FindField(const std::string& sName) const
-{
-	return nullptr;
-}
-
-void SnThrowStmt::Accept(nlang::ISyntaxNodeVisitor& v)
 {
 	v.Visit(*this);
 }

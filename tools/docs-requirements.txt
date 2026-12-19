@@ -5,3 +5,7 @@
 #   -DNLANG_DOCS_PYTHON=<env>/python.exe
 mkdocs==1.6.1
 mkdocs-material==9.7.7
+# mkdocs-material leaves this one unpinned, and the site config needs both
+# the `gfm` slug (gone in 11.1) and superfences' `relaxed_headers` (added
+# in 10.15) — 11.0 is the newest release carrying the two together.
+pymdown-extensions==11.0

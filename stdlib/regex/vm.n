@@ -1,0 +1,309 @@
+/* ------------------------------------------------------------------
+ * vm.n -- the regex thread-set simulator (module regex.vm): RESim
+ * runs a REProg over an input in linear time (v0.13.18 module
+ * split, D-2); the shared UTF-8 decoder it consumes lives in
+ * regex.nodes.
+ * ------------------------------------------------------------------ */
+import io;
+import regex.nodes;
+
+// Thread-set NFA simulator (Pike VM): one step per code point, active
+// threads deduplicated per instruction slot with first-arrival order
+// preserved. A thread that steps onto kOpMatch records the match and
+// cuts off the lower-priority threads of the same step; a later step
+// can record over it, but only from a higher-priority thread — that
+// is how greedy repetition extends its span step by step. The thread
+// left on the books is the leftmost first match the language
+// promises (Go's exec.go first-match mode).
+protected class RESim {
+
+    private static const int kCpZero = 48;
+    private static const int kCpNine = 57;
+    private static const int kCpUpperA = 65;
+    private static const int kCpUpperZ = 90;
+    private static const int kCpUnderscore = 95;
+    private static const int kCpLowerA = 97;
+    private static const int kCpLowerZ = 122;
+
+    // The program's tables, pulled once at construction: reading a
+    // const class container field yields a shallow copy, so the
+    // simulator keeps its own snapshot instead of copying per access.
+    private List<int> mOp;
+    private List<int> mA1;
+    private List<int> mA2;
+    private List<int> mClsLo;       // class range bounds, flat pairs
+    private List<int> mClsHi;
+    private List<int> mClsStart;    // class id -> first pair index
+    private List<int> mClsNeg;      // per-class negation flag
+    private int mInstCount;
+    private List<int> mCps;         // input decoded to code points
+    private List<int> mCpByte;      // parallel byte offset of each code point
+    private int mInputBytes;
+    private int mStartCp;           // scan start, in code points
+    private int mSlotCount;         // taken from the kOpMatch operand
+    private List<int> mThr;         // current wave: instruction ids
+    private List<List<int>> mCap;   // slot vector per thread, parallel to mThr
+    private List<int> mStamp;       // dedup generation per instruction
+    private int mGen;
+    private List<int> mFound;       // winning slot vector, or null
+
+    public static List<int> exec(REProg prog, string input, int startByte) {
+        RESim sim = RESim(prog, input, startByte);
+        return sim.run();
+    }
+
+    // The byte offset where the code point after the one at bytePos
+    // begins, walking the same parallel decode table the scan runs on.
+    // A code point ending the input has its successor at the end, so
+    // the last entry's width still moves the caller to input.length().
+    // Only when bytePos already sits at the end (no code point left to
+    // cross) does this return one past the input, which callers read
+    // as "scan over".
+    public static int nextCpStart(string input, int bytePos) {
+        byte[] raw = io.toBytes(input);
+        List<int> cps = {};
+        List<int> cpByte = {};
+        decodeUtf8(raw, cps, cpByte);
+        for (int i = 0; i < cps.length(); i = i + 1) {
+            if (cpByte[i] > bytePos) { return cpByte[i]; }
+        }
+        if (bytePos < raw.length()) { return raw.length(); }
+        return raw.length() + 1;
+    }
+
+    private RESim(REProg prog, string input, int startByte) {
+        mOp = prog.ops();
+        mA1 = prog.a1s();
+        mA2 = prog.a2s();
+        mClsLo = prog.clsLos();
+        mClsHi = prog.clsHis();
+        mClsStart = prog.clsStarts();
+        mClsNeg = prog.clsNegs();
+        mInstCount = prog.instCount();
+        byte[] raw = io.toBytes(input);
+        mCps = {};
+        mCpByte = {};
+        decodeUtf8(raw, mCps, mCpByte);
+        mInputBytes = raw.length();
+        mFound = null;
+        mStamp = {};
+        for (int i = 0; i < mInstCount; i = i + 1) { mStamp.add(0); }
+        mGen = 0;
+        mSlotCount = 2;
+        for (int i = 0; i < mInstCount; i = i + 1) {
+            if (mOp[i] == REProg.kOpMatch) {
+                mSlotCount = mA1[i];
+                break;
+            }
+        }
+        mStartCp = this.cpIndexOf(startByte);
+    }
+
+    private List<int> run() {
+        int cpCount = mCps.length();
+        // Seed the scan: the zero-width closure at the start position.
+        mGen = mGen + 1;
+        mThr = {};
+        mCap = {};
+        this.addThread(0, this.seedSlots(mStartCp), mStartCp);
+        for (int pos = mStartCp; pos <= cpCount; pos = pos + 1) {
+            // One step: each wave thread either consumes the code point
+            // at pos or, at the end of input, simply dies. A thread that
+            // waits on kOpMatch records the match and cuts off every
+            // lower-priority thread of this step (they cannot reach a
+            // longer leftmost match); a later step records over it, and
+            // that is the greedy repetition extending its span. Threads
+            // ahead of the Match in the same wave outrank it and can
+            // still extend, which is how "a*" on "a" ends up "a"
+            // (Go's step(), first-match mode).
+            List<int> wave = mThr;
+            List<List<int>> waveCap = mCap;
+            mGen = mGen + 1;
+            mThr = {};
+            mCap = {};
+            bool haveCp = pos < cpCount;
+            int cp = 0;
+            if (haveCp) { cp = mCps[pos]; }
+            for (int t = 0; t < wave.length(); t = t + 1) {
+                int id = wave[t];
+                if (mOp[id] == REProg.kOpMatch) {
+                    mFound = waveCap[t];
+                    break;
+                }
+                if (haveCp) {
+                    // Under (?i) (a2 == 1) the input is folded here to
+                    // meet the already-lowered pattern letter (D4).
+                    if (mOp[id] == REProg.kOpChar
+                        && (cp == mA1[id]
+                            || (mA2[id] == 1
+                                && REProg.foldAscii(cp) == mA1[id]))) {
+                        this.addThread(id + 1, waveCap[t], pos + 1);
+                    } else if (mOp[id] == REProg.kOpAny
+                        && (mA2[id] == 0 || cp != REProg.kCpNewline)) {
+                        this.addThread(id + 1, waveCap[t], pos + 1);
+                    } else if (mOp[id] == REProg.kOpClass
+                        && this.classMatch(mA1[id], cp)) {
+                        this.addThread(id + 1, waveCap[t], pos + 1);
+                    }
+                }
+            }
+            if (!haveCp) { break; }            // end of input reached
+            if (mThr.length() == 0 && mFound != null) { break; }
+            if (mFound == null) {
+                // The next start joins the new wave after its survivors,
+                // so an earlier start keeps priority at every
+                // instruction (leftmost-first, D2). Once a match is on
+                // the books no further start is seeded: only surviving
+                // threads can still extend it.
+                this.addThread(0, this.seedSlots(pos + 1), pos + 1);
+            }
+        }
+        if (mFound == null) { return null; }
+        return this.toBytes(mFound);
+    }
+
+    private List<int> seedSlots(int pos) {
+        List<int> seed = this.newSlots();
+        seed[0] = pos;
+        return seed;
+    }
+
+    // Seeds a thread at instruction id. Zero-width instructions are
+    // expanded inline in priority order; instruction-slot dedup keeps
+    // the first arrival of each generation, which is what makes the
+    // match leftmost-first.
+    private void addThread(int id, List<int> slots, int pos) {
+        if (mStamp[id] == mGen) { return; }
+        mStamp[id] = mGen;
+        int op = mOp[id];
+        if (op == REProg.kOpFail) { return; }
+        if (op == REProg.kOpNop) {
+            this.addThread(id + 1, slots, pos);
+            return;
+        }
+        if (op == REProg.kOpAlt) {
+            this.addThread(mA1[id], slots, pos);
+            this.addThread(mA2[id], slots, pos);
+            return;
+        }
+        if (op == REProg.kOpMark) {
+            // Capture semantics (Go the same): a repetition re-entering
+            // a Mark moves the slot to its latest pass, so the reported
+            // capture is the last iteration. Writing a slot clones the
+            // vector (copy-on-write), so threads forked at an Alt keep
+            // their own slot vectors and a group whose branch never ran
+            // stays unset.
+            int slot = mA1[id];
+            if (slots[slot] != pos) {
+                slots = this.copySlots(slots);
+                slots[slot] = pos;
+            }
+            this.addThread(id + 1, slots, pos);
+            return;
+        }
+        if (op == REProg.kOpBeginText) {
+            if (pos == 0) { this.addThread(id + 1, slots, pos); }
+            return;
+        }
+        if (op == REProg.kOpBeginLine) {
+            if (pos == 0 || mCps[pos - 1] == REProg.kCpNewline) {
+                this.addThread(id + 1, slots, pos);
+            }
+            return;
+        }
+        if (op == REProg.kOpEndText) {
+            if (pos == mCps.length()) { this.addThread(id + 1, slots, pos); }
+            return;
+        }
+        if (op == REProg.kOpEndTextNl) {
+            int n = mCps.length();
+            if (pos == n || (pos == n - 1 && mCps[n - 1] == REProg.kCpNewline)) {
+                this.addThread(id + 1, slots, pos);
+            }
+            return;
+        }
+        if (op == REProg.kOpEndLine) {
+            if (pos == mCps.length()
+                || mCps[pos] == REProg.kCpNewline) {
+                this.addThread(id + 1, slots, pos);
+            }
+            return;
+        }
+        if (op == REProg.kOpWordBoundary) {
+            // A boundary sits between pos-1 and pos; out-of-range ends
+            // count as the non-word side, so "^x" finds no boundary.
+            int inBoundary = 0;
+            if (this.wordCp(pos - 1) != this.wordCp(pos)) { inBoundary = 1; }
+            if (inBoundary == mA1[id]) { this.addThread(id + 1, slots, pos); }
+            return;
+        }
+        // Consuming instructions (Char, Class, Any) and Match wait in
+        // the wave: the step loop hands the code point to the first two
+        // and, when a Match's step comes, records the match (Go queues
+        // InstMatch threads the same way).
+        mThr.add(id);
+        mCap.add(slots);
+    }
+
+    // Word membership for \b: ASCII word characters until the Unicode
+    // tables task extends it.
+    private bool wordCp(int at) {
+        if (at < 0 || at >= mCps.length()) { return false; }
+        int cp = mCps[at];
+        if (cp >= kCpZero && cp <= kCpNine) { return true; }
+        if (cp >= kCpUpperA && cp <= kCpUpperZ) { return true; }
+        if (cp >= kCpLowerA && cp <= kCpLowerZ) { return true; }
+        return cp == kCpUnderscore;
+    }
+
+    // Membership against the flat class range table: the class spans
+    // from its start pair index to the next class's start (or the end
+    // of the table), and its negation flag flips the result.
+    private bool classMatch(int clsId, int cp) {
+        int start = mClsStart[clsId];
+        int stop = mClsLo.length();
+        if (clsId + 1 < mClsStart.length()) { stop = mClsStart[clsId + 1]; }
+        int hit = 0;
+        for (int k = start; k < stop; k = k + 1) {
+            if (cp >= mClsLo[k] && cp <= mClsHi[k]) { hit = 1; break; }
+        }
+        if (mClsNeg[clsId] == 1) { hit = 1 - hit; }
+        return hit == 1;
+    }
+
+    private List<int> newSlots() {
+        List<int> v = {};
+        for (int i = 0; i < mSlotCount; i = i + 1) { v.add(-1); }
+        return v;
+    }
+
+    private List<int> copySlots(List<int> v) {
+        List<int> c = {};
+        for (int i = 0; i < v.length(); i = i + 1) { c.add(v[i]); }
+        return c;
+    }
+
+    // Slot positions are code point indices while the scan runs; they
+    // leave the engine as byte offsets into the original input.
+    private List<int> toBytes(List<int> slots) {
+        List<int> byteSlots = {};
+        for (int i = 0; i < slots.length(); i = i + 1) {
+            int cp = slots[i];
+            if (cp < 0) { byteSlots.add(-1); }
+            else { byteSlots.add(this.byteOfCp(cp)); }
+        }
+        return byteSlots;
+    }
+
+    private int byteOfCp(int cpPos) {
+        if (cpPos >= mCps.length()) { return mInputBytes; }
+        return mCpByte[cpPos];
+    }
+
+    private int cpIndexOf(int bytePos) {
+        for (int i = 0; i <= mCps.length(); i = i + 1) {
+            if (this.byteOfCp(i) == bytePos) { return i; }
+        }
+        return mCps.length();
+    }
+}

@@ -1,13 +1,14 @@
 // layers.n — the two-layer perceptron (in -> hidden -> out) in batch
-// matrix form: the linear maps ride tensor.matmul, the elementwise
+// matrix form: the linear maps ride tensor.kernel.matmul, the elementwise
 // arithmetic rides the v0.13.7 array operators (each spelling lowers to
 // the same tier-dispatched SIMD kernels the tensor primitives use), the
 // activations are the stdlib's loop-free compositions, the weight init
-// and the one-hot target ride tensor.uniform / tensor.oneHot, and the
-// loss/accuracy gather through tensor.gather and tensor.argmax. No
+// and the one-hot target ride tensor.uniform / tensor.kernel.oneHot, and the
+// loss/accuracy gather through tensor.kernel.gather and tensor.kernel.argmax. No
 // element loops remain anywhere on the training path.
 import math;
 import tensor;
+import tensor.kernel;
 
 struct Params {
     float[,] w1;   // in x hidden
@@ -47,9 +48,9 @@ Params initParams(int inDim, int hidden, int outDim) {
 // training set); the bias broadcast adds b to every row.
 Forward forward(Params p, float[,] x) {
     Forward f;
-    float[,] z1 = tensor.matmul(x, p.w1) + p.b1;
+    float[,] z1 = tensor.kernel.matmul(x, p.w1) + p.b1;
     f.hidden = tensor.relu(z1);
-    f.logits = tensor.matmul(f.hidden, p.w2) + p.b2;
+    f.logits = tensor.kernel.matmul(f.hidden, p.w2) + p.b2;
     return f;
 }
 
@@ -65,17 +66,17 @@ Grads backward(Params p, float[,] x, float[,] hidden, float[,] probs,
     float inv = 1.0f / batch;
 
     // dLogits = (probs - oneHot) / batch
-    float[,] oneHot = tensor.oneHot(batchLabels, outDim);
+    float[,] oneHot = tensor.kernel.oneHot(batchLabels, outDim);
     float[,] dLogits = (probs - oneHot) * inv;
 
     Grads g;
-    g.w2 = tensor.matmul(tensor.transpose(hidden), dLogits);
-    g.b2 = tensor.sum(dLogits, 0);
+    g.w2 = tensor.kernel.matmul(tensor.kernel.transpose(hidden), dLogits);
+    g.b2 = tensor.kernel.sum(dLogits, 0);
     // Back through the second linear map, then through the ReLU gate.
-    float[,] dHidden = tensor.matmul(dLogits, tensor.transpose(p.w2));
-    float[,] dZ1 = tensor.reluGrad(dHidden, hidden);
-    g.w1 = tensor.matmul(tensor.transpose(x), dZ1);
-    g.b1 = tensor.sum(dZ1, 0);
+    float[,] dHidden = tensor.kernel.matmul(dLogits, tensor.kernel.transpose(p.w2));
+    float[,] dZ1 = tensor.kernel.reluGrad(dHidden, hidden);
+    g.w1 = tensor.kernel.matmul(tensor.kernel.transpose(x), dZ1);
+    g.b1 = tensor.kernel.sum(dZ1, 0);
     return g;
 }
 
@@ -105,13 +106,13 @@ double meanCrossEntropy(float[,] logits, int[] labels) {
     int[] col = int[2];
     col[0] = rows;
     col[1] = 1;
-    float[] m = tensor.max(logits, 1);
-    float[,] mb = tensor.broadcastTo(tensor.reshape(m, col), shape);
-    float[,] e = tensor.exp(logits - mb);
-    float[] s = tensor.sum(e, 1);
-    float[] logSum = tensor.log(s) + m;
-    float[] picked = tensor.gather(logits, 1, labels);
-    double total = tensor.sum(logSum - picked);
+    float[] m = tensor.kernel.max(logits, 1);
+    float[,] mb = tensor.kernel.broadcastTo(tensor.kernel.reshape(m, col), shape);
+    float[,] e = tensor.kernel.exp(logits - mb);
+    float[] s = tensor.kernel.sum(e, 1);
+    float[] logSum = tensor.kernel.log(s) + m;
+    float[] picked = tensor.kernel.gather(logits, 1, labels);
+    double total = tensor.kernel.sum(logSum - picked);
     return total / rows;
 }
 
@@ -119,7 +120,7 @@ double meanCrossEntropy(float[,] logits, int[] labels) {
 // argmax over axis 1, elementwise eq against the labels, count the
 // ones. First-max ties match the scan order. No loop remains.
 double accuracy(float[,] probs, int[] labels) {
-    int[] pred = tensor.argmax(probs, 1);
-    double hits = tensor.sum(tensor.eq(pred, labels));
+    int[] pred = tensor.kernel.argmax(probs, 1);
+    double hits = tensor.kernel.sum(tensor.kernel.eq(pred, labels));
     return hits / probs.shape()[0];
 }

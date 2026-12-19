@@ -11,6 +11,8 @@
 // faces; each probe function's bit table is documented at its head.
 import io;
 import net;
+import net.tcp;
+import net.udp;
 
 // TcpStream after close(). Bits, set when the face does NOT behave as the
 // rule requires: 1 write(string), 2 write(bytes), 4 shutdownWrite, 8 read,

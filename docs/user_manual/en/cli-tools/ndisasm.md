@@ -32,13 +32,20 @@ source path form passed at compile time; built-in functions carry
 `intrinsic=N` and no `file=`; native-bound functions carry `native`):
 
 ```text
-function hello.main (frameSize=28, params=0, returnType=i32, file=examples/hello.n)
+function hello.main (frameSize=64, params=0, returnType=i32, file=hello.n)
   bytecode:
-    0000: debug 2
-    0003: const_i32 42
-    0008: assign 0
+    0000: const_i32 42 ; line 2
+    0005: assign 48
     ...
 ```
+
+Source positions live in the function's line table, not in the
+instruction stream, so no position anchor instruction ever appears in
+a dump.
+ndisasm reads that table and prints a trailing `; line N` comment on
+each statement's first instruction; every other line shows the
+instruction alone. A module compiled with `--no-debug-info` carries an
+empty table, so its dump shows plain instructions and no annotations.
 
 When a function contains try blocks, a `try blocks:` exception-table
 dump follows the instruction list (one `[pc range) handler=...

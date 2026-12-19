@@ -4,7 +4,6 @@
 // every command failure becomes an err event (IDebugFrontEnd contract).
 
 #include "MachineFrontEnd.h"
-#include <nlang/core/Disassembler.h>
 #include <cstdio>
 #include <cstdlib>
 #include <istream>
@@ -15,6 +14,25 @@
 #endif
 
 namespace nlang {
+
+namespace {
+
+//The just-added breakpoint's resolved position: its BreakpointRow's
+//file/line (the controller's binding verdict — a function bp reports
+//the first statement's line, a line bp the position's line). Empty
+//file when the id is unbound: the receipt then echoes the request.
+void ResolvedPosition(DebugSessionController& controller, int id,
+    std::string& file, int& line) {
+    if (id == 0) return;
+    for (const auto& row : controller.BreakpointRows()) {
+        if (row.id != id) continue;
+        file = row.file;
+        line = row.line;
+        return;
+    }
+}
+
+} // namespace
 
 namespace {
 
@@ -165,8 +183,13 @@ void MachineFrontEnd::DoBreakpoint(const std::string& arg)
     const std::string file = Trim(arg.substr(0, sp));
     const int line = std::atoi(arg.substr(sp + 1).c_str());
     const int id = m_pController->AddBreakpoint(file, line);
+    //The receipt carries the resolved position (the row's file/line);
+    //an unbound request echoes the request as-is.
+    std::string shownFile = file;
+    int shownLine = line;
+    ResolvedPosition(*m_pController, id, shownFile, shownLine);
     EmitLine(protocol::MakeEvent("bp",
-        {std::to_string(id), file, std::to_string(line),
+        {std::to_string(id), shownFile, std::to_string(shownLine),
          id == 0 ? "unbound" : "bound"}));
 }
 
@@ -178,18 +201,10 @@ void MachineFrontEnd::DoBreakFunction(const std::string& name)
     //project free function is keyed "<package>.<name>" (methods stay
     //bare) — the user types the qualified spelling, no short-name alias.
     const int id = m_pController->AddFunctionBreakpoint(name);
-    //Resolved first-statement location: mirror the controller's binding
-    //scan (first same-named function that owns statement anchors).
+    //Resolved first-statement location: the binding row's file/line.
     std::string file;
     int line = 0;
-    for (const auto& func : m_module.functions) {
-        if (func.name != name) continue;
-        const auto map = BuildLinePcMap(func);
-        if (map.empty()) continue;
-        file = func.sourceFile;
-        line = map.front().line;
-        break;
-    }
+    ResolvedPosition(*m_pController, id, file, line);
     EmitLine(protocol::MakeEvent("bp",
         {std::to_string(id), file, std::to_string(line),
          id == 0 ? "unbound" : "bound"}));

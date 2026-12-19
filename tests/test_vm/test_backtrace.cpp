@@ -2,6 +2,7 @@
 // messages, the InvalidCastException family, --no-debug-info anchors.
 // Same in-process harness as the debugger tests (buildSource/loadBuilt).
 #include "test_debugger_common.h"
+#include <nlang/core/LineTable.h>
 
 using namespace nlang;
 
@@ -223,18 +224,14 @@ static void TestStripDebugInfoRemovesAnchors() {
         REQUIRE(builder.BuildArtifacts()
             && std::filesystem::exists(modPath));
         CompiledModule mod = ModuleLoader::Load(modPath.string());
-        bool anyAnchor = false;
-        for (const auto& fn : mod.functions)
-            if (!BuildLinePcMap(fn).empty()) { anyAnchor = true; break; }
-        CHECK(!anyAnchor, "stripped artifact carries no statement anchors");
+        CHECK(!ModuleHasSourcePositions(mod),
+            "stripped artifact carries no source positions");
 
         BuildOutcome plain = buildSource("bt_plain", src);
         REQUIRE(plain.ok);
         CompiledModule modPlain = loadBuilt("bt_plain");
-        bool plainAnchor = false;
-        for (const auto& fn : modPlain.functions)
-            if (!BuildLinePcMap(fn).empty()) { plainAnchor = true; break; }
-        CHECK(plainAnchor, "default build keeps its statement anchors");
+        CHECK(ModuleHasSourcePositions(modPlain),
+            "default build keeps its source positions");
     }
     PASS();
 }
@@ -326,6 +323,178 @@ static void TestExceptionBacktraceFieldByteExact() {
     PASS();
 }
 
+//v0.13.23 Task 9 (D-1): a user throw captures the f02 backtrace shape
+//on the first throw — the field is byte-exact like the VM-raise form
+//(entry[0] names the throw-site line, innermost-first).
+static void TestUserThrowBacktraceCapturedAtThrowSite() {
+    TEST(TestUserThrowBacktraceCapturedAtThrowSite);
+    {
+        //NLang string literals need backslashes doubled.
+        const std::string file = (scratchDir() / "bt_user_first.n").string();
+        std::string escaped;
+        for (char c : file) {
+            if (c == '\\') escaped += "\\\\";
+            else escaped += c;
+        }
+        const std::string src =
+            "int inner() {\n"                                   // 1
+            "    throw Exception(\"site\");\n"                  // 2
+            "}\n"                                               // 3
+            "int main() {\n"                                    // 4
+            "    try {\n"                                       // 5
+            "        inner();\n"                                // 6
+            "    } catch (Exception e) {\n"                     // 7
+            "        if (e.backtrace.length() != 2) return 100;\n" // 8
+            "        string f0 = e.backtrace.get(0);\n"         // 9
+            "        string f1 = e.backtrace.get(1);\n"         // 10
+            "        if (f0 == \"bt_user_first.inner (\" + \"" + escaped + "\" + \":2)\") {\n" // 11
+            "            if (f1 == \"bt_user_first.main (\" + \"" + escaped + "\" + \":6)\") {\n" // 12
+            "                return 7;\n"                       // 13
+            "            }\n"                                   // 14
+            "            return 102;\n"                         // 15
+            "        }\n"                                       // 16
+            "        return 101;\n"                             // 17
+            "    }\n"                                           // 18
+            "    return 0;\n"                                   // 19
+            "}\n";                                              // 20
+        BuildOutcome bo = buildSource("bt_user_first", src);
+        REQUIRE(bo.ok);
+        CompiledModule mod = loadBuilt("bt_user_first");
+        VmExecutor exec;
+        CHECK(exec.Execute(mod) == 7,
+              "the user throw's backtrace field is byte-exact: the two "
+              "active frames, innermost-first, throw-site line on entry 0");
+    }
+    PASS();
+}
+
+//v0.13.23 Task 9 (D-1): an exception that was constructed but never
+//thrown keeps the empty backtrace the ctor intrinsic initializes — the
+//capture rides the first throw, not the construction.
+static void TestUnthrownExceptionBacktraceStaysEmpty() {
+    TEST(TestUnthrownExceptionBacktraceStaysEmpty);
+    {
+        BuildOutcome bo = buildSource("bt_unthrown_empty",
+            "int main() {\n"
+            "    Exception e = Exception(\"never thrown\");\n"
+            "    return e.backtrace.length();\n"
+            "}\n");
+        REQUIRE(bo.ok);
+        CompiledModule mod = loadBuilt("bt_unthrown_empty");
+        VmExecutor exec;
+        CHECK(exec.Execute(mod) == 0,
+              "a never-thrown instance still reads the empty backtrace");
+    }
+    PASS();
+}
+
+//v0.13.23 Task 9 (D-1): the second throw of the same instance reads
+//back the first snapshot — the non-empty field is never re-shot (the
+//two throws sit on different lines, so a re-shoot would move entry 0).
+static void TestSameInstanceSecondThrowKeepsFirstShot() {
+    TEST(TestSameInstanceSecondThrowKeepsFirstShot);
+    {
+        BuildOutcome bo = buildSource("bt_twice_first",
+            "int main() {\n"
+            "    Exception e = Exception(\"twice\");\n"
+            "    string first = \"\";\n"
+            "    try {\n"
+            "        throw e;\n"
+            "    } catch (Exception c) {\n"
+            "        if (c.backtrace.length() >= 1) {\n"
+            "            first = c.backtrace.get(0);\n"
+            "        }\n"
+            "    }\n"
+            "    try {\n"
+            "        throw e;\n"
+            "    } catch (Exception c2) {\n"
+            "        if (c2.backtrace.length() < 1) return 100;\n"
+            "        if (first == c2.backtrace.get(0)) return 7;\n"
+            "        return 101;\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n");
+        REQUIRE(bo.ok);
+        CompiledModule mod = loadBuilt("bt_twice_first");
+        VmExecutor exec;
+        CHECK(exec.Execute(mod) == 7,
+              "the second throw of the same instance reads back the "
+              "first snapshot");
+    }
+    PASS();
+}
+
+//v0.13.23 Task 9 (D-1): a bare `throw;` rethrow leaves the backtrace
+//exactly as the first throw shot it (the rethrow site never re-shoots).
+static void TestBareRethrowKeepsBacktraceUnchanged() {
+    TEST(TestBareRethrowKeepsBacktraceUnchanged);
+    {
+        BuildOutcome bo = buildSource("bt_rethrow_bt",
+            "int main() {\n"
+            "    string first = \"\";\n"
+            "    try {\n"
+            "        throw Exception(\"bare\");\n"
+            "    } catch (Exception e) {\n"
+            "        if (e.backtrace.length() >= 1) {\n"
+            "            first = e.backtrace.get(0);\n"
+            "        }\n"
+            "        try {\n"
+            "            throw;\n"
+            "        } catch (Exception inner) {\n"
+            "            if (inner.backtrace.length() != 1) return 100;\n"
+            "            if (first == inner.backtrace.get(0)) return 7;\n"
+            "            return 101;\n"
+            "        }\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n");
+        REQUIRE(bo.ok);
+        CompiledModule mod = loadBuilt("bt_rethrow_bt");
+        VmExecutor exec;
+        CHECK(exec.Execute(mod) == 7,
+              "bare rethrow keeps the first snapshot's entry 0 unchanged");
+    }
+    PASS();
+}
+
+//v0.13.23 Task 9 (D-1): a cross-frame `throw e;` (one frame stores the
+//instance, another frame rethrows it) reads back the first snapshot —
+//the rethrow helper's own frame never joins the captured list.
+static void TestCrossFrameRethrowKeepsFirstShot() {
+    TEST(TestCrossFrameRethrowKeepsFirstShot);
+    {
+        BuildOutcome bo = buildSource("bt_crossframe_bt",
+            "int rethrowFrom(Exception e) {\n"
+            "    throw e;\n"
+            "}\n"
+            "int main() {\n"
+            "    string first = \"\";\n"
+            "    try {\n"
+            "        try {\n"
+            "            throw Exception(\"cross\");\n"
+            "        } catch (Exception e) {\n"
+            "            if (e.backtrace.length() >= 1) {\n"
+            "                first = e.backtrace.get(0);\n"
+            "            }\n"
+            "            rethrowFrom(e);\n"
+            "        }\n"
+            "    } catch (Exception e2) {\n"
+            "        if (e2.backtrace.length() != 1) return 100;\n"
+            "        if (first == e2.backtrace.get(0)) return 7;\n"
+            "        return 101;\n"
+            "    }\n"
+            "    return 1;\n"
+            "}\n");
+        REQUIRE(bo.ok);
+        CompiledModule mod = loadBuilt("bt_crossframe_bt");
+        VmExecutor exec;
+        CHECK(exec.Execute(mod) == 7,
+              "the cross-frame rethrow reads back the first snapshot "
+              "untouched");
+    }
+    PASS();
+}
+
 void run_backtrace_tests() {
     TestFormatBacktraceFrameShapes();
     TestBacktraceCarriesRealSourceFile();
@@ -337,4 +506,9 @@ void run_backtrace_tests() {
     TestStripDebugInfoRemovesAnchors();
     TestUncaughtBacktraceTextByteExact();
     TestExceptionBacktraceFieldByteExact();
+    TestUserThrowBacktraceCapturedAtThrowSite();
+    TestUnthrownExceptionBacktraceStaysEmpty();
+    TestSameInstanceSecondThrowKeepsFirstShot();
+    TestBareRethrowKeepsBacktraceUnchanged();
+    TestCrossFrameRethrowKeepsFirstShot();
 }

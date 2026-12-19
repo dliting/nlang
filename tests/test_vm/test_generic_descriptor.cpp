@@ -630,7 +630,7 @@ private slots:
 		QVERIFY2(problems.isEmpty(), qPrintable(problems.join(" | ")));
 	}
 
-	//M-1 (roadmap 6): rank>=2 array arguments load without corruption.
+	//M-1: rank>=2 array arguments load without corruption.
 	//The splitter must count the bracket group's rank commas as
 	//in-group, not top-level separators — "Caster<int[,]>" used to
 	//split at the rank comma and the fragments died as "unresolved

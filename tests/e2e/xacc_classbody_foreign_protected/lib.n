@@ -1,0 +1,4 @@
+// Foreign side: protected free function, package-internal (module lib).
+protected int pfn() {
+    return 5;
+}

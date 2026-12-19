@@ -21,8 +21,7 @@ void test_gc_tracks_class_elements_through_lists()
     //boxes array elements under an RTK_Int32 tag, the wrapped records go
     //untraced and are swept, and reads hit cleared slots (ASan
     //container-overflow, measured 2026-09-12; Release passes only via
-    //stale bits) — ledgered under the generic-erasure entry (roadmap.md
-    //已知遗留), fix belongs to the C phase.
+    //stale bits); recheck the array-element kind path before pinning it.
     TEST(gc_tracks_class_elements_through_lists);
     BuildOutcome b = buildSource("gc_container_pin",
         "class C {\n"

@@ -351,12 +351,14 @@ def test_cli_reports_budget_fallback_warning():
 
 
 def test_tests_stem_is_escaped_in_the_unit_selector():
-    # Task 16b review (I-3): a tests/ file's stem is the literal ctest
-    # entry name, not a regex -- metacharacters in the name must be
-    # escaped or the -R selector silently matches a different entry
-    # set (or fails to compile and degrades the whole round).
+    # Task 16b review (I-3); merged-tree ruling: the stem joins the
+    # selector with the `test_` prefix stripped (no ctest entry name
+    # carries that prefix -- e.g. test_cast_chain.cpp registers as
+    # `cast_chain_tests`) and regex metacharacters escaped, or the -R
+    # selector silently matches a different entry set (or fails to
+    # compile and degrades the whole round).
     impact = compute_impact(["tests/odd/test_a+b.cpp"], FAMILIES)
-    check(impact.unit_regex == re.escape("test_a+b"),
+    check(impact.unit_regex == re.escape("a+b"),
           "impact: the tests/ stem must join the selector escaped, got %r"
           % impact.unit_regex)
 
@@ -383,8 +385,8 @@ def test_tests_file_selects_own_test():
     impact = compute_impact(
         ["tests/test_vm/test_stabilize_copy.cpp"], FAMILIES)
     check(impact.unmapped == [], "impact: tests/ file must map")
-    check(impact.unit_regex == "test_stabilize_copy",
-          "impact: tests/ file must select its own test, got %r"
+    check(impact.unit_regex == "stabilize_copy",
+          "impact: tests/ file must select its ctest entry core, got %r"
           % impact.unit_regex)
 
 

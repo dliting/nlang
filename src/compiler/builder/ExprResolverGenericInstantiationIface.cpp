@@ -79,7 +79,8 @@ bool ExprResolveAccessor::FillInterfaceInstanceMembers(SnInterfaceDecl& tmpl,
 }
 
 SnInterfaceDecl* ExprResolveAccessor::GetDeclaredGenericInterfaceDecl(
-	SnInterfaceDecl& tmpl, const std::vector<SnField*>& typeArgs)
+	SnInterfaceDecl& tmpl, const std::vector<SnField*>& typeArgs,
+	const ISourceLocation* pUseLoc)
 {
 	auto& generics = m_Env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
@@ -108,7 +109,7 @@ SnInterfaceDecl* ExprResolveAccessor::GetDeclaredGenericInterfaceDecl(
 	//v0.13.19 (spec D-2/D-3): the argument-point check, the class
 	//creation's contract verbatim (the memoed gate; refused before
 	//the publish, so nothing caches).
-	if (RejectViolatedInterfaceTypeArgs(m_Env, tmpl, typeArgs))
+	if (RejectViolatedInterfaceTypeArgs(m_Env, tmpl, typeArgs, pUseLoc))
 		return nullptr;
 
 	//Two-phase construction: the shell is published in the interface

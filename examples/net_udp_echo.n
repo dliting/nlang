@@ -3,6 +3,7 @@
 import io;
 import thread;
 import net;
+import net.udp;
 
 class UdpServer {
     public UdpSocket s;

@@ -70,12 +70,32 @@ void VmBackend::FillMethodOwnRecordMeta(const SnFunction& func,
 //template row owns the one record (`Pair<T>.echo` compiles once;
 //`Pair<int,string>` static calls ride the call-site descriptor row).
 //v0.13.20 Task 5: the split semantics — isGeneric names the OWNER
-//context only (arms 1-3; arm 3 keeps the free functions: a member of a
-//NON-generic owner must not set it, or the receiver-head read gate
-//would read a plain receiver as an instantiation head). The record's
-//own declared parameters land on the methodOwn table (arm 4,
-//FillMethodOwnRecordMeta) — member methods of any owner kind and the
-//free functions whose own row re-routes to the frame's second cell.
+//context only (the owner arms via FillOwnerGenericRecord; the
+//free-function arm: a member of a NON-generic owner must not set it, or
+//the receiver-head read gate would read a plain receiver as an
+//instantiation head). The record's own declared parameters land on the
+//methodOwn table (FillMethodOwnRecordMeta) — member methods of any
+//owner kind and the free functions whose own row re-routes to the
+//frame's second cell.
+//One owner-kind arm of FillGenericRecordMeta: a generic owner puts its
+//parameter names on the record (the record compiles once from the
+//template row; call sites parameterize through the descriptor row).
+//DECL_T is the concrete declaration sibling — the Kind() equality
+//inside keeps the static_cast sound (a cast across kinds never runs).
+//Extracted from FillGenericRecordMeta for the source-size cap.
+template <class DECL_T>
+static bool FillOwnerGenericRecord(const SyntaxNode* pOwner,
+    NodeKind kind, CompiledFunction& compiledFunc) {
+    if (!pOwner || pOwner->Kind() != kind)
+        return false;
+    const auto* pDecl = static_cast<const DECL_T*>(pOwner);
+    if (!pDecl->IsGenericDeclaration())
+        return false;
+    compiledFunc.isGeneric = true;
+    compiledFunc.typeParamNames = pDecl->TypeParamNames();
+    return true;
+}
+
 void VmBackend::FillGenericRecordMeta(const SnFunction& func,
                                       CompiledFunction& compiledFunc) {
     auto* pOwner = func.Parent();
@@ -83,21 +103,19 @@ void VmBackend::FillGenericRecordMeta(const SnFunction& func,
         || pOwner->Kind() == NK_InterfaceDecl
         || pOwner->Kind() == NK_StructDecl
         || pOwner->Kind() == NK_EnumDecl);
-    if (pOwner && pOwner->Kind() == NK_ClassDecl
-        && static_cast<SnClassDecl*>(pOwner)->IsGenericDeclaration())
-    {
-        compiledFunc.isGeneric = true;
-        compiledFunc.typeParamNames =
-            static_cast<SnClassDecl*>(pOwner)->TypeParamNames();
-    }
-    else if (pOwner && pOwner->Kind() == NK_InterfaceDecl
-        && static_cast<SnInterfaceDecl*>(pOwner)->IsGenericDeclaration())
-    {
-        compiledFunc.isGeneric = true;
-        compiledFunc.typeParamNames =
-            static_cast<SnInterfaceDecl*>(pOwner)->TypeParamNames();
-    }
-    else if (!bMember && func.IsGenericDeclaration())
+    //v0.13.21: the struct template's ctor record joins the owner-kind
+    //arms — the dictionary model compiles the record once from the
+    //template row, and the ctor frame's receiver-head descriptor read
+    //gates on this isGeneric bit (the M-3 chain: the heap object's
+    //stamped descriptor lands in the frame only for a generic callee).
+    const bool bOwnerArm =
+        FillOwnerGenericRecord<SnClassDecl>(
+            pOwner, NK_ClassDecl, compiledFunc)
+        || FillOwnerGenericRecord<SnInterfaceDecl>(
+            pOwner, NK_InterfaceDecl, compiledFunc)
+        || FillOwnerGenericRecord<SnStructDecl>(
+            pOwner, NK_StructDecl, compiledFunc);
+    if (!bOwnerArm && !bMember && func.IsGenericDeclaration())
     {
         compiledFunc.isGeneric = true;
         compiledFunc.typeParamNames = func.TypeParamNames();

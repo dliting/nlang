@@ -296,6 +296,66 @@ void VmExecutor::OpTypeParamRelational(BytecodeReader& reader,
     std::memcpy(locals + dst, &verdict, sizeof(verdict));
 }
 
+//v0.13.21 Task 6: OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T — the T bitwise
+//family, the arithmetic arm's exact shape over the CONCRETE bitwise
+//tables (kBitAndTable family — the rows OP_BitAnd dispatches). result
+//= T per D-3: the row impl folds dst in place, narrow rows re-extend
+//the low cell. A float/double instantiation has no bitwise row — the
+//family defines the closed face, so the failure is the CONCRETE
+//family's named error through the same catchable channel (the OpBitOp
+//guard's message), not a corrupt-image throw: the constraint admits
+//the instantiation, the capability is the gap.
+void VmExecutor::OpTypeParamBitwise(BytecodeReader& reader,
+                                    uint8_t* locals, OpCode op) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const uint16_t rhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    const PrimBinFn fn = (row >= 0)
+        ? (op == OpCode::OP_BitAnd_T ? kBitAndTable[row]
+            : op == OpCode::OP_BitXor_T ? kBitXorTable[row]
+                                        : kBitOrTable[row])
+        : nullptr;
+    if (!fn)
+        RaiseNlangException(m_exceptionClassIdx,
+            "NLang VM: bitwise op on unsupported kind");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst, locals + rhs);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
+}
+
+//v0.13.21 Task 6: OP_BitNot_T — the complement arm of the family
+//above: kBitNotTable's row impl, the same closed-face failure channel.
+void VmExecutor::OpTypeParamBitNot(BytecodeReader& reader,
+                                   uint8_t* locals) {
+    const uint16_t dst = reader.ReadUint16();
+    const uint16_t ordinal = reader.ReadUint16();
+    const uint16_t lhs = reader.ReadUint16();
+    const TypeArgDesc& arg =
+        ContextTypeArgOf(static_cast<uint8_t>(ordinal));
+    const int row = ScalarPrimIndexOfRtk(arg.resolvedKind);
+    const PrimNegFn fn = (row >= 0) ? kBitNotTable[row] : nullptr;
+    if (!fn)
+        RaiseNlangException(m_exceptionClassIdx,
+            "NLang VM: bitwise op on unsupported kind");
+    if (dst != lhs)
+        std::memcpy(locals + dst, locals + lhs, kFrameSlotBytes);
+    fn(locals + dst);
+    if (kScalarPrims[row].slotWidth < 4) {
+        const int32_t cell =
+            static_cast<int32_t>(ReadScalarAsInt64(row, locals + dst));
+        std::memcpy(locals + dst, &cell, sizeof(cell));
+    }
+}
+
 //v0.13.1 D6: the kind's own to-string on the accumulator's T value —
 //scalars through the registry renderer (the OP_Prim_to_str body), a
 //string value is already the result, and handle kinds render through

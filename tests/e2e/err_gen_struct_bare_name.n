@@ -1,0 +1,14 @@
+// v0.13.21 Task 4: the bare-name construction of a generic struct is
+// rejected with the spelling requirement (spec D-4; unlike classes there
+// is no assign-published target channel for structs — layout is
+// per-instantiation, so the spelling is the only admission).
+struct Pair<K, V> {
+    public K first;
+    public V second;
+    public Pair(K a, V b) { first = a; second = b; }
+}
+
+int main() {
+    Pair(5, "x");
+    return 0;
+}

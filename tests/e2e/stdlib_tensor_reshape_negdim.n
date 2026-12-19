@@ -4,14 +4,15 @@
 // validation lives in the shared sized-creation choke point, mirroring
 // `int[n]` creation semantics.
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] src = tensor.arange(0, 6, 1);
     int[] shape = [-2, 2];
     try {
-        tensor.reshape(src, shape);
+        tensor.kernel.reshape(src, shape);
     } catch (IndexOutOfBoundsException e) {
-        if (e.message != "tensor.reshape: shape dim is negative") return 10;
+        if (e.message != "tensor.kernel.reshape: shape dim is negative") return 10;
         return 0;
     }
     return 9;

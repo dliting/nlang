@@ -31,13 +31,13 @@ void ReluGradKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     ArgArray(host, args, 0, &vd);
     ArgArray(host, args, 1, &vz);
     if (vd.elemKind != vz.elemKind)
-        Raise(host, NEXC_Base, "tensor.reluGrad: element type mismatch");
+        Raise(host, NEXC_Base, "tensor.kernel.reluGrad: element type mismatch");
     if (vd.rank != vz.rank)
-        Raise(host, NEXC_Base, "tensor.reluGrad: rank mismatch ("
+        Raise(host, NEXC_Base, "tensor.kernel.reluGrad: rank mismatch ("
             + ShapeText(vd) + " vs " + ShapeText(vz) + ")");
     for (int32_t d = 0; d < vd.rank; ++d) {
         if (vd.dims[d] != vz.dims[d])
-            Raise(host, NEXC_Base, "tensor.reluGrad: shape mismatch ("
+            Raise(host, NEXC_Base, "tensor.kernel.reluGrad: shape mismatch ("
                 + ShapeText(vd) + " vs " + ShapeText(vz) + ")");
     }
     const int32_t handle = NewArrayShaped(host, vd.elemKind, vd.rank,
@@ -91,7 +91,7 @@ void TensorReluGrad(NativeHost* host, uint8_t* ret, const uint8_t* args,
             ReluGradKernel<double>(host, ret, args); break;
         default:
             Raise(host, NEXC_Base,
-                  "tensor.reluGrad: element kind has no activation "
+                  "tensor.kernel.reluGrad: element kind has no activation "
                   "semantics");
     }
 }

@@ -1,9 +1,10 @@
 // tensor elementwise type gate: string[] matches no overload of add —
 // compile-time rejection.
 import tensor;
+import tensor.kernel;
 
 int main() {
     string[] s = string[2];
-    string[] r = tensor.add(s, s);
+    string[] r = tensor.kernel.add(s, s);
     return 0;
 }

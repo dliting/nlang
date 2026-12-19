@@ -75,7 +75,7 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
         //records name the owner's parameters and write the lone 0.
         WriteTypeParamConstraintBlock(fs, func.typeParamConstraints);
 
-        //v2.34 (v0.13.20 Task 5): the method-own table — gate flag, the
+        //v2.36 (v0.13.20 Task 5): the method-own table — gate flag, the
         //declared own-parameter names, and the own constraint block. Set
         //for every record declaring its own type parameters (member
         //methods, and the generic free functions whose own row re-routes
@@ -118,10 +118,17 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
             fs.write(reinterpret_cast<const char*>(func.bytecode.data()),
                      bcSize);
 
+        //v2.36: the line table, the function's source positions by
+        //bytecode offset (wire layout in LineTable.cpp).
+        WriteLineTable(fs, func.lineTable);
+
         //Phase 9d v1.4: try/catch table. Always emit count first so the
-        //reader can skip even when empty. Each entry is 6 uint16 fields
-        //(v0.13.20 Task 9 added excDescRowIdx; the format-minor bump that
-        //records the widened stride rides the Task 6 wire batch).
+        //reader can skip even when empty. Each entry is a variable-shape
+        //row: three pc u16s, the u16 typeIndices count followed by that
+        //many u16 type rows (v0.13.23 Task 7: catch alternatives), the
+        //catch-slot u16, the parallel armDescRowIdxs row (same count,
+        //one identity row per arm — v0.13.24; kNoInstDescriptor for
+        //plain classes), and the trailing filterPc u16 (Task 6).
         uint16_t tryBlockCount = static_cast<uint16_t>(func.tryBlocks.size());
         fs.write(reinterpret_cast<const char*>(&tryBlockCount),
                  sizeof(tryBlockCount));
@@ -132,12 +139,41 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
                      sizeof(tb.endPc));
             fs.write(reinterpret_cast<const char*>(&tb.handlerPc),
                      sizeof(tb.handlerPc));
-            fs.write(reinterpret_cast<const char*>(&tb.exceptionClassIdx),
-                     sizeof(tb.exceptionClassIdx));
+            uint16_t typeCount =
+                static_cast<uint16_t>(tb.typeIndices.size());
+            fs.write(reinterpret_cast<const char*>(&typeCount),
+                     sizeof(typeCount));
+            for (uint16_t n = 0; n < typeCount; ++n)
+                fs.write(reinterpret_cast<const char*>(&tb.typeIndices[n]),
+                         sizeof(uint16_t));
             fs.write(reinterpret_cast<const char*>(&tb.catchLocalOff),
                      sizeof(tb.catchLocalOff));
-            fs.write(reinterpret_cast<const char*>(&tb.excDescRowIdx),
-                     sizeof(tb.excDescRowIdx));
+            {
+                uint16_t armDescCount =
+                    static_cast<uint16_t>(tb.armDescRowIdxs.size());
+                fs.write(reinterpret_cast<const char*>(&armDescCount),
+                         sizeof(armDescCount));
+                for (uint16_t n = 0; n < armDescCount; ++n)
+                    fs.write(reinterpret_cast<const char*>(&tb.armDescRowIdxs[n]),
+                             sizeof(uint16_t));
+            }
+            fs.write(reinterpret_cast<const char*>(&tb.filterPc),
+                     sizeof(tb.filterPc));
+        }
+
+        //v0.13.23 Task 5: defer block regions — the
+        //pc ranges the unwinding search matches crossed throws and
+        //deferred tail copies against. Always emit count first so
+        //readers can skip when empty. Each entry is 2 uint32 fields.
+        uint16_t deferredBlockCount =
+            static_cast<uint16_t>(func.deferredBlocks.size());
+        fs.write(reinterpret_cast<const char*>(&deferredBlockCount),
+                 sizeof(deferredBlockCount));
+        for (const auto& db : func.deferredBlocks) {
+            fs.write(reinterpret_cast<const char*>(&db.startPc),
+                     sizeof(db.startPc));
+            fs.write(reinterpret_cast<const char*>(&db.endPc),
+                     sizeof(db.endPc));
         }
 
         //v1.5: local-variable descriptors. The GC root scan (MarkPhase)

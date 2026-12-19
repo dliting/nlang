@@ -3,16 +3,17 @@
 // (D-2), and builder documents survive a parse round trip unchanged.
 import io;
 import json;
+import json.parse;
 
 // Returns 0 when parse(doc) re-serializes to doc byte for byte and a
 // second pass changes nothing.
 int checkRoundTrip(string doc) {
-    string once = json.parse(doc).serialize();
+    string once = json.parse.parse(doc).serialize();
     if (once != doc) {
         io.print("round trip got [" + once + "] want [" + doc + "]");
         return 1;
     }
-    string twice = json.parse(once).serialize();
+    string twice = json.parse.parse(once).serialize();
     if (twice != once) {
         io.print("second pass changed [" + twice + "]");
         return 1;
@@ -48,7 +49,7 @@ int main() {
     if (checkRoundTrip("123456789012345678901234567890") != 0) { bad = bad + 1; }
     // The same token reads as long or double per the accessor (D-2):
     // integral doubles in range answer getLong, 1e-999 underflows to 0.0.
-    JsonValue mixed = json.parse("[1,2.5,3e2,-0,1e-999]");
+    JsonValue mixed = json.parse.parse("[1,2.5,3e2,-0,1e-999]");
     JsonArray nums = mixed.getArray();
     if (nums.length() != 5) { bad = bad + 1; }
     if (nums.get(0).getLong() != 1) { bad = bad + 1; }
@@ -72,7 +73,7 @@ int main() {
     arr.add(false);
     root.put("arr", arr);
     string once = root.serialize();
-    if (json.parse(once).serialize() != once) { bad = bad + 1; }
+    if (json.parse.parse(once).serialize() != once) { bad = bad + 1; }
     // The deepest accepted nesting round-trips as well (D-5 + D-9).
     if (checkRoundTrip(chain(200)) != 0) { bad = bad + 1; }
     return bad;

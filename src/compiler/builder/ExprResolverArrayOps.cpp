@@ -253,13 +253,17 @@ void ExprResolveAccessor::LogTensorElemKindMismatch(SnBinaryExpr &sn,
 
 //Import admission at classification time: one diagnostic per operator
 //use even in nested expressions (the lowered call would fail unit
-//discovery — C1).
+//discovery — C1). The gate is package-level since the v0.13.18 tensor
+//split: ANY import inside the tensor package drives the lowering
+//(`import tensor;`, a submodule import, or `import tensor.*;`) — spec
+//D-6; BindTensorCall then resolves the callee in the tensor.kernel
+//module, where the operation kernels live since the split.
 bool ExprResolveAccessor::TensorImportAdmitted(SnBinaryExpr &sn,
 	const char *opName)
 {
 	auto &reg = m_Env.Registry();
 	const uint32_t curModule = reg.OwnerOfContext(sn);
-	if (reg.ImportGateAllows(curModule, "tensor"))
+	if (reg.ImportGateAllowsPackage(curModule, "tensor"))
 		return true;
 	m_Env.Log(CLL_Error, sn.Location(),
 		"Package 'tensor' is not imported. Add 'import tensor;' "
@@ -329,7 +333,8 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 	const bool scalarLeft = !lArr && rArr;
 	const char *fnName = TensorFnFor(op, unary ? false : scalarLeft);
 	const char *opName = OpSpelling(op);
-	auto candidates = m_Env.Registry().ModuleFunctions("tensor", fnName);
+	auto candidates = m_Env.Registry().ModuleFunctions(
+		"tensor.kernel", fnName);
 	if (candidates.empty())
 	{
 		m_Env.Log(CLL_Error, sn.Location(),

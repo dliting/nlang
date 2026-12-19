@@ -1,0 +1,42 @@
+// A catch filter's wait parks the context together with the in-flight
+// exception (the run window has a carrier, so EnsureSuspensionAllowed
+// admits it): the sender delivers from another context, the filter's
+// OWN frame resumes the evaluation to completion — the probe counts
+// the evaluations across the park: exactly one (the veto table and the
+// evaluation-in-progress state park with the frame; the search
+// resumes in place, no second filter dispatch).
+import concurrent;
+import io;
+import thread;
+
+class Probe {
+    public int n;
+    public Channel<int> ch;
+    public void deliver() {
+        ch.send(7);
+    }
+}
+
+bool guarded(Probe p, Exception e) {
+    p.n = p.n + 1;
+    int v = p.ch.recv();   // parks the context inside the filter
+    return v == 7;
+}
+
+int main() {
+    Probe p = Probe();
+    p.ch = Channel(0);
+    Thread t = thread.spawn(p.deliver);
+    int seen = 0;
+    try {
+        throw Exception("park-me");
+    } catch (Exception e) when (guarded(p, e)) {
+        seen = p.n;
+    }
+    thread.join(t);
+    io.write("evals=" + p.n);
+    if (seen != 1 || p.n != 1) {
+        return 1;
+    }
+    return 0;
+}

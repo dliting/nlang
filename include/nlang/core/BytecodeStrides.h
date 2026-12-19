@@ -14,7 +14,7 @@ namespace nlang
 {
 
 //Single source of truth for the byte extent of each instruction: the
-//disassembler walk (line/pc map, ndb), the ndisasm printer and the
+//disassembler walk (ndb), the ndisasm printer and the
 //.ncu linker remap all step this one table. Parallel per-consumer
 //stride tables drifted more than once (AllocArrayN linker mispatch,
 //ND element opcodes walking stale group strides — both surfaced as
@@ -32,7 +32,11 @@ namespace nlang
 static constexpr OpCode kStrideNoOperands[] = {
     OpCode::OP_Return, OpCode::OP_Stop, OpCode::OP_ConstZero,
     OpCode::OP_Array_to_str, OpCode::OP_Func_to_str,
-    OpCode::OP_ParaEnd, OpCode::OP_Rethrow, OpCode::OP_PopHandler};
+    OpCode::OP_ParaEnd, OpCode::OP_Rethrow, OpCode::OP_PopHandler,
+    //v0.13.23 defer: the block mark push and the call-tail-copy end
+    //carry no operands — the block identity rides the mark itself (I-6),
+    //and DeferDone resumes through the frame's armed drain position.
+    OpCode::OP_DeferBlockEnter, OpCode::OP_DeferDone};
 static constexpr OpCode kStrideByteTag[] = {
     OpCode::OP_Prim_to_str, OpCode::OP_Box, OpCode::OP_Unbox,
     //v0.13.1 D6: the T to-string conversion and the as-T cast — one
@@ -48,7 +52,7 @@ static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_Jump, OpCode::OP_Case, OpCode::OP_ConstString,
     OpCode::OP_AssertFail, OpCode::OP_VarLocal, OpCode::OP_Assign,
     OpCode::OP_Enum_to_str, OpCode::OP_LogicalNot, OpCode::OP_Switch,
-    OpCode::OP_DebugInfo, OpCode::OP_NullCheck,
+    OpCode::OP_NullCheck,
     OpCode::OP_Throw, OpCode::OP_MakeBoundFunc,
     OpCode::OP_MakeVFunc,
     OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail,
@@ -58,7 +62,9 @@ static constexpr OpCode kStrideOneWord[] = {
     //v0.13.15: OP_CheckCastFunc — one u16 TypeDesc-constant row,
     //accumulator channel like OP_CheckCast. (The pair's other opcode,
     //OP_CheckCastInterface, moved to the two-word group at v2.31.)
-    OpCode::OP_CheckCastFunc};
+    OpCode::OP_CheckCastFunc,
+    //v0.13.23 defer: the drain driver — one u16 block-mark count.
+    OpCode::OP_DeferBlockExit};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.
@@ -91,7 +97,9 @@ static constexpr OpCode kStrideTwoWords[] = {
     OpCode::OP_CheckCastInterface,
     //v0.13.9 phase ③: the ref-value family — dst/src word pairs (RefOfLocal
     //and RefOfPromoted build the pair, RefHandle extracts the base handle).
-    OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle};
+    OpCode::OP_RefOfLocal, OpCode::OP_RefOfPromoted, OpCode::OP_RefHandle,
+    //v0.13.23 filters: tryBlocksIdx + verdict-slot words.
+    OpCode::OP_FilterResult};
 static constexpr OpCode kStrideKindTwoWords[] = {
     OpCode::OP_Add, OpCode::OP_Sub, OpCode::OP_Mul, OpCode::OP_Div,
     OpCode::OP_Mod, OpCode::OP_Shl, OpCode::OP_Shr,
@@ -107,8 +115,8 @@ static constexpr OpCode kStrideKindThreeWords[] = {
     OpCode::OP_RefOfField_T};
 static constexpr OpCode kStrideThreeWords[] = {
     //v0.13.1: OP_New gained its third u16 (descIdx) — dst, classIdx,
-    //descIdx, the same extent family as AllocStruct's three words.
-    OpCode::OP_New, OpCode::OP_AllocStruct, OpCode::OP_LoadField,
+    //descIdx.
+    OpCode::OP_New, OpCode::OP_LoadField,
     OpCode::OP_StoreField, OpCode::OP_CopyStruct,
     OpCode::OP_LoadElementFlat, OpCode::OP_StrByteAt,
     OpCode::OP_ClassInitGate, OpCode::OP_CheckArrayRank,
@@ -118,13 +126,24 @@ static constexpr OpCode kStrideThreeWords[] = {
     //v0.13.19 D-3 (Task 6): OP_Neg_T — dst, ordinal, lhs (the unary-minus
     //arm of the T arithmetic family below; no rhs).
     OpCode::OP_Neg_T,
+    //v0.13.21 Task 6: OP_BitNot_T — the complement arm of the T bitwise
+    //family, Neg_T's extent exactly (dst, ordinal, lhs); and
+    //OP_CheckLiteralDomain — slot, packed ordinal|form, nameIdx (three
+    //words, this group's extent).
+    OpCode::OP_BitNot_T, OpCode::OP_CheckLiteralDomain,
     //v0.13.20 Task 5: the two method-call ops gained their own-row
     //operand — OP_CallMethod: methodNameStringIdx, callParamBase,
     //ownDescIdx; OP_CallMethodDirect: funcIdx, callParamBase,
     //ownDescIdx. The owner context stays on the receiver-head channel
     //these ops always had; the own row rides the new third word.
-    OpCode::OP_CallMethod, OpCode::OP_CallMethodDirect};
+    OpCode::OP_CallMethod, OpCode::OP_CallMethodDirect,
+    //v0.13.23 defer: tailPc, slotBase, argCells — the staged-window
+    //snapshot plus the offset of the duplicated call-tail copy.
+    OpCode::OP_DeferPush};
 static constexpr OpCode kStrideFourWords[] = {
+    //v0.13.21 (M-3): OP_AllocStruct gained OP_New's fourth word —
+    //dst, structIdx, fieldCount, descIdx.
+    OpCode::OP_AllocStruct,
     OpCode::OP_LoadElementN, OpCode::OP_StoreElementN,
     OpCode::OP_LoadElementDyn, OpCode::OP_StoreElementDyn,
     OpCode::OP_RefOfElementN,
@@ -148,6 +167,9 @@ static constexpr OpCode kStrideFourWords[] = {
     //same extent (dst, ordinal, lhs, rhs).
     OpCode::OP_Lt_T, OpCode::OP_Le_T, OpCode::OP_Gt_T,
     OpCode::OP_Ge_T,
+    //v0.13.21 Task 6: the T bitwise trio — the same extent
+    //(dst, ordinal, lhs, rhs).
+    OpCode::OP_BitAnd_T, OpCode::OP_BitXor_T, OpCode::OP_BitOr_T,
     OpCode::OP_StrForeachStep};
 static constexpr OpCode kStrideFiveWords[] = {
     //v0.13.1: the array allocators gained their descIdx word —
@@ -211,6 +233,21 @@ constexpr bool StrideGroupsCoverAllOpCodes() {
 }
 static_assert(StrideGroupsCoverAllOpCodes(),
     "every OpCode must appear in exactly one stride extent group");
+
+//The widest instruction extent the groups declare: the size of the
+//per-instruction buffer a consumer copies one instruction into before
+//reading it (the disassembler), so no reader walks past its own
+//instruction.
+constexpr size_t WidestStride() {
+    size_t widest = 0;
+    for (const StrideExtentGroup& group : kStrideGroups)
+        if (group.stride > widest)
+            widest = group.stride;
+    return widest;
+}
+constexpr size_t kMaxInstructionStride = WidestStride();
+static_assert(kMaxInstructionStride == 1 + 2 + 2 + 2 + 2 + 2,
+    "the five-word group holds the widest instruction");
 
 inline size_t InstructionStride(OpCode op) {
     for (const StrideExtentGroup& group : kStrideGroups)

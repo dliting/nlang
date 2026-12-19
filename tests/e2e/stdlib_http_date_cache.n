@@ -7,7 +7,10 @@
 // cache keyed on the monotonic clock (it goes red immediately).
 import io;
 import net;
+import net.tcp;
 import http;
+import http.client;
+import http.server;
 import system;
 
 HttpResponse timedHandler(HttpRequest req) {

@@ -1,5 +1,6 @@
 // A direct numeric-token constructor must not create JSON that parse rejects.
 import json;
+import json.parse;
 
 bool rejectsToken(string text) {
     try {

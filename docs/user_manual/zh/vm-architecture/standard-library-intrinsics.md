@@ -29,4 +29,4 @@
 **关系比较指令**：`OP_Less_str` / `OP_LessEqual_str` /
 `OP_Greater_str` / `OP_GreaterEqual_str`——按字节的关系比较（Unicode转换格式（UTF-8，Unicode Transformation Format）字节序 == 码点序），与`OP_Eq_str`呼应。变体分派以左操作数的`EvalDataType`为键，与所有二元指令一致。
 
-**位置数组守卫**：`s_OpCodeNames`（OpCodeTable.cpp）是位置数组——缺一行不是编译错误，而是运行期的越界读。`static_assert(std::size(s_OpCodeNames) == static_cast<size_t>(OpCode::OP_Count))`在编译期锁定尺寸。新增一条指令共6处手工触点：枚举、名字表、重映射步长`NcuInstructionStride`（NcuLinkerRemap.cpp；默认`assert(false)`——Release下漏写会破坏跨模块重映射）、代码生成、执行器、ndisasm（自己的`InstructionStride`游走与打印分支）。
+**位置数组守卫**：`s_OpCodeNames`（OpCodeTable.cpp）是位置数组——缺一行不是编译错误，而是运行期的越界读。`static_assert(std::size(s_OpCodeNames) == static_cast<size_t>(OpCode::OP_Count))`在编译期锁定尺寸。新增一条指令共6处手工触点：枚举（`BytecodeOps.h`）、名字表、共享步长表`InstructionStride`（`BytecodeStrides.h`）中该指令所属的分组——ndb的游走、ndisasm的打印与链接器的重映射步进同一张表，未登记的指令运行期直接抛错，不会破坏跨模块重映射——反汇编器位置打印机表的一行（`DisassemblerTable.h`，缺行则static_assert令构建失败）、代码生成、执行器。源码位置不需要触点：`; line N`注释来自函数的行号表，与操作码无关。

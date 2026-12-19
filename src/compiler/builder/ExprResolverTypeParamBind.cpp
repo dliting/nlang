@@ -77,6 +77,18 @@ ExprResolveAccessor::TryBindTypeParamAtDeclaration(SyntaxNode& decl,
 				idExpr)
 			: TypeParamBindResult::NotApplicable;
 	}
+	case NK_StructDecl:
+		//v0.13.21: a generic STRUCT declaration's type parameter binds
+		//the placeholder exactly like the class arm's — the struct's
+		//field types are T references until instantiation mints a
+		//concrete row; no storage kind is ever asked of the placeholder.
+	{
+		auto& strct = static_cast<SnStructDecl&>(decl);
+		return strct.IsGenericDeclaration()
+			? BindTypeParamInDecl(strct.TypeParamNames(), name, strct,
+				idExpr)
+			: TypeParamBindResult::NotApplicable;
+	}
 	default:
 		return TypeParamBindResult::NotApplicable;
 	}

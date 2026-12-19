@@ -22,11 +22,12 @@ static int g_failures = 0;
     } \
 } while (0)
 
-//Pin for the stdlib free-function surface (per-package breakdown in
-//TestLoadsRealStdLib). A surface change updates the constant AND the
-//breakdown comment; the printer turns any future drift into a
+//Pin for the stdlib declaration surface: the free-function face plus the
+//top-level type headers the scanner records since spec D-2 (per-package
+//breakdown in TestLoadsRealStdLib). A surface change updates the constant
+//AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 340;
+constexpr std::size_t kStdlibSymbolPin = 443;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -44,10 +45,10 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 340 functions: io 22 (13 natives + 5 typed-reader wrappers + 4
-    // Base64 codecs; the v11 park native and the byte helpers moved
-    // from net, the monotonic clock moved to system in v0.13.4),
-    // math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
+    // 443 records: the free-function surface — io 22 (13 natives + 5
+    // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
+    // byte helpers moved from net, the monotonic clock moved to system in
+    // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
     // fs 12 (the binary read pair readBytes/readFloats, plus the
     // v0.13.12 writeBytes and modifiedTimeMs),
     // thread 7 (the K3 materialized package plus the P2-2 failure
@@ -59,23 +60,56 @@ static void TestLoadsRealStdLib() {
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 54 (the script ping plus the internal _nowMs/_lastErrorText/
-    // _lastErrorCode/_throwNet/_ping/resolveList, the _tcp* natives
-    // incl. the option setters and the internal _toBytes/_fromBytes,
-    // the 20 _udp* natives and the 5 _icmp* natives; class methods
-    // are not free functions), system 2 (the wall and monotonic clocks),
-    // url 4 (the percent and form codecs; the Url class members are not
-    // free functions), gzip 4 (the compress/decompress wrappers and the
-    // two native codec declarations), http 6 (the buffered convenience
-    // calls get/post/put/del/request plus the lazy defaultClient; the
-    // Http* class members are not free functions), regex 1 (the
-    // quoteMeta escaping helper; the Regex/Match classes and the engine
-    // classes are not free functions), json 1 (the parse entry point;
-    // the JsonValue class family and the parser classes are not free
-    // functions), web 1 (hexEncode, the byte-to-hex helper behind the
-    // session id, with web/form.n's multipart boundary to come; the App,
-    // Router, Session and MemorySessionStore class members are not free
-    // functions).
+    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/
+    // _lastErrorCode/_throwNet/_ping/resolveList, the 4 _tcpResolve*
+    // natives that stay in the root, the internal _toBytes/_fromBytes,
+    // and the 5 _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
+    // option setters), net.udp 20 (the _udp* natives), system 2 (the
+    // wall and monotonic clocks), url 4 (the percent and form codecs),
+    // gzip 4 (the compress/decompress wrappers and the
+    // two native codec declarations), http.client 6 (the buffered
+    // convenience calls get/post/put/del/request plus the lazy
+    // defaultClient, all in the http/client.n sub-module),
+    // regex.charset 14 (the character-class atoms and range builders the
+    // v0.13.18 regex split freed from the engine classes), regex.error 1
+    // (the quoteMeta escaping helper) and regex.nodes 6 (the UTF-8 decode
+    // and error-position helpers),
+    // json.parse 1 (the parse entry point, resident in json/parse.n since
+    // the json split),
+    // web.session 1 (hexEncode, the byte-to-hex helper behind the
+    // session id), web.pattern 9 (the segment matching helpers),
+    // web.multipart_scan 4 (the delimiter matching and part-header walk
+    // behind the multipart parser) and web.media_type 2 (the content-type
+    // header readers behind both form arms)
+    // — plus the 64 top-level type headers spec D-2 added: io 2
+    // (ByteStream, FileStream), json 9 (the JsonKind enum and the Json*
+    // value classes) and json.parse 1 (JsonParser), net 1 (IcmpSocket),
+    // net.tcp 2 (TcpListener, TcpStream), net.udp 1 (UdpSocket), thread 3,
+    // regex.nodes 2 (RENode, REBuilder), regex.compile 1 (RECompile),
+    // regex.parser 1 (REParser) and regex.vm 1 (RESim) — the engine
+    // classes the v0.13.18 regex split moved out of the root,
+    // web 5 (the chain links, RequestContext and Route), web.router 1
+    // (Router), web.session 4 (ValueBag, Session and the store classes),
+    // web.app 1 (App), http 9 (the Http* classes of http.n — a package that
+    // declared only classes and gained its whole face), http.client 1
+    // (HttpClient), concurrent 6 (the handle classes), containers 3
+    // (List, Dict, Set), lang 3, web.form 3 (the form data model),
+    // web.form.body 1 (Form), web.form.multipart 1 (MultipartBody),
+    // web.sse 1, web.static 1
+    // (the last six are type-only packages that now appear on the
+    // list). Methods inside a body are indexed on neither face, and the
+    // scanner's type-header rule reads no `const class` head — so the
+    // const Regex/Match classes of the regex root and the const
+    // RegexException of regex.error stay off the index, as every
+    // const-class stdlib type always has.
+    // The v0.13.18 http eight-module split and the tensor kernel split
+    // redistributed records: the http family grows 16 -> 20 (root 5,
+    // http.body 1, http.client 8, http.conn 2, http.conn_buffer 1,
+    // http.pool 1, http.server 1, http.wire 1 — four net new public
+    // helpers), and the tensor 200 records move 175 of their count to
+    // tensor.kernel (the kernel primitives' home module, the root keeps
+    // 25) — a pure rename there, no record gained or lost. The pin moves
+    // 439 -> 443 with only the four http helpers.
     if (index.size() != kStdlibSymbolPin)
         PrintIndexShape(index);
     CHECK(index.size() == kStdlibSymbolPin);
@@ -130,24 +164,71 @@ static void TestCompletion() {
     const auto fsSyms = index.CompletePackage("fs");
     CHECK(fsSyms.size() == 12);
 
-    //Packages() lists free-function surfaces: the net module's free
-    //functions (ping, the internal natives) put net back in the list,
-    //and web.n's hexEncode puts web in it.
+    //Packages() lists every package with at least one record. Since
+    //spec D-2 the scanner also records top-level type headers, so the
+    //type-only packages — concurrent, containers, plain http, lang, and
+    //web's form/sse/static sub-modules — join the free-function packages
+    //on the sorted list. The json split adds json.parse (the parse free
+    //function plus the JsonParser type header); the net split adds
+    //net.tcp (TcpListener and TcpStream) and net.udp (UdpSocket); the
+    //web split adds web.app, web.pattern, web.router and web.session
+    //(the facade, the matching helpers, the route table and the session
+    //layer); the form split adds web.form.body, web.form.multipart,
+    //web.media_type and web.multipart_scan (the request-body parser, the
+    //multipart builder, the content-type readers and the delimiter walk);
+    //the regex split replaces the bare regex entry with regex.charset,
+    //regex.compile, regex.error, regex.nodes, regex.parser and regex.vm
+    //(the root keeps only the const Regex/Match classes, which the
+    //scanner's type-header rule skips, so no record stays under the bare
+    //name); the http split adds http.body, http.conn, http.conn_buffer,
+    //http.pool, http.server and http.wire (the transport internals each
+    //got their own module), and the tensor split adds tensor.kernel (the
+    //kernel primitives' home module).
     const auto namespaces = index.Packages();
-    CHECK(namespaces.size() == 13);
-    CHECK(namespaces[0] == "fs");
-    CHECK(namespaces[1] == "gzip");
-    CHECK(namespaces[2] == "http");
-    CHECK(namespaces[3] == "io");
-    CHECK(namespaces[4] == "json");
-    CHECK(namespaces[5] == "math");
-    CHECK(namespaces[6] == "net");
-    CHECK(namespaces[7] == "regex");
-    CHECK(namespaces[8] == "system");
-    CHECK(namespaces[9] == "tensor");
-    CHECK(namespaces[10] == "thread");
-    CHECK(namespaces[11] == "url");
-    CHECK(namespaces[12] == "web");
+    CHECK(namespaces.size() == 43);
+    CHECK(namespaces[0] == "concurrent");
+    CHECK(namespaces[1] == "containers");
+    CHECK(namespaces[2] == "fs");
+    CHECK(namespaces[3] == "gzip");
+    CHECK(namespaces[4] == "http");
+    CHECK(namespaces[5] == "http.body");
+    CHECK(namespaces[6] == "http.client");
+    CHECK(namespaces[7] == "http.conn");
+    CHECK(namespaces[8] == "http.conn_buffer");
+    CHECK(namespaces[9] == "http.pool");
+    CHECK(namespaces[10] == "http.server");
+    CHECK(namespaces[11] == "http.wire");
+    CHECK(namespaces[12] == "io");
+    CHECK(namespaces[13] == "json");
+    CHECK(namespaces[14] == "json.parse");
+    CHECK(namespaces[15] == "lang");
+    CHECK(namespaces[16] == "math");
+    CHECK(namespaces[17] == "net");
+    CHECK(namespaces[18] == "net.tcp");
+    CHECK(namespaces[19] == "net.udp");
+    CHECK(namespaces[20] == "regex.charset");
+    CHECK(namespaces[21] == "regex.compile");
+    CHECK(namespaces[22] == "regex.error");
+    CHECK(namespaces[23] == "regex.nodes");
+    CHECK(namespaces[24] == "regex.parser");
+    CHECK(namespaces[25] == "regex.vm");
+    CHECK(namespaces[26] == "system");
+    CHECK(namespaces[27] == "tensor");
+    CHECK(namespaces[28] == "tensor.kernel");
+    CHECK(namespaces[29] == "thread");
+    CHECK(namespaces[30] == "url");
+    CHECK(namespaces[31] == "web");
+    CHECK(namespaces[32] == "web.app");
+    CHECK(namespaces[33] == "web.form");
+    CHECK(namespaces[34] == "web.form.body");
+    CHECK(namespaces[35] == "web.form.multipart");
+    CHECK(namespaces[36] == "web.media_type");
+    CHECK(namespaces[37] == "web.multipart_scan");
+    CHECK(namespaces[38] == "web.pattern");
+    CHECK(namespaces[39] == "web.router");
+    CHECK(namespaces[40] == "web.session");
+    CHECK(namespaces[41] == "web.sse");
+    CHECK(namespaces[42] == "web.static");
 
     //The materialized thread package indexes like any stdlib package.
     const SymbolInfo* spawn = index.Resolve("thread", "spawn");
@@ -185,6 +266,58 @@ static void TestNlangFunctionIsNotNative() {
         CHECK(!add->native);
         CHECK(add->returnType == "int");
         CHECK(add->params.size() == 2);
+    }
+    fs::remove_all(tmp);
+}
+
+static void TestDeclaredAccessCaptured() {
+    // The compiler's qualified-member-miss note may only advise a member the
+    // consumer could actually reach, and it reads this index for the source
+    // face — so the declared access has to be indexed, not just the name.
+    // The access keyword is not part of the return type either: completion
+    // details show returnType, where "private int" would read as a type name.
+    // 'native' after an access keyword is still native (the declaration
+    // prefix is one grammar, parsed in one place).
+    fs::path tmp = nlang::test::ScratchDir("nlang_ls_access");
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    std::ofstream(tmp / "acc.n")
+        << "int plain() {\n    return 1;\n}\n"
+        << "public int open() {\n    return 2;\n}\n"
+        << "private int hidden() {\n    return 3;\n}\n"
+        << "protected int family() {\n    return 4;\n}\n"
+        << "private native int rawHidden(int a);\n";
+
+    SymbolIndex index;
+    index.LoadLibraryDir(tmp.string());
+    CHECK(index.size() == 5);
+
+    const SymbolInfo* plain = index.Resolve("acc", "plain");
+    CHECK(plain != nullptr && plain->access == DeclAccess::Public);
+    if (plain)
+        CHECK(plain->returnType == "int");
+
+    const SymbolInfo* open = index.Resolve("acc", "open");
+    CHECK(open != nullptr && open->access == DeclAccess::Public);
+    if (open)
+        CHECK(open->returnType == "int");
+
+    const SymbolInfo* hidden = index.Resolve("acc", "hidden");
+    CHECK(hidden != nullptr && hidden->access == DeclAccess::Private);
+    if (hidden)
+        CHECK(hidden->returnType == "int");
+
+    const SymbolInfo* family = index.Resolve("acc", "family");
+    CHECK(family != nullptr && family->access == DeclAccess::Protected);
+    if (family)
+        CHECK(family->returnType == "int");
+
+    const SymbolInfo* raw = index.Resolve("acc", "rawHidden");
+    CHECK(raw != nullptr && raw->access == DeclAccess::Private);
+    if (raw) {
+        CHECK(raw->returnType == "int");
+        CHECK(raw->native);
+        CHECK(raw->returnKind == TypeKind::Int);
     }
     fs::remove_all(tmp);
 }
@@ -530,12 +663,140 @@ static void TestPackageFilePath() {
     fs::remove_all(dirB);
 }
 
+static void TestTypeHeadersIndexed() {
+    //The reverse lookup's source arm has to be able to list TYPE
+    //candidates: the symbol face used to hold functions only, so a
+    //package that exists only as loose sources got no hint for a type
+    //member the packaged form would hint (the note over
+    //BuildEnvironment's ProbeLibrarySubtree). A type header is a type
+    //record — no return type, no parameters — carrying the declaration's
+    //tier, and class/interface bodies stay skipped (a member is not a
+    //package symbol).
+    fs::path tmp = nlang::test::ScratchDir("nlang_ls_typehdr");
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    std::ofstream(tmp / "types.n")
+        << "protected class PGuard {\n    int f;\n}\n"
+        << "public class Visible {\n    int f;\n}\n"
+        << "private class Hidden {\n    int f;\n}\n"
+        << "struct Shape {\n    int s;\n}\n"
+        << "enum Mode {\n    Left, Right\n}\n"
+        << "interface Speakable {\n    public string say();\n}\n"
+        << "native class RawBox {\n    int f;\n}\n"
+        << "int plain() {\n    return 1;\n}\n";
+
+    SymbolIndex index;
+    index.LoadFile((tmp / "types.n").string());
+
+    const SymbolInfo* guard = index.Resolve("types", "PGuard");
+    CHECK(guard != nullptr && guard->kind == SymbolKind::Type);
+    if (guard)
+        CHECK(guard->access == DeclAccess::Protected);
+
+    const SymbolInfo* visible = index.Resolve("types", "Visible");
+    CHECK(visible != nullptr && visible->kind == SymbolKind::Type);
+    if (visible)
+        CHECK(visible->access == DeclAccess::Public);
+
+    const SymbolInfo* hidden = index.Resolve("types", "Hidden");
+    CHECK(hidden != nullptr && hidden->kind == SymbolKind::Type);
+    if (hidden)
+        CHECK(hidden->access == DeclAccess::Private);
+
+    const SymbolInfo* shape = index.Resolve("types", "Shape");
+    CHECK(shape != nullptr && shape->kind == SymbolKind::Type);
+    const SymbolInfo* mode = index.Resolve("types", "Mode");
+    CHECK(mode != nullptr && mode->kind == SymbolKind::Type);
+    const SymbolInfo* iface = index.Resolve("types", "Speakable");
+    CHECK(iface != nullptr && iface->kind == SymbolKind::Type);
+
+    //'native' rides the type header the way it rides a function header
+    //(the stdlib declares its native classes exactly this shape).
+    const SymbolInfo* raw = index.Resolve("types", "RawBox");
+    CHECK(raw != nullptr && raw->kind == SymbolKind::Type);
+    if (raw)
+        CHECK(raw->native);
+
+    //Function records keep their kind — the candidate walk feeds on both
+    //record kinds; the IDE filter (kind == Function) is what keeps the
+    //completion surface function-only, not the store.
+    const SymbolInfo* plain = index.Resolve("types", "plain");
+    CHECK(plain != nullptr && plain->kind == SymbolKind::Function);
+    CHECK(index.CompletePackage("types").size() == 8);
+    //Bodies never join: say() inside the interface and f inside the
+    //classes stay member-owned (the rule TestClassBodyMethodsSkipped
+    //pins for class methods).
+    CHECK(index.Resolve("types", "say") == nullptr);
+    CHECK(index.Resolve("types", "f") == nullptr);
+    fs::remove_all(tmp);
+}
+
+static void TestDeclarationShapesIndexed() {
+    //I1: the stdlib is written in one standard shape
+    //(the header line ending at ';' or '{'), but third-party and user
+    //library sources are not. The compact one-line body, the brace on its
+    //own line, and the wrapped parameter list must reach the candidate
+    //set too, so the scanner joins a declaration's continuation lines
+    //before matching. The protected pair proves the tier still lands when
+    //the shape is non-standard (the access clause rides the joined line).
+    fs::path tmp = nlang::test::ScratchDir("nlang_ls_declshape");
+    fs::remove_all(tmp);
+    fs::create_directories(tmp);
+    std::ofstream(tmp / "shapes.n")
+        << "int compactOne(int a) { return a; }\n"
+        << "protected int compactHidden(int a) { return a; }\n"
+        << "int allmanBrace(int a)\n"
+        << "{\n"
+        << "    return a;\n"
+        << "}\n"
+        << "int wrappedParams(int a,\n"
+        << "    int b)\n"
+        << "{\n"
+        << "    return a + b;\n"
+        << "}\n";
+
+    SymbolIndex index;
+    index.LoadLibraryDir(tmp.string());
+
+    const SymbolInfo* compact = index.Resolve("shapes", "compactOne");
+    CHECK(compact != nullptr);
+    if (compact) {
+        CHECK(compact->returnType == "int");
+        CHECK(compact->params.size() == 1);
+        if (!compact->params.empty())
+            CHECK(compact->params[0].name == "a");
+    }
+    const SymbolInfo* hidden = index.Resolve("shapes", "compactHidden");
+    CHECK(hidden != nullptr);
+    if (hidden)
+        CHECK(hidden->access == DeclAccess::Protected);
+    const SymbolInfo* allman = index.Resolve("shapes", "allmanBrace");
+    CHECK(allman != nullptr && allman->returnType == "int");
+    const SymbolInfo* wrapped = index.Resolve("shapes", "wrappedParams");
+    CHECK(wrapped != nullptr && wrapped->returnType == "int");
+    if (wrapped) {
+        CHECK(wrapped->params.size() == 2);
+        if (wrapped->params.size() == 2) {
+            CHECK(wrapped->params[0].name == "a");
+            CHECK(wrapped->params[1].name == "b");
+        }
+    }
+    //Four declarations, four records — the join must not swallow one
+    //declaration into its neighbour (a body line ends at ';' and the
+    //header ends where its brace opens).
+    CHECK(index.size() == 4);
+    fs::remove_all(tmp);
+}
+
 int main() {
     TestLoadsRealStdLib();
     TestResolvePrint();
     TestSemanticParamNames();
     TestCompletion();
     TestNlangFunctionIsNotNative();
+    TestDeclaredAccessCaptured();
+    TestTypeHeadersIndexed();
+    TestDeclarationShapesIndexed();
     TestPackageComesFromFilePath();
     TestClassOnlyPackageHasPackage();
     TestClassBodyMethodsSkipped();

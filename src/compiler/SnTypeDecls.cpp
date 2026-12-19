@@ -193,6 +193,19 @@ SnStructDecl::~SnStructDecl()
 {
 }
 
+//v0.13.21: the nominal constraint targets join the children list so the
+//tree owns them (the SnClassDecl discipline); the constraint structs'
+//pointers stay views.
+void SnStructDecl::SetTypeParamConstraints(
+	std::vector<SnTypeConstraintList> constraints)
+{
+	for (auto &list : constraints)
+		for (auto &constraint : list)
+			if (constraint.pTarget)
+				AddChild(constraint.pTarget);
+	m_typeParamConstraints = std::move(constraints);
+}
+
 SnField *SnStructDecl::EvalDataType() const
 {
 	return const_cast<SnStructDecl*>(this);

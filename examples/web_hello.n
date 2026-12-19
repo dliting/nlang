@@ -1,11 +1,14 @@
-// Example: a small web app that runs itself. Two middleware styles, a `:id`
-// route, a session that survives a login rotation, an SSE feed, a mounted
-// static handler, and a client that walks every route and checks the reply.
+// Example: a small web app that runs itself. Two middleware styles, a route
+// group with its own middleware, a `:id` route, a session that survives a
+// login rotation, an SSE feed, a mounted static handler, and a client that
+// walks every route and checks the reply.
 // `listen` starts the server on a throwaway port and returns, so main() keeps
 // going and the process ends by itself — no serve() loop, no dangling thread.
 // The manual's web chapter reproduces this file verbatim as its tour.
 import fs;
 import http;
+import http.client;
+import http.server;
 import io;
 import system;
 import url;
@@ -17,6 +20,13 @@ void requireKey(web.RequestContext ctx) {
         ctx.text(401, "missing key");
         return;
     }
+    ctx.next();
+}
+
+// Group-scoped middleware: registered on a group, it wraps every route
+// registered on that group and nothing else.
+void auditCount(web.RequestContext ctx) {
+    ctx.res.headers.set("X-Audit-Count", "1");
     ctx.next();
 }
 
@@ -33,8 +43,12 @@ void showItem(web.RequestContext ctx) {
     ctx.text(200, "item " + ctx.param("id") + " query " + ctx.query);
 }
 
+void ping(web.RequestContext ctx) {
+    ctx.text(200, "pong");
+}
+
 void login(web.RequestContext ctx) {
-    web.Session s = ctx.session();
+    web.session.Session s = ctx.session();
     s.set("user", "dlite");
     s.rotate();                       // a privilege change needs a new id (D-12)
     ctx.text(200, "logged in");
@@ -53,7 +67,7 @@ void feed(web.RequestContext ctx) {
 
 // One client-side builder for every leg: they differ only by method, path,
 // key and session cookie.
-http.HttpResponse ask(http.HttpServer srv, string method, string path,
+http.HttpResponse ask(http.server.HttpServer srv, string method, string path,
                       string key, string cookie) {
     http.HttpRequest req = http.HttpRequest();
     req.method = method;
@@ -64,7 +78,7 @@ http.HttpResponse ask(http.HttpServer srv, string method, string path,
     if (cookie != "") {
         req.headers.set("Cookie", cookie);
     }
-    return http.request(req);
+    return http.client.request(req);
 }
 
 // The first name=value pair of a Set-Cookie header: attributes end at ';'.
@@ -81,10 +95,13 @@ int main() {
     fs.makeDirs("public");
     io.writeFile(fs.join("public", "index.html"), "<h1>hello web</h1>");
 
-    web.App app = web.App();
+    web.app.App app = web.app.App();
     app.use(Timing());
     app.use(requireKey);
-    app.useSessions(web.MemorySessionStore());
+    app.useSessions(web.session.MemorySessionStore());
+    web.router.Router api = app.group("/api");
+    api.use(auditCount);                 // group-scoped: every route under /api runs inside it
+    api.get("/ping", ping);              // inside the group's onion layer
     app.get("/items/:id", showItem);
     app.post("/login", login);
     app.get("/whoami", whoami);
@@ -92,7 +109,7 @@ int main() {
     web.static.StaticFiles assets = web.static.StaticFiles("public");
     app.mount("/static", assets.serve);
     app.listen("127.0.0.1", 0);                    // port 0 = an ephemeral one
-    http.HttpServer srv = app.server();
+    http.server.HttpServer srv = app.server();
 
     bool ok = true;
 
@@ -107,6 +124,14 @@ int main() {
     io.print("elapsed=" + res.headers.has("X-Elapsed-Ms").toString());
     ok = ok && (res.bodyText() == "item 7 query v=list");
     ok = ok && res.headers.has("X-Elapsed-Ms");
+
+    // The group's middleware wraps the group's own route: the reply carries
+    // the header auditCount set on its way through.
+    res = ask(srv, "GET", "/api/ping", "demo", "");
+    io.print("ping=" + res.bodyText()
+             + " audited=" + res.headers.has("X-Audit-Count").toString());
+    ok = ok && (res.bodyText() == "pong");
+    ok = ok && res.headers.has("X-Audit-Count");
 
     // A login writes the session, so this reply carries the session cookie.
     res = ask(srv, "POST", "/login", "demo", "");

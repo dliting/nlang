@@ -4,6 +4,7 @@
 // element-correct result without touching a stale typed slot.
 import io;
 import tensor;
+import tensor.kernel;
 
 float sum4(float[] v) {
     return v[0] + v[1] + v[2] + v[3];
@@ -23,9 +24,9 @@ int main() {
     if (assigned[3] != 4.0f) return 2;
     //SnReturnStmt expression position
     if (sum4(a + b) != 10.0f) return 3;
-    //invoke argument position (tensor.max over a lowered sum)
+    //invoke argument position (tensor.kernel.max over a lowered sum)
     float[] doubled = a * 2.0f;
-    if (tensor.max(doubled) != 6.0f) return 4;
+    if (tensor.kernel.max(doubled) != 6.0f) return 4;
     //SnSubscriptExpr base ((a+b)[0] — the existing override covers it)
     if ((a + b)[1] != 2.0f) return 5;
     //SnSubscriptAssignStmt index slot (m[a+b, j] = v)

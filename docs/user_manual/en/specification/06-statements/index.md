@@ -293,7 +293,7 @@ is `false`, the statement raises a catchable `AssertionException`
 whose message reads `assertion failed` (chapter 8). An assertion
 is evaluated on every execution of the statement: no build mode
 strips it. An uncaught `AssertionException` terminates the program
-with exit code 1 (chapter 9).
+with exit code 101 (chapter 9).
 
 ## 6.6 Return
 

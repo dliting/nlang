@@ -10,7 +10,8 @@
 #   wsl.exe -d Ubuntu-22.04 -- bash <repo>/tools/posix_net_build_check.sh
 #
 # Compiling and linking clean is not the same as running correct: the net e2e
-# suite still has to run on Linux for that (docs/roadmap.md, v0.13.6 item 6).
+# suite still has to run on Linux for that (docs/roadmap.md ledgers it until
+# overall Linux support).
 set -u
 cd "$(dirname "$0")/.." || exit 9
 out=temp/posix_net_check

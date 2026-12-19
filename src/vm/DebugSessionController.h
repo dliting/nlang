@@ -31,17 +31,21 @@ namespace nlang {
 
 //Payload of one freeze. reason selects the front end's report flavor;
 //contextId/line/funcIdx/depth mirror the engine's DebugStopInfo;
-//breakpointId is set only for Reason::Breakpoint. (No pc: front ends
-//that need it read FrameInfo, which also carries the func/file the
-//reports are built from.)
+//breakpointId/breakpointIds are set only for Reason::Breakpoint — a
+//function bp and a line bp can bind the same statement, so one stop
+//may satisfy several ids; breakpointId keeps the smallest (the wire's
+//id field). (No pc: front ends that need it read FrameInfo, which also
+//carries the func/file the reports are built from.)
 struct StopInfo
 {
     enum class Reason { Initial, Breakpoint, Step, Throw };
     Reason reason = Reason::Initial;
     int contextId = 0;
     int breakpointId = 0;
-    uint16_t line = 0, funcIdx = 0;
+    uint32_t line = 0;
+    uint16_t funcIdx = 0;
     size_t depth = 0;
+    std::vector<int> breakpointIds;
 };
 
 //Terminal/UI front end of a debug session. OnStopped opens the frozen
@@ -122,12 +126,17 @@ public:
     //frozen window (std::logic_error outside).
     const IVmDebugView& View() const;
 
-    //Read-only breakpoint projection for front-end display (ndb `i b`).
+    //Read-only breakpoint projection for front-end display (ndb `i b`)
+    //and for the machine receipts: file/line are the RESOLVED position
+    //(first bound position's function and its source line — a function
+    //bp reports the first statement, not 0), not the request's spelling.
     struct BreakpointRow
     {
         int id = 0;
         std::string label;   //"main (file.n:9)"
         int hits = 0;
+        std::string file;    //first bound position's function's source file
+        int line = 0;        //the position's source line
     };
     std::vector<BreakpointRow> BreakpointRows() const;
 
@@ -191,6 +200,8 @@ private:
         int hits = 0;
         std::string key;   //table key: normalized file (line bp) / func name
         int line = 0;      //line bp's source line; 0 marks a function bp
+        std::string file;  //first bound position's function (receipts)
+        int posLine = 0;   //the position's line (receipts; = line for a line bp)
         std::vector<std::pair<uint16_t, uint16_t>> anchors;  //(funcIdx, pc)
     };
 

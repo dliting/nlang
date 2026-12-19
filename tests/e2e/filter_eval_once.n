@@ -1,0 +1,40 @@
+// One propagation, two clauses, one object: each type-hit clause's
+// filter is evaluated exactly once. The first clause vetoes; the
+// search must continue WITHOUT revisiting the vetoed clause (a broken
+// veto table would run guardA twice and land the counts at 2/1).
+class Counter {
+    public int a;
+    public int e;
+}
+
+bool guardA(Counter c) {
+    c.a = c.a + 1;
+    return false;
+}
+
+bool guardE(Counter c) {
+    c.e = c.e + 1;
+    return true;
+}
+
+const class E1 : Exception {
+    public E1(string message, Exception cause = null) {
+        super(message, cause);
+    }
+}
+
+int main() {
+    Counter c = Counter();
+    int hit = 0;
+    try {
+        throw E1("x");
+    } catch (E1 e) when (guardA(c)) {
+        hit = 1;
+    } catch (Exception e) when (guardE(c)) {
+        hit = 2;
+    }
+    if (c.a != 1 || c.e != 1 || hit != 2) {
+        return 1;
+    }
+    return 0;
+}

@@ -22,6 +22,8 @@ void VmBackend::MaxArgsWalkStmt(SnStatement& stmt, uint16_t& maxArgs) {
         if (r) MaxArgsWalkExpr(*r, maxArgs);
     } else if (kind == NK_InvokeStmt) {
         MaxArgsWalkExpr(*static_cast<SnInvokeStmt&>(stmt).Expr(), maxArgs);
+    } else if (kind == NK_DeferStmt) {
+        MaxArgsWalkExpr(*static_cast<SnDeferStmt&>(stmt).Call(), maxArgs);
     } else if (kind == NK_AssignStmt) {
         MaxArgsAssignStmt(stmt, maxArgs);
     } else if (kind == NK_IfStmt) {
@@ -173,6 +175,12 @@ void VmBackend::MaxArgsTryStmt(SnStatement& stmt, uint16_t& maxArgs) {
     auto& ts = static_cast<SnTryStmt&>(stmt);
     if (ts.TryBody()) MaxArgsWalkStmt(*ts.TryBody(), maxArgs);
     for (auto* c : ts.Catches()) {
+        //v0.13.23 Task 6 (catch filters): the filter expression emits in
+        //the clause's trampoline and stages its calls through this
+        //frame's callParamBase — keep the walker symmetric with every
+        //call-emitting path (see the drift-tripwire scope note in
+        //VmBackend.cpp).
+        if (c->FilterExpr()) MaxArgsWalkExpr(*c->FilterExpr(), maxArgs);
         if (c->Body()) MaxArgsWalkStmt(*c->Body(), maxArgs);
     }
     if (ts.FinallyBody()) MaxArgsWalkStmt(*ts.FinallyBody(), maxArgs);

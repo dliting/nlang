@@ -49,7 +49,14 @@
 
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-PY="D:/dev/miniconda3/envs/py313/python.exe"
+# The tier legs' Python helpers share one interpreter resolution with the
+# gate selftest's stub doors (gate_python.sh); an empty resolution leaves
+# PY empty and every leg fails loudly on the missing command. A host whose
+# py313 lives off the documented directory names it through
+# NLANG_GATE_PYTHON — the same Python 3.13 with pytest and the docs
+# toolchain installed.
+. "$REPO/tools/gate_python.sh"
+PY="$(gate_python)" || PY=""
 WORK="${NLANG_GATE_TIER_WORK:-$REPO/temp/tier}"
 # Absolutized here: mkdocs resolves --site-dir against the config file's own
 # directory, so a relative override had the build legs write under docs/ while

@@ -68,7 +68,7 @@ void UnaryReduceKernel(NativeHost* host, uint8_t* ret,
     }
     if (v.elemCount == 0)
         Raise(host, NEXC_Base, op == RedOp::Max
-            ? "tensor.max: empty array" : "tensor.min: empty array");
+            ? "tensor.kernel.max: empty array" : "tensor.kernel.min: empty array");
     //Floats: contiguous spans take the cmp-and-select flat kernels
     //(the NaN/tie rule matches this walk exactly); ints keep the walk.
     T flatBest = T(0);
@@ -96,7 +96,7 @@ void MeanKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
     if (v.elemCount == 0)
-        Raise(host, NEXC_Base, "tensor.mean: empty array");
+        Raise(host, NEXC_Base, "tensor.kernel.mean: empty array");
     const T* cells = CellsOf<const T>(v);
     double acc = 0.0;
     if constexpr (!std::is_integral_v<T>) {
@@ -213,7 +213,7 @@ void SumAxisKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     ArgArray(host, args, 0, &v);
     const int32_t axis = ArgInt(args, 1);
     if (axis < 0 || axis >= v.rank)
-        Raise(host, NEXC_Base, "tensor.sum: axis "
+        Raise(host, NEXC_Base, "tensor.kernel.sum: axis "
               + std::to_string(axis) + " out of range for rank "
               + std::to_string(v.rank));
     const T* cells = CellsOf<const T>(v);
@@ -274,7 +274,7 @@ T AxisExtremeAt(const T* cells, int64_t base, int32_t along,
 template <typename T>
 void ExtremeAxisKernel(NativeHost* host, uint8_t* ret,
                        const uint8_t* args, bool isMax) {
-    const char* who = isMax ? "tensor.max" : "tensor.min";
+    const char* who = isMax ? "tensor.kernel.max" : "tensor.kernel.min";
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
     const int32_t axis = ArgInt(args, 1);

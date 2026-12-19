@@ -2,6 +2,7 @@
 // violation is a JsonException whose full message carries a byte offset.
 import io;
 import json;
+import json.parse;
 
 // Returns 0 when parse(text) rejects with the exact wanted message; any
 // other outcome (accepted, or rejected with different wording) prints the
@@ -9,7 +10,7 @@ import json;
 int checkRejectAt(string text, string want) {
     string got = "";
     try {
-        json.parse(text);
+        json.parse.parse(text);
     } catch (JsonException e) {
         got = e.message;
     }
@@ -20,7 +21,7 @@ int checkRejectAt(string text, string want) {
 
 // Returns 0 when parse(text) succeeds and serializes compactly to want.
 int checkCompact(string text, string want) {
-    string got = json.parse(text).serialize();
+    string got = json.parse.parse(text).serialize();
     if (got == want) { return 0; }
     io.print("accept [" + text + "] got [" + got + "] want [" + want + "]");
     return 1;

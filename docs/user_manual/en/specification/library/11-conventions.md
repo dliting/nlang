@@ -7,6 +7,14 @@ The standard library is fourteen packages — `math`, `io`, `fs`,
 `gzip`, `regex`, `json` and `web`, each a set of functions and types
 called by their fully qualified names — plus the `string` methods,
 dispatched on the receiver.
+Two of them carry submodules of their own: `http.client` holds the
+client face (chapter 23), and `web` adds the submodules chapter 27
+walks, with the full list in §3.9.4. A submodule is a module of its own and
+reaches scope under its own module name: after `import http.client;`
+both the qualified and the unqualified spelling answer. `import http.*;`
+loads every submodule, and there a free function answers under the
+qualified spelling only (`http.client.get(url)` yes, bare `get(url)`
+no) while a type name answers both ways (§3.9.3).
 The prelude packages sit beside them: `lang` (`stdlib/lang.n`)
 declares the `Exception` family, the hierarchy root `Object`, the
 declaration-holder class `String` and the generic array face `Array<T>`; `containers`
@@ -60,12 +68,13 @@ split and replacement (chapter 25), `system` the process and the clock
 primitives, and `concurrent` the coordination classes (§3.9.4).
 
 The signatures — parameter kinds, arity and return type — live in
-the `stdlib/*.n` declarations shipped with the toolchain and reach
-the compiler and editor (completion, hover, go-to-definition)
+the `.n` declarations under `stdlib/` shipped with the toolchain and
+reach the compiler and editor (completion, hover, go-to-definition)
 through the language service's symbol index (§3.9.4). The shape is
 the one a third-party library uses: the `.n` source declares the
-surface, the `native` members are implemented in `nlang_<ns>.dll`
-and reached through the host application binary interface (ABI) at
+surface, the `native` members are implemented in
+`nlang_<first segment>.dll` — the segment before the first dot
+(§7.5) — and reached through the host application binary interface (ABI) at
 run time. The `thread` and `concurrent` packages are the exception:
 their `native` declarations are implemented inside the virtual
 machine itself and dispatched on the intrinsic channel. A qualified

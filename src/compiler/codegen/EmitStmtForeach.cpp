@@ -186,6 +186,7 @@ void VmBackend::EmitForeachIndexed(SnForeachStmt& fe, bool isArray,
         emitter.EmitInt32(0);
         emitter.Emit(OpCode::OP_Assign);
         emitter.EmitUint16(slots.iSlot);
+        EmitForeachLoopHeadRecord(fe, emitter);   //v0.13.22: the back-edge landing
         size_t loopStart = EmitForeachLoopHead(slots.iSlot, slots.nSlot,
             emitter, !isArray, slots.iterSlot);
         EmitLoopDisplayActivation(*fe.BodyParagraph(), false, emitter);

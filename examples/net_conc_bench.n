@@ -5,6 +5,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 import system;
 
 class BenchClient {

@@ -41,7 +41,6 @@ static const char* s_OpCodeNames[] = {
     "gt_str",
     "ge_str",
     "strlen",
-    "debug",
     "alloc_struct",
     "load_field",
     "store_field",
@@ -130,6 +129,16 @@ static const char* s_OpCodeNames[] = {
     "gt_t",
     "ge_t",
     "default_t",
+    "check_literal_domain",
+    "bit_and_t",
+    "bit_xor_t",
+    "bit_or_t",
+    "bit_not_t",
+    "defer_push",
+    "defer_block_enter",
+    "defer_block_exit",
+    "defer_done",
+    "filter_result",
 };
 
 const char* OpCodeName(OpCode op) {

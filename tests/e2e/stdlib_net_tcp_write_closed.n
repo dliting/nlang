@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 int main() {
     TcpListener srv = TcpListener.bind("127.0.0.1", 0);

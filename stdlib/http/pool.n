@@ -1,0 +1,180 @@
+/* ------------------------------------------------------------------
+ * pool.n — the keep-alive connection pool (module http.pool, package
+ * http): the idle list with age-out, borrow/return with timeouts, and
+ * close-all; the substrate HttpClient drives (module http.client).
+ * ------------------------------------------------------------------ */
+import http;
+import http.conn;
+import net;
+import net.tcp;
+import concurrent;
+import thread;
+import system;
+
+// Per-origin connection pool (D8): at most MAX_IDLE idle connections, kept
+// for MAX_IDLE_MS (shorter than the server keep-alive, so a pooled socket is
+// never borrowed after the peer has dropped it), probed with isClosed() on
+// borrow, and dropped on any failed exchange (D19). When maxConns is reached
+// a borrow waits for a release until the call deadline; the stdlib has no
+// timed acquire primitive, so the wait is a poll with POOL_POLL_MS sleeps
+// (ledger Ruling). close() marks the pool closed: later borrows throw, idle
+// connections close at once, and borrowed ones close when release returns.
+class HttpPool {
+    private static const int MAX_IDLE = 4;
+    private static const int MAX_IDLE_MS = 10000;
+    private static const int POOL_POLL_MS = 2;
+
+    private string m_host;
+    private int m_port;
+    private List<HttpConn> m_idle;
+    private List<long> m_idleSince;
+    private List<HttpConn> m_active;         // borrowed (close() must account for them)
+    private bool m_closed;
+    private int m_total;
+    private Mutex m_mu;
+
+    public HttpPool(string host, int port) {
+        m_host = host;
+        m_port = port;
+        m_idle = {};
+        m_idleSince = {};
+        m_active = {};
+        m_closed = false;
+        m_total = 0;
+        m_mu = Mutex();
+    }
+
+    public HttpConn borrow(int connectTimeoutMs, int callTimeoutMs, int maxConns) {
+        long deadline = 0;
+        if (callTimeoutMs > 0) { deadline = system.monoMs() + callTimeoutMs; }
+        while (true) {
+            m_mu.lock();
+            if (m_closed) {
+                m_mu.unlock();
+                throw HttpException("http: client pool closed", 0);
+            }
+            this.evictIdle();
+            while (m_idle.length() > 0) {
+                List<HttpConn> ids = m_idle;
+                List<long> since = m_idleSince;
+                HttpConn conn = ids[ids.length() - 1];
+                ids.removeAt(ids.length() - 1);
+                since.removeAt(since.length() - 1);
+                m_idle = ids;
+                m_idleSince = since;
+                // Liveness probe: isClosed() reports only closes this
+                // client performed on the handle, so a close that arrived
+                // while the connection idled here stays invisible; it
+                // surfaces as a connection error on first use, and D19
+                // then keeps that connection out of the pool.
+                if (!conn.stream.isClosed()) {
+                    this.registerActive(conn);
+                    m_mu.unlock();
+                    return conn;
+                }
+                conn.close();
+                m_total = m_total - 1;
+            }
+            if (maxConns == 0 || m_total < maxConns) {
+                m_total = m_total + 1;
+                m_mu.unlock();
+                try {
+                    TcpStream s = TcpStream.connect(m_host, m_port, connectTimeoutMs);
+                    s.setNoDelay(true);
+                    s.setKeepAlive(true);
+                    HttpConn conn = HttpConn(s);
+                    m_mu.lock();
+                    this.registerActive(conn);
+                    m_mu.unlock();
+                    return conn;
+                } catch (Exception e) {
+                    m_mu.lock();
+                    m_total = m_total - 1;
+                    m_mu.unlock();
+                    throw e;
+                }
+            }
+            m_mu.unlock();
+            if (deadline > 0 && system.monoMs() >= deadline) {
+                throw TimeoutException("http: connection pool wait exceeded "
+                    + callTimeoutMs.toString() + " ms");
+            }
+            thread.sleep(POOL_POLL_MS);
+        }
+    }
+
+    // D19: an exhausted and healthy connection goes back to the pool;
+    // anything else is closed. A connection already reaped by close() (no
+    // longer in m_active) was accounted for there — just return.
+    public void release(HttpConn conn, bool reusable) {
+        m_mu.lock();
+        List<HttpConn> act = m_active;
+        int idx = act.indexOf(conn);
+        if (idx < 0) {
+            m_mu.unlock();
+            return;
+        }
+        act.removeAt(idx);
+        m_active = act;
+        if (reusable && !m_closed && !conn.stream.isClosed()) {
+            this.evictIdle();
+            if (m_idle.length() < MAX_IDLE) {
+                List<HttpConn> ids = m_idle;
+                List<long> since = m_idleSince;
+                ids.add(conn);
+                since.add(system.monoMs());
+                m_idle = ids;
+                m_idleSince = since;
+                m_mu.unlock();
+                return;
+            }
+        }
+        m_total = m_total - 1;
+        m_mu.unlock();
+        conn.close();
+    }
+
+    public void close() {
+        m_mu.lock();
+        m_closed = true;
+        List<HttpConn> ids = m_idle;
+        List<HttpConn> act = m_active;
+        m_idle = {};
+        m_idleSince = {};
+        m_active = {};
+        m_total = m_total - ids.length() - act.length();
+        m_mu.unlock();
+        foreach (HttpConn c in ids) { c.close(); }
+        foreach (HttpConn c in act) { c.close(); }
+    }
+
+    // Caller holds m_mu. Tracks borrowed connections so close() can reach
+    // them (List field reads are shallow copies, manual §12).
+    private void registerActive(HttpConn conn) {
+        List<HttpConn> act = m_active;
+        act.add(conn);
+        m_active = act;
+    }
+
+    // Caller holds m_mu. Drops idle connections past MAX_IDLE_MS; the
+    // isClosed() test only catches closes this client performed locally,
+    // as a close arriving from the peer while idle stays invisible to it.
+    private void evictIdle() {
+        long now = system.monoMs();
+        List<HttpConn> ids = {};
+        List<long> since = {};
+        List<HttpConn> old = m_idle;
+        List<long> oldSince = m_idleSince;
+        for (int i = 0; i < old.length(); i = i + 1) {
+            if (now - oldSince[i] <= MAX_IDLE_MS && !old[i].stream.isClosed()) {
+                ids.add(old[i]);
+                since.add(oldSince[i]);
+            } else {
+                old[i].close();
+                m_total = m_total - 1;
+            }
+        }
+        m_idle = ids;
+        m_idleSince = since;
+    }
+}

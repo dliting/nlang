@@ -475,11 +475,12 @@ static void TestThreeSegmentPackageAndSiblingInvisibility() {
     //the full sentence changed in Task 5 Step 6b (namespace -> package).
 }
 
-//(5) D5 / design §9: `native` in a multi-segment package is a compile-time
-//diagnostic (the host DLL name splits at the first dot). Task 4 landed
-//the diagnostic; Task 4's single-segment scenarios could not even create a
-//multi-segment package, so this is its only possible pin.
-static void TestNativeInMultiSegmentPackageRejected() {
+//(5) W1 / 0.13.18 spec: `native` in a multi-segment module is ACCEPTED —
+//the host DLL is named by the module path's first segment and the loader
+//resolves the fully qualified key at call time (lazy). Before 0.13.18 the
+//compile-time rejection made this the pin's only shape; the run-time half
+//lives in the net.tcp split corpus, this arm pins compile acceptance.
+static void TestNativeInMultiSegmentPackageAccepted() {
     const fs::path pkg = packageDir() / "native_multi";
     fs::create_directories(pkg / "gfx" / "color");
     std::ofstream(pkg / "gfx" / "color" / "deep.n", std::ios::binary)
@@ -487,12 +488,8 @@ static void TestNativeInMultiSegmentPackageRejected() {
     std::ofstream(pkg / "prog.n", std::ios::binary)
         << "import gfx.color.deep;\nint main() { return gfx.color.deep.tone(); }\n";
     ScenarioBuild nat = compileScenario(pkg, { pkg.string() });
-    CHECK(!nat.ok,
-          "the build actually fails - a message alone would also match a green run");
-    CHECK(nat.log.find("native") != std::string::npos,
-          "the diagnostic mentions native");
-    CHECK(nat.log.find("gfx.color.deep") != std::string::npos,
-          "and it names the package that cannot carry it");
+    CHECK(nat.ok,
+          "a multi-segment module's native compiles; the key resolves at call time");
 }
 
 //(6) Design §2: two packages sharing a LAST segment (`a.io`, `b.io`)
@@ -1133,7 +1130,7 @@ int main() {
     TestLastSegmentShorthandRejected();
     TestDuplicatePackageAcrossRoots();
     TestThreeSegmentPackageAndSiblingInvisibility();
-    TestNativeInMultiSegmentPackageRejected();
+    TestNativeInMultiSegmentPackageAccepted();
     TestSameLastSegmentPackagesCoexist();
     TestLibraryPackageWithoutSources();
     TestNativeMemberInvisibleToImports();

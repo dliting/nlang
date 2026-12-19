@@ -44,7 +44,8 @@ void VmExecutor::HeapSweepPush(int32_t idx) {
     m_heapShards.Push(m_heapShards.SweepShardOf(idx), idx);
 }
 
-int32_t VmExecutor::AllocStructOnHeap(uint16_t structIdx) {
+int32_t VmExecutor::AllocStructOnHeap(uint16_t structIdx,
+    GenericInstDescriptor* instDesc) {
     if (structIdx >= m_currModule->structs.size())
         throw std::runtime_error("NLang VM: invalid struct index in AllocStruct");
     const auto& cs = m_currModule->structs[structIdx];
@@ -55,9 +56,11 @@ int32_t VmExecutor::AllocStructOnHeap(uint16_t structIdx) {
     m_structHeap[static_cast<size_t>(heapIdx)].assign(recordCells, 0);
     m_slotKinds[static_cast<size_t>(heapIdx)] = RTK_Struct;
     m_slotStructIdx[static_cast<size_t>(heapIdx)] = structIdx;
-    //D5 writer side: free-list slots recycle across kinds, so this slot
-    //must not inherit a previous tenant's descriptor stamp.
-    m_instDescByHeap[static_cast<size_t>(heapIdx)] = nullptr;
+    //v0.13.21 (M-3): the caller's instantiation descriptor (OP_AllocStruct's
+    //descIdx row — the struct T-op/ctor-frame channel). Free-list slots
+    //recycle across kinds, and every caller without a descriptor passes
+    //nullptr, so the stamp never inherits a previous tenant's value.
+    m_instDescByHeap[static_cast<size_t>(heapIdx)] = instDesc;
     for (uint16_t i = 0; i < cs.fieldCount; ++i) {
         if (cs.fieldTypeKinds[i] == RTK_Struct
             && cs.fieldStructIndices[i] != 0xFFFF) {

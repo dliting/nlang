@@ -117,9 +117,9 @@ NLANG_DEFINE_NATIVE_INIT
 
 | 项 | 约定 |
 |---|---|
-| DLL名 | `nlang_<命名空间>.dll`，如`nlang_num.dll` |
+| DLL名 | `nlang_<命名空间首段>.dll`，如`nlang_num.dll`——DLL按命名空间第一个点之前的段命名，点分命名空间（如`net.tcp`）的DLL仍是`nlang_net.dll`（见[原生函数](../specification/07-functions/native.md)） |
 | 导出 | 两个入口，均由`NLANG_DEFINE_NATIVE_INIT`宏生成：版本探针`nlang_abi_version`与初始化入口`nlang_native_init` |
-| 注册 | `reg(registry, "命名空间", "函数名", &实现)`按名称派发；`regBlocking(...)`（参数相同）登记可能阻塞的native——调用期间VM停泊该上下文并释放其持有的锁 |
+| 注册 | `reg(registry, "命名空间", "函数名", &实现)`按名称派发——命名空间即声明模块的模块路径，点分模块写作全名（如`"net.tcp"`）；`regBlocking(...)`（参数相同）登记可能阻塞的native——调用期间VM停泊该上下文并释放其持有的锁 |
 | ABI版本 | 初始化代码运行前先经`nlang_abi_version`探测；版本不符或缺探针即拒载 |
 | 头文件 | 随源码仓库提供（`include/nlang/vm/NativeHost.h`），无需链接VM库 |
 | 参数助手 | `ArgInt`/`ArgString`/`ReturnInt`/`ReturnString`等 |

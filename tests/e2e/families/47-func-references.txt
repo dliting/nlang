@@ -3,7 +3,7 @@ func_ref_basic 0
 func_ref_store 0
 func_ref_native 77
 func_ref_eq 0
-func_ref_null 1
+func_ref_null 101
 func_ref_tostring 0 func func_ref_tostring.bar
 func_tostring_member 0
 func_tostring_cast 0
@@ -41,8 +41,8 @@ func_bound_basic 7
 func_bound_virtual 30
 func_bound_interface 42
 func_bound_field_store 11
-func_bound_null_receiver_throws 1
-func_bound_null_virtual_throws 1
+func_bound_null_receiver_throws 101
+func_bound_null_virtual_throws 101
 func_out_basic 10
 func_out_bound 45
 func_out_second_position 18

@@ -98,37 +98,6 @@ bool VmBackend::IsOwnUnit(const SnField& member) const {
         || m_pRegistry->IsPreludeModule(owner);
 }
 
-//Phase 6 D5, per declaration: the host DLL is the first-dot segment
-//(nlang_<seg>.dll), so a native in a multi-segment package cannot name
-//one yet (phase 6 lifts the limit). Returns true (after logging) when
-//the declaration must be refused.
-bool VmBackend::RejectMultiSegmentNativePackage(SnFunction& func) {
-    const std::string pkg = m_pRegistry->PackageOf(func);
-    if (pkg.find('.') == std::string::npos)
-        return false;
-    m_pEnv->Log(CLL_Error,
-        "native function '%s': multi-segment package '%s' cannot name a "
-        "host DLL yet.", KeyOf(func).c_str(), pkg.c_str());
-    return true;
-}
-
-//Phase 6 per-unit driver pre-check (VmBackend.h contract): the refusal
-//above for every function in the tree. The whole-tree walk — not
-//per-function codegen — is the call site because library TUs are
-//excluded from codegen: an inlined library declaring a dotted native
-//must be refused at the consumer's compile time, not surface as a
-//load-time failure nobody diagnostically owns.
-bool VmBackend::RejectMultiSegmentNatives(SnNamespace& root) {
-    bool refused = false;
-    ForEachDeclNode(root, [&](SnField& node) {
-        if (node.Kind() != NK_Function || !node.ContainFlags(NF_Native))
-            return;
-        if (RejectMultiSegmentNativePackage(static_cast<SnFunction&>(node)))
-            refused = true;
-    });
-    return refused;
-}
-
 
 //结构体登记族（RegisterStructDecl/RegisterStructs/ResolveStructClassRefs）
 //位于 RegisterStructs.cpp（尺寸守卫触发的拆分，一族一 TU）。

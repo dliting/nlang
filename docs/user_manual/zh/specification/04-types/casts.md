@@ -16,7 +16,7 @@ expr as TypeName
 
 - **标量转换**（收窄与跨符号按位截断，C# unchecked同构）：`d as int`（double→int）、`d as float`（double→float）、`l as int`（long→int）、`s as ubyte`（反向跨符号）。反方向同样合法——`l as double`（long→double）、`i as float`（int→float）、`b as int`（ubyte→int）把矩阵本来就放行的加宽明确写出来，供不愿依赖矩阵的程序使用。枚举操作数或目标一律是它在运行期占用的`int`（§4.6），所以`c as byte`与`c as double`实际就是`int`到`byte`、`int`到`double`的转换。显式即用户明示，**两个方向都不产生有损转换警告**。
 - **数值↔char**：`c as int`取码点；`65 as char`显式构造char，运行期校验标量值合法性（代理区或超过U+10FFFF抛运行期错误`value is not a valid Unicode scalar value`）。
-- **拆箱**：`o as int` / `o as long` / `o as string`等——解开一个装箱基本类型，全部12个标量都可拆。若`o`为null或装箱类型标签不匹配，抛宿主级运行期错误——不是可捕获的nlang异常（与下文类向下强转不同）。
+- **拆箱**：`o as int` / `o as long` / `o as string`等——解开一个装箱基本类型，全部12个标量都可拆，枚举目标按同一规则读回其装箱值。`o`为`null`或盒内装着别的类型的值时，抛可捕获的`InvalidCastException`，其`message`写作`NLang VM: invalid unbox - expected X, got Y`（X/Y为目标/实际，接收者为`null`时Y即`null`；§8.3）。
 - **struct拆箱**：`o as Point`——校验盒内记录的struct身份，通过后把记录作为新副本拷出（§4.11.3）。身份不符或`null`操作数抛可捕获的`InvalidCastException`——struct拆箱没有null形态，`null`没有struct身份可校验。
 - **类向下强转**：`o as SubClass`——校验`o`的运行期类是`SubClass`或其子类；目标可以是泛型实例化，`o as Box<int>`按实例化后的类校验，实参比较递归进行：嵌套实例化（`o as Box<Box<int>>`）逐头比较嵌套实参，跨模块的实例化边按线上携带的限定拼写对名（§4.12.8）。不匹配则抛`InvalidCastException`——可被`catch`捕获，`message`形如`NLang VM: invalid cast - expected X, got Y`（X/Y为目标/实际类叶名）；未捕获时进程以非零码退出。`o as Object`是无操作（为对称性允许）；向上转换同样可用`as`明示——`w as Box<Dog>`把`Wrap<Dog>`实例显式提升到它代入后的基类（§4.8.5）。
 - **接口目标**：`o as Greeter`——把进入`Object`槽位的接口句柄读回：运行期沿操作数的类链——自身的implements行与每个祖先的——检查它是否实现目标接口；目标可以是泛型实例化——`o as Pred<int>`按接口边的实参区分，`Pred<long>`不覆写同一接口则拒；不符抛可捕获的`InvalidCastException`；`null`按`null`通过（§4.11.4）。

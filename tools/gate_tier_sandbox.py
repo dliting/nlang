@@ -60,11 +60,17 @@ def run_tier(bash, sandbox, *args):
     the cmake/ctest doors (NLANG_GATE_CMAKE / NLANG_GATE_CTEST) point
     at the stub .bat pair so print-perf-names' scratch configures
     (D-6: the perf set is the ON/OFF registration differential) never
-    touch the real toolchain."""
+    touch the real toolchain. The interpreter door (NLANG_GATE_PYTHON)
+    is pinned to the interpreter running the smoke -- the one behind
+    that stub pair: the tier script's own default names the
+    documented py313 env by its absolute path, which only the machine
+    that wrote it has, and every batch there came out red with "No
+    such file or directory" before the first leg."""
     return subprocess.run(
         [bash, (sandbox / "tools" / "gate_tier.sh").as_posix()]
         + list(args),
         env=dict(os.environ, NLANG_GATE_MACHINE_SCALE="1.0",
+                 NLANG_GATE_PYTHON=sys.executable,
                  NLANG_GATE_TIER_WORK=str(sandbox / "temp" / "tier"),
                  NLANG_GATE_CMAKE=str(sandbox / "tools"
                                       / "stub-cmake.bat"),
@@ -267,6 +273,10 @@ def build_sandbox(sandbox):
         (sandbox / "trees" / key / "CMakeCache.txt").write_text(
             cache, encoding="utf-8")
     shutil.copy(repo / "tools" / "gate_tier.sh", sandbox / "tools" / "gate_tier.sh")
+    # The tier script sources the interpreter resolver beside itself; the
+    # sandboxed copy must carry it or every leg's $PY resolves empty.
+    shutil.copy(repo / "tools" / "gate_python.sh",
+                sandbox / "tools" / "gate_python.sh")
     # write_text(newline=) is 3.10+ and the registered python is older,
     # so the LF pins go through open(): bash files must not gain CRLF.
     def write_lf(path, text):

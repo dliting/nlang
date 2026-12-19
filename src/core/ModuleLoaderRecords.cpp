@@ -1,9 +1,8 @@
 /*---
-    ModuleLoaderRecords.cpp — .ncu 复合记录表解析（functions / structs /
-    array types 三段），前两段从 ModuleLoader.cpp 逐字搬移（源尺寸守卫
-    拆分，零行为变化）；array types 段随 v0.13.16 D-4 func 行池引用校验
-    迁入（2026-12-04 同因拆分）。段间顺序、字段序、错误措辞与原实现
-    完全一致；classes 段见
+    ModuleLoaderRecords.cpp — .ncu 复合记录表解析（functions 段），从
+    ModuleLoader.cpp 逐字搬移（源尺寸守卫拆分，零行为变化）。字段序、
+    错误措辞与原实现完全一致；structs/array types 段见
+    ModuleLoaderRecordsStructs.cpp、classes 段见
     ModuleLoaderRecordsClasses.cpp（2026-10-22 并发线合并后拆分，一表
     一 TU）。ReadTypeDesc / ReadDefaultValueDesc 是各段共用的流级
     适配器（u16 长度前缀 + TypeDesc.cpp 的字节层解析），0.9.12 (v2.7)
@@ -168,7 +167,7 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         func.typeParamConstraints =
             ReadTypeParamConstraintBlock(fs, fnTypeParamCount);
 
-        //v2.34 (v0.13.20 Task 5): the method-own table — gate flag, own
+        //v2.36 (v0.13.20 Task 5): the method-own table — gate flag, own
         //parameter names, own constraint block (see ReadMethodOwnTable
         //for the layout and the validation arms; saver side is
         //WriteFunctionRecords).
@@ -192,11 +191,14 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
         func.bytecode.resize(bcSize);
         if (bcSize > 0)
             fs.read(reinterpret_cast<char*>(func.bytecode.data()), bcSize);
+        ReadLineTable(fs, bcSize, func);   //v2.36: right after the bytecode array
 
-        //Phase 9d v1.4: try/catch table.
+        //Phase 9d v1.4: try/catch table (variable-shape rows since
+        //v0.13.23 Task 7: the u16 typeIndices count precedes the type
+        //rows; see the writer).
         uint16_t tryBlockCount = 0;
         fs.read(reinterpret_cast<char*>(&tryBlockCount), sizeof(tryBlockCount));
-        if (!fs.good() || tryBlockCount > 1024)
+        if (!fs.good() || tryBlockCount > kMaxPerFunctionRecords)
             throw std::runtime_error("Invalid module: bad tryBlock count");
         func.tryBlocks.resize(tryBlockCount);
         for (uint16_t j = 0; j < tryBlockCount; ++j) {
@@ -204,14 +206,54 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
             fs.read(reinterpret_cast<char*>(&tb.startPc), sizeof(tb.startPc));
             fs.read(reinterpret_cast<char*>(&tb.endPc), sizeof(tb.endPc));
             fs.read(reinterpret_cast<char*>(&tb.handlerPc), sizeof(tb.handlerPc));
-            fs.read(reinterpret_cast<char*>(&tb.exceptionClassIdx),
-                    sizeof(tb.exceptionClassIdx));
+            uint16_t typeCount = 0;
+            fs.read(reinterpret_cast<char*>(&typeCount), sizeof(typeCount));
+            if (!fs.good() || typeCount == 0 || typeCount > kMaxCatchTypesPerClause)
+                throw std::runtime_error("Invalid module: bad tryBlock type count");
+            tb.typeIndices.assign(typeCount, kCatchAllTypeRow);
+            for (uint16_t n = 0; n < typeCount; ++n)
+                fs.read(reinterpret_cast<char*>(&tb.typeIndices[n]),
+                        sizeof(uint16_t));
             fs.read(reinterpret_cast<char*>(&tb.catchLocalOff),
                     sizeof(tb.catchLocalOff));
-            //v0.13.20 Task 9: sixth field — instantiation-identity row
-            //for a catch over a closed instantiation (0xFFFF = none).
-            fs.read(reinterpret_cast<char*>(&tb.excDescRowIdx),
-                    sizeof(tb.excDescRowIdx));
+            //v0.13.24 (per-arm identity): the arm vector is followed by
+            //its parallel armDescRowIdxs row — same count, one identity
+            //row per catch alternative (kNoInstDescriptor for plain
+            //classes; see the writer). A mismatched count is a corrupt
+            //image: the tail would misparse.
+            {
+                uint16_t armDescCount = 0;
+                fs.read(reinterpret_cast<char*>(&armDescCount),
+                        sizeof(armDescCount));
+                if (!fs.good() || armDescCount != typeCount)
+                    throw std::runtime_error(
+                        "Invalid module: catch arm descriptor count mismatch");
+                tb.armDescRowIdxs.assign(armDescCount, 0);
+                for (uint16_t n = 0; n < armDescCount; ++n)
+                    fs.read(reinterpret_cast<char*>(&tb.armDescRowIdxs[n]),
+                            sizeof(uint16_t));
+            }
+            //v0.13.23 (filters): the clause's filter-trampoline offset
+            //(0 = no filter; see the writer).
+            fs.read(reinterpret_cast<char*>(&tb.filterPc),
+                    sizeof(tb.filterPc));
+        }
+
+        //v0.13.23 Task 5: defer block regions
+        //(see writer).
+        uint16_t deferredBlockCount = 0;
+        fs.read(reinterpret_cast<char*>(&deferredBlockCount),
+                sizeof(deferredBlockCount));
+        if (!fs.good() || deferredBlockCount > kMaxPerFunctionRecords)
+            throw std::runtime_error(
+                "Invalid module: bad deferredBlock count");
+        func.deferredBlocks.resize(deferredBlockCount);
+        for (uint16_t j = 0; j < deferredBlockCount; ++j) {
+            auto& db = func.deferredBlocks[j];
+            fs.read(reinterpret_cast<char*>(&db.startPc),
+                    sizeof(db.startPc));
+            fs.read(reinterpret_cast<char*>(&db.endPc),
+                    sizeof(db.endPc));
         }
 
         //v1.5: local-variable descriptors (GC root scan, see VmBackend
@@ -321,180 +363,6 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                 "Invalid module: bad function access byte in '"
                 + func.name + "'");
     }
-}
-
-void ReadStructRecords(std::istream& fs, CompiledModule& mod)
-{
-    uint32_t structCount;
-    fs.read(reinterpret_cast<char*>(&structCount), sizeof(structCount));
-    if (!fs.good() || structCount > (1u << 24))
-        throw std::runtime_error("Invalid module: bad struct count");
-    mod.structs.resize(structCount);
-
-    for (uint32_t i = 0; i < structCount; ++i) {
-        auto& st = mod.structs[i];
-
-        uint32_t stNameLen;
-        fs.read(reinterpret_cast<char*>(&stNameLen), sizeof(stNameLen));
-        if (!fs.good() || stNameLen > (1u << 24))
-            throw std::runtime_error("Invalid module: bad struct name length");
-        st.name.resize(stNameLen);
-        fs.read(st.name.data(), stNameLen);
-
-        fs.read(reinterpret_cast<char*>(&st.fieldCount),
-                sizeof(st.fieldCount));
-
-        //v2.12 (v0.12.4): const-aggregate marker (see CompiledStruct).
-        fs.read(reinterpret_cast<char*>(&st.isConstAggregate),
-                sizeof(st.isConstAggregate));
-
-        st.fieldNames.resize(st.fieldCount);
-        for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            uint32_t fnLen;
-            fs.read(reinterpret_cast<char*>(&fnLen), sizeof(fnLen));
-            if (!fs.good() || fnLen > (1u << 24))
-                throw std::runtime_error("Invalid module: bad struct field name length");
-            st.fieldNames[j].resize(fnLen);
-            fs.read(st.fieldNames[j].data(), fnLen);
-        }
-
-        st.fieldTypeKinds.resize(st.fieldCount);
-        for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            fs.read(reinterpret_cast<char*>(&st.fieldTypeKinds[j]),
-                    sizeof(st.fieldTypeKinds[j]));
-        }
-
-        st.fieldStructIndices.resize(st.fieldCount);
-        for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            fs.read(reinterpret_cast<char*>(&st.fieldStructIndices[j]),
-                    sizeof(st.fieldStructIndices[j]));
-        }
-
-        st.fieldClassIndices.resize(st.fieldCount);
-        for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            fs.read(reinterpret_cast<char*>(&st.fieldClassIndices[j]),
-                    sizeof(st.fieldClassIndices[j]));
-        }
-
-        //v1.12: per-field type descriptors (the gate is gone — the
-        //v1.13 floor subsumes 12; see the function-record site).
-        {
-            st.fieldTypeDescs.resize(st.fieldCount);
-            for (uint16_t j = 0; j < st.fieldCount; ++j)
-                st.fieldTypeDescs[j] = ReadTypeDesc(fs);
-        }
-
-        //v2.6: constructor function indices in declaration order (see
-        //ModuleSaver). The v2.6 floor guarantees the block; the count cap
-        //is the usual corrupt-image guard.
-        uint16_t ctorCount = 0;
-        fs.read(reinterpret_cast<char*>(&ctorCount), sizeof(ctorCount));
-        if (!fs.good() || ctorCount > (1u << 12))
-            throw std::runtime_error(
-                "Invalid module: bad struct constructor count");
-        st.constructorIndices.resize(ctorCount);
-        for (uint16_t j = 0; j < ctorCount; ++j)
-            fs.read(reinterpret_cast<char*>(&st.constructorIndices[j]),
-                    sizeof(uint16_t));
-        if (!fs.good())
-            throw std::runtime_error(
-                "Invalid module: truncated struct constructor indices");
-        //0.9.12 (v2.7): same function-table bound as the class ctor
-        //indices — the consumer stub rebuilds a ctor per entry.
-        for (auto idx : st.constructorIndices)
-            if (idx >= mod.functions.size())
-                throw std::runtime_error(
-                    "Invalid module: struct constructor index out of range");
-
-        //v2.6: per-field compile-time defaults, dense (RTK_Void = no
-        //default). The count must equal fieldCount — a mismatch means the
-        //record was written by a different layout and every byte after
-        //this block would misparse, so refuse here.
-        uint16_t defCount = 0;
-        fs.read(reinterpret_cast<char*>(&defCount), sizeof(defCount));
-        if (!fs.good() || defCount != st.fieldCount)
-            throw std::runtime_error(
-                "Invalid module: bad struct field default count");
-        st.fieldDefaults.resize(defCount);
-        for (uint16_t j = 0; j < defCount; ++j)
-            st.fieldDefaults[j] = ReadDefaultValueDesc(fs);
-
-        //0.9.12 (v2.7): declared access per ctor, parallel to
-        //constructorIndices (count rides on ctorCount) — the consumer
-        //stub rebuilds each struct ctor with its visibility.
-        st.constructorAccess.resize(ctorCount);
-        for (auto& a : st.constructorAccess) {
-            fs.read(reinterpret_cast<char*>(&a), sizeof(a));
-            if (!fs.good() || a > FA_Public)
-                throw std::runtime_error(
-                    "Invalid module: bad struct constructor access");
-        }
-
-        //v2.20 (0.13.8 item 5): the struct's declared access, the
-        //record's trailing byte (same corrupt-image rule as the function
-        //record's).
-        fs.read(reinterpret_cast<char*>(&st.access), sizeof(st.access));
-        if (!fs.good() || st.access == FA_Default || st.access > FA_Public)
-            throw std::runtime_error(
-                "Invalid module: bad struct access byte");
-
-        //v0.13.21 Task 2: back-fill the row layout table — the wire does
-        //not carry it until NCU 2.35 (Task 9), so the loader recomputes
-        //it from the on-wire field kinds through CellQuotaOfRtk (the
-        //same quota function the register-time fill uses). The version
-        //floor pins producer == consumer, so the recompute reproduces
-        //the producer's table exactly for every loadable image; rows
-        //created in-memory fill the table at their creation site. The
-        //NCU 2.35 arm replaces this with the saved table.
-        st.fieldCellOffsets.resize(st.fieldCount);
-        st.fieldCellWidths.resize(st.fieldCount);
-        uint32_t cellOff = 0;
-        for (uint16_t j = 0; j < st.fieldCount; ++j) {
-            const uint8_t quota = CellQuotaOfRtk(
-                static_cast<uint8_t>(st.fieldTypeKinds[j]));
-            st.fieldCellOffsets[j] = cellOff;
-            st.fieldCellWidths[j] = quota;
-            cellOff += quota;
-        }
-        st.totalCells = cellOff;
-    }
-}
-
-//Array type rows (elemKind/elemTypeIdx/rank); v0.13.16 (D-4) func rows
-//validate their TypeDesc pool reference here — the pool section loads
-//before this call, so the three forged shapes die at load like every
-//other descriptor surface: the sentinel (a bare func element is not
-//expressible — the grammar always spells func<...>), a pool index past
-//the table, and a valid index naming a non-func row. The sentinel stays
-//legal for the kinds with no named element.
-void ReadArrayTypeRecords(std::istream& fs, CompiledModule& mod)
-{
-    uint32_t arrayTypeCount;
-    fs.read(reinterpret_cast<char*>(&arrayTypeCount), sizeof(arrayTypeCount));
-    if (!fs.good() || arrayTypeCount > (1u << 24))
-        throw std::runtime_error("Invalid module: bad array type count");
-    mod.arrayTypes.resize(arrayTypeCount);
-    for (uint32_t i = 0; i < arrayTypeCount; ++i) {
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemKind),
-                sizeof(mod.arrayTypes[i].elemKind));
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].elemTypeIdx),
-                sizeof(mod.arrayTypes[i].elemTypeIdx));
-        //Stage-2: rank rides the record (v2.10).
-        fs.read(reinterpret_cast<char*>(&mod.arrayTypes[i].rank),
-                sizeof(mod.arrayTypes[i].rank));
-    }
-    for (const CompiledArrayType& at : mod.arrayTypes)
-        if (at.elemKind == RTK_Func) {
-            if (at.elemTypeIdx == 0xFFFF)
-                throw std::runtime_error(
-                    "Invalid module: array type func row without its pool row");
-            if (at.elemTypeIdx >= mod.typeDescConstants.size())
-                throw std::runtime_error(
-                    "Invalid module: array type func row past the pool");
-            if (mod.typeDescConstants[at.elemTypeIdx].kind != RTK_Func)
-                throw std::runtime_error(
-                    "Invalid module: array type func row does not name a func signature");
-        }
 }
 
 } // namespace nlang

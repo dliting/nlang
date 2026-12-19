@@ -13,22 +13,23 @@ shared conventions; §21.2 defines the TCP classes; §21.3 defines
 
 ## 21.1 The net Package
 
-`net` is a standard library package (§3.9.4): `import net;` brings
-it into scope. The package name is single-segment (§3.3). Its
-declarations are the standard library's `.n` source at
-`stdlib/net.n`; its `native` members (§7.5) are implemented by the
-native module `nlang_net` shipped with the toolchain — the same
-third-party mechanism as `tensor`'s kernels (§19.1) — loaded lazily
-on the first call (§7.5). The virtual machine itself does not
-depend on the module: a program that never touches a socket never
-loads it. The package declares the classes `TcpListener`,
-`TcpStream`, `UdpSocket` and `IcmpSocket`, the free function
-`ping`, and the exception subclasses `SocketException` and
-`TimeoutException` (§8.3); the classes reach scope through the
-import as ordinary classes, and `ping` is called by its fully
-qualified name (`net.ping(host)`). A user package named `net`
-collides with the standard library and is rejected by the
-duplicate-package rule (§11.1).
+`net` is a standard library package (§3.9.4). `import net;`
+brings the package root into scope: the free function `ping`, the
+class `IcmpSocket`, and the exception subclasses `SocketException`
+and `TimeoutException` (§8.3) are declared in `stdlib/net.n`, and
+`ping` is called by its fully qualified name (`net.ping(host)`).
+The TCP classes live in the submodule `net.tcp` (`TcpListener` and
+`TcpStream`, `stdlib/net/tcp.n`) and the UDP datagram socket in the
+submodule `net.udp` (`UdpSocket`, `stdlib/net/udp.n`); using them
+means importing that submodule by name as well (§3.9.2:
+`import net.tcp;`, `import net.udp;`). Its `native` members (§7.5)
+are implemented by the native module `nlang_net` shipped with the
+toolchain — the same third-party mechanism as `tensor`'s kernels
+(§19.1) — resolved lazily on the first call against the declaring
+module (§7.5). The virtual machine itself does not depend on the
+module: a program that never touches a socket never loads it. A
+user package named `net` collides with the standard library and is
+rejected by the duplicate-package rule (§11.1).
 
 The package surface:
 
@@ -118,6 +119,7 @@ or forward only that many bytes, never the whole buffer.
 
 ```nlang
 import net;
+import net.tcp;
 
 int main() {
     TcpListener srv = TcpListener.bind("127.0.0.1", 0);

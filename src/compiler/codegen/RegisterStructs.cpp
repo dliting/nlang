@@ -33,6 +33,46 @@ static void FillRowLayoutTable(CompiledStruct& cs) {
     cs.totalCells = off;
 }
 
+//One field's row entries: name, runtime kind, the struct/class slot
+//placeholders, and the folded default value. Extracted from
+//RegisterStructDecl for the source-size cap (a member — the default
+//fold and the kind classification are member functions; the field is
+//the derived SnStructField, whose Initializer() the fold reads); the
+//node pointer also lands in the parallel m_structFieldTypes list via
+//`fieldTypes`.
+void VmBackend::AppendFieldRecord(CompiledStruct& cs, SnStructField& field,
+    std::vector<SnField*>& fieldTypes) {
+    cs.fieldNames.push_back(field.Name());
+    auto* fieldType = field.EvalDataType();
+    //0.7.3 B: array fields bind EvalDataType to their interned
+    //array token, so RuntimeTypeKind alone files them as
+    //RTK_Array. (Pre-token, EvalDataType degraded to the element
+    //type and mis-filed `int[]` as RTK_Int32 in writeStruct.)
+    uint16_t ftk = RuntimeTypeKind(fieldType);
+    cs.fieldTypeKinds.push_back(ftk);
+    cs.fieldStructIndices.push_back(0xFFFF);
+    //v0.13.21: a template row's placeholder field records its
+    //parameter ordinal here (the class row's shape, plain form —
+    //structs have no display channel); 0xFFFF stays the
+    //concrete-type marker. ResolveStructClassRefs' RTK_Class gate
+    //never rewrites a placeholder position.
+    cs.fieldClassIndices.push_back(ftk == RTK_TypeParam
+        ? static_cast<uint16_t>(TypeParamOrdinalOfType(*fieldType))
+        : 0xFFFF);
+    fieldTypes.push_back(fieldType);
+    //0.9.11 D4: the field initializer folds through the same
+    //ExtractDefaultValue channel as function defaults (nullptr →
+    //RTK_Void sentinel; string literals intern into the producer's
+    //pool and the import merge remaps them). The declaration-side
+    //check (FieldInitializerChecks.hpp) admits only the constant-
+    //foldable subset, so no RTK_Expr/RTK_Unfoldable tag can appear
+    //here; the vector stays dense (one entry per field). ftk is the
+    //declared carrier the materializer reads the slot back by.
+    cs.fieldDefaults.push_back(
+        ExtractDefaultValue(field.Initializer(),
+                            static_cast<uint8_t>(ftk)));
+}
+
 void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     CompiledStruct cs;
     //Same-package duplicates are stopped by the compiler's
@@ -48,31 +88,18 @@ void VmBackend::RegisterStructDecl(SnStructDecl& sn) {
     //record — the consumer stub rebuilds the type declaration's
     //visibility from it.
     cs.access = static_cast<uint8_t>(sn.AccessType());
-    std::vector<SnField*> fieldTypes;
-    for (auto& field : sn.Fields()) {
-        cs.fieldNames.push_back(field.Name());
-        auto* fieldType = field.EvalDataType();
-        //0.7.3 B: array fields bind EvalDataType to their interned
-        //array token, so RuntimeTypeKind alone files them as
-        //RTK_Array. (Pre-token, EvalDataType degraded to the element
-        //type and mis-filed `int[]` as RTK_Int32 in writeStruct.)
-        uint16_t ftk = RuntimeTypeKind(fieldType);
-        cs.fieldTypeKinds.push_back(ftk);
-        cs.fieldStructIndices.push_back(0xFFFF);
-        cs.fieldClassIndices.push_back(0xFFFF);
-        fieldTypes.push_back(fieldType);
-        //0.9.11 D4: the field initializer folds through the same
-        //ExtractDefaultValue channel as function defaults (nullptr →
-        //RTK_Void sentinel; string literals intern into the producer's
-        //pool and the import merge remaps them). The declaration-side
-        //check (FieldInitializerChecks.hpp) admits only the constant-
-        //foldable subset, so no RTK_Expr/RTK_Unfoldable tag can appear
-        //here; the vector stays dense (one entry per field). ftk is the
-        //declared carrier the materializer reads the slot back by.
-        cs.fieldDefaults.push_back(
-            ExtractDefaultValue(field.Initializer(),
-                                static_cast<uint8_t>(ftk)));
+    //v2.36 (v0.13.21 Task 9): the template declaration tail's sources —
+    //a generic struct's own names and per-parameter conjunction lists
+    //(the third template row kind; synthesized closed rows stay empty,
+    //their wire tail writes the zeros).
+    if (sn.IsGenericDeclaration()) {
+        cs.typeParamNames = sn.TypeParamNames();
+        cs.typeParamConstraints = BuildTypeParamConstraintDescs(
+            sn.TypeParamConstraints());
     }
+    std::vector<SnField*> fieldTypes;
+    for (auto& field : sn.Fields())
+        AppendFieldRecord(cs, field, fieldTypes);
     //v0.13.21 Task 2: the row layout table's quota walk — after the
     //field loop so the kinds are on the row; every row, including
     //future synthesized rows, carries its table from day one.
@@ -88,6 +115,23 @@ void VmBackend::RegisterStructs(SnNamespace& root) {
         if (node.Kind() == NK_StructDecl && !node.IsImported()
             && IsOwnUnit(node))
             RegisterStructDecl(static_cast<SnStructDecl&>(node));
+    });
+    //v0.13.21 (NCU 2.35): register the generic struct instantiations
+    //minted at this unit's instantiation points. The shells live in the
+    //registry, not in the tree, so the decl walk above never sees them;
+    //the shell node is ownerless, so the own/cross split rides the
+    //TEMPLATE's unit — and the split closes here: every shell registers
+    //a row named by its canonical spelling ("lib.Pair<int,string>"),
+    //cross-unit templates included. The consumer-minted row rides the
+    //wire as an own entry, and nlink's qualified-name dedup folds it
+    //with the template unit's own instantiations of the same arguments
+    //(the cross-module same-key-is-same-type doctrine — both rows
+    //derive from the same template, so the layouts agree).
+    auto& generics = m_pRegistry->DeclaredGenerics();
+    generics.ForEachStructInstance([&](SnStructDecl& shell) {
+        if (!generics.InstanceOfStruct(&shell))
+            return;
+        RegisterStructDecl(shell);
     });
     //Resolve fieldStructIndices now that all structs are registered.
     //fieldClassIndices are resolved later by ResolveStructClassRefs

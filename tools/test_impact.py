@@ -6,8 +6,10 @@
 #     back to full Debug units (never "fewer tests");
 #   - a src-matched family with no unit rule is a families-file data
 #     bug and reports UNMAPPED too (loud, not silent);
-#   - tests/** test files select their own test executable (the stem
-#     IS the ctest entry name);
+#   - tests/** test files select their own test: the stem minus the
+#     `test_` prefix (no ctest entry name carries the `test_` prefix,
+#     so the bare stem would match nothing); re.escape keeps regex
+#     metacharacters in file names literal;
 #   - ignore globs silence paths with no test impact (docs).
 #
 # Families file format (tools/test_families.txt):
@@ -224,13 +226,20 @@ def compute_impact(changed_paths, families_text, corpus_loader=None,
         path = _norm(raw_path)
         if any(fnmatch.fnmatch(path, glob) for glob in ignore_globs):
             continue
-        #tests/** test sources select their own executable: the stem
-        #IS the ctest entry name.
+        #tests/** test sources select their own test: the stem minus the
+        #`test_` prefix (no ctest entry name carries the `test_` prefix,
+        #so the bare stem would select zero tests); re.escape keeps
+        #regex metacharacters in file names literal.
         if path.startswith("tests/"):
             stem = Path(path).stem
             if stem.startswith("test_"):
-                # The stem is the literal ctest entry name, not a regex.
-                unit_parts.add(re.escape(stem))
+                # No ctest entry name carries the `test_` prefix (the
+                # whole CMakeLists has no `add_test(NAME test_*` row;
+                # e.g. test_cast_chain.cpp registers as
+                # `cast_chain_tests`), so the bare stem would select
+                # nothing. re.escape keeps regex metacharacters in
+                # file names literal.
+                unit_parts.add(re.escape(stem[len("test_"):]))
                 continue
         families = {name for glob, name in src_rules
                     if fnmatch.fnmatch(path, glob)}

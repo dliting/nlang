@@ -6,9 +6,11 @@ client, built on the `net` package's Transmission Control Protocol
 response parsing, the body framings, the hardening rules — and
 nothing above it: routes, middleware, sessions and templates belong
 to the web-framework layer that sits on top of this package. The
-package is pure NLang source (`stdlib/http.n`) with no `native`
-member of its own; the standard-library packages it uses are `net`,
-`url` (chapter 22) and `gzip` (chapter 24).
+package is pure NLang source in two modules — the server and the
+wire format in `stdlib/http.n`, the client side in
+`stdlib/http/client.n` — with no `native` member of its own; the
+standard-library packages it uses are `net`, `url` (chapter 22) and
+`gzip` (chapter 24).
 
 Four things are deliberately outside its scope, each for a stated
 reason. Transport layer security: the `net` package has none, so an
@@ -26,16 +28,52 @@ The package declares:
 
 - `HttpRequest` and `HttpResponse`, the message objects (§23.2);
 - `HttpHeaders`, a case-insensitive multi-value header map (§23.3);
-- `HttpBodyReader`, the framing-aware body source behind a streaming
-  body (§23.4);
-- `HttpServer`, an accept thread plus one thread per connection
-  (§23.5);
-- `HttpClient`, a per-origin connection pool with redirects and
-  timeouts (§23.6);
+- `http.body.HttpBodyReader`, the framing-aware body source behind a
+  streaming body (§23.4);
+- `http.server.HttpServer`, an accept thread plus one thread per
+  connection (§23.5);
+- `http.client.HttpClient`, a per-origin connection pool with
+  redirects and timeouts (§23.6);
 - `HttpException`, the failure class, which carries an HTTP status
   when the failure has one (§23.8, §8.3);
-- the free functions `http.get`, `http.post`, `http.put`, `http.del`,
-  `http.request` and `http.defaultClient` (§23.7).
+- the free functions `http.client.get`, `http.client.post`,
+  `http.client.put`, `http.client.del`, `http.client.request`
+  and `http.client.defaultClient` (§23.7).
+
+Names in the list above that carry no module prefix live in the
+package's root module; each prefixed name lives in the submodule its
+prefix names. Two more classes the sections below refer to live in
+submodules: `http.wire.HttpParser`, the parser behind the framing
+fields of §23.2 and the header helper of §23.3, and `http.pool.HttpPool`,
+the per-origin pool that `http.client.HttpClient` is built on.
+`import http;` binds only the root module to the name `http`, so a
+submodule's names are reached the same two ways every time: add that
+submodule's import — `import http.client;`, `import http.server;`,
+`import http.body;`, `import http.wire;` or `import http.pool;` —
+after which both spellings answer — `get(url)` and
+`http.client.get(url)` are the same call — or write `import http.*;`,
+which admits the package module and all of its submodules for
+qualification: the six free functions still need their own import
+before their bare spellings, while a bare type name such as
+`HttpClient` works once the wildcard has loaded it.
+Writing `http.get(...)` with only `import http;` fails: a package
+prefix resolves against the root module's own members, and the compiler
+then names the module that does provide the member and gives the
+spelling and the import that compile.
+
+```nlang
+import http;
+
+int main() {
+    HttpResponse res = http.get("http://127.0.0.1:1/");
+    return 0;
+}
+```
+
+```text
+Error: The function "get" does not exist or is not accessible.
+Error: (note: "get" is provided by module 'http.client'; write 'http.client.get' and add 'import http.client;' (or 'import http.*');)
+```
 
 A user package named `http` collides with the standard library and
 is refused by the duplicate-package rule (§11.1).
@@ -45,6 +83,8 @@ is refused by the duplicate-package rule (§11.1).
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 
 HttpResponse handle(HttpRequest req) {
     HttpResponse res = HttpResponse();
@@ -61,9 +101,9 @@ int main() {
     srv.start("127.0.0.1", 0, handle);
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
-    HttpResponse res = http.get(base + "/world");
+    HttpResponse res = http.client.get(base + "/world");
     io.print(res.statusCode.toString() + " " + res.bodyText());
-    HttpResponse echoed = http.post(base + "/echo", "round trip");
+    HttpResponse echoed = http.client.post(base + "/echo", "round trip");
     io.print(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
@@ -86,8 +126,9 @@ exits 23 only when both answers are right (the self-check idiom of
   Port `0` asks for any free port, and `localPort()` (with
   `localAddress()`) then reports what was chosen — which is how this
   example avoids claiming a fixed port.
-- `http.get` and `http.post` are the free functions of §23.7, running
-  on a shared client. A request body is a `byte[]`; `io.toBytes`
+- `http.client.get` and `http.client.post` are the free functions
+  of §23.7, running on a shared client. A request body is a
+  `byte[]`; `io.toBytes`
   encodes text as Unicode Transformation Format (UTF-8) (§14.5), and
   `bodyText()` decodes it back.
 - `srv.close()` releases the listening socket and ends the server —
@@ -198,6 +239,8 @@ dead response.
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -300,8 +343,8 @@ instead of silently sending an empty body (§23.6).
 thread and is the entry point for a standalone server, whose `main`
 must not return (§10.9). A second start on a live listener raises the
 base `Exception` naming the face used —
-`http.HttpServer.start: already started by this instance.` through
-`start`, `http.HttpServer.serve: ...` through `serve` — because a
+`http.server.HttpServer.start: already started by this instance.` through
+`start`, `http.server.HttpServer.serve: ...` through `serve` — because a
 doubled accept loop would leave the first one unreachable forever.
 
 Two switches stop the accept loop. `drain(graceMs = 15000)` is the
@@ -405,6 +448,8 @@ request opens a fresh one.
 ```nlang
 import io;
 import http;
+import http.client;
+import http.server;
 import thread;
 import concurrent;
 
@@ -504,12 +549,12 @@ and the server side of the same feature is `HttpResponse.compressBody`
 
 | Function | Notes |
 | --- | --- |
-| `http.get(url, timeoutMs = 0)` | `GET`, response body buffered. |
-| `http.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST` with `body` encoded as UTF-8. |
-| `http.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT` with `body` encoded as UTF-8. |
-| `http.del(url, timeoutMs = 0)` | `DELETE` — the free function is named `del` because `delete` is a keyword. |
-| `http.request(req, timeoutMs = 0)` | Any request, buffered. |
-| `http.defaultClient()` | The shared client the others use, created on first call. Configure it through this handle (`defaultHeaders`, the timeouts, `maxRedirects`, `maxConnsPerHost`), or assign your own client to `HttpClient.shared`. |
+| `http.client.get(url, timeoutMs = 0)` | `GET`, response body buffered. |
+| `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST` with `body` encoded as UTF-8. |
+| `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT` with `body` encoded as UTF-8. |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE` — the free function is named `del` because `delete` is a keyword. |
+| `http.client.request(req, timeoutMs = 0)` | Any request, buffered. |
+| `http.client.defaultClient()` | The shared client the others use, created on first call. Configure it through this handle (`defaultHeaders`, the timeouts, `maxRedirects`, `maxConnsPerHost`), or assign your own client to `HttpClient.shared`. |
 
 `url` is a `string`, parsed as in chapter 22. `timeoutMs > 0` bounds
 that one call, overriding the shared client's `callTimeoutMs`. These

@@ -1,11 +1,14 @@
 /*---
-    VmExecutorFrames.cpp — 帧机的帧构造/弹出/异常处理器走查
-    （PushFrameCore 族、RecordUnwindAndPopFrame、
-    TryEnterCatchHandler、FrameResultCell）
+    VmExecutorFrames.cpp — 帧机的帧构造/弹出（ResolveFrame*Desc 族、
+    PushFrameCore 族、RecordUnwindAndPopFrame、FrameResultCell、
+    SpliceResumedFrames）。异常处理器走查已移入
+    VmExecutorOpsUnwind.cpp（v0.13.23 搜索重构）。
     2026-10-18 并发 K1 从 VmExecutorOps.cpp 抽取（文件行数守卫），
     零行为变化。
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
+#include <nlang/runtime/StackDump.h>   //NLANG_ASSERT
 #include <cstring>
 #include <cstdio>
 #include <exception>
@@ -182,76 +185,20 @@ uint8_t* VmExecutor::PushRootFrame(const CompiledFunction& func,
 void VmExecutor::RecordUnwindAndPopFrame()
 {
     CallFrame& frame = EvalStack().back();
+    //v0.13.23 Task 5: the NLang unwind path asserts every entry
+    //dispatched before popping (RunUnwindSearchStep) — pending defers
+    //of a left region would surface there. The non-NLang catch(...)
+    //path (RunFramesInner) intentionally drops pending defers: those
+    //failures are VM-internal errors (unknown opcode, malformed
+    //module), where running user deferred code would compound the
+    //original fault. v0.13.22: the line recorded is the frame's
+    //position where the unwinding reached it — the raising statement,
+    //or the throw point inside a finally's rethrow (FramePosition.h).
     UnwindFrames().push_back({
         frame.func ? frame.func->name : std::string("<unknown>"),
         frame.func ? frame.func->sourceFile : std::string(),
-        frame.currentLine});
+        PositionOfFrame(frame).line});
     EvalStack().pop_back();
-}
-
-//v0.13.20 Task 9 (spec D-8), review F2: the catch row's descriptor
-//lookup, isolated from the scan for the size guard. Catch rows are
-//static by the resolver gate (open-leaf instantiations are rejected
-//before emission), so the entry must hold a pre-interned static row;
-//reading the cell directly and taking the named error on a null or
-//out-of-range cell keeps a corrupt image from composing into the
-//process-global intern pool mid-unwind.
-static const GenericInstDescriptor* CatchRowTargetDescriptor(
-	const TryBlock &tb, const std::vector<GenericInstDescriptor*> &descCache)
-{
-	const GenericInstDescriptor* target =
-		tb.excDescRowIdx < descCache.size()
-			? descCache[tb.excDescRowIdx] : nullptr;
-	if (!target)
-		throw std::runtime_error(
-			"NLang VM: missing or invalid descriptor row "
-			"in a try-block entry");
-	return target;
-}
-
-bool VmExecutor::TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx)
-{
-    //K8: lock-free — IsInstanceOrSubclass reads heap slots and the
-    //class tables, all benign under the sharing model. Runs during
-    //NLangThrow unwinding with no domain held.
-    //Scan func.tryBlocks in declaration order; the first match (range +
-    //type) handles it. frame.opPc = offset of the throwing instruction.
-    const CompiledFunction& func = *frame.func;
-    for (const auto& tb : func.tryBlocks) {
-        if (frame.opPc < tb.startPc || frame.opPc >= tb.endPc)
-            continue;
-        if (tb.exceptionClassIdx != 0xFFFF &&
-            !IsInstanceOrSubclass(excHeapIdx, tb.exceptionClassIdx))
-            continue;
-        //A catch over a CLOSED instantiation adds the identity proof:
-        //the class-row walk above matched the shared template row and
-        //cannot tell instantiations apart; a mismatch declines this
-        //clause and the scan continues to the next entry. The bound is
-        //the as-cast D6 shape (anchor row + the row's arguments), so
-        //the threaded-environment walk answers subclass shapes the
-        //same way the cast path does.
-        if (tb.excDescRowIdx != 0xFFFF) {
-            const GenericInstDescriptor* target =
-                CatchRowTargetDescriptor(tb, m_descCache);
-            TypeArgDesc bound;
-            bound.resolvedKind = RTK_Class;
-            bound.rowRef = tb.exceptionClassIdx;
-            bound.spelling = target->TemplateName();
-            bound.nested = target->TypeArgs();
-            if (!ClassInstantiationMatches(excHeapIdx, bound))
-                continue;
-        }
-        //Match. Bind catch var, push handler exception (for throw;),
-        //clear unwind frames (so a subsequent throw's backtrace starts
-        //fresh), and set the resume point to the handler.
-        std::memcpy(frame.localsBuf.data() + tb.catchLocalOff, &excHeapIdx,
-                    sizeof(int32_t));
-        frame.handlerExcStack.push_back(excHeapIdx);
-        UnwindFrames().clear();
-        frame.pc = tb.handlerPc;
-        return true;
-    }
-    return false;
 }
 
 uint8_t* VmExecutor::FrameResultCell(const CallFrame& frame)

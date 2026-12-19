@@ -1,0 +1,200 @@
+/* ------------------------------------------------------------------
+ * body.n — the framing-aware body reader (module http.body, package
+ * http): HttpBodyReader pulls bytes through stored callbacks and
+ * releases the connection through a stored callback, so it names
+ * neither HttpConn nor HttpPool (spec split doc, breaks ① and ②).
+ * ------------------------------------------------------------------ */
+import http;
+import http.wire;
+import io;
+
+// Framing-aware body source over a byte-source callback pair (D5): the
+// request body is read on demand instead of being buffered up front, so a
+// large upload never has to fit in memory. The server hands one to the
+// handler as req.bodyReader; the client's streaming open() path reuses the
+// class in Task 5. The byte source arrives as two bound methods rather
+// than an HttpConn object — the body layer must not name the connection
+// module (v0.13.18 module split, break ①).
+class HttpBodyReader implements HttpBodySource {
+    private static const int READALL_WINDOW = 8192;
+    private static const int DRAIN_WINDOW = 4096;
+    // readAll pre-sizes to a declared Content-Length up to this ceiling; past
+    // it the buffer starts at READALL_WINDOW and doubles instead (array
+    // lengths are int, so a body past this size fails at allocation either way).
+    private static const long MAX_PREALLOC_BODY = 1073741824;
+
+    // The byte source, bound from a connection by whoever builds the reader:
+    // readNext feeds MODE_LENGTH and MODE_EOF spans, decodeChunk feeds
+    // MODE_CHUNKED payloads. Callbacks instead of the HttpConn object so the
+    // body layer names no connection module (break ①).
+    private func<int, byte[], int> m_readNext;
+    private func<byte[], int> m_decodeChunk;
+    private int m_mode;
+    private long m_remaining;          // MODE_LENGTH
+    private long m_max;                // readAll/drain bound (<=0 = unlimited)
+    private bool m_done;
+    private bool m_closed;
+    private byte[] m_chunkBuf;         // MODE_CHUNKED: decoded chunk not yet consumed
+    private int m_chunkPos;
+    private int m_timeoutMs;           // D7: per-read deadline
+    // Client only (D19): the release hook the connection owner attaches;
+    // null for server-side readers. The pool itself stays out of this layer
+    // (break ②) — the hook closes over pool and connection at the call site.
+    private func<void, bool> m_onRelease;
+    private bool m_released;           // the hook has already run
+
+    public HttpBodyReader(func<int, byte[], int> readNext,
+        func<byte[], int> decodeChunk, int framingMode, int framingLength,
+        long maxBodyBytes, int bodyTimeoutMs) {
+        m_readNext = readNext;
+        m_decodeChunk = decodeChunk;
+        m_mode = framingMode;
+        m_remaining = framingLength;
+        m_max = maxBodyBytes;
+        m_done = (framingMode == HttpParser.MODE_NONE);
+        m_closed = false;
+        m_chunkBuf = byte[0];
+        m_chunkPos = 0;
+        m_timeoutMs = bodyTimeoutMs;
+        m_onRelease = null;
+        m_released = false;
+    }
+
+    // Client-side D19 hookup: the reader owns the borrowed connection from
+    // here on, and runs the release hook once the body ends. The hook's
+    // argument is the reader's final done state: true = exhausted (the owner
+    // may pool the connection), false = cancelled (it may not).
+    public void attachRelease(func<void, bool> onRelease) {
+        m_onRelease = onRelease;
+        m_released = false;
+    }
+
+    // D19: a client-side reader reports the connection through its release
+    // hook when the body is exhausted or cancelled; the hook decides pooling
+    // versus closing. m_done is checked without requiring !m_closed: a user
+    // close() *after* exhaustion must still pool the connection
+    // (stdlib_http_cancel.n vector 2).
+    private void releaseIfClient() {
+        if (m_onRelease != null && !m_released && (m_done || m_closed)) {
+            m_released = true;
+            m_onRelease(m_done);
+        }
+    }
+
+    // Copies the next body bytes into buf; returns the count, or -1 once the
+    // body has ended. timeoutMs <= 0 falls back to the constructor budget
+    // (D7), so net's raw "<=0 = forever" spelling never leaks through here.
+    public int read(byte[] buf, int timeoutMs = 0) {
+        if (m_closed || m_done) { return -1; }
+        if (buf.length() == 0) { return 0; }
+        if (timeoutMs <= 0) { timeoutMs = m_timeoutMs; }
+        if (m_mode == HttpParser.MODE_LENGTH) {
+            if (m_remaining <= 0) { this.endBody(); return -1; }
+            int want = buf.length();
+            if (want > m_remaining) { want = m_remaining as int; }
+            // Read straight into the caller's buffer: capping the request to
+            // the body remainder is a length cap on the view, not a reason to
+            // bounce through a temporary (views write through to their source).
+            byte[] dst = buf;
+            if (want < buf.length()) { dst = buf[0:want]; }
+            int n = m_readNext(dst, timeoutMs);
+            if (n <= 0) { this.endBody(); return -1; }   // early EOF = end of body
+            m_remaining = m_remaining - n;
+            return n;
+        }
+        if (m_mode == HttpParser.MODE_CHUNKED) {
+            // A decoded chunk larger than the caller's buf is capped here and
+            // the remainder stashed, so the caller's buffer size stays
+            // independent of the peer's chunk size (Go's chunkedReader). The
+            // loop, not an if: a zero-length chunk before the trailer must not
+            // make this read return 0 with no progress.
+            while (m_chunkPos >= m_chunkBuf.length()) {
+                byte[] chunk = m_decodeChunk(timeoutMs);
+                if (chunk == null) { this.endBody(); return -1; }
+                m_chunkBuf = chunk;
+                m_chunkPos = 0;
+            }
+            int n = m_chunkBuf.length() - m_chunkPos;
+            if (n > buf.length()) { n = buf.length(); }
+            for (int i = 0; i < n; i = i + 1) { buf[i] = m_chunkBuf[m_chunkPos + i]; }
+            m_chunkPos = m_chunkPos + n;
+            return n;
+        }
+        // MODE_EOF: read until the peer closes.
+        int n = m_readNext(buf, timeoutMs);
+        if (n <= 0) { this.endBody(); return -1; }
+        return n;
+    }
+
+    // The body has ended naturally: mark it and let the pool discipline run
+    // (a server-side reader has no hook, so this only flips the flag).
+    private void endBody() {
+        m_done = true;
+        this.releaseIfClient();
+    }
+
+    // Reads the whole body into one buffer: pre-sized to the declared
+    // Content-Length when framing declares one (capped by maxBodyBytes and by
+    // MAX_PREALLOC_BODY), otherwise starting at READALL_WINDOW and doubling.
+    // Each read lands in the unread tail — a slice view writing through to
+    // the buffer — so no window staging and no byte-by-byte list copy stand
+    // between the socket and the result. Throws HttpException(413) past
+    // maxBodyBytes (D5).
+    public byte[] readAll() {
+        int initial = READALL_WINDOW;
+        if (m_mode == HttpParser.MODE_LENGTH && m_remaining > initial) {
+            long cap = m_remaining;
+            if (m_max > 0 && cap > m_max) { cap = m_max; }
+            if (cap <= MAX_PREALLOC_BODY) { initial = cap as int; }
+        }
+        byte[] acc = byte[initial];
+        int filled = 0;
+        while (true) {
+            if (filled == acc.length()) {        // grow first: read needs room
+                byte[] grown = byte[acc.length() * 2];
+                for (int i = 0; i < filled; i = i + 1) { grown[i] = acc[i]; }
+                acc = grown;
+            }
+            int n = this.read(acc[filled:acc.length()], m_timeoutMs);
+            if (n < 0) { break; }
+            if (m_max > 0 && filled + n > m_max) {
+                throw HttpException("http: body exceeds " + m_max.toString() + " bytes", 413);
+            }
+            filled = filled + n;
+            if (m_mode == HttpParser.MODE_LENGTH && m_remaining == 0) {
+                this.endBody();     //the declared body is complete: end it here, so
+                break;              //the extra read's -1 (and its grow+copy round) is never paid
+            }
+        }
+        if (filled == acc.length()) { return acc; }
+        byte[] exact = byte[filled];
+        for (int i = 0; i < filled; i = i + 1) { exact[i] = acc[i]; }
+        return exact;
+    }
+
+    public string bodyText() {
+        return io.fromBytes(this.readAll());
+    }
+
+    // Closing an unexhausted body is a cancellation: the connection cannot be
+    // reused (unread body bytes would be mistaken for the next response), so
+    // releaseIfClient() closes it instead of pooling it.
+    public void close() {
+        m_closed = true;
+        this.releaseIfClient();
+    }
+
+    // Consumes whatever is left of the body so the connection can be reused;
+    // false when the remainder exceeded maxBytes (the caller must then close
+    // the connection — the server's drain cap, D5).
+    public bool drain(int maxBytes) {
+        byte[] tmp = byte[DRAIN_WINDOW];
+        int total = 0;
+        while (true) {
+            int n = this.read(tmp, m_timeoutMs);
+            if (n < 0) { return true; }
+            total = total + n;
+            if (total > maxBytes) { return false; }
+        }
+    }
+}

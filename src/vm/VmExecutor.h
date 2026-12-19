@@ -62,9 +62,11 @@ struct DeferredNlangRaise {
 //build (both used to fabricate "<module>.n" for every frame).
 //file is the frame function's compiled translation unit (absolute path);
 //empty falls back to the legacy "<module>.n" spelling (theoretical:
-//synthetic stubs). line 0 prints "?" (the existing convention).
+//synthetic stubs). line 0 prints "?" (the existing convention). line is
+//uint32_t (v0.13.22): source lines are uncapped, the line table carries
+//them whole.
 std::string FormatBacktraceFrame(const std::string& funcName,
-    const std::string& file, uint16_t line,
+    const std::string& file, uint32_t line,
     const std::string& fallbackModule);
 
 //Phase 13: slot[2] of a function-handle record — selects the dispatch
@@ -84,8 +86,14 @@ public:
     int Execute(const CompiledModule& module);
 
     //ndb: install a debugger front end. null (default) = previous
-    //behavior; checkpoints then cost one null test per statement.
-    void SetDebugHooks(IDebugHooks* hooks) { m_pDebugHooks = hooks; }
+    //behavior; checkpoints then cost one null test per instruction.
+    //v0.13.22 Task 6: installing or clearing the front end drops the
+    //cached statement-start bitmaps (rebuilt from the line tables on
+    //the next arrival check — see StatementStartBitsOf).
+    void SetDebugHooks(IDebugHooks* hooks) {
+        m_pDebugHooks = hooks;
+        RebuildStatementStartBits();
+    }
 
     //Machine mode / IDE front ends: install a host I/O sink. null
     //(default) = the executor keeps its stdout/stdin behavior.
@@ -643,11 +651,96 @@ private:
     //(a resumed joiner over a FAILED target) inside the handler-search
     //try — no-op unless the carrier armed ResumeThrowExcIdxRef().
     void ConsumeResumeThrow();
-    void DispatchFrames(size_t baseDepth);   //inner loop; throws on error
-    //Bind a catch handler for the in-flight exception in this frame
-    //(tryBlocks walk at the throwing instruction's opPc). Returns false
-    //when no clause takes it — the caller unwinds one frame.
-    bool TryEnterCatchHandler(CallFrame& frame, int32_t excHeapIdx);
+    void DispatchFrames(size_t baseDepth);   //segment selector; throws on error
+    //v0.13.22 Task 7 (design §双路径): the instruction loop as a
+    //bool template — the debug path carries the statement-arrival
+    //check, the production path compiles without it. DispatchFrames
+    //picks the path at each segment edge from the hook state; the
+    //definition and both explicit instantiations live in
+    //VmExecutorOps.cpp.
+    template <bool kDebug>
+    void DispatchSegment(size_t baseDepth);
+    //v0.13.23 Task 5: unwinding search (definitions in
+    //VmExecutorOpsUnwind.cpp). RouteThrowJunction classifies the
+    //NLangThrow that just reached RunFrames' handler-search try: it
+    //links replacements into cause chains (cycle-guarded), registers
+    //crossed-statement clause exclusions, and returns the frame whose
+    //recorded searchPc continues this search (nullptr = new origin —
+    //the search starts fresh at each frame's opPc). RunUnwindSearchStep
+    //advances the walk by one frame: enter the catch handler, arm the
+    //next crossed-block deferred entry (dispatch re-enters), arm the
+    //candidate's `when` filter trampoline (dispatch re-enters, spec
+    //D-5 filter-before-unwind), or pop the visited frame (pending
+    //defers must all be dispatched).
+    enum class UnwindStep { kHandlerEntered, kReArmed, kFilterArmed,
+                            kFramePopped };
+    CallFrame* RouteThrowJunction(int32_t excHeapIdx);
+    //v0.13.23 Task 6 (filters): the filter-owner arm of the junction —
+    //link the replacement, clear the filter arm, register the filtering
+    //clause's own group as crossed (the drain origin's visited-set
+    //replay does not apply here; see the definition's comment).
+    CallFrame* RouteFilterThrow(CallFrame& owner, int32_t excHeapIdx);
+    UnwindStep RunUnwindSearchStep(int32_t excHeapIdx,
+                                   CallFrame* searchOwner);
+    //Search-step helpers (VmExecutorOpsUnwind.cpp): the stack's search
+    //owner (any frame carrying a drain- or filter-arm flag, innermost
+    //first — at most one per stack, single-search invariant); the
+    //f14b consumption at a frame visit (the finally body's pending
+    //exception becomes a cause link); the failed-search frame exit
+    //chain-emptiness assert + record/pop.
+    CallFrame* FindSearchOwner();
+    void ConsumeFinallyPending(CallFrame& frame, int32_t excHeapIdx);
+    void CompleteFrameUnwind();
+    //Candidate clause for (exc, pc) in this function: declaration-order
+    //first match (innermost first, exclusion, veto and type filtered).
+    const TryBlock* FindCatchCandidate(
+        const CompiledFunction& func, int32_t excHeapIdx, uint32_t pc,
+        const std::vector<CallFrame::ExclusionEntry>& exclusions,
+        const std::vector<CallFrame::FilterVeto>& vetoes);
+    //Clause type gate (v0.13.23 Task 7): the guard row admits
+    //everything; a resolved row list admits the object when its runtime
+    //class row reaches one of the listed arm rows. An arm whose parallel
+    //descriptor entry (TryBlock::armDescRowIdxs, v0.13.20 D-8) is not
+    //kInstDescNone adds the closed-instantiation identity proof on top;
+    //a mismatch declines that arm only and the scan continues.
+    bool MatchesCatchTypes(const TryBlock& tb, int32_t excHeapIdx);
+    //Bind the catch var, push the handler exception (for throw;) with
+    //its throw point (HandlerEntry.throwLine: the line of originPc —
+    //the offset the propagation reached this clause from, or the one
+    //its armed search started at; a rethrow from a finally reports it),
+    //clear the unwind records, set the resume pc; the catch-all
+    //(finally) arm additionally records finallyPendingExc (f14b linking
+    //hook).
+    void EnterCatchHandler(CallFrame& frame, int32_t excHeapIdx,
+                           const TryBlock& tb, uint32_t originPc);
+    //Deferred-chain legs: the next undispatched entry of a block region
+    //containing pc but not the candidate's handler (crossed blocks,
+    //innermost block first, chain back-to-front within a block); null +
+    //outIdx untouched when nothing is armable.
+    CallFrame::DeferredEntry* FindCrossedDeferredEntry(
+        CallFrame& frame, uint32_t pc, const TryBlock* pCand,
+        size_t& outIdx);
+    //Arm one entry: dispatched flag, window restage, frame.pc = tailPc,
+    //search state (inflight root, searchPc, pendingExcl = the clause
+    //groups the candidate scan crossed at searchPc before pCand — the
+    //transited statements, spec ②).
+    void ArmDeferredDrain(CallFrame& frame, CallFrame::DeferredEntry& entry,
+                          size_t entryIdx, int32_t excHeapIdx,
+                          uint32_t searchPc, const TryBlock* pCand);
+    //v0.13.23 Task 6 (filters): arm one candidate clause's filter
+    //trampoline: write the catch binding (the same runtime write
+    //EnterCatchHandler applies at handler entry — idempotent on the
+    //true arm), register the (object, clause) veto before evaluating,
+    //set the search state (inflight root, searchPc, filterEvalPending,
+    //filterTryIdx) and park frame.pc at tb.filterPc. Definition in
+    //VmExecutorOpsUnwind.cpp.
+    void ArmFilterEval(CallFrame& frame, const TryBlock& tb,
+                       uint32_t searchPc, int32_t excHeapIdx);
+    //Cause-linking core shared by the drain-replacement junction and
+    //the f14b finally linking: replace-only when either chain already
+    //reaches the other node (cycle guard), direct cause when the
+    //replacement's cause slot is empty, chain-tail append otherwise.
+    void LinkReplacementJunction(int32_t newer, int32_t older);
     //Push/pop. PushCalleeFrame stages params from the caller's
     //callParamBase cells and inherits the caller's result cell.
     //0.13.1a: descIdx/receiverHeapIdx fill the generic record's owner
@@ -740,7 +833,6 @@ private:
     void OpJumpIfNot(BytecodeReader& reader, uint8_t* locals);
     void OpSwitch(BytecodeReader& reader);
     void OpCase(BytecodeReader& reader);
-    void OpDebugInfo(BytecodeReader& reader, uint16_t opPc);
     void OpEnum_to_str(BytecodeReader& reader, uint8_t* pResult);
     void OpArray_to_str(uint8_t* pResult);
     //v0.12.7 Task 5: shared array toString — null/stale/kind validation,
@@ -809,6 +901,51 @@ private:
     void OpFunc_to_str(uint8_t* pResult);
     bool OpCallMethodDirect(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
     bool OpCallMethod(BytecodeReader& reader, uint8_t* locals, uint8_t* pResult);
+    //v0.13.23 defer opcode family (implementations in VmExecutorOpsDefer.cpp):
+    //registration snapshots the staged call window plus the call-tail copy
+    //offset onto the current frame's chain, the Enter/Exit pair brackets
+    //each defer-bearing block, and the exit handler drives the LIFO drain
+    //by tail replay — restage + Seek into the copy; the copy's own call
+    //opcode pushes frames through its standard case arm, so the drain
+    //handler itself never switches frames (the dispatch loop's frameDone
+    //protocol is untouched). The handler is re-entrant: the copy ends at
+    //OP_DeferDone, which Seeks back to the Exit (deferResumePc), whose
+    //re-entry retires the dispatched entry and continues LIFO
+    //(exactly-once via the entry's dispatched flag). Resume points inside
+    //the copy (a parked native, a parking intrinsic, a callee return)
+    //ride the existing call-op pc parking — the copy is ordinary bytecode.
+    void OpDeferPush(BytecodeReader& reader, uint8_t* locals);
+    void OpDeferBlockEnter();
+    void OpDeferBlockExit(BytecodeReader& reader, uint8_t* locals);
+    //LIFO drain advance for OpDeferBlockExit: retire dispatched entries,
+    //pop exhausted block marks, and return the next entry to dispatch
+    //(null once the whole drain finished — the caller clears the armed
+    //state). Pushes no frame, so the returned pointer stays valid.
+    CallFrame::DeferredEntry* NextDeferEntry(CallFrame& frame);
+    //End of a duplicated call-tail copy: Seek the reader back to the
+    //frame's armed drain position (the OP_DeferBlockExit that dispatched
+    //the entry) and park frame.pc there for any later suspension resume.
+    void OpDeferDone(BytecodeReader& reader);
+    //v0.13.23 Task 5: the unwind-driven DeferDone half (drain-owner
+    //frame): retire-and-rescan (re-arm at the next crossed entry) or
+    //complete-and-rethrow (continues the same search). Return = the
+    //reader stands at the next dispatch target; throw = completion.
+    void DeferDoneUnwind(CallFrame& frame, BytecodeReader& reader);
+    //v0.13.23 Task 14 (arch review C-1): retire the normal block-exit
+    //drain that a propagating exception interrupted (its dispatched
+    //deferred tail threw). Handler entry is the only mid-frame resume
+    //point — the search already ran the abandoned block's entries as
+    //crossed entries, so a surviving armed state would hijack the
+    //handler's continuation (caller: EnterCatchHandler; the definition
+    //carries the mark-retirement rule).
+    void RetireInterruptedDrain(CallFrame& frame, uint32_t handlerPc);
+    //v0.13.23 Task 6 (filters): end of a `when` filter trampoline
+    //(operands: the clause's tryBlocks row + the verdict claim slot).
+    //True: EnterCatchHandler on the still-topmost frame and Seek to the
+    //handler. False: the veto-completion rethrow of the same object
+    //(filterDoneFlag routes it back into the same search). A malformed
+    //or un-armed completion is the named corrupt-image failure.
+    void OpFilterResult(BytecodeReader& reader);
     //Virtual-dispatch target resolution: validate the receiver, read its
     //class header, walk the hierarchy by name. Every rejection happens
     //before any callee frame exists — the backtrace shows the caller
@@ -1164,6 +1301,19 @@ private:
     //so the alias never observes a half-written result.
     void OpTypeParamRelational(BytecodeReader& reader, uint8_t* locals,
                                OpCode op);
+    //v0.13.21 Task 6: OP_BitAnd_T/OP_BitXor_T/OP_BitOr_T — the T
+    //bitwise family over the concrete bitwise tables (result = T, the
+    //arithmetic arm's fold shape); OP_BitNot_T its complement arm. A
+    //float/double instantiation has no bitwise row — the concrete
+    //family's named error through the catchable channel.
+    void OpTypeParamBitwise(BytecodeReader& reader, uint8_t* locals,
+                            OpCode op);
+    void OpTypeParamBitNot(BytecodeReader& reader, uint8_t* locals);
+    //v0.13.21 Task 6: OP_CheckLiteralDomain — the mixed-pair guard:
+    //validate the literal against the ordinal-th type argument's kind
+    //and rewrite the slot into that kind's representation; an
+    //out-of-domain literal raises the catchable DomainException.
+    void OpCheckLiteralDomain(BytecodeReader& reader, uint8_t* locals);
     //v0.13.1 D6: OP_TypeArg_to_str — the kind's own render on the
     //accumulator's T value.
     void OpTypeArgToStr(BytecodeReader& reader, const uint8_t* locals,
@@ -1538,7 +1688,11 @@ private:
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
-    int32_t AllocStructOnHeap(uint16_t structIdx);
+    //v0.13.21 (M-3): the instantiation descriptor for the receiver stamp —
+    //OP_New's twin channel (OpAllocStruct resolves the descIdx row and
+    //passes it); nested/default callers keep nullptr.
+    int32_t AllocStructOnHeap(uint16_t structIdx,
+        GenericInstDescriptor* instDesc = nullptr);
     //v0.13.20 review fix (F3): one T-typed instance field's struct-kind
     //zero record (the documented default under a struct instantiation,
     //a private copy), or -1 when the argument's runtime kind is not
@@ -1696,6 +1850,14 @@ private:
     //heap-index domains: over-marking is safe (GC is non-moving), and
     //frame zero-init rejects never-written cells.
     void MarkFrameBand(const CallFrame& frame, std::vector<int32_t>& worklist);
+    //v0.13.23 defer: root one frame's deferred-entry snapshot cells. The
+    //entries outlive the windows they were staged from (the window gets
+    //restaged or reused; the entry keeps the registration copy), so after
+    //reuse the entry is the only anchor for the captured objects. Cells are
+    //value-tested through TestRootValue — they came from band slots, and a
+    //staged window re-staged with a different type makes the mask class of
+    //the original slot meaningless; over-marking is safe (GC is non-moving).
+    void MarkFrameDeferred(const CallFrame& frame, std::vector<int32_t>& worklist);
     //Both frame-root surfaces — the published carrier stacks (GcStop
     //registry scan) and the registry ctx->frames — under ONE scheduler
     //lock bracket so frame-ownership transfers cannot slip between the
@@ -2739,6 +2901,15 @@ private:
     //ndb: debugger front end (null = disabled).
     IDebugHooks* m_pDebugHooks = nullptr;
 
+    //v0.13.22 Task 6: per-function statement-start bitmaps — one bit
+    //per instruction offset, set where the function's line table
+    //records a numbered statement start. The dispatch loop's arrival
+    //check tests one bit per instruction (the debug opcode this
+    //replaces is gone: record, position and checkpoint are one thing).
+    //Indexed by functions[] index; dropped whenever the module or the
+    //hooks change, self-built on first use in between.
+    std::vector<std::vector<uint64_t>> m_statementStartBits;
+
     //Host I/O sink (null = write stdout / read stdin as before).
     IHostIo* m_pHostIo = nullptr;
 
@@ -2781,10 +2952,72 @@ private:
 
     //ndb: OnThrow checkpoint fired from every NLangThrow raise site
     //(built-in RaiseNlangException, OP_Throw, OP_Rethrow) before the
-    //throw, so the full NLang stack is still alive. pc/line use the
-    //frame's current statement anchor — a raise has no OP_DebugInfo of
-    //its own. Definition in VmExecutorDebug.cpp.
+    //throw, so the full NLang stack is still alive. pc/line are the
+    //frame's position (PositionOfFrame): the interval of the raising
+    //instruction, or the throw point when that interval is synthetic.
+    //Definition in VmExecutorDebug.cpp.
     void FireOnThrow();
+
+    //v0.13.22 Task 6: the OnStatement checkpoint, fired by the arrival
+    //check in DispatchSegment<true> when the in-flight instruction
+    //opens a statement — the offset holds a numbered line-table
+    //record, so the record, the reported position and the checkpoint
+    //are one thing (design §到达规则). opPc is that offset; the frame
+    //has already stored it, so PositionOfFrame reads this statement's
+    //interval. The re-entry that re-opens an already-reported
+    //statement is exempted by the segment's one-shot resumeArrival,
+    //not here. Definition in VmExecutorArrival.cpp.
+    void FireOnStatementArrival(uint16_t opPc);
+
+    //v0.13.22 Task 7: the arrival check queries this bitmap of every
+    //instruction it dispatches, so the cache-hit path is defined
+    //inline here; the cold (re)build lives in VmExecutorArrival.cpp.
+    //Under a front end the whole cache is prebuilt at run start
+    //(InitializeForRun) and at every hook change (SetDebugHooks), so
+    //the dispatch loop never pays the builder. An empty vector means
+    //a stripped artifact or no module: no statement ever arrives.
+    const std::vector<uint64_t>& StatementStartBitsOf(
+        const CompiledFunction& func) {
+        static const std::vector<uint64_t> kNoBits;
+        if (!m_currModule)
+            return kNoBits;
+        const size_t idx =
+            static_cast<size_t>(&func - m_currModule->functions.data());
+        if (idx < m_currModule->functions.size()
+            && idx < m_statementStartBits.size()) {
+            const std::vector<uint64_t>& bits = m_statementStartBits[idx];
+            if (!bits.empty())
+                return bits;
+        }
+        return BuildStatementStartBitsOf(func);
+    }
+
+    //Cold builder behind the inline lookup: validates func against
+    //the loaded module, allocates the cache row when missing, fills
+    //it from the line table's numbered records, and returns the
+    //cache reference. Definition in VmExecutorArrival.cpp.
+    const std::vector<uint64_t>& BuildStatementStartBitsOf(
+        const CompiledFunction& func);
+
+    //Drop the cached bitmaps; the next use rebuilds them from the
+    //current module's line tables. Called when the module changes
+    //(InitializeForRun) and when the hooks change (SetDebugHooks).
+    void RebuildStatementStartBits();
+
+    //v0.13.23 Task 12 (spec D-10): true while any frame of the running
+    //context has an armed unwinding search — the deferred tail drain or
+    //a catch-filter evaluation window (the armed flag is per-frame, so
+    //the scan covers throws raised inside tail/filter calls; it doubles
+    //as the propagating exception's GC root, CallFrame.h). FireOnThrow
+    //suppresses the freeze inside that window: a pause there would
+    //resume with the drain/filter bookkeeping still armed and shift the
+    //recovery semantics.
+    bool UnwindSearchInFlight() const {
+        for (const auto& frame : EvalStack())
+            if (frame.search.inflightExcHeapIdx != 0)
+                return true;
+        return false;
+    }
 
     //ndb: shallow value formatters + view plumbing. Definitions live in
     //VmExecutorDebug.cpp (separate TU: the executor core only gains
@@ -3088,6 +3321,7 @@ private:
     int16_t m_ioExcClassIdx = -1;       //Phase 11: IOException
     int16_t m_initExcClassIdx = -1;  //v0.12.6 D12: InitializationException
     int16_t m_channelClosedExcClassIdx = -1;  //K3: ChannelClosedException
+    int16_t m_domainExcClassIdx = -1;  //v0.13.21 Task 6: DomainException
 
     //Phase 11 Q9: PRNG for math.random/randomi. Bare mt19937 arithmetic
     //only — std::uniform_*_distribution is implementation-defined and
@@ -3114,6 +3348,14 @@ private:
     //innermost-first. Returns the list's heap idx (-1 when the List
     //class is not registered).
     int32_t CreateBacktraceList();
+    //v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by
+    //OP_Throw/OP_Rethrow. An Exception ctor initializes the backtrace
+    //field (cell[3]) to an empty List; the FIRST throw over the object
+    //writes the CreateBacktraceList snapshot (the VM-raise f02 shape),
+    //any later throw reads a non-empty list and leaves the first shot.
+    //Non-exception-shaped slots (too-short record, stale idx) are no-ops
+    //— the raise's own report paths own malformed-operand diagnosis.
+    void CaptureBacktraceOnFirstThrow(int32_t excHeapIdx);
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic
@@ -3129,9 +3371,12 @@ private:
     //v0.12.4 D8: the failure-report rendering of one exception object —
     //"<Type>: <message>" (bare "<Type>" when the message is empty) plus
     //one "\nCaused by: <Type>: <message>" line per cause hop. Cause
-    //links live at cell[5] (D7 layout); cycles are impossible by
-    //construction (a cause argument is evaluated before the wrapping
-    //object exists), so the walk needs only per-hop bounds checks.
+    //links live at cell[5] (D7 layout). v0.13.23: the unwind-time
+    //chain-tail append (AppendCauseChainTail) can make a shared cause
+    //node reach back into a wrapper's chain, so cycles are no longer
+    //impossible by construction — both walks bound their hop count by
+    //kMaxCauseChainWalk (defensive; a user-visible chain stays far
+    //below the cap).
     //FormatCauseChainTail is the hops-only suffix, shared by this and
     //the unobserved-failure report (which composes its own top line).
     std::string FormatExceptionChain(int32_t excHeapIdx) const;
@@ -3142,12 +3387,6 @@ private:
     //Defined in IntrinsicsString.cpp; users are that family TU and the
     //public host bridge wrapper RaiseHostException.
     [[noreturn]] void RaiseNlangExceptionBase(const std::string& msg);
-
-    //Phase 9d: returns true if the heap object at heapIdx is an instance of
-    //the given target class or any of its subclasses. Walks the superClassIdx
-    //chain (same pattern as OP_CheckCast). Used by the try/catch handler
-    //lookup to decide whether a catch clause can handle the thrown exception.
-    bool IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx);
 
     //Frames captured during exception unwinding (records live on the
     //carrier slot via UnwindFrames(); the UnwindFrame struct itself
@@ -3347,5 +3586,51 @@ private:
     //element renderers in VmExecutorDebug*.cpp share it.
     static constexpr int kMaxElementsShown = 5;
 };
+
+//v0.13.23 Task 5: cause-chain walk helpers for the unwind-time
+//replacement junction (spec section 5: shared-tail append with a
+//bidirectional cycle guard). The
+//cause slot is cell[5] (D7 layout). External linkage, declared in the
+//VM-internal header so the unit-test TU includes them directly (the
+//brief's link decision: static internal linkage is unreachable from
+//the test binary); definitions in VmExecutorRaise.cpp, one template
+//implementation per operation behind two thin overloads — the
+//production heap (ChunkedArray<StructSlot>) and the test's raw
+//cell vector share the walk.
+//Hop cap (kMaxCauseChainWalk): the guard must terminate even on a
+//cyclic chain — the shared-tail append can close a cycle
+//(wrapper A's chain gains wrapper B whose chain already contains A's
+//shared cause node), and a hang inside the unwinder search is worse
+//than a skipped link.
+constexpr uint32_t kMaxCauseChainWalk = 1024;
+
+//True when the cause chain of fromHead (inclusive: identity hits)
+//reaches target; bounded walk, misses on out-of-range or malformed
+//cells.
+bool CauseChainContains(const ChunkedArray<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+bool CauseChainContains(const std::vector<std::vector<int32_t>>& heap,
+                        int32_t fromHead, int32_t target);
+//Walk the cause chain of newerHead to its terminal cell (cause slot 0)
+//and write older there; a non-positive/out-of-range head or a cap hit
+//(no terminal cell found within kMaxCauseChainWalk hops — a cyclic
+//chain) is a defensive no-op.
+void AppendCauseChainTail(ChunkedArray<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
+void AppendCauseChainTail(std::vector<std::vector<int32_t>>& heap,
+                          int32_t newerHead, int32_t older);
+
+//v0.13.23 Task 7 (D-6): handler-table matcher — true when the runtime
+//class row reaches one of the listed catch-arm rows through the
+//superClassIdx chain (every arm matches its own class and its
+//subclasses; several arms match when any one hits). The guard row
+//(0xFFFF first) answers before the walk; a walk leaving the table is a
+//miss. This answers the shared template rows only: instantiations of one
+//template share the row (erasure), so the closed-instantiation identity
+//proof for descriptor-carrying arms (v0.13.20 D-8) is layered by
+//VmExecutor::MatchesCatchTypes. External linkage for the unit test.
+bool CatchTypeIndicesMatch(const std::vector<CompiledClass>& classes,
+                           int32_t actualClassIdx,
+                           const std::vector<uint16_t>& typeIndices);
 
 } // namespace nlang

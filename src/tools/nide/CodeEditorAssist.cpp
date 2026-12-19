@@ -186,8 +186,17 @@ const langservice::SymbolInfo* CodeEditor::resolveAt(
     const int lastDot = qualified.lastIndexOf(QLatin1Char('.'));
     if (lastDot <= 0 || lastDot + 1 >= qualified.length())
         return nullptr;
-    return m_symbolIndex->Resolve(qualified.left(lastDot).toStdString(),
-                                  qualified.mid(lastDot + 1).toStdString());
+    const langservice::SymbolInfo* pSym = m_symbolIndex->Resolve(
+        qualified.left(lastDot).toStdString(),
+        qualified.mid(lastDot + 1).toStdString());
+    //Record-kind filter (spec D-2 follow-up): the index also records type
+    //headers now, and the assist faces (hover card, jump preview) spell a
+    //function shape — return type and parameters. A type record keeps the
+    //pre-record behavior (no card, no jump) until the IDE adopts types as
+    //its own later work.
+    if (pSym != nullptr && pSym->kind != langservice::SymbolKind::Function)
+        return nullptr;
+    return pSym;
 }
 
 std::optional<CodeEditor::JumpTarget> CodeEditor::jumpTargetAt(

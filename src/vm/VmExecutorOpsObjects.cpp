@@ -23,11 +23,27 @@
 
 namespace nlang {
 
+//v0.13.21 (M-3): the op gained OP_New's fourth word — the instantiation
+//descriptor row (0xFFFF = none). The cache was interned at run start; a
+//row index past the table is a corrupt image, not a user error. The
+//stamp is what a generic struct instantiation's T-ops and ctor frame
+//read off the receiver.
 void VmExecutor::OpAllocStruct(BytecodeReader& reader, uint8_t* locals) {
     uint16_t dst = reader.ReadUint16();
     uint16_t structIdx = reader.ReadUint16();
     uint16_t fieldCount = reader.ReadUint16();
-    int32_t heapIdx = AllocStructOnHeap(structIdx);
+    uint16_t descIdx = reader.ReadUint16();
+    GenericInstDescriptor* instDesc = nullptr;
+    if (descIdx != 0xFFFF) {
+        if (descIdx >= m_descCache.size())
+            throw std::runtime_error(
+                "NLang VM: invalid descriptor index in OP_AllocStruct");
+        instDesc = m_descCache[descIdx];
+        if (!instDesc)
+            instDesc = ComposeInstDescriptor(
+                m_currModule->descriptorTable[descIdx].composition);
+    }
+    int32_t heapIdx = AllocStructOnHeap(structIdx, instDesc);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();
 }
@@ -248,7 +264,7 @@ bool VmExecutor::ClassMatchesTarget(int32_t actualClassIdx,
     //Row 0 is a legitimate class row (a user class declared before the
     //builtins is the unit's first own row), so the walk must start
     //there — the >= 0 discipline every other superclass-chain walk
-    //(IsInstanceOrSubclass, ResolveGenericEnvironment, the interface
+    //(CatchTypeIndicesMatch, ResolveGenericEnvironment, the interface
     //membership walks) already carries. A `cur > 0` sentinel here
     //skipped the whole chain for a row-0 subclass and falsely rejected
     //every as-cast to its base.
@@ -379,24 +395,6 @@ void VmExecutor::CheckCastInstantiation(uint16_t descIdx, int32_t heapIdx,
             + LeafSpellingOfArgs(target->TemplateName(), target->TypeArgs())
             + "`, got `"
             + LeafSpellingOfArgs(target->TemplateName(), bindings) + "`");
-}
-
-//Phase 9d: walk superClassIdx chain starting from the actual class at
-//heapIdx's slot[0]. Returns true if targetClassIdx appears anywhere in
-//the chain (i.e., the object is an instance of target or a subclass).
-bool VmExecutor::IsInstanceOrSubclass(int32_t heapIdx, uint16_t targetClassIdx) {
-    if (heapIdx <= 0
-        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        return false;
-    int16_t cur = static_cast<int16_t>(m_structHeap[static_cast<size_t>(heapIdx)][0]);
-    while (cur >= 0) {
-        if (cur == static_cast<int16_t>(targetClassIdx))
-            return true;
-        if (static_cast<size_t>(cur) >= m_currModule->classes.size())
-            return false;
-        cur = m_currModule->classes[static_cast<size_t>(cur)].superClassIdx;
-    }
-    return false;
 }
 
 //Phase 8d — polymorphism check for class-typed deserialization.

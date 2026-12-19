@@ -75,3 +75,7 @@
 - **ICMP（互联网控制报文协议）需要平台权限配置**：Linux上`net.ping`与`IcmpSocket`背后的ICMP套接字受sysctl`net.ipv4.ping_group_range`约束，该范围未覆盖当前用户或组时（多数发行版默认关闭）打开即抛`SocketException`并附平台文本。Windows上`IcmpSocket`的原始套接字需要管理员权限，`net.ping`则不需要。见[ICMP](../library/21-network/icmp.md)。
 
 - **IPv6只在回环上测试**：随附测试套件绑`::`连`[::1]`；真实IPv6路由上的双栈路径已实现但未测试。任何`net`地址形参都接受IPv6地址（接受括号形态`"[::1]"`并剥去）。
+
+### 工具与制品
+
+- **编译产物不跨工具链版本**：`.ncu`与`.npkg`格式各带一个格式标记（当前格式minor 36），版本之间不承诺向前或向后兼容——装载器拒收标记与当前值不符的产物（`outdated; recompile with current ncc`，或对更新版ncc产物的拒绝），而不是误读其中的记录。与出货的同一代工具链一起编译源码；`ncc`为它写出的每个制品盖章。

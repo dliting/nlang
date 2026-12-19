@@ -1,6 +1,7 @@
 import io;
 import thread;
 import net;
+import net.tcp;
 
 // readExactly() has to stop at count bytes and leave the rest of the segment in
 // the socket. Reading with a buffer as wide as the whole request lets the last

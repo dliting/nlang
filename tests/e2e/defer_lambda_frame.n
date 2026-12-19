@@ -1,0 +1,30 @@
+//A defer inside a lambda body fires at the lambda's own exit (the lambda
+//is its own function with its own frame and deferred chain), never at
+//the enclosing function's exit — and the enclosing function's own defer
+//stays independent of it. Order pin: the lambda's add(9) fires at the
+//lambda return, main-frame's add(1) at probe's return → 9 then 1.
+class Log {
+    public int seq;
+    public void add(int v) {
+        seq = seq * 10 + v;
+    }
+}
+
+int probe(Log g) {
+    func<int, int> twice = (x) -> {
+        defer g.add(9);
+        return x * 2;
+    };
+    defer g.add(1);
+    int r = twice(21);
+    if (r != 42) { return 1; }
+    if (g.seq != 9) { return 2; }   // fired at the lambda's own exit
+    return 0;                       // probe's drain fires add(1): seq 91
+}
+
+int main() {
+    Log g = Log();
+    probe(g);
+    if (g.seq != 91) { return 3; }  // 9 before 1, both fired
+    return 0;
+}

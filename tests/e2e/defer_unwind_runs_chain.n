@@ -1,0 +1,44 @@
+// Exception crossing a defer block (I-1): the block's chain still runs
+// innermost-first while the original exception is in flight, and a
+// deferred call throwing mid-chain does not stop the rest — silent(3)
+// runs, boom() takes over the propagation, silent(1) still runs (the
+// sequence counter pins both arms). The replacement links the original
+// exception as its cause (one ring); the catch lives in the caller so
+// no clause group is excluded at the replacement point.
+class Seq {
+    public int seq;
+    public void bump(int n) {
+        seq = seq * 10 + n;
+    }
+}
+
+void silent(Seq g, int n) {
+    g.bump(n);
+}
+
+void boom() {
+    throw Exception("boom");
+}
+
+void run(Seq g) {
+    {
+        defer silent(g, 1);
+        defer boom();
+        defer silent(g, 3);
+        throw Exception("orig");
+    }
+}
+
+int main() {
+    Seq g = Seq();
+    try {
+        run(g);
+    } catch (Exception e) {
+        if (e.message != "boom") { return 1; }
+        if (e.cause.message != "orig") { return 2; }
+        if (e.cause.cause != null) { return 3; }
+        if (g.seq != 31) { return 4; }
+        return 0;
+    }
+    return 5;
+}

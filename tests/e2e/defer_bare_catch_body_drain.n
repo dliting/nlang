@@ -1,0 +1,23 @@
+// D-3's block set includes every catch body: a defer registered in a
+// bare (braceless) catch body drains at catch-body block exit — before
+// the statements following the try statement — exactly as in the
+// braced form. Today the bare body is not a block, so its defer
+// drained only at the function-body paragraph's exit.
+// Pin: C (the catch-body defer at catch-body exit) before A (the
+// statement after the try statement).
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    Trace t = Trace();
+    try bad(); catch (Exception e) defer p(t, "C");
+    p(t, "A");
+    io.write("t=" + t.s);
+    return 0;
+}

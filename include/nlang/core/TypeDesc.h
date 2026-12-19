@@ -28,16 +28,13 @@ static constexpr uint8_t RTK_List          = 8;
 static constexpr uint8_t RTK_Dict          = 9;
 static constexpr uint8_t RTK_NonSerialized = 0xFB;
 
-//v0.13.16 (D-3wire): the enum identity kind for TypeDesc leaves. Like
-//RTK_Interface it splits identity from storage: a descriptor names the
-//enumKeys row, while every storage-tier byte (fieldTypeKinds, locals,
-//record headers) keeps the erased RTK_Int32. Numbering — the first free
-//slot after the identity block (RTK_TypeParam = 20 ..
-//RTK_GenericInterfaceInst = 28 in RuntimeTypeCodes.h; the scalar block
-//RTK_Byte..RTK_Char = 10..19 lives in PrimitiveTypes.h; 8/9 and
-//0xFB..0xFE are above); the value is a wire constant and may never be
-//renumbered.
-static constexpr uint8_t RTK_Enum = 29;
+//v0.13.16 (D-3wire): the enum identity kind for TypeDesc leaves lives
+//in RuntimeTypeCodes.h (RTK_Enum = 29, after RTK_GenericInterfaceInst)
+//since v0.13.21 Task 8 — like RTK_Interface it splits identity from
+//storage and is a wire-visible kind, so the runtime-layer RTK charter
+//owns it; the ordered constraint family set consumes it too. A
+//descriptor names the enumKeys row, while every storage-tier byte
+//(fieldTypeKinds, locals, record headers) keeps the erased RTK_Int32.
 
 //v0.13.19 (spec D-1/D-4): the category of one type parameter's
 //constraint. The values are the wire block's category bytes (0 none /
@@ -116,8 +113,11 @@ static constexpr size_t kMaxParamDescCount = 256;
 //                           position; the consumer stub names the leaf
 //                           from the owning row's typeParamNames)
 //  RTK_GenericClassInst /
-//  RTK_GenericInterfaceInst (v2.24): u16 template-row index (classes /
-//                           interfaces table per family), then u8
+//  RTK_GenericInterfaceInst (v2.24) /
+//  RTK_GenericClassStructInst (v2.36):
+//                           u16 template-row index (classes /
+//                           interfaces / structs table per family),
+//                           then u8
 //                           argument count, then u16 spelling-length +
 //                           that many head-spelling bytes (v2.32 — the
 //                           qualified head spelling in the descriptor
@@ -152,7 +152,8 @@ struct TypeDesc
 	//`T&` position; a signature without qualifiers keeps the vector
 	//empty (wire readers then read all-zero flag bytes, v2.21).
 	std::vector<uint8_t> elemFlags;
-	//RTK_GenericClassInst / RTK_GenericInterfaceInst arm only (v2.32):
+	//RTK_GenericClassInst / RTK_GenericInterfaceInst /
+	//RTK_GenericClassStructInst arm only (v2.32):
 	//the qualified head spelling in the descriptor vocabulary (e.g.
 	//"pkg.Box") — deliberately NOT the erasure-bare row key (the
 	//two-key contract keeps row keys bare, so the row name cannot
@@ -184,6 +185,15 @@ struct TypeParamConstraintDesc
 	TypeParamConstraintFamily family = TypeParamConstraintFamily::Number;
 	TypeDesc target;   //Nominal only; empty desc otherwise
 };
+
+//v2.36 (v0.13.21 Task 9): one template row's constraint block — one
+//conjunction LIST per declared parameter, dense and index-aligned with
+//the row's typeParamNames when non-empty (entry i is parameter i's
+//'&'-spelled constraints). The wire block writes one u8 entry count,
+//then per parameter a u8 conjunction count and that many
+//TypeParamConstraintDesc records.
+using TypeParamConstraintLists =
+	std::vector<std::vector<TypeParamConstraintDesc>>;
 
 //Append the wire form of td to out. Throws std::runtime_error on an
 //arity violation (a container kind without its nested descriptors) —
@@ -231,6 +241,12 @@ void RemapTypeDesc(TypeDesc& td,
 struct TypeLeafSlots
 {
 	std::function<uint32_t(SnField&)> structSlotOf;
+	//v0.13.21 Task 9 (NCU 2.35): the struct instantiation leaf's
+	//template-row anchor (the signature tier's slot — StructSlotFor
+	//stays the storage tier's closed-row anchor). Required whenever a
+	//struct-instantiation leaf is built; a null callback throws
+	//writer-side like the head-spelling guard.
+	std::function<uint32_t(SnField&)> structTemplateSlotOf;
 	std::function<uint32_t(SnField&)> classSlotOf;
 	//v0.13.9 Task 12 (D14): the interfaces-table row for an interface
 	//leaf (the identity tier — same SlotFor doctrine as struct/class).

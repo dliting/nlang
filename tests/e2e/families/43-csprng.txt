@@ -10,7 +10,7 @@ stdlib_io_print_multi 0 secondline
 stdlib_io_readline 0
 stdlib_io_file_roundtrip 0
 stdlib_io_append_file 0
-stdlib_io_read_missing_throws 1
+stdlib_io_read_missing_throws 101
 stdlib_io_read_missing_caught 0
 stdlib_io_writefile_arg_compile_error compile_error
 stdlib_io_void_arg_compile_error compile_error

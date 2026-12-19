@@ -1,0 +1,19 @@
+// Provider half of the tail-constraint refusal pin: the conjunction's
+// TAIL must survive the wire, so the consumer-side instantiation check
+// refuses an argument that satisfies only the lead face. On the 2.34
+// wire (lead entry only) the stub admits Half and dies later in the
+// body instead of refusing at the use site.
+public interface Pred {
+    public int hit();
+}
+public interface Marker {
+    public int mark();
+}
+public class Half implements Pred {
+    public int hit() { return 1; }
+}
+public class Dual<T: Pred & Marker> {
+    public T f;
+    public Dual(T v) { f = v; }
+    public int both() { return f.hit() + f.mark(); }
+}

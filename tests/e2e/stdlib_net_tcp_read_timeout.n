@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.tcp;
 
 int main() {
     // The client's read must time out against a silent peer; the

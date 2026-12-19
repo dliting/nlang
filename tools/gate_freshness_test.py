@@ -3,10 +3,11 @@ preflight (tools/gate_freshness.py): the per-class input rules (tools
 carry the full src/include sweep; test executables presence-only; the
 native DLL rule's cases live in gate_freshness_native_test.py), the
 stdlib package-copy rule (dotted sub-modules by relative path), the
-per-domain stdlib package rules (a generated <domain>.nproj must have
-its package, and the package must be as new as source and ncc), the
 VERSION-file bound, the empty-sweep refusals, the exact-filename
-required-tool check and the tree-spec parsing. Stub repos and trees
+required-tool check and the tree-spec parsing; the per-domain stdlib
+package rules (a generated <domain>.nproj must have its package, and
+the package must be as new as source and ncc) live in
+gate_freshness_package_test.py. Stub repos and trees
 with pinned mtimes (gate_freshness_testutil.py) keep the corpus
 hermetic: no third-party imports, no build, no network. Run either
 way:
@@ -33,9 +34,20 @@ from gate_freshness_native_test import (  # noqa: E402
     test_same_dir_native_header_stales_the_dll,
     test_stale_native_dll_is_flagged,
     test_unreached_public_header_edit_keeps_native_dlls_fresh)
+from gate_freshness_package_test import (  # noqa: E402
+    test_deep_submodule_copy_keeps_its_relative_path,
+    test_fresh_stdlib_package_is_not_flagged,
+    test_missing_stdlib_package_is_flagged,
+    test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
+    test_one_stale_domain_package_is_flagged_on_its_own,
+    test_stale_stdlib_package_vs_source_is_flagged,
+    test_stdlib_package_older_than_ncc_is_flagged,
+    test_submodule_stdlib_copy_keeps_its_relative_path,
+    test_submodule_stdlib_edit_stales_the_packages,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep)
 from gate_freshness_testutil import (  # noqa: E402
     REPO_INPUTS, check, expect_usage_error, make_repo, make_tree,
-    run_check, set_mtime, write, write_package, write_package_project)
+    run_check, set_mtime, write)
 
 
 def test_fresh_tree_passes():
@@ -186,100 +198,6 @@ def test_malformed_spec_is_a_usage_error():
     expect_usage_error(
         lambda: gate_freshness.TreeSpec.parse("no-separator-here"),
         "a spec without a config separator")
-
-
-def test_stale_stdlib_package_vs_source_is_flagged():
-    #The compiled package is judged the way the e2e runner judges it:
-    #older than the newest stdlib source means the edit missed the
-    #package (a full sweep ran green against a stale one on 2026-10-31).
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write_package(tree, mtime=50)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("io.npkg" in f and "util.n" in f for f in findings),
-              "no finding names the package and its source: %r" % findings)
-
-
-def test_stdlib_package_older_than_ncc_is_flagged():
-    #A package older than the ncc beside it was packed by a superseded
-    #compiler -- the runner's rule verbatim, hoisted to the preflight.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write_package(tree, mtime=150)
-        set_mtime(tree / "src" / "tools" / "ncc" / "Debug" / "ncc.exe", 300)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("io.npkg" in f and "ncc.exe" in f for f in findings),
-              "no finding names the package and the ncc: %r" % findings)
-
-
-def test_fresh_stdlib_package_is_not_flagged():
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write_package(tree, mtime=400)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check([f for f in findings if ".npkg" in f] == [],
-              "a fresh package must not be flagged: %r" % findings)
-
-
-def test_missing_stdlib_package_is_flagged():
-    #The tree's generated projects name its package set: a project
-    #without its package means the packing target has not run since the
-    #configure, and every import of that domain would fail at load time.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write_package_project(tree)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("MISSING" in f and "io.npkg" in f for f in findings),
-              "no finding names the missing package: %r" % findings)
-
-
-def test_one_stale_domain_package_is_flagged_on_its_own():
-    #The packages are always rebuilt together, but each is judged on
-    #its own stamp: a fresh one must not cover for a stale sibling.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        write_package(tree, "io", mtime=400)
-        write_package(tree, "web", mtime=50)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("web.npkg" in f and "util.n" in f for f in findings),
-              "no finding names the stale package: %r" % findings)
-        check([f for f in findings if "io.npkg" in f] == [],
-              "the fresh package must not be flagged: %r" % findings)
-
-
-def test_submodule_stdlib_copy_keeps_its_relative_path():
-    #A dotted sub-module (stdlib/web/static.n = module "web.static")
-    #lives under its unit's directory; the tree's copy is judged at the
-    #same relative path, not flattened next to the top-level units.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        set_mtime(write(repo / "stdlib" / "web" / "static.n"), 150)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        missing = [f for f in findings
-                   if "MISSING" in f and "static.n" in f
-                   and "web" in f]
-        check(missing != [],
-              "no finding names the missing sub-module copy: %r" % findings)
-
-
-def test_submodule_stdlib_edit_stales_the_packages():
-    #A sub-module source is a package input like any other unit: the
-    #newest stdlib source bounds the packages with it included.
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        repo, tree = make_repo(tmp / "repo"), make_tree(tmp / "tree")
-        set_mtime(write(repo / "stdlib" / "web" / "static.n"), 500)
-        write_package(tree, mtime=250)
-        findings = run_check(repo, ["%s:Debug" % tree])
-        check(any("io.npkg" in f and "static.n" in f for f in findings),
-              "no finding names the package and the sub-module: %r"
-              % findings)
 
 
 def test_version_file_binds_tools_but_not_native_dlls():
@@ -451,6 +369,9 @@ TESTS = [
     test_one_stale_domain_package_is_flagged_on_its_own,
     test_submodule_stdlib_copy_keeps_its_relative_path,
     test_submodule_stdlib_edit_stales_the_packages,
+    test_non_web_unit_dir_submodule_matches_the_stdlib_sweep,
+    test_two_levels_deep_submodule_matches_the_stdlib_sweep,
+    test_deep_submodule_copy_keeps_its_relative_path,
     test_version_file_binds_tools_but_not_native_dlls,
     test_version_bump_stales_native_dll_through_abi_header_only,
     test_empty_input_sweep_is_a_usage_error,

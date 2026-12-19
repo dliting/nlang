@@ -130,6 +130,27 @@ void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 	const std::string &declName, const ISourceLocation *pLoc,
 	BuildEnvironment &env);
 
+//v0.13.21: declaration-time distinctness of a generic declaration's
+//type-parameter names (definition in GenericDeclContracts.cpp). A
+//duplicate would intern one placeholder for both positions
+//(PlaceholderFor keys on the {template, name} pair) and silently bind
+//every later reference to the first ordinal — the declaration is
+//rejected instead. Shared by every declaring pass: class, free
+//function, member method, interface, and (v0.13.21) struct.
+void CheckGenericTypeParamNamesDistinct(
+	const std::vector<std::string> &names, const std::string &declName,
+	const ISourceLocation *pLoc, BuildEnvironment &env);
+
+//A member named like one of the declaration's type parameters would
+//shadow the parameter, where the parameter name IS a type in the
+//declaration's scope (definition in GenericDeclContracts.cpp). Shared
+//by the class and struct declaring passes; declKind spells the
+//declaration kind in the diagnostic.
+void CheckMemberNotTypeParamName(const std::vector<std::string> &names,
+	const char *declKind, const std::string &declName,
+	const std::string &memberName, const ISourceLocation *pLoc,
+	BuildEnvironment &env);
+
 //v0.12.3: reject arrays of a type parameter at the array-token intern
 //entry points (definition in GenericDeclContracts.cpp) — the element
 //kind is not representable in the template's shared row, and a token

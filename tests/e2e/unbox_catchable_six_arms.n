@@ -1,0 +1,88 @@
+// v0.13.23 Task 8 (D-7): an unbox failure over an Object slot raises the
+// catchable InvalidCastException with the unified wording — the null
+// shape and the mistagged shape over scalar, string and enum targets
+// (six arms), plus the third reachable shape the M-5 probe pinned (arm
+// 7: an unboxed class instance against a scalar target, D-7 scope
+// erratum). Each arm pins the caught message verbatim; a drift exits
+// with the arm's number, an arm that stops throwing exits with 90+arm.
+import io;
+
+enum Color { Red, Green }
+
+class C {
+    public int v;
+}
+
+int main() {
+    Object n1 = null;
+    try {
+        int x = n1 as int;
+        if (x == 42) { return 91; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected int, got null") {
+            io.print("arm1: " + e.message);
+            return 1;
+        }
+    }
+    Object n2 = null;
+    try {
+        string s = n2 as string;
+        if (s == "x") { return 92; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected string, got null") {
+            io.print("arm2: " + e.message);
+            return 2;
+        }
+    }
+    Object n3 = null;
+    try {
+        Color c = n3 as Color;
+        if (c == Color.Green) { return 93; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected int, got null") {
+            io.print("arm3: " + e.message);
+            return 3;
+        }
+    }
+    Object m1 = "hello";
+    try {
+        int x = m1 as int;
+        if (x == 42) { return 94; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected int, got string") {
+            io.print("arm4: " + e.message);
+            return 4;
+        }
+    }
+    Object m2 = 5;
+    try {
+        string s = m2 as string;
+        if (s == "x") { return 95; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected string, got int") {
+            io.print("arm5: " + e.message);
+            return 5;
+        }
+    }
+    Object m3 = "hello";
+    try {
+        Color c = m3 as Color;
+        if (c == Color.Green) { return 96; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected int, got string") {
+            io.print("arm6: " + e.message);
+            return 6;
+        }
+    }
+    Object k7 = C();
+    try {
+        int x = k7 as int;
+        if (x == 42) { return 97; }
+    } catch (Exception e) {
+        if (e.message != "NLang VM: invalid unbox - expected int, got C") {
+            io.print("arm7: " + e.message);
+            return 7;
+        }
+    }
+    return 0;
+}

@@ -73,10 +73,10 @@ struct BuildParams
 	//0.7.5: suppress precision-loss warnings (--no-warn). Errors are
 	//never suppressed — only the lossy-conversion warning family.
 	bool m_bNoWarn = false;
-	//v0.8.5: strip per-statement debug anchors (ncc --no-debug-info).
+	//v0.8.5: strip per-statement line-table records (ncc --no-debug-info).
 	//The artifact keeps sourceFile metadata but loses line numbers:
 	//backtraces print (file:?), breakpoints and statement stepping
-	//cannot bind (OP_DebugInfo is the debugger's statement checkpoint).
+	//cannot bind (the records are the debugger's statement checkpoints).
 	bool m_bStripDebugInfo = false;
 };
 
@@ -131,6 +131,9 @@ public:
 
 	//Compile-time module registry (internal type, opaque here).
 	ModuleRegistry& Registry();
+	//Read-only view for the const seams (the candidate reverse lookup
+	//resolves the accessor's module path through here).
+	const ModuleRegistry& Registry() const;
 
 	//Index of library declaration files (stdlib/*.n); the authority
 	//for function signatures during type checking and codegen.
@@ -176,6 +179,31 @@ public:
 	{
 		m_fnArtifactKnowability = fnProbe;
 	}
+
+	//Every module strictly under the dotted packagePath that declares
+	//memberName among its own top-level members, as module paths sorted
+	//lexicographically: the reverse lookup a qualified member miss needs,
+	//because "which sub-module would have admitted it" is exactly what
+	//forward resolution could not know. The package root never joins - the
+	//miss already said the member is not a member of it. Both forms a
+	//package can reach a consumer in are searched: the library sources
+	//under the effective library dirs, and the member tables of the search
+	//path's packages. The access tier joins the candidate rule through
+	//accessorModule: FA_Public members are always advertised, FA_Protected
+	//ones only to consumers whose module shares the declaring module's
+	//package (spec D-2) — an accessor outside that package must not get a
+	//note for a member it could never use, and NO_OWNER (or a stale index)
+	//resolves to the empty path and advertises protected candidates to
+	//nobody. The probe leaves the build's own state alone: the
+	//source face parses candidate declaration files into a throwaway
+	//index, and the artifact face reads candidate unit images without
+	//adopting them, so a diagnostic cannot make a later pass resolve what
+	//no import admitted. Definition in BuildEnvironment.cpp, beside the
+	//library-source probes of the same search path.
+	std::vector<std::string> SubModulesDeclaringMember(
+		const std::string& packagePath,
+		const std::string& memberName,
+		uint32_t accessorModule) const;
 
 	//Get the current module been compiled.
 	Module* CurrModule() const

@@ -5,6 +5,7 @@
 // shared truncated root list the handle gets swept mid-kernel and the
 // fill then hits a swept record (getArrayView raises through join).
 import tensor;
+import tensor.kernel;
 import thread;
 
 void churn() {
@@ -19,7 +20,7 @@ int main() {
     double[] big = tensor.arange(0.0, 1000000.0, 1.0);
     Thread t = thread.spawn(churn);
     for (int round = 0; round < 60; round = round + 1) {
-        double s = tensor.sum(big);
+        double s = tensor.kernel.sum(big);
     }
     thread.join(t);
     return 0;

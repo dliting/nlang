@@ -12,13 +12,19 @@ example layer; §19.6 fixes the error model.
 
 ## 19.1 Package Form
 
-`tensor` is a standard library package (§3.9.4): `import tensor;`
-brings it into scope and every function is called by its fully
-qualified name (`tensor.add(a, b)`). The package name is
-single-segment (§3.3). Its declarations are the standard
+`tensor` is a standard library package (§3.9.4) with two
+modules: the package root declares the same-name creation and
+activation wrappers (`tensor.full(shape, 2.5)`), and the
+`tensor.kernel` module declares the rank-generic operation
+kernels. `import tensor;` brings the root wrappers into scope
+and `import tensor.kernel;` brings the kernels in; every
+function is called by the fully qualified name of the module
+that declares it (`tensor.kernel.add(a, b)`). The package name
+is single-segment (§3.3). Its declarations are the standard
 library's `.n` source; the kernels are `native` functions
 (§7.5) implemented by the native library shipped with the
-toolchain. Every kernel is a blocking native function: it
+toolchain, declared in `tensor.kernel`. Every kernel is a
+blocking native function: it
 declares a blocking section (§10.1), so the calling context
 parks and the carrier lock is released while the kernel runs.
 Argument admission is the package rule of §14.1.
@@ -104,6 +110,7 @@ documented surface.
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     int[] shape = int[2];
@@ -111,11 +118,11 @@ int main() {
     double[,] m = tensor.full(shape, 2.5);   // 2x3, every element 2.5
     int[] six = int[1];
     six[0] = 6;
-    double[] flat = tensor.reshape(m, six);  // one dimension -> rank 1
+    double[] flat = tensor.kernel.reshape(m, six);  // one dimension -> rank 1
     io.print(flat.length());                 // 6
     int[] inferred = int[2];
     inferred[0] = -1; inferred[1] = 2;
-    double[,] rows = tensor.reshape(m, inferred);  // [-1, 2] -> [3, 2]
+    double[,] rows = tensor.kernel.reshape(m, inferred);  // [-1, 2] -> [3, 2]
     io.print(rows.length());                 // 6
     return 0;
 }
@@ -164,15 +171,16 @@ non-contiguous operand first, invisibly to the program.
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] a = tensor.arange(0.0, 1.0, 0.25);    // 0.0 0.25 0.5 0.75
     double[] b = tensor.full(4, 2.0);
-    double[] c = tensor.add(a, b);                 // 2.0 2.25 2.5 2.75
-    io.print(tensor.sum(c));                       // 9.5
-    io.print(tensor.dot(a, a));                    // 0.875
-    double[] e = tensor.exp(c);                    // element-wise e^x
-    double[] lo = tensor.max(a, 0.5);              // 0.5 0.5 0.5 0.75
+    double[] c = tensor.kernel.add(a, b);          // 2.0 2.25 2.5 2.75
+    io.print(tensor.kernel.sum(c));                // 9.5
+    io.print(tensor.kernel.dot(a, a));             // 0.875
+    double[] e = tensor.kernel.exp(c);             // element-wise e^x
+    double[] lo = tensor.kernel.max(a, 0.5);       // 0.5 0.5 0.5 0.75
     return 0;
 }
 ```
@@ -189,7 +197,7 @@ every axis, and a size-1 operand axis repeats its single value.
 ```nlang
 double[,] m = tensor.full([3, 4], 0.0);   // see §19.2 for dims
 double[] bias = tensor.full(4, 1.0);
-double[,] biased = tensor.add(m, bias);   // (3,4)+(4,): rows repeat
+double[,] biased = tensor.kernel.add(m, bias);   // (3,4)+(4,): rows repeat
 ```
 
 An axis pair that is neither equal nor 1 raises `Exception`
@@ -205,17 +213,21 @@ language-wide rules (§4.2): `int` and `long` wrap around,
 
 ```nlang
 int[,] m = [[1, 2], [3, 4]];
-int[,] t = tensor.transpose(m);      // [[1, 3], [2, 4]]
-int[] f = tensor.flatten(m);         // [1, 2, 3, 4]
-int[,] p = tensor.matmul(m, m);      // [[7, 10], [15, 22]]
+int[,] t = tensor.kernel.transpose(m);   // [[1, 3], [2, 4]]
+int[] f = tensor.kernel.flatten(m);      // [1, 2, 3, 4]
+int[,] p = tensor.kernel.matmul(m, m);   // [[7, 10], [15, 22]]
 ```
 
 ## 19.5 Example Layer
 
-Six functions of the package are written in NLang itself —
-their source is the package's `.n` file, readable and
-modifiable like any library function (§3.9.4). They compose the
-native kernels instead of adding new ones:
+Six functions of the package form this example layer. Four
+of them — `relu`, `softmax`, `sigmoid` and
+`crossEntropyLoss` — are compositions written in NLang itself,
+declared in the package root's `.n` file, readable and
+modifiable like any library function (§3.9.4); they compose the
+native kernels instead of adding new ones. `tanh` and
+`reluGrad` are native kernels declared in `tensor.kernel`.
+The six functions:
 
 - `relu(a)` clips the array at zero from below
   (`max(a, 0)`), declared for `float` and `double` — an integer
@@ -239,14 +251,15 @@ native kernels instead of adding new ones:
 ```nlang
 import io;
 import tensor;
+import tensor.kernel;
 
 int main() {
     double[] logits = [2.0, 1.0, 0.1];
     double[] labels = [1.0, 0.0, 0.0];
     double loss = tensor.crossEntropyLoss(logits, labels);
     io.print(loss);                    // ≈ 0.417 (soft target of argmax)
-    double[] shifted = tensor.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
-    double[] act = tensor.relu(shifted);                     // [1, 0, 0]
+    double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
+    double[] act = tensor.relu(shifted);                             // [1, 0, 0]
     io.print(act[2]);                  // 0 — clipped at zero
     return 0;
 }
@@ -256,15 +269,18 @@ int main() {
 
 The arithmetic operators lower to the same kernels the
 `tensor` package wraps — `a + b` on two numeric arrays is
-`tensor.add(a, b)`, with the broadcasting rule of §19.3.1
-and the same element-kind rules. A scalar on either side
-rides the scalar arms (`2 * x` is `tensor.mulScalar(x, 2)`);
-`s - a` and `s / a` lower to `tensor.rsubScalar` /
-`tensor.rdivScalar` (the scalar sits on the left), `-a` to
-`tensor.neg`. Unary minus, like every elementwise form here,
+`tensor.kernel.add(a, b)`, with the broadcasting rule of
+§19.3.1 and the same element-kind rules. A scalar on either
+side rides the scalar arms (`2 * x` is
+`tensor.kernel.mulScalar(x, 2)`); `s - a` and `s / a` lower to
+`tensor.kernel.rsubScalar` / `tensor.kernel.rdivScalar` (the
+scalar sits on the left), `-a` to `tensor.kernel.neg`. Unary
+minus, like every elementwise form here,
 is declared for `int`, `long`, `float` and `double` only.
-The operators require the package to be imported — they are
-spellings of `tensor.*` calls, not a separate core surface.
+The operators require the package to be imported — any import
+inside the package (`import tensor;`, `import tensor.kernel;`,
+`import tensor.*;`, …) drives the lowering; they are spellings
+of `tensor.kernel.*` calls, not a separate core surface.
 
 ```nlang
 import tensor;
@@ -322,18 +338,19 @@ match the truth.
 
 ```nlang
 import tensor;
+import tensor.kernel;
 
 int main() {
     float[,] logits = tensor.full([2, 3], 0.0f);
     int[] labels = int[2];
     labels[0] = 2; labels[1] = 0;
-    float[] picked = tensor.gather(logits, 1, labels);
+    float[] picked = tensor.kernel.gather(logits, 1, labels);
                                        // logits[i, labels[i]]
-    int[] pred = tensor.argmax(logits, 1);
+    int[] pred = tensor.kernel.argmax(logits, 1);
                                        // per-row winner
-    int hits = tensor.sum(tensor.eq(pred, labels));
+    int hits = tensor.kernel.sum(tensor.kernel.eq(pred, labels));
                                        // matching rows
-    float[,] hot = tensor.oneHot(labels, 3);
+    float[,] hot = tensor.kernel.oneHot(labels, 3);
                                        // [len, 3] one-hot rows
     return 0;
 }
@@ -372,7 +389,8 @@ count is zero). A `uniform` call whose `low` exceeds its
 `high` raises `Exception`.
 
 *Informative:* the diagnostics read like
-`tensor.matmul: shape mismatch (2x3 vs 2x2)` for `matmul` and
+`tensor.kernel.matmul: shape mismatch (2x3 vs 2x2)` for
+`matmul` and
 `tensor: shape mismatch (2x3 vs 2x2)` for the elementwise
 kernels.
 

@@ -1,0 +1,33 @@
+// defer arguments snapshot at the registration point (value form), while
+// a reference parameter re-reads the latest value at execution time.
+class Box {
+    public int v;
+    public void snap(int s) {
+        v = s;
+    }
+    public void live(int& r) {
+        v = r;
+    }
+}
+
+int main() {
+    Box a = Box();
+    {
+        int x = 1;
+        defer a.snap(x);
+        x = 5;
+    }
+    if (a.v != 1) {
+        return 1;
+    }
+    Box b = Box();
+    {
+        int y = 2;
+        defer b.live(y);
+        y = 9;
+    }
+    if (b.v != 9) {
+        return 2;
+    }
+    return 0;
+}

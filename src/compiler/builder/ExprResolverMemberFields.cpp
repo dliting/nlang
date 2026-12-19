@@ -1,6 +1,7 @@
 /*---
-    ExprResolverMemberFields.cpp — 字段路径解析：ResolveFieldExprAs / 祖先与 using 查找 / 裸池可见性与诊断提示。
+    ExprResolverMemberFields.cpp — 字段路径解析：ResolveFieldExprAs / 祖先与 using 查找 / 裸池可见性。
     从 ExprResolver.cpp 抽取（2026-09-25 可维护性重构，零行为变化）；
+    可见性诊断提示另入 ExprResolverVisibilityDiag.cpp；
     裸池类型名消解家族移居 ExprResolverTypeNameLookup.cpp（2026-12-09 source-size 拆分，零行为变化）。
 ---*/
 #include "ExprResolver.h"
@@ -116,8 +117,10 @@ SnField *ExprResolveAccessor::FindFieldInAncestor(const std::string &sName,
 //v0.13.19 Task 4 (spec D-4, mechanism (b)): the member-unlock side-lookup
 //of the field channel — called by Access(SnIdentifierExpr) once the
 //plain scope walk over a type-parameter receiver came up empty (the
-//placeholder's own scope is empty by construction). Only a CLASS
-//constraint target searches: SnClassDecl::FindField chain-walks the
+//placeholder's own scope is empty by construction). Only CLASS
+//constraint faces search (v0.13.21 D-5: the conjunction's class faces
+//answer in declaration order, the first holding an admitted field
+//owning the read): SnClassDecl::FindField chain-walks the
 //target's own and inherited fields — the same lookup the target's own
 //members use — and the argument-point check guarantees the actual
 //argument descends from the base, so the bound field sits at the same
@@ -140,15 +143,22 @@ SnField *ExprResolveAccessor::FindConstraintTargetField(
 	//classes and instantiations answer null in the registry lookup.
 	if (m_pContext->Kind() != NK_ClassDecl)
 		return nullptr;
-	SnField *pTarget = NominalTargetOfPlaceholder(m_Env,
-		static_cast<SnField&>(*m_pContext));
-	if (!pTarget || pTarget->Kind() != NK_ClassDecl)
-		return nullptr;
-	SnField *pField = static_cast<SnClassDecl*>(pTarget)->FindField(
-		idExpr.Name());
-	if (!pField || !AccessAdmitted(m_Env.Registry(), *pField, *m_pAccessor))
-		return nullptr;
-	return pField;
+	//v0.13.21 (D-5): the conjunction's faces answer fields in
+	//declaration order (interface faces carry no instance fields);
+	//the first class face holding an admitted field owns the read.
+	std::vector<SnField*> targets;
+	CollectNominalTargetsOfPlaceholder(m_Env,
+		static_cast<SnField&>(*m_pContext), targets);
+	for (auto *pTarget : targets)
+	{
+		if (pTarget->Kind() != NK_ClassDecl)
+			continue;
+		SnField *pField = static_cast<SnClassDecl*>(pTarget)->FindField(
+			idExpr.Name());
+		if (pField && AccessAdmitted(m_Env.Registry(), *pField, *m_pAccessor))
+			return pField;
+	}
+	return nullptr;
 }
 
 SnField *ExprResolveAccessor::FindEnumMemberSpill(SyntaxNode &scope,
@@ -269,81 +279,6 @@ SnField *ExprResolveAccessor::FindFieldInUsings(std::string &sName,
 			return pField;
 	}
 	return nullptr;
-}
-
-//Every same-name function the bare pool scan would hide: name-dict
-//range order within a scope, then child namespaces in insertion order.
-//v0.12.7 V4: the full provider set (was: an arbitrary first hit) — the
-//collision hint must name every module so the escape is actionable.
-static void CollectOwnedFunctionsElsewhere(SnFunctionParentField &scope,
-	const std::string &name,
-	const std::function<bool(SnFunction &)> &isVisible,
-	std::vector<SnFunction*> &rOut)
-{
-	auto range = scope.Members().NameDict().equal_range(name);
-	for (auto iField = range.first; iField != range.second; ++iField)
-	{
-		if (iField->second->Kind() != NK_Function)
-			continue;
-		auto *pFunc = static_cast<SnFunction *>(iField->second);
-		if (!isVisible(*pFunc))
-			rOut.push_back(pFunc);
-	}
-	for (auto &member : scope.Members())
-	{
-		if (!IsBarePoolScope(member))
-			continue;
-		CollectOwnedFunctionsElsewhere(
-			static_cast<SnNamespace &>(member), name, isVisible, rOut);
-	}
-}
-
-bool ExprResolveAccessor::MaybeLogVisibilityHint(const std::string &name,
-	const ISourceLocation *pLoc, uint32_t curModule)
-{
-	//Method-call context: a same-named global function was never reachable
-	//through member resolution, so suggesting it would mislead.
-	if (ContainFlags(ERF_SearchInParentOnly))
-		return false;
-
-	//Walk up to the merged tree root, then scan the bare pool's surface.
-	auto *pRoot = m_pContext;
-	while (pRoot->Parent())
-		pRoot = pRoot->Parent();
-	NLANG_ASSERT(IsBarePoolScope(*pRoot));
-	std::vector<SnFunction*> hidden;
-	CollectOwnedFunctionsElsewhere(
-		static_cast<SnNamespace &>(*pRoot), name,
-		[this, curModule](SnFunction &func)
-		{
-			return IsBareVisible(func, curModule);
-		}, hidden);
-	if (hidden.empty())
-		return false;
-	//v0.12.7: name EVERY provider and give both fixes — an explicit
-	//import admits bare use too (V1), and the qualified spelling always
-	//works once the module is admissible.
-	std::string modules;
-	for (auto *pFunc : hidden)
-	{
-		if (!modules.empty())
-			modules += ", ";
-		modules += "'" + m_Env.Registry().ModulePathOf(
-			m_Env.Registry().OwnerOf(*pFunc)) + "'";
-	}
-	const std::string firstModule = m_Env.Registry().ModulePathOf(
-		m_Env.Registry().OwnerOf(*hidden.front()));
-	m_Env.Log(CLL_Error, pLoc,
-		hidden.size() == 1
-			? "Function '%s' is not visible here. It lives in module "
-			  "%s. Add an explicit import ('import %s;') or qualify "
-			  "the call ('%s.%s')."
-			: "Function '%s' is not visible here. It lives in modules: "
-			  "%s. Add an explicit import ('import %s;') or qualify "
-			  "the call ('%s.%s').",
-		name.c_str(), modules.c_str(), firstModule.c_str(),
-		firstModule.c_str(), name.c_str());
-	return true;
 }
 
 } //namespace nlang

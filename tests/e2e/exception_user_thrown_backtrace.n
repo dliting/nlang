@@ -1,10 +1,12 @@
-//A user-thrown exception's backtrace is an empty (initialized) List by
-//design — raise-time frames are attached only to VM-raised exceptions.
 //The Exception ctor intrinsic used to create the backtrace List with
 //__handle = 0, which ReadListHandle rejects as uninitialized, so any
 //List method on e.backtrace died with a runtime error instead of
 //reporting 0 (BuildNlangException, the VM-throw path, always allocated
-//a real side-table slot).
+//a real side-table slot). v0.13.23 Task 9 (D-1) changed the thrown
+//shape: the first throw over the instance snapshots the throw-site
+//frames, so the caught backtraces report one frame each (both throws
+//sit directly in main). The never-thrown instance keeps the ctor's
+//usable empty list — the original point of this corpus stays pinned.
 import io;
 
 const class MyError : Exception {
@@ -16,6 +18,8 @@ const class MyError : Exception {
 }
 
 int main() {
+    MyError m = MyError("pre", 1);
+    io.write("bt0=" + m.backtrace.length() + " ");
     try {
         throw MyError("custom", 7);
     } catch (MyError e) {
@@ -24,7 +28,7 @@ int main() {
     try {
         throw Exception("plain");
     } catch (Exception e2) {
-        io.write("bt2=" + e2.backtrace.length());
+        io.write(" bt2=" + e2.backtrace.length());
     }
     return 0;
 }

@@ -243,7 +243,7 @@ void test_module_generic_fn_roundtrip() {
     PASS();
 }
 
-// --- v2.34 (v0.13.20 Task 6) method-own table round-trip ---
+// --- v2.36 (v0.13.20 Task 6) method-own table round-trip ---
 
 void test_method_own_table_roundtrip() {
     TEST(method_own_table_roundtrip);
@@ -258,7 +258,7 @@ void test_method_own_table_roundtrip() {
     //table is the method's alone) and pins the version constant at
     //this feature's floor, the relative form later bumps never touch.
     CHECK(NCU_FORMAT_MINOR >= 34,
-          "method-own tables need wire v2.34");
+          "method-own tables need wire v2.36");
     CompiledModule mod;
     mod.name = "method_own_rt";
     CompiledFunction func;
@@ -271,7 +271,7 @@ void test_method_own_table_roundtrip() {
     TypeParamConstraintDesc numCon;
     numCon.kind = TypeParamConstraintKind::Family;
     numCon.family = TypeParamConstraintFamily::Number;
-    func.methodOwnTypeParamConstraints = {numCon};
+    func.methodOwnTypeParamConstraints = {{numCon}};
     TypeDesc tLeaf;
     tLeaf.kind = RTK_TypeParam;
     tLeaf.typeParamOrdinal = 0;
@@ -303,9 +303,10 @@ void test_method_own_table_roundtrip() {
           && lf.methodOwnTypeParamNames[0] == "R",
           "method-own parameter names survived the wire");
     CHECK(lf.methodOwnTypeParamConstraints.size() == 1
-          && lf.methodOwnTypeParamConstraints[0].kind
+          && lf.methodOwnTypeParamConstraints[0].size() == 1
+          && lf.methodOwnTypeParamConstraints[0][0].kind
               == TypeParamConstraintKind::Family
-          && lf.methodOwnTypeParamConstraints[0].family
+          && lf.methodOwnTypeParamConstraints[0][0].family
               == TypeParamConstraintFamily::Number,
           "method-own constraint block survived the wire");
     CHECK(!lf.isGeneric,
@@ -613,12 +614,23 @@ void test_module_v27_surface_roundtrip() {
     m.locals.push_back(ld);
     TryBlock tb;
     tb.startPc = 0; tb.endPc = 3; tb.handlerPc = 5;
-    tb.exceptionClassIdx = 0xFFFF; tb.catchLocalOff = 2;
-    //Task 9 review F1: a non-default row index pins wire fidelity —
-    //the NSDMI 0xFFFF would survive a field drop unnoticed. No
-    //descriptorTable row is needed: the index is runtime-guarded only.
-    tb.excDescRowIdx = 7;
+    tb.typeIndices = {0xFFFF}; tb.catchLocalOff = 2;
+    tb.armDescRowIdxs = {kInstDescNone};
     m.tryBlocks.push_back(tb);
+    //v0.13.23 Task 7: a catch-alternatives row rides several type rows
+    //through the variable-shape wire entry (row indices need not name
+    //real rows — the roundtrip pins writer/reader symmetry, and the
+    //filterPc joins the comparison for the same reason). Task 9 review
+    //F1: the parallel arm descriptor vector pins wire fidelity with a
+    //non-default row — the default 0xFFFF would survive a field drop
+    //unnoticed; no descriptorTable row is needed, the index is
+    //runtime-guarded only.
+    TryBlock tb2;
+    tb2.startPc = 6; tb2.endPc = 9; tb2.handlerPc = 11;
+    tb2.typeIndices = {1, 2, 3};
+    tb2.armDescRowIdxs = {0, kInstDescNone, 7};
+    tb2.catchLocalOff = 3; tb2.filterPc = 40;
+    m.tryBlocks.push_back(tb2);
     m.sourceFile = "surface.n";
     {
         BytecodeEmitter em;
@@ -703,6 +715,8 @@ void test_module_v27_surface_roundtrip() {
     mod.classes.push_back(std::move(d));
 
     //Struct P: one field with a constant default + one public ctor.
+    //v2.36: the row layout table rides the record — the int32 quota
+    //walk (one cell at offset 0), totalCells the width sum.
     CompiledStruct p;
     p.name = "surface.P";
     p.fieldCount = 1;
@@ -714,7 +728,29 @@ void test_module_v27_surface_roundtrip() {
     p.fieldDefaults = { IntDefault(5) };
     p.constructorIndices = { 3 };
     p.constructorAccess = { FA_Public };
+    p.fieldCellOffsets = { 0 };
+    p.fieldCellWidths = { 1 };
+    p.totalCells = 1;
     mod.structs.push_back(std::move(p));
+
+    //Struct Q: the v2.36 template declaration tail — two parameters,
+    //T nominally constrained to the struct row P (index 0), U bound to
+    //the ordered family; no fields, so the layout table is empty by
+    //construction. Pins the flag + names + constraint-block roundtrip.
+    CompiledStruct q;
+    q.name = "surface.Q";
+    q.fieldCount = 0;
+    q.typeParamNames = { "T", "U" };
+    TypeParamConstraintDesc qT;
+    qT.kind = TypeParamConstraintKind::Nominal;
+    qT.target.kind = RTK_Struct;
+    qT.target.typeIdx = 0;
+    q.typeParamConstraints.push_back({ qT });
+    TypeParamConstraintDesc qU;
+    qU.kind = TypeParamConstraintKind::Family;
+    qU.family = TypeParamConstraintFamily::Ordered;
+    q.typeParamConstraints.push_back({ qU });
+    mod.structs.push_back(std::move(q));
 
     //Interface I: one static, one constant, two instance signatures —
     //an int default and a string default resolved against the pool.
@@ -782,9 +818,10 @@ void test_module_v27_surface_roundtrip() {
             CHECK(g.tryBlocks[j].startPc == w.tryBlocks[j].startPc, "try block start pc");
             CHECK(g.tryBlocks[j].endPc == w.tryBlocks[j].endPc, "try block end pc");
             CHECK(g.tryBlocks[j].handlerPc == w.tryBlocks[j].handlerPc, "try block handler pc");
-            CHECK(g.tryBlocks[j].exceptionClassIdx == w.tryBlocks[j].exceptionClassIdx, "try block exception class");
+            CHECK(g.tryBlocks[j].typeIndices == w.tryBlocks[j].typeIndices, "try block type rows");
+            CHECK(g.tryBlocks[j].armDescRowIdxs == w.tryBlocks[j].armDescRowIdxs, "try block arm descriptor rows");
             CHECK(g.tryBlocks[j].catchLocalOff == w.tryBlocks[j].catchLocalOff, "try block catch slot");
-            CHECK(g.tryBlocks[j].excDescRowIdx == w.tryBlocks[j].excDescRowIdx, "try block instantiation row");
+            CHECK(g.tryBlocks[j].filterPc == w.tryBlocks[j].filterPc, "try block filter pc");
         }
         CHECK(g.locals.size() == w.locals.size(), "function local count");
         for (size_t j = 0; j < g.locals.size() && j < w.locals.size(); ++j) {
@@ -827,11 +864,12 @@ void test_module_v27_surface_roundtrip() {
         CHECK(g.constructorAccess == w.constructorAccess, "class ctor access");
     }
 
-    //Structs: fields + descs + constant defaults + ctor access.
-    CHECK(loaded.structs.size() == 1, "struct count");
-    if (!loaded.structs.empty()) {
-        const auto& g = loaded.structs[0];
-        const auto& w = mod.structs[0];
+    //Structs: fields + descs + constant defaults + ctor access; the
+    //v2.36 layout table and the template declaration tail.
+    CHECK(loaded.structs.size() == 2, "struct count");
+    for (size_t i = 0; i < loaded.structs.size() && i < mod.structs.size(); ++i) {
+        const auto& g = loaded.structs[i];
+        const auto& w = mod.structs[i];
         CHECK(g.name == w.name, "struct name");
         CHECK(g.fieldCount == w.fieldCount, "struct field count");
         CHECK(g.fieldNames == w.fieldNames, "struct field names");
@@ -846,6 +884,22 @@ void test_module_v27_surface_roundtrip() {
             CheckDefaultValueEq(g.fieldDefaults[j], w.fieldDefaults[j], "struct field default");
         CHECK(g.constructorIndices == w.constructorIndices, "struct ctor indices");
         CHECK(g.constructorAccess == w.constructorAccess, "struct ctor access");
+        CHECK(g.fieldCellOffsets == w.fieldCellOffsets, "struct cell offsets");
+        CHECK(g.fieldCellWidths == w.fieldCellWidths, "struct cell widths");
+        CHECK(g.totalCells == w.totalCells, "struct total cells");
+        CHECK(g.typeParamNames == w.typeParamNames, "struct template names");
+        CHECK(g.typeParamConstraints.size() == w.typeParamConstraints.size(), "struct constraint list count");
+        for (size_t j = 0; j < g.typeParamConstraints.size() && j < w.typeParamConstraints.size(); ++j) {
+            CHECK(g.typeParamConstraints[j].size() == w.typeParamConstraints[j].size(), "struct constraint conjunction count");
+            for (size_t k = 0; k < g.typeParamConstraints[j].size() && k < w.typeParamConstraints[j].size(); ++k) {
+                CHECK(g.typeParamConstraints[j][k].kind == w.typeParamConstraints[j][k].kind, "struct constraint kind");
+                CHECK(g.typeParamConstraints[j][k].family == w.typeParamConstraints[j][k].family, "struct constraint family");
+                if (w.typeParamConstraints[j][k].kind == TypeParamConstraintKind::Nominal)
+                    CheckTypeDescEq(g.typeParamConstraints[j][k].target,
+                                    w.typeParamConstraints[j][k].target,
+                                    "struct constraint target");
+            }
+        }
     }
 
     //Interfaces: statics, constants, instance signatures with formals,

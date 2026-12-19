@@ -45,6 +45,10 @@ SELFTEST_SENTINEL_S=200
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 GATE_SH=${NLANG_GATE_SH:-$REPO/tools/gate.sh}
 TIER_SH=${NLANG_GATE_TIER_SH:-$REPO/tools/gate_tier.sh}
+#The stub doors' interpreter resolves through the tier's own resolver
+#(gate_python.sh): a hardcoded pin broke a10/a20 on machines whose
+#conda lives in the per-user default directory.
+. "$REPO/tools/gate_python.sh"
 SELF="$REPO/tools/gate_selftest.sh"
 
 # --- stub mode --------------------------------------------------------------
@@ -1517,9 +1521,12 @@ import json
 print(json.dumps({"tests": []}))
 STUB
   # .bat doors because CreateProcess spawns no script; the interpreter
-  # matches the tier's own pin and %~dp0 anchors beside the .bat.
-  printf '@echo off\r\n"D:/dev/miniconda3/envs/py313/python.exe" -I "%%~dp0%s-stub-cmake.py" %%*\r\n' "$1" > "$WS/$1-stub-cmake.bat"
-  printf '@echo off\r\n"D:/dev/miniconda3/envs/py313/python.exe" -I "%%~dp0%s-stub-ctest.py" %%*\r\n' "$1" > "$WS/$1-stub-ctest.bat"
+  # resolves through the tier's own resolver (gate_python.sh) and %~dp0
+  # anchors beside the .bat.
+  local door_py
+  door_py=$(gate_python) || door_py=""
+  printf '@echo off\r\n"%s" -I "%%~dp0%s-stub-cmake.py" %%*\r\n' "$door_py" "$1" > "$WS/$1-stub-cmake.bat"
+  printf '@echo off\r\n"%s" -I "%%~dp0%s-stub-ctest.py" %%*\r\n' "$door_py" "$1" > "$WS/$1-stub-ctest.bat"
 }
 
 seed_fresh_stub_tree() { # seed_fresh_stub_tree <tree>
@@ -1556,8 +1563,13 @@ case_a10_gate_tier_batch() {
     # leave bare ctest reporting an empty success on the cache-only tree.
     make_stub_doors a10
     seed_fresh_stub_tree "$WS/a10-tree"
-    NLANG_GATE_TIER_WORK="$WS/a10" NLANG_GATE_CMAKE="$WS/a10-stub-cmake.bat" \
-        NLANG_GATE_CTEST="$WS/a10-stub-ctest.bat" \
+    # The doors' consumers are Windows processes (gate_time_schedule.py's
+    # subprocess.run): the value must be a Windows path or CreateProcess
+    # resolves /tmp/... against the current drive, cmd prints its GBK
+    # not-found text and the utf-8 capture dies mid-read.
+    NLANG_GATE_TIER_WORK="$WS/a10" \
+        NLANG_GATE_CMAKE="$(cygpath -w "$WS/a10-stub-cmake.bat")" \
+        NLANG_GATE_CTEST="$(cygpath -w "$WS/a10-stub-ctest.bat")" \
         env -u NLANG_GATE_MACHINE_SCALE \
         bash "$TIER_SH" T0 --master-tree "$WS/a10-tree" \
         --paths src/__selftest_unmapped__.cpp > "$out" 2>&1
@@ -1589,8 +1601,10 @@ case_a19_preflight_red_aborts() {
     make_stub_doors a19
     seed_fresh_stub_tree "$WS/a19-tree"
     touch -d 2020-01-01 "$WS/a19-tree/src/tools/ncc/Debug/ncc.exe"
-    NLANG_GATE_TIER_WORK="$WS/a19" NLANG_GATE_CMAKE="$WS/a19-stub-cmake.bat" \
-        NLANG_GATE_CTEST="$WS/a19-stub-ctest.bat" \
+    #Windows-form door paths: the same CreateProcess reason as a10.
+    NLANG_GATE_TIER_WORK="$WS/a19" \
+        NLANG_GATE_CMAKE="$(cygpath -w "$WS/a19-stub-cmake.bat")" \
+        NLANG_GATE_CTEST="$(cygpath -w "$WS/a19-stub-ctest.bat")" \
         env -u NLANG_GATE_MACHINE_SCALE \
         bash "$TIER_SH" T0 --master-tree "$WS/a19-tree" \
         --paths src/__selftest_unmapped__.cpp > "$out" 2>&1
@@ -1631,8 +1645,11 @@ case_a20_t2_lite_assembly() {
     local legs unit_e
     make_stub_doors a20
     seed_fresh_stub_tree "$WS/a20-tree"
-    NLANG_GATE_TIER_WORK="$WS/a20" NLANG_GATE_CMAKE="$WS/a20-stub-cmake.bat" \
-    NLANG_GATE_CTEST="$WS/a20-stub-ctest.bat" \
+    #Windows-form door paths (a10's reason): --dry-run does not stop
+    #perf_names from running the doors through Windows Python.
+    NLANG_GATE_TIER_WORK="$WS/a20" \
+        NLANG_GATE_CMAKE="$(cygpath -w "$WS/a20-stub-cmake.bat")" \
+        NLANG_GATE_CTEST="$(cygpath -w "$WS/a20-stub-ctest.bat")" \
     env -u NLANG_GATE_MACHINE_SCALE \
     bash "$TIER_SH" T2-lite --dry-run \
         --master-tree "$WS/a20-tree" --asan-tree "$WS/a20-tree" \

@@ -534,6 +534,56 @@ void test_controller_break_on_throw()
     PASS();
 }
 
+void test_controller_all_bps_at_one_position()
+{
+    //A function bp and a line bp can bind the SAME statement: one stop
+    //satisfies both — every id bumps its own hit count and the stop
+    //carries all ids (breakpointId keeps the smallest for the wire).
+    TEST(controller_all_bps_at_one_position);
+    BuildOutcome b = buildSource("ctrl_dualbp",
+        "int inner(int v) {\n"    //1
+        "    int r = v + 1;\n"    //2
+        "    return r;\n"         //3
+        "}\n"                     //4
+        "int main() {\n"          //5
+        "    int a = 3;\n"        //6
+        "    int b = inner(a);\n" //7
+        "    return b;\n"         //8
+        "}\n");
+    CHECK(b.ok, "build should succeed: " + b.diagnostics);
+    CompiledModule mod = loadBuilt("ctrl_dualbp");
+    ScriptedFrontEnd fe;
+    DebugSessionController controller(mod, fe);
+    fe.controller = &controller;
+    int idLine = controller.AddBreakpoint("ctrl_dualbp.n", 2);
+    int idFunc = controller.AddFunctionBreakpoint("ctrl_dualbp.inner");
+    CHECK(idLine == 1 && idFunc == 2, "two ids, added in order");
+    const auto rows0 = controller.BreakpointRows();
+    REQUIRE(rows0.size() == 2);
+    CHECK(rows0[0].line == 2 && rows0[1].line == 2,
+        "both receipts resolve to line 2 (inner's first statement)");
+    CHECK(rows0[0].file == rows0[1].file && !rows0[0].file.empty(),
+        "both receipts name the binding function's source file");
+    VmExecutor exec;
+    exec.SetDebugHooks(&controller);
+    CHECK(exec.Execute(mod) == 4, "program result (inner returns v + 1)");
+    REQUIRE(fe.stops.size() == 2);
+    CHECK(fe.stops[0].reason == StopInfo::Reason::Initial
+        && fe.stops[0].line == 6, "initial stop in main");
+    CHECK(fe.stops[1].reason == StopInfo::Reason::Breakpoint
+        && fe.stops[1].line == 2, "one stop at the shared statement");
+    REQUIRE(fe.stops[1].breakpointIds.size() == 2);
+    CHECK(fe.stops[1].breakpointIds[0] == idLine
+        && fe.stops[1].breakpointIds[1] == idFunc,
+        "the stop carries both ids in table order");
+    CHECK(fe.stops[1].breakpointId == idLine,
+        "breakpointId stays the smallest id");
+    const auto rows = controller.BreakpointRows();
+    CHECK(rows[0].hits == 1 && rows[1].hits == 1,
+        "each id counted its own hit, not just the first match");
+    PASS();
+}
+
 void run_debugger_controller_tests()
 {
     test_controller_initial_stop();
@@ -545,6 +595,7 @@ void run_debugger_controller_tests()
     test_controller_funcbp_idempotent();
     test_controller_multianchor_finally_one_id();
     test_controller_multianchor_exception_copy();
+    test_controller_all_bps_at_one_position();
     test_controller_unbound_lines();
     test_controller_window_discipline();
     test_controller_break_on_throw();

@@ -6,8 +6,9 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-12-08 v0.13.19 Task 1
-re-measure, bison 3.8.2: 74 shift/reduce + 38 reduce/reduce; the
+/*The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
+re-measure, bison 3.8.2: 74 shift/reduce + 51 reduce/reduce; the
+2026-12-08 v0.13.19 Task 1 state was 74 s/r + 38 r/r; the
 2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
 line's 2026-11-29 D-1 state was 70 s/r + 12 r/r, the master line's
 2026-11-28 state 59 s/r + 12 r/r, the 2026-11-27 Task 5 state
@@ -33,11 +34,43 @@ s/r): each of the 13 type keywords that also leads an IdentifierExpr
 arm shows `TypeConstraint: KT_* .` vs `IdentifierExpr: KT_* .` on the
 two lookaheads that close the constraint position (',' and '>'), and
 bison's r/r declaration-order rule takes the rejection arm (the
-ledger's 2026-12-08 entry has the full analysis). The 2026-12-14 Task 10
+ledger's 2026-12-08 entry has the full analysis).
+The 2026-12-12 v0.13.23 Task 2 re-measure (the DeferStmt arm
+`KT_Defer Expression ';'`, and CatchClause's CatchTypeList /
+WhenClauseOpt slots) stayed 74 s/r + 38 r/r: the defer ';' shift lives
+in a KT_Defer-entry state no other rule reaches, and the catch
+alternatives and filter ride the parenthesis-isolated clause head, so
+no new production joins a showdown — the -v report audit shows none of
+the three productions' items or reductions in any conflicted state.
+The 2026-12-14 Task 10
 re-measure (the default(Type) expression arm + the KT_Default-below-
 ':' precedence cut) stays at 74 s/r + 38 r/r: the new KT_Default-vs-
 CaseClause conflict is precedence-RESOLVED, and bison does not count
 precedence-resolved conflicts (the no-precedence variant measures 75).
+The 2026-12-18 v0.13.21 Task 3 re-measure (the generic-struct
+declaration twin: TypeParamsOpt on both StructDeclCore arms) stays at
+74 s/r + 38 r/r: after `struct <name>` the '<' lookahead has no
+competing production in declaration context (the same discipline as
+the class arm's TypeParamsOpt), so the epsilon-arm shift/reduce never
+materializes.
+The 2026-12-18 v0.13.21 Task 5 re-measure (the multi-constraint
+conjunction: TypeConstraintList's '&' continuation) moves the counts
+to 74 s/r + 51 r/r. The +13 r/r are no new shape: the 13 type-keyword
+arms with an IdentifierExpr twin each gain the '&' lookahead on the
+same keyword-vs-identifier showdown that ':'/','/'>' already carry
+(one r/r counted per arm on the new lookahead), and the resolution
+stays the declaration-order named rejection — '&' after a constraint
+can only join the conjunction (the list rule), never an identifier
+continuation.
+The 2026-12-19 v0.13.24 merge re-measure (the fused grammar: the dev
+line's defer/when/catch-alternative productions on top of the master
+line's constraint-conjunction and generic-struct productions) stays at
+74 s/r + 51 r/r: the per-state conflict profile equals the dev line's
+74/38 state sequence except that the 13 constraint-arm states each show
+3 r/r instead of 2 - the exact shape by which the master line's own
+2026-12-18 re-measure exceeds its base - so both families are on file
+with no new conflict state (the lambda-cover 22-s/r and 16-s/r states
+and the defer/when states are unchanged).
 The lambda cover grammar's 22 s/r are the lambda-body
 extension state (`ParenPrefix OT_Arrow Expression` shares the Expression
 continuation items): every conflicting lookahead is an operator, `as`,
@@ -154,18 +187,21 @@ static SnArrayTypeExpr* MakeArrayTypeND(SnFieldExpr *pElem,
 		rank > kMaxArrayRank ? kMaxArrayRank : rank));
 }
 
-//0.13.10 loop-body normalization: a single-statement loop body
-//behaves exactly like a braced body holding that one statement
-//(the mainstream reading — C#/Go/C++ all scope the embedded
-//statement to the loop), so every loop production wraps its body
-//into a paragraph at this single point. Downstream body-shape
-//consumers — head scoping, capture displays, per-iteration
-//activation — then see one shape instead of branching per site
-//on dynamic_cast and silently skipping the non-block form (the
+//Body-position normalization: a single-statement body behaves exactly
+//like a braced body holding that one statement (the mainstream
+//reading — C#/Go/C++ all scope the embedded statement to the
+//construct), so every body production wraps its body into a paragraph
+//at this single point: loops since 0.13.10, and the try region, each
+//catch body and the finally region since v0.13.23 Task 14 (D-3's
+//block set lists them — the bare body must be a defer block exactly
+//like the braced one). Downstream body-shape consumers — head
+//scoping, capture displays, per-iteration activation, the defer-block
+//bracket — then see one shape instead of branching per site on
+//dynamic_cast and silently skipping the non-block form (the
 //single-statement capture crash). A null body (the warned empty
-//statement ';') becomes an empty paragraph, which the loop
+//statement ';') becomes an empty paragraph, which the construct
 //constructors' non-null body assertions already require.
-static SnStatement* WrapLoopBody(SnStatement *pBody,
+static SnStatement* WrapBodyParagraph(SnStatement *pBody,
 	const ISourceLocation &loc)
 {
 	if (dynamic_cast<SnParagraph*>(pBody))
@@ -499,6 +535,29 @@ static bool CollectQualifiedSegments(
 	return true;
 }
 
+//v0.13.23 (D-2): the defer operand must be a stand-alone call — the
+//shapes the InvokeStmt production takes as calls. Named and value-
+//expression calls arrive as NK_InvokeExpr; a member call arrives as
+//NK_MemberExpr wrapping an InvokeExpr (IsNameExpr() tells the bare
+//`obj.field` access from the call); the generic-receiver spelling
+//`wide<int>(7)` arrives as the constructor-shape NK_NewExpr, and the
+//span-text stamp is set only by the QualifiedGenericReceiver arms, so
+//a non-empty SpanText() identifies that spelling.
+static bool IsDeferrableCall(SnExpression *pExpr)
+{
+	switch (pExpr->Kind())
+	{
+	case NK_InvokeExpr:
+		return true;
+	case NK_MemberExpr:
+		return !static_cast<SnMemberExpr*>(pExpr)->IsNameExpr();
+	case NK_NewExpr:
+		return !static_cast<SnNewExpr*>(pExpr)->SpanText().empty();
+	default:
+		return false;
+	}
+}
+
 //v0.13.14 (T5): shared tail for the deferred qualified chains — the
 //plain MemberExpr arms (HeadType/ParenHeadType) and the new generic
 //instance arms (`lib.Box<int> b;`). Converts the point-chain to an
@@ -569,7 +628,10 @@ namespace nlang
 struct TypeParamElem
 {
 	std::string name;
-	SnTypeConstraint constraint;
+	//v0.13.21 (D-5): the parameter's '&' conjunction; the same-form
+	//family fold happens when the declaration's lists split
+	//(ApplyTypeParams).
+	std::vector<SnTypeConstraint> constraints;
 };
 
 } //namespace nlang
@@ -606,13 +668,38 @@ static void ApplyTypeParams(TDecl *pDecl,
 	if (pParams == nullptr)
 		return;
 	std::vector<std::string> names;
-	std::vector<nlang::SnTypeConstraint> constraints;
+	std::vector<std::vector<nlang::SnTypeConstraint>> constraints;
 	names.reserve(pParams->size());
 	constraints.reserve(pParams->size());
 	for (auto &elem : *pParams)
 	{
 		names.push_back(std::move(elem.name));
-		constraints.push_back(elem.constraint);
+		//v0.13.21 (D-5): same-form FAMILY duplicates fold here —
+		//"number & number" is one check, so a dropped duplicate never
+		//reaches the instantiation point to double-report. Nominal
+		//same-target folding rides the argument-point walk instead
+		//(the resolved pTargetDecl identity; raw spellings do not
+		//canonicalize at grammar time).
+		std::vector<nlang::SnTypeConstraint> folded;
+		for (auto &constraint : elem.constraints)
+		{
+			bool duplicate = false;
+			if (constraint.kind == nlang::TypeParamConstraintKind::Family)
+			{
+				for (auto &kept : folded)
+				{
+					if (kept.kind == nlang::TypeParamConstraintKind::Family
+						&& kept.family == constraint.family)
+					{
+						duplicate = true;
+						break;
+					}
+				}
+			}
+			if (!duplicate)
+				folded.push_back(std::move(constraint));
+		}
+		constraints.push_back(std::move(folded));
 	}
 	delete pParams;
 	pDecl->SetTypeParamNames(std::move(names));
@@ -636,6 +723,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 	nlang::TypeParamElem *					v_pTypeParamElem;
 	std::vector<nlang::TypeParamElem> *		v_pTypeParamList;
 	nlang::SnTypeConstraint *				v_pTypeConstraint;
+	std::vector<nlang::SnTypeConstraint> *	v_pConstraintList;
     nlang::ImportSpec *						v_pImportSpec;
     nlang::SnFunction  *      				v_pFunction;
 	nlang::PtrList<nlang::SnFormalParam> *	v_pFormalParamList;
@@ -669,6 +757,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 	nlang::SnCatchClause *					v_pCatchClause;
 	std::vector<nlang::SnCatchClause*> *	v_pCatchClauseList;
 	nlang::SnThrowStmt *					v_pThrowStmt;
+	nlang::SnDeferStmt *					v_pDeferStmt;
+	std::vector<nlang::SnFieldExpr*> *		v_pCatchTypeList;
 	nlang::SnBreakStmt *					v_pBreakStmt;
 	nlang::SnContinueStmt *				v_pContinueStmt;
 	nlang::SnEnumDecl *					v_pEnumDecl;
@@ -752,6 +842,9 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pForeachStmt>	ForeachStmt
 %type <v_pCatchClause>		CatchClause
 %type <v_pCatchClauseList>	CatchClauseList
+%type <v_pCatchTypeList>		CatchTypeList
+%type <v_pExpression>		WhenClauseOpt
+%type <v_pDeferStmt>			DeferStmt
 %type <v_pDoStmt>		DoStmt
 %type <v_pSwitchStmt>	SwitchStmt
 %type <v_pExpressionList>	CaseLabelList
@@ -776,7 +869,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pClassDecl>		ClassDeclCore
 %type <v_pTypeParamList>		TypeParamsOpt TypeParams TypeParamRests
 %type <v_pTypeParamElem>		TypeParam
-%type <v_pTypeConstraint>	ConstraintOpt TypeConstraint
+%type <v_pConstraintList>	ConstraintOpt TypeConstraintList
+%type <v_pTypeConstraint>	TypeConstraint
 %type <v_pInterfaceDecl>	InterfaceDecl
 %type <v_pInterfaceDecl>	InterfaceDeclCore
 %type <v_pNameExprList>		ImplementsOpt NameList
@@ -800,8 +894,8 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token TT_Comment	TT_Error
 
 /*keyword type */
-/*NOTE: keyword tokens KT_Bool..KT_While must stay one contiguous
-  block -- nide's SyntaxHighlighter colors the whole [KT_Bool, KT_While]
+/*NOTE: keyword tokens KT_Bool..KT_When must stay one contiguous
+  block -- nide's SyntaxHighlighter colors the whole [KT_Bool, KT_When]
   number range as keywords. */
 %token KT_Bool
 %token KT_As
@@ -816,6 +910,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token KT_Continue
 %token KT_Do
 %token KT_Default
+%token KT_Defer
 %token KT_Double
 %token KT_Else
 %token KT_Enum
@@ -860,6 +955,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token KT_Virtual
 %token KT_Void
 %token KT_While
+%token KT_When
 
 /*double-character operator type */
 %token OT_LSH
@@ -1572,6 +1668,9 @@ Statement:	';' {
 				SuperCallStmt {
 					$$ = $1;
 				} |
+				DeferStmt {
+					$$ = $1;
+				} |
 				//v0.13.13a D-3: a call on a general callee expression as a
 				//statement (`fns[0](1);`, `mk(1)(2);`). Named call
 				//statements never reach this arm: after an `InvokeExpr`
@@ -1645,6 +1744,35 @@ InvokeStmt: InvokeExpr ';' { $$ = new SnInvokeStmt($1, @1); } |
 					//them.
 					pNew->SpanText(parser.CaptureSpanText(@1, @4));
 					$$ = new SnInvokeStmt(pNew, @1);
+				} ;
+
+/*
+v0.13.23 (exception surface): `defer <call>;` schedules the call to run
+when the enclosing function exits (registration and LIFO execution are
+emitted in Tasks 4-5; this task owns the parse shape). The operand
+rides the general Expression channel — every D-2-pinned call spelling
+(named, member, value-expression like `fns[0](1)` or `(() -> {...})()`,
+and the generic receiver `wide<int>(7)`) reaches it through the same
+spine the `Expression ';'` statement arm uses — and the shape gate
+mirrors that production (see IsDeferrableCall): a bare value or member
+access reports the named diagnosis instead of parsing to a no-op
+statement. Assignments are not expressions, so `defer x = 1;` stays a
+plain syntax error.
+	LALR: the ';' shift after the completed Expression stands in the
+	state reached only through KT_Defer — a distinct kernel from the
+	statement-entry and InvokeStmt states (the reduce items differ), so
+	no new shift/reduce decision appears.
+*/
+DeferStmt:	KT_Defer Expression ';' {
+					if (!IsDeferrableCall($2))
+					{
+						parser.Log(CLL_Error, @1,
+							"only a call can be deferred.");
+						delete $2;
+						$$ = nullptr;
+					}
+					else
+						$$ = new SnDeferStmt($2, @1);
 				} ;
 
 /*
@@ -2005,13 +2133,15 @@ AssertStmt: KT_Assert '(' Expression ')' ';' {
 Phase 9d: try/catch statement. Phase 9d-2 adds the optional finally
 clause (full Java semantics: finally runs on normal, catch, break/
 continue/return, and exception paths).
-The try body is a single Statement (typically a Paragraph block).
+The try body, each catch body and the finally body are normalized to
+paragraphs (WrapBodyParagraph, v0.13.23 D-3): the bare single-statement
+spellings are blocks like the braced ones.
 CatchClauseList allows zero or more catch clauses (zero is meaningful
 only together with finally — `try {} finally {}`; a resolver-stage check
 rejects try with neither catches nor finally).
 */
 TryStmt: KT_Try Statement CatchClauseList FinallyClauseOpt {
-					$$ = new SnTryStmt($2, $3, $4, @1);
+					$$ = new SnTryStmt(WrapBodyParagraph($2, @2), $3, $4, @1);
 				} ;
 
 CatchClauseList: /* empty */ {
@@ -2021,14 +2151,42 @@ CatchClauseList: /* empty */ {
 					if ($2) $$->push_back($2);
 				} ;
 
-CatchClause: KT_Catch '(' Type TT_Identifier ')' Statement {
-					$$ = new SnCatchClause($3, *$4, $6, @1);
+/*
+v0.13.23: `catch (A | B e) when (filter) body`. CatchTypeList keeps the
+alternatives in declaration order (a single type rides the same list —
+one path, no special case); WhenClauseOpt carries the filter expression
+or nullptr. LALR: '|' joins the type-list state only (no existing type
+context shifts it), and after ')' the When shift meets no statement
+starter (KT_When never opens a Statement), so the empty-arm reduce of
+WhenClauseOpt is lookahead-clean.
+*/
+CatchClause: KT_Catch '(' CatchTypeList TT_Identifier ')' WhenClauseOpt Statement {
+					//($6 filter, $7 body) against the ctor's body-before-
+					//filter parameter order — the clause reads naturally,
+					//the ctor keeps the child registration order stable.
+					$$ = new SnCatchClause(*$3, *$4,
+						WrapBodyParagraph($7, @7), $6, @1);
+					delete $3;
+				} ;
+
+CatchTypeList: Type {
+					$$ = new std::vector<SnFieldExpr*>();
+					$$->push_back($1);
+				} | CatchTypeList '|' Type {
+					$$ = $1;
+					$$->push_back($3);
+				} ;
+
+WhenClauseOpt: /* empty */ {
+					$$ = nullptr;
+				} | KT_When '(' Expression ')' {
+					$$ = $3;
 				} ;
 
 FinallyClauseOpt: /* empty */ {
 					$$ = nullptr;
 				} | KT_Finally Statement {
-					$$ = $2;
+					$$ = WrapBodyParagraph($2, @2);
 				} ;
 
 /*
@@ -2084,21 +2242,21 @@ IfStmt:	KT_If '(' Expression ')' Statement %prec P_Then {
 While loop statement.
 */
 WhileStmt:	KT_While '(' Expression ')' Statement {
-					$$ = new SnWhileStmt($3, WrapLoopBody($5, @5), @1);
+					$$ = new SnWhileStmt($3, WrapBodyParagraph($5, @5), @1);
 				} ;
 
 /*
 Do-while loop statement.
 */
 DoStmt:	KT_Do Statement KT_While '(' Expression ')' ';' {
-				$$ = new SnDoStmt($5, WrapLoopBody($2, @2), @1);
+				$$ = new SnDoStmt($5, WrapBodyParagraph($2, @2), @1);
 			} ;
 
 /*
 For loop statement.
 */
 ForStmt:	KT_For '(' InitFor ';' Expression ';' FiniFor ')' Statement {
-					$$ = new SnForStmt($3, $5, $7, WrapLoopBody($9, @9), @1);
+					$$ = new SnForStmt($3, $5, $7, WrapBodyParagraph($9, @9), @1);
 				} ;
 
 InitFor:	{
@@ -2162,13 +2320,13 @@ Foreach loop statement (Phase 8e-5).
 Iterates Array / List<T> / Dict<K,V> (keys).
 */
 ForeachStmt:	KT_Foreach '(' TypeRef TT_Identifier KT_In Expression ')' Statement {
-					$$ = new SnForeachStmt($3, *$4, $6, WrapLoopBody($8, @8), @1);
+					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
 				} |
 				//0.9.13 B1: bare brace source for foreach.
 				//v0.13.9 phase 3: TypeRef — `foreach (int& v in xs)` marks
 				//the element binding as a reference.
 				KT_Foreach '(' TypeRef TT_Identifier KT_In BracedInitExpr ')' Statement {
-					$$ = new SnForeachStmt($3, *$4, $6, WrapLoopBody($8, @8), @1);
+					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
 				} ;
 
 /*
@@ -2338,13 +2496,22 @@ StructDecl:	AccessTypeNonEmpty StructDeclCore {
 				} |
 			StructDeclCore ;
 
-StructDeclCore:	KT_Struct TT_Identifier '{' StructMemberList '}' {
-					$$ = new SnStructDecl($2, $4, @1);
+StructDeclCore:	KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($2, $5, @1);
+					ApplyTypeParams(pStruct, $3);
+					$$ = pStruct;
 				} |
+			//v0.13.21: the generic-struct declaration twin
+			//(`struct Pair<K, V>`). The TypeParamsOpt nullable sits in
+			//declaration context only (right after `struct <name>`, same
+			//discipline as the class arm) — the leading '<' has no
+			//competing production here, so the epsilon-arm shift/reduce
+			//resolves deterministically.
 			//v0.12.4 D1: const-aggregate prefix (const struct) — a
 			//declaration-level marker bit, no member-level semantics.
-			KT_Const KT_Struct TT_Identifier '{' StructMemberList '}' {
-					auto* pStruct = new SnStructDecl($3, $5, @2);
+			KT_Const KT_Struct TT_Identifier TypeParamsOpt '{' StructMemberList '}' {
+					auto* pStruct = new SnStructDecl($3, $6, @2);
+					ApplyTypeParams(pStruct, $4);
 					pStruct->SetConstAggregate();
 					$$ = pStruct;
 				} ;
@@ -2559,7 +2726,7 @@ TypeParam:	TT_Identifier ConstraintOpt {
 					delete $1;
 					if ($2 != nullptr)
 					{
-						$$->constraint = *$2;
+						$$->constraints = std::move(*$2);
 						delete $2;
 					}
 				} ;
@@ -2569,7 +2736,23 @@ TypeParam:	TT_Identifier ConstraintOpt {
 //different state), so the epsilon/shift decision is deterministic on
 //the ','/'>'/':' lookaheads.
 ConstraintOpt:	{ $$ = nullptr; } |
-				':' TypeConstraint { $$ = $2; } ;
+				':' TypeConstraintList { $$ = $2; } ;
+
+//v0.13.21 (D-5): the parameter's constraint conjunction — one or more
+//'&'-joined constraints (Swift protocol composition / Java multiple
+//bounds spelling). After a constraint the '&' can only join another
+//constraint, so the left-recursive list is unambiguous; the
+//expression-continuation '&' never reaches this closed state.
+TypeConstraintList:	TypeConstraint {
+						$$ = new std::vector<nlang::SnTypeConstraint>();
+						$$->push_back(std::move(*$1));
+						delete $1;
+					} |
+					TypeConstraintList '&' TypeConstraint {
+						$$ = $1;
+						$$->push_back(std::move(*$3));
+						delete $3;
+					} ;
 
 /*
 The constraint itself (v0.13.19 spec D-1): one of the two built-in

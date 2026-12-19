@@ -99,7 +99,9 @@ void ExprResolveAccessor::Access(SnQualifiedTypeExpr &qtype)
 
 //Access(SnQualifiedTypeExpr&)'s tail. 0.13.8 item 5 (Task 4): the
 //foreign non-public admission folds into not-found — the lookup arm
-//already logs the exact not-a-member wording for both shapes.
+//already logs the exact not-a-member wording for both shapes. Both
+//channels now go through LogModuleTypeNotFound, so the wording and the
+//sub-module advice (spec D-9) stay one emitter's job.
 void ExprResolveAccessor::BindModuleQualifiedType(
 	SnQualifiedTypeExpr &qtype, ModuleRegistry &reg,
 	const std::string &nsPath, uint32_t curModule)
@@ -109,9 +111,7 @@ void ExprResolveAccessor::BindModuleQualifiedType(
 		curModule, bDenied);
 	if (pType == nullptr)
 	{
-		m_Env.Log(CLL_Error, qtype.Location(),
-			"Type '%s' is not a member of package '%s'.",
-			qtype.TypeName().c_str(), nsPath.c_str());
+		LogModuleTypeNotFound(qtype, qtype.TypeName(), nsPath);
 		return;
 	}
 

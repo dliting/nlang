@@ -7,7 +7,7 @@
 // base of a row-0 subclass falsely raised InvalidCastException while
 // the same program with the base declared first admitted. These tests
 // pin both orderings; the walk's sibling traversals
-// (IsInstanceOrSubclass, ResolveGenericEnvironment, the interface
+// (CatchTypeIndicesMatch, ResolveGenericEnvironment, the interface
 // membership walks) already carry the correct >= 0 discipline.
 #include "nlang/compiler/ModuleBuilder.h"
 #include "nlang/compiler/BuildEnvironment.h"

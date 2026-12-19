@@ -16,26 +16,25 @@ namespace nlang
 
 namespace
 {
-//A member named like one of the declaration's type parameters would
-//shadow the parameter inside the declaration's scope, where the
-//parameter name IS a type (spec §8: collision is a declaration-level
-//error, checked for every member kind).
-void CheckMemberNotTypeParamName(const SnClassDecl &cls,
-	const SnField &member, BuildEnvironment &env)
+//The per-member pieces of the generic declaration contract that only
+//need the declared type slots: the bare-type-parameter initializer
+//rejection. Shared between the class field arm (CheckGenericDeclContract)
+//and any other data-field spelling with the same two faces.
+void CheckDataFieldBareTypeParamInitializer(BuildEnvironment &env,
+	const SnFieldExpr *pType, const SnExpression *pInitializer,
+	const std::string &fieldName, const std::string &declKind,
+	const std::string &declName, const ISourceLocation *pLoc)
 {
-	const auto &names = cls.TypeParamNames();
-	const std::string &memberName = member.Name();
-	for (const auto &paramName : names)
-		if (memberName == paramName)
-		{
-			env.Log(CLL_Error, member.Location(),
-				"The class \"%s\" is a generic declaration: the member "
-				"\"%s\" collides with the type parameter \"%s\" (the "
-				"parameter name is a type in this declaration's scope).",
-				cls.Name().c_str(), memberName.c_str(),
-				paramName.c_str());
-			return;
-		}
+	const std::string *pParamName = BareTypeParamName(pType, env);
+	if (pInitializer && pParamName)
+		env.Log(CLL_Error, pLoc,
+			"The field \"%s\" of generic %s \"%s\" cannot "
+			"have an initializer: the type parameter \"%s\" "
+			"has no concrete kind, so the initializer cannot "
+			"be checked against the instantiation (constructors "
+			"may initialize it).",
+			fieldName.c_str(), declKind.c_str(), declName.c_str(),
+			pParamName->c_str());
 }
 
 } //namespace
@@ -67,26 +66,18 @@ const std::string *BareTypeParamName(const SnFieldExpr *pType,
 
 namespace
 {
-
-//NK_ClassField arm of CheckGenericDeclContract: an explicit initializer
-//on a bare type-parameter field is an unchecked write into a slot whose
-//kind the instantiation decides (v0.13.20 Task 10, spec D-7: the
+//NK_ClassField arm of CheckGenericDeclContract — the shared
+//bare-type-parameter initializer rule (v0.13.20 Task 10, spec D-7: the
 //zero default now exists — default(T) spells it, and the un-initialized
 //field already reads it — so the reason is the unchecked-initializer
-//rule, no longer "no initial value exists").
+//rule, no longer "no initial value exists"), spelled with the
+//declaration kind.
 void CheckClassFieldInitializer(const SnClassDecl &cls,
 	const SnClassField &field, BuildEnvironment &env)
 {
-	const std::string *pParamName = BareTypeParamName(field.Type(), env);
-	if (field.Initializer() && pParamName)
-		env.Log(CLL_Error, field.Location(),
-			"The field \"%s\" of generic class \"%s\" cannot "
-			"have an initializer: the type parameter \"%s\" "
-			"has no concrete kind, so the initializer cannot "
-			"be checked against the instantiation (constructors "
-			"may initialize it).",
-			field.Name().c_str(), cls.Name().c_str(),
-			pParamName->c_str());
+	CheckDataFieldBareTypeParamInitializer(env, field.Type(),
+		field.Initializer(), field.Name(), "class", cls.Name(),
+		field.Location());
 }
 } //namespace
 
@@ -134,6 +125,52 @@ void CheckGenericTypeParamCount(const std::vector<std::string> &names,
 		declName.c_str(), names.size(), kMaxGenericTypeParams);
 }
 
+//v0.13.21: one placeholder per name (PlaceholderFor keys on the
+//{template, name} pair), so a duplicated parameter name would bind the
+//second occurrence's references to the first ordinal — a silent
+//misbind, reported at the declaration instead. First duplicate only:
+//one diagnostic per declaration keeps the error list readable.
+void CheckGenericTypeParamNamesDistinct(
+	const std::vector<std::string> &names, const std::string &declName,
+	const ISourceLocation *pLoc, BuildEnvironment &env)
+{
+	for (size_t i = 0; i < names.size(); ++i)
+		for (size_t j = i + 1; j < names.size(); ++j)
+			if (names[i] == names[j])
+			{
+				env.Log(CLL_Error, pLoc,
+					"The declaration \"%s\" declares the type "
+					"parameter \"%s\" more than once; each type "
+					"parameter needs a distinct name.",
+					declName.c_str(), names[i].c_str());
+				return;
+			}
+}
+
+//A member named like one of the declaration's type parameters would
+//shadow the parameter inside the declaration's scope, where the
+//parameter name IS a type (spec §8: collision is a declaration-level
+//error, checked for every member kind). v0.13.21: shared by the class
+//and struct declaring passes; declKind spells the declaration kind in
+//the diagnostic.
+void CheckMemberNotTypeParamName(const std::vector<std::string> &names,
+	const char *declKind, const std::string &declName,
+	const std::string &memberName, const ISourceLocation *pLoc,
+	BuildEnvironment &env)
+{
+	for (const auto &paramName : names)
+		if (memberName == paramName)
+		{
+			env.Log(CLL_Error, pLoc,
+				"The %s \"%s\" is a generic declaration: the member "
+				"\"%s\" collides with the type parameter \"%s\" (the "
+				"parameter name is a type in this declaration's scope).",
+				declKind, declName.c_str(), memberName.c_str(),
+				paramName.c_str());
+			return;
+		}
+}
+
 //v0.12.3 dictionary model: a generic declaration is one template row —
 //members with bodies compile once against placeholder types, native
 //members keep their lazy host binding, and the two mix freely. The
@@ -147,9 +184,12 @@ void CheckGenericDeclContract(SnClassDecl &cls, BuildEnvironment &env)
 		return;
 	CheckGenericTypeParamCount(cls.TypeParamNames(), cls.Name(),
 		cls.Location(), env);
+	CheckGenericTypeParamNamesDistinct(cls.TypeParamNames(), cls.Name(),
+		cls.Location(), env);
 	for (auto &member : cls.Members())
 	{
-		CheckMemberNotTypeParamName(cls, member, env);
+		CheckMemberNotTypeParamName(cls.TypeParamNames(), "class",
+			cls.Name(), member.Name(), member.Location(), env);
 		if (member.Kind() == NK_ClassField)
 		{
 			//A class field IS an SnClassField (not an SnDataField —
@@ -273,6 +313,8 @@ void CheckMethodTypeParamContracts(SnClassDecl &cls,
 		if (names.empty())
 			continue;
 		CheckGenericTypeParamCount(names, func.Name(),
+			member.Location(), env);
+		CheckGenericTypeParamNamesDistinct(names, func.Name(),
 			member.Location(), env);
 		for (const auto &tpName : names)
 		{

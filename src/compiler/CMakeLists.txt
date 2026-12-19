@@ -108,6 +108,7 @@ add_library(nlang_compiler
     SnChildSync.cpp
     SnStatements.cpp
     SnStatementsFlow.cpp
+    SnStatementsException.cpp
     SnExtraTypes.cpp
     SnMisc.cpp
     SnClassDecls.cpp
@@ -124,6 +125,7 @@ add_library(nlang_compiler
     builder/ExprResolverMemberFunc.cpp
     builder/ExprResolverMemberFields.cpp
     builder/ExprResolverTypeNameLookup.cpp
+    builder/ExprResolverVisibilityDiag.cpp
     builder/ExprResolverTypes.cpp
     builder/ExprResolverGenerics.cpp
     builder/ExprResolverGenericInstantiation.cpp
@@ -145,6 +147,7 @@ add_library(nlang_compiler
     builder/TypeArgInference.cpp
     builder/TypeParamConstraintChecks.cpp
     builder/TypeParamConstraintJudgments.cpp
+    builder/TypeParamConstraintTargets.cpp
     builder/ExprResolverSubscript.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
@@ -152,7 +155,10 @@ add_library(nlang_compiler
     builder/ExprResolverArrayOps.cpp
     builder/ExprResolverBitwise.cpp
     builder/ExprResolverTypeGates.cpp
+    builder/ExprResolverTypeParamOperand.cpp
+    builder/ExprResolverGenericInstantiationStruct.cpp
     builder/ExprResolverNew.cpp
+    builder/ExprResolverNewArray.cpp
     builder/ExprResolverNewCtor.cpp
     builder/ExprResolverInitList.cpp
     builder/ExprResolverInitListTarget.cpp
@@ -185,7 +191,7 @@ add_library(nlang_compiler
     builder/StatementResolverRef.cpp
     builder/RefBindJudgment.cpp
     builder/StatementResolverSwitch.cpp
-    builder/StatementResolverTry.cpp
+    builder/StatementResolverException.cpp
     builder/StatementResolverSuper.cpp
     builder/StatementResolverStoreGates.cpp
     builder/ClassFieldInitializerInjection.cpp
@@ -198,6 +204,7 @@ add_library(nlang_compiler
     builder/ModuleRegistry.cpp
     builder/ModuleRegistryGate.cpp
     builder/ModuleRegistryModuleVars.cpp
+    builder/ModuleRegistryVisibility.cpp
     builder/ImportCycleCheck.cpp
 
     #Bytecode codegen backend (moved from src/vm/backend
@@ -215,6 +222,7 @@ add_library(nlang_compiler
     codegen/Slots.cpp
     codegen/RegisterArrayTypes.cpp
     codegen/RegisterClass.cpp
+    codegen/RegisterClassMethods.cpp
     codegen/RegisterClassEdges.cpp
     codegen/ResolveBareIdentifier.cpp
     codegen/EmitStaticInit.cpp
@@ -236,6 +244,7 @@ add_library(nlang_compiler
     codegen/EmitExprCastBox.cpp
     codegen/EmitExprSubscript.cpp
     codegen/EmitExprBinary.cpp
+    codegen/EmitExprShortCircuit.cpp
     codegen/EmitExprTypeParamArith.cpp
     codegen/EmitExprNew.cpp
     codegen/EmitExprInitList.cpp
@@ -261,10 +270,12 @@ add_library(nlang_compiler
     codegen/EmitStmtCompound.cpp
     codegen/EmitStmtStore.cpp
     codegen/EmitStmtFlow.cpp
+    codegen/LineTableEmit.cpp
     codegen/EmitStmtForeach.cpp
     codegen/EmitStmtForeachString.cpp
     codegen/EmitStmtSwitch.cpp
     codegen/EmitStmtTry.cpp
+    codegen/EmitStmtDefer.cpp
     codegen/TypeDescBuild.cpp
 )
 

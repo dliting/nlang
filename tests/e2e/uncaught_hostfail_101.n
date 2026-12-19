@@ -1,0 +1,13 @@
+// v0.13.23 D-9: a host-level runtime failure (the frame-depth bound of
+// spec §7.1) is an uncatchable process death and takes the dedicated
+// 101 code with the plain "Runtime error" report — no nlang clause can
+// catch the depth error. The report text is pinned by
+// tests/check_exit_codes.py (filter_recursion); this corpus pins the
+// process code on the e2e exit-code-only channel.
+int doom(int depth) {
+    return doom(depth + 1);
+}
+
+int main() {
+    return doom(0);
+}

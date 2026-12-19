@@ -259,15 +259,28 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //byte) would be misread as the entry count, so a wrong-count or
 //misaligned image dies at the loader's validation instead of silently
 //dropping the consumer's constraint check — refuse older.
-//v2.34 (v0.13.20 Task 5): dual-slot frame dispatch — the three call
-//ops gained their method-own operand word (OP_CallMethod/
-//OP_CallMethodDirect carry three words, OP_CallStatic four), and the
-//function record carries the method-own table after its own constraint
-//block (u8 gate flag + u16 name count + names + constraint block — the
-//second-cell resolution gate has no other source in the linked run). A
-//v2.33 module misparses at the first widened stride — refuse older.
+//v2.36 (v0.13.24): the exception surface, the debug line table and the
+//generic-method wire all ride this one minor. Function records carry a
+//deferredBlocks region table (u16 count + per-entry two u32 pcs, the
+//deferred-drain search input) and a line table right after the byte-
+//code array (u32 count + per-record two u32 (pc, line): the source
+//positions by bytecode offset, one record per statement start plus
+//the synthetic intervals no statement owns, line 0), and carry the
+//method-own table after their own constraint block (u8 gate flag +
+//u16 name count + names + constraint block — the second-cell
+//resolution gate has no other source in the linked run). Every tryBlock
+//row carries the trailing filterPc u16 (the catch filter trampoline,
+//0 = no filter); the catch clause's type arm is a variable typeIndices
+//row (u16 arm count + arm rows) with a parallel armDescRowIdxs row of
+//the same length (the instantiation-identity descriptor of each catch
+//alternative, kNoInstDescriptor for plain classes). The call ops carry
+//their method-own operand word (OP_CallMethod/OP_CallMethodDirect three
+//words, OP_CallStatic four). The struct row carries its tail (cell
+//layout table + template channel) and the constraint blocks carry
+//per-parameter conjunction lists. An image of any older minor misparses
+//at whichever of these fields comes first — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 34;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 36;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

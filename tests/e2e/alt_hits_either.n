@@ -1,0 +1,42 @@
+// A catch clause listing several types matches the thrown object
+// against every listed type: a direct hit on the first arm, a direct
+// hit on the second arm, and a subclass hit under the second arm all
+// admit the body, and the body sees the object that was actually
+// thrown (its sealed message tells which throw arrived).
+const class E1 : Exception {
+    public E1() { super("e1"); }
+}
+
+const class E2 : Exception {
+    public E2() { super("e2"); }
+    public E2(string m) { super(m); }
+}
+
+const class D2 : E2 {
+    public D2() { super("d2"); }
+}
+
+int main() {
+    string hit1 = "";
+    string hit2 = "";
+    string hit3 = "";
+    try {
+        throw E1();
+    } catch (E1 | E2 e) {
+        hit1 = e.message;
+    }
+    try {
+        throw E2();
+    } catch (E1 | E2 e) {
+        hit2 = e.message;
+    }
+    try {
+        throw D2();
+    } catch (E1 | E2 e) {
+        hit3 = e.message;
+    }
+    if (hit1 != "e1" || hit2 != "e2" || hit3 != "d2") {
+        return 1;
+    }
+    return 0;
+}

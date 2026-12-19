@@ -136,6 +136,7 @@ void VmBackend::GenerateStaticInitFunction(SnFunction& func,
 
     CheckFunctionBytecodeSize(func, compiledFunc.bytecode);
     CheckEvalAreaWalkerDrift(func, ctx, stats);
+    CheckLineTableInvariants(func, compiledFunc);
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;
@@ -179,10 +180,12 @@ void VmBackend::EmitStaticInitProtocolBody(uint16_t ownerIdx,
     //the slot must be real even though OP_Rethrow never reads it.
     const uint16_t handlerPc =
         static_cast<uint16_t>(emitter.CurrentOffset());
+    EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the handler
     const uint16_t excOff = AllocLocal("$init_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, 0xFFFF, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kNoInstDescriptor}, excOff});
     emitter.Emit(OpCode::OP_ClassInitFail);
     emitter.EmitUint16(ownerIdx);
     emitter.EmitUint16(kind);
@@ -260,10 +263,12 @@ void VmBackend::EmitStaticLocalInitSequence(SnAssignStmt& assign,
     //one exc local, never live at the same time.
     const uint16_t handlerPc =
         static_cast<uint16_t>(emitter.CurrentOffset());
+    EmitSyntheticRecord(emitter);   //v0.13.22: no statement owns the handler
     const uint16_t excOff = AllocLocal("$slot_exc", kFrameSlotBytes,
                                        RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
-        {tryStart, tryEnd, handlerPc, 0xFFFF, excOff});
+        {tryStart, tryEnd, handlerPc, std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kNoInstDescriptor}, excOff});
     emitter.Emit(OpCode::OP_SlotInitFail);
     emitter.EmitUint16(slotIdx);
     emitter.Emit(OpCode::OP_Rethrow);

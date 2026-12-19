@@ -1,0 +1,23 @@
+// A defer registered in a loop-body block runs at that iteration's end;
+// registrations never accumulate across iterations.
+class Log {
+    public int hits;
+    public void bump() {
+        hits = hits + 1;
+    }
+}
+
+int main() {
+    Log g = Log();
+    int n = 0;
+    while (n < 3) {
+        {
+            defer g.bump();
+            n = n + 1;
+        }
+    }
+    if (g.hits != 3) {
+        return 1;
+    }
+    return 0;
+}

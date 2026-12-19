@@ -1,5 +1,6 @@
 import io;
 import net;
+import net.udp;
 
 // 0.12.9 net round-2 M-2: a datagram longer than the receive
 // buffer is truncated on EVERY receive path — connected recv()

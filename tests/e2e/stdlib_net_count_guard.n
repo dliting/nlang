@@ -1,5 +1,7 @@
 import io;
 import net;
+import net.tcp;
+import net.udp;
 
 // Final review M2: a count argument past the end of the array must
 // raise IndexOutOfBoundsException at the script gate instead of

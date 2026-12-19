@@ -268,6 +268,79 @@ def _display_path(path):
         return os.path.normpath(path)
 
 
+#Directories the tools are built from, and the suffixes of the sources in
+#them; together they define the input set of the stale-tool check below.
+TOOL_SOURCE_DIRS = ('src', 'include')
+TOOL_SOURCE_SUFFIXES = ('.cpp', '.hpp', '.h')
+
+
+def _answers_for_other_repository(git_toplevel, repo_root):
+    """True when git's toplevel is a different directory than REPO_ROOT, so
+    git's answer describes another tree. git prints forward slashes;
+    realpath and normcase settle spelling and drive-letter case."""
+    def canonical(path):
+        return os.path.normcase(os.path.realpath(path))
+    return canonical(git_toplevel) != canonical(repo_root)
+
+
+def _git_human_sources():
+    """Repo-relative source paths that the repository declares as its own:
+    tracked, or present and not git-ignored, under TOOL_SOURCE_DIRS.
+
+    Returns None when git cannot answer for REPO_ROOT itself — no git on
+    PATH, or REPO_ROOT is not the root of the repository it is asking
+    about — so the caller keeps the stricter approximation instead of
+    trusting an unknown ignore state. Paths are reported relative to the
+    repository root, so a REPO_ROOT that is merely inside some repository
+    would answer for the wrong tree; the root comparison rules that out.
+
+    The generated parser and lexer under src/compiler/generated/ are
+    git-ignored, and that directory is shared by every build tree of a
+    worktree: the Bison/Flex steps re-emit it on the first build of any
+    tree after a grammar edit, so its timestamps follow whichever tree
+    was built last, not the sources of the tools being judged. The
+    grammar inputs themselves (src/compiler/grammar/) are tracked, so
+    dropping their products skips no content change — only the version or
+    flag change of the generator, which is a deliberate act.
+    """
+    def git(*args):
+        try:
+            return subprocess.run(['git', '-C', REPO_ROOT] + list(args),
+                                  capture_output=True, encoding='utf-8')
+        except OSError:
+            return None
+
+    top = git('rev-parse', '--show-toplevel')
+    if top is None or top.returncode != 0:
+        return None
+    if _answers_for_other_repository(top.stdout.strip(), REPO_ROOT):
+        return None
+    listing = git('ls-files', '--cached', '--others', '--exclude-standard',
+                  '-z', '--', *TOOL_SOURCE_DIRS)
+    if listing is None or listing.returncode != 0:
+        return None
+    return [rel for rel in listing.stdout.split('\0')
+            if rel.endswith(TOOL_SOURCE_SUFFIXES)]
+
+
+def _tool_source_paths():
+    """Files the stale-tool check compares the tools against: the sources
+    the repository declares as its own, or — when git cannot answer —
+    every source-suffixed file under the tool source dirs."""
+    listed = _git_human_sources()
+    if listed is None:
+        paths = [path
+                 for directory in TOOL_SOURCE_DIRS
+                 for suffix in TOOL_SOURCE_SUFFIXES
+                 for path in glob.glob(
+                     os.path.join(REPO_ROOT, directory, '**/*' + suffix),
+                     recursive=True)]
+    else:
+        paths = [os.path.join(REPO_ROOT, rel.replace('/', os.sep))
+                 for rel in listed]
+    return [path for path in paths if os.path.isfile(path)]
+
+
 def _fail_on_stale_tools(ncc, nvm, ndb):
     """Refuse to run against artifacts older than their real inputs.
 
@@ -276,23 +349,19 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     fresh; dbg_/dbgm tests then fail on runtime lookups in ways that
     read as test-content bugs (the 2026-10-31 "Thread class not
     registered" session: ndb predated the suffix-lookup commit). The
-    check over-approximates by design — ANY newer file under src/ or
-    include/ demands a rebuild of the tools; a false alarm costs one
-    build, a miss costs a misdiagnosed gate.
+    input set is deliberately generous — see _tool_source_paths for what
+    it takes as an input; a false alarm costs one build, a miss costs a
+    misdiagnosed gate.
 
-    Each artifact is compared against its own inputs only. stdlib/*.n
-    is not a tool input (the tools compile it, they do not embed it),
+    Each artifact is compared against its own inputs only. stdlib .n
+    sources at any depth are not a tool input (the tools compile them,
+    they do not embed them),
     so it belongs to the package check below — keeping it in the tool
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
     """
-    newest_src, newest_name = _newest_file(
-        path
-        for pattern in ('src/**/*.cpp', 'src/**/*.hpp', 'src/**/*.h',
-                        'include/**/*.h', 'include/**/*.hpp')
-        for path in glob.glob(os.path.join(REPO_ROOT, pattern),
-                              recursive=True))
+    newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
         if not os.path.isfile(tool):
             print(f"ERROR: tool not found: {tool}")
@@ -301,7 +370,9 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
             print(f"ERROR: {_display_path(tool)} is older "
                   f"than {newest_name} - rebuild the tools before "
                   f"running the suite (stale-binary results are "
-                  f"meaningless)")
+                  f"meaningless). If the build reports them up to date, "
+                  f"delete this tool first: a targeted build skips a "
+                  f"tool whose own inputs did not change")
             sys.exit(2)
     #Load-time closure hazard: any .npkg in the tests directory is on
     #the module-local search path and shadows the system stdlib packages
@@ -329,11 +400,14 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     projects = sorted(glob.glob(os.path.join(
         build_root, 'stdlib', '*.nproj')))
     if projects:
-        #The packing step's own source globs: the top-level units and the
-        #web package's dotted sub-module arm.
+        #The packing step's own source glob (recursive under every unit's
+        #directory), spelled out one pattern per depth because glob's "*"
+        #does not cross separators; three arms cover the deepest shape the
+        #split wave lays down (the mirror set lives in
+        #tools/gate_freshness.py).
         newest_n, newest_n_name = _newest_file(
             [path
-             for pattern in ('stdlib/*.n', 'stdlib/web/*.n')
+             for pattern in ('stdlib/*.n', 'stdlib/*/*.n', 'stdlib/*/*/*.n')
              for path in glob.glob(os.path.join(REPO_ROOT, pattern))])
         for project in projects:
             npkg = os.path.splitext(project)[0] + '.npkg'
@@ -735,6 +809,24 @@ def _kill_note(exc, note):
     return note if note and _is_cap_kill(exc) else ''
 
 
+COMPILE_DETAIL_LIMIT = 300  #chars of the compiler's stderr kept in one verdict
+
+
+def _compile_detail(returncode, stderr):
+    """Why a compile left no artifact: the exit code plus the head of the
+    compiler's stderr. The exit code is what separates "the compiler
+    rejected the source" from "the compiler reported success and never wrote
+    the file", and stderr says which source and which rule; a verdict that
+    says only "compilation failed" leaves neither recoverable. Whitespace
+    runs are folded because one entry must stay one line — the gate salvages
+    verdicts out of a leg's output file by grepping whole lines."""
+    head = ' '.join(stderr.decode('utf-8', errors='replace').split())
+    if not head:
+        return f'exit={returncode}'
+    return (f'exit={returncode}; '
+            f'stderr: {head[:COMPILE_DETAIL_LIMIT]}')
+
+
 def _emit_verdict(name, verdict, entry_started, record_file,
                   cap_killed=False):
     """Single outlet for one per-entry verdict: the coarse-scope budget
@@ -1041,6 +1133,9 @@ def main():
                 os.makedirs(imports_dir, exist_ok=True)
                 compile_ok = True
                 reject_stderr = ''  #diagnostics of the failed compile
+                fail_detail = ''  #reason of the unexpected compile failure
+                fail_module = ''  #module whose compile left no artifact
+                compile_exc = None  #exception that ended a module compile
                 for mod_name in modules:
                     if src_inline:
                         src = os.path.join(imports_dir, f"{mod_name}.n")
@@ -1058,28 +1153,52 @@ def main():
                             [ncc, 'build', src, '-o', out, '-I', imports_dir],
                             capture_output=True, timeout=kill_s)
                     except Exception as e:
-                        _emit_verdict(name,
-                                      f"FAIL {name} (compile error: "
-                                      f"{e}){_kill_note(e, kill_note)}",
-                                      entry_started, record_file,
-                                      cap_killed=_is_cap_kill(e))
-                        failed += 1
-                        errors.append(f"  {name}: compile error: {e}")
+                        #Recorded, not judged: one entry gets one verdict, and
+                        #the shared tail below is the single place that
+                        #judges a module compile that never produced an
+                        #artifact (judging here too double-counted the entry
+                        #and wrote its MEASURE row twice).
+                        compile_exc = e
                         compile_ok = False
                         break
                     if not os.path.isfile(out):
                         compile_ok = False
                         stderr_text = r.stderr.decode('utf-8', errors='replace') if r.stderr else ''
-                        #Only record diagnostic when this is an unexpected
-                        #failure; expected compile_error tests pass below and
-                        #shouldn't clutter the failures summary.
+                        #Only record the diagnostic when this is an unexpected
+                        #failure; an expected compile_error is judged against
+                        #manifest column 3 below and shouldn't clutter the
+                        #failures summary. Verdict line and summary line are
+                        #both written by the shared tail, so one failed entry
+                        #gets one of each (the single-file path emits the same
+                        #single pair).
                         if expected != "compile_error":
-                            errors.append(f"  {name}: compile of {mod_name} failed; stderr: {stderr_text[:500]}")
+                            fail_module = mod_name
+                            fail_detail = _compile_detail(
+                                r.returncode, r.stderr)
                         else:
                             reject_stderr = stderr_text
                         break
 
                 if not compile_ok:
+                    if compile_exc is not None:
+                        #The compile never returned, so there is no exit code
+                        #and no compiler diagnostics: the exception text plus
+                        #the cap-provenance note is all this entry has, and
+                        #the same holds for an entry that expected a
+                        #rejection (a killed compile says nothing about the
+                        #compiler's own verdict). Mirrors the single-file
+                        #path, which judges a raised compile the same way.
+                        _emit_verdict(
+                            name,
+                            f"FAIL {name} (compile error: "
+                            f"{compile_exc})"
+                            f"{_kill_note(compile_exc, kill_note)}",
+                            entry_started, record_file,
+                            cap_killed=_is_cap_kill(compile_exc))
+                        failed += 1
+                        errors.append(
+                            f"  {name}: compile error: {compile_exc}")
+                        continue
                     if expected == "compile_error":
                         #Column 3 (rejection reason pinning) — mirrors the
                         #single-file path below against the failing module's
@@ -1105,10 +1224,23 @@ def main():
                             entry_started, record_file)
                         passed += 1
                         continue
-                    _emit_verdict(name, f"FAIL {name} (compilation failed)",
-                                  entry_started, record_file)
+                    #Only reached when a module compile returned with no
+                    #artifact (a raised one took the arm above), so the
+                    #compiler's own exit code and stderr are always known.
+                    #Asserted rather than trusted: a future routing change
+                    #here would otherwise print "(compilation failed: )" and
+                    #lose the reason all over again.
+                    assert fail_detail and fail_module, (
+                        f'{name}: no-artifact judgement reached without a '
+                        'recorded compile failure')
+                    _emit_verdict(
+                        name,
+                        f"FAIL {name} (compilation failed: {fail_detail})",
+                        entry_started, record_file)
                     failed += 1
-                    errors.append(f"  {name}: compilation failed")
+                    errors.append(
+                        f"  {name}: compilation of {fail_module} failed: "
+                        f"{fail_detail}")
                     continue
 
                 if expected == "compile_error":
@@ -1276,11 +1408,14 @@ def main():
                     passed += 1
                     continue
                 else:
+                    detail = _compile_detail(compile_result.returncode,
+                                             compile_result.stderr)
                     _emit_verdict(
-                        name, f"FAIL {name} (compilation failed)",
+                        name,
+                        f"FAIL {name} (compilation failed: {detail})",
                         entry_started, record_file)
                     failed += 1
-                    errors.append(f"  {name}: compilation failed")
+                    errors.append(f"  {name}: compilation failed: {detail}")
                     continue
 
             #If we reach here, compilation succeeded. If the manifest said

@@ -30,5 +30,5 @@ exception_cause_chain_build 7
 const_crossmod_api 7
 const_crossmod_write_reject compile_error is immutable
 # --- v0.12.4 cause-chain failure reports (D8) ---
-exception_caused_by_output 1
+exception_caused_by_output 101
 exception_caused_by_join 0

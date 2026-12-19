@@ -243,7 +243,8 @@ void ExprResolveAccessor::FillInstanceWindow(SnClassDecl& tmpl,
 //fixed-key rejection and the exponential diagnostic cascade were all
 //that one defect.
 SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
-	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs)
+	SnClassDecl& tmpl, const std::vector<SnField*>& typeArgs,
+	const ISourceLocation* pUseLoc)
 {
 	auto& generics = m_Env.Registry().DeclaredGenerics();
 	std::vector<const SnField*> keyArgs(typeArgs.begin(), typeArgs.end());
@@ -277,7 +278,7 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	//creation throat, so every path (explicit spellings, stub
 	//rebuilds, class-side inference, nested creations inside the fill
 	//window) funnels through this one gate.
-	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs))
+	if (RejectViolatedClassTypeArgs(m_Env, tmpl, typeArgs, pUseLoc))
 		return nullptr;
 
 	//Two-phase construction: publish the shell BEFORE the recursive
@@ -287,6 +288,11 @@ SnClassDecl* ExprResolveAccessor::GetDeclaredGenericClassDecl(
 	FillInstanceWindow(tmpl, typeArgs, *pInstance);
 	return pInstance;
 }
+
+//The struct mint machinery (v0.13.21) lives in
+//ExprResolverGenericInstantiationStruct.cpp (source-size split, family
+//per TU — the shell synthesis, the clone fill and the mint throat
+//travel together; zero behavior change).
 
 //SubstituteTypeExpr's name-leaf arms' shared tail (definition moved out
 //of the arms for the source-size cap — see the declaration comment).

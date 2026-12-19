@@ -4,6 +4,7 @@
 // random.n — the 2026-11-03 adversarial ruling keeps math.n the sole
 // PRNG surface).
 import tensor;
+import tensor.kernel;
 import math;
 
 int[] shape23() {

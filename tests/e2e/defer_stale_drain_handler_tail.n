@@ -1,0 +1,34 @@
+// The same stale-drain mechanism on the plain block shape: a block's
+// normal-exit drain is armed, the last deferred call throws, and the
+// same-statement catch is entered with the drain still armed. The
+// handler tail must complete; the catch-body defer block must not seek
+// back into the already-left try region (the replay skipped the
+// statement after the block).
+// Pin: B (crossed entry during the search), A (handler start), C (the
+// catch-body defer at its own block exit), E (handler tail ran).
+import io;
+
+class Trace {
+    public string s;
+}
+
+void p(Trace t, string v) { t.s = t.s + v; }
+void bad() { throw Exception("bad"); }
+
+int main() {
+    Trace t = Trace();
+    try {
+        {
+            defer p(t, "B");
+            defer bad();
+        }
+    } catch (Exception e) {
+        p(t, "A");
+        {
+            defer p(t, "C");
+        }
+        p(t, "E");
+    }
+    io.write("t=" + t.s);
+    return 0;
+}

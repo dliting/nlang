@@ -35,6 +35,7 @@ class SnClassDecl;
 class SnField;
 class SnFunction;
 class SnInterfaceDecl;
+class SnStructDecl;
 
 //v0.13.19 (spec D-3): family membership of one kind byte — the single
 //judgment behind every family refusal. Out-of-family kinds
@@ -85,8 +86,8 @@ struct ConstraintViolation
 //binding pass, the wire rebuilding the block on all three row kinds).
 bool FindConstraintViolation(BuildEnvironment &env,
 	const std::vector<std::string> &paramNames,
-	const std::vector<SnTypeConstraint> &constraints,
-	const std::vector<SnField*> &typeArgs, ConstraintViolation &violation);
+	const std::vector<SnTypeConstraintList> &constraints,
+	const std::vector<SnField*> &typeArgs, std::vector<ConstraintViolation> &violations);
 
 //v0.13.19 Task 5 (spec D-2's open-position arm): the transitive walk
 //over one reference's OPEN argument positions. An argument that is
@@ -130,9 +131,14 @@ bool CheckOpenPositionTypeArgs(BuildEnvironment &env,
 
 //The named refusal (spec D-2's shape): the argument, the constraint,
 //the parameter and the owning declaration, in the double-quote
-//diagnostic family's spelling.
+//diagnostic family's spelling. pLoc is the USE site the refusal
+//anchors at (v0.13.21 Task 7 — the spelled instantiation/call, null
+//from internal canonicalizations, which keep the declaration anchor);
+//pDeclLoc names the constraint's declaration in the trailing
+//parenthetical (omitted when no use site is known — the declaration
+//is then the anchor itself).
 void LogConstraintViolation(BuildEnvironment &env,
-	const ISourceLocation *pLoc,
+	const ISourceLocation *pLoc, const ISourceLocation *pDeclLoc,
 	const ConstraintViolation &violation,
 	const std::string &ownerName);
 
@@ -171,6 +177,16 @@ bool ArgSatisfiesNominalConstraint(ExprResolveAccessor &accessor,
 //target against the consumer's scope).
 SnField* NominalTargetOfPlaceholder(BuildEnvironment &env,
 	const SnField &placeholder);
+
+//v0.13.21 (spec D-5): every nominal target of the placeholder's
+//conjunction, in declaration order, same-target repeats folded — the
+//conjunction's member-unlock face set. The resolution channels search
+//the faces in order and the first face answering the member owns it;
+//the backend's layout face picks the first class-kind face (interface
+//faces carry no instance fields). Empty when the type is not a
+//placeholder or the position carries no bound nominal entry.
+void CollectNominalTargetsOfPlaceholder(BuildEnvironment &env,
+	const SnField &placeholder, std::vector<SnField*> &targets);
 
 //v0.13.19 Task 6 (spec D-3): the FAMILY constraint a type-parameter
 //placeholder carries — the resolver-side admission face of the
@@ -211,12 +227,40 @@ bool RejectViolatedFuncTypeArgs(BuildEnvironment &env,
 //two-phase publish, so nothing caches: the refusal is memoed against the
 //(template, arguments) key and logged once, and a later reference to
 //the same pair does not repeat the identical diagnostic (the depth
-//guard's one-defect-one-diagnostic discipline). True = refused; the
-//creation returns null.
+//guard's one-defect-one-diagnostic discipline). pUseLoc is the
+//spelling site the refusal anchors at (v0.13.21 Task 7; null keeps
+//the declaration anchor). True = refused; the creation returns null.
 bool RejectViolatedClassTypeArgs(BuildEnvironment &env,
-	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs);
+	SnClassDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
 bool RejectViolatedInterfaceTypeArgs(BuildEnvironment &env,
-	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs);
+	SnInterfaceDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
+
+//v0.13.21 (spec D-2): the struct mint's constraint gate — the class
+//gate's closed walk verbatim (family and nominal positions), WITHOUT
+//the open-position walk: a struct instantiation materializes layout,
+//so an open position cannot flow through (the mint refuses outright —
+//RejectStructOpenPositionArgs below, called right after this gate by
+//GetDeclaredGenericStructDecl). True = refused; the creation returns
+//null. pUseLoc is the spelling site (the class gate's contract,
+//v0.13.21 Task 7).
+bool RejectViolatedStructTypeArgs(BuildEnvironment &env,
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const ISourceLocation *pUseLoc);
+
+//v0.13.21 (spec D-2): the struct mint's open-position refusal — a
+//type-parameter placeholder in any argument position cannot close a
+//synthesized row (layout needs concrete kinds), so the mint refuses
+//with the spec's frozen wording. pFieldContext non-null (a field
+//declaration's type is being resolved) names the field-level form;
+//null takes the top-level form, anchored at pUseLoc (the spelling
+//site). Memoed per (template, arguments) like the sibling refusals —
+//a refused mint never caches, so every retry of the same pair stays
+//silent while the refusal holds. True = refused.
+bool RejectStructOpenPositionArgs(BuildEnvironment &env,
+	SnStructDecl &tmpl, const std::vector<SnField*> &typeArgs,
+	const SnField *pFieldContext, const ISourceLocation *pUseLoc);
 
 //Resolve every nominal constraint target of a declaration against the
 //declaration's own scope, bind the resolved class or interface
@@ -240,5 +284,9 @@ void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
 	SnInterfaceDecl &owner);
 void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
 	SnFunction &owner);
+//v0.13.21: the struct declaration's twin (generic structs declare
+//constraint positions like classes do).
+void ResolveTypeParamConstraintTargets(BuildEnvironment &env,
+	SnStructDecl &owner);
 
 } //namespace nlang

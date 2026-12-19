@@ -145,6 +145,7 @@ static void test_link_two_units() {
         em.EmitUint16(0xFFFF);  //v0.13.1: descIdx operand (none here)
         em.Emit(OpCode::OP_AllocStruct); em.EmitUint16(3);
         em.EmitUint16(0); em.EmitUint16(1);
+        em.EmitUint16(0xFFFF);  //v0.13.21: descIdx operand (none here)
         em.Emit(OpCode::OP_Enum_to_str); em.EmitUint16(0);
         em.Emit(OpCode::OP_Return);
         mainf.bytecode = em.TakeBytes();
@@ -211,6 +212,7 @@ static void test_link_two_units() {
     CHECK(rd.ReadUint16() == 3, "AllocStruct dst operand untouched");
     CHECK(rd.ReadUint16() == 1, "struct slot 0 -> merged lib.Point at 1");
     CHECK(rd.ReadUint16() == 1, "fieldCount operand untouched");
+    CHECK(rd.ReadUint16() == 0xFFFF, "AllocStruct descIdx sentinel untouched");
     CHECK(rd.ReadOp() == OpCode::OP_Enum_to_str && rd.ReadUint16() == 1,
           "enum slot 0 -> merged lib.Color at 1");
     CHECK(rd.ReadOp() == OpCode::OP_Return && rd.Eof(), "Return terminator");
@@ -407,8 +409,10 @@ static void test_link_function_metadata_remap() {
     dv.stringIdx = 0;               //producer-side string index
     lf.defaultValues.push_back(dv);
     TryBlock tb;
-    tb.exceptionClassIdx = 0;       //lib-local class index
-    tb.excDescRowIdx = 0;           //lib-local descriptor row
+    tb.typeIndices = {0, 1};      //lib.Ex + lib.Ex2 (lib-local indices)
+    //Arm 0 rides the lib-local descriptor row (closed instantiation),
+    //arm 1 is a plain class arm (the sentinel must survive remap).
+    tb.armDescRowIdxs = {0, kInstDescNone};
     lf.tryBlocks.push_back(tb);
     ParamTypeDesc pd;
     pd.type.kind = RTK_Struct;
@@ -441,10 +445,12 @@ static void test_link_function_metadata_remap() {
     CHECK(f.defaultValues[0].tag == RTK_String
        && f.defaultValues[0].stringIdx == 1,
           "defaultValues stringIdx remapped via the string table");
-    CHECK(f.tryBlocks[0].exceptionClassIdx == 1,
-          "tryBlock exceptionClassIdx remapped (lib.Ex lands at 1)");
-    CHECK(f.tryBlocks[0].excDescRowIdx == 1,
-          "tryBlock excDescRowIdx remapped (lib.Ex<int> lands at 1)");
+    CHECK(f.tryBlocks[0].typeIndices == std::vector<uint16_t>({1, 2}),
+          "tryBlock typeIndices remapped arm by arm (lib.Ex lands at 1, "
+          "lib.Ex2 at 2)");
+    CHECK(f.tryBlocks[0].armDescRowIdxs == std::vector<uint16_t>({1, kInstDescNone}),
+          "tryBlock armDescRowIdxs remapped arm by arm (lib.Ex<int> "
+          "lands at 1, the plain arm keeps the sentinel)");
     CHECK(f.paramTypeDescs[0].type.typeIdx == 2,
           "param type descriptor remapped (lib.S2 lands at 2)");
     CHECK(f.returnTypeDesc.typeIdx == 2,

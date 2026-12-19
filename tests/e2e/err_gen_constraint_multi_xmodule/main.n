@@ -1,0 +1,10 @@
+// Consumer half: Half implements Pred but not Marker - the full
+// conjunction refuses it at the use site and names the tail
+// constraint, exactly like the same-module refusal.
+import lib;
+
+int main() {
+    Half h = Half();
+    Dual<Half> d = Dual<Half>(h);
+    return d.both();
+}

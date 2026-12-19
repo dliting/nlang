@@ -15,8 +15,10 @@ add_library(nlang_core
     ModuleLoaderRecords.cpp
     ModuleLoaderRecordsInterfaces.cpp
     ModuleLoaderRecordsClasses.cpp
+    ModuleLoaderRecordsStructs.cpp
     ModuleLoaderRecordsConstraints.cpp
     ModuleLoaderValidation.cpp
+    LineTable.cpp
     ModuleSaver.cpp
     ModuleSaverRecordsFuncs.cpp
     ModuleSaverRecordsClasses.cpp
@@ -34,7 +36,6 @@ add_library(nlang_core
     NcuLinkerRecords.cpp
     Disassembler.cpp
     DisassemblerPrim.cpp
-    DisassemblerWalk.cpp
     DisassemblerFormat.cpp
     DisassemblerCalls.cpp
 )

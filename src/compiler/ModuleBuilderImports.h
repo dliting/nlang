@@ -135,4 +135,13 @@ std::vector<std::string> CollectPackageMemberUnion(
 	const BuildParams &params, ArtifactPackageCache &cache,
 	const std::string &dottedName);
 
+//Every unit module path strictly under the dotted package name - the
+//disk half of that union's source arm, reused by the reverse lookup
+//behind the qualified-member-miss note (BuildEnvironment::
+//SubModulesDeclaringMember). The package's own file is not among them;
+//each library dir's list is sorted, and the caller dedups the dirs.
+//Definition in ModuleBuilderImports.cpp.
+std::vector<std::string> SubtreeUnitModulePaths(
+	const BuildParams &params, const std::string &dottedName);
+
 } //namespace nlang

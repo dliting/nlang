@@ -5,6 +5,7 @@
 #include "StatementResolver.h"
 #include "FieldInitializerChecks.hpp"
 #include "ConstAggregateSurface.hpp"
+#include "ModuleBuilderChecks.h"
 #include "TypeParamConstraintChecks.h"
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/runtime/BuiltinGenericNames.h>
@@ -32,9 +33,11 @@ void StatementResolveAccessor::RejectTypeNameVariable(
 			name.c_str());
 }
 
-void StatementResolveAccessor::Access(SnStructDecl &sn)
+//v0.13.21: one struct declaration's member walk — the per-field contract
+//checks plus the field type/initializer resolution. Extracted from
+//Access(SnStructDecl&) for the source-size cap.
+void StatementResolveAccessor::ResolveStructMembers(SnStructDecl &sn)
 {
-	NLANG_ASSERT(m_pVisitor);
 	for (auto &field : sn.Fields())
 	{
 		//0.9.12 D7 (D-new-2): a struct is a public data record — every
@@ -48,6 +51,11 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		//0.9.0 semantic restriction: struct field names may not reuse
 		//visible type names.
 		RejectTypeNameVariable(field.Name(), sn, sn, field.Location());
+		//v0.13.21: a field named like a type parameter would shadow the
+		//parameter, where the parameter name IS a type in this
+		//declaration's scope (the class member rule, shared).
+		CheckMemberNotTypeParamName(sn.TypeParamNames(), "struct",
+			sn.Name(), field.Name(), field.Location(), m_Env);
 		//v0.12.6 D8 defense-in-depth: StructField takes no grammar flags,
 		//so a flagged struct field is unparseable today — the check keeps
 		//a future flag arm from silently admitting statics.
@@ -65,6 +73,21 @@ void StatementResolveAccessor::Access(SnStructDecl &sn)
 		if (sn.IsConstAggregate())
 			CheckConstAggregateFieldSurface(m_Env, sn, "struct", field);
 	}
+}
+
+void StatementResolveAccessor::Access(SnStructDecl &sn)
+{
+	NLANG_ASSERT(m_pVisitor);
+	//v0.13.21: the struct declaration's generic contract — the same
+	//diagnostic family the class pass runs: the 127 cap, the distinct
+	//names, and the constraint targets' binding (empty lists no-op all
+	//three; the per-field rules live in the member walk below).
+	CheckGenericTypeParamCount(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	CheckGenericTypeParamNamesDistinct(sn.TypeParamNames(), sn.Name(),
+		sn.Location(), m_Env);
+	ResolveTypeParamConstraintTargets(m_Env, sn);
+	ResolveStructMembers(sn);
 	//0.9.11 D2: struct constructors. The member contract rejects plain
 	//function members; the flag contract is shared with class through
 	//IsCtorNameShape and fires from CheckCtorDeclarationContract when the
@@ -340,6 +363,29 @@ bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
 		cur = cur->SuperClass();
 	}
 	return false;
+}
+
+//v0.13.23 D-5: the deepest row two catch types share, walked along the
+//SuperClass() chains (the IsExceptionSubclass walk shape). Interned
+//instantiation rows make this the substituted-shape answer directly:
+//distinct instantiations of one template carry no edge between them
+//(instantiation invariance) and meet only at shared ancestors, while
+//the same template row with the same arguments is pointer-identical.
+//Exception caps the result from above by construction — every accepted
+//catch chain runs through it. nullptr = no shared row (a non-class or
+//rejected arm; the caller already logged its own diagnostic).
+SnField *StatementResolveAccessor::CommonAncestorOf(SnField *a, SnField *b)
+{
+	auto *pClassA = dynamic_cast<SnClassDecl*>(a);
+	auto *pClassB = dynamic_cast<SnClassDecl*>(b);
+	if (!pClassA || !pClassB)
+		return nullptr;
+	for (SnClassDecl *pA = pClassA; pA; pA = pA->SuperClass()) {
+		for (SnClassDecl *pB = pClassB; pB; pB = pB->SuperClass())
+			if (pA == pB)
+				return pA;
+	}
+	return nullptr;
 }
 
 } //namespace nlang

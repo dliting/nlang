@@ -103,7 +103,12 @@ void VmBackend::RegisterInterfaceConstants(SnInterfaceDecl& sn,
             slot.ownerKind = 1;   //interface
             slot.isRuntimeConst = 1;
             slot.hasInitializer = 1;
-            slot.type = constant.type;
+            //v0.13.21 Task 9 (NCU 2.35): the slot table speaks the
+            //storage tier (StorageTierTypeDescOf); the interface
+            //record's constant keeps the signature tier for the
+            //consumer's stub rebuild.
+            slot.type = StorageTierTypeDescOf(constant.type,
+                field.EvalDataType());
             constant.slotIdx = slotIdx;
             m_staticSlotByField[&field] = slotIdx;
             m_compiledModule.staticSlots.push_back(std::move(slot));
