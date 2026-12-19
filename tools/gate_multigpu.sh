@@ -102,10 +102,12 @@ probe_src="$root/temp/_gate_multigpu_probe.n"
 cat > "$probe_src" << 'EOF'
 import io;
 import tensor;
+import tensor.kernel;
+import tensor.device;
 
 int main() {
-    if (tensor.backend() != "cuda") return 1;
-    int n = tensor.deviceCount();
+    if (tensor.device.backend() != "cuda") return 1;
+    int n = tensor.device.deviceCount();
     io.print("deviceCount = " + n);
     if (n < 2) return 2;
     return 0;

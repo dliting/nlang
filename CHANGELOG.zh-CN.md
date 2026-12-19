@@ -10,6 +10,7 @@ dev线并入张量线。本次收口把dev线v0.13.18至v0.13.24的用户可见�
 
 ### 修复
 
+- **同一份Windows发布包自适应机器的GPU**——发布安装现在把`nlang_tensor_cuda.dll`与`nlang_tensor.dll`一同装入。默认`auto`后端在有CUDA驱动时使用GPU，没有驱动（或插件缺失）时静默落回`cpu`，因此一份安装产物服务两类机器；显式`NLANG_TENSOR_BACKEND=cuda`保持fail-fast诊断。
 - **网络与HTTP平台语义同批落位**——具名socket错误码常量、取消关闭（`HttpConn.abort`）与设备线交付的POSIX修复落在拆分后的模块上，诊断文案不变。
 
 ## [0.14.24] - 2026-12-04

@@ -293,7 +293,15 @@ if(NLANG_CUDA_ROOT)
 endif()
 
 # Install: the modules ship beside the executables in bin/, where the loader's
-# executable-dir search finds them.
-install(TARGETS nlang_math nlang_io nlang_fs nlang_tensor nlang_net nlang_system nlang_gzip
+# executable-dir search finds them. The CUDA device plugin joins the set
+# whenever the toolkit built it: one package then adapts at runtime — auto
+# uses the GPU where a driver is present and silently runs on cpu where it
+# is not, so a single artifact serves both machine classes.
+set(_nlang_native_targets
+    nlang_math nlang_io nlang_fs nlang_tensor nlang_net nlang_system nlang_gzip)
+if(TARGET nlang_tensor_cuda)
+    list(APPEND _nlang_native_targets nlang_tensor_cuda)
+endif()
+install(TARGETS ${_nlang_native_targets}
     RUNTIME DESTINATION bin
     LIBRARY DESTINATION bin)

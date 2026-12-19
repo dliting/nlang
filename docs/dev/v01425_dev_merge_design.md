@@ -62,6 +62,10 @@ NCU取2.36（dev最新minor，已由自动合并落值）。宿主ABI维持17。
 
 计时账、自测族、tier清单取两侧并集。本线新增e2e行迁入dev族文件；dev新增族文件全部保留。
 
+### D-10 单份发布包自适应有无GPU
+
+Release安装规则把`nlang_tensor_cuda.dll`并入原生模块安装集（构建出该目标时）。运行时默认`auto`：插件与驱动可用则启用CUDA，插件缺失则静默落cpu；显式`NLANG_TENSOR_BACKEND=cuda`保持fail-fast（exit 3）。因此同一份发布包在有/无GPU的机器上均可直接运行，用户无需按机器重新构建或选择版本。已用安装前缀实测三态（auto→cuda、移走插件auto→cpu、显式cuda→exit 3）。
+
 ## 四、验证
 
 本次收口实测（2026-12-19，Windows Debug树）：

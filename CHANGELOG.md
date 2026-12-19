@@ -30,7 +30,14 @@ host ABI 17 and device ABI 3.
 
 ### Fixed
 
-- **Net and HTTP platform semantics carried together** - the named
+- **One Windows package adapts to the machine's GPU** — the release
+  install now ships `nlang_tensor_cuda.dll` beside `nlang_tensor.dll`.
+  The default `auto` backend uses the GPU where a CUDA driver is
+  available and silently runs on `cpu` where it is not (or where the
+  plugin is absent), so a single installed artifact serves both
+  machine classes; explicit `NLANG_TENSOR_BACKEND=cuda` keeps its
+  fail-fast diagnosis.
+- **Net and HTTP platform semantics carried together** — the named
   socket error constants, the cancellation close (`HttpConn.abort`)
   and the POSIX fixes the device line delivered now sit on the split
   modules without changing their diagnostics.

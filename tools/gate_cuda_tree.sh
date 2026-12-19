@@ -55,11 +55,13 @@ probe_src="$root/temp/_gate_cuda_probe.n"
 cat > "$probe_src" << 'EOF'
 import io;
 import tensor;
+import tensor.kernel;
+import tensor.device;
 
 int main() {
     float[] a = float[4];
-    if (tensor.backend() != "cuda") return 1;
-    if (tensor.sum(a) != 0) return 1;
+    if (tensor.device.backend() != "cuda") return 1;
+    if (tensor.kernel.sum(a) != 0) return 1;
     return 0;
 }
 EOF

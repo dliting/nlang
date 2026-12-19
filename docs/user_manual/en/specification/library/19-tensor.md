@@ -841,11 +841,14 @@ gets a reasoned skip, not a failure (the guard is the device count
 ### Deployment
 
 The CUDA backend is a plugin: `nlang_tensor_cuda.dll` beside
-`nlang_tensor.dll` in the native directory. Copy the two files
-together and the GPU path is available; omit the plugin and
-`auto` falls back to `cpu` with no further configuration. The
-host runtime never links the GPU driver, so a build without the
-plugin runs identically on a machine without a GPU.
+`nlang_tensor.dll` in the native directory. The Windows release
+package ships both files, so one installed artifact serves both
+machine classes: on a machine with a CUDA driver the default
+`auto` brings the backend up and runs there; on a machine without
+a GPU, or with the plugin omitted, the same package runs on `cpu`
+with no further configuration. The host runtime never links the
+GPU driver, so a build without the plugin runs identically on a
+machine without a GPU.
 
 The backend contract is device-agnostic: a future accelerator
 (ROCm/HIP, for example) plugs in by shipping a sibling plugin

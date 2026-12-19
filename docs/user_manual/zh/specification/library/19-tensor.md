@@ -302,7 +302,7 @@ tensor.device.streamDestroy(s);         //释放句柄
 
 ### 部署
 
-CUDA后端是一个插件：`nlang_tensor_cuda.dll`与`nlang_tensor.dll`同在原生目录里。两个文件一起拷贝，GPU路径即可用；省略该插件，`auto`落回`cpu`且无需其他配置。宿主运行时从不链接GPU驱动，所以没有插件的构建在没有GPU的机器上照常运行。
+CUDA后端是一个插件：`nlang_tensor_cuda.dll`与`nlang_tensor.dll`同在原生目录里。Windows发布包同时携带这两个文件，因此一份安装产物服务两类机器：有CUDA驱动的机器上，默认的`auto`启用设备后端并在其上运行；没有GPU、或省略了插件的机器上，同一份包无需任何配置即落回`cpu`。宿主运行时从不链接GPU驱动，所以没有插件的构建在没有GPU的机器上照常运行。
 
 后端契约与设备无关：将来的加速器（例如ROCm/HIP）只需按同一契约发布一个同目录的插件DLL（动态链接库），核心零改动。
 
