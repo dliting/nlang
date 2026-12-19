@@ -433,47 +433,56 @@ void TestTerminal::TestBlankCellReadsAsSpace() {
     QCOMPARE(widget.selectedText(), QString("Name: >"));
 }
 
-//Counts non-background pixels in a small window around a cell centre:
-//the ink probe for the wide-glyph tests (the fixed background makes an
-//exact compare reliable; antialiased glyph edges count as ink).
-static int InkAroundCentre(const QImage& shot, const TerminalWidget& widget,
-                           int column, int row) {
-    const QPoint centre = widget.cellCenter(column, row);
-    const QColor background(0xFF, 0xFF, 0xFF);   //kDefaultBackground
-    const int halfBandW = widget.cellWidth() / 4;
-    const int halfBandH = widget.cellHeight() / 4;
+//The ink probes sample whole cells, never sub-cell bands. At the default
+//font size a glyph's strokes inside a quarter-cell band amount to a
+//handful of pixels, so hairline rasterization shifts (font hinting, RDP
+//font smoothing) flip exact-count assertions one pixel at a time. Cell
+//boundaries are stable across such shifts, so every probe spans whole
+//cells and clamps to the shot. The discrimination each assertion needs is
+//preserved by its predicate: a missing glyph leaves no non-background
+//pixel, and the old light-grey 0xCCCCCC foreground leaves no pixel with
+//all three channels below the dark threshold.
+template <typename PixelMatches>
+int CountInkInCells(const QImage& shot, const TerminalWidget& widget,
+                    int columnFrom, int columnTo, int row,
+                    PixelMatches matches) {
+    const QPoint centre = widget.cellCenter(columnFrom, row);
+    const QPoint centreTo = widget.cellCenter(columnTo, row);
+    const int cellW = widget.cellWidth();
+    const int cellH = widget.cellHeight();
+    const int left = qMax(0, centre.x() - cellW / 2);
+    const int right = qMin(shot.width() - 1, centreTo.x() + cellW / 2);
+    const int top = qMax(0, centre.y() - cellH / 2);
+    const int bottom = qMin(shot.height() - 1, centre.y() + cellH / 2);
     int ink = 0;
-    for (int x = centre.x() - halfBandW; x <= centre.x() + halfBandW; ++x)
-        for (int y = centre.y() - halfBandH; y <= centre.y() + halfBandH; ++y)
-            if (shot.pixelColor(x, y) != background)
+    for (int y = top; y <= bottom; ++y)
+        for (int x = left; x <= right; ++x)
+            if (matches(shot.pixelColor(x, y)))
                 ++ink;
     return ink;
 }
 
-//Counts dark pixels (all three channels below kDarkChannelMax) in a small
-//window around a cell centre: the ink probe for the light-theme test. The
-//old light-grey 0xCCCCCC foreground would leave no dark pixel at all, so this
-//probe only goes green once the text is actually black.
-static int DarkInkAroundCentre(const QImage& shot,
-                               const TerminalWidget& widget,
-                               int column, int row) {
-    //A channel strictly below this reads as dark ink; black text (0x00)
-    //lands well under it, and the old light-grey foreground (0xCC) does not.
+//Ink = any non-background pixel: a glyph is painted in this cell span.
+static int InkInCells(const QImage& shot, const TerminalWidget& widget,
+                      int columnFrom, int columnTo, int row) {
+    const QColor background(0xFF, 0xFF, 0xFF);   //kDefaultBackground
+    return CountInkInCells(shot, widget, columnFrom, columnTo, row,
+                           [background](const QColor& c) {
+                               return c != background;
+                           });
+}
+
+//Dark ink = all three channels strictly below the threshold: the glyph is
+//painted in the default black, not a light grey.
+static int DarkInkInCells(const QImage& shot, const TerminalWidget& widget,
+                          int columnFrom, int columnTo, int row) {
     constexpr int kDarkChannelMax = 0x80;
-    const QPoint centre = widget.cellCenter(column, row);
-    const int halfBandW = widget.cellWidth() / 4;
-    const int halfBandH = widget.cellHeight() / 4;
-    int ink = 0;
-    for (int x = centre.x() - halfBandW; x <= centre.x() + halfBandW; ++x)
-        for (int y = centre.y() - halfBandH; y <= centre.y() + halfBandH; ++y) {
-            const QRgb pixel = shot.pixel(x, y);
-            const int r = (pixel >> 16) & 0xFF;
-            const int g = (pixel >> 8) & 0xFF;
-            const int b = pixel & 0xFF;
-            if (r < kDarkChannelMax && g < kDarkChannelMax && b < kDarkChannelMax)
-                ++ink;
-        }
-    return ink;
+    return CountInkInCells(shot, widget, columnFrom, columnTo, row,
+                           [kDarkChannelMax](const QColor& c) {
+                               return c.red() < kDarkChannelMax
+                                   && c.green() < kDarkChannelMax
+                                   && c.blue() < kDarkChannelMax;
+                           });
 }
 
 void TestTerminal::TestWideCharPaintsBothCells() {
@@ -484,7 +493,7 @@ void TestTerminal::TestWideCharPaintsBothCells() {
     const QImage shot = widget.grab().toImage();
     //The glyph's ink must reach the SECOND cell (a single-cell clip
     //blanked the right half — the wide-char display bug).
-    QVERIFY2(InkAroundCentre(shot, widget, 1, 0) > 3,
+    QVERIFY2(InkInCells(shot, widget, 1, 1, 0) > 3,
              "the wide glyph must paint into its second grid cell");
 }
 
@@ -497,7 +506,7 @@ void TestTerminal::TestWideCharPaintsAtOffset() {
     //The wide glyph occupies columns 1-2: ink must sit in column 1. (A
     //rect that multiplies the column by the SPAN would shift the glyph
     //to columns 2-3 and leave column 1 blank.)
-    QVERIFY2(InkAroundCentre(shot, widget, 1, 0) > 3,
+    QVERIFY2(InkInCells(shot, widget, 1, 1, 0) > 3,
              "a wide glyph after a narrow one must paint at its own cell");
 }
 
@@ -511,7 +520,7 @@ void TestTerminal::TestWideCharPendingLinePaints() {
     const QImage shot = widget.grab().toImage();
     //The line prompt occupies columns 0-1, so the wide glyph starts at
     //column 2; its second cell is column 3.
-    QVERIFY2(InkAroundCentre(shot, widget, 3, 0) > 3,
+    QVERIFY2(InkInCells(shot, widget, 3, 3, 0) > 3,
              "the wide pending glyph must paint into its second cell");
 }
 
@@ -535,7 +544,7 @@ void TestTerminal::TestLineModePromptPainted() {
     QVERIFY(QTest::qWaitForWindowExposed(&widget));
     //The '>' prompt heads the input line even before anything is typed.
     const QImage shot = widget.grab().toImage();
-    QVERIFY2(InkAroundCentre(shot, widget, 0, 0) > 3,
+    QVERIFY2(InkInCells(shot, widget, 0, 0, 0) > 3,
              "line mode must paint the '>' prompt before the caret");
 }
 
@@ -569,7 +578,7 @@ void TestTerminal::TestLightThemeBackgroundAndText() {
     //reads 0xFFFFFFFF (alpha FF) and would mismatch a bare 0xFFFFFF.
     const QRgb corner = shot.pixel(shot.width() - 3, shot.height() - 3);
     QCOMPARE((corner & 0x00FFFFFFu), 0x00FFFFFFu);
-    QVERIFY2(DarkInkAroundCentre(shot, widget, 0, 0) > 3,
+    QVERIFY2(DarkInkInCells(shot, widget, 0, 1, 0) > 3,
              "foreground text must be dark ink on the light background");
 }
 
