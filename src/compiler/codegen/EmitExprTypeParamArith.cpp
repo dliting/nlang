@@ -19,18 +19,11 @@
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SnExtraTypes.h>
+#include <nlang/compiler/TypeParamOperandFaces.h>
 #include <nlang/core/BytecodeOps.h>
 #include <cassert>
 
 namespace nlang {
-
-//True when an EvalDataType() result is the type-parameter placeholder
-//declaration of a generic (the dispatch key of the T families).
-static bool IsTypeParamType(SnField* pType)
-{
-    return pType && pType->Kind() == NK_ClassDecl
-        && static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder();
-}
 
 //v0.13.21 Task 6: the literal form byte for OP_CheckLiteralDomain —
 //the literal token kinds one-to-one (the wire constants live in

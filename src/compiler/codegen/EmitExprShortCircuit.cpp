@@ -1,8 +1,9 @@
 /*---
-    EmitExprShortCircuit.cpp — 逻辑与/或的短路发射（三函数族：两臂体
-    与入口分派）。v0.13.21 Task 6: source-size 守卫驱动的粒度拆分——
-    自 EmitExprBinary.cpp 迁出（混合字面量面并入后超文件上限），
-    零行为变化。
+    EmitExprShortCircuit.cpp — short-circuit emission for logical
+    and/or (a three-function family: the two arm bodies and the entry
+    dispatch). v0.13.21 Task 6: source-size guard-driven granularity
+    split — moved out of EmitExprBinary.cpp (the mixed-literal face
+    pushed it over the file cap), zero behavior change.
 ---*/
 #include "VmBackend.h"
 #include "EmitPrimOps.h"

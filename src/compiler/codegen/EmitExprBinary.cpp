@@ -10,6 +10,7 @@
 #include <nlang/compiler/SnExpressions.h>
 #include <nlang/compiler/SnStatements.h>
 #include <nlang/compiler/SnExtraTypes.h>
+#include <nlang/compiler/TypeParamOperandFaces.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/runtime/NodeConsts.h>
 #include <cassert>
@@ -17,40 +18,6 @@
 #include <unordered_set>
 
 namespace nlang {
-
-//True when an EvalDataType() result is the type-parameter placeholder
-//declaration of a generic (the dispatch key for the Eq_T/Ne_T family).
-static bool IsTypeParamType(SnField* pType)
-{
-    return pType && pType->Kind() == NK_ClassDecl
-        && static_cast<SnClassDecl*>(pType)->IsTypeParamPlaceholder();
-}
-
-//v0.13.21 Task 6: a numeric literal operand — the mixed-pair rekey
-//test. The gate (ExprResolverTypeGates.cpp) admits exactly these
-//kinds beside a constrained placeholder; the string literal is
-//excluded here so `s + a` keeps its concat admission (the T side
-//rides the cast-to-string wrap, never the T arm).
-static bool IsNumericLiteralOperand(SnExpression* pExpr)
-{
-    if (!pExpr || pExpr->Kind() != NK_LiteralExpr)
-        return false;
-    if (pExpr->ContainFlags(NF_NullLiteral))
-        return false;
-    auto* pType = pExpr->EvalDataType();
-    if (!pType)
-        return false;
-    switch (pType->Kind()) {
-    case NK_Int32:
-    case NK_Long:
-    case NK_ULong:
-    case NK_Float:
-    case NK_Double:
-        return true;
-    default:
-        return false;
-    }
-}
 
 //Unary arm: evaluate operand to resultOffset, then negate or bit-complement
 //in-place (kind immediate keys on the operand's EvalDataType); LogicalNot
@@ -118,6 +85,9 @@ static SnField* RekeyBinaryDispatchKey(SnBinaryExpr& bin,
         || op == SnBinaryExpr::OP_LessEqual
         || op == SnBinaryExpr::OP_Greater
         || op == SnBinaryExpr::OP_GreaterEqual;
+    //The shared literal predicate excludes string literals, so `s + a`
+    //keeps its concat admission (the T side rides the cast-to-string
+    //wrap, never the T arm).
     if (mixedFaceOp && !IsTypeParamType(evalType)
         && IsTypeParamType(rightChild.EvalDataType())
         && IsNumericLiteralOperand(&leftChild))

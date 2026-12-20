@@ -1,9 +1,12 @@
 /*---
-    RegisterClassMethods.cpp — 类/结构方法表填充（AppendClassMemberMethods
-    / PopulateClassMethods / PopulateStructMethods），从 RegisterClass.cpp
-    逐字搬移（v0.13.21 源尺寸守卫拆分，零行为变化）。成员表的填充语义、
-    键与注释与原实现完全一致；延迟 wire 描述符填充仍见
-    RegisterClassEdges.cpp（同因拆分先例）。
+    RegisterClassMethods.cpp — class/struct method-table population
+    (AppendClassMemberMethods / PopulateClassMethods /
+    PopulateStructMethods), moved verbatim from RegisterClass.cpp
+    (v0.13.21 source-size guard split, zero behavior change). The
+    member-table population semantics, keys and comments match the
+    original implementation exactly; the deferred wire descriptor
+    population still lives in RegisterClassEdges.cpp (same-cause
+    split precedent).
 ---*/
 #include "VmBackend.h"
 #include "builder/ModuleRegistry.h"

@@ -1,11 +1,14 @@
 /*---
-    VmExecutorOpsLiteralDomain.cpp — v0.13.21 Task 6 类参混合字面量的
-    守卫臂：OP_CheckLiteralDomain（约束放行在
-    ExprResolverTypeGates.cpp 的类型门，发射在
-    EmitExprTypeParamArith.cpp）。守卫先校验后规整：把字面量槽位
-    原地改写成实例化种类的表示，随后T算子按统一的种类表示读取两个
-    操作数；域外字面量经可捕获通道抛出DomainException（与除零臂同
-    通道）。独立TU为source-size守卫驱动的粒度拆分，零行为变化。
+    VmExecutorOpsLiteralDomain.cpp — the v0.13.21 Task 6 guard arm for
+    type-parameter mixed literals: OP_CheckLiteralDomain (admission in
+    the type gate of ExprResolverTypeGates.cpp, emission in
+    EmitExprTypeParamArith.cpp). The guard validates then normalizes:
+    it rewrites the literal slot in place to the instantiated kind's
+    representation, after which the T operators read both operands in
+    that uniform kind representation; an out-of-domain literal throws
+    DomainException through the trappable channel (the same channel
+    as the divide-by-zero arm). A separate TU for the source-size
+    guard-driven granularity split, zero behavior change.
 ---*/
 #include "VmExecutor.h"
 #include <nlang/runtime/PrimitiveTypes.h>
