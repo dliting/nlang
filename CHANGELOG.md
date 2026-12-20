@@ -1,3 +1,15 @@
+## [0.14.29] - 2026-12-20
+
+### Changed
+
+- **Direct initialization is retired** — the C++-style
+  `T name(args);` / `T name();` declaration form (including the
+  comma-continuation spelling) is no longer a declaration. Write
+  `T name = T(args);`, `T name = new T(args);` or `T name = T();`
+  instead, matching C#/Java/Kotlin/Swift. The old spelling reports
+  `direct initialization is retired; write 'T name = T(args);'.`
+  Construction expressions themselves are unchanged. This also removes
+  the top-level first-argument parsing ambiguity.
 ## [0.14.28] - 2026-12-20
 
 ### Added

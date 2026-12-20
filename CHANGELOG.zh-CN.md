@@ -1,3 +1,8 @@
+## [0.14.29] - 2026-12-20
+
+### 变更
+
+- **直接初始化声明退场**——C++式`T name(args);`/`T name();`声明形态（含逗号续声明符）不再作为声明。改用`T name = T(args);`、`T name = new T(args);`或`T name = T();`，与C#/Java/Kotlin/Swift一致。旧拼写报`direct initialization is retired; write 'T name = T(args);'.`；构造表达式本身不变。顶层首实参的解析歧义随之消失。
 ## [0.14.28] - 2026-12-20
 
 ### 新增

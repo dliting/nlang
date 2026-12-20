@@ -25,3 +25,7 @@ proto_default_access 3
 declarator_mixed_bind 42
 declarator_nonfirst_size 8
 declarator_mixed_array_reject compile_error length
+# v0.14.29: direct initialization is retired in favor of =.
+decl_direct_init_retired compile_error direct initialization is retired
+decl_direct_zero_retired compile_error direct initialization is retired
+decl_direct_cont_retired compile_error direct initialization is retired

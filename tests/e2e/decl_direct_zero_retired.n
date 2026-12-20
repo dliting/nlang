@@ -1,0 +1,6 @@
+// Zero-argument direct initialization is retired too.
+class P { public int x; public P(){ x=1; } }
+int main() {
+    P p();
+    return p.x;
+}

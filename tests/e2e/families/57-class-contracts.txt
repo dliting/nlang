@@ -115,8 +115,8 @@ top_level_zero_arg_ctor 42
 top_level_zero_arg_def 7
 top_level_zero_arg_continuation 42
 body_zero_arg_ctor 42
-err_top_level_prim_ctor compile_error "Int32" is not a class or struct type.
-err_top_level_zero_arg_with_main compile_error top-level statements cannot be combined with an explicit main() function
+err_top_level_prim_ctor compile_error direct initialization is retired
+err_top_level_zero_arg_with_main compile_error direct initialization is retired
 top_level_const_zero_arg_ctor 42
 top_level_workaround 5
 err_top_level_rel_arg compile_error syntax error

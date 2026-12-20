@@ -1899,12 +1899,16 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//the ctor-arg payload rides the same slot as the first
 					//arm; the resolver dispatches per declarator.
 					LocalDeclList ',' TT_Identifier '(' ConcreteParamList ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T(args);'.");
 						$1->push_back({*$3, nullptr, $5, nullptr});
 						$$ = $1;
 					} |
 					//0.10.7 D1: zero-argument direct-init continuation
 					//`T a, b();` — explicit empty parens (0.9.15 reading).
 					LocalDeclList ',' TT_Identifier '(' ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T();'.");
 						$1->push_back({*$3, nullptr, new PtrList<SnExpression>(), nullptr});
 						$$ = $1;
 					} |
@@ -1980,6 +1984,8 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//`T name = new T(args);`. Single declarator only: the
 					//ctor-arg payload attaches to this arm alone.
 					TT_Identifier '(' ConcreteParamList ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T(args);'.");
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, $3, nullptr});
 					} |
@@ -1988,6 +1994,8 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//the double-epsilon reduce that forced the function
 					//header reading; the token after ')' decides.
 					TT_Identifier '(' ')' {
+						parser.Log(CLL_Error, @2,
+							"direct initialization is retired; write 'T name = T();'.");
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, new PtrList<SnExpression>(), nullptr});
 					} |
