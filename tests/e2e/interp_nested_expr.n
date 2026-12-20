@@ -1,0 +1,6 @@
+// Nested interpolation: an interpolated string inside ${...}.
+int main() {
+    string inner = "ab";
+    string s = "${ "${inner}" }";
+    return s.length();
+}

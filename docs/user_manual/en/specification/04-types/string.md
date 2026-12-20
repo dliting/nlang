@@ -132,8 +132,8 @@ concatenation.
   calls, arithmetic/comparison, and generic calls are accepted
   (`${obj.field}`, `${f(x)}`, `${a + b}`). A named argument, an `out`
   argument or an initializer is rejected.
-- String and char literals inside `${...}` need the raw-text channel and
-  are not supported yet; bind the value to a variable first.
+- String and char literals, comments and nested interpolation are
+  supported inside `${...}` (the lexer tracks the interpolation scope).
 - `${expression}` is resolved in the enclosing scope; an undefined name
   produces the usual compile error.
 - Empty `${}`, an unterminated `${`, and an expression that fails to

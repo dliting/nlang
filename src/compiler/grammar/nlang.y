@@ -385,6 +385,46 @@ static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
 	return new SnLiteralExpr(*RnInt32::Instance(), 0, loc);
 }
 
+//Literal segments inside an interpolated string keep $$ pairs until
+//this point (the lexer only splits on a real ${ opener).
+static std::string InterpUnescapeDollar(const std::string &text)
+{
+	std::string out;
+	for (size_t i = 0; i < text.size(); ++i)
+	{
+		if (text[i] == '\x01')
+		{
+			out.push_back('$');
+			continue;
+		}
+		out.push_back(text[i]);
+		if (text[i] == '$' && i + 1 < text.size() && text[i + 1] == '$')
+			++i;
+	}
+	return out;
+}
+
+static SnExpression* InterpFirstPart(SnExpression *pExpr,
+	const ISourceLocation &loc)
+{
+	SnExpression *pEmpty = new SnLiteralExpr(*RnString::Instance(),
+		new std::string(""), loc);
+	return new SnBinaryExpr(SnBinaryExpr::OP_Add, pEmpty, pExpr, loc);
+}
+
+static SnExpression* InterpAppendPart(SnExpression *pBase,
+	SnExpression *pPart, const ISourceLocation &loc)
+{
+	return new SnBinaryExpr(SnBinaryExpr::OP_Add, pBase, pPart, loc);
+}
+
+static SnExpression* InterpLiteralPart(std::string *pText,
+	const ISourceLocation &loc)
+{
+	return new SnLiteralExpr(*RnString::Instance(),
+		new std::string(InterpUnescapeDollar(*pText)), loc);
+}
+
 //Phase 9b: scan string literal content for ${identifier} interpolation.
 //Returns SnLiteralExpr if no ${...} found; otherwise builds OP_Add tree.
 //$$ escape: $$ -> $ (literal dollar).
@@ -427,7 +467,7 @@ static SnExpression* BuildStringExpr(
 				//Flush accumulated literal (if non-empty).
 				if (!lit.empty()) {
 					parts.push_back(new SnLiteralExpr(
-						*RnString::Instance(), new std::string(lit), loc));
+						*RnString::Instance(), new std::string(InterpUnescapeDollar(lit)), loc));
 					lit.clear();
 				}
 				//Balanced scan for the closing '}'. Nested braces in the
@@ -527,7 +567,7 @@ static SnExpression* BuildStringExpr(
 	//Flush trailing literal.
 	if (!lit.empty()) {
 		parts.push_back(new SnLiteralExpr(
-			*RnString::Instance(), new std::string(lit), loc));
+			*RnString::Instance(), new std::string(InterpUnescapeDollar(lit)), loc));
 	}
 
 	//No interpolation parts (e.g., only invalid ${} that logged errors).
@@ -884,7 +924,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pSyntaxNodeVec>		TopMemberList
 %type <v_pFormalParam>			FormalParam
 %type <v_pFormalParamList>		FormalParamList
-%type <v_pExpression>			Expression ParenthesesExpr LiteralExpr SubscriptExpr
+%type <v_pExpression>			Expression ParenthesesExpr LiteralExpr SubscriptExpr StringExpr InterpBody
 %type <v_pExpressionList>		ConcreteParamList SubscriptItemList
 %type <v_pExpression>			ConcreteParam BracedInitExpr SubscriptItem
 %type <v_pExpression>			SliceItem SliceHead SliceStop SliceStepOpt SliceStep
@@ -945,6 +985,9 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token <v_Char>		TT_Char
 %token <v_pStr>		TT_Identifier
 %token <v_pStr>		TT_String /*Note: TT_String is not KT_String */
+%token <v_pStr>		TT_StringPiece
+%token				OT_InterpStart OT_InterpEnd
+%token <v_pStr>		OT_InterpStringEnd
 %token <v_Int>		TT_Int
 %token <v_Long>		TT_Long
 %token <v_ULong>	TT_ULong
@@ -4481,7 +4524,43 @@ LiteralExpr:	TT_Int		{ $$ = new SnLiteralExpr(*RnInt32::Instance(),	$1,	@1);	} |
 					TT_Char		{ $$ = new SnLiteralExpr(*RnChar::Instance(),	$1,	@1);	} |
 					KT_True		{ $$ = new SnLiteralExpr(*RnBool::Instance(),	1,	@1);	} |
 					KT_False	{ $$ = new SnLiteralExpr(*RnBool::Instance(),	0,	@1);	} |
-					TT_String 	{ $$ = BuildStringExpr($1, @1, parser);	} ;
+					StringExpr	{ $$ = $1; } ;
+
+StringExpr:	TT_String 	{ $$ = BuildStringExpr($1, @1, parser); } |
+					InterpBody OT_InterpStringEnd {
+						SnExpression *pBody = $1;
+						if ($2 != nullptr && !$2->empty())
+							pBody = InterpAppendPart(pBody,
+								InterpLiteralPart($2, @2), @2);
+						else
+							delete $2;
+						$$ = pBody;
+					} |
+					OT_InterpStart OT_InterpEnd {
+						parser.Log(CLL_Error, @1,
+							"empty interpolation ${}: expression required.");
+						$$ = new SnLiteralExpr(*RnString::Instance(),
+							new std::string(""), @1);
+					} ;
+
+InterpBody:	TT_StringPiece {
+						$$ = InterpLiteralPart($1, @1);
+					} |
+					OT_InterpStart Expression OT_InterpEnd {
+						$$ = InterpFirstPart($2, @1);
+					} |
+					InterpBody TT_StringPiece {
+						$$ = InterpAppendPart($1,
+							InterpLiteralPart($2, @2), @2);
+					} |
+					InterpBody OT_InterpStart Expression OT_InterpEnd {
+						$$ = InterpAppendPart($1, $3, @2);
+					} |
+					InterpBody OT_InterpStart OT_InterpEnd {
+						parser.Log(CLL_Error, @2,
+							"empty interpolation ${}: expression required.");
+						$$ = $1;
+					} ;
 
 InvokeExpr:	TT_Identifier '(' ConcreteParamList ')' {
 					$$ = new SnInvokeExpr($1, $3, @1);

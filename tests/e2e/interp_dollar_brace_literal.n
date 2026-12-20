@@ -1,0 +1,6 @@
+// $$ keeps a literal dollar; $${name} is literal ${name}.
+int main() {
+    string name = "x";
+    string s = "$${name}";
+    return s.length();
+}

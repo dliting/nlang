@@ -17,4 +17,8 @@ interp_member_expr 3
 interp_call_expr 3
 interp_arith_expr 1
 interp_generic_expr 1
-interp_char_literal_error compile_error not supported
+interp_char_expr 1
+interp_inner_string_expr 2
+interp_comment_expr 1
+interp_nested_expr 2
+interp_dollar_brace_literal 7

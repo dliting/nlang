@@ -136,8 +136,8 @@ parts, evaluated left to right (§5.1).
 The expression may be a member access, a call, an arithmetic or
 comparison expression, or a generic call. It is parsed as an ordinary
 expression; a named argument, an `out` argument or an initializer is
-rejected. String and char literals inside `${...}` need the raw-text
-channel and are not supported yet — bind the value to a variable
+rejected. String and char literals, comments and nested interpolation
+are supported inside `${...}`.
 first.
 
 ## 5.5 Cast Expressions

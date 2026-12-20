@@ -65,3 +65,7 @@ InterpBody: TT_StringPiece
 - Flex 状态与错误恢复：表达式段不完整时需回到 STRING_S 或 INITIAL 的确定状态，避免后续 token 洪泛。
 - 现有 `YY_USER_ACTION`/位置计算在 token 交替下要保持行/列正确。
 - 语法冲突可能新增；若无法收敛，退回“仅表达式 token 通道、不支持嵌套插值”的裁剪版并记录裁决。
+
+## 七、验证实录
+
+- Debug全量ctest 187/187；全量e2e 2824 passed / 0 failed / 3 env-gated skip；插值族22条通过。

@@ -45,12 +45,10 @@ do {																		\
     scanner.StartState(s);														\
 } while(0)
 
-#define APPEND_TEXT(s)														\
-do {																		\
-    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)							\
-    {																		\
-        yylval->v_pStr->append(s);											\
-    }																		\
+#define APPEND_TEXT(s)                                                     \
+do {                                                                     \
+    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)          \
+        scanner.AppendStringCtx(s);                                       \
 } while(0)
 
 #define SET_TEXT(s)															\
@@ -83,12 +81,10 @@ do {                                                              \
     }                                                             \
 } while(0)
 
-#define FREE_TEXT()															\
-do {																		\
-    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)							\
-    {																		\
-        delete yylval->v_pStr;											\
-    }																		\
+#define FREE_TEXT()                                                      \
+do {                                                                     \
+    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)          \
+        scanner.DiscardStringCtx();                                       \
 } while(0)
 
 #define DEFER_EOF(deferToken, deferState)									\
@@ -532,7 +528,7 @@ LineComment	\/\/[^\n]*
 
 \"			{
                 bConcatToken = true;
-                SET_TEXT("");
+                scanner.BeginStringCtx();
                 BEGIN_STATE(STRING_S);
             }
 
@@ -551,6 +547,25 @@ LineComment	\/\/[^\n]*
                  *would otherwise win the same-length match. */
                 scanner.ArmPathSegment();
                 return yytext[0];
+            }
+
+<INITIAL>"{" {
+                if (scanner.InInterp())
+                    scanner.MarkInterpBraceOpen();
+                scanner.TakePendingPathSegment();
+                return '{';
+            }
+
+<INITIAL>"}" {
+                bool bEndsInterp = false;
+                if (scanner.InterpBraceCloseOrEnd(bEndsInterp)) {
+                    if (bEndsInterp) {
+                        BEGIN_STATE(STRING_S);
+                        return OT_InterpEnd;
+                    }
+                }
+                scanner.TakePendingPathSegment();
+                return '}';
             }
 
 <INITIAL>.  {
@@ -590,6 +605,25 @@ LineComment	\/\/[^\n]*
                     DEFER_EOF(TT_Comment, COMMENT_S);
                 else
                     DEFER_EOF(TT_Error, INITIAL);
+            }
+
+
+<STRING_S>\$\$ {
+                APPEND_TEXT("$$");
+            }
+
+<STRING_S>\$\{ {
+                std::string *pPiece = scanner.TakeStringPiece();
+                if (pPiece != nullptr) {
+                    yylval->v_pStr = pPiece;
+                    yyless(0);
+                    yycolumn -= 2;
+                    return TT_StringPiece;
+                }
+                scanner.MarkStringInterp();
+                scanner.BeginInterpFrame();
+                BEGIN_STATE(INITIAL);
+                return OT_InterpStart;
             }
 
 <STRING_S>"\\n"	{
@@ -678,10 +712,11 @@ LineComment	\/\/[^\n]*
             }
 
 <STRING_S>\"	{
-                //APPEND_TEXT(yytext);
                 bConcatToken = false;
+                bool bUsedInterp = false;
+                yylval->v_pStr = scanner.EndStringCtx(bUsedInterp);
                 BEGIN_STATE(INITIAL);
-                return TT_String;
+                return bUsedInterp ? OT_InterpStringEnd : TT_String;
             }
 
 <STRING_S><<EOF>>   {

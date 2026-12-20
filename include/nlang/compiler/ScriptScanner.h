@@ -76,6 +76,32 @@ public:
 	//start, one-past end, as the location macros store them). Empty when
 	//either position falls outside the text currently open. Serves the
 	//0.13.1c identity rescue, which re-parses a misread span verbatim.
+	//Interpolation-aware string context. Each open string literal owns a
+	//text buffer and a "used interpolation" flag; expression strings
+	//nest by pushing another context. Interpolation frames track the
+	//brace depth of each `${...}` so a nested string/brace cannot close
+	//the wrong scope.
+	struct StringCtx
+	{
+		std::string text;
+		bool usedInterp = false;
+	};
+	struct InterpFrame
+	{
+		int braceDepth = 0;
+	};
+	void BeginStringCtx();
+	void AppendStringCtx(const std::string &text);
+	void MarkStringInterp();
+	bool CurrentStringUsedInterp() const;
+	std::string *TakeStringPiece();
+	std::string *EndStringCtx(bool &usedInterp);
+	void BeginInterpFrame();
+	void DiscardStringCtx();
+	bool InInterp() const { return !m_interpFrames.empty(); }
+	void MarkInterpBraceOpen();
+	bool InterpBraceCloseOrEnd(bool &endsInterp);
+
 	std::string TextBetween(const ScriptLocation &begin,
 		const ScriptLocation &end) const;
 
@@ -321,6 +347,8 @@ private:
 	//spelling probe can look past the current token (flex exposes no
 	//position API). Freed by CloseFile/CloseString.
 	std::string m_sScanText;
+	std::vector<StringCtx> m_stringCtx;
+	std::vector<InterpFrame> m_interpFrames;
 
 	//Byte offset of each line start in m_sScanText; maps the lexer's
 	//(line, byte column) to an absolute offset for the probe.

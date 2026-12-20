@@ -1,0 +1,6 @@
+// A comment inside ${...} may carry a brace.
+int main() {
+    int x = 1;
+    string s = "${x /* } */}";
+    return s.length();
+}

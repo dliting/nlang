@@ -238,6 +238,78 @@ void ScriptScanner::BuildLineStarts()
 //locations. YY_USER_ACTION stores 1-based start columns and one-past
 //end columns over the same byte grid the line-start table maps, so the
 //conversion matches ProbeTypeArgumentOpener's probe position math.
+void ScriptScanner::BeginStringCtx()
+{
+	m_stringCtx.emplace_back();
+}
+
+void ScriptScanner::AppendStringCtx(const std::string &text)
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.back().text.append(text);
+}
+
+void ScriptScanner::MarkStringInterp()
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.back().usedInterp = true;
+}
+
+bool ScriptScanner::CurrentStringUsedInterp() const
+{
+	return !m_stringCtx.empty() && m_stringCtx.back().usedInterp;
+}
+
+std::string *ScriptScanner::TakeStringPiece()
+{
+	if (m_stringCtx.empty() || m_stringCtx.back().text.empty())
+		return nullptr;
+	std::string *pPiece = new std::string(std::move(m_stringCtx.back().text));
+	m_stringCtx.back().text.clear();
+	return pPiece;
+}
+
+std::string *ScriptScanner::EndStringCtx(bool &usedInterp)
+{
+	usedInterp = false;
+	if (m_stringCtx.empty())
+		return new std::string();
+	usedInterp = m_stringCtx.back().usedInterp;
+	std::string *pText = new std::string(std::move(m_stringCtx.back().text));
+	m_stringCtx.pop_back();
+	return pText;
+}
+
+void ScriptScanner::DiscardStringCtx()
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.pop_back();
+}
+void ScriptScanner::BeginInterpFrame()
+{
+	m_interpFrames.push_back(InterpFrame{});
+}
+
+void ScriptScanner::MarkInterpBraceOpen()
+{
+	if (!m_interpFrames.empty())
+		m_interpFrames.back().braceDepth += 1;
+}
+
+bool ScriptScanner::InterpBraceCloseOrEnd(bool &endsInterp)
+{
+	endsInterp = false;
+	if (m_interpFrames.empty())
+		return false;
+	if (m_interpFrames.back().braceDepth == 0)
+	{
+		m_interpFrames.pop_back();
+		endsInterp = true;
+		return true;
+	}
+	m_interpFrames.back().braceDepth -= 1;
+	return true;
+}
 std::string ScriptScanner::TextBetween(const ScriptLocation &begin,
 	const ScriptLocation &end) const
 {

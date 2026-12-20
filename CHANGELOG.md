@@ -1,3 +1,14 @@
+## [0.14.30] - 2026-12-20
+
+### Added
+
+- **Interpolation carries its own lexer scope** — inside `${...}` the
+  lexer now tracks brace depth and string boundaries, so a double-quoted
+  string, a char literal, a comment, or a nested interpolated string all
+  parse as ordinary expressions. `"${f("ab")}"`, `"${'a'}"`,
+  `"${x /* } */}"` and `"${ "${inner}" }"` are valid.
+  `$$` remains the literal-dollar escape (`$${name}` is the text
+  `${name}`); `\${` is not a supported escape.
 ## [0.14.29] - 2026-12-20
 
 ### Changed
