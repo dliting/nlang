@@ -499,18 +499,18 @@ private slots:
             out, "when filter condition must be bool, not \"Int32\"."), 1);
     }
 
-    //v0.13.24 merge (C3): catch by CLOSED instantiation is admitted
-    //(spec D-8 via the merged RejectGenericCatchType — only arms with
-    //an OPEN type-parameter leaf still reject). The v0.13.23 per-arm
-    //wording this test used to pin ("cannot be a generic instantiation"
-    //x2) described the pre-P1-4 resolver; with P1-4 delivered and
-    //merged, both arms of Box<int>|Box<long> pass the generic gate and
-    //take the Exception-subclass diagnosis instead (the per-arm
-    //wording is what still pins here).
-    void TestCatchAlternativeGenericInstantiationRejectedPerArm() {
+<<<<<<< HEAD
+    //v0.13.24 merge ruling (spec C2): the v0.13.20 closed-instantiation
+    //admit replaces the v0.13.23 per-arm reject. A closed instantiation
+    //arm is legal — each alternative's instantiation identity rides the
+    //catch row — so the alternatives compile clean; bare type parameters
+    //and open leaves keep the named per-arm rejection (the e2e corpus's
+    //err_catch_bare_type_param / err_catch_openleaf_still_rejected).
+    void TestCatchAlternativeClosedInstantiationsAccepted() {
         auto out = compileOne(
-            "class Box<T> {\n"
+            "const class Box<T> : Exception {\n"
             "    public Box() {\n"
+            "        super(\"box\");\n"
             "    }\n"
             "}\n"
             "int main() {\n"
@@ -521,13 +521,11 @@ private slots:
             "    }\n"
             "    return 0;\n"
             "}\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "cannot be a generic instantiation"), 0);
-        QCOMPARE(countErrorsContaining(
-            out, "must be Exception or a subclass"), 2);
-        //The open-leaf shape still rejects, naming its arm (the
-        //canonical corpus is err_catch_openleaf_still_rejected.n).
+        QVERIFY(out.ok);
+        QVERIFY(out.logger->errorsText().empty());
+        //The open-leaf shape keeps the named rejection (the canonical
+        //corpus is err_catch_openleaf_still_rejected.n; this leg rides
+        //the dev-side rename from the master-side re-pin).
         auto open = compileOne(
             "const class Boxed<T> : Exception {\n"
             "    public Boxed() { super(\"b\"); }\n"
