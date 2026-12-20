@@ -499,7 +499,6 @@ private slots:
             out, "when filter condition must be bool, not \"Int32\"."), 1);
     }
 
-<<<<<<< HEAD
     //v0.13.24 merge ruling (spec C2): the v0.13.20 closed-instantiation
     //admit replaces the v0.13.23 per-arm reject. A closed instantiation
     //arm is legal — each alternative's instantiation identity rides the
