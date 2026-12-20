@@ -10,10 +10,10 @@ maxLines pin: spec 2026-12-09 stdlib module split, D-4):
     "}".
 
 Scan roots: src/ and include/ (*.cpp/*.h) plus tools/ (*.py) and
-stdlib/ (*.n, both levels: stdlib/*.n and stdlib/*/*.n -- the shape of
-gate_freshness.STDLIB_SOURCE_PATTERNS, the sources the stdlib packages
-compile). tools/ and stdlib/ carry the file-length rule only -- see
-the documented limits below.
+stdlib/ (*.n at every depth: stdlib/*.n, stdlib/*/*.n and stdlib/*/*/*.n
+-- the shape of gate_freshness.STDLIB_SOURCE_PATTERNS, the sources the
+stdlib packages compile). tools/ and stdlib/ carry the file-length rule
+only -- see the documented limits below.
 Excluded from scanning: src/compiler/generated/, src/3rdparty/, and
 the tests/ e2e corpus (a corpus file's length is a property of the
 test's content, not maintainability debt).
