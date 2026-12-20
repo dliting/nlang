@@ -1,11 +1,14 @@
 /*---
-    ModuleLoaderRecordsStructs.cpp — .ncu 结构表与数组类型表解析
-    （structs / array types 两段），从 ModuleLoaderRecords.cpp 逐字搬移
-    （v0.13.21 源尺寸守卫拆分，零行为变化）；classes 段
-    ModuleLoaderRecordsClasses.cpp、interfaces 段
-    ModuleLoaderRecordsInterfaces.cpp 同构同因。字段序、错误措辞与
-    原实现完全一致；流级适配器 ReadTypeDesc / ReadDefaultValueDesc /
-    ReadTypeParamConstraintBlock 经 ModuleLoaderRecords.h 跨 TU 共享。
+    ModuleLoaderRecordsStructs.cpp — .ncu struct-table and array-type
+    section parsing (structs / array types), moved verbatim from
+    ModuleLoaderRecords.cpp (v0.13.21 source-size guard split, zero
+    behavior change); the classes section lives in
+    ModuleLoaderRecordsClasses.cpp and the interfaces section in
+    ModuleLoaderRecordsInterfaces.cpp, split for the same reason.
+    Field order and error wording match the original implementation
+    exactly; the stream-level adapters ReadTypeDesc /
+    ReadDefaultValueDesc / ReadTypeParamConstraintBlock are shared
+    across TUs through ModuleLoaderRecords.h.
 ---*/
 #include "ModuleLoaderRecords.h"
 #include <nlang/runtime/NodeConsts.h>

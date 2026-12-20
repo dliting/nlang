@@ -1,8 +1,12 @@
 /*---
-    TypeParamConstraintTargets.cpp — 约束目标的声明侧绑定（spec D-2）：
-    解析各约束目标表达式、把命名的类/接口声明绑入pTargetDecl、拒绝
-    约束位置不能命名的面。从 TypeParamConstraintChecks.cpp 拆出（尺寸
-    守卫触发的拆分，一族一 TU 惯例；创建咽喉与开位置遍历留在原 TU）。
+    TypeParamConstraintTargets.cpp — declaration-side binding of
+    constraint targets (spec D-2): resolving each constraint target
+    expression, binding the named class/interface declaration into
+    pTargetDecl, and rejecting the faces a constraint position may
+    not name. Split from TypeParamConstraintChecks.cpp
+    (size-guard-driven split, one family per TU convention; the
+    creation choke point and the open-position walk stay in the
+    original TU).
 ---*/
 #include "TypeParamConstraintChecks.h"
 #include "BuildEnvironment.h"
