@@ -19,9 +19,10 @@ class Router {
     private Dict<string, int> m_exact;           // "GET /api/list" -> the row (D-7)
     // This table's own chain segments (D-30), read only by this table's answer entries.
     private List<Middleware> m_use;
-    // D-25: a request has read this table, registration closes. Public because
-    // Route.use reads it across a class boundary.
-    public bool served = false;
+    // D-25: a request has read this table, registration closes. The flag is read
+    // only by the guards below; a row learns about its own table through
+    // Route.markServed() (D-33), never by reading this field.
+    private bool m_served = false;
 
     public Router() {
         m_routes = {};
@@ -84,7 +85,7 @@ class Router {
     // before the mount because mount's message names route registration and would talk
     // over a caller who asked about a group.
     public Router group(string prefix) {
-        if (served) {
+        if (m_served) {
             throw Exception("web.router.Router.group: groups must be registered before the first request.");
         }
         Router child = Router();
@@ -93,7 +94,7 @@ class Router {
     }
 
     private void refuseLateTableUse() {
-        if (served) {
+        if (m_served) {
             throw Exception("web.router.Router.use: middlewares must be registered before the first request.");
         }
     }
@@ -142,8 +143,8 @@ class Router {
         // from these very rows, by serve for one subtree and by App.routeTail for the app's
         // own table. The write is idempotent, so concurrent requests only ever store the
         // same value.
-        if (!served) { this.sealRows(); }
-        served = true;
+        if (!m_served) { this.sealRows(); }
+        m_served = true;
         if (m_use.length() == 0) { return this.runRows(ctx); }
         // The table's chain (D-30): the rows run as the segment's tail link, and whatever
         // a middleware short-circuits on the way down is a miss as far as this report goes
@@ -165,8 +166,8 @@ class Router {
         // Closed before the expansion (D-32): the moment this table's chain starts to run,
         // this table is being answered from, and the rows the expansion reads are the rows
         // the request settles against. The write is idempotent, as in dispatch.
-        if (!served) { this.sealRows(); }
-        served = true;
+        if (!m_served) { this.sealRows(); }
+        m_served = true;
         if (m_use.length() == 0) { this.answerRows(ctx); return; }
         // The table's chain (D-30), this time with the answer itself wrapped as the plain
         // tail link: nothing is left to ask after serve returns, so the chain's answer is
@@ -328,7 +329,7 @@ class Router {
         // the pattern is even parsed, so the refusal does not depend on the row being
         // well-formed and leaves the table exactly as it was — the same guarantee the three
         // registration-time conflicts above already give.
-        if (served) {
+        if (m_served) {
             throw Exception("web.router.Router: routes must be registered before the first request.");
         }
         List<string> segments = parsePattern(pattern, isMount);

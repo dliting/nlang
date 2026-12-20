@@ -8,7 +8,11 @@
 // are regression pins for the shape this mechanism must not break: a handler that
 // calls another table's dispatch directly, and the chain tail where a next() has
 // nothing left to run and returns silently (web.n's existing tail semantics, also
-// inside an expanded segment).
+// inside an expanded segment). The mount row's own use runs here too (D-33): that
+// link wraps the subtree's table chain and its rows from the outside, stays off the
+// parent table's sibling rows, and holds the wrap around a subtree miss. And a link
+// that short-circuits inside another table's chain is a miss as far as that table's
+// dispatch reports (D-30): the caller's answer is the one the client gets.
 import io;
 import url;
 import http;
@@ -72,6 +76,41 @@ void doubleNextMw(RequestContext ctx) {
     Trace.log = Trace.log + "r";
 }
 
+// The I-3 peer's chain link (辛): answers on the way down, so the peer's row stays
+// off, and answers with ctx.text alone — it only writes the response object, it is
+// not a link, so its half is what D-30's ruling discards once dispatch reports the
+// pass as a miss.
+void shortChainMw(RequestContext ctx) {
+    Trace.log = Trace.log + "W";
+    ctx.text(401, "chain-short");
+}
+
+// The I-3 caller (辛): a miss out of the peer's dispatch is this handler's own
+// decision to make, exactly like the routeTail's 404/405 (D-30) — and its answer,
+// not the discarded half-chain write, is what the client must get.
+void hRefuse(RequestContext ctx) {
+    Trace.log = Trace.log + "E";
+    if (PeerTab.peer.dispatch(ctx)) { return; }
+    ctx.text(500, "peer refused");
+}
+
+// The mount-point middleware (D-33): it rides the mount row itself, so it must wrap
+// the whole subtree from outside — over the subtree's own table chain, under every
+// row of it. N marks the way down, n the way back.
+void mountMw(RequestContext ctx) {
+    Trace.log = Trace.log + "N";
+    ctx.next();
+    Trace.log = Trace.log + "n";
+}
+
+// A table-level link inside the subtree (D-30's use on the subtree's own Router): the
+// mount-point link sits outside this one, which is why the two carry separate marks.
+void tableMw(RequestContext ctx) {
+    Trace.log = Trace.log + "S";
+    ctx.next();
+    Trace.log = Trace.log + "s";
+}
+
 // Handlers, each marking its own letter so the mark string says who ran.
 void hHot(RequestContext ctx) {
     Trace.log = Trace.log + "H";
@@ -120,6 +159,22 @@ void hTail(RequestContext ctx) {
     Trace.log = Trace.log + "M";
     ctx.next();
     ctx.text(200, "tail");
+}
+
+void hDeep(RequestContext ctx) {
+    Trace.log = Trace.log + "D";
+    ctx.text(200, "deep");
+}
+
+void hApiX(RequestContext ctx) {
+    Trace.log = Trace.log + "X";
+    ctx.text(200, "x");
+}
+
+// The I-3 peer's row (辛): marks only, never answers — so if the chain's short half
+// ever let the row through, the miss path would stay visible in the answer too.
+void hMark(RequestContext ctx) {
+    Trace.log = Trace.log + "V";
 }
 
 // The error hook for the throw leg: what a 500 looks like is the app's (D-11).
@@ -174,6 +229,8 @@ int main() {
     if (legThrowThroughRow() != 0) { bad = bad + 1; }
     if (legDirectPeerDispatch() != 0) { bad = bad + 1; }
     if (legTailNextSilent() != 0) { bad = bad + 1; }
+    if (legMountPointMiddlewareRuns() != 0) { bad = bad + 1; }
+    if (legChainShortIsMissForCaller() != 0) { bad = bad + 1; }
     if (bad == 0) { io.print("ok"); }
     return bad;
 }
@@ -274,5 +331,62 @@ int legTailNextSilent() {
     row.use(rowMw);
     bad = bad + wantOffline(app, "GET", "/tail", 200, "tail",
         "己 the tail next must return silently instead of refusing");
+    return bad;
+}
+
+// Leg G: the mount-point middleware actually runs (D-33). The mount row carries its
+// own chain, and that chain wraps the whole subtree from the outside: the marks read
+// N → S → D → s → n, the mount-point link over the subtree's own table chain and
+// under its row. Two further faces of the same runEntry branch: the parent table's
+// sibling row must never see the mount row's link, and the hand-off (D-10) keeps the
+// request in the subtree whatever the subtree does with it — so a subtree miss is
+// wrapped just as fully, and the caller's 404 still stands.
+int legMountPointMiddlewareRuns() {
+    Trace.clear();
+    int bad = 0;
+    web.app.App app = web.app.App();
+    web.router.Router api = web.router.Router();
+    web.router.Router sub = web.router.Router();
+    web.Route mountRow = api.mount("/sub", sub);
+    mountRow.use(mountMw);
+    sub.use(tableMw);
+    sub.get("/deep", hDeep);
+    api.get("/x", hApiX);
+    app.mount("/api", api);
+    bad = bad + wantOffline(app, "GET", "/api/sub/deep", 200, "deep",
+        "庚 the subtree row behind a mount-point middleware must answer");
+    bad = bad + wantMark("庚 the mount row's link wraps the subtree's chain", "NSDsn");
+    bad = bad + wantOffline(app, "GET", "/api/x", 200, "x",
+        "庚 the parent table's own row must answer");
+    // The same table answered this time without the subtree, and no N or n landed:
+    // the mount-point middleware wraps the subtree, not the parent's other rows.
+    bad = bad + wantMark("庚 the parent's sibling row stays unwrapped", "NSDsnX");
+    bad = bad + wantOffline(app, "GET", "/api/sub/nowhere", 404, "not found: /api/sub/nowhere",
+        "庚 a subtree miss must leave the caller's 404 standing");
+    // The hand-off gave the request to the subtree and nothing there answered; both
+    // links still ran around the miss, so the mark closes on n and the answer is
+    // still the caller's own 404.
+    bad = bad + wantMark("庚 the mount link wraps the subtree's miss too", "NSDsnXNSsn");
+    return bad;
+}
+
+// Leg H: D-30's report contract observed through an App-dispatched request. A link
+// on the peer table's own chain answers on the way down; the ruling says that pass
+// is a miss as far as dispatch reports, so the caller keeps the answer — the 500
+// written after dispatch returned reaches the client, and neither the chain's 401
+// half nor the peer's row does. A regression that flips dispatch to report the
+// short-circuit as an answer (or lets the half-written 401 leak) fails here.
+int legChainShortIsMissForCaller() {
+    Trace.clear();
+    int bad = 0;
+    web.app.App app = web.app.App();
+    web.router.Router peer = web.router.Router();
+    peer.use(shortChainMw);
+    peer.get("/call", hMark);
+    PeerTab.peer = peer;
+    app.get("/call", hRefuse);
+    bad = bad + wantOffline(app, "GET", "/call", 500, "peer refused",
+        "辛 a short-circuited peer chain is a miss the caller answers");
+    bad = bad + wantMark("辛 the caller called, the peer's chain ran, its row stayed off", "EW");
     return bad;
 }
