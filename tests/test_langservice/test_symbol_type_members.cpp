@@ -55,6 +55,13 @@ static const char* kFixtureSource =
     "    public int id() { return 1; }\n"
     "    private int x = 0;\n"
     "    Widget() { }\n"
+    "    /*\n"
+    "    public static int bogus = 1;\n"
+    "    static int bogusM() { return 1; }\n"
+    "    */\n"
+    "    public static pkg.Shape shape;\n"
+    "    public static int noted = 8;       // trailing note\n"
+    "    public static int helper() { return 3; }\n"
     "}\n"
     "enum Color {\n"
     "    Red,\n"
@@ -62,6 +69,9 @@ static const char* kFixtureSource =
     "    int toInt() { return this; }\n"
     "}\n"
     "enum Status { Ok, Err }\n"
+    "protected class Keeper {\n"
+    "    public static const int K = 5;\n"
+    "}\n"
     "interface IMath {\n"
     "    static int twice(int x) { return x * 2; }\n"
     "    static const int base = 8;\n"
@@ -174,6 +184,52 @@ static void TestInterfaceArmsRecorded(const SymbolIndex &index) {
         CHECK_TM(pBase->kind == MemberKind::InterfaceConstant);
 }
 
+static void TestCommentAndNoteLegs(const SymbolIndex &index) {
+    //Text inside a multi-line /* */ comment in a type body is comment,
+    //not a member — the scan must skip it exactly like the top-level
+    //arm does (review High-1: the stdlib and third-party sources spell
+    //commented-out member code inside block comments).
+    CHECK_TM(index.ResolveTypeMember("shapes", "Widget", "bogus")
+                 == nullptr);
+    CHECK_TM(index.ResolveTypeMember("shapes", "Widget", "bogusM")
+                 == nullptr);
+    //Members after the comment still record, and the trailing `// note`
+    //shape (http/client.n's real `shared` field) records too: the
+    //recognizers see the code part of the line.
+    const TypeMemberInfo *pShape =
+        index.ResolveTypeMember("shapes", "Widget", "shape");
+    CHECK_TM(pShape != nullptr);
+    if (pShape != nullptr)
+        CHECK_TM(pShape->kind == MemberKind::StaticField);
+    CHECK_TM(index.ResolveTypeMember("shapes", "Widget", "noted")
+                 != nullptr);
+    //A member named like a module-level function keeps both answers:
+    //the module pool still resolves the function, the type dimension
+    //resolves the member (the storages are independent).
+    CHECK_TM(index.Resolve("shapes", "helper") != nullptr);
+    CHECK_TM(index.Resolve("shapes", "helper")->kind
+                 == SymbolKind::Function);
+    const TypeMemberInfo *pHelper =
+        index.ResolveTypeMember("shapes", "Widget", "helper");
+    CHECK_TM(pHelper != nullptr);
+    if (pHelper != nullptr)
+        CHECK_TM(pHelper->kind == MemberKind::Method);
+}
+
+static void TestOwnerAccessTiers(const SymbolIndex &index) {
+    //The two-layer gate's owner tier is load-bearing exactly when the
+    //owner is NOT public: a public member of a protected owner records
+    //ownerAccess Protected (review Medium-1: this pin is what a
+    //flattening-to-Public regression cannot pass).
+    const TypeMemberInfo *pK = index.ResolveTypeMember("shapes", "Keeper",
+                                                       "K");
+    CHECK_TM(pK != nullptr);
+    if (pK != nullptr) {
+        CHECK_TM(pK->access == DeclAccess::Public);
+        CHECK_TM(pK->ownerAccess == DeclAccess::Protected);
+    }
+}
+
 static void TestGenericOwnerRecorded(const SymbolIndex &index) {
     //Template classes record under the bare type name (the artifact arm
     //keys template rows by the erased spelling): the `value` field is an
@@ -203,7 +259,8 @@ static void TestFourFacesExcluded(const SymbolIndex &index) {
         got.push_back(p->name);
     std::sort(got.begin(), got.end());
     const std::vector<std::string> want = {
-        "Box", "Color", "IMath", "Point", "Status", "Widget", "helper"
+        "Box", "Color", "IMath", "Keeper", "Point", "Status", "Widget",
+        "helper"
     };
     CHECK_TM(got == want);
     if (got != want) {
@@ -216,7 +273,7 @@ static void TestFourFacesExcluded(const SymbolIndex &index) {
     CHECK_TM(index.Packages() == std::vector<std::string>{ "shapes" });
     CHECK_TM(index.HasPackage("shapes"));
     CHECK_TM(!index.HasPackage("shapes.Widget"));
-    CHECK_TM(index.size() == 7);
+    CHECK_TM(index.size() == 8);
 }
 
 static void TestRealStdLibTypeMembers() {
@@ -253,6 +310,16 @@ static void TestRealStdLibTypeMembers() {
                  == nullptr);
     CHECK_TM(index.ResolveTypeMember("io", "ByteStream", "ByteStream")
                  == nullptr);
+    //The protected-owner tier against the real tree: regex.nodes' RENode
+    //is a protected class with public static constants.
+    const TypeMemberInfo *pKChar =
+        index.ResolveTypeMember("regex.nodes", "RENode", "kChar");
+    CHECK_TM(pKChar != nullptr);
+    if (pKChar != nullptr)
+        CHECK_TM(pKChar->ownerAccess == DeclAccess::Protected);
+    //The trailing-// stdlib shape: http.client's shared default client.
+    CHECK_TM(index.ResolveTypeMember("http.client", "HttpClient", "shared")
+                 != nullptr);
 }
 
 void TestTypeMemberRecords() {
@@ -261,6 +328,8 @@ void TestTypeMemberRecords() {
     TestInstanceAndCtorNeverRecorded(fixture);
     TestEnumArmsRecorded(fixture);
     TestInterfaceArmsRecorded(fixture);
+    TestCommentAndNoteLegs(fixture);
+    TestOwnerAccessTiers(fixture);
     TestGenericOwnerRecorded(fixture);
     TestFourFacesExcluded(fixture);
     TestRealStdLibTypeMembers();

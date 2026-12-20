@@ -28,6 +28,32 @@ DeclAccess AccessOfSpelling(const std::string& word) {
     return DeclAccess::Public;
 }
 
+//Cut the code part of a member line: everything before the first '//'
+//or '/*' that sits outside string/char literals — the member
+//recognizers then see code only, so a trailing `// note` (the real
+//stdlib shape of http/client.n's `shared` field) or a comment opening
+//after a declaration stops defeating the line instead of the record.
+//Literal-aware like the NetPairs scan in SymbolIndexParse.cpp; the
+//caller guarantees the line was entered outside any block comment (the
+//ConsumeBodyLine guard), so this helper carries no comment state.
+std::string CutLineComment(const std::string& line) {
+    bool inLiteral = false;
+    char quote = 0;
+    for (size_t i = 0; i < line.size(); ++i) {
+        const char ch = line[i];
+        if (inLiteral) {
+            if (ch == '\\' && i + 1 < line.size()) { ++i; continue; }
+            if (ch == quote) inLiteral = false;
+            continue;
+        }
+        if (ch == '"' || ch == '\'') { inLiteral = true; quote = ch; continue; }
+        if (ch == '/' && i + 1 < line.size()
+            && (line[i + 1] == '/' || line[i + 1] == '*'))
+            return line.substr(0, i);
+    }
+    return line;
+}
+
 //True when a member header line opens with the `static` marker (after an
 //optional access word): the only staticness bit the source face carries.
 //The artifact face reads the same fact from the function row's isStatic
@@ -49,13 +75,13 @@ bool HeaderSpellsStatic(const std::string& text) {
 //')'. A default raw-string closer IS the two-character sequence ')"',
 //so a fragment ending in ')' silently loses that paren to the closer
 //and only the regex engine sees the imbalance (error_paren on a
-//pattern that reads balanced in the source; pinned by the probe in
-//temp/v25/regex_probe3.cpp). Both fragments below end in '?' / '$'.
+//pattern that reads balanced in the source). Both fragments below end
+//in '?' / '$'.
 bool SpellsStaticField(const std::string& text, std::string& rName,
                        DeclAccess& rAccess) {
     static const std::regex kField(
         R"(^\s*(?:(public|protected|private)\s+)?static\s+(?:const\s+)?)"
-        R"([A-Za-z_][\w<>\[\], ]*\s+([A-Za-z_]\w*)\s*(?:=[^;]*)?;\s*$)");
+        R"([A-Za-z_][\w<>\[\], . ]*\s+([A-Za-z_]\w*)\s*(?:=[^;]*)?;\s*$)");
     std::smatch m;
     if (!std::regex_match(text, m, kField))
         return false;
@@ -141,13 +167,16 @@ void HarvestOneLineEnum(const std::string& line, const std::string& package,
 }
 
 //The method-header arm of the member scan: a Function-match line at
-//the direct level. A header whose name equals the owner's is the
-//constructor — not reachable through `Type.member`, never a record
-//(the artifact face filters constructors by the ghost-row rule instead;
-//the spelling is all the source face has, and name-equals-owner is
-//what a constructor is). Non-static class/interface methods record
-//nothing; enum methods all record: the artifact face lists the enum's
-//method rows as candidates beside its constants (spec D-B).
+//the direct level. The name-equals-owner check is a defensive backstop:
+//every legal constructor spelling is already excluded by the static
+//gate (constructors never spell `static`; NLang's grammar gives
+//constructors to classes only, spelled as the owner's own name) — the
+//check stays because the source arm's only constructor signal IS the
+//spelling, and a same-named static method is conservatively dropped
+//with it. (The artifact face filters constructors by the ghost-row rule
+//instead.) Non-static class/interface methods record nothing; enum
+//methods all record: the artifact face lists the enum's method rows as
+//candidates beside its constants (spec D-B).
 void ScanMemberMethodLine(const std::string& trimmed,
     const TypeScope& scope, const std::string& package,
     const std::smatch& m, std::vector<TypeMemberInfo>& typeMembers) {
@@ -169,14 +198,17 @@ void ScanMemberMethodLine(const std::string& trimmed,
 //static fields and static method headers, enum constants and enum
 //methods, interface static method headers and `static const` constants.
 //Everything else — instance headers, constructors, instance fields,
-//comments, blanks — records nothing, and structs record nothing at all:
-//an NLang struct body spells fields and constructors only, so it has no
-//static member kind to name.
+//blank and comment-cut lines — records nothing, and structs record
+//nothing at all: an NLang struct body spells fields and constructors
+//only, so it has no static member kind to name. The input is the
+//line's code part (CutLineComment's output), so a leading '//' never
+//survives to this dispatch; a one-line enum body (its own harvest) and
+//one-line class bodies or brace-on-next-line headers are conservative
+//misses — only the enum one-line shape harvests.
 void ScanMemberLine(const std::string& trimmed, const TypeScope& scope,
                     const std::string& package,
                     std::vector<TypeMemberInfo>& typeMembers) {
-    if (scope.typeKind == "struct" || trimmed.empty()
-        || trimmed.compare(0, 2, "//") == 0)
+    if (scope.typeKind == "struct" || trimmed.empty())
         return;
     std::smatch m;
     if (MatchDeclaration(trimmed, m) == DeclMatch::Function) {
@@ -208,16 +240,22 @@ void ScanMemberLine(const std::string& trimmed, const TypeScope& scope,
 
 } // namespace
 
-//A line inside an open body. At the open type body's direct level it is
-//a member position (one level deeper is a method body, never one); the
-//member scan runs before the depth update, which may close the scope
-//on this very line.
+//A line inside an open body. A line entered inside a block comment is
+//comment, not a member — the top-level arm's rule carries into bodies
+//(stdlib and third-party sources spell commented-out member code inside
+///* */ banners; NetBraces is comment-aware and NetPairs documents the
+//state, so the member scan reading raw text would drift from its own
+//brace bookkeeping). The scan sees the line's code part only
+//(CutLineComment) and runs before the depth update, which may close the
+//scope on this very line.
 void ConsumeBodyLine(const std::string& line, const std::string& trimmed,
     const std::string& package, int& bodyDepth, bool& inBlockComment,
     std::vector<TypeMemberInfo>& typeMembers,
     std::vector<TypeScope>& scopeStack) {
-    if (!scopeStack.empty() && bodyDepth == scopeStack.back().openDepth)
-        ScanMemberLine(trimmed, scopeStack.back(), package, typeMembers);
+    if (!scopeStack.empty() && bodyDepth == scopeStack.back().openDepth
+        && !inBlockComment)
+        ScanMemberLine(CutLineComment(trimmed), scopeStack.back(),
+            package, typeMembers);
     bodyDepth += NetBraces(line, inBlockComment);
     if (bodyDepth < 0) bodyDepth = 0;
     if (!scopeStack.empty() && bodyDepth < scopeStack.back().openDepth)
