@@ -923,6 +923,12 @@ struct GateProjectOptions
     const char* szCoreHelperBody = nullptr; //explicit core/helper.n body
     bool withRichLib = false;        //also build libsrc/rlib.n (type surface lib)
     bool withAccessLib = false;      //also build libsrc/xlib.n (0.13.8 Task 4 access-surface lib)
+    //v0.13.25 B2: also pack libsrc/tmlib.n into pkgout/tmlib.npkg (the
+    //type-member candidate lib in ARTIFACT form — one class per candidate
+    //arm, plus the two-layer-gate negatives). The reverse lookup's
+    //artifact arm enumerates package member tables, so the fixture must
+    //be a package, not a bare .ncu.
+    bool withTypeMemberPackage = false;
     //D-29: library packages need a package with a real subtree, which no
     //shipped package has yet — mirror the test stdlib dir and add package k
     //(k.n) with module k/inner.n on top of it.
@@ -1072,6 +1078,43 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "private class Vault { int f() { return 4; } }\n"
                 "public class OpenBox { int f() { return 5; } }\n"
                 "public int helper() { return 9; }\n")) &&
+        //v0.13.25 B2: the type-member candidate library. One class per
+        //record arm of SubModulesDeclaringTypeMember's candidate surface
+        //(spec D-B), the two-layer-gate negatives, and the never-a-member
+        //arms; members are reached through the ARTIFACT arm (the fixture
+        //packs into pkgout/tmlib.npkg — the reverse lookup's artifact arm
+        //enumerates package member tables, so a bare .ncu is invisible to
+        //it) and the SOURCE arm (the tp/ third-party source root, the
+        //existing withThirdPartySource fixture, carries Fn for that arm).
+        (!opts.withTypeMemberPackage ||
+            writeFile(libSrc / "tmlib.n",
+                "public class Holder {\n"
+                "    public static int total = 1;\n"
+                "    public static int bump() { return total; }\n"
+                "    private static int hiddenStatic = 2;\n"
+                "    public int instanceFn() { return 3; }\n"
+                "    public Holder() { }\n"
+                "}\n"
+                "private class Sealed {\n"
+                "    public static int openMember = 4;\n"
+                "}\n"
+                "enum Tone {\n"
+                "    Low,\n"
+                "    High;\n"
+                "    public int code() { return 5; }\n"
+                "}\n"
+                "interface ICalc {\n"
+                "    static int twice(int v) { return v * 2; }\n"
+                "    static const int base = 6;\n"
+                "    int sign(int v);\n"
+                "}\n"
+                "class Box<T> {\n"
+                "    public static int stamp() { return 8; }\n"
+                "}\n"
+                "struct Dot {\n"
+                "    int dx;\n"
+                "}\n"
+                "public int tmlibTop() { return 7; }\n")) &&
         //The sub-module's function header keeps its brace on the declaration
         //line: the reverse lookup behind the sub-module note reads the
         //declaration index, and that index sees a function only where the
@@ -1088,7 +1131,13 @@ GateResult buildGateProject(const GateProjectOptions& opts)
             (writeFile(tplib / "tp.n",
                 "int top() { return 11; }\n") &&
              writeFile(tplib / "tp" / "sub.n",
-                "public class Fn { public static int f() { return 42; } }\n"))) &&
+                //Multi-line class body: the source arm's member scan
+                //harvests type members only from a braced body's direct
+                //level, so the one-line shape would be a conservative
+                //miss there (the artifact arm still answers it).
+                "public class Fn {\n"
+                "    public static int f() { return 42; }\n"
+                "}\n"))) &&
         writeFile(proj / "main.n", opts.szMainBody);
     if (!written)
     {
@@ -1096,15 +1145,30 @@ GateResult buildGateProject(const GateProjectOptions& opts)
             "gate scaffold: temp source could not be written");
         return failure;
     }
+    if (opts.withTypeMemberPackage)
+    {
+        //Packs the tmlib source just written under libsrc/ into the
+        //package dir under the name the member table enumerates.
+        fs::create_directories(pkgOut, fsError);
+        if (!packProjectPackage(libSrc, {libSrc / "tmlib.n"}, "tmlib",
+                pkgOut))
+        {
+            failure.errors.push_back(
+                "gate scaffold: tmlib package could not be built");
+            return failure;
+        }
+    }
 
     //Stage 1: compile the external .ncu(s) into out/ (skip the ones an
     //earlier call of this process already produced).
-    const char* libNames[] = {"lib", "lib2", "rlib"};
+    const char* libNames[] = {"lib", "lib2", "rlib", "xlib", "tmlib"};
     int libCount = opts.withTwinLib ? 2 : 1;
     if (opts.withRichLib)
         libNames[libCount++] = "rlib";
     if (opts.withAccessLib)
         libNames[libCount++] = "xlib";
+    if (opts.withTypeMemberPackage)
+        libNames[libCount++] = "tmlib";
     for (int i = 0; i < libCount; ++i)
     {
         if (fs::exists(out / (std::string(libNames[i]) + ".ncu")))
@@ -1151,7 +1215,7 @@ GateResult buildGateProject(const GateProjectOptions& opts)
         res.params->m_ImportDirs.push_back(tplib.string());
     //The package dir is last: the artifacts under test are found only
     //when no source and no unit file of the name precedes them.
-    if (opts.withThirdPartyPackage)
+    if (opts.withThirdPartyPackage || opts.withTypeMemberPackage)
         res.params->m_ImportDirs.push_back(pkgOut.string());
     res.params->m_sOutputModule =
         "gate_test_" + std::to_string(++gateRunCount);
@@ -1204,6 +1268,19 @@ std::string runFailureText(const GateRunResult& run, const char* szWhat)
 {
     return std::string(szWhat) + "; errors: " + joinErrors(run.errors)
         + "; runtimeError: " + run.runtimeError;
+}
+
+//Render a module-path vector for a comparison failure message.
+std::string joinStringList(const std::vector<std::string>& names)
+{
+    std::string joined;
+    for (const auto& name : names)
+    {
+        if (!joined.empty())
+            joined += ", ";
+        joined += name;
+    }
+    return joined.empty() ? "<empty>" : joined;
 }
 
 //buildGateProject + resolve the produced .npkg's closure and run its
@@ -6459,6 +6536,79 @@ private slots:
             "No modules matched import 'nosuchpkg.*'. Check the project "
             "Sources list or -I import path."),
             joinErrors(run.errors).c_str());
+    }
+
+    //---- v0.13.25 Task B2: SubModulesDeclaringTypeMember (the artifact
+    //arm's row enumeration). The seam answers the owner-type dimension:
+    //which sub-modules would have admitted `package.Type.member` as a
+    //candidate. The tmlib fixture builds to out/tmlib.ncu, so every
+    //probe below walks the artifact arm (the source-arm legs live in
+    //the langservice suite; this file pins the seam over both).
+
+    //Helper: build the tmlib gate project and probe one member; the
+    //expected module list must match exactly (lexicographic, deduped).
+    void expectTypeMember(const GateProjectOptions &opts,
+        const char* szPackage, const char* szType, const char* szMember,
+        const std::vector<std::string> &expected)
+    {
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.ok, joinErrors(res.errors).c_str());
+        std::vector<std::string> got = res.builder->Environment().
+            SubModulesDeclaringTypeMember(szPackage, szType, szMember, 0);
+        const std::vector<std::string> want = expected;
+        QVERIFY2(got == want,
+            (std::string("SubModulesDeclaringTypeMember(") + szPackage
+                + "." + szType + "." + szMember + "): got ["
+                + joinStringList(got) + "] want ["
+                + joinStringList(want) + "]").c_str());
+    }
+
+    void typeMemberCandidatesOverArtifact()
+    {
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        //Record arms: class static field, class static method, enum
+        //constant, enum method, interface static method, interface
+        //constant, template-class row member.
+        expectTypeMember(opts, "tmlib", "Holder", "total", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Holder", "bump", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Tone", "Low", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Tone", "code", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "ICalc", "twice", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "ICalc", "base", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Box", "stamp", {"tmlib"});
+    }
+
+    void typeMemberNeverCandidates()
+    {
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        //Never a candidate: class instance method, constructor, private
+        //static member (layer 2), private class's public member (layer 1),
+        //interface instance signature, struct anything.
+        expectTypeMember(opts, "tmlib", "Holder", "instanceFn", {});
+        expectTypeMember(opts, "tmlib", "Holder", "Holder", {});
+        expectTypeMember(opts, "tmlib", "Holder", "hiddenStatic", {});
+        expectTypeMember(opts, "tmlib", "Sealed", "openMember", {});
+        expectTypeMember(opts, "tmlib", "ICalc", "sign", {});
+        expectTypeMember(opts, "tmlib", "Dot", "dx", {});
+        //Unknown type / unknown member stay empty (no invention).
+        expectTypeMember(opts, "tmlib", "Nope", "total", {});
+        expectTypeMember(opts, "tmlib", "Holder", "nope", {});
+    }
+
+    void typeMemberOverSourceRoot()
+    {
+        //The source arm of the same seam: the third-party source root
+        //carries tp/tp.sub as SOURCES (no .ncu built for it); the
+        //probe's scratch index must answer the same candidate surface
+        //(tp/sub.n declares public class Fn with a public static f).
+        GateProjectOptions opts;
+        opts.withThirdPartySource = true;
+        opts.szMainBody = "import tp;\nint main() { return 0; }\n";
+        expectTypeMember(opts, "tp", "Fn", "f", {"tp.sub"});
     }
 };
 

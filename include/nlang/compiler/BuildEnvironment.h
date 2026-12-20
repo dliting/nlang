@@ -205,6 +205,32 @@ public:
 		const std::string& memberName,
 		uint32_t accessorModule) const;
 
+	//v0.13.25 (spec D-B): the owner-type dimension of the reverse
+	//lookup — which sub-modules of packagePath declare the member
+	//memberName on the TYPE typeName, as a candidate reachable through
+	//the qualified spelling `package.Type.member`. The candidate
+	//surface is the type-qualified one only: class static fields and
+	//static methods, enum constants and enum methods, interface static
+	//methods and constants; instance members, constructors and every
+	//struct member are never candidates (the artifact arm enumerates
+	//the wire tables, the source arm asks the langservice index's
+	//ResolveTypeMember — both carry the two-layer visibility gate:
+	//owner-type row access first, then member access, so a note never
+	//advises a spelling the accessor's tier would refuse; interface
+	//placeholder rows carry FA_Default and fail the owner layer, which
+	//keeps the import-placeholder blind spot out of the notes). Answer
+	//shape: lexicographic, deduped. UNLIKE SubModulesDeclaringMember,
+	//the package ROOT joins the candidates — the missed member belongs
+	//to the type, not to the package's module-level surface, so the
+	//root unit that declares the type is exactly where the note points
+	//(a single-file package's every candidate sits in its root).
+	//Definition in BuildEnvironment.cpp.
+	std::vector<std::string> SubModulesDeclaringTypeMember(
+		const std::string& packagePath,
+		const std::string& typeName,
+		const std::string& memberName,
+		uint32_t accessorModule) const;
+
 	//Get the current module been compiled.
 	Module* CurrModule() const
 	{

@@ -77,6 +77,11 @@ public:
 	//translation unit (and per imported .ncu) during the build.
 	const ModuleRegistry& Registry() const;
 
+	//Read-only view of the build environment (tests and tooling probe
+	//its diagnostic-seam queries, e.g. the reverse lookups behind the
+	//member-miss notes); the same consumer face as Registry().
+	const BuildEnvironment& Environment() const { return *m_upEnv; }
+
 	//Read-only view of the merged syntax-tree root (tests and tooling;
 	//internal passes use TreeRoot()).
 	const SnNamespace& TreeRootView() const

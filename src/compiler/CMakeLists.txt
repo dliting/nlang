@@ -76,6 +76,7 @@ add_library(nlang_compiler
     ScriptLocation.cpp
     Utf8.cpp
     BuildEnvironment.cpp
+    BuildEnvironmentTypeMembers.cpp
     ModuleBuilder.cpp
     ModuleBuilderScriptEntries.cpp
     ModuleBuilderImports.cpp
