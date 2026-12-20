@@ -128,7 +128,7 @@ err_constraint_multi_unsatisfiable compile_error does not satisfy the constraint
 # arithmetic wraps per the kind's own domain), and the bitwise family
 # (& | ^ ~) joins the T-op face with result=T.
 gen_number_literal_mix 0
-number_literal_domain_throws 1
+number_literal_domain_throws 101
 gen_t_bitwise 0
 
 # v0.13.21 Task 8: enums join the ordered family — the ordered
