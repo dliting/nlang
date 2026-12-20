@@ -12,6 +12,7 @@ class Sum<T: number> {
     public Sum(T v) { a = v; }
     public T addOne() { return a + 1; }
     public T addBig() { return a + 200; }
+    public T subBig() { return a - 200; }
     public T raddOne() { return 1 + a; }
     public T raddBig() { return 200 + a; }
     public bool ltBig() { return a < 300; }
@@ -54,6 +55,9 @@ int byteDomain() {
     if (caught != 4) { return 7; }
     try { s.addHalf(); } catch (DomainException e) { caught = 5; }
     if (caught != 5) { return 8; }
+    //minus-op arm: the guard rides every mixed pair, either operator
+    try { s.subBig(); } catch (DomainException e) { caught = 6; }
+    if (caught != 6) { return 9; }
     return 0;
 }
 
