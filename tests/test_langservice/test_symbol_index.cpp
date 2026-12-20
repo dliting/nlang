@@ -13,7 +13,9 @@
 namespace fs = std::filesystem;
 using namespace nlang::langservice;
 
-static int g_failures = 0;
+//Shared failure tally: test_symbol_type_members.cpp's CHECK_TM increments
+//the same counter, so one process exit code judges both files.
+int g_failures = 0;
 
 #define CHECK(cond) do { \
     if (!(cond)) { \
@@ -788,6 +790,9 @@ static void TestDeclarationShapesIndexed() {
     fs::remove_all(tmp);
 }
 
+//Defined in test_symbol_type_members.cpp (v0.13.25 D-B source arm).
+void TestTypeMemberRecords();
+
 int main() {
     TestLoadsRealStdLib();
     TestResolvePrint();
@@ -809,6 +814,7 @@ int main() {
     TestResolveDottedPackage();
     TestNestedPackagesFromLibraryDir();
     TestPackageFilePath();
+    TestTypeMemberRecords();
     if (g_failures > 0) {
         std::printf("%d failure(s)\n", g_failures);
         return 1;

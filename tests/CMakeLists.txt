@@ -3207,6 +3207,7 @@ if(Python3_FOUND)
     # langservice: index real stdlib/*.n, resolve / complete / locate.
     add_executable(test_langservice
         test_langservice/test_symbol_index.cpp
+        test_langservice/test_symbol_type_members.cpp
     )
     target_link_libraries(test_langservice
         PRIVATE

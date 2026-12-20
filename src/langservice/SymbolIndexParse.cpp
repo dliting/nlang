@@ -1,8 +1,14 @@
 /*--- SymbolIndexParse.cpp - line-level scanning of library .n declaration
 files for the symbol index: what reads as a declaration, how its record is
 built, and the load member that feeds the lines through it. Extracted from
-SymbolIndex.cpp (maintainability refactor, zero behavior change). ---*/
+SymbolIndex.cpp (maintainability refactor, zero behavior change). The
+type-member harvest of open type bodies lives in SymbolIndexTypeMembers.cpp;
+the shared recognizers and the seam contract are declared in
+SymbolIndexScan.h.
+---*/
 #include "nlang/langservice/SymbolIndex.h"
+
+#include "SymbolIndexScan.h"
 
 #include <algorithm>
 #include <cctype>
@@ -16,11 +22,15 @@ namespace langservice {
 
 namespace {
 
-std::string Trim(const std::string& s) {
-    size_t b = 0, e = s.size();
-    while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
-    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
-    return s.substr(b, e - b);
+// Drop `szPrefix` from the front of rText when it is there. The prefix
+// carries its own trailing space, so "privateer f()" is not read as
+// "private f()".
+bool StripPrefix(std::string& rText, const char* szPrefix) {
+    const std::string marker(szPrefix);
+    if (rText.compare(0, marker.size(), marker) != 0)
+        return false;
+    rText.erase(0, marker.size());
+    return true;
 }
 
 // Split "string path, List<string> items" into ParamInfo.
@@ -60,41 +70,6 @@ std::vector<ParamInfo> ParseParams(const std::string& text) {
         }
     }
     return params;
-}
-
-// Drop `szPrefix` from the front of rText when it is there. The prefix
-// carries its own trailing space, so "privateer f()" is not read as
-// "private f()".
-bool StripPrefix(std::string& rText, const char* szPrefix) {
-    const std::string marker(szPrefix);
-    if (rText.compare(0, marker.size(), marker) != 0)
-        return false;
-    rText.erase(0, marker.size());
-    return true;
-}
-
-// Peel the declaration's leading markers off the captured type text and
-// report the access clause they spell. The grammar orders them access first
-// and the `native` marker second (nlang.y: AccessType NodeFlags Type), but
-// the regex caught only a `native` written first, so a
-// "private native int f();" line reaches here with both markers in the type
-// text. Neither is part of the type: returnType is shown as-is in completion
-// details, where "private int" would read as a type name.
-DeclAccess StripDeclarationMarkers(std::string& rTypeText, bool& rNative) {
-    DeclAccess access = DeclAccess::Public;
-    for (;;) {
-        if (StripPrefix(rTypeText, "native "))
-            rNative = true;
-        else if (StripPrefix(rTypeText, "private "))
-            access = DeclAccess::Private;
-        else if (StripPrefix(rTypeText, "protected "))
-            access = DeclAccess::Protected;
-        else if (StripPrefix(rTypeText, "public "))
-            access = DeclAccess::Public;
-        else
-            break;
-    }
-    return access;
 }
 
 // Build a SymbolInfo from a declaration regex match.
@@ -179,31 +154,6 @@ int NetPairs(const std::string& line, bool& inBlockComment,
     return net;
 }
 
-int NetBraces(const std::string& line, bool& inBlockComment) {
-    return NetPairs(line, inBlockComment, '{', '}');
-}
-
-//What a text spells, if anything: a function header — ending at ';' or
-//at the body's opening '{', or carrying a compact one-line body with no
-//nested braces — or a type declaration header (spec D-2: optional
-//'native', optional access markers, one of the four type keywords, and
-//the name; a generic argument tail and everything after the name stay
-//outside the match). Shared by ConsumeIndexLine's arms and the join
-//guard in JoinCompletedHeader, so the join and the match can never
-//disagree about what completes a declaration.
-enum class DeclMatch { None, Function, Type };
-DeclMatch MatchDeclaration(const std::string& text, std::smatch& rMatch) {
-    static const std::regex kDecl(
-        R"(^\s*(native\s+)?(.+?)\s+([A-Za-z_]\w*)\s*\((.*)\)\s*(?:\{[^{}]*\}|[;{])\s*$)");
-    if (std::regex_match(text, rMatch, kDecl))
-        return DeclMatch::Function;
-    static const std::regex kTypeDecl(
-        R"(^\s*(native\s+)?((?:(?:public|protected|private)\s+)*)(class|struct|enum|interface)\s+([A-Za-z_]\w*))");
-    if (std::regex_search(text, rMatch, kTypeDecl))
-        return DeclMatch::Type;
-    return DeclMatch::None;
-}
-
 //True when the line already reads as the beginning of a function header
 //(marker words, a type token, a name, and an opening parenthesis): the
 //I1 join is only considered for such lines, so an ordinary top-level
@@ -250,17 +200,32 @@ std::string JoinCompletedHeader(const std::vector<std::string>& lines,
     return std::string();
 }
 
+//Read the whole file as physical lines: the I1 shapes put one
+//declaration across several lines, so the scan reads whole lines and
+//may join continuations ahead of the match.
+std::vector<std::string> ReadAllLines(std::ifstream& in) {
+    std::vector<std::string> lines;
+    std::string line;
+    while (std::getline(in, line))
+        lines.push_back(line);
+    return lines;
+}
+
 //Consume one source line during indexing: a body's braces, doc comments,
 //or a declaration. Updates pendingDoc/bodyDepth and appends a recognized
-//declaration to symbols. Every declaration belongs to `package` — the
-//file's path-derived package; there is no in-file scope syntax anymore.
+//declaration to symbols; inside an open type body the member scan
+//(v0.13.25 spec D-B) reads the body's direct level into typeMembers.
+//Every declaration belongs to `package` — the file's path-derived
+//package; there is no in-file scope syntax anymore.
 bool ConsumeIndexLine(const std::string& line, const std::string& trimmed,
     const std::string& package, std::vector<std::string>& pendingDoc,
     int& bodyDepth, bool& inBlockComment, const std::string& path,
-    int lineNo, std::vector<SymbolInfo>& symbols) {
+    int lineNo, std::vector<SymbolInfo>& symbols,
+    std::vector<TypeMemberInfo>& typeMembers,
+    std::vector<TypeScope>& scopeStack) {
     if (bodyDepth > 0) {
-        bodyDepth += NetBraces(line, inBlockComment);
-        if (bodyDepth < 0) bodyDepth = 0;
+        ConsumeBodyLine(line, trimmed, package, bodyDepth, inBlockComment,
+            typeMembers, scopeStack);
         return false;
     }
     if (inBlockComment) {
@@ -285,18 +250,78 @@ bool ConsumeIndexLine(const std::string& line, const std::string& trimmed,
         symbols.push_back(
             BuildTypeSymbol(m, package, pendingDoc, path, lineNo));
         pendingDoc.clear();
+        bodyDepth = std::max(0, bodyDepth + TrackTypeBody(line, m,
+            package, symbols.back().access, bodyDepth, inBlockComment,
+            typeMembers, scopeStack));
+        return false;
     } else if (!trimmed.empty()) {
         pendingDoc.clear();
     }
-    //Any other top-level line that opens braces (a class/struct/enum
-    //head, a legacy wrapper block) starts a scope the index skips:
-    //only file-level declarations are indexed — a method inside a
-    //class body is not a package function.
+    //Any other top-level line that opens braces (a function body, a
+    //legacy wrapper block) starts a scope the index skips: only
+    //file-level declarations are indexed — a method inside a class
+    //body is not a package function. Type bodies keep their own scope
+    //bookkeeping in the arm above.
     bodyDepth = std::max(0, NetBraces(line, inBlockComment));
     return false;
 }
 
 } // namespace
+
+std::string Trim(const std::string& s) {
+    size_t b = 0, e = s.size();
+    while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
+    return s.substr(b, e - b);
+}
+
+// Peel the declaration's leading markers off the captured type text and
+// report the access clause they spell. The grammar orders them access first
+// and the `native` marker second (nlang.y: AccessType NodeFlags Type), but
+// the regex caught only a `native` written first, so a
+// "private native int f();" line reaches here with both markers in the type
+// text. Neither is part of the type: returnType is shown as-is in completion
+// details, where "private int" would read as a type name.
+DeclAccess StripDeclarationMarkers(std::string& rTypeText, bool& rNative) {
+    DeclAccess access = DeclAccess::Public;
+    for (;;) {
+        if (StripPrefix(rTypeText, "native "))
+            rNative = true;
+        else if (StripPrefix(rTypeText, "private "))
+            access = DeclAccess::Private;
+        else if (StripPrefix(rTypeText, "protected "))
+            access = DeclAccess::Protected;
+        else if (StripPrefix(rTypeText, "public "))
+            access = DeclAccess::Public;
+        else
+            break;
+    }
+    return access;
+}
+
+int NetBraces(const std::string& line, bool& inBlockComment) {
+    return NetPairs(line, inBlockComment, '{', '}');
+}
+
+//What a text spells, if anything: a function header — ending at ';' or
+//at the body's opening '{', or carrying a compact one-line body with no
+//nested braces — or a type declaration header (spec D-2: optional
+//'native', optional access markers, one of the four type keywords, and
+//the name; a generic argument tail and everything after the name stay
+//outside the match). Shared by ConsumeIndexLine's arms and the join
+//guard in JoinCompletedHeader, so the join and the match can never
+//disagree about what completes a declaration.
+DeclMatch MatchDeclaration(const std::string& text, std::smatch& rMatch) {
+    static const std::regex kDecl(
+        R"(^\s*(native\s+)?(.+?)\s+([A-Za-z_]\w*)\s*\((.*)\)\s*(?:\{[^{}]*\}|[;{])\s*$)");
+    if (std::regex_match(text, rMatch, kDecl))
+        return DeclMatch::Function;
+    static const std::regex kTypeDecl(
+        R"(^\s*(native\s+)?((?:(?:public|protected|private)\s+)*)(class|struct|enum|interface)\s+([A-Za-z_]\w*))");
+    if (std::regex_search(text, rMatch, kTypeDecl))
+        return DeclMatch::Type;
+    return DeclMatch::None;
+}
 
 TypeKind TypeKindFromName(const std::string& name) {
     std::string n = Trim(name);
@@ -335,20 +360,17 @@ void SymbolIndex::LoadFileWithPackage(const std::string& path,
     std::vector<std::string> pendingDoc;
     //The I1 shapes (a wrapped parameter list, a brace written on its own
     //line) put one declaration across several physical lines, so the
-    //file is read whole and the loop may join continuations ahead of the
-    //match instead of consuming one line at a time.
-    std::vector<std::string> lines;
-    {
-        std::string line;
-        while (std::getline(in, line))
-            lines.push_back(line);
-    }
+    //loop may join continuations ahead of the match instead of
+    //consuming one line at a time.
+    const std::vector<std::string> lines = ReadAllLines(in);
     //Brace depth inside the function body currently being scanned, so a
     //body's '}' is not mistaken for a declaration boundary. 0 = top level,
     //where declarations are recognized. inBlockComment carries the
     //unterminated /* state across lines of one file.
     int bodyDepth = 0;
     bool inBlockComment = false;
+    //Open type bodies (the member scan's scopes), innermost last.
+    std::vector<TypeScope> scopeStack;
     for (size_t idx = 0; idx < lines.size(); ++idx) {
         std::string logical = lines[idx];
         const std::string firstTrimmed = Trim(lines[idx]);
@@ -368,7 +390,8 @@ void SymbolIndex::LoadFileWithPackage(const std::string& path,
         }
         ConsumeIndexLine(logical, Trim(logical), package, pendingDoc,
             bodyDepth, inBlockComment, path,
-            static_cast<int>(headerLine) + 1, m_symbols);
+            static_cast<int>(headerLine) + 1, m_symbols,
+            m_typeMembers, scopeStack);
     }
 }
 
