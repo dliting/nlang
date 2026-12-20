@@ -74,7 +74,7 @@ value copy semantics throughout.
   scalar is coerced — see [Type Casts](casts.md) "Primitive → string coercion"; a char concatenates as its UTF-8 encoding, so `"x" + 'y'` is
   `"xy"`). `string - string` and the other arithmetic forms are compile
   errors.
-- **Interpolation**: `${identifier}` inside a literal — see below.
+- **Interpolation**: `${expression}` inside a literal — see below.
 - **Escape sequences**: see below.
 - **Explicit construction from a primitive**: a scalar primitive's
   `.toString()` / the primitive → string coercion — see
@@ -119,8 +119,8 @@ string name = "world";
 string s = "Hello ${name}!";   // "Hello world!"
 ```
 
-NLang supports `${identifier}` interpolation inside double-quoted string
-literals — the named variable's value is rendered via the same coercion paths
+NLang supports `${expression}` interpolation inside double-quoted string
+literals — the expression's value is rendered via the same coercion paths
 as primitive → string and collection `toString()` (see [Type Casts](casts.md)).
 Interpolation is rewritten at compile time into an equivalent string
 concatenation — its semantics are exactly those of the handwritten
@@ -128,13 +128,16 @@ concatenation.
 
 **Syntax constraints**:
 
-- Only a single identifier is supported inside `${...}`. Complex expressions
-  like `${a + b}`, `${obj.method()}`, or `${this.x}` are rejected at parse
-  time. Use a separate variable: `int sum = a + b; "result=${sum}"`.
-- `${name}` where `name` is not in scope produces a compile error ("undefined
-  identifier") — the same path as any other undefined identifier reference.
-- Empty `${}` and invalid identifier contents (e.g. `${123}`, `${a b}`) produce
-  a compile error.
+- The content of `${...}` is an ordinary expression: member access,
+  calls, arithmetic/comparison, and generic calls are accepted
+  (`${obj.field}`, `${f(x)}`, `${a + b}`). A named argument, an `out`
+  argument or an initializer is rejected.
+- String and char literals inside `${...}` need the raw-text channel and
+  are not supported yet; bind the value to a variable first.
+- `${expression}` is resolved in the enclosing scope; an undefined name
+  produces the usual compile error.
+- Empty `${}`, an unterminated `${`, and an expression that fails to
+  parse produce a compile-time error.
 
 **Dollar escape**: `$$` produces a literal `$` in the resulting string.
 `$${name}` produces the literal text `${name}` (no interpolation). A lone `$`

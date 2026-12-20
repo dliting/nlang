@@ -1,0 +1,5 @@
+// Char literals inside ${...} need the raw-text channel; rejected for now.
+int main() {
+    string s = "${'a'}";
+    return 0;
+}

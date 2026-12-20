@@ -127,16 +127,18 @@ A class, array or function value renders through its `toString`
 
 ## 5.4 String Interpolation
 
-A string literal may contain `${name}`, where `name` is an
-identifier: each occurrence stands for the string rendering of
-the value that `name` denotes. The name resolves as an unqualified name
-(chapter 3) and renders as in §5.3; an interpolated literal means
-the same as the concatenation of its parts, evaluated left to
-right (§5.1).
+A string literal may contain `${expression}`: each occurrence stands
+for the string rendering of the expression's value. The expression
+is resolved in the enclosing scope and renders as in §5.3; an
+interpolated literal means the same as the concatenation of its
+parts, evaluated left to right (§5.1).
 
-Only an unqualified identifier is allowed between `${` and `}`. Any other
-form — an expression, a qualified name, a member access — is a
-compile-time error.
+The expression may be a member access, a call, an arithmetic or
+comparison expression, or a generic call. It is parsed as an ordinary
+expression; a named argument, an `out` argument or an initializer is
+rejected. String and char literals inside `${...}` need the raw-text
+channel and are not supported yet — bind the value to a variable
+first.
 
 ## 5.5 Cast Expressions
 

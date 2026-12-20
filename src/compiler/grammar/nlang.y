@@ -430,33 +430,92 @@ static SnExpression* BuildStringExpr(
 						*RnString::Instance(), new std::string(lit), loc));
 					lit.clear();
 				}
-				//Find closing '}'
+				//Balanced scan for the closing '}'. Nested braces in the
+				//expression (struct/init literals) stay inside; string and
+				//char literals inside ${...} need the raw-text channel and
+				//are rejected with a named diagnostic for now.
 				size_t j = i + 2;
-				while (j < n && s[j] != '}') ++j;
-				if (j >= n) {
+				int depth = 1;
+				bool bBadInnerLiteral = false;
+				while (j < n)
+				{
+					const char ch = s[j];
+					if (ch == '"' || ch == '\'')
+					{
+						bBadInnerLiteral = true;
+						break;
+					}
+					if (ch == '{')
+						++depth;
+					else if (ch == '}')
+					{
+						--depth;
+						if (depth == 0)
+							break;
+					}
+					++j;
+				}
+				if (!bBadInnerLiteral && (j >= n || depth != 0))
+				{
 					parser.Log(CLL_Error, loc,
 						"unterminated interpolation: missing '}' in \"${...}\".");
-					//Free any parts already allocated before bailing.
 					for (auto* p : parts) delete p;
 					return new SnLiteralExpr(*RnString::Instance(),
 						new std::string(""), loc);
 				}
-				//Extract identifier text between ${ and }
-				std::string idName = s.substr(i + 2, j - i - 2);
-				if (idName.empty()) {
+				if (bBadInnerLiteral)
+				{
 					parser.Log(CLL_Error, loc,
-						"empty interpolation ${}: identifier required.");
-				} else if (!isValidIdent(idName)) {
-					parser.Log(CLL_Error, loc,
-						"invalid identifier \"%s\" in ${...}: "
-						"only ${name} supported (no expressions).",
-						idName.c_str());
-				} else {
-					//Undefined identifiers are not checked here; resolver
-					//reports "undefined identifier" later, preserving the
-					//expected error path.
-					parts.push_back(new SnIdentifierExpr(
-						new std::string(idName), loc));
+						"string and char literals inside ${...} are "
+						"not supported yet.");
+				}
+				else
+				{
+					std::string inner = s.substr(i + 2, j - i - 2);
+					bool bBlank = true;
+					for (char ch : inner)
+						if (!std::isspace(static_cast<unsigned char>(ch)))
+							bBlank = false;
+					if (bBlank)
+					{
+						parser.Log(CLL_Error, loc,
+							"empty interpolation ${}: expression required.");
+					}
+					else if (isValidIdent(inner))
+					{
+						parts.push_back(new SnIdentifierExpr(
+							new std::string(inner), loc));
+					}
+					else
+					{
+						std::vector<SnExpression*> args;
+						const bool bParsed =
+							ScriptParser::ParseExpressionFragment(
+								inner,
+								static_cast<const ScriptLocation&>(loc),
+								args);
+						if (!bParsed || args.size() != 1)
+						{
+							parser.Log(CLL_Error, loc,
+								"invalid interpolation expression in ${...}: %s",
+								inner.c_str());
+							for (auto* p : args) delete p;
+						}
+						else
+						{
+							SnExpression* pExpr = args[0];
+							const NodeKind k = pExpr->Kind();
+							if (k == NK_NamedArgExpr || k == NK_OutArgExpr
+								|| k == NK_InitListExpr)
+							{
+								parser.Log(CLL_Error, loc,
+									"invalid interpolation expression in ${...}.");
+								delete pExpr;
+							}
+							else
+								parts.push_back(pExpr);
+						}
+					}
 				}
 				i = j + 1;
 				continue;

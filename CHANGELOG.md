@@ -1,3 +1,21 @@
+## [0.14.28] - 2026-12-20
+
+### Added
+
+- **String interpolation accepts expressions** — `${...}` now takes a
+  member access, a call, an arithmetic or comparison expression, or a
+  generic call (`${c.x}`, `${f(2)}`, `${a + b}`, `${id<int>(5)}`),
+  replacing the identifier-only rule. The expression is parsed by the
+  real parser with the normal type-argument reading; named arguments,
+  `out` arguments and initializers are rejected. String and char
+  literals inside `${...}` need the raw-text channel and land in the
+  next stage.
+
+### Fixed
+
+- **`interp_invalid_ident` becomes a positive case** — `${123}` is a
+  valid numeric-literal expression and now pins the length of its
+  rendering.
 ## [0.14.27] - 2026-12-20
 
 ### Fixed

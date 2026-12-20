@@ -1,0 +1,6 @@
+// Call expression inside ${...}.
+int f(int a) { return a + 1; }
+int main() {
+    string s = "x=${f(2)}";
+    return s.length();
+}
