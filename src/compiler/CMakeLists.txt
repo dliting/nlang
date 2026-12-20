@@ -153,6 +153,7 @@ add_library(nlang_compiler
     builder/FancyIndexLadder.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
+    builder/ExprResolverEnumOps.cpp
 
     builder/ExprResolverArrayOps.cpp
     builder/ExprResolverBitwise.cpp

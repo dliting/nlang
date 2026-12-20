@@ -1,3 +1,16 @@
+## [0.14.26] - 2026-12-20
+
+### Fixed
+
+- **Enumerations are distinct types, not `int` spellings** —
+  arithmetic, shift and bitwise operators now reject enum operands
+  (`Color.Red + Color.Green`, `Color.Red + 1`, `Color.Red << 1`,
+  `Color.Red & Color.Green` are compile-time errors with a named
+  diagnostic). Ordered comparisons and equality still compare the
+  representation, string concatenation still renders the member name
+  (§4.6.3), and inside an enumeration method `this` remains the
+  underlying `int32`, so its arithmetic is unchanged. Cast to `int`
+  first when the underlying value is wanted.
 ## [0.14.25] - 2026-12-19
 
 The dev line joins the tensor line. This integration carries dev's

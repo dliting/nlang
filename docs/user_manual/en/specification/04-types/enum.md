@@ -40,6 +40,15 @@ representation — and an enumeration has no object identity:
 A struct or class field of enumeration type stores the integer
 value (§4.7, §4.8).
 
+An enumeration is a distinct type, not an `int` spelling: the
+arithmetic, shift and bitwise operators reject enum operands
+(`Color.Red + 1`, `Color.Red << 1` and `Color.Red & Color.Green`
+are compile-time errors). Ordered comparisons and equality stay
+legal and compare the representation; cast to `int` first when
+the underlying value is wanted. Inside an enumeration method
+`this` is the underlying `int32` (§4.6.2), so its arithmetic is
+ordinary integer arithmetic.
+
 ## 4.6.2 Enum methods
 
 An enumeration may declare methods. Methods follow the member

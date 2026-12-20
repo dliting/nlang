@@ -1692,6 +1692,13 @@ private:
 	//0.9.9: `<<`/`>>` — the left operand's row decides the result; the
 	//count must convert to that row implicitly (see
 	//ExprResolverBinary.cpp for the full rationale).
+	//Enum operands are rejected by arithmetic/shift/bitwise operators
+	//(enums are distinct types); ordered comparisons and equality stay
+	//legal. True = rejected (diagnostic logged). Implemented in
+	//ExprResolverEnumOps.cpp.
+	bool RejectEnumOperand(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
+	bool RejectArithmeticOperands(SnBinaryExpr &sn,
+		SnBinaryExpr::Operator op);
 	bool ResolveShiftBinary(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
 	//0.9.10: the count-admission core of the shift family, shared by the
 	//binary form (WrapShiftOperands) and the compound form

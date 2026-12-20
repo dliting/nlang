@@ -13,3 +13,10 @@ enum_bare_method_body 0
 err_enum_bare_ambiguous compile_error is ambiguous
 err_enum_bare_assign compile_error is a constant and cannot be assigned
 err_enum_qual_assign compile_error is a constant and cannot be assigned
+# v0.14.26: enum values are distinct types; arithmetic/shift/bitwise reject,
+# ordered comparison and enum-method `this` arithmetic stay legal.
+enum_arithmetic_reject compile_error not defined for enum values
+enum_arithmetic_scalar_reject compile_error not defined for enum values
+enum_shift_reject compile_error not defined for enum values
+enum_bitwise_reject compile_error not defined for enum values
+enum_ordered_ok 0

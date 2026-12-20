@@ -94,6 +94,7 @@ bool ExprResolveAccessor::ResolveBitwiseBinary(SnBinaryExpr &sn,
 	NodeKind rk = R ? R->Kind() : NK_Int32;
 	const char* opName = op == SnBinaryExpr::OP_BitAnd ? "&"
 		: op == SnBinaryExpr::OP_BitOr ? "|" : "^";
+	if (RejectEnumOperand(sn, op)) return false;
 	if (!PrimKindIsInteger(lk) || !PrimKindIsInteger(rk))
 	{
 		auto* bad = PrimKindIsInteger(lk) ? R : L;
@@ -130,6 +131,8 @@ bool ExprResolveAccessor::ResolveBitNot(SnBinaryExpr &sn)
 			"null is not a valid bitwise operand.");
 		return false;
 	}
+	if (RejectEnumOperand(sn, SnBinaryExpr::OP_BitNot))
+		return false;
 	auto* L = sn.Left()->EvalDataType();
 	//v0.13.21 Task 6: the complement arm of the T bitwise family —
 	//result = T, no promotion wrap (the descriptor cell names the kind
