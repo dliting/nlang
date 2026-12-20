@@ -408,6 +408,9 @@ private:
 	bool RejectStringBase(SnExpression &base, const ISourceLocation *pLoc);
 	void ApplyArrayElementStoreCast(SnSubscriptAssignStmt &sn);
 	void ApplyContainerStoreCasts(SnSubscriptAssignStmt &sn);
+	//A plain subscript store requires an array/List/Dict base; true =
+	//rejected (diagnostic logged, statement resolved).
+	bool RejectNonSubscriptStoreBase(SnSubscriptAssignStmt &sn);
 	//Void-store diagnostic of Access(SnSubscriptAssignStmt&). Logs only —
 	//the statement still finishes.
 	void LogVoidSubscriptStoreValue(SnSubscriptAssignStmt &sn);

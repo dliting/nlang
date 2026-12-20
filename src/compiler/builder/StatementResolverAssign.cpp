@@ -15,6 +15,55 @@
 namespace nlang
 {
 
+namespace {
+
+//True when a store target base has a subscript surface (array, List or
+//Dict; strings are rejected earlier by RejectStringBase). The plain
+//store path resolves its operands directly, so it does not pass through
+//the read acceptor's element-type gate.
+bool HasSubscriptStoreSurface(SnExpression &base)
+{
+	if (base.IsArrayValued())
+		return true;
+	SnField *pType = base.EvalDataType();
+	if (pType == nullptr)
+		return true;   // unresolved: another diagnostic owns it
+	if (pType->Kind() == NK_ClassDecl)
+	{
+		const std::string &name =
+			static_cast<SnClassDecl *>(pType)->BaseName();
+		return name == kBuiltinListTypeName
+			|| name == kBuiltinDictTypeName;
+	}
+	return false;
+}
+
+} // namespace
+//The plain subscript store's base gate (#18): arrays, List and Dict
+//have a store surface; a scalar/struct/class/enum value base used to
+//reach codegen and die at run time as a null array handle. Strings are
+//rejected earlier with their own immutable-store diagnostic.
+bool StatementResolveAccessor::RejectNonSubscriptStoreBase(
+	SnSubscriptAssignStmt &sn)
+{
+	//A creation twin (`int[3] = v`) has a TYPE base; a string store is
+	//immutable. Both keep their own named diagnostics before the
+	//subscript-surface gate reads the base as a location.
+	if (RejectCreationStoreTarget(*sn.Array(), sn.Location()))
+		return true;
+	if (RejectStringBase(*sn.Array(), sn.Location()))
+		return true;
+	if (HasSubscriptStoreSurface(*sn.Array()))
+		return false;
+	m_Env.Log(CLL_Error, sn.Location(),
+		"subscript requires an array, string, List or Dict base, "
+		"got \"%s\".",
+		sn.Array()->EvalDataType()
+			? sn.Array()->EvalDataType()->ToString().c_str()
+			: "null");
+	sn.AddFlags(NF_Resolved);
+	return true;
+}
 void StatementResolveAccessor::Access(SnAssignStmt &sn)
 {
 	if (sn.IsResolved())
@@ -129,9 +178,7 @@ void StatementResolveAccessor::Access(SnSubscriptAssignStmt &sn)
 		return;
 	//0.9.0: a creation twin (`int[3] = v`) has a TYPE base — rejected
 	//before the plain-subscript gates read it as a location.
-	if (RejectCreationStoreTarget(*sn.Array(), sn.Location()))
-		return;
-	if (RejectStringBase(*sn.Array(), sn.Location()))
+	if (RejectNonSubscriptStoreBase(sn))
 		return;
 	if (sn.Value() && (IsUnboundFuncRef(*sn.Value())
 		|| IsUnboundMemberFuncRef(*sn.Value())))

@@ -1,3 +1,19 @@
+## [0.14.27] - 2026-12-20
+
+### Fixed
+
+- **A subscript now requires a value with a subscript surface** — an
+  array, `string`, `List` or `Dict`. Using a scalar, struct, class or
+  enum value as the base (`x[0]`, `p[0]`, `c[0]`) is a compile-time
+  error with the named diagnostic; it previously compiled and died at
+  run time as a null array handle. The store and compound-store paths
+  share the same gate, while arrays (including `Array<T>`), strings,
+  `List`/`Dict` and slice views keep their existing behavior.
+
+- **Declarator binding pinned** — `int a[3], b;` declares an `int[3]`
+  and an `int` (C-family semantics), and `int a, b[3];` applies the
+  size to `b` alone. The behavior already held; the regression corpora
+  now pin it.
 ## [0.14.26] - 2026-12-20
 
 ### Fixed

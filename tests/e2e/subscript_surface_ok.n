@@ -1,0 +1,11 @@
+// The subscript surface stays open for arrays, Array<T>, List, Dict,
+// strings (byte read) and slice views.
+int main() {
+    int[] a = [1, 2];
+    Array<int> g = a;
+    List<int> l = {3};
+    Dict<string, int> d = {"k": 4};
+    string s = "A";
+    int[] v = a[0:1];
+    return a[0] + g[0] + l[0] + d["k"] + s[0] + v[0];
+}

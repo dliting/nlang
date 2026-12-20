@@ -430,6 +430,18 @@ bool ExprResolveAccessor::BindSubscriptElemType(SnSubscriptExpr &sn,
 		//v0.12.7 generic spelling: the element is the type argument.
 		sn.EvalDataType(pGenElem);
 	}
+	else
+	{
+		//A subscript is a location read only over arrays, strings,
+		//List/Dict (handled before this gate) and fancy-selection
+		//lowerings. A scalar/struct/class value base used to reach
+		//codegen and die at run time as a null array handle.
+		m_Env.Log(CLL_Error, sn.Location(),
+			"subscript requires an array, string, List or Dict base, "
+			"got \"%s\".",
+			pBaseType ? pBaseType->ToString().c_str() : "null");
+		return false;
+	}
 	return true;
 }
 

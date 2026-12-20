@@ -1,0 +1,6 @@
+// A struct value is not subscriptable.
+struct P { int x; }
+int main() {
+    P p = P{1};
+    return p[0];
+}

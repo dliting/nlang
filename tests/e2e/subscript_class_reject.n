@@ -1,0 +1,6 @@
+// A class instance is not subscriptable.
+class C { public int x; public C(){ x = 1; } }
+int main() {
+    C c = C();
+    return c[0];
+}

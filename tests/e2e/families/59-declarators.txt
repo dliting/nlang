@@ -21,3 +21,7 @@ iface_field_no_flags_noinit compile_error must be static const
 iface_field_no_init compile_error must have an initializer
 # --- 0.10.7 D5: protocol methods public regardless of access ---
 proto_default_access 3
+# v0.14.27: array size/suffix binds to its own declarator (C-family).
+declarator_mixed_bind 42
+declarator_nonfirst_size 8
+declarator_mixed_array_reject compile_error length
