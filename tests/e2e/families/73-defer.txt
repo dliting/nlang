@@ -15,6 +15,7 @@ defer_normal_chain_runs_all 0
 defer_rethrow_identity_no_cycle 0
 defer_ancestor_two_level 101
 defer_ancestor_multi 101
+defer_rethrow_wraps_inflight 101
 defer_shared_tail 0
 defer_append_nonempty_cause 0
 finally_call_throw_links 0

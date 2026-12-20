@@ -192,13 +192,17 @@ namespace {
 
 //The interrupted drain's boundary regions, innermost first: the region
 //whose block exit armed the drain, then every region enclosing it (the
-//bracket protocol nests regions, so the container chain is unique). The
-//armed region: the arm pc stands inside a region (return/break/continue
-//drain mid-body) or exactly at a region end (a normal block exit arms
-//at the pc just past its own Exit operand); the end-match wins because
-//that pc lies strictly inside the enclosing region while the block that
-//just ran its Exit is the armed one. An empty chain means the arm pc
-//stands outside every region (defensive: nothing to retire).
+//bracket protocol nests regions, so the container chain is unique).
+//The arm pc names the OP_DeferBlockExit that armed (CallFrame.h keeps
+//that invariant), and the region record spans Enter through that
+//exit's operand — so the containment test finds the armed region as
+//the innermost match. The end match (endPc == armPc) is the
+//adjacent-inner case: when the last inner bracket ends exactly at the
+//arming exit, its endPc equals the arm pc and it joins the chain head
+//— its mark retired with its own completed exit, and the mark-
+//alignment skip in RetireInterruptedDrain drops it from the walk. An
+//empty chain means the arm pc stands outside every region (defensive:
+//nothing to retire).
 std::vector<std::pair<uint32_t, uint32_t>> DrainBoundaryChain(
         const CallFrame& frame, uint32_t armPc) {
     uint32_t start = 0, end = 0;

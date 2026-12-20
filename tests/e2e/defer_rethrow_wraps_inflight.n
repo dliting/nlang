@@ -1,0 +1,21 @@
+// The guard direction the ancestor corpora do not cover: the new
+// propagator's own chain already contains the replaced in-flight
+// exception (e1(cause=e2(cause=e3)), e3 in flight). The cycle guard
+// replaces without linking — appending onto e1's chain tail would hang
+// e3 under itself — and the replaced exception survives exactly once,
+// as the tail of the propagator's chain. The sidecar pins the
+// three-ring chain flush against the Backtrace section: neither a
+// repeated ring nor a longer walk may appear.
+void reraise(Exception e) {
+    throw e;
+}
+
+int main() {
+    Exception e3 = Exception("e3");
+    Exception e2 = Exception("e2", e3);
+    Exception e1 = Exception("e1", e2);
+    {
+        defer reraise(e1);
+        throw e3;
+    }
+}
