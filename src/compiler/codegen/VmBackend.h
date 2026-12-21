@@ -1013,6 +1013,18 @@ private:
     //assign, ParaEnd. ownDescIdx (v0.13.20 Task 5): the callee's
     //method-own descriptor row (kInstDescNone when the callee declares
     //no own type parameters) — the third operand of the two call ops.
+    //v0.14.32: the signature row (params + return leaf) and own
+    //type-parameter count of one method, from its compiled record
+    //(interface members have no record and use the declaration).
+    void BuildMethodSignature(SnFunction& callee, TypeDesc& signature,
+                              uint16_t& ownTypeParamCount);
+    //v0.14.32: emit OP_CallMethodSig for a virtual/abstract/interface
+    //callee. The signature row is built from the callee's compiled
+    //function record (paramTypeDescs + qualifiers), the own-parameter
+    //count from the same record.
+    void EmitVirtualSignatureCall(SnFunction& callee,
+                                  BytecodeEmitter& emitter,
+                                  uint16_t ownDescIdx);
     void EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                   SnFunction* callee,
                                   const ArgBoxPlan& returnPlan,

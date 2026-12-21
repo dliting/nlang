@@ -13,7 +13,7 @@ interface Pred<T> {
     public bool ping();
 }
 class A implements Pred<int> {
-    public bool ping() { return true; }
+    public override bool ping() { return true; }
 }
 class B : A implements Pred<string> {
 }

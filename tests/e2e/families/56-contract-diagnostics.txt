@@ -1,19 +1,19 @@
 # --- 0.9.4: override-signature / interface-contract diagnostics (ovsig) ---
-ovsig_return_mismatch compile_error claims the virtual dispatch slot
-ovsig_param_type_mismatch compile_error claims the virtual dispatch slot
-ovsig_param_count_mismatch compile_error claims the virtual dispatch slot
-ovsig_midchain_mismatch compile_error claims the virtual dispatch slot
-ovsig_override_plus_overload compile_error claims the virtual dispatch slot
+ovsig_return_mismatch compile_error different return type
+ovsig_param_type_mismatch 0
+ovsig_param_count_mismatch 0
+ovsig_midchain_mismatch 0
+ovsig_override_plus_overload 0
 ovsig_static_shadow compile_error claims the virtual dispatch slot
 ovsig_out_mismatch compile_error out parameters are retired
-ovsig_iface_param_mismatch compile_error with a different signature
-ovsig_iface_return_mismatch compile_error with a different signature
+ovsig_iface_param_mismatch compile_error does not implement
+ovsig_iface_return_mismatch compile_error does not implement
 ovsig_iface_missing compile_error does not implement the method
-ovsig_iface_sibling_overload compile_error claims the virtual dispatch slot
-ovsig_iface_two_contracts compile_error with a different signature
-ovsig_iface_inherited_shadow compile_error with a different signature
-ovsig_equals_mismatch compile_error claims the virtual dispatch slot of "Object.equals
-ovsig_tostring_overload compile_error claims the virtual dispatch slot of "Object.toString
+ovsig_iface_sibling_overload 0
+ovsig_iface_two_contracts 0
+ovsig_iface_inherited_shadow compile_error does not implement
+ovsig_equals_mismatch 0
+ovsig_tostring_overload 0
 ovsig_ok_exact_override 42
 ovsig_ok_class_overload 7
 ovsig_ok_nonvirtual_hide 9
@@ -27,9 +27,9 @@ ovsig_ok_parent_later 42
 ovsig_ok_builtin_base 0
 ovsig_xm_stub_skip 30
 # --- 0.9.7: same-class virtual-name overload uniformity (vovld) ---
-vovld_mixed_virtual_second compile_error claims the virtual dispatch slot
-vovld_two_virtuals compile_error claims the virtual dispatch slot
-vovld_virtual_first compile_error claims the virtual dispatch slot
+vovld_mixed_virtual_second 2
+vovld_two_virtuals 2
+vovld_virtual_first 2
 vovld_static_virtual_mix 44
 vovld_ok_conversion_ranking 2
 vovld_ok_nonvirtual_parent_virtual_child 10
@@ -127,3 +127,16 @@ err_super_ambiguous compile_error ambiguous constructor call to class "P"
 ctor_overload_initlist 0
 cross_mod_ctor_overload 42
 cross_mod_ctor_overload_struct 42
+
+# --- v0.14.32: override modifier and signature slots ---
+signature_dispatch_overload 0
+err_override_missing_virtual compile_error add the 'override' modifier
+err_override_missing_abstract compile_error add the 'override' modifier
+err_override_missing_interface compile_error add the 'override' modifier
+err_override_nothing compile_error does not override anything
+err_override_virtual_redundant compile_error redundant
+err_override_static compile_error static method
+err_override_ctor compile_error constructor
+err_override_field compile_error field
+err_override_formal compile_error parameter
+err_override_interface_member compile_error interface member

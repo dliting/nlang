@@ -11,7 +11,7 @@ interface IPrint {
 class Doc implements IPrint {
     public int v;
     public Doc(int x) { v = x; }
-    public void p() { io.print("doc" + v.toString()); }
+    public override void p() { io.print("doc" + v.toString()); }
 }
 class Caster<T> {
     public T f;

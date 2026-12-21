@@ -194,71 +194,6 @@ void ReportSlotClaimMismatch(const std::string &name, const SnFunction &own,
 		FormatSignature(name, *contract[anchor]).c_str());
 }
 
-//Bijection mismatch classification (spec D-6): the own method matched
-//no contract entry by full identity — name WHICH face of the identity
-//differs, against the first value-identical contract entry:
-//- an INTERFACE member: the own-parameter implementation ban. Interface
-//  members take no type parameters, and an interface-typed call site
-//  mints no method type-argument row while the dispatched generic body
-//  reads slot two;
-//- an ANCESTOR virtual: the type-parameter list differs. The count is
-//  the only witness here — the value surface never mentions an unused
-//  own parameter, so the leaf comparison alone cannot catch the pair.
-//  Ancestors precede interfaces in the contract vector, so when an own
-//  method value-matches one of each, the override relation reports —
-//  the primary defect;
-//- no value-identical entry at all: the ordinary slot-claim mismatch.
-bool ReportUnmatchedOwnMethod(const GenericInstanceRegistry &generics,
-	const std::string &name, const SnFunction &own,
-	const std::vector<const SnFunction*> &contract,
-	const std::vector<std::string> &owners,
-	const std::vector<const SnInterfaceDecl*> &ifaceOf,
-	BuildEnvironment &env)
-{
-	for (size_t i = 0; i < contract.size(); ++i)
-		if (ValueSignaturesIdentical(generics, own, *contract[i]))
-		{
-			if (ifaceOf[i])
-			{
-				env.Log(CLL_Error, own.Location(),
-					"The method \"%s\" declares its own type parameters "
-					"and cannot implement the interface method \"%s\" "
-					"required by interface \"%s\".",
-					own.Name().c_str(),
-					FormatSignature(contract[i]->Name(), *contract[i])
-						.c_str(),
-					ifaceOf[i]->Name().c_str());
-				env.Log(CLL_More, contract[i]->Location(),
-					"See also the declaration of \"%s.%s\".",
-					ifaceOf[i]->Name().c_str(),
-					FormatSignature(contract[i]->Name(), *contract[i])
-						.c_str());
-				return true;
-			}
-			env.Log(CLL_Error, own.Location(),
-				"The method \"%s\" claims the virtual dispatch slot of "
-				"\"%s.%s\" with a different type-parameter list \"%s\". "
-				"Align the type parameters to override, or rename the "
-				"method.",
-				own.Name().c_str(), owners[i].c_str(),
-				FormatSignature(name, *contract[i]).c_str(),
-				FormatSignature(name, own).c_str());
-			env.Log(CLL_More, contract[i]->Location(),
-				"See also the declaration of \"%s.%s\".",
-				owners[i].c_str(),
-				FormatSignature(name, *contract[i]).c_str());
-			return true;
-		}
-	ReportSlotClaimMismatch(name, own, contract, owners, env);
-	return true;
-}
-
-//Bijection: each own method matches a distinct contract member, each
-//contract member is matched, both by the FULL override identity (value
-//surface plus own type-parameter table). A matched pair runs the
-//restate check (CS0460 stance); an unmatched own method runs the
-//classification above. Callers pass the instance family only (0.9.10):
-//statics live in a separate namespace and never enter this bijection.
 bool MatchOwnMethodsToContract(const GenericInstanceRegistry &generics,
 	const std::string &name,
 	const std::vector<SnFunction*> &funcs,
@@ -287,9 +222,9 @@ bool MatchOwnMethodsToContract(const GenericInstanceRegistry &generics,
 				nameRejected = true;
 			continue;
 		}
-		if (ReportUnmatchedOwnMethod(generics, name, *pOwn, contract,
-			owners, ifaceOf, env))
-			nameRejected = true;
+		//v0.14.32: an own method with no contract signature is an
+		//overload, not a slot claim — it stays legal. The override
+		//modifier checks live in ModuleBuilderOverrideContracts.cpp.
 	}
 	return nameRejected;
 }
@@ -300,11 +235,17 @@ bool ReportUnmatchedContractSignatures(SnClassDecl &cls,
 	const std::string &name,
 	const std::vector<const SnFunction*> &contract,
 	const std::vector<bool> &taken,
+	const std::vector<const SnInterfaceDecl*> &ifaceOf,
 	BuildEnvironment &env)
 {
 	bool nameRejected = false;
 	for (size_t i = 0; i < contract.size(); ++i)
-		if (!taken[i])
+		//v0.14.32: a concrete ancestor method is inherited as-is; only
+		//abstract and interface signatures are obligations. A descendant
+		//overload no longer discharges (or blocks) the inherited slot.
+		if (!taken[i]
+			&& (ifaceOf[i] != nullptr
+				|| contract[i]->ContainFlags(NF_Abstract)))
 		{
 			env.Log(CLL_Error, cls.Location(),
 				"The class \"%s\" does not implement the method "
@@ -316,58 +257,6 @@ bool ReportUnmatchedContractSignatures(SnClassDecl &cls,
 	return nameRejected;
 }
 
-//0.9.7 spec §2.1: within one class a name that owns a virtual method
-//owns exactly one dispatch slot — runtime dispatch is name-keyed
-//(FindMethodByName returns the first same-name declaration), so a
-//mixed-signature family misdispatches silently. Own members must be
-//signature-identical to the first declaration (the dispatch winner).
-//Pairs that differ only in virtuality or in default values stay
-//silent here (the field-conflict check already rejected them); pairs
-//that differ in out flags or staticness additionally report here on
-//top of that earlier error. v0.13.20: SignaturesIdentical carries the
-//own type-parameter count, so a same-name family mixing table shapes
-//(a one-parameter and a two-parameter method with equal value
-//surfaces) rejects here too — the frame rows the call sites mint
-//differ even when the value surfaces do not.
-bool CheckVirtualNameUniformity(const GenericInstanceRegistry &generics,
-	SnClassDecl &cls,
-	const std::string &name,
-	const std::vector<SnFunction*> &funcs,
-	BuildEnvironment &env)
-{
-	//Caller passes the instance family only (0.9.10): static members do
-	//not participate in virtual dispatch or its name-uniformity rule.
-	bool anyVirtual = false;
-	for (auto *pOwn : funcs)
-		if (pOwn->ContainFlags(NF_Virtual))
-		{
-			anyVirtual = true;
-			break;
-		}
-	if (!anyVirtual)
-		return false;
-	SnFunction *pWinner = funcs[0];
-	bool rejected = false;
-	for (size_t i = 1; i < funcs.size(); ++i)
-	{
-		if (SignaturesIdentical(generics, *pWinner, *funcs[i]))
-			continue;
-		env.Log(CLL_Error, funcs[i]->Location(),
-			"The method \"%s\" claims the virtual dispatch slot of "
-			"\"%s.%s\" with a different signature \"%s\". Virtual "
-			"dispatch is name-based — rename the overloads, or make "
-			"the family non-virtual.",
-			name.c_str(), cls.Name().c_str(),
-			FormatSignature(name, *pWinner).c_str(),
-			FormatSignature(name, *funcs[i]).c_str());
-		env.Log(CLL_More, pWinner->Location(),
-			"See also the declaration of \"%s.%s\".",
-			cls.Name().c_str(),
-			FormatSignature(name, *pWinner).c_str());
-		rejected = true;
-	}
-	return rejected;
-}
 
 } //namespace
 
@@ -383,8 +272,8 @@ static bool CheckInstanceNameContracts(const GenericInstanceRegistry &generics,
 	const std::vector<SnFunction*> &instanceFuncs,
 	BuildEnvironment &env)
 {
-	if (CheckVirtualNameUniformity(generics, cls, name, instanceFuncs, env))
-		return true;
+	//v0.14.32: a name no longer owns one slot — same-name methods with
+	//different signatures are independent overload slots.
 	//Contract set, deduped by the full override identity (anchor =
 	//first declaration). Ancestor virtuals and interface instance
 	//signatures only.
@@ -398,7 +287,8 @@ static bool CheckInstanceNameContracts(const GenericInstanceRegistry &generics,
 	std::vector<bool> taken(contract.size(), false);
 	bool nameRejected = MatchOwnMethodsToContract(generics, name,
 		instanceFuncs, contract, owners, ifaceOf, taken, env);
-	if (ReportUnmatchedContractSignatures(cls, name, contract, taken, env))
+	if (ReportUnmatchedContractSignatures(cls, name, contract, taken,
+		ifaceOf, env))
 		nameRejected = true;
 	return nameRejected;
 }
@@ -483,6 +373,7 @@ void ModuleBuilder::CheckMethodContracts()
 		std::set<std::string> rejected =
 			pCls->SuperClass() ? rejectedByClass[pCls->SuperClass()]
 				: std::set<std::string>();
+		CheckOverrideModifiers(*pCls, *m_upEnv);
 		CheckOverrideSignatures(generics, *pCls, *m_upEnv, rejected);
 		CheckInterfaceContracts(*pCls, *m_upEnv, rejected);
 		CheckGenericDeclContract(*pCls, *m_upEnv);

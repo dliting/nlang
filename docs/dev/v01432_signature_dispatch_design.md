@@ -79,9 +79,9 @@
 
 ### 3.4 委托与函数句柄
 
-- 虚分派方法句柄（`kFuncFormVirtual`）当前在cell 0存方法名；改为存**静态锚点函数下标**（`FunctionSlotFor(callee)`，导入时由链接器重映射）。
-- 解析时从锚点记录读取方法名、`paramTypeDescs`与自有参数个数，再调`FindMethodBySignature`；句柄仍为4格，布局不变，GC/相等/序列化无需新增格。
-- `OP_MakeVFunc`操作数由名字常量改为函数下标；同步步长、反汇编、`NcuLinkerRemap`的函数引用重映射。
+- 虚分派方法句柄扩为6格：cell 3存方法名常量、cell 4存签名`TypeDesc`常量行、cell 5存自有参数个数（cell 0/1/2保持空闲/接收者/形式）；静态与绑定句柄仍用cell 0/3。
+- 解析时直接读句柄的name/signature/ownCount，再调`FindMethodBySignature`；GC只标记cell 1，相等比较扩到6格。
+- `OP_MakeVFunc`操作数为name、sigDesc、ownCount三个u16；同步步长、反汇编；链接器把name按字符串、sig按TypeDesc常量重映射。接口方法没有函数记录，因此不走锚点函数下标。
 - `ResolveDelegateTarget`、`ExecuteDelegateCall`、`ResolveFuncRecordTarget`（outbound cast路径）全部改走签名解析。
 - 非虚/绑定句柄仍按函数索引，不受影响。
 
@@ -189,7 +189,7 @@
 
 1. 签名载体带限定符（`elemFlags`），不采用只放`TypeDesc`的方案；删除`out`表述。
 2. 签名从`CompiledFunction`记录构建；导入stub保留生产者`ParamTypeDesc`，避免降级。
-3. 虚句柄改存锚点函数下标，不扩到5/6格；列全`OP_MakeVFunc`、链接器、委托、outbound cast路径。
+3. 虚句柄扩为6格（name/sig/ownCount），接口方法没有函数记录也能携带签名；列全`OP_MakeVFunc`、链接器、委托、outbound cast、相等比较路径。
 4. 重载候选收集覆盖三处`candidates.empty()`门槛、`FindMethodInNamespace`、方法值/类型化委托绑定。
 5. 删除`PropagateVirtualOverrides`，它是缺`override`诊断被吞掉的根因。
 6. 接口完整性与抽象义务按签名配对（`FindDispatchWinner`、`CollectAbstractObligations`）。

@@ -1,7 +1,7 @@
 class Point {
     public int x;
     public int y;
-    int getHashCode() {
+    override int getHashCode() {
         return this.x * 31 + this.y;
     }
 }

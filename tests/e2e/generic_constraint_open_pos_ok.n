@@ -16,7 +16,7 @@ interface Ord<T: number> {
 class Impl<T: number> implements Ord<T> {
     public T v;
     public Impl(T x) { v = x; }
-    public int cmp(T other) { return 0; }
+    public override int cmp(T other) { return 0; }
 }
 int g<T: number>(T v) { return 1; }
 int f<T: number>(T x) { return g(x); }

@@ -12,7 +12,7 @@ class Wrap<T: Base> {
     public Wrap(T v) { f = v; }
 }
 class Doc implements IPrint {
-    public void printIt() { }
+    public override void printIt() { }
 }
 int main() {
     Doc d = Doc();

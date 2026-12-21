@@ -7,6 +7,6 @@ interface Container<T>
 }
 class HalfBox implements Container<int>
 {
-    public int size() { return 4; }
+    public override int size() { return 4; }
 }
 int main() { return 0; }

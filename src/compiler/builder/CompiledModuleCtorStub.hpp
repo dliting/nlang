@@ -129,6 +129,10 @@ inline void ApplyStubFunctionFlags(SnFunction *pFunc,
 {
 	pFunc->AddFlags(NF_Imported);   //R6-2
 	pFunc->m_iProducerFuncIdx = producerIdx;
+	//v0.14.32: keep the producer's exact parameter descriptors for
+	//signature dispatch; the synthesized AST may have degraded a
+	//NonSerialized leaf to int32.
+	pFunc->SetImportedParamTypeDescs(cf.paramTypeDescs);
 	if (cf.isStatic)
 		pFunc->AddFlags(NF_Static);
 }

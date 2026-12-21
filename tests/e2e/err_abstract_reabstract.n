@@ -10,7 +10,7 @@ class Base
 }
 class Middle : Base
 {
-    public virtual int f();
+    public override int f();
 }
 class Leaf : Middle
 {

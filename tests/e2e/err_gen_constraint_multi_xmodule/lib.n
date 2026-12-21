@@ -10,7 +10,7 @@ public interface Marker {
     public int mark();
 }
 public class Half implements Pred {
-    public int hit() { return 1; }
+    public override int hit() { return 1; }
 }
 public class Dual<T: Pred & Marker> {
     public T f;

@@ -141,7 +141,7 @@ const class Url {
     // only when host, userInfo, or a port are present: a path-absolute
     // path without an authority ("http:/foo") must stay path-absolute,
     // or the first path segment would reparse as the host.
-    public string toString() {
+    public override string toString() {
         string text = "";
         if (scheme != "" || hasAuthority(host, userInfo, port)) {
             if (scheme != "") { text = text + scheme + ":"; }

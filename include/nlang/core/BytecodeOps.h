@@ -549,6 +549,12 @@ enum class OpCode : uint8_t {
     //holds the operand handle in and the bool verdict out (null → false).
     //Value-typed operands fold at compile time and never emit this.
     OP_IsType,
+    //v0.14.32: signature virtual dispatch — u16 nameIdx, u16 sigDescIdx
+    //(RTK_Func row: elems = params, elemFlags = &/const), u16 ownTypeParamCount,
+    //u16 callParamBase, u16 ownDescIdx. The runtime walks the receiver's
+    //class chain for the nearest same-name record whose parameter
+    //descriptors match the row.
+    OP_CallMethodSig,
     OP_Count
 };
 

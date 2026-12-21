@@ -338,7 +338,7 @@ void test_io_print_struct_and_rejects()
     //implicit path to string — interface and Object, each with the escape
     //that exists for its kind — and null, which would print "0".
     BuildOutcome cls = buildSource("io_print_cls",
-        "class P { public string toString() { return \"P\"; } }\n"
+        "class P { public override string toString() { return \"P\"; } }\n"
         "int main() { P p = P(); io.print(p); return 0; }\n");
     CHECK(cls.ok, "io.print(class) must compile (renders toString)");
 
@@ -348,8 +348,8 @@ void test_io_print_struct_and_rejects()
     CHECK(st.ok, "io.print(struct) must compile (default field render)");
 
     BuildOutcome itf = buildSource("io_print_itf",
-        "interface IDraw { public string draw(); }\n"
-        "class Dot implements IDraw { public string draw() { return \"d\"; } }\n"
+        "interface IDraw { public override string draw(); }\n"
+        "class Dot implements IDraw { public override string draw() { return \"d\"; } }\n"
         "int main() { IDraw d = Dot(); io.print(d); return 0; }\n");
     CHECK(!itf.ok, "io.print(interface) must not compile");
     CHECK(itf.diagnostics.find("an interface value has no members")

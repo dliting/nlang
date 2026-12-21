@@ -44,6 +44,7 @@ static void PatchNameOperands(OpCode op, std::vector<uint8_t>& bc, size_t pos,
         case OpCode::OP_ConstString:
         case OpCode::OP_AssertFail:
         case OpCode::OP_CallMethod:
+        case OpCode::OP_CallMethodSig:
         case OpCode::OP_MakeVFunc:
             PatchOperand(bc, pos + 1, maps.strings, "string", onUnmapped);
             break;
@@ -152,6 +153,12 @@ static void PatchDescriptorOperands(OpCode op, std::vector<uint8_t>& bc,
         case OpCode::OP_CallMethod:
         case OpCode::OP_CallMethodDirect:
             descOff = 5; break;  //methodName/funcIdx, callParamBase, ownDescIdx (Task 5)
+        case OpCode::OP_CallMethodSig:
+            //name, sigDesc (TypeDesc-constant pool), ownCount,
+            //callParamBase, ownDescIdx (descriptor table)
+            PatchOperand(bc, pos + 3, maps.typeDescs, "type descriptor",
+                         onUnmapped);
+            descOff = 9; break;
         case OpCode::OP_MakeFunc:           descOff = 3; break;  //funcIdx, descIdx (v2.23 — the handle's row)
         case OpCode::OP_CheckCast:          descOff = 3; break;  //classIdx, descIdx
         case OpCode::OP_CheckCastInterface: descOff = 3; break;  //faceIdx, descIdx (v2.31 — the edge-args walk)
@@ -187,7 +194,12 @@ static void PatchOutboundCastOperands(OpCode op, std::vector<uint8_t>& bc,
                          onUnmapped);
             break;
         case OpCode::OP_CheckCastFunc:
+        case OpCode::OP_IsType:
             PatchOperand(bc, pos + 1, maps.typeDescs, "type descriptor",
+                         onUnmapped);
+            break;
+        case OpCode::OP_MakeVFunc:
+            PatchOperand(bc, pos + 3, maps.typeDescs, "type descriptor",
                          onUnmapped);
             break;
         default:

@@ -14,7 +14,7 @@ interface Pred<T> {
     public bool test(T v);
 }
 class EvenPred implements Pred<int> {
-    public bool test(int v) { return v % 2 == 0; }
+    public override bool test(int v) { return v % 2 == 0; }
 }
 int main() {
     EvenPred ep = EvenPred();

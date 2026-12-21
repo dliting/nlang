@@ -172,7 +172,7 @@ implementation returns a `ClassName@<heap position>` form (e.g.
 class Point {
     public int x;
     public int y;
-    string toString() { return "P(" + this.x + "," + this.y + ")"; }
+    override string toString() { return "P(" + this.x + "," + this.y + ")"; }
 }
 ```
 

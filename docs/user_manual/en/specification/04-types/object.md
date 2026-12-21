@@ -41,8 +41,8 @@ exactly, are:
 | `toString` | `toString(): string` |
 
 The protocol methods are virtual and follow the overriding rules of
-§4.8.9: a subclass overrides one by declaring a same-name,
-same-signature method, with no keyword. The defaults compare object
+§4.8.9: a subclass overrides one by declaring a same-signature method
+with the `override` modifier. The defaults compare object
 identity: `equals` yields `1` when receiver and argument denote the
 same object and `0` otherwise, and `getHashCode` yields an `int`
 equal for equal objects. `equals` returns `int`, not `bool`, so its
@@ -54,7 +54,7 @@ compile-time error.
 class Point {
     public int x;
     public int y;
-    int getHashCode() {              // overrides Object.getHashCode
+    override int getHashCode() {     // overrides Object.getHashCode
         return this.x * 31 + this.y;
     }
 }

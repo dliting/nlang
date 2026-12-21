@@ -11,7 +11,7 @@ interface IDraw {
 }
 
 class Dot implements IDraw {
-    public string draw() { return "dot"; }
+    public override string draw() { return "dot"; }
 }
 
 string wrap(string s) { return s; }

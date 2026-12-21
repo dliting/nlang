@@ -202,7 +202,7 @@ void test_nested_window_breakpoint_stops_in_override()
     BuildOutcome b = buildSource("k7_nested_bp",
         "class W {\n"                              //1
         "    public int tag = 0;\n"                //2
-        "    public string toString() {\n"         //3
+        "    public override string toString() {\n"         //3
         "        int k = tag + 1;\n"               //4  <- breakpoint
         "        return \"w\" + k;\n"              //5
         "    }\n"                                  //6

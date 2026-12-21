@@ -28,6 +28,7 @@ add_library(nlang_vm
     VmExecutorOpsBit.cpp
     VmExecutorOpsControl.cpp
     VmExecutorOpsCalls.cpp
+    VmExecutorSignatureLookup.cpp
     VmExecutorOpsDefer.cpp
     VmExecutorOpsUnwind.cpp
     VmExecutorOpsStrings.cpp

@@ -40,7 +40,7 @@ class ConcCounters {
 // The one shared instance on the chain: stateless, and the count it keeps is a cross
 // request total rather than a per-request one (D-25).
 class Timing : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         ConcCounters.hits.incrementAndGet();
         ctx.next();
     }

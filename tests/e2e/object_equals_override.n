@@ -5,7 +5,7 @@ class Point {
     public int x;
     public int y;
 
-    int equals(Object other) {
+    override int equals(Object other) {
         Point o = other as Point;
         if (o.x == this.x) {
             if (o.y == this.y) {

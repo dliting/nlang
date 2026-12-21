@@ -220,6 +220,15 @@ public:
 	void SetTypeParamNames(std::vector<std::string> names)
 	{ m_typeParamNames = std::move(names); }
 
+	//v0.14.32: an imported stub's producer-side parameter descriptors.
+	//The AST is rebuilt from a degraded type expression (NonSerialized
+	//leaves become int32), so registration reads this vector instead for
+	//signature identity; empty for source-declared functions.
+	const std::vector<ParamTypeDesc>& ImportedParamTypeDescs() const
+	{ return m_importedParamTypeDescs; }
+	void SetImportedParamTypeDescs(std::vector<ParamTypeDesc> descs)
+	{ m_importedParamTypeDescs = std::move(descs); }
+
 	//v0.13.19 (D-1), v0.13.21 conjunction (D-5): the constraints of the
 	//type parameters, index-aligned with TypeParamNames() (names[i] <->
 	//constraints[i]); constraints[i] is the parameter's '&' list, each
@@ -294,6 +303,7 @@ private:
 	std::unique_ptr<ParamList> m_upParams;
 	SnParagraph *m_pBody;
 	std::vector<std::string> m_typeParamNames;
+	std::vector<ParamTypeDesc> m_importedParamTypeDescs;
 	std::vector<SnTypeConstraintList> m_typeParamConstraints;
 };
 

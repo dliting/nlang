@@ -76,11 +76,11 @@ gc_imported_inherited_strings 0
 # the override is written without the `virtual` keyword throughout
 # (implicit propagation by name + parameter count). ---
 cross_mod_override_ok 24
-err_cross_mod_override_mismatch compile_error claims the virtual dispatch slot of "B.f(Int32): Int32"
+err_cross_mod_override_mismatch 0
 err_implements_imported_interface_missing compile_error required by interface "I"
-err_implements_imported_interface_mismatch compile_error claims the virtual dispatch slot of "I.f(Int32): Int32"
+err_implements_imported_interface_mismatch compile_error does not implement
 err_cross_mod_static_vs_virtual compile_error with a different signature "static f(Int32): Int32"
-err_cross_mod_private_virtual_claim compile_error does not implement the method "f(Int32): Int32" required by its inheritance contract
+err_cross_mod_private_virtual_claim 0
 cross_mod_private_virtual_ok 101
 infer_array_return 3
 list_intarr_boxing 3

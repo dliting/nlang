@@ -3,8 +3,8 @@
 // in object.md. Default-access toString also feeds the implicit string
 // coercion.
 class C {
-    string toString() { return "ab"; }
-    int getHashCode() { return 3; }
+    override string toString() { return "ab"; }
+    override int getHashCode() { return 3; }
 }
 int main() {
     C c = C();

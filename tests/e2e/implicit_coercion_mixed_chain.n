@@ -1,6 +1,6 @@
 class P {
 	public int x;
-	string toString() { return "P(" + this.x + ")"; }
+	override string toString() { return "P(" + this.x + ")"; }
 }
 enum Color { Red, Green, Blue }
 int main() {

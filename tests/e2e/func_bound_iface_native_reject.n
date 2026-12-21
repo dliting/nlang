@@ -9,7 +9,7 @@ interface Op {
 }
 
 class NativeOp implements Op {
-    public native int run(int x);
+    public override native int run(int x);
 }
 
 void apply(func<int, int> f) { }

@@ -7,7 +7,7 @@ class Money {
         this.cents = cents;
     }
 
-    public string toString() {
+    public override string toString() {
         return "${cents}c";
     }
 }

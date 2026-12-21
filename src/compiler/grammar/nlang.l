@@ -332,6 +332,7 @@ LineComment	\/\/[^\n]*
 "ushort"    { PATH_SEGMENT_SOFT(); return KT_Ushort; }
 "using"     { PATH_SEGMENT_SOFT(); return KT_Using; }
 "virtual"   { PATH_SEGMENT_SOFT(); return KT_Virtual; }
+"override"  { PATH_SEGMENT_SOFT(); return KT_Override; }
 "void"      { PATH_SEGMENT_SOFT(); return KT_Void; }
 "while"     { PATH_SEGMENT_SOFT(); return KT_While; }
 "when"      { PATH_SEGMENT_SOFT(); return KT_When; }

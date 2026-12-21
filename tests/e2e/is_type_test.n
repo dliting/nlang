@@ -20,7 +20,7 @@ interface Pet {
 }
 
 class Puppy : Dog implements Pet {
-    public string nick() { return "p"; }
+    public override string nick() { return "p"; }
 }
 
 enum Color { Red, Green }

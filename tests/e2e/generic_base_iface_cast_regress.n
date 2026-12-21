@@ -13,7 +13,7 @@ interface IPrint {
     void show();
 }
 class Doc implements IPrint {
-    public void show() { io.print("doc"); }
+    public override void show() { io.print("doc"); }
 }
 class Box<T> {
     public Box() { }

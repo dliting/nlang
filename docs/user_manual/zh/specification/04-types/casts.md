@@ -51,13 +51,13 @@ string s7 = "a" + 1 + "b" + 2.5 + "c";  // "a1b2.5c"
 
 ### Object.toString()协议
 
-所有class实例从`Object`继承`string toString()`。默认实现返回「类名@堆位置」形式（例如`"Point@7"`、`"Point@ff"`）。用户类通过声明`string toString() { ... }`覆写它——按方法名虚分派，与`equals`/`getHashCode`相同。见[Object与装箱](object.md)。
+所有class实例从`Object`继承`string toString()`。默认实现返回「类名@堆位置」形式（例如`"Point@7"`、`"Point@ff"`）。用户类通过声明`override string toString() { ... }`覆写它——按名字加参数类型的虚槽分派，与`equals`/`getHashCode`相同。见[Object与装箱](object.md)。
 
 ```nlang
 class Point {
     public int x;
     public int y;
-    string toString() { return "P(" + this.x + "," + this.y + ")"; }
+    override string toString() { return "P(" + this.x + "," + this.y + ")"; }
 }
 ```
 

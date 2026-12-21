@@ -7,7 +7,7 @@ interface IShape {
 }
 
 class Square implements IShape {
-	public int area() {
+	public override int area() {
 		return 5;
 	}
 }

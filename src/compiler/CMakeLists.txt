@@ -84,6 +84,7 @@ add_library(nlang_compiler
     ModuleBuilderImportCycles.cpp
     ModuleBuilderChecks.cpp
     ModuleBuilderMethodContracts.cpp
+    ModuleBuilderOverrideContracts.cpp
     ModuleBuilderInterfaceContracts.cpp
     GenericDeclContracts.cpp
     GenericInstanceRegistry.cpp
@@ -181,6 +182,7 @@ add_library(nlang_compiler
     builder/ExprResolverCastFit.cpp
     builder/StatementResolver.cpp
     builder/StatementResolverDecls.cpp
+    builder/StatementResolverFunctionModifiers.cpp
     builder/StatementResolverDeclCtor.cpp
     builder/StatementResolverDeclEnum.cpp
     builder/StatementResolverDeclArray.cpp
@@ -260,6 +262,7 @@ add_library(nlang_compiler
     codegen/EmitExprMemberFieldLoad.cpp
     codegen/FieldOffsets.cpp
     codegen/EmitExprMemberCall.cpp
+    codegen/EmitMethodSignature.cpp
     codegen/EmitExprMemberStatic.cpp
     codegen/EmitExprMemberString.cpp
     codegen/EmitGenericBoxing.cpp

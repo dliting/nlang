@@ -3,13 +3,13 @@ interface IAnimal {
 }
 
 class AnimalBase implements IAnimal {
-    public int Sound() {
+    public override int Sound() {
         return 0;
     }
 }
 
 class Dog : AnimalBase {
-    public int Sound() {
+    public override int Sound() {
         return 42;
     }
 }

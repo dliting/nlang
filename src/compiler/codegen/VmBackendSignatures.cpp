@@ -150,6 +150,16 @@ void VmBackend::FillGenericRecordMeta(const SnFunction& func,
 //method records; the count field keeps the wire self-describing).
 void VmBackend::CollectSignatureTypeDescs(SnFunction& func,
                                           CompiledFunction& compiledFunc) {
+    if (func.IsImported() && !func.ImportedParamTypeDescs().empty()) {
+        //v0.14.32: an imported stub's synthesized AST may have degraded
+        //NonSerialized leaves; the producer's descriptors are the
+        //signature authority.
+        compiledFunc.paramTypeDescs = func.ImportedParamTypeDescs();
+        if (func.HasReturn() && func.ReturnType())
+            compiledFunc.returnTypeDesc = BuildTypeDesc(
+                func.ReturnType()->Field(), LeafSlotResolvers());
+        return;
+    }
     for (auto& param : func.Params()) {
         ParamTypeDesc ptd;
         //v2.21: the & and const marks serialize — a consumer that

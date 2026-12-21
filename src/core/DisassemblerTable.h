@@ -212,6 +212,7 @@ constexpr DisasmPrinterRow kCallPrinters[] = {
     {OpCode::OP_DeferPush, PrintDeferPush},
     {OpCode::OP_CallMethodDirect, PrintCallMethodDirect},
     {OpCode::OP_CallMethod, PrintCallByName},
+    {OpCode::OP_CallMethodSig, PrintU16_NameSigOwnBaseOwnDesc},
     {OpCode::OP_CallIntrinsic, PrintU16_IdBase},
     {OpCode::OP_CallDelegate, PrintU16_CalleeBase},
 };

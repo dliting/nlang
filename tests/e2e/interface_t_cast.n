@@ -7,7 +7,7 @@ interface IPrint {
     public void printIt();
 }
 class Doc implements IPrint {
-    public void printIt() { io.print("doc"); }
+    public override void printIt() { io.print("doc"); }
 }
 class Plain {
 }

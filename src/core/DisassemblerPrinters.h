@@ -75,6 +75,8 @@ NLANG_DISASM_U16(PrintU16_ClassIdxDesc, 2, " classIdx=%u desc=%u")
 NLANG_DISASM_U16(PrintU16_Struct, 1, " struct=%u")
 NLANG_DISASM_U16(PrintU16_InterfaceDesc, 2, " interface=%u desc=%u")
 NLANG_DISASM_U16(PrintU16_TypeDesc, 1, " typeDesc=%u")
+NLANG_DISASM_U16(PrintU16_NameSigOwnBaseOwnDesc, 4,
+                 " %u sig=%u own=%u base=%u ownDesc=%u")
 NLANG_DISASM_U16(PrintU16_DstStructFields, 3, " %u struct=%u fields=%u")
 NLANG_DISASM_U16(PrintU16_DstObjOff, 3, " %u obj=%u off=%u")
 NLANG_DISASM_U16(PrintU16_ObjOffSrc, 3, " obj=%u off=%u %u")

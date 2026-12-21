@@ -22,7 +22,7 @@
 | `getHashCode` | `getHashCode(): int` |
 | `toString` | `toString(): string` |
 
-协议方法是虚的，遵循§4.8.9的重写规则：子类声明同名同签名的方法即重写，无需关键字。默认实现比较对象恒等：`equals`在接收者与实参指代同一对象时返回`1`，否则返回`0`；`getHashCode`返回对相等对象相等的`int`。`equals`返回`int`而非`bool`，其结果进入条件需要显式比较（`if (a.equals(b) != 0)`）；直接写`if (a.equals(b))`是编译期错误。
+协议方法是虚的，遵循§4.8.9的重写规则：子类声明同签名的方法并写`override`。默认实现比较对象恒等：`equals`在接收者与实参指代同一对象时返回`1`，否则返回`0`；`getHashCode`返回对相等对象相等的`int`。`equals`返回`int`而非`bool`，其结果进入条件需要显式比较（`if (a.equals(b) != 0)`）；直接写`if (a.equals(b))`是编译期错误。
 
 ```nlang
 class Point {

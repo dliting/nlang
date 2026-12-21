@@ -231,6 +231,10 @@ static void RejectModuleVarModifiers(ScriptParser &parser, NodeBits flags,
 		parser.Log(CLL_Error, loc,
 			"The \"%s\" modifier is not allowed on module variables.",
 			NodeFlagInfo::NameOf(NF_Native));
+	if ((flags & NF_Override) != 0)
+		parser.Log(CLL_Error, loc,
+			"The \"%s\" modifier is not allowed on module variables.",
+			NodeFlagInfo::NameOf(NF_Override));
 }
 
 //0.13.10 lambda cover grammar (spec D9): the unified `( InnerList )`
@@ -1056,6 +1060,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %token KT_Ushort
 %token KT_Using
 %token KT_Virtual
+%token KT_Override
 %token KT_Void
 %token KT_While
 %token KT_When
@@ -3485,6 +3490,7 @@ FunctionBodyOrSemi:	Paragraph { $$ = $1; } |
 NodeFlag:	KT_Const 		{ $$ = NF_Const;    	} |
 				KT_Static       { $$ = NF_Static;       } |
 				KT_Virtual      { $$ = NF_Virtual;      } |
+				KT_Override     { $$ = NF_Override;     } |
 				KT_Native       { $$ = NF_Native;       } ;
 
 AccessType:	KT_Private  	{ $$ = FA_Private;      } |

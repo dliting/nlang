@@ -180,6 +180,14 @@ void StatementResolveAccessor::PropagateVirtualOverrides(SnClassDecl &sn)
 static void CheckClassFieldStaticContract(BuildEnvironment &env,
 	SnClassDecl &owner, SnField &field)
 {
+	if (field.ContainFlags(NF_Override))
+	{
+		env.Log(CLL_Error, field.Location(),
+			"The field \"%s\" cannot be 'override': only an instance "
+			"method overrides.",
+			field.Name().c_str());
+		return;
+	}
 	const bool bStatic = field.ContainFlags(NF_Static);
 	const bool bConst = field.ContainFlags(NF_Const);
 	if ((bStatic || bConst)
@@ -251,7 +259,8 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 	//the same scope channel, and the argument-point checks (the mint
 	//throat, the free-function gate) read the bound views.
 	ResolveTypeParamConstraintTargets(m_Env, sn);
-	PropagateVirtualOverrides(sn);
+	//v0.14.32: implicit virtual propagation is retired — a same-signature
+	//override must say `override`, and the contract pass stamps NF_Virtual.
 	//0.13.1c: abstract declaration contracts. Imported stubs passed the
 	//contract at the producer. Runs before member resolution so the
 	//conflict diagnostics precede any body work.
@@ -297,7 +306,8 @@ void StatementResolveAccessor::ResolveClassFields(SnClassDecl &sn)
 			//two bits), not Contain: ContainFlags is the all-bits test,
 			//and `static virtual int x;` carries no NF_Const to satisfy it.
 			if (!sn.IsImported()
-				&& field.IntersectFlags(NF_Static | NF_Const))
+				&& (field.IntersectFlags(NF_Static | NF_Const)
+					|| field.ContainFlags(NF_Override)))
 				CheckClassFieldStaticContract(m_Env, sn, field);
 			//0.9.0 semantic restriction: class field names may not
 			//reuse visible type names. v0.13.13b D-1 exempts module

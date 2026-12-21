@@ -13,7 +13,7 @@ class Point {
         return x + y;              // implicit this.field access
     }
 
-    public string toString() {
+    public override string toString() {
         return "Point(" + x + ", " + y + ")";
     }
 }

@@ -16,7 +16,7 @@ class Counter {
 }
 
 class Big : Counter {
-    public int tw(int x) { return x * 100; }             // override
+    public override int tw(int x) { return x * 100; }             // override
 }
 
 class Button {                  // the classic callback shape: a func field

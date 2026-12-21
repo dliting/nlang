@@ -14,7 +14,7 @@ interface Pred<T> {
 class Wrap<T> implements Pred<T> {
     public T v;
     public Wrap(T v) { this.v = v; }
-    public bool test(T x) { return true; }
+    public override bool test(T x) { return true; }
 }
 class Wrap2<T> : Wrap<T> {
     public Wrap2(T v) { super(v); }

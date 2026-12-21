@@ -9,10 +9,10 @@ interface Pred<T> {
     public bool test(T v);
 }
 class EvenPred implements Pred<int> {
-    public bool test(int v) { return v % 2 == 0; }
+    public override bool test(int v) { return v % 2 == 0; }
 }
 class StrPred implements Pred<string> {
-    public bool test(string v) { return v.length() > 0; }
+    public override bool test(string v) { return v.length() > 0; }
 }
 class Caster<T> {
     public T f;

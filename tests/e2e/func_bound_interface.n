@@ -9,7 +9,7 @@ interface Op {
 //Double, Bool, ...) occupy the global namespace — a user class cannot
 //reuse one (same rule as `class Int32` before this series).
 class Doubler implements Op {
-    public int run(int x) { return x * 2; }
+    public override int run(int x) { return x * 2; }
 }
 
 int apply(func<int, int> f, int v) { return f(v); }

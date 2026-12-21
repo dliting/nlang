@@ -54,7 +54,6 @@ static constexpr OpCode kStrideOneWord[] = {
     OpCode::OP_Enum_to_str, OpCode::OP_LogicalNot, OpCode::OP_Switch,
     OpCode::OP_NullCheck,
     OpCode::OP_Throw, OpCode::OP_MakeBoundFunc,
-    OpCode::OP_MakeVFunc,
     OpCode::OP_SlotInitDone, OpCode::OP_SlotInitFail,
     //v0.13.15: OP_UnboxStruct — u16 structIdx, accumulator channel
     //(1 + 2 bytes).
@@ -116,6 +115,9 @@ static constexpr OpCode kStrideKindThreeWords[] = {
     //words, the three-word twin of the kind-two-words family.
     OpCode::OP_RefOfField_T};
 static constexpr OpCode kStrideThreeWords[] = {
+    //v0.14.32: the virtual method reference — name, signature row,
+    //own-parameter count.
+    OpCode::OP_MakeVFunc,
     //v0.13.1: OP_New gained its third u16 (descIdx) — dst, classIdx,
     //descIdx.
     OpCode::OP_New, OpCode::OP_LoadField,
@@ -174,6 +176,9 @@ static constexpr OpCode kStrideFourWords[] = {
     OpCode::OP_BitAnd_T, OpCode::OP_BitXor_T, OpCode::OP_BitOr_T,
     OpCode::OP_StrForeachStep};
 static constexpr OpCode kStrideFiveWords[] = {
+    //v0.14.32: the signature virtual call — name, sig, own count, base,
+    //own descriptor (five u16 operands).
+    OpCode::OP_CallMethodSig,
     //v0.13.1: the array allocators gained their descIdx word —
     //AllocArrayN: dst, typeIdx, rank, dimsBase, descIdx; AssembleArrayN:
     //dst, typeIdx, elemsBase, count, descIdx.

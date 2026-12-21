@@ -8,7 +8,7 @@ interface Comparable<T> {
 }
 class Doc implements Comparable<Doc> {
     public Doc() { }
-    public bool less(Doc o) { return true; }
+    public override bool less(Doc o) { return true; }
 }
 class Ord<T: Comparable<T>> {
     public T f;

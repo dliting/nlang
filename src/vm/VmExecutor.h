@@ -1208,7 +1208,7 @@ private:
         const std::function<void(const std::string&)>& fail) const;
     bool ClassChainImplementsFace(int32_t classIdx, uint16_t faceIdx) const;
     int32_t ResolveFuncRecordTarget(
-        const std::vector<int32_t>& rec) const;
+        const std::vector<int32_t>& rec);
     std::vector<TypeArgDesc> FuncRecordInstantiationEnv(
         const std::vector<int32_t>& rec, const CompiledFunction& erased);
     size_t RenderFuncRecordArgs(const CompiledFunction& erased,
@@ -2649,6 +2649,20 @@ private:
     //(the OP_CallMethod lookup, extracted so virtual-dispatch handles
     //can share it). Returns a functions[] index or -1.
     int FindMethodByName(int classIdx, const std::string& methodName) const;
+
+    //v0.14.32: signature virtual dispatch — the nearest same-name record on
+    //the class chain whose parameter descriptors and own type-parameter
+    //count match. Two passes: exact identity first, then a placeholder
+    //wildcard pass for erased generic rows. Returns a functions[] index or -1.
+    int FindMethodBySignature(int classIdx, const std::string& methodName,
+                              const TypeDesc& signature,
+                              uint16_t ownTypeParamCount);
+    //The RTK_Func signature row for one compiled function record
+    //(params + &/const flags); shared by delegate anchors and calls.
+    TypeDesc SignatureDescOfFunction(uint16_t funcIdx) const;
+    //OP_CallMethodSig executor; declared with the call family.
+    bool OpCallMethodSig(BytecodeReader& reader, uint8_t* locals,
+                         uint8_t* pResult);
 
     //0.13.1c: raised by FindMethodByName when a lookup lands on an
     //abstract record (artifact corruption, not a user-land exception).

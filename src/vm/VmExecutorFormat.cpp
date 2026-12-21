@@ -51,10 +51,9 @@ std::string VmExecutor::FormatFuncHandle(int32_t heapIdx) const {
         }
         return "func <invalid>";
     }
-    int32_t nameIdx = slot[0];
-    //slot[0] of a virtual-dispatch handle stays a compile-time constant
-    //index (D2 scheme b) — read the module's constant table, not the
-    //runtime string store.
+    //v0.14.32: slot[0] of a virtual handle is the static anchor
+    //function index — render its declared name.
+    const int32_t nameIdx = slot[3];
     if (nameIdx >= 0
         && static_cast<size_t>(nameIdx) < m_currModule->stringConstants.size())
         return "method "
@@ -334,9 +333,12 @@ std::string VmExecutor::InvokeVirtualToString(int32_t thisHeapIdx) {
     if (classIdx < 0
         || static_cast<size_t>(classIdx) >= m_currModule->classes.size())
         return "<unknown>";
-    //Same hierarchy walk as OP_CallMethod (FindMethodByName shares it);
-    //the "toString" lookup below replaced a local copy of the loop.
-    int funcIndex = FindMethodByName(classIdx, "toString");
+    //v0.14.32: the protocol slot is the zero-argument toString, never a
+    //same-name overload such as toString(int).
+    TypeDesc signature;
+    signature.kind = RTK_Func;
+    int funcIndex = FindMethodBySignature(classIdx, "toString",
+        signature, 0);
     if (funcIndex < 0)
         return std::string("<") + LeafNameOfKey(
             m_currModule->classes[static_cast<size_t>(classIdx)].name)

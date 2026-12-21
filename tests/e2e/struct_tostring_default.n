@@ -21,7 +21,7 @@ struct Tagged {
 
 class Badge {
     int n;
-    public string toString() { return "B" + n; }
+    public override string toString() { return "B" + n; }
 }
 
 struct Holder {

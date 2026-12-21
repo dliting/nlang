@@ -7,7 +7,7 @@ import thread;
 import io;
 
 class Slow {
-    public string toString() {
+    public override string toString() {
         thread.yield();
         return "slow-ok";
     }

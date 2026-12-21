@@ -381,49 +381,58 @@ initialization.
 The `virtual` flag marks a method for dynamic dispatch. A call
 through a class reference selects the implementation by walking the
 class hierarchy from the object's runtime class upwards: the
-most-derived implementation of the name wins. A call to a
-non-virtual method binds to the statically declared type and never
-dispatches dynamically: a subclass method that shares a
+most-derived method whose **name and parameter types** match the call
+wins. A call to a non-virtual method binds to the statically declared
+type and never dispatches dynamically: a subclass method that shares a
 non-virtual ancestor method's name shadows it for calls through the
 subclass type, while a call through the ancestor type still runs
 the ancestor implementation.
 
 ```nlang
 class Animal {
-    public virtual int Sound() {
+    public virtual int sound() {
         return 0;
     }
 }
 class Dog : Animal {
-    public int Sound() {
+    public override int sound() {
         return 1;
     }
 }
 ```
 
-Overriding requires no keyword: a same-name, same-signature method
-in a subclass replaces the inherited implementation. A subclass may
-call the parent implementation with `super(...)` only for
-constructors; there is no `super.method(...)` form.
+A method that replaces an inherited virtual method, an inherited
+abstract method or an implemented interface method must be marked
+`override`. The marker is required: omitting it is a compile-time
+error, and `override` without such a target is also an error. An
+overridden method stays open to further overriding; `virtual` and
+`override` together are redundant and rejected. The override must
+match the inherited parameter types, parameter count and return type
+exactly.
 
-A subclass method that shares an ancestor virtual method's name
-must match its signature exactly: the same parameter types and
-count, and the same return type. A mismatch is a compile-time
-error. Once a name is bound to a virtual
-contract — an inherited virtual method or an implemented interface
-method (§4.9.1) — the name must not be overloaded in the class or
-any subclass: the same-name methods must map one-to-one onto the
-contract. Within one class, a name with a `virtual` member cannot
-be overloaded at all; make the whole family non-virtual to overload
-it. The `Object` protocol methods are virtual and follow the same
-rule (§4.11.2).
+```nlang
+class Puppy : Dog {
+    public override int sound() {
+        return 2;
+    }
+    public int sound(string mood) {   // a different signature: an overload
+        return 3;
+    }
+}
+```
 
-*Informative:* virtual dispatch selects methods by name — the call
-site lays out arguments against the statically bound type's
-signature, and at run time the nearest derived same-name method is
-taken — which is why a signature mismatch would misinterpret the
-argument and return-value bits. Fix the signature to override, or
-rename the method to keep a same-name overload.
+Virtual slots are keyed by name plus parameter types, so same-name
+methods with different parameter lists are independent overloads and
+need no `override`. Interface implementation follows the same rule: a
+method implementing an interface member carries `override`, and one
+same-signature method may satisfy several interfaces (§4.9.1). The
+`Object` protocol methods are virtual and follow the same rule
+(§4.11.2). `override` is not written on interface declarations.
+
+*Informative:* the call site passes the statically bound signature to
+the runtime, which walks the class chain for the nearest matching
+record. A signature mismatch is therefore reported at the declaration
+rather than silently misreading argument bits.
 
 ### Abstract methods and abstract classes
 
@@ -434,7 +443,7 @@ a dispatch slot without providing an implementation. There is no
 method is virtual by implication: it participates in dynamic
 dispatch like any virtual method, and the method that supplies the
 implementation in a subclass follows the override rules above (same
-name, exactly matching signature).
+signature).
 
 ```nlang
 class Shape {
@@ -444,7 +453,7 @@ class Rect : Shape {
     int m_w;
     int m_h;
     public Rect(int w, int h) { m_w = w; m_h = h; }
-    public int area() { return m_w * m_h; }
+    public override int area() { return m_w * m_h; }
 }
 ```
 
@@ -502,7 +511,7 @@ dynamically exactly as within one unit.
 ```nlang
 import lib;
 class D : lib.B {
-    public int f(int x) { return x + 10; }   // overrides lib.B.f
+    public override int f(int x) { return x + 10; }   // overrides lib.B.f
 }
 int main() {
     D d = D();

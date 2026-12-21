@@ -3,13 +3,13 @@ interface ICounter {
 }
 
 class CounterTen implements ICounter {
-    public int next() {
+    public override int next() {
         return 10;
     }
 }
 
 class CounterTwenty implements ICounter {
-    public int next() {
+    public override int next() {
         return 20;
     }
 }

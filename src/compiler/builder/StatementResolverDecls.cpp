@@ -82,13 +82,6 @@ void StatementResolveAccessor::CheckFunctionParamCeiling(SnFunction &sn)
 //concept (const class/struct). Before this contract the public spelling
 //compiled and ran; the bare top-level spelling died in the parser with
 //a generic syntax error (now named by the grammar's TopItem arms).
-void StatementResolveAccessor::CheckFunctionModifierContract(SnFunction &sn)
-{
-	if (sn.ContainFlags(NF_Const)) {
-		m_Env.Log(CLL_Error, sn.Location(),
-			"const is not allowed on functions; declare it without const.");
-	}
-}
 
 //Per-formal gates of a native declaration: & parameters need a callee
 //frame the host ABI does not give them (each argument is one value
@@ -144,6 +137,11 @@ void StatementResolveAccessor::ResolveFunctionFormals(SnFunction &sn,
 {
 	for (size_t i = 0; i < formals.size(); ++i) {
 		auto *param = formals[i];
+		if (param->ContainFlags(NF_Override))
+			m_Env.Log(CLL_Error, param->Location(),
+				"The parameter \"%s\" cannot be 'override': only an "
+				"instance method overrides.",
+				param->Name().c_str());
 		//v0.13.9 phase 4: the out spelling is retired — one named
 		//migration diagnostic at the single declaration throat, for
 		//every context (free, class, interface, enum, native, virtual).

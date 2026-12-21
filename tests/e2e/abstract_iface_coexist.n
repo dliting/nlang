@@ -24,11 +24,11 @@ class Rect : Shape implements IMove
         m_w = w;
         m_h = h;
     }
-    public int area()
+    public override int area()
     {
         return m_w * m_h;
     }
-    public void move(int dx)
+    public override void move(int dx)
     {
         m_w = m_w + dx;
     }

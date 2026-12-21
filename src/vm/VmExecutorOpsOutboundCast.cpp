@@ -165,10 +165,9 @@ void VmExecutor::CheckCastInterfaceInstantiation(uint16_t descIdx,
 //corrupt record is never a cast verdict); the row is the ERASED
 //declaration — the caller substitutes T leaves through the env.
 int32_t VmExecutor::ResolveFuncRecordTarget(
-    const std::vector<int32_t>& rec) const {
+    const std::vector<int32_t>& rec) {
     int32_t funcIdx;
-    if (rec[2] == kFuncFormStatic)
-    {
+    if (rec[2] == kFuncFormStatic) {
         funcIdx = rec[0];
         if (funcIdx < 0
             || static_cast<size_t>(funcIdx)
@@ -176,33 +175,38 @@ int32_t VmExecutor::ResolveFuncRecordTarget(
             throw std::runtime_error(
                 "NLang VM: func record target outside the function table");
     }
-    else if (rec[2] == kFuncFormVirtual)
-    {
+    else if (rec[2] == kFuncFormVirtual) {
         const int32_t thisIdx = rec[1];
         if (thisIdx <= 0
             || static_cast<size_t>(thisIdx) >= m_structHeap.size())
             throw std::runtime_error(
                 "NLang VM: virtual func record has no receiver");
-        const int32_t nameIdx = rec[0];
+        const int32_t nameIdx = rec[3];
+        const int32_t sigIdx = rec[4];
         if (nameIdx < 0
             || static_cast<size_t>(nameIdx)
-                >= m_currModule->stringConstants.size())
+                >= m_currModule->stringConstants.size()
+            || sigIdx < 0
+            || static_cast<size_t>(sigIdx)
+                >= m_currModule->typeDescConstants.size())
             throw std::runtime_error(
-                "NLang VM: invalid string index in func record");
+                "NLang VM: invalid virtual func record");
+        const std::string& methodName = m_currModule->stringConstants[
+            static_cast<size_t>(nameIdx)];
+        const TypeDesc& signature = m_currModule->typeDescConstants[
+            static_cast<size_t>(sigIdx)];
         const int32_t classIdx = ReceiverClassIndex(thisIdx);
         if (classIdx < 0
             || static_cast<size_t>(classIdx)
                 >= m_currModule->classes.size())
             throw std::runtime_error(
                 "NLang VM: invalid class index in object header");
-        funcIdx = FindMethodByName(classIdx,
-            m_currModule->stringConstants[
-                static_cast<size_t>(nameIdx)]);
+        funcIdx = FindMethodBySignature(classIdx, methodName, signature,
+            static_cast<uint16_t>(rec[5]));
         if (funcIdx < 0)
             throw std::runtime_error(
-                "NLang VM: method not found: "
-                + m_currModule->stringConstants[
-                    static_cast<size_t>(nameIdx)]);
+                "NLang VM: method not found: " + methodName
+                + " with the function value's signature");
     }
     else
         throw std::runtime_error(
@@ -315,7 +319,9 @@ bool VmExecutor::FuncRecordMatchesTarget(const TypeDesc& target,
 std::vector<TypeArgDesc> VmExecutor::FuncRecordInstantiationEnv(
     const std::vector<int32_t>& rec, const CompiledFunction& erased) {
     std::vector<TypeArgDesc> env;
-    if (rec[3] != kInstDescNone)
+    //A virtual record's cell 3 is its method-name index, not a
+    //descriptor row; its instantiation rides the receiver head.
+    if (rec[2] == kFuncFormStatic && rec[3] != kInstDescNone)
         env = CastTargetDescriptor(
             static_cast<uint16_t>(rec[3]))->TypeArgs();
     if (erased.isGeneric && env.empty())

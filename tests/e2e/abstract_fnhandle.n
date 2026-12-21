@@ -19,7 +19,7 @@ class Rect : Shape
         m_w = w;
         m_h = h;
     }
-    public int area()
+    public override int area()
     {
         return m_w * m_h;
     }

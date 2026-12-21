@@ -13,6 +13,7 @@
 #include "SyntaxTree.h"
 #include "BuildEnvironment.h"
 #include "ModuleRegistry.h"
+#include "ModuleBuilderChecks.h"
 #include "TypeParamConstraintChecks.h"
 #include <vector>
 
@@ -121,11 +122,30 @@ void ExprResolveAccessor::SearchSuperclassChain(SnClassDecl &classDecl,
 	InvokeReceiverForm form, std::vector<SnFunction*> &candidates,
 	bool &rbImportedMatch)
 {
+	//v0.14.32: same-name overloads accumulate across the chain. A
+	//descendant declaration of an identical signature wins; a different
+	//signature stays a separate candidate for overload resolution.
+	auto &generics = m_Env.Registry().DeclaredGenerics();
 	auto *pSuper = classDecl.SuperClass();
-	while (pSuper && candidates.empty())
+	while (pSuper)
 	{
+		std::vector<SnFunction*> batch;
+		bool bImported = false;
 		SearchFuncScope(*pSuper, false, sFuncName, curModule, form,
-			candidates, rbImportedMatch);
+			batch, bImported);
+		rbImportedMatch = rbImportedMatch || bImported;
+		for (auto *pCandidate : batch)
+		{
+			bool bShadowed = false;
+			for (auto *pKept : candidates)
+				if (SignaturesIdentical(generics, *pKept, *pCandidate))
+				{
+					bShadowed = true;
+					break;
+				}
+			if (!bShadowed)
+				candidates.push_back(pCandidate);
+		}
 		pSuper = pSuper->SuperClass();
 	}
 }
@@ -175,9 +195,8 @@ void ExprResolveAccessor::SearchConstraintTargetScope(SyntaxNode &context,
 			auto &target = *static_cast<SnClassDecl*>(pTarget);
 			SearchFuncScope(target, false, sFuncName, curModule, form,
 				candidates, rbImportedMatch);
-			if (candidates.empty())
-				SearchSuperclassChain(target, sFuncName, curModule, form,
-					candidates, rbImportedMatch);
+			SearchSuperclassChain(target, sFuncName, curModule, form,
+				candidates, rbImportedMatch);
 		}
 		if (!candidates.empty())
 			return;
@@ -214,7 +233,7 @@ void ExprResolveAccessor::WalkScopeChainForCandidates(
 			//and interface scopes keep full visibility (D1/D7).
 			SearchFuncScope(*pParentType, IsBarePoolScope(*pParent),
 				sFuncName, curModule, form, candidates, rbImportedMatch);
-			if (pParent->Kind() == NK_ClassDecl && candidates.empty())
+			if (pParent->Kind() == NK_ClassDecl)
 				SearchSuperclassChain(
 					*static_cast<SnClassDecl*>(pParent), sFuncName,
 					curModule, form, candidates, rbImportedMatch);

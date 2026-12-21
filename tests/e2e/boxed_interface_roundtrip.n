@@ -15,7 +15,7 @@ interface Other {
     string Bye();
 }
 class En implements Greeter {
-    public string Hello() { return "hi"; }
+    public override string Hello() { return "hi"; }
 }
 int Twice(int v) {
     return v * 2;

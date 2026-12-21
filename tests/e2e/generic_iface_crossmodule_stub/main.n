@@ -5,7 +5,7 @@
 import lib;
 
 class LocalPipe implements Pipe<int> {
-    public int pump(int v) { return v * 2; }
+    public override int pump(int v) { return v * 2; }
 }
 
 int main() {

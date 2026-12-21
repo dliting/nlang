@@ -10,7 +10,7 @@ interface Comparable<T> {
 }
 class Num implements Comparable<int> {
     public Num() { }
-    public bool less(int other) { return true; }
+    public override bool less(int other) { return true; }
 }
 class Plain {
     public Plain() { }
