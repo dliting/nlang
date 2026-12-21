@@ -50,6 +50,8 @@ Building from source instead? The rest of this page covers that.
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
 
+Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verification.h>` to inspect proof obligations for a resolved function.
+
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
 
 ## Build Dependencies

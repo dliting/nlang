@@ -315,6 +315,8 @@ Conditions must be bool. Use integers, booleans, parentheses, integer addition, 
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
 
+Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verification.h>` to inspect proof obligations for a resolved function. Each path to an assertion retains its own branch conditions and variable values. An early return checks the postconditions at that exit and skips subsequent assertions. Generation neither proves the goals nor assumes earlier assertions hold. Unsupported statements such as loops produce a diagnostic and no partial results.
+
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
 
 ## 6.6 Return

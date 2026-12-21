@@ -4307,3 +4307,9 @@ else()
     message(STATUS "e2e_runner_failure_detail skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
+
+add_executable(test_verification_goals verification/test_goals.cpp)
+target_include_directories(test_verification_goals PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(test_verification_goals PRIVATE nlang_compiler nlang_core nlang_runtime nlang_langservice)
+add_test(NAME verification_goals_tests COMMAND test_verification_goals
+    ${CMAKE_CURRENT_SOURCE_DIR}/verification/goals.n ${PROJECT_BINARY_DIR}/stdlib)

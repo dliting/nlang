@@ -1,3 +1,7 @@
+## [0.15.3] - 2026-12-22
+
+工具开发者可通过`<nlang/compiler/Verification.h>`中的`nlang::verification::Generate`读取已解析函数的证明目标。
+
 ## [0.15.2] - 2026-12-21
 
 函数签名前可写`@requires`和`@ensures`，块内可写`@assert(条件);`。普通编译检查名称和类型，不验证真假、不生成执行代码，也无需Z3。运行时检查仍使用`assert`。

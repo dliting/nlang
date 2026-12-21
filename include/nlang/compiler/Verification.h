@@ -1,0 +1,81 @@
+/*---
+    Owned, solver-independent scalar proof obligations for a resolved function.
+---*/
+#pragma once
+#include <nlang/compiler/SnData.h>
+#include <cstddef>
+#include <optional>
+#include <string>
+#include <vector>
+#include <variant>
+
+namespace nlang::verification {
+
+using TermId = std::size_t;
+struct Site {
+    std::string file;
+    std::size_t line, column, endLine, endColumn;
+};
+
+struct Symbol {
+    std::size_t declaration;
+    std::size_t version;
+    std::string name;
+    Site declaredAt;
+};
+
+struct Operation {
+    SnBinaryExpr::Operator op;
+    TermId left;
+    std::optional<TermId> right;
+};
+struct Conversion { TermId operand; };
+struct Literal { std::string decimal; };
+using Expression = std::variant<Symbol, Operation, Conversion, Literal>;
+
+enum class Domain { Machine, Mathematical };
+struct Term {
+    Site site;
+    NodeKind type;
+    Domain domain;
+    Expression expression;
+};
+
+struct Decision {
+    TermId condition;
+    bool truth;
+    Site site;
+};
+struct Definition {
+    TermId variable;
+    TermId value;
+};
+
+enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert };
+struct Goal {
+    GoalKind kind;
+    Site site;
+    std::optional<Site> exit;
+    std::vector<Decision> path;
+    std::vector<Definition> definitions;
+    TermId predicate;
+};
+
+struct Diagnostic { Site site; std::string message; };
+struct Precondition { Site site; TermId predicate; };
+struct ProofPlan {
+    std::vector<Term> terms;
+    std::vector<TermId> inputs;
+    std::vector<Precondition> preconditions;
+    std::vector<Goal> goals;
+    std::optional<Diagnostic> error;
+};
+
+struct Limits {
+    std::size_t paths = 1024;
+    std::size_t terms = 65536;
+};
+
+NLANG_COMPILER_API ProofPlan Generate(const SnFunction&, Limits = {});
+
+} // namespace nlang::verification

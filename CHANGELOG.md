@@ -1,3 +1,7 @@
+## [0.15.3] - 2026-12-22
+
+Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verification.h>` to inspect proof obligations for a resolved function.
+
 ## [0.15.2] - 2026-12-21
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.

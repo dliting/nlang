@@ -1,0 +1,329 @@
+/*---
+    Generate proof goals from the resolved tree, before bytecode emission.
+---*/
+#include <nlang/compiler/Verification.h>
+#include <nlang/compiler/ScriptLocation.h>
+#include <nlang/compiler/TranslationUnit.h>
+#include <nlang/runtime/PrimitiveTypes.h>
+#include <type_traits>
+#include <unordered_map>
+
+namespace nlang::verification {
+namespace {
+
+using Op = SnBinaryExpr;
+using Store = std::unordered_map<const SnField*, TermId>;
+struct State {
+    Store current;
+    std::vector<Decision> path;
+    std::vector<Definition> definitions;
+};
+using States = std::vector<State>;
+
+Site Source(const SyntaxNode& node)
+{
+    auto* loc = dynamic_cast<const ScriptLocation*>(node.Location());
+    if (!loc) return {};
+    return {loc->m_pTransUnit ? loc->m_pTransUnit->FilePath() : loc->m_sFileName,
+        loc->m_nStartLine, loc->m_nStartCol, loc->m_nEndLine, loc->m_nEndCol};
+}
+
+[[noreturn]] void Reject(const SyntaxNode& node, const char* message)
+{
+    throw Diagnostic{Source(node), message};
+}
+
+NodeKind Scalar(const SyntaxNode& node, const SnField* type)
+{
+    if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
+        Reject(node, "expected a bound integer or bool");
+    return type->Kind();
+}
+
+struct Generator {
+    const SnFunction& function;
+    Limits limits;
+    ProofPlan plan;
+    Store entry;
+    std::unordered_map<const SnField*, std::size_t> declarations, versions;
+    std::size_t paths = 1;
+    std::size_t snapshots = 0;
+
+    TermId Add(const SyntaxNode& node, NodeKind type, Domain domain, Expression value)
+    {
+        if (plan.terms.size() >= limits.terms)
+            Reject(node, "verification term limit reached");
+        plan.terms.push_back({Source(node), type, domain, std::move(value)});
+        return plan.terms.size() - 1;
+    }
+
+    void GoalAt(State& state, GoalKind kind, const SyntaxNode& node,
+                TermId predicate, std::optional<Site> exit = {})
+    {
+        //Bound the aggregate size of snapshots, not just expression count.
+        snapshots += 1 + state.path.size() + state.definitions.size();
+        if (snapshots > limits.terms)
+            Reject(node, "verification snapshot limit reached");
+        plan.goals.push_back({kind, Source(node), exit, state.path,
+            state.definitions, predicate});
+    }
+
+    TermId Declare(State& state, const SnField& field, const SyntaxNode& node)
+    {
+        if (field.ContainFlags(NF_Ref) || field.IsArrayType())
+            Reject(node, "reference and array storage is unsupported");
+        const auto id = declarations.emplace(&field, declarations.size()).first->second;
+        const auto type = Scalar(node, field.EvalDataType());
+        auto symbol = Add(node, type, Domain::Machine, Symbol{id, 0, field.Name(), Source(field)});
+        state.current[&field] = symbol;
+        return symbol;
+    }
+
+    TermId Bind(State& state, SnIdentifierExpr& expr, Domain domain,
+                std::optional<TermId> result)
+    {
+        TermId id;
+        if (result && expr.Field() == &function) {
+            id = *result;
+        } else {
+            const auto& store = state.current;
+            auto it = store.find(expr.Field());
+            if (it == store.end()) Reject(expr, "unbound or nonlocal value");
+            id = it->second;
+        }
+        const NodeKind type = plan.terms.at(id).type;
+        if (domain == Domain::Mathematical && type != NK_Bool)
+            return Add(expr, type, domain, Conversion{id});
+        return id;
+    }
+
+    TermId Constant(SnLiteralExpr& expr, Domain domain)
+    {
+        if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
+        auto type = expr.Value().Type()->Kind();
+        auto& bits = expr.Value().Data();
+        std::string value;
+        switch (type) {
+        case NK_Bool: case NK_Int32: value = std::to_string(bits.m_Int); break;
+        case NK_Long: value = std::to_string(bits.m_Long); break;
+        case NK_ULong: value = std::to_string(bits.m_ULong); break;
+        default: Reject(expr, "unsupported literal");
+        }
+        return Add(expr, type, domain, Literal{value});
+    }
+
+    TermId Binary(State& state, SnBinaryExpr& expr, Domain domain,
+                  std::optional<TermId> result)
+    {
+        const auto op = expr.Op();
+        const auto left = Read(state, *expr.Left(), domain, result);
+        std::optional<TermId> right;
+        const bool guarded = op == Op::OP_LogicalAnd || op == Op::OP_LogicalOr;
+        const auto guardIndex = state.path.size();
+        if (guarded)
+            state.path.push_back({left, op == Op::OP_LogicalAnd, Source(*expr.Left())});
+        if (expr.Right()) right = Read(state, *expr.Right(), domain, result);
+        if (guarded) {
+            //Right-hand safety conditions apply only when the operand ran.
+            state.path.erase(state.path.begin() + guardIndex);
+            if (state.path.size() > guardIndex) {
+                const auto skipped = op == Op::OP_LogicalOr ? left :
+                    Add(expr, NK_Bool, Domain::Machine, Operation{Op::OP_LogicalNot, left, {}});
+                for (auto i = guardIndex; i < state.path.size(); ++i) {
+                    auto& decision = state.path[i];
+                    decision.condition = Add(expr, NK_Bool, Domain::Machine,
+                        Operation{Op::OP_LogicalOr, skipped, decision.condition});
+                }
+            }
+        }
+        if (op == Op::OP_Div || op == Op::OP_Mod)
+            Divisor(state, expr, *right);
+        if (op == Op::OP_Shl || op == Op::OP_Shr)
+            Reject(expr, "shift semantics are unsupported");
+        NodeKind type = NK_Bool;
+        if (domain == Domain::Machine)
+            type = Scalar(expr, expr.EvalDataType());
+        else if (op == Op::OP_Add || op == Op::OP_Sub || op == Op::OP_Neg)
+            type = plan.terms[left].type;
+        return Add(expr, type, domain, Operation{op, left, right});
+    }
+
+    void Divisor(State& state, const SyntaxNode& node, TermId divisor)
+    {
+        const auto type = plan.terms[divisor].type;
+        auto zero = Add(node, type, Domain::Machine, Literal{"0"});
+        auto predicate = Add(node, NK_Bool, Domain::Machine,
+            Operation{Op::OP_NotEqual, divisor, zero});
+        GoalAt(state, GoalKind::NonzeroDivisor, node, predicate);
+        state.path.push_back({predicate, true, Source(node)});
+    }
+
+    TermId Read(State& state, SnExpression& expr, Domain domain = Domain::Machine,
+                std::optional<TermId> result = {})
+    {
+        switch (expr.Kind()) {
+        case NK_IdentifierExpr:
+            return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
+        case NK_LiteralExpr:
+            return Constant(static_cast<SnLiteralExpr&>(expr), domain);
+        case NK_BinaryExpr:
+            return Binary(state, static_cast<SnBinaryExpr&>(expr), domain, result);
+        case NK_CastExpr: case NK_AsExpr: {
+            auto* inner = expr.Kind() == NK_CastExpr ?
+                static_cast<SnCastExpr&>(expr).Source() : static_cast<SnAsExpr&>(expr).Operand();
+            const auto operand = Read(state, *inner);
+            return Add(expr, Scalar(expr, expr.EvalDataType()), domain, Conversion{operand});
+        }
+        default:
+            Reject(expr, "unsupported expression in verification");
+        }
+    }
+
+    template<class Assignment>
+    void Assign(State& state, Assignment& stmt)
+    {
+        if (stmt.Left()->Kind() != NK_IdentifierExpr)
+            Reject(stmt, "assignment requires a scalar variable");
+        auto* field = static_cast<SnIdentifierExpr*>(stmt.Left())->Field();
+        auto it = state.current.find(field);
+        if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
+        auto value = Read(state, *stmt.Right());
+        const auto type = plan.terms[it->second].type;
+        if (plan.terms[value].type != type)
+            Reject(stmt, "unsupported implicit assignment conversion");
+        if constexpr (std::is_same_v<Assignment, SnCompoundAssignStmt>) {
+            const auto op = stmt.Op();
+            if (type != NK_Int32 || (op != Op::OP_Add && op != Op::OP_Sub &&
+                op != Op::OP_Mul && op != Op::OP_Div && op != Op::OP_Mod))
+                Reject(stmt, "unsupported compound assignment");
+            if (op == Op::OP_Div || op == Op::OP_Mod) Divisor(state, stmt, value);
+            value = Add(stmt, type, Domain::Machine, Operation{op, it->second, value});
+        }
+        auto symbol = std::get<Symbol>(plan.terms[it->second].expression);
+        symbol.version = ++versions[field];
+        it->second = Add(stmt, type, Domain::Machine, std::move(symbol));
+        state.definitions.push_back({it->second, value});
+    }
+
+    void Return(State& state, const SyntaxNode& site, SnExpression* value)
+    {
+        std::optional<TermId> result;
+        if (value) result = Read(state, *value);
+        //The path ends here. Postconditions refer to the entry parameters.
+        state.current = entry;
+        for (const auto& clause : function.Contracts()) {
+            if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
+            auto predicate = Read(state, *clause->Cond(), Domain::Mathematical, result);
+            GoalAt(state, GoalKind::Postcondition, *clause, predicate, Source(site));
+        }
+    }
+
+    void Branch(State state, SnIfStmt& stmt, States& out)
+    {
+        if (++paths > limits.paths) Reject(stmt, "verification path limit reached");
+        auto condition = Read(state, *stmt.Cond());
+        for (bool truth : {true, false}) {
+            State arm = state;
+            arm.path.push_back({condition, truth, Source(*stmt.Cond())});
+            auto* body = truth ? stmt.ThenStmt() : stmt.ElseStmt();
+            if (body) Step(std::move(arm), *body, out);
+            else out.push_back(std::move(arm));
+        }
+    }
+
+    void Step(State state, SnStatement& stmt, States& out)
+    {
+        switch (stmt.Kind()) {
+        case NK_Paragraph:
+            Block(std::move(state), static_cast<SnParagraph&>(stmt), out);
+            return;
+        case NK_IfStmt:
+            Branch(std::move(state), static_cast<SnIfStmt&>(stmt), out);
+            return;
+        case NK_ReturnStmt:
+            Return(state, stmt, static_cast<SnReturnStmt&>(stmt).Result());
+            return;
+        case NK_LocalDeclStmt:
+            for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
+                if (!decl.pNode) Reject(stmt, "unbound local");
+                auto id = Declare(state, *decl.pNode, stmt);
+                //Initializers have been lowered to following assignments.
+                auto zero = Add(stmt, plan.terms[id].type, Domain::Machine, Literal{"0"});
+                state.definitions.push_back({id, zero});
+            }
+            break;
+        case NK_CompoundAssignStmt:
+            Assign(state, static_cast<SnCompoundAssignStmt&>(stmt));
+            break;
+        case NK_AssignStmt:
+            Assign(state, static_cast<SnAssignStmt&>(stmt));
+            break;
+        case NK_AssertStmt: {
+            auto& check = static_cast<SnAssertStmt&>(stmt);
+            const bool spec = check.IsVerification();
+            auto predicate = Read(state, *check.Cond(), spec ? Domain::Mathematical : Domain::Machine);
+            GoalAt(state, spec ? GoalKind::Assertion : GoalKind::RuntimeAssert, stmt, predicate);
+            if (!spec) state.path.push_back({predicate, true, Source(stmt)});
+            break;
+        }
+        default: Reject(stmt, "unsupported statement in verification");
+        }
+        out.push_back(std::move(state));
+    }
+
+    void Block(State state, SnParagraph& block, States& out)
+    {
+        States active;
+        active.push_back(std::move(state));
+        std::vector<const SnField*> locals;
+        for (auto& stmt : block.Statements()) {
+            if (active.empty()) break;
+            if (stmt.Kind() == NK_LocalDeclStmt)
+                for (auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls())
+                    locals.push_back(decl.pNode);
+            States next;
+            for (auto& current : active) Step(std::move(current), stmt, next);
+            active = std::move(next);
+        }
+        for (auto& current : active) {
+            for (auto* local : locals) current.current.erase(local);
+            out.push_back(std::move(current));
+        }
+    }
+
+    ProofPlan Run()
+    {
+        if (!function.Body() || function.ContainFlags(NF_Ref))
+            Reject(function, "expected a function body with value semantics");
+        State state;
+        for (auto& param : function.Params())
+            plan.inputs.push_back(Declare(state, param, param));
+        entry = state.current;
+        for (const auto& clause : function.Contracts())
+            if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
+                plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
+        States exits;
+        Block(std::move(state), *function.Body(), exits);
+        for (auto& exit : exits) {
+            if (function.EvalDataType() && function.EvalDataType()->Kind() != NK_Void)
+                Reject(function, "non-void fallthrough");
+            Return(exit, *function.Body(), nullptr);
+        }
+        return std::move(plan);
+    }
+};
+
+} // namespace
+
+ProofPlan Generate(const SnFunction& function, Limits limits)
+{
+    try {
+        return Generator{function, limits}.Run();
+    } catch (const Diagnostic& error) {
+        ProofPlan failed;
+        failed.error = error;
+        return failed;
+    }
+}
+
+} // namespace nlang::verification
