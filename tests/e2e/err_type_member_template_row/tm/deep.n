@@ -1,0 +1,3 @@
+public class Box<T> {
+    public static int stamp() { return 8; }
+}
