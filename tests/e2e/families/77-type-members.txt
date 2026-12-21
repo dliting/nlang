@@ -39,3 +39,12 @@ err_type_member_deep_chain compile_error The function "code2" does not exist or 
 # --- terminal — this chain resolves through the module-variable arm and
 # --- keeps compiling (exit 7 = the module variable's value).
 type_member_module_var_resolves 7
+# --- The template-row leg: a generic class's template row keys the bare
+# --- erasure name, so its members are nameable (a static method — generic
+# --- classes cannot declare static fields).
+err_type_member_template_row compile_error "stamp" is a member of type 'Box' in module 'tm.deep';write 'tm.deep.Box.stamp'
+# --- The stdlib absence leg: JsonValue declares no static member at all,
+# --- so the memberless type never emits a note across either supply form
+# --- (the dual-form positive assertions live in the B2 unit home's
+# --- .npkg-probe arms).
+err_type_member_stdlib_absence compile_error Cannot resolve the field: MISSING_DEPTH;!is a member of type
