@@ -569,3 +569,7 @@ functions (thousands of statements in a row, no calls) come near the
 limit; ordinary code is nowhere close. See [Known
 Limitations](known-limitations.md), the "Function bytecode size
 ceiling" item.
+
+## Missing member on a qualified type
+
+If a package-qualified type lacks a member, check the submodules listed in the diagnostic. The compiler searches visible sources and package artifacts for a type of the same name declaring that member. Check the owning module before extending the qualified name.

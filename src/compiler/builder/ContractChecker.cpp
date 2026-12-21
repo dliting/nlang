@@ -1,0 +1,126 @@
+/*---
+    Bind specification expressions without machine arithmetic or implicit casts.
+---*/
+#include "StatementResolver.h"
+#include <nlang/runtime/PrimitiveTypes.h>
+
+namespace nlang {
+
+class ContractChecker
+{
+    using Mode = SnAssertStmt::Mode;
+    enum class Type { Invalid, Integer, Boolean };
+    BuildEnvironment &m_env;
+    SnFunction &m_function;
+    SnAssertStmt &m_clause;
+
+    Type Error(SyntaxNode &node, const char *message)
+    {
+        m_env.Log(CLL_Error, node.Location(), "%s", message);
+        return Type::Invalid;
+    }
+
+    Type Scalar(SyntaxNode &node, NodeKind kind)
+    {
+        if (kind == NK_Bool)
+            return Type::Boolean;
+        if (PrimKindIsInteger(kind))
+            return Type::Integer;
+        return Error(node, "contract expressions require integer or bool values");
+    }
+
+    SnField *Lookup(const std::string &name)
+    {
+        if (m_clause.AssertionMode() == Mode::Verify) {
+            // Only block locals already registered at this statement are visible.
+            for (auto *scope = m_clause.Parent(); scope && scope != &m_function;
+                 scope = scope->Parent()) {
+                if (scope->Kind() == NK_Paragraph) {
+                    if (auto *local = static_cast<SnParagraph *>(scope)->FindLocal(name))
+                        return local;
+                }
+            }
+        }
+        return m_function.Params().find(name);
+    }
+
+    Type Bind(SnIdentifierExpr &id)
+    {
+        const auto name = id.Name();
+        const bool result = m_clause.AssertionMode() == Mode::Ensures && name == "result";
+        SnField *field = result ? &m_function : Lookup(name);
+        if (!field) {
+            m_env.Log(CLL_Error, id.Location(), "unknown contract name '%s'", name.c_str());
+            return Type::Invalid;
+        }
+        auto *type = field->EvalDataType();
+        if (result && (!type || type->Kind() == NK_Void))
+            return Error(id, "result requires a non-void return type");
+        if (!type || (result ? m_function.ReturnType()->IsArrayType() : field->IsArrayType()))
+            return Error(id, "contract name must have a scalar type");
+        id.m_pField = field;
+        return Scalar(id, type->Kind());
+    }
+
+    Type Check(SnExpression &expr)
+    {
+        if (expr.Kind() == NK_IdentifierExpr)
+            return Bind(static_cast<SnIdentifierExpr &>(expr));
+        if (expr.Kind() == NK_LiteralExpr && !expr.ContainFlags(NF_NullLiteral))
+            return Scalar(expr, static_cast<SnLiteralExpr &>(expr).Value().Type()->Kind());
+        if (expr.Kind() != NK_BinaryExpr)
+            return Error(expr, "expression is not permitted in a contract");
+
+        using Op = SnBinaryExpr;
+        auto &op = static_cast<Op &>(expr);
+        const Type left = Check(*op.Left());
+        const Type right = op.Right() ? Check(*op.Right()) : left;
+        if (left == Type::Invalid || right == Type::Invalid)
+            return Type::Invalid;
+        if (left != right)
+            return Error(expr, "contract operands must have matching types");
+        switch (op.Op()) {
+        case Op::OP_Equal: case Op::OP_NotEqual:
+            return Type::Boolean;
+        case Op::OP_LogicalNot: case Op::OP_LogicalAnd: case Op::OP_LogicalOr:
+            return left == Type::Boolean ? Type::Boolean :
+                Error(expr, "contract logical operators require bool");
+        case Op::OP_Neg: case Op::OP_Add: case Op::OP_Sub:
+            return left == Type::Integer ? Type::Integer :
+                Error(expr, "contract arithmetic requires integers");
+        case Op::OP_Less: case Op::OP_LessEqual:
+        case Op::OP_Greater: case Op::OP_GreaterEqual:
+            return left == Type::Integer ? Type::Boolean :
+                Error(expr, "contract ordering requires integers");
+        default:
+            return Error(expr, "operator is not permitted in a contract");
+        }
+    }
+
+public:
+    ContractChecker(BuildEnvironment &env, SnFunction &function, SnAssertStmt &clause)
+        : m_env(env), m_function(function), m_clause(clause) {}
+
+    void Run()
+    {
+        if (m_clause.AssertionMode() == Mode::Ensures && m_function.Params().find("result")) {
+            Error(m_clause, "parameter 'result' conflicts with the postcondition return value");
+            return;
+        }
+        if (Check(*m_clause.Cond()) == Type::Integer)
+            Error(*m_clause.Cond(), "contract condition must be bool");
+    }
+};
+
+void StatementResolveAccessor::CheckContract(SnAssertStmt &clause)
+{
+    if (!m_pCurrType || m_pCurrType->Kind() != NK_Function ||
+        m_pCurrType->ContainFlags(NF_ScriptEntry) || m_pCurrLambda) {
+        m_Env.Log(CLL_Error, clause.Location(), "contract requires a named function");
+        return;
+    }
+    ContractChecker(m_Env, static_cast<SnFunction &>(*m_pCurrType), clause).Run();
+    clause.AddFlags(NF_Resolved);
+}
+
+} // namespace nlang

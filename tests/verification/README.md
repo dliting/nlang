@@ -4,8 +4,9 @@
 
 ```powershell
 foreach ($mode in 'Debug','Release') {
-    cmake --build build-dev --config $mode --target ncc nvm
+    cmake --build build-dev --config $mode --target ncc nvm ndisasm
     python tests/verification/check_runtime.py build-dev/src/tools/ncc/$mode/ncc.exe build-dev/src/tools/nvm/$mode/nvm.exe
+    python tests/verification/check_contracts.py build-dev/src/tools/ncc/$mode/ncc.exe build-dev/src/tools/nvm/$mode/nvm.exe build-dev/src/tools/ndisasm/$mode/ndisasm.exe
 }
 python tests/verification/check.py --z3 D:/path/to/z3.exe
 ```
@@ -35,7 +36,7 @@ dev快进至`412df9bcb1e9d66475ba2ed82de16215afa442e0`后，在相同环境重�
 
 [执行器](../../src/vm/VmExecutorOpsPrim.cpp)在分派前检查零除数。[整数运算实现](../../src/vm/PrimRowEntry.h)对除以-1使用无符号减法。加减直接使用C++有符号运算，发生溢出时C++标准不保证回绕。本次实测不能证明其他工具链也符合NLang规格。
 
-[词法规则](../../src/compiler/grammar/nlang.l)将未专门匹配的单字符按字符值返回。06记录的是当前语法对注解的拒绝。引入注解时应单独复核此项，保留05的普通名称兼容性检查。
+[词法规则](../../src/compiler/grammar/nlang.l)将未专门匹配的单字符按字符值返回。表中06记录引入注解前的语法诊断。引入注解后，06的原始源码应编译并执行成功，退出0且无输出。05仍检查普通名称兼容性。check_contracts.py另测名称、类型、语句归属和反汇编。
 
 ## A10旧项目
 

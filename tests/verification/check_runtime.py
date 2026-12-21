@@ -14,6 +14,7 @@ OUTPUTS = {
     "03_add": ["-2147483648"],
     "04_narrow": ["100", "0"],
     "05_scope": ["4"],
+    "06_at": [],
     "07_divide": ["-3"],
     "sub": ["2147483647"],
     "div": ["-2147483648"],
@@ -49,12 +50,6 @@ def main():
                 actual = run(args.nvm, artifact)
             if actual != expected:
                 raise SystemExit(f"{name}: expected {expected}, got {actual}")
-        # This historical rejection changes once contracts are implemented.
-        run(args.ncc, "build", HERE / "probes/probe_06_at.n", "-o",
-            Path(folder) / "probe_06_at.ncu", status=1,
-            diagnostics=[f"(line {line}, char 1): Error: {message}"
-                         for line in (1, 7)
-                         for message in ("syntax error", "Invalid statement.")])
         package = Path(folder) / "hello_project.npkg"
         run(args.ncc, "build", "-p", PROJECT, "-o", package)
         if run(args.nvm, package):

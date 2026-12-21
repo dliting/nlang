@@ -178,6 +178,7 @@ class NLANG_COMPILER_API SnFieldExpr : public SnExpression
 {
 	friend class ExprResolveAccessor;
 	friend class SyntaxTree;
+	friend class ContractChecker;
 	//Capture promotion (0.13.10): born-resolved type expressions bind the
 	//referred field through this protected channel.
 	friend SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,

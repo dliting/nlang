@@ -53,14 +53,21 @@ const ModuleRegistry& ModuleBuilder::Registry() const
 	return m_upEnv->Registry();
 }
 
-bool ModuleBuilder::PrepareUnits()
+bool ModuleBuilder::AnalyzeSource(const std::string &source)
+{
+	return m_upEnv->Params().m_SourceFiles.size() == 1 &&
+		source.find('\0') == std::string::npos &&
+		PrepareUnits(source.c_str()) && ResolveAll();
+}
+
+bool ModuleBuilder::PrepareUnits(const char *source)
 {
 	if (!CreateModule())
 		return false;
 	InitSyntaxTree();
 	//Parse sources first so TranslationUnit.m_Imports is populated; the
 	//list of imports to load comes from source, not from CLI.
-	ParseTransUnits();
+	ParseTransUnits(source);
 	if (m_upEnv->HasError())
 		return false;
 	//The implicit prelude import joins every build before library
@@ -200,7 +207,7 @@ bool ModuleBuilder::CreateModule()
 }
 
 
-void ModuleBuilder::ParseTransUnits()
+void ModuleBuilder::ParseTransUnits(const char *source)
 {
 	if (m_upEnv->ContainFlags(MBF_ShowBuildingSteps))
 	{
@@ -220,7 +227,7 @@ void ModuleBuilder::ParseTransUnits()
 				fsError).lexically_normal().string());
 		TranslationUnit *pTransUnit = new TranslationUnit(sFilePath);
 		m_upTransUnits->push_back(pTransUnit);
-		parser.ParseUnit(*pTransUnit, m_upEnv->ContainFlags(MBF_ParserDebug));
+		parser.ParseUnit(*pTransUnit, m_upEnv->ContainFlags(MBF_ParserDebug), source);
 	}
 }
 

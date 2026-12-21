@@ -312,6 +312,8 @@ void VmBackend::EmitExpression(SnExpression& expr, BytecodeEmitter& emitter,
 //This is an internal invariant break — surface it instead of emitting
 //garbage or silently skipping (which masks resolver/AST bugs).
 void VmBackend::EmitStatement(SnStatement& stmt, BytecodeEmitter& emitter) {
+    if (stmt.Kind() == NK_AssertStmt && static_cast<SnAssertStmt&>(stmt).IsVerification())
+        return;
     m_pCurrEmitter = &emitter;
     NodeKind kind = stmt.Kind();
 

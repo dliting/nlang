@@ -706,10 +706,31 @@ static void ApplyTypeParams(TDecl *pDecl,
 	pDecl->SetTypeParamConstraints(std::move(constraints));
 }
 
+static void AppendContract(ScriptParser &parser, SnFunction::ContractList &clauses,
+	std::string *pName, SnExpression *pCondition, ISourceLocation &loc)
+{
+	std::unique_ptr<std::string> name(pName);
+	using Mode = SnAssertStmt::Mode;
+	if (*name != "requires" && *name != "ensures")
+		parser.Log(CLL_Error, loc, "Unknown contract annotation '@%s'.", name->c_str());
+	clauses.push_back(std::make_unique<SnAssertStmt>(pCondition, loc,
+		*name == "requires" ? Mode::Requires : Mode::Ensures));
+}
+
+static void AttachContracts(ScriptParser &parser, SnField *pTarget,
+	SnFunction::ContractList *pClauses, ISourceLocation &loc)
+{
+	std::unique_ptr<SnFunction::ContractList> clauses(pClauses);
+	if (pTarget->Kind() != NK_Function)
+		parser.Log(CLL_Error, loc, "Contract annotations require a function.");
+	else
+		static_cast<SnFunction *>(pTarget)->SetContracts(std::move(*clauses));
+}
 %}
 
 /*data value union */
 %union {
+	nlang::SnFunction::ContractList *v_pContracts;
     nlang::nchar           					v_Char;
     nlang::int32        					v_Int;
     nlang::int64        					v_Long;
@@ -821,6 +842,9 @@ static void ApplyTypeParams(TDecl *pDecl,
 %type <v_pImportSpec>			ImportPath ImportTail
 %type <v_pField>				NamespaceMember
 %type <v_pField>				TopModuleVar
+%type <v_pContracts> Contracts
+%type <v_pField> RawClassMember RawInterfaceMember
+%type <v_pFunction> RawEnumMethod
 %type <v_pSyntaxNode>			TopItem
 %type <v_pSyntaxNodeVec>		TopMemberList
 %type <v_pFormalParam>			FormalParam
@@ -1167,7 +1191,24 @@ TopMemberList:	TopMemberList TopItem {
 						$$ = new std::vector<nlang::SyntaxNode*>();
 					} ;
 
-TopItem:	NamespaceMember {
+Contracts: '@' TT_Identifier '(' Expression ')' {
+				$$ = new SnFunction::ContractList();
+				AppendContract(parser, *$$, $2, $4, @1);
+			} |
+			Contracts '@' TT_Identifier '(' Expression ')' {
+				$$ = $1;
+				AppendContract(parser, *$$, $3, $5, @2);
+			} ;
+
+TopItem:	Contracts TopBareFunc {
+						AttachContracts(parser, $2, $1, @1);
+						$$ = $2;
+					} |
+					Contracts TopModFunc {
+						AttachContracts(parser, $2, $1, @1);
+						$$ = $2;
+					} |
+					NamespaceMember {
 						$$ = $1;
 					} |
 					Statement {
@@ -1450,9 +1491,11 @@ FormalParamList:	FormalParamList ',' FormalParam {
 
 FormalParam:	NodeFlagsNonEmpty TypeRef TT_Identifier '=' Expression {
 						$$ = new SnFormalParam($1, $2, $3, $5, @1);
+						$$->SetNameLocation(@3);
 					} |
 					NodeFlagsNonEmpty TypeRef TT_Identifier {
 						$$ = new SnFormalParam($1, $2, $3, nullptr, @1);
+						$$->SetNameLocation(@3);
 					} |
 					/*v0.9.1: bare arms. Type must open the production so a
 					 * dot-before-Type item lives in the shared paren state;
@@ -1462,9 +1505,11 @@ FormalParam:	NodeFlagsNonEmpty TypeRef TT_Identifier '=' Expression {
 					 * plain Type, so `out int& v` stays a syntax error.*/
 					TypeRef TT_Identifier '=' Expression {
 						$$ = new SnFormalParam(NF_NONE, $1, $2, $4, @1);
+						$$->SetNameLocation(@2);
 					} |
 					TypeRef TT_Identifier {
 						$$ = new SnFormalParam(NF_NONE, $1, $2, nullptr, @1);
+						$$->SetNameLocation(@2);
 					} |
 					/* Phase 9e: out parameter. v0.13.9 phase 4: diagnostic
 					 * anchor only — ResolveFunctionFormals reports the
@@ -1597,7 +1642,11 @@ TopModuleVar:	HeadType TT_Identifier ';' {
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} ;
 
-StatementList:	StatementList Statement {
+StatementList:	StatementList '@' KT_Assert '(' Expression ')' ';' {
+						$1->push_back(new SnAssertStmt($5, @2, SnAssertStmt::Mode::Verify));
+						$$ = $1;
+					} |
+					StatementList Statement {
 						if ($2 != nullptr)
 							$1->push_back($2);
 						$$ = $1;
@@ -2230,11 +2279,13 @@ SubscriptAssignStmt: Expression '[' SubscriptItemList ']' '=' Expression ';' {
 /*
 If/else statement.
 */
+//Empty statements and error recovery both yield null. Preserve a required
+//then branch even when the parser is recovering from a misplaced annotation.
 IfStmt:	KT_If '(' Expression ')' Statement %prec P_Then {
-				$$ = new SnIfStmt($3, $5, nullptr, @1);
+				$$ = new SnIfStmt($3, $5 ? $5 : WrapBodyParagraph(nullptr, @5), nullptr, @1);
 			} |
 			KT_If '(' Expression ')' Statement KT_Else Statement {
-				$$ = new SnIfStmt($3, $5, $7, @1);
+				$$ = new SnIfStmt($3, $5 ? $5 : WrapBodyParagraph(nullptr, @5), $7, @1);
 			} ;
 
 
@@ -2447,7 +2498,13 @@ Enum methods take no NodeFlag modifiers (no static/override/native),
 unlike ClassMember. Bodyless declarations still parse (FunctionBodyOrSemi)
 so the resolver can reject them with a proper diagnostic.
 */
-EnumMethod:	AccessType TypeRef TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+EnumMethod: RawEnumMethod { $$ = $1; } |
+		Contracts RawEnumMethod {
+			AttachContracts(parser, $2, $1, @1);
+			$$ = $2;
+		} ;
+
+RawEnumMethod:	AccessType TypeRef TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
 				auto* func = new SnFunction($1, NF_NONE, $2, $3, $5, @2);
 				if ($7 == nullptr)
 					func->AddFlags(NF_Abstract);
@@ -3003,7 +3060,13 @@ InterfaceMemberList:	InterfaceMemberList InterfaceMember {
 //bodyless form still sets NF_Abstract, and a parsed body is kept for
 //the resolver to admit (static) or reject (instance) per the 0.9.10
 //declaration contract.
-InterfaceMember:	AccessType NodeFlagsNonEmpty Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+InterfaceMember: RawInterfaceMember { $$ = $1; } |
+		Contracts RawInterfaceMember {
+			AttachContracts(parser, $2, $1, @1);
+			$$ = $2;
+		} ;
+
+RawInterfaceMember:	AccessType NodeFlagsNonEmpty Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
 					auto* func = new SnFunction($1, $2, $3, $4, $6, @2);
 					if ($8 == nullptr)
 						func->AddFlags(NF_Abstract);
@@ -3100,7 +3163,13 @@ ClassMemberList:	ClassMemberList ClassMember {
 //ancestor's flag at derived-resolution time, and the class bases are
 //only pointer-bound by then). Native declarations are record-only
 //(isNative) and never abstract.
-ClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+ClassMember: RawClassMember { $$ = $1; } |
+		Contracts RawClassMember {
+			AttachContracts(parser, $2, $1, @1);
+			$$ = $2;
+		} ;
+
+RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
 					auto* func = new SnFunction($1, $2, $3, $4, $6, @2);
 					if ($8 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract | NF_Virtual);

@@ -95,6 +95,10 @@ public:
 	//Construct from an import module.
 	explicit SnFormalParam(RnFormalParam &);
 
+	//Keep the identifier span separate from the diagnostic anchor at the type.
+	void SetNameLocation(const ISourceLocation &loc) { m_upNameLocation = loc.Clone(); }
+	const ISourceLocation *NameLocation() const { return m_upNameLocation.get(); }
+
 	//Capture promotion (0.13.10): the display-class field this formal was
 	//copied into, or null when the formal keeps frame storage.
 	SnClassField *DisplayField() const
@@ -110,6 +114,7 @@ public:
 	//Accept a visitor using the Visitor design pattern.
 	void Accept(ISyntaxNodeVisitor&) override;
 private:
+	std::unique_ptr<ISourceLocation> m_upNameLocation;
 	SnClassField *m_pDisplayField = nullptr;
 };
 
@@ -190,6 +195,10 @@ public:
 		return *m_upParams;
 	}
 	//@}
+
+	using ContractList = std::vector<std::unique_ptr<SnAssertStmt>>;
+	const ContractList &Contracts() const { return m_contracts; }
+	void SetContracts(ContractList clauses) { m_contracts = std::move(clauses); }
 
 	//Set the statements.
 	void Body(SnParagraph *pBody)
@@ -292,6 +301,7 @@ private:
 	void Init();
 	SnFieldExpr *m_pReturnType;
 	std::unique_ptr<ParamList> m_upParams;
+	ContractList m_contracts;
 	SnParagraph *m_pBody;
 	std::vector<std::string> m_typeParamNames;
 	std::vector<SnTypeConstraintList> m_typeParamConstraints;

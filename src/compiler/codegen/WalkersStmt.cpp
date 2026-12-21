@@ -47,7 +47,7 @@ uint16_t VmBackend::StmtPeakDepth(SnStatement& stmt,
         return 0;
     }
     if (kind == NK_AssertStmt)
-        return AssertStmtPeakDepth(stmt, visited);
+        return static_cast<SnAssertStmt&>(stmt).IsVerification() ? 0 : AssertStmtPeakDepth(stmt, visited);
     if (kind == NK_TryStmt)
         return TryStmtPeakDepth(stmt, visited);
     if (kind == NK_SuperCallStmt)

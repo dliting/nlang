@@ -359,8 +359,8 @@ SnField *SnCompoundAssignStmt::FindField(const std::string& sName) const
 
 //SnAssertStmt
 
-SnAssertStmt::SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc) :
-	Super_(s_Kind, loc), m_pCond(pCond)
+SnAssertStmt::SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc, Mode mode) :
+	Super_(s_Kind, loc), m_mode(mode), m_pCond(pCond)
 {
 	NLANG_ASSERT(m_pCond);
 	AddChild(m_pCond);
@@ -368,6 +368,12 @@ SnAssertStmt::SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc) :
 
 std::string SnAssertStmt::ToString() const
 {
+	if (IsVerification()) {
+		const char *name = m_mode == Mode::Requires ? "@requires" :
+			m_mode == Mode::Ensures ? "@ensures" : "@assert";
+		return std::string(name) + "(" + m_pCond->ToString() +
+			(m_mode == Mode::Verify ? ");\n" : ")\n");
+	}
 	return "NLANG_ASSERT(" + m_pCond->ToString() + ");\n";
 }
 
