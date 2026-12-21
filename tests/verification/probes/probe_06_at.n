@@ -1,0 +1,11 @@
+@requires(x >= 0)
+@ensures(result == x)
+int identity(int x)
+{
+    @assert(x >= 0);
+    return x;
+}
+int main()
+{
+    return identity(0);
+}

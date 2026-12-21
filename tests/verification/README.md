@@ -1,0 +1,42 @@
+# 程序验证基准
+
+在仓库根目录用py313运行。两组检查彼此独立，普通构建及NVM测试均无需安装Z3。
+
+```powershell
+foreach ($mode in 'Debug','Release') {
+    cmake --build build-dev --config $mode --target ncc nvm
+    python tests/verification/check_runtime.py build-dev/src/tools/ncc/$mode/ncc.exe build-dev/src/tools/nvm/$mode/nvm.exe
+}
+python tests/verification/check.py --z3 D:/path/to/z3.exe
+```
+
+若Z3已在PATH中，可省略`--z3`。离线脚本逐项比对附录B中的20项读区间检查、22项作用域检查和3项算术检查。预期结果见[expected.json](expected.json)。结果不符退出1，工具失败退出2。求解通过只说明这些逻辑查询符合预期。
+
+## 首次实测
+
+基准为dev分支`e0fe092bcfe69c14a55aecb196c4a77d1a4b14ea`，Windows x64、VS2022、ncc和nvm均为0.13.24。Debug与Release结果一致。Z3 5.5.0离线查询通过45/45。
+
+dev快进至`412df9bcb1e9d66475ba2ed82de16215afa442e0`后，在相同环境重新构建。两种构建均通过全部11个探针和A10，编译与运行的进程计数保持不变，离线查询仍通过45/45。
+
+每个源文件先用`ncc build <源文件> -o <制品>`编译，成功后用`nvm <制品>`在独立进程执行，每步限时15秒。除表中特别标注的情况外，编译和运行均退出0。多行标准输出按顺序列出。
+
+| 探针 | 结果 |
+|---|---|
+| 01 | 嵌套块与两处提前返回依次输出100、-1、-1 |
+| 02、short | 常量和形参两种写法均只输出2。两个右操作数都未调用mark |
+| 03、sub | 2147483647加1得到-2147483648，-2147483648减1得到2147483647 |
+| 04 | 100、256显式转为byte后分别输出100、0 |
+| 05 | result、requires、ensures均可作普通标识符，输出4 |
+| 06 | 编译退出1，第1、7行第1列均报告syntax error和Invalid statement。未运行 |
+| 07、neg | -7除以2得到-3。随后除零触发DivByZeroException，退出101。单独测试负数商输出-3 |
+| div | -2147483648除以-1得到-2147483648 |
+
+[类型表](../../include/nlang/runtime/PrimitiveTypes.h)定义int为有符号32位，byte为有符号8位。参数形式的探针经ndisasm核对，函数体中保留了`add<int>`、`sub<int>`、`div<int>`、`prim_cast int -> byte`和条件跳转。结果与语言规格第4、5、8章相符。附录B的64位实验不代表int的实际宽度。
+
+[执行器](../../src/vm/VmExecutorOpsPrim.cpp)在分派前检查零除数。[整数运算实现](../../src/vm/PrimRowEntry.h)对除以-1使用无符号减法。加减直接使用C++有符号运算，发生溢出时C++标准不保证回绕。本次实测不能证明其他工具链也符合NLang规格。
+
+[词法规则](../../src/compiler/grammar/nlang.l)将未专门匹配的单字符按字符值返回。06记录的是当前语法对注解的拒绝。引入注解时应单独复核此项，保留05的普通名称兼容性检查。
+
+## A10旧项目
+
+使用未修改的[hello_project](../../examples/hello_project/hello_project.nproj)。通过`ncc build -p <项目> -o <制品.npkg>`构建，再用nvm运行。跨文件调用返回42，程序无输出，两个进程均退出0。初次采集时，另用Windows作业对象分别统计编译与运行的进程总数，两种构建的四次计数均为1，未启动求解器子进程。脚本复测编译、退出码与标准输出，进程计数为本次独立采集的证据。
