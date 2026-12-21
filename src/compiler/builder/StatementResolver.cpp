@@ -88,6 +88,10 @@ void StatementResolveAccessor::Access(SnAssertStmt &sn)
 	if (sn.IsResolved())
 		return;
 	NLANG_ASSERT(m_pVisitor);
+	if (sn.IsVerification()) {
+		CheckContract(sn);
+		return;
+	}
 	sn.Cond()->Accept(*m_pVisitor);
 	CheckBoolCondition(*sn.Cond(), "assert");
 	sn.AddFlags(NF_Resolved);

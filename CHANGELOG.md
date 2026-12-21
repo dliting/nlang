@@ -1,3 +1,9 @@
+## [0.15.2] - 2026-12-21
+
+Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
+
+In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
+
 ## [0.13.24] - 2026-12-19
 
 The fifth merge of the master line into the dev line: the master

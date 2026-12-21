@@ -688,6 +688,38 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Rename Parameter (F2)</source>
+        <translation>重命名形参 (F2)</translation>
+    </message>
+    <message>
+        <source>Find Parameter References (Shift+F12)</source>
+        <translation>查找形参引用 (Shift+F12)</translation>
+    </message>
+    <message>
+        <source>Rename Parameter</source>
+        <translation>重命名形参</translation>
+    </message>
+    <message>
+        <source>New name:</source>
+        <translation>新名称：</translation>
+    </message>
+    <message>
+        <source>Check the selected parameter, new name and source errors.</source>
+        <translation>请检查选中的形参、新名称和源码中的错误。</translation>
+    </message>
+    <message>
+        <source>Parameter References</source>
+        <translation>形参引用</translation>
+    </message>
+    <message>
+        <source>No parameter resolved at the cursor.</source>
+        <translation>无法解析光标处的形参。</translation>
+    </message>
+    <message>
+        <source>Declaration and references:</source>
+        <translation>声明和引用：</translation>
+    </message>
+    <message>
         <location filename="../CodeEditorAssist.cpp" line="334"/>
         <source>Go to Definition</source>
         <translation>转到定义</translation>

@@ -112,6 +112,11 @@ public:
     //F12 / menu entry point: jump from the cursor; true when a target
     //resolved and the request was emitted.
     bool goToDefinitionAtCursor();
+    //Declaration first, followed by uses in source order in this document.
+    QVector<int> parameterPositions() const;
+    bool renameParameter(const QString& name);
+    void promptParameterRename();
+    void showParameterReferences();
 
 protected:
     void resizeEvent(QResizeEvent* event) override;

@@ -295,6 +295,28 @@ is evaluated on every execution of the statement: no build mode
 strips it. An uncaught `AssertionException` terminates the program
 with exit code 101 (chapter 9).
 
+### Function contracts and local assertions
+
+Place `@requires` before the signature to describe a precondition and `@ensures` to describe a normal return. Neither takes a semicolon. Repeated clauses of the same kind form a left-to-right short-circuit conjunction. Both refer to parameter values at entry. In postconditions, `result` names the return value of a non-void function. A function with a postcondition cannot have a parameter named `result`. Elsewhere it remains an ordinary name.
+
+```n
+@requires(x >= 0)
+@ensures(result == x)
+int identity(int x) {
+    int y = x;
+    @assert(y == x);
+    return y;
+}
+```
+
+A local `@assert` reads parameters and locals visible at that point. It is a separate statement ending in a semicolon, even at the end of a block. Use braces in branches and loops.
+
+Conditions must be bool. Use integers, booleans, parentheses, integer addition, subtraction and negation, comparisons, logical negation, and short-circuit conjunction and disjunction. Contract integers denote mathematical values without machine-width folding. Calls, writes, global reads and casts are forbidden. Even `@assert(false);` does not interrupt execution in an ordinary build.
+
+Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
+
+In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
+
 ## 6.6 Return
 
 `return e;` ends the function and yields `e`; `e` must be

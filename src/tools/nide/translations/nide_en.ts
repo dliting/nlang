@@ -688,6 +688,38 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Rename Parameter (F2)</source>
+        <translation>Rename Parameter (F2)</translation>
+    </message>
+    <message>
+        <source>Find Parameter References (Shift+F12)</source>
+        <translation>Find Parameter References (Shift+F12)</translation>
+    </message>
+    <message>
+        <source>Rename Parameter</source>
+        <translation>Rename Parameter</translation>
+    </message>
+    <message>
+        <source>New name:</source>
+        <translation>New name:</translation>
+    </message>
+    <message>
+        <source>Check the selected parameter, new name and source errors.</source>
+        <translation>Check the selected parameter, new name and source errors.</translation>
+    </message>
+    <message>
+        <source>Parameter References</source>
+        <translation>Parameter References</translation>
+    </message>
+    <message>
+        <source>No parameter resolved at the cursor.</source>
+        <translation>No parameter resolved at the cursor.</translation>
+    </message>
+    <message>
+        <source>Declaration and references:</source>
+        <translation>Declaration and references:</translation>
+    </message>
+    <message>
         <location filename="../CodeEditorAssist.cpp" line="334"/>
         <source>Go to Definition</source>
         <translation>Go to Definition</translation>

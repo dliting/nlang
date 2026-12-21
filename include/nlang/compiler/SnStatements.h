@@ -457,7 +457,11 @@ public:
 	static const NodeKind	s_Kind			= NK_AssertStmt;
 	static const NodeBits	s_DefaultFlags	= NF_Statement;
 
-	SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc);
+	enum class Mode { Runtime, Requires, Ensures, Verify };
+	SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc,
+		Mode mode = Mode::Runtime);
+	Mode AssertionMode() const { return m_mode; }
+	bool IsVerification() const { return m_mode != Mode::Runtime; }
 
 	SnExpression *Cond() const { return m_pCond; }
 
@@ -465,6 +469,7 @@ public:
 	SnField *FindField(const std::string& sName) const override;
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
 private:
+	Mode m_mode;
 	SnExpression *m_pCond;
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnAssertStmt.m_pCond
 };

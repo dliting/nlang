@@ -1,0 +1,11 @@
+import io;
+byte narrow(int x)
+{
+    return x as byte;
+}
+int main()
+{
+    io.print(narrow(100));
+    io.print(narrow(256));
+    return 0;
+}

@@ -1,0 +1,12 @@
+import io;
+int addOne(int result)
+{
+    int requires = result + 1;
+    int ensures = requires;
+    return ensures;
+}
+int main()
+{
+    io.print(addOne(3));
+    return 0;
+}
