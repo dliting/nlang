@@ -1,3 +1,34 @@
+## [0.14.32] - 2026-12-21
+
+### Added
+
+- **Signature virtual slots** — virtual dispatch is keyed by method name
+  plus parameter types (with `&`/`const` qualifiers) and the method's own
+  type-parameter count, not by name alone. A subclass may now add a
+  same-name overload beside an inherited virtual method, and interface
+  implementations pair by signature.
+- **`override` modifier** — replacing an inherited virtual or abstract
+  method, or implementing an interface method, requires `override`.
+  Omitting it is an error, as is `override` with no matching target.
+  `override` stays open to further overriding; `virtual override` is
+  rejected as redundant. `override` on a static method, constructor,
+  field, formal parameter, interface member, enum method or struct method
+  is rejected. A bodyless `override` re-opens an abstract obligation.
+
+### Changed
+
+- **`override` is a reserved word.**
+- Virtual method references (delegates) now carry the method name, its
+  signature descriptor and its own type-parameter count, so overloaded
+  virtual methods resolve by signature.
+- Protocol calls (`toString`, `equals`, `getHashCode`) look up their own
+  fixed signature, so a same-name overload cannot capture them.
+- Interface completeness checks and abstract-obligation resolution are
+  signature-keyed; an inherited concrete implementation satisfies a
+  contract without being redeclared.
+- Existing code that overrides a virtual/abstract/interface method must
+  add `override`; the standard library and bundled examples are migrated.
+
 ## [0.14.31] - 2026-12-21
 
 ### Added
@@ -99,7 +130,7 @@
 
 The dev line joins the tensor line. This integration carries dev's
 v0.13.18 through v0.13.24 surface onto the device backend line and
-keeps every 0.14.0 through 0.14.24 tensor delivery. The merged sources
+keeps every 0.14.1 through 0.14.24 tensor delivery (the earliest 0.14.0 work version folded into the master line's v0.13.7; 0.14.0 stayed free and, per the 2026-12-21 ruling, is taken by the master line's current release). The merged sources
 take dev's dotted stdlib module layout, dev's latest NCU minor (2.36),
 host ABI 17 and device ABI 3.
 
