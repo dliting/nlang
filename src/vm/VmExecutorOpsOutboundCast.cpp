@@ -11,6 +11,7 @@
     inside RaiseNlangException.
 ---*/
 #include "VmExecutor.h"
+#include <cstring>
 #include <nlang/core/CompiledModule.h>
 #include <nlang/core/GenericInstDescriptor.h>
 #include <nlang/core/TypeArgSpelling.h>
@@ -404,6 +405,62 @@ void VmExecutor::OpCheckCastFunc(BytecodeReader& reader, uint8_t* pResult) {
         fail("`" + LeafSpellingOfArgs("func",
             FuncArgsUserFacingOrder(gotArgs)) + "`");
     //Match — the same handle passes through.
+}
+
+//v0.14.31: OP_IsType — the reference-operand `is` test. The target rides
+//a TypeDesc constant row; the predicate is the same one the as-T binder
+//runs, so class chains, interface membership, struct rows, array rank and
+//element identity and func signatures all agree with a cast. A null
+//handle answers false. A boxed scalar compares its payload tag (only the
+//static Object channel can reach that arm).
+void VmExecutor::OpIsType(BytecodeReader& reader, uint8_t* pResult) {
+    const uint16_t descIdx = reader.ReadUint16();
+    int32_t heapIdx;
+    std::memcpy(&heapIdx, pResult, sizeof(heapIdx));
+    bool verdict = false;
+    if (heapIdx > 0
+        && static_cast<size_t>(heapIdx) < m_structHeap.size()
+        && m_currModule
+        && descIdx < m_currModule->typeDescConstants.size()) {
+        const TypeArgDesc target = EdgeArgToTypeArg(
+            m_currModule->typeDescConstants[descIdx]);
+        const size_t slot = static_cast<size_t>(heapIdx);
+        const uint8_t slotKind = m_slotKinds[slot];
+        if (slotKind == RTK_Boxed) {
+            const int32_t tag = m_structHeap[slot][0];
+            if (tag == RTK_String) {
+                verdict = target.resolvedKind == RTK_String;
+            } else if (tag == RTK_Struct) {
+                const int32_t inner = m_structHeap[slot][2];
+                verdict = inner > 0
+                    && static_cast<size_t>(inner) < m_structHeap.size()
+                    && target.resolvedKind == RTK_Struct
+                    && m_slotKinds[static_cast<size_t>(inner)] == RTK_Struct
+                    && m_slotStructIdx[static_cast<size_t>(inner)]
+                        == static_cast<uint16_t>(target.rowRef);
+            } else if (target.resolvedKind == RTK_Class) {
+                verdict = target.rowRef == ObjectRootClassIdx();
+            } else {
+                verdict = ScalarPrimIndexOfRtk(target.resolvedKind) >= 0
+                    && tag == static_cast<int32_t>(target.resolvedKind);
+            }
+        } else if (target.resolvedKind == RTK_Class
+                   && slotKind != RTK_Class) {
+            //Arrays are Object citizens (face row has no super chain);
+            //instantiated class targets stay class-only.
+            const bool isObjectTarget =
+                target.rowRef == ObjectRootClassIdx();
+            const int32_t actualClassIdx = CastOperandClassIndex(heapIdx);
+            verdict = target.nested.empty()
+                && (isObjectTarget || (actualClassIdx >= 0
+                    && ClassMatchesTarget(actualClassIdx,
+                        static_cast<uint16_t>(target.rowRef))));
+        } else {
+            verdict = AsReferenceMatchesArg(target, heapIdx, slot, slotKind);
+        }
+    }
+    const int64_t out = verdict ? 1 : 0;
+    std::memcpy(pResult, &out, sizeof(out));
 }
 
 } // namespace nlang

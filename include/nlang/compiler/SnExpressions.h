@@ -937,10 +937,15 @@ public:
 	static const NodeKind	s_Kind			= NK_AsExpr;
 	static const NodeBits	s_DefaultFlags	= NF_Expression;
 public:
+	//v0.14.31: `expr is Type` reuses this node's operand/target slots under
+	//the type-test flag (the two forms share the target grammar and the
+	//resolver's target gate; only the emission differs — the test yields
+	//bool and never converts).
 	SnAsExpr(SnExpression *pOperand, SnFieldExpr *pTargetType,
-		const ISourceLocation &loc)
+		const ISourceLocation &loc, bool bTypeTest = false)
 		: Super_(s_Kind, loc), m_pOperand(pOperand), m_pTargetType(pTargetType),
-		  m_pResolvedTarget(nullptr), m_CastKind(TCK_None)
+		  m_pResolvedTarget(nullptr), m_CastKind(TCK_None),
+		  m_bTypeTest(bTypeTest)
 	{
 		NLANG_ASSERT(pOperand);
 		NLANG_ASSERT(pTargetType);
@@ -957,6 +962,7 @@ public:
 	//Filled by ExprResolver.Access(SnAsExpr&).
 	SnField *ResolvedTarget() const { return m_pResolvedTarget; }
 	TypeCastKind CastKind() const { return m_CastKind; }
+	bool IsTypeTest() const { return m_bTypeTest; }
 	void SetResolved(SnField *pTarget, TypeCastKind kind)
 	{
 		m_pResolvedTarget = pTarget;
@@ -974,6 +980,7 @@ private:
 	SnFieldExpr	*m_pTargetType;
 	SnField		*m_pResolvedTarget;
 	TypeCastKind m_CastKind;
+	bool m_bTypeTest;
 };
 
 //Binary/unary operator expression.

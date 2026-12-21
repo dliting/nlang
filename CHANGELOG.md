@@ -1,3 +1,30 @@
+## [0.14.31] - 2026-12-21
+
+### Added
+
+- **Structs render their fields by default** — a struct value now takes
+  part in string coercion: `p.toString()`, `"v=" + p`, a `string`
+  parameter, `io.print`, an interpolated string and a container or array
+  element all produce `Name{field=value, ...}` in declaration order.
+  Strings are quoted, enum fields show their member name, nested structs
+  recurse, and reference fields render by their own `toString`. The
+  struct stays plain data: no methods, no override.
+- **`is` type test** — `expr is T` yields `bool` and never converts.
+  Value types match only their own type; references match their class,
+  ancestor classes, implemented interfaces and array element type plus
+  rank; `null` matches nothing. `!` composes with the result. A value of
+  an open type parameter cannot be tested, nor can an open parameter be
+  the target.
+
+### Changed
+
+- **`is` is a reserved word.**
+- **References compare by value** — a comparison reads through `&`
+  references, so two references that name equal values are equal even
+  when they alias different storage. Class, array and function handles
+  keep identity comparison. Struct keys in `Dict` already followed this
+  rule and stay unchanged.
+
 ## [0.14.30] - 2026-12-20
 
 ### Added

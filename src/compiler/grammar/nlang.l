@@ -236,6 +236,7 @@ LineComment	\/\/[^\n]*
 "bool"      { PATH_SEGMENT_SOFT(); return KT_Bool; }
 "as"        { PATH_SEGMENT_SOFT(); return KT_As; }
 "assert"    { PATH_SEGMENT_SOFT(); return KT_Assert; }
+"is"        { PATH_SEGMENT_SOFT(); return KT_Is; }
 "break"     { PATH_SEGMENT_SOFT(); return KT_Break; }
 "byte"      { PATH_SEGMENT_SOFT(); return KT_Byte; }
 "case"      { PATH_SEGMENT_SOFT(); return KT_Case; }

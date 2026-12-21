@@ -171,6 +171,7 @@ constexpr DisasmPrinterRow kCastPrinters[] = {
     {OpCode::OP_CheckCastInterface, PrintU16_InterfaceDesc},
     //v2.29: the target signature's row in the TypeDesc pool.
     {OpCode::OP_CheckCastFunc, PrintU16_TypeDesc},
+    {OpCode::OP_IsType, PrintU16_TypeDesc},
 };
 
 constexpr DisasmPrinterRow kObjectPrinters[] = {

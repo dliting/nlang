@@ -288,6 +288,13 @@ build new storage and break the aliasing, so
 `cannot bind int to long&; a reference binding requires the exact
 type.` also rejects enum-to-integer and widening shapes.
 
+**References compare by value.** A comparison reads through every
+reference operand, so `r == q` compares the value `r` names, and two
+references are equal exactly when the values they name are equal — even
+when they alias different storage. Struct references inherit the
+field-by-field equality of §4.7.6, and reference-shaped fields still
+compare by identity.
+
 **Record stabilization** is the model that makes bindings safe: a
 struct local's storage is one stable record. Assignment `b = a` writes
 that record's cells in place; a fresh record is only established at

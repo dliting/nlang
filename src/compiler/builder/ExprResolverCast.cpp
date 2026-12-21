@@ -209,13 +209,13 @@ static int ClassFamilyDistance(const SnField &source, const SnField &target,
 //target as TCK_Auto: any class except Object — its edge to text is an
 //unboxing (spec 5.5), never an implicit conversion — and the array type
 //token (0.7.3 B D5, a runtime toString). A func<...> handle shares the
-//class arm. Interface and struct values have no toString at all, and
+//class arm. Interface values have no toString at all, and
 //same-token array pairs already verdict 0 at the pointer check above.
 static bool GrantsImplicitToString(NodeKind srcKind, const SnField &source)
 {
 	if (srcKind == NK_ClassDecl)
 		return source.Name() != "Object";
-	return srcKind == NK_ArrayTypeToken;
+	return srcKind == NK_ArrayTypeToken || srcKind == NK_StructDecl;
 }
 
 //The Object-target rungs of CalcTypeDistance. Array<E> under either spelling
@@ -268,6 +268,8 @@ static int StructBoundaryDistance(const SnField &source, const SnField &target,
 {
 	if (srcKind == NK_StructDecl && tgtKind == NK_StructDecl)
 		return (&source == &target) ? 0 : -1;
+	if (srcKind == NK_StructDecl && tgtKind == NK_String)
+		return kDistToString;
 	if (srcKind != NK_StructDecl || tgtKind != NK_ClassDecl
 		|| target.Name() != "Object")
 		return -1;

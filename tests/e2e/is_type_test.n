@@ -1,0 +1,86 @@
+// v0.14.31: `expr is Type` — a bool type test. Value-typed operands fold at
+// compile time (value types are final); reference operands inspect the
+// runtime row, reusing the as-cast predicate. null answers false.
+import io;
+
+class Animal {
+    int legs;
+}
+
+class Dog : Animal {
+    string name;
+}
+
+class Cat : Animal {
+    string name;
+}
+
+interface Pet {
+    public string nick();
+}
+
+class Puppy : Dog implements Pet {
+    public string nick() { return "p"; }
+}
+
+enum Color { Red, Green }
+
+struct P {
+    int x;
+}
+
+int main() {
+    int x = 1;
+    long big = 2;
+    if (!(x is int)) return 1;
+    if (x is long) return 2;
+    if (x is string) return 3;
+    if (big is int) return 4;
+    Color c = Color.Green;
+    if (!(c is Color)) return 5;
+    P p = P{1};
+    if (!(p is P)) return 6;
+    string s = "t";
+    if (!(s is string)) return 7;
+    if (s is P) return 8;
+
+    Dog d = Dog{legs: 4, name: "d"};
+    Animal a = d;
+    if (!(a is Animal)) return 9;
+    if (!(a is Dog)) return 10;
+    if (a is Cat) return 11;
+    Animal pup = Puppy{legs: 4, name: "q"};
+    if (!(pup is Puppy)) return 12;
+    if (!(pup is Pet)) return 13;
+
+    Object o = d;
+    if (!(o is Dog)) return 14;
+    if (!(o is Animal)) return 15;
+    if (o is Cat) return 16;
+    if (o is Pet) return 17;
+    Object op = pup;
+    if (!(op is Pet)) return 18;
+
+    Object n = null;
+    if (n is Dog) return 19;
+    if (n is Object) return 20;
+
+    int[] arr = [1, 2];
+    if (!(arr is int[])) return 21;
+    if (arr is long[]) return 22;
+    Object oa = arr;
+    if (!(oa is int[])) return 23;
+    if (!(oa is Object)) return 24;
+
+    Object box = 3;
+    if (!(box is int)) return 25;
+    if (box is float) return 26;
+    Object bs = "abc";
+    if (!(bs is string)) return 27;
+    Object bp = P{5};
+    if (!(bp is P)) return 28;
+
+    if (!(!(a is Cat))) return 29;
+    io.print("is ok");
+    return 0;
+}

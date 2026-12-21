@@ -1,9 +1,9 @@
 // v0.13.1 D6: concatenation and printing of a type-parameter value
 // convert through the runtime kind's own toString path — the scalar
-// registry render, the string itself, "<struct>", the class's virtual
-// toString, the numeric enum value (row granularity), and the array
-// format walk. Both concat orders and a direct io.print cover the one
-// conversion opcode.
+// registry render, the string itself, the struct's default field render,
+// the class's virtual toString, the numeric enum value (row granularity),
+// and the array format walk. Both orders and a direct io.print cover the
+// one conversion opcode (v0.14.31 replaced <struct> with the fields).
 import io;
 struct Pt {
     int x;
@@ -32,8 +32,8 @@ int main() {
     if (cs.tag() == "v=ab") acc = acc + 4;
     if (cs.bang() == "ab!") acc = acc + 8;
     Cell<Pt> cp = Cell(Pt(1, 2));
-    if (cp.tag() == "v=<struct>") acc = acc + 16;
-    if (cp.bang() == "<struct>!") acc = acc + 32;
+    if (cp.tag() == "v=Pt{x=1, y=2}") acc = acc + 16;
+    if (cp.bang() == "Pt{x=1, y=2}!") acc = acc + 32;
     Cell<Tag> ct = Cell(Tag(7));
     if (ct.tag() == "v=Tag7") acc = acc + 64;
     if (ct.bang() == "Tag7!") acc = acc + 128;

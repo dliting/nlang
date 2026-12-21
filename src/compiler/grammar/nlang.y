@@ -1001,6 +1001,7 @@ static void ApplyTypeParams(TDecl *pDecl,
   number range as keywords. */
 %token KT_Bool
 %token KT_As
+%token KT_Is
 %token KT_Assert
 %token KT_Break
 %token KT_Byte
@@ -1106,7 +1107,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 %left '|'
 %left '^'
 %left '&'
-%left OT_EQ OT_NE
+%left OT_EQ OT_NE KT_Is
 %left OT_GE '>' OT_LE '<'
 %left OT_RSH OT_LSH
 %left '-' '+'
@@ -4248,6 +4249,22 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				'!' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_LogicalNot, $2, @1); } |
 				'~' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitNot, $2, @1); } |
 				Expression KT_As TypeName		{ $$ = new SnAsExpr($1, $3, @2); } |
+				//v0.14.31: `expr is Type` — a type test in bool position.
+				//The node reuses SnAsExpr's operand/target slots under the
+				//type-test flag; the resolver classifies it as bool.
+				Expression KT_Is TypeName		{ $$ = new SnAsExpr($1, $3, @2, true); } |
+				Expression KT_Is AsGenericTarget
+					{ $$ = new SnAsExpr($1, $3, @2, true); } |
+				Expression KT_Is TypeName OT_Brackets
+					{ $$ = new SnAsExpr($1, new SnArrayTypeExpr($3, @4), @2, true); } |
+				Expression KT_Is TypeName OT_BracketsND
+					{ $$ = new SnAsExpr($1,
+						MakeArrayTypeND($3, @4, $4, parser), @2, true); } |
+				Expression KT_Is AsGenericTarget OT_Brackets
+					{ $$ = new SnAsExpr($1, new SnArrayTypeExpr($3, @4), @2, true); } |
+				Expression KT_Is AsGenericTarget OT_BracketsND
+					{ $$ = new SnAsExpr($1,
+						MakeArrayTypeND($3, @4, $4, parser), @2, true); } |
 				//v0.13.15 Task 11: the as-target gains the func spellings —
 				//`o as func<int, int>` binds the target signature into the
 				//TypeDesc constant pool (OP_CheckCastFunc). The keyword is

@@ -544,6 +544,11 @@ enum class OpCode : uint8_t {
     //describing (no search-state coupling); see OpFilterResult.
     OP_FilterResult,  // u16 tryBlocksIdx, u16 verdictSlot (bool claim)
 
+    //v0.14.31: `expr is Type` for a reference-typed operand — u16 TypeDesc
+    //constant row (the same pool OP_CheckCastFunc reads). The accumulator
+    //holds the operand handle in and the bool verdict out (null → false).
+    //Value-typed operands fold at compile time and never emit this.
+    OP_IsType,
     OP_Count
 };
 

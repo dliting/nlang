@@ -1,0 +1,55 @@
+// v0.14.31: a struct has a default text rendering — Name{field=value, ...}
+// with quoted strings, member names for enum fields, nested structs, and
+// class fields through their own toString. Every implicit path to string
+// (assignment, concatenation, interpolation, a string formal, containers,
+// arrays, boxing) shares that one rendering.
+import io;
+
+enum Color { Red, Green }
+
+struct Point {
+    int x;
+    int y;
+}
+
+struct Tagged {
+    string name;
+    Point p;
+    Color c;
+    int[] xs;
+}
+
+class Badge {
+    int n;
+    public string toString() { return "B" + n; }
+}
+
+struct Holder {
+    Badge b;
+}
+
+string wrap(string s) { return s; }
+
+int main() {
+    Point p = Point{1, 2};
+    if (p.toString() != "Point{x=1, y=2}") return 1;
+    if ("v=" + p != "v=Point{x=1, y=2}") return 2;
+    string s = p;
+    if (s != "Point{x=1, y=2}") return 3;
+    if (wrap(p) != "Point{x=1, y=2}") return 4;
+    Tagged t = Tagged{"t", p, Color.Green, [1, 2]};
+    if (t.toString() !=
+        "Tagged{name=\"t\", p=Point{x=1, y=2}, c=Green, xs=[1, 2]}")
+        return 5;
+    List<Point> l = [p];
+    if (l.toString() != "[Point{x=1, y=2}]") return 6;
+    Point[] a = [p];
+    if (a.toString() != "[Point{x=1, y=2}]") return 7;
+    Object o = p;
+    if (o.toString() != "Point{x=1, y=2}") return 8;
+    Holder h = Holder{Badge{n: 7}};
+    if (h.toString() != "Holder{b=B7}") return 9;
+    if ("${p}!" != "Point{x=1, y=2}!") return 10;
+    io.print(p);
+    return 0;
+}

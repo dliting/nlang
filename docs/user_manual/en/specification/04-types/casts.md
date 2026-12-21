@@ -183,14 +183,14 @@ Conversion table:
 | class (user override) | user-defined             | yes |
 | class (no override) | `ClassName@<heap position>` form | no (Object built-in) |
 | enum              | enum member name (e.g. `"Red"`) | no |
+| struct            | `Name{field=value, ...}` (§4.7.7) | no |
 | all scalar primitives | same rendering as the →string coercion | no |
 | string            | itself (identity)             | no |
 
 **Implicit coercion**: `"x" + obj` automatically calls `obj.toString()`,
-as in Java/C#. This applies to class, enum, and all scalar receivers.
-struct receivers are **permanently excluded** — `"x" + structInstance`
-is a compile error (struct is NLang's plain-data type; use class for
-object semantics). See [Struct](struct.md).
+as in Java/C#. This applies to class, enum, struct and all scalar
+receivers; a struct renders its fields by the default rule in
+[Struct](struct.md) §4.7.7.
 
 **Enum name output**: `Color.Red.toString()` returns `"Red"` (not `"0"`).
 The compiler embeds one name table per enum; the VM looks the member name
@@ -203,4 +203,3 @@ compiler treats it as an identity — no conversion happens.
 
 **Limitations**:
 - No warning when implicit coercion happens (silent, like Java)
-- `struct.toString()` / `"x" + structInstance` — permanently rejected

@@ -1250,6 +1250,11 @@ private:
     void UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult);
     void OpCheckCast(BytecodeReader& reader, uint8_t* locals,
                      uint8_t* pResult);
+    //v0.14.31: OP_IsType — the accumulator's handle against a TypeDesc
+    //constant row; null and every non-matching shape yield false. Boxed
+    //scalars compare their payload tag, references reuse the same
+    //predicate the as-T binding runs.
+    void OpIsType(BytecodeReader& reader, uint8_t* pResult);
     //v0.13.1: a cast's descriptor row → target descriptor (static rows
     //pre-interned; composition record rows compose against the executing frame's
     //context cell — 0.13.1a unified the compose source onto the frame).

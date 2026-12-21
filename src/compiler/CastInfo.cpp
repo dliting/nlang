@@ -218,6 +218,9 @@ void TypeCastInfo::CalcCastKind()
 		m_Kind = (m_pSource == m_pTarget) ? TCK_Same : TCK_None;
 		return;
 	}
+	//Struct → string = Auto (the default field render).
+	if (srcKind == NK_StructDecl && tgtKind == NK_String)
+	{ m_Kind = TCK_Auto; return; }
 	if (srcKind == NK_StructDecl || tgtKind == NK_StructDecl)
 	{
 		//v0.13.15: a struct value entering an Object slot is the

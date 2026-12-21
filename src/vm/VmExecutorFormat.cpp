@@ -170,7 +170,10 @@ std::string VmExecutor::FormatHeapValue(int32_t heapIdx, int depth) {
         return InvokeVirtualToString(heapIdx);
     }
     case RTK_Struct:
-        return "<struct>";
+        //v0.14.31: a struct element renders as its value (the same
+        //Name{field=value} text the string conversion produces) — the
+        //container element convention is now uniform across kinds.
+        return RenderStructValue(heapIdx, depth + 1);
     case RTK_Array:
     case RTK_ArrayView:
         //FormatArray branches to the view walk on the record's own kind

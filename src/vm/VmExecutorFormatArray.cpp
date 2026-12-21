@@ -21,7 +21,10 @@ std::string VmExecutor::FormatArrayElemScalar(int32_t elemVal,
     case RTK_String:
         return QuoteString(StrVal(elemVal));
     case RTK_Struct:
-        return "<struct>";
+        //v0.14.31: struct elements hold heap handles, so the shared
+        //value renderer applies — the same Name{field=value} text the
+        //struct-to-string conversion produces.
+        return RenderStructValue(elemVal, depth + 1);
     case RTK_Class:
     //v0.13.9 Task 12 (D14): interface elements hold class-instance
     //handles — the heap renderer, same as RTK_Class.

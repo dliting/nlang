@@ -136,3 +136,4 @@ op_stream_pop_reject 101
 op_rng_seed 0
 op_tensor_cross_device 0
 op_tensor_scatter_empty_index 0
+reference_compare_value 0

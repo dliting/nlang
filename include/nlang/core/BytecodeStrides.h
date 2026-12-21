@@ -64,7 +64,9 @@ static constexpr OpCode kStrideOneWord[] = {
     //OP_CheckCastInterface, moved to the two-word group at v2.31.)
     OpCode::OP_CheckCastFunc,
     //v0.13.23 defer: the drain driver — one u16 block-mark count.
-    OpCode::OP_DeferBlockExit};
+    OpCode::OP_DeferBlockExit,
+    //v0.14.31: the `is` type test — one u16 TypeDesc-constant row.
+    OpCode::OP_IsType};
 static constexpr OpCode kStrideKindWord[] = {
     //v0.13.1: OP_TypeNameArg is u16 dst + u8 ordinal — word-then-tag
     //(OP_Neg is tag-then-word); the group encodes only the 4-byte extent.

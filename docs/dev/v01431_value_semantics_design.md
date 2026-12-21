@@ -14,17 +14,17 @@
 
 - 默认格式：`TypeName{field=value, ...}`，字段按声明序；空 struct 为 `TypeName{}`。
 - 字段值：标量走现有渲染；string 带引号；enum 用成员名；嵌套 struct 递归；class/array 走各自 `toString`。
-- 循环引用打印 `<cycle>`；深度沿用 `TOSTRING_DEPTH_LIMIT`；字段读取失败降级 `<error>`，不让格式化抛异常。
+- 深度沿用`TOSTRING_DEPTH_LIMIT`，超限抛宿主级执行期错误（与集合格式化同规）。struct是值类型，纯struct字段无法成环；成环只能经class/Object字段，由深度上限兜底。字段读取不引入额外失败面，故不设`<error>`降级。
 - 参与所有 string 目标位置：拼接、string 形参、`io.print`、容器元素、数组元素（替换现有 `<struct>`）。
 - `Object.toString()` 的 struct 装箱臂同批接入；struct 若无用户方法，默认即最终。
 
 ### 实现
 
-- 新指令 `OP_Struct_to_str`：pResult 持 struct 记录句柄；VM 依 `m_slotStructIdx` 取 `CompiledStruct` 元数据（字段名、种类、偏移、宽度）递归渲染。
-- 递归使用显式栈/visited 集，避免 C++ 递归过深；字符串分配可能增长堆，渲染期间不持有堆引用。
+- 复用`OP_Prim_to_str`＋`RTK_Struct`：pResult持struct记录句柄；VM依`m_slotStructIdx`取`CompiledStruct`元数据（字段名、种类、偏移、宽度）经`RenderStructValue`递归渲染。新增孤立指令无收益，故不引入。
+- 渲染递归由`TOSTRING_DEPTH_LIMIT`限深；字符串分配可能增长堆，渲染期间不持有堆引用。enum字段经`fieldTypeDescs`的`RTK_Enum`行取成员名；数组元素与List/Dict元素统一走同一渲染。
 - 编译器：struct→string 的 cast/隐式强转新增发射臂；resolver 的“struct 不参与字符串”拒绝删除。
-- 数组元素渲染的 struct 臂改调同一 VM helper。
-- 语料：空/嵌套/循环/字符串/枚举/数组字段、容器、`io.print`、拼接、`Object.toString`。
+- 数组元素渲染与`FormatHeapValue`的struct臂改调同一VM helper；`CoercesToString`（内建三件套形参）与`StructBoundaryDistance`放行struct→string。
+- 语料：嵌套/字符串/枚举/数组字段、容器、`io.print`、拼接、string形参、`Object.toString`、插值。空struct当前语法不接受声明，不在语料内。
 
 ## 三、#10 `is` 类型测试
 
@@ -37,12 +37,13 @@
 
 ### 实现
 
-- 词法/语法：`is` 升为保留字，`Expression KT_Is Type` 产生 `SnIsExpr`。
-- 新指令 `OP_IsType`：操作数为 pResult 的值与一个类型描述符（复用 DescriptorSpelling 的拼写/行号）；VM 比较值实际描述符与目标描述符。
-- 编译期可折叠的静态情况（同为已知不兼容类型）直接报 false/true，减少运行期开销。
+- 词法/语法：`is` 升为保留字；`Expression KT_Is Type` 复用`SnAsExpr`的目标槽（`IsTypeTest()`标志），不再新增节点族。
+- 新指令`OP_IsType`：u16 TypeDesc常量行（与`OP_CheckCastFunc`同池）。值类型的判定在编译期完成（值类型是终态，答案即类型同一），只有引用操作数走到运行期；操作数静态类型是引用，pResult必为句柄，故指令无需再带种类字节。
+- 运行期判定复用`AsReferenceMatchesArg`（类链、接口实现、struct行、数组秩与元素、func签名），另补装箱标量/装箱string/装箱struct的标签比较；数组到`Object`按Object公民处理。
+- 开放类型参数暂不支持（操作数或目标均报明确错误），留待后续批次；`is`的`Type`目标支持具名、限定、泛型、数组与多维数组拼写。
 - 语料：null、类/子类、接口、数组秩与元素种类、闭合泛型、开放叶子、`!` 组合。
 
-## 四、#14 引用与值比较
+## 四、#14 引用与值比较（既定行为，补锁定）
 
 ### 语义
 
@@ -52,8 +53,7 @@
 
 ### 实现
 
-- resolver：比较操作数中任一是值类型引用时，按所指值类型归一，不按地址比较。
-- codegen/VM：沿用值比较路径（struct 已有逐字段相等、标量按值）；引用解引用在读取时完成。
+- 实测既有实现已满足：比较读取时解引用，标量/struct按值，class/数组/func句柄按身份，struct作`Dict`键按值。本批只补e2e锁定与规格文字，不改代码路径。
 - 规格 §5 比较章、§4.9 引用章同步；语料：同值不同址、同址、嵌套 struct、容器键。
 
 ## 五、实施顺序

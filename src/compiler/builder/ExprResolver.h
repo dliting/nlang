@@ -721,6 +721,11 @@ private:
 	//consumed (rejected with a named diagnostic, or resolved as a
 	//shape-decided rendering); false falls through to the binding tail.
 	bool RejectAsArrayOperand(SnAsExpr &sn);
+	//v0.14.31: `expr is Type` resolution — validates the operand/target
+	//shapes and records the bool result type. True when the expression is
+	//fully resolved (or a diagnostic was logged).
+	bool ResolveIsTypeTest(SnAsExpr &sn, SnField *pSrcType,
+		SnField *pTgtType);
 	bool ResolveAsCastKind(SnAsExpr &sn, SnField *pSrcType,
 		SnField *pTgtType, TypeCastKind kind);
 	//0.13.11 split of ResolveAsCastKind: the two `as` verdicts the operand

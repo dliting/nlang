@@ -92,6 +92,15 @@ by content (§4.3), for `bool`, for enumerations by value, and for
 class, interface and `Object` references by identity (§4.8, §4.9,
 §4.11).
 
+`expr is T` tests whether the value has type `T` and yields `bool`.
+The test never converts and never throws. A value type matches only
+its own type — `int` is not `long`, an enum is not another enum, and
+a struct is not another struct. A reference value matches its class,
+any ancestor class, every interface its class implements, and an array
+type with the same element type and rank; `null` matches nothing.
+`!` composes with the result: `!(x is T)`. A type parameter cannot be
+the operand or the target of `is` in this language level.
+
 The unary `-` and `+` are defined for every numeric type, and the
 result has the operand's type; `-` on an unsigned integer wraps
 (§4.2). The unary `!` takes a `bool` operand (§5.1).
@@ -122,7 +131,7 @@ The conversion of a value to `string` renders it as text:
 - an enumeration: the name of the member carrying the value
   (§4.6).
 
-A class, array or function value renders through its `toString`
+A class, struct, array or function value renders through its `toString`
 (§4.11.2).
 
 ## 5.4 String Interpolation

@@ -629,6 +629,10 @@ void VmExecutor::DispatchSegment(size_t baseDepth)
         OpCheckCastFunc(reader, pResult);
         break;
 
+    case OpCode::OP_IsType:
+        OpIsType(reader, pResult);
+        break;
+
     case OpCode::OP_Throw:
         OpThrow(reader, locals);
 

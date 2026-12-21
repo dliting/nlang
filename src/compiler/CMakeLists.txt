@@ -142,6 +142,7 @@ add_library(nlang_compiler
     builder/ExprResolverFuncRefUnify.cpp
     builder/ExprResolverLambda.cpp
     builder/ExprResolverValues.cpp
+    builder/ExprResolverIsTest.cpp
     builder/ExprResolverDefault.cpp
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
