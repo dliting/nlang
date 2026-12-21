@@ -52,7 +52,7 @@ v0.13.25承载两件事：
 
 - 反查唯一入口`SubModulesDeclaringMember`（`src/compiler/BuildEnvironment.cpp:363`）：源码臂`ProbeLibrarySubtree`只取`SymbolIndex`文件级符号（`SymbolKind`仅Function/Type两值，扫描器只记录模块级函数头＋类型声明头，`include/nlang/langservice/SymbolIndex.h:59-62`）；制品臂`ImageDeclaresMember`只按五张顶层声明表的`<模块>.<成员>`键匹配（`:225-265`）。
 - 限定符为类名/枚举名的链在`TryResolveQualifiedTypeValue`成员查不到时静默decline（`ExprResolverQualified.cpp:284-287`），落到`ExprResolverTypes.cpp:206`裸`Cannot resolve the field`。
-- 盲区3：泛型模板行按擦除拼写键（裸名），键匹配看不见（`BuildEnvironment.cpp:208-210`注释自证）；盲区4：接口占位行被own-range＋档位规则挡住（`:216-224`，正确行为，枚举式扫描须保持同等防护）。
+- 盲区3：泛型模板行按擦除拼写键（裸名），键匹配看不见（`BuildEnvironment.cpp:208-210`注释自证）；盲区4：接口表无import list，占位行防护是**键形**而非档位——占位行按生产者的限定名键控（`VmBackend::RegisterForeignInterfacePlaceholders`，键形≠候选的`<模块>.<成员>`键）、自有行在前、行无内容；占位行wire上携带FA_Public，档位测试挡不住它（loader直接拒收FA_Default字节）。枚举式扫描须保持同等防护（B2评审轮事实修正：原「own-range＋档位挡住」及`:216-224`旧注释表述有误，注释已同批改）。
 
 ### 2.2 方案
 
@@ -67,7 +67,7 @@ v0.13.25承载两件事：
 - **可见性规则（两层门，缺一即错指路）**：第一层＝**属主类型行自身的access字节**（`cls.access`等；「note never advises a spelling the accessor's tier refuses」，`BuildEnvironment.cpp:170`）——私有类＋公开成员整体拒绝；第二层＝成员档字节（类静态字段`staticFields[i].access`、类方法`methodAccess`、枚举方法`enumMethodAccess`）。无成员档字节者随类型：枚举常量随`enumAccess`、接口成员随接口行。两层的public/protected同包规则与`OwnRangePubliclyDeclares`同款。
 - **源码臂（扫描器扩展）**：`SymbolIndex`新增**类型成员记录**（静态/常量字段、方法头带访问档、枚举常量；记录集与制品臂候选面同构——接口实例方法与struct实例字段不记录），存储契约钉死：**独立存储区**，被既有四面孔（`Resolve`/`CompletePackage`/`Packages`/`HasPackage`）排除——否则成员名会污染现有模块级miss注记（`ProbeLibrarySubtree`匹配不看kind），或经`HasPackage`→`IsLibraryPackage`→`LongestKnownModulePrefix`劫持限定链路由（`ExprResolverQualified.cpp:40-65`）。**新增第三个`SymbolKind`值**保住IDE补全/hover面的`kind==Function`过滤。新查询面按「包→类型名→成员名」组织。
 - **发射点**：新`MaybeLogTypeMemberHint`，挂两处——限定类型值路由的decline臂（module/type/member三要素在手上）与通用成员路径中接收者已解析为类型decl的miss点；接入既有`LogReportedClassLevelDiag`去重键族防双报。措辞沿用D-9注记族；struct限定符miss的区别性措辞同族。
-- **盲区4**：own-range＋档位规则原样延伸，占位行照旧被挡。
+- **盲区4**：占位行防护＝生产者键形＋表序＋行无内容（非档位——占位行wire上为FA_Public，见§2.1盲区4修正），制品臂行枚举按同形延伸：类/枚举/函数表用own-range界，接口表靠键形比较。
 
 ### 2.3 裁定点
 

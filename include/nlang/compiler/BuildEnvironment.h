@@ -217,14 +217,15 @@ public:
 	//ResolveTypeMember — both carry the two-layer visibility gate:
 	//owner-type row access first, then member access, so a note never
 	//advises a spelling the accessor's tier would refuse; interface
-	//placeholder rows carry FA_Default and fail the owner layer, which
-	//keeps the import-placeholder blind spot out of the notes). Answer
+	//foreign-placeholder rows stay out by key shape — a placeholder
+	//keys its producer's qualified name, never the candidate's —
+	//not by any access byte, which is FA_Public on the wire). Answer
 	//shape: lexicographic, deduped. UNLIKE SubModulesDeclaringMember,
 	//the package ROOT joins the candidates — the missed member belongs
 	//to the type, not to the package's module-level surface, so the
 	//root unit that declares the type is exactly where the note points
 	//(a single-file package's every candidate sits in its root).
-	//Definition in BuildEnvironment.cpp.
+	//Definition in BuildEnvironmentTypeMembers.cpp.
 	std::vector<std::string> SubModulesDeclaringTypeMember(
 		const std::string& packagePath,
 		const std::string& typeName,

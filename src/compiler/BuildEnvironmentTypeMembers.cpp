@@ -21,6 +21,8 @@
 
 namespace nlang
 {
+namespace
+{
 
 //v0.13.25 (spec D-B): the owner-layer + member-layer visibility gate for
 //the type-member reverse lookup, shared by every owner kind so the
@@ -51,6 +53,26 @@ bool TypeMemberAdmitted(const uint8_t ownerAccess, const uint8_t memberAccess,
 			&& ModuleRegistry::SamePackagePaths(accessorPath, candidatePath));
 }
 
+//The same two-layer rule in the langservice record's DeclAccess domain
+//(the source arm's record carries no FA_* bytes). DeclAccess has no
+//unset state — the language's "no clause means public" default — so
+//this overload never refuses on a missing tier. One rule, two domains:
+//the wire overload above and this one are edited together.
+bool TypeMemberAdmitted(const langservice::DeclAccess ownerAccess,
+	const langservice::DeclAccess memberAccess,
+	const std::string &accessorPath, const std::string &candidatePath)
+{
+	using langservice::DeclAccess;
+	auto tierAdmitted = [&](DeclAccess tier)
+	{
+		return tier == DeclAccess::Public
+			|| (tier == DeclAccess::Protected
+				&& ModuleRegistry::SamePackagePaths(
+					accessorPath, candidatePath));
+	};
+	return tierAdmitted(ownerAccess) && tierAdmitted(memberAccess);
+}
+
 //v0.13.25 (spec D-B): the artifact arm's row enumeration — does image
 //declare the member memberName on the TYPE typeName as a candidate of
 //the qualified spelling, per the candidate surface:
@@ -71,19 +93,28 @@ bool TypeMemberAdmitted(const uint8_t ownerAccess, const uint8_t memberAccess,
 //  struct rows: nothing at all — an NLang struct has no static member
 //    kind to name (the miss keeps its distinguishing wording instead
 //    of a candidate list);
-//  template rows (class/interface isTemplate, struct with a non-empty
-//    typeParamNames): enumerated like normal rows — the owner's bare
-//    name IS the qualified spelling's type segment, which clears the
-//    generic blind spot on the artifact side.
+//  template rows: a generic CLASS's template row keys the bare erasure
+//    name (the dictionary model) — accepted beside the qualified key,
+//    which clears the generic blind spot on the artifact side; a struct
+//    row never enumerates (see the struct clause above) and the template
+//    struct row inherits that: nothing to name.
 //Wire naming (KeyOf/LinkKeyOf, builder/TypeArgSpelling.cpp): a CLASS
 //method row keys the BARE name (methods dispatch by name through their
 //receiver — a package prefix would break every lookup); an enum method
 //or an interface STATIC method keys the three-segment
 //"<unit>.<Type>.<method>" (EnclosureMethodKey); free functions key
 //"<unit>.<name>". The three shapes are what the comparisons below read.
-//Own rows only: the own range excludes the cross-unit placeholder slots
-//codegen pushed, and a placeholder row carries FA_Default, which the
-//owner layer refuses — the import-placeholder blind spot stays out.
+//Own rows only, for the arms that have an own range: the own count
+//excludes the cross-unit placeholder slots codegen pushed, so a
+//placeholder never enters the class or enum walk. The INTERFACE table
+//carries no import list, so the walk is bounded differently: a foreign
+//placeholder row keys its PRODUCER's qualified name
+//(RegisterForeignInterfacePlaceholders), which can never equal this
+//candidate's rowKey (the probe's own module path + type), own rows
+//precede placeholders in table order, and a placeholder is contentless
+//— all three keep the import-placeholder blind spot out of the notes;
+//do NOT rely on the access byte: placeholder rows carry FA_Public on
+//the wire (the loader refuses FA_Default outright).
 //Class-row arm: static fields and static method entries (constructors
 //skipped). One owner row per qualified name per image, so a row found
 //and refused ends the arm's answer (false), never another row's.
@@ -112,7 +143,8 @@ bool ClassRowDeclaresTypeMember(const CompiledModule &image,
 			&& image.functions[fnIdx].name == memberName
 			&& TypeMemberAdmitted(cls.access,
 				mi < cls.methodAccess.size()
-					? cls.methodAccess[mi] : 0, false,
+					? cls.methodAccess[mi]
+					: static_cast<uint8_t>(FA_Public), false,
 				accessorPath, candidatePath))
 			return true;
 	}
@@ -126,8 +158,12 @@ bool EnumRowDeclaresTypeMember(const CompiledModule &image,
 	const std::string &enclosureKey,
 	const std::string &accessorPath, const std::string &candidatePath)
 {
+	//A row older than the access table spells no tier, which at
+	//namespace level means public — the same default the module
+	//dimension's enum arm reads (the stub-rebuild rule). The lockstep
+	//contract keeps the branch dead on any loaded image.
 	const uint8_t enumTier =
-		ei < image.enumAccess.size() ? image.enumAccess[ei] : 0;
+		ei < image.enumAccess.size() ? image.enumAccess[ei] : FA_Public;
 	if (!TypeMemberAdmitted(enumTier, 0, true,
 			accessorPath, candidatePath))
 		return false;
@@ -143,7 +179,8 @@ bool EnumRowDeclaresTypeMember(const CompiledModule &image,
 		if (image.functions[fnIdx].name == enclosureKey
 			&& TypeMemberAdmitted(enumTier,
 				mi < image.enumMethodAccess[ei].size()
-					? image.enumMethodAccess[ei][mi] : 0, false,
+					? image.enumMethodAccess[ei][mi]
+					: static_cast<uint8_t>(FA_Public), false,
 				accessorPath, candidatePath))
 			return true;
 	}
@@ -210,8 +247,11 @@ bool ImageDeclaresTypeMember(const CompiledModule &image,
 		return EnumRowDeclaresTypeMember(image, ei, memberName,
 			enclosureKey, accessorPath, candidatePath);
 	}
-	//Interfaces carry no import list: the whole table is own rows, and
-	//a foreign placeholder (FA_Default) fails the owner layer.
+	//No import list on this table: foreign placeholder rows ride it, but
+	//they key their producer's qualified name (never this rowKey), come
+	//after own rows, and are contentless — the protection is that key
+	//shape, never the access byte (see the walk note above
+	//ClassRowDeclaresTypeMember).
 	for (const CompiledInterface &iface : image.interfaces)
 	{
 		if (iface.name != rowKey)
@@ -221,9 +261,6 @@ bool ImageDeclaresTypeMember(const CompiledModule &image,
 	}
 	return false;
 }
-
-namespace
-{
 
 //v0.13.25 (spec D-B): the artifact arm of the owner-type dimension —
 //the row enumeration over each candidate's unit image
@@ -284,16 +321,8 @@ std::set<std::string> ProbeTypeMemberSubtree(const BuildParams &params,
 		const langservice::TypeMemberInfo *pMember =
 			scratch.ResolveTypeMember(candidate, typeName, memberName);
 		if (pMember != nullptr
-			&& (pMember->ownerAccess == langservice::DeclAccess::Public
-				|| (pMember->ownerAccess
-						== langservice::DeclAccess::Protected
-					&& ModuleRegistry::SamePackagePaths(
-						accessorPath, candidate)))
-			&& (pMember->access == langservice::DeclAccess::Public
-				|| (pMember->access
-						== langservice::DeclAccess::Protected
-					&& ModuleRegistry::SamePackagePaths(
-						accessorPath, candidate))))
+			&& TypeMemberAdmitted(pMember->ownerAccess, pMember->access,
+				accessorPath, candidate))
 			hits.insert(candidate);
 	};
 	for (const auto &match : FindLibrarySourceMatches(params, packagePath))

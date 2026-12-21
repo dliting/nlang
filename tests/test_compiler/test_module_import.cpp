@@ -1093,7 +1093,11 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "    public static int bump() { return total; }\n"
                 "    private static int hiddenStatic = 2;\n"
                 "    public int instanceFn() { return 3; }\n"
+                "    public int instanceField = 9;\n"
                 "    public Holder() { }\n"
+                "}\n"
+                "protected class Family {\n"
+                "    public static int kin = 10;\n"
                 "}\n"
                 "private class Sealed {\n"
                 "    public static int openMember = 4;\n"
@@ -1129,6 +1133,14 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "private int deepHidden() {\n    return 3;\n}\n"))) &&
         (!opts.withThirdPartySource ||
             (writeFile(tplib / "tp.n",
+                //A type in the ROOT unit file itself: the source arm's
+                //root-file probe (the ledgered package-root ruling's
+                //source half) answers from here — SubtreeUnitModulePaths
+                //walks sub-directories only, so deleting that probe
+                //reddens this leg.
+                "public class Root {\n"
+                "    public static int flag = 21;\n"
+                "}\n"
                 "int top() { return 11; }\n") &&
              writeFile(tplib / "tp" / "sub.n",
                 //Multi-line class body: the source arm's member scan
@@ -6545,8 +6557,10 @@ private slots:
     //probe below walks the artifact arm (the source-arm legs live in
     //the langservice suite; this file pins the seam over both).
 
-    //Helper: build the tmlib gate project and probe one member; the
-    //expected module list must match exactly (lexicographic, deduped).
+    //Helper (NOT a test slot — Qt test slots take zero parameters, this
+    //helper's parameters make isValidSlot silently skip it): build the
+    //gate project and probe one member; the expected module list must
+    //match exactly (lexicographic, deduped).
     void expectTypeMember(const GateProjectOptions &opts,
         const char* szPackage, const char* szType, const char* szMember,
         const std::vector<std::string> &expected)
@@ -6585,15 +6599,23 @@ private slots:
         GateProjectOptions opts;
         opts.withTypeMemberPackage = true;
         opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
-        //Never a candidate: class instance method, constructor, private
-        //static member (layer 2), private class's public member (layer 1),
-        //interface instance signature, struct anything.
+        //Never a candidate: class instance method, constructor, instance
+        //field (the fieldNames table is a name shape the staticFields walk
+        //must never read), private static member (layer 2), private class's
+        //public member (layer 1), interface instance signature, struct
+        //anything.
         expectTypeMember(opts, "tmlib", "Holder", "instanceFn", {});
+        expectTypeMember(opts, "tmlib", "Holder", "instanceField", {});
         expectTypeMember(opts, "tmlib", "Holder", "Holder", {});
         expectTypeMember(opts, "tmlib", "Holder", "hiddenStatic", {});
         expectTypeMember(opts, "tmlib", "Sealed", "openMember", {});
         expectTypeMember(opts, "tmlib", "ICalc", "sign", {});
         expectTypeMember(opts, "tmlib", "Dot", "dx", {});
+        //The protected owner (Family) is refused for the helper's default
+        //accessor: index 0 names the consumer's own module, a foreign
+        //package either way it resolves. The package comparison itself is
+        //pinned in BOTH directions by typeMemberProtectedTierFollowsPackage.
+        expectTypeMember(opts, "tmlib", "Family", "kin", {});
         //Unknown type / unknown member stay empty (no invention).
         expectTypeMember(opts, "tmlib", "Nope", "total", {});
         expectTypeMember(opts, "tmlib", "Holder", "nope", {});
@@ -6609,6 +6631,49 @@ private slots:
         opts.withThirdPartySource = true;
         opts.szMainBody = "import tp;\nint main() { return 0; }\n";
         expectTypeMember(opts, "tp", "Fn", "f", {"tp.sub"});
+        //Package-root positive pin: Root.flag lives in the ROOT unit file
+        //tp.n. SubtreeUnitModulePaths walks sub-directories only, so the
+        //source arm's explicit root-file probe is the only face that can
+        //answer this leg — deleting that probe reddens exactly this line.
+        expectTypeMember(opts, "tp", "Root", "flag", {"tp"});
+    }
+
+    void typeMemberProtectedTierFollowsPackage()
+    {
+        //The protected tier of the two-layer gate, pinned in BOTH
+        //directions over one build (B2 review Low 8): Family is a
+        //protected class carrying a public static member, so the only
+        //variable is the accessor's package — the same probe must flip
+        //between a foreign accessor (refused) and a same-package one
+        //(admitted). Neither direction alone distinguishes "tier rule
+        //implemented" from "tier ignored".
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.ok, joinErrors(res.errors).c_str());
+        const ModuleRegistry& reg = res.builder->Registry();
+        const uint32_t tmlibIdx = moduleIndexOfPath(reg, "tmlib");
+        const uint32_t mainIdx = moduleIndexOfPath(reg, "main");
+        QVERIFY2(tmlibIdx != ModuleRegistry::NO_OWNER,
+            "imported package member must register its own module path");
+        QVERIFY2(mainIdx != ModuleRegistry::NO_OWNER,
+            "the project's main module must be registered");
+        //Foreign accessor (package main): the protected owner refuses.
+        const std::vector<std::string> foreign =
+            res.builder->Environment().SubModulesDeclaringTypeMember(
+                "tmlib", "Family", "kin", mainIdx);
+        QVERIFY2(foreign.empty(),
+            ("a foreign accessor must not name a protected owner, got ["
+                + joinStringList(foreign) + "]").c_str());
+        //Same-package accessor (package tmlib): the owner tier admits.
+        const std::vector<std::string> kin =
+            res.builder->Environment().SubModulesDeclaringTypeMember(
+                "tmlib", "Family", "kin", tmlibIdx);
+        const std::vector<std::string> want{"tmlib"};
+        QVERIFY2(kin == want,
+            (std::string("same-package accessor: got [") + joinStringList(kin)
+                + "] want [tmlib]").c_str());
     }
 };
 
