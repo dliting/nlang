@@ -1,0 +1,5 @@
+import tm;
+int main() {
+    int ok = tm.Holder.total;
+    return tm.Holder.deepTotal;
+}

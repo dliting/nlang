@@ -60,7 +60,7 @@ v0.13.25承载两件事：
 
 - **制品臂（行枚举，零NCU bump——数据全部现成在wire上）**：
   - **类行**：`staticFields`（`CompiledStaticField`含name/access/isConst——实例字段表`fieldNames`**不得**作候选源，它是自有实例字段，不可经`Type.member`引用）；静态方法＝`methodIndices`中**静态位取函数行**`functions[idx].isStatic`（静态位**不在**`methodAccess`也不在`methodVirtual`——前者仅FA_*档位、后者仅virtual 0/1，`RegisterClassMethods.cpp:44-47`、`CompiledModuleStubMembers.hpp:87`）的项，并**跳过构造函数项**（构造函数也在`methodIndices`中，`CompiledModuleRecords.h:378-386`幽灵方法警告）。
-  - **枚举行**：`enumNames`（常量，可见性随类型`enumAccess`）＋`enumMethodIndices→functions`（方法，成员档`enumMethodAccess`）。
+  - **枚举行**：`enumNames`（常量，可见性随类型`enumAccess`）——**枚举方法不属候选面**（B3评审事实修正：文法`EnumMethod`无static臂，`Type.method`形态对枚举方法在调用与引用两形下均被拒——枚举即错指路，违背本行「不得引入错指路」的硬约束；枚举方法miss保持原措辞）。
   - **接口行**：`staticMethodIndices→functions`（静态方法）＋`constants`（接口常量）——**实例方法签名表（`instanceMethods`）不属候选**：实例方法须经接口类型接收者调用，不可经`IFoo.member`限定拼写引用（手册`interface.md:45`：经接口名可达的是`IMath.twice`/`IMath.base`两类）。
   - **struct行**：**无可枚举候选**——NLang的struct没有静态成员这一成员种类（文法`StructMember: StructField | StructCtor`仅字段＋构造函数，手册明言struct声明静态成员是编译期错误，wire上`CompiledStruct`无任何静态/方法表）。struct限定符的miss保持区别性措辞（如「type has no static members to name」），**不得**为凑候选而枚举实例字段——`pkg.Point.x`经类型名不可达，枚举即错指路。
   - **模板行**：类与接口的`isTemplate`行、struct的非空`typeParamNames`行（`CompiledStruct`无isTemplate字段，模板性由该表派生）与普通行同等枚举——盲区3由此天然覆盖。

@@ -117,6 +117,7 @@ add_library(nlang_compiler
     Utils.cpp
     builder/ExprResolver.cpp
     builder/ExprResolverStdLib.cpp
+    builder/ExprResolverTypeMemberHint.cpp
     builder/ExprResolverQualified.cpp
     builder/ExprResolverPackageAdmission.cpp
     builder/ExprResolverMember.cpp

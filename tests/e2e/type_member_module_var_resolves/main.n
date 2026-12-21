@@ -1,0 +1,3 @@
+import tm;
+int A = 7;
+int main() { return tm.Holder.A; }

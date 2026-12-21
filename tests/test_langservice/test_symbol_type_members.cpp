@@ -161,11 +161,11 @@ static void TestEnumArmsRecorded(const SymbolIndex &index) {
     if (pRed != nullptr)
         CHECK_TM(pRed->kind == MemberKind::EnumConstant);
     CHECK_TM(index.ResolveTypeMember("shapes", "Color", "Green") != nullptr);
-    const TypeMemberInfo *pToInt =
-        index.ResolveTypeMember("shapes", "Color", "toInt");
-    CHECK_TM(pToInt != nullptr);
-    if (pToInt != nullptr)
-        CHECK_TM(pToInt->kind == MemberKind::Method);
+    //Enum methods record NOTHING (v0.13.25 B3 review Medium): the
+    //grammar's EnumMethod has no static arm, so `Type.method` is
+    //rejected for them — a record would let the note advise a spelling
+    //the compiler itself refuses.
+    CHECK_TM(index.ResolveTypeMember("shapes", "Color", "toInt") == nullptr);
     //The one-line enum body (the JsonKind shape) records its constants too.
     CHECK_TM(index.ResolveTypeMember("shapes", "Status", "Ok") != nullptr);
     CHECK_TM(index.ResolveTypeMember("shapes", "Status", "Err") != nullptr);

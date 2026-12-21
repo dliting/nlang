@@ -1,0 +1,41 @@
+# --- v0.13.25 B3: type-qualified member-miss notes (spec §2.2 emission
+# --- points). Each leg is a source-inline directory fixture staging the
+# --- package tm (root) + tm.deep (sub-module); the candidate surface is
+# --- the B2 seam SubModulesDeclaringTypeMember. Expected substrings ride
+# --- column 3 (';'-separated, leading '!' negates); the note text itself
+# --- contains ';' so the substrings quote around them.
+# --- Positive legs: the note names the member's real home module.
+err_type_member_class compile_error "deepTotal" is a member of type 'Holder' in module 'tm.deep';write 'tm.deep.Holder.deepTotal';add 'import tm.deep;!"total" is a member of type
+err_type_member_enum compile_error "Mid" is a member of type 'Tone' in module 'tm.deep';write 'tm.deep.Tone.Mid'
+err_type_member_iface compile_error "base" is a member of type 'ICalc' in module 'tm.deep';write 'tm.deep.ICalc.base'
+# --- The invoke-shape positive: a static-method callee miss reaches the
+# --- note through the invoke failure arm; the advised call spelling is
+# --- one the compiler accepts (unlike the enum-method form below).
+err_type_member_invoke compile_error "deepFn" is a member of type 'Holder' in module 'tm.deep';write 'tm.deep.Holder.deepFn'
+# --- Two candidate modules: the plural listing and the '<module>' shape.
+err_type_member_two_modules compile_error modules 'tm.a', 'tm.b';write '<module>.Holder.pair'
+# --- The admitted branch: no import clause when the import is present.
+err_type_member_admitted compile_error "deepTotal" is a member of type 'Holder' in module 'tm.deep';write 'tm.deep.Holder.deepTotal';!add 'import
+# --- The struct receiver: a struct has no static member kind, so the miss
+# --- keeps a distinguishing wording instead of a candidate list (in a
+# --- foreign module and in the struct's own module alike).
+err_type_member_struct compile_error a struct declares no static members to name;!is a member of type
+err_type_member_struct_same_module compile_error 'Dot' is a struct; a struct declares no static members to name
+# --- Absence legs (regression guards, green before the feature): a private
+# --- type folds into not-found; a private owner and a private member
+# --- never yield a candidate; an instance method and an instance
+# --- receiver are never named.
+err_type_member_private_type compile_error Type 'Vault' is not a member of package 'tm';!is a member of type
+err_type_member_private_owner compile_error Cannot resolve the field: secret;!is a member of type
+err_type_member_private_member compile_error Cannot resolve the field: hidden;!is a member of type
+err_type_member_instance_method compile_error must be called through a receiver object;!is a member of type
+err_type_member_instance_receiver compile_error The function "deepTotal" does not exist or is not accessible;!is a member of type
+# --- The deep chain: enum methods are OUTSIDE the candidate surface (the
+# --- grammar's EnumMethod has no static arm — `Type.method` is rejected
+# --- for them, so advising it would mislead); the miss keeps its bare
+# --- wording. Non-vacuous: re-adding enum methods to the seam reddens it.
+err_type_member_deep_chain compile_error The function "code2" does not exist or is not accessible;!"code2" is a member of type
+# --- The High-review regression pin: the qualified route's decline is not
+# --- terminal — this chain resolves through the module-variable arm and
+# --- keeps compiling (exit 7 = the module variable's value).
+type_member_module_var_resolves 7
