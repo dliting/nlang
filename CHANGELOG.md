@@ -1,3 +1,15 @@
+## [0.15.2] - 2026-12-21
+
+Function contracts and local verification assertions: `@requires` and
+`@ensures` before a signature, `@assert(condition);` in a block. Ordinary
+builds check names and types without proving conditions or requiring Z3;
+`assert` remains the runtime check. NIDE parameter navigation (F12,
+Shift+F12, F2) is included.
+
+The merge also carries the master line's 0.14.0 type-member candidate
+batch (qualified member misses name the declaring type and module) and its
+full audit of the dev-line code merged through v0.13.24.
+
 ## [0.14.32] - 2026-12-21
 
 ### Added
@@ -1055,6 +1067,18 @@ deployment detail, not a program detail.
 - The CUDA plugin needs the CUDA 12.6 toolchain at build time and a
   compatible driver at run time; the host runtime itself has no GPU
   dependency.
+## [0.14.0] - 2026-12-21 (master line)
+
+When the qualifier is a class or enum name and the member is missing, the
+compiler searches the package's sub-modules for a same-named type declaring
+the member and names it in the diagnostic, with the import line for
+candidates not yet admitted. The candidate surface holds only qualified-
+spelling-reachable members (class static fields/methods, enum constants,
+interface static methods/constants); a struct qualifier takes a distinct
+wording. This master-line release also carries the audit of the dev-line
+code merged through v0.13.24; its user-visible surface is part of the
+0.15.2 merged release above.
+
 ## [0.13.24] - 2026-12-19
 
 The fifth merge of the master line into the dev line: the master

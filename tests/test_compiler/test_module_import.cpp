@@ -925,6 +925,12 @@ struct GateProjectOptions
     const char* szCoreHelperBody = nullptr; //explicit core/helper.n body
     bool withRichLib = false;        //also build libsrc/rlib.n (type surface lib)
     bool withAccessLib = false;      //also build libsrc/xlib.n (0.13.8 Task 4 access-surface lib)
+    //v0.13.25 B2: also pack libsrc/tmlib.n into pkgout/tmlib.npkg (the
+    //type-member candidate lib in ARTIFACT form — one class per candidate
+    //arm, plus the two-layer-gate negatives). The reverse lookup's
+    //artifact arm enumerates package member tables, so the fixture must
+    //be a package, not a bare .ncu.
+    bool withTypeMemberPackage = false;
     //D-29: library packages need a package with a real subtree, which no
     //shipped package has yet — mirror the test stdlib dir and add package k
     //(k.n) with module k/inner.n on top of it.
@@ -1074,6 +1080,47 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "private class Vault { int f() { return 4; } }\n"
                 "public class OpenBox { int f() { return 5; } }\n"
                 "public int helper() { return 9; }\n")) &&
+        //v0.13.25 B2: the type-member candidate library. One class per
+        //record arm of SubModulesDeclaringTypeMember's candidate surface
+        //(spec D-B), the two-layer-gate negatives, and the never-a-member
+        //arms; members are reached through the ARTIFACT arm (the fixture
+        //packs into pkgout/tmlib.npkg — the reverse lookup's artifact arm
+        //enumerates package member tables, so a bare .ncu is invisible to
+        //it) and the SOURCE arm (the tp/ third-party source root, the
+        //existing withThirdPartySource fixture, carries Fn for that arm).
+        (!opts.withTypeMemberPackage ||
+            writeFile(libSrc / "tmlib.n",
+                "public class Holder {\n"
+                "    public static int total = 1;\n"
+                "    public static int bump() { return total; }\n"
+                "    private static int hiddenStatic = 2;\n"
+                "    public int instanceFn() { return 3; }\n"
+                "    public int instanceField = 9;\n"
+                "    public Holder() { }\n"
+                "}\n"
+                "protected class Family {\n"
+                "    public static int kin = 10;\n"
+                "}\n"
+                "private class Sealed {\n"
+                "    public static int openMember = 4;\n"
+                "}\n"
+                "enum Tone {\n"
+                "    Low,\n"
+                "    High;\n"
+                "    public int code() { return 5; }\n"
+                "}\n"
+                "interface ICalc {\n"
+                "    static int twice(int v) { return v * 2; }\n"
+                "    static const int base = 6;\n"
+                "    int sign(int v);\n"
+                "}\n"
+                "class Box<T> {\n"
+                "    public static int stamp() { return 8; }\n"
+                "}\n"
+                "struct Dot {\n"
+                "    int dx;\n"
+                "}\n"
+                "public int tmlibTop() { return 7; }\n")) &&
         //The sub-module's function header keeps its brace on the declaration
         //line: the reverse lookup behind the sub-module note reads the
         //declaration index, and that index sees a function only where the
@@ -1088,9 +1135,39 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "private int deepHidden() {\n    return 3;\n}\n"))) &&
         (!opts.withThirdPartySource ||
             (writeFile(tplib / "tp.n",
+                //A type in the ROOT unit file itself: the source arm's
+                //root-file probe (the ledgered package-root ruling's
+                //source half) answers from here — SubtreeUnitModulePaths
+                //walks sub-directories only, so deleting that probe
+                //reddens this leg.
+                "public class Root {\n"
+                "    public static int flag = 21;\n"
+                "}\n"
+                //v0.13.25 B3: the root half of the Relay fixture — the
+                //chain `tp.Relay.off` must ADMIT Relay from the root (a
+                //member miss, never a type miss) while `off` lives only
+                //in the sub-module's Relay.
+                "public class Relay {\n"
+                "    public static int on = 1;\n"
+                "}\n"
                 "int top() { return 11; }\n") &&
              writeFile(tplib / "tp" / "sub.n",
-                "public class Fn { public static int f() { return 42; } }\n"))) &&
+                //Multi-line class body: the source arm's member scan
+                //harvests type members only from a braced body's direct
+                //level, so the one-line shape would be a conservative
+                //miss there (the artifact arm still answers it).
+                "public class Fn {\n"
+                "    public static int f() { return 42; }\n"
+                "}\n"
+                //v0.13.25 B3: the note-emission pair's fixture — Relay
+                //exists in the root AND the sub-module with disjoint
+                //statics, so `tp.Relay.off` misses on the root type while
+                //the sub-module's Relay declares it (the candidate the
+                //note must name; the once-count leg lives in
+                //typeMemberNoteEmittedOnce).
+                "public class Relay {\n"
+                "    public static int off = 2;\n"
+                "}\n"))) &&
         writeFile(proj / "main.n", opts.szMainBody);
     if (!written)
     {
@@ -1098,15 +1175,30 @@ GateResult buildGateProject(const GateProjectOptions& opts)
             "gate scaffold: temp source could not be written");
         return failure;
     }
+    if (opts.withTypeMemberPackage)
+    {
+        //Packs the tmlib source just written under libsrc/ into the
+        //package dir under the name the member table enumerates.
+        fs::create_directories(pkgOut, fsError);
+        if (!packProjectPackage(libSrc, {libSrc / "tmlib.n"}, "tmlib",
+                pkgOut))
+        {
+            failure.errors.push_back(
+                "gate scaffold: tmlib package could not be built");
+            return failure;
+        }
+    }
 
     //Stage 1: compile the external .ncu(s) into out/ (skip the ones an
     //earlier call of this process already produced).
-    const char* libNames[] = {"lib", "lib2", "rlib"};
+    const char* libNames[] = {"lib", "lib2", "rlib", "xlib", "tmlib"};
     int libCount = opts.withTwinLib ? 2 : 1;
     if (opts.withRichLib)
         libNames[libCount++] = "rlib";
     if (opts.withAccessLib)
         libNames[libCount++] = "xlib";
+    if (opts.withTypeMemberPackage)
+        libNames[libCount++] = "tmlib";
     for (int i = 0; i < libCount; ++i)
     {
         if (fs::exists(out / (std::string(libNames[i]) + ".ncu")))
@@ -1153,7 +1245,7 @@ GateResult buildGateProject(const GateProjectOptions& opts)
         res.params->m_ImportDirs.push_back(tplib.string());
     //The package dir is last: the artifacts under test are found only
     //when no source and no unit file of the name precedes them.
-    if (opts.withThirdPartyPackage)
+    if (opts.withThirdPartyPackage || opts.withTypeMemberPackage)
         res.params->m_ImportDirs.push_back(pkgOut.string());
     res.params->m_sOutputModule =
         "gate_test_" + std::to_string(++gateRunCount);
@@ -1206,6 +1298,19 @@ std::string runFailureText(const GateRunResult& run, const char* szWhat)
 {
     return std::string(szWhat) + "; errors: " + joinErrors(run.errors)
         + "; runtimeError: " + run.runtimeError;
+}
+
+//Render a module-path vector for a comparison failure message.
+std::string joinStringList(const std::vector<std::string>& names)
+{
+    std::string joined;
+    for (const auto& name : names)
+    {
+        if (!joined.empty())
+            joined += ", ";
+        joined += name;
+    }
+    return joined.empty() ? "<empty>" : joined;
 }
 
 //buildGateProject + resolve the produced .npkg's closure and run its
@@ -6461,6 +6566,162 @@ private slots:
             "No modules matched import 'nosuchpkg.*'. Check the project "
             "Sources list or -I import path."),
             joinErrors(run.errors).c_str());
+    }
+
+    //---- v0.13.25 Task B2: SubModulesDeclaringTypeMember (the artifact
+    //arm's row enumeration). The seam answers the owner-type dimension:
+    //which sub-modules would have admitted `package.Type.member` as a
+    //candidate. The tmlib fixture builds to out/tmlib.ncu, so every
+    //probe below walks the artifact arm (the source-arm legs live in
+    //the langservice suite; this file pins the seam over both).
+
+    //Helper (NOT a test slot — Qt test slots take zero parameters, this
+    //helper's parameters make isValidSlot silently skip it): build the
+    //gate project and probe one member; the expected module list must
+    //match exactly (lexicographic, deduped).
+    void expectTypeMember(const GateProjectOptions &opts,
+        const char* szPackage, const char* szType, const char* szMember,
+        const std::vector<std::string> &expected)
+    {
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.ok, joinErrors(res.errors).c_str());
+        std::vector<std::string> got = res.builder->Environment().
+            SubModulesDeclaringTypeMember(szPackage, szType, szMember, 0);
+        const std::vector<std::string> want = expected;
+        QVERIFY2(got == want,
+            (std::string("SubModulesDeclaringTypeMember(") + szPackage
+                + "." + szType + "." + szMember + "): got ["
+                + joinStringList(got) + "] want ["
+                + joinStringList(want) + "]").c_str());
+    }
+
+    void typeMemberCandidatesOverArtifact()
+    {
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        //Record arms: class static field, class static method, enum
+        //constant, enum method, interface static method, interface
+        //constant, template-class row member.
+        expectTypeMember(opts, "tmlib", "Holder", "total", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Holder", "bump", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Tone", "Low", {"tmlib"});
+        //Enum methods are outside the surface (B3 review Medium): the
+        //grammar's EnumMethod has no static arm — `Type.method` is
+        //rejected for them, so advising that spelling would mislead.
+        expectTypeMember(opts, "tmlib", "Tone", "code", {});
+        expectTypeMember(opts, "tmlib", "ICalc", "twice", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "ICalc", "base", {"tmlib"});
+        expectTypeMember(opts, "tmlib", "Box", "stamp", {"tmlib"});
+    }
+
+    void typeMemberNeverCandidates()
+    {
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        //Never a candidate: class instance method, constructor, instance
+        //field (the fieldNames table is a name shape the staticFields walk
+        //must never read), private static member (layer 2), private class's
+        //public member (layer 1), interface instance signature, struct
+        //anything.
+        expectTypeMember(opts, "tmlib", "Holder", "instanceFn", {});
+        expectTypeMember(opts, "tmlib", "Holder", "instanceField", {});
+        expectTypeMember(opts, "tmlib", "Holder", "Holder", {});
+        expectTypeMember(opts, "tmlib", "Holder", "hiddenStatic", {});
+        expectTypeMember(opts, "tmlib", "Sealed", "openMember", {});
+        expectTypeMember(opts, "tmlib", "ICalc", "sign", {});
+        expectTypeMember(opts, "tmlib", "Dot", "dx", {});
+        //The protected owner (Family) is refused for the helper's default
+        //accessor: index 0 names the consumer's own module, a foreign
+        //package either way it resolves. The package comparison itself is
+        //pinned in BOTH directions by typeMemberProtectedTierFollowsPackage.
+        expectTypeMember(opts, "tmlib", "Family", "kin", {});
+        //Unknown type / unknown member stay empty (no invention).
+        expectTypeMember(opts, "tmlib", "Nope", "total", {});
+        expectTypeMember(opts, "tmlib", "Holder", "nope", {});
+    }
+
+    void typeMemberOverSourceRoot()
+    {
+        //The source arm of the same seam: the third-party source root
+        //carries tp/tp.sub as SOURCES (no .ncu built for it); the
+        //probe's scratch index must answer the same candidate surface
+        //(tp/sub.n declares public class Fn with a public static f).
+        GateProjectOptions opts;
+        opts.withThirdPartySource = true;
+        opts.szMainBody = "import tp;\nint main() { return 0; }\n";
+        expectTypeMember(opts, "tp", "Fn", "f", {"tp.sub"});
+        //Package-root positive pin: Root.flag lives in the ROOT unit file
+        //tp.n. SubtreeUnitModulePaths walks sub-directories only, so the
+        //source arm's explicit root-file probe is the only face that can
+        //answer this leg — deleting that probe reddens exactly this line.
+        expectTypeMember(opts, "tp", "Root", "flag", {"tp"});
+    }
+
+    void typeMemberProtectedTierFollowsPackage()
+    {
+        //The protected tier of the two-layer gate, pinned in BOTH
+        //directions over one build (B2 review Low 8): Family is a
+        //protected class carrying a public static member, so the only
+        //variable is the accessor's package — the same probe must flip
+        //between a foreign accessor (refused) and a same-package one
+        //(admitted). Neither direction alone distinguishes "tier rule
+        //implemented" from "tier ignored".
+        GateProjectOptions opts;
+        opts.withTypeMemberPackage = true;
+        opts.szMainBody = "import tmlib;\nint main() { return 0; }\n";
+        const GateResult res = buildGateProject(opts);
+        QVERIFY2(res.ok, joinErrors(res.errors).c_str());
+        const ModuleRegistry& reg = res.builder->Registry();
+        const uint32_t tmlibIdx = moduleIndexOfPath(reg, "tmlib");
+        const uint32_t mainIdx = moduleIndexOfPath(reg, "main");
+        QVERIFY2(tmlibIdx != ModuleRegistry::NO_OWNER,
+            "imported package member must register its own module path");
+        QVERIFY2(mainIdx != ModuleRegistry::NO_OWNER,
+            "the project's main module must be registered");
+        //Foreign accessor (package main): the protected owner refuses.
+        const std::vector<std::string> foreign =
+            res.builder->Environment().SubModulesDeclaringTypeMember(
+                "tmlib", "Family", "kin", mainIdx);
+        QVERIFY2(foreign.empty(),
+            ("a foreign accessor must not name a protected owner, got ["
+                + joinStringList(foreign) + "]").c_str());
+        //Same-package accessor (package tmlib): the owner tier admits.
+        const std::vector<std::string> kin =
+            res.builder->Environment().SubModulesDeclaringTypeMember(
+                "tmlib", "Family", "kin", tmlibIdx);
+        const std::vector<std::string> want{"tmlib"};
+        QVERIFY2(kin == want,
+            (std::string("same-package accessor: got [") + joinStringList(kin)
+                + "] want [tmlib]").c_str());
+    }
+
+    void typeMemberNoteEmittedOnce()
+    {
+        //v0.13.25 B3: the emission sites are terminal, but the resolver
+        //RE-WALKS expressions and the class-level dedup key (the
+        //member-expression node) must keep a re-walk from printing the
+        //note twice. Only a unit can count: the e2e family pins
+        //presence/absence, never occurrence counts. The Relay fixture
+        //declares the missed member on the SUB-MODULE's same-named type,
+        //so `tp.Relay.off` is a member miss whose candidate the note
+        //must name.
+        GateProjectOptions opts;
+        opts.withThirdPartySource = true;
+        opts.szMainBody = "import tp;\nint main() { return tp.Relay.off; }\n";
+        const GateRunResult run = runGateProject(opts);
+        QVERIFY2(!run.ok, "the member miss must fail the build");
+        const std::string joined = joinErrors(run.errors);
+        QVERIFY2(containsError(run.errors,
+            "is a member of type 'Relay' in module 'tp.sub'"),
+            "the note must name the candidate module");
+        const std::string needle = "(note: \"off\" is a member of type";
+        const size_t first = joined.find(needle);
+        QVERIFY2(first != std::string::npos,
+            "the note line must exist");
+        QVERIFY2(joined.find(needle, first + 1) == std::string::npos,
+            "the dedup key must yield exactly one note for the pair");
     }
 };
 

@@ -56,9 +56,15 @@ enum class DeclAccess : uint8_t {
 //return type or parameters). The candidate walk feeds on both kinds; the
 //IDE completion and hover faces filter Function to keep their surfaces
 //function-only.
+//TypeMember is reserved for a future that unifies member records into the
+//symbol stream; no SymbolInfo record carries it today — type members live
+//in the separate TypeMemberInfo storage below, so every existing
+//`kind == Function` filter is untouched by the member scan by
+//construction (v0.13.25 spec D-B).
 enum class SymbolKind : uint8_t {
     Function,
     Type,
+    TypeMember,
 };
 
 struct ParamInfo {
@@ -83,6 +89,37 @@ struct SymbolInfo {
     //Access keyword the declaration spelled: "private int f()" is Private.
     //The keyword never lands in returnType, which stays the bare type.
     DeclAccess access = DeclAccess::Public;
+};
+
+//Kind of a type-scoped member record (v0.13.25 spec D-B source arm). The
+//set mirrors the artifact candidate surface exactly: class static fields;
+//methods reachable through the owner type's qualified spelling (class
+//static methods, enum methods, interface static methods); enum constants;
+//interface constants. Class instance fields/methods, constructors, struct
+//fields and interface instance signatures have no qualified spelling and
+//are never recorded.
+enum class MemberKind : uint8_t {
+    StaticField,
+    Method,
+    EnumConstant,
+    InterfaceConstant,
+};
+
+//One recorded member of a recorded type. `access` is the member header's
+//own tier (enum constants and interface members spell none, so they carry
+//Public and ride the owner's tier — the two-layer gate reads ownerAccess
+//first); `ownerAccess` is the declaring type header's tier, recorded per
+//member so a consumer can enforce both layers from the record alone: a
+//public member of a private type is still not a nameable candidate. The
+//owner's name is the bare spelling — template classes record under the
+//erased name, matching how the artifact wire keys template rows.
+struct TypeMemberInfo {
+    std::string pkg;
+    std::string typeName;
+    std::string name;
+    MemberKind kind = MemberKind::Method;
+    DeclAccess access = DeclAccess::Public;
+    DeclAccess ownerAccess = DeclAccess::Public;
 };
 
 class SymbolIndex {
@@ -146,6 +183,18 @@ public:
     // instead of a hard-coded name list (so third-party namespaces work too).
     bool HasPackage(const std::string& ns) const;
 
+    // Resolve one recorded type member by owner: "Widget", "make" inside
+    // package "shapes" (nullptr when the type or the member is unknown or
+    // unrecorded — the miss is indistinguishable from "declared but not a
+    // candidate", which is the caller's two-layer gate's job). Lives in
+    // its own storage region: the four faces above and size() never see a
+    // member record, so loading type members cannot pollute the
+    // module-level miss notes or the package routing (v0.13.25 spec D-B
+    // storage contract, pinned by TestFourFacesExcluded).
+    const TypeMemberInfo* ResolveTypeMember(const std::string& pkg,
+                                            const std::string& typeName,
+                                            const std::string& name) const;
+
     std::size_t size() const { return m_symbols.size(); }
 
 private:
@@ -156,6 +205,13 @@ private:
                              const std::string& package);
 
     std::vector<SymbolInfo> m_symbols;
+    //Type-member records, filled by the same scan pass that records the
+    //type headers (one read per file; the record-consistency contract is
+    //that a loaded file's members are exactly its scanned ones). Kept in
+    //its own vector so the four query faces and size() provably ignore
+    //it; ResolveTypeMember walks it linearly, first match wins, the same
+    //rule and cost class as Resolve over m_symbols.
+    std::vector<TypeMemberInfo> m_typeMembers;
     //Package -> declaring file, first load wins (Resolve's rule).
     std::unordered_map<std::string, std::string> m_packageFiles;
     std::unordered_set<std::string> m_loadedFiles;

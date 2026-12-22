@@ -1,9 +1,12 @@
 /*---
-    ExprResolverTypeParamOperand.cpp — 裸类型参数操作数的族面准入
-    （占位符判定、数值字面量判定、算术/关系/位运算三张族面、混合
-    字面量对的准入臂与拒诊文案分臂）。v0.13.21 Task 6:
-    source-size 守卫驱动的粒度拆分——自 ExprResolverTypeGates.cpp
-    迁出（位面与混合臂并入后超文件上限），零行为变化。
+    ExprResolverTypeParamOperand.cpp — the family-face admission for
+    bare type-parameter operands (the placeholder predicate, the
+    numeric literal predicate, the arithmetic/relational/bitwise
+    family faces, the mixed-literal-pair admission arms, and the
+    refusal-wording arms). v0.13.21 Task 6: source-size guard-driven
+    granularity split — moved out of ExprResolverTypeGates.cpp
+    (merging the bitwise face and the mixed arms pushed the original
+    over the file cap), zero behavior change.
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"
@@ -14,6 +17,7 @@
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
 #include "TypeParamConstraintChecks.h"
+#include <nlang/compiler/TypeParamOperandFaces.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 
 namespace nlang
@@ -33,37 +37,6 @@ namespace nlang
 //receiver's instantiation kind at runtime. Ordering and arithmetic on
 //T stay rejected, and plain assignment is a different node and stays
 //legal: storage and transfer are kind-independent.
-static bool IsTypeParamType(SnField *pType)
-{
-	return pType && pType->Kind() == NK_ClassDecl
-		&& static_cast<SnClassDecl *>(pType)->IsTypeParamPlaceholder();
-}
-
-//v0.13.21 Task 6: a numeric literal operand — the five literal token
-//kinds the mixed-pair faces admit (int32/long/ulong/float/double).
-//The null literal is Int32-kinded but flagged, so the flag excludes
-//it; char/bool/string literals are outside the number face by kind.
-static bool IsNumericLiteralOperand(SnExpression *pExpr)
-{
-	if (!pExpr || pExpr->Kind() != NK_LiteralExpr)
-		return false;
-	if (pExpr->ContainFlags(NF_NullLiteral))
-		return false;
-	const SnField *pType = pExpr->EvalDataType();
-	if (!pType)
-		return false;
-	switch (pType->Kind())
-	{
-	case NK_Int32:
-	case NK_Long:
-	case NK_ULong:
-	case NK_Float:
-	case NK_Double:
-		return true;
-	default:
-		return false;
-	}
-}
 
 //v0.13.1 D6: does this operator on type-parameter operands belong to a
 //family lifted onto runtime kind dispatch? Equality admits T==T (same

@@ -1611,8 +1611,8 @@ private:
     //declaration order (v0.13.23 Task 7). Each resolved arm maps to its
     //class slot (own entry or import placeholder). If any arm is
     //unresolved (earlier resolver error), the whole list collapses to
-    //the catch-all {0xFFFF} — at runtime a catch-all, but unresolved
-    //types only occur after a reported compile error.
+    //the catch-all row {kCatchAllTypeRow} — runtime catch-all, but
+    //unresolved types only occur after a reported compile error.
     //armDescRowIdxs (v0.13.24) comes back parallel: one instantiation-
     //identity row per arm (kNoInstDescriptor for plain classes — the
     //v0.13.20 D-8 rule per arm), collapsing with the same lockstep

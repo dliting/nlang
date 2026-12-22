@@ -1299,6 +1299,13 @@ def main():
                 for mod_name in modules:
                     if src_inline:
                         src = os.path.join(imports_dir, f"{mod_name}.n")
+                        #v0.13.25: a slashed module name stages a package
+                        #sub-module tree (tm/deep.n). Sub-module paths key
+                        #off the directory shape — source discovery and the
+                        #reverse-lookup source arm both walk it — while a
+                        #flat dotted stem binds nothing (probed: a flat
+                        #tm.deep.n answers "Module 'tm.deep' not found").
+                        os.makedirs(os.path.dirname(src), exist_ok=True)
                         shutil.copyfile(
                             os.path.join(test_dir, f"{mod_name}.n"), src)
                     else:

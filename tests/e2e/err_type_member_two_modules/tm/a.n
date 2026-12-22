@@ -1,0 +1,3 @@
+public class Holder {
+    public static int pair = 2;
+}

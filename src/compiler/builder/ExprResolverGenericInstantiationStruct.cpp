@@ -1,9 +1,11 @@
 /*---
-    ExprResolverGenericInstantiationStruct.cpp — 用户自定义泛型struct的
-    实例化机器（v0.13.21）：实例化点的shell合成、成员克隆填充与
-    咽喉点GetDeclaredGenericStructDecl。从
-    ExprResolverGenericInstantiation.cpp 拆出（source-size 守卫驱动的
-    拆分，一族一 TU 惯例，零行为变化；类face留在原 TU）。
+    ExprResolverGenericInstantiationStruct.cpp — the instantiation
+    machinery for user-defined generic structs (v0.13.21): shell
+    synthesis at the instantiation point, member-clone population,
+    and the choke point GetDeclaredGenericStructDecl. Split from
+    ExprResolverGenericInstantiation.cpp (source-size-guard-driven
+    split, one family per TU convention, zero behavior change; the
+    class face stays in the original TU).
 ---*/
 #include "ExprResolver.h"
 #include "GenericInstantiationDepthClaim.hpp"

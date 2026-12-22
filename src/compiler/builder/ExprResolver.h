@@ -781,6 +781,24 @@ private:
 	bool MaybeLogSubmoduleHint(const std::string &packagePath,
 		const std::string &memberName);
 
+	//v0.13.25 B3 (spec §2.2): the type-qualified member-miss note — the
+	//owner-type dimension of the reverse lookup (SubModulesDeclaringType-
+	//Member). The core takes the receiver TYPE declaration plus the
+	//member name; the identifier and invoke wrappers derive the receiver
+	//from the enclosing member expression and no-op unless it binds a type
+	//(an enum member re-anchors to its owning enum, mirroring the receiver
+	//switch). The emission points are terminal sites only — the bare-name
+	//fallback's tail and the invoke-failure arm — never a mid-chain
+	//decline (the qualified route's decline is not terminal: the generic
+	//path can still resolve the chain through the module-variable arms).
+	//A struct receiver keeps a distinguishing wording instead of a
+	//candidate list. Dedup rides the class-level key family on the member
+	//expression, so a re-walk prints the note once.
+	bool MaybeLogTypeMemberHint(SyntaxNode &keySite,
+		SnField *pReceiverType, const std::string &memberName);
+	bool MaybeLogTypeMemberHint(SnIdentifierExpr &idExpr);
+	bool MaybeLogTypeMemberHint(SnInvokeExpr &invoke);
+
 	//0.9.10: nearest enclosing function of the current resolution context —
 	//the static-method gates (this / implicit this) inspect its NF_Static
 	//flag. Null at namespace/module scope.
@@ -2533,6 +2551,12 @@ private:
 	//identifier, and a member the type does not declare, decline and keep the
 	//generic path.
 	bool TryResolveQualifiedTypeValue(SnMemberExpr &snMember);
+
+	//v0.13.25 B3: the member arm of TryResolveQualifiedTypeValue (the
+	//50-line cap) — gate + bind, or a decline that is not terminal (the
+	//note never fires on it).
+	bool BindQualifiedTypeMember(SnMemberExpr &snMember, SnField *pType,
+		const std::string &memberName);
 
 	//v2.2: module-qualified free-function VALUE reference (`lib.seven`):
 	//the tip names a function of an imported module and the chain

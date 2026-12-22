@@ -53,6 +53,9 @@ public:
 	//front-end, codegen, or artifact-write error.
 	bool BuildArtifacts();
 
+	//Resolve a single editor buffer without emitting code or writing files.
+	bool AnalyzeSource(const std::string &source);
+
 	//Phase 6 per-unit build result: one CompiledModule image per
 	//NON-LIBRARY translation unit (library TUs are signature-only and
 	//ship in their own packages; entry-owning unit first, then TU
@@ -77,6 +80,11 @@ public:
 	//translation unit (and per imported .ncu) during the build.
 	const ModuleRegistry& Registry() const;
 
+	//Read-only view of the build environment (tests and tooling probe
+	//its diagnostic-seam queries, e.g. the reverse lookups behind the
+	//member-miss notes); the same consumer face as Registry().
+	const BuildEnvironment& Environment() const { return *m_upEnv; }
+
 	//Read-only view of the merged syntax-tree root (tests and tooling;
 	//internal passes use TreeRoot()).
 	const SnNamespace& TreeRootView() const
@@ -100,7 +108,7 @@ private:
 	void InitSyntaxTree();
 	//Front-end orchestration: create, init, parse, discover library
 	//sources, register, expand aliases, then load imports.
-	bool PrepareUnits();
+	bool PrepareUnits(const char *source = nullptr);
 	//Merge TU roots and run every resolution pass; false after errors.
 	bool ResolveAll();
 	//Register every TU's module path in the registry. False after
@@ -249,7 +257,7 @@ private:
 	bool WritePackageArtifact(const std::vector<CompiledModule>& units,
 		const std::string& entryKey) const;
 	//Roughly parse the source files as translation units.
-	void ParseTransUnits();
+	void ParseTransUnits(const char *source);
 	//v0.9.1 script mode: wrap each non-library unit's top-level statement
 	//paragraph in a synthesized int main(). Runs after RegisterUnits
 	//(library identity known) and before ExpandTypeAliases (alias

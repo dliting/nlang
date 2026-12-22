@@ -100,8 +100,9 @@ void VmBackend::Access(SnTryStmt& stmt) {
 //Catch clause's type rows, one per listed alternative arm, resolved
 //from each arm's EvalDataType (a SnClassDecl*): the class slot
 //directly (own entry or import placeholder). If any arm is unresolved
-//(earlier resolver error), the whole list collapses to {0xFFFF} — at
-//runtime a catch-all, but unresolved types only occur after a reported
+//(earlier resolver error), the whole list collapses to the catch-all
+//row {kCatchAllTypeRow} — at runtime a catch-all, but unresolved
+//types only occur after a reported
 //compile error (v0.13.23 Task 7: the clause keeps one handler row; the
 //listed arms ride inside it as several type rows).
 //The parallel identity rows (v0.13.24) mint per arm: a catch over a
@@ -117,7 +118,7 @@ void VmBackend::FindCatchTypeIndices(SnCatchClause& pCatch,
     for (auto* pType : pCatch.AlternativeTypeNodes()) {
         auto* pDecl = (pType->IsResolved()) ? pType->Field() : nullptr;
         if (!pDecl || pDecl->Kind() != NK_ClassDecl) {
-            typeRows.assign(1, 0xFFFF);
+            typeRows.assign(1, kCatchAllTypeRow);
             armDescRowIdxs.assign(1, kNoInstDescriptor);
             return;
         }
@@ -126,7 +127,7 @@ void VmBackend::FindCatchTypeIndices(SnCatchClause& pCatch,
         armDescRowIdxs.push_back(DescriptorIndexFor(cls));
     }
     if (typeRows.empty()) {
-        typeRows.push_back(0xFFFF);
+        typeRows.push_back(kCatchAllTypeRow);
         armDescRowIdxs.push_back(kNoInstDescriptor);
     }
 }
@@ -248,7 +249,7 @@ void VmBackend::EmitTryFinallyTail(SnStatement* pFinally,
                                         RTK_Class, false);
     m_currFunc->func->tryBlocks.push_back(
         {tryStart, rangeEnd, finallyHandlerPc,
-         std::vector<uint16_t>{0xFFFF},
+         std::vector<uint16_t>{kCatchAllTypeRow},
          std::vector<uint16_t>{kNoInstDescriptor}, finallyExcOff});
     //v0.13.22: the handler entry is a position (the body's first
     //statement replaces the record when it starts right here), and the

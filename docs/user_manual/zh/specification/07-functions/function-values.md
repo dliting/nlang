@@ -56,7 +56,7 @@ class Counter {
     public virtual int tw(int x) { return x * 2; }
 }
 class Big : Counter {
-    public int tw(int x) { return x * 100; }
+    public override int tw(int x) { return x * 100; }
 }
 int bar(int x) { return x + 1; }
 void apply(BinOp f) { io.print(f(10)); }

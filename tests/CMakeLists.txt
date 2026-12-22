@@ -3316,6 +3316,7 @@ if(Python3_FOUND)
     # langservice: index real stdlib/*.n, resolve / complete / locate.
     add_executable(test_langservice
         test_langservice/test_symbol_index.cpp
+        test_langservice/test_symbol_type_members.cpp
     )
     target_link_libraries(test_langservice
         PRIVATE
@@ -4014,6 +4015,22 @@ if(Python3_FOUND)
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
 else()
     message(STATUS "stdlib_split_census_selftest skipped: Python3 not found")
+endif()
+
+# Whole-tree stdlib layout verdict (tools/stdlib_module_layout.py --tree):
+# the three tree invariants -- import-acyclicity between module files, the
+# EFFECTIVE per-file size cap, and no same-package top-level namesake --
+# as one gate-checkable exit code. The graph/census selftests above pin
+# their engines on live modules; this entry runs the tree sweep itself, so
+# a split that introduces a namesake or an import cycle fails in every
+# configured tree instead of waiting for a hand-run of the tool.
+if(Python3_FOUND)
+    add_test(NAME stdlib_layout_tree
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/stdlib_module_layout.py --tree
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "stdlib_layout_tree skipped: Python3 not found")
 endif()
 
 # Layering guard (tools/layering_guard.py): the library DAG's include/CMake

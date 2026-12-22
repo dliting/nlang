@@ -1,0 +1,5 @@
+import tm;
+int main() {
+    Holder h = Holder();
+    return h.deepTotal();
+}

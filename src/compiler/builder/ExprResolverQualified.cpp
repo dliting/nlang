@@ -279,8 +279,23 @@ bool ExprResolveAccessor::TryResolveQualifiedTypeValue(SnMemberExpr &snMember)
 	if (pType == nullptr)
 		return true;
 
-	//Every member kind binds, behind the same cross-module access gate as the
-	//bare spelling (D-29 rule 1); an absent or unadmitted member declines.
+	//Every member kind binds behind the same cross-module access gate as
+	//the bare spelling; a decline is not terminal (see BindQualifiedType-
+	//Member), so the type-member note never fires on this route.
+	return BindQualifiedTypeMember(snMember, pType, memberName);
+}
+
+//The member arm of TryResolveQualifiedTypeValue (split at the 50-line
+//cap): gate + bind, or decline. The decline is NOT terminal — the
+//generic path re-walks the chain and can still resolve it through the
+//module-variable arms (`tm.Holder.A` with a module variable A compiles
+//today), so the type-member note never fires here: its sites are
+//terminal only (v0.13.25 B3 review High: an emission at this decline
+//broke previously-compiling code — the note's error level fails the
+//build).
+bool ExprResolveAccessor::BindQualifiedTypeMember(SnMemberExpr &snMember,
+	SnField *pType, const std::string &memberName)
+{
 	SnField *pMember = pType->FindField(memberName);
 	if (pMember == nullptr
 		|| !AccessAdmitted(m_Env.Registry(), *pMember, *m_pAccessor))

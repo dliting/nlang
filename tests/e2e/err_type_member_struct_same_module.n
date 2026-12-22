@@ -1,0 +1,4 @@
+struct Dot {
+    int dx;
+}
+int main() { return Dot.nope; }

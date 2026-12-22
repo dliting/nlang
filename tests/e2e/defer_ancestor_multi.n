@@ -1,15 +1,18 @@
-// Three-level chain e1(cause=e2(cause=e3)) with e3 in flight; a
-// deferred call rethrows e1 (the chain contains e3 — cycle guard hits,
-// replace without linking). e3 loses the propagator role; the report
-// walks e1's own chain: top line plus two "Caused by:" lines.
+// Spec D-4 ancestor form at depth: the in-flight e3 carries the chain
+// e3(cause=e2(cause=e1)); the deferred call rethrows e1, two hops down
+// that chain. The bidirectional cycle guard replaces without linking,
+// and the report renders the new propagator's own chain only — BOTH e3
+// and e2 retire from the report (one retirement removes several rings).
+// The sidecar pins the head line flush against the Backtrace section,
+// so no "Caused by:" hop may survive between them.
 void reraise(Exception e) {
     throw e;
 }
 
 int main() {
-    Exception e3 = Exception("e3");
-    Exception e2 = Exception("e2", e3);
-    Exception e1 = Exception("e1", e2);
+    Exception e1 = Exception("e1");
+    Exception e2 = Exception("e2", e1);
+    Exception e3 = Exception("e3", e2);
     {
         defer reraise(e1);
         throw e3;

@@ -1,0 +1,12 @@
+import io;
+bool mark()
+{
+    io.print(99);
+    return true;
+}
+int main()
+{
+    if (false && mark()) io.print(1);
+    if (true || mark()) io.print(2);
+    return 0;
+}

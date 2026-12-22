@@ -217,6 +217,10 @@ bool ExprResolveAccessor::TryResolveBuiltinNameFallback(
 		//mystery into a named fix (import + qualification).
 		MaybeLogModuleHint(idExpr.Name());
 	}
+	//v0.13.25 B3 (spec §2.2): a member identifier that missed inside a
+	//type's scope is a type-qualified miss — the receiver derivation
+	//no-ops for every instance shape.
+	MaybeLogTypeMemberHint(idExpr);
 	return false;
 }
 

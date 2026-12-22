@@ -1,0 +1,27 @@
+//v0.13.25 B3: the type-member candidate fixture package (root). The
+//sub-module tm.deep re-declares Holder/Tone/ICalc with one member each
+//that the root types lack, so a type-qualified miss on a root type has a
+//real candidate to name. Multi-line bodies throughout: the source arm's
+//member scan harvests type members only from a braced body's direct
+//level, so a one-line shape would be a conservative miss there (the
+//B2 lesson, pinned in the tp/sub.n gate fixture the same way).
+public class Holder {
+    public static int total = 1;
+    public int instanceFn() { return 3; }
+}
+enum Tone {
+    Low,
+    High;
+}
+interface ICalc {
+    static int twice(int v) { return v * 2; }
+}
+struct Dot {
+    int dx;
+}
+private class Vault {
+    public static int sealed = 9;
+}
+public class Keeper {
+    public static int shown = 1;
+}

@@ -39,7 +39,9 @@ Using           = "using" NameExpr ";"
                 | "using" NameExpr "=" Type ";" ;
 TopMemberList   = { TopItem } ;
 TopItem         = NamespaceMember | TopModuleVar | Statement
-                | TopBareFunc | TopModFunc ;
+                | [ Contracts ] ( TopBareFunc | TopModFunc ) ;
+Contracts       = "@" ( "requires" | "ensures" ) "(" Expression ")"
+                  [ Contracts ] ;
 TopBareFunc     = TopBareHeader Paragraph
                 | "func" TopBareHeader ";"
                 | TopGenericBareHeader Paragraph
@@ -142,7 +144,8 @@ ConstraintName  = TypeName | TypeName "<" TypeList ">" ;
 ClassInheritOpt = [ ":" BaseName ] ;
 ImplementsOpt   = [ "implements" NameList ] ;
 ClassMemberList = ClassMember { ClassMember } ;
-ClassMember     = [ AccessType ]
+ClassMember     = [ Contracts ] RawClassMember ;
+RawClassMember  = [ AccessType ]
                   ( [ NodeFlags ] MethodDecl | FieldDecl ) ;
 MethodDecl      = [ TypeRef | "void" ] <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
@@ -159,7 +162,8 @@ StructCtor      = [ AccessType ] [ NodeFlags ] <identifier>
 InterfaceDecl   = [ AccessType ] "interface" <identifier> TypeParamsOpt
                   "{" [ InterfaceMemberList ] "}" ;
 InterfaceMemberList = InterfaceMember { InterfaceMember } ;
-InterfaceMember = [ AccessType ] [ NodeFlags ]
+InterfaceMember = [ Contracts ] RawInterfaceMember ;
+RawInterfaceMember= [ AccessType ] [ NodeFlags ]
                   ( ( Type | "void" ) <identifier>
                     "(" [ FormalParamList ] ")" FunctionBodyOrSemi
                   | ConstDecl ) ;
@@ -171,7 +175,8 @@ EnumMemberList  = EnumMember { "," EnumMember } ;
 EnumMember      = <identifier> [ "=" Expression ] ;
 EnumMethodSection = [ ";" [ EnumMethodList ] ] ;
 EnumMethodList  = EnumMethod { EnumMethod } ;
-EnumMethod      = [ AccessType ] ( TypeRef | "void" ) <identifier>
+EnumMethod      = [ Contracts ] RawEnumMethod ;
+RawEnumMethod   = [ AccessType ] ( TypeRef | "void" ) <identifier>
                   "(" [ FormalParamList ] ")" FunctionBodyOrSemi ;
 
 FormalParamList = FormalParam { "," FormalParam } ;
@@ -195,7 +200,7 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
                 | SuperCallStmt
                 | Paragraph ;
-StatementList   = { Statement } ;
+StatementList   = { Statement | "@" "assert" "(" Expression ")" ";" } ;
 Paragraph       = "{" StatementList "}" ;
 
 LocalDeclStmt   = HeadType [ "&" ] LocalDeclList ";"

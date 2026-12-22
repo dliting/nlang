@@ -96,7 +96,7 @@ interface Greeter {
     string Hello();
 }
 class En implements Greeter {
-    public string Hello() { return "hi"; }
+    public override string Hello() { return "hi"; }
 }
 int Twice(int v) { return v * 2; }
 int main() {

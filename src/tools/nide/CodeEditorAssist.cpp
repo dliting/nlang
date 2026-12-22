@@ -242,7 +242,16 @@ bool CodeEditor::hasJumpTargetAtCursor() const {
 }
 
 bool CodeEditor::goToDefinitionAtCursor() {
-    return goToDefinitionAt(textCursor());
+    if (goToDefinitionAt(textCursor()))
+        return true;
+    const auto positions = parameterPositions();
+    if (positions.isEmpty())
+        return false;
+    QTextCursor cursor(document());
+    cursor.setPosition(positions.front());
+    cursor.select(QTextCursor::WordUnderCursor);
+    setTextCursor(cursor);
+    return true;
 }
 
 bool CodeEditor::goToDefinitionAt(const QTextCursor& cursor) {
@@ -351,6 +360,10 @@ void CodeEditor::contextMenuEvent(QContextMenuEvent* event) {
             menu->insertSeparator(existing.first());
         }
     }
+    menu->addSeparator();
+    menu->addAction(tr("Rename Parameter (F2)"), this, &CodeEditor::promptParameterRename);
+    menu->addAction(tr("Find Parameter References (Shift+F12)"), this,
+                    &CodeEditor::showParameterReferences);
     menu->exec(event->globalPos());
     delete menu;
 }
@@ -367,10 +380,17 @@ void CodeEditor::keyPressEvent(QKeyEvent* event) {
         return;   //a modifier key types nothing for the base class
     }
 
+    if (event->key() == Qt::Key_F2 && event->modifiers() == Qt::NoModifier) {
+        promptParameterRename();
+        return;
+    }
+    if (event->key() == Qt::Key_F12 && event->modifiers() == Qt::ShiftModifier) {
+        showParameterReferences();
+        return;
+    }
     //F12 and F6 both go to the definition at the cursor.
     if ((event->key() == Qt::Key_F12 || event->key() == Qt::Key_F6)
-        && m_symbolIndex
-        && goToDefinitionAt(textCursor())) {
+        && goToDefinitionAtCursor()) {
         return;
     }
 

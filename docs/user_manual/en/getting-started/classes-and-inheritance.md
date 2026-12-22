@@ -16,7 +16,7 @@ class Animal {
 
     public virtual int legs() { return 0; }
 
-    public string toString() { return name; }
+    public override string toString() { return name; }
 }
 
 class Dog : Animal {
@@ -24,7 +24,7 @@ class Dog : Animal {
         super("dog");               // call the base constructor
     }
 
-    public int legs() { return 4; } // override
+    public override int legs() { return 4; } // override
 }
 
 int main() {
@@ -89,7 +89,7 @@ interface IShape {
 
 class Square implements IShape {
     public int side;
-    public int Area() { return this.side * this.side; }
+    public override int Area() { return this.side * this.side; }
 }
 
 int total(IShape s) {

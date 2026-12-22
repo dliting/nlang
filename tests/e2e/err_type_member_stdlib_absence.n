@@ -1,0 +1,2 @@
+import json;
+int main() { return json.JsonValue.MISSING_DEPTH; }

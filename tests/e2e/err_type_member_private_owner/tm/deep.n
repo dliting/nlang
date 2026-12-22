@@ -1,0 +1,9 @@
+//v0.13.25 B3: the private-owner leg — the (Holder, secret) pair
+//exists here but the owner class is private, so the two-layer gate must
+//refuse it and the miss keeps its bare wording (naming it would advise a
+//spelling the consumer could never use). Multi-line body so the source
+//arm's scan SEES the member and the gate's refusal is what the leg pins
+//(a scan miss would pass the negation vacuously).
+private class Holder {
+    public static int secret = 3;
+}

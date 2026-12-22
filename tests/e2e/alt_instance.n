@@ -1,6 +1,10 @@
-// An exception caught through a generic instantiation is rejected:
-// dispatch matches the template row and cannot tell instantiations
-// apart, so neither alternative arm may name an instantiated class.
+// The closed-instantiation catch admit (v0.13.20 P1-4, entered the
+// merged tree with the v0.13.24 merge): each alternative arm matches
+// by instantiation identity, so an E1 thrown past Box<int>/Box<long>
+// falls to the Exception arm — the printed line proves dispatch fell
+// through the instantiation arms at run time.
+import io;
+
 const class Box<T> : Exception {
     public T val;
     public Box(T v) { super("box"); this.val = v; }
@@ -16,6 +20,7 @@ int main() {
     } catch (Box<int> | Box<long> b) {
         return 1;
     } catch (Exception e) {
+        io.print("catch arm admits closed instantiations");
         return 0;
     }
     return 2;

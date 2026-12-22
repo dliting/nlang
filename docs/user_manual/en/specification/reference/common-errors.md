@@ -184,14 +184,14 @@ A method call yields a value, not a location — both `c.step() = v` and
 as the left value; the full set of supported left values is in
 [Compound Assignment](../06-statements/index.md).
 
-### The method "f" claims the virtual dispatch slot of ...
+### The method "f(int)" overrides "A.f(int)"; add the 'override' modifier
 
 ```nlang
 class A {
     public virtual int f(int x) { return x; }
 }
 class B : A {
-    public int f(float x) { return 1; }
+    public int f(int x) { return x + 1; }
 }
 
 int main() {
@@ -200,52 +200,17 @@ int main() {
 ```
 
 ```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(Float): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "A.f(Int32): Int32".
-Error: The class "B" does not implement the method "f(Int32): Int32" required by its inheritance contract.
-```
-
-A subclass method shares a name with an ancestor virtual method or an
-interface contract but has a different signature. Virtual dispatch works by
-name, so a signature mismatch misinterprets the argument bits. The
-mismatching declaration reports the primary message (its final sentence is
-the remediation hint) plus a `See also the declaration of ...` line
-pointing at the contract, and the class declaration adds a
-`required by its inheritance contract` line; when the contract is an
-interface method the anchor reads `"IF.val(Int32): Int32"` (next entry).
-Make the signature match the contract exactly (an override), or rename the
-method. See [Class](../04-types/class.md), "Virtual methods and overriding".
-
-### The method "f" claims the virtual dispatch slot of ... with a different signature ... Virtual dispatch is name-based
-
-```nlang
-class A {
-    public virtual int f(int x) { return 1; }
-    public int f(string s) { return 2; }
-}
-
-int main() {
-    return 0;
-}
-```
-
-```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(String): Int32". Virtual dispatch is name-based — rename the overloads, or make the family non-virtual.
+Error: The method "f(Int32): Int32" overrides "A.f(Int32): Int32"; add the 'override' modifier.
 	See also the declaration of "A.f(Int32): Int32".
 ```
 
-Two overloads of one method name in the **same class body**, where at
-least one is `virtual`. Virtual dispatch selects the implementation by method name at
-run time, so one name in one class can correspond to only one
-implementation; a second signature on that name would never be called
-(the call site lays out arguments per the first signature, so a
-mismatched one would misinterpret the argument bits). Rename the overloads so each signature gets its own name, or
-drop `virtual` from the whole family — fully non-virtual families
-overload normally. The rendered signatures use the internal type names
-(`Int32`, `String`, `Float`), and a `static` member mixed with an
-instance `virtual` member is rejected the same way (`static` counts as
-a signature difference). See [Class](../04-types/class.md), "Virtual methods and
-overriding".
+A subclass method that has the same name and parameter types as an
+inherited virtual or abstract method replaces it, so it must say
+`override`. Adding the modifier keeps the method open to further
+overrides. A same-name method with different parameter types is an
+independent overload and needs no modifier. See
+[Class](../04-types/class.md) "Virtual methods, overriding and abstract
+methods".
 
 ### The class "F" does not implement the method "val(Int32): Int32" required by interface "IF"
 
@@ -280,22 +245,15 @@ int main() {
 ```
 
 ```text
-Error: The method "val" claims the virtual dispatch slot of "IF.val(Int32): Int32" with a different signature "val(String): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "IF.val(Int32): Int32".
 Error: The class "F" does not implement the method "val(Int32): Int32" required by its inheritance contract.
 ```
 
 An interface method that a class declares it implements via `implements`
-is missing or mismatched. When missing, the class declaration reports the
-interface-anchored message; when an implementation exists but its
-signature differs, the `claims the virtual dispatch slot` family fires
-(as in the previous entry, with the interface method as the anchor); if
-the mismatching implementation is inherited from a parent (not redeclared
-in the class), the variant
-`The class "C" does not implement the method "val(Int32): Int32" required by interface "IF" (found "val(String): Int32" with a different signature).`
-is reported instead. Provide an implementation with the exact signature
-in the class (or one of its parents); note that a same-name method must
-not coexist as an overload of an interface contract. See [Interface](../04-types/interface.md), "Declaration and implementation contract".
+is missing or mismatched. The class declaration reports the
+interface-anchored message. A same-name overload with a different
+parameter list is an independent method, not an implementation, so it
+does not satisfy the contract. Provide the exact interface signature and
+mark it `override`. See [Interface](../04-types/interface.md), "Declaration and implementation contract".
 
 ### switch and enum
 
@@ -343,17 +301,6 @@ int main() {
 
 ```text
 Error: Incompatible type "1e+30".
-```
-
-```nlang
-int main() {
-    string s = "${123}";
-    return 0;
-}
-```
-
-```text
-Error: invalid identifier "123" in ${...}: only ${name} supported (no expressions).
 ```
 
 An integer **literal** assigned to a narrower target must be within the
@@ -572,3 +519,30 @@ functions (thousands of statements in a row, no calls) come near the
 limit; ordinary code is nowhere close. See [Known
 Limitations](known-limitations.md), the "Function bytecode size
 ceiling" item.
+
+## Missing member on a qualified type
+
+When a package-qualified type lacks the written member, the compiler
+looks for a same-named type in the package's other sub-modules that
+declares it, and the diagnostic names where the member actually
+lives. For example, when `tm.Holder.deepTotal` is misspelled and the
+static member `deepTotal` is declared on the `Holder` in the
+sub-module `tm.deep`:
+
+```
+m.n(line 4, char 22): Error: Cannot resolve the field: deepTotal.
+m.n(line 4, char 21): Error: (note: "deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal' and add 'import tm.deep;' (or 'import tm.*');)
+```
+
+Add the import the note names and write the fully qualified spelling.
+Candidates are only members a qualified spelling can reach — class
+static fields and static methods, enum constants, and interface static
+methods and constants. Instance members, constructors and private
+members never appear in the note, and a type whose visibility the
+consumer lacks stays silent. When several sub-modules declare the
+member, the note lists them all and asks for the `<module>` shape.
+A struct qualifier has no static member surface to name, so the
+diagnostic takes a distinguishing wording (`'Dot' is a struct; a
+struct declares no static members to name;`) — struct instance fields
+are unreachable through the type name; access them through an
+instance.

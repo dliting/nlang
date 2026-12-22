@@ -1,7 +1,9 @@
 /*---
-    ExprResolverNewArray.cpp — Array face的动态秩构造通道（v0.12.7）：
-    `Array(dims)`/`Array([2,3])`的绑定与延迟实参推断。从 ExprResolverNew.cpp
-    拆出（尺寸守卫触发的拆分，一族一 TU 惯例；先例见 RegisterArrayTypes.cpp）。
+    ExprResolverNewArray.cpp — the Array face's dynamic-rank
+    construction channel (v0.12.7): binding and deferred argument
+    inference for `Array(dims)` / `Array([2,3])`. Split from
+    ExprResolverNew.cpp (size-guard-driven split, one family per TU
+    convention; precedent: RegisterArrayTypes.cpp).
 ---*/
 #include "ExprResolver.h"
 #include "SnExtraTypes.h"

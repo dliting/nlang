@@ -332,7 +332,14 @@ int legK(string base) {
         if (i > 0) { body = body + "&"; }
         body = body + "k" + i.toString() + "=" + i.toString();
     }
-    http.HttpResponse res = http.client.post(base + "/formmany", body, "application/x-www-form-urlencoded");
+    // The 1001-field body keeps the handler busy for seconds under a
+    // sanitizer build, which can outlast the client's 30000 ms
+    // readTimeoutMs default (stdlib/http.n). The leg declares its own
+    // generous per-request budget so the verdict does not encode a
+    // machine-speed assumption; the default stays the watchdog for the
+    // fast legs.
+    http.HttpResponse res = http.client.post(base + "/formmany", body,
+        "application/x-www-form-urlencoded", 120000);
     bad = bad + want(res.statusCode == 200, "leg K 1001 fields must ride the default opts",
         "answered " + res.statusCode.toString());
     bad = bad + want(res.bodyText() == "1001", "leg K maxParts must not cap urlencoded fields",

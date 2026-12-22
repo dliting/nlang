@@ -6,9 +6,12 @@
     the table beside the bytecode (LineTableEmit.cpp), the loader
     validates it with the function record and the linker checks that
     every record sits on an instruction boundary (both in LineTable.cpp's
-    wire section and NcuLinkerRemap.cpp), and every reader — the
-    debugger, the error reporter — goes through the two lookups below:
-    the single implementation of the lookup rules. Design:
+    wire section and NcuLinkerRemap.cpp), and every position reader —
+    the debugger, the error reporter — goes through the two lookups
+    below: the single implementation of the lookup rules. The
+    disassembler's statement-start annotation is a different question
+    (a record exactly at the instruction's offset, not the covering
+    interval) and has its own cursor merge in Disassembler.cpp. Design:
     docs/dev/debugger_position_metadata_design.md (§三).
 ---*/
 #pragma once

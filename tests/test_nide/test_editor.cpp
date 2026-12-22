@@ -59,6 +59,72 @@ private:
     }
 
 private slots:
+    void contractParameterReferences() {
+        CodeEditor editor;
+        const QString source = QStringLiteral(
+            "@requires(x > 0)\n@ensures(result == x)\n"
+            "int f(int x) { @assert(x > 0); return x; } // x\n"
+            "int g(int x) { return x; }\nint main(){return f(1);}");
+        editor.setPlainText(source);
+        QTextCursor cursor = editor.textCursor();
+        cursor.setPosition(source.indexOf("x >"));
+        editor.setTextCursor(cursor);
+        QCOMPARE(editor.parameterPositions().size(), 5);
+        QVERIFY(editor.goToDefinitionAtCursor());
+        QCOMPARE(editor.textCursor().selectionStart(), source.indexOf("x) {"));
+        QVERIFY(!editor.renameParameter("result"));
+        QVERIFY(editor.renameParameter("size"));
+        QVERIFY(editor.toPlainText().contains("@assert(size > 0); return size; } // x"));
+        QVERIFY(editor.toPlainText().contains("int g(int x) { return x; }"));
+        editor.undo();
+        QCOMPARE(editor.toPlainText(), source);
+    }
+
+    void contractNamedArgument() {
+        CodeEditor editor;
+        const QString source = QStringLiteral(
+            "int main(){return f(x=1);}\n"
+            "@requires(x > 0) int f(int x){return x;}\n"
+            "int f(bool x){return 0;}");
+        editor.setPlainText(source);
+        QTextCursor cursor = editor.textCursor();
+        cursor.setPosition(source.indexOf("x=1"));
+        editor.setTextCursor(cursor);
+        QCOMPARE(editor.parameterPositions().size(), 4);
+        QVERIFY(editor.renameParameter("count"));
+        QVERIFY(editor.toPlainText().contains("f(count=1)"));
+        QVERIFY(editor.toPlainText().contains("int f(bool x)"));
+    }
+
+    void contractShadowedNames() {
+        CodeEditor editor;
+        const QString source = QStringLiteral(
+            "@requires(x > 0) int f(int x){ string s = \"x\"; "
+            "{ int x = 2; @assert(x > 1); } x = x + 1; return x;}\n"
+            "int main(){return f(1);}");
+        editor.setPlainText(source);
+        QTextCursor cursor = editor.textCursor();
+        cursor.setPosition(source.indexOf("x >"));
+        editor.setTextCursor(cursor);
+        QVERIFY(editor.renameParameter("input"));
+        QVERIFY(editor.toPlainText().contains("string s = \"x\";"));
+        QVERIFY(editor.toPlainText().contains("int x = 2; @assert(x > 1);"));
+        QVERIFY(editor.toPlainText().contains("input = input + 1; return input;"));
+    }
+
+    void contractParameterCapture() {
+        CodeEditor editor;
+        const QString source = QStringLiteral(
+            "@requires(x > 0) int f(int x){int y = 2; return x + y;}\n"
+            "int main(){return f(1);}");
+        editor.setPlainText(source);
+        QTextCursor cursor = editor.textCursor();
+        cursor.setPosition(source.indexOf("x >"));
+        editor.setTextCursor(cursor);
+        QVERIFY(!editor.renameParameter("y"));
+        QCOMPARE(editor.toPlainText(), source);
+    }
+
     void initTestCase() {
         //Process-level QSettings names: any DEFAULT-constructed QSettings
         //this process reaches lands in the test's own registry/ini

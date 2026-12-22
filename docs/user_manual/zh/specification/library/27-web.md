@@ -59,7 +59,7 @@ void auditCount(web.RequestContext ctx) {
 
 // Class-style middleware: wraps the rest of the chain.
 class Timing : web.Middleware {
-    public void process(web.RequestContext ctx) {
+    public override void process(web.RequestContext ctx) {
         long started = system.monoMs();
         ctx.next();
         ctx.res.headers.set("X-Elapsed-Ms", (system.monoMs() - started).toString());
@@ -307,7 +307,7 @@ int main() {
 
 ```nlang
 class Audit : web.Middleware {
-    public void process(web.RequestContext ctx) {
+    public override void process(web.RequestContext ctx) {
         ctx.set("startedMs", system.monoMs());   // before: runs on the way in
         ctx.next();                              // the rest of the chain
         ctx.res.headers.set("X-Elapsed-Ms",

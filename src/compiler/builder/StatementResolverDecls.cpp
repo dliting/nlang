@@ -57,6 +57,8 @@ void StatementResolveAccessor::Access(SnFunction &sn)
 	}
 	CheckFunctionNativeFormals(sn, formals);
 	ResolveFunctionFormals(sn, formals);
+	for (auto &clause : sn.Contracts())
+		CheckContract(*clause);
 
 	if (!sn.Body())
 		return;

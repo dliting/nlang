@@ -76,6 +76,7 @@ add_library(nlang_compiler
     ScriptLocation.cpp
     Utf8.cpp
     BuildEnvironment.cpp
+    BuildEnvironmentTypeMembers.cpp
     ModuleBuilder.cpp
     ModuleBuilderScriptEntries.cpp
     ModuleBuilderImports.cpp
@@ -117,6 +118,7 @@ add_library(nlang_compiler
     Utils.cpp
     builder/ExprResolver.cpp
     builder/ExprResolverStdLib.cpp
+    builder/ExprResolverTypeMemberHint.cpp
     builder/ExprResolverQualified.cpp
     builder/ExprResolverPackageAdmission.cpp
     builder/ExprResolverMember.cpp
@@ -181,6 +183,7 @@ add_library(nlang_compiler
     builder/ExprResolverBinding.cpp
     builder/ExprResolverCastFit.cpp
     builder/StatementResolver.cpp
+    builder/ContractChecker.cpp
     builder/StatementResolverDecls.cpp
     builder/StatementResolverFunctionModifiers.cpp
     builder/StatementResolverDeclCtor.cpp

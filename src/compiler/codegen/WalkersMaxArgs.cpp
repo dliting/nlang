@@ -46,7 +46,9 @@ void VmBackend::MaxArgsWalkStmt(SnStatement& stmt, uint16_t& maxArgs) {
     } else if (kind == NK_ForeachStmt) {
         MaxArgsForeachStmt(stmt, maxArgs);
     } else if (kind == NK_AssertStmt) {
-        MaxArgsWalkExpr(*static_cast<SnAssertStmt&>(stmt).Cond(), maxArgs);
+        auto& assertion = static_cast<SnAssertStmt&>(stmt);
+        if (!assertion.IsVerification())
+            MaxArgsWalkExpr(*assertion.Cond(), maxArgs);
     } else if (kind == NK_TryStmt) {
         MaxArgsTryStmt(stmt, maxArgs);
     } else if (kind == NK_SuperCallStmt) {

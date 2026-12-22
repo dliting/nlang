@@ -61,6 +61,7 @@ std::string DirKey(const std::string& dir) {
 
 void SymbolIndex::Clear() {
     m_symbols.clear();
+    m_typeMembers.clear();
     m_packageFiles.clear();
     m_loadedFiles.clear();
     m_loadedDirs.clear();
@@ -178,6 +179,18 @@ bool SymbolIndex::HasPackage(const std::string& ns) const {
         if (s.pkg == ns)
             return true;
     return false;
+}
+
+const TypeMemberInfo* SymbolIndex::ResolveTypeMember(const std::string& pkg,
+    const std::string& typeName, const std::string& name) const {
+    //Linear walk, first match wins — the same rule and cost class as
+    //Resolve over m_symbols (the member set is bounded by what loaded
+    //files declare; no bucketing earns its bookkeeping at this size).
+    for (const TypeMemberInfo& m : m_typeMembers) {
+        if (m.pkg == pkg && m.typeName == typeName && m.name == name)
+            return &m;
+    }
+    return nullptr;
 }
 
 std::string FindStdLibDir(const std::string& exeDir) {

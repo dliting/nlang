@@ -1,0 +1,6 @@
+//v0.13.25 B3: the two-candidate fixture — two sub-modules both declare
+//the (Holder, pair) pair, so the note must take the plural listing and
+//advise the '<module>' shape instead of one concrete path.
+public class Holder {
+    public static int base = 1;
+}

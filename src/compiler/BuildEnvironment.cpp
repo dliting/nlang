@@ -215,13 +215,14 @@ bool OwnRangePubliclyDeclares(const std::vector<Row> &rows,
 //public, exactly as the consumer's stub rebuild reads it
 //(CompiledModuleNodeBuilder's enum arm). Interfaces are the one table
 //with no import list: a foreign interface's row is a contentless
-//placeholder keyed with its producer's module path
-//(VmBackend::RegisterForeignInterfacePlaceholders), so the whole table
-//still spells only this module's own members; such a placeholder never
-//claims a candidate either, because its access byte is the unset
-//FA_Default, which the tier tests refuse, while an own interface's row
+//placeholder keyed with its producer's qualified name
+//(VmBackend::RegisterForeignInterfacePlaceholders), so that key can
+//never equal a candidate's "<candidate>.<member>" tableKey, own rows
+//precede the placeholders in table order, and an own interface's row
 //carries the access the producer declared
-//(VmBackend::RegisterInterfaceRows).
+//(VmBackend::RegisterInterfaceRows). Do NOT pin this protection on the
+//access byte: a placeholder row carries FA_Public on the wire (the
+//loader refuses FA_Default bytes outright).
 bool ImageDeclaresMember(const CompiledModule &image,
 	const std::string &tableKey, const std::string &accessorPath,
 	const std::string &candidatePath)

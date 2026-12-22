@@ -285,6 +285,12 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	//call missed because package functions are qualified-only
 	//(thread.spawn), so the note names the package and the spelling.
 	MaybeLogPackageHint(invoke.CalleeName());
+	//v0.13.25 B3 (spec §2.2): the callee may live on a type in another
+	//module of the package (the deep-chain shape — an enum method on a
+	//re-anchored enum receiver). The wrapper no-ops for bare calls and
+	//instance receivers, so only type-qualified callee misses reach the
+	//note.
+	MaybeLogTypeMemberHint(invoke);
 }
 
 //The FFR_Incompatible arm of LogInvokeFailure — the escape ladder

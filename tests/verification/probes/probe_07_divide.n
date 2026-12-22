@@ -1,0 +1,11 @@
+import io;
+int quotient(int x, int y)
+{
+    return x / y;
+}
+int main()
+{
+    io.print(quotient(-7, 2));
+    io.print(quotient(1, 0));
+    return 0;
+}

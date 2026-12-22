@@ -1,0 +1,14 @@
+//v0.13.25 B3: the candidate sub-module — same-named types (different
+//module keys, so the package may carry both) with the members the root
+//lacks, each on a multi-line body the source arm's member scan can
+//harvest.
+public class Holder {
+    public static int deepTotal = 5;
+}
+enum Tone {
+    Mid;
+    public int code2() { return 1; }
+}
+interface ICalc {
+    static const int base = 6;
+}
