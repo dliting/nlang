@@ -71,18 +71,18 @@
 
 # 以下为2a批的人工标注行(参考秒数待2b录制轮回填): 条目依据spec
 # D-7/D-8/D-9/D-12/D-16钉死, 哨兵列待D-4选型后统一标注。
-ctest-Debug nd_resolve_stress_tests 242.15 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
+ctest-Debug nd_resolve_stress_tests 745.95 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
 ctest-IDE nd_resolve_stress_tests 237.01 100 ctest-junit-serial - soak:轮数按构型给(D-8),Debug与IDE各100轮
-ctest-ASan nd_resolve_stress_tests 451.64 30 ctest-junit-serial - soak:轮数按构型给(D-8),ASan构型30轮当场即报
+ctest-ASan nd_resolve_stress_tests 1042.82 30 ctest-junit-serial - soak:轮数按构型给(D-8),ASan构型30轮当场即报
 ctest-Debug mnist_mlp_compile 0.84 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
 ctest-IDE mnist_mlp_compile 0.83 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
-ctest-ASan mnist_mlp_compile 4.36 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
+ctest-ASan mnist_mlp_compile 9.01 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
 ctest-Debug mnist_mlp_run 10.85 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
 ctest-IDE mnist_mlp_run 10.38 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
-ctest-ASan mnist_mlp_run 42.20 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
-ctest-Debug threads_tests 110.25 1 ctest-junit-serial - 时序敏感例外(D-12第4条):判据依赖激励窗口与静默窗口的相对比例而非绝对秒数,登记带理由的例外行;基线行参考秒数越过SLOW_MIN_REF_S入慢集,不进每轮判定腿,由收口前慢集腿承接
+ctest-ASan mnist_mlp_run 48.99 1 ctest-junit-serial samples 演示验收:仅作samples(2026-11-26用户裁定恢复D-9排期类别),每轮判定腿按排除集跳过,收口批排除关闭时承接;功能面仍由tensor族承接
+ctest-Debug threads_tests 210.79 1 ctest-junit-serial - 时序敏感例外(D-12第4条):判据依赖激励窗口与静默窗口的相对比例而非绝对秒数,登记带理由的例外行;基线行参考秒数越过SLOW_MIN_REF_S入慢集,不进每轮判定腿,由收口前慢集腿承接
 ctest-IDE threads_tests 108.08 1 ctest-junit-serial - 时序敏感例外(D-12第4条):判据依赖激励窗口与静默窗口的相对比例而非绝对秒数,登记带理由的例外行;基线行参考秒数越过SLOW_MIN_REF_S入慢集,不进每轮判定腿,由收口前慢集腿承接
-ctest-ASan threads_tests 575.15 1 ctest-junit-serial - 时序敏感例外(D-12第4条):判据依赖激励窗口与静默窗口的相对比例而非绝对秒数,登记带理由的例外行;基线行参考秒数越过SLOW_MIN_REF_S入慢集,不进每轮判定腿,由收口前慢集腿承接
+ctest-ASan threads_tests 1596.94 1 ctest-junit-serial - 时序敏感例外(D-12第4条):判据依赖激励窗口与静默窗口的相对比例而非绝对秒数,登记带理由的例外行;基线行参考秒数越过SLOW_MIN_REF_S入慢集,不进每轮判定腿,由收口前慢集腿承接
 e2e-Debug stdlib_regex_size 240.56 1 e2e-serial - 慢集成员(基线行ref_s越过SLOW_MIN_REF_S),不进每轮e2e判定子集,由收口前慢集腿承接;本轮实测240.56s越过default行看门狗线10×10.0=100s,会被自己的看门狗掐死,须按本行ref_s定预算与看门狗帽;超时帽由caps()按构型放大
 e2e-ASan stdlib_regex_size 491.06 1 e2e-serial - 慢集成员的ASan构型读数(基线行e2e-Debug 240.56s越过SLOW_MIN_REF_S),插桩面由收口前慢集批次的ASan腿承接;须按本行ref_s定预算与看门狗帽,超时帽由caps()按构型放大
 e2e-Release stdlib_regex_size 16.24 1 e2e-serial - 慢集成员的Release构型读数(基线行e2e-Debug 240.56s越过SLOW_MIN_REF_S),验收面由T2-release-e2e全量腿承接;清偿2026-11-23挂账:录制轮的慢集排除曾令本条目在e2e-Release无读数、全量腿一度按default行计价,本行出自2026-11-27单条目实测record;须按本行ref_s定预算与看门狗帽,超时帽由caps()按构型放大
@@ -98,10 +98,10 @@ ctest-Debug builtin_binding_tests 3.04 1 ctest-junit-serial
 ctest-Debug chunkedarray_tests 0.05 1 ctest-junit-serial
 ctest-Debug class_layout_tests 0.05 1 ctest-junit-serial
 ctest-Debug cli_utf8_paths 0.73 1 ctest-junit-serial
-ctest-Debug debugger_tests 275.29 1 ctest-junit-serial
+ctest-Debug debugger_tests 203.23 1 ctest-junit-serial
 ctest-Debug default_exprdesc_tests 0.38 1 ctest-junit-serial
 ctest-Debug display_capture_kinds_tests 1.45 1 ctest-junit-serial - R-122:双线合并lambda特性新注册条目,本批ctest单条目实测record
-ctest-Debug domainlocks_tests 1.84 1 ctest-junit-serial
+ctest-Debug domainlocks_tests 0.34 1 ctest-junit-serial
 ctest-Debug duplicate_package_path_compile 0.44 1 ctest-junit-serial
 ctest-Debug e2e_compile 0.47 1 ctest-junit-serial
 ctest-Debug e2e_runner_env_gate 1.60 1 ctest-junit-serial - R-123:双线合并timing-slim改名后新注册条目,本批ctest单条目实测record(py313)
@@ -118,7 +118,7 @@ ctest-Debug function_size_tests 1.94 1 ctest-junit-serial
 ctest-Debug gcworldstop_tests 0.66 1 ctest-junit-serial
 ctest-Debug generic_runtime_info_tests 4.72 1 ctest-junit-serial
 ctest-Debug import_cycle_tests 0.04 1 ctest-junit-serial
-ctest-Debug interface_rtk_gc_tests 8.28 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-Debug interface_rtk_gc_tests 4.92 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug io_input_tests 0.04 1 ctest-junit-serial
 ctest-Debug lambda_parse_tests 0.06 1 ctest-junit-serial - R-122:双线合并lambda特性新注册条目,本批ctest单条目实测record
 ctest-Debug langservice_tests 3.34 1 ctest-junit-serial
@@ -130,13 +130,13 @@ ctest-Debug library_source_tests 66.95 1 ctest-junit-serial
 ctest-Debug module_state_tests 1.27 1 ctest-junit-serial
 ctest-Debug native_abi_tests 0.04 1 ctest-junit-serial
 ctest-Debug native_array_abi_tests 5.57 1 ctest-junit-serial
-ctest-Debug native_fs_tests 0.13 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-Debug native_fs_tests 0.02 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug native_host_tests 9.94 1 ctest-junit-serial
 ctest-Debug native_loader_tests 0.08 1 ctest-junit-serial
 ctest-Debug native_tensor_avx2 0.38 1 ctest-junit-serial
 ctest-Debug native_tensor_scalar 0.65 1 ctest-junit-serial
 ctest-Debug native_tensor_sse2 0.45 1 ctest-junit-serial
-ctest-Debug ncc_flag_no_value 0.03 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-Debug ncc_flag_no_value 0.02 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug ncc_no_o_output_cwd 0.49 1 ctest-junit-serial
 ctest-Debug ncc_p_conflict 0.02 1 ctest-junit-serial
 ctest-Debug ncc_run_verbose_search_path 0.08 1 ctest-junit-serial
@@ -147,9 +147,9 @@ ctest-Debug ncc_thirdparty_run 0.55 1 ctest-junit-serial
 ctest-Debug ncc_verbose_search_path 0.55 1 ctest-junit-serial
 ctest-Debug ncc_verbose_short 0.55 1 ctest-junit-serial
 ctest-Debug ncu_determinism 2.07 1 ctest-junit-serial
-ctest-Debug ncu_package_tests 0.27 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-Debug ncu_package_tests 0.04 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug nculinker_tests 0.05 1 ctest-junit-serial
-ctest-Debug nculoader_tests 0.38 1 ctest-junit-serial
+ctest-Debug nculoader_tests 0.32 1 ctest-junit-serial
 ctest-Debug nd_resolve_tests 12.86 1 ctest-junit-serial
 ctest-Debug nd_tokens_tests 2.43 1 ctest-junit-serial
 ctest-Debug ndb_native_machine 0.68 1 ctest-junit-serial
@@ -219,7 +219,7 @@ ctest-Debug promote_local_tests 4.71 1 ctest-junit-serial
 ctest-Debug ref_ops_tests 3.75 1 ctest-junit-serial
 ctest-Debug ref_params_tests 5.72 1 ctest-junit-serial
 ctest-Debug regex_redos_compile 0.97 1 ctest-junit-serial
-ctest-Debug regex_redos_run 74.23 1 ctest-junit-serial
+ctest-Debug regex_redos_run 74.23 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):RE2线性引擎病态回溯语料的全量断言集,本机负载下实测74.23s(D-4哨兵调平后读数);不进每轮判定腿,由收口前慢集腿承接
 ctest-Debug scanner_tests 0.04 1 ctest-junit-serial
 ctest-Debug scratch_tests 0.05 1 ctest-junit-serial
 ctest-Debug script_wrap_tests 2.70 1 ctest-junit-serial
@@ -427,160 +427,160 @@ ctest-IDE version_nlang 0.07 1 ctest-junit-serial yes 哨兵:快、稳定、无�
 ctest-IDE version_nvm 0.07 1 ctest-junit-serial
 ctest-IDE vm_tests 0.08 1 ctest-junit-serial
 ctest-IDE work_pool_tests 0.04 1 ctest-junit-serial
-ctest-ASan array_flags_tests 1.50 1 ctest-junit-serial
-ctest-ASan array_token_tests 2.27 1 ctest-junit-serial
-ctest-ASan array_view_record_tests 24.64 1 ctest-junit-serial
-ctest-ASan ast_containment_tests 0.08 1 ctest-junit-serial
-ctest-ASan builtin_binding_tests 17.43 1 ctest-junit-serial
-ctest-ASan chunkedarray_tests 0.08 1 ctest-junit-serial
-ctest-ASan class_layout_tests 0.13 1 ctest-junit-serial
-ctest-ASan cli_utf8_paths 3.57 1 ctest-junit-serial
-ctest-ASan debugger_tests 318.84 1 ctest-junit-serial
-ctest-ASan default_exprdesc_tests 1.47 1 ctest-junit-serial
-ctest-ASan display_capture_kinds_tests 8.39 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
-ctest-ASan domainlocks_tests 1.97 1 ctest-junit-serial
-ctest-ASan duplicate_package_path_compile 2.63 1 ctest-junit-serial
-ctest-ASan e2e_compile 2.73 1 ctest-junit-serial
-ctest-ASan embed_api_tests 4.09 1 ctest-junit-serial
-ctest-ASan embed_host_smoke 3.42 1 ctest-junit-serial
-ctest-ASan embed_source_tests 12.55 1 ctest-junit-serial
-ctest-ASan embed_value_tests 0.07 1 ctest-junit-serial
-ctest-ASan embed_vm_tests 0.23 1 ctest-junit-serial
-ctest-ASan exception_grammar_tests 0.27 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ASan树单条目junit实测record
-ctest-ASan func_records_tests 16.72 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
-ctest-ASan function_size_tests 4.83 1 ctest-junit-serial
-ctest-ASan gate_time_check_selftest 4.90 1 ctest-junit-serial
-ctest-ASan gcworldstop_tests 0.82 1 ctest-junit-serial
-ctest-ASan generic_runtime_info_tests 27.86 1 ctest-junit-serial
-ctest-ASan import_cycle_tests 0.07 1 ctest-junit-serial
-ctest-ASan interface_rtk_gc_tests 11.21 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan io_input_tests 0.09 1 ctest-junit-serial
-ctest-ASan lambda_parse_tests 0.22 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
-ctest-ASan langservice_tests 18.19 1 ctest-junit-serial
-ctest-ASan libdemo_compile 2.74 1 ctest-junit-serial
-ctest-ASan libdemo_run 3.13 1 ctest-junit-serial
-ctest-ASan library_index_tests 2.46 1 ctest-junit-serial
-ctest-ASan library_search_path_tests 0.09 1 ctest-junit-serial
-ctest-ASan library_source_tests 153.37 1 ctest-junit-serial
-ctest-ASan module_state_tests 6.67 1 ctest-junit-serial
-ctest-ASan native_abi_tests 0.07 1 ctest-junit-serial
-ctest-ASan native_array_abi_tests 32.56 1 ctest-junit-serial
-ctest-ASan native_fs_tests 0.05 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan native_host_tests 58.63 1 ctest-junit-serial
-ctest-ASan native_loader_tests 0.11 1 ctest-junit-serial
-ctest-ASan native_tensor_avx2 0.99 1 ctest-junit-serial
-ctest-ASan native_tensor_scalar 1.52 1 ctest-junit-serial
-ctest-ASan native_tensor_sse2 1.02 1 ctest-junit-serial
+ctest-ASan array_flags_tests 1.78 1 ctest-junit-serial
+ctest-ASan array_token_tests 2.77 1 ctest-junit-serial
+ctest-ASan array_view_record_tests 48.89 1 ctest-junit-serial
+ctest-ASan ast_containment_tests 0.18 1 ctest-junit-serial
+ctest-ASan builtin_binding_tests 58.07 1 ctest-junit-serial
+ctest-ASan chunkedarray_tests 0.16 1 ctest-junit-serial
+ctest-ASan class_layout_tests 0.19 1 ctest-junit-serial
+ctest-ASan cli_utf8_paths 7.93 1 ctest-junit-serial
+ctest-ASan debugger_tests 1525.82 1 ctest-junit-serial
+ctest-ASan default_exprdesc_tests 1.86 1 ctest-junit-serial
+ctest-ASan display_capture_kinds_tests 17.49 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
+ctest-ASan domainlocks_tests 0.38 1 ctest-junit-serial
+ctest-ASan duplicate_package_path_compile 6.56 1 ctest-junit-serial
+ctest-ASan e2e_compile 6.87 1 ctest-junit-serial
+ctest-ASan embed_api_tests 5.58 1 ctest-junit-serial
+ctest-ASan embed_host_smoke 7.96 1 ctest-junit-serial
+ctest-ASan embed_source_tests 20.97 1 ctest-junit-serial
+ctest-ASan embed_value_tests 0.15 1 ctest-junit-serial
+ctest-ASan embed_vm_tests 0.60 1 ctest-junit-serial
+ctest-ASan exception_grammar_tests 0.42 1 ctest-junit-serial - R-124:v0.13.23异常面Task 2新注册条目,本批ASan树单条目junit实测record
+ctest-ASan func_records_tests 35.18 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
+ctest-ASan function_size_tests 5.93 1 ctest-junit-serial
+ctest-ASan gate_time_check_selftest 8.36 1 ctest-junit-serial
+ctest-ASan gcworldstop_tests 0.97 1 ctest-junit-serial
+ctest-ASan generic_runtime_info_tests 58.65 1 ctest-junit-serial
+ctest-ASan import_cycle_tests 0.12 1 ctest-junit-serial
+ctest-ASan interface_rtk_gc_tests 22.98 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan io_input_tests 0.12 1 ctest-junit-serial
+ctest-ASan lambda_parse_tests 0.43 1 ctest-junit-serial - R-123:双线合并lambda特性ASan树新注册条目,本批ASan树单条目junit实测record
+ctest-ASan langservice_tests 54.52 1 ctest-junit-serial
+ctest-ASan libdemo_compile 6.06 1 ctest-junit-serial
+ctest-ASan libdemo_run 6.58 1 ctest-junit-serial
+ctest-ASan library_index_tests 5.60 1 ctest-junit-serial
+ctest-ASan library_search_path_tests 0.12 1 ctest-junit-serial
+ctest-ASan library_source_tests 406.08 1 ctest-junit-serial
+ctest-ASan module_state_tests 20.84 1 ctest-junit-serial
+ctest-ASan native_abi_tests 0.12 1 ctest-junit-serial
+ctest-ASan native_array_abi_tests 69.04 1 ctest-junit-serial
+ctest-ASan native_fs_tests 0.09 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan native_host_tests 124.75 1 ctest-junit-serial
+ctest-ASan native_loader_tests 0.25 1 ctest-junit-serial
+ctest-ASan native_tensor_avx2 1.04 1 ctest-junit-serial
+ctest-ASan native_tensor_scalar 2.20 1 ctest-junit-serial
+ctest-ASan native_tensor_sse2 1.12 1 ctest-junit-serial
 ctest-ASan ncc_flag_no_value 0.10 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan ncc_no_o_output_cwd 2.76 1 ctest-junit-serial
+ctest-ASan ncc_no_o_output_cwd 6.81 1 ctest-junit-serial
 ctest-ASan ncc_p_conflict 0.10 1 ctest-junit-serial
-ctest-ASan ncc_run_verbose_search_path 0.31 1 ctest-junit-serial
-ctest-ASan ncc_run_verbose_short 0.31 1 ctest-junit-serial
-ctest-ASan ncc_thirdparty_default_run 3.14 1 ctest-junit-serial
-ctest-ASan ncc_thirdparty_env_run 3.15 1 ctest-junit-serial
-ctest-ASan ncc_thirdparty_run 3.13 1 ctest-junit-serial
-ctest-ASan ncc_verbose_search_path 3.13 1 ctest-junit-serial
-ctest-ASan ncc_verbose_short 3.13 1 ctest-junit-serial
-ctest-ASan ncu_determinism 11.19 1 ctest-junit-serial
-ctest-ASan ncu_package_tests 0.08 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan nculinker_tests 0.15 1 ctest-junit-serial
-ctest-ASan nculoader_tests 0.43 1 ctest-junit-serial
-ctest-ASan nd_resolve_tests 76.16 1 ctest-junit-serial
-ctest-ASan nd_tokens_tests 14.04 1 ctest-junit-serial
-ctest-ASan ndb_native_machine 3.34 1 ctest-junit-serial
-ctest-ASan ndisasm_qualified_func_name 0.07 1 ctest-junit-serial
-ctest-ASan net_adopt_tests 0.08 1 ctest-junit-serial
-ctest-ASan net_icmp_tests 0.08 1 ctest-junit-serial
-ctest-ASan net_jobs_tests 0.07 1 ctest-junit-serial
-ctest-ASan net_platform_tests 1.16 1 ctest-junit-serial
-ctest-ASan net_scheduler_tests 0.77 1 ctest-junit-serial
-ctest-ASan net_slots_tests 0.07 1 ctest-junit-serial
-ctest-ASan nlang_c_inline 5.96 1 ctest-junit-serial
-ctest-ASan nlang_cli_rejects 2.79 1 ctest-junit-serial
-ctest-ASan nlang_gate_selftest 109.62 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
-ctest-ASan nlang_run_script 11.93 1 ctest-junit-serial
-ctest-ASan no_builtin_stdlib 1.78 1 ctest-junit-serial
-ctest-ASan nproj_utf8 3.01 1 ctest-junit-serial
-ctest-ASan nvm_carriers_flag 3.71 1 ctest-junit-serial
-ctest-ASan nvm_gc_stress_position 3.06 1 ctest-junit-serial
-ctest-ASan nvm_native_paths 6.53 1 ctest-junit-serial
-ctest-ASan perunit_tests 76.53 1 ctest-junit-serial
-ctest-ASan primitivetypes_tests 0.94 1 ctest-junit-serial
-ctest-ASan primops_tests 9.04 1 ctest-junit-serial
-ctest-ASan proj_ambiguous_bare_compile 2.68 1 ctest-junit-serial
-ctest-ASan proj_bare_cross_dir_compile 2.66 1 ctest-junit-serial
-ctest-ASan proj_bare_import_sub_compile 2.93 1 ctest-junit-serial
-ctest-ASan proj_bare_import_sub_run 0.26 1 ctest-junit-serial
-ctest-ASan proj_channel_initlist_compile 3.11 1 ctest-junit-serial
-ctest-ASan proj_channel_initlist_run 0.32 1 ctest-junit-serial
-ctest-ASan proj_concurrent_pkg_compile 3.10 1 ctest-junit-serial
-ctest-ASan proj_concurrent_pkg_run 0.33 1 ctest-junit-serial
-ctest-ASan proj_dup_import_compile 2.93 1 ctest-junit-serial
-ctest-ASan proj_generic_cross_unit_compile 3.17 1 ctest-junit-serial
-ctest-ASan proj_generic_cross_unit_run 0.32 1 ctest-junit-serial
-ctest-ASan proj_generic_sourceless_compile 2.99 1 ctest-junit-serial
-ctest-ASan proj_generic_sourceless_lib_compile 2.77 1 ctest-junit-serial
-ctest-ASan proj_generic_sourceless_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_import_visibility_compile 3.18 1 ctest-junit-serial
-ctest-ASan proj_import_visibility_run 0.34 1 ctest-junit-serial
-ctest-ASan proj_imports_lib_stmts_compile 2.64 1 ctest-junit-serial
-ctest-ASan proj_imports_script_compile 2.80 1 ctest-junit-serial
-ctest-ASan proj_imports_script_lib 3.22 1 ctest-junit-serial
-ctest-ASan proj_imports_script_run 0.15 1 ctest-junit-serial
-ctest-ASan proj_name_visibility_compile 3.11 1 ctest-junit-serial
-ctest-ASan proj_name_visibility_run 0.30 1 ctest-junit-serial
-ctest-ASan proj_not_imported_compile 2.68 1 ctest-junit-serial
-ctest-ASan proj_pkg_run_compile 2.98 1 ctest-junit-serial
-ctest-ASan proj_pkg_run_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_qual_fail_chain_compile 2.71 1 ctest-junit-serial
-ctest-ASan proj_qual_generic_hint_compile 2.68 1 ctest-junit-serial
-ctest-ASan proj_qualified_ctor_compile 3.02 1 ctest-junit-serial
-ctest-ASan proj_qualified_ctor_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_same_dir_compile 3.02 1 ctest-junit-serial
-ctest-ASan proj_same_dir_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_thread_pkg_compile 3.08 1 ctest-junit-serial
-ctest-ASan proj_thread_pkg_run 0.32 1 ctest-junit-serial
-ctest-ASan proj_two_scripts_compile 4.90 1 ctest-junit-serial
-ctest-ASan proj_user_overload_compile 3.03 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan proj_user_overload_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_void_result_member_compile 2.67 1 ctest-junit-serial
-ctest-ASan proj_wildcard_exact_union_compile 3.12 1 ctest-junit-serial
-ctest-ASan proj_wildcard_exact_union_run 0.31 1 ctest-junit-serial
-ctest-ASan project_compile 2.81 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan project_run 2.88 1 ctest-junit-serial
-ctest-ASan projectfile_tests 0.16 1 ctest-junit-serial
-ctest-ASan promote_local_tests 27.94 1 ctest-junit-serial
-ctest-ASan ref_ops_tests 22.57 1 ctest-junit-serial
-ctest-ASan ref_params_tests 33.46 1 ctest-junit-serial
-ctest-ASan regex_redos_compile 4.50 1 ctest-junit-serial
-ctest-ASan regex_redos_run 92.25 1 ctest-junit-serial
-ctest-ASan scanner_tests 0.10 1 ctest-junit-serial
-ctest-ASan scratch_tests 0.08 1 ctest-junit-serial
-ctest-ASan script_wrap_tests 15.78 1 ctest-junit-serial
-ctest-ASan shardalloc_tests 0.14 1 ctest-junit-serial
-ctest-ASan source_size_guard 0.29 1 ctest-junit-serial
-ctest-ASan stabilize_copy_tests 30.92 1 ctest-junit-serial
-ctest-ASan static_init_tests 0.81 1 ctest-junit-serial
-ctest-ASan stdlib_concurrency_tests 84.08 1 ctest-junit-serial
-ctest-ASan stdlib_tests 231.35 1 ctest-junit-serial
-ctest-ASan stride_table_tests 0.08 1 ctest-junit-serial
-ctest-ASan string_gc_tests 16.89 1 ctest-junit-serial
-ctest-ASan struct_ctor_tests 11.15 1 ctest-junit-serial
-ctest-ASan struct_field_init_tests 19.53 1 ctest-junit-serial
-ctest-ASan thirdparty_tests 97.90 1 ctest-junit-serial
-ctest-ASan version_ncc 0.10 1 ctest-junit-serial
-ctest-ASan version_ndb 0.10 1 ctest-junit-serial
-ctest-ASan version_ndisasm 0.14 1 ctest-junit-serial
-ctest-ASan version_nlang 0.11 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
-ctest-ASan version_nvm 0.10 1 ctest-junit-serial
-ctest-ASan vm_tests 0.12 1 ctest-junit-serial
-ctest-ASan work_pool_tests 0.08 1 ctest-junit-serial
-e2e-Debug char_escape_reject 0.15 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-Debug alias_redef 0.16 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-Debug stdlib_fs_mkdirs_remove 0.29 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-Debug file_stream_write_read 0.29 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-Debug gc_stress_over_threshold 0.22 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-Debug generic_gc_tslot_survives 2.71 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+ctest-ASan ncc_run_verbose_search_path 0.72 1 ctest-junit-serial
+ctest-ASan ncc_run_verbose_short 0.54 1 ctest-junit-serial
+ctest-ASan ncc_thirdparty_default_run 9.49 1 ctest-junit-serial
+ctest-ASan ncc_thirdparty_env_run 9.84 1 ctest-junit-serial
+ctest-ASan ncc_thirdparty_run 7.78 1 ctest-junit-serial
+ctest-ASan ncc_verbose_search_path 9.76 1 ctest-junit-serial
+ctest-ASan ncc_verbose_short 10.30 1 ctest-junit-serial
+ctest-ASan ncu_determinism 27.82 1 ctest-junit-serial
+ctest-ASan ncu_package_tests 0.14 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan nculinker_tests 0.20 1 ctest-junit-serial
+ctest-ASan nculoader_tests 0.71 1 ctest-junit-serial
+ctest-ASan nd_resolve_tests 163.53 1 ctest-junit-serial
+ctest-ASan nd_tokens_tests 29.23 1 ctest-junit-serial
+ctest-ASan ndb_native_machine 9.94 1 ctest-junit-serial
+ctest-ASan ndisasm_qualified_func_name 0.10 1 ctest-junit-serial
+ctest-ASan net_adopt_tests 0.16 1 ctest-junit-serial
+ctest-ASan net_icmp_tests 0.16 1 ctest-junit-serial
+ctest-ASan net_jobs_tests 0.18 1 ctest-junit-serial
+ctest-ASan net_platform_tests 1.23 1 ctest-junit-serial
+ctest-ASan net_scheduler_tests 0.86 1 ctest-junit-serial
+ctest-ASan net_slots_tests 0.14 1 ctest-junit-serial
+ctest-ASan nlang_c_inline 13.94 1 ctest-junit-serial
+ctest-ASan nlang_cli_rejects 6.69 1 ctest-junit-serial
+ctest-ASan nlang_gate_selftest 124.87 1 ctest-junit-serial - 慢集成员(基线行参考秒数越过SLOW_MIN_REF_S):门禁自测逐用例构造场景、驱动真实门禁脚本并轮询等待腿终态,累计分钟级;不进每轮判定腿,由收口前慢集腿承接
+ctest-ASan nlang_run_script 30.52 1 ctest-junit-serial
+ctest-ASan no_builtin_stdlib 2.23 1 ctest-junit-serial
+ctest-ASan nproj_utf8 7.12 1 ctest-junit-serial
+ctest-ASan nvm_carriers_flag 8.23 1 ctest-junit-serial
+ctest-ASan nvm_gc_stress_position 7.47 1 ctest-junit-serial
+ctest-ASan nvm_native_paths 20.47 1 ctest-junit-serial
+ctest-ASan perunit_tests 202.24 1 ctest-junit-serial
+ctest-ASan primitivetypes_tests 1.18 1 ctest-junit-serial
+ctest-ASan primops_tests 19.09 1 ctest-junit-serial
+ctest-ASan proj_ambiguous_bare_compile 6.76 1 ctest-junit-serial
+ctest-ASan proj_bare_cross_dir_compile 7.82 1 ctest-junit-serial
+ctest-ASan proj_bare_import_sub_compile 7.02 1 ctest-junit-serial
+ctest-ASan proj_bare_import_sub_run 0.33 1 ctest-junit-serial
+ctest-ASan proj_channel_initlist_compile 7.93 1 ctest-junit-serial
+ctest-ASan proj_channel_initlist_run 0.43 1 ctest-junit-serial
+ctest-ASan proj_concurrent_pkg_compile 8.51 1 ctest-junit-serial
+ctest-ASan proj_concurrent_pkg_run 0.70 1 ctest-junit-serial
+ctest-ASan proj_dup_import_compile 7.83 1 ctest-junit-serial
+ctest-ASan proj_generic_cross_unit_compile 6.73 1 ctest-junit-serial
+ctest-ASan proj_generic_cross_unit_run 0.37 1 ctest-junit-serial
+ctest-ASan proj_generic_sourceless_compile 8.34 1 ctest-junit-serial
+ctest-ASan proj_generic_sourceless_lib_compile 6.27 1 ctest-junit-serial
+ctest-ASan proj_generic_sourceless_run 0.36 1 ctest-junit-serial
+ctest-ASan proj_import_visibility_compile 6.71 1 ctest-junit-serial
+ctest-ASan proj_import_visibility_run 0.39 1 ctest-junit-serial
+ctest-ASan proj_imports_lib_stmts_compile 5.95 1 ctest-junit-serial
+ctest-ASan proj_imports_script_compile 6.16 1 ctest-junit-serial
+ctest-ASan proj_imports_script_lib 6.96 1 ctest-junit-serial
+ctest-ASan proj_imports_script_run 0.18 1 ctest-junit-serial
+ctest-ASan proj_name_visibility_compile 6.65 1 ctest-junit-serial
+ctest-ASan proj_name_visibility_run 0.37 1 ctest-junit-serial
+ctest-ASan proj_not_imported_compile 7.21 1 ctest-junit-serial
+ctest-ASan proj_pkg_run_compile 8.88 1 ctest-junit-serial
+ctest-ASan proj_pkg_run_run 0.45 1 ctest-junit-serial
+ctest-ASan proj_qual_fail_chain_compile 7.68 1 ctest-junit-serial
+ctest-ASan proj_qual_generic_hint_compile 6.72 1 ctest-junit-serial
+ctest-ASan proj_qualified_ctor_compile 7.17 1 ctest-junit-serial
+ctest-ASan proj_qualified_ctor_run 0.33 1 ctest-junit-serial
+ctest-ASan proj_same_dir_compile 7.54 1 ctest-junit-serial
+ctest-ASan proj_same_dir_run 0.45 1 ctest-junit-serial
+ctest-ASan proj_thread_pkg_compile 8.93 1 ctest-junit-serial
+ctest-ASan proj_thread_pkg_run 0.52 1 ctest-junit-serial
+ctest-ASan proj_two_scripts_compile 6.69 1 ctest-junit-serial
+ctest-ASan proj_user_overload_compile 7.72 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan proj_user_overload_run 0.57 1 ctest-junit-serial
+ctest-ASan proj_void_result_member_compile 7.38 1 ctest-junit-serial
+ctest-ASan proj_wildcard_exact_union_compile 8.40 1 ctest-junit-serial
+ctest-ASan proj_wildcard_exact_union_run 0.49 1 ctest-junit-serial
+ctest-ASan project_compile 6.94 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan project_run 6.97 1 ctest-junit-serial
+ctest-ASan projectfile_tests 0.22 1 ctest-junit-serial
+ctest-ASan promote_local_tests 58.63 1 ctest-junit-serial
+ctest-ASan ref_ops_tests 47.38 1 ctest-junit-serial
+ctest-ASan ref_params_tests 70.15 1 ctest-junit-serial
+ctest-ASan regex_redos_compile 8.42 1 ctest-junit-serial
+ctest-ASan regex_redos_run 107.92 1 ctest-junit-serial - 慢集成员的ASan构型读数(基线行ctest-Debug 74.23s越过SLOW_MIN_REF_S):插桩面由收口前慢集批次的ASan腿承接
+ctest-ASan scanner_tests 0.23 1 ctest-junit-serial
+ctest-ASan scratch_tests 0.16 1 ctest-junit-serial
+ctest-ASan script_wrap_tests 49.11 1 ctest-junit-serial
+ctest-ASan shardalloc_tests 0.24 1 ctest-junit-serial
+ctest-ASan source_size_guard 0.36 1 ctest-junit-serial
+ctest-ASan stabilize_copy_tests 64.28 1 ctest-junit-serial
+ctest-ASan static_init_tests 1.06 1 ctest-junit-serial
+ctest-ASan stdlib_concurrency_tests 366.35 1 ctest-junit-serial
+ctest-ASan stdlib_tests 539.16 1 ctest-junit-serial
+ctest-ASan stride_table_tests 0.12 1 ctest-junit-serial
+ctest-ASan string_gc_tests 26.01 1 ctest-junit-serial
+ctest-ASan struct_ctor_tests 24.89 1 ctest-junit-serial
+ctest-ASan struct_field_init_tests 42.54 1 ctest-junit-serial
+ctest-ASan thirdparty_tests 239.35 1 ctest-junit-serial
+ctest-ASan version_ncc 0.20 1 ctest-junit-serial
+ctest-ASan version_ndb 0.18 1 ctest-junit-serial
+ctest-ASan version_ndisasm 0.27 1 ctest-junit-serial
+ctest-ASan version_nlang 0.18 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
+ctest-ASan version_nvm 0.18 1 ctest-junit-serial
+ctest-ASan vm_tests 0.23 1 ctest-junit-serial
+ctest-ASan work_pool_tests 0.16 1 ctest-junit-serial
+e2e-Debug char_escape_reject 0.88 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-Debug alias_redef 0.93 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-Debug stdlib_fs_mkdirs_remove 1.14 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-Debug file_stream_write_read 1.09 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-Debug gc_stress_over_threshold 1.00 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-Debug generic_gc_tslot_survives 4.74 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
 e2e-Release char_escape_reject 0.02 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
 e2e-Release alias_redef 0.03 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
 e2e-Release stdlib_fs_mkdirs_remove 0.05 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
@@ -597,28 +597,28 @@ ctest-Release regex_redos_perf_compile 0.04 1 ctest-junit-serial - 性能类条�
 ctest-Release regex_redos_perf_run 7.40 1 ctest-junit-serial - 性能类条目(D-6):仅NLANG_PERF_TESTS=ON登记并由T2-perf腿承接;fixture内建毫秒帽按Release读数校准断言墙钟预算,ctest帽只是兜底
 ctest-Release version_nlang 0.13 1 ctest-junit-serial yes 哨兵:快、稳定、无时间断言(D-4)
 ctest-Debug gate_time_check_selftest 4.89 1 ctest-junit-serial
-e2e-ASan char_escape_reject 0.82 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-ASan alias_redef 0.83 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-ASan stdlib_fs_mkdirs_remove 1.38 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-ASan file_stream_write_read 1.24 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-ASan gc_stress_over_threshold 1.05 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
-e2e-ASan generic_gc_tslot_survives 12.44 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan char_escape_reject 6.83 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan alias_redef 6.65 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan stdlib_fs_mkdirs_remove 7.57 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan file_stream_write_read 6.53 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan gc_stress_over_threshold 6.93 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
+e2e-ASan generic_gc_tslot_survives 33.50 1 e2e-serial yes 逐条目例外行:标为标量校准哨兵(D-4),快、稳定、无时间断言,校准须逐条目实测读数
 ctest-Debug gate_tier_smoke 14.61 1 ctest-junit-serial - R-19:本批新注册条目同行补录,秒数出自本批真T0腿junit实测单条目record
 ctest-Debug nlang_gate_time_selftest 19.05 1 ctest-junit-serial - R-19:本批新注册条目同行补录,秒数出自本批ctest单条目实测record
 ctest-IDE gate_tier_smoke 14.31 1 ctest-junit-serial - R-19:IDE树重配刷新枚举后补行,秒数出自build-ide单条目junit实测record
 ctest-IDE nlang_gate_time_selftest 19.04 1 ctest-junit-serial - R-19:IDE树重配刷新枚举后补行,秒数出自build-ide单条目junit实测record
-ctest-ASan gate_tier_smoke 14.35 1 ctest-junit-serial
-ctest-ASan nlang_gate_time_selftest 18.97 1 ctest-junit-serial
-ctest-ASan e2e_runner_env_gate 1.63 1 ctest-junit-serial
-ctest-ASan e2e_runner_scratch_isolation 1.74 1 ctest-junit-serial
-ctest-ASan nlang_docs_pytest 60.98 1 ctest-junit-serial
-ctest-ASan e2e_runner_timing_gate 42.81 1 ctest-junit-serial - ICMP v4 loopback pathological window measured seconds (as-logged, not a healthy-clock reference); the recalibration obligation for this row was closed by the 2026-11-26 user ruling (no thaw; the exemption is the steady-state verdict); twin refs: ctest-Debug 35.79, ctest-IDE 36.04
+ctest-ASan gate_tier_smoke 19.95 1 ctest-junit-serial
+ctest-ASan nlang_gate_time_selftest 22.04 1 ctest-junit-serial
+ctest-ASan e2e_runner_env_gate 2.10 1 ctest-junit-serial
+ctest-ASan e2e_runner_scratch_isolation 2.53 1 ctest-junit-serial
+ctest-ASan nlang_docs_pytest 132.82 1 ctest-junit-serial
+ctest-ASan e2e_runner_timing_gate 43.91 1 ctest-junit-serial - ICMP v4 loopback pathological window measured seconds (as-logged, not a healthy-clock reference); the recalibration obligation for this row was closed by the 2026-11-26 user ruling (no thaw; the exemption is the steady-state verdict); twin refs: ctest-Debug 35.79, ctest-IDE 36.04
 ctest-Debug layering_guard 0.80 1 ctest-junit-serial
 ctest-Debug layering_guard_selftest 0.09 1 ctest-junit-serial
 ctest-IDE layering_guard 0.80 1 ctest-junit-serial
 ctest-IDE layering_guard_selftest 0.09 1 ctest-junit-serial
-ctest-ASan layering_guard 0.81 1 ctest-junit-serial
-ctest-ASan layering_guard_selftest 0.11 1 ctest-junit-serial
+ctest-ASan layering_guard 0.84 1 ctest-junit-serial
+ctest-ASan layering_guard_selftest 0.16 1 ctest-junit-serial
 ctest-Debug gate_freshness_selftest 0.65 1 ctest-junit-serial
 ctest-Debug stdlib_layout 0.10 1 ctest-junit-serial
 ctest-Debug e2e_runner_package_guard 1.97 1 ctest-junit-serial
@@ -627,40 +627,40 @@ ctest-IDE e2e_runner_package_guard 1.88 1 ctest-junit-serial
 ctest-IDE gate_freshness_selftest 0.66 1 ctest-junit-serial
 ctest-IDE pkg_artifact_imports 9.08 1 ctest-junit-serial
 ctest-IDE stdlib_layout 0.09 1 ctest-junit-serial
-ctest-ASan e2e_runner_package_guard 1.92 1 ctest-junit-serial
-ctest-ASan gate_freshness_selftest 0.66 1 ctest-junit-serial
-ctest-ASan pkg_artifact_imports 50.45 1 ctest-junit-serial
-ctest-ASan stdlib_layout 0.17 1 ctest-junit-serial
+ctest-ASan e2e_runner_package_guard 2.44 1 ctest-junit-serial
+ctest-ASan gate_freshness_selftest 0.74 1 ctest-junit-serial
+ctest-ASan pkg_artifact_imports 139.35 1 ctest-junit-serial
+ctest-ASan stdlib_layout 0.23 1 ctest-junit-serial
 ctest-Debug field_init_fold_tests 7.09 1 ctest-junit-serial
 ctest-Debug module_var_tests 9.04 1 ctest-junit-serial
 ctest-Debug null_actual_tests 5.41 1 ctest-junit-serial
 ctest-Debug proj_module_var_cross_dup_compile 0.46 1 ctest-junit-serial
-ctest-ASan field_init_fold_tests 42.46 1 ctest-junit-serial
-ctest-ASan module_var_tests 53.99 1 ctest-junit-serial
-ctest-ASan null_actual_tests 31.99 1 ctest-junit-serial
-ctest-ASan proj_module_var_cross_dup_compile 2.67 1 ctest-junit-serial
+ctest-ASan field_init_fold_tests 141.55 1 ctest-junit-serial
+ctest-ASan module_var_tests 162.16 1 ctest-junit-serial
+ctest-ASan null_actual_tests 98.14 1 ctest-junit-serial
+ctest-ASan proj_module_var_cross_dup_compile 7.90 1 ctest-junit-serial
 ctest-IDE field_init_fold_tests 7.04 1 ctest-junit-serial
 ctest-IDE module_var_tests 8.82 1 ctest-junit-serial
 ctest-IDE null_actual_tests 5.35 1 ctest-junit-serial
 ctest-IDE proj_module_var_cross_dup_compile 0.45 1 ctest-junit-serial
 ctest-IDE cast_chain_tests 1.43 1 ctest-junit-serial
 ctest-Debug cast_chain_tests 1.45 1 ctest-junit-serial
-ctest-ASan cast_chain_tests 8.55 1 ctest-junit-serial
+ctest-ASan cast_chain_tests 17.60 1 ctest-junit-serial
 ctest-Debug e2e_runner_failure_detail 17.83 1 ctest-junit-serial
-ctest-Debug contracts_checker_offline 33.43 1 ctest-junit-serial
+ctest-Debug contracts_checker_offline 32.35 1 ctest-junit-serial
 ctest-Debug e2e_runner_stale_tool_inputs 2.02 1 ctest-junit-serial
 ctest-Debug stdlib_module_graph_selftest 0.07 1 ctest-junit-serial
 ctest-IDE e2e_runner_failure_detail 17.73 1 ctest-junit-serial
 ctest-IDE contracts_checker_offline 33.43 1 ctest-junit-serial
 ctest-IDE e2e_runner_stale_tool_inputs 2.02 1 ctest-junit-serial
 ctest-IDE stdlib_module_graph_selftest 0.08 1 ctest-junit-serial
-ctest-ASan e2e_runner_failure_detail 17.91 1 ctest-junit-serial
-ctest-ASan contracts_checker_offline 203.51 1 ctest-junit-serial
-ctest-ASan e2e_runner_stale_tool_inputs 2.01 1 ctest-junit-serial
-ctest-ASan stdlib_module_graph_selftest 0.08 1 ctest-junit-serial
+ctest-ASan e2e_runner_failure_detail 18.36 1 ctest-junit-serial
+ctest-ASan contracts_checker_offline 231.04 1 ctest-junit-serial
+ctest-ASan e2e_runner_stale_tool_inputs 2.86 1 ctest-junit-serial
+ctest-ASan stdlib_module_graph_selftest 0.10 1 ctest-junit-serial
 ctest-IDE stdlib_split_census_selftest 0.48 1 ctest-junit-serial
 ctest-Debug stdlib_split_census_selftest 0.49 1 ctest-junit-serial
-ctest-ASan stdlib_split_census_selftest 0.51 1 ctest-junit-serial
+ctest-ASan stdlib_split_census_selftest 0.73 1 ctest-junit-serial
 ctest-Debug proj_native_submodule_compile 0.55 1 ctest-junit-serial
 ctest-Debug proj_native_submodule_run 0.08 1 ctest-junit-serial
 ctest-Debug proj_xacc_protected_same_package_compile 0.56 1 ctest-junit-serial
@@ -669,10 +669,10 @@ ctest-IDE proj_native_submodule_compile 0.53 1 ctest-junit-serial
 ctest-IDE proj_native_submodule_run 0.08 1 ctest-junit-serial
 ctest-IDE proj_xacc_protected_same_package_compile 0.54 1 ctest-junit-serial
 ctest-IDE proj_xacc_protected_same_package_run 0.08 1 ctest-junit-serial
-ctest-ASan proj_native_submodule_compile 3.03 1 ctest-junit-serial
-ctest-ASan proj_native_submodule_run 0.29 1 ctest-junit-serial
-ctest-ASan proj_xacc_protected_same_package_compile 3.06 1 ctest-junit-serial
-ctest-ASan proj_xacc_protected_same_package_run 0.29 1 ctest-junit-serial
+ctest-ASan proj_native_submodule_compile 7.70 1 ctest-junit-serial
+ctest-ASan proj_native_submodule_run 0.37 1 ctest-junit-serial
+ctest-ASan proj_xacc_protected_same_package_compile 7.38 1 ctest-junit-serial
+ctest-ASan proj_xacc_protected_same_package_run 0.41 1 ctest-junit-serial
 ctest-Debug exception_unwind 0.04 1 ctest-junit-serial
 ctest-Debug exitcodes_filter_recursion 0.58 1 ctest-junit-serial
 ctest-Debug exitcodes_ncc_compile_fail 0.51 1 ctest-junit-serial
@@ -680,13 +680,13 @@ ctest-Debug exitcodes_ncc_run_uncaught 0.58 1 ctest-junit-serial
 ctest-Debug exitcodes_nloader_failed 0.09 1 ctest-junit-serial
 ctest-Debug exitcodes_no_entry_artifact 0.56 1 ctest-junit-serial
 ctest-Debug ndb_throw_pause 1.23 1 ctest-junit-serial
-ctest-ASan exception_unwind 0.08 1 ctest-junit-serial
-ctest-ASan exitcodes_filter_recursion 3.17 1 ctest-junit-serial
-ctest-ASan exitcodes_ncc_compile_fail 2.57 1 ctest-junit-serial
-ctest-ASan exitcodes_ncc_run_uncaught 2.95 1 ctest-junit-serial
-ctest-ASan exitcodes_nloader_failed 0.15 1 ctest-junit-serial
-ctest-ASan exitcodes_no_entry_artifact 2.93 1 ctest-junit-serial
-ctest-ASan ndb_throw_pause 6.38 1 ctest-junit-serial
+ctest-ASan exception_unwind 0.17 1 ctest-junit-serial
+ctest-ASan exitcodes_filter_recursion 7.32 1 ctest-junit-serial
+ctest-ASan exitcodes_ncc_compile_fail 6.59 1 ctest-junit-serial
+ctest-ASan exitcodes_ncc_run_uncaught 7.16 1 ctest-junit-serial
+ctest-ASan exitcodes_nloader_failed 0.31 1 ctest-junit-serial
+ctest-ASan exitcodes_no_entry_artifact 7.03 1 ctest-junit-serial
+ctest-ASan ndb_throw_pause 14.84 1 ctest-junit-serial
 ctest-IDE exception_unwind 0.05 1 ctest-junit-serial
 ctest-IDE exitcodes_filter_recursion 0.57 1 ctest-junit-serial
 ctest-IDE exitcodes_ncc_compile_fail 0.49 1 ctest-junit-serial
@@ -696,8 +696,8 @@ ctest-IDE exitcodes_no_entry_artifact 0.56 1 ctest-junit-serial
 ctest-IDE ndb_throw_pause 1.21 1 ctest-junit-serial
 ctest-Debug exitcodes_nlang_run_channel 0.57 1 ctest-junit-serial
 ctest-IDE exitcodes_nlang_run_channel 0.55 1 ctest-junit-serial
-ctest-ASan exitcodes_nlang_run_channel 3.00 1 ctest-junit-serial
+ctest-ASan exitcodes_nlang_run_channel 7.07 1 ctest-junit-serial
 ctest-IDE struct_row_layout_tests 0.84 1 ctest-junit-serial
 ctest-Debug stdlib_layout_tree 0.23 1 ctest-junit-serial
 ctest-IDE stdlib_layout_tree 0.22 1 ctest-junit-serial
-ctest-ASan stdlib_layout_tree 0.22 1 ctest-junit-serial
+ctest-ASan stdlib_layout_tree 0.38 1 ctest-junit-serial
