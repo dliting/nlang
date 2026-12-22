@@ -168,3 +168,23 @@ search-dir entry for it.
 For the full five-level order, `native` libraries and graphical
 configuration in nide, see
 ["Packages and Import Search"](../specification/03-program-structure/packages.md).
+
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets during continuous integration.
+
+## Verifying functions
+
+Verification requires Z3. Supply the executable path with `--z3` or put its directory on PATH. Ordinary compilation does not require Z3. Use `--timeout-ms` to set the per-query timeout in milliseconds, which defaults to 5000. Verification analyzes source without running the user program.
+
+Keep the accepted source and independent examples in a trusted location. This policy protects a function named identity that returns its input. The baseline path is relative to the policy file.
+
+```xml
+<verification baseline="accepted.n">
+  <target name="identity">
+    <example name="zero" inputs="0" expected="0"/>
+  </target>
+</verification>
+```
+
+Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons select functions by name and require a scalar return value. Use uniquely named wrappers for overloaded functions.
+
+In the JSON report, gate gives the overall decision. Each item in checks identifies the target, function, property, location, path and candidate values. Integer values are decimal strings. MayWrap indicates possible machine integer wraparound. Missing targets, removed properties, contradictory preconditions, unsupported operations, timeouts and tool errors cause a nonzero exit code.

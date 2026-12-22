@@ -1,5 +1,6 @@
 add_executable(ncc
     main.cpp
+    VerifyCommand.cpp
     ProjectFile.cpp
     RunProgram.cpp
 )

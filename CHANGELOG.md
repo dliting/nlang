@@ -1,3 +1,7 @@
+## [0.15.7] - 2026-12-22
+
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets in CI.
+
 ## [0.15.6] - 2026-12-22
 
 Use `CaptureBaseline` to retain an accepted function contract and `AuditContracts` to check a new contract against it and independent examples.

@@ -1,3 +1,7 @@
+## [0.15.7] - 2026-12-22
+
+使用`ncc --verify main.n`检查函数契约和断言。持续集成可使用`--strict --policy checks.xml --format=json`核对受保护目标。
+
 ## [0.15.6] - 2026-12-22
 
 工具开发者可以用`CaptureBaseline`保留已接受的函数契约，再用`AuditContracts`核对新版契约和独立验收样例。

@@ -1,0 +1,439 @@
+/*---
+    Read explicit CI policy and analyze each revision independently.
+---*/
+#include "VerifyCommand.h"
+#include <nlang/compiler/ContractAudit.h>
+#include <nlang/compiler/BuildEnvironment.h>
+#include <nlang/compiler/ModuleBuilder.h>
+#include <nlang/compiler/SnMisc.h>
+#include <nlang/compiler/Logger.h>
+#include "tinyxml2.h"
+#include <algorithm>
+#include <charconv>
+#include <cstdlib>
+#include <fstream>
+#include <functional>
+#include <iostream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <stdexcept>
+
+namespace nlang {
+namespace {
+using namespace verification;
+namespace fs = std::filesystem;
+using std::string;
+struct Options {
+    fs::path source, policy;
+    SolverOptions solver;
+    bool strict = false;
+};
+struct Target {
+    Baseline baseline;
+    std::vector<Example> examples;
+    std::map<string, size_t> required;
+};
+using Targets = std::map<string, Target>;
+
+struct Check {
+    string function, property, status, reason;
+    Site location{};
+    std::map<string, string> values;
+    string target;
+    std::vector<size_t> related;
+    std::vector<Decision> path;
+};
+
+string Quote(const string& value)
+{
+    const char* digits = "0123456789abcdef";
+    string text = "\"";
+    for (unsigned char c : value) {
+        if (c < 32) {
+            text += "\\u00";
+            text += digits[c >> 4];
+            text += digits[c & 15];
+        } else {
+            if (c == '"' || c == '\\') text += '\\';
+            text += static_cast<char>(c);
+        }
+    }
+    return text + '"';
+}
+
+void PrintCheck(const Check& check)
+{
+    std::cout << "{\"function\":" << Quote(check.function)
+              << ",\"property\":" << Quote(check.property)
+              << ",\"status\":" << Quote(check.status)
+              << ",\"reason\":" << Quote(check.reason)
+              << ",\"location\":{\"file\":" << Quote(check.location.file)
+              << ",\"line\":" << check.location.line << ",\"column\":" << check.location.column
+              << "},\"values\":{";
+    bool first = true;
+    for (const auto& entry : check.values) {
+        if (!first) std::cout << ',';
+        first = false;
+        std::cout << Quote(entry.first) << ':' << Quote(entry.second);
+    }
+    std::cout << "},\"target\":" << Quote(check.target) << ",\"related_lines\":[";
+    for (size_t i = 0; i < check.related.size(); ++i) {
+        if (i) std::cout << ',';
+        std::cout << check.related[i];
+    }
+    std::cout << "],\"path\":[";
+    for (size_t i = 0; i < check.path.size(); ++i) {
+        if (i) std::cout << ',';
+        const auto& decision = check.path[i];
+        std::cout << "{\"line\":" << decision.site.line << ",\"truth\":"
+                  << (decision.truth ? "true" : "false") << "}";
+    }
+    std::cout << "]}";
+}
+
+struct Output {
+    bool blocked = false;
+    string target;
+    std::vector<Check> checks;
+    void Add(Check item) {
+        if (item.status != "Verified" && item.status != "Feasible" &&
+            item.status != "Unreachable" && item.status != "MayWrap") blocked = true;
+        item.target = target.empty() ? item.function : target;
+        checks.push_back(std::move(item));
+    }
+
+    int Print(bool json) {
+        if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
+        if (json) {
+            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"checks\":[";
+            for (size_t i = 0; i < checks.size(); ++i) {
+                if (i) std::cout << ',';
+                PrintCheck(checks[i]);
+            }
+            std::cout << "]}\n";
+        } else {
+            for (const auto& item : checks)
+                std::cout << item.function << " " << item.property << " " << item.status << " "
+                          << item.reason << " " << item.location.file << ":" << item.location.line << "\n";
+        }
+        return blocked ? 1 : 0;
+    }
+};
+
+fs::path DefaultSolver()
+{
+    auto* env = std::getenv("PATH");
+    if (!env) return {};
+#ifdef _WIN32
+    constexpr auto separator = ';';
+    constexpr auto file = "z3.exe";
+#else
+    constexpr auto separator = ':';
+    constexpr auto file = "z3";
+#endif
+    std::istringstream paths(env);
+    for (string dir; std::getline(paths, dir, separator); ) {
+        auto path = fs::u8path(dir) / file;
+        if (!dir.empty() && path.is_absolute() && fs::is_regular_file(path)) return path;
+    }
+    return {};
+}
+
+Options Parse(int argc, char** argv)
+{
+    Options opts;
+    for (int i = 2; i < argc; ++i) {
+        string arg = argv[i];
+        auto next = [&]() -> string {
+            if (++i == argc) throw std::runtime_error("missing option value");
+            return argv[i];
+        };
+        if (arg == "--strict") opts.strict = true;
+        else if (arg == "--format=json") continue;
+        else if (arg == "--policy") opts.policy = fs::u8path(next());
+        else if (arg == "--z3") opts.solver.executable = fs::u8path(next());
+        else if (arg == "--timeout-ms") {
+            auto value = next();
+            int ms = 0;
+            auto end = value.data() + value.size();
+            const auto parsed = std::from_chars(value.data(), end, ms);
+            if (parsed.ec != std::errc{} || parsed.ptr != end || ms < 0)
+                throw std::runtime_error("invalid timeout");
+            opts.solver.timeout = std::chrono::milliseconds(ms);
+        } else if (arg.empty() || arg.front() == '-' || !opts.source.empty())
+            throw std::runtime_error("unexpected argument: " + arg);
+        else opts.source = fs::u8path(arg);
+    }
+    if (opts.source.empty()) throw std::runtime_error("missing source file");
+    if (opts.strict && opts.policy.empty()) throw std::runtime_error("--strict requires --policy");
+    if (opts.solver.executable.empty()) opts.solver.executable = DefaultSolver();
+    return opts;
+}
+
+string Required(const tinyxml2::XMLElement& node, const char* key)
+{
+    const char* value = node.Attribute(key);
+    if (!value || !*value) throw std::runtime_error(string("missing policy attribute: ") + key);
+    return value;
+}
+
+void Attributes(const tinyxml2::XMLElement& node, const std::set<string>& allowed)
+{
+    for (auto* attr = node.FirstAttribute(); attr; attr = attr->Next())
+        if (!allowed.count(attr->Name())) throw std::runtime_error("unknown policy attribute");
+}
+
+Targets ReadPolicy(const fs::path& file, fs::path& baseline)
+{
+    tinyxml2::XMLDocument doc;
+    if (doc.LoadFile(file.u8string().c_str()) != tinyxml2::XML_SUCCESS)
+        throw std::runtime_error("cannot read verification policy");
+    const auto* root = doc.FirstChildElement("verification");
+    if (!root || doc.RootElement() != root || root->NextSiblingElement())
+        throw std::runtime_error("invalid policy root");
+    Attributes(*root, {"baseline"});
+    baseline = file.parent_path() / fs::u8path(Required(*root, "baseline"));
+    Targets targets;
+    for (auto* node = root->FirstChildElement(); node; node = node->NextSiblingElement()) {
+        if (string(node->Name()) != "target") throw std::runtime_error("unknown policy element");
+        Attributes(*node, {"name"});
+        auto added = targets.emplace(Required(*node, "name"), Target{});
+        if (!added.second) throw std::runtime_error("duplicate verification target");
+        std::set<string> ids;
+        for (auto* row = node->FirstChildElement(); row; row = row->NextSiblingElement()) {
+            if (string(row->Name()) != "example" || row->FirstChildElement())
+                throw std::runtime_error("invalid example");
+            Attributes(*row, {"name", "inputs", "expected"});
+            Example sample{Required(*row, "name")};
+            if (!ids.insert(sample.name).second) throw std::runtime_error("duplicate example");
+            if (!row->Attribute("inputs")) throw std::runtime_error("missing inputs");
+            std::istringstream inputs(row->Attribute("inputs"));
+            for (string input; inputs >> input;) sample.inputs.push_back(input);
+            if (row->Attribute("expected")) sample.expected = row->Attribute("expected");
+            added.first->second.examples.push_back(std::move(sample));
+        }
+    }
+    if (targets.empty()) throw std::runtime_error("empty policy");
+    return targets;
+}
+
+string StatusName(Status status)
+{
+    switch (status) {
+    case Status::Proved: return "Verified";
+    case Status::Counterexample: return "Failed";
+    case Status::Feasible: return "Feasible";
+    case Status::Contradictory: return "EmptyDomain";
+    case Status::Unsupported: return "Unsupported";
+    case Status::Unreachable: return "Unreachable";
+    case Status::ToolError: return "ToolError";
+    default: return "Unknown";
+    }
+}
+
+string Property(GoalKind kind)
+{
+    switch (kind) {
+    case GoalKind::Assertion: return "assertion";
+    case GoalKind::RuntimeAssert: return "runtime_assert";
+    case GoalKind::Postcondition: return "normal_return";
+    case GoalKind::NonzeroDivisor: return "nonzero_divisor";
+    case GoalKind::CallPrecondition: return "call_precondition";
+    }
+    throw std::runtime_error("unknown goal");
+}
+
+Check Describe(const string& fn, const string& property, const Outcome& outcome, const ProofPlan& plan)
+{
+    Check item{fn, property, StatusName(outcome.status), outcome.detail};
+    for (const auto& value : outcome.values) {
+        const auto& symbol = std::get<Symbol>(plan.terms.at(value.id).expression);
+        auto key = symbol.name;
+        if (item.values.count(key)) key += "#" + std::to_string(value.id);
+        item.values.emplace(key, value.decimal);
+    }
+    return item;
+}
+
+void ReportFunction(Output& out, const FunctionReport& function)
+{
+    const auto& report = function.report;
+    const auto& plan = function.plan;
+    auto entry = Describe(function.name, "entry", report.entry, plan);
+    if (plan.error) entry.location = plan.error->site;
+    out.Add(std::move(entry));
+    for (size_t i = 0; i < report.goals.size(); ++i) {
+        const auto& goal = plan.goals.at(i);
+        auto item = Describe(function.name, Property(goal.kind), report.goals[i], plan);
+        item.location = goal.site;
+        item.path = goal.path;
+        if (goal.exit) item.related.push_back(goal.exit->line);
+        if (goal.clause) item.related.push_back(goal.clause->line);
+        out.Add(std::move(item));
+    }
+    for (size_t i = 0; i < report.ranges.size(); ++i) {
+        const auto& outcome = report.ranges[i];
+        auto item = Describe(function.name, "machine_range", outcome, plan);
+        item.location = plan.ranges.at(i).site;
+        item.path = plan.ranges.at(i).path;
+        if (outcome.status == Status::Counterexample) item.status = "MayWrap";
+        if (outcome.exact) item.values["$exact"] = *outcome.exact;
+        if (outcome.machine) item.values["$machine"] = *outcome.machine;
+        out.Add(std::move(item));
+    }
+}
+
+size_t Assertions(const SnStatement* stmt)
+{
+    if (!stmt) return 0;
+    if (stmt->Kind() == NK_AssertStmt)
+        return static_cast<const SnAssertStmt*>(stmt)->IsVerification() ? 1 : 0;
+    if (stmt->Kind() == NK_IfStmt) {
+        const auto& branch = *static_cast<const SnIfStmt*>(stmt);
+        return Assertions(branch.ThenStmt()) + Assertions(branch.ElseStmt());
+    }
+    size_t count = 0;
+    if (stmt->Kind() == NK_Paragraph)
+        for (auto& child : static_cast<const SnParagraph*>(stmt)->Statements())
+            count += Assertions(&child);
+    return count;
+}
+
+std::map<string, size_t> Properties(const SnFunction& fn)
+{
+    std::map<string, size_t> counts;
+    for (const auto& clause : fn.Contracts())
+        ++counts[clause->AssertionMode() == SnAssertStmt::Mode::Requires ? "requires" : "ensures"];
+    const auto assertions = Assertions(fn.Body());
+    if (assertions) counts["assertion"] = assertions;
+    return counts;
+}
+
+void Compare(Output& out, const SnFunction& fn, const Target& target, const SolverOptions& solver)
+{
+    const auto audit = AuditContracts(target.baseline, fn, target.examples, solver);
+    auto record = [&](const string& property, const Outcome& result) {
+        out.Add(Describe(fn.Name(), property, result, audit.symbols));
+    };
+    record("baseline_entry", audit.baselineEntry);
+    record("candidate_entry", audit.entry);
+    if (audit.baselineEntry.status != Status::Feasible || audit.entry.status != Status::Feasible) return;
+    record("input_domain", audit.domain);
+    record("return_guarantee", audit.guarantee);
+    for (auto& example : audit.examples) {
+        auto item = Describe(fn.Name(), "example:" + example.name, example.evidence, audit.symbols);
+        switch (example.status) {
+        case ExampleStatus::Matched: item.status = "Verified"; break;
+        case ExampleStatus::Excluded: item.status = "Excluded"; break;
+        case ExampleStatus::UnexpectedlyAccepted: item.status = "UnexpectedlyAccepted"; break;
+        case ExampleStatus::WrongExpectation: item.status = "ExampleConflict"; break;
+        case ExampleStatus::Ambiguous: item.status = "Ambiguous"; break;
+        case ExampleStatus::Invalid: item.status = "InvalidExample"; break;
+        case ExampleStatus::Inconclusive: break;
+        }
+        out.Add(std::move(item));
+    }
+}
+
+using Functions = std::map<string, const SnFunction*>;
+Functions Index(const ModuleBuilder& builder)
+{
+    Functions functions;
+    for (const auto& field : builder.TreeRootView().Members()) {
+        if (field.Kind() != NK_Function || field.IsImported()) continue;
+        const auto& fn = static_cast<const SnFunction&>(field);
+        if (!functions.emplace(fn.Name(), &fn).second) functions[fn.Name()] = nullptr;
+    }
+    return functions;
+}
+
+void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use)
+{
+    std::ifstream input(file);
+    if (!input) throw std::runtime_error("cannot open " + file.u8string());
+    string text((std::istreambuf_iterator<char>(input)), {});
+    BuildParams params;
+    params.m_SourceFiles.push_back(file.u8string());
+    params.m_sOutputModule = file.stem().u8string();
+    params.m_sStdLibDir = stdlib;
+    StreamCompileLogger logger(std::cerr);
+    ModuleBuilder builder(params, logger);
+    if (!builder.AnalyzeSource(text)) throw std::runtime_error("source analysis failed");
+    use(Index(builder));
+}
+
+void VerifySelected(Output& out, const SnFunction& fn, const Target& target, const Options& opts)
+{
+    out.target = fn.Name();
+    const auto calls = VerifyCalls(fn, opts.solver);
+    for (const auto& function : calls.functions) ReportFunction(out, function);
+    if (!calls.complete) out.blocked = true;
+    const auto& plan = calls.functions.back().plan;
+    auto present = Properties(fn);
+    if (plan.goals.empty() && !plan.error)
+        out.Add({fn.Name(), "scope", "MissingProperty", "no proof obligations"});
+    if (opts.strict && calls.complete) {
+        //An assertion can produce several paths, or none after an early return.
+        std::set<std::pair<size_t, size_t>> proved;
+        const auto& outcomes = calls.functions.back().report.goals;
+        for (size_t i = 0; i < outcomes.size(); ++i) {
+            const auto& g = plan.goals[i];
+            if (g.kind == GoalKind::Assertion && outcomes[i].status == Status::Proved)
+                proved.emplace(g.site.line, g.site.column);
+        }
+        if (proved.size() < present["assertion"])
+            out.Add({fn.Name(), "assertion", "MissingProperty", "assertion has no verified path"});
+    }
+    for (const auto& required : target.required)
+        if (present[required.first] < required.second)
+            out.Add({fn.Name(), required.first, "MissingProperty", "protected property removed"});
+    if (target.baseline) Compare(out, fn, target, opts.solver);
+    out.target.clear();
+}
+
+void Run(Output& out, const Options& opts, const string& stdlib)
+{
+    Targets targets;
+    if (!opts.policy.empty()) {
+        fs::path baseline;
+        targets = ReadPolicy(opts.policy, baseline);
+        Analyze(baseline, stdlib, [&](const Functions& functions) {
+            for (auto& entry : targets) {
+                auto it = functions.find(entry.first);
+                if (it == functions.end() || !it->second) {
+                    out.Add({entry.first, "baseline", "MissingTarget", "missing or ambiguous baseline"});
+                    continue;
+                }
+                entry.second.baseline = CaptureBaseline(*it->second);
+                entry.second.required = Properties(*it->second);
+            }
+        });
+    }
+    Analyze(opts.source, stdlib, [&](const Functions& functions) {
+        if (opts.policy.empty())
+            for (auto& entry : functions)
+                if (!entry.second || !Properties(*entry.second).empty()) targets.emplace(entry.first, Target{});
+        for (auto& entry : targets) {
+            auto it = functions.find(entry.first);
+            if (it == functions.end() || !it->second)
+                out.Add({entry.first, "scope", "MissingTarget", "missing or ambiguous function"});
+            else VerifySelected(out, *it->second, entry.second, opts);
+        }
+    });
+}
+} // namespace
+
+int VerifyCommand(int argc, char** argv, const std::string& stdlib)
+{
+    Output out;
+    bool json = false;
+    for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
+    try {
+        Run(out, Parse(argc, argv), stdlib);
+    } catch (const std::exception& error) {
+        out.Add({"", "configuration", "Error", error.what()});
+    }
+    return out.Print(json);
+}
+} // namespace nlang
