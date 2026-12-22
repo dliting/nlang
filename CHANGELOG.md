@@ -1,19 +1,12 @@
-## [0.15.3] - 2026-12-22
+## [0.15.0] - 2026-12-22
 
 Merge release: the tensor line (through 0.14.32) now carries the master
-line's 0.14.0 type-member candidate batch, its dev-line audit, the 0.15.2
-function-contract and local-assertion surface, and the NIDE parameter
-navigation. Signature virtual dispatch and the `override` requirement stay
-in force across the merged tree.
-
-## [0.15.2] - 2026-12-21
-
-Function contracts and local verification assertions: `@requires` and
-`@ensures` before a signature, `@assert(condition);` in a block. Ordinary
-builds check names and types without proving conditions or requiring Z3;
-`assert` remains the runtime check. NIDE parameter navigation (F12,
-Shift+F12, F2) is included.
-
+line's 0.14.0 type-member candidate batch, its dev-line audit, the master
+0.15.2 function-contract and local-assertion surface (`@requires`,
+`@ensures`, `@assert(condition);`; ordinary builds check names and types
+without a solver), and the NIDE parameter navigation. Signature virtual
+dispatch and the `override` requirement stay in force across the merged
+tree.
 
 ## [0.14.32] - 2026-12-21
 
