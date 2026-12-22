@@ -47,6 +47,10 @@ CodeEditor::CodeEditor(QWidget* parent)
     : QPlainTextEdit(parent)
 {
     m_lineArea = new LineArea(this);
+    connect(document(), &QTextDocument::contentsChange, this, [this](int, int removed, int added) {
+        if (m_contractsFolded && (removed || added))
+            setContractsFolded(false);
+    });
     //Token coloring through the compiler's own lexer (CT_Editor mode).
     //The highlighter parents to the document and is never touched again.
     new SyntaxHighlighter(document());

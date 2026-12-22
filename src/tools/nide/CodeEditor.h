@@ -58,6 +58,12 @@ public:
     int lineAreaWidth() const;
 
     //The line-number gutter widget (child of the editor).
+    using VerificationRows = QList<QPair<QString, int>>;
+    VerificationRows verificationRows(const QByteArray& json, const QString& source,
+                                      const QString& base) const;
+    bool showVerificationLine(int line);
+    void openVerificationReport(const QString& source);
+    void setContractsFolded(bool folded);
     LineArea* lineArea() const { return m_lineArea; }
 
     //Paints the gutter (called by LineArea::paintEvent).
@@ -205,6 +211,7 @@ private:
     void applyCompletion(QListWidgetItem* item);
     void closeCompletion();
 
+    bool m_contractsFolded = false;
     LineArea* m_lineArea;
     QSet<int> m_breakpointLines;
     QSet<int> m_boundBreakpointLines;
@@ -232,6 +239,7 @@ private:
     QPoint m_lastHoverPos{-1, -1};
 
 signals:
+    void verificationReportRequested();
     //A gutter click toggled the breakpoint of this 1-based line; the
     //owner resolves the file (the editor itself stays path-free).
     void breakpointToggled(int line);

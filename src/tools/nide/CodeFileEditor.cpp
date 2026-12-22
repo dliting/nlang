@@ -12,6 +12,8 @@ CodeFileEditor::CodeFileEditor(EditorManager& owner,
     : FileEditor(owner, absoluteFilePath)
     , m_editor(nullptr)
 {
+    connect(&m_editor, &CodeEditor::verificationReportRequested, this,
+            [this] { m_editor.openVerificationReport(filePath()); });
     //Named through the derived class: onTextChange is protected in
     //FileEditor and cannot be named as a base member pointer here.
     connect(&m_editor, &QPlainTextEdit::textChanged, this,
