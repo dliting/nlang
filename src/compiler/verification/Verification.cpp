@@ -57,13 +57,31 @@ struct Generator {
         return plan.terms.size() - 1;
     }
 
-    void GoalAt(State& state, GoalKind kind, const SyntaxNode& node,
-                TermId predicate, std::optional<Site> exit = {})
+    void ReserveSnapshot(const State& state, const SyntaxNode& node)
     {
         //Bound the aggregate size of snapshots, not just expression count.
         snapshots += 1 + state.path.size() + state.definitions.size();
         if (snapshots > limits.terms)
             Reject(node, "verification snapshot limit reached");
+    }
+
+    TermId Arithmetic(State& state, const SyntaxNode& node, NodeKind type,
+                      Domain domain, Operation operation)
+    {
+        const auto id = Add(node, type, domain, operation);
+        const auto op = operation.op;
+        if (domain == Domain::Machine && (op == Op::OP_Add || op == Op::OP_Sub ||
+            op == Op::OP_Mul || op == Op::OP_Neg || op == Op::OP_Div)) {
+            ReserveSnapshot(state, node);
+            plan.ranges.push_back({Source(node), state.path, state.definitions, id});
+        }
+        return id;
+    }
+
+    void GoalAt(State& state, GoalKind kind, const SyntaxNode& node,
+                TermId predicate, std::optional<Site> exit = {})
+    {
+        ReserveSnapshot(state, node);
         plan.goals.push_back({kind, Source(node), exit, state.path,
             state.definitions, predicate});
     }
@@ -145,7 +163,7 @@ struct Generator {
             type = Scalar(expr, expr.EvalDataType());
         else if (op == Op::OP_Add || op == Op::OP_Sub || op == Op::OP_Neg)
             type = plan.terms[left].type;
-        return Add(expr, type, domain, Operation{op, left, right});
+        return Arithmetic(state, expr, type, domain, Operation{op, left, right});
     }
 
     void Divisor(State& state, const SyntaxNode& node, TermId divisor)
@@ -197,7 +215,7 @@ struct Generator {
                 op != Op::OP_Mul && op != Op::OP_Div && op != Op::OP_Mod))
                 Reject(stmt, "unsupported compound assignment");
             if (op == Op::OP_Div || op == Op::OP_Mod) Divisor(state, stmt, value);
-            value = Add(stmt, type, Domain::Machine, Operation{op, it->second, value});
+            value = Arithmetic(state, stmt, type, Domain::Machine, Operation{op, it->second, value});
         }
         auto symbol = std::get<Symbol>(plan.terms[it->second].expression);
         symbol.version = ++versions[field];

@@ -4176,6 +4176,26 @@ set_tests_properties(proj_user_overload_run PROPERTIES
     DEPENDS proj_user_overload_compile
     PASS_REGULAR_EXPRESSION "42")
 
+add_executable(test_verification_goals verification/test_goals.cpp)
+target_include_directories(test_verification_goals PRIVATE ${PROJECT_SOURCE_DIR}/include)
+target_link_libraries(test_verification_goals PRIVATE nlang_compiler nlang_core nlang_runtime nlang_langservice)
+add_test(NAME verification_goals_tests COMMAND test_verification_goals
+    ${CMAKE_CURRENT_SOURCE_DIR}/verification/goals.n ${PROJECT_BINARY_DIR}/stdlib)
+
+add_executable(test_solver_protocol verification/solver_protocol.cpp)
+add_executable(test_verification_solver verification/test_solver.cpp)
+target_include_directories(test_verification_solver PRIVATE
+    ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src/compiler/verification)
+target_link_libraries(test_verification_solver PRIVATE
+    nlang_compiler nlang_core nlang_runtime nlang_langservice)
+add_dependencies(test_verification_solver test_solver_protocol)
+if(Python3_FOUND)
+    add_test(NAME verification_solver_tests COMMAND ${PYTHON3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/verification/check_solver.py
+        $<TARGET_FILE:test_verification_solver> $<TARGET_FILE:test_solver_protocol>
+        ${PROJECT_BINARY_DIR}/stdlib)
+endif()
+
 # ASan runtime provisioning (see the root CMakeLists): one sweep covers
 # this directory's executable targets.
 _nlang_sweep_asan_runtime("${CMAKE_CURRENT_SOURCE_DIR}")
@@ -4307,9 +4327,3 @@ else()
     message(STATUS "e2e_runner_failure_detail skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
-
-add_executable(test_verification_goals verification/test_goals.cpp)
-target_include_directories(test_verification_goals PRIVATE ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(test_verification_goals PRIVATE nlang_compiler nlang_core nlang_runtime nlang_langservice)
-add_test(NAME verification_goals_tests COMMAND test_verification_goals
-    ${CMAKE_CURRENT_SOURCE_DIR}/verification/goals.n ${PROJECT_BINARY_DIR}/stdlib)

@@ -41,3 +41,14 @@ dev快进至`412df9bcb1e9d66475ba2ed82de16215afa442e0`后，在相同环境重�
 ## A10旧项目
 
 使用未修改的[hello_project](../../examples/hello_project/hello_project.nproj)。通过`ncc build -p <项目> -o <制品.npkg>`构建，再用nvm运行。跨文件调用返回42，程序无输出，两个进程均退出0。初次采集时，另用Windows作业对象分别统计编译与运行的进程总数，两种构建的四次计数均为1，未启动求解器子进程。脚本复测编译、退出码与标准输出，进程计数为本次独立采集的证据。
+
+## 单函数求解与反例回放
+
+`verification_solver_tests`使用真实编译器检查编码、进程退出和响应解析，无需Z3。完整验证另需指定Z3、ncc和nvm。以下命令在仓库根目录执行，使用py313环境，并将`$z3`设置为Z3可执行文件路径。
+
+```powershell
+cmake --build build-dev --config Debug --target test_verification_solver ncc nvm nlang_stdlib_package
+python tests/verification/check_solver.py build-dev/tests/Debug/test_verification_solver.exe build-dev/tests/Debug/test_solver_protocol.exe build-dev/stdlib --z3 "$z3" --ncc build-dev/src/tools/ncc/Debug/ncc.exe --nvm build-dev/src/tools/nvm/Debug/nvm.exe
+```
+
+完整验证将严格小于和回绕加法的模型输入写入临时源码，再用ncc编译、nvm执行。还会回放固定的整数边界和包长反例。缺少指定工具、执行超时或实际结果与预期不符时，脚本以非零状态退出。

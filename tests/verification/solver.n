@@ -1,0 +1,135 @@
+@requires(size >= 0 && offset >= 0 && count >= 0)
+@ensures(result == (offset + count <= size))
+bool canRead(int size, int offset, int count) {
+    int remaining = size - offset;
+    @assert(remaining <= size);
+    return count <= remaining;
+}
+@requires(count >= 0 && count < 0)
+void empty(int count) { @assert(false); }
+void lazy(bool c, int x) { bool b = c && x / -1 > 0; }
+@requires(size >= 0 && offset >= 0 && count >= 0)
+@ensures(result == (offset + count <= size))
+bool strictRead(int size, int offset, int count) {
+    int remaining = size - offset;
+    @assert(remaining <= size);
+    return count < remaining;
+}
+@requires(size >= 0 && offset >= 0 && count >= 0)
+@ensures(result == (offset + count <= size))
+bool wrapRead(int size, int offset, int count) {
+    int remaining = size - offset;
+    @assert(remaining <= size);
+    return offset + count <= size;
+}
+@requires(size >= 0 && offset >= 0 && count >= 0)
+@ensures(result == (offset + count <= size))
+bool noHint(int size, int offset, int count) {
+    int remaining = size - offset;
+
+    return count <= remaining;
+}
+@requires(size >= 0 && header >= 0 && body >= 0)
+@ensures(header + body > size || result == header + body)
+@ensures(header + body <= size || result == -1)
+int badPacket(int size, int header, int body)
+{
+    int remaining;
+    {
+        if (header > size) return -1;
+        remaining = size - header;
+    }
+
+    @assert(remaining >= 0);
+
+    if (body > size) return -1;
+    @assert(header + body <= size);
+
+    return header + body;
+}
+@requires(size >= 0 && header >= 0 && body >= 0)
+@ensures(header + body > size || result == header + body)
+@ensures(header + body <= size || result == -1)
+int packetSize(int size, int header, int body)
+{
+    int remaining;
+    {
+        if (header > size) return -1;
+        remaining = size - header;
+    }
+
+    @assert(remaining >= 0);
+
+    if (body > remaining) return -1;
+    @assert(header + body <= size);
+
+    return header + body;
+}
+@requires(x >= 0)
+void overwrite(int x) {
+    @assert(x >= 0);
+    x = -1;
+    @assert(x >= 0);
+}
+void merge(bool c, int x) {
+    if (c) { x = 0; }
+    @assert(x >= 0);
+}
+@ensures(result >= 0)
+int early(int x) {
+    { if (x > 0) return -1; }
+    @assert(true);
+    return 0;
+}
+void contradiction(bool c) {
+    @assert(false);
+    @assert(c);
+    if (false) { @assert(false); }
+}
+bool guarded(int x) {
+    return x != 0 && 20 / x > 2;
+}
+int nested(int x) {
+    { int x = 2; @assert(x == 2); }
+    { x = 3; }
+    @assert(x == 3);
+    return x;
+}
+void unsupported() { while (false) { } }
+int main(){return 0;}
+@ensures(result == x + 1)
+int postInput(int x) { x = x + 1; return x; }
+@ensures(result == 1 || result == 2)
+int either(bool c) { if(c) return 1; else return 2; }
+bool guardedOr(int x) { return x == 0 || 42 % x == 1; }
+void both(bool c, int x) {
+    if (c) { x = 1; } else { x = 2; }
+    @assert(x >= 0);
+}
+void add(int x) { x += 1; @assert(x > 0); }
+@ensures(x >= 0)
+void postVoid(int x) { x = -1; @assert(true); }
+void defaults() { int x; bool b; @assert(x == 0); @assert(!b); }
+void runtimeGuard(int x) { assert(x > 0); @assert(x > 0); }
+void partial() { @assert(true); while(false) {} }
+
+@requires(c)
+@requires(c)
+void normal(bool c, int x) { int y = 1 / x; @assert(x != 0); }
+void conditional(bool c, int x) { bool b = c && 1 / x > 0; @assert(true); }
+void single(int x) { @assert(x > 0); }
+
+@ensures(result == (offset + count <= size))
+@requires(size >= 0 && offset >= 0 && count >= 0)
+bool wide(long size, long offset, long count) { return count <= size - offset; }
+@ensures(result == x)
+uint unsignedIdentity(uint x) { return x; }
+@requires(x == -2147483647 - 1)
+int division(int x) {
+    int q = x / 3;
+    int r = x % 3;
+    @assert(q == -715827882 && r == -2);
+    int n = x % -1;
+    @assert(n == 0);
+    return q;
+}

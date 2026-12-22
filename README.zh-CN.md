@@ -48,6 +48,8 @@ NLang IDE：左侧解决方案树（项目与独立`.n`文件）、中部编辑�
 
 工具开发者可通过`<nlang/compiler/Verification.h>`中的`nlang::verification::Generate`读取已解析函数的证明目标。
 
+工具开发者可以使用`<nlang/compiler/Solver.h>`中的`nlang::verification::Verify`，指定Z3可执行文件来验证单个函数。普通编译无需安装Z3。
+
 在NIDE中，光标放在形参或其引用处，按F12跳到声明，Shift+F12查看引用，F2改名。这些操作要求当前文件能独立解析并通过语义检查。
 
 ## 构建依赖

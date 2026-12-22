@@ -63,11 +63,18 @@ struct Goal {
 
 struct Diagnostic { Site site; std::string message; };
 struct Precondition { Site site; TermId predicate; };
+struct RangeCheck {
+    Site site;
+    std::vector<Decision> path;
+    std::vector<Definition> definitions;
+    TermId operation;
+};
 struct ProofPlan {
     std::vector<Term> terms;
     std::vector<TermId> inputs;
     std::vector<Precondition> preconditions;
     std::vector<Goal> goals;
+    std::vector<RangeCheck> ranges;
     std::optional<Diagnostic> error;
 };
 

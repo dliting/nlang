@@ -178,6 +178,9 @@ add_library(nlang_compiler
     builder/ExprResolverCastFit.cpp
     builder/StatementResolver.cpp
     verification/Verification.cpp
+    verification/Encoding.cpp
+    verification/Solver.cpp
+    verification/SolverProcess.cpp
     builder/ContractChecker.cpp
     builder/StatementResolverDecls.cpp
     builder/StatementResolverDeclCtor.cpp

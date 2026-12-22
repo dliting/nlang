@@ -1,3 +1,7 @@
+## [0.15.4] - 2026-12-22
+
+Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `<nlang/compiler/Solver.h>` to check one function. Ordinary builds do not require Z3.
+
 ## [0.15.3] - 2026-12-22
 
 Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verification.h>` to inspect proof obligations for a resolved function.
