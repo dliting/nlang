@@ -1,3 +1,7 @@
+## [0.15.6] - 2026-12-22
+
+Use `CaptureBaseline` to retain an accepted function contract and `AuditContracts` to check a new contract against it and independent examples.
+
 ## [0.15.5] - 2026-12-22
 
 Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions.

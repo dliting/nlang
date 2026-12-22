@@ -179,6 +179,8 @@ add_library(nlang_compiler
     builder/StatementResolver.cpp
     verification/Verification.cpp
     verification/Encoding.cpp
+    verification/ContractAudit.cpp
+    verification/CallSession.cpp
     verification/Solver.cpp
     verification/SolverProcess.cpp
     builder/ContractChecker.cpp

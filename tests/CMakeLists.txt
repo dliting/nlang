@@ -4183,7 +4183,7 @@ add_test(NAME verification_goals_tests COMMAND test_verification_goals
     ${CMAKE_CURRENT_SOURCE_DIR}/verification/goals.n ${PROJECT_BINARY_DIR}/stdlib)
 
 add_executable(test_solver_protocol verification/solver_protocol.cpp)
-add_executable(test_verification_solver verification/test_solver.cpp)
+add_executable(test_verification_solver verification/test_solver.cpp verification/test_audit.cpp)
 target_include_directories(test_verification_solver PRIVATE
     ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/src/compiler/verification)
 target_link_libraries(test_verification_solver PRIVATE

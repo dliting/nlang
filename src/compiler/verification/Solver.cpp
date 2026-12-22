@@ -1,7 +1,7 @@
 /*---
     Interpret satisfiability separately for inputs, paths and violations.
 ---*/
-#include "Encoding.h"
+#include "ContractPair.h"
 #include "SolverProcess.h"
 #include <cctype>
 #include <sstream>
@@ -49,7 +49,7 @@ struct Reader {
 struct Session {
     const ProofPlan& plan;
     const SolverOptions& options;
-    Encoding encoding;
+    const Encoding& encoding;
 
     Outcome Query(const string& assumptions, Status sat, Status unsat,
                   const std::vector<TermId>& values = {}, std::optional<TermId> range = {}) const
@@ -121,10 +121,18 @@ struct Session {
 };
 } // namespace
 
+Outcome CheckFormula(const ProofPlan& plan, const Encoding& encoding, const SolverOptions& options,
+                     const std::string& formula, Status sat, Status unsat,
+                     const std::vector<TermId>& values)
+{
+    return Session{plan, options, encoding}.Query("(assert " + formula + ")\n", sat, unsat, values);
+}
+
 Report Verify(const ProofPlan& plan, const SolverOptions& options)
 {
     try {
-        Session session{plan, options, Encode(plan)};
+        const auto encoding = Encode(plan);
+        Session session{plan, options, encoding};
         Report report{session.Query("", Status::Feasible, Status::Contradictory)};
         if (report.entry.status != Status::Feasible) return report;
         for (const auto& goal : plan.goals) {
