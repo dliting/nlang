@@ -1,3 +1,7 @@
+## [0.15.9] - 2026-12-23
+
+Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
+
 ## [0.15.8] - 2026-12-22
 
 In the NLang editor, right-click to fold contracts or open a verification report.

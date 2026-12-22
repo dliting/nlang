@@ -200,3 +200,9 @@ ncc --verify --format=json main.n > checks.json
 Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
 
 **Fold Contracts** hides single-line `@requires` and `@ensures` declarations on separate lines. **Expand Contracts** restores them. Editing also restores hidden lines. Viewing a report does not invoke Z3.
+
+Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
+
+Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
+
+For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. Only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.

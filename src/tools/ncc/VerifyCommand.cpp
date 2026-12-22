@@ -238,6 +238,8 @@ string Property(GoalKind kind)
     case GoalKind::Assertion: return "assertion";
     case GoalKind::RuntimeAssert: return "runtime_assert";
     case GoalKind::Postcondition: return "normal_return";
+    case GoalKind::ArrayNonnull: return "array_nonnull";
+    case GoalKind::ArrayBounds: return "array_bounds";
     case GoalKind::NonzeroDivisor: return "nonzero_divisor";
     case GoalKind::CallPrecondition: return "call_precondition";
     }

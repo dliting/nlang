@@ -51,7 +51,7 @@ struct Definition {
     TermId value;
 };
 
-enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition };
+enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds };
 struct Goal {
     GoalKind kind;
     Site site;
@@ -70,7 +70,9 @@ struct RangeCheck {
     std::vector<Definition> definitions;
     TermId operation;
 };
+struct ArrayRead { TermId array, index, value; };
 struct ProofPlan {
+    std::vector<ArrayRead> reads;
     std::vector<Term> terms;
     std::vector<TermId> inputs;
     std::vector<Precondition> preconditions;
