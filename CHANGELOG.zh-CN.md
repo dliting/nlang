@@ -1,3 +1,7 @@
+## [0.15.5] - 2026-12-22
+
+工具开发者可以用`nlang::verification::VerifyCalls`验证无环的标量函数直接调用。
+
 ## [0.15.4] - 2026-12-22
 
 工具开发者可以使用`<nlang/compiler/Solver.h>`中的`nlang::verification::Verify`，指定Z3可执行文件来验证单个函数。普通编译无需安装Z3。

@@ -24,6 +24,17 @@ struct Report {
     std::vector<Outcome> goals;
     std::vector<Outcome> ranges;
 };
+struct FunctionReport {
+    std::string name;
+    ProofPlan plan;
+    Report report;
+};
+struct CallReport {
+    std::vector<FunctionReport> functions;
+    bool complete = false;
+};
+NLANG_COMPILER_API CallReport VerifyCalls(const SnFunction&, const SolverOptions&, Limits = {});
+
 //POSIX callers must leave the solver child waitable and not reap it externally.
 NLANG_COMPILER_API Report Verify(const ProofPlan&, const SolverOptions&);
 }

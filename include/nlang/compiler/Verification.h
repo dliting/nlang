@@ -51,7 +51,7 @@ struct Definition {
     TermId value;
 };
 
-enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert };
+enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition };
 struct Goal {
     GoalKind kind;
     Site site;
@@ -59,6 +59,7 @@ struct Goal {
     std::vector<Decision> path;
     std::vector<Definition> definitions;
     TermId predicate;
+    std::optional<Site> clause;
 };
 
 struct Diagnostic { Site site; std::string message; };

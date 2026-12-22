@@ -15,6 +15,17 @@
 using namespace nlang;
 using namespace nlang::verification;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (false)
+static CallReport checkCalls(const std::string& source, BuildParams& params,
+                             const SolverOptions& options, const std::string& name) {
+    ListCompileLogger log;
+    ModuleBuilder builder(params, log);
+    CHECK(builder.AnalyzeSource(source));
+    for (auto& member : builder.TreeRootView().Members())
+        if (member.Kind() == NK_Function && member.Name() == name)
+            return VerifyCalls(static_cast<const SnFunction&>(member), options);
+    throw std::runtime_error("missing caller");
+}
+
 int main(int argc, char** argv) {
     if (argc != 6) return 2;
     Runtime::StaticInit();
@@ -60,8 +71,31 @@ int main(int argc, char** argv) {
             CHECK(simulate(mode).goals.at(0).status == Status::ToolError);
         options.timeout = std::chrono::milliseconds(0);
         CHECK(Verify(good, options).entry.status == Status::Unknown);
+        CHECK(plans.at("accepted").error.has_value());
+        auto blocked = checkCalls(source, params, options, "accepted");
+        CHECK(!blocked.complete && blocked.functions.front().report.entry.status == Status::Unknown);
+        CHECK(!checkCalls(source, params, options, "externalCaller").complete);
         if (std::string(argv[3]) == "-") return 0;
         options.timeout = SolverOptions{}.timeout;
+        CHECK(checkCalls(source, params, options, "accepted").complete);
+        auto rejected = checkCalls(source, params, options, "rejected");
+        CHECK(!rejected.complete);
+        CHECK(rejected.functions.back().report.goals.at(0).status == Status::Counterexample);
+        CHECK(checkCalls(source, params, options, "skipped").complete);
+        CHECK(!checkCalls(source, params, options, "recursive").complete);
+        CHECK(!checkCalls(source, params, options, "externalCaller").complete);
+        CHECK(checkCalls(source, params, options, "nestedCaller").complete);
+        CHECK(!checkCalls(source, params, options, "unpromised").complete);
+        CHECK(!checkCalls(source, params, options, "invalidVoid").complete);
+        CHECK(rejected.functions.back().plan.goals.at(0).clause.has_value());
+        auto named = checkCalls(source, params, options, "namedOverloads");
+        CHECK(named.complete && named.functions.size() == 3);
+        CHECK(!checkCalls(source, params, options, "impossibleCaller").complete);
+        auto twice = checkCalls(source, params, options, "twice");
+        CHECK(twice.complete && twice.functions.size() == 2);
+        auto broken = source;
+        broken.replace(broken.find("count <= remaining"), 18, "count < remaining");
+        CHECK(!checkCalls(broken, params, options, "accepted").complete);
         const auto report = Verify(good, options);
         CHECK(report.entry.status == Status::Feasible);
         CHECK(report.goals.size() == 2 && report.goals[0].status == Status::Proved);

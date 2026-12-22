@@ -133,3 +133,34 @@ int division(int x) {
     @assert(n == 0);
     return q;
 }
+
+@ensures(result)
+bool accepted() { return canRead(8, 0, 8); }
+bool rejected() { return canRead(8, -1, 1); }
+bool skipped(bool c) { return false && canRead(8, -1, 1); }
+bool recursive(int x) { return recursive(x); }
+@ensures(result == x)
+int echo(int x) { return x; }
+@ensures(result == 3)
+int twice() { return echo(1) + echo(2); }
+
+native int externalValue(int x);
+int externalCaller() { return externalValue(1); }
+@ensures(result == 2)
+int nestedCaller() { return echo(echo(2)); }
+int opaque(int x) { return x; }
+@ensures(result == 1)
+int unpromised() { return opaque(1); }
+@requires(x >= 0)
+void requirePositive(int x) { @assert(x >= 0); }
+void invalidVoid() { requirePositive(-1); }
+@ensures(result == first)
+int selectArg(int first, int second) { return first; }
+@ensures(result == second)
+int selectArg(bool first, int second) { return second; }
+@ensures(result == 6)
+int namedOverloads() {
+    return selectArg(second = 9, first = 2) + selectArg(true, 4);
+}
+@ensures(result == 1)
+int impossibleCaller() { empty(0); return 1; }

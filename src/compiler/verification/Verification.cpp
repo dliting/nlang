@@ -1,7 +1,8 @@
 /*---
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
-#include <nlang/compiler/Verification.h>
+#include <nlang/compiler/Solver.h>
+#include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/runtime/PrimitiveTypes.h>
@@ -40,14 +41,25 @@ NodeKind Scalar(const SyntaxNode& node, const SnField* type)
     return type->Kind();
 }
 
+struct CallSession {
+    const SolverOptions& options;
+    Limits limits;
+    CallReport result;
+    enum class Visit { Active, Failed, Verified };
+    std::unordered_map<const SnFunction*, Visit> visits;
+    bool Check(const SnFunction& fn);
+};
+
 struct Generator {
     const SnFunction& function;
     Limits limits;
+    CallSession* calls = nullptr;
     ProofPlan plan;
     Store entry;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
+    std::size_t nextDeclaration = 0;
 
     TermId Add(const SyntaxNode& node, NodeKind type, Domain domain, Expression value)
     {
@@ -90,7 +102,9 @@ struct Generator {
     {
         if (field.ContainFlags(NF_Ref) || field.IsArrayType())
             Reject(node, "reference and array storage is unsupported");
-        const auto id = declarations.emplace(&field, declarations.size()).first->second;
+        auto [found, inserted] = declarations.emplace(&field, nextDeclaration);
+        if (inserted) ++nextDeclaration;
+        const auto id = found->second;
         const auto type = Scalar(node, field.EvalDataType());
         auto symbol = Add(node, type, Domain::Machine, Symbol{id, 0, field.Name(), Source(field)});
         state.current[&field] = symbol;
@@ -176,10 +190,83 @@ struct Generator {
         state.path.push_back({predicate, true, Source(node)});
     }
 
+    Store Arguments(State& state, SnInvokeExpr& call, SnFunction& fn)
+    {
+        std::unordered_map<const SnExpression*, TermId> values;
+        for (auto& arg : call.Params()) {
+            //Formal bindings reference the payload of a named argument.
+            auto* expr = arg.Kind() == NK_NamedArgExpr ?
+                static_cast<SnNamedArgExpr&>(arg).Inner() : &arg;
+            values.emplace(expr, Read(state, *expr));
+        }
+        Store args;
+        if (call.Bindings().empty()) {
+            auto pos = call.Params().begin();
+            for (auto& formal : fn.Params()) {
+                if (pos == call.Params().end()) Reject(call, "missing argument");
+                args.emplace(&formal, values.at(&*pos));
+                ++pos;
+            }
+        } else {
+            for (const auto& binding : call.Bindings()) {
+                auto value = values.find(binding.pCallerExpr);
+                if (value == values.end()) Reject(call, "unsupported argument binding");
+                args.emplace(binding.pFormal, value->second);
+            }
+        }
+        if (args.size() != values.size()) Reject(call, "argument count mismatch");
+        for (auto& formal : fn.Params()) {
+            auto it = args.find(&formal);
+            if (it == args.end() || plan.terms[it->second].type != Scalar(call, formal.EvalDataType()))
+                Reject(call, "unsupported argument conversion");
+        }
+        return args;
+    }
+
+    std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
+    {
+        auto* fn = call.Callee();
+        if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
+            fn->ContainFlags(NF_Native) || !fn->Body())
+            Reject(call, "expected a direct call to a local function with a body");
+        auto args = Arguments(state, call, *fn);
+        if (!calls->Check(*fn))
+            throw Diagnostic{Source(call), "unverified or recursive dependency: " + fn->Name()};
+        std::optional<TermId> result;
+        if (fn->EvalDataType() && fn->EvalDataType()->Kind() != NK_Void) {
+            const auto type = Scalar(call, fn->EvalDataType());
+            result = Add(call, type, Domain::Machine,
+                Symbol{nextDeclaration++, 0, fn->Name(), Source(*fn)});
+            args.emplace(fn, *result);
+        }
+        //Bind the callee clauses in the caller's current path, with no access
+        //to caller locals. The solver checks prerequisites before later goals.
+        state.current.swap(args);
+        for (const auto& clause : fn->Contracts()) {
+            if (clause->AssertionMode() != SnAssertStmt::Mode::Requires) continue;
+            auto pred = Read(state, *clause->Cond(), Domain::Mathematical);
+            GoalAt(state, GoalKind::CallPrecondition, call, pred);
+            plan.goals.back().clause = Source(*clause);
+        }
+        for (const auto& clause : fn->Contracts()) {
+            if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
+            auto pred = Read(state, *clause->Cond(), Domain::Mathematical);
+            state.path.push_back({pred, true, Source(*clause)});
+        }
+        state.current.swap(args);
+        return result;
+    }
+
     TermId Read(State& state, SnExpression& expr, Domain domain = Domain::Machine,
                 std::optional<TermId> result = {})
     {
         switch (expr.Kind()) {
+        case NK_InvokeExpr: {
+            if (domain != Domain::Machine) Reject(expr, "call in contract");
+            auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
+            if (!value) Reject(expr, "void call used as value");
+            return *value;
+        }
         case NK_IdentifierExpr:
             return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
         case NK_LiteralExpr:
@@ -270,6 +357,12 @@ struct Generator {
                 state.definitions.push_back({id, zero});
             }
             break;
+        case NK_InvokeStmt: {
+            auto* expr = static_cast<SnInvokeStmt&>(stmt).Expr();
+            if (!expr || expr->Kind() != NK_InvokeExpr) Reject(stmt, "indirect call");
+            Invoke(state, static_cast<SnInvokeExpr&>(*expr));
+            break;
+        }
         case NK_CompoundAssignStmt:
             Assign(state, static_cast<SnCompoundAssignStmt&>(stmt));
             break;
@@ -331,7 +424,36 @@ struct Generator {
     }
 };
 
+bool CallSession::Check(const SnFunction& fn)
+{
+    auto found = visits.find(&fn);
+    if (found != visits.end()) return found->second == Visit::Verified;
+    visits.emplace(&fn, Visit::Active);
+    ProofPlan plan;
+    try {
+        plan = Generator{fn, limits, this}.Run();
+    } catch (const Diagnostic& error) {
+        plan.error = error;
+    }
+    auto report = Verify(plan, options);
+    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size();
+    for (const auto& item : report.goals)
+        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
+    for (const auto& item : report.ranges)
+        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
+                    item.status == Status::Counterexample);
+    result.functions.push_back({fn.Name(), std::move(plan), std::move(report)});
+    visits[&fn] = ok ? Visit::Verified : Visit::Failed;
+    return ok;
+}
 } // namespace
+
+CallReport VerifyCalls(const SnFunction& fn, const SolverOptions& options, Limits limits)
+{
+    CallSession session{options, limits};
+    session.result.complete = session.Check(fn);
+    return std::move(session.result);
+}
 
 ProofPlan Generate(const SnFunction& function, Limits limits)
 {
