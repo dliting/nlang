@@ -1,11 +1,12 @@
 /*--- test_symbol_type_members.cpp - the type-member records of the symbol
 index (v0.13.25 spec D-B, source arm). Pins what the member scan records
-(class static fields and static methods, enum constants and enum methods,
-interface static methods and constants), what it must never record (class
-instance fields, class instance methods, constructors, struct fields,
-interface instance signatures), the two access tiers it carries (member
-tier + owner-tier ownerAccess), and the exclusion contract: the four
-existing query faces (Resolve / CompletePackage / Packages / HasPackage)
+(class static fields and static methods, enum constants, interface static
+methods and constants) and what it must never record (enum methods — the
+grammar's EnumMethod has no static arm, so `Type.method` is rejected for
+them; class instance fields, class instance methods, constructors, struct
+fields, interface instance signatures), the two access tiers it carries
+(member tier + owner-tier ownerAccess), and the exclusion contract: the
+four existing query faces (Resolve / CompletePackage / Packages / HasPackage)
 and size() see only the module-level surface, never a member name.
 Called from test_symbol_index.cpp's main (one exe, one harness). --------*/
 #include "test_support/test_scratch.h"

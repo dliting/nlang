@@ -1,8 +1,9 @@
 /*---
-    VmExecutorFrames.cpp — 帧机的帧构造/弹出（ResolveFrame*Desc 族、
-    PushFrameCore 族、RecordUnwindAndPopFrame、FrameResultCell、
-    SpliceResumedFrames）。异常处理器走查已移入
-    VmExecutorOpsUnwind.cpp（v0.13.23 搜索重构）。
+    VmExecutorFrames.cpp — frame construction/pop of the frame machine
+    (the ResolveFrame*Desc family, the PushFrameCore family,
+    RecordUnwindAndPopFrame, FrameResultCell, SpliceResumedFrames).
+    The exception-handler walk moved to VmExecutorOpsUnwind.cpp
+    (the v0.13.23 search refactor).
     2026-10-18 并发 K1 从 VmExecutorOps.cpp 抽取（文件行数守卫），
     零行为变化。
 ---*/

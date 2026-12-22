@@ -647,12 +647,15 @@ ctest-IDE cast_chain_tests 1.43 1 ctest-junit-serial
 ctest-Debug cast_chain_tests 1.45 1 ctest-junit-serial
 ctest-ASan cast_chain_tests 8.55 1 ctest-junit-serial
 ctest-Debug e2e_runner_failure_detail 17.83 1 ctest-junit-serial
+ctest-Debug contracts_checker_offline 33.43 1 ctest-junit-serial
 ctest-Debug e2e_runner_stale_tool_inputs 2.02 1 ctest-junit-serial
 ctest-Debug stdlib_module_graph_selftest 0.07 1 ctest-junit-serial
 ctest-IDE e2e_runner_failure_detail 17.73 1 ctest-junit-serial
+ctest-IDE contracts_checker_offline 33.43 1 ctest-junit-serial
 ctest-IDE e2e_runner_stale_tool_inputs 2.02 1 ctest-junit-serial
 ctest-IDE stdlib_module_graph_selftest 0.08 1 ctest-junit-serial
 ctest-ASan e2e_runner_failure_detail 17.91 1 ctest-junit-serial
+ctest-ASan contracts_checker_offline 203.51 1 ctest-junit-serial
 ctest-ASan e2e_runner_stale_tool_inputs 2.01 1 ctest-junit-serial
 ctest-ASan stdlib_module_graph_selftest 0.08 1 ctest-junit-serial
 ctest-IDE stdlib_split_census_selftest 0.48 1 ctest-junit-serial

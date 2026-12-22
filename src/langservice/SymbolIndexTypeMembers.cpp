@@ -177,8 +177,9 @@ void HarvestOneLineEnum(const std::string& line, const std::string& package,
 //spelling, and a same-named static method is conservatively dropped
 //with it. (The artifact face filters constructors by the ghost-row rule
 //instead.) Non-static class/interface methods record nothing; enum
-//methods all record: the artifact face lists the enum's method rows as
-//candidates beside its constants (spec D-B).
+//methods record nothing either — the grammar's EnumMethod has no static
+//arm, so `Type.method` is rejected for them and a record would let the
+//note advise a spelling the compiler itself refuses (spec D-B).
 void ScanMemberMethodLine(const std::string& trimmed,
     const TypeScope& scope, const std::string& package,
     const std::smatch& m, std::vector<TypeMemberInfo>& typeMembers) {
@@ -214,7 +215,12 @@ void ScanMemberMethodLine(const std::string& trimmed,
 //output), so a leading '//' never survives to this dispatch; a one-line
 //enum body (its own harvest) and one-line class bodies or
 //brace-on-next-line headers are conservative misses — only the enum
-//one-line shape harvests.
+//one-line shape harvests. A generic-method header (`pick<R>(...`,
+//the v0.13.20 method-level type parameter surface) is a conservative
+//miss too: the Function recognizer requires `(` right after the name
+//group — the artifact arm still names such a candidate from the wire
+//row's bare name key, so the miss is silent advice-wise, never a
+//misadvise.
 void ScanMemberLine(const std::string& trimmed, const TypeScope& scope,
                     const std::string& package,
                     std::vector<TypeMemberInfo>& typeMembers) {

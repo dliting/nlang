@@ -82,9 +82,11 @@ bool TypeMemberAdmitted(const langservice::DeclAccess ownerAccess,
 //    access byte comes from methodAccess — FA_* only, never the static
 //    bit), with constructorIndices entries skipped: constructors sit in
 //    methodIndices too and are not candidates;
-//  enum rows: the enumNames constants (they spell no access byte, so
-//    the owner row's verdict is theirs — inherited) and the
-//    enumMethodIndices methods (per-method enumMethodAccess byte);
+//  enum rows: the enumNames constants only — they spell no access
+//    byte, so the owner row's verdict is theirs (inherited). Enum
+//    METHODS are outside the surface (v0.13.25 B3 review Medium): the
+//    grammar's EnumMethod has no static arm, so `Type.method` is
+//    rejected for them and enumerating would misadvise;
 //  interface rows: staticMethodIndices and constants only (the
 //    instanceMethods signature table is never a source — an instance
 //    method needs a receiver and is unreachable through IFace.member);
@@ -100,10 +102,10 @@ bool TypeMemberAdmitted(const langservice::DeclAccess ownerAccess,
 //    struct row inherits that: nothing to name.
 //Wire naming (KeyOf/LinkKeyOf, builder/TypeArgSpelling.cpp): a CLASS
 //method row keys the BARE name (methods dispatch by name through their
-//receiver — a package prefix would break every lookup); an enum method
-//or an interface STATIC method keys the three-segment
-//"<unit>.<Type>.<method>" (EnclosureMethodKey); free functions key
-//"<unit>.<name>". The three shapes are what the comparisons below read.
+//receiver — a package prefix would break every lookup); an interface
+//STATIC method keys the three-segment "<unit>.<Type>.<method>"
+//(EnclosureMethodKey); free functions key "<unit>.<name>". These are
+//the shapes the comparisons below read.
 //Own rows only, for the arms that have an own range: the own count
 //excludes the cross-unit placeholder slots codegen pushed, so a
 //placeholder never enters the class or enum walk. The INTERFACE table

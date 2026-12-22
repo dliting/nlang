@@ -94,10 +94,11 @@ struct SymbolInfo {
 //Kind of a type-scoped member record (v0.13.25 spec D-B source arm). The
 //set mirrors the artifact candidate surface exactly: class static fields;
 //methods reachable through the owner type's qualified spelling (class
-//static methods, enum methods, interface static methods); enum constants;
-//interface constants. Class instance fields/methods, constructors, struct
-//fields and interface instance signatures have no qualified spelling and
-//are never recorded.
+//static methods, interface static methods); enum constants; interface
+//constants. Enum methods are outside the surface (the grammar's
+//EnumMethod has no static arm — `Type.method` is rejected for them).
+//Class instance fields/methods, constructors, struct fields and interface
+//instance signatures have no qualified spelling and are never recorded.
 enum class MemberKind : uint8_t {
     StaticField,
     Method,

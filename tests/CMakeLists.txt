@@ -4307,3 +4307,20 @@ else()
     message(STATUS "e2e_runner_failure_detail skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
 endif()
+
+#v0.15.2 contract checker (offline arm): the ordinary-build name/type
+#checks over @requires/@ensures/@assert sources — ncc compile/reject
+#over the valid program and the 27 invalid shapes, no solver anywhere.
+#The Z3-dependent arms (check.py/check_runtime.py) stay manual: a gate
+#leg must not require a solver install. Wired as a ctest entry so a
+#regression that silently accepts an invalid contract shape reddens a
+#gate (the C1 final-review Low-5 gap).
+if(Python3_FOUND)
+    add_test(NAME contracts_checker_offline
+        COMMAND ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/verification/check_contracts.py
+            $<TARGET_FILE:ncc>
+            $<TARGET_FILE:nvm>
+            $<TARGET_FILE:ndisasm>
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/verification)
+endif()

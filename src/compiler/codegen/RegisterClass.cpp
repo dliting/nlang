@@ -1,7 +1,8 @@
 /*---
-    RegisterClass.cpp — 类注册族：自有字段收集与类元数据解析、
-    隐式 Object 继承；类/结构方法表填充见 RegisterClassMethods.cpp
-    （v0.13.21 源尺寸守卫拆分，零行为变化）。
+    RegisterClass.cpp — the class registration family: own-field collection
+    and class metadata parsing, implicit Object inheritance; the class/struct
+    method table fill lives in RegisterClassMethods.cpp (v0.13.21
+    source-size split, zero behavior change).
     从 Register.cpp 拆出（2026-09-25 可维护性重构，零行为变化）。
     0.9.12 (v2.7)：字段列表改为仅自有字段，继承字段由运行期沿
     superClassIdx 链拼接（VmClassLayout），线格式不再重复携带。

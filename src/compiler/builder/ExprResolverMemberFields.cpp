@@ -1,7 +1,7 @@
 /*---
-    ExprResolverMemberFields.cpp — 字段路径解析：ResolveFieldExprAs / 祖先与 using 查找 / 裸池可见性。
+    ExprResolverMemberFields.cpp — field-path resolution: ResolveFieldExprAs / ancestor and using lookup / bare-pool visibility.
     从 ExprResolver.cpp 抽取（2026-09-25 可维护性重构，零行为变化）；
-    可见性诊断提示另入 ExprResolverVisibilityDiag.cpp；
+    the visibility diagnostic hints live in ExprResolverVisibilityDiag.cpp;
     裸池类型名消解家族移居 ExprResolverTypeNameLookup.cpp（2026-12-09 source-size 拆分，零行为变化）。
 ---*/
 #include "ExprResolver.h"
