@@ -319,6 +319,8 @@ Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verif
 
 Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `<nlang/compiler/Solver.h>` to check one function. Ordinary builds do not require Z3.
 
+Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions. The caller must satisfy the callee’s preconditions. For example, passing −1 as an offset that must be nonnegative produces a counterexample at the call site. A caller can use return guarantees only after the callee passes verification. Each verification session rechecks dependencies. Recursion, dynamic dispatch and external functions without analyzable bodies prevent success.
+
 Pass the output of `Generate` and a `SolverOptions` object to `Verify`. Check input feasibility first, then inspect the results in the same order as the goals and arithmetic range checks. Program integers wrap at the target width. Contract addition and subtraction use exact integers. For example, adding two nonnegative integers can wrap to a negative value. The range check reports both values. Replay candidate inputs against the actual program. Contradictory preconditions, unreachable paths, timeouts, unsupported operations and tool errors do not constitute proof.
 
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.

@@ -1,3 +1,7 @@
+## [0.15.5] - 2026-12-22
+
+Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions.
+
 ## [0.15.4] - 2026-12-22
 
 Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `<nlang/compiler/Solver.h>` to check one function. Ordinary builds do not require Z3.

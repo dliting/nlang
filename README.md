@@ -54,6 +54,8 @@ Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verif
 
 Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `<nlang/compiler/Solver.h>` to check one function. Ordinary builds do not require Z3.
 
+Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions.
+
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
 
 ## Build Dependencies

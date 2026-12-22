@@ -127,8 +127,12 @@ Report Verify(const ProofPlan& plan, const SolverOptions& options)
         Session session{plan, options, Encode(plan)};
         Report report{session.Query("", Status::Feasible, Status::Contradictory)};
         if (report.entry.status != Status::Feasible) return report;
-        for (const auto& goal : plan.goals)
+        for (const auto& goal : plan.goals) {
             report.goals.push_back(session.Check(goal, Name(goal.predicate)));
+            const auto status = report.goals.back().status;
+            if (goal.kind == GoalKind::CallPrecondition && status != Status::Proved &&
+                status != Status::Unreachable) return report;
+        }
         for (const auto& range : plan.ranges) {
             const auto id = range.operation;
             report.ranges.push_back(session.Check(range,
