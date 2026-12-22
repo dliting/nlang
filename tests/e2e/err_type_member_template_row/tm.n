@@ -1,0 +1,8 @@
+//v0.13.25 B4: the generic template-row leg — the seam's template rows
+//key the bare erasure name (blind spot 3), so a miss on a generic
+//class's qualified spelling must still name the sub-module's template
+//row member (a static method: generic classes cannot declare static
+//fields).
+public class Box<T> {
+    public static int base() { return 1; }
+}

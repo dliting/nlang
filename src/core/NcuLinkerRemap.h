@@ -1,8 +1,9 @@
 /*---
-    NcuLinkerRemap.h — nlink 的字节码操作数重映射游走（内部件）。
-    指令步长表＋表索引操作数原地改写（宽度不变）。编译期合并路径
-    （backend/Import.cpp 的 RemapBytecode）已在 d2 整链删除，本文件是
-    该内核的唯一存续副本（设计 §5「Import.cpp 的归宿」）。
+    NcuLinkerRemap.h — nlink's bytecode operand remapping walk (internal).
+    Instruction stride table plus in-place table-index operand rewrites
+    (width unchanged). The compile-time merge path (backend/Import.cpp's
+    RemapBytecode) was removed whole-chain in d2; this file is that
+    kernel's only surviving copy (design §5, "the fate of Import.cpp").
 ---*/
 #pragma once
 #include <nlang/core/BytecodeOps.h>
@@ -51,10 +52,12 @@ struct NcuOperandMaps
 //tableKind, index) 在操作数查不到映射时触发。操作数偏移以
 //BytecodeOps.h 的逐操作数注释为准。context 是所属函数记录名：流在指令
 //中途截断时（corrupt image）以该名抛出，操作数读取不越界。
-//传入 lineTable 时，同一次步长游走顺带校验行号表——每条记录的
-//pc 必须落在指令边界上，否则抛 std::runtime_error（映像损坏，消息点名
-//functionName 与该条记录）。pc 在合并前后不变（每个函数的字节码自成
-//一体），所以记录无需重映射。
+//When lineTable is passed, the same stride walk also validates the
+//line table — each entry's pc must fall on an instruction boundary or
+//a std::runtime_error is thrown (corrupt image; the message names
+//functionName and the offending entry). pc is unchanged across the
+//merge (each function's bytecode is self-contained), so entries need
+//no remapping.
 void NcuRemapBytecodeOperands(std::vector<uint8_t>& bytecode,
 	const NcuOperandMaps& maps,
 	const std::string& context,

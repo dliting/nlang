@@ -1,8 +1,9 @@
 /*---
-    ModuleLoaderRecords.cpp — .ncu 复合记录表解析（functions 段），从
-    ModuleLoader.cpp 逐字搬移（源尺寸守卫拆分，零行为变化）。字段序、
-    错误措辞与原实现完全一致；structs/array types 段见
-    ModuleLoaderRecordsStructs.cpp、classes 段见
+    ModuleLoaderRecords.cpp — .ncu composite record-table parsing (the
+    functions segment), moved verbatim from ModuleLoader.cpp (source-size
+    split, zero behavior change). Field order and error wording match the
+    original exactly; the structs/array-types segment lives in
+    ModuleLoaderRecordsStructs.cpp, the classes segment in
     ModuleLoaderRecordsClasses.cpp（2026-10-22 并发线合并后拆分，一表
     一 TU）。ReadTypeDesc / ReadDefaultValueDesc 是各段共用的流级
     适配器（u16 长度前缀 + TypeDesc.cpp 的字节层解析），0.9.12 (v2.7)

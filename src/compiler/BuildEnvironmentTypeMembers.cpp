@@ -82,9 +82,11 @@ bool TypeMemberAdmitted(const langservice::DeclAccess ownerAccess,
 //    access byte comes from methodAccess — FA_* only, never the static
 //    bit), with constructorIndices entries skipped: constructors sit in
 //    methodIndices too and are not candidates;
-//  enum rows: the enumNames constants (they spell no access byte, so
-//    the owner row's verdict is theirs — inherited) and the
-//    enumMethodIndices methods (per-method enumMethodAccess byte);
+//  enum rows: the enumNames constants only — they spell no access
+//    byte, so the owner row's verdict is theirs (inherited). Enum
+//    METHODS are outside the surface (v0.13.25 B3 review Medium): the
+//    grammar's EnumMethod has no static arm, so `Type.method` is
+//    rejected for them and enumerating would misadvise;
 //  interface rows: staticMethodIndices and constants only (the
 //    instanceMethods signature table is never a source — an instance
 //    method needs a receiver and is unreachable through IFace.member);
@@ -100,10 +102,10 @@ bool TypeMemberAdmitted(const langservice::DeclAccess ownerAccess,
 //    struct row inherits that: nothing to name.
 //Wire naming (KeyOf/LinkKeyOf, builder/TypeArgSpelling.cpp): a CLASS
 //method row keys the BARE name (methods dispatch by name through their
-//receiver — a package prefix would break every lookup); an enum method
-//or an interface STATIC method keys the three-segment
-//"<unit>.<Type>.<method>" (EnclosureMethodKey); free functions key
-//"<unit>.<name>". The three shapes are what the comparisons below read.
+//receiver — a package prefix would break every lookup); an interface
+//STATIC method keys the three-segment "<unit>.<Type>.<method>"
+//(EnclosureMethodKey); free functions key "<unit>.<name>". These are
+//the shapes the comparisons below read.
 //Own rows only, for the arms that have an own range: the own count
 //excludes the cross-unit placeholder slots codegen pushed, so a
 //placeholder never enters the class or enum walk. The INTERFACE table
@@ -151,11 +153,15 @@ bool ClassRowDeclaresTypeMember(const CompiledModule &image,
 	return false;
 }
 
-//Enum-row arm: constants (inheriting the enum row's verdict) and
-//methods (per-method byte, three-segment enclosure key).
+//Enum-row arm: constants only. Enum METHODS are outside the candidate
+//surface (v0.13.25 B3 review Medium): the grammar's EnumMethod has no
+//static arm (nlang.y), so `Type.method` is rejected for an enum method
+//in both the call and the reference form — the type-qualified spelling
+//the note advises is one the compiler itself refuses. Enumerating them
+//would be misadvice, which this feature line forbids outright; the miss
+//keeps the wording it always had.
 bool EnumRowDeclaresTypeMember(const CompiledModule &image,
 	size_t ei, const std::string &memberName,
-	const std::string &enclosureKey,
 	const std::string &accessorPath, const std::string &candidatePath)
 {
 	//A row older than the access table spells no tier, which at
@@ -170,20 +176,6 @@ bool EnumRowDeclaresTypeMember(const CompiledModule &image,
 	for (const std::string &constant : image.enumNames[ei])
 		if (constant == memberName)
 			return true;   //constants inherit the enum row's verdict
-	for (size_t mi = 0; mi < image.enumMethodIndices[ei].size(); ++mi)
-	{
-		//An enum method keys the three-segment enclosure spelling
-		//(EnclosureMethodKey) — name-based dispatch cannot serve
-		//enum methods, so their rows never spell bare.
-		const uint16_t fnIdx = image.enumMethodIndices[ei][mi];
-		if (image.functions[fnIdx].name == enclosureKey
-			&& TypeMemberAdmitted(enumTier,
-				mi < image.enumMethodAccess[ei].size()
-					? image.enumMethodAccess[ei][mi]
-					: static_cast<uint8_t>(FA_Public), false,
-				accessorPath, candidatePath))
-			return true;
-	}
 	return false;
 }
 
@@ -245,7 +237,7 @@ bool ImageDeclaresTypeMember(const CompiledModule &image,
 		if (image.enumKeys[ei] != rowKey)
 			continue;
 		return EnumRowDeclaresTypeMember(image, ei, memberName,
-			enclosureKey, accessorPath, candidatePath);
+			accessorPath, candidatePath);
 	}
 	//No import list on this table: foreign placeholder rows ride it, but
 	//they key their producer's qualified name (never this rowKey), come

@@ -1,8 +1,10 @@
 /*---
-    ExprResolverTypeGates.cpp — 二元表达式的操作数类型门（bool/char 族，
-    以及string/函数句柄/数组/struct的比较准入门）
-    从 ExprResolverBinary.cpp 抽取（2026-10-18 source-size 守卫驱动的
-    粒度拆分，零行为变化；合并门禁再并入四个比较准入门）。
+    ExprResolverTypeGates.cpp — operand type gates for binary
+    expressions (the bool/char families, plus the admission gates for
+    string/function-handle/array/struct comparison).
+    Split from ExprResolverBinary.cpp (2026-10-18 source-size-driven
+    granularity split, zero behavior change; the merge gate later
+    absorbed four more comparison admission gates).
     v0.13.21 Task 6: the type-parameter operand face (the placeholder
     admission cluster, grown past the file cap) moved to
     ExprResolverTypeParamOperand.cpp.

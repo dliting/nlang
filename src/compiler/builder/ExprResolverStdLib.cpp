@@ -13,6 +13,7 @@
 #include "BuiltinNames.h"
 #include "ModuleRegistry.h"
 #include "BindingTable.h"   //IsBuiltinHandleDeclName (D11), BindingPackageForName (D10)
+#include "NoteText.h"
 #include <nlang/langservice/SymbolIndex.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include "CastInfo.h"
@@ -253,22 +254,35 @@ bool ExprResolveAccessor::MaybeLogPackageHint(const std::string &name,
 
 namespace
 {
-//Render the D-9 advice line. A single candidate is quoted by name, so both
-//its qualified spelling and its import can be spelled out concretely;
-//several candidates are listed, and there the advice names the shape
-//(`<module>`) instead of repeating every path twice. needsImport is false
-//when this TU is already admitted to every listed module, which leaves the
-//qualified spelling as the whole fix.
+//Render the D-9 advice line — the family-specific thin wrapper over the
+//shared MemberNoteText skeleton (NoteText.h): the module dimension's
+//owning clause and its ".member" reference spelling.
 std::string SubmoduleNoteText(const std::string &packagePath,
 	const std::string &memberName,
 	const std::vector<std::string> &candidates, bool needsImport)
 {
-	std::string note = "(note: \"" + memberName + "\" is provided by ";
+	return MemberNoteText(memberName, "is provided by", packagePath,
+		"." + memberName, candidates, needsImport);
+}
+
+} //namespace
+
+//v0.13.25 B3: the D-9 note family's shared skeleton (NoteText.h) — the
+//single source of the candidate listing and the import clause so the
+//family's faces (this dimension's SubmoduleNoteText above, the
+//owner-type dimension's note in ExprResolverTypeMemberHint.cpp) cannot
+//drift apart.
+std::string MemberNoteText(const std::string &memberName,
+	const std::string &owningClause, const std::string &packagePath,
+	const std::string &referenceSuffix,
+	const std::vector<std::string> &candidates, bool needsImport)
+{
+	std::string note = "(note: \"" + memberName + "\" " + owningClause + " ";
 	std::string importName = "<module>";
 	if (candidates.size() == 1)
 	{
 		note += "module '" + candidates[0] + "'; write '" + candidates[0]
-			+ "." + memberName + "'";
+			+ referenceSuffix + "'";
 		importName = candidates[0];
 	}
 	else
@@ -280,14 +294,15 @@ std::string SubmoduleNoteText(const std::string &packagePath,
 				listed += ", ";
 			listed = listed + "'" + candidate + "'";
 		}
-		note += "modules " + listed + "; write '<module>." + memberName + "'";
+		note += "modules " + listed + "; write '<module>" + referenceSuffix
+			+ "'";
 	}
 	if (!needsImport)
 		return note + ";)";
 	return note + " and add 'import " + importName + ";' (or 'import "
 		+ packagePath + ".*');)";
 }
-} //namespace
+
 
 //spec D-9 (0.13.14d): the multi-module package shape turns a plain member
 //miss into "the member is one import away" - the package answered, so the

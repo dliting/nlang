@@ -1141,6 +1141,13 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 "public class Root {\n"
                 "    public static int flag = 21;\n"
                 "}\n"
+                //v0.13.25 B3: the root half of the Relay fixture — the
+                //chain `tp.Relay.off` must ADMIT Relay from the root (a
+                //member miss, never a type miss) while `off` lives only
+                //in the sub-module's Relay.
+                "public class Relay {\n"
+                "    public static int on = 1;\n"
+                "}\n"
                 "int top() { return 11; }\n") &&
              writeFile(tplib / "tp" / "sub.n",
                 //Multi-line class body: the source arm's member scan
@@ -1149,6 +1156,15 @@ GateResult buildGateProject(const GateProjectOptions& opts)
                 //miss there (the artifact arm still answers it).
                 "public class Fn {\n"
                 "    public static int f() { return 42; }\n"
+                "}\n"
+                //v0.13.25 B3: the note-emission pair's fixture — Relay
+                //exists in the root AND the sub-module with disjoint
+                //statics, so `tp.Relay.off` misses on the root type while
+                //the sub-module's Relay declares it (the candidate the
+                //note must name; the once-count leg lives in
+                //typeMemberNoteEmittedOnce).
+                "public class Relay {\n"
+                "    public static int off = 2;\n"
                 "}\n"))) &&
         writeFile(proj / "main.n", opts.szMainBody);
     if (!written)
@@ -6588,7 +6604,10 @@ private slots:
         expectTypeMember(opts, "tmlib", "Holder", "total", {"tmlib"});
         expectTypeMember(opts, "tmlib", "Holder", "bump", {"tmlib"});
         expectTypeMember(opts, "tmlib", "Tone", "Low", {"tmlib"});
-        expectTypeMember(opts, "tmlib", "Tone", "code", {"tmlib"});
+        //Enum methods are outside the surface (B3 review Medium): the
+        //grammar's EnumMethod has no static arm — `Type.method` is
+        //rejected for them, so advising that spelling would mislead.
+        expectTypeMember(opts, "tmlib", "Tone", "code", {});
         expectTypeMember(opts, "tmlib", "ICalc", "twice", {"tmlib"});
         expectTypeMember(opts, "tmlib", "ICalc", "base", {"tmlib"});
         expectTypeMember(opts, "tmlib", "Box", "stamp", {"tmlib"});
@@ -6674,6 +6693,33 @@ private slots:
         QVERIFY2(kin == want,
             (std::string("same-package accessor: got [") + joinStringList(kin)
                 + "] want [tmlib]").c_str());
+    }
+
+    void typeMemberNoteEmittedOnce()
+    {
+        //v0.13.25 B3: the emission sites are terminal, but the resolver
+        //RE-WALKS expressions and the class-level dedup key (the
+        //member-expression node) must keep a re-walk from printing the
+        //note twice. Only a unit can count: the e2e family pins
+        //presence/absence, never occurrence counts. The Relay fixture
+        //declares the missed member on the SUB-MODULE's same-named type,
+        //so `tp.Relay.off` is a member miss whose candidate the note
+        //must name.
+        GateProjectOptions opts;
+        opts.withThirdPartySource = true;
+        opts.szMainBody = "import tp;\nint main() { return tp.Relay.off; }\n";
+        const GateRunResult run = runGateProject(opts);
+        QVERIFY2(!run.ok, "the member miss must fail the build");
+        const std::string joined = joinErrors(run.errors);
+        QVERIFY2(containsError(run.errors,
+            "is a member of type 'Relay' in module 'tp.sub'"),
+            "the note must name the candidate module");
+        const std::string needle = "(note: \"off\" is a member of type";
+        const size_t first = joined.find(needle);
+        QVERIFY2(first != std::string::npos,
+            "the note line must exist");
+        QVERIFY2(joined.find(needle, first + 1) == std::string::npos,
+            "the dedup key must yield exactly one note for the pair");
     }
 };
 

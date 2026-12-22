@@ -2,11 +2,13 @@
 index (v0.13.25 spec D-B, source arm): the machinery that reads an open
 type body's direct level and records the members reachable through the
 owner type's qualified spelling — class static fields and static method
-headers, enum constants and enum methods, interface static method
-headers and `static const` constants. Everything else (instance
-members, constructors, struct fields, interface instance signatures)
-records nothing. Split from SymbolIndexParse.cpp (source-size guard);
-the shared recognizers live in that file and cross the seam through
+headers, enum constants, interface static method headers and `static
+const` constants. Everything else (instance members, constructors,
+struct fields, interface instance signatures, ENUM METHODS — the
+grammar's EnumMethod has no static arm, so `Type.method` is rejected
+for them and they are outside the qualified-spelling surface) records
+nothing. Split from SymbolIndexParse.cpp (source-size guard); the
+shared recognizers live in that file and cross the seam through
 SymbolIndexScan.h. The records land in SymbolIndex's independent
 type-member storage — the four module-level query faces never see them.
 ---*/
@@ -175,13 +177,21 @@ void HarvestOneLineEnum(const std::string& line, const std::string& package,
 //spelling, and a same-named static method is conservatively dropped
 //with it. (The artifact face filters constructors by the ghost-row rule
 //instead.) Non-static class/interface methods record nothing; enum
-//methods all record: the artifact face lists the enum's method rows as
-//candidates beside its constants (spec D-B).
+//methods record nothing either — the grammar's EnumMethod has no static
+//arm, so `Type.method` is rejected for them and a record would let the
+//note advise a spelling the compiler itself refuses (spec D-B).
 void ScanMemberMethodLine(const std::string& trimmed,
     const TypeScope& scope, const std::string& package,
     const std::smatch& m, std::vector<TypeMemberInfo>& typeMembers) {
     const std::string name = m[3].str();
     if (name == scope.typeName)
+        return;
+    //Enum methods are outside the candidate surface (v0.13.25 B3 review
+    //Medium): the grammar's EnumMethod has no static arm, so the
+    //type-qualified spelling `Type.method` is rejected for them in both
+    //the call and the reference form — recording them would let the
+    //note advise a spelling the compiler itself refuses.
+    if (scope.typeKind == "enum")
         return;
     if ((scope.typeKind == "class" || scope.typeKind == "interface")
         && !HeaderSpellsStatic(trimmed))
@@ -195,16 +205,22 @@ void ScanMemberMethodLine(const std::string& trimmed,
 
 //Read one line sitting at a type body's direct level. The recorded set
 //is exactly the qualified-spelling candidate surface (spec D-B): class
-//static fields and static method headers, enum constants and enum
-//methods, interface static method headers and `static const` constants.
-//Everything else — instance headers, constructors, instance fields,
-//blank and comment-cut lines — records nothing, and structs record
-//nothing at all: an NLang struct body spells fields and constructors
-//only, so it has no static member kind to name. The input is the
-//line's code part (CutLineComment's output), so a leading '//' never
-//survives to this dispatch; a one-line enum body (its own harvest) and
-//one-line class bodies or brace-on-next-line headers are conservative
-//misses — only the enum one-line shape harvests.
+//static fields and static method headers, enum constants, interface
+//static method headers and `static const` constants. Everything else —
+//instance headers, constructors, instance fields, ENUM METHODS (no
+//reachable type-qualified spelling), blank and comment-cut lines —
+//records nothing, and structs record nothing at all: an NLang struct
+//body spells fields and constructors only, so it has no static member
+//kind to name. The input is the line's code part (CutLineComment's
+//output), so a leading '//' never survives to this dispatch; a one-line
+//enum body (its own harvest) and one-line class bodies or
+//brace-on-next-line headers are conservative misses — only the enum
+//one-line shape harvests. A generic-method header (`pick<R>(...`,
+//the v0.13.20 method-level type parameter surface) is a conservative
+//miss too: the Function recognizer requires `(` right after the name
+//group — the artifact arm still names such a candidate from the wire
+//row's bare name key, so the miss is silent advice-wise, never a
+//misadvise.
 void ScanMemberLine(const std::string& trimmed, const TypeScope& scope,
                     const std::string& package,
                     std::vector<TypeMemberInfo>& typeMembers) {

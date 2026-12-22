@@ -1,10 +1,13 @@
 /*---
-    StatementResolverSwitch.cpp — switch 语句解析：标签族映射、重复标签
-    检测与判别量适配检查。异常语句（try/catch/throw/defer）解析在
-    StatementResolverException.cpp；super(...) 解析在 StatementResolverSuper.cpp。
-    从 StatementResolver.hpp 抽取（2026-09-26 后续轮次重构，零行为变化）；
-    2026-12-14 异常面拆出为独立文件（文件行数守卫；v0.13.24 合并后
-    名为 StatementResolverException.cpp，兼承载 master 的 catch 闭合实例化门）。
+    StatementResolverSwitch.cpp — switch statement resolution: label
+    family mapping, duplicate-label detection and the discriminant
+    fit check. Exception statements (try/catch/throw/defer) resolve in
+    StatementResolverException.cpp; super(...) in StatementResolverSuper.cpp.
+    Split from StatementResolver.hpp (2026-09-26 follow-up refactor, zero
+    behavior change); 2026-12-14 the exception surface split into its own
+    file (source-size guard; after the v0.13.24 merge named
+    StatementResolverException.cpp, which also carries master's closed
+    catch-instantiation gate).
 ---*/
 #include "StatementResolver.h"
 #include "ExprResolverCastFit.hpp"

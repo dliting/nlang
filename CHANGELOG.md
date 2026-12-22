@@ -10,6 +10,10 @@ Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verif
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
 
+## [0.14.0] - 2026-12-21
+
+When the qualifier is a class or enum name and the member is missing, the compiler now has candidates to name. It searches the package's sub-modules for a same-named type declaring the member, and the diagnostic points at where the member actually lives: `"deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal'`, with the import line for candidates not yet admitted. The candidate surface holds only members a qualified spelling can reach (class static fields and static methods, enum constants, interface static methods and constants) — instance members, constructors and visibility-refused types never appear in the note; a struct qualifier has no static member surface to name and takes a distinguishing wording instead. The release also carries the full audit of the dev-line merged code (v0.13.18–v0.13.24).
+
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
 
 ## [0.13.24] - 2026-12-19

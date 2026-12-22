@@ -1,0 +1,2 @@
+import tm;
+int main() { return tm.Vault.sealed; }

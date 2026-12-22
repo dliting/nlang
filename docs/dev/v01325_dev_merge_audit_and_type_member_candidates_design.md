@@ -1,6 +1,6 @@
-# v0.13.25 概要设计：dev线合并代码全面审核＋类/枚举限定符成员缺失候选
+# v0.14.0 概要设计：dev线合并代码全面审核＋类/枚举限定符成员缺失候选
 
-**状态**：概要设计（spec），**冻结**（2026-12-20）。三轮独立评审收敛：第1轮3H/5M/5L/2I（`temp/v25/spec_review_r1.md`）、第2轮新1H/4M/3L（`spec_review_r2.md`）、第3轮N1-N8全FIXED＋3L机械修正后判ready（`spec_review_r3.md`）。
+**状态**：概要设计（spec），**冻结**（2026-12-20；版本承载裁定2026-12-21改为v0.14.0）。三轮独立评审收敛：第1轮3H/5M/5L/2I（`temp/v25/spec_review_r1.md`）、第2轮新1H/4M/3L（`spec_review_r2.md`）、第3轮N1-N8全FIXED＋3L机械修正后判ready（`spec_review_r3.md`）。
 **基线**：master树`12ebea94`（v0.13.24合并态），NCU v2.36，宿主ABI 13。
 
 ## 0 版本定位
@@ -60,13 +60,13 @@ v0.13.25承载两件事：
 
 - **制品臂（行枚举，零NCU bump——数据全部现成在wire上）**：
   - **类行**：`staticFields`（`CompiledStaticField`含name/access/isConst——实例字段表`fieldNames`**不得**作候选源，它是自有实例字段，不可经`Type.member`引用）；静态方法＝`methodIndices`中**静态位取函数行**`functions[idx].isStatic`（静态位**不在**`methodAccess`也不在`methodVirtual`——前者仅FA_*档位、后者仅virtual 0/1，`RegisterClassMethods.cpp:44-47`、`CompiledModuleStubMembers.hpp:87`）的项，并**跳过构造函数项**（构造函数也在`methodIndices`中，`CompiledModuleRecords.h:378-386`幽灵方法警告）。
-  - **枚举行**：`enumNames`（常量，可见性随类型`enumAccess`）＋`enumMethodIndices→functions`（方法，成员档`enumMethodAccess`）。
+  - **枚举行**：`enumNames`（常量，可见性随类型`enumAccess`）——**枚举方法不属候选面**（B3评审事实修正：文法`EnumMethod`无static臂，`Type.method`形态对枚举方法在调用与引用两形下均被拒——枚举即错指路，违背本行「不得引入错指路」的硬约束；枚举方法miss保持原措辞）。
   - **接口行**：`staticMethodIndices→functions`（静态方法）＋`constants`（接口常量）——**实例方法签名表（`instanceMethods`）不属候选**：实例方法须经接口类型接收者调用，不可经`IFoo.member`限定拼写引用（手册`interface.md:45`：经接口名可达的是`IMath.twice`/`IMath.base`两类）。
   - **struct行**：**无可枚举候选**——NLang的struct没有静态成员这一成员种类（文法`StructMember: StructField | StructCtor`仅字段＋构造函数，手册明言struct声明静态成员是编译期错误，wire上`CompiledStruct`无任何静态/方法表）。struct限定符的miss保持区别性措辞（如「type has no static members to name」），**不得**为凑候选而枚举实例字段——`pkg.Point.x`经类型名不可达，枚举即错指路。
   - **模板行**：类与接口的`isTemplate`行、struct的非空`typeParamNames`行（`CompiledStruct`无isTemplate字段，模板性由该表派生）与普通行同等枚举——盲区3由此天然覆盖。
 - **可见性规则（两层门，缺一即错指路）**：第一层＝**属主类型行自身的access字节**（`cls.access`等；「note never advises a spelling the accessor's tier refuses」，`BuildEnvironment.cpp:170`）——私有类＋公开成员整体拒绝；第二层＝成员档字节（类静态字段`staticFields[i].access`、类方法`methodAccess`、枚举方法`enumMethodAccess`）。无成员档字节者随类型：枚举常量随`enumAccess`、接口成员随接口行。两层的public/protected同包规则与`OwnRangePubliclyDeclares`同款。
 - **源码臂（扫描器扩展）**：`SymbolIndex`新增**类型成员记录**（静态/常量字段、方法头带访问档、枚举常量；记录集与制品臂候选面同构——接口实例方法与struct实例字段不记录），存储契约钉死：**独立存储区**，被既有四面孔（`Resolve`/`CompletePackage`/`Packages`/`HasPackage`）排除——否则成员名会污染现有模块级miss注记（`ProbeLibrarySubtree`匹配不看kind），或经`HasPackage`→`IsLibraryPackage`→`LongestKnownModulePrefix`劫持限定链路由（`ExprResolverQualified.cpp:40-65`）。**新增第三个`SymbolKind`值**保住IDE补全/hover面的`kind==Function`过滤。新查询面按「包→类型名→成员名」组织。
-- **发射点**：新`MaybeLogTypeMemberHint`，挂两处——限定类型值路由的decline臂（module/type/member三要素在手上）与通用成员路径中接收者已解析为类型decl的miss点；接入既有`LogReportedClassLevelDiag`去重键族防双报。措辞沿用D-9注记族；struct限定符miss的区别性措辞同族。
+- **发射点**：新`MaybeLogTypeMemberHint`，挂**终态**miss两处——通用成员路径中接收者已解析为类型decl的标识符miss点（裸名回退的尾臂）与invoke失败臂（`FFR_FuncNameNotFound`）。限定类型值路由的decline臂**不**发射（B3评审High裁决：该decline非终态——通用路径仍可经模块变量臂解析该链，发射即把可编译代码判死；`type_member_module_var_resolves` exit=7回归腿钉死）；接入既有`LogReportedClassLevelDiag`去重键族防双报。措辞沿用D-9注记族；struct限定符miss的区别性措辞同族。
 - **盲区4**：占位行防护＝生产者键形＋表序＋行无内容（非档位——占位行wire上为FA_Public，见§2.1盲区4修正），制品臂行枚举按同形延伸：类/枚举/函数表用own-range界，接口表靠键形比较。
 
 ### 2.3 裁定点

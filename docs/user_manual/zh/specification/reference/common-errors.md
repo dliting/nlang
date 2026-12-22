@@ -435,4 +435,11 @@ Compilation failed.
 
 ## 限定名下找不到成员
 
-如果包名下的类型没有所写的成员，检查诊断列出的子模块。编译器会从可见源码和包制品中查找声明该成员的同名类型。核对类型所属模块后再补全限定名。
+包名下的类型没有所写的成员时，如果编译器在包的其他子模块里找到了同名类型声明该成员，诊断会直接指出成员的真实所在。例如`tm.Holder.deepTotal`拼错而`Holder`的静态成员`deepTotal`其实声明在子模块`tm.deep`里时：
+
+```
+m.n(line 4, char 22): Error: Cannot resolve the field: deepTotal.
+m.n(line 4, char 21): Error: (note: "deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal' and add 'import tm.deep;' (or 'import tm.*');)
+```
+
+补上诊断给出的`import`并写全限定名即可。候选只包括限定拼写真正可达的成员——类的静态字段与静态方法、枚举常量、接口的静态方法与常量；实例成员、构造函数和私有成员不会出现在注记里，可见性不足的类型同样保持沉默。多个子模块都声明该成员时，注记列出全部候选并要求写出`<module>`形式。限定符是struct时没有可点名的静态成员面，诊断改用区别性措辞（`'Dot' is a struct; a struct declares no static members to name;`）——struct的实例字段经类型名不可达，需持实例访问。

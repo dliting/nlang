@@ -572,4 +572,27 @@ ceiling" item.
 
 ## Missing member on a qualified type
 
-If a package-qualified type lacks a member, check the submodules listed in the diagnostic. The compiler searches visible sources and package artifacts for a type of the same name declaring that member. Check the owning module before extending the qualified name.
+When a package-qualified type lacks the written member, the compiler
+looks for a same-named type in the package's other sub-modules that
+declares it, and the diagnostic names where the member actually
+lives. For example, when `tm.Holder.deepTotal` is misspelled and the
+static member `deepTotal` is declared on the `Holder` in the
+sub-module `tm.deep`:
+
+```
+m.n(line 4, char 22): Error: Cannot resolve the field: deepTotal.
+m.n(line 4, char 21): Error: (note: "deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal' and add 'import tm.deep;' (or 'import tm.*');)
+```
+
+Add the import the note names and write the fully qualified spelling.
+Candidates are only members a qualified spelling can reach — class
+static fields and static methods, enum constants, and interface static
+methods and constants. Instance members, constructors and private
+members never appear in the note, and a type whose visibility the
+consumer lacks stays silent. When several sub-modules declare the
+member, the note lists them all and asks for the `<module>` shape.
+A struct qualifier has no static member surface to name, so the
+diagnostic takes a distinguishing wording (`'Dot' is a struct; a
+struct declares no static members to name;`) — struct instance fields
+are unreachable through the type name; access them through an
+instance.
