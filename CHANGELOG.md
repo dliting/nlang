@@ -1,3 +1,7 @@
+## [0.15.10] - 2026-12-23
+
+The verifier checks while loop invariants and optional decreases clauses.
+
 ## [0.15.9] - 2026-12-23
 
 Verification checks null references and bounds on reads from stable one-dimensional integer arrays.

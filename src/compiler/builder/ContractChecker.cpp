@@ -31,7 +31,8 @@ class ContractChecker
 
     SnField *Lookup(const std::string &name)
     {
-        if (m_clause.AssertionMode() == Mode::Verify) {
+        if (m_clause.AssertionMode() == Mode::Verify || m_clause.AssertionMode() == Mode::Invariant ||
+            m_clause.AssertionMode() == Mode::Decreases) {
             // Only block locals already registered at this statement are visible.
             for (auto *scope = m_clause.Parent(); scope && scope != &m_function;
                  scope = scope->Parent()) {
@@ -107,7 +108,10 @@ public:
             Error(m_clause, "parameter 'result' conflicts with the postcondition return value");
             return;
         }
-        if (Check(*m_clause.Cond()) == Type::Integer)
+        auto type = Check(*m_clause.Cond());
+        if (m_clause.AssertionMode() == Mode::Decreases) {
+            if (type == Type::Boolean) Error(*m_clause.Cond(), "loop measure must be an integer");
+        } else if (type == Type::Integer)
             Error(*m_clause.Cond(), "contract condition must be bool");
     }
 };

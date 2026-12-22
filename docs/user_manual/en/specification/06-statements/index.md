@@ -341,3 +341,21 @@ a return type, are compile-time errors.
 Reaching the end of a `void` function returns without a value.
 Reaching the end of a function with a return type returns the
 default value of that type (§4).
+
+## Loop verification
+
+Place one or more boolean `@invariant` clauses immediately before a `while` statement in a block. An optional final `@decreases` clause takes an integer expression. Neither annotation generates runtime code.
+
+The verifier checks the invariant before the first test and on every path back to the loop head, including `continue`. It checks the measure separately for nonnegativity on entry to the body and strict decrease on each back edge. Replacing the increment below with `continue;` preserves the invariant but fails the decrease check. A `break` exits with its current state and cannot assume the condition is false. Without a measure, termination is unchecked. Nested loops and calls inside the loop are currently unsupported.
+
+```csharp
+@requires(n >= 0)
+@ensures(result == n)
+int countTo(int n) {
+    int i = 0;
+    @invariant(0 <= i && i <= n)
+    @decreases(n - i)
+    while (i < n) { i += 1; }
+    return i;
+}
+```
