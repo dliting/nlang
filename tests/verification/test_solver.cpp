@@ -12,6 +12,9 @@
 #include <iostream>
 #include <map>
 #include <stdexcept>
+namespace nlang::verification {
+void CheckContractAudit(const std::string&, BuildParams&, const SolverOptions&);
+}
 using namespace nlang;
 using namespace nlang::verification;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(#x); } while (false)
@@ -75,8 +78,11 @@ int main(int argc, char** argv) {
         auto blocked = checkCalls(source, params, options, "accepted");
         CHECK(!blocked.complete && blocked.functions.front().report.entry.status == Status::Unknown);
         CHECK(!checkCalls(source, params, options, "externalCaller").complete);
-        if (std::string(argv[3]) == "-") return 0;
         options.timeout = SolverOptions{}.timeout;
+        std::ifstream baselineFile(std::filesystem::path(argv[1]).parent_path() / "baseline.n");
+        CHECK(baselineFile);
+        CheckContractAudit(std::string(std::istreambuf_iterator<char>(baselineFile), {}), params, options);
+        if (std::string(argv[3]) == "-") return 0;
         CHECK(checkCalls(source, params, options, "accepted").complete);
         auto rejected = checkCalls(source, params, options, "rejected");
         CHECK(!rejected.complete);

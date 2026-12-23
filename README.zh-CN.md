@@ -52,6 +52,8 @@ NLang IDE：左侧解决方案树（项目与独立`.n`文件）、中部编辑�
 
 工具开发者可以用`nlang::verification::VerifyCalls`验证无环的标量函数直接调用。
 
+工具开发者可以用`CaptureBaseline`保留已接受的函数契约，再用`AuditContracts`核对新版契约和独立验收样例。
+
 在NIDE中，光标放在形参或其引用处，按F12跳到声明，Shift+F12查看引用，F2改名。这些操作要求当前文件能独立解析并通过语义检查。
 
 ## 构建依赖

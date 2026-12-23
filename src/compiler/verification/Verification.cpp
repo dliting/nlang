@@ -1,7 +1,8 @@
 /*---
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
-#include <nlang/compiler/Solver.h>
+#include "ContractPair.h"
+#include "CallSession.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -40,15 +41,6 @@ NodeKind Scalar(const SyntaxNode& node, const SnField* type)
         Reject(node, "expected a bound integer or bool");
     return type->Kind();
 }
-
-struct CallSession {
-    const SolverOptions& options;
-    Limits limits;
-    CallReport result;
-    enum class Visit { Active, Failed, Verified };
-    std::unordered_map<const SnFunction*, Visit> visits;
-    bool Check(const SnFunction& fn);
-};
 
 struct Generator {
     const SnFunction& function;
@@ -402,6 +394,30 @@ struct Generator {
         }
     }
 
+    Clauses Contract(const SnFunction& fn, TermId result)
+    {
+        State state;
+        std::size_t index = 0;
+        for (const auto& param : fn.Params()) {
+            if (index >= plan.inputs.size() || param.ContainFlags(NF_Ref) || param.IsArrayType())
+                Reject(param, "incompatible argument signature");
+            const auto id = plan.inputs[index++];
+            if (plan.terms[id].type != Scalar(param, param.EvalDataType()) ||
+                std::get<Symbol>(plan.terms[id].expression).name != param.Name())
+                Reject(param, "changed argument type or name");
+            state.current.emplace(&param, id);
+        }
+        if (index != plan.inputs.size()) Reject(fn, "changed argument count");
+        state.current.emplace(&fn, result);
+        Clauses clauses;
+        for (const auto& clause : fn.Contracts()) {
+            auto& ids = clause->AssertionMode() == SnAssertStmt::Mode::Requires ?
+                clauses.requiresIds : clauses.ensuresIds;
+            ids.push_back(Read(state, *clause->Cond(), Domain::Mathematical));
+        }
+        return clauses;
+    }
+
     ProofPlan Run()
     {
         if (!function.Body() || function.ContainFlags(NF_Ref))
@@ -424,41 +440,54 @@ struct Generator {
     }
 };
 
-bool CallSession::Check(const SnFunction& fn)
-{
-    auto found = visits.find(&fn);
-    if (found != visits.end()) return found->second == Visit::Verified;
-    visits.emplace(&fn, Visit::Active);
-    ProofPlan plan;
-    try {
-        plan = Generator{fn, limits, this}.Run();
-    } catch (const Diagnostic& error) {
-        plan.error = error;
-    }
-    auto report = Verify(plan, options);
-    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size();
-    for (const auto& item : report.goals)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
-    for (const auto& item : report.ranges)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
-                    item.status == Status::Counterexample);
-    result.functions.push_back({fn.Name(), std::move(plan), std::move(report)});
-    visits[&fn] = ok ? Visit::Verified : Visit::Failed;
-    return ok;
-}
 } // namespace
 
-CallReport VerifyCalls(const SnFunction& fn, const SolverOptions& options, Limits limits)
+Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
 {
-    CallSession session{options, limits};
-    session.result.complete = session.Check(fn);
-    return std::move(session.result);
+    auto snapshot = std::make_shared<ContractBaseline>();
+    snapshot->name = fn.Name();
+    auto& pair = snapshot->pair;
+    try {
+        const auto type = Scalar(fn, fn.EvalDataType());
+        if (fn.ContainFlags(NF_Ref)) Reject(fn, "reference result is unsupported");
+        Generator gen{fn, limits};
+        State state;
+        for (const auto& param : fn.Params())
+            gen.plan.inputs.push_back(gen.Declare(state, param, param));
+        pair.result = gen.Add(fn, type, Domain::Machine,
+            Symbol{gen.nextDeclaration++, 0, "result", Source(fn)});
+        pair.baseline = gen.Contract(fn, pair.result);
+        pair.plan = std::move(gen.plan);
+    } catch (const Diagnostic& error) {
+        pair.plan.error = error;
+    }
+    return snapshot;
+}
+
+ContractPair ExtractContracts(const Baseline& baseline, const SnFunction& current, Limits limits)
+{
+    if (!baseline) Reject(current, "missing contract baseline");
+    const auto& pair = baseline->pair;
+    if (pair.plan.error) throw *pair.plan.error;
+    if (baseline->name != current.Name() || current.ContainFlags(NF_Ref) ||
+        Scalar(current, current.EvalDataType()) != pair.plan.terms.at(pair.result).type)
+        Reject(current, "incompatible function signature");
+    if (pair.plan.terms.size() > limits.terms) Reject(current, "baseline exceeds term limit");
+    Generator gen{current, limits};
+    gen.plan = pair.plan;
+    auto now = gen.Contract(current, pair.result);
+    return {std::move(gen.plan), pair.result, pair.baseline, std::move(now)};
 }
 
 ProofPlan Generate(const SnFunction& function, Limits limits)
 {
+    return GeneratePlan(function, limits, nullptr);
+}
+
+ProofPlan GeneratePlan(const SnFunction& function, Limits limits, CallSession* calls)
+{
     try {
-        return Generator{function, limits}.Run();
+        return Generator{function, limits, calls}.Run();
     } catch (const Diagnostic& error) {
         ProofPlan failed;
         failed.error = error;

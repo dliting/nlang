@@ -1,3 +1,7 @@
+## [0.15.6] - 2026-12-22
+
+工具开发者可以用`CaptureBaseline`保留已接受的函数契约，再用`AuditContracts`核对新版契约和独立验收样例。
+
 ## [0.15.5] - 2026-12-22
 
 工具开发者可以用`nlang::verification::VerifyCalls`验证无环的标量函数直接调用。
