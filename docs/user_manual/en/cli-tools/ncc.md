@@ -206,3 +206,9 @@ Verification checks null references and bounds on reads from stable one-dimensio
 Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
 
 For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. Only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
+
+The verifier checks interface promises against implementations in the same source unit.
+
+Run `ncc --verify` on the source containing the interface and its implementations. Each implementation must meet every applicable interface contract. A method without annotations inherits the promise. An explicit scalar contract must accept all inputs permitted by the interface and preserve its guarantees. The verifier also checks the body. Incompatible promises from two interfaces can therefore fail at the same method.
+
+A parameterless observation such as `remaining()` must return a scalar receiver field directly. In an inherited postcondition, `old(remaining())` reads its entry value and `remaining()` reads its value at return. A getter that writes state, calls another function or has multiple statements blocks verification. The check covers the implementation set in this source unit. It cannot certify unknown implementations loaded later.

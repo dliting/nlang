@@ -2,7 +2,7 @@
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
 #include "ContractPair.h"
-#include "LoopGoals.h"
+#include "InterfaceGoals.h"
 #include "CallSession.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
@@ -20,6 +20,7 @@ struct Generator {
     const SnFunction& function;
     Limits limits;
     CallSession* calls = nullptr;
+    const SnFunction* inherited = nullptr;
     ProofPlan plan;
     Store entry;
     Arrays arrays;
@@ -83,7 +84,7 @@ struct Generator {
                 std::optional<TermId> result)
     {
         TermId id;
-        if (result && expr.Field() == &function) {
+        if (result && (expr.Field() == &function || (inherited && expr.Field() == inherited))) {
             id = *result;
         } else {
             const auto& store = state.current;
@@ -233,11 +234,17 @@ struct Generator {
     {
         switch (expr.Kind()) {
         case NK_MemberExpr:
+            if (inherited && static_cast<SnMemberExpr&>(expr).Outer()->Kind() == NK_ThisExpr) {
+                auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr));
+                auto it = state.current.find(field);
+                if (it == state.current.end()) Reject(expr, "unavailable receiver field");
+                return it->second;
+            }
             return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
         case NK_SubscriptExpr:
             return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
         case NK_InvokeExpr: {
-            if (domain != Domain::Machine) Reject(expr, "call in contract");
+            if (domain != Domain::Machine) return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
             auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
             if (!value) Reject(expr, "void call used as value");
             return *value;
@@ -262,9 +269,7 @@ struct Generator {
     template<class Assignment>
     void Assign(State& state, Assignment& stmt)
     {
-        if (stmt.Left()->Kind() != NK_IdentifierExpr)
-            Reject(stmt, "assignment requires a scalar variable");
-        auto* field = static_cast<SnIdentifierExpr*>(stmt.Left())->Field();
+        auto* field = AssignedField(*stmt.Left(), inherited && !loop);
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
         auto value = Read(state, *stmt.Right());
@@ -290,8 +295,8 @@ struct Generator {
         std::optional<TermId> result;
         if (value) result = Read(state, *value);
         //The path ends here. Postconditions refer to the entry parameters.
-        state.current = entry;
-        for (const auto& clause : function.Contracts()) {
+        RestoreParameters(state, entry);
+        for (const auto& clause : (inherited ? *inherited : function).Contracts()) {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
             auto predicate = Read(state, *clause->Cond(), Domain::Mathematical, result);
             GoalAt(state, GoalKind::Postcondition, *clause, predicate, Source(site));
@@ -391,30 +396,6 @@ struct Generator {
         }
     }
 
-    Clauses Contract(const SnFunction& fn, TermId result)
-    {
-        State state;
-        std::size_t index = 0;
-        for (const auto& param : fn.Params()) {
-            if (index >= plan.inputs.size() || param.ContainFlags(NF_Ref) || param.IsArrayType())
-                Reject(param, "incompatible argument signature");
-            const auto id = plan.inputs[index++];
-            if (plan.terms[id].type != Scalar(param, param.EvalDataType()) ||
-                std::get<Symbol>(plan.terms[id].expression).name != param.Name())
-                Reject(param, "changed argument type or name");
-            state.current.emplace(&param, id);
-        }
-        if (index != plan.inputs.size()) Reject(fn, "changed argument count");
-        state.current.emplace(&fn, result);
-        Clauses clauses;
-        for (const auto& clause : fn.Contracts()) {
-            auto& ids = clause->AssertionMode() == SnAssertStmt::Mode::Requires ?
-                clauses.requiresIds : clauses.ensuresIds;
-            ids.push_back(Read(state, *clause->Cond(), Domain::Mathematical));
-        }
-        return clauses;
-    }
-
     ProofPlan Run()
     {
         if (!function.Body() || function.ContainFlags(NF_Ref))
@@ -424,8 +405,12 @@ struct Generator {
             if (param.IsArrayType()) DeclareArray(*this, param);
             else plan.inputs.push_back(Declare(state, param, param));
         }
+        if (inherited) {
+            BindInterface(*this, state, *inherited);
+            ReceiverInputs(*this, state);
+        }
         entry = state.current;
-        for (const auto& clause : function.Contracts())
+        for (const auto& clause : (inherited ? *inherited : function).Contracts())
             if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
                 plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
         States exits;
@@ -445,6 +430,7 @@ Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
 {
     auto snapshot = std::make_shared<ContractBaseline>();
     snapshot->name = fn.Name();
+    snapshot->interfaceMethod = dynamic_cast<const SnInterfaceDecl*>(fn.Parent()) != nullptr;
     auto& pair = snapshot->pair;
     try {
         const auto type = Scalar(fn, fn.EvalDataType());
@@ -455,7 +441,7 @@ Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
             gen.plan.inputs.push_back(gen.Declare(state, param, param));
         pair.result = gen.Add(fn, type, Domain::Machine,
             Symbol{gen.nextDeclaration++, 0, "result", Source(fn)});
-        pair.baseline = gen.Contract(fn, pair.result);
+        pair.baseline = Contract(gen, fn, pair.result);
         pair.plan = std::move(gen.plan);
     } catch (const Diagnostic& error) {
         pair.plan.error = error;
@@ -474,7 +460,7 @@ ContractPair ExtractContracts(const Baseline& baseline, const SnFunction& curren
     if (pair.plan.terms.size() > limits.terms) Reject(current, "baseline exceeds term limit");
     Generator gen{current, limits};
     gen.plan = pair.plan;
-    auto now = gen.Contract(current, pair.result);
+    auto now = Contract(gen, current, pair.result, baseline->interfaceMethod);
     return {std::move(gen.plan), pair.result, pair.baseline, std::move(now)};
 }
 
@@ -487,6 +473,17 @@ ProofPlan GeneratePlan(const SnFunction& function, Limits limits, CallSession* c
 {
     try {
         return Generator{function, limits, calls}.Run();
+    } catch (const Diagnostic& error) {
+        ProofPlan failed;
+        failed.error = error;
+        return failed;
+    }
+}
+
+ProofPlan GenerateImplementation(const SnFunction& function, const SnFunction& spec, Limits limits)
+{
+    try {
+        return Generator{function, limits, nullptr, &spec}.Run();
     } catch (const Diagnostic& error) {
         ProofPlan failed;
         failed.error = error;

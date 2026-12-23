@@ -1,3 +1,7 @@
+## [0.15.11] - 2026-12-23
+
+The verifier checks interface promises against implementations in the same source unit.
+
 ## [0.15.10] - 2026-12-23
 
 The verifier checks while loop invariants and optional decreases clauses.
