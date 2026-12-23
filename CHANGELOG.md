@@ -1,3 +1,7 @@
+## [0.15.14] - 2026-12-23
+
+Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
+
 ## [0.15.13] - 2026-12-23
 
 Verification follows cleanup paths and checks decreasing measures for recursive calls.

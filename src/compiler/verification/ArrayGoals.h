@@ -12,6 +12,7 @@ using Op = SnBinaryExpr;
 using Store = std::unordered_map<const SnField*, TermId>;
 struct State {
     Store current;
+    std::unordered_map<const SnField*, SnLambdaExpr*> callbacks;
     std::unordered_map<const SnField*, bool> receiverAliases;
     std::vector<Decision> path;
     std::vector<Definition> definitions;
