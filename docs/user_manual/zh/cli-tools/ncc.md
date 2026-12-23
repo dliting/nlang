@@ -98,3 +98,23 @@ Runtime error: nloader failed:
 `Native`路径与`File`路径一样相对项目文件所在目录解析。库以原生成员身份随`.npkg`分发（§28.3）：没有导入会解析到它——导入只见单元成员——运行期先把它抽取到包缓存再装载（§28.5），使用方既不需要库文件本体，也不需要为它单列搜索目录。
 
 完整的五层顺序、`native`库以及在nide中的图形配置，见[包与导入查找](../specification/03-program-structure/packages.md)。
+
+使用`ncc --verify main.n`检查函数契约和断言。持续集成可使用`--strict --policy checks.xml --format=json`核对受保护目标。
+
+## 验证函数
+
+验证需要Z3。可用`--z3`指定可执行文件路径，也可以将其所在目录加入PATH。普通编译无需Z3。`--timeout-ms`设置单次查询的毫秒上限，默认为5000。验证模式只分析源码，不运行用户程序。
+
+将已接受的源码和独立样例放在受信任的位置。下面的策略保护返回输入值的函数identity，基线文件路径相对于策略文件。
+
+```xml
+<verification baseline="accepted.n">
+  <target name="identity">
+    <example name="zero" inputs="0" expected="0"/>
+  </target>
+</verification>
+```
+
+运行`ncc --verify --strict --policy checks.xml --format=json main.n`。样例输入按形参顺序排列，用空格分隔。省略expected表示应拒绝该输入。策略按名称选择函数，严格比较支持签名明确、返回标量的函数。同名重载需要先提供名称唯一的包装函数。
+
+JSON中的gate表示整体能否通过，checks逐项列出验证目标、实际检查的函数、性质、位置、分支和候选值。整数值用十进制文本表示。MayWrap提示可能发生机器整数回绕。缺少目标、删除受保护性质、前提矛盾、未支持的操作、超时和工具错误都返回非零退出码。

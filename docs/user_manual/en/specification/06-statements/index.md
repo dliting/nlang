@@ -323,6 +323,8 @@ Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls
 
 Use `CaptureBaseline` to retain an accepted function contract and `AuditContracts` to check a new contract against it and independent examples. Capture the baseline before analyzing another source. Supply decimal integers or booleans for example inputs and expected results. Omit the expected result for inputs that must be rejected. The audit reports inputs that are no longer accepted and results previously forbidden. For example, a promise that every successful read is valid still allows rejecting a valid request. Keep acceptance examples separate from the implementation and verify the function body independently.
 
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets during continuous integration.
+
 Pass the output of `Generate` and a `SolverOptions` object to `Verify`. Check input feasibility first, then inspect the results in the same order as the goals and arithmetic range checks. Program integers wrap at the target width. Contract addition and subtraction use exact integers. For example, adding two nonnegative integers can wrap to a negative value. The range check reports both values. Replay candidate inputs against the actual program. Contradictory preconditions, unreachable paths, timeouts, unsupported operations and tool errors do not constitute proof.
 
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
