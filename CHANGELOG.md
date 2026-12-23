@@ -1,3 +1,7 @@
+## [0.15.13] - 2026-12-23
+
+Verification follows cleanup paths and checks decreasing measures for recursive calls.
+
 ## [0.15.12] - 2026-12-23
 
 Class verification checks construction, invariant restoration and changes to field writes.

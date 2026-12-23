@@ -21,6 +21,7 @@ Clauses Contract(G& g, const SnFunction& fn, TermId result, bool positional = fa
     state.current.emplace(&fn, result);
     Clauses clauses;
     for (const auto& clause : fn.Contracts()) {
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Decreases) continue;
         auto& ids = clause->AssertionMode() == SnAssertStmt::Mode::Requires ?
             clauses.requiresIds : clauses.ensuresIds;
         ids.push_back(g.Read(state, *clause->Cond(), Domain::Mathematical));

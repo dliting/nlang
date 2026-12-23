@@ -724,19 +724,25 @@ static void AppendContract(ScriptParser &parser, SnFunction::ContractList &claus
 {
 	std::unique_ptr<std::string> name(pName);
 	using Mode = SnAssertStmt::Mode;
-	if (*name != "requires" && *name != "ensures" && *name != "invariant")
+	if (*name != "requires" && *name != "ensures" && *name != "invariant" && *name != "decreases")
 		parser.Log(CLL_Error, loc, "Unknown contract annotation '@%s'.", name->c_str());
 	clauses.push_back(std::make_unique<SnAssertStmt>(pCondition, loc,
-		*name == "invariant" ? Mode::Invariant : (*name == "requires" ? Mode::Requires : Mode::Ensures)));
+		*name == "decreases" ? Mode::Decreases : *name == "invariant" ? Mode::Invariant : (*name == "requires" ? Mode::Requires : Mode::Ensures)));
 }
 
 static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 	SnFunction::ContractList *pClauses, ISourceLocation &loc)
 {
 	std::unique_ptr<SnFunction::ContractList> clauses(pClauses);
-	for (const auto& clause : *clauses)
+	bool measured = false;
+    for (const auto& clause : *clauses) {
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Decreases) {
+            if (measured) parser.Log(CLL_Error, loc, "Duplicate recursion measure.");
+            measured = true;
+        }
         if (clause->AssertionMode() == SnAssertStmt::Mode::Invariant)
             parser.Log(CLL_Error, loc, "An invariant requires a class or loop.");
+    }
     if (pTarget->Kind() != NK_Function)
 		parser.Log(CLL_Error, loc, "Contract annotations require a function.");
 	else

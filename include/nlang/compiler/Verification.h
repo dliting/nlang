@@ -53,7 +53,7 @@ struct Definition {
 };
 
 enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds,
-    ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
+    ExceptionEscape, ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
 struct Goal {
     GoalKind kind;
     Site site;

@@ -240,6 +240,7 @@ string Property(GoalKind kind)
     case GoalKind::Assertion: return "assertion";
     case GoalKind::RuntimeAssert: return "runtime_assert";
     case GoalKind::Postcondition: return "normal_return";
+    case GoalKind::ExceptionEscape: return "exception_escape";
     case GoalKind::ClassInvariant: return "class_invariant";
     case GoalKind::LoopEntry: return "loop_entry";
     case GoalKind::LoopPreservation: return "loop_preservation";
@@ -313,7 +314,8 @@ std::map<string, size_t> Properties(const SnFunction& fn)
 {
     std::map<string, size_t> counts;
     for (const auto& clause : fn.Contracts())
-        ++counts[clause->AssertionMode() == SnAssertStmt::Mode::Requires ? "requires" : "ensures"];
+        ++counts[clause->AssertionMode() == SnAssertStmt::Mode::Decreases ? "decreases" :
+            clause->AssertionMode() == SnAssertStmt::Mode::Requires ? "requires" : "ensures"];
     const auto assertions = Assertions(fn.Body());
     if (assertions) counts["assertion"] = assertions;
     return counts;

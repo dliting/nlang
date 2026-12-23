@@ -359,3 +359,9 @@ int countTo(int n) {
     return i;
 }
 ```
+
+## Cleanup and recursion
+
+A return expression is evaluated before `finally`. The verifier checks the saved result and the visible state after cleanup. A direct `throw Exception("message")` flows through enclosing cleanup blocks to a matching handler. An uncaught exception fails the `exception_escape` check. Catch filters, rethrows and other exception constructors currently block verification. The compiler rejects control transfers out of a finally block.
+
+For direct or mutual recursion, annotate every function in the recursive group with one integer measure such as `@decreases(n)`. On each recursive edge the verifier checks the entry measure for nonnegativity, the new measure for strict decrease and the arguments against the callee preconditions. For example, a call with `n - 1` guarded by `n > 0` can establish progress. Passing `n` unchanged fails the decrease check.
