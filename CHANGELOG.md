@@ -1,3 +1,7 @@
+## [0.15.8] - 2026-12-22
+
+In the NLang editor, right-click to fold contracts or open a verification report.
+
 ## [0.15.7] - 2026-12-22
 
 Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets in CI.

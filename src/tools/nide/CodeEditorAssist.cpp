@@ -11,6 +11,7 @@
 #include <QCoreApplication>
 #include <QHelpEvent>
 #include <QMenu>
+#include <QRegularExpression>
 #include <QKeyEvent>
 #include <QTextBlock>
 #include <QToolTip>
@@ -344,6 +345,32 @@ void CodeEditor::setLinkHighlight(int tokenPos, int tokenLength) {
     highlightCurrentLine();  //rebuild the extra-selection list
 }
 
+void CodeEditor::setContractsFolded(bool folded) {
+    if (m_contractsFolded == folded)
+        return;
+    static const QRegularExpression contract(
+        QStringLiteral(R"re(^\s*@(requires|ensures)\s*\([^;{}]*\)\s*$)re"));
+    m_contractsFolded = folded;
+    for (auto line = document()->begin(); line.isValid(); line = line.next()) {
+        const bool hide = folded && line.next().isValid() && line.previous().userState() <= 0
+            && contract.match(line.text()).hasMatch();
+        if (line.isVisible() == hide) {
+            line.setVisible(!hide);
+            line.setLineCount(hide ? 0 : 1);
+        }
+    }
+    auto current = textCursor().block();
+    if (!current.isVisible()) {
+        while (current.isValid() && !current.isVisible())
+            current = current.next();
+        if (current.isValid())
+            setTextCursor(QTextCursor(current));
+    }
+    document()->markContentsDirty(0, document()->characterCount());
+    viewport()->update();
+    m_lineArea->update();
+}
+
 void CodeEditor::contextMenuEvent(QContextMenuEvent* event) {
     QMenu* menu = createStandardContextMenu(event->pos());
     //Go to Definition heads the menu when the cursor sits on a jump
@@ -364,6 +391,9 @@ void CodeEditor::contextMenuEvent(QContextMenuEvent* event) {
     menu->addAction(tr("Rename Parameter (F2)"), this, &CodeEditor::promptParameterRename);
     menu->addAction(tr("Find Parameter References (Shift+F12)"), this,
                     &CodeEditor::showParameterReferences);
+    menu->addAction(m_contractsFolded ? tr("Expand Contracts") : tr("Fold Contracts"),
+                    this, [this] { setContractsFolded(!m_contractsFolded); });
+    menu->addAction(tr("Open Verification Report"), this, &CodeEditor::verificationReportRequested);
     menu->exec(event->globalPos());
     delete menu;
 }

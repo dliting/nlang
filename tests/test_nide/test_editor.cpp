@@ -59,6 +59,50 @@ private:
     }
 
 private slots:
+    void verificationLocations() {
+        CodeEditor editor;
+        editor.setPlainText("@ensures(result == x)\nint f(int x) { return 0; }");
+        editor.setContractsFolded(true);
+        const QByteArray report = R"({"gate":"blocked","checks":[{"status":"Failed",
+            "function":"f","property":"normal_return","location":{"file":"f.n","line":1},
+            "values":{"x":"-1"},"related_lines":[2],"path":[{"line":2,"truth":false}]}]})";
+        QVERIFY(QFile(abs("f.n")).open(QIODevice::WriteOnly));
+        QVERIFY(QFile(abs("other.n")).open(QIODevice::WriteOnly));
+        auto rows = editor.verificationRows(report, abs("f.n"), m_tmpDir.path());
+        QCOMPARE(rows.size(), 3);
+        QVERIFY(rows.first().first.contains("-1"));
+        QVERIFY(editor.showVerificationLine(rows.first().second));
+        QVERIFY(editor.document()->firstBlock().isVisible());
+        QVERIFY(editor.showVerificationLine(rows.at(1).second));
+        QCOMPARE(editor.textCursor().blockNumber(), 1);
+        QVERIFY(!editor.showVerificationLine(0));
+        QVERIFY(!editor.showVerificationLine(3));
+        QVERIFY(editor.verificationRows("{}", abs("f.n"), m_tmpDir.path()).isEmpty());
+        auto other = editor.verificationRows(report, abs("other.n"), m_tmpDir.path());
+        QVERIFY(!other.isEmpty());
+        QCOMPARE(other.first().second, 0);
+        QVERIFY(QFile::remove(abs("f.n")));
+        QCOMPARE(editor.verificationRows(report, abs("f.n"), m_tmpDir.path()).first().second, 0);
+    }
+
+    void foldVerificationContracts() {
+        CodeEditor editor;
+        const QString source = "@requires(x > 0)\n  @ensures(result > 0)\nint f(int x) {\n@assert(x > 0)\n}";
+        editor.setPlainText(source);
+        editor.setContractsFolded(true);
+        auto block = editor.document()->firstBlock();
+        QVERIFY(!block.isVisible());
+        QVERIFY(!block.next().isVisible());
+        QVERIFY(block.next().next().isVisible());
+        QVERIFY(block.next().next().next().isVisible());
+        QCOMPARE(editor.toPlainText(), source);
+        QVERIFY(!editor.document()->isModified());
+        editor.setContractsFolded(false);
+        QVERIFY(block.isVisible());
+        editor.setContractsFolded(true);
+        editor.appendPlainText("// edit");
+        QVERIFY(block.isVisible());
+    }
     void contractParameterReferences() {
         CodeEditor editor;
         const QString source = QStringLiteral(

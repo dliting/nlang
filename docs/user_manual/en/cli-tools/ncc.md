@@ -188,3 +188,15 @@ Keep the accepted source and independent examples in a trusted location. This po
 Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons select functions by name and require a scalar return value. Use uniquely named wrappers for overloaded functions.
 
 In the JSON report, gate gives the overall decision. Each item in checks identifies the target, function, property, location, path and candidate values. Integer values are decimal strings. MayWrap indicates possible machine integer wraparound. Missing targets, removed properties, contradictory preconditions, unsupported operations, timeouts and tool errors cause a nonzero exit code.
+
+In the NLang editor, right-click to fold contracts or open a verification report.
+
+Run the following command from the source directory. Save the report beside the source so relative paths resolve correctly.
+
+```sh
+ncc --verify --format=json main.n > checks.json
+```
+
+Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
+
+**Fold Contracts** hides single-line `@requires` and `@ensures` declarations on separate lines. **Expand Contracts** restores them. Editing also restores hidden lines. Viewing a report does not invoke Z3.

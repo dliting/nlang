@@ -688,6 +688,46 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Expand Contracts</source>
+        <translation>Expand Contracts</translation>
+    </message>
+    <message>
+        <source>Fold Contracts</source>
+        <translation>Fold Contracts</translation>
+    </message>
+    <message>
+        <source>Open Verification Report</source>
+        <translation>Open Verification Report</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>Check</translation>
+    </message>
+    <message>
+        <source>Related</source>
+        <translation>Related</translation>
+    </message>
+    <message>
+        <source>Branch</source>
+        <translation>Branch</translation>
+    </message>
+    <message>
+        <source>Verification passed</source>
+        <translation>Verification passed</translation>
+    </message>
+    <message>
+        <source>Unreadable or invalid verification report.</source>
+        <translation>Unreadable or invalid verification report.</translation>
+    </message>
+    <message>
+        <source>Select a location</source>
+        <translation>Select a location</translation>
+    </message>
+    <message>
+        <source>Location unavailable in the current file.</source>
+        <translation>Location unavailable in the current file.</translation>
+    </message>
+    <message>
         <source>Rename Parameter (F2)</source>
         <translation>Rename Parameter (F2)</translation>
     </message>
