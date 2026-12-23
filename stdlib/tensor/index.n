@@ -159,9 +159,10 @@ Array<long> scatter(Array<long> a, int axis, Array<int> indices,
 }
 
 // assignInto: the slice-assignment write half — the resolver lowers
-// `m[0:2, 0:2] = v` onto these. The values' shape must equal the
-// view's (cell-for-cell) or the scalar broadcast covers every cell;
-// a broadcast-axis view is read-only.
+// `m[0:2, 0:2] = v` onto these. The values are broadcast-compatible
+// with the view (each aligned dimension equal or one of them 1; the
+// rank stays exact), or the scalar broadcast covers every cell; a
+// broadcast-axis view is read-only.
 native void assignInto(Array<float> view, Array<float> values);
 native void assignInto(Array<double> view, Array<double> values);
 native void assignInto(Array<int> view, Array<int> values);

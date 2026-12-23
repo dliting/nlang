@@ -284,6 +284,13 @@ op_tensor_unique
 op_tensor_scatter_add
 op_tensor_scatter_add_throw
 op_tensor_scatter_add_empty
+op_tensor_scatter_view
+op_tensor_scatter_stride
+op_tensor_scatter_offstride
+op_tensor_scatter_add_view
+op_tensor_fancy_store_view
+op_tensor_scatter_into_view
+op_tensor_scatter_add_into_view
 op_stream_smoke
 op_stream_prng_window
 op_stream_join_order

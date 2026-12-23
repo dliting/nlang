@@ -1,3 +1,15 @@
+## [0.15.1] - 2026-12-23
+
+### 修复
+
+- **张量视图写寻址**——scatter/scatterAdd 家族在视图操作数上按视图自身的 offset 与 strides 寻址：值语义拷贝读取视图的仿射单元，就地分支写穿视图的 offset/stride（此前 CPU 后端把带偏移的 rank-1 视图写到 owner 的第 1 个单元，带步长的视图写错单元）。CUDA 侧用既有的逐单元拷贝核替换平铺跨块拷贝，并在 rank-1 写地址上乘视图步长。
+- **切片赋值的广播值物化**——广播兼容但稠密的 `[1,N]`/`[N,1]` 值在设备后端先按视图形状物化成稠密值再写入；此前按值的格数平铺读取造成越界读与垃圾写。宿主臂同步按形状（而非仅稠密性）判断。
+- **手册与标准库注释**——§19.5.4 中英与 `tensor.index` 的 `assignInto` 注释改为广播兼容措辞，与同页复合赋值段一致。
+
+### 测试
+
+- scatter/scatterAdd 的视图族探针转正为 e2e（偏移、步长、偏移+步长、就地写、就地累加），切片赋值补 `[1,3]`→`[2,3]` 与 `[3,1]`→`[3,2]` 真拉伸用例；CPU 与 CUDA 双腿均绿。
+
 ## [0.15.0] - 2026-12-22
 
 合并发布：张量线（至0.14.32）并入master线0.14.0的类型成员候选批、dev线合并审核、master线0.15.2的函数契约与局部断言面（`@requires`、`@ensures`、`@assert(条件);`；普通编译只检查名称与类型，不依赖求解器），以及NIDE形参导航。签名虚槽与`override`强制在合并后的源码中继续生效。
@@ -3001,3 +3013,4 @@ lambda表达式与闭包交付`docs/dev/lambda_closure_design.md`的方案：`->
 [0.3.0]: https://github.com/dliting/nlang/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dliting/nlang/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dliting/nlang/releases/tag/v0.1.0
+

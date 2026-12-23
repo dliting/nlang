@@ -1,3 +1,32 @@
+## [0.15.1] - 2026-12-23
+
+### Fixed
+
+- **Tensor view write addressing** — the scatter/scatterAdd family now
+  addresses view operands through the view's own offset and strides: the
+  value-semantics copy reads the view's affine cells, and the in-place
+  arms write through the view's offset/stride (the CPU backend used to
+  write an offset rank-1 view to the owner's first cell and missed the
+  stride entirely). The CUDA side replaces the flat block copy with the
+  existing per-cell copy kernel and scales the rank-1 write address by
+  the view stride.
+- **Broadcast value materialization in slice assignment** — a
+  broadcast-compatible dense `[1,N]`/`[N,1]` value is materialized at the
+  view's shape before the device write; the previous flat read ran off
+  the value's buffer. The host arm now keys the decision on the shape,
+  not only on contiguity.
+- **Manual and stdlib wording** — §19.5.4 (both languages) and the
+  `assignInto` comment in `tensor.index` now state the
+  broadcast-compatible contract, matching the compound-assignment
+  paragraph on the same page.
+
+### Tests
+
+- The scatter/scatterAdd view probes are promoted to e2e (offset, stride,
+  offset+stride, in-place write, in-place accumulate); the slice-assign
+  corpus gains real `[1,3]`→`[2,3]` and `[3,1]`→`[3,2]` stretches. Both
+  the CPU and CUDA backends are green.
+
 ## [0.15.0] - 2026-12-22
 
 Merge release: the tensor line (through 0.14.32) now carries the master
@@ -6023,3 +6052,4 @@ First public release.
 [0.3.0]: https://github.com/dliting/nlang/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/dliting/nlang/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/dliting/nlang/releases/tag/v0.1.0
+

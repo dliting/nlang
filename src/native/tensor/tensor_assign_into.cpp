@@ -185,37 +185,96 @@ void RouteAssignInto(const TensorOps& ops, NativeHost* host,
     }
 }
 
-//v0.14.19 broadcast: a non-dense value (a broadcast-compatible
-//[1,N]/[N,1], a broadcastTo view, a strided slice) densifies to a
-//dense row-major copy before the walk — the CPU walk reads through
-//broadcast strides, but the CUDA arm's flat staging/H2D path and its
-//per-cell kernel indexing assume dense values (today ANY non-dense
-//host value already mis-reads there; broadcasting makes that path a
-//main line, so it densifies here). The densify buffer is caller-owned
-//and must outlive the walk.
-void DensifyValueIfNeeded(NativeHost* host, NativeArrayView& values,
+//v0.14.19 broadcast: the CUDA arm's flat staging/H2D path and its
+//per-cell kernel indexing assume dense values, so everything a flat
+//read cannot serve densifies here. The test is the SHAPE, not
+//contiguity: a dense [1,N]/[N,1] value has no zero stride of its own
+//but still stretches over the view, and a flat read of its N cells
+//would run off the buffer. Same-shape strided values keep their own
+//affine read. The densify buffer is caller-owned and must outlive the
+//walk.
+bool NeedsDensify(const NativeArrayView& view,
+                  const NativeArrayView& values) {
+    if (!IsContiguous(values))
+        return true;
+    for (int32_t d = 0; d < view.rank; ++d) {
+        if (values.dims[d] != view.dims[d])
+            return true;
+    }
+    return false;
+}
+
+//Broadcast densify: materialize the value at the VIEW's shape, reading
+//each cell through the broadcast strides (size-1 axes read the same
+//cell). The destination is dense row-major — exactly the layout the
+//device kernel's per-cell indexing expects.
+template <typename T>
+void DensifyBroadcastToView(const NativeArrayView& view,
+                            const NativeArrayView& values,
+                            NativeArrayView& dense) {
+    const T* valCells = static_cast<const T*>(values.data);
+    T* outCells = static_cast<T*>(dense.data);
+    int32_t valStrides[nlang::kMaxArrayRank] = {0};
+    BroadcastStrides(values, view.rank, valStrides);
+    int64_t coords[nlang::kMaxArrayRank] = {0};
+    int64_t flat = 0;
+    for (;;) {
+        int64_t valAddr = values.offset;
+        for (int32_t d = 0; d < view.rank; ++d)
+            valAddr += coords[d] * valStrides[d];
+        outCells[flat++] = valCells[valAddr];
+        int32_t d = view.rank - 1;
+        for (; d >= 0; --d) {
+            coords[d] += 1;
+            if (coords[d] < view.dims[d])
+                break;
+            coords[d] = 0;
+        }
+        if (d < 0)
+            return;
+    }
+}
+
+void DensifyValueIfNeeded(NativeHost* host, const NativeArrayView& view,
+                          NativeArrayView& values,
                           std::vector<uint8_t>* stage,
                           std::vector<uint8_t>* densify) {
-    if (IsContiguous(values))
+    if (!NeedsDensify(view, values))
         return;
     values = StageOperandToHost(host, values, stage);
     //The densify buffer is a SEPARATE allocation from the staging
     //buffer: values may point into *stage (a staged device copy), and
     //reusing *stage for the dense destination would free the source
-    //under the copy — a use-after-free the walk would then read.
-    densify->assign(
-        static_cast<size_t>(values.elemCount) * values.elemCellBytes, 0);
-    NativeArrayView dense = values;
+    //under the copy — a use-after-free the walk would then read. The
+    //strides ride the same buffer's tail: a view copy's strides
+    //pointer must outlive this frame (the NativeHost.h copy warning).
+    const size_t cellBytes =
+        static_cast<size_t>(view.elemCount) * view.elemCellBytes;
+    const size_t strideBytes = static_cast<size_t>(view.rank) * 4;
+    densify->assign(cellBytes + strideBytes, 0);
+    NativeArrayView dense = view;
     dense.data = densify->data();
     dense.offset = 0;
-    //Dense row-major strides for the destination layout.
+    auto* strideOut = reinterpret_cast<int32_t*>(
+        densify->data() + cellBytes);
+    //Dense row-major strides over the VIEW's dims (the values'
+    //stretched shape).
     int32_t stride = 1;
-    for (int32_t d = values.rank - 1; d >= 0; --d) {
-        dense.stridesInline[d] = stride;
-        stride *= values.dims[d];
+    for (int32_t d = view.rank - 1; d >= 0; --d) {
+        strideOut[d] = stride;
+        stride *= view.dims[d];
     }
-    dense.strides = dense.stridesInline;
-    StrideCopy(values, dense);
+    dense.strides = strideOut;
+    switch (dense.elemKind) {
+        case NEK_Int32:
+            DensifyBroadcastToView<int32_t>(view, values, dense); break;
+        case NEK_Int64:
+            DensifyBroadcastToView<int64_t>(view, values, dense); break;
+        case NEK_Float32:
+            DensifyBroadcastToView<float>(view, values, dense); break;
+        default:
+            DensifyBroadcastToView<double>(view, values, dense); break;
+    }
     values = dense;
 }
 
@@ -240,7 +299,7 @@ void AssignIntoRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
         //Metadata staging (the gather C4 pattern): a device-resident
         //values view stages to host before any read.
         values = StageOperandToHost(host, values, &valStage);
-        DensifyValueIfNeeded(host, values, &valStage, &valDense);
+        DensifyValueIfNeeded(host, view, values, &valStage, &valDense);
     } else {
         switch (view.elemKind) {
             case NEK_Int32: scalar.isv = ArgInt(args, 1); break;

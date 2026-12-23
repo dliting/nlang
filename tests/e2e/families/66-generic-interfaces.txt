@@ -182,6 +182,13 @@ op_tensor_unique 0
 op_tensor_scatter_add 0
 op_tensor_scatter_add_throw 101
 op_tensor_scatter_add_empty 101
+op_tensor_scatter_view 0
+op_tensor_scatter_stride 0
+op_tensor_scatter_offstride 0
+op_tensor_scatter_add_view 0
+op_tensor_fancy_store_view 0
+op_tensor_scatter_into_view 0
+op_tensor_scatter_add_into_view 0
 array_struct_identity 4
 stabilize_local_assign 42
 stabilize_field_store 42

@@ -1,0 +1,17 @@
+// In-place accumulate through an offset view: v[1] is owner cell 3,
+// so a += 77 on 3 gives 80 and owner cell 1 stays 1.
+import tensor;
+import tensor.index;
+
+int main() {
+    int[] a = tensor.arange(0, 8, 1);
+    int[] v = a[2:6];
+    int[] idx = int[1];
+    idx[0] = 1;
+    int[] vals = int[1];
+    vals[0] = 77;
+    tensor.index.scatterAddInto(v, idx, vals);
+    if (a[1] != 1) return 1;
+    if (a[3] != 80) return 2;
+    return 0;
+}

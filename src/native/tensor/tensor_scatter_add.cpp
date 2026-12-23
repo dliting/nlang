@@ -35,17 +35,20 @@ namespace {
 //is deterministic; the device arm's atomics order is not, ULP-level
 //for floats).
 template <typename T>
-void ScatterAddFancy1D(NativeHost* host, T* dst,
+void ScatterAddFancy1D(NativeHost* host, NativeArrayView& out,
                        const NativeArrayView& vIdx,
                        const ScatterValues& vals, int64_t along)
 {
+    T* dst = static_cast<T*>(out.data);
     const int32_t count = static_cast<int32_t>(vIdx.elemCount);
     const int32_t* idxCells = static_cast<const int32_t*>(vIdx.data);
     for (int32_t f = 0; f < count; ++f) {
         const int32_t index = idxCells[vIdx.offset + f];
         if (index < 0 || index >= along)
             RaiseScatterIndex(host, index, 0, along);
-        dst[static_cast<int64_t>(index)] += ScatterValueOf<T>(vals, f);
+        dst[out.offset
+            + static_cast<int64_t>(index) * out.strides[0]]
+            += ScatterValueOf<T>(vals, f);
     }
 }
 
@@ -58,19 +61,18 @@ void ScatterAddCpuWalk(NativeHost* host, const NativeArrayView& va,
                        int32_t axis, const NativeArrayView& vIdx,
                        const ScatterValues& vals, NativeArrayView& out)
 {
-    const T* src = static_cast<const T*>(va.data);
-    T* dst = static_cast<T*>(out.data);
-    if (dst != src) {
-        //The copy phase: same shape, the flat order (the scatter
-        //walk's phase verbatim).
-        for (int64_t i = 0; i < out.elemCount; ++i)
-            dst[i] = src[i];
-    }
+    //The copy phase: the out is a dense mint for the value form, the
+    //source view itself for the in-place form (the copy is then the
+    //identity). A strided/offset source reads through its own affine
+    //map, never the owner's flat cells.
+    if (!(out.data == va.data && out.offset == va.offset))
+        StrideCopy(va, out);
     const int64_t along = va.dims[axis];
     if (va.rank == 1) {
-        ScatterAddFancy1D<T>(host, dst, vIdx, vals, along);
+        ScatterAddFancy1D<T>(host, out, vIdx, vals, along);
         return;
     }
+    T* dst = static_cast<T*>(out.data);
     const int32_t rank = va.rank;
     int64_t idx[nlang::kMaxArrayRank] = {0};
     int64_t addr = out.offset;

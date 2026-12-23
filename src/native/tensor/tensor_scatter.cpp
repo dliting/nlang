@@ -41,19 +41,25 @@ namespace tensor {
 
 namespace {
 
-//The rank-1 fancy arm: one write per index at the flat cell (any
-//index count — the gather contract mirrored).
+//The rank-1 fancy arm: one write per index at the view's own cell (any
+//index count — the gather contract mirrored). The write addresses
+//through the view (offset + index * stride), so an in-place write
+//through a slice view lands on the owning record's cell.
 template <typename T>
-void ScatterFancy1D(NativeHost* host, T* dst, const NativeArrayView& vIdx,
+void ScatterFancy1D(NativeHost* host, NativeArrayView& out,
+                    const NativeArrayView& vIdx,
                     const ScatterValues& vals, int64_t along)
 {
+    T* dst = static_cast<T*>(out.data);
     const int32_t count = static_cast<int32_t>(vIdx.elemCount);
     const int32_t* idxCells = static_cast<const int32_t*>(vIdx.data);
     for (int32_t f = 0; f < count; ++f) {
         const int32_t index = idxCells[vIdx.offset + f];
         if (index < 0 || index >= along)
             RaiseScatterIndex(host, index, 0, along);
-        dst[static_cast<int64_t>(index)] = ScatterValueOf<T>(vals, f);
+        dst[out.offset
+            + static_cast<int64_t>(index) * out.strides[0]]
+            = ScatterValueOf<T>(vals, f);
     }
 }
 
@@ -66,16 +72,18 @@ void ScatterCpuWalk(NativeHost* host, const NativeArrayView& va,
                     int32_t axis, const NativeArrayView& vIdx,
                     const ScatterValues& vals, NativeArrayView& out)
 {
-    const T* src = static_cast<const T*>(va.data);
-    T* dst = static_cast<T*>(out.data);
-    //The copy phase: same shape, the flat order.
-    for (int64_t i = 0; i < out.elemCount; ++i)
-        dst[i] = src[i];
+    //The copy phase: the out is a dense mint for the value form; the
+    //in-place form passes the source view itself, where the copy is the
+    //identity. A strided/offset source reads through its own affine
+    //map (StrideCopy), never the owner's flat cells.
+    if (!(out.data == va.data && out.offset == va.offset))
+        StrideCopy(va, out);
     const int64_t along = va.dims[axis];
     if (va.rank == 1) {
-        ScatterFancy1D<T>(host, dst, vIdx, vals, along);
+        ScatterFancy1D<T>(host, out, vIdx, vals, along);
         return;
     }
+    T* dst = static_cast<T*>(out.data);
     const int32_t rank = va.rank;
     int64_t idx[nlang::kMaxArrayRank] = {0};
     int64_t addr = out.offset;

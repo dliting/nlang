@@ -2871,9 +2871,11 @@ __global__ void ScatterKernel(DevView src, const int64_t* indices,
         }
         return;
     }
-    //Rank-1 flat addressing: the scattered cell is dst.flat[index]
-    //(the dispatcher gates rank-1; the copy phase already filled the
-    //rest of the payload).
+    //Rank-1 view addressing: the scattered cell is the view cell at
+    //index along its own axis (offset + index * strides[0]) — the
+    //dispatcher gates rank-1; the copy phase already filled the rest
+    //of the payload. A dense mint has stride 1, so the value form and
+    //an in-place strided view share this one address.
     //The scalar fields: the float kinds read the double; the int
     //kinds read the exact int64 twin (the double roundtrip would lose
     //precision above 2^53).
@@ -2881,7 +2883,7 @@ __global__ void ScatterKernel(DevView src, const int64_t* indices,
         ? (std::is_integral_v<T> ? static_cast<T>(iValue)
                                  : static_cast<T>(value))
         : ((const T*)values.data)[values.offset + i];
-    ((T*)dst.data)[dst.offset + index] = v;
+    ((T*)dst.data)[dst.offset + index * dst.strides[0]] = v;
 }
 
 //scatterAdd's accumulate twin: per position, dst.flat[index] += v —
@@ -2907,22 +2909,31 @@ __global__ void ScatterAddKernel(DevView src, const int64_t* indices,
         }
         return;
     }
-    //Rank-1 flat addressing (the dispatcher gates rank-1; the copy
-    //phase already filled the rest of the payload). The accumulate:
-    //atomicAdd has native overloads for float/double/int32; int64
-    //goes through the unsigned long long overload — the addition is
-    //two's-complement bit-identical, so the signed sum is exact.
+    //Rank-1 view addressing (offset + index * strides[0]; a dense mint
+    //has stride 1). The accumulate: atomicAdd has native overloads
+    //for float/double/int32; int64 goes through the unsigned long long
+    //overload — the addition is two's-complement bit-identical, so the
+    //signed sum is exact.
     const T v = valuesScalar
         ? (std::is_integral_v<T> ? static_cast<T>(iValue)
                                  : static_cast<T>(value))
         : ((const T*)values.data)[values.offset + i];
-    T* cell = ((T*)dst.data) + dst.offset + index;
+    T* cell = ((T*)dst.data) + dst.offset + index * dst.strides[0];
     if constexpr (std::is_same_v<T, int64_t>) {
         atomicAdd(reinterpret_cast<unsigned long long*>(cell),
             static_cast<unsigned long long>(v));
     } else {
         atomicAdd(cell, v);
     }
+}
+
+//The scatter family's seed copy: the value form fills the minted out
+//from `a`'s own view cells (a strided/offset source reads through its
+//affine map); the into form passes the same view twice and the copy is
+//the identity. Same storage test is enough — the into dispatcher
+//always hands the identical view object.
+bool ScatterCopyIsIdentity(const LaunchView& a, const LaunchView& dst) {
+    return a.data == dst.data && a.offset == dst.offset;
 }
 
 cudaError_t LaunchScatter(const LaunchView& a, const LaunchView& indices,
@@ -2937,14 +2948,9 @@ cudaError_t LaunchScatter(const LaunchView& a, const LaunchView& indices,
     //(the host path returns a copy of `a`; the into form's copy is
     //the self-copy no-op). Skip the index work, not the copy.
     if (indices.elemCount == 0) {
-        cudaMemcpyAsync(
-            static_cast<uint8_t*>(dst.data)
-                + static_cast<size_t>(dst.offset) * cellBytes,
-            static_cast<const uint8_t*>(a.data)
-                + static_cast<size_t>(a.offset) * cellBytes,
-            static_cast<size_t>(a.elemCount) * cellBytes,
-            cudaMemcpyDeviceToDevice, CurrentStream());
-        return cudaSuccess;
+        if (ScatterCopyIsIdentity(a, dst))
+            return cudaSuccess;
+        return LaunchCopy(a, dst, a.elemKind);
     }
     //SYNC-GROUP (spec 2026-11-16 §3): scatter writes the per-cell
     //out-of-range flag — clear-launch-sync-read drains at this op.
@@ -2979,15 +2985,18 @@ cudaError_t LaunchScatter(const LaunchView& a, const LaunchView& indices,
             static_cast<size_t>(count) * cellBytes,
             cudaMemcpyHostToDevice, CurrentStream());
     }
-    //The copy phase: a dense rank-1 span copy (the dispatcher gates
-    //rank-1; the offset folds into the base pointers).
-    cudaMemcpyAsync(
-        static_cast<uint8_t*>(dst.data)
-            + static_cast<size_t>(dst.offset) * cellBytes,
-        static_cast<const uint8_t*>(a.data)
-            + static_cast<size_t>(a.offset) * cellBytes,
-        static_cast<size_t>(a.elemCount) * cellBytes,
-        cudaMemcpyDeviceToDevice, CurrentStream());
+    //The copy phase: the seed reads the source view's own cells
+    //(stride- and offset-aware); the into form's self-copy is the
+    //identity and is skipped.
+    if (!ScatterCopyIsIdentity(a, dst)) {
+        cudaError_t copyErr = LaunchCopy(a, dst, a.elemKind);
+        if (copyErr != cudaSuccess) {
+            if (dVals != nullptr)
+                PoolFree(dVals, CurrentStream());
+            PoolFree(dIdx, CurrentStream());
+            return copyErr;
+        }
+    }
     const uint32_t none[2] = {kErrNone, 0};
     cudaMemcpy(CurrentErrorFlags(), none, 2 * sizeof(int32_t), cudaMemcpyHostToDevice);
     const int64_t blocks = (count + kThreads - 1) / kThreads;
@@ -3042,14 +3051,9 @@ cudaError_t LaunchScatterAdd(const LaunchView& a, const LaunchView& indices,
     //(the host path returns a copy of `a`; the into form's copy is
     //the self-copy no-op). Skip the index work, not the copy.
     if (indices.elemCount == 0) {
-        cudaMemcpyAsync(
-            static_cast<uint8_t*>(dst.data)
-                + static_cast<size_t>(dst.offset) * cellBytes,
-            static_cast<const uint8_t*>(a.data)
-                + static_cast<size_t>(a.offset) * cellBytes,
-            static_cast<size_t>(a.elemCount) * cellBytes,
-            cudaMemcpyDeviceToDevice, CurrentStream());
-        return cudaSuccess;
+        if (ScatterCopyIsIdentity(a, dst))
+            return cudaSuccess;
+        return LaunchCopy(a, dst, a.elemKind);
     }
     //SYNC-GROUP (the scatter shape): scatterAdd writes the per-cell
     //out-of-range flag — clear-launch-sync-read drains at this op.
@@ -3084,17 +3088,19 @@ cudaError_t LaunchScatterAdd(const LaunchView& a, const LaunchView& indices,
             static_cast<size_t>(count) * cellBytes,
             cudaMemcpyHostToDevice, CurrentStream());
     }
-    //The copy phase: a dense rank-1 span copy (the value-semantics
-    //form fills the rest of the payload; the into form's dispatcher
-    //passes dst = a — the self-copy is the scatterInto precedent's
-    //harmless no-op).
-    cudaMemcpyAsync(
-        static_cast<uint8_t*>(dst.data)
-            + static_cast<size_t>(dst.offset) * cellBytes,
-        static_cast<const uint8_t*>(a.data)
-            + static_cast<size_t>(a.offset) * cellBytes,
-        static_cast<size_t>(a.elemCount) * cellBytes,
-        cudaMemcpyDeviceToDevice, CurrentStream());
+    //The copy phase: the seed reads the source view's own cells
+    //(stride- and offset-aware; the value-semantics form fills the
+    //rest of the payload, the into form passes dst = a — its
+    //self-copy is the identity and is skipped).
+    if (!ScatterCopyIsIdentity(a, dst)) {
+        cudaError_t copyErr = LaunchCopy(a, dst, a.elemKind);
+        if (copyErr != cudaSuccess) {
+            if (dVals != nullptr)
+                PoolFree(dVals, CurrentStream());
+            PoolFree(dIdx, CurrentStream());
+            return copyErr;
+        }
+    }
     const uint32_t none[2] = {kErrNone, 0};
     cudaMemcpy(CurrentErrorFlags(), none, 2 * sizeof(int32_t), cudaMemcpyHostToDevice);
     const int64_t blocks = (count + kThreads - 1) / kThreads;
