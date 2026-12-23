@@ -2,6 +2,7 @@
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
 #include "ContractPair.h"
+#include "ArrayGoals.h"
 #include "CallSession.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
@@ -13,34 +14,7 @@
 namespace nlang::verification {
 namespace {
 
-using Op = SnBinaryExpr;
-using Store = std::unordered_map<const SnField*, TermId>;
-struct State {
-    Store current;
-    std::vector<Decision> path;
-    std::vector<Definition> definitions;
-};
-using States = std::vector<State>;
-
-Site Source(const SyntaxNode& node)
-{
-    auto* loc = dynamic_cast<const ScriptLocation*>(node.Location());
-    if (!loc) return {};
-    return {loc->m_pTransUnit ? loc->m_pTransUnit->FilePath() : loc->m_sFileName,
-        loc->m_nStartLine, loc->m_nStartCol, loc->m_nEndLine, loc->m_nEndCol};
-}
-
-[[noreturn]] void Reject(const SyntaxNode& node, const char* message)
-{
-    throw Diagnostic{Source(node), message};
-}
-
-NodeKind Scalar(const SyntaxNode& node, const SnField* type)
-{
-    if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
-        Reject(node, "expected a bound integer or bool");
-    return type->Kind();
-}
+using namespace generation;
 
 struct Generator {
     const SnFunction& function;
@@ -48,6 +22,7 @@ struct Generator {
     CallSession* calls = nullptr;
     ProofPlan plan;
     Store entry;
+    Arrays arrays;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
@@ -140,6 +115,7 @@ struct Generator {
                   std::optional<TermId> result)
     {
         const auto op = expr.Op();
+        if (auto test = NullComparison(*this, expr)) return *test;
         const auto left = Read(state, *expr.Left(), domain, result);
         std::optional<TermId> right;
         const bool guarded = op == Op::OP_LogicalAnd || op == Op::OP_LogicalOr;
@@ -217,6 +193,7 @@ struct Generator {
 
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
+        if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
         if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
             fn->ContainFlags(NF_Native) || !fn->Body())
@@ -253,6 +230,10 @@ struct Generator {
                 std::optional<TermId> result = {})
     {
         switch (expr.Kind()) {
+        case NK_MemberExpr:
+            return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
+        case NK_SubscriptExpr:
+            return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
         case NK_InvokeExpr: {
             if (domain != Domain::Machine) Reject(expr, "call in contract");
             auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
@@ -423,8 +404,10 @@ struct Generator {
         if (!function.Body() || function.ContainFlags(NF_Ref))
             Reject(function, "expected a function body with value semantics");
         State state;
-        for (auto& param : function.Params())
-            plan.inputs.push_back(Declare(state, param, param));
+        for (auto& param : function.Params()) {
+            if (param.IsArrayType()) DeclareArray(*this, param);
+            else plan.inputs.push_back(Declare(state, param, param));
+        }
         entry = state.current;
         for (const auto& clause : function.Contracts())
             if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
