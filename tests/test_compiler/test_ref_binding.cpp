@@ -281,7 +281,7 @@ private slots:
                 "    Point& r(1);\n"
                 "    return 0;\n"
                 "}\n",
-                "constructor initialization"},
+                "direct initialization is retired"},
             {"ref_size_cont",
                 "struct Point { int x; }\n"
                 "int main() {\n"

@@ -322,7 +322,7 @@ void TestArrayProperty::genericCastAfterHostCompile()
         "    public virtual int legs() { return 4; }\n"
         "}\n"
         "class Dog : Animal {\n"
-        "    public int legs() { return 2; }\n"
+        "    public override int legs() { return 2; }\n"
         "}\n"
         "class Caster<T> {\n"
         "    public T f;\n"

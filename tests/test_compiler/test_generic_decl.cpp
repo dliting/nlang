@@ -505,7 +505,7 @@ private slots:
             "    public native int size();\n"
             "}\n"
             "class WithImpl<T> implements IF {\n"
-            "    public native int ifc();\n"
+            "    public override native int ifc();\n"
             "}\n"
             "int main() { return 0; }\n");
         const auto outcome = compileSource("generic_inherit", path);

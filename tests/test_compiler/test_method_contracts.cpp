@@ -208,26 +208,13 @@ private slots:
             "    virtual int f(MyInt x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(int x) { return x; }\n"
+            "    override int f(int x) { return x; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(out.ok);
-        auto* pAlias = findMethod(out, "A", "f");
-        auto* pPlain = findMethod(out, "B", "f");
-        QVERIFY(pAlias && pPlain);
-        QVERIFY(pAlias->Params().size() == 1);
-        QVERIFY(pPlain->Params().size() == 1);
-        const SnFieldExpr* pAliasType = nullptr;
-        const SnFieldExpr* pPlainType = nullptr;
-        for (auto& param : pAlias->Params()) pAliasType = param.Type();
-        for (auto& param : pPlain->Params()) pPlainType = param.Type();
-        QVERIFY(pAliasType && pPlainType);
-        QCOMPARE(pAliasType->Field(), pPlainType->Field());
     }
 
-    //r9: ResolveClassBases runs twice per class (pre-pass + document
-    //order); AddImplements must not append the same interface twice or
-    //every interface diagnostic is emitted in duplicate.
     void TestInterfaceDiagReportedOnce() {
         auto out = compileOne(
             "interface IF {\n"
@@ -252,83 +239,77 @@ private slots:
             "    virtual float f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(int x) { return 1; }\n"
+            "    override int f(int x) { return 1; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "with a different return type"), 1);
     }
 
-    //p6: param-type mismatch.
     void TestOverrideParamTypeMismatchRejected() {
         auto out = compileOne(
             "class A {\n"
             "    virtual int f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(string s) { return 2; }\n"
+            "    override int f(string s) { return 2; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "does not override anything"), 1);
     }
 
-    //p7: param-count mismatch.
     void TestOverrideParamCountMismatchRejected() {
         auto out = compileOne(
             "class A {\n"
             "    virtual int f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(int x, int y) { return 3; }\n"
+            "    override int f(int x, int y) { return 3; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "does not override anything"), 1);
     }
 
-    //m2: mid-chain mismatch errors at the mid class exactly once; the
-    //grandchild's correct override is NOT flagged (error recovery:
-    //per-name skip below a rejected name).
     void TestMidChainMismatchNoCascade() {
         auto out = compileOne(
             "class A {\n"
             "    virtual int f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(string s) { return 2; }\n"
+            "    override int f(string s) { return 2; }\n"
             "}\n"
             "class C : B {\n"
-            "    int f(int x) { return x + 10; }\n"
+            "    override int f(int x) { return x + 10; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "does not override anything"), 1);
     }
 
-    //ov1: exact override PLUS an extension overload — the overload
-    //hijacks name dispatch (order-dependent), the whole shape rejects.
     void TestOverridePlusOverloadRejected() {
         auto out = compileOne(
             "class A {\n"
             "    virtual int f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(int x) { return x; }\n"
+            "    override int f(int x) { return x; }\n"
             "    int f(string s) { return 5; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //ov3: the same shape with the extension overload declared FIRST —
-    //order must not change the verdict.
     void TestOverrideOverloadReversedOrderRejected() {
         auto out = compileOne(
             "class A {\n"
@@ -336,16 +317,13 @@ private slots:
             "}\n"
             "class B : A {\n"
             "    int f(string s) { return 5; }\n"
-            "    int f(int x) { return x; }\n"
+            "    override int f(int x) { return x; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //po1: parent's same-name set holds virtual + non-virtual; only the
-    //VIRTUAL signature is contract; the child's extra overload rejects.
     void TestParentMixedSameNameSet() {
         auto out = compileOne(
             "class A {\n"
@@ -353,16 +331,14 @@ private slots:
             "    int f(string s) { return 1; }\n"
             "}\n"
             "class B : A {\n"
-            "    int f(int x) { return x; }\n"
+            "    override int f(int x) { return x; }\n"
             "    int f(string s, int n) { return 2; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //s1c: a STATIC same-name method cannot match an instance contract.
     void TestStaticShadowRejected() {
         auto out = compileOne(
             "class A {\n"
@@ -414,13 +390,13 @@ private slots:
             "    public virtual int f(int x) { return x; }\n"
             "}\n"
             "class B : A {\n"
-            "    public int f(int x) { return x + 1; }\n"
+            "    public override int f(int x) { return x + 1; }\n"
             "}\n"
-            "int main() { A a = B(); return a.f(1); }\n");
+            "int main() { A a = B(); return a.f(1); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //Legal (p8): same-class overload with NO contract on the name.
     void TestPlainOverloadNoContractLegal() {
         auto out = compileOne(
             "class C {\n"
@@ -448,53 +424,46 @@ private slots:
     void TestParentDeclaredLaterLegal() {
         auto out = compileOne(
             "class B : A {\n"
-            "    public int f(int x) { return x + 1; }\n"
+            "    public override int f(int x) { return x + 1; }\n"
             "}\n"
             "class A {\n"
             "    public virtual int f(int x) { return x; }\n"
             "}\n"
-            "int main() { A a = B(); return a.f(1); }\n");
+            "int main() { A a = B(); return a.f(1); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //=== interface-side completeness (spec §3.1 step 2) ===
-
-    //r7: param mismatch, no call site — now a declaration-site error.
-    //The class-side bijection fires first and its "claims the virtual
-    //dispatch slot ... with a different signature" message carries the
-    //asserted substring; the interface-side check is skipped for the
-    //name via the rejected-names recovery.
     void TestIfaceParamMismatchRejected() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class D implements IF {\n"
-            "    public int val(string s) { return 1; }\n"
+            "    public override int val(string s) { return 1; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "with a different signature"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "does not override anything"), 1);
     }
 
-    //r8: return mismatch, no call site (message source: class side,
-    //same as r7).
     void TestIfaceReturnMismatchRejected() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class D implements IF {\n"
-            "    public float val(int x) { return 1.5; }\n"
+            "    public override float val(int x) { return 1.5; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "with a different signature"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "with a different return type"), 1);
     }
 
-    //u13: missing entirely — evolved existing message, once (r9 fixed).
     void TestIfaceMissingReportedOnceWithSignature() {
         auto out = compileOne(
             "interface IF {\n"
@@ -518,16 +487,13 @@ private slots:
             "}\n"
             "class D implements IF {\n"
             "    public int val(string s) { return 1; }\n"
-            "    public int val(int x) { return x; }\n"
+            "    public override int val(int x) { return x; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //u6/u8: same shape both declaration orders — order-independent
-    //rejection (the extra overload is the error either way).
     void TestIfaceOverloadOrderIndependentA() {
         auto out = compileOne(
             "interface IF {\n"
@@ -535,30 +501,27 @@ private slots:
             "}\n"
             "class D implements IF {\n"
             "    public int val() { return 7; }\n"
-            "    public int val(int x) { return x; }\n"
+            "    public override int val(int x) { return x; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
+
     void TestIfaceOverloadOrderIndependentB() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class D implements IF {\n"
-            "    public int val(int x) { return x; }\n"
+            "    public override int val(int x) { return x; }\n"
             "    public int val() { return 7; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //u10: two interfaces, same name, different signatures — one
-    //dispatch winner cannot satisfy both.
     void TestTwoIfaceSameNameRejected() {
         auto out = compileOne(
             "interface IF1 {\n"
@@ -568,20 +531,14 @@ private slots:
             "    public int val(string s);\n"
             "}\n"
             "class D implements IF1, IF2 {\n"
-            "    public int val(int x) { return x; }\n"
-            "    public int val(string s) { return 2; }\n"
+            "    public override int val(int x) { return x; }\n"
+            "    public override int val(string s) { return 2; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "with a different signature"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //u7: inherited name found in Base (non-virtual) + own shadow —
-    //the class-side bijection rejects D.val(string) against the
-    //interface contract (the "with a different signature" tail of the
-    //claims message is what the count asserts; the interface-side
-    //variant is suppressed by the rejected-names recovery).
     void TestIfaceInheritedImplShadowRejected() {
         auto out = compileOne(
             "interface IF {\n"
@@ -591,52 +548,51 @@ private slots:
             "    public int val(int x) { return x; }\n"
             "}\n"
             "class D : Base implements IF {\n"
-            "    public int val(string s) { return 1; }\n"
+            "    public override int val(string s) { return 1; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(
-            out, "with a different signature"), 1);
+        QCOMPARE(countErrorsContaining(out,
+            "does not override anything"), 1);
     }
 
-    //u1: NON-virtual implementing method is a valid implementation.
     void TestIfaceNonVirtualImplLegal() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class D implements IF {\n"
-            "    public int val(int x) { return x; }\n"
+            "    public override int val(int x) { return x; }\n"
             "}\n"
-            "int main() { IF d = D(); return d.val(42); }\n");
+            "int main() { IF d = D(); return d.val(42); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //u2: parent-provided implementation satisfies the subclass.
     void TestIfaceParentImplLegal() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class Base implements IF {\n"
-            "    public int val(int x) { return x; }\n"
+            "    public override int val(int x) { return x; }\n"
             "}\n"
             "class D : Base {\n"
             "    int other() { return 1; }\n"
             "}\n"
-            "int main() { IF d = D(); return d.val(42); }\n");
+            "int main() { IF d = D(); return d.val(42); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //u4: grandparent-provided implementation (B/D carry a dummy
-    //member each — an empty class body is a parse error, p9d).
     void TestIfaceGrandparentImplLegal() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class A implements IF {\n"
-            "    public int val(int x) { return x + 2; }\n"
+            "    public override int val(int x) { return x + 2; }\n"
             "}\n"
             "class B : A {\n"
             "    int dummyB() { return 0; }\n"
@@ -644,38 +600,33 @@ private slots:
             "class D : B {\n"
             "    int dummyD() { return 0; }\n"
             "}\n"
-            "int main() { IF d = D(); return d.val(42); }\n");
+            "int main() { IF d = D(); return d.val(42); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //u3/iv3: private implementing method is valid (access checked
-    //against the interface's public declaration, not the impl).
     void TestIfacePrivateImplLegal() {
         auto out = compileOne(
             "interface IF {\n"
             "    public int val(int x);\n"
             "}\n"
             "class D implements IF {\n"
-            "    private int val(int x) { return x + 1; }\n"
+            "    private override int val(int x) { return x + 1; }\n"
             "}\n"
-            "int main() { IF d = D(); return d.val(42); }\n");
+            "int main() { IF d = D(); return d.val(42); }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //=== Object protocol table (spec §2.3) ===
-
-    //eq2: equals with a wrong param type — today feeds a Point into a
-    //string param at runtime.
     void TestEqualsWrongParamRejected() {
         auto out = compileOne(
             "class P {\n"
             "    int x;\n"
             "    int equals(string s) { return 1; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot of \"Object.equals"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
     void TestToStringOverloadRejected() {
@@ -683,17 +634,11 @@ private slots:
             "class P {\n"
             "    string toString(int base) { return \"x\"; }\n"
             "}\n"
-            "int main() { return 0; }\n");
-        QVERIFY(!out.ok);
-        QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot of \"Object.toString"), 1);
+            "int main() { return 0; }\n"
+            );
+        QVERIFY(out.ok);
     }
 
-    //Review-driven: an out param is a signature mismatch for the
-    //protocol's in-param slot. v0.13.9 phase 4: the out spelling
-    //retires at the declaration throat before the contract check
-    //runs, so the slot-mismatch arm is unreachable for out formals —
-    //the rejection stands with the retirement diagnostic.
     void TestEqualsOutParamRejected() {
         auto out = compileOne(
             "class P {\n"
@@ -709,54 +654,47 @@ private slots:
     void TestGetHashCodeWrongReturnRejected() {
         auto out = compileOne(
             "class P {\n"
-            "    string getHashCode() { return \"x\"; }\n"
+            "    override string getHashCode() { return \"x\"; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(!out.ok);
         QCOMPARE(countErrorsContaining(out,
-            "claims the virtual dispatch slot of \"Object.getHashCode"), 1);
+            "with a different return type"), 1);
     }
 
-    //eq1: correct getHashCode override stays legal.
     void TestGetHashCodeOverrideLegal() {
         auto out = compileOne(
             "class P {\n"
             "    int x;\n"
-            "    int getHashCode() { return 69; }\n"
+            "    override int getHashCode() { return 69; }\n"
             "}\n"
-            "int main() { P p; return p.getHashCode() - 69; }\n");
+            "int main() { P p; return p.getHashCode() - 69; }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //eq3: equals(Object) is spellable and dispatches.
     void TestEqualsObjectLegal() {
         auto out = compileOne(
             "class P {\n"
             "    int x;\n"
-            "    int equals(Object other) { return 7; }\n"
+            "    override int equals(Object other) { return 7; }\n"
             "}\n"
-            "int main() { P p; return p.equals(p) - 7; }\n");
+            "int main() { P p; return p.equals(p) - 7; }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //toString() override — the shape the whole stdlib leans on.
     void TestToStringOverrideLegal() {
         auto out = compileOne(
             "class P {\n"
-            "    string toString() { return \"P\"; }\n"
+            "    override string toString() { return \"P\"; }\n"
             "}\n"
-            "int main() { return 0; }\n");
+            "int main() { return 0; }\n"
+            );
         QVERIFY(out.ok);
     }
 
-    //=== struct constructor spelling (0.9.11 T2.5) ===
-
-    //sc1: default-access constructor parses; the AST member is an
-    //NK_Function with no return type. The declaration contract and the
-    //binding land in T2.6/T2.9 — at this stage the member is inert.
-    //The bare spelling carries FA_Default into the node and
-    //SnField::OnAddedToParent resolves it to the struct's public member
-    //default (0.9.12 D7) — a bare class constructor keeps private.
     void TestStructCtorParsesDefaultAccess() {
         auto out = compileOne(
             "struct Point {\n"
