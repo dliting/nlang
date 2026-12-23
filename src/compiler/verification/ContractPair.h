@@ -17,6 +17,7 @@ struct ContractPair {
 
 struct ContractBaseline {
     std::string name;
+    bool interfaceMethod = false;
     ContractPair pair;
 };
 ContractPair ExtractContracts(const Baseline&, const SnFunction&, Limits);

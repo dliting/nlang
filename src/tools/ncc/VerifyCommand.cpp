@@ -354,7 +354,57 @@ Functions Index(const ModuleBuilder& builder)
     return functions;
 }
 
-void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use)
+void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver)
+{
+    const auto& members = builder.TreeRootView().Members();
+    for (const auto& field : members) {
+        if (field.Kind() != NK_InterfaceDecl || field.IsImported()) continue;
+        const auto& iface = static_cast<const SnInterfaceDecl&>(field);
+        for (const auto& method : iface.Members()) {
+            if (method.Kind() != NK_Function) continue;
+            const auto& spec = static_cast<const SnFunction&>(method);
+            if (spec.Contracts().empty()) continue;
+            bool found = false;
+            for (const auto& candidate : members) {
+                if (candidate.Kind() != NK_ClassDecl || candidate.IsImported()) continue;
+                const auto& cls = static_cast<const SnClassDecl&>(candidate);
+                const auto* base = &cls;
+                for (; base; base = base->SuperClass()) {
+                    const auto& interfaces = base->ImplementsList();
+                    if (std::find(interfaces.begin(), interfaces.end(), &iface) != interfaces.end()) break;
+                }
+                if (!base) continue;
+                found = true;
+                out.target = iface.Name() + "." + spec.Name();
+                const auto* impl = cls.FindDispatchWinner(spec.Name());
+                if (!impl) {
+                    out.Add({cls.Name(), "implementation", "MissingTarget", "missing implementation"});
+                } else if (impl->Parent() != &cls) {
+                    out.Add({cls.Name(), "implementation", "Unsupported", "inherited dispatch needs a receiver summary"});
+                } else {
+                    if (!impl->Contracts().empty()) {
+                        Target contract;
+                        contract.baseline = CaptureBaseline(spec);
+                        Compare(out, *impl, contract, solver);
+                    }
+                    auto plan = GenerateImplementation(*impl, spec);
+                    auto report = Verify(plan, solver);
+                    ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(plan), std::move(report)});
+                    if (!impl->Contracts().empty()) {
+                        auto own = Generate(*impl);
+                        auto proof = Verify(own, solver);
+                        ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(own), std::move(proof)});
+                    }
+                }
+                out.target.clear();
+            }
+            if (!found) out.Add({iface.Name() + "." + spec.Name(), "scope", "MissingTarget", "no implementation"});
+        }
+    }
+}
+
+void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use,
+             Output* output = nullptr, const SolverOptions* solver = nullptr)
 {
     std::ifstream input(file);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
@@ -366,6 +416,7 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
     StreamCompileLogger logger(std::cerr);
     ModuleBuilder builder(params, logger);
     if (!builder.AnalyzeSource(text)) throw std::runtime_error("source analysis failed");
+    if (output && solver) InterfaceChecks(*output, builder, *solver);
     use(Index(builder));
 }
 
@@ -426,7 +477,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
                 out.Add({entry.first, "scope", "MissingTarget", "missing or ambiguous function"});
             else VerifySelected(out, *it->second, entry.second, opts);
         }
-    });
+    }, &out, &opts.solver);
 }
 } // namespace
 

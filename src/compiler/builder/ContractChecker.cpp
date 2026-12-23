@@ -63,8 +63,33 @@ class ContractChecker
         return Scalar(id, type->Kind());
     }
 
+    Type Observation(SnInvokeExpr &call)
+    {
+        auto *owner = dynamic_cast<SnFunctionParentField *>(m_function.Parent());
+        if (!owner || (owner->Kind() != NK_InterfaceDecl && owner->Kind() != NK_ClassDecl)
+            || call.CalleeExpr()) return Error(call, "expected an interface observation");
+        auto first = call.Params().begin();
+        if (call.CalleeName() == "old") {
+            if (m_clause.AssertionMode() != Mode::Ensures || first == call.Params().end())
+                return Error(call, "old requires one observation in a postcondition");
+            auto &arg = *first;
+            if (++first != call.Params().end() || arg.Kind() != NK_InvokeExpr)
+                return Error(call, "expected one observation");
+            auto &inner = static_cast<SnInvokeExpr &>(arg);
+            if (inner.CalleeExpr() || inner.CalleeName() == "old") return Error(call, "invalid old");
+            return Observation(inner);
+        }
+        auto *method = dynamic_cast<SnFunction *>(owner->FindField(call.CalleeName()));
+        if (!method || first != call.Params().end() || method->Params().begin() != method->Params().end()
+            || method->ContainFlags(NF_Static) || !method->EvalDataType())
+            return Error(call, "expected a parameterless observation");
+        return Scalar(call, method->EvalDataType()->Kind());
+    }
+
     Type Check(SnExpression &expr)
     {
+        if (expr.Kind() == NK_InvokeExpr)
+            return Observation(static_cast<SnInvokeExpr &>(expr));
         if (expr.Kind() == NK_IdentifierExpr)
             return Bind(static_cast<SnIdentifierExpr &>(expr));
         if (expr.Kind() == NK_LiteralExpr && !expr.ContainFlags(NF_NullLiteral))

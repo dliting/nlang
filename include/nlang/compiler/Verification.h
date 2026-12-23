@@ -87,6 +87,7 @@ struct Limits {
     std::size_t terms = 65536;
 };
 
+NLANG_COMPILER_API ProofPlan GenerateImplementation(const SnFunction&, const SnFunction&, Limits = {});
 NLANG_COMPILER_API ProofPlan Generate(const SnFunction&, Limits = {});
 
 } // namespace nlang::verification
