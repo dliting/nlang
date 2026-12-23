@@ -1,3 +1,7 @@
+## [0.15.12] - 2026-12-23
+
+Class verification checks construction, invariant restoration and changes to field writes.
+
 ## [0.15.11] - 2026-12-23
 
 The verifier checks interface promises against implementations in the same source unit.

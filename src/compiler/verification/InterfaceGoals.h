@@ -44,21 +44,38 @@ void BindInterface(G& g, State& state, const SnFunction& spec)
     }
     if (i != g.plan.inputs.size()) Reject(spec, "interface argument count mismatch");
 }
-inline const SnField* ReceiverField(SnMemberExpr& expr)
+inline bool IsReceiver(SnExpression& expr, const State* state)
+{
+    if (expr.Kind() == NK_ThisExpr) return true;
+    if (!state || expr.Kind() != NK_IdentifierExpr) return false;
+    auto it = state->receiverAliases.find(static_cast<SnIdentifierExpr&>(expr).Field());
+    return it != state->receiverAliases.end() && it->second;
+}
+
+inline bool BindAlias(State& state, const SnField* field, SnExpression& value)
+{
+    auto it = state.receiverAliases.find(field);
+    if (it == state.receiverAliases.end()) return false;
+    if (!IsReceiver(value, &state)) Reject(value, "unresolved receiver alias");
+    it->second = true;
+    return true;
+}
+
+inline const SnField* ReceiverField(SnMemberExpr& expr, const State* state = nullptr)
 {
     auto* field = expr.Inner()->Field();
-    if (expr.Outer()->Kind() != NK_ThisExpr || expr.Inner()->Kind() != NK_IdentifierExpr ||
+    if (!IsReceiver(*expr.Outer(), state) || expr.Inner()->Kind() != NK_IdentifierExpr ||
         !field || field->Kind() != NK_ClassField || field->ContainFlags(NF_Static) ||
         field->IsArrayType() || field->ContainFlags(NF_Ref))
         Reject(expr, "expected a scalar receiver field");
     return field;
 }
 
-inline const SnField* AssignedField(SnExpression& expr, bool receiver)
+inline const SnField* AssignedField(SnExpression& expr, const State* receiver)
 {
     if (expr.Kind() == NK_IdentifierExpr) return static_cast<SnIdentifierExpr&>(expr).Field();
     if (receiver && expr.Kind() == NK_MemberExpr)
-        return ReceiverField(static_cast<SnMemberExpr&>(expr));
+        return ReceiverField(static_cast<SnMemberExpr&>(expr), receiver);
     Reject(expr, "assignment requires a scalar variable");
 }
 
@@ -68,10 +85,25 @@ inline void RestoreParameters(State& state, const Store& entry)
         if (binding.first->Kind() != NK_ClassField) state.current[binding.first] = binding.second;
 }
 
+inline void CheckGetter(SnExpression& expr)
+{
+    if (expr.Kind() == NK_MemberExpr) {
+        ReceiverField(static_cast<SnMemberExpr&>(expr));
+        return;
+    }
+    if (expr.Kind() == NK_LiteralExpr) return;
+    if (expr.Kind() != NK_BinaryExpr) Reject(expr, "observation must be a read-only expression");
+    auto& binary = static_cast<SnBinaryExpr&>(expr);
+    if (binary.Op() != Op::OP_Add && binary.Op() != Op::OP_Sub)
+        Reject(expr, "unsupported observation operator");
+    CheckGetter(*binary.Left());
+    CheckGetter(*binary.Right());
+}
+
 template<class G>
 TermId Observe(G& g, State& state, SnInvokeExpr& call)
 {
-    auto* owner = dynamic_cast<const SnClassDecl*>(g.function.Parent());
+    auto* owner = g.receiver ? g.receiver : dynamic_cast<const SnClassDecl*>(g.function.Parent());
     if (!g.inherited || !owner) Reject(call, "observation requires a closed implementation");
     const bool old = call.CalleeName() == "old";
     auto& target = old ? static_cast<SnInvokeExpr&>(*call.Params().begin()) : call;
@@ -83,29 +115,51 @@ TermId Observe(G& g, State& state, SnInvokeExpr& call)
     if (it == statements.end() || it->Kind() != NK_ReturnStmt)
         Reject(call, "observation must be a read-only field getter");
     auto* value = static_cast<SnReturnStmt&>(*it).Result();
-    if (++it != statements.end() || !value || value->Kind() != NK_MemberExpr)
-        Reject(call, "observation must return a single field");
-    auto* field = ReceiverField(static_cast<SnMemberExpr&>(*value));
-    const auto& store = old ? g.entry : state.current;
-    auto found = store.find(field);
-    if (found == store.end()) Reject(call, "unknown observation field");
-    auto type = g.plan.terms.at(found->second).type;
+    if (++it != statements.end() || !value)
+        Reject(call, "observation must return one read-only expression");
+    CheckGetter(*value);
+    State snapshot = state;
+    if (old) snapshot.current = g.entry;
+    auto id = g.Read(snapshot, *value, Domain::Machine);
+    auto type = g.plan.terms.at(id).type;
     if (Scalar(call, method->EvalDataType()) != type) Reject(call, "observation conversion");
-    return type == NK_Bool ? found->second :
-        g.Add(call, type, Domain::Mathematical, Conversion{found->second});
+    return type == NK_Bool ? id : g.Add(call, type, Domain::Mathematical, Conversion{id});
 }
 
 template<class G>
 void ReceiverInputs(G& g, State& state)
 {
-    auto* owner = dynamic_cast<const SnClassDecl*>(g.function.Parent());
+    auto* owner = g.receiver ? g.receiver : dynamic_cast<const SnClassDecl*>(g.function.Parent());
     if (!owner) Reject(g.function, "missing receiver class");
-    for (const auto& field : owner->Members()) {
-        if (field.Kind() != NK_ClassField || field.ContainFlags(NF_Static) || field.IsArrayType()
-            || field.ContainFlags(NF_Ref) || !field.EvalDataType()) continue;
-        auto type = field.EvalDataType()->Kind();
-        if (type == NK_Bool || PrimKindIsInteger(type))
-            state.current[&field] = Input(g, field, type, "this." + field.Name());
+    const bool constructor = owner->Name() == g.function.Name();
+    for (auto* cls = owner; cls; cls = cls->SuperClass()) {
+        for (const auto& field : cls->Members()) {
+            if (field.Kind() != NK_ClassField || field.ContainFlags(NF_Static) || field.IsArrayType()
+                || field.ContainFlags(NF_Ref) || !field.EvalDataType()) continue;
+            auto type = field.EvalDataType()->Kind();
+            if (type != NK_Bool && !PrimKindIsInteger(type)) continue;
+            auto id = Input(g, field, type, "this." + field.Name());
+            state.current[&field] = id;
+            if (constructor) {
+                auto zero = g.Add(field, type, Domain::Machine, Literal{"0"});
+                state.definitions.push_back({id, zero});
+            }
+        }
+    }
+}
+
+template<class G>
+void Invariants(G& g, State& state, bool entering)
+{
+    if (!g.inherited) return;
+    auto* owner = g.receiver ? g.receiver : dynamic_cast<const SnClassDecl*>(g.function.Parent());
+    if (!owner || (entering && g.function.Name() == owner->Name())) return;
+    for (auto* cls = owner; cls; cls = cls->SuperClass()) {
+        for (auto& clause : cls->Invariants()) {
+            auto pred = g.Read(state, *clause->Cond(), Domain::Mathematical);
+            if (entering) g.plan.preconditions.push_back({Source(*clause), pred});
+            else g.GoalAt(state, GoalKind::ClassInvariant, *clause, pred);
+        }
     }
 }
 } // namespace nlang::verification::generation

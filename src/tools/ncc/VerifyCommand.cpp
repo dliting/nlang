@@ -2,6 +2,7 @@
     Read explicit CI policy and analyze each revision independently.
 ---*/
 #include "VerifyCommand.h"
+#include "ClassEffects.h"
 #include <nlang/compiler/ContractAudit.h>
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/ModuleBuilder.h>
@@ -31,6 +32,7 @@ struct Options {
 };
 struct Target {
     Baseline baseline;
+    std::optional<ClassEffects> effects;
     std::vector<Example> examples;
     std::map<string, size_t> required;
 };
@@ -238,6 +240,7 @@ string Property(GoalKind kind)
     case GoalKind::Assertion: return "assertion";
     case GoalKind::RuntimeAssert: return "runtime_assert";
     case GoalKind::Postcondition: return "normal_return";
+    case GoalKind::ClassInvariant: return "class_invariant";
     case GoalKind::LoopEntry: return "loop_entry";
     case GoalKind::LoopPreservation: return "loop_preservation";
     case GoalKind::MeasureNonnegative: return "measure_nonnegative";
@@ -347,61 +350,22 @@ Functions Index(const ModuleBuilder& builder)
 {
     Functions functions;
     for (const auto& field : builder.TreeRootView().Members()) {
-        if (field.Kind() != NK_Function || field.IsImported()) continue;
+        if (field.IsImported()) continue;
+        if (field.Kind() == NK_ClassDecl) {
+            for (const auto& m : static_cast<const SnClassDecl&>(field).Members()) {
+                if (m.Kind() != NK_Function) continue;
+                const auto key = field.Name() + "." + m.Name();
+                if (!functions.emplace(key, &static_cast<const SnFunction&>(m)).second) functions[key] = nullptr;
+            }
+        }
+        if (field.Kind() != NK_Function) continue;
         const auto& fn = static_cast<const SnFunction&>(field);
         if (!functions.emplace(fn.Name(), &fn).second) functions[fn.Name()] = nullptr;
     }
     return functions;
 }
 
-void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver)
-{
-    const auto& members = builder.TreeRootView().Members();
-    for (const auto& field : members) {
-        if (field.Kind() != NK_InterfaceDecl || field.IsImported()) continue;
-        const auto& iface = static_cast<const SnInterfaceDecl&>(field);
-        for (const auto& method : iface.Members()) {
-            if (method.Kind() != NK_Function) continue;
-            const auto& spec = static_cast<const SnFunction&>(method);
-            if (spec.Contracts().empty()) continue;
-            bool found = false;
-            for (const auto& candidate : members) {
-                if (candidate.Kind() != NK_ClassDecl || candidate.IsImported()) continue;
-                const auto& cls = static_cast<const SnClassDecl&>(candidate);
-                const auto* base = &cls;
-                for (; base; base = base->SuperClass()) {
-                    const auto& interfaces = base->ImplementsList();
-                    if (std::find(interfaces.begin(), interfaces.end(), &iface) != interfaces.end()) break;
-                }
-                if (!base) continue;
-                found = true;
-                out.target = iface.Name() + "." + spec.Name();
-                const auto* impl = cls.FindDispatchWinner(spec.Name());
-                if (!impl) {
-                    out.Add({cls.Name(), "implementation", "MissingTarget", "missing implementation"});
-                } else if (impl->Parent() != &cls) {
-                    out.Add({cls.Name(), "implementation", "Unsupported", "inherited dispatch needs a receiver summary"});
-                } else {
-                    if (!impl->Contracts().empty()) {
-                        Target contract;
-                        contract.baseline = CaptureBaseline(spec);
-                        Compare(out, *impl, contract, solver);
-                    }
-                    auto plan = GenerateImplementation(*impl, spec);
-                    auto report = Verify(plan, solver);
-                    ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(plan), std::move(report)});
-                    if (!impl->Contracts().empty()) {
-                        auto own = Generate(*impl);
-                        auto proof = Verify(own, solver);
-                        ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(own), std::move(proof)});
-                    }
-                }
-                out.target.clear();
-            }
-            if (!found) out.Add({iface.Name() + "." + spec.Name(), "scope", "MissingTarget", "no implementation"});
-        }
-    }
-}
+#include "ObjectChecks.inc"
 
 void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use,
              Output* output = nullptr, const SolverOptions* solver = nullptr)
@@ -462,6 +426,11 @@ void Run(Output& out, const Options& opts, const string& stdlib)
                     out.Add({entry.first, "baseline", "MissingTarget", "missing or ambiguous baseline"});
                     continue;
                 }
+                if (entry.first.find('.') != string::npos) {
+                    if (!entry.second.examples.empty()) throw std::runtime_error("method examples unsupported");
+                    entry.second.effects.emplace(*it->second);
+                    continue;
+                }
                 entry.second.baseline = CaptureBaseline(*it->second);
                 entry.second.required = Properties(*it->second);
             }
@@ -470,12 +439,21 @@ void Run(Output& out, const Options& opts, const string& stdlib)
     Analyze(opts.source, stdlib, [&](const Functions& functions) {
         if (opts.policy.empty())
             for (auto& entry : functions)
-                if (!entry.second || !Properties(*entry.second).empty()) targets.emplace(entry.first, Target{});
+                if (entry.first.find('.') == string::npos && (!entry.second || !Properties(*entry.second).empty()))
+                    targets.emplace(entry.first, Target{});
         for (auto& entry : targets) {
             auto it = functions.find(entry.first);
             if (it == functions.end() || !it->second)
                 out.Add({entry.first, "scope", "MissingTarget", "missing or ambiguous function"});
-            else VerifySelected(out, *it->second, entry.second, opts);
+            else if (entry.second.effects) {
+                ClassEffects now(*it->second);
+                auto& old = *entry.second.effects;
+                if (now.promises != old.promises)
+                    out.Add({entry.first, "class_contract", "Failed", "protected class clauses changed"});
+                for (auto& name : now.writes)
+                    if (!old.writes.count(name))
+                        out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
+            } else VerifySelected(out, *it->second, entry.second, opts);
         }
     }, &out, &opts.solver);
 }

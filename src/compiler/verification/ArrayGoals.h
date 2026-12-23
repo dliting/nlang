@@ -12,6 +12,7 @@ using Op = SnBinaryExpr;
 using Store = std::unordered_map<const SnField*, TermId>;
 struct State {
     Store current;
+    std::unordered_map<const SnField*, bool> receiverAliases;
     std::vector<Decision> path;
     std::vector<Definition> definitions;
 };
@@ -35,6 +36,22 @@ inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
         Reject(node, "expected a bound integer or bool");
     return type->Kind();
+}
+
+template<class G>
+TermId Constant(G& g, SnLiteralExpr& expr, Domain domain)
+{
+    if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
+    auto type = expr.Value().Type()->Kind();
+    auto& bits = expr.Value().Data();
+    std::string value;
+    switch (type) {
+    case NK_Bool: case NK_Int32: value = std::to_string(bits.m_Int); break;
+    case NK_Long: value = std::to_string(bits.m_Long); break;
+    case NK_ULong: value = std::to_string(bits.m_ULong); break;
+    default: Reject(expr, "unsupported literal");
+    }
+    return g.Add(expr, type, domain, Literal{value});
 }
 
 struct Array {
