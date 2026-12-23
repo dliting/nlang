@@ -706,6 +706,19 @@ static void ApplyTypeParams(TDecl *pDecl,
 	pDecl->SetTypeParamConstraints(std::move(constraints));
 }
 
+static void AppendLoopClause(ScriptParser &parser, SnFunction::ContractList &clauses,
+    std::string *raw, SnExpression *condition, ISourceLocation &loc)
+{
+    std::unique_ptr<std::string> name(raw);
+    using Mode = SnAssertStmt::Mode;
+    if ((*name != "invariant" && *name != "decreases") ||
+        (clauses.empty() && *name != "invariant") ||
+        (!clauses.empty() && clauses.back()->AssertionMode() == Mode::Decreases))
+        parser.Log(CLL_Error, loc, "Expected loop invariants followed by an optional decreases clause.");
+    clauses.push_back(std::make_unique<SnAssertStmt>(condition, loc,
+        *name == "invariant" ? Mode::Invariant : Mode::Decreases));
+}
+
 static void AppendContract(ScriptParser &parser, SnFunction::ContractList &clauses,
 	std::string *pName, SnExpression *pCondition, ISourceLocation &loc)
 {
@@ -842,7 +855,7 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %type <v_pImportSpec>			ImportPath ImportTail
 %type <v_pField>				NamespaceMember
 %type <v_pField>				TopModuleVar
-%type <v_pContracts> Contracts
+%type <v_pContracts> Contracts LoopClauses
 %type <v_pField> RawClassMember RawInterfaceMember
 %type <v_pFunction> RawEnumMethod
 %type <v_pSyntaxNode>			TopItem
@@ -1642,7 +1655,22 @@ TopModuleVar:	HeadType TT_Identifier ';' {
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} ;
 
-StatementList:	StatementList '@' KT_Assert '(' Expression ')' ';' {
+LoopClauses: '@' TT_Identifier '(' Expression ')' {
+                    $$ = new SnFunction::ContractList();
+                    AppendLoopClause(parser, *$$, $2, $4, @1);
+                } |
+                LoopClauses '@' TT_Identifier '(' Expression ')' {
+                    $$ = $1;
+                    AppendLoopClause(parser, *$$, $3, $5, @2);
+                } ;
+
+StatementList: StatementList LoopClauses WhileStmt {
+                        std::unique_ptr<SnFunction::ContractList> clauses($2);
+                        for (auto &clause : *clauses) $1->push_back(clause.release());
+                        $1->push_back($3);
+                        $$ = $1;
+                    } |
+                    StatementList '@' KT_Assert '(' Expression ')' ';' {
 						$1->push_back(new SnAssertStmt($5, @2, SnAssertStmt::Mode::Verify));
 						$$ = $1;
 					} |

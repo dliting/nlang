@@ -457,7 +457,7 @@ public:
 	static const NodeKind	s_Kind			= NK_AssertStmt;
 	static const NodeBits	s_DefaultFlags	= NF_Statement;
 
-	enum class Mode { Runtime, Requires, Ensures, Verify };
+	enum class Mode { Runtime, Requires, Ensures, Verify, Invariant, Decreases };
 	SnAssertStmt(SnExpression *pCond, const ISourceLocation &loc,
 		Mode mode = Mode::Runtime);
 	Mode AssertionMode() const { return m_mode; }

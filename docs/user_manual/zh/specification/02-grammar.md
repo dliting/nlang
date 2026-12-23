@@ -157,7 +157,11 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
                 | SuperCallStmt
                 | Paragraph ;
-StatementList   = { Statement | "@" "assert" "(" Expression ")" ";" } ;
+StatementList   = { Statement | "@" "assert" "(" Expression ")" ";"
+                  | LoopClauses WhileStmt } ;
+LoopClauses     = "@" "invariant" "(" Expression ")"
+                  { "@" "invariant" "(" Expression ")" }
+                  [ "@" "decreases" "(" Expression ")" ] ;
 Paragraph       = "{" StatementList "}" ;
 
 LocalDeclStmt   = HeadType [ "&" ] LocalDeclList ";"

@@ -370,7 +370,9 @@ std::string SnAssertStmt::ToString() const
 {
 	if (IsVerification()) {
 		const char *name = m_mode == Mode::Requires ? "@requires" :
-			m_mode == Mode::Ensures ? "@ensures" : "@assert";
+			m_mode == Mode::Invariant ? "@invariant" :
+            m_mode == Mode::Decreases ? "@decreases" :
+            m_mode == Mode::Ensures ? "@ensures" : "@assert";
 		return std::string(name) + "(" + m_pCond->ToString() +
 			(m_mode == Mode::Verify ? ");\n" : ")\n");
 	}

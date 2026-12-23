@@ -51,7 +51,8 @@ struct Definition {
     TermId value;
 };
 
-enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds };
+enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds,
+    LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
 struct Goal {
     GoalKind kind;
     Site site;

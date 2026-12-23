@@ -2,7 +2,7 @@
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
 #include "ContractPair.h"
-#include "ArrayGoals.h"
+#include "LoopGoals.h"
 #include "CallSession.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
@@ -23,6 +23,7 @@ struct Generator {
     ProofPlan plan;
     Store entry;
     Arrays arrays;
+    LoopEdges* loop = nullptr;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
@@ -193,6 +194,7 @@ struct Generator {
 
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
+        if (loop) Reject(call, "loop calls require a termination summary");
         if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
         if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
@@ -312,6 +314,11 @@ struct Generator {
     void Step(State state, SnStatement& stmt, States& out)
     {
         switch (stmt.Kind()) {
+        case NK_BreakStmt:
+        case NK_ContinueStmt:
+            if (!loop) Reject(stmt, "loop edge outside annotated while");
+            (stmt.Kind() == NK_BreakStmt ? loop->exits : loop->backs).push_back(std::move(state));
+            return;
         case NK_Paragraph:
             Block(std::move(state), static_cast<SnParagraph&>(stmt), out);
             return;
@@ -360,13 +367,22 @@ struct Generator {
         States active;
         active.push_back(std::move(state));
         std::vector<const SnField*> locals;
+        LoopSpec spec;
         for (auto& stmt : block.Statements()) {
             if (active.empty()) break;
+            if (spec.Collect(stmt)) continue;
+            if (!spec.invariants.empty() && stmt.Kind() != NK_WhileStmt)
+                Reject(stmt, "loop annotation requires a while statement");
             if (stmt.Kind() == NK_LocalDeclStmt)
                 for (auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls())
                     locals.push_back(decl.pNode);
             States next;
-            for (auto& current : active) Step(std::move(current), stmt, next);
+            for (auto& current : active) {
+                if (stmt.Kind() == NK_WhileStmt)
+                    CheckLoop(*this, std::move(current), static_cast<SnWhileStmt&>(stmt), spec, next);
+                else Step(std::move(current), stmt, next);
+            }
+            spec = {};
             active = std::move(next);
         }
         for (auto& current : active) {
