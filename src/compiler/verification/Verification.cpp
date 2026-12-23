@@ -2,8 +2,8 @@
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
 #include "ContractPair.h"
-#include "InterfaceGoals.h"
 #include "CallSession.h"
+#include "ExitGoals.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -26,6 +26,7 @@ struct Generator {
     Store entry;
     Arrays arrays;
     LoopEdges* loop = nullptr;
+    Handler* handler = nullptr;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
@@ -188,8 +189,7 @@ struct Generator {
             fn->ContainFlags(NF_Native) || !fn->Body())
             Reject(call, "expected a direct call to a local function with a body");
         auto args = Arguments(state, call, *fn);
-        if (!calls->Check(*fn))
-            throw Diagnostic{Source(call), "unverified or recursive dependency: " + fn->Name()};
+        Dependency(*this, state, call, *fn, args);
         std::optional<TermId> result;
         if (fn->EvalDataType() && fn->EvalDataType()->Kind() != NK_Void) {
             const auto type = Scalar(call, fn->EvalDataType());
@@ -277,10 +277,8 @@ struct Generator {
         state.definitions.push_back({it->second, value});
     }
 
-    void Return(State& state, const SyntaxNode& site, SnExpression* value)
+    void Return(State& state, const SyntaxNode& site, std::optional<TermId> result)
     {
-        std::optional<TermId> result;
-        if (value) result = Read(state, *value);
         //The path ends here. Postconditions refer to the entry parameters.
         Invariants(*this, state, false);
         RestoreParameters(state, entry);
@@ -291,36 +289,30 @@ struct Generator {
         }
     }
 
-    void Branch(State state, SnIfStmt& stmt, States& out)
-    {
-        if (++paths > limits.paths) Reject(stmt, "verification path limit reached");
-        auto condition = Read(state, *stmt.Cond());
-        for (bool truth : {true, false}) {
-            State arm = state;
-            arm.path.push_back({condition, truth, Source(*stmt.Cond())});
-            auto* body = truth ? stmt.ThenStmt() : stmt.ElseStmt();
-            if (body) Step(std::move(arm), *body, out);
-            else out.push_back(std::move(arm));
-        }
-    }
-
     void Step(State state, SnStatement& stmt, States& out)
     {
         switch (stmt.Kind()) {
-        case NK_BreakStmt:
-        case NK_ContinueStmt:
-            if (!loop) Reject(stmt, "loop edge outside annotated while");
-            (stmt.Kind() == NK_BreakStmt ? loop->exits : loop->backs).push_back(std::move(state));
+        case NK_TryStmt:
+            ProtectedBlock(*this, std::move(state), static_cast<SnTryStmt&>(stmt), out);
+            return;
+        case NK_ThrowStmt:
+            Transfer(*this, {std::move(state), &stmt, {}, ExceptionClass(static_cast<SnThrowStmt&>(stmt))});
+            return;
+        case NK_BreakStmt: case NK_ContinueStmt:
+            Transfer(*this, {std::move(state), &stmt, {}, nullptr});
             return;
         case NK_Paragraph:
             Block(std::move(state), static_cast<SnParagraph&>(stmt), out);
             return;
         case NK_IfStmt:
-            Branch(std::move(state), static_cast<SnIfStmt&>(stmt), out);
+            Branch(*this, std::move(state), static_cast<SnIfStmt&>(stmt), out);
             return;
-        case NK_ReturnStmt:
-            Return(state, stmt, static_cast<SnReturnStmt&>(stmt).Result());
+        case NK_ReturnStmt: {
+            std::optional<TermId> result;
+            if (auto* value = static_cast<SnReturnStmt&>(stmt).Result()) result = Read(state, *value);
+            Transfer(*this, {std::move(state), &stmt, result, nullptr});
             return;
+        }
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
@@ -411,7 +403,7 @@ struct Generator {
         for (auto& exit : exits) {
             if (function.EvalDataType() && function.EvalDataType()->Kind() != NK_Void)
                 Reject(function, "non-void fallthrough");
-            Return(exit, *function.Body(), nullptr);
+            Return(exit, *function.Body(), {});
         }
         return std::move(plan);
     }

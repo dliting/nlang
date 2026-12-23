@@ -41,7 +41,7 @@ TopMemberList   = { TopItem } ;
 TopItem         = NamespaceMember | TopModuleVar | Statement
                 | "@" "invariant" "(" Expression ")" { "@" "invariant" "(" Expression ")" } ClassDecl
                 | [ Contracts ] ( TopBareFunc | TopModFunc ) ;
-Contracts       = "@" ( "requires" | "ensures" ) "(" Expression ")"
+Contracts       = "@" ( "requires" | "ensures" | "decreases" ) "(" Expression ")"
                   [ Contracts ] ;
 TopBareFunc     = TopBareHeader Paragraph
                 | "func" TopBareHeader ";"
