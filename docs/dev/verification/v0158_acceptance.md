@@ -1,6 +1,6 @@
 # v0.15.8 首版验收索引
 
-基准为 v0.15.7 的 6ccf5851。以下路径相对仓库根目录。运行命令见 [验证测试说明](../../tests/verification/README.md)。常规 CTest 不含全部真实求解器场景，需另跑 check_solver.py 和 check_cli.py。
+基准为 v0.15.7 的 6ccf5851。以下路径相对仓库根目录。运行命令见 [验证测试说明](../../../tests/verification/README.md)。常规 CTest 不含全部真实求解器场景，需另跑 check_solver.py 和 check_cli.py。
 
 | 验收 | 测试与核对点 |
 |---|---|
