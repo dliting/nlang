@@ -39,6 +39,7 @@ Using           = "using" NameExpr ";"
                 | "using" NameExpr "=" Type ";" ;
 TopMemberList   = { TopItem } ;
 TopItem         = NamespaceMember | TopModuleVar | Statement
+                | "@" "invariant" "(" Expression ")" { "@" "invariant" "(" Expression ")" } ClassDecl
                 | [ Contracts ] ( TopBareFunc | TopModFunc ) ;
 Contracts       = "@" ( "requires" | "ensures" ) "(" Expression ")"
                   [ Contracts ] ;

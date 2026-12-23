@@ -211,4 +211,12 @@ The verifier checks interface promises against implementations in the same sourc
 
 Run `ncc --verify` on the source containing the interface and its implementations. Each implementation must meet every applicable interface contract. A method without annotations inherits the promise. An explicit scalar contract must accept all inputs permitted by the interface and preserve its guarantees. The verifier also checks the body. Incompatible promises from two interfaces can therefore fail at the same method.
 
-A parameterless observation such as `remaining()` must return a scalar receiver field directly. In an inherited postcondition, `old(remaining())` reads its entry value and `remaining()` reads its value at return. A getter that writes state, calls another function or has multiple statements blocks verification. The check covers the implementation set in this source unit. It cannot certify unknown implementations loaded later.
+A parameterless observation such as `remaining()` must return a read-only scalar expression. In an inherited postcondition, `old(remaining())` reads its entry value and `remaining()` reads its value at return. A getter that writes state, calls another function or has multiple statements blocks verification. The check covers the implementation set in this source unit. It cannot certify unknown implementations loaded later.
+
+Class verification checks construction, invariant restoration and changes to field writes.
+
+Place `@invariant(0 <= pos && pos <= size)` immediately before a top-level class. The constructor must establish the condition without assuming it. Verification assumes it at method entry and checks it at each normal return. A subclass must preserve the inherited condition. Verification also checks inherited method bodies against the stronger subclass condition.
+
+An observation can return a scalar field or an expression using field addition and subtraction. In a postcondition, `old(remaining())` uses the field values at entry. A local alias initialized from `this` shares the receiver state. Other alias sources and calls with unknown effects block verification.
+
+Use a qualified method name such as `<target name="Buffer.skip"/>` in a strict policy with an accepted baseline. The verifier compares the fields written by the two bodies, including writes through a receiver alias. Writing an additional field fails the `write_scope` check even if all return values still satisfy the interface. This comparison requires an explicit class invariant and a method body. Changes to protected clauses require review.

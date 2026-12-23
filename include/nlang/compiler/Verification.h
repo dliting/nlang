@@ -9,6 +9,7 @@
 #include <vector>
 #include <variant>
 
+namespace nlang { class SnClassDecl; }
 namespace nlang::verification {
 
 using TermId = std::size_t;
@@ -52,7 +53,7 @@ struct Definition {
 };
 
 enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds,
-    LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
+    ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
 struct Goal {
     GoalKind kind;
     Site site;
@@ -87,6 +88,7 @@ struct Limits {
     std::size_t terms = 65536;
 };
 
+NLANG_COMPILER_API ProofPlan GenerateForReceiver(const SnFunction&, const SnClassDecl&, Limits = {});
 NLANG_COMPILER_API ProofPlan GenerateImplementation(const SnFunction&, const SnFunction&, Limits = {});
 NLANG_COMPILER_API ProofPlan Generate(const SnFunction&, Limits = {});
 

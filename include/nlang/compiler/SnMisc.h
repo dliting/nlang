@@ -390,7 +390,12 @@ public:
 	SnClassDecl(std::string *pName, SnFieldExpr *pSuper,
 		PtrList<SnField> *pMembers, const ISourceLocation &loc);
 
-	~SnClassDecl() override;
+    ~SnClassDecl() override;
+    SnFunction::ContractList& Invariants() { return m_invariants; }
+    const SnFunction::ContractList& Invariants() const { return m_invariants; }
+private:
+    SnFunction::ContractList m_invariants;
+public:
 
 	//Super class (parent) access.
 	SnFieldExpr *SuperName() const { return m_pSuper; }

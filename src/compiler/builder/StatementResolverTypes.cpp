@@ -258,6 +258,7 @@ void StatementResolveAccessor::Access(SnClassDecl &sn)
 	if (!sn.IsImported())
 		CheckClassAbstractContracts(m_Env, sn);
 	ResolveClassFields(sn);
+    for (auto &clause : sn.Invariants()) CheckInvariant(sn, *clause);
 	//Resolve method bodies. Phase 9d-2: track the enclosing class so
 	//super(...) statements can validate against it.
 	m_pCurrClass = &sn;

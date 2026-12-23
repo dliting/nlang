@@ -484,6 +484,7 @@ public:
 	void Access(SnInvokeStmt &sn);
 	void Access(SnCompoundAssignStmt &sn);
 	void CheckContract(SnAssertStmt &clause);
+    void CheckInvariant(SnClassDecl &owner, SnAssertStmt &clause);
 	void Access(SnAssertStmt &sn);
 	void Access(SnTryStmt &sn);
 	void Access(SnCatchClause &sn);

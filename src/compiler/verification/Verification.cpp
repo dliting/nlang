@@ -21,6 +21,7 @@ struct Generator {
     Limits limits;
     CallSession* calls = nullptr;
     const SnFunction* inherited = nullptr;
+    const SnClassDecl* receiver = nullptr;
     ProofPlan plan;
     Store entry;
     Arrays arrays;
@@ -96,21 +97,6 @@ struct Generator {
         if (domain == Domain::Mathematical && type != NK_Bool)
             return Add(expr, type, domain, Conversion{id});
         return id;
-    }
-
-    TermId Constant(SnLiteralExpr& expr, Domain domain)
-    {
-        if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
-        auto type = expr.Value().Type()->Kind();
-        auto& bits = expr.Value().Data();
-        std::string value;
-        switch (type) {
-        case NK_Bool: case NK_Int32: value = std::to_string(bits.m_Int); break;
-        case NK_Long: value = std::to_string(bits.m_Long); break;
-        case NK_ULong: value = std::to_string(bits.m_ULong); break;
-        default: Reject(expr, "unsupported literal");
-        }
-        return Add(expr, type, domain, Literal{value});
     }
 
     TermId Binary(State& state, SnBinaryExpr& expr, Domain domain,
@@ -234,8 +220,8 @@ struct Generator {
     {
         switch (expr.Kind()) {
         case NK_MemberExpr:
-            if (inherited && static_cast<SnMemberExpr&>(expr).Outer()->Kind() == NK_ThisExpr) {
-                auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr));
+            if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
+                auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
                 auto it = state.current.find(field);
                 if (it == state.current.end()) Reject(expr, "unavailable receiver field");
                 return it->second;
@@ -252,7 +238,7 @@ struct Generator {
         case NK_IdentifierExpr:
             return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
         case NK_LiteralExpr:
-            return Constant(static_cast<SnLiteralExpr&>(expr), domain);
+            return Constant(*this, static_cast<SnLiteralExpr&>(expr), domain);
         case NK_BinaryExpr:
             return Binary(state, static_cast<SnBinaryExpr&>(expr), domain, result);
         case NK_CastExpr: case NK_AsExpr: {
@@ -269,7 +255,8 @@ struct Generator {
     template<class Assignment>
     void Assign(State& state, Assignment& stmt)
     {
-        auto* field = AssignedField(*stmt.Left(), inherited && !loop);
+        auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        if (!loop && BindAlias(state, field, *stmt.Right())) return;
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
         auto value = Read(state, *stmt.Right());
@@ -295,6 +282,7 @@ struct Generator {
         std::optional<TermId> result;
         if (value) result = Read(state, *value);
         //The path ends here. Postconditions refer to the entry parameters.
+        Invariants(*this, state, false);
         RestoreParameters(state, entry);
         for (const auto& clause : (inherited ? *inherited : function).Contracts()) {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
@@ -336,6 +324,10 @@ struct Generator {
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                if (inherited && !loop && decl.pNode->EvalDataType() == function.Parent()) {
+                    state.receiverAliases[decl.pNode] = false;
+                    continue;
+                }
                 auto id = Declare(state, *decl.pNode, stmt);
                 //Initializers have been lowered to following assignments.
                 auto zero = Add(stmt, plan.terms[id].type, Domain::Machine, Literal{"0"});
@@ -391,7 +383,7 @@ struct Generator {
             active = std::move(next);
         }
         for (auto& current : active) {
-            for (auto* local : locals) current.current.erase(local);
+            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); }
             out.push_back(std::move(current));
         }
     }
@@ -406,10 +398,11 @@ struct Generator {
             else plan.inputs.push_back(Declare(state, param, param));
         }
         if (inherited) {
-            BindInterface(*this, state, *inherited);
+            if (inherited != &function) BindInterface(*this, state, *inherited);
             ReceiverInputs(*this, state);
         }
         entry = state.current;
+        Invariants(*this, state, true);
         for (const auto& clause : (inherited ? *inherited : function).Contracts())
             if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
                 plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
@@ -484,6 +477,17 @@ ProofPlan GenerateImplementation(const SnFunction& function, const SnFunction& s
 {
     try {
         return Generator{function, limits, nullptr, &spec}.Run();
+    } catch (const Diagnostic& error) {
+        ProofPlan failed;
+        failed.error = error;
+        return failed;
+    }
+}
+
+ProofPlan GenerateForReceiver(const SnFunction& method, const SnClassDecl& receiver, Limits limits)
+{
+    try {
+        return Generator{method, limits, nullptr, &method, &receiver}.Run();
     } catch (const Diagnostic& error) {
         ProofPlan failed;
         failed.error = error;

@@ -724,17 +724,20 @@ static void AppendContract(ScriptParser &parser, SnFunction::ContractList &claus
 {
 	std::unique_ptr<std::string> name(pName);
 	using Mode = SnAssertStmt::Mode;
-	if (*name != "requires" && *name != "ensures")
+	if (*name != "requires" && *name != "ensures" && *name != "invariant")
 		parser.Log(CLL_Error, loc, "Unknown contract annotation '@%s'.", name->c_str());
 	clauses.push_back(std::make_unique<SnAssertStmt>(pCondition, loc,
-		*name == "requires" ? Mode::Requires : Mode::Ensures));
+		*name == "invariant" ? Mode::Invariant : (*name == "requires" ? Mode::Requires : Mode::Ensures)));
 }
 
 static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 	SnFunction::ContractList *pClauses, ISourceLocation &loc)
 {
 	std::unique_ptr<SnFunction::ContractList> clauses(pClauses);
-	if (pTarget->Kind() != NK_Function)
+	for (const auto& clause : *clauses)
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Invariant)
+            parser.Log(CLL_Error, loc, "An invariant requires a class or loop.");
+    if (pTarget->Kind() != NK_Function)
 		parser.Log(CLL_Error, loc, "Contract annotations require a function.");
 	else
 		static_cast<SnFunction *>(pTarget)->SetContracts(std::move(*clauses));
@@ -1213,7 +1216,15 @@ Contracts: '@' TT_Identifier '(' Expression ')' {
 				AppendContract(parser, *$$, $3, $5, @2);
 			} ;
 
-TopItem:	Contracts TopBareFunc {
+TopItem:    Contracts ClassDecl {
+                        std::unique_ptr<SnFunction::ContractList> clauses($1);
+                        for (const auto& clause : *clauses)
+                            if (clause->AssertionMode() != SnAssertStmt::Mode::Invariant)
+                                parser.Log(CLL_Error, @1, "Only invariants may annotate classes.");
+                        $2->Invariants() = std::move(*clauses);
+                        $$ = $2;
+                    } |
+                    Contracts TopBareFunc {
 						AttachContracts(parser, $2, $1, @1);
 						$$ = $2;
 					} |
