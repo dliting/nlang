@@ -41,3 +41,6 @@ dev快进至`412df9bcb1e9d66475ba2ed82de16215afa442e0`后，在相同环境重�
 ## A10旧项目
 
 使用未修改的[hello_project](../../examples/hello_project/hello_project.nproj)。通过`ncc build -p <项目> -o <制品.npkg>`构建，再用nvm运行。跨文件调用返回42，程序无输出，两个进程均退出0。初次采集时，另用Windows作业对象分别统计编译与运行的进程总数，两种构建的四次计数均为1，未启动求解器子进程。脚本复测编译、退出码与标准输出，进程计数为本次独立采集的证据。
+## v0.15.0后基线
+
+v0.15.3收口时，契约面（ContractChecker）的最小编译器e2e族已挂载到`tests/e2e/families/56-contract-diagnostics.txt`：`@requires`/`@ensures`/`@assert`各含正负例，普通构建只做名称与类型检查、不依赖求解器。`tests/verification/`的全量门禁挂载（check_contracts.py的全量探针）仍按T1量评估后单独立项，理由见`docs/roadmap.md`「未定版挂账」。

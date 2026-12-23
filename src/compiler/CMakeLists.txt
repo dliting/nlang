@@ -120,6 +120,7 @@ add_library(nlang_compiler
     builder/ExprResolverStdLib.cpp
     builder/ExprResolverTypeMemberHint.cpp
     builder/ExprResolverQualified.cpp
+    builder/ExprResolverQualifiedMember.cpp
     builder/ExprResolverPackageAdmission.cpp
     builder/ExprResolverMember.cpp
     builder/ExprResolverMemberBuiltins.cpp

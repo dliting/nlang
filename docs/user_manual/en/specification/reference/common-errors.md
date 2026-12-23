@@ -141,7 +141,7 @@ A control-flow statement's unbraced (bare) body cannot be a declaration
 [Statements](../06-statements/index.md) "Unbraced body" and
 [Parameters and Arguments](../07-functions/parameters.md).
 
-### First direct-init argument parsed as a type at top level
+### Direct initialization is retired
 
 ```nlang
 class Vec { public int x; public Vec(int v){ x = v; } }
@@ -151,14 +151,13 @@ return 0;
 ```
 
 ```text
-Error: syntax error
+Error: direct initialization is retired; write 'T name = T(args);'.
 ```
 
-At top level, a direct-init declaration whose **first** argument starts
-with an identifier followed by `.` or `<` is read as a type (a qualified or generic name) and
-rejected. Call expressions, subscripts, and every argument after the
-first parse fine; function bodies are unaffected. Workaround: assignment
-initialization — `Vec p = Vec(base.x);`. See [Known Limitations](known-limitations.md).
+The C++-style declaration form is not part of the language: construct
+through assignment initialization, `Vec p = Vec(base.x);`. The retired
+spelling reports its own message in function bodies and inside a struct
+body instead of a bare syntax error.
 
 ### Assignment targets
 

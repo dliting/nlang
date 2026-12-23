@@ -41,6 +41,10 @@ namespace tensor {
 
 namespace {
 
+//The op name every raise in this family carries (one spelling
+//source, shared with the shared-header helpers).
+constexpr const char* kScatterOp = "tensor.index.scatter";
+
 //The rank-1 fancy arm: one write per index at the view's own cell (any
 //index count — the gather contract mirrored). The write addresses
 //through the view (offset + index * stride), so an in-place write
@@ -56,7 +60,7 @@ void ScatterFancy1D(NativeHost* host, NativeArrayView& out,
     for (int32_t f = 0; f < count; ++f) {
         const int32_t index = idxCells[vIdx.offset + f];
         if (index < 0 || index >= along)
-            RaiseScatterIndex(host, index, 0, along);
+            RaiseScatterIndex(host, kScatterOp, index, 0, along);
         dst[out.offset
             + static_cast<int64_t>(index) * out.strides[0]]
             = ScatterValueOf<T>(vals, f);
@@ -91,7 +95,7 @@ void ScatterCpuWalk(NativeHost* host, const NativeArrayView& va,
     for (int64_t f = 0; f < out.elemCount / along; ++f) {
         const int32_t index = idxCells[vIdx.offset + f];
         if (index < 0 || index >= along)
-            RaiseScatterIndex(host, index, axis, along);
+            RaiseScatterIndex(host, kScatterOp, index, axis, along);
         dst[addr + static_cast<int64_t>(index) * out.strides[axis]]
             = ScatterValueOf<T>(vals, f);
         for (int32_t d = rank - 1; d >= 0; --d) {
@@ -153,7 +157,7 @@ void ScatterRun(NativeHost* host, uint8_t* ret, const uint8_t* args,
         CallScatterSlot<T>(OpsForResidency(host, va), host, va, axis,
             vIdx, vals.values, out, vals, &errCell);
         if (errCell >= 0)
-            RaiseScatterIndexFromCell(host, vIdx, errCell, axis,
+            RaiseScatterIndexFromCell(host, kScatterOp, vIdx, errCell, axis,
                 va.dims[axis]);
         ReturnInt(ret, handle);
         return;
@@ -185,15 +189,15 @@ void ScatterEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
     RejectZeroSizeSource(host, "tensor.index.scatter", va);
     NativeArrayView vIdx;
     ArgArray(host, args, 2, &vIdx);
-    ValidateScatterIndices(host, vIdx);
+    ValidateScatterIndices(host, kScatterOp, vIdx);
     //Metadata staging: the indices/values read on the host (the gather
     //C4 pattern) — a device-resident view stages first.
     std::vector<uint8_t> idxStage;
     vIdx = StageOperandToHost(host, vIdx, &idxStage);
-    ValidateScatterCount(host, va, axis, vIdx);
+    ValidateScatterCount(host, kScatterOp, va, axis, vIdx);
     ScatterValues vals;
     std::vector<uint8_t> valStage;
-    ReadScatterValues(host, args, 3, va, vIdx, valuesScalar, vals,
+    ReadScatterValues(host, kScatterOp, args, 3, va, vIdx, valuesScalar, vals,
         valStage);
     switch (va.elemKind)
     {
@@ -315,17 +319,17 @@ void ScatterIntoEntry(NativeHost* host, uint8_t* ret, const uint8_t* args,
             "(use tensor.scatter for the axis forms)");
     NativeArrayView vIdx;
     ArgArray(host, args, 1, &vIdx);
-    ValidateScatterIndices(host, vIdx);
+    ValidateScatterIndices(host, kScatterOp, vIdx);
     std::vector<uint8_t> idxStage;
     vIdx = StageOperandToHost(host, vIdx, &idxStage);
     ScatterValues vals;
     std::vector<uint8_t> valStage;
-    ReadScatterValues(host, args, 2, va, vIdx, valuesScalar, vals,
+    ReadScatterValues(host, kScatterOp, args, 2, va, vIdx, valuesScalar, vals,
         valStage);
     int32_t errCell = -1;
     ScatterIntoDispatch(host, va, axis, vIdx, vals, &errCell);
     if (errCell >= 0)
-        RaiseScatterIndexFromCell(host, vIdx, errCell, axis,
+        RaiseScatterIndexFromCell(host, kScatterOp, vIdx, errCell, axis,
             va.dims[axis]);
 }
 

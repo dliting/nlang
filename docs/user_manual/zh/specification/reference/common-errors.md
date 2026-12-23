@@ -97,20 +97,21 @@ Error: a local declaration cannot be the unbraced body of a control-flow stateme
 
 控制流语句的裸体（无花括号）不能是声明——请改用花括号体。详见[语句](../06-statements/index.md)「无大括号的裸语句体」与[参数与实参](../07-functions/parameters.md)。
 
-### 顶层直接初始化的首实参被当作类型解析
+### 直接初始化已退役
 
-```nlang
+`
+lang
 class Vec { public int x; public Vec(int v){ x = v; } }
 Vec base = Vec(5);
 Vec p(base.x);
 return 0;
-```
+`
 
-```text
-Error: syntax error
-```
+`	ext
+Error: direct initialization is retired; write 'T name = T(args);'.
+`
 
-顶层直接初始化声明的首实参以标识符开头且该标识符后跟`.`或`<`时，会被当作类型（限定名或泛型）来解析而报语法错误。调用表达式、下标以及首实参之后的每个实参都可正常解析；函数体内不受影响。变通：改用赋值初始化——`Vec p = Vec(base.x);`。详见[已知限制](known-limitations.md)。
+C++式声明形态不属于本语言：请用赋值初始化`Vec p = Vec(base.x);`。该已退役拼写在函数体内与struct体内都报这条专门诊断，而不是裸语法错误。
 
 ### 赋值目标
 

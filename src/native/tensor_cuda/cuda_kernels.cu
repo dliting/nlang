@@ -471,9 +471,15 @@ constexpr size_t kStagingOverlapBytes = 64 * 1024;
 cudaError_t CopyBytes(void* dst, const void* src, size_t bytes,
                       bool toDevice) {
     if (bytes < kStagingOverlapBytes) {
-        cudaMemcpyAsync(dst, src, bytes,
+        //Asynchronous calls must be checked (the CUDA discipline the
+        //staged/peer copies already follow): a failed enqueue maps to
+        //the caller's sticky fault register instead of surfacing later
+        //at an unrelated op.
+        cudaError_t err = cudaMemcpyAsync(dst, src, bytes,
             toDevice ? cudaMemcpyHostToDevice : cudaMemcpyDeviceToHost,
             CurrentStream());
+        if (err != cudaSuccess)
+            return err;
         return cudaStreamSynchronize(CurrentStream());
     }
     //The bulk path: the staging stream waits for the compute stream's
@@ -492,16 +498,22 @@ cudaError_t CopyBytes(void* dst, const void* src, size_t bytes,
     cudaEvent_t handoff = nullptr;
     if (cudaEventCreate(&handoff) != cudaSuccess) {
         (void)cudaGetLastError(); //fall back: a plain blocking copy
-        cudaMemcpyAsync(dst, src, bytes,
+        cudaError_t err = cudaMemcpyAsync(dst, src, bytes,
             toDevice ? cudaMemcpyHostToDevice : cudaMemcpyDeviceToHost,
             CurrentStream());
+        if (err != cudaSuccess)
+            return err;
         return cudaStreamSynchronize(CurrentStream());
     }
     cudaEventRecord(handoff, CurrentStream());
     cudaStreamWaitEvent(CurrentStagingStream(), handoff, 0);
-    cudaMemcpyAsync(dst, src, bytes,
+    cudaError_t err = cudaMemcpyAsync(dst, src, bytes,
         toDevice ? cudaMemcpyHostToDevice : cudaMemcpyDeviceToHost,
         CurrentStagingStream());
+    if (err != cudaSuccess) {
+        cudaEventDestroy(handoff);
+        return err;
+    }
     cudaEventRecord(handoff, CurrentStagingStream());
     cudaStreamWaitEvent(CurrentStream(), handoff, 0);
     const cudaError_t status = cudaStreamSynchronize(CurrentStagingStream());
@@ -577,19 +589,24 @@ cudaError_t CopyStaged(int32_t dstDevice, void* dst, int32_t srcDevice,
         return cudaErrorMemoryAllocation;
     //D2H on the source's row (ordered after the source's enqueued
     //work), block; then H2D on the destination's row, block — the
-    //payload is resident when the call returns.
+    //payload is resident when the call returns. Every exit returns the
+    //rent: the final synchronize is the point where the slot group a
+    //grow retired can be freed.
     SetDeviceForCall sourceRow(srcDevice);
     cudaError_t err = cudaMemcpyAsync(stage, src, bytes,
         cudaMemcpyDeviceToHost, CurrentStream());
     if (err == cudaSuccess)
         err = cudaStreamSynchronize(CurrentStream());
-    if (err != cudaSuccess)
+    if (err != cudaSuccess) {
+        StagingRingReturn();
         return err;
+    }
     SetDeviceForCall destRow(dstDevice);
     err = cudaMemcpyAsync(dst, stage, bytes, cudaMemcpyHostToDevice,
         CurrentStream());
     if (err == cudaSuccess)
         err = cudaStreamSynchronize(CurrentStream());
+    StagingRingReturn();
     return err;
 }
 
@@ -3381,6 +3398,13 @@ struct StagingRing {
     void*  slots[kStagingRingSlots] = {};
     size_t capacity = 0;   //bytes per slot (grown together)
     size_t next = 0;       //round-robin cursor
+    //v0.15.3: a grow cannot free the retired slot group while a rent
+    //is in flight on it (the D2H/H2D of that rent may still be reading
+    //the pinned cells), so the group parks here and the return-to-zero
+    //point frees it. Single-threaded discipline as before (concurrency
+    //hardening is a separate task).
+    size_t liveRents = 0;
+    std::vector<void*> pendingFree;
 };
 
 StagingRing g_stagingRing;
@@ -3405,8 +3429,13 @@ bool StagingRingEnsure(size_t bytes) {
         }
     }
     for (size_t i = 0; i < kStagingRingSlots; ++i) {
-        if (g_stagingRing.slots[i])
-            cudaFreeHost(g_stagingRing.slots[i]);
+        if (g_stagingRing.slots[i]) {
+            if (g_stagingRing.liveRents == 0)
+                cudaFreeHost(g_stagingRing.slots[i]);
+            else
+                g_stagingRing.pendingFree.push_back(
+                    g_stagingRing.slots[i]);
+        }
         g_stagingRing.slots[i] = slots[i];
     }
     g_stagingRing.capacity = capacity;
@@ -3420,7 +3449,22 @@ void* StagingRingRent(size_t bytes) {
     void* slot = g_stagingRing.slots[g_stagingRing.next];
     g_stagingRing.next =
         (g_stagingRing.next + 1) % kStagingRingSlots;
+    ++g_stagingRing.liveRents;
     return slot;
+}
+
+//The rent's release point (CopyStaged's every exit): when the last
+//in-flight rent returns, the parked slot groups free — the observation
+//point that makes the delay safe without a device-wide synchronize.
+void StagingRingReturn() {
+    if (g_stagingRing.liveRents == 0)
+        return;
+    --g_stagingRing.liveRents;
+    if (g_stagingRing.liveRents != 0)
+        return;
+    for (void* slot : g_stagingRing.pendingFree)
+        cudaFreeHost(slot);
+    g_stagingRing.pendingFree.clear();
 }
 
 } // namespace tensor_cuda

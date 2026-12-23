@@ -1,4 +1,4 @@
-﻿/*---
+/*---
     cuda_kernels.h — the host-side launch entry points of the CUDA
     backend's device kernels (P3 T3.3-T3.7). The TensorOps slot
     implementations in cuda_backend.cpp call these; each launcher
@@ -139,6 +139,9 @@ cudaError_t CopyStaged(int32_t dstDevice, void* dst, int32_t srcDevice,
 //capture surface adds its own per-slot guard. Null on allocation
 //failure (the error rides cudaGetLastError).
 void* StagingRingRent(size_t bytes);
+//v0.15.3: the release point of a rent. CopyStaged calls it on every
+//exit; the last return frees the slot groups a grow parked.
+void StagingRingReturn();
 
 //Lazy init: the device table + device 0's main stream + the error
 //flags. On failure a non-null error receives the message (the caller

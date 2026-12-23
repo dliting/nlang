@@ -1,3 +1,16 @@
+## [0.15.3] - 2026-12-23
+
+### 修复
+
+- **设备拷贝的错误检查**——`CopyBytes`的两条`cudaMemcpyAsync`与暂存环大块路径都会检查返回值，失败按`DEVICE_FAULT`进入粘性寄存器；scatter/scatterAdd的零索引臂改走逐单元拷贝核并返回其状态，不再无条件成功。
+- **跨后端异常文案统一**——CUDA侧scatter/scatterAdd/div/oneHot的消息改用宿主拆包后的限定名（`tensor.index.scatter:`、`tensor.index.scatterAdd:`、`tensor.kernel.div:`、`tensor.kernel.oneHot:`）；scatter家族的共享raise带op名参数，scatterAdd不再借用scatter的前缀。
+- **暂存环的条件延迟释放**——`StagingRingEnsure`扩容时：无在飞租用者立即释放旧槽组（原行为）；有在飞租用者时把旧槽组挂入延迟队列，最后一个租用者归还（`StagingRingReturn`，`CopyStaged`的每条退出路径都调用，观测点是流同步）时统一释放。不做设备级同步。
+- **后端诊断名单一来源**——CUDA插件用自己的`NLANG_CUDA_BACKEND_NAME`常量拼故障文本（插件看不到宿主注册表的`g_backend`）。
+
+### 文档
+
+- 删除手册中英`known-limitations`/`common-errors`的「顶层直接初始化首实参被当作类型解析」陈旧条目，`common-errors`改挂直接初始化退休诊断；构造拼写删去`new T(args)`；契约面最小e2e族挂入family 56，`tests/verification/README.md`补v0.15.0后基线；roadmap登记并发硬化、verification全量挂载、类体退休诊断三项。
+
 ## [0.15.2] - 2026-12-23
 
 ### 修复
@@ -61,7 +74,7 @@
 
 ### 变更
 
-- **直接初始化声明退场**——C++式`T name(args);`/`T name();`声明形态（含逗号续声明符）不再作为声明。改用`T name = T(args);`、`T name = new T(args);`或`T name = T();`，与C#/Java/Kotlin/Swift一致。旧拼写报`direct initialization is retired; write 'T name = T(args);'.`；构造表达式本身不变。顶层首实参的解析歧义随之消失。
+- **直接初始化声明退场**——C++式`T name(args);`/`T name();`声明形态（含逗号续声明符）不再作为声明。改用`T name = T(args);`或`T name = T();`，与C#/Java/Kotlin/Swift一致。旧拼写报`direct initialization is retired; write 'T name = T(args);'.`；构造表达式本身不变。顶层首实参的解析歧义随之消失。
 ## [0.14.28] - 2026-12-20
 
 ### 新增

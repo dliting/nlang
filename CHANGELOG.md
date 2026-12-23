@@ -1,3 +1,39 @@
+## [0.15.3] - 2026-12-23
+
+### Fixed
+
+- **Device copy error checks** — both `CopyBytes` enqueues and the
+  staging-ring bulk path check `cudaMemcpyAsync` and route a failure into
+  the sticky `DEVICE_FAULT` register; the scatter/scatterAdd zero-index
+  arms use the per-cell copy kernel and return its status instead of
+  reporting success unconditionally.
+- **Cross-backend message unification** — the CUDA scatter/scatterAdd/
+  div/oneHot messages use the host-side qualified names
+  (`tensor.index.scatter:`, `tensor.index.scatterAdd:`,
+  `tensor.kernel.div:`, `tensor.kernel.oneHot:`); the shared scatter raise
+  helper takes the op name, so scatterAdd no longer borrows scatter's
+  prefix.
+- **Conditional deferred release for the staging ring** —
+  `StagingRingEnsure` frees a retired slot group immediately when no rent
+  is in flight (the previous behavior) and parks it in a delay queue
+  otherwise; the last returning rent (`StagingRingReturn`, called on every
+  `CopyStaged` exit, with the stream synchronize as the observation point)
+  frees the parked groups. No device-wide synchronize.
+- **One source for the backend diagnostic name** — the CUDA plugin spells
+  its fault text from its own `NLANG_CUDA_BACKEND_NAME` constant (the
+  plugin cannot see the host registry's `g_backend`).
+
+### Documentation
+
+- The stale "first direct-init argument parsed as a type" entries are
+  removed from `known-limitations`/`common-errors` in both languages;
+  `common-errors` carries the direct-initialization retirement instead;
+  the construction spelling drops `new T(args)`; the minimal contract
+  compiler e2e family lands in family 56 and
+  `tests/verification/README.md` gains the post-v0.15.0 baseline; the
+  roadmap records the concurrency hardening, full verification mounting
+  and class-body retirement diagnostic.
+
 ## [0.15.2] - 2026-12-23
 
 ### Fixed
@@ -147,7 +183,7 @@ tree.
 - **Direct initialization is retired** — the C++-style
   `T name(args);` / `T name();` declaration form (including the
   comma-continuation spelling) is no longer a declaration. Write
-  `T name = T(args);`, `T name = new T(args);` or `T name = T();`
+  `T name = T(args);` or `T name = T();`
   instead, matching C#/Java/Kotlin/Swift. The old spelling reports
   `direct initialization is retired; write 'T name = T(args);'.`
   Construction expressions themselves are unchanged. This also removes

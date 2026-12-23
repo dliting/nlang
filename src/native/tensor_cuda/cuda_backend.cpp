@@ -1,4 +1,4 @@
-﻿/*---
+/*---
     cuda_backend.cpp — the CUDA device backend (P3): the free-list
     pool, the TensorDeviceHooks (the VM routes device records through
     them — spec D3), the TensorOps CUDA table (each slot: validate,
@@ -34,6 +34,11 @@ using tensor::ReduceAxisOp;
 using tensor::DeviceBackendDescriptor;
 
 namespace tensor_cuda {
+
+//The plugin's own name: the registry reads the descriptor's name
+//field, and the diagnostics quote the same spelling (the plugin
+//cannot see the host registry's backend state).
+#define NLANG_CUDA_BACKEND_NAME "cuda"
 
 //--- the hooks (ride the kernels TU's pool/transfer entry points) -----
 
@@ -88,7 +93,7 @@ TensorDeviceStatus StatusOf(int32_t device, cudaError_t err) {
 //row.
 TensorDeviceStatus HookAlloc(int32_t device, void** out, size_t bytes) {
     if (!tensor_cuda::CudaDeviceAccepted(device))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     TensorDeviceStatus sticky = DrainSticky(device);
     if (sticky.category != DEVICE_OK)
         return sticky;
@@ -103,14 +108,14 @@ TensorDeviceStatus HookAlloc(int32_t device, void** out, size_t bytes) {
     void* ptr = PoolAllocOnStream(bytes);
     if (ptr == nullptr)
         return {DEVICE_OUT_OF_MEMORY, 0,
-                "cuda: device allocation failed"};
+                NLANG_CUDA_BACKEND_NAME ": device allocation failed"};
     *out = ptr;
     return {DEVICE_OK, 0, nullptr};
 }
 
 TensorDeviceStatus HookZero(int32_t device, void* ptr, size_t bytes) {
     if (!tensor_cuda::CudaDeviceAccepted(device))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     TensorDeviceStatus sticky = DrainSticky(device);
     if (sticky.category != DEVICE_OK)
         return sticky;
@@ -121,7 +126,7 @@ TensorDeviceStatus HookZero(int32_t device, void* ptr, size_t bytes) {
 
 TensorDeviceStatus HookFree(int32_t device, void* ptr) {
     if (!tensor_cuda::CudaDeviceAccepted(device))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     //The GC release path: a failure parks sticky on the owning device's
     //row (free's caller cannot throw inside the sweep invariants).
     SetDeviceForCall pin(device);
@@ -135,7 +140,7 @@ TensorDeviceStatus HookFree(int32_t device, void* ptr) {
 TensorDeviceStatus HookCopyH2D(int32_t device, void* dst, const void* src,
                                size_t bytes) {
     if (!tensor_cuda::CudaDeviceAccepted(device))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     TensorDeviceStatus sticky = DrainSticky(device);
     if (sticky.category != DEVICE_OK)
         return sticky;
@@ -146,7 +151,7 @@ TensorDeviceStatus HookCopyH2D(int32_t device, void* dst, const void* src,
 TensorDeviceStatus HookCopyD2H(int32_t device, void* dst, const void* src,
                                size_t bytes) {
     if (!tensor_cuda::CudaDeviceAccepted(device))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     TensorDeviceStatus sticky = DrainSticky(device);
     if (sticky.category != DEVICE_OK)
         return sticky;
@@ -164,7 +169,7 @@ TensorDeviceStatus HookCopyD2D(int32_t dstDevice, void* dst,
                                size_t bytes) {
     if (!tensor_cuda::CudaDeviceAccepted(dstDevice)
         || !tensor_cuda::CudaDeviceAccepted(srcDevice))
-        return {DEVICE_FAULT, 0, "cuda: payload on unknown device"};
+        return {DEVICE_FAULT, 0, NLANG_CUDA_BACKEND_NAME ": payload on unknown device"};
     TensorDeviceStatus sticky = DrainSticky(srcDevice);
     if (sticky.category != DEVICE_OK)
         return sticky;
@@ -248,7 +253,7 @@ void RequireCuda(NativeHost* host) {
         return;
     std::string error;
     if (!CudaLazyInit(&error))
-        nlang::native::Raise(host, NEXC_Base, "tensor (cuda): " + error);
+        nlang::native::Raise(host, NEXC_Base, "tensor (" NLANG_CUDA_BACKEND_NAME "): " + error);
 }
 
 //Assign an already-built slot to its same-type twin. The source must
@@ -453,7 +458,7 @@ TensorOps MakeCudaTable() {
             ToLaunch(dst), &errCell), "tensor (cuda binary)");
         if (errCell >= 0)
             nlang::native::Raise(host, NEXC_DivideByZero,
-                "tensor.div: integer division by zero");
+                "tensor.kernel.div: integer division by zero");
     };
     AliasSlot(t.binaryF64, t.binaryF32);
     AliasSlot(t.binaryI32, t.binaryF32);
@@ -485,7 +490,7 @@ TensorOps MakeCudaTable() {
             ToLaunch(dst), &errCell), "tensor (cuda scalar)");
         if (errCell >= 0)
             nlang::native::Raise(host, NEXC_DivideByZero,
-                "tensor.div: integer division by zero");
+                "tensor.kernel.div: integer division by zero");
     };
     t.binaryScalarI64 = [](NativeHost* host, BinaryKernelOp op,
                            NativeArrayView& a, int64_t scalar,
@@ -497,7 +502,7 @@ TensorOps MakeCudaTable() {
             ToLaunch(dst), &errCell), "tensor (cuda scalar)");
         if (errCell >= 0)
             nlang::native::Raise(host, NEXC_DivideByZero,
-                "tensor.div: integer division by zero");
+                "tensor.kernel.div: integer division by zero");
     };
 
     t.clampF32 = [](NativeHost* host, bool isMax, NativeArrayView& src,
@@ -630,7 +635,7 @@ TensorOps MakeCudaTable() {
             const int32_t bad = static_cast<const int32_t*>(
                 indices.data)[indices.offset + errCell];
             nlang::native::Raise(host, NEXC_OutOfBounds,
-                "tensor.scatter: index " + std::to_string(bad)
+                "tensor.index.scatter: index " + std::to_string(bad)
                 + " out of bounds for axis 0 with size "
                 + std::to_string(a.dims[0]));
         }
@@ -651,7 +656,7 @@ TensorOps MakeCudaTable() {
             const int32_t bad = static_cast<const int32_t*>(
                 indices.data)[indices.offset + errCell];
             nlang::native::Raise(host, NEXC_OutOfBounds,
-                "tensor.scatter: index " + std::to_string(bad)
+                "tensor.index.scatter: index " + std::to_string(bad)
                 + " out of bounds for axis 0 with size "
                 + std::to_string(a.dims[0]));
         }
@@ -676,7 +681,7 @@ TensorOps MakeCudaTable() {
             const int32_t bad = static_cast<const int32_t*>(
                 indices.data)[indices.offset + errCell];
             nlang::native::Raise(host, NEXC_OutOfBounds,
-                "tensor.scatterAdd: index " + std::to_string(bad)
+                "tensor.index.scatterAdd: index " + std::to_string(bad)
                 + " out of bounds for axis 0 with size "
                 + std::to_string(a.dims[0]));
         }
@@ -698,7 +703,7 @@ TensorOps MakeCudaTable() {
             const int32_t bad = static_cast<const int32_t*>(
                 indices.data)[indices.offset + errCell];
             nlang::native::Raise(host, NEXC_OutOfBounds,
-                "tensor.scatterAdd: index " + std::to_string(bad)
+                "tensor.index.scatterAdd: index " + std::to_string(bad)
                 + " out of bounds for axis 0 with size "
                 + std::to_string(a.dims[0]));
         }
@@ -718,7 +723,7 @@ TensorOps MakeCudaTable() {
             const int32_t bad = static_cast<const int32_t*>(
                 labels.data)[labels.offset + errCell];
             nlang::native::Raise(host, NEXC_OutOfBounds,
-                "tensor.oneHot: label " + std::to_string(bad)
+                "tensor.kernel.oneHot: label " + std::to_string(bad)
                 + " out of range for " + std::to_string(n) + " classes");
         }
     };

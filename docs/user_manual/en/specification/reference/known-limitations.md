@@ -97,15 +97,6 @@ This page collects the language-level limitations visible to user programs, with
   invoking a grandparent constructor directly; each ctor forwards to its
   immediate parent.
 
-- **First direct-init argument parsed as a type at top level**:
-  when the first argument of `Vec p(base.x);` / `Vec p(a<b);` starts with
-  an identifier followed by `.` or `<`, the parser reads the identifier
-  as a type (a qualified or generic name) and reports a clear syntax
-  error. Only the first argument is affected — call expressions
-  (`Vec p(f());`), subscripts (`Vec p(g[0]);`) and every later argument
-  parse fine, and function bodies are unaffected. Workaround: assignment
-  initialization, `Vec p = Vec(base.x);`.
-
 - **Nested user-generic lambda parameter annotations**: a typed
   entry accepts a primitive, a class name, a built-in generic
   instance (`(List<int> xs)`), an array type, and a **single-level**

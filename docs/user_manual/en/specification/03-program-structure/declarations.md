@@ -102,8 +102,8 @@ Node n2;                    // class (null)
 Struct variables take their field defaults — zero when no initializer, the
 declared default when one is. Class variables default to null.
 
-Construction uses assignment initialization: `Foo f = Foo(args);` or
-`Foo f = new Foo(args);`; zero arguments use `Foo f = Foo();`. The
+Construction uses assignment initialization: `Foo f = Foo(args);`; zero
+arguments use `Foo f = Foo();`. The
 C++-style `Foo f(args);` / `Foo f();` declaration form is retired and
 reports `direct initialization is retired; write 'T name = T(args);'.`
 The same spelling inside a struct body (`struct S { Vec p(base.x); }`)

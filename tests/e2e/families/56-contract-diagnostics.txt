@@ -111,7 +111,7 @@ fold_init_lazy_reject compile_error must be a constant expression
 fold_init_static_nonconst_reject compile_error must be a constant expression
 fold_init_chain_lazy_reject compile_error must be a constant expression
 fold_init_member_compound_reject compile_error must be a constant expression
-fold_init_literal_arith_reject compile_error must be a constant expression
+fold_init_literal_arith_fold 0
 fold_init_cross_private_reject compile_error Cannot resolve the field: S.
 cross_mod_struct_ctor 12
 cross_mod_class_ctor 42
@@ -140,3 +140,11 @@ err_override_ctor compile_error constructor
 err_override_field compile_error field
 err_override_formal compile_error parameter
 err_override_interface_member compile_error interface member
+
+# v0.15.3: the contract surface's minimal compiler e2e family
+# (@requires/@ensures/@assert name-and-type checking, no solver).
+contract_requires_ok 0
+contract_requires_reject compile_error unknown contract name 'missing'
+contract_ensures_reject compile_error result requires a non-void return type
+contract_assert_ok 3
+contract_assert_reject compile_error unknown contract name

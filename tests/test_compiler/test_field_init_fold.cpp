@@ -481,9 +481,12 @@ void reject_member_compound()
     PASS();
 }
 
-void reject_literal_arith()
+void accept_literal_arith()
 {
-    TEST(reject_literal_arith);
+    TEST(accept_literal_arith);
+    //v0.15.2: the integer constant evaluator folds literal arithmetic,
+    //so `3 + 4` is a compile-time default of 7 (the same surface enum
+    //values and array sizes use).
     auto out = compileSource(
         "class W {\n"
         "    public int x = 3 + 4;\n"
@@ -494,10 +497,7 @@ void reject_literal_arith()
         "int main() {\n"
         "    return 0;\n"
         "}\n");
-    CHECK(!out->ok, "literal arithmetic must reject");
-    CHECK(hasLineWith(*out,
-        "the initializer of field \"x\" must be a constant expression."),
-        "constant-expression line expected: " + joinErrors(*out));
+    CHECK(out->ok, "literal arithmetic must fold: " + joinErrors(*out));
     PASS();
 }
 
@@ -598,7 +598,7 @@ int main()
     reject_this_ref();
     reject_static_call();
     reject_member_compound();
-    reject_literal_arith();
+    accept_literal_arith();
     reject_chain_lazy();
     reject_other_class_private();
     iface_const_member_ref_stays_runtime();
