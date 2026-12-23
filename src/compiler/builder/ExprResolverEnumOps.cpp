@@ -43,27 +43,18 @@ bool IsEnumValueExpr(SnExpression *pExpr)
 	}
 }
 
-//The operator's source spelling, for the enum diagnostic.
-const char *BinaryOpSpelling(SnBinaryExpr::Operator op)
-{
-	switch (op)
-	{
-	case SnBinaryExpr::OP_Add: return "+";
-	case SnBinaryExpr::OP_Sub: return "-";
-	case SnBinaryExpr::OP_Mul: return "*";
-	case SnBinaryExpr::OP_Div: return "/";
-	case SnBinaryExpr::OP_Mod: return "%";
-	case SnBinaryExpr::OP_Shl: return "<<";
-	case SnBinaryExpr::OP_Shr: return ">>";
-	case SnBinaryExpr::OP_BitAnd: return "&";
-	case SnBinaryExpr::OP_BitOr: return "|";
-	case SnBinaryExpr::OP_BitXor: return "^";
-	case SnBinaryExpr::OP_BitNot: return "~";
-	default: return "?";
-	}
-}
+//The operator's source spelling, for the enum diagnostic: the shared
+//positional table (OperatorSymbol) is the single source, so the unary
+//`-` and `~` report their real spelling instead of a placeholder.
 
 } // namespace
+
+//v0.15.0.f2 H5: the one enum-operand judgment the binary gates and the
+//compound-assignment gate share.
+bool ExprResolveAccessor::IsEnumValueOperand(SnExpression *pExpr)
+{
+	return IsEnumValueExpr(pExpr);
+}
 
 //An enumeration is a distinct type, not an int spelling: arithmetic,
 //shift and bitwise operators reject it instead of silently folding the
@@ -89,7 +80,7 @@ bool ExprResolveAccessor::RejectEnumOperand(SnBinaryExpr &sn,
 			m_Env.Log(CLL_Error, pExpr->Location(),
 				"operator '%s' is not defined for enum values; "
 				"compare them or cast to their integer value first.",
-				BinaryOpSpelling(op));
+				SnBinaryExpr::OperatorSymbol(op));
 			return true;
 		}
 	}

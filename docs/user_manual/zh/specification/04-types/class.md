@@ -132,7 +132,7 @@ int main() {
 }
 ```
 
-*资料性：*两种调用形态严格区分：经对象调用静态方法会被拒绝（`must be called through the type name`），经类型名调用实例方法同样被拒（`must be called through a receiver object`）。在静态方法内使用`this`是编译错误（`this is not available in a static method`）。
+*资料性：*两种调用形态严格区分：经对象调用静态方法会被拒绝（`must be called through the type name`），经类型名调用实例方法同样被拒（`must be called through a receiver object`）。实例字段两种拼写遵循同一接收者规则：`Box.v`与`lib.Box.v`都报`the instance field "v" must be accessed through a receiver object`，静态字段则经类型名读取。在静态方法内使用`this`是编译错误（`this is not available in a static method`）。
 
 ### 静态字段
 

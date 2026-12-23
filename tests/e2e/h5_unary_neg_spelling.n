@@ -1,0 +1,6 @@
+// The unary-minus gate reports the actual operator, not a '?' placeholder.
+enum Color { Red, Green }
+int main() {
+    int i = -Color.Red;
+    return i;
+}

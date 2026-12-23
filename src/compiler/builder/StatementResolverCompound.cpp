@@ -112,6 +112,30 @@ bool StatementResolveAccessor::AdmitCompoundOperandTypes(
 		return false;
 	if (!TryGetAssignSourceType(*sn.Right(), pTargetType, pSourceType))
 		return false;
+	//v0.15.0.f2 H5: the compound form expands to `x = x op e`, and the
+	//binary enum gate rejects BOTH directions of that expansion (Java
+	//defines compound assignment by exactly that expansion). The gate is
+	//asked here because no SnBinaryExpr is ever built for the compound.
+	//Only the arithmetic spellings take it: the shift and bitwise
+	//compound branches below already reject enums with their
+	//integer-operand wording, which stays.
+	const auto compoundOp = sn.Op();
+	const bool bArithmeticCompound =
+		compoundOp == SnBinaryExpr::OP_Add
+		|| compoundOp == SnBinaryExpr::OP_Sub
+		|| compoundOp == SnBinaryExpr::OP_Mul
+		|| compoundOp == SnBinaryExpr::OP_Div
+		|| compoundOp == SnBinaryExpr::OP_Mod;
+	if (bArithmeticCompound
+		&& (pTargetType->Kind() == NK_EnumDecl
+			|| m_ExprResolver.IsEnumValueOperand(sn.Right())))
+	{
+		m_Env.Log(CLL_Error, sn.Location(),
+			"operator '%s=' is not defined for enum values; "
+			"compare them or cast to their integer value first.",
+			SnBinaryExpr::OperatorSymbol(sn.Op()));
+		return false;
+	}
 	//v0.13.9 phase ②: struct operands reject compound assignment by
 	//name (rationale on the helper).
 	if (RejectStructCompoundAssign(sn, pTargetType, pSourceType))

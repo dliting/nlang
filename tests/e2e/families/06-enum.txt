@@ -20,3 +20,17 @@ enum_arithmetic_scalar_reject compile_error not defined for enum values
 enum_shift_reject compile_error not defined for enum values
 enum_bitwise_reject compile_error not defined for enum values
 enum_ordered_ok 0
+
+# v0.15.0.f2: enum member values are compile-time constants (the same
+# integer-constant evaluator array sizes and const fields use); a
+# non-constant or unevaluable value fails the whole declaration by name.
+h4_enum_explicit_values 0
+h4_enum_nonconst_reject compile_error must be a constant expression
+h4_enum_eval_fail_reject compile_error must be a constant expression
+
+# v0.15.0.f2 H5: the compound-assignment forms reject both directions
+# (an enum has no implicit conversion to/from its underlying int).
+h5_compound_int_enum_reject compile_error operator '+=' is not defined for enum values
+h5_compound_enum_int_reject compile_error operator '+=' is not defined for enum values
+h5_compound_enum_enum_reject compile_error operator '+=' is not defined for enum values
+h5_unary_neg_spelling compile_error operator '-' is not defined for enum values

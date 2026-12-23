@@ -697,6 +697,25 @@ LineComment	\/\/[^\n]*
                 APPEND_TEXT(nlang::Utf8EncodeCodePoint(cp));
             }
 
+<STRING_S>\\\$\{ {
+                //v0.15.0.f2: a backslash followed by an interpolation
+                //opener is not an escape the string family defines
+                //(write `$$` for a literal dollar). It used to reach the
+                //unknown-escape catch-all and surface as a bare syntax
+                //error; the scanner hands the parser a named sentence
+                //instead. Braces ride char codes because a literal one
+                //inside an action confuses flex's action scanner.
+                FREE_TEXT();
+                bConcatToken = false;
+                BEGIN_STATE(INITIAL);
+                std::string named = "\\$";
+                named += static_cast<char>(123);
+                named += " is not a supported escape; write $$ for a "
+                    "literal $";
+                scanner.SetPendingLexError(named);
+                return TT_Error;
+            }
+
 <STRING_S>"\\".    {
                 //Unknown escape — reject instead of silently emitting a
                 //literal backslash (the pre-fix catch-all behavior).

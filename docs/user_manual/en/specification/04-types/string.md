@@ -109,8 +109,10 @@ surrogate range** (char excludes surrogate code points — see
 [Primitives](primitives.md)).
 
 Any other escape (e.g. `\q`, `\x`) is a compile error — escapes never pass
-through as literal backslash pairs. Escapes compose with interpolation:
-`"${name}\n"` interpolates then appends a newline.
+through as literal backslash pairs. A backslash before the interpolation
+opener is not an escape either: `\${` reports `is not a supported
+escape`, because a literal dollar is written `$$`. Escapes compose with
+interpolation: `"${name}\n"` interpolates then appends a newline.
 
 ### String interpolation
 

@@ -46,6 +46,21 @@ public:
 		return m_sOpenError;
 	}
 
+	//v0.15.0.f2: a named lexical diagnosis for a token the grammar can
+	//only see as TT_Error. The lexer stashes the sentence here; the
+	//parser's yyerror hook replaces the bare "syntax error" with it and
+	//consumes the slot (one sentence per failed token).
+	void SetPendingLexError(std::string message)
+	{
+		m_sPendingLexError = std::move(message);
+	}
+	std::string TakePendingLexError()
+	{
+		std::string message = std::move(m_sPendingLexError);
+		m_sPendingLexError.clear();
+		return message;
+	}
+
 	//Close the file that has opened by \a OpenFile().
 	void CloseFile();
 
@@ -305,6 +320,10 @@ private:
 
 	//Diagnosis of the last OpenFile() failure (see OpenError()).
 	std::string m_sOpenError;
+
+	//The named sentence of the last TT_Error token (see
+	//SetPendingLexError), empty when the token has no named form.
+	std::string m_sPendingLexError;
 
 	ContextType m_ContextType;
 

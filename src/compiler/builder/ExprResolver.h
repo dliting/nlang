@@ -1722,6 +1722,10 @@ private:
 	bool RejectEnumOperand(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
 	bool RejectArithmeticOperands(SnBinaryExpr &sn,
 		SnBinaryExpr::Operator op);
+	//v0.15.0.f2 H5: the compound-assignment gate reuses the same
+	//enum-value judgment on one operand expression (no SnBinaryExpr is
+	//built for `x op= v`). Implemented in ExprResolverEnumOps.cpp.
+	bool IsEnumValueOperand(SnExpression *pExpr);
 	bool ResolveShiftBinary(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
 	//0.9.10: the count-admission core of the shift family, shared by the
 	//binary form (WrapShiftOperands) and the compound form
@@ -2688,6 +2692,14 @@ public:
 		const ISourceLocation *pLoc, const char *opName)
 	{
 		return m_Accessor.AdmitShiftCount(iCount, pCarrier, pLoc, opName);
+	}
+
+	//v0.15.0.f2 H5: statement-side entry of the enum-operand judgment
+	//(the compound-assignment gate). Same contract as the accessor
+	//member of the same name.
+	bool IsEnumValueOperand(SnExpression *pExpr)
+	{
+		return m_Accessor.IsEnumValueOperand(pExpr);
 	}
 
 	//0.9.11 T6 (D10): statement-side entry of the ctor overload match —

@@ -63,6 +63,7 @@ static std::string NormalizeLineEndings(const char* content, size_t length)
 bool ScriptScanner::OpenFile(const std::string& sFilePath)
 {
 	m_sOpenError.clear();
+	m_sPendingLexError.clear();
 	//Read the raw bytes and enforce the UTF-8 input contract before any
 	//tokenizing: a legacy-encoded source used to pass silently (mojibake
 	//in string constants) and a UTF-8 BOM rode into the first token and
@@ -119,6 +120,7 @@ void ScriptScanner::OpenString(const char* szInput)
 {
 	//Same text-keeping contract as OpenFile: the spelling probe reads
 	//past the current token through this copy.
+	m_sPendingLexError.clear();
 	m_sScanText = szInput;
 	BuildLineStarts();
 	InitScanInfo();

@@ -1,3 +1,16 @@
+## [0.15.2] - 2026-12-23
+
+### 修复
+
+- **枚举显式值必须是编译期常量**——`tryGetConstantLiteral`升格为整型常量求值器（字面量、取负、`+ - * / % & | ^ << >>`与括号的子集），枚举成员的显式值走同一求值器：调用、变量、浮点值、除零或超出`int32`的结果让整条声明报`the value of enum member "..." must be a constant expression.`，不再静默取0并停滞自增序号。常量字段的默认值提取共享同一折叠面。
+- **复合赋值的枚举门**——`op=`按`x = x op e`展开检查，`c += 1`、`c += Color.Green`与`i += Color.Red`三个方向都拒绝，文案复用枚举算术门并拼出实际算子（一元负号不再是`'?'`）。
+- **跨模块与同模块的类型名实例访问**——struct的实例字段经类型名（`Point.x`、`lib.Point.x`）读写与class实例字段一致，报接收者指引；此前同模块形态落到后端内部错误，跨模块形态静默写0。class的限定形态补齐同一道门。
+- **插值开启符前的反斜杠**——`\${`报具名诊断`is not a supported escape; write $$ for a literal $`，不再是裸syntax error。
+- **struct体内的直接初始化退休诊断**——`struct S { Vec p(base.x); }`报`direct initialization is retired`。
+
+### 文档
+
+- 手册§4.6.1（显式值常量表达式、复合赋值拒绝）、§4.7.1（struct字段接收者规则）、§4.8静态成员段（实例字段两种拼写）、§declarations（struct体内退休形态）、字符串转义页（`\${`边界）中英成对更新。
 ## [0.15.1] - 2026-12-23
 
 ### 修复

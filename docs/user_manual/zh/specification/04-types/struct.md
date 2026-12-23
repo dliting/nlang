@@ -13,7 +13,7 @@ struct Point {
 }
 ```
 
-*资料性：*结构体是无隐藏状态的纯数据记录，因此封装规则对它不适用；行为归类承载。
+*资料性：*结构体是无隐藏状态的纯数据记录，因此封装规则对它不适用；行为归类承载。struct字段是实例字段：经值读写（`p.x`），不能经类型名访问——`Point.x`报`the instance field "x" must be accessed through a receiver object`，与类的实例字段同一规则。
 
 ## 4.7.2 字段初始化器
 

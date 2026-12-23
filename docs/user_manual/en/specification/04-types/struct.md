@@ -17,7 +17,10 @@ struct Point {
 
 *Informative:* a struct is a plain data record with no hidden
 state, so encapsulation rules do not apply to it; behavior lives
-in classes.
+in classes. A struct field is an instance field: read and write it
+through a value (`p.x`), never through the type name — `Point.x`
+reports `the instance field "x" must be accessed through a receiver
+object`, the same rule a class instance field follows.
 
 ## 4.7.2 Field initializers
 

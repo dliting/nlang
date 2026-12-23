@@ -1,0 +1,8 @@
+// The read form of the same rejection: `Point.x` has no receiver.
+struct Point {
+    int x;
+}
+int main() {
+    int got = Point.x;
+    return got;
+}

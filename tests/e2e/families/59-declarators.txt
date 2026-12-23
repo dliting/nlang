@@ -29,3 +29,7 @@ declarator_mixed_array_reject compile_error length
 decl_direct_init_retired compile_error direct initialization is retired
 decl_direct_zero_retired compile_error direct initialization is retired
 decl_direct_cont_retired compile_error direct initialization is retired
+
+# v0.15.0.f2: the retired direct-initialization spelling inside a struct
+# body reports the retirement by name instead of a bare syntax error.
+retire_struct_field_direct_init compile_error direct initialization is retired

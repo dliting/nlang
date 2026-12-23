@@ -1,3 +1,37 @@
+## [0.15.2] - 2026-12-23
+
+### Fixed
+
+- **Enum member explicit values are compile-time constants** —
+  `tryGetConstantLiteral` grew into an integer constant evaluator
+  (literals, negation, and the `+ - * / % & | ^ << >>` plus parentheses
+  subset) and enum member values ride it: a call, a variable, a floating
+  value, a division by zero or an out-of-`int32` result fails the whole
+  declaration with `the value of enum member "..." must be a constant
+  expression.` — no more silent zero with a stalled auto-increment.
+  Constant-field default extraction shares the same fold surface.
+- **Compound-assignment enum gate** — `op=` is checked as the expansion
+  `x = x op e`, so `c += 1`, `c += Color.Green` and `i += Color.Red` are
+  all rejected in both directions, reusing the enum-arithmetic wording
+  with the real operator spelling (unary minus no longer prints `'?'`).
+- **Type-name instance access, same-module and qualified** — a struct
+  instance field through the type name (`Point.x`, `lib.Point.x`) now
+  reports the receiver-object guidance exactly like a class field; the
+  same-module form used to die in the backend and the qualified form
+  silently wrote 0. The qualified class form gains the same gate.
+- **Backslash before the interpolation opener** — `\${` reports
+  `is not a supported escape; write $$ for a literal $` instead of a bare
+  syntax error.
+- **Struct-body direct-initialization retirement** — `struct S { Vec
+  p(base.x); }` reports `direct initialization is retired`.
+
+### Documentation
+
+- §4.6.1 (constant explicit values, compound-assignment rejection),
+  §4.7.1 (struct field receiver rule), §4.8 static-members note
+  (instance fields in both spellings), declarations (struct-body retired
+  form) and the string escape page (`\${` boundary) are updated in both
+  languages.
 ## [0.15.1] - 2026-12-23
 
 ### Fixed

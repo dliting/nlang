@@ -22,3 +22,7 @@ interp_inner_string_expr 2
 interp_comment_expr 1
 interp_nested_expr 2
 interp_dollar_brace_literal 7
+
+# v0.15.0.f2: a backslash before the interpolation opener is not a
+# supported escape (a literal dollar is written with two dollars). The lexer names it.
+lex_interp_escape_reject compile_error is not a supported escape

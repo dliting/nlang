@@ -171,6 +171,13 @@ struct TypeParamElem;
 #include "Utils.h"
 using namespace nlang;
 
+//v0.15.0.f2: the lexer's named-diagnosis channel (flex's extra data is
+//the ScriptScanner; see nlang.l's escape rule). The definition is a C++
+//function emitted with the lexer, whose extra-type return is
+//`ScriptScanner*` — the declaration must name that exact type or the
+//link fails on the mangled name.
+nlang::ScriptScanner* yyget_extra(void* yyscanner);
+
 //Rank cap at the single production point: compare the full comma
 //count before the uint8 truncation, so a 256+ comma literal cannot
 //wrap to a small rank. Both OT_BracketsND productions route through
@@ -2736,6 +2743,20 @@ StructField:	Type TT_Identifier ';' {
 				} |
 				AccessTypeNonEmpty Type TT_Identifier '=' Expression ';' {
 					$$ = new SnStructField($2, $3, $1, @1, $5);
+				} |
+				//v0.15.0.f2: the retired direct-initialization spelling
+				//inside a struct body (`Vec p(base.x);`) — the type name
+				//precedes the declarator here, so the shape is not a
+				//constructor and would otherwise dead-end as a bare syntax
+				//error. Parse it and report the retirement by name; the
+				//field keeps the declaration shape so later passes run.
+				Type TT_Identifier '(' ConcreteParamList ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T(args);'.");
+					$$ = new SnStructField($1, $2, FA_Default, @1);
+					for (auto* pExpr : *$4)
+						delete pExpr;
+					delete $4;
 				} ;
 
 //0.9.11 D2: struct constructor spelling -- no return type, the same
@@ -4881,11 +4902,22 @@ ConcreteParam:	TT_Identifier '=' BracedInitExpr {
 
 %%
 
-void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t, char *szFmt, ...)
+void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t yyscanner,
+             char *szFmt, ...)
 {
+    NLANG_ASSERT(pLoc);
+    //A TT_Error token may carry a named sentence (the `\${` escape);
+    //it replaces the bare "syntax error" for that token.
+    auto* pScanner = static_cast<nlang::ScriptScanner*>(
+        yyget_extra(yyscanner));
+    std::string pending = pScanner ? pScanner->TakePendingLexError()
+                                   : std::string();
+    if (!pending.empty()) {
+        parser.Env().Log(CLL_Error, pLoc, "%s", pending.c_str());
+        return;
+    }
     va_list ap;
     va_start(ap, szFmt);
-	NLANG_ASSERT(pLoc);
     parser.Env().VLog(CLL_Error, *pLoc, szFmt, ap);
     va_end(ap);
 }
