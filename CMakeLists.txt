@@ -13,9 +13,9 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 endif()
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NLANG_VERSION)
 string(STRIP "${NLANG_VERSION}" NLANG_VERSION)
-if(NOT NLANG_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+[a-z]?$")
+if(NOT NLANG_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([a-z]|\\.[a-z][0-9]+)?$")
     message(FATAL_ERROR "VERSION must be a semantic version (x.y.z with "
-        "an optional letter tag), found: '${NLANG_VERSION}'")
+        "an optional letter tag or a .fN batch suffix), found: '${NLANG_VERSION}'")
 endif()
 #project() takes a numeric x.y.z only; the letter tag (a work-version
 #marker like 0.13.1a) rides along in the full string for CPack naming

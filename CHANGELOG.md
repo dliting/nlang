@@ -1,4 +1,4 @@
-## [0.15.3] - 2026-12-23
+## [0.15.0.f3] - 2026-12-23
 
 ### Fixed
 
@@ -34,7 +34,7 @@
   roadmap records the concurrency hardening, full verification mounting
   and class-body retirement diagnostic.
 
-## [0.15.2] - 2026-12-23
+## [0.15.0.f2] - 2026-12-23
 
 ### Fixed
 
@@ -68,7 +68,7 @@
   (instance fields in both spellings), declarations (struct-body retired
   form) and the string escape page (`\${` boundary) are updated in both
   languages.
-## [0.15.1] - 2026-12-23
+## [0.15.0.f1] - 2026-12-23
 
 ### Fixed
 
