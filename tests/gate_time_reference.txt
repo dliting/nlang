@@ -701,3 +701,9 @@ ctest-IDE struct_row_layout_tests 0.84 1 ctest-junit-serial
 ctest-Debug stdlib_layout_tree 0.23 1 ctest-junit-serial
 ctest-IDE stdlib_layout_tree 0.22 1 ctest-junit-serial
 ctest-ASan stdlib_layout_tree 0.38 1 ctest-junit-serial
+ctest-Debug verification_solver_tests 1.80 1 ctest-junit-serial
+ctest-Debug verification_goals_tests 1.36 1 ctest-junit-serial
+ctest-IDE verification_solver_tests 0.83 1 ctest-junit-serial
+ctest-IDE verification_goals_tests 0.94 1 ctest-junit-serial
+ctest-ASan verification_solver_tests 1.99 1 ctest-junit-serial
+ctest-ASan verification_goals_tests 6.25 1 ctest-junit-serial
