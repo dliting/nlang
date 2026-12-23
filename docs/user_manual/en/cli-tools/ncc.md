@@ -220,3 +220,16 @@ Place `@invariant(0 <= pos && pos <= size)` immediately before a top-level class
 An observation can return a scalar field or an expression using field addition and subtraction. In a postcondition, `old(remaining())` uses the field values at entry. A local alias initialized from `this` shares the receiver state. Other alias sources and calls with unknown effects block verification.
 
 Use a qualified method name such as `<target name="Buffer.skip"/>` in a strict policy with an accepted baseline. The verifier compares the fields written by the two bodies, including writes through a receiver alias. Writing an additional field fails the `write_scope` check even if all return values still satisfy the interface. This comparison requires an explicit class invariant and a method body. Changes to protected clauses require review.
+
+Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
+
+Use `ncc --verify --dependency lib.n --format=json main.n` to analyze source units together. Repeat `--dependency` for additional units. Public contracts are checked against the implementations in this set. The verifier can follow a concrete generic function with a single expression return and a known expression lambda passed as a callback. Captured scalars use their values at the call. Unknown targets, recursive callbacks and block lambdas are unsupported.
+
+From the repository root, record evidence for a dedicated directory of source files with the following command.
+
+```sh
+python tools/verify_project.py record --root sample --entry main.n --ncc path/to/ncc --z3 path/to/z3 --summary proof.json
+```
+
+Replace `record` with `check` to compare the source inventory and tool fingerprints, then verify again. Adding a new implementation, editing a dependency or removing a source invalidates the previous summary. Review changes and record a new summary only after verification passes. The tool uses all NLang source files under the root as one compilation unit set. It does not certify dynamically loaded code or consume contracts from compiled imports.
+For multiple sources, the JSON `summary` lists declarations, contracts, call sites and implementation relationships. Use `import lib;` and `lib.helper(x)` to call a free function in lib.n in the same source set. Indirect calls may have a null static target. Checking regenerates and compares this summary. The summary alone cannot establish a proof.

@@ -55,6 +55,7 @@ public:
 
 	//Resolve a single editor buffer without emitting code or writing files.
 	bool AnalyzeSource(const std::string &source);
+    bool AnalyzeFiles();
 
 	//Phase 6 per-unit build result: one CompiledModule image per
 	//NON-LIBRARY translation unit (library TUs are signature-only and

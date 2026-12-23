@@ -8,6 +8,8 @@
 #include <nlang/compiler/ModuleBuilder.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/Logger.h>
+#include <nlang/compiler/ScriptLocation.h>
+#include <nlang/compiler/TranslationUnit.h>
 #include "tinyxml2.h"
 #include <algorithm>
 #include <charconv>
@@ -27,6 +29,7 @@ namespace fs = std::filesystem;
 using std::string;
 struct Options {
     fs::path source, policy;
+    std::vector<fs::path> dependencies;
     SolverOptions solver;
     bool strict = false;
 };
@@ -94,7 +97,10 @@ void PrintCheck(const Check& check)
     std::cout << "]}";
 }
 
+#include "VerificationSummary.inc"
+
 struct Output {
+    string summary;
     bool blocked = false;
     string target;
     std::vector<Check> checks;
@@ -113,7 +119,9 @@ struct Output {
                 if (i) std::cout << ',';
                 PrintCheck(checks[i]);
             }
-            std::cout << "]}\n";
+            std::cout << "]";
+            if (!summary.empty()) std::cout << ",\"summary\":" << summary;
+            std::cout << "}\n";
         } else {
             for (const auto& item : checks)
                 std::cout << item.function << " " << item.property << " " << item.status << " "
@@ -153,6 +161,7 @@ Options Parse(int argc, char** argv)
         };
         if (arg == "--strict") opts.strict = true;
         else if (arg == "--format=json") continue;
+        else if (arg == "--dependency") opts.dependencies.push_back(fs::u8path(next()));
         else if (arg == "--policy") opts.policy = fs::u8path(next());
         else if (arg == "--z3") opts.solver.executable = fs::u8path(next());
         else if (arg == "--timeout-ms") {
@@ -370,19 +379,34 @@ Functions Index(const ModuleBuilder& builder)
 #include "ObjectChecks.inc"
 
 void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use,
-             Output* output = nullptr, const SolverOptions* solver = nullptr)
+             Output* output = nullptr, const SolverOptions* solver = nullptr,
+             const std::vector<fs::path>& dependencies = {})
 {
     std::ifstream input(file);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
     string text((std::istreambuf_iterator<char>(input)), {});
     BuildParams params;
     params.m_SourceFiles.push_back(file.u8string());
+    for (const auto& dep : dependencies) {
+        std::ifstream in(dep, std::ios::binary);
+        if (!in || !fs::is_regular_file(dep)) throw std::runtime_error("missing dependency");
+        string contents((std::istreambuf_iterator<char>(in)), {});
+        if (contents.find('\0') != string::npos) throw std::runtime_error("invalid dependency");
+        params.m_SourceFiles.push_back(dep.u8string());
+    }
     params.m_sOutputModule = file.stem().u8string();
     params.m_sStdLibDir = stdlib;
     StreamCompileLogger logger(std::cerr);
     ModuleBuilder builder(params, logger);
-    if (!builder.AnalyzeSource(text)) throw std::runtime_error("source analysis failed");
+    if (text.find('\0') != string::npos ||
+        !(dependencies.empty() ? builder.AnalyzeSource(text) : builder.AnalyzeFiles()))
+        throw std::runtime_error("source analysis failed");
     if (output && solver) InterfaceChecks(*output, builder, *solver);
+    if (output && !dependencies.empty()) {
+        VerificationSummary graph;
+        graph.Visit(builder.TreeRootView());
+        output->summary = graph.Json();
+    }
     use(Index(builder));
 }
 
@@ -457,7 +481,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
                         out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
             } else VerifySelected(out, *it->second, entry.second, opts);
         }
-    }, &out, &opts.solver);
+    }, &out, &opts.solver, opts.dependencies);
 }
 } // namespace
 

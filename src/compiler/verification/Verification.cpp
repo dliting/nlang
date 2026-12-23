@@ -4,6 +4,7 @@
 #include "ContractPair.h"
 #include "CallSession.h"
 #include "ExitGoals.h"
+#include "CallbackGoals.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -27,6 +28,7 @@ struct Generator {
     Arrays arrays;
     LoopEdges* loop = nullptr;
     Handler* handler = nullptr;
+    std::unordered_set<const SyntaxNode*> expanding;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
@@ -147,48 +149,21 @@ struct Generator {
         state.path.push_back({predicate, true, Source(node)});
     }
 
-    Store Arguments(State& state, SnInvokeExpr& call, SnFunction& fn)
-    {
-        std::unordered_map<const SnExpression*, TermId> values;
-        for (auto& arg : call.Params()) {
-            //Formal bindings reference the payload of a named argument.
-            auto* expr = arg.Kind() == NK_NamedArgExpr ?
-                static_cast<SnNamedArgExpr&>(arg).Inner() : &arg;
-            values.emplace(expr, Read(state, *expr));
-        }
-        Store args;
-        if (call.Bindings().empty()) {
-            auto pos = call.Params().begin();
-            for (auto& formal : fn.Params()) {
-                if (pos == call.Params().end()) Reject(call, "missing argument");
-                args.emplace(&formal, values.at(&*pos));
-                ++pos;
-            }
-        } else {
-            for (const auto& binding : call.Bindings()) {
-                auto value = values.find(binding.pCallerExpr);
-                if (value == values.end()) Reject(call, "unsupported argument binding");
-                args.emplace(binding.pFormal, value->second);
-            }
-        }
-        if (args.size() != values.size()) Reject(call, "argument count mismatch");
-        for (auto& formal : fn.Params()) {
-            auto it = args.find(&formal);
-            if (it == args.end() || plan.terms[it->second].type != Scalar(call, formal.EvalDataType()))
-                Reject(call, "unsupported argument conversion");
-        }
-        return args;
-    }
-
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
         if (loop) Reject(call, "loop calls require a termination summary");
         if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
+        auto callback = state.callbacks.find(call.Field());
+        if (!fn && callback != state.callbacks.end() && callback->second)
+            return InlineClosure(*this, state, call, *callback->second);
         if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
             fn->ContainFlags(NF_Native) || !fn->Body())
             Reject(call, "expected a direct call to a local function with a body");
-        auto args = Arguments(state, call, *fn);
+        bool expand = fn->IsGenericDeclaration();
+        for (auto& formal : fn->Params()) expand |= FunctionValue(formal);
+        if (expand) return InlineBody(*this, state, call, *fn);
+        auto args = Arguments(*this, state, call, *fn);
         Dependency(*this, state, call, *fn, args);
         std::optional<TermId> result;
         if (fn->EvalDataType() && fn->EvalDataType()->Kind() != NK_Void) {
@@ -220,6 +195,8 @@ struct Generator {
     {
         switch (expr.Kind()) {
         case NK_MemberExpr:
+            if (domain == Domain::Machine && QualifiedCall(static_cast<SnMemberExpr&>(expr)))
+                return Read(state, *static_cast<SnMemberExpr&>(expr).Inner(), domain, result);
             if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
                 auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
                 auto it = state.current.find(field);
@@ -257,6 +234,10 @@ struct Generator {
     {
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
         if (!loop && BindAlias(state, field, *stmt.Right())) return;
+        if (!loop && state.callbacks.count(field)) {
+            state.callbacks[field] = Closure(state, *stmt.Right());
+            return;
+        }
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
         auto value = Read(state, *stmt.Right());
@@ -316,6 +297,10 @@ struct Generator {
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                if (!loop && FunctionValue(*decl.pNode)) {
+                    state.callbacks[decl.pNode] = nullptr;
+                    continue;
+                }
                 if (inherited && !loop && decl.pNode->EvalDataType() == function.Parent()) {
                     state.receiverAliases[decl.pNode] = false;
                     continue;
@@ -375,7 +360,7 @@ struct Generator {
             active = std::move(next);
         }
         for (auto& current : active) {
-            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); }
+            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
             out.push_back(std::move(current));
         }
     }
