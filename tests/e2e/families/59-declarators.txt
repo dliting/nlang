@@ -33,3 +33,8 @@ decl_direct_cont_retired compile_error direct initialization is retired
 # v0.15.0.f2: the retired direct-initialization spelling inside a struct
 # body reports the retirement by name instead of a bare syntax error.
 retire_struct_field_direct_init compile_error direct initialization is retired
+
+# v0.15.0.f3: the retired direct-initialization spelling inside a class
+# body reports the retirement by name (the scanner's two-token probe
+# routes the shape to a dedicated member arm).
+retire_class_field_direct_init compile_error direct initialization is retired

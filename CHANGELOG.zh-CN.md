@@ -6,6 +6,7 @@
 - **跨后端异常文案统一**——CUDA侧scatter/scatterAdd/div/oneHot的消息改用宿主拆包后的限定名（`tensor.index.scatter:`、`tensor.index.scatterAdd:`、`tensor.kernel.div:`、`tensor.kernel.oneHot:`）；scatter家族的共享raise带op名参数，scatterAdd不再借用scatter的前缀。
 - **暂存环的条件延迟释放**——`StagingRingEnsure`扩容时：无在飞租用者立即释放旧槽组（原行为）；有在飞租用者时把旧槽组挂入延迟队列，最后一个租用者归还（`StagingRingReturn`，`CopyStaged`的每条退出路径都调用，观测点是流同步）时统一释放。不做设备级同步。
 - **后端诊断名单一来源**——CUDA插件用自己的`NLANG_CUDA_BACKEND_NAME`常量拼故障文本（插件看不到宿主注册表的`g_backend`）。
+- **类体内直接初始化的退休诊断**——扫描器两token前瞻（`RetiredInitParenthesis`）把`class C { Vec p(base.x); }`路由到专用成员臂，报退休诊断而非裸语法错误；文法已接受冲突数保持不变（78 shift/reduce、51 reduce/reduce）。方法声明、限定类型形参与表达式调用不受影响，拿不准的形状保持原解析。
 
 ### 文档
 
@@ -23,7 +24,7 @@
 
 ### 文档
 
-- 手册§4.6.1（显式值常量表达式、复合赋值拒绝）、§4.7.1（struct字段接收者规则）、§4.8静态成员段（实例字段两种拼写）、§declarations（struct体内退休形态）、字符串转义页（`\${`边界）中英成对更新。
+- 手册§4.6.1（显式值常量表达式、复合赋值拒绝）、§4.7.1（struct字段接收者规则）、§4.8静态成员段（实例字段两种拼写）、§declarations（struct/class体内退休形态）、字符串转义页（`\${`边界）中英成对更新。
 ## [0.15.0.f1] - 2026-12-23
 
 ### 修复

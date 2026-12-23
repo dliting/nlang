@@ -5,6 +5,7 @@ compiler.
 -----------------------------------------------------------------------------*/
 
 #include "ScriptScanner.h"
+#include "ScriptScannerProbe.h"
 #include "TranslationUnit.h"
 #include "nlang.tab.h"
 #include "nlang.lex.h"
@@ -151,38 +152,7 @@ bool IsTypeListForeignChar(char c)
 		|| c == '{' || c == '}' || c == ';';
 }
 
-//Skips whitespace and both comment forms from the offset; returns the
-//next content offset (the text size at end of input).
-size_t SkipBlanksAndComments(const std::string& text, size_t offset)
-{
-	const size_t size = text.size();
-	while (offset < size)
-	{
-		const char c = text[offset];
-		if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
-		{
-			++offset;
-			continue;
-		}
-		if (c == '/' && offset + 1 < size && text[offset + 1] == '/')
-		{
-			while (offset < size && text[offset] != '\n')
-				++offset;
-			continue;
-		}
-		if (c == '/' && offset + 1 < size && text[offset + 1] == '*')
-		{
-			offset += 2;
-			while (offset + 1 < size
-				&& !(text[offset] == '*' && text[offset + 1] == '/'))
-				++offset;
-			offset = (offset + 2 < size) ? offset + 2 : size;
-			continue;
-		}
-		break;
-	}
-	return offset;
-}
+using scanner_probe::SkipBlanksAndComments;
 
 //Bound on one probe's forward scan: a pathological open-ended '<'
 //(unterminated comparison) must not walk the rest of the file.
@@ -330,6 +300,29 @@ std::string ScriptScanner::TextBetween(const ScriptLocation &begin,
 	return m_sScanText.substr(beginOffset, endOffset - beginOffset);
 }
 
+//v0.15.0.f3: the class-body retired direct-initialization probe.
+//Preconditions, all conservative:
+//  - compiler mode, a retained text buffer, and a known line/column;
+//  - the innermost tracked type body is a CLASS opened at exactly the
+//    current brace depth (method bodies sit deeper; struct/interface
+//    bodies keep their own arm);
+//  - the text immediately before the '(' ends with two identifiers
+//    (`Type name (`), separated only by blanks on one line;
+//  - the first argument is not a possible formal: `Type [. Type]* name`
+//    or `Type& name`. A numeric/string/char literal, a '(' group, a
+//    unary operator, or an identifier chain with no trailing name all
+//    mean the retired field-initialization spelling.
+//Anything else returns false and the plain '(' keeps the historical
+//syntax error, so the probe can only improve diagnostics, never reject
+//a valid program.
+bool ScriptScanner::RetiredInitParenthesis(size_t line, size_t column) const
+{
+	if (m_ContextType != CT_Compiler || !AtClassMemberLevel())
+		return false;
+	return scanner_probe::RetiredInitParenthesis(
+		m_sScanText, m_scanLineStarts, line, column);
+}
+
 void ScriptScanner::ProbeTypeArgumentOpener(size_t line, size_t column)
 {
 	m_bPendingReceiverLt = false;
@@ -365,6 +358,9 @@ void ScriptScanner::InitScanInfo()
 {
 	NLANG_ASSERT(!m_pScanInfo);
 	m_nGenericDepth = 0;
+	m_pendingTypeBody = TB_None;
+	m_nBraceDepth = 0;
+	m_typeBodyFrames.clear();
 	m_bPendingGenericOpen = false;
 	m_bPendingClassDeclName = false;
 	//Per-file clear: an illegal file ending on a bare '.' must not let

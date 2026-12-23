@@ -73,6 +73,7 @@ add_library(nlang_compiler
     TranslationUnit.cpp
     ScriptParser.cpp
     ScriptScanner.cpp
+    ScriptScannerProbe.cpp
     ScriptLocation.cpp
     Utf8.cpp
     BuildEnvironment.cpp

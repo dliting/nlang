@@ -156,8 +156,8 @@ Error: direct initialization is retired; write 'T name = T(args);'.
 
 The C++-style declaration form is not part of the language: construct
 through assignment initialization, `Vec p = Vec(base.x);`. The retired
-spelling reports its own message in function bodies and inside a struct
-body instead of a bare syntax error.
+spelling reports its own message in function bodies and inside a struct or
+class body instead of a bare syntax error.
 
 ### Assignment targets
 

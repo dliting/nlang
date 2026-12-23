@@ -106,8 +106,9 @@ Construction uses assignment initialization: `Foo f = Foo(args);`; zero
 arguments use `Foo f = Foo();`. The
 C++-style `Foo f(args);` / `Foo f();` declaration form is retired and
 reports `direct initialization is retired; write 'T name = T(args);'.`
-The same spelling inside a struct body (`struct S { Vec p(base.x); }`)
-reports the retirement instead of a bare syntax error.
+The same spelling inside a struct body (`struct S { Vec p(base.x); }`) or a
+class body (`class C { Vec p(base.x); }`) reports the retirement instead of
+a bare syntax error.
 The bodyless function-declaration spelling keeps the `func` marker
 (`func Foo f();`).
 

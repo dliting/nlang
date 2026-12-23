@@ -300,6 +300,68 @@ public:
 	//editor mode.
 	void ProbeTypeArgumentOpener(size_t line, size_t column);
 
+	//v0.15.0.f3: the type-body tracker behind the class-body retired
+	//direct-initialization diagnostic. The lexer reports the type
+	//keyword and each brace it returns; the scanner remembers which
+	//brace depths are class/struct/interface bodies. `AtClassMemberLevel`
+	//is true only between a class body's `{` and `}` (method bodies and
+	//nested blocks sit deeper, so expression calls there never match).
+	//Editor mode keeps the tracker inert.
+	enum TypeBodyKind
+	{
+		TB_None,
+		TB_Class,
+		TB_Struct,
+		TB_Interface
+	};
+
+	void NoteTypeBodyHeader(TypeBodyKind kind)
+	{
+		if (m_ContextType == CT_Compiler)
+			m_pendingTypeBody = kind;
+	}
+
+	void NoteBraceOpen()
+	{
+		if (m_ContextType != CT_Compiler)
+			return;
+		++m_nBraceDepth;
+		if (m_pendingTypeBody != TB_None)
+		{
+			m_typeBodyFrames.push_back({m_nBraceDepth, m_pendingTypeBody});
+			m_pendingTypeBody = TB_None;
+		}
+	}
+
+	void NoteBraceClose()
+	{
+		if (m_ContextType != CT_Compiler)
+			return;
+		if (!m_typeBodyFrames.empty()
+			&& m_typeBodyFrames.back().depth == m_nBraceDepth)
+			m_typeBodyFrames.pop_back();
+		if (m_nBraceDepth > 0)
+			--m_nBraceDepth;
+	}
+
+	bool AtClassMemberLevel() const
+	{
+		return m_ContextType == CT_Compiler && !m_typeBodyFrames.empty()
+			&& m_typeBodyFrames.back().kind == TB_Class
+			&& m_typeBodyFrames.back().depth == m_nBraceDepth;
+	}
+
+	//v0.15.0.f3: the two-token lookahead behind the class-body retired
+	//direct-initialization diagnostic. True only at a class member
+	//level, when the text before the current '(' ends in two
+	//identifiers (`Type name (`) and the argument list cannot be a
+	//formal list (its first element is not `Type [. Type]* name`). The
+	//lexer then returns OT_RetiredInitOpen instead of '('; the grammar
+	//arm keyed on that token reports the retirement at zero conflict
+	//cost. Conservative by construction: every uncertain shape keeps
+	//the plain '(' and the historical syntax error.
+	bool RetiredInitParenthesis(size_t line, size_t column) const;
+
 	bool TakePendingReceiverLt()
 	{
 		bool bPending = m_bPendingReceiverLt;
@@ -324,6 +386,17 @@ private:
 	//The named sentence of the last TT_Error token (see
 	//SetPendingLexError), empty when the token has no named form.
 	std::string m_sPendingLexError;
+
+	//The type-body tracker behind RetiredInitParenthesis (see the
+	//public hooks above).
+	struct TypeBodyFrame
+	{
+		int depth;
+		TypeBodyKind kind;
+	};
+	TypeBodyKind m_pendingTypeBody = TB_None;
+	int m_nBraceDepth = 0;
+	std::vector<TypeBodyFrame> m_typeBodyFrames;
 
 	ContextType m_ContextType;
 

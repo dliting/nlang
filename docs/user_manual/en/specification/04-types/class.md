@@ -262,7 +262,7 @@ int main() {
 *Informative:* the two call shapes are kept apart: calling a static
 through an object is rejected (`must be called through the type
 name`), and calling an instance method through the type name is
-rejected too (`must be called through a receiver object`). An instance field follows the same receiver rule in both spellings: `Box.v` and `lib.Box.v` report `the instance field "v" must be accessed through a receiver object`, while a static field is read through the type name. Using
+rejected too (`must be called through a receiver object`). The retired direct-initialization spelling inside a class body (`class C { Vec p(base.x); }`) reports the retirement message instead of a bare syntax error. An instance field follows the same receiver rule in both spellings: `Box.v` and `lib.Box.v` report `the instance field "v" must be accessed through a receiver object`, while a static field is read through the type name. Using
 `this` in a static method is a compile error (`this is not
 available in a static method`).
 

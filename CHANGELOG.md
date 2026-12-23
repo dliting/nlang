@@ -23,6 +23,13 @@
   its fault text from its own `NLANG_CUDA_BACKEND_NAME` constant (the
   plugin cannot see the host registry's `g_backend`).
 
+- **Class-body direct-initialization diagnostic** — the scanner's
+  two-token probe (`RetiredInitParenthesis`) routes `class C { Vec
+  p(base.x); }` to a dedicated member arm and reports the retirement
+  instead of a bare syntax error, with the grammar's accepted
+  conflicts unchanged (78 shift/reduce, 51 reduce/reduce). Method
+  declarations, qualified formal types and expression calls are
+  untouched; uncertain shapes keep the historical parse.
 ### Documentation
 
 - The stale "first direct-init argument parsed as a type" entries are

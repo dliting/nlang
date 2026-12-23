@@ -1097,6 +1097,12 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %token KT_When
 
 /*double-character operator type */
+//v0.15.0.f3: the lexer swaps this token for '(' only when a class
+//body's `Type name (` cannot open a formal list (see
+//ScriptScanner::RetiredInitParenthesis); the member arm keyed on it
+//reports the retired direct-initialization spelling.
+%token OT_RetiredInitOpen
+
 %token OT_LSH
 %token OT_RSH
 %token OT_LSHS
@@ -3524,6 +3530,20 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 					$$ = func;
 				} |
 
+				//v0.15.0.f3: the retired direct-initialization spelling in
+				//a class body (`Vec p(base.x);`). The lexer's two-token
+				//probe only substitutes the token for shapes that cannot be
+				//a formal list, so this arm is the sole shift on it and the
+				//conflict ledger stays at 78/51.
+				AccessType Type TT_Identifier OT_RetiredInitOpen
+					ConcreteParamList ')' ';' {
+					parser.Log(CLL_Error, @2,
+						"direct initialization is retired; write 'T name = T(args);'.");
+					$$ = new SnClassField($2, $3, $1, @1);
+					for (auto* pExpr : *$5)
+						delete pExpr;
+					delete $5;
+				} |
 				AccessType Type TT_Identifier ';' {
 					$$ = new SnClassField($2, $3, $1, @1);
 				} |

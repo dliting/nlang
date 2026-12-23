@@ -250,6 +250,8 @@ LineComment	\/\/[^\n]*
                  * opener. See MarkClassDeclHead(). */
                 PATH_SEGMENT_SOFT();
                 scanner.MarkClassDeclHead();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Class);
                 return KT_Class;
             }
 "const"     { PATH_SEGMENT_SOFT(); return KT_Const; }
@@ -292,7 +294,12 @@ LineComment	\/\/[^\n]*
 "int16"     { PATH_SEGMENT_SOFT(); return KT_Short; }
 "int32"     { PATH_SEGMENT_SOFT(); return KT_Int; }
 "int64"     { PATH_SEGMENT_SOFT(); return KT_Long; }
-"interface" { PATH_SEGMENT_SOFT(); return KT_Interface; }
+"interface" {
+                PATH_SEGMENT_SOFT();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Interface);
+                return KT_Interface;
+            }
 "long"      { PATH_SEGMENT_SOFT(); return KT_Long; }
 "native"    { PATH_SEGMENT_SOFT(); return KT_Native; }
 "null"      { PATH_SEGMENT_SOFT(); return KT_Null; }
@@ -314,7 +321,12 @@ LineComment	\/\/[^\n]*
 "short"     { PATH_SEGMENT_SOFT(); return KT_Short; }
 "static"    { PATH_SEGMENT_SOFT(); return KT_Static; }
 "string"    { PATH_SEGMENT_SOFT(); return KT_String; }
-"struct"    { PATH_SEGMENT_SOFT(); return KT_Struct; }
+"struct"    {
+                PATH_SEGMENT_SOFT();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Struct);
+                return KT_Struct;
+            }
 "super"     { PATH_SEGMENT_SOFT(); return KT_Super; }
 "switch"    { PATH_SEGMENT_SOFT(); return KT_Switch; }
 "this"      { PATH_SEGMENT_SOFT(); return KT_This; }
@@ -555,6 +567,7 @@ LineComment	\/\/[^\n]*
                 if (scanner.InInterp())
                     scanner.MarkInterpBraceOpen();
                 scanner.TakePendingPathSegment();
+                scanner.NoteBraceOpen();
                 return '{';
             }
 
@@ -567,7 +580,20 @@ LineComment	\/\/[^\n]*
                     }
                 }
                 scanner.TakePendingPathSegment();
+                scanner.NoteBraceClose();
                 return '}';
+            }
+
+<INITIAL>"(" {
+                /*v0.15.0.f3: the class-body retired direct-init probe
+                 * (see ScriptScanner::RetiredInitParenthesis). Only a
+                 * shape that cannot be a formal list swaps the token;
+                 * everything else keeps the plain '(' and the
+                 * historical parse. */
+                scanner.TakePendingPathSegment();
+                if (scanner.RetiredInitParenthesis(yylineno, yycolumn))
+                    return OT_RetiredInitOpen;
+                return '(';
             }
 
 <INITIAL>.  {
