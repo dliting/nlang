@@ -152,6 +152,7 @@ struct Generator {
 
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
+        if (state.guard) Reject(call, "mutex receiver cannot call unverified functions");
         if (loop) Reject(call, "loop calls require a termination summary");
         if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
@@ -236,6 +237,7 @@ struct Generator {
     void Assign(State& state, Assignment& stmt)
     {
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        if (MutexWrite(state, field, *stmt.Right(), std::is_same_v<Assignment, SnAssignStmt>)) return;
         if (!loop && BindAlias(state, field, *stmt.Right())) return;
         if (!loop && state.callbacks.count(field)) {
             state.callbacks[field] = Closure(state, *stmt.Right());
@@ -269,6 +271,7 @@ struct Generator {
     void Return(State& state, const SyntaxNode& site, std::optional<TermId> result)
     {
         //The path ends here. Postconditions refer to the entry parameters.
+        MutexExit(state, site);
         Invariants(*this, state, false);
         RestoreParameters(state, entry);
         for (const auto& clause : (inherited ? *inherited : function).Contracts()) {
@@ -285,7 +288,7 @@ struct Generator {
             ProtectedBlock(*this, std::move(state), static_cast<SnTryStmt&>(stmt), out);
             return;
         case NK_ThrowStmt:
-            if (limits.nvm && HasReceiverFields(state))
+            if (limits.nvm && HasReceiverFields(state) && !state.held)
                 Reject(stmt, "NVM exception construction may invalidate receiver fields");
             Transfer(*this, {std::move(state), &stmt, {}, ExceptionClass(static_cast<SnThrowStmt&>(stmt))});
             return;

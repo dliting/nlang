@@ -35,13 +35,17 @@ struct BoundaryReport {
     void Print(bool json) const {
         if (events.empty()) return;
         constexpr auto common = "normal return, isolated scalar locals, interference only at modeled "
-                               "suspension points and loop back edges, no lock stability";
+                               "suspension points and loop back edges";
         if (json) std::cout << ",\"assumptions\":[";
         bool first = true;
         for (const auto& [caller, event] : events) {
             const bool io = event.symbol == "io.hasInput";
-            const auto model = io ? "nvm-io-v1" : "nvm-scheduler-v2";
+            const bool mutex = !event.heldMutex.empty() || event.symbol.find("concurrent.Mutex.") == 0;
+            const auto model = mutex && !io ? "nvm-mutex-v1" : io ? "nvm-io-v1" : "nvm-scheduler-v2";
             string scope = common;
+            if (!mutex) scope += ", no lock stability";
+            if (mutex) scope += ", exclusive standard Mutex, private fields, closed writers";
+            if (!event.heldMutex.empty()) scope += ", held " + event.heldMutex;
             if (io) scope += ", reviewed NVM and io files, original host callback and regBlocking, "
                              "fresh boolean, deployment not attested";
             std::ostringstream fields;
@@ -58,7 +62,9 @@ struct BoundaryReport {
                           << (io ? ",\"registration\":\"regBlocking\",\"requiresTrustedHost\":true,"
                                    "\"result\":\"fresh-bool\"" : "")
                           << ",\"scope\":" << Quote(scope)
-                          << ",\"maySuspend\":true,\"assumesLockStability\":false"
+                          << ",\"maySuspend\":true,\"assumesLockStability\":"
+                          << (!event.heldMutex.empty() ? "true" : "false")
+                          << (mutex ? ",\"heldMutex\":" + Quote(event.heldMutex) : "")
                           << ",\"runtimeChecks\":\"preserved\""
                           << ",\"invalidated\":[" << fields.str() << "]}";
             } else {

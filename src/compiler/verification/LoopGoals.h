@@ -61,6 +61,7 @@ void BackEdge(G& g, State& state, const LoopSpec& spec, TermId before)
 template<class G>
 void CheckLoop(G& g, State head, SnWhileStmt& stmt, const LoopSpec& spec, States& out)
 {
+    if (head.guard) Reject(stmt, "loops in mutex classes require a lock invariant");
     if (g.loop || spec.invariants.empty()) Reject(stmt, "expected a non-nested annotated while loop");
     if (++g.paths > g.limits.paths) Reject(stmt, "verification path limit reached");
     for (auto* clause : spec.invariants) {

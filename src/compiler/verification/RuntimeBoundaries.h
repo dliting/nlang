@@ -1,5 +1,6 @@
 #pragma once
 #include "ArrayGoals.h"
+#include "MutexGoals.h"
 #include <algorithm>
 #include <nlang/compiler/TranslationUnit.h>
 #include <nlang/compiler/ScriptLocation.h>
@@ -55,8 +56,12 @@ inline bool HasReceiverFields(const State& state)
 // key, so they will resolve to the same new value after interference.
 template<class G>
 void RefreshReceiver(G& g, State& state, const SyntaxNode& site, const char* suffix,
-                     BoundaryAssumption* event = nullptr)
+                     BoundaryAssumption* event = nullptr, bool lockTransition = false)
 {
+    if (state.held && event && !lockTransition) {
+        event->heldMutex = "this." + state.guard->Name();
+        return;
+    }
     for (auto& [field, id] : state.current) {
         if (field->Kind() != NK_ClassField) continue;
         auto name = "this." + field->Name();
@@ -69,7 +74,7 @@ void RefreshReceiver(G& g, State& state, const SyntaxNode& site, const char* suf
 template<class G>
 void Suspend(G& g, State& state, SnInvokeExpr& call)
 {
-    if (!g.limits.nvm || g.loop || g.handler || !g.arrays.empty() || !g.expanding.empty())
+    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || !g.arrays.empty() || !g.expanding.empty())
         Reject(call, "native boundary requires explicit NVM assumptions and isolated scalar state");
     BoundaryAssumption event{Source(call), SuspensionSymbol(*g.limits.nvm, call), {}};
     RefreshReceiver(g, state, call, "@resume", &event);
@@ -89,7 +94,7 @@ std::optional<TermId> IoInput(G& g, State& state, SnExpression& expr)
     if (!outer || outer->Name() != "io" || !call) return {};
     auto* fn = call->Callee();
     if (!fn || fn->Name() != "hasInput") return {};
-    if (!g.limits.nvm || g.loop || g.handler || !g.arrays.empty() || !g.expanding.empty())
+    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || !g.arrays.empty() || !g.expanding.empty())
         Reject(expr, "io.hasInput requires isolated scalar state");
     if ((outer->Field() && outer->Field()->Kind() != NK_Namespace) ||
         call->CalleeExpr() || !fn->ContainFlags(NF_Native) || fn->ContainFlags(NF_Ref) ||
@@ -122,6 +127,13 @@ void CallStatement(G& g, State& state, SnInvokeStmt& stmt)
     auto* expr = stmt.Expr();
     if (expr && IoInput(g, state, *expr)) return;
     if (auto* member = dynamic_cast<SnMemberExpr*>(expr)) {
+        if (auto* op = MutexOperation(state, *member)) {
+            BoundaryAssumption event{Source(*op), "concurrent.Mutex." + op->Callee()->Name(), {}};
+            // Both acquisition and release invalidate all previous observations.
+            RefreshReceiver(g, state, *op, "@mutex", &event, true);
+            g.plan.boundaries.push_back(std::move(event));
+            return;
+        }
         auto* outer = dynamic_cast<SnIdentifierExpr*>(member->Outer());
         if (!outer || outer->Name() != "thread" ||
             (outer->Field() && outer->Field()->Kind() != NK_Namespace))

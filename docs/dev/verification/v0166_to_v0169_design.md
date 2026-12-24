@@ -29,3 +29,7 @@
 ### v0.16.6 实施记录
 
 基准 78a11443。Debug 增量构建及 check_effects.py、check_project.py、check_callbacks.py 通过。两层包装和互递归均传播任意写入。回调替换与效果篡改阻断旧记录。独立纯函数效果保持不变。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。
+
+### v0.16.7 实施记录
+
+基准 c453aef5。Debug 核心验证目标、求解器及 check_mutex.py 通过。重获锁前的旧值不可证，错锁、漏解锁、未保护写入会阻断。显式异常和提前返回均经过 finally。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。

@@ -67,3 +67,7 @@ check_io_host.py 在临时目录复制本次构建文件作为测试参考，覆
 v0.16.6 跨调用效果与递归摘要
 
 `python tests/verification/check_effects.py path/to/ncc path/to/z3`
+
+v0.16.7 单把互斥锁与字段验证
+
+`python tests/verification/check_mutex.py path/to/ncc path/to/z3`

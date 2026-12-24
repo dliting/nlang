@@ -77,6 +77,7 @@ struct BoundaryAssumption {
     Site site;
     std::string symbol;
     std::vector<std::string> invalidated;
+    std::string heldMutex;
 };
 struct ProofPlan {
     std::vector<ArrayRead> reads;
