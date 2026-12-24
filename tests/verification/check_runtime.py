@@ -20,6 +20,7 @@ OUTPUTS = {
     "div": ["-2147483648"],
     "neg": ["-3"],
     "short": ["2"],
+    "suspend": [],
 }
 
 
@@ -50,11 +51,15 @@ def main():
                 actual = run(args.nvm, artifact)
             if actual != expected:
                 raise SystemExit(f"{name}: expected {expected}, got {actual}")
+        for guard in ("array_null", "array_bounds"):
+            artifact = Path(folder) / f"{guard}.ncu"
+            run(args.ncc, "build", HERE.parent / "e2e" / f"{guard}.n", "-o", artifact)
+            run(args.nvm, artifact, status=101)
         package = Path(folder) / "hello_project.npkg"
         run(args.ncc, "build", "-p", PROJECT, "-o", package)
         if run(args.nvm, package):
             raise SystemExit("A10: unexpected output from hello_project")
-    print("PASS: 11 probes and A10 hello_project")
+    print(f"PASS: {len(OUTPUTS)} probes, two array guards and A10 hello_project")
 
 
 if __name__ == "__main__":

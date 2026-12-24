@@ -22,3 +22,11 @@
 | v0.15.14 | [泛型、闭包、回调与跨模块依赖](v01514_dependencies_design.md) | [实施计划](v01514_dependencies_plan.md) |
 
 v0.15.1 的设计根据首次实测记录整理。其余各版保留开发时的设计与计划。用户可用的命令和选项见 [ncc 手册](../../user_manual/zh/cli-tools/ncc.md)。
+
+## v0.16.1
+
+[运行时边界与共享事实失效](v0161_runtime_boundaries_design.md) · [实施计划](v0161_runtime_boundaries_plan.md)
+
+## 后续版本
+
+[v0.16.2 评估步骤与 v0.16.4–v0.16.9 候选排期](v016x_roadmap.md)

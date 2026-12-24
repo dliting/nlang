@@ -5,6 +5,7 @@
 #include "CallSession.h"
 #include "ExitGoals.h"
 #include "CallbackGoals.h"
+#include "RuntimeBoundaries.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -311,12 +312,9 @@ struct Generator {
                 state.definitions.push_back({id, zero});
             }
             break;
-        case NK_InvokeStmt: {
-            auto* expr = static_cast<SnInvokeStmt&>(stmt).Expr();
-            if (!expr || expr->Kind() != NK_InvokeExpr) Reject(stmt, "indirect call");
-            Invoke(state, static_cast<SnInvokeExpr&>(*expr));
+        case NK_InvokeStmt:
+            CallStatement(*this, state, static_cast<SnInvokeStmt&>(stmt));
             break;
-        }
         case NK_CompoundAssignStmt:
             Assign(state, static_cast<SnCompoundAssignStmt&>(stmt));
             break;

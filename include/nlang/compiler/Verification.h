@@ -9,7 +9,7 @@
 #include <vector>
 #include <variant>
 
-namespace nlang { class SnClassDecl; }
+namespace nlang { class SnClassDecl; class ModuleRegistry; }
 namespace nlang::verification {
 
 using TermId = std::size_t;
@@ -73,6 +73,11 @@ struct RangeCheck {
     TermId operation;
 };
 struct ArrayRead { TermId array, index, value; };
+struct BoundaryAssumption {
+    Site site;
+    std::string symbol;
+    std::vector<std::string> invalidated;
+};
 struct ProofPlan {
     std::vector<ArrayRead> reads;
     std::vector<Term> terms;
@@ -81,11 +86,14 @@ struct ProofPlan {
     std::vector<Goal> goals;
     std::vector<RangeCheck> ranges;
     std::optional<Diagnostic> error;
+    std::vector<BoundaryAssumption> boundaries;
 };
 
 struct Limits {
     std::size_t paths = 1024;
     std::size_t terms = 65536;
+    // Opt in only for resolved declarations from this exact builder.
+    const ModuleRegistry* nvm = nullptr;
 };
 
 NLANG_COMPILER_API ProofPlan GenerateForReceiver(const SnFunction&, const SnClassDecl&, Limits = {});

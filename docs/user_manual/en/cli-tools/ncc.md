@@ -233,3 +233,17 @@ python tools/verify_project.py record --root sample --entry main.n --ncc path/to
 
 Replace `record` with `check` to compare the source inventory and tool fingerprints, then verify again. Adding a new implementation, editing a dependency or removing a source invalidates the previous summary. Review changes and record a new summary only after verification passes. The tool uses all NLang source files under the root as one compilation unit set. It does not certify dynamically loaded code or consume contracts from compiled imports.
 For multiple sources, the JSON `summary` lists declarations, contracts, call sites and implementation relationships. Use `import lib;` and `lib.helper(x)` to call a free function in lib.n in the same source set. Indirect calls may have a null static target. Checking regenerates and compares this summary. The summary alone cannot establish a proof.
+
+### Conditional verification at NVM suspension points
+
+```sh
+ncc --verify --assume-nvm-boundaries --format=json main.n
+```
+
+The default verifier rejects unmodeled external calls. This option recognizes standalone calls bound to the NVM intrinsics `thread.yield();` and `thread.sleep(1);`. Sleep requires a nonnegative int literal. A matching user function name is insufficient. The option cannot be combined with `--policy` or `--strict`.
+
+Suppose a receiver field equals 7 and you copy it to a local scalar before suspension. The copy still equals 7 after resumption. Read and check the field again before using its current value, even through an alias. Entry snapshots retain their meaning. Reacquiring a lock does not restore the field.
+
+Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
+
+For `tools/verify_project.py`, pass `--assume-nvm-boundaries --nvm path/to/nvm` to both record and check. The tool compares the specified NVM file fingerprint and regenerated assumptions. It does not run the file or attest which runtime a deployment will use.

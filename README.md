@@ -60,6 +60,8 @@ Use `CaptureBaseline` to retain an accepted function contract and `AuditContract
 
 Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets in CI.
 
+Use `--assume-nvm-boundaries` to model NVM suspension points. Local scalar copies keep their values, while receiver fields require fresh proofs. See the [ncc manual](docs/user_manual/en/cli-tools/ncc.md) for assumptions.
+
 In the NLang editor, right-click to fold contracts or open a verification report.
 
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.

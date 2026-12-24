@@ -1,3 +1,7 @@
+## [0.16.1] - 2026-12-24
+
+Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.
+
 ## [0.15.14] - 2026-12-23
 
 Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.

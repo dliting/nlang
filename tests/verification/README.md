@@ -52,3 +52,11 @@ python tests/verification/check_solver.py build-dev/tests/Debug/test_verificatio
 ```
 
 完整验证将严格小于和回绕加法的模型输入写入临时源码，再用ncc编译、nvm执行。还会回放固定的整数边界和包长反例。缺少指定工具、执行超时或实际结果与预期不符时，脚本以非零状态退出。
+
+## v0.16.1 运行时边界
+
+```sh
+python tests/verification/check_boundaries.py path/to/ncc path/to/z3 path/to/nvm
+```
+
+专项比较调度前后字段、局部副本、别名、入口观察和分支，检查未授权调用与项目假设变化。原有 check_runtime.py 另运行双线程信号量探针、空引用与数组越界负例，不依赖求解器。
