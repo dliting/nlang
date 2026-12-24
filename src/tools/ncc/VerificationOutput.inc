@@ -33,7 +33,7 @@ struct BoundaryReport {
     std::vector<std::pair<string, BoundaryAssumption>> events;
 
     void Print(bool json) const {
-        if (events.empty()) return;
+        if (events.empty() && !json) return;
         constexpr auto common = "normal return, isolated scalar locals, interference only at modeled "
                                "suspension points and loop back edges";
         if (json) std::cout << ",\"assumptions\":[";

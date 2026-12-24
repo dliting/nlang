@@ -77,6 +77,7 @@ struct Output {
     BoundaryReport assumptions;
     string summary;
     bool blocked = false;
+    string mode = "invalid";
     string target;
     std::vector<Check> checks;
     void Add(Check item) {
@@ -89,7 +90,8 @@ struct Output {
     int Print(bool json) {
         if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
         if (json) {
-            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"checks\":[";
+            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode)
+                      << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
             for (size_t i = 0; i < checks.size(); ++i) {
                 if (i) std::cout << ',';
                 PrintCheck(checks[i]);
@@ -486,6 +488,7 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
     for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
     try {
         const auto opts = Parse(argc, argv);
+        out.mode = opts.nvm ? "conditional" : opts.strict ? "strict" : opts.policy.empty() ? "standard" : "policy";
         CheckIoHost(opts, stdlib);
         Run(out, opts, stdlib);
         CheckIoHost(opts, stdlib);

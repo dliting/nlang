@@ -37,3 +37,7 @@
 ### v0.16.8 实施记录
 
 基准 9b830a22。Debug 核心测试、check_shared_arrays.py、check_arrays.py、check_boundaries.py 和 check_runtime.py 通过，含 VM 越界重放。未覆盖可变视图、多维数组及复合写入。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。
+
+### v0.16.9 实施记录
+
+基准 e546b107。check_cli.py、check_project.py、check_effects.py、check_io_host.py、check_mutex.py、check_shared_arrays.py 和 check_reports.py 通过。验证目标、求解器、文档测试、调度与 NVM 运行时回归均通过。Qt 离屏测试核对原始 JSON 和项目记录，检查正常定位、折叠、严格与条件结论、证据缺失和状态冲突。另用本地 Playwright 测试页触发 Qt 的 verificationReportFile，严格通过、失败定位、条件假设和伪造模式四项通过。未测试图形桌面的文件选择器。无 Z3 环境可编译并执行普通程序。项目复核重新执行验证，离线阅读不验证文件真实性。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。

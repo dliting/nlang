@@ -75,3 +75,7 @@ v0.16.7 单把互斥锁与字段验证
 v0.16.8 一维数组别名与循环回边
 
 `python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`
+
+v0.16.9 严格验证和报告一致性
+
+`python tests/verification/check_reports.py path/to/ncc path/to/z3 path/to/nvm [path/to/test_editor]`。最后一项启用真实Qt报告交互测试。离屏运行前设置`QT_QPA_PLATFORM=offscreen`和指向对应Qt版本的`QT_QPA_PLATFORM_PLUGIN_PATH`。

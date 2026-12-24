@@ -59,6 +59,32 @@ private:
     }
 
 private slots:
+    void verificationReportFile() {
+        const auto path = qEnvironmentVariable("NLANG_TEST_REPORT");
+        if (path.isEmpty()) QSKIP("Run via tests/verification/check_reports.py");
+        const auto source = qEnvironmentVariable("NLANG_TEST_SOURCE");
+        const auto kind = qEnvironmentVariable("NLANG_TEST_EXPECT");
+        CodeEditor editor;
+        editor.setPlainText(readAllText(source));
+        QFile input(path);
+        QVERIFY(input.open(QIODevice::ReadOnly));
+        const auto rows = editor.verificationRows(input.readAll(), source, QFileInfo(path).absolutePath());
+        if (kind == "invalid") {
+            QVERIFY(rows.isEmpty());
+            return;
+        }
+        QVERIFY(!rows.isEmpty());
+        const auto first = rows.first();
+        QVERIFY2(first.first.contains(kind), qPrintable(first.first));
+        if (kind == "conditional" || kind == "blocked") {
+            const int line = kind == "conditional" ? 9 : 2;
+            QCOMPARE(first.second, line);
+            QVERIFY(editor.showVerificationLine(first.second));
+            QCOMPARE(editor.textCursor().blockNumber() + 1, line);
+            QVERIFY(first.first.contains(kind == "conditional" ? "thread.yield" : "Failed"));
+        }
+    }
+
     void verificationLocations() {
         CodeEditor editor;
         editor.setPlainText("@ensures(result == x)\nint f(int x) { return 0; }");

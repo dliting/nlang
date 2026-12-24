@@ -199,6 +199,8 @@ ncc --verify --format=json main.n > checks.json
 
 Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
 
+Open either ncc JSON or a project record. Each row includes the gate and mode. Select a conditional assumption to inspect its location and invalidated fields. NIDE checks report structure and consistency. It cannot authenticate the report or detect source edits. Run project check again after changes.
+
 **Fold Contracts** hides single-line `@requires` and `@ensures` declarations on separate lines. **Expand Contracts** restores them. Editing also restores hidden lines. Viewing a report does not invoke Z3.
 
 Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
@@ -264,8 +266,12 @@ With an explicit `import io;`, use a standalone `io.hasInput();` or assign direc
 
 Pass the same four options to `tools/verify_project.py` for both record and check. It reruns verification and compares host and reference fingerprints. Keep files and paths immutable throughout verification and deploy the same combination with the original callback. The verifier cannot attest the reference origin or the library actually loaded at deployment.
 
+#### Call effects, locks and arrays
+
 `summary.effects` reports each function’s signature, location, `maySuspend` flag and possible shared writes. A call entry can suspend. Unknown dispatch and native targets allow arbitrary writes (`*`). Project checks recompute the graph, including recursive groups. Empty writes alone cannot authorize a call.
 
 With `--assume-nvm-boundaries`, a closed class with an invariant can protect private scalar fields with one private `concurrent.Mutex`. Construct it once before publication, call `guard.lock()` before writing and release on every modeled exit, including `finally`. A recognized yield while holding the lock preserves protected observations. Acquisition and release discard them. The proof assumes the standard exclusive lock and checked writers. Loops in these classes, extra locks, deadlock and implicit runtime exceptions are outside this model.
 
 `@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. A write forgets other elements and possible parameter aliases. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
+
+For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.

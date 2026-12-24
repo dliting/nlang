@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 
 def fingerprint(path):
@@ -18,7 +19,14 @@ def fingerprint(path):
 IO_REFERENCE_SLOTS = ("nvm", "nlang_io", "io.n", "io.npkg")
 
 
-def snapshot(root, entry, compiler, solver, nvm, io_ref=None, io_native=None):
+def policy_baseline(policy):
+    xml = ET.parse(policy).getroot()
+    if xml.tag != "verification" or not xml.get("baseline"):
+        raise ValueError("expected a verification policy and baseline")
+    return (policy.parent / xml.get("baseline")).resolve(strict=True)
+
+
+def snapshot(root, entry, compiler, solver, nvm, io_ref=None, io_native=None, policy=None):
     files = sorted(root.rglob("*.n"))
     if entry not in files or any(p.resolve() != p or not p.is_file() for p in files):
         raise ValueError("expected regular source files and an entry under the project root")
@@ -31,16 +39,22 @@ def snapshot(root, entry, compiler, solver, nvm, io_ref=None, io_native=None):
         inputs.update({"schema": 4, "io_model": "nvm-io-v1",
                        "io_reference": {name: fingerprint(io_ref / name) for name in IO_REFERENCE_SLOTS},
                        "io_native": fingerprint(io_native)})
+    if policy:
+        inputs.update({"schema": 5, "policy": fingerprint(policy),
+                       "baseline": fingerprint(policy_baseline(policy))})
+    inputs["mode"] = "strict" if policy else "conditional" if nvm else "standard"
     return inputs
 
 
-def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None, io_native=None):
-    current = snapshot(root, entry, compiler, solver, nvm, io_ref, io_native)
+def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None, io_native=None, policy=None):
+    current = snapshot(root, entry, compiler, solver, nvm, io_ref, io_native, policy)
     if check:
         old = json.loads(summary.read_text(encoding="utf8"))
         if not isinstance(old, dict) or old.get("inputs") != current:
             raise ValueError("stale verification summary: dependencies or tools changed")
     command = [compiler, "--verify", "--format=json", "--z3", solver]
+    if policy:
+        command.extend(["--strict", "--policy", policy])
     if nvm:
         command.append("--assume-nvm-boundaries")
     if io_ref:
@@ -53,14 +67,19 @@ def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None,
     if run.returncode != 0 or report.get("gate") != "passed" or not report.get("checks"):
         print(json.dumps(report, ensure_ascii=False))
         return 1
-    if snapshot(root, entry, compiler, solver, nvm, io_ref, io_native) != current:
+    if snapshot(root, entry, compiler, solver, nvm, io_ref, io_native, policy) != current:
         raise ValueError("dependencies changed during verification")
+    events = report.get("assumptions")
+    if (report.get("mode") != current["mode"] or not isinstance(events, list) or
+            report.get("assumptionCount") != len(events) or (events and not nvm) or
+            not isinstance(report.get("summary"), dict)):
+        raise ValueError("missing or inconsistent verification evidence")
     if check and (not isinstance(old.get("evidence"), dict) or
                   old["evidence"].get("summary") != report.get("summary")):
         raise ValueError("stale verification summary: declaration or call graph changed")
     if check and old["evidence"].get("assumptions") != report.get("assumptions"):
         raise ValueError("stale verification summary: boundary assumptions changed")
-    if check and any(old["evidence"].get(key) != report[key] for key in ("gate", "checks")):
+    if check and old["evidence"] != report:
         raise ValueError("stale verification summary: gate or verification checks changed")
     if not check:
         with tempfile.NamedTemporaryFile("w", encoding="utf8", dir=summary.parent,
@@ -76,11 +95,15 @@ def main():
     parser.add_argument("mode", choices=["record", "check"])
     for key in ("root", "entry", "ncc", "z3", "summary"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--policy", type=Path)
     parser.add_argument("--assume-nvm-boundaries", action="store_true")
     parser.add_argument("--nvm", type=Path, help="NVM executable to fingerprint for boundary assumptions")
     parser.add_argument("--io-reference", type=Path, help="reviewed NVM and io reference directory")
     parser.add_argument("--io-native", type=Path, help="selected native io library")
     args = parser.parse_args()
+    if args.strict != bool(args.policy) or (args.strict and args.assume_nvm_boundaries):
+        parser.error("--strict and --policy must be paired without NVM assumptions")
     if bool(args.io_reference) != bool(args.io_native) or (args.io_reference and not args.nvm):
         parser.error("--io-reference and --io-native require each other and --nvm")
     if args.assume_nvm_boundaries != bool(args.nvm):
@@ -92,13 +115,16 @@ def main():
         io_ref = args.io_reference.resolve(strict=True) if args.io_reference else None
         native = args.io_native.resolve(strict=True) if args.io_native else None
         protected = [args.ncc.resolve(), args.z3.resolve(), nvm, native]
+        policy = args.policy.absolute() if args.policy else None
+        if policy:
+            protected.extend((policy.resolve(strict=True), policy_baseline(policy)))
         if io_ref:
             protected.extend((io_ref / name).resolve(strict=True) for name in IO_REFERENCE_SLOTS)
         if summary.suffix != ".json" or summary in protected:
             raise ValueError("expected a dedicated JSON summary path")
         return verify(root, (root / args.entry).resolve(strict=True), args.ncc.resolve(strict=True),
-                      args.z3.resolve(strict=True), summary, args.mode == "check", nvm, io_ref, native)
-    except (ValueError, OSError, subprocess.TimeoutExpired) as exc:
+                      args.z3.resolve(strict=True), summary, args.mode == "check", nvm, io_ref, native, policy)
+    except (ValueError, OSError, ET.ParseError, subprocess.TimeoutExpired) as exc:
         print(exc, file=sys.stderr)
         return 1
 
