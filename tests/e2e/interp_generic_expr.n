@@ -1,0 +1,7 @@
+// Generic call expression inside ${...}: the fragment parse keeps the
+// type-argument reading (no forced comparison mode).
+T id<T>(T v) { return v; }
+int main() {
+    string s = "${id<int>(5)}";
+    return s.length();
+}

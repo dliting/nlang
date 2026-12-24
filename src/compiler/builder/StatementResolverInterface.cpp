@@ -205,11 +205,12 @@ static void CheckInterfaceMemberContract(BuildEnvironment &env,
 			"The interface member \"%s\" cannot be native: interfaces"
 			" declare signatures without implementation.",
 			field.Name().c_str());
-	if (field.ContainFlags(NF_Virtual))
+	if (field.IntersectFlags(NF_Virtual | NF_Override))
 		env.Log(CLL_Error, field.Location(),
-			"The interface member \"%s\" cannot be virtual: interface"
-			" methods dispatch by name already.",
-			field.Name().c_str());
+			"The interface member \"%s\" cannot be %s: interface methods "
+			"are implicit virtual slots, not overrides.",
+			field.Name().c_str(),
+			field.ContainFlags(NF_Override) ? "'override'" : "virtual");
 }
 
 void StatementResolveAccessor::Access(SnInterfaceDecl &sn)

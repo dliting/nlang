@@ -454,6 +454,11 @@ void VmExecutor::DispatchSegment(size_t baseDepth)
         OpTypeParamBitNot(reader, locals);
         break;
 
+    case OpCode::OP_CallMethodSig:
+        if (OpCallMethodSig(reader, locals, pResult))
+            frameDone = true;
+        break;
+
     case OpCode::OP_CallMethod:
         if (OpCallMethod(reader, locals, pResult))
             frameDone = true;
@@ -627,6 +632,10 @@ void VmExecutor::DispatchSegment(size_t baseDepth)
 
     case OpCode::OP_CheckCastFunc:
         OpCheckCastFunc(reader, pResult);
+        break;
+
+    case OpCode::OP_IsType:
+        OpIsType(reader, pResult);
         break;
 
     case OpCode::OP_Throw:

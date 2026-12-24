@@ -11,6 +11,6 @@ class Base {
     public virtual R pick<R: number>(R x) { return x; }
 }
 class Sub : Base {
-    public R pick<R: number>(R x) { return x; }
+    public override R pick<R: number>(R x) { return x; }
 }
 int main() { return 0; }

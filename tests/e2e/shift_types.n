@@ -28,7 +28,7 @@ int main() {
     //long), so an explicit as uint produces the unsigned row.
     uint u = 4294967288 as uint;
     if ((u >> 1) != 2147483644) { acc = acc + 1; }
-    //enum rides the int32 carrier: Green << 1 == 2.
-    acc = acc + ((Color.Green << 1) - 2);
+    //enum rides the int32 carrier after an explicit cast: Green << 1 == 2.
+    acc = acc + (((Color.Green as int) << 1) - 2);
     return acc;
 }

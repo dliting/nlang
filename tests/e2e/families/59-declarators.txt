@@ -21,3 +21,25 @@ iface_field_no_flags_noinit compile_error must be static const
 iface_field_no_init compile_error must have an initializer
 # --- 0.10.7 D5: protocol methods public regardless of access ---
 proto_default_access 3
+# v0.14.27: array size/suffix binds to its own declarator (C-family).
+declarator_mixed_bind 42
+declarator_nonfirst_size 8
+declarator_mixed_array_reject compile_error length
+# v0.14.29: direct initialization is retired in favor of =.
+decl_direct_init_retired compile_error direct initialization is retired
+decl_direct_zero_retired compile_error direct initialization is retired
+decl_direct_cont_retired compile_error direct initialization is retired
+
+# v0.15.0.f2: the retired direct-initialization spelling inside a struct
+# body reports the retirement by name instead of a bare syntax error.
+retire_struct_field_direct_init compile_error direct initialization is retired
+
+# v0.15.0.f3: the retired direct-initialization spelling inside a class
+# body reports the retirement by name (the scanner's two-token probe
+# routes the shape to a dedicated member arm).
+retire_class_field_direct_init compile_error direct initialization is retired
+
+# v0.15.15: the module-scope retirement keeps its diagnostic when the
+# argument is a dotted spelling (it reduces to QualifiedType beside the
+# bare-function header, so the retirement arms carry RetiredInitArgList).
+decl_direct_member_arg_retired compile_error direct initialization is retired

@@ -17,7 +17,10 @@ struct Point {
 
 *Informative:* a struct is a plain data record with no hidden
 state, so encapsulation rules do not apply to it; behavior lives
-in classes.
+in classes. A struct field is an instance field: read and write it
+through a value (`p.x`), never through the type name — `Point.x`
+reports `the instance field "x" must be accessed through a receiver
+object`, the same rule a class instance field follows.
 
 ## 4.7.2 Field initializers
 
@@ -287,6 +290,13 @@ notation. The binding requires the **exact** type — a conversion would
 build new storage and break the aliasing, so
 `cannot bind int to long&; a reference binding requires the exact
 type.` also rejects enum-to-integer and widening shapes.
+
+**References compare by value.** A comparison reads through every
+reference operand, so `r == q` compares the value `r` names, and two
+references are equal exactly when the values they name are equal — even
+when they alias different storage. Struct references inherit the
+field-by-field equality of §4.7.6, and reference-shaped fields still
+compare by identity.
 
 **Record stabilization** is the model that makes bindings safe: a
 struct local's storage is one stable record. Assignment `b = a` writes

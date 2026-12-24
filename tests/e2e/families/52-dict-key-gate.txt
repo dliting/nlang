@@ -7,10 +7,9 @@ binary_array_numeric_reject compile_error no matching tensor primitive
 binary_str_array_concat 0 x[1, 2]
 arg_array_to_string_param 5
 io_print_array 0 [1, 2]
-array_eq_identity 4
+array_compare_semantics 0
 array_eq_null 6
 array_relational_reject compile_error identity comparison only
-array_eq_scalar_reject compile_error identity comparison only
 condition_array_reject compile_error condition must be bool
 delegate_arg_upcast 2
 delegate_arg_array_exact 9
@@ -37,6 +36,8 @@ char_string_bridge 0 xy
 char_foreach 5
 string_byte_at 0 99
 string_byte_at_oob 0 oob
+string_negative_byte 0
+string_named_api_negative_throws 101
 char_escape 0
 char_escape_reject compile_error
 string_charat 0 3

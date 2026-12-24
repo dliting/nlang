@@ -12,7 +12,7 @@ class Base {
     }
 }
 class Derived : Base {
-    public void pick(int& v) {
+    public override void pick(int& v) {
         v = v + 20;
     }
 }

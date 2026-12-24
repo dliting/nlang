@@ -8,7 +8,7 @@ interface IGet {
 }
 
 class Holder implements IGet {
-    public Num get(Num v) {
+    public override Num get(Num v) {
         return v + 1;
     }
 }

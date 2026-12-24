@@ -59,17 +59,39 @@ void VmExecutor::AddNativeSearchDir(std::string dir) {
 void VmExecutor::EnsureNativeAvailable(const std::string& name) {
     if (m_natives.find(name) != m_natives.end())
         return;
-    //A qualified "ns.name" is satisfied by a loadable module; an unqualified name
+    //A qualified "ns.name" is satisfied by a loadable module; a bare name
     //is a host-registered native and is not resolved through a DLL.
     size_t dot = name.find('.');
     if (dot == std::string::npos)
         return;
     std::string ns = name.substr(0, dot);
     NativeLibraryLoader& loader = EnsureNativeLoader();
+    //The module init runs once per executor (each executor owns its
+    //loader) with THIS executor's host — the device hooks land per
+    //executor (the plan's L5 ruling).
+    VmNativeHost initHost;
+    InitNativeHost(initHost);
     loader.EnsureLoaded(ns,
         [this](const std::string& modNs, const std::string& fnName,
                NativeFn fn, bool blocking) {
             m_natives[modNs + "." + fnName] = NativeEntry{fn, blocking};
-        });
+        },
+        &initHost.c);
+}
+void VmExecutor::PreWarmNativeRegistry(const CompiledModule& module) {
+    //GIL removal batch 1 (§7.2): pre-warm the native registry so the
+    //module table stays read-only while frames execute. A native whose
+    //module is unavailable keeps its exact lazy failure at the first
+    //call; the loader caches no failures, so the attempt the call
+    //re-makes throws the identical diagnostic.
+    for (const CompiledFunction& fn : module.functions) {
+        if (!fn.isNative)
+            continue;
+        try {
+            EnsureNativeAvailable(fn.name);
+        } catch (const std::exception&) {
+            //Tolerated by design: the first call re-attempts and reports.
+        }
+    }
 }
 } // namespace nlang

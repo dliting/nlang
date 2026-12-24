@@ -256,7 +256,7 @@ classes are `Exception` and its eight direct subclasses:
 | `NullPointerException` | a member access, method call or call through a `null` class, interface or function reference (§4.8, §5.6, §5.7) |
 | `DivByZeroException` | division or remainder by zero, at any numeric width (§5.2) |
 | `DomainException` | a numeric literal mixed into a `number`-constrained type parameter's operation that does not fit the instantiation kind's domain (§4.12.12) |
-| `IndexOutOfBoundsException` | an array or `List` subscript outside its bounds (§5.7); a sized array creation with a negative length or an element count past the bound (§4.10); a `string` `substring` or `charAt` out of range (§17.2) |
+| `IndexOutOfBoundsException` | an array or `List` subscript outside its bounds — the bounds include the from-end half of the range (§5.7, §4.10.6); a sized array creation with a negative length or an element count past the bound (§4.10); a `string` `substring` or `charAt` out of range (§17.2) |
 | `AssertionException` | a failed `assert` (§6.5) |
 | `InvalidCastException` | a failed `as` downcast or unboxing (§4.5, §5.5) |
 | `IOException` | a failed `io` or `fs` operation (chapter 14, chapter 16) |

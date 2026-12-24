@@ -113,6 +113,23 @@ DEFAULT_NCC = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'ncc', 'Release', 'ncc.exe')
 DEFAULT_NVM = os.path.join(
     SCRIPT_DIR, '..', '..', 'build', 'src', 'tools', 'nvm', 'Release', 'nvm.exe')
+#Tensor-backend pinning for the run phase. The product default is `auto`
+#(spec D3a — use an installed device backend, fall back to cpu), so a
+#machine with a GPU would otherwise move this whole suite's float paths
+#onto the device and make the gate's results hardware-dependent. The
+#suite therefore pins one backend explicitly; NLANG_E2E_TENSOR_BACKEND
+#selects which run this is (cpu / mirror / cuda — the double-run and the
+#conditional cuda tree). A fixture's own `.flags` still wins: the nvm CLI
+#overrides the inherited environment.
+E2E_TENSOR_BACKEND = os.environ.get('NLANG_E2E_TENSOR_BACKEND', 'cpu')
+#Skip sentinel (multi-GPU spec's cross-platform ruling): a fixture that
+#cannot run its case on this machine — a device census too small, a
+#capability absent — prints the reason to stderr and exits this code;
+#the manifest still expects the ordinary success (0). The runner turns
+#it into a visible SKIP with the reason (the case ran nothing, but the
+#compile ran and the contract held); a sentinel without a reason is a
+#FAIL — a silent skip could mask a real breakage.
+E2E_SKIP_EXIT = 90
 #Kill cap for an entry with no gate-time table row; --timeout=SEC
 #overrides it per invocation (see the module docstring). Row-backed
 #entries take their kill from the table instead: the old flat 30 s cap
@@ -366,6 +383,12 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
+    The native modules (src/native, dlopen'd at runtime) and the IDE
+    sources (src/tools/nide, built only behind NLANG_BUILD_IDE) are
+    excluded the same way: no tool links either, so their edits can
+    never advance the tools' mtime and the alarm they raise is one no
+    tool rebuild can ever clear. A stale native .so is caught by its
+    own check; a stale IDE binary belongs to the IDE tree's gate.
     """
     newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
@@ -491,7 +514,32 @@ def _probe_dns():
     except socket.gaierror:
         return True
 
-ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns}
+#Client and server live in ONE process for the concurrency examples:
+#net_conc_bench holds ~2000 open sockets (1000 client arms + 1000
+#server arms) on top of the std fds. A POSIX soft RLIMIT_NOFILE of
+#1024 (the decades-old default) runs out of descriptors mid-bench —
+#accept answered EMFILE, the acceptor retired, and every arm past the
+#cliff timed out in readLine (the box failed 3/3 at 1000 clients,
+#passed at 100, passed at 1000 with ulimit -n 4096). Windows carries
+#no comparable default cliff, so there the oracle just answers yes.
+BENCH_SOCKET_BUDGET = 2200
+
+def _probe_fds():
+    """True when the process may open as many descriptors as the
+    concurrency examples need (soft RLIMIT_NOFILE >= the socket
+    budget)."""
+    if os.name == 'nt':
+        return True
+    try:
+        import resource
+    except ImportError:
+        return False
+    soft, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft == resource.RLIM_INFINITY:
+        return True
+    return soft >= BENCH_SOCKET_BUDGET
+
+ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns, 'fds': _probe_fds}
 
 def parse_env_gates(path):
     """name -> set of capability keys. Unknown keys and keyless rows
@@ -545,22 +593,32 @@ def _orphan_run_stderr_sidecars(known_names):
 
 #Test name suffixes that mark intentional throw-tests. Tests ending in
 #these suffixes are excluded from the P3.7 hidden-throw detector: their
-#exit=1 is by design (runtime throws → exit 1 = expected 1).
+#exit=101 is by design (uncaught runtime throws, the v0.13.23 D-9 code).
 INTENTIONAL_THROW_SUFFIXES = (
-    '_throws', '_null', '_oob', '_bounds', '_eos',
-    '_missing', '_bad_mode', '_cycle',
+    '_throw', '_throws', '_reject', '_empty', '_null', '_oob', '_bounds',
+    '_eos', '_missing', '_miss', '_bad_mode', '_cycle',
 )
 
 #Test name prefixes that mark intentional throw-tests. Phase 9d exception
-#tests are entirely about exception behavior — uncaught exceptions exit 1
-#by design. The whole `exception_` family is intentional.
+#tests are entirely about exception behavior — uncaught exceptions exit
+#101 by design. The whole `exception_` family is intentional.
 INTENTIONAL_THROW_PREFIXES = (
-    'exception_',
+    'exception_', 'defer_', 'uncaught_', 'selectany_',
 )
+
+
+#Exact names that are intentional throw-tests but carry no
+#suffix/prefix marker (the assertion lives in the corpus).
+INTENTIONAL_THROW_NAMES = frozenset({
+    'op_tensor_slice_assign_ro',
+    'op_tensor_slice_assign_shape',
+})
 
 
 def _is_intentional_throw_test(name):
     """Return True if the test name marks it as an intentional throw-test."""
+    if name in INTENTIONAL_THROW_NAMES:
+        return True
     if any(name.endswith(suf) for suf in INTENTIONAL_THROW_SUFFIXES):
         return True
     if any(name.startswith(pfx) for pfx in INTENTIONAL_THROW_PREFIXES):
@@ -583,6 +641,57 @@ def _runner_argv(name, ndb, nvm):
     if name.startswith('dbg_'):
         return [ndb]
     return [nvm]
+
+
+def _run_env(name, sources_dir):
+    """The run-phase environment for one entry: the caller's live
+    environment with the suite's pinned tensor backend on top, plus the
+    entry's own `.env` sidecar (KEY=VALUE lines, '#' comments) — the
+    only way a fixture can pin environment-driven behavior such as
+    NLANG_TENSOR_BACKEND's unknown-name diagnostic, which the nvm CLI
+    rejects before the module ever loads. The base is re-read per entry,
+    not snapshotted at import: the timing-gate tests set NLANG_STUB_SLEEP
+    in os.environ after this module is imported, and an import-time
+    snapshot silently starved the stub VM of its sleep variable."""
+    env = dict(os.environ)
+    env['NLANG_TENSOR_BACKEND'] = E2E_TENSOR_BACKEND
+    path = os.path.join(sources_dir, f"{name}.env")
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as ef:
+            for line in ef:
+                line = line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                key, _, value = line.partition('=')
+                env[key.strip()] = value.strip()
+    return env
+
+
+#Exit-code width the OS actually carries: POSIX wait(2) reports 8 bits
+#(WEXITSTATUS), so a program exiting 999 surfaces as 231 and the
+#suite's composed full-width codes cannot cross that boundary on a
+#POSIX host (first seen on the acceptance box: seven corpus rows with
+#expected codes over 255 failed on the exact low-byte truncation while
+#passing on Windows). The comparison runs in OS-visible width: on
+#POSIX both sides are masked to that width, which keeps every existing
+#corpus row meaningful on both hosts (rows at or under 255 compare
+#identically either way). Windows carries the full code and keeps the
+#unmasked comparison. Crash verdicts ride signals (negative return
+#codes) and bypass the mask entirely.
+def _exit_width(code):
+    if os.name != 'nt' and code is not None and code >= 0:
+        return code & 0xFF
+    return code
+
+
+def _skip_sentinel(actual, expected, stderr_text):
+    """Skip-sentinel verdict for one finished run: None when the entry
+    is not on the sentinel path, else the reason string ('' when the
+    sentinel arrived without naming one)."""
+    if actual != E2E_SKIP_EXIT or expected == E2E_SKIP_EXIT:
+        return None
+    return next((ln.strip() for ln in stderr_text.splitlines()
+                 if ln.strip()), '')
 
 
 def _matchable_stdout(name, raw_stdout):
@@ -908,6 +1017,16 @@ def main(worker=0, workers=1):
                         else DEFAULT_TIMEOUT_FALLBACK_S)
     ncc = args[0] if len(args) > 0 else DEFAULT_NCC
     nvm = args[1] if len(args) > 1 else DEFAULT_NVM
+    #Exactly three positional tools, no more: a silent extra argument
+    #would quietly do nothing -- the cuda double-run leg passed its
+    #entry list positionally for a whole merge cycle while the runner
+    #read manifests only from NLANG_E2E_MANIFEST, and ran the full
+    #tour believing it had filtered (fail loud, not silent).
+    if len(args) > 3:
+        print("ERROR: unexpected extra positional arguments after the "
+              "three tool paths: %r (to run a subset manifest, export "
+              "NLANG_E2E_MANIFEST=<path>)" % args[3:])
+        sys.exit(2)
     #dbg_ tests run under the debugger. An explicit third argument is
     #the ndb to use — gates pass it so an ASan/Debug sweep runs dbg_
     #tests under the same config's debugger (the derived Release path
@@ -1003,16 +1122,56 @@ def main(worker=0, workers=1):
     #the orphan check would flag every other family's sidecar — suite
     #coverage is a full-tour invariant, skip it here.
     expected = Counter()
-    known_names = set()
     for manifest_files, _, _, _ in _manifest_configs(main_files):
         for manifest_path in manifest_files:
             with open(manifest_path, encoding='utf-8') as mf:
                 for line in mf:
                     line = line.strip()
                     if line and not line.startswith('#'):
-                        known_names.add(line.split(None, 1)[0])
                         expected[line.split(None, 1)[0]] += 1
-    if not os.environ.get('NLANG_E2E_MANIFEST'):
+    #Override manifests (tier subsets, the cuda double-run list) hold
+    #entries of the MAIN tour: their corpora resolve against tests/e2e,
+    #so an examples-manifest name would run the wrong corpus file. The
+    #override channel therefore validates and prices against the main
+    #tour only — main rows come from the families bundle (the logical
+    #main manifest's physical files), never from the examples sample
+    #(class_basic: expected 42 in the tour, 3 in the sample). The
+    #orphan-sidecar check below spans every committed manifest: suite
+    #coverage is a full-tour invariant.
+    committed_rows = {}
+    for manifest_path in main_files:
+        with open(manifest_path, encoding='utf-8') as mf:
+            for line in mf:
+                line = line.strip()
+                if line and not line.startswith('#'):
+                    parts = line.split(None, 2)
+                    if parts:
+                        committed_rows[parts[0]] = (
+                            parts[1] if len(parts) > 1 else '')
+    known_names = set(committed_rows)
+    if os.path.isfile(EXAMPLES_MANIFEST):
+        with open(EXAMPLES_MANIFEST, encoding='utf-8') as mf:
+            for line in mf:
+                line = line.strip()
+                if line and not line.startswith('#'):
+                    known_names.add(line.split(None, 1)[0])
+    #Override-manifest validation: the cuda double-run leg once passed
+    #its entry list positionally and the runner silently ignored it; the
+    #NLANG_E2E_MANIFEST channel must not repeat that silence. An EMPTY
+    #override (nothing runnable) is refused outright — a misspelled row
+    #needs no guard, it fails its entry loudly at run time.
+    override_path = os.environ.get('NLANG_E2E_MANIFEST')
+    if override_path:
+        override_names = set()
+        with open(override_path, encoding='utf-8') as mf:
+            for line in mf:
+                line = line.strip()
+                if line and not line.startswith('#'):
+                    override_names.add(line.split(None, 1)[0])
+        if not override_names:
+            print(f"ERROR: {override_path}: no runnable rows")
+            sys.exit(2)
+    if not override_path:
         for orphan in _orphan_run_stderr_sidecars(known_names):
             #Not a per-entry run: no entry work happened, so this FAIL
             #carries no TIME row (per-entry verdicts go via
@@ -1067,9 +1226,16 @@ def main(worker=0, workers=1):
             #Column 1: name; column 2: expected exit code / "compile_error";
             #optional column 3: expected stdout substring (maxsplit=2 keeps
             #spaces inside the substring; absent = no stdout assertion).
+            #A single-column row is a bare name (the double-run list's
+            #spelling) and prices its verdict against the committed
+            #manifest's own expectation — "same exit codes as the
+            #pinned-cpu suite" is the list's stated contract. Guessing a
+            #0 here once fabricated 103 failures: every throws family
+            #(expected 1), compile_error row and the exit-code
+            #passthrough corpora (expected 42) read as a mismatch.
             parts = line.split(None, 2)
             if len(parts) < 2:
-                continue
+                parts.append(committed_rows.get(parts[0], '0'))
             name = parts[0]
             ordinal += 1
             if _shard_owner(name, ordinal, workers) != worker:
@@ -1333,7 +1499,8 @@ def main(worker=0, workers=1):
                     result = subprocess.run(
                         _runner_argv(name, ndb, nvm) + [main_nmod],
                         capture_output=True, timeout=kill_s,
-                        input=stdin_bytes)
+                        input=stdin_bytes,
+                        env=_run_env(name, test_dir))
                     actual = result.returncode
                     stderr_text = _matchable_stderr(result.stderr)
                 except Exception as e:
@@ -1348,7 +1515,24 @@ def main(worker=0, workers=1):
                                   f"{_describe_run_error(e)}")
                     continue
 
-                if actual == expected:
+                sentinel = _skip_sentinel(_exit_width(actual),
+                                          _exit_width(expected), stderr_text)
+                if sentinel is not None:
+                    if sentinel:
+                        print(f"SKIP {name} ({sentinel})")
+                        skipped += 1
+                    else:
+                        _emit_verdict(
+                            name,
+                            f"FAIL {name} (skip sentinel without a "
+                            f"reason)",
+                            entry_started, record_file)
+                        failed += 1
+                        errors.append(f"  {name}: skip sentinel "
+                                      f"without a reason")
+                    continue
+
+                if _exit_width(actual) == _exit_width(expected):
                     #dbg_/dbgm_ tests: optional stdout-substring
                     #assertion (manifest column 3), mirroring the
                     #single-file path.
@@ -1553,7 +1737,8 @@ def main(worker=0, workers=1):
                 result = subprocess.run(
                     _runner_argv(name, ndb, nvm) + [nmod_file] + extra_flags,
                     capture_output=True, timeout=kill_s,
-                    cwd=run_cwd, input=stdin_bytes)
+                    cwd=run_cwd, input=stdin_bytes,
+                    env=_run_env(name, sources_dir))
                 actual = result.returncode
                 stderr_text = _matchable_stderr(result.stderr)
             except Exception as e:
@@ -1573,7 +1758,22 @@ def main(worker=0, workers=1):
             if os.path.isfile(nmod_file):
                 os.remove(nmod_file)
 
-            if actual == expected:
+            sentinel = _skip_sentinel(_exit_width(actual),
+                                      _exit_width(expected), stderr_text)
+            if sentinel is not None:
+                if sentinel:
+                    print(f"SKIP {name} ({sentinel})")
+                    skipped += 1
+                else:
+                    _emit_verdict(
+                        name, f"FAIL {name} (skip sentinel without a "
+                        f"reason)", entry_started, record_file)
+                    failed += 1
+                    errors.append(f"  {name}: skip sentinel "
+                                  f"without a reason")
+                continue
+
+            if _exit_width(actual) == _exit_width(expected):
                 #Phase 11: optional stdout-substring assertion (manifest
                 #column 3). Checked before declaring the pass so a wrong
                 #stdout is a FAIL, not a warning.
@@ -1636,14 +1836,14 @@ def main(worker=0, workers=1):
                               entry_started, record_file)
                 passed += 1
                 #P3.7 hidden-throw detector: a test that "passes" only
-                #because the runtime threw (exit 1) coinciding with an
-                #expected=1 manifest entry. Name-suffix allowlist filters
+                #because the runtime threw (exit 101) coinciding with an
+                #expected=101 manifest entry. Name-suffix allowlist filters
                 #out intentional throw-tests. Catches the OP_CallIntrinsic
                 #class of masked bugs (commit 862d7a7).
-                if (actual == 1 and 'Runtime error' in stderr_text
+                if (actual == 101 and 'Runtime error' in stderr_text
                         and not _is_intentional_throw_test(name)):
                     warn = (f"WARN {name} passes via throw coincidence "
-                            f"(exit 1 = expected 1, but stderr has "
+                            f"(exit 101 = expected 101, but stderr has "
                             f"'Runtime error'). Intent unclear without "
                             f"test-name suffix in allowlist.")
                     print(warn)

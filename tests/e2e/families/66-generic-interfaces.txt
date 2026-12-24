@@ -71,6 +71,9 @@ generic_iface_crossmodule 0
 generic_iface_crossmodule_stub 0
 stdlib_tensor_neg 0
 stdlib_tensor_axis_max 0
+stdlib_tensor_axis_max_int 0 tensor.kernel.maxAxis: rank-1 arrays reduce with max(a)
+stdlib_tensor_axis_nan 0
+stdlib_tensor_axis_rank1 0
 stdlib_tensor_rsub_rdiv 0
 stdlib_tensor_softmax2d 0
 stdlib_tensor_sigmoid_tanh 0
@@ -93,6 +96,25 @@ op_tensor_gather 0
 op_tensor_reduce2 0
 op_tensor_gather_throw 101
 op_tensor_gather_empty 101
+op_tensor_gather1d 0
+op_tensor_gather1d_throw 0
+op_tensor_fancy_read 0
+op_tensor_fancy_read_copyview 0
+op_tensor_fancy_read_tempstore 0
+op_tensor_fancy_read_long_idx compile_error must be int32 index cells
+op_tensor_fancy_read_nonnumeric compile_error needs a numeric element kind
+op_tensor_fancy_read_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_mixed_long_idx compile_error an array-valued subscript item is not supported
+op_tensor_fancy_read_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_read_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_read_compound_reject compile_error compound assignment is not supported on arrays
+op_tensor_fancy_assign_noimport compile_error Package 'tensor' is not imported
+op_tensor_fancy_assign_long_idx compile_error must be int32 index cells
+op_tensor_fancy_assign_str_noimport compile_error needs a numeric element kind
+op_tensor_fancy_assign_mixed compile_error an array-valued subscript item is not supported
+op_tensor_fancy_assign_val_reject compile_error not compatible with the declaration
+op_tensor_fancy_assign_rank 0
+op_tensor_fancy_capture 0
 op_tensor_reduce_empty 101
 tensor_import_required compile_error Package 'tensor' is not imported
 # the split's package-level lowering gate (v0.13.18 spec D-6): any import
@@ -102,12 +124,78 @@ op_tensor_lower_kernel_import 0
 op_tensor_lower_wildcard 0
 stdlib_tensor_uniform 0
 stdlib_tensor_uniform_throw 101
+op_device_mirror 0
+op_device_mirror_throw 101
+op_device_mixed_message 0
+op_device_backend 0
+op_device_auto 0
+op_device_unknown_env 0
+op_device_bad_flag 2
+op_device_count 0
+op_device_count_mirror 0
+op_stream_device_guard 0
+op_stream_device_guard_mirror 0
+op_device_transfer_guard 0
+op_device_transfer_guard_mirror 0
+dbgm_device_record 0 float[4]{2, 2, 2, 2}
+dbgm_device_view 0 view(strides=[1], offset=0){2, 2}
+op_tensor_extreme_inf 0
+op_tensor_strided_reduce 0
+op_tensor_strided_matmul 0
+op_tensor_lazy_rows 0
+op_tensor_contiguous 0
+op_tensor_concat_axis_inner 0
+op_tensor_scalar_divzero_throw 101
+op_tensor_onehot_throw 101
+op_tensor_gather_negative_throw 101
+op_tensor_rdiv_byzero_throw 101
+op_tensor_scalar_rdiv 0
+op_tensor_onehot_empty 0
+op_tensor_compare 0
+op_tensor_compare_nan 0
+op_tensor_compare_null 0
+op_tensor_where 0
+op_tensor_where_throw compile_error has type "Float[]"
+op_tensor_scatter 0
+op_tensor_scatter_throw 101
+op_tensor_fancy_assign 0
+op_tensor_fancy_assign_throw 101
+op_tensor_int64_scalar 0
+op_tensor_gather_positive_throw 101
+op_tensor_clamp_int 0
+op_tensor_reduce_axis_mid 0
+op_tensor_sort 0
+op_tensor_sort_empty_throw 101
+op_tensor_take_along_axis 0
+op_tensor_take_along_throw 101
+op_tensor_take_along_empty 101
+op_tensor_slice_assign 0
+op_tensor_slice_assign_ro 101
+op_tensor_slice_assign_shape 101
+op_tensor_slice_assign_empty 0
+op_tensor_lvalue_mixed 0
+op_tensor_lvalue_compound 0
+op_tensor_lvalue_fancy_reject compile_error
+op_tensor_staging_large 0
+op_tensor_assign_broadcast 0
+op_tensor_unique 0
+op_tensor_scatter_add 0
+op_tensor_scatter_add_throw 101
+op_tensor_scatter_add_empty 101
+op_tensor_scatter_view 0
+op_tensor_scatter_stride 0
+op_tensor_scatter_offstride 0
+op_tensor_scatter_add_view 0
+op_tensor_fancy_store_view 0
+op_tensor_scatter_into_view 0
+op_tensor_scatter_add_into_view 0
 array_struct_identity 4
 stabilize_local_assign 42
 stabilize_field_store 42
 stabilize_nested_field 42
 stabilize_array_store 42
 stabilize_array_oob 101
+xacc_fn_private_bare compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_fn_private_qualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_fn_private_unqualified compile_error The function "hiddenHelper" does not exist or is not accessible.
 xacc_type_private compile_error Type 'Vault' is not a member of package 'lib'.

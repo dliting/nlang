@@ -1,0 +1,13 @@
+//Gate precedence on the store side (the read twin's ladder): the
+//index-cell kind answers before the element kind and the import —
+//a long-item store over a numeric base names the int32-cell
+//requirement (§4.10.5).
+import tensor;
+
+int main() {
+    int[] a = [1, 2, 3];
+    long[] li = long[1];
+    li[0] = 1;
+    a[li] = 5;
+    return 0;
+}

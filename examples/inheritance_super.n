@@ -9,7 +9,7 @@ class Shape {
 
     public virtual int sides() { return 0; }
 
-    public string toString() { return name; }
+    public override string toString() { return name; }
 }
 
 class Triangle : Shape {
@@ -17,7 +17,7 @@ class Triangle : Shape {
         super("triangle");
     }
 
-    public int sides() { return 3; }
+    public override int sides() { return 3; }
 }
 
 class Square : Shape {
@@ -25,7 +25,7 @@ class Square : Shape {
         super("square");
     }
 
-    public int sides() { return 4; }
+    public override int sides() { return 4; }
 }
 
 int main() {

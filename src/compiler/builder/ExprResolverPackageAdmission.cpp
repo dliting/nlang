@@ -61,14 +61,15 @@ static bool CoercesToString(SnField *pArgType)
 	if (!pArgType)
 		return false;
 	const NodeKind k = pArgType->Kind();
-	if (k == NK_String || k == NK_ArrayTypeToken || k == NK_EnumDecl)
+	if (k == NK_String || k == NK_ArrayTypeToken || k == NK_EnumDecl
+		|| k == NK_StructDecl)
 		return true;
 	if (ScalarPrimIndexOf(k) >= 0)
 		return true;
 	if (k != NK_ClassDecl)
 		return false;
 	if (IsFuncTypeDecl(pArgType))
-		return true;   //a func<...> handle formats directly
+		return true;
 	return pArgType->Name() != "Object";
 }
 

@@ -74,7 +74,7 @@ value copy semantics throughout.
   scalar is coerced — see [Type Casts](casts.md) "Primitive → string coercion"; a char concatenates as its UTF-8 encoding, so `"x" + 'y'` is
   `"xy"`). `string - string` and the other arithmetic forms are compile
   errors.
-- **Interpolation**: `${identifier}` inside a literal — see below.
+- **Interpolation**: `${expression}` inside a literal — see below.
 - **Escape sequences**: see below.
 - **Explicit construction from a primitive**: a scalar primitive's
   `.toString()` / the primitive → string coercion — see
@@ -109,8 +109,10 @@ surrogate range** (char excludes surrogate code points — see
 [Primitives](primitives.md)).
 
 Any other escape (e.g. `\q`, `\x`) is a compile error — escapes never pass
-through as literal backslash pairs. Escapes compose with interpolation:
-`"${name}\n"` interpolates then appends a newline.
+through as literal backslash pairs. A backslash before the interpolation
+opener is not an escape either: `\${` reports `is not a supported
+escape`, because a literal dollar is written `$$`. Escapes compose with
+interpolation: `"${name}\n"` interpolates then appends a newline.
 
 ### String interpolation
 
@@ -119,8 +121,8 @@ string name = "world";
 string s = "Hello ${name}!";   // "Hello world!"
 ```
 
-NLang supports `${identifier}` interpolation inside double-quoted string
-literals — the named variable's value is rendered via the same coercion paths
+NLang supports `${expression}` interpolation inside double-quoted string
+literals — the expression's value is rendered via the same coercion paths
 as primitive → string and collection `toString()` (see [Type Casts](casts.md)).
 Interpolation is rewritten at compile time into an equivalent string
 concatenation — its semantics are exactly those of the handwritten
@@ -128,13 +130,16 @@ concatenation.
 
 **Syntax constraints**:
 
-- Only a single identifier is supported inside `${...}`. Complex expressions
-  like `${a + b}`, `${obj.method()}`, or `${this.x}` are rejected at parse
-  time. Use a separate variable: `int sum = a + b; "result=${sum}"`.
-- `${name}` where `name` is not in scope produces a compile error ("undefined
-  identifier") — the same path as any other undefined identifier reference.
-- Empty `${}` and invalid identifier contents (e.g. `${123}`, `${a b}`) produce
-  a compile error.
+- The content of `${...}` is an ordinary expression: member access,
+  calls, arithmetic/comparison, and generic calls are accepted
+  (`${obj.field}`, `${f(x)}`, `${a + b}`). A named argument, an `out`
+  argument or an initializer is rejected.
+- String and char literals, comments and nested interpolation are
+  supported inside `${...}` (the lexer tracks the interpolation scope).
+- `${expression}` is resolved in the enclosing scope; an undefined name
+  produces the usual compile error.
+- Empty `${}`, an unterminated `${`, and an expression that fails to
+  parse produce a compile-time error.
 
 **Dollar escape**: `$$` produces a literal `$` in the resulting string.
 `$${name}` produces the literal text `${name}` (no interpolation). A lone `$`
@@ -164,7 +169,9 @@ applied at interpolation:
 A string is a UTF-8 **byte string**; a char is one Unicode scalar value
 (see [Primitives](primitives.md)). The bridge between them:
 
-- **Byte access**: `s[i]` returns byte i as a `ubyte` (out of range
+- **Byte access**: `s[i]` returns byte i as a `ubyte`; a negative
+  offset counts from the end of the byte sequence, so `s[-1]` is
+  the last byte (out of range
   throws the runtime error `string index out of range`).
 - **Code-point iteration**: `foreach (char c in s)` binds each complete
   code point to `c` (UTF-8 decoding advances — multi-byte characters are
@@ -187,7 +194,13 @@ errors. The empty string is `""`, named by the constant
 or field default) is the empty string. A native implementation
 (a host callback or a native binding) that returns `string` must
 hand back a real string: a null handle across the boundary is a
-host-level run-time error (§7.5, §8.1). See
+host-level run-time error (§7.5, §8.1). Byte access to the empty
+string — `s[i]` — is a catchable run-time error, and it is
+reported as a null reference, not as an out-of-range error: the
+empty string carries no bytes and shares the null reference's
+representation (chapter 8). `charAt` on the empty string reports
+its ordinary out-of-range error instead; `length`, `indexOf` and
+the rest work normally. See
 [Class](class.md) for the class null semantics.
 
 ### String methods

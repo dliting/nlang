@@ -319,6 +319,17 @@ class HttpConn {
     // the leaf's HttpConnBuffer.close explains why the queued bytes go first.
     public void close() { m_buffer.close(); }
 
+    // Cancellation close (D18/D19): drops the connection at once so the
+    // peer's next write fails and a streaming producer is unblocked through
+    // ChannelClosedException. The orderly close() above would shutdownWrite
+    // and then keep READING the peer's stream for CLOSE_GRACE_MS — for a
+    // cancel that is exactly backwards: it consumes the very bytes whose
+    // write-failure is the cancellation signal and lets a mid-stream producer
+    // run to completion. Kill paths use this instead.
+    public void abort() {
+        stream.close();
+    }
+
     // Forced teardown for the server's drain() and close() (D-22): closes the
     // socket straight out, because the orderly close() above waits out
     // CLOSE_GRACE_MS and a shutdown path cannot afford to. A reader parked

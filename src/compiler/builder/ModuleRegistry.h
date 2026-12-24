@@ -11,7 +11,9 @@ gate (module import visibility plan, spec §6).
 #include <unordered_map>
 #include <functional>
 #include <cstdint>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <memory>
 #include "SyntaxNode.h"
 #include "GenericInstanceRegistry.h"
@@ -250,6 +252,15 @@ public:
 	//subset of its stub table.
 	std::vector<SnFunction*> ModuleFunctions(
 		const std::string& path,
+		const std::string& calleeName) const;
+
+	//Same-name functions across a whole package: every registered unit
+	//whose path is pkgRoot itself or a dotted submodule (pkgRoot.*).
+	//Implicit lowerings resolve through this instead of a hard-coded
+	//submodule path, so the physical module split stays invisible to
+	//the language surface (a package exposes one primitive per name).
+	std::vector<SnFunction*> ModuleFunctionsInPackage(
+		const std::string& pkgRoot,
 		const std::string& calleeName) const;
 
 	//Find a type declaration (class/struct/enum/interface) named

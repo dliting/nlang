@@ -341,6 +341,17 @@ uint16_t VmBackend::ThrowStmtPeakDepth(SnStatement& stmt,
 uint16_t VmBackend::CompoundAssignStmtPeakDepth(SnStatement& stmt,
     const std::unordered_set<SnFunction*>& visited) {
     auto& ca = static_cast<SnCompoundAssignStmt&>(stmt);
+    //v0.14.17: a tensor compound body claims 3 slots ([view, value,
+    //summed]) plus the read/value subtrees' nested depths — the 0.14.2
+    //binary-lowering walker symmetry (claim count + params' depths).
+    //Left() is null on a consumed tensor compound.
+    if (ca.TensorRead()) {
+        uint16_t r = ca.Right()
+            ? ExprPeakDepth(*ca.Right(), visited) : 0;
+        uint16_t d = ExprPeakDepth(*ca.TensorRead(), visited);
+        uint16_t m = r > d ? r : d;
+        return 3 + m;
+    }
     //0.8.4: a bare subscript LHS (arr[i] += v) parks N indices/old
     //value/RHS in an EvalAreaClaim(rank + 3). Base and indices are
     //emitted directly into the claim slots (no read-path claim of
@@ -380,6 +391,17 @@ uint16_t VmBackend::CompoundAssignStmtPeakDepth(SnStatement& stmt,
 uint16_t VmBackend::SubscriptAssignStmtPeakDepth(SnStatement& stmt,
     const std::unordered_set<SnFunction*>& visited) {
     auto& sa = static_cast<SnSubscriptAssignStmt&>(stmt);
+    //v0.14.2: a bound tensor body IS a 3-arg tensor call — the claim is
+    //the arg count plus the params' nested depths (the binary-lowering
+    //walker symmetry).
+    if (sa.TensorBody()) {
+        uint16_t argDepth = 0;
+        for (auto &param : sa.TensorBody()->Params()) {
+            uint16_t d = ExprPeakDepth(param, visited);
+            if (d > argDepth) argDepth = d;
+        }
+        return 3 + argDepth;
+    }
     //Stage-2: the store claim is receiver + N indices + value (the
     //container path lowers to a set() call — same count). Walker
     //symmetry with EmitArrayElementStore's claim(rank + 2), plus one

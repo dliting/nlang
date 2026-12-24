@@ -74,3 +74,12 @@ assign_intarr_to_floatarr_reject compile_error an array value only converts to t
 assign_stringarr_same_type 7
 cross_mod_array_arg 6
 cross_mod_array_widen_arg 3
+# v0.14.27: a scalar value has no subscript surface (the old shape
+# compiled and died at run time as a null array handle).
+subscript_scalar_reject compile_error subscript requires an array
+subscript_struct_reject compile_error subscript requires an array
+subscript_class_reject compile_error subscript requires an array
+subscript_scalar_store_reject compile_error subscript requires an array
+subscript_scalar_compound_reject compile_error subscript requires an array
+# positive control: every legal subscript surface still resolves.
+subscript_surface_ok 75

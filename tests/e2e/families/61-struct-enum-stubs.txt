@@ -56,6 +56,10 @@ stdlib_tensor_transpose 0
 stdlib_tensor_reshape 0
 stdlib_tensor_matmul 0
 stdlib_tensor_matmul_bad 0 tensor.kernel.matmul: shape mismatch
+stdlib_tensor_matmul_batch 0
+stdlib_tensor_matmul_batch_strided 0
+stdlib_tensor_matmul_zero 0
+stdlib_tensor_matmul_batch_bad 0 tensor.kernel.matmul: rank-1 operands reduce with dot
 stdlib_tensor_nd2 0
 ndarray_initlist_exprrows 0
 ndarray_initlist_mixed 0
@@ -73,12 +77,23 @@ array_view_ops 0
 #v0.12.7 Task 11: slice subscripts — colon items producing views
 #(the reject rows pin each diagnostic family).
 array_slice_syntax 0
-array_slice_lvalue_reject compile_error slice assignment is not supported yet
+array_slice_lvalue_reject compile_error slice assignment requires the tensor package
 array_slice_string_reject compile_error string indexing does not support slices
 array_slice_container_reject compile_error container subscripts do not support slices
 array_slice_creation_reject compile_error array creation dimensions cannot be slices
 array_slice_float_reject compile_error slice endpoints and the step must be integers
 array_slice_rank_reject compile_error array rank 65 exceeds the maximum of 64
+slice_assign_compound_coord 0
+slice_assign_resolved_base 0
+slice_mixed_negative_axis 0
+tensor_compound_scalar_negative 0
+tensor_compound_mixed_negative 0
+tensor_compound_rank2_reject compile_error array subscript expects 2 indices, got 1.
+slice_functional_negative_endpoints 0
+tensor_axis_negative_throws 101
+tensor_axis_concat_negative_throws 101
+op_tensor_onehot_negative_throws 101
+string_empty_byte_throws 101
 #Task 4 Step 0: an empty class body (marker classes) is legal.
 grammar_empty_class 0
 #thread.spawn creates instances; with-args rejects).

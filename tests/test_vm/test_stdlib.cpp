@@ -326,33 +326,30 @@ void test_io_print_void_not_assignable()
     PASS();
 }
 
-void test_io_print_rejects_nonprintable()
+void test_io_print_struct_and_rejects()
 {
-    TEST(io_print_rejects_nonprintable);
+    TEST(io_print_struct_and_rejects);
     //v0.13.6: the trio's accepted set is §4.4's implicit →string set, so a
     //class value prints through its inherited toString and an enum through
     //its member name (the e2e pkg_print_class_enum walks the same set).
     //Array values ARE printable (0.7.3 B: OP_Array_to_str) — that accept
-    //case lives in test_io_print_accepts_primitives. What stays rejected is
-    //what has no implicit path to string — struct, interface and Object,
-    //each with the escape that exists for its kind — and null, which would
-    //print "0".
+    //case lives in test_io_print_accepts_primitives. v0.14.31 adds structs
+    //(the default field rendering). What stays rejected is what has no
+    //implicit path to string — interface and Object, each with the escape
+    //that exists for its kind — and null, which would print "0".
     BuildOutcome cls = buildSource("io_print_cls",
-        "class P { public string toString() { return \"P\"; } }\n"
+        "class P { public override string toString() { return \"P\"; } }\n"
         "int main() { P p = P(); io.print(p); return 0; }\n");
     CHECK(cls.ok, "io.print(class) must compile (renders toString)");
 
     BuildOutcome st = buildSource("io_print_struct",
         "struct S { int x; }\n"
         "int main() { S s = S{1}; io.print(s); return 0; }\n");
-    CHECK(!st.ok, "io.print(struct) must not compile");
-    CHECK(st.diagnostics.find("a struct has no toString")
-        != std::string::npos,
-        "diagnostic should name the missing toString, not imply one");
+    CHECK(st.ok, "io.print(struct) must compile (default field render)");
 
     BuildOutcome itf = buildSource("io_print_itf",
-        "interface IDraw { public string draw(); }\n"
-        "class Dot implements IDraw { public string draw() { return \"d\"; } }\n"
+        "interface IDraw { public override string draw(); }\n"
+        "class Dot implements IDraw { public override string draw() { return \"d\"; } }\n"
         "int main() { IDraw d = Dot(); io.print(d); return 0; }\n");
     CHECK(!itf.ok, "io.print(interface) must not compile");
     CHECK(itf.diagnostics.find("an interface value has no members")
@@ -595,7 +592,7 @@ int main()
         test_stdlib_native_full_dispatch();
         test_io_print_accepts_primitives();
         test_io_print_void_not_assignable();
-        test_io_print_rejects_nonprintable();
+        test_io_print_struct_and_rejects();
         test_io_readfile_missing_catchable();
         test_stdlib_void_arg_rejected();
         test_string_table_full_dispatch();

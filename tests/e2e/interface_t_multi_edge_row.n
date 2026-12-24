@@ -10,7 +10,7 @@ interface Pred<T> {
     public bool ping();
 }
 class C implements Pred<int>, Pred<string> {
-    public bool ping() { return true; }
+    public override bool ping() { return true; }
 }
 class Caster<T> {
     public T f;

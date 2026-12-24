@@ -1,0 +1,3 @@
+class A { public A(){} }
+class B : A { public override B(){} }
+int main(){ return 0; }

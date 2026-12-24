@@ -1,0 +1,7 @@
+// The size applies to its own declarator; a is int, b is int[3].
+int main() {
+    int a, b[3];
+    a = 1;
+    b[0] = 7;
+    return a + b[0];
+}

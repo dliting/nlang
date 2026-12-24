@@ -1,4 +1,6 @@
-cmake_minimum_required(VERSION 3.16)
+#3.19 for $<PLATFORM_ID in the IDE test wiring; the compiler<->vm
+#cycle is resolved by the nlang_core library split (plain link order).
+cmake_minimum_required(VERSION 3.19)
 
 #Single version source: the VERSION file feeds project()/CPack, the
 #generated nlang_version.h and the docs site. file(READ) does not watch
@@ -11,9 +13,9 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
 endif()
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" NLANG_VERSION)
 string(STRIP "${NLANG_VERSION}" NLANG_VERSION)
-if(NOT NLANG_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+[a-z]?$")
+if(NOT NLANG_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+([a-z]|\\.[a-z][0-9]+)?$")
     message(FATAL_ERROR "VERSION must be a semantic version (x.y.z with "
-        "an optional letter tag), found: '${NLANG_VERSION}'")
+        "an optional letter tag or a .fN batch suffix), found: '${NLANG_VERSION}'")
 endif()
 #project() takes a numeric x.y.z only; the letter tag (a work-version
 #marker like 0.13.1a) rides along in the full string for CPack naming
@@ -73,7 +75,7 @@ option(NLANG_PERF_TESTS
 set(NLANG_NSIS_MAKENSIS "" CACHE FILEPATH "Path to makensis.exe for CPack NSIS")
 
 # Python3 for build scripts (optional - used for code generation/post-processing)
-# Override with -DPYTHON3_EXECUTABLE=...
+# Override with -DPython3_EXECUTABLE=<path> (the FindPython3 input spelling)
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
     set(PYTHON3_EXECUTABLE "${Python3_EXECUTABLE}" CACHE FILEPATH "Python3 interpreter")
@@ -83,14 +85,16 @@ endif()
 # Flex/Bison paths (override with -DFLEX_EXE=... -DBISON_EXE=...)
 # On Windows, find_package(FLEX/BISON) often fails because win_flex_bison
 # is not on PATH. Users can set these cache variables explicitly.
-set(FLEX_EXE "" CACHE FILEPATH "Path to flex executable")
-set(BISON_EXE "" CACHE FILEPATH "Path to bison executable")
-if(NOT FLEX_EXE)
-    find_program(FLEX_EXE NAMES flex win_flex)
-endif()
-if(NOT BISON_EXE)
-    find_program(BISON_EXE NAMES bison win_bison)
-endif()
+#find_program owns the cache: pre-seeding an empty `set(... CACHE)` entry
+#shadows the whole search on a fresh configure (probe-pinned 2026-12-07:
+#PROBE-FLEX_EXE=[] while the control arm finds /usr/bin/flex), so a bare
+#PATH install is never found on Linux despite the error text promising
+#it. An explicit -D still wins because find_program skips set cache vars.
+#win_flex/win_bison lead on Windows so a GnuWin32-era flex (too old for
+#--header) cannot shadow a real win_flex; on Linux the win_* names are
+#absent and the plain spellings resolve.
+find_program(FLEX_EXE NAMES win_flex flex)
+find_program(BISON_EXE NAMES win_bison bison)
 if(FLEX_EXE)
     message(STATUS "Flex: ${FLEX_EXE}")
 endif()
@@ -120,14 +124,25 @@ if(NLANG_BUILD_IDE)
     set(NLANG_QTWEBENGINE_DLLS
         $<TARGET_FILE:Qt5::WebEngineWidgets>
         $<TARGET_FILE:Qt5::WebEngineCore>
-        $<TARGET_FILE:Qt5::WebChannel>
         $<TARGET_FILE:Qt5::Qml>
         $<TARGET_FILE:Qt5::QmlModels>
         $<TARGET_FILE:Qt5::Quick>
         $<TARGET_FILE:Qt5::QuickWidgets>
         $<TARGET_FILE:Qt5::Network>
-        $<TARGET_FILE:Qt5::Positioning>
         $<TARGET_FILE:Qt5::PrintSupport>)
+    #WebChannel and Positioning ride the windeployqt WebEngine closure,
+    #but a Qt build may omit the modules entirely (the acceptance box's
+    #self-built Qt does); their targets then do not exist and even a
+    #variable mention of $<TARGET_FILE:...> for them breaks the generate
+    #step wherever the list is expanded. Guard by target existence so
+    #any conforming Qt configures — a Qt without them ships a
+    #WebEngineCore that does not link them either.
+    foreach(NLANG_QTWEBENGINE_OPTIONAL WebChannel Positioning)
+        if(TARGET Qt5::${NLANG_QTWEBENGINE_OPTIONAL})
+            list(APPEND NLANG_QTWEBENGINE_DLLS
+                "$<TARGET_FILE:Qt5::${NLANG_QTWEBENGINE_OPTIONAL}>")
+        endif()
+    endforeach()
     get_filename_component(NLANG_QTWEBENGINE_BIN
         "${Qt5_DIR}/../../../bin" ABSOLUTE)
     get_filename_component(NLANG_QTWEBENGINE_RESOURCES
@@ -479,8 +494,25 @@ add_custom_target(nlang_stdlib_package ALL
 option(NLANG_BUILD_DOCS
     "Build the mkdocs documentation site (needs the pinned Python env)"
     ON)
-set(NLANG_DOCS_PYTHON "python" CACHE STRING
-    "Python interpreter for the docs target (py313's python.exe)")
+#Interpreter default: the CMake-found Python, not the bare "python"
+#alias — a bare alias that does not exist (or lacks pytest) silently
+#dropped the pytest-based ctest entries at configure time (the runner
+#timing-gate entry was never registered on a whole machine class, so
+#its defects had no gate exposure). An explicit cache value still wins.
+#Bare names inside if() that are undefined expand to the literal token,
+#not to "", so `if(NLANG_DOCS_PYTHON STREQUAL "")` is false on a fresh
+#cache and the interpreter stayed unset (the docs probe then ran an
+#empty command line). Quoted expansion dereferences undefined to "".
+if("${NLANG_DOCS_PYTHON}" STREQUAL "")
+    set(NLANG_DOCS_PYTHON "${PYTHON3_EXECUTABLE}" CACHE STRING
+        "Python interpreter for the docs target (py313's python.exe)"
+        FORCE)
+elseif("${NLANG_DOCS_PYTHON}" STREQUAL "python" AND
+        NOT "${PYTHON3_EXECUTABLE}" STREQUAL "")
+    set(NLANG_DOCS_PYTHON "${PYTHON3_EXECUTABLE}" CACHE STRING
+        "Python interpreter for the docs target (py313's python.exe)"
+        FORCE)
+endif()
 set(NLANG_DOCS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/tools/nlang-docs)
 #The subproject is invoked without installing it (offline builds must
 #not need pip): its src/ goes through PYTHONPATH.
@@ -604,28 +636,69 @@ install(FILES ${NLANG_STDLIB_PACKAGES} DESTINATION stdlib)
 
 if(NLANG_BUILD_IDE)
     install(TARGETS nide RUNTIME DESTINATION bin)
-    # install(TARGETS) cannot carry imported Qt DLLs; $<TARGET_FILE:...> is
-    # the documented idiom for shipping prebuilt runtime dependencies.
-    install(FILES
-        $<TARGET_FILE:Qt5::Core>
-        $<TARGET_FILE:Qt5::Gui>
-        $<TARGET_FILE:Qt5::Widgets>
-        DESTINATION bin)
-    # Ship only the default platform plugin — the Qt plugins dir also
-    # carries debug variants (qwindowsd.dll etc.) that don't belong in a
-    # release package. "*d.dll"-style excludes are unsafe (qdirect2d.dll
-    # is a release name), so whitelist the one file we need.
-    install(DIRECTORY "${Qt5_DIR}/../../../plugins/platforms/"
-        DESTINATION bin/platforms
-        FILES_MATCHING PATTERN "qwindows.dll")
-    # QtWebEngine runtime for the embedded help browser (closure
-    # defined next to find_package(Qt5) above).
-    install(FILES ${NLANG_QTWEBENGINE_DLLS} "${NLANG_QTWEBENGINE_PROCESS}"
-        DESTINATION bin)
-    install(FILES ${NLANG_QTWEBENGINE_RESOURCE_FILES}
-        DESTINATION bin/resources)
-    install(FILES ${NLANG_QTWEBENGINE_LOCALE_FILES}
-        DESTINATION bin/translations/qtwebengine_locales)
+    if(WIN32)
+        # install(TARGETS) cannot carry imported Qt DLLs; $<TARGET_FILE:...> is
+        # the documented idiom for shipping prebuilt runtime dependencies.
+        # The whole Qt runtime closure below is the Windows deploy shape.
+        install(FILES
+            $<TARGET_FILE:Qt5::Core>
+            $<TARGET_FILE:Qt5::Gui>
+            $<TARGET_FILE:Qt5::Widgets>
+            DESTINATION bin)
+        # Ship only the default platform plugin — the Qt plugins dir also
+        # carries debug variants (qwindowsd.dll etc.) that don't belong in a
+        # release package. "*d.dll"-style excludes are unsafe (qdirect2d.dll
+        # is a release name), so whitelist the one file we need.
+        install(DIRECTORY "${Qt5_DIR}/../../../plugins/platforms/"
+            DESTINATION bin/platforms
+            FILES_MATCHING PATTERN "qwindows.dll")
+        # QtWebEngine runtime for the embedded help browser (closure
+        # defined next to find_package(Qt5) above).
+        install(FILES ${NLANG_QTWEBENGINE_DLLS} "${NLANG_QTWEBENGINE_PROCESS}"
+            DESTINATION bin)
+        install(FILES ${NLANG_QTWEBENGINE_RESOURCE_FILES}
+            DESTINATION bin/resources)
+        install(FILES ${NLANG_QTWEBENGINE_LOCALE_FILES}
+            DESTINATION bin/translations/qtwebengine_locales)
+    elseif(UNIX)
+        #The Linux deploy shape: same beside-exe layout as Windows (the
+        #IDE resolves ncc/nvm/ndb from its own directory), with the
+        #shared-library names and Qt paths of a prefix-installed Qt —
+        #the helper process lives in libexec/ and Chromium's paks in
+        #resources/ (self-built Qt prefix layout; apt puts them under
+        #share/qt5 instead). The tools themselves install through the
+        #unconditional install(TARGETS) above.
+        install(FILES
+            $<TARGET_FILE:Qt5::Core>
+            $<TARGET_FILE:Qt5::Gui>
+            $<TARGET_FILE:Qt5::Widgets>
+            DESTINATION bin)
+        install(FILES ${NLANG_QTWEBENGINE_DLLS}
+            DESTINATION bin)
+        get_filename_component(NLANG_QT_PREFIX
+            "${Qt5_DIR}/../../.." ABSOLUTE)
+        install(FILES "${NLANG_QT_PREFIX}/libexec/QtWebEngineProcess"
+            DESTINATION libexec)
+        install(FILES ${NLANG_QTWEBENGINE_RESOURCE_FILES}
+            DESTINATION resources)
+        install(FILES ${NLANG_QTWEBENGINE_LOCALE_FILES}
+            DESTINATION translations/qtwebengine_locales)
+        #The whole platforms directory (offscreen + xcb): the offscreen
+        #plugin is what the deployment check's probes run under.
+        install(DIRECTORY "${NLANG_QT_PREFIX}/plugins/platforms"
+            DESTINATION plugins)
+        #The dlopen'd native modules ride beside the executables in the
+        #deployed layout (same reason the Windows check hand-assembles
+        #them from NATIVE_DLL_DIR).
+        install(DIRECTORY "${CMAKE_BINARY_DIR}/native/"
+            DESTINATION bin
+            FILES_MATCHING PATTERN "libnlang_*.so*")
+        #Qt resolves a prefix-relative qt.conf beside the executable;
+        #pin plugins/resources to the layout instead of the dev Qt.
+        install(CODE
+            "file(WRITE \"\${CMAKE_INSTALL_PREFIX}/bin/qt.conf\"
+                \"[Paths]\\nPrefix=..\\n\")")
+    endif()
 endif()
 
 install(DIRECTORY examples/ DESTINATION examples)
@@ -665,10 +738,17 @@ if(WIN32)
         # Start Menu shortcut; executables are in the default bin/ dir.
         set(CPACK_PACKAGE_EXECUTABLES "nide;NLang IDE")
     endif()
-    # Values with quotes (the NSIS extra install commands) must reach cpack
-    # verbatim: without this the config file writes them unescaped and the
-    # CMake parser reading it back eats the quotes.
-    set(CPACK_VERBATIM_VARIABLES ON)
+elseif(UNIX)
+    #The portable-archive counterpart of the Windows zip: the same
+    #install layout, unpack-and-run. TGZ over XZ for the widest tar
+    #compatibility; the premise is a prefix-installed Qt (see the
+    #install rules' Linux arm).
+    set(CPACK_GENERATOR "TGZ")
+    set(CPACK_PACKAGE_FILE_NAME "NLang-${NLANG_VERSION}-linux64")
 endif()
+# Values with quotes (the NSIS extra install commands) must reach cpack
+# verbatim: without this the config file writes them unescaped and the
+# CMake parser reading it back eats the quotes.
+set(CPACK_VERBATIM_VARIABLES ON)
 
 include(CPack)

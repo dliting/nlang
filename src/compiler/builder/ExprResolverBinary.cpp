@@ -275,14 +275,8 @@ bool ExprResolveAccessor::ResolveArithmeticBinary(SnBinaryExpr &sn,
 			"null is not a valid arithmetic operand.");
 		return false;
 	}
-	{
-		auto* L = sn.Left()->EvalDataType();
-		auto* R = sn.Right() ? sn.Right()->EvalDataType() : nullptr;
-		if (RejectCharArithmetic(sn,
-			L ? L->Kind() : NK_Int32,
-			R ? R->Kind() : NK_Int32))
-			return false;
-	}
+	if (RejectArithmeticOperands(sn, op))
+		return false;
 	SnField* T_result = SelectArithmeticResultType(sn, op);
 	if (!T_result)
 		return false;
@@ -340,6 +334,8 @@ bool ExprResolveAccessor::ResolveShiftBinary(SnBinaryExpr &sn,
 	NodeKind lk = L ? L->Kind() : NK_Int32;
 	NodeKind rk = R ? R->Kind() : NK_Int32;
 	const char* opName = op == SnBinaryExpr::OP_Shl ? "<<" : ">>";
+	if (RejectEnumOperand(sn, op))
+		return false;
 	if (!PrimKindIsInteger(lk) || !PrimKindIsInteger(rk))
 	{
 		auto* bad = PrimKindIsInteger(lk) ? R : L;

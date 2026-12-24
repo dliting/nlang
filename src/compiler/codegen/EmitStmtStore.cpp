@@ -27,6 +27,27 @@ namespace nlang {
 void VmBackend::Access(SnSubscriptAssignStmt& stmt) {
     BytecodeEmitter& emitter = *m_pCurrEmitter;
         auto& sub = static_cast<SnSubscriptAssignStmt&>(stmt);
+        //v0.14.2: a bound tensor body lowers through the standard
+        //invoke path — the bytecode is identical to a hand-written
+        //tensor._scatterInto call (the binary-lowering emission shape).
+        if (sub.TensorBody()) {
+            auto* pCallee = sub.TensorBody()->Callee();
+            auto* pPlan = sub.TensorBody();
+            if (!pCallee)
+                throw std::runtime_error(
+                    "NLang backend: tensor fancy assignment reached "
+                    "codegen unbound");
+            EmitCallArgs(*pPlan, pCallee, emitter, /*slotBase=*/0,
+                         /*pArgPlans=*/nullptr, /*thisSlot=*/UINT16_MAX);
+            //Void native: no result slot to write. Post-out world: a
+            //plain dispatch — the out-spill vector retired with the out
+            //parameters, and a void native neither returns a value nor
+            //takes a raw-ref tail.
+            EmitInvokeDispatch(*pPlan, pCallee, emitter,
+                               /*resultOffset=*/0,
+                               /*bRawRefResult=*/false);
+            return;
+        }
         //List<T>/Dict<K,V> subscript store sugar dispatches to the
         //set() intrinsic; every other base shape is an array element
         //store.

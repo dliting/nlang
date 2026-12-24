@@ -18,6 +18,7 @@
 // The core declarations below are C-compatible. The C++ convenience
 // wrappers live in the `#ifdef __cplusplus` section at the end.
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -71,14 +72,40 @@ extern "C" {
 // receiver's runtime instantiation — typeArgCount/typeArgKind/typeArgName
 // let a native method read the type arguments its receiver was
 // instantiated with (the runtime generic type-parameter information:
-// count, per-argument RTK kind, per-argument canonical name). Version 13:
-// the string side carries byte lengths. A NLang string is a UTF-8 byte
-// sequence in which a NUL byte is ordinary content, so getString takes an
-// optional out-length and newString, newListString, writeOutput,
-// writeError, readLine and raiseException take the length explicitly
-// instead of stopping at the first NUL. The returned pointers stay
-// NUL-terminated for C readers; the length is what delimits the content.
-#define NLANG_HOST_ABI_VERSION 13u
+// count, per-argument RTK kind, per-argument canonical name).
+// Version 13: the string side carries byte lengths. A NLang string is
+// a UTF-8 byte sequence in which a NUL byte is ordinary content, so
+// getString takes an optional out-length and newString, newListString,
+// writeOutput, writeError, readLine and raiseException take the length
+// explicitly instead of stopping at the first NUL. The returned
+// pointers stay NUL-terminated for C readers; the length is what
+// delimits the content.
+// Version 14: the tensor device side (the v0.14.x device line) —
+// setTensorDeviceHooks (the tensor module registers its device
+// backend's allocator/mover/sync hooks at init; the VM routes device
+// records through them and never links any vendor runtime itself),
+// newArrayResident (mint a device-resident array record), and
+// snapshotRngForDevice (an atomic "copy the MT19937 state + block
+// position, then discard(n)" composite — single callback because two
+// calls would race between concurrent carriers). NativeArrayView's
+// reserved[0] now carries the array residency (0 = host payload, 1 =
+// device payload; the fill sites set it).
+//
+// v15: the device hooks are fallible — every hook returns a
+// TensorDeviceStatus (vendor-neutral error data; the VM converts a
+// non-ok status into the language exception at the call site, the
+// mapping table living once next to the record). alloc writes its
+// pointer through an out parameter (a failed allocation has no
+// pointer to return).
+// v16: snapshotWindowRng — the multi-stream PRNG window draw (a private
+// engine-state copy advanced by an offset, WITHOUT advancing the live engine).
+// v17: the device id rides the payload boundary (the multi-GPU line):
+// every TensorDeviceHooks entry except sync takes a leading int32_t device
+// selector, newArrayResident takes a trailing device argument, and
+// NativeArrayView's reserved[1] carries the device id of a device-
+// resident payload (meaningful only when reserved[0] says device). One build still targets device 0; the
+// plumbing lands now so the device choice never re-enters a signature.
+#define NLANG_HOST_ABI_VERSION 17u
 
 // Every NLang runtime value occupies one 8-byte frame cell (see
 // kFrameSlotBytes in CompiledModule.h). Scalars of 4 bytes or less live
@@ -91,6 +118,82 @@ extern "C" {
 // mirrors these exact values for its poller layer).
 #define NLANG_EV_READ 1u
 #define NLANG_EV_WRITE 2u
+
+// v14: the tensor device side. The tensor module registers its active
+// device backend's hooks once at module init (the init sequence
+// predates any user frame); the hooks are then immutable for the
+// process lifetime. The VM routes device-resident array records through
+// them (element transfers, creation zero-fill, GC release) and never
+// links any vendor runtime itself.
+//
+//   alloc  - pooled device allocation (may not zero);
+//   zero   - clear bytes to 0 (array creation's zero-init);
+//   free   - return a block to the pool (GC release path);
+//   copyH2D/copyD2H - byte-accurate host↔device transfer (the device
+//            line's staging primitive; a "mirror" test backend
+//            implements these as plain host memcpy);
+//   sync   - full-device sync point (one op one sync discipline).
+//
+// All hooks are blocking (tensor natives run on the blocking channel,
+// so the carrier lock is already released). Null in any slot = no
+// device backend active (the creation and transfer paths raise the
+// Base family by name).
+//
+// Every hook returns a TensorDeviceStatus. ok means the effect is
+// observable (the blocking-hook invariant); anything else means the
+// operation failed and the VM raises at the call site. The category
+// to exception-family mapping lives once next to the record (see the
+// DeviceStatusCategory note). free is the one exception to the
+// raise-at-call-site rule: the GC release path cannot throw (it runs
+// inside the sweep's invariants), so its status parks in the
+// backend's sticky register and surfaces at the next observation
+// point.
+
+// The device operation's outcome, in vendor-neutral vocabulary — no
+// vendor error code or vendor text enters this record (the vendor's
+// wording rides the static detail string only). The VM's category →
+// exception-family mapping (the single conversion table):
+//   ok                -> no exception
+//   out_of_memory     -> Base, detail text
+//   bad_index         -> IndexOutOfBounds, the cell named
+//   divide_by_zero    -> DivByZero, the cell named
+//   fault             -> Base, detail text (the vendor runtime's
+//                        wording; launch configuration, execution
+//                        fault, context error)
+typedef enum DeviceStatusCategory {
+    DEVICE_OK = 0,
+    DEVICE_OUT_OF_MEMORY,
+    DEVICE_BAD_INDEX,
+    DEVICE_DIVIDE_BY_ZERO,
+    DEVICE_FAULT
+} DeviceStatusCategory;
+
+typedef struct TensorDeviceStatus {
+    int32_t category;    // DeviceStatusCategory
+    int32_t cell;        // the offending flat cell index (bad index /
+                         // divide by zero); unused otherwise
+    const char* detail;  // the vendor's static text (fault); null
+                         // otherwise — a static string, never owned
+} TensorDeviceStatus;
+
+// ABI v17: every payload entry names the device its pointer lives on.
+// Since the device-spelled streams the selector can be nonzero (the
+// pushed scope's creations mint on their device); until cross-device
+// routing lands, transfers still land on device 0. The vendor runtime's
+// context selection belongs to the hook implementation (the VM stays
+// vendor-neutral and never links one). sync follows the CURRENT
+// context — the device selector would duplicate what the enqueue side
+// already fixed.
+struct TensorDeviceHooks {
+    TensorDeviceStatus (*alloc)(int32_t device, void** out, size_t bytes);
+    TensorDeviceStatus (*zero)(int32_t device, void* ptr, size_t bytes);
+    TensorDeviceStatus (*free)(int32_t device, void* ptr);
+    TensorDeviceStatus (*copyH2D)(int32_t device, void* dst,
+                                  const void* src, size_t bytes);
+    TensorDeviceStatus (*copyD2H)(int32_t device, void* dst,
+                                  const void* src, size_t bytes);
+    TensorDeviceStatus (*sync)();
+};
 
 struct NativeHost;
 typedef struct NativeHost NativeHost;
@@ -152,6 +255,11 @@ enum NativeElemKind {
 // lives at data + (offset + sum(ik * strides[k])) * elemCellBytes.
 // Owning arrays report 0 (data already points at element zero); a
 // view record reports its recorded offset into the owning payload.
+// ABI v14: reserved[0] carries the payload residency — 0 = host, 1 =
+// device (data is a device pointer; only the device backend's kernels
+// may dereference it, host code routes the operand through its slots).
+// ABI v17: reserved[1] carries the device id of a device payload (read
+// it only when reserved[0] is 1); host payloads keep it 0.
 typedef struct NativeArrayView {
     int32_t rank;
     const int32_t* dims;
@@ -159,7 +267,7 @@ typedef struct NativeArrayView {
     int64_t elemCount;
     uint8_t elemKind;      // NativeElemKind value
     uint8_t elemCellBytes;
-    uint8_t reserved[2];
+    uint8_t reserved[2];   // v14/v17: [0] = residency, [1] = device id
     int64_t offset;        // ABI v10: element units, matches strides
     int32_t stridesInline[64];  // = kMaxArrayRank (asserted below); ABI v8: widened with the rank cap
     void* data;
@@ -241,8 +349,7 @@ struct NativeHost {
     // on return the view is fully populated (returns 1 — errors raise,
     // there is no non-raising outcome). The view is valid only for the
     // duration of this native call.
-    int (*getArrayView)(NativeHost* self, int32_t handle,
-                        NativeArrayView* out);
+    int (*getArrayView)(NativeHost* self, int32_t handle, NativeArrayView* out);
 
     // Create a new array of a scalar element kind with `length` elements,
     // zero-initialized; returns its heap handle. A negative length raises
@@ -257,8 +364,7 @@ struct NativeHost {
     // cap raise in the shared sized-creation choke point (OutOfBounds
     // family). The handle is rooted until the native writes it into its
     // return cell. (v9)
-    int32_t (*newArrayShaped)(NativeHost* self, uint8_t elemKind,
-                              int32_t rank, const int32_t* dims);
+    int32_t (*newArrayShaped)(NativeHost* self, uint8_t elemKind, int32_t rank, const int32_t* dims);
 
     // Create a view over the array (or view) behind targetHandle: the given
     // rank/dims/strides/offset (offset in ELEMENT units) with the same
@@ -267,9 +373,7 @@ struct NativeHost {
     // range-exceeds-bounds all raise (the OutOfBounds family). Returns the
     // view's heap handle; the handle is rooted until the native writes it
     // into its return cell. (v10)
-    int32_t (*newArrayView)(NativeHost* self, int32_t targetHandle,
-                            int32_t rank, const int32_t* dims,
-                            const int32_t* strides, int64_t offset);
+    int32_t (*newArrayView)(NativeHost* self, int32_t targetHandle, int32_t rank, const int32_t* dims, const int32_t* strides, int64_t offset);
 
     //v11: monotonic milliseconds, same clock domain as the VM IO poller
     //deadlines (steady_clock epoch; not wall time).
@@ -294,14 +398,12 @@ struct NativeHost {
     //parkForIo return 1 (one extra retry). Harmless by contract — the
     //caller re-checks its condition on every return — do not "fix" it
     //by clearing armed on other wake paths.
-    int (*parkForIo)(NativeHost* self, int fd, unsigned events,
-        long long deadlineMs, int hasDeadline);
+    int (*parkForIo)(NativeHost* self, int fd, unsigned events, long long deadlineMs, int hasDeadline);
     //v11: per-executor host-managed module state slot keyed by tag. The
     //host calls ctor() once per executor, stores the pointer with dtor,
     //and runs dtor at executor teardown (before the module unloads —
     //modules never unload). Later calls return the stored pointer.
-    void* (*moduleState)(NativeHost* self, const char* tag,
-        void* (*ctor)(void), void (*dtor)(void*));
+    void* (*moduleState)(NativeHost* self, const char* tag, void* (*ctor)(void), void (*dtor)(void*));
     //v11: unregister poller interest for fd and wake every context parked
     //on it (socket close path — the module cannot reach the VM poller
     //directly). Callable without the GIL; the host takes it internally.
@@ -319,8 +421,7 @@ struct NativeHost {
     //jobs; libuv uv_queue_work precedent). The pool starts lazily and
     //is joined at scheduler teardown (after all carriers stop, the R8
     //precondition). Callable from any channel; returns 0.
-    int (*submitWork)(NativeHost* self, void (*fn)(void*), void* arg,
-        int ackFd, int priority);
+    int (*submitWork)(NativeHost* self, void (*fn)(void*), void* arg, int ackFd, int priority);
     //v12: the current call's receiver type arguments (the runtime
     //generic type-parameter information). All three read the
     //instantiation descriptor of the object the native method call in
@@ -333,6 +434,32 @@ struct NativeHost {
     uint32_t (*typeArgCount)(NativeHost* self);
     uint8_t (*typeArgKind)(NativeHost* self, uint32_t i);
     const char* (*typeArgName)(NativeHost* self, uint32_t i);
+
+    void (*setTensorDeviceHooks)(NativeHost* self, const TensorDeviceHooks* hooks);
+
+    //v14: mint a device-resident array record of a scalar element kind
+    //with the given rank and dims, zero-initialized through the hooks;
+    //returns its heap handle (rooted until the native writes it into
+    //its return cell, same contract as newArrayShaped). byte/ubyte
+    //kinds raise the Base family (I/O buffers stay host-resident —
+    //io/net read and write those payloads directly). No hooks active
+    //raises the Base family (backend=cpu calling toDevice's path).
+    //v17: device selects which device's payload the record lands on
+    //(0 today; the VM pins the heap record's device entry to it).
+    int32_t (*newArrayResident)(NativeHost* self, uint8_t elemKind, int32_t rank, const int32_t* dims, int32_t device);
+
+    //v14: ATOMIC "snapshot the PRNG state, then discard n" — copies the
+    //engine's 624-word state into out624 and its block position into
+    //outPosition, then advances the engine by n outputs, all inside the
+    //engine mutex. One callback, not a read/discard pair: two calls
+    //would race between concurrent carriers and hand two uniform draws
+    //the same snapshot (duplicate sequences). n may be 0 (snapshot only).
+    void (*snapshotRngForDevice)(NativeHost* self, uint32_t* out624, uint32_t* outPosition, int64_t n);
+
+    //v16: draw n words at (position + offset) WITHOUT advancing the live
+    //engine — the multi-stream PRNG window; a private state copy keeps the
+    //main stream coherent, and host-thread enqueue order fixes the offset.
+    void (*snapshotWindowRng)(NativeHost* self, uint32_t* outWords, int64_t n, int64_t offset);
 };
 
 // Version probe. The host resolves this export first and rejects the
@@ -357,8 +484,14 @@ typedef void (*RegisterNativeFn)(void* registry, const char* ns,
                                  const char* name, NativeFn fn);
 typedef void (*RegisterNativeBlockingFn)(void* registry, const char* ns,
                                          const char* name, NativeFn fn);
+// v14: the init signature gains the NativeHost* — the tensor module
+// registers its device backend's hooks through setTensorDeviceHooks at
+// init (per-executor: each executor's loader runs the module init once,
+// so the hooks land per executor with that executor's host; see the
+// NativeSetTensorDeviceHooks contract for the immutability rule).
 typedef int (*NativeModuleInitFn)(void* registry, RegisterNativeFn reg,
-                                  RegisterNativeBlockingFn regBlocking);
+                                  RegisterNativeBlockingFn regBlocking,
+                                  NativeHost* host);
 
 #define NLANG_NATIVE_INIT_SYMBOL nlang_native_init
 
@@ -389,7 +522,8 @@ typedef int (*NativeModuleInitFn)(void* registry, RegisterNativeFn reg,
     } \
     NLANG_NATIVE_EXPORT int nlang_native_init(void* registry, \
                                               RegisterNativeFn reg, \
-                                              RegisterNativeBlockingFn regBlocking)
+                                              RegisterNativeBlockingFn regBlocking, \
+                                              NativeHost* host)
 
 #ifdef __cplusplus
 } // extern "C"

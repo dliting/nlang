@@ -1016,7 +1016,7 @@ void TestAbstractMemberMethodOrdinal() {
         "  }\n"
         "}\n"
         "class Square : Shape {\n"
-        "  public int area() {\n"
+        "  public override int area() {\n"
         "    return 4;\n"
         "  }\n"
         "}\n";
@@ -1062,7 +1062,7 @@ void TestAbstractMemberMethodOrdinal() {
           "  }\n"
           "}\n"
           "class Quad : Form {\n"
-          "  public int measure() {\n"
+          "  public override int measure() {\n"
           "    return 4;\n"
           "  }\n"
           "}\n" },

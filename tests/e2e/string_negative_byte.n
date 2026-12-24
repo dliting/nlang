@@ -1,0 +1,27 @@
+// v0.14.22: string subscripts wrap against the BYTE length (never the
+// code-point count), and the lower bound -len-1 still throws.
+// 'ab中' = 97,98,228,184,173 — byte length 5 (mirrors string_byte_at).
+import lang;
+
+int main() {
+    string s = "ab中";
+    assert(s[-1] == 173);          // last byte of 中 — a byte, not the code point
+    assert(s[-1] == s[4]);
+    assert(s[-3] == s[2]);         // first byte of 中
+    assert(s[-5] == s[0]);         // -len is the first byte
+    int k = -2;
+    assert(s[k] == s[3]);          // runtime-valued negative
+    bool caught = false;
+    try { ubyte b = s[-6]; }       // -len-1
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    string z = "";
+    // an empty string is the null handle in this language (pre-existing,
+    // positive indices too): every subscript on it raises — pin the
+    // must-throw law against the catchable base, not one class.
+    caught = false;
+    try { ubyte b = z[-1]; }
+    catch (Exception e) { caught = true; }
+    assert(caught);
+    return 0;
+}

@@ -1,0 +1,66 @@
+//Lambda capture across the five sugar shapes of the four lowered
+//tensor-sugar slots: the fancy read (`a[idx]`, 0.14.21), the array-
+//operator binary (`a + b`, 0.13.7), the fancy store (`a[idx] = v`,
+//0.14.2), the slice store (`a[lo:hi] = v`, 0.14.8 — the store
+//statement's second shape through the same TensorBody slot) and the
+//tensor compound (`a[lo:hi] += v`, 0.14.17, whose read view detaches
+//into the statement's TensorRead slot). A lowered node is childless (or
+//detaches part of itself) by design, so a capture walk that follows
+//only the children never classifies `a`, `idx` or `b`, and the
+//capture reaches codegen without a binding (the backend's
+//"identifier has no codegen binding" before the plan walk closed
+//this family). The store leg &-aliases the index array to pin the
+//promoted-box variant of the same harvest. Exit 0 when every check
+//holds.
+import tensor;
+
+int readLeg() {
+    int[] a = tensor.arange(0, 4, 1);
+    int[] idx = [2];
+    func<int[]> g = () -> { return a[idx]; };
+    int[] r = g();
+    if (r.length() != 1 || r[0] != 2) return 1;
+    return 0;
+}
+int binaryLeg() {
+    int[] a = [1, 2, 3];
+    int[] b = [10, 20, 30];
+    func<int[]> g = () -> { return a + b; };
+    int[] r = g();
+    if (r[0] != 11 || r[2] != 33) return 1;
+    return 0;
+}
+int storeLeg() {
+    int[] a = tensor.arange(0, 4, 1);
+    int[] idx = [2];
+    int[] &sel = idx;
+    func<void> f = () -> { a[idx] = 9; };
+    f();
+    if (a[2] != 9 || a[0] != 0) return 1;
+    if (sel[0] != 2) return 1;
+    return 0;
+}
+int sliceLeg() {
+    int[] a = tensor.arange(0, 4, 1);
+    int lo = 1;
+    func<void> f = () -> { a[lo:3] = 9; };
+    f();
+    if (a[0] != 0 || a[1] != 9 || a[2] != 9 || a[3] != 3) return 1;
+    return 0;
+}
+int compoundLeg() {
+    int[] a = tensor.arange(0, 4, 1);
+    int lo = 1;
+    func<void> f = () -> { a[lo:3] += 1; };
+    f();
+    if (a[0] != 0 || a[1] != 2 || a[2] != 3 || a[3] != 3) return 1;
+    return 0;
+}
+int main() {
+    if (readLeg() != 0) return 1;
+    if (binaryLeg() != 0) return 2;
+    if (storeLeg() != 0) return 3;
+    if (compoundLeg() != 0) return 4;
+    if (sliceLeg() != 0) return 5;
+    return 0;
+}

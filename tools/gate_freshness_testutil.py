@@ -1,7 +1,8 @@
 """gate_freshness_testutil.py -- the stub repository and tree builders
 and the helpers the freshness self-test corpus shares
-(gate_freshness_test.py and its companion case module
-gate_freshness_native_test.py). A stub repo carries the inputs the
+(gate_freshness_test.py and its companion case modules
+gate_freshness_native_test.py and gate_freshness_package_test.py).
+A stub repo carries the inputs the
 rules read: three sweep files, one native unit reaching three headers
 in the forms the native rule resolves, and one public header no native
 unit includes. A stub tree carries the artifacts one tree config

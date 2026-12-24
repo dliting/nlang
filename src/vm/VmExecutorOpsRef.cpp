@@ -174,11 +174,11 @@ void VmExecutor::StoreElementBindPair(uint16_t dst,
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);
     const uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: element bind on invalid array type");
     const uint8_t elemKind =
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind;
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind;
     const int cells = ArrayElemCells(elemKind);
     const int64_t cell = static_cast<int64_t>(payloadBase)
         + addr * cells;
@@ -215,10 +215,16 @@ void VmExecutor::OpRefOfElement(BytecodeReader& reader, uint8_t* locals) {
             "NLang VM: OP_RefOfElement expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t elemCount = slot[3];
-    if (flat < 0 || flat >= elemCount)
+    //v0.14.22 D-2: the rank-1 bind shares the wrapped subscript domain
+    //— for a rank-1 record the flat index is its single position (a
+    //view against its own count). The int64 result is tested whole and
+    //narrowed only after the gate, where it is within [0, elemCount).
+    const int64_t pos = WrapSubscriptIndex(flat, elemCount);
+    if (pos < 0 || pos >= elemCount)
         RaiseNlangException(m_oobExcClassIdx,
                             "NLang VM: array index out of bounds");
-    StoreElementBindPair(dst, slot, kind, heapIdx, flat, locals);
+    StoreElementBindPair(dst, slot, kind, heapIdx,
+                         static_cast<int32_t>(pos), locals);
 }
 
 //Rank-N array element bind: the flat-address walk of OP_LoadElementN

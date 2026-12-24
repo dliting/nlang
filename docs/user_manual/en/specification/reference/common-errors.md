@@ -63,7 +63,10 @@ Referencing a member of an unimported standard library package (or a
 known project module) without importing it reports a "not imported"
 diagnostic — for example, calling `io.print` without `import io;`
 reports `Package 'io' is not imported. Add 'import io;' at the top of
-this file.`. A function that exists but stays outside this file's bare
+this file.`. Syntax that lowers to a package implicitly reports the
+same diagnostic, naming the lowered shape in parentheses — the fancy
+subscript selection `a[indices]` requires `import tensor;` (§4.10.5).
+A function that exists but stays outside this file's bare
 pool reports where it lives: `Function 'add' is not visible here. It
 lives in module 'utils.helper'. Add an explicit import ('import
 utils.helper;') or qualify the call ('utils.helper.add').`. See
@@ -138,7 +141,7 @@ A control-flow statement's unbraced (bare) body cannot be a declaration
 [Statements](../06-statements/index.md) "Unbraced body" and
 [Parameters and Arguments](../07-functions/parameters.md).
 
-### First direct-init argument parsed as a type at top level
+### Direct initialization is retired
 
 ```nlang
 class Vec { public int x; public Vec(int v){ x = v; } }
@@ -148,14 +151,13 @@ return 0;
 ```
 
 ```text
-Error: syntax error
+Error: direct initialization is retired; write 'T name = T(args);'.
 ```
 
-At top level, a direct-init declaration whose **first** argument starts
-with an identifier followed by `.` or `<` is read as a type (a qualified or generic name) and
-rejected. Call expressions, subscripts, and every argument after the
-first parse fine; function bodies are unaffected. Workaround: assignment
-initialization — `Vec p = Vec(base.x);`. See [Known Limitations](known-limitations.md).
+The C++-style declaration form is not part of the language: construct
+through assignment initialization, `Vec p = Vec(base.x);`. The retired
+spelling reports its own message in function bodies and inside a struct or
+class body instead of a bare syntax error.
 
 ### Assignment targets
 
@@ -181,14 +183,14 @@ A method call yields a value, not a location — both `c.step() = v` and
 as the left value; the full set of supported left values is in
 [Compound Assignment](../06-statements/index.md).
 
-### The method "f" claims the virtual dispatch slot of ...
+### The method "f(int)" overrides "A.f(int)"; add the 'override' modifier
 
 ```nlang
 class A {
     public virtual int f(int x) { return x; }
 }
 class B : A {
-    public int f(float x) { return 1; }
+    public int f(int x) { return x + 1; }
 }
 
 int main() {
@@ -197,52 +199,17 @@ int main() {
 ```
 
 ```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(Float): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "A.f(Int32): Int32".
-Error: The class "B" does not implement the method "f(Int32): Int32" required by its inheritance contract.
-```
-
-A subclass method shares a name with an ancestor virtual method or an
-interface contract but has a different signature. Virtual dispatch works by
-name, so a signature mismatch misinterprets the argument bits. The
-mismatching declaration reports the primary message (its final sentence is
-the remediation hint) plus a `See also the declaration of ...` line
-pointing at the contract, and the class declaration adds a
-`required by its inheritance contract` line; when the contract is an
-interface method the anchor reads `"IF.val(Int32): Int32"` (next entry).
-Make the signature match the contract exactly (an override), or rename the
-method. See [Class](../04-types/class.md), "Virtual methods and overriding".
-
-### The method "f" claims the virtual dispatch slot of ... with a different signature ... Virtual dispatch is name-based
-
-```nlang
-class A {
-    public virtual int f(int x) { return 1; }
-    public int f(string s) { return 2; }
-}
-
-int main() {
-    return 0;
-}
-```
-
-```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(String): Int32". Virtual dispatch is name-based — rename the overloads, or make the family non-virtual.
+Error: The method "f(Int32): Int32" overrides "A.f(Int32): Int32"; add the 'override' modifier.
 	See also the declaration of "A.f(Int32): Int32".
 ```
 
-Two overloads of one method name in the **same class body**, where at
-least one is `virtual`. Virtual dispatch selects the implementation by method name at
-run time, so one name in one class can correspond to only one
-implementation; a second signature on that name would never be called
-(the call site lays out arguments per the first signature, so a
-mismatched one would misinterpret the argument bits). Rename the overloads so each signature gets its own name, or
-drop `virtual` from the whole family — fully non-virtual families
-overload normally. The rendered signatures use the internal type names
-(`Int32`, `String`, `Float`), and a `static` member mixed with an
-instance `virtual` member is rejected the same way (`static` counts as
-a signature difference). See [Class](../04-types/class.md), "Virtual methods and
-overriding".
+A subclass method that has the same name and parameter types as an
+inherited virtual or abstract method replaces it, so it must say
+`override`. Adding the modifier keeps the method open to further
+overrides. A same-name method with different parameter types is an
+independent overload and needs no modifier. See
+[Class](../04-types/class.md) "Virtual methods, overriding and abstract
+methods".
 
 ### The class "F" does not implement the method "val(Int32): Int32" required by interface "IF"
 
@@ -277,22 +244,15 @@ int main() {
 ```
 
 ```text
-Error: The method "val" claims the virtual dispatch slot of "IF.val(Int32): Int32" with a different signature "val(String): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "IF.val(Int32): Int32".
 Error: The class "F" does not implement the method "val(Int32): Int32" required by its inheritance contract.
 ```
 
 An interface method that a class declares it implements via `implements`
-is missing or mismatched. When missing, the class declaration reports the
-interface-anchored message; when an implementation exists but its
-signature differs, the `claims the virtual dispatch slot` family fires
-(as in the previous entry, with the interface method as the anchor); if
-the mismatching implementation is inherited from a parent (not redeclared
-in the class), the variant
-`The class "C" does not implement the method "val(Int32): Int32" required by interface "IF" (found "val(String): Int32" with a different signature).`
-is reported instead. Provide an implementation with the exact signature
-in the class (or one of its parents); note that a same-name method must
-not coexist as an overload of an interface contract. See [Interface](../04-types/interface.md), "Declaration and implementation contract".
+is missing or mismatched. The class declaration reports the
+interface-anchored message. A same-name overload with a different
+parameter list is an independent method, not an implementation, so it
+does not satisfy the contract. Provide the exact interface signature and
+mark it `override`. See [Interface](../04-types/interface.md), "Declaration and implementation contract".
 
 ### switch and enum
 
@@ -340,17 +300,6 @@ int main() {
 
 ```text
 Error: Incompatible type "1e+30".
-```
-
-```nlang
-int main() {
-    string s = "${123}";
-    return 0;
-}
-```
-
-```text
-Error: invalid identifier "123" in ${...}: only ${name} supported (no expressions).
 ```
 
 An integer **literal** assigned to a narrower target must be within the

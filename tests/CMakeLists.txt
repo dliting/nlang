@@ -47,8 +47,26 @@ endfunction()
 # file instead (the nide_deploy_check native-DLL loss made this
 # explicit: only the first of four paths reached the probe).
 string(MD5 NLANG_TEST_SCRATCH_TOKEN "${CMAKE_BINARY_DIR}")
+#The base comes from the environment, not from a platform guess:
+#Windows hosts carry TEMP (and TMP), POSIX hosts carry TMPDIR. The
+#CMake-side base and the per-test TMP/TEMP/TMPDIR below resolve to one
+#scratch root, so std::filesystem::temp_directory_path (TMP/TEMP on
+#Windows, TMPDIR under libstdc++) lands per-tree on every host —
+#reading only $ENV{TEMP} left a Linux configure building the path on an
+#empty base and dying in file(MAKE_DIRECTORY) over /nlang_test_scratch
+#with a permission error.
+if(NOT "$ENV{TEMP}" STREQUAL "")
+    set(NLANG_TEMP_BASE "$ENV{TEMP}")
+elseif(NOT "$ENV{TMP}" STREQUAL "")
+    set(NLANG_TEMP_BASE "$ENV{TMP}")
+elseif(WIN32)
+    message(FATAL_ERROR
+        "the test scratch base needs TEMP or TMP in the configure environment")
+else()
+    set(NLANG_TEMP_BASE "/tmp")
+endif()
 set(NLANG_TEST_SCRATCH_ROOT
-    "$ENV{TEMP}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
+    "${NLANG_TEMP_BASE}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
 file(MAKE_DIRECTORY "${NLANG_TEST_SCRATCH_ROOT}")
 
 # Merge-style ENVIRONMENT setter: every NEW test-environment write goes
@@ -114,6 +132,11 @@ function(add_test)
     endif()
     nlang_test_env(${ARGV1}
         TMP=${NLANG_TEST_SCRATCH_ROOT} TEMP=${NLANG_TEST_SCRATCH_ROOT}
+        #TMPDIR is the POSIX twin of TMP/TEMP: std::filesystem
+        #temp_directory_path and the C library temp names read it, so
+        #without this pair the per-tree scratch separation only exists
+        #on Windows hosts. Windows ignores the variable outright.
+        TMPDIR=${NLANG_TEST_SCRATCH_ROOT}
         NLANG_TEST_TREE_TOKEN=${NLANG_TEST_SCRATCH_TOKEN}
         # Native-member extraction cache root (NcuPackageCache.cpp): every
         # test process that opens a package with native members extracts
@@ -685,6 +708,37 @@ target_compile_definitions(test_native_array_abi
 )
 
 add_test(NAME native_array_abi_tests COMMAND test_native_array_abi)
+
+# 0.14.24: the pre-registered array-type row space — two-program stream
+# round trips across modules (the reader declares none of the written
+# shapes), the struct-row strictness face, and the exact whitelist-reject
+# diagnostic.
+add_executable(test_array_row_space
+    test_vm/test_array_row_space.cpp
+)
+
+target_include_directories(test_array_row_space
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+)
+
+target_link_libraries(test_array_row_space
+    PRIVATE
+        nlang_vm
+        nlang_core
+        nlang_compiler
+        nlang_runtime
+        nlang_langservice
+)
+nlang_stdlib_test(test_array_row_space)
+target_compile_definitions(test_array_row_space
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+
+add_test(NAME array_row_space_tests COMMAND test_array_row_space)
 
 # v0.12.7 Task 8: RTK_ArrayView view records — layout, creation
 # validation matrix, depth-one folding, and the GC edge (direct
@@ -2137,6 +2191,21 @@ if(NLANG_BUILD_IDE)
         if(NOT nlang_qtest_derived)
             set_tests_properties(${name} PROPERTIES TIMEOUT ${ceiling})
         endif()
+        if(UNIX)
+            #Headless hosts have no display server: the offscreen QPA
+            #renders widgets into an off-screen buffer and finds its
+            #plugin inside the Qt install prefix. Windows keeps the
+            #real windows platform -- the offscreen platform has no
+            #deployed fonts there and crashes QMessageBox layout.
+            #set_tests_properties REPLACES the ENVIRONMENT property, so
+            #this must go through the merge helper: a raw set here would
+            #evict the scratch pairs (TMP/TEMP/TMPDIR/tree token/pkg
+            #cache) the add_test wrapper merged in a step earlier --
+            #which on the Linux box silently stripped 33 qtest entries
+            #of their per-tree scratch and failed mainwindow_tests'
+            #tree-token assertion.
+            nlang_test_env(${name} QT_QPA_PLATFORM=offscreen)
+        endif()
     endfunction()
 
     # Import syntax unit tests (module import visibility): grammar-level
@@ -2986,6 +3055,27 @@ if(NLANG_BUILD_IDE)
     if(TARGET nlang_docs)
         add_dependencies(test_mainwindow nlang_docs)
     endif()
+#mnist_ddp: the v0.14.13 multi-GPU acceptance program (multi_gpu_design
+#§8) — mnist_mlp's same units and hyperparameters, each mini-batch split
+#into one shard per device, shard gradients allreduced by mean. The
+#skip contract: fewer than two devices and the program reports the
+#census shortfall on stderr and exits 90, which SKIP_RETURN_CODE turns
+#into a ctest Skip (the Windows fleet is single-device; the program
+#never trains there — the real double-run gate is tools/gate_multigpu.sh
+#on the 2×4090 box). Like mnist_mlp_run the watchdog cap rides the
+#reference-table derivation, not a hand-written ceiling: a literal
+#TIMEOUT here would override the cap the add_test wrapper installs and
+#break guard five (the old 300 s hand ceiling predated the table).
+add_test(NAME mnist_ddp_compile
+    COMMAND ncc build -p
+        ${PROJECT_SOURCE_DIR}/examples/mnist_mlp/mnist_ddp.nproj
+        -o ${CMAKE_BINARY_DIR}/e2e_out/mnist_ddp.npkg)
+add_test(NAME mnist_ddp_run
+    COMMAND nvm ${CMAKE_BINARY_DIR}/e2e_out/mnist_ddp.npkg)
+set_tests_properties(mnist_ddp_run PROPERTIES
+    DEPENDS mnist_ddp_compile
+    WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/examples/mnist_mlp
+    SKIP_RETURN_CODE 90)
     if(WIN32)
         add_custom_command(TARGET test_mainwindow POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -2999,6 +3089,15 @@ if(NLANG_BUILD_IDE)
         #The embedded help browser spawns its QtWebEngine helper from
         #the test exe's directory (see nide's POST_BUILD note).
         nlang_copy_qtwebengine_runtime(test_mainwindow)
+    endif()
+    if(UNIX)
+        #The tools must sit beside the test binary (toolPath() resolves
+        #them from the executable's own directory); the Qt runtime
+        #resolves through the install prefix here.
+        add_custom_command(TARGET test_mainwindow POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:ncc> $<TARGET_FILE:nvm> $<TARGET_FILE:ndb>
+                $<TARGET_FILE_DIR:test_mainwindow>)
     endif()
     # House rule is a 3-minute ceiling, but this suite is the one
     # entry that drives dozens of real ncc/nvm/ndb child sessions;
@@ -3053,10 +3152,11 @@ if(NLANG_BUILD_IDE)
     endif()
     add_test(NAME nide_deploy_check
         COMMAND ${CMAKE_COMMAND}
-            -DDEPLOY_DIR=$<TARGET_FILE_DIR:nide>
+            $<$<PLATFORM_ID:Windows>:-DDEPLOY_DIR=$<TARGET_FILE_DIR:nide>>
             -DTEST_EXE=$<TARGET_FILE:test_mainwindow>
             -DQT_TEST_DLL=$<TARGET_FILE:Qt5::Test>
-            -DNATIVE_DLL_DIR=$<TARGET_FILE_DIR:nlang_math>
+            $<$<PLATFORM_ID:Windows>:-DNATIVE_DLL_DIR=$<TARGET_FILE_DIR:nlang_math>>
+            $<$<NOT:$<PLATFORM_ID:Windows>>:-DBUILD_DIR=${CMAKE_BINARY_DIR}>
             -DSTDLIB_DIR=${NLANG_TEST_STDLIB_DIR}
             #Scratch nested 9 levels under <build>/tests: the loader's
             #build-tree fallback walks up at most 8, so it cannot rescue
@@ -3087,6 +3187,15 @@ if(NLANG_BUILD_IDE)
                 $<TARGET_FILE:Qt5::Core> $<TARGET_FILE:Qt5::Gui>
                 $<TARGET_FILE:Qt5::Widgets> $<TARGET_FILE:Qt5::Test>
                 $<TARGET_FILE_DIR:test_searchpath_integration>)
+        add_custom_command(TARGET test_searchpath_integration POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:ncc> $<TARGET_FILE:nvm> $<TARGET_FILE:ndb>
+                $<TARGET_FILE_DIR:test_searchpath_integration>)
+    endif()
+    if(UNIX)
+        #The tools must sit beside the test binary (toolPath() resolves
+        #them from the executable's own directory); the Qt runtime
+        #resolves through the install prefix here.
         add_custom_command(TARGET test_searchpath_integration POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:ncc> $<TARGET_FILE:nvm> $<TARGET_FILE:ndb>
@@ -3449,8 +3558,20 @@ set_tests_properties(proj_generic_sourceless_run PROPERTIES
 #selection across directories, source/artifact behavior and diagnostic parity,
 #and first-artifact-directory precedence.
 if(Python3_FOUND)
+    #Like every other e2e driver, run under the CMake-found interpreter
+    #(${PYTHON3_EXECUTABLE}); ${NLANG_DOCS_PYTHON} defaults to the bare
+    #"python" alias, which is not resolvable on every host. The working
+    #directory is a neutral scratch dir, not the default build/tests:
+    #on a single-config POSIX tree that directory IS the probe
+    #library's build location (build-ide/tests/libnlang_pkgprobe.so),
+    #and nvm's "." system search then answered from the build tree
+    #instead of the package cache — on Windows the multi-config
+    #Debug/ subdirectory keeps "." clean, which is why only the box
+    #saw it.
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/e2e_out")
     add_test(NAME pkg_artifact_imports
-        COMMAND ${NLANG_DOCS_PYTHON}
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}/e2e_out
+        COMMAND ${PYTHON3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tests/e2e/pkg_artifact_imports/run.py
             $<TARGET_FILE:ncc>
             $<TARGET_FILE:nvm>
@@ -4210,11 +4331,17 @@ add_executable(test_native_tensor
     test_native_tensor/TestMatMul.cpp
     test_native_tensor/TestElementwise.cpp
     test_native_tensor/TestReduce.cpp
+    test_native_tensor/TestReduceStrided.cpp
+    test_native_tensor/TestExtremeFolds.cpp
+    test_native_tensor/TestStreamHandle.cpp
 )
 target_link_libraries(test_native_tensor PRIVATE nlang_tensor_kernels)
+#backend_descriptor.h is the plugin-contract header the stream-handle
+#encoding lives in (header-only: the unit rides its inline helpers).
 target_include_directories(test_native_tensor PRIVATE
     ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/src/native/tensor)
+    ${PROJECT_SOURCE_DIR}/src/native/tensor
+    ${PROJECT_SOURCE_DIR}/src/native/tensor_cuda)
 add_test(NAME native_tensor_scalar COMMAND test_native_tensor)
 nlang_test_env(native_tensor_scalar NLANG_TENSOR_TIER=scalar)
 add_test(NAME native_tensor_sse2 COMMAND test_native_tensor)
@@ -4293,6 +4420,37 @@ if(NLANG_RUNNER_PYTEST_PROBE EQUAL 0)
 else()
     message(STATUS "e2e_runner_package_guard skipped: pytest is not "
         "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
+endif()
+
+#Roadmap test-debt closure: three tool self-test corpora that ran only
+#by hand register as ctest entries (the manifest entry is part of the
+#completion definition — the 0.14.8 orphan-corpora lesson). Each is a
+#plain python corpus over stub fixtures: no build state, no bash.
+if(Python3_FOUND)
+    add_test(NAME tier_coverage_check_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/tier_coverage_check_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME e2e_shard_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_shard_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME test_impact_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/test_impact_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    #Orphan-corpus guard (same lesson, third recurrence at the 0.14.19
+    #split pins): every tests/e2e corpus must ride the manifest or an
+    #explicit ctest-channel exemption, or it silently never runs.
+    add_test(NAME e2e_registration_check
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_registration_check.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME e2e_registration_check_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/e2e_registration_check.py
+            --selftest
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
 endif()
 
 #The runner's stale-artifact refusal, tool half: the input set is the

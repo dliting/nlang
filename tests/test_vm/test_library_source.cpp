@@ -387,8 +387,8 @@ const char* kInheritLibSource =
     "  public virtual string kind() { return \"animal\"; }\n"
     "}\n"
     "class Dog : Animal {\n"
-    "  public int legs() { return 4; }\n"
-    "  public string kind() { return \"dog\"; }\n"
+    "  public override int legs() { return 4; }\n"
+    "  public override string kind() { return \"dog\"; }\n"
     "}\n";
 
 const char* kInheritProgram =
@@ -430,7 +430,7 @@ const char* kIfaceLibSource =
     "  public Square(int s) {\n"
     "    this.side = s;\n"
     "  }\n"
-    "  public int area() {\n"
+    "  public override int area() {\n"
     "    return side * side;\n"
     "  }\n"
     "}\n";
@@ -1015,7 +1015,7 @@ static void TestUserObjectDispatch() {
           "class Object {\n"
           "  public int tag;\n"
           "  public int bumped() { return tag + 1; }\n"
-          "  public string toString() { return \"user-object\"; }\n"
+          "  public override string toString() { return \"user-object\"; }\n"
           "}\n" },
         { "main.n",
           "import io;\n"

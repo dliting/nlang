@@ -1,0 +1,13 @@
+// Positive out-of-range gather index on the DEVICE take-per-position
+// path: the dispatcher validates both bounds over the staged indices
+// (the kernel is a pure copy); uncaught Exception, exit 101 by design.
+import tensor;
+import tensor.kernel;
+
+int main() {
+    float[,] one = float[1, 4];
+    int[] bad = int[1];
+    bad[0] = 4;
+    float[] boom = tensor.kernel.gather(one, 1, bad);
+    return 0;
+}

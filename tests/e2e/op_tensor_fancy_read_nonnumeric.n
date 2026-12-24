@@ -1,0 +1,11 @@
+// An array-valued item over a non-numeric base names the numeric
+// element requirement (v0.14.21): positional selection has no
+// meaning over string cells, and the diagnostic says so. The corpus
+// carries no tensor import — the shape rule holds on its own.
+int main() {
+    string[] s = ["a", "b", "c"];
+    int[] idx = [0];
+    string[] picked = s[idx];
+    if (picked.length() != 1) return 1;
+    return 0;
+}

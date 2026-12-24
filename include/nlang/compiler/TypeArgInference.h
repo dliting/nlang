@@ -9,6 +9,7 @@
 #include <functional>
 #include <string>
 #include <vector>
+#include <stddef.h> //size_t: MSVC pulls it in via windows.h; GCC does not.
 
 namespace nlang
 {

@@ -1,0 +1,9 @@
+// v0.14.22: -len-1 stays out of the wrapped domain on every axis
+// (multi-rank legs: the flipped rank-1 corpora alone leave rank>1
+// lower bounds unpinned).
+int main() {
+    int[,] t = int[2, 3];
+    t[0, 0] = 1;
+    int x = t[-3, 0];   // axis 0: -len-1
+    return x;
+}

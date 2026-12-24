@@ -10,7 +10,7 @@ class Shape {
 int main() {
     Shape a = Shape();
     if (a.tag != 0) return 1;
-    Shape b(3);
+    Shape b = Shape(3);
     if (b.tag != 13) return 2;
     Shape c = Shape("n");
     if (c.tag != 2) return 3;

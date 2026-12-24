@@ -1,0 +1,15 @@
+// v0.14.22: a rank-1 compound assignment with a negative target index
+// stays on the VM read-modify-write route (TryTensorCompound diverts
+// only slice-bearing coordinates) and inherits the wrap (spec D-5).
+import lang;
+
+int main() {
+    int[] t = int[3];
+    t[0] = 1; t[1] = 2; t[2] = 3;
+    t[-1] += 10;
+    assert(t[2] == 13);
+    int k = -2;
+    t[k] += 20;
+    assert(t[1] == 22);
+    return 0;
+}

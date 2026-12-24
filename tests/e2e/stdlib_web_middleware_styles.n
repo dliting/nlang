@@ -60,7 +60,7 @@ void markC(RequestContext ctx) {
 // Subclass style, same marks; the marks differ from the free functions' so the
 // leg can tell which style wrote what.
 class Timing : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         Trace.log = Trace.log + "B";
         ctx.next();
         Trace.log = Trace.log + "b";
@@ -70,7 +70,7 @@ class Timing : web.Middleware {
 // Answers with the terminal body and marks that it did, so a leg can tell "the
 // chain ran to the end" from "some middleware answered on the way down".
 class Terminal : web.Middleware {
-    public void process(RequestContext ctx) {
+    public override void process(RequestContext ctx) {
         Trace.log = Trace.log + "N";
         ctx.text(200, "N");
     }

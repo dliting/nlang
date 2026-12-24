@@ -8,7 +8,7 @@ interface Pred<T> {
     bool Test(T v);
 }
 class En implements Pred<Color> {
-    public bool Test(Color v) { return v == Color.Red; }
+    public override bool Test(Color v) { return v == Color.Red; }
 }
 int main() {
     En e = En();

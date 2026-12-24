@@ -1,0 +1,8 @@
+// Mixed declarators bind per declarator: a is int[3], b is int.
+int main() {
+    int a[3], b;
+    a[0] = 1;
+    b = 42;
+    int c = b;
+    return c;
+}

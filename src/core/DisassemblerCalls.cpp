@@ -89,10 +89,12 @@ void PrintMakeFuncIdx(BytecodeReader &r, std::ostringstream &out,
 void PrintMakeVFunc(BytecodeReader &r, std::ostringstream &out,
     const std::string &head, const CompiledModule &module) {
     uint16_t nameIdx = r.ReadUint16();
+    uint16_t sigDesc = r.ReadUint16();
+    uint16_t ownCount = r.ReadUint16();
     out << head << " nameIdx=" << nameIdx;
     if (nameIdx < module.stringConstants.size())
         out << " (" << module.stringConstants[nameIdx] << ")";
-    out << "\n";
+    out << " sig=" << sigDesc << " own=" << ownCount << "\n";
 }
 
 } // namespace nlang

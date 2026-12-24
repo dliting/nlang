@@ -46,6 +46,21 @@ public:
 		return m_sOpenError;
 	}
 
+	//v0.15.0.f2: a named lexical diagnosis for a token the grammar can
+	//only see as TT_Error. The lexer stashes the sentence here; the
+	//parser's yyerror hook replaces the bare "syntax error" with it and
+	//consumes the slot (one sentence per failed token).
+	void SetPendingLexError(std::string message)
+	{
+		m_sPendingLexError = std::move(message);
+	}
+	std::string TakePendingLexError()
+	{
+		std::string message = std::move(m_sPendingLexError);
+		m_sPendingLexError.clear();
+		return message;
+	}
+
 	//Close the file that has opened by \a OpenFile().
 	void CloseFile();
 
@@ -76,6 +91,32 @@ public:
 	//start, one-past end, as the location macros store them). Empty when
 	//either position falls outside the text currently open. Serves the
 	//0.13.1c identity rescue, which re-parses a misread span verbatim.
+	//Interpolation-aware string context. Each open string literal owns a
+	//text buffer and a "used interpolation" flag; expression strings
+	//nest by pushing another context. Interpolation frames track the
+	//brace depth of each `${...}` so a nested string/brace cannot close
+	//the wrong scope.
+	struct StringCtx
+	{
+		std::string text;
+		bool usedInterp = false;
+	};
+	struct InterpFrame
+	{
+		int braceDepth = 0;
+	};
+	void BeginStringCtx();
+	void AppendStringCtx(const std::string &text);
+	void MarkStringInterp();
+	bool CurrentStringUsedInterp() const;
+	std::string *TakeStringPiece();
+	std::string *EndStringCtx(bool &usedInterp);
+	void BeginInterpFrame();
+	void DiscardStringCtx();
+	bool InInterp() const { return !m_interpFrames.empty(); }
+	void MarkInterpBraceOpen();
+	bool InterpBraceCloseOrEnd(bool &endsInterp);
+
 	std::string TextBetween(const ScriptLocation &begin,
 		const ScriptLocation &end) const;
 
@@ -259,6 +300,68 @@ public:
 	//editor mode.
 	void ProbeTypeArgumentOpener(size_t line, size_t column);
 
+	//v0.15.0.f3: the type-body tracker behind the class-body retired
+	//direct-initialization diagnostic. The lexer reports the type
+	//keyword and each brace it returns; the scanner remembers which
+	//brace depths are class/struct/interface bodies. `AtClassMemberLevel`
+	//is true only between a class body's `{` and `}` (method bodies and
+	//nested blocks sit deeper, so expression calls there never match).
+	//Editor mode keeps the tracker inert.
+	enum TypeBodyKind
+	{
+		TB_None,
+		TB_Class,
+		TB_Struct,
+		TB_Interface
+	};
+
+	void NoteTypeBodyHeader(TypeBodyKind kind)
+	{
+		if (m_ContextType == CT_Compiler)
+			m_pendingTypeBody = kind;
+	}
+
+	void NoteBraceOpen()
+	{
+		if (m_ContextType != CT_Compiler)
+			return;
+		++m_nBraceDepth;
+		if (m_pendingTypeBody != TB_None)
+		{
+			m_typeBodyFrames.push_back({m_nBraceDepth, m_pendingTypeBody});
+			m_pendingTypeBody = TB_None;
+		}
+	}
+
+	void NoteBraceClose()
+	{
+		if (m_ContextType != CT_Compiler)
+			return;
+		if (!m_typeBodyFrames.empty()
+			&& m_typeBodyFrames.back().depth == m_nBraceDepth)
+			m_typeBodyFrames.pop_back();
+		if (m_nBraceDepth > 0)
+			--m_nBraceDepth;
+	}
+
+	bool AtClassMemberLevel() const
+	{
+		return m_ContextType == CT_Compiler && !m_typeBodyFrames.empty()
+			&& m_typeBodyFrames.back().kind == TB_Class
+			&& m_typeBodyFrames.back().depth == m_nBraceDepth;
+	}
+
+	//v0.15.0.f3: the two-token lookahead behind the class-body retired
+	//direct-initialization diagnostic. True only at a class member
+	//level, when the text before the current '(' ends in two
+	//identifiers (`Type name (`) and the argument list cannot be a
+	//formal list (its first element is not `Type [. Type]* name`). The
+	//lexer then returns OT_RetiredInitOpen instead of '('; the grammar
+	//arm keyed on that token reports the retirement at zero conflict
+	//cost. Conservative by construction: every uncertain shape keeps
+	//the plain '(' and the historical syntax error.
+	bool RetiredInitParenthesis(size_t line, size_t column) const;
+
 	bool TakePendingReceiverLt()
 	{
 		bool bPending = m_bPendingReceiverLt;
@@ -279,6 +382,21 @@ private:
 
 	//Diagnosis of the last OpenFile() failure (see OpenError()).
 	std::string m_sOpenError;
+
+	//The named sentence of the last TT_Error token (see
+	//SetPendingLexError), empty when the token has no named form.
+	std::string m_sPendingLexError;
+
+	//The type-body tracker behind RetiredInitParenthesis (see the
+	//public hooks above).
+	struct TypeBodyFrame
+	{
+		int depth;
+		TypeBodyKind kind;
+	};
+	TypeBodyKind m_pendingTypeBody = TB_None;
+	int m_nBraceDepth = 0;
+	std::vector<TypeBodyFrame> m_typeBodyFrames;
 
 	ContextType m_ContextType;
 
@@ -321,6 +439,8 @@ private:
 	//spelling probe can look past the current token (flex exposes no
 	//position API). Freed by CloseFile/CloseString.
 	std::string m_sScanText;
+	std::vector<StringCtx> m_stringCtx;
+	std::vector<InterpFrame> m_interpFrames;
 
 	//Byte offset of each line start in m_sScanText; maps the lexer's
 	//(line, byte column) to an absolute offset for the probe.

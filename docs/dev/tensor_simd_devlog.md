@@ -82,3 +82,22 @@
 
 - **核函数读实参数组必须走记录的offset/strides**：oneHot内核直接`labels[i]`读`v.data`——拥有数组offset=0时全对，切片视图（`labels[first:first+rows]`，offset=first）就从属主元素0开始读。mlp改写用切片视图喂oneHot后训练静默发散（每批标签都错但都合法，无异常可抓），靠三段变体二分（uniform只换init收敛→oneHot换写收敛→切片视图发散）定位。修复走`v.offset + i*strides[0]`。教训：**内核单测用拥有数组永远测不出视图offset bug**——e2e回归钉必须含"切片视图喂核函数"用例（op_tensor_gather/op_tensor_reduce2已加）。此前gather/eq内核写了stride遍历是对的，oneHot漏了——同一文件里两套写法并存，说明"读视图"没有统一的强制入口，值得将来把StrideWalk提为唯一合法路径（编译期约定）。
 - **uniform骑宿主PRNG流**：随机数组内核不own生成器，逐元素调`host->nextRandom`——与math.random同一条流、同一[0,1)映射（高24位/2^24），行主序抽取顺序与嵌套循环逐元素调用完全一致，"调用方播种则整跑可复现"的契约原样保持。e2e钉子同时钉两个方向：同种子uniform自 reproduces、同种子下uniform与math.random嵌套循环逐元素相等。float实参读低半cell（ArgFloat非ArgDouble）——写完走一遍F/D两臂各有reader的创建家族宏模式。
+
+##13. P3四条根因：mirror掩盖层（2026-11-16）
+
+mirror后端（malloc hooks+cpu表）验收了P2驻留模型，但它的"设备"内存就是宿主内存、它的表就是cpu表——**任何错误路由在mirror下都碰巧正确**。cuda真跑把四个被掩盖的实现缺陷全部引爆，每条都值得留档：
+
+- **全局选表VS逐调用路由**：P2给ActiveTensorOps加了"设备优先"覆盖，P3又在staged路径里调`OpsForResidency(0)`想拿cpu表——后者委托前者，于是"宿主walk"实际跑的是cuda表（staged gather把宿主staging缓冲的指针喂给GPU内核=illegal address）。教训：**同一张表有两个获取入口（环境选择vs按驻留选择）时，"设备优先"的全局入口必然反噬显式要cpu的调用点**。修复=ActiveTensorOps回归纯cpu查表+新增CpuTensorOps直接入口，设备路由只归OpsForResidency一个函数。
+- **flat内核忽略视图offset**：mnist每个batch的行切片视图（offset=first*784）经IsContiguous直通后，matmul等flat内核从`data[0]`读——**所有batch都读batch 0的行**。症状极具迷惑性：训练机械跑通、loss从2.34降到2.303（ln10）后平台、accuracy 0.184≈随机。修复=ToLaunchDense把offset折进基指针（一处修复覆盖所有dense内核）。教训：**连续≠offset为0**——切片视图连续但它不是从owner元素0开始；探针必须覆盖"同owner不同offset的切片"。
+- **枚举序手写数字**：ReduceAxisOp{Sum,Max,Min,...}，内核门写成op2/op3（错位一位）——max被拒NotSupported。修复时又发现槽实现硬编码op=0（Sum）——max返回了每行的和（12而非9）。教训：**跨边界传枚举必须用枚举名传参，禁止手写数字字面量**；症状"结果看着像别的东西"（和vs最大值）时先查op编码。
+- **LaunchView忘拷elemKind**：ToLaunch建几何结构时漏了一个字段，f32数组的elemKind默认0(=int32)——归约内核的门把它当int拒掉。教训：**手写结构体拷贝函数必须逐字段对照定义**，漏字段在默认值恰好合法时静默通过。
+
+这四条与镜像掩盖的关系是系统性的：**验收后端与生产后端共享越少代码路径，掩盖越少**。mirror的长期定位是"驻留语义测试 vehicle"，性能与路由正确性必须靠真cuda的parity钉。
+
+##14. D3a选择语义与P4收尾（2026-11-16）
+
+- **静默落回对拼错的名字是谎话**：D3a把默认定为auto（未设置env→探测→第一个驱动成功启动的设备，缺席静默落回cpu），但显式名字是契约——拼错的`NLANG_TENSOR_BACKEND=cdua`若也静默落回，用户要的加速就无声丢了。裁决：未知名向错误流写一行（`tensor: unknown backend 'cdua' — running on cpu`）并跑cpu；显式`cuda`缺席则fail-fast（进程在程序启动前退出）。验收靠四条e2e钉：cpu断言、auto双值断言（b=="cpu"||b=="cuda"，硬件无关）、env侧车钉stderr文案、坏flag钉退出码2（CLI在模块加载前就拒绝）。
+- **注册表死代码**：P3路由定稿后`ActiveTensorOps()`（env名字查表）与`RegisterTensorOps()`（名字注册）零调用方——删掉名字查找间接层，宿主路径一律走`CpuTensorOps()`直接入口。这与§13第一条是同一类病的两次发作：**同一张表有两个获取入口时，全局名字入口必然反噬显式要cpu的调用点**；mirror的表就是cpu表，所以名字查找在mirror下永远碰巧对。
+- **e2e套件的硬件无关化**：套件默认钉`NLANG_TENSOR_BACKEND=cpu`（结果不依赖本机有没有GPU），`NLANG_E2E_TENSOR_BACKEND=cuda|mirror`开设备双跑腿，逐测试`.env`伴随文件（KEY=VALUE行）在钉上叠环境变量——env-only的臂（如未知名诊断）nvm CLI够不着（CLI在模块加载前就拒了），只能靠运行期环境钉。`.flags`仍优先于env。
+- **staleness守卫是有意的过近似**：工具mtime必须≥最新src、npkg必须≥ncc.exe。工具不依赖tensor源时，no-op重建不刷mtime，`touch`合法（守卫文档明说的过近似）；npkg那条则必须真重建`nlang_stdlib_package`，touch会留下假新。
+- **ABI改签名漏改测试**：P2给模块init加`NativeHost*`参数（ABI v13）时同步改了`NativeLibraryLoader::EnsureLoaded`的形参表，但`test_native_loader.cpp`的八处调用没补第三个实参——已提交代码在tests开启的树上编译不过。Release树配成`NLANG_BUILD_TESTS=OFF`，单测腿不存在，编译错误要到Debug树的ctest才炸出来。教训：**ABI类变更的完成定义包含测试树的全量编译**——"生产树能编"不等于"分支能编"；三树门禁的价值正在于各树测试配置不同，单树门禁看不见这种缺口。

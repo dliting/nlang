@@ -1,6 +1,6 @@
 import lib;
 class Impl implements lib.ICalc {
-    public int calc(int x, int y = 5) { return x + y; }
+    public override int calc(int x, int y = 5) { return x + y; }
 }
 int main() {
     lib.ICalc i = Impl();

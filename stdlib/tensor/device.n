@@ -1,0 +1,60 @@
+/* ------------------------------------------------------------------
+ * device.n -- the tensor device module (module tensor.device): stream
+ * orchestration and the residency census/transfer surface. This module
+ * is orthogonal to the computational kernels: a cpu-only program can
+ * ignore it entirely, and the mirror backend keeps every call a
+ * neutral no-op or identity.
+ * ------------------------------------------------------------------ */
+
+// Stream orchestration (v0.14.9): the multi-stream pool for
+// embarrassingly parallel workloads (Monte Carlo batches, model
+// ensembles). Push/Pop are a stack — the ops between them launch on
+// the pushed stream; Join makes the current stream wait for a chunk
+// stream's completion. No-ops on cpu/mirror (host memory, no streams).
+native int streamCreate();
+// The device-spelled creation: the pool slot is taken on the named
+// device and the handle encodes it; streamPush routes the arrays the
+// scope creates — and the toDevice results that omit the device —
+// to that device, and an operand living on another device raises
+// inside the scope (move it with the device-spelled toDevice).
+// Device 0 is nameable on every backend; otherwise the device must
+// exist (deviceCount() reports how many) and a foreign id raises.
+// The handle names a stream of its own on that device, distinct
+// from that device's main stream: the main stream keeps its own
+// handle, 0, everywhere — pushing 0 routes a scope to device 0 on
+// the main stream, and cpu/mirror return that same 0 for every
+// in-range creation.
+native int streamCreate(int device);
+native void streamDestroy(int handle);
+native void streamPush(int handle);
+native void streamPop();
+native void streamJoin(int handle);
+
+// Device surface (v0.14.x device line): toDevice lands a copy on the
+// active device (a view materializes into the device copy); toHost
+// lands one back. A same-residency operand returns as-is. backend()
+// reports the active backend's name ("cpu"/"mirror"/"cuda");
+// deviceCount() how many devices it has (0 on cpu, 1 on mirror, the
+// CUDA count on cuda) — the bound for streamCreate(device)'s selector
+// (device 0, the main stream, is always in range).
+native Array<float> toDevice(Array<float> a);
+native Array<double> toDevice(Array<double> a);
+native Array<int> toDevice(Array<int> a);
+native Array<long> toDevice(Array<long> a);
+// The device-spelled transfer (the device-mirroring
+// streamCreate(int device)): the copy lands on the named device. A
+// host operand moves host-to-device; a device operand crosses devices
+// (peer copy where the hardware allows, staged through pinned memory
+// otherwise). The id must exist — deviceCount() reports how many —
+// and a foreign id raises. Inside a stream scope, the spelling above
+// (the one that omits the device) follows the scope's device.
+native Array<float> toDevice(Array<float> a, int device);
+native Array<double> toDevice(Array<double> a, int device);
+native Array<int> toDevice(Array<int> a, int device);
+native Array<long> toDevice(Array<long> a, int device);
+native Array<float> toHost(Array<float> a);
+native Array<double> toHost(Array<double> a);
+native Array<int> toHost(Array<int> a);
+native Array<long> toHost(Array<long> a);
+native string backend();
+native int deviceCount();

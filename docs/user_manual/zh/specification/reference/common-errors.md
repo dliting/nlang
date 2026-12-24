@@ -47,7 +47,7 @@ import nosuch;
 Error: Module 'nosuch' not found. Check the project Sources list or -I import path.
 ```
 
-精确`import`开放两种拼写——限定名`lib.f()`与非限定名`f()`；通配`import`仅开放限定调用。未`import`就引用标准库包的成员（以及已知工程模块的成员）会报「未导入」诊断——例如未`import io;`就调用`io.print`，报`Package 'io' is not imported. Add 'import io;' at the top of this file.`。函数存在但不在本文件的非限定名池内时，诊断会说明它所在的模块：`Function 'add' is not visible here. It lives in module 'utils.helper'. Add an explicit import ('import utils.helper;') or qualify the call ('utils.helper.add').`。详见[声明](../03-program-structure/declarations.md)「import声明」。
+精确`import`开放两种拼写——限定名`lib.f()`与非限定名`f()`；通配`import`仅开放限定调用。未`import`就引用标准库包的成员（以及已知工程模块的成员）会报「未导入」诊断——例如未`import io;`就调用`io.print`，报`Package 'io' is not imported. Add 'import io;' at the top of this file.`。隐式降低到某个包的语法报同一条诊断，括号里点明被降低的写法——数组的花式下标选择`a[indices]`需要`import tensor;`（§4.10.5）。函数存在但不在本文件的非限定名池内时，诊断会说明它所在的模块：`Function 'add' is not visible here. It lives in module 'utils.helper'. Add an explicit import ('import utils.helper;') or qualify the call ('utils.helper.add').`。详见[声明](../03-program-structure/declarations.md)「import声明」。
 
 ### 被导入函数的默认表达式
 
@@ -97,7 +97,7 @@ Error: a local declaration cannot be the unbraced body of a control-flow stateme
 
 控制流语句的裸体（无花括号）不能是声明——请改用花括号体。详见[语句](../06-statements/index.md)「无大括号的裸语句体」与[参数与实参](../07-functions/parameters.md)。
 
-### 顶层直接初始化的首实参被当作类型解析
+### 直接初始化已退役
 
 ```nlang
 class Vec { public int x; public Vec(int v){ x = v; } }
@@ -107,10 +107,10 @@ return 0;
 ```
 
 ```text
-Error: syntax error
+Error: direct initialization is retired; write 'T name = T(args);'.
 ```
 
-顶层直接初始化声明的首实参以标识符开头且该标识符后跟`.`或`<`时，会被当作类型（限定名或泛型）来解析而报语法错误。调用表达式、下标以及首实参之后的每个实参都可正常解析；函数体内不受影响。变通：改用赋值初始化——`Vec p = Vec(base.x);`。详见[已知限制](known-limitations.md)。
+C++式声明形态不属于本语言：请用赋值初始化`Vec p = Vec(base.x);`。该已退役拼写在函数体内、struct体与class体内都报这条专门诊断，而不是裸语法错误。
 
 ### 赋值目标
 
@@ -133,14 +133,14 @@ Error: cannot assign to the result of a method call.
 
 方法调用结果是值，不是存储位置——`c.step() = v`与`c.step() += v`都报此错。要写字段，左值写`c.n`；支持的全部左值形态见[复合赋值](../06-statements/index.md)。
 
-### The method "f" claims the virtual dispatch slot of ...
+### The method "f(int)" overrides "A.f(int)"；补上`override`
 
 ```nlang
 class A {
     public virtual int f(int x) { return x; }
 }
 class B : A {
-    public int f(float x) { return 1; }
+    public int f(int x) { return x + 1; }
 }
 
 int main() {
@@ -149,32 +149,11 @@ int main() {
 ```
 
 ```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(Float): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "A.f(Int32): Int32".
-Error: The class "B" does not implement the method "f(Int32): Int32" required by its inheritance contract.
-```
-
-子类方法与祖先虚方法或接口契约同名但签名不同。虚分派按名进行，签名不一致会错读实参的位模式。不符的声明处报主消息（末句即修正提示）并附一行`See also the declaration of ...`指向契约声明，类声明处再跟一条`required by its inheritance contract`；契约是接口方法时锚点写作`"IF.val(Int32): Int32"`（见下一条）。修正签名与契约完全一致（覆写），或给方法改名。详见[类](../04-types/class.md)「虚方法与重写」。
-
-### The method "f" claims the virtual dispatch slot of ... with a different signature ... Virtual dispatch is name-based
-
-```nlang
-class A {
-    public virtual int f(int x) { return 1; }
-    public int f(string s) { return 2; }
-}
-
-int main() {
-    return 0;
-}
-```
-
-```text
-Error: The method "f" claims the virtual dispatch slot of "A.f(Int32): Int32" with a different signature "f(String): Int32". Virtual dispatch is name-based — rename the overloads, or make the family non-virtual.
+Error: The method "f(Int32): Int32" overrides "A.f(Int32): Int32"; add the 'override' modifier.
 	See also the declaration of "A.f(Int32): Int32".
 ```
 
-**同一个类体**内一个方法名的两个重载，其中至少一个带`virtual`。虚分派在运行期按方法名选择实现：一个名字在一个类内只能对应一个实现，第二个签名永远不会被调用（调用点按第一个签名布置实参，错配的签名只会错读实参的位模式）。给各签名改出独立的名字，或让整个族都去掉`virtual`——完全非虚的族可正常重载。渲染签名用内部类型名（`Int32`、`String`、`Float`）；`static`成员与实例`virtual`成员混名同样被拒（`static`计入签名差异）。详见[类](../04-types/class.md)「虚方法与重写」。
+与继承的虚方法或抽象方法同名且参数类型相同的子类方法会取代它，因此必须写`override`。加上该修饰符后仍可被更下层继续覆盖；同名但参数类型不同的方法是独立重载，不需要修饰符。详见[类](../04-types/class.md)「虚方法、重写与抽象方法」。
 
 ### The class "F" does not implement the method "val(Int32): Int32" required by interface "IF"
 
@@ -209,12 +188,10 @@ int main() {
 ```
 
 ```text
-Error: The method "val" claims the virtual dispatch slot of "IF.val(Int32): Int32" with a different signature "val(String): Int32". Align the signature to override, or rename the method.
-	See also the declaration of "IF.val(Int32): Int32".
 Error: The class "F" does not implement the method "val(Int32): Int32" required by its inheritance contract.
 ```
 
-类经`implements`声明实现的接口方法缺失或签名不符。缺失时类声明处报接口锚定的消息；实现存在但签名不符时，报`claims the virtual dispatch slot`族（同上一条，锚点为接口方法）；不符的实现继承自父类（类内未重声明）时改为报`The class "C" does not implement the method "val(Int32): Int32" required by interface "IF" (found "val(String): Int32" with a different signature).`。在类（或其父类）中提供完全一致签名的实现；注意同名方法不得与接口契约重载并存。详见[接口](../04-types/interface.md)「声明与实现契约」。
+类经`implements`声明实现的接口方法缺失或签名不符。类声明处报接口锚定的消息；同名但参数表不同的方法是独立重载，不满足接口。提供与接口完全一致的签名并写`override`。详见[接口](../04-types/interface.md)「声明与实现契约」。
 
 ### switch与enum
 
@@ -260,18 +237,7 @@ int main() {
 Error: Incompatible type "1e+30".
 ```
 
-```nlang
-int main() {
-    string s = "${123}";
-    return 0;
-}
-```
-
-```text
-Error: invalid identifier "123" in ${...}: only ${name} supported (no expressions).
-```
-
-整型**字面量**赋给更窄目标时值必须在目标值域内（常量适配特例，`byte b = 5`合法）；无后缀小数与指数形式是`double`字面量，整数目标不接受浮点常量（`int x = 2e5`同样报Incompatible type）；字符串插值只支持`${name}`具名变量，不支持表达式。详见[基本类型](../04-types/primitives.md)「数字字面量」与[字符串](../04-types/string.md)「字符串插值」。
+整型**字面量**赋给更窄目标时值必须在目标值域内（常量适配特例，`byte b = 5`合法）；无后缀小数与指数形式是`double`字面量，整数目标不接受浮点常量（`int x = 2e5`同样报Incompatible type）。详见[基本类型](../04-types/primitives.md)「数字字面量」与[字符串](../04-types/string.md)「字符串插值」。
 
 ### 数值类型混合
 

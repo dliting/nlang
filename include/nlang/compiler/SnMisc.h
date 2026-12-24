@@ -16,6 +16,7 @@ namespace nlang
 
 //Forward declaration so SnClassDecl can hold a vector of implements pointers.
 class NLANG_COMPILER_API SnInterfaceDecl;
+class GenericInstanceRegistry;
 
 //The base class of a field which can be the parent of a function.
 class NLANG_COMPILER_API SnFunctionParentField : public SnCompoundField
@@ -477,7 +478,8 @@ public:
 	//recording — because the per-name contract checks already reject
 	//signature mismatches and missing interface methods, leaving exactly
 	//"winner still abstract" as the unreported condition.
-	void CollectAbstractObligations(std::vector<const SnFunction*> &out) const;
+	void CollectAbstractObligations(std::vector<const SnFunction*> &out,
+		const GenericInstanceRegistry *generics = nullptr) const;
 	bool IsAbstractClass() const;
 	//First same-name non-static method in dispatch order: own members in
 	//declaration order, then up the superclass chain (FindMethodByName's
@@ -485,6 +487,12 @@ public:
 	//check and the obligation walk; chain walks stop at synthesized
 	//builtin classes and are cycle-guarded like the other walks.
 	const SnFunction *FindDispatchWinner(const std::string &name) const;
+	//v0.14.32: nearest method whose signature equals `required` (name +
+	//parameters + own type-parameter count); nullptr when the chain has
+	//no such implementation. Used by interface completeness and abstract
+	//obligation resolution now that a name can carry overloads.
+	const SnFunction *FindSignatureWinner(const SnFunction &required,
+		const GenericInstanceRegistry &generics) const;
 
 	//Phase 8e-3: built-in generic instantiation marker (e.g. List<int>).
 	//Set by ExprResolver when creating a synthetic SnClassDecl for a

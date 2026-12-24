@@ -45,12 +45,10 @@ do {																		\
     scanner.StartState(s);														\
 } while(0)
 
-#define APPEND_TEXT(s)														\
-do {																		\
-    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)							\
-    {																		\
-        yylval->v_pStr->append(s);											\
-    }																		\
+#define APPEND_TEXT(s)                                                     \
+do {                                                                     \
+    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)          \
+        scanner.AppendStringCtx(s);                                       \
 } while(0)
 
 #define SET_TEXT(s)															\
@@ -83,12 +81,10 @@ do {                                                              \
     }                                                             \
 } while(0)
 
-#define FREE_TEXT()															\
-do {																		\
-    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)							\
-    {																		\
-        delete yylval->v_pStr;											\
-    }																		\
+#define FREE_TEXT()                                                      \
+do {                                                                     \
+    if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)          \
+        scanner.DiscardStringCtx();                                       \
 } while(0)
 
 #define DEFER_EOF(deferToken, deferState)									\
@@ -240,6 +236,7 @@ LineComment	\/\/[^\n]*
 "bool"      { PATH_SEGMENT_SOFT(); return KT_Bool; }
 "as"        { PATH_SEGMENT_SOFT(); return KT_As; }
 "assert"    { PATH_SEGMENT_SOFT(); return KT_Assert; }
+"is"        { PATH_SEGMENT_SOFT(); return KT_Is; }
 "break"     { PATH_SEGMENT_SOFT(); return KT_Break; }
 "byte"      { PATH_SEGMENT_SOFT(); return KT_Byte; }
 "case"      { PATH_SEGMENT_SOFT(); return KT_Case; }
@@ -253,6 +250,8 @@ LineComment	\/\/[^\n]*
                  * opener. See MarkClassDeclHead(). */
                 PATH_SEGMENT_SOFT();
                 scanner.MarkClassDeclHead();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Class);
                 return KT_Class;
             }
 "const"     { PATH_SEGMENT_SOFT(); return KT_Const; }
@@ -295,7 +294,12 @@ LineComment	\/\/[^\n]*
 "int16"     { PATH_SEGMENT_SOFT(); return KT_Short; }
 "int32"     { PATH_SEGMENT_SOFT(); return KT_Int; }
 "int64"     { PATH_SEGMENT_SOFT(); return KT_Long; }
-"interface" { PATH_SEGMENT_SOFT(); return KT_Interface; }
+"interface" {
+                PATH_SEGMENT_SOFT();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Interface);
+                return KT_Interface;
+            }
 "long"      { PATH_SEGMENT_SOFT(); return KT_Long; }
 "native"    { PATH_SEGMENT_SOFT(); return KT_Native; }
 "null"      { PATH_SEGMENT_SOFT(); return KT_Null; }
@@ -317,7 +321,12 @@ LineComment	\/\/[^\n]*
 "short"     { PATH_SEGMENT_SOFT(); return KT_Short; }
 "static"    { PATH_SEGMENT_SOFT(); return KT_Static; }
 "string"    { PATH_SEGMENT_SOFT(); return KT_String; }
-"struct"    { PATH_SEGMENT_SOFT(); return KT_Struct; }
+"struct"    {
+                PATH_SEGMENT_SOFT();
+                scanner.NoteTypeBodyHeader(
+                    nlang::ScriptScanner::TB_Struct);
+                return KT_Struct;
+            }
 "super"     { PATH_SEGMENT_SOFT(); return KT_Super; }
 "switch"    { PATH_SEGMENT_SOFT(); return KT_Switch; }
 "this"      { PATH_SEGMENT_SOFT(); return KT_This; }
@@ -335,6 +344,7 @@ LineComment	\/\/[^\n]*
 "ushort"    { PATH_SEGMENT_SOFT(); return KT_Ushort; }
 "using"     { PATH_SEGMENT_SOFT(); return KT_Using; }
 "virtual"   { PATH_SEGMENT_SOFT(); return KT_Virtual; }
+"override"  { PATH_SEGMENT_SOFT(); return KT_Override; }
 "void"      { PATH_SEGMENT_SOFT(); return KT_Void; }
 "while"     { PATH_SEGMENT_SOFT(); return KT_While; }
 "when"      { PATH_SEGMENT_SOFT(); return KT_When; }
@@ -532,7 +542,7 @@ LineComment	\/\/[^\n]*
 
 \"			{
                 bConcatToken = true;
-                SET_TEXT("");
+                scanner.BeginStringCtx();
                 BEGIN_STATE(STRING_S);
             }
 
@@ -551,6 +561,39 @@ LineComment	\/\/[^\n]*
                  *would otherwise win the same-length match. */
                 scanner.ArmPathSegment();
                 return yytext[0];
+            }
+
+<INITIAL>"{" {
+                if (scanner.InInterp())
+                    scanner.MarkInterpBraceOpen();
+                scanner.TakePendingPathSegment();
+                scanner.NoteBraceOpen();
+                return '{';
+            }
+
+<INITIAL>"}" {
+                bool bEndsInterp = false;
+                if (scanner.InterpBraceCloseOrEnd(bEndsInterp)) {
+                    if (bEndsInterp) {
+                        BEGIN_STATE(STRING_S);
+                        return OT_InterpEnd;
+                    }
+                }
+                scanner.TakePendingPathSegment();
+                scanner.NoteBraceClose();
+                return '}';
+            }
+
+<INITIAL>"(" {
+                /*v0.15.0.f3: the class-body retired direct-init probe
+                 * (see ScriptScanner::RetiredInitParenthesis). Only a
+                 * shape that cannot be a formal list swaps the token;
+                 * everything else keeps the plain '(' and the
+                 * historical parse. */
+                scanner.TakePendingPathSegment();
+                if (scanner.RetiredInitParenthesis(yylineno, yycolumn))
+                    return OT_RetiredInitOpen;
+                return '(';
             }
 
 <INITIAL>.  {
@@ -590,6 +633,25 @@ LineComment	\/\/[^\n]*
                     DEFER_EOF(TT_Comment, COMMENT_S);
                 else
                     DEFER_EOF(TT_Error, INITIAL);
+            }
+
+
+<STRING_S>\$\$ {
+                APPEND_TEXT("$$");
+            }
+
+<STRING_S>\$\{ {
+                std::string *pPiece = scanner.TakeStringPiece();
+                if (pPiece != nullptr) {
+                    yylval->v_pStr = pPiece;
+                    yyless(0);
+                    yycolumn -= 2;
+                    return TT_StringPiece;
+                }
+                scanner.MarkStringInterp();
+                scanner.BeginInterpFrame();
+                BEGIN_STATE(INITIAL);
+                return OT_InterpStart;
             }
 
 <STRING_S>"\\n"	{
@@ -661,6 +723,25 @@ LineComment	\/\/[^\n]*
                 APPEND_TEXT(nlang::Utf8EncodeCodePoint(cp));
             }
 
+<STRING_S>\\\$\{ {
+                //v0.15.0.f2: a backslash followed by an interpolation
+                //opener is not an escape the string family defines
+                //(write `$$` for a literal dollar). It used to reach the
+                //unknown-escape catch-all and surface as a bare syntax
+                //error; the scanner hands the parser a named sentence
+                //instead. Braces ride char codes because a literal one
+                //inside an action confuses flex's action scanner.
+                FREE_TEXT();
+                bConcatToken = false;
+                BEGIN_STATE(INITIAL);
+                std::string named = "\\$";
+                named += static_cast<char>(123);
+                named += " is not a supported escape; write $$ for a "
+                    "literal $";
+                scanner.SetPendingLexError(named);
+                return TT_Error;
+            }
+
 <STRING_S>"\\".    {
                 //Unknown escape — reject instead of silently emitting a
                 //literal backslash (the pre-fix catch-all behavior).
@@ -678,10 +759,11 @@ LineComment	\/\/[^\n]*
             }
 
 <STRING_S>\"	{
-                //APPEND_TEXT(yytext);
                 bConcatToken = false;
+                bool bUsedInterp = false;
+                yylval->v_pStr = scanner.EndStringCtx(bUsedInterp);
                 BEGIN_STATE(INITIAL);
-                return TT_String;
+                return bUsedInterp ? OT_InterpStringEnd : TT_String;
             }
 
 <STRING_S><<EOF>>   {

@@ -31,7 +31,7 @@ void VmExecutor::SweepPhase() {
             if (m_slotKinds[i] == RTK_Struct)
                 FreeNestedStructs(static_cast<int32_t>(i), m_slotStructIdx[i]);
             if (m_slotKinds[i] == RTK_Array)
-                FreeOwnedArrayStructElements(static_cast<int32_t>(i));
+                FreeDeadArrayRecord(static_cast<int32_t>(i));
             m_structHeap[i].clear();
             m_slotKinds[i] = 0;
             HeapSweepPush(static_cast<int32_t>(i));
@@ -51,6 +51,29 @@ void VmExecutor::SweepPhase() {
     //the backoff runs unconditionally (pre-K6 stress semantics).
     m_gcThreshold = std::max(m_gcThreshold,
         std::max(m_structHeap.size(), 2 * liveSlots));
+}
+
+//The sweep's RTK_Array arm: a dead device-resident array's payload
+//lives outside the record — release it through the hooks BEFORE the
+//record clears, and clear the residency mark so the free slot never
+//inherits a stale device mark (every alloc re-asserts host on take
+//anyway).
+void VmExecutor::FreeDeadArrayRecord(int32_t heapIdx) {
+    if (m_arrResidency[heapIdx] == 1 && m_tensorHooksActive) {
+        //v14: free is the one hook whose failure does NOT raise — the
+        //sweep runs inside the GC invariants; the status parks in the
+        //backend sticky register (free cannot carry it out through
+        //its void-shaped legacy look — the v14 signature returns it
+        //and the backend parks it internally). v16: read the device
+        //selector before the clear — it names whose context owns the
+        //pointer being released.
+        m_tensorHooks.free(
+            static_cast<int32_t>(m_arrDevice[heapIdx]),
+            DevicePayloadOf(heapIdx));
+    }
+    m_arrResidency[heapIdx] = 0;
+    m_arrDevice[heapIdx] = 0;
+    FreeOwnedArrayStructElements(heapIdx);
 }
 
 //Dead class instance's container-handle recycling (the sweep's RTK_Class
@@ -154,9 +177,9 @@ void VmExecutor::FreeNestedStructs(int32_t heapIdx, uint16_t structIdx) {
 
 void VmExecutor::FreeOwnedArrayStructElements(int32_t heapIdx) {
     uint16_t arrayTypeIdx = m_slotStructIdx[heapIdx];
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         return;
-    auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    auto& at = m_arrayTypeRows[arrayTypeIdx];
     if (at.elemKind != RTK_Struct)
         return;
     //Stage-2 header: [3]=elemCount; the payload base derives from

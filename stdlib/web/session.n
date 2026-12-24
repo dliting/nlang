@@ -243,7 +243,7 @@ class MemorySessionStore : SessionStore {
         m_lastSweepMonoMs = system.monoMs();
     }
 
-    public Session load(string id) {
+    public override Session load(string id) {
         if (id == "") { return null; }           // no cookie is not a lookup
         m_lock.lock();
         try {
@@ -261,7 +261,7 @@ class MemorySessionStore : SessionStore {
         }
     }
 
-    public void save(Session s) {
+    public override void save(Session s) {
         long nowMs = system.monoMs();
         m_lock.lock();
         try {
@@ -281,7 +281,7 @@ class MemorySessionStore : SessionStore {
         }
     }
 
-    public void destroy(string id) {
+    public override void destroy(string id) {
         m_lock.lock();
         try {
             m_records.remove(id);

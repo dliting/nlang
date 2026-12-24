@@ -8,7 +8,7 @@ interface OtherIface {
     public void other();
 }
 class OtherImpl implements OtherIface {
-    public void other() { }
+    public override void other() { }
 }
 class Wrap<T: IPrint> {
     public T f;

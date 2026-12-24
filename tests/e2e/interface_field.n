@@ -4,14 +4,14 @@ interface IShape {
 
 class Square implements IShape {
     public int side;
-    public int Area() {
+    public override int Area() {
         return this.side * this.side;
     }
 }
 
 class Circle implements IShape {
     public int radius;
-    public int Area() {
+    public override int Area() {
         return 3 * this.radius * this.radius;
     }
 }

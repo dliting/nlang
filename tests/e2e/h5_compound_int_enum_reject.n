@@ -1,0 +1,8 @@
+// `int += enum` has no implicit conversion: the compound form expands to
+// `i = i + Color.Green` and that binary is already rejected.
+enum Color { Red, Green }
+int main() {
+    int i = 5;
+    i += Color.Green;
+    return i;
+}

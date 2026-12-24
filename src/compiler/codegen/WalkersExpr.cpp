@@ -8,7 +8,6 @@
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
-#include <nlang/compiler/SnArrayTypeToken.h>
 #include <unordered_set>
 
 namespace nlang {
@@ -299,6 +298,22 @@ uint16_t VmBackend::SliceItemExprPeakDepth(SnExpression& expr,
 uint16_t VmBackend::SubscriptExprPeakDepth(SnExpression& expr,
     const std::unordered_set<SnFunction*>& visited) {
     auto& sub = static_cast<SnSubscriptExpr&>(expr);
+    //v0.14.21: a tensor-flagged subscript (the fancy-read lowering)
+    //emits through its emission plan as the 2-arg gather1d call —
+    //mirror the invoke claim shape (argCount slots + operand
+    //sub-expression depth), the binary lowering's arm relocated. The
+    //plan's params are the source base and the index cells; the node
+    //is childless once bound (the TU-end sweep guarantees the plan).
+    if (sub.ContainFlags(NF_TensorOp)) {
+        uint16_t argDepth = 0;
+        for (auto &param : sub.TensorCallPlan()->Params()) {
+            uint16_t d = ExprPeakDepth(param, visited);
+            if (d > argDepth) argDepth = d;
+        }
+        size_t argCount = 0;
+        for (auto &param : sub.TensorCallPlan()->Params()) ++argCount;
+        return static_cast<uint16_t>(argCount + argDepth);
+    }
     //0.9.0: a sized-array creation twin emits through the new-array
     //path — the size stages in an evalArea claim(1) and the base names
     //a type (no emission). Walker symmetry with NewArrayExprPeakDepth.
@@ -408,92 +423,8 @@ uint16_t VmBackend::NewArrayExprPeakDepth(SnExpression& expr,
     return 1 + ExprPeakDepth(*na.Size(), visited);
 }
 
-//NK_InitListExpr arm of ExprPeakDepth.
-//Phase 9c follow-up + Phase 10 audit round-8: mirror the codegen's
-//claim pattern.
-//  - Dict form: per-entry EvalAreaClaim(3) [this, key, value]
-//  - List form: per-entry EvalAreaClaim(2) [this, value] (Phase 10
-//    audit C2 — was callParamBase staging, clobbered by nested calls)
-//  - Array/Struct/Class forms: EvalAreaClaim(1) stages each entry
-//    value (Phase 10 audit round-8 — was PickTempSlot temp staging,
-//    clobbered by struct-argument deep-copy scratch in EmitBinding)
-uint16_t VmBackend::InitListExprPeakDepth(SnExpression& expr,
-    const std::unordered_set<SnFunction*>& visited) {
-    auto& init = static_cast<SnInitListExpr&>(expr);
-    SnField* pTarget = init.EvalDataType();
-    uint16_t claimSize = 1;
-    if (pTarget && pTarget->Kind() == NK_ClassDecl) {
-        auto* pClassDecl = static_cast<SnClassDecl*>(pTarget);
-        const std::string& baseName = pClassDecl->BaseName();
-        if (baseName == kBuiltinDictTypeName) claimSize = 3;
-        else if (baseName == kBuiltinListTypeName) claimSize = 2;
-    }
-    //Stage-2 ND: a rank>=2 token target lowers as one flat leaf walk —
-    //the dims claim (rank slots) releases before the leaf loop's value
-    //claim, so the band peak is (rank + 1 + deepest leaf). Rows are
-    //structural (never emitted); only the leaves' depths count.
-    if (pTarget && pTarget->Kind() == NK_ArrayTypeToken
-        && static_cast<SnArrayTypeToken*>(pTarget)->Rank() >= 2) {
-        const uint8_t rank =
-            static_cast<SnArrayTypeToken*>(pTarget)->Rank();
-        if (NDInitListHasExpressionRow(init,
-                static_cast<uint8_t>(rank - 1)))
-            return NDInitListDynamicPeakDepth(init, visited);
-        //The leaf claim is [coords | value] = rank + 1 slots; nested
-        //emissions inside a leaf value climb above it.
-        uint16_t claim = static_cast<uint16_t>(rank + 1);
-        uint16_t leafMax = NDLeafPeakDepth(init, visited);
-        claim = static_cast<uint16_t>(claim + leafMax);
-        return claim;
-    }
-    uint16_t maxChild = 0;
-    for (auto& entry : init.Entries()) {
-        //0.10.10: the Dict key stages into the claim's key slot, so its
-        //nested depth rides the same claimSize — count it like the value.
-        if (entry.pKey) {
-            uint16_t cd = ExprPeakDepth(*entry.pKey, visited);
-            if (cd > maxChild) maxChild = cd;
-        }
-        if (entry.pValue) {
-            uint16_t cd = ExprPeakDepth(*entry.pValue, visited);
-            if (cd > maxChild) maxChild = cd;
-        }
-    }
-    return claimSize + maxChild;
-}
-
-//Stage-3 dynamic arm of the ND depth: the row-handle claim (one slot
-//per entry) hosts every entry's full emission depth.
-uint16_t VmBackend::NDInitListDynamicPeakDepth(SnInitListExpr& init,
-    const std::unordered_set<SnFunction*>& visited) {
-    uint16_t rowMax = 0;
-    for (auto& entry : init.Entries()) {
-        if (!entry.pValue) continue;
-        uint16_t cd = ExprPeakDepth(*entry.pValue, visited);
-        if (cd > rowMax) rowMax = cd;
-    }
-    return static_cast<uint16_t>(init.Entries().size() + rowMax);
-}
-
-//Deepest leaf-expression claim of an ND literal: rows are structural
-//and emit nothing, so the walk descends through them without charging
-//a row claim and takes the max ExprPeakDepth over the leaves.
-uint16_t VmBackend::NDLeafPeakDepth(SnInitListExpr& init,
-    const std::unordered_set<SnFunction*>& visited) {
-    uint16_t deepest = 0;
-    for (auto& entry : init.Entries()) {
-        if (!entry.pValue)
-            continue;
-        uint16_t cd;
-        if (SnInitListExpr::IsBracketForm(entry.pValue)) {
-            cd = NDLeafPeakDepth(
-                static_cast<SnInitListExpr&>(*entry.pValue), visited);
-        } else {
-            cd = ExprPeakDepth(*entry.pValue, visited);
-        }
-        if (cd > deepest) deepest = cd;
-    }
-    return deepest;
-}
+//The NK_InitListExpr peak-depth family (InitListExprPeakDepth and
+//its two ND helpers) lives in EmitExprInitListND.cpp next to the
+//emission it mirrors — the source-size-guard split.
 
 } //namespace nlang

@@ -1,0 +1,7 @@
+// `enum += int` is rejected the same way (no implicit conversion).
+enum Color { Red, Green }
+int main() {
+    Color c = Color.Red;
+    c += 1;
+    return 0;
+}

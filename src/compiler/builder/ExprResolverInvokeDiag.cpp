@@ -359,11 +359,11 @@ bool ExprResolveAccessor::CanImplicitlyBind(const SnField &argType,
 
 //One argument's mismatch note. Against a string formal the binder admits the
 //whole §4.4 implicit-conversion set — scalar primitives, enumerations, arrays,
-//class values, function values — so what reaches here is a struct, an interface
-//value or an Object, and only an Object has a toString: a shared "call
-//.toString()" hint would send the other two hunting for a member they do not
-//have. Every kind therefore gets the escape that exists for it, and every other
-//formal reports the actual vs expected type.
+//class values, function values, struct values — so what reaches here is an
+//interface value or an Object, and only an Object has a toString: a shared
+//"call .toString()" hint would send an interface value hunting for a member it
+//does not have. Every kind therefore gets the escape that exists for it, and
+//every other formal reports the actual vs expected type.
 void ExprResolveAccessor::LogArgumentTypeMismatch(SnExpression &arg,
 	const SnField &argType, const SnField &formalType,
 	const std::string &callee, int paramIdx)
@@ -371,10 +371,7 @@ void ExprResolveAccessor::LogArgumentTypeMismatch(SnExpression &arg,
 	if (formalType.Kind() == NK_String)
 	{
 		const char *pEscape = nullptr;
-		if (argType.Kind() == NK_StructDecl)
-			pEscape = "a struct has no toString: format its fields into a "
-				"string.";
-		else if (argType.Kind() == NK_InterfaceDecl)
+		if (argType.Kind() == NK_InterfaceDecl)
 			pEscape = "an interface value has no members beyond its own "
 				"declaration: pass a string it returns.";
 		else if (argType.Kind() == NK_ClassDecl && argType.Name() == "Object")

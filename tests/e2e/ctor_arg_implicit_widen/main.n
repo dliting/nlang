@@ -62,13 +62,13 @@ int rowBareClassCall() {
 
 int rowDirectInit() {
     double s = seedDouble();
-    Box b(42);
+    Box b = Box(42);
     return checkLong("direct initialization", b.l, 42);
 }
 
 int rowStructDirect() {
     double s = seedDouble();
-    Wrap w(42);
+    Wrap w = Wrap(42);
     return checkLong("struct direct initialization", w.l, 42);
 }
 
@@ -89,14 +89,14 @@ int rowIntToDouble() {
 
 int rowWidenWithDefault() {
     double s = seedDouble();
-    Def d(42);
+    Def d = Def(42);
     int bad = checkLong("widened argument before a defaulted formal", d.a, 42);
     return bad + checkLong("defaulted formal", d.b, 7);
 }
 
 int rowMixedArgs() {
     double s = seedDouble();
-    Mixed m(1, 2, 3.5);
+    Mixed m = Mixed(1, 2, 3.5);
     int bad = checkLong("int formal of a mixed list", m.a, 1);
     bad = bad + checkLong("long formal of a mixed list", m.b, 2);
     return bad + checkDouble("double formal of a mixed list", m.c, 3.5);

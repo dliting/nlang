@@ -827,9 +827,6 @@ private:
     //take the emission context (emitter + resultOffset) as parameters:
     //m_pCurrEmitter/m_resultOffset are overwritten by nested emission
     //and must never be read inside a helper.
-    //Forward-declared here; defined below with the Phase 9c call
-    //machinery (the helpers only pass them by reference).
-    struct ArgBoxPlan;
 
     //Access(SnMemberExpr&) dispatch phases, in evaluation order; each
     //bool phase returns true when it emitted the expression.
@@ -1016,6 +1013,18 @@ private:
     //assign, ParaEnd. ownDescIdx (v0.13.20 Task 5): the callee's
     //method-own descriptor row (kInstDescNone when the callee declares
     //no own type parameters) — the third operand of the two call ops.
+    //v0.14.32: the signature row (params + return leaf) and own
+    //type-parameter count of one method, from its compiled record
+    //(interface members have no record and use the declaration).
+    void BuildMethodSignature(SnFunction& callee, TypeDesc& signature,
+                              uint16_t& ownTypeParamCount);
+    //v0.14.32: emit OP_CallMethodSig for a virtual/abstract/interface
+    //callee. The signature row is built from the callee's compiled
+    //function record (paramTypeDescs + qualifiers), the own-parameter
+    //count from the same record.
+    void EmitVirtualSignatureCall(SnFunction& callee,
+                                  BytecodeEmitter& emitter,
+                                  uint16_t ownDescIdx);
     void EmitMemberMethodDispatch(const SnInvokeExpr& invoke,
                                   SnFunction* callee,
                                   const ArgBoxPlan& returnPlan,
@@ -1450,6 +1459,13 @@ private:
     //(JLS 15.26.1), parked in an EvalAreaClaim(4) [base, index, old, rhs].
     void EmitCompoundAssignSubscript(SnCompoundAssignStmt& ca,
         SnSubscriptExpr& sub, int op, BytecodeEmitter& emitter);
+    //v0.14.17: tensor compound assign (m[sel] op= v) — the read view
+    //parks in claim[0], the value in claim[1]; the elementwise op
+    //dispatches over claim[0..1] into claim[2], and assignInto writes
+    //claim[0] from the summed slot. All slots are array handles, so
+    //base and items evaluate exactly once.
+    void EmitTensorCompound(SnCompoundAssignStmt& ca,
+        BytecodeEmitter& emitter);
     //0.8.4: container-subscript compound assign (li[i] op= v, d[k] op= v) —
     //sugar over get()/set() on the already-parked [base, index, result]
     //claim slots, so base and index are not re-emitted.
@@ -2367,6 +2383,12 @@ private:
     void EmitContainerGetCall(SnSubscriptExpr& sub, const ArgBoxPlan& keyBox,
                               const ArgBoxPlan& valBox,
                               BytecodeEmitter& emitter, uint16_t resultOffset);
+    //v0.14.21: the fancy-read lowering arm of Access(SnSubscriptExpr&)
+    //— the bound gather1d callee and plan emitted through the standard
+    //invoke path (the v0.13.7 binary lowering's arm relocated).
+    void EmitFancyReadInvoke(SnSubscriptExpr& sub,
+                             BytecodeEmitter& emitter,
+                             uint16_t resultOffset);
     void EmitStringByteAt(SnSubscriptExpr& sub, BytecodeEmitter& emitter,
                           uint16_t resultOffset);
 

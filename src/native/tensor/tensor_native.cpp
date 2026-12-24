@@ -1,8 +1,11 @@
 /*---
 tensor_native.cpp — registration unit and the creation-kernel family of
-the `tensor` package's native module (nlang_tensor.dll). The elementwise
-binary family lives in tensor_binary.cpp; every entry point is declared
-in TensorKernels.h. See that header and include/nlang/vm/NativeHost.h
+the `tensor` package's native module (nlang_tensor.dll). P1 T1.2e
+migration: the creation kernels keep their validation (arange's
+step/count contracts, the dims gates) and minting; the fill/arange
+runs route per call by residency (OpsForResidency). The elementwise binary family
+lives in tensor_binary.cpp; every entry point is declared in
+TensorKernels.h. See that header and include/nlang/vm/NativeHost.h
 for the payload-view contract.
 
 Depends only on the stable NativeHost ABI and the C++ standard library —
@@ -13,8 +16,12 @@ operands alive).
 ---*/
 #include "TensorKernels.h"
 
+#include "TensorOps.h"
+#include "backend_registry.h"
+
 #include <cmath>
 #include <cstdint>
+#include <vector>
 
 using nlang::native::ArgArray;
 using nlang::native::ArgDouble;
@@ -27,26 +34,48 @@ using nlang::native::NewArrayView;
 using nlang::native::Raise;
 using nlang::native::ReturnInt;
 
+
 namespace tensor {
 
 namespace {
 
 //Element-count guard for arange: an absurd range with a tiny step must
-//fail by name, not by attempting a multi-GB create.
+//fail by name, not by attempting to a multi-GB create.
 constexpr int64_t kArangeMaxElems = 100 * 1000 * 1000;
 
-//full family: create then fill with a constant.
+//Forward declaration: FillKernel (the template below) calls FillThroughSlot
+//with non-dependent arguments, so the declaration must be available at the
+//point of definition (GCC's two-phase lookup; MSVC's single-phase lookup
+//finds the later definition).
+void FillThroughSlot(NativeHost* host, NativeArrayView& v, double fValue,
+                     int64_t iValue);
+
+//full family: create then fill with a constant (the fill rides the slot).
 template <typename T>
 void FillKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
                 uint8_t kind, T value) {
     const int32_t n = ArgInt(args, 0);
-    const int32_t handle = NewArray(host, kind, n);
+    const int32_t handle = MintArray1(host, kind, n);
     NativeArrayView v;
     host->getArrayView(host, handle, &v);
-    T* cells = CellsOf<T>(v);
-    for (int64_t i = 0; i < v.elemCount; ++i)
-        cells[i] = value;
+    FillThroughSlot(host, v, static_cast<double>(value),
+        static_cast<int64_t>(value));
     ReturnInt(ret, handle);
+}
+
+//The kind-typed fill dispatch shared by both creation twins (the slot
+//carries int64/double values; the T narrowing is the kernel's).
+void FillThroughSlot(NativeHost* host, NativeArrayView& v, double fValue,
+                     int64_t iValue) {
+    const TensorOps& ops = OpsForResidency(host, v);
+    switch (v.elemKind) {
+        case NEK_Int32:  ops.fillI32(host, v, iValue); break;
+        case NEK_Int64:  ops.fillI64(host, v, iValue); break;
+        case NEK_Float32: ops.fillF32(host, v, fValue); break;
+        case NEK_Float64: ops.fillF64(host, v, fValue); break;
+        default:
+            Raise(host, NEXC_Base, "tensor: unsupported element kind");
+    }
 }
 
 //full(dims, value): the int[] dims vector shapes the creation, the fill
@@ -61,6 +90,10 @@ void FullDimsKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
                     uint8_t kind, T value) {
     NativeArrayView dims;
     ArgArray(host, args, 0, &dims);
+    //Metadata staging (plan C4): the dims vector is shape-determining —
+    //a device-resident dims view stages to host before the collector.
+    std::vector<uint8_t> dimsStage;
+    dims = StageOperandToHost(host, dims, &dimsStage);
     int32_t shape[nlang::kMaxArrayRank];
     const int32_t rank =
         CollectIntCells(host, dims, "tensor.full", shape);
@@ -71,19 +104,20 @@ void FullDimsKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
             Raise(host, NEXC_OutOfBounds,
                   "tensor.full: dims dim is negative");
     }
-    const int32_t handle = NewArrayShaped(host, kind, rank, shape);
+    const int32_t handle = MintArray(host, kind, rank, shape);
     NativeArrayView v;
     host->getArrayView(host, handle, &v);
-    T* filled = CellsOf<T>(v);
-    for (int64_t i = 0; i < v.elemCount; ++i)
-        filled[i] = value;
+    FillThroughSlot(host, v, static_cast<double>(value),
+        static_cast<int64_t>(value));
     ReturnInt(ret, handle);
 }
 
 //Half-open arithmetic progression start, start+step, ... strictly before
 //stop. The element count is ceil(|span/step|) — exact for integral steps
 //and the standard numpy semantics for fractional steps. long double keeps
-//float/double span division from pre-rounding the ceiling.
+//float/double span division from pre-rounding the ceiling. The
+//progression generation rides the arange slot (the accumulation stays
+//in the element carrier — the historical rounding).
 template <typename T>
 void ArangeKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
                   uint8_t kind, T start, T stop, T step) {
@@ -93,20 +127,70 @@ void ArangeKernel(NativeHost* host, uint8_t* ret, const uint8_t* args,
     const long double span = static_cast<long double>(stop)
         - static_cast<long double>(start);
     const long double advance = static_cast<long double>(step);
-    const long double ratio = std::fabsl(span / advance);
+    //std::fabs with a long double arg selects the long double overload
+    //(std::fabsl is not a member of std on libstdc++; the overload exists on
+    //both MSVC and GCC and returns the same value).
+    const long double ratio = std::fabs(span / advance);
     if (ratio > static_cast<long double>(kArangeMaxElems))
         Raise(host, NEXC_Base, "tensor.arange: range too large");
-    const int64_t n = static_cast<int64_t>(std::ceill(ratio));
-    const int32_t handle = NewArray(host, kind, static_cast<int32_t>(n));
+    const int64_t n = static_cast<int64_t>(std::ceil(ratio));
+    const int32_t handle = MintArray1(host, kind, static_cast<int32_t>(n));
     NativeArrayView v;
     host->getArrayView(host, handle, &v);
-    T* cells = CellsOf<T>(v);
-    T cur = start;
-    for (int64_t i = 0; i < v.elemCount; ++i) {
-        cells[i] = cur;
-        cur = static_cast<T>(cur + step);
+    const TensorOps& ops = OpsForResidency(host, v);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.arangeF32(host, v, static_cast<double>(start),
+                      static_cast<double>(step));
+    } else if constexpr (std::is_same_v<T, double>) {
+        ops.arangeF64(host, v, static_cast<double>(start),
+                      static_cast<double>(step));
+    } else if constexpr (std::is_same_v<T, int32_t>) {
+        ops.arangeI32(host, v, static_cast<int64_t>(start),
+                      static_cast<int64_t>(step));
+    } else {
+        ops.arangeI64(host, v, static_cast<int64_t>(start),
+                      static_cast<int64_t>(step));
     }
     ReturnInt(ret, handle);
+}
+
+//v0.14.x device surface: toDevice/toHost/backend (spec D6). The
+//transfers ride the registry's CLASS-2 entry points — a mixed-
+//residency copy through a compute slot would dereference the wrong
+//side under cuda (the mirror backend masked this). The arity decides:
+//the one-argument spelling lands on the current scope's device, the
+//device-named spelling (multi-GPU M-G3) routes through the census
+//guard and the cross-device copy.
+void TensorToDevice(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                    int argc) {
+    if (argc >= 2) {
+        TransferToDeviceD(host, ret, args);
+        return;
+    }
+    TransferToDevice(host, ret, args);
+}
+
+void TensorToHost(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                  int argc) {
+    (void)argc;
+    TransferToHost(host, ret, args);
+}
+
+void TensorBackend(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                   int argc) {
+    (void)argc;
+    nlang::native::ReturnString(host, ret, ActiveDeviceBackend().name);
+}
+
+//M-G2: the device census of the active backend (cpu 0, mirror 1, cuda
+//the probe's cudaGetDeviceCount) — the selector bound for
+//streamCreate(device).
+void TensorDeviceCount(NativeHost* host, uint8_t* ret,
+                       const uint8_t* args, int argc) {
+    (void)host;
+    (void)args;
+    (void)argc;
+    nlang::native::ReturnInt(ret, ActiveDeviceBackend().deviceCount);
 }
 
 } // namespace
@@ -189,6 +273,14 @@ void ViewSumI(NativeHost* host, uint8_t* ret, const uint8_t* args,
     (void)argc;
     NativeArrayView view;
     ArgArray(host, args, 0, &view);
+    //Under an active device backend the D2 mint gate makes the owner
+    //device-resident, so view.data is a device address — walking it on
+    //the host segfaulted (array_abi_v10 under backend=cuda, that
+    //corpus's first device-pinned run ever). Stage to a dense host
+    //copy first; the staging buffer is caller-scoped and outlives the
+    //reads below (the StagedWalkOut rule).
+    std::vector<uint8_t> stage;
+    view = StageOperandToHost(host, view, &stage);
     int64_t sum = 0;
     const int32_t* payload = static_cast<const int32_t*>(view.data);
     for (int64_t i = 0; i < view.elemCount; ++i)
@@ -196,6 +288,73 @@ void ViewSumI(NativeHost* host, uint8_t* ret, const uint8_t* args,
     ReturnInt(ret, static_cast<int32_t>(sum));
 }
 
+//--- v0.14.9: the stream orchestration — thin wrappers over the
+//registry's backend dispatch (no-op on cpu/mirror; the plugin's pool
+//on cuda) ---------------------------------------------------------------
+
+void TensorStreamCreate(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                        int argc) {
+    //M-G2: the one-argument spelling names the target device; the
+    //zero-argument spelling keeps riding the scope it is created from
+    //(the main stream's device — decode(handle 0)). The census guard
+    //lives in BackendStreamCreate: a foreign selector raises by name.
+    const int32_t device =
+        argc >= 1 ? ArgInt(args, 0) : CurrentScopeDevice();
+    //A negative answer means the pool could not create a stream (no
+    //context, or the device's slots are exhausted): raise by name — a
+    //-1 would flow on as an ordinary int and every later stream call
+    //would silently ignore it.
+    const int32_t handle = BackendStreamCreate(host, device);
+    if (handle < 0)
+        Raise(host, NEXC_Base,
+              "tensor.device.streamCreate: cannot create a stream on the "
+              "current device");
+    ReturnInt(ret, handle);
+}
+
+void TensorStreamDestroy(NativeHost* host, uint8_t* ret,
+                         const uint8_t* args, int argc) {
+    (void)host;
+    (void)ret;
+    BackendStreamDestroy(ArgInt(args, 0));
+}
+
+void TensorStreamPush(NativeHost* host, uint8_t* ret,
+                      const uint8_t* args, int argc) {
+    (void)ret;
+    BackendStreamPush(host, ArgInt(args, 0));
+}
+
+void TensorStreamPop(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                     int argc) {
+    (void)ret;
+    (void)args;
+    (void)argc;
+    BackendStreamPop(host);
+}
+
+void TensorStreamJoin(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                      int argc) {
+    (void)host;
+    (void)ret;
+    BackendStreamJoin(ArgInt(args, 0));
+}
+
+//tensor.seed: reseed the global engine (the seedRandom callback the
+//math package's srand shares). The engine is entropy-seeded at VM
+//start; a seeded program reproduces its draws run to run. The seed
+//also resets the chunk-window cursor — the state math.srand cannot
+//see — so the stream windows replay with the engine.
+void TensorSeed(NativeHost* host, uint8_t* ret, const uint8_t* args,
+                int argc) {
+    (void)ret;
+    (void)argc;
+    const int64_t seed = ArgInt(args, 0);
+    if (seed < 0)
+        Raise(host, NEXC_Base, "tensor.seed: seed is negative");
+    host->seedRandom(host, static_cast<int32_t>(seed));
+    ResetChunkPrngCursor();
+}
 } // namespace tensor
 
 NLANG_DEFINE_NATIVE_INIT {
@@ -236,6 +395,8 @@ NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "tensor.kernel", "slice", &tensor::TensorSlice);
     regBlocking(registry, "tensor.kernel", "broadcastTo",
                 &tensor::TensorBroadcastTo);
+    regBlocking(registry, "tensor.kernel", "contiguous",
+                &tensor::TensorContiguous);
     regBlocking(registry, "tensor.kernel", "addScalar",
                 &tensor::TensorAddScalar);
     regBlocking(registry, "tensor.kernel", "subScalar",
@@ -256,9 +417,63 @@ NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "tensor.kernel", "tanh", &tensor::TensorTanh);
     //v0.13.7 phase 2: index/expression surface.
     regBlocking(registry, "tensor.kernel", "gather", &tensor::TensorGather);
+    regBlocking(registry, "tensor.index", "gather1d", &tensor::TensorGather1D);
     regBlocking(registry, "tensor.kernel", "argmax", &tensor::TensorArgMax);
     regBlocking(registry, "tensor.kernel", "argmin", &tensor::TensorArgMin);
     regBlocking(registry, "tensor.kernel", "eq", &tensor::TensorEq);
+    regBlocking(registry, "tensor.kernel", "ne", &tensor::TensorNe);
+    regBlocking(registry, "tensor.kernel", "gt", &tensor::TensorGt);
+    regBlocking(registry, "tensor.kernel", "ge", &tensor::TensorGe);
+    regBlocking(registry, "tensor.kernel", "lt", &tensor::TensorLt);
+    regBlocking(registry, "tensor.kernel", "le", &tensor::TensorLe);
+    regBlocking(registry, "tensor.kernel", "eqScalar", &tensor::TensorEqScalar);
+    regBlocking(registry, "tensor.kernel", "neScalar", &tensor::TensorNeScalar);
+    regBlocking(registry, "tensor.kernel", "gtScalar", &tensor::TensorGtScalar);
+    regBlocking(registry, "tensor.kernel", "geScalar", &tensor::TensorGeScalar);
+    regBlocking(registry, "tensor.kernel", "ltScalar", &tensor::TensorLtScalar);
+    regBlocking(registry, "tensor.kernel", "leScalar", &tensor::TensorLeScalar);
+    regBlocking(registry, "tensor.index", "where", &tensor::TensorWhere);
+    regBlocking(registry, "tensor.index", "whereYScalar",
+        &tensor::TensorWhereYScalar);
+    regBlocking(registry, "tensor.index", "whereXScalar",
+        &tensor::TensorWhereXScalar);
+    regBlocking(registry, "tensor.index", "scatter", &tensor::TensorScatter);
+    regBlocking(registry, "tensor.index", "scatterScalar",
+        &tensor::TensorScatterScalar);
+    regBlocking(registry, "tensor.index", "scatterInto",
+        &tensor::TensorScatterInto);
+    regBlocking(registry, "tensor.index", "scatterIntoS",
+        &tensor::TensorScatterIntoScalar);
+    regBlocking(registry, "tensor.index", "scatterAdd",
+        &tensor::TensorScatterAdd);
+    regBlocking(registry, "tensor.index", "scatterAddInto",
+        &tensor::TensorScatterAddInto);
+    regBlocking(registry, "tensor.index", "assignInto",
+        &tensor::TensorAssignInto);
+    regBlocking(registry, "tensor.index", "assignIntoS",
+        &tensor::TensorAssignIntoS);
+    regBlocking(registry, "tensor.device", "streamCreate",
+        &tensor::TensorStreamCreate);
+    regBlocking(registry, "tensor.device", "streamDestroy",
+        &tensor::TensorStreamDestroy);
+    regBlocking(registry, "tensor.device", "streamPush",
+        &tensor::TensorStreamPush);
+    regBlocking(registry, "tensor.device", "streamPop", &tensor::TensorStreamPop);
+    regBlocking(registry, "tensor.device", "streamJoin",
+        &tensor::TensorStreamJoin);
+    regBlocking(registry, "tensor", "seed", &tensor::TensorSeed);
+    regBlocking(registry, "tensor.index", "sort", &tensor::TensorSort);
+    regBlocking(registry, "tensor.index", "argsort", &tensor::TensorArgSort);
+    regBlocking(registry, "tensor.index", "takeAlongAxis",
+        &tensor::TensorTakeAlong);
+    regBlocking(registry, "tensor.index", "unique", &tensor::TensorUnique);
+    regBlocking(registry, "tensor.index", "uniqueCounts",
+        &tensor::TensorUniqueCounts);
     regBlocking(registry, "tensor.kernel", "oneHot", &tensor::TensorOneHot);
+    regBlocking(registry, "tensor.device", "toDevice", &tensor::TensorToDevice);
+    regBlocking(registry, "tensor.device", "toHost", &tensor::TensorToHost);
+    reg(registry, "tensor.device", "backend", &tensor::TensorBackend);
+    reg(registry, "tensor.device", "deviceCount", &tensor::TensorDeviceCount);
+        tensor::InitBackendSelection(host);
     return NLANG_HOST_ABI_VERSION;
 }

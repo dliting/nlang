@@ -51,10 +51,9 @@ std::string VmExecutor::FormatFuncHandle(int32_t heapIdx) const {
         }
         return "func <invalid>";
     }
-    int32_t nameIdx = slot[0];
-    //slot[0] of a virtual-dispatch handle stays a compile-time constant
-    //index (D2 scheme b) — read the module's constant table, not the
-    //runtime string store.
+    //v0.14.32: slot[0] of a virtual handle is the static anchor
+    //function index — render its declared name.
+    const int32_t nameIdx = slot[3];
     if (nameIdx >= 0
         && static_cast<size_t>(nameIdx) < m_currModule->stringConstants.size())
         return "method "
@@ -170,7 +169,10 @@ std::string VmExecutor::FormatHeapValue(int32_t heapIdx, int depth) {
         return InvokeVirtualToString(heapIdx);
     }
     case RTK_Struct:
-        return "<struct>";
+        //v0.14.31: a struct element renders as its value (the same
+        //Name{field=value} text the string conversion produces) — the
+        //container element convention is now uniform across kinds.
+        return RenderStructValue(heapIdx, depth + 1);
     case RTK_Array:
     case RTK_ArrayView:
         //FormatArray branches to the view walk on the record's own kind
@@ -203,159 +205,6 @@ std::string VmExecutor::FormatScalarValue(uint8_t rtk, int32_t lo,
     std::memcpy(value + 4, &hi, sizeof(hi));
     return RnBuiltinDataType::InstanceOf(kScalarPrims[i].kind)
         ->ValueToString(value);
-}
-
-//One 1-cell array element by kind. Scalars delegate to the canonical
-//renderer (which reads the carrier's own width from the low bytes);
-//reference kinds delegate to the heap renderer.
-std::string VmExecutor::FormatArrayElemScalar(int32_t elemVal,
-    uint8_t elemKind, int depth) {
-    switch (elemKind) {
-    case RTK_String:
-        return QuoteString(StrVal(elemVal));
-    case RTK_Struct:
-        return "<struct>";
-    case RTK_Class:
-    //v0.13.9 Task 12 (D14): interface elements hold class-instance
-    //handles — the heap renderer, same as RTK_Class.
-    case RTK_Interface:
-    //v0.13.16 Task 12 (D-4): func elements hold function-handle
-    //records — the heap renderer's func arm (the census display gap).
-    case RTK_Func:
-    case RTK_Boxed:
-    case RTK_Array:
-        return FormatHeapValue(elemVal, depth);
-    default:
-        return FormatScalarValue(elemKind, elemVal, 0);
-    }
-}
-
-//One array element's toString contribution. 0.7.5: element stride is
-//registry-driven — 8-byte scalars occupy two cells (off..off+1) and
-//render through the canonical scalar renderer like everyone else;
-//every other kind is 1-cell.
-void VmExecutor::FormatArrayElement(std::string& result,
-    const std::vector<int32_t>& slot, size_t off, uint8_t elemKind,
-    int cells, int depth) {
-    if (cells == 2) {
-        result += FormatScalarValue(elemKind, slot[off], slot[off + 1]);
-        return;
-    }
-    result += FormatArrayElemScalar(slot[off], elemKind, depth);
-}
-
-//One nesting level of ND formatting: the level's dim partitions the
-//remaining flat payload; the leaf level formats elements at the
-//running flat index (FormatArrayElement handles the per-kind cells).
-void VmExecutor::FormatArrayNDLevel(std::string& result,
-    const std::vector<int32_t>& slot, uint8_t rank, uint8_t level,
-    size_t& flatIndex, uint8_t elemKind, int cells, int depth) {
-    result += "[";
-    const int32_t n = slot[4 + level];
-    const size_t base = ArrayPayloadBase(slot);
-    for (int32_t i = 0; i < n; ++i) {
-        if (i > 0) result += ", ";
-        if (level + 1 < rank) {
-            FormatArrayNDLevel(result, slot, rank,
-                static_cast<uint8_t>(level + 1), flatIndex, elemKind,
-                cells, depth);
-        } else {
-            FormatArrayElement(result, slot,
-                base + flatIndex * static_cast<size_t>(cells), elemKind,
-                cells, depth);
-            ++flatIndex;
-        }
-    }
-    result += "]";
-}
-
-std::string VmExecutor::FormatArray(int32_t heapIdx, int depth) {
-    if (depth > static_cast<int>(TOSTRING_DEPTH_LIMIT))
-        throw std::runtime_error(
-            "NLang VM: toString depth limit exceeded");
-    //A view record's payload lives in its owner — the bracket walk is
-    //the same, the element reads are not (affine map, owner window).
-    if (m_slotKinds[static_cast<size_t>(heapIdx)] == RTK_ArrayView)
-        return FormatViewArray(heapIdx, depth);
-    const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
-    uint16_t arrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    int32_t length = slot[3];
-    uint8_t elemKind = RTK_Int32;
-    if (arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
-    //Stage-2 ND: rank>=2 records carry the dims in the header over one
-    //flat row-major payload — the brackets nest per dim level, and a
-    //zero dim still shows its nesting (int[3,0] is "[[], [], []]").
-    const uint8_t rank = static_cast<uint8_t>(slot[2]);
-    if (rank >= 2) {
-        std::string result;
-        size_t flatIndex = 0;
-        FormatArrayNDLevel(result, slot, rank, 0, flatIndex, elemKind,
-            ArrayElemCells(elemKind), depth);
-        return result;
-    }
-    if (length <= 0) return "[]";
-    std::string result = "[";
-    const int cells = ArrayElemCells(elemKind);
-    for (int32_t i = 0; i < length; ++i) {
-        if (i > 0) result += ", ";
-        FormatArrayElement(result, slot,
-            ArrayPayloadBase(slot) + static_cast<size_t>(i) * cells,
-            elemKind, cells, depth);
-    }
-    result += "]";
-    return result;
-}
-
-//v0.12.7 Task 10: view-record formatting entry — the element kind comes
-//from the view's own type row (creation validated it against the
-//owner's), and the bracket walk runs over the view's own dims.
-std::string VmExecutor::FormatViewArray(int32_t heapIdx, int depth) {
-    const auto& view = m_structHeap[static_cast<size_t>(heapIdx)];
-    uint16_t arrayTypeIdx = static_cast<uint16_t>(view[1]);
-    uint8_t elemKind = RTK_Int32;
-    if (arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
-    std::string result;
-    FormatViewNDLevel(result, view,
-        static_cast<uint8_t>(view[2]), 0, 0, heapIdx,
-        elemKind, ArrayElemCells(elemKind), depth);
-    return result;
-}
-
-//One nesting level of view formatting. flat is the row-major ordinal of
-//the level's first element over the view's own dims; a child at slot i
-//of this level starts flat + i * (product of the deeper dims). Leaf
-//reads resolve the owner window fresh per element — an element's own
-//formatting (a user toString on a class element) may allocate and grow
-//m_structHeap, so no reference survives across leaves.
-void VmExecutor::FormatViewNDLevel(std::string& result,
-    const std::vector<int32_t>& view, uint8_t rank, uint8_t level,
-    int32_t flat, int32_t viewHeapIdx, uint8_t elemKind, int cells,
-    int depth) {
-    result += "[";
-    const int32_t n = view[4 + level];
-    int32_t tail = 1;
-    for (uint8_t d = level + 1; d < rank; ++d)
-        tail *= view[4 + d];
-    for (int32_t i = 0; i < n; ++i) {
-        if (i > 0) result += ", ";
-        if (level + 1 < rank) {
-            FormatViewNDLevel(result, view, rank,
-                static_cast<uint8_t>(level + 1), flat + i * tail,
-                viewHeapIdx, elemKind, cells, depth);
-            continue;
-        }
-        size_t base;
-        auto& owner = ElementPayloadRecord(
-            m_structHeap[static_cast<size_t>(viewHeapIdx)],
-            RTK_ArrayView, base);
-        const int64_t addr = ViewFlatElementAddress(view, flat + i);
-        FormatArrayElement(result, owner,
-            base + static_cast<size_t>(addr) * cells,
-            elemKind, cells, depth);
-    }
-    result += "]";
 }
 
 //v0.12.7 Task 5: shared array formatting — null/stale/kind validation,
@@ -484,9 +333,12 @@ std::string VmExecutor::InvokeVirtualToString(int32_t thisHeapIdx) {
     if (classIdx < 0
         || static_cast<size_t>(classIdx) >= m_currModule->classes.size())
         return "<unknown>";
-    //Same hierarchy walk as OP_CallMethod (FindMethodByName shares it);
-    //the "toString" lookup below replaced a local copy of the loop.
-    int funcIndex = FindMethodByName(classIdx, "toString");
+    //v0.14.32: the protocol slot is the zero-argument toString, never a
+    //same-name overload such as toString(int).
+    TypeDesc signature;
+    signature.kind = RTK_Func;
+    int funcIndex = FindMethodBySignature(classIdx, "toString",
+        signature, 0);
     if (funcIndex < 0)
         return std::string("<") + LeafNameOfKey(
             m_currModule->classes[static_cast<size_t>(classIdx)].name)

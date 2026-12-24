@@ -79,9 +79,22 @@ static void CheckInterfaceMemberImplemented(
 	SnClassDecl &cls, const SnInterfaceDecl &iface,
 	const SnFunction &required, BuildEnvironment &env)
 {
-	auto *pWinner = cls.FindDispatchWinner(required.Name());
+	auto *pWinner = cls.FindSignatureWinner(required, generics);
 	if (!pWinner)
 	{
+		//A same-name overload is not the implementation — report the
+		//nearest one as the mismatch anchor when it exists.
+		auto *pNamesake = cls.FindDispatchWinner(required.Name());
+		if (pNamesake)
+		{
+			if (OwnTypeParamCount(generics, *pNamesake) > 0
+				&& ValueSignaturesIdentical(generics, *pNamesake, required))
+				ReportOwnParamInterfaceBan(env, *pNamesake, iface, required);
+			else
+				ReportInterfaceMismatch(env, cls, iface, required,
+					*pNamesake);
+			return;
+		}
 		env.Log(CLL_Error, cls.Location(),
 			"The class \"%s\" does not implement the method "
 			"\"%s\" required by interface \"%s\".",
@@ -90,15 +103,7 @@ static void CheckInterfaceMemberImplemented(
 			iface.Name().c_str());
 		return;
 	}
-	if (OwnTypeParamCount(generics, *pWinner) > 0
-		&& ValueSignaturesIdentical(generics, *pWinner, required))
-	{
-		ReportOwnParamInterfaceBan(env, *pWinner, iface, required);
-		return;
-	}
-	if (SignaturesIdentical(generics, *pWinner, required))
-		return;
-	ReportInterfaceMismatch(env, cls, iface, required, *pWinner);
+	return;
 }
 
 } //namespace

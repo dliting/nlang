@@ -156,6 +156,14 @@ void VmExecutor::InitStructHeap() {
     m_slotStructIdx.Emplace(0);
     m_instDescByHeap.clear();
     m_instDescByHeap.Emplace(nullptr);  //sentinel
+    //v0.14.x device line: the residency side vector follows the same
+    //sentinel discipline (missing it would shift every residency byte
+    //by one slot against its handle). The device selector (ABI v16)
+    //pairs it slot-for-slot.
+    m_arrResidency.clear();
+    m_arrResidency.Emplace(0);  //sentinel
+    m_arrDevice.clear();
+    m_arrDevice.Emplace(0);  //sentinel
     //K8: one shard per carrier plus the host fallback slot.
     m_heapShards.Configure(static_cast<size_t>(m_carrierThreadCount) + 1);
     m_gcPressure.store(false, std::memory_order_release);
@@ -170,6 +178,8 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
     //v0.13.22 Task 6: the statement-start bitmaps belong to the module.
     RebuildStatementStartBits();
     m_classLayout.Build(module.classes);
+    //0.14.24 D1: build the immutable array-type row space at bind.
+    BuildArrayRowSpace();
     //v0.12.6 D11: interface owners continue the owner table after the
     //classes (kind-1 gates address them through OwnerByKind).
     m_staticSlots.Build(module.staticSlots.size(), module.classes.size(),
@@ -194,23 +204,10 @@ void VmExecutor::InitializeForRun(const CompiledModule& module) {
         const int32_t heapIdx = AllocStructOnHeap(slot.type.typeIdx);
         std::memcpy(m_staticSlots.Cell(i), &heapIdx, sizeof(heapIdx));
     }
-    //GIL removal batch 1 (§7.2): pre-warm the native registry so the
-    //module table stays read-only while frames execute — every native
-    //the merged module declares is resolved here, at run init. A native
-    //whose module is unavailable must keep its exact lazy failure at
-    //the first call: the loader does not cache failures, so the attempt
-    //the call re-makes throws the identical diagnostic. CallNative's
-    //lazy path stays as that cold fallback.
-    for (const CompiledFunction& fn : module.functions) {
-        if (!fn.isNative)
-            continue;
-        try {
-            EnsureNativeAvailable(fn.name);
-        } catch (const std::exception&) {
-            //Tolerated by design (see above): the first call re-attempts
-            //and reports.
-        }
-    }
+    //GIL removal batch 1 (§7.2): resolve every declared native once, so
+    //the module table stays read-only while frames execute (the helper
+    //keeps the tolerated-lazy-failure contract).
+    PreWarmNativeRegistry(module);
 }
 
 int VmExecutor::Execute(const CompiledModule& module) {
@@ -417,6 +414,23 @@ void VmExecutor::RunRootWindow(const CompiledFunction& entryFunc,
         PushRootFrame(entryFunc, resultCell);
         RunFrames(0);
     }
+}
+
+
+int32_t VmExecutor::ResolveElementArrayBase(uint16_t arr, uint8_t* locals,
+                                             const char* opcode) {
+    int32_t heapIdx;
+    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
+    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
+        RaiseNlangException(m_nullPtrExcClassIdx, "NLang VM: null array access");
+    //Element opcodes are only emitted for array-typed bases, and both
+    //record kinds are array-typed values; any other slot kind is a
+    //compiler invariant violation (uncatchable).
+    const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
+    if (kind != RTK_Array && kind != RTK_ArrayView)
+        throw std::runtime_error(std::string("NLang VM: ") + opcode
+            + " expects an array slot");
+    return heapIdx;
 }
 
 }

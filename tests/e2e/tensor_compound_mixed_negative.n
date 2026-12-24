@@ -1,0 +1,19 @@
+// v0.14.22: a compound assignment on a mixed slice wraps its scalar
+// axis exactly as the plain (non-compound) slice store does — the two
+// spellings against the positive coordinate must agree (spec D-5).
+import lang;
+import tensor;   // compound slice stores are gated behind the tensor package
+
+int main() {
+    int[,] m = int[2, 2];
+    int[,] n = int[2, 2];
+    m[0, 0] = 1; m[0, 1] = 2; m[1, 0] = 3; m[1, 1] = 4;
+    n[0, 0] = 1; n[0, 1] = 2; n[1, 0] = 3; n[1, 1] = 4;
+    int[] row = int[2];
+    row[0] = 10; row[1] = 20;
+    m[-1, 0:2] += row;   // wrapped scalar axis, compound route
+    n[1, 0:2] += row;    // the positive-coordinate mirror
+    assert(m[1, 0] == n[1, 0]);
+    assert(m[1, 0] == 13 && m[1, 1] == 24);
+    return 0;
+}

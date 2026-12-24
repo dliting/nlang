@@ -10,8 +10,8 @@ interface Inc {
 }
 class A implements Inc {
     public int v = 0;
-    public void set(int v) { this.v = v; }
-    public int get() { return this.v; }
+    public override void set(int v) { this.v = v; }
+    public override int get() { return this.v; }
 }
 int main() {
     Inc[] arr = Inc[2];

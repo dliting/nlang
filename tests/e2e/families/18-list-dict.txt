@@ -15,6 +15,8 @@ list_get_oob_throws 101
 list_set_oob_throws 101
 list_removeat_oob_throws 101
 list_negative_index_throws 101
+list_get_set_negative 0
+list_removeat_negative_throws 101
 list_indexof_missing 255
 list_clear_then_reuse 2
 list_removeat_front_queue 6

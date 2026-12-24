@@ -73,6 +73,7 @@ add_library(nlang_compiler
     TranslationUnit.cpp
     ScriptParser.cpp
     ScriptScanner.cpp
+    ScriptScannerProbe.cpp
     ScriptLocation.cpp
     Utf8.cpp
     BuildEnvironment.cpp
@@ -85,6 +86,7 @@ add_library(nlang_compiler
     ModuleBuilderImportCycles.cpp
     ModuleBuilderChecks.cpp
     ModuleBuilderMethodContracts.cpp
+    ModuleBuilderOverrideContracts.cpp
     ModuleBuilderInterfaceContracts.cpp
     GenericDeclContracts.cpp
     GenericInstanceRegistry.cpp
@@ -119,6 +121,7 @@ add_library(nlang_compiler
     builder/ExprResolverStdLib.cpp
     builder/ExprResolverTypeMemberHint.cpp
     builder/ExprResolverQualified.cpp
+    builder/ExprResolverQualifiedMember.cpp
     builder/ExprResolverPackageAdmission.cpp
     builder/ExprResolverMember.cpp
     builder/ExprResolverMemberBuiltins.cpp
@@ -144,6 +147,7 @@ add_library(nlang_compiler
     builder/ExprResolverFuncRefUnify.cpp
     builder/ExprResolverLambda.cpp
     builder/ExprResolverValues.cpp
+    builder/ExprResolverIsTest.cpp
     builder/ExprResolverDefault.cpp
     builder/TypeArgSpelling.cpp
     builder/TypeArgInference.cpp
@@ -151,8 +155,11 @@ add_library(nlang_compiler
     builder/TypeParamConstraintJudgments.cpp
     builder/TypeParamConstraintTargets.cpp
     builder/ExprResolverSubscript.cpp
+    builder/ExprResolverFancyRead.cpp
+    builder/FancyIndexLadder.cpp
     builder/ExprResolverAlias.cpp
     builder/ExprResolverBinary.cpp
+    builder/ExprResolverEnumOps.cpp
 
     builder/ExprResolverArrayOps.cpp
     builder/ExprResolverBitwise.cpp
@@ -186,6 +193,7 @@ add_library(nlang_compiler
     verification/SolverProcess.cpp
     builder/ContractChecker.cpp
     builder/StatementResolverDecls.cpp
+    builder/StatementResolverFunctionModifiers.cpp
     builder/StatementResolverDeclCtor.cpp
     builder/StatementResolverDeclEnum.cpp
     builder/StatementResolverDeclArray.cpp
@@ -194,6 +202,7 @@ add_library(nlang_compiler
     builder/StatementResolverTypes.cpp
     builder/StatementResolverInterface.cpp
     builder/StatementResolverAssign.cpp
+    builder/StatementResolverTensorAssign.cpp
     builder/StatementResolverReturn.cpp
     builder/StatementResolverCompound.cpp
     builder/StatementResolverFlow.cpp
@@ -208,6 +217,7 @@ add_library(nlang_compiler
     builder/StaticInitSynthesis.cpp
     builder/LambdaCaptureAnalysis.cpp
     builder/LambdaCaptureClassify.cpp
+    builder/LambdaCaptureRecord.cpp
     builder/LambdaDisplaySynthesis.cpp
     builder/SynthResolvedTypes.cpp
     builder/ModuleRegistry.cpp
@@ -263,6 +273,7 @@ add_library(nlang_compiler
     codegen/EmitExprMemberFieldLoad.cpp
     codegen/FieldOffsets.cpp
     codegen/EmitExprMemberCall.cpp
+    codegen/EmitMethodSignature.cpp
     codegen/EmitExprMemberStatic.cpp
     codegen/EmitExprMemberString.cpp
     codegen/EmitGenericBoxing.cpp

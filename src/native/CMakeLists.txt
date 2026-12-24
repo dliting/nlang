@@ -23,11 +23,24 @@ set(NLANG_TENSOR_KERNEL_SOURCES
     tensor/KernelOpsCpu.cpp
     tensor/VecMathEntries.cpp
     tensor/tensor_binary.cpp
+    tensor/tensor_where.cpp
+    tensor/tensor_scatter.cpp
+    tensor/tensor_scatter_add.cpp
+    tensor/tensor_sort.cpp
+    tensor/tensor_take_along.cpp
+    tensor/tensor_unique.cpp
+    tensor/tensor_assign_into.cpp
+    
     tensor/tensor_matrix.cpp
     tensor/tensor_reduce.cpp
     tensor/tensor_views.cpp
     tensor/tensor_activation.cpp
     tensor/tensor_gather.cpp
+    tensor/tensor_ops_cpu.cpp
+    tensor/backend_registry.cpp
+    tensor/plugin_loader.cpp
+    tensor/backend_stream.cpp
+    tensor/backend_transfer.cpp
     tensor/tensor_random.cpp)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "(AMD64|x86_64|amd64)")
     list(APPEND NLANG_TENSOR_KERNEL_SOURCES
@@ -176,8 +189,119 @@ foreach(mod IN LISTS NLANG_NATIVE_MODULES)
         RUNTIME_OUTPUT_DIRECTORY "${NLANG_NATIVE_OUTPUT_DIR}")
 endforeach()
 
+#--- v0.14.x device line: the CUDA plugin (spec D5 — the vendor
+#runtime ships inside the plugin DLL; the build compiles the kernels
+#via nvcc directly — the CUDA VS integration is not a dependency).
+#Optional: the NLANG_CUDA_ROOT cache var gates the target (absent =
+#the plugin target skips; the cpu/mirror backends are unaffected).
+set(NLANG_CUDA_ROOT "" CACHE PATH "CUDA toolkit root (enables the cuda device plugin)")
+if(NLANG_CUDA_ROOT)
+    if(WIN32)
+        set(NLANG_CUDA_NVCC "${NLANG_CUDA_ROOT}/bin/nvcc.exe")
+    else()
+        set(NLANG_CUDA_NVCC "${NLANG_CUDA_ROOT}/bin/nvcc")
+    endif()
+    if(NOT EXISTS "${NLANG_CUDA_NVCC}")
+        message(WARNING "NLANG_CUDA_ROOT set but nvcc not found — the cuda plugin is skipped")
+    else()
+        set(NLANG_CUDA_ARCH "sm_86" CACHE STRING
+            "CUDA arch (sm_86 = RTX 30-class, sm_89 = RTX 40-class)")
+        set(NLANG_TENSOR_CUDA_OBJ
+            "${CMAKE_CURRENT_BINARY_DIR}/tensor_cuda/cuda_kernels${CMAKE_CXX_OUTPUT_EXTENSION}")
+        file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/tensor_cuda")
+        if(WIN32)
+            set(NLANG_CUDA_NVCC_HOST_FLAGS
+                -ccbin "D:/dev/VS2022/VC/Tools/MSVC/14.44.35207/bin/Hostx64/x64/cl.exe"
+                -Xcompiler "/EHsc /GR /std:c++17 /wd4819 /MD")
+            set(NLANG_CUDA_LINK_LIBS
+                "${NLANG_CUDA_ROOT}/lib/x64/cudart_static.lib")
+            set(NLANG_CUDA_LINK_FLAGS "/NODEFAULTLIB:LIBCMT")
+        else()
+            #g++ is nvcc's default host compiler: no -ccbin. -fPIC because
+            #the kernel object lands in a shared library; -fmad=false
+            #matches the Windows host flags so kernel numerics are
+            #identical across platforms.
+            set(NLANG_CUDA_NVCC_HOST_FLAGS
+                -Xcompiler "-fPIC,-O3,-std=c++17")
+            #Dynamic cudart: the CUDA runtime loads with the plugin .so
+            #(RTLD_LOCAL, no interposing into the host).
+            #The bare `cuda` token assumed a driver-installed unversioned
+            #libcuda.so, which WSL does not ship (the Windows driver there
+            #provides only libcuda.so.1 through /usr/lib/wsl/lib). Resolve
+            #the link face explicitly: the toolkit's stub carries the same
+            #libcuda.so.1 soname, so the real driver still satisfies the
+            #plugin at load time; find_library caches NOTFOUND cleanly when
+            #nothing matches and the link fails loudly there.
+            find_library(NLANG_CUDA_DRIVER_LIB NAMES cuda
+                HINTS "${NLANG_CUDA_ROOT}/lib64/stubs" /usr/lib/wsl/lib)
+            set(NLANG_CUDA_LINK_LIBS
+                "${NLANG_CUDA_ROOT}/lib64/libcudart.so"
+                "${NLANG_CUDA_DRIVER_LIB}")
+            set(NLANG_CUDA_LINK_FLAGS "")
+        endif()
+        add_custom_command(
+            OUTPUT "${NLANG_TENSOR_CUDA_OBJ}"
+            COMMAND "${NLANG_CUDA_NVCC}" -arch=${NLANG_CUDA_ARCH}
+                ${NLANG_CUDA_NVCC_HOST_FLAGS}
+                -I"${NLANG_CUDA_ROOT}/include"
+                -I"${PROJECT_SOURCE_DIR}/include"
+                -I"${PROJECT_SOURCE_DIR}/src/vm"
+                -I"${CMAKE_CURRENT_SOURCE_DIR}/tensor"
+                "-std=c++17" -fmad=false
+                -c "${CMAKE_CURRENT_SOURCE_DIR}/tensor_cuda/cuda_kernels.cu"
+                -o "${NLANG_TENSOR_CUDA_OBJ}"
+            DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tensor_cuda/cuda_kernels.cu"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tensor_cuda/cuda_kernels.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tensor_cuda/backend_descriptor.h"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tensor_cuda/cuda_mt19937.cuh"
+            COMMENT "nvcc: cuda_kernels.cu (${NLANG_CUDA_ARCH} + PTX)")
+        add_library(nlang_tensor_cuda SHARED
+            tensor_cuda/cuda_backend.cpp
+            tensor_cuda/backend_descriptor.h
+            "${NLANG_TENSOR_CUDA_OBJ}")
+        target_include_directories(nlang_tensor_cuda
+            PRIVATE ${PROJECT_SOURCE_DIR}/include
+                ${PROJECT_SOURCE_DIR}/src/vm
+                ${CMAKE_CURRENT_SOURCE_DIR}/tensor
+                ${NLANG_CUDA_ROOT}/include)
+        set_target_properties(nlang_tensor_cuda PROPERTIES
+            CXX_STANDARD 17
+            CXX_STANDARD_REQUIRED ON
+            LINK_FLAGS "${NLANG_CUDA_LINK_FLAGS}")
+        target_link_libraries(nlang_tensor_cuda PRIVATE
+            ${NLANG_CUDA_LINK_LIBS})
+        if(WIN32)
+            #cudart_static.lib ships built against the Release CRT, and one
+            #image can only carry one CRT: pin the plugin to the Release CRT
+            #(/MD) in every configuration, matching the nvcc host flags.
+            #A Debug configuration keeps full debug info for the sources —
+            #only the debug CRT and its iterator-debug mode (selected by
+            #_DEBUG) are excluded, because they clash with the CUDA static
+            #runtime objects (LNK2038). Nothing crosses the plugin boundary
+            #through the CRT: the interface is plain-old-data views plus C
+            #ABI host callbacks, so a Debug tool loading this DLL stays
+            #consistent.
+            set_property(TARGET nlang_tensor_cuda PROPERTY
+                MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+            target_compile_options(nlang_tensor_cuda PRIVATE
+                $<$<CONFIG:Debug>:/U_DEBUG>)
+        endif()
+        set_target_properties(nlang_tensor_cuda PROPERTIES
+            LIBRARY_OUTPUT_DIRECTORY "${NLANG_NATIVE_OUTPUT_DIR}"
+            RUNTIME_OUTPUT_DIRECTORY "${NLANG_NATIVE_OUTPUT_DIR}")
+    endif()
+endif()
+
 # Install: the modules ship beside the executables in bin/, where the loader's
-# executable-dir search finds them.
-install(TARGETS nlang_math nlang_io nlang_fs nlang_tensor nlang_net nlang_system nlang_gzip
+# executable-dir search finds them. The CUDA device plugin joins the set
+# whenever the toolkit built it: one package then adapts at runtime — auto
+# uses the GPU where a driver is present and silently runs on cpu where it
+# is not, so a single artifact serves both machine classes.
+set(_nlang_native_targets
+    nlang_math nlang_io nlang_fs nlang_tensor nlang_net nlang_system nlang_gzip)
+if(TARGET nlang_tensor_cuda)
+    list(APPEND _nlang_native_targets nlang_tensor_cuda)
+endif()
+install(TARGETS ${_nlang_native_targets}
     RUNTIME DESTINATION bin
     LIBRARY DESTINATION bin)

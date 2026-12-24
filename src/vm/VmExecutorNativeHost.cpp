@@ -64,6 +64,12 @@ void VmExecutor::InitNativeHost(VmNativeHost& host) {
     host.c.typeArgCount = &VmExecutor::NativeTypeArgCount;
     host.c.typeArgKind = &VmExecutor::NativeTypeArgKind;
     host.c.typeArgName = &VmExecutor::NativeTypeArgName;
+    //v14: the tensor device side (contracts in NativeHost.h;
+    //definitions in VmExecutorDeviceArray.cpp).
+    host.c.setTensorDeviceHooks = &VmExecutor::NativeSetTensorDeviceHooks;
+    host.c.newArrayResident = &VmExecutor::NativeNewArrayResident;
+    host.c.snapshotRngForDevice = &VmExecutor::NativeSnapshotRngForDevice;
+    host.c.snapshotWindowRng = &VmExecutor::NativeSnapshotWindowRng;
 }
 
 //K8: host-held exception rethrow resolution — see the header comment.
@@ -166,17 +172,15 @@ void VmExecutor::CheckNativeStringResult(const CompiledFunction& callee,
 void VmExecutor::CallNativeDispatch(const CompiledFunction& callee,
     uint16_t callParamBase, uint8_t* locals, uint8_t* pResult)
 {
-    //Extension point ⑤: the host dispatch hook answers first — host
-    //registrations win over same-named DLL natives and never trigger a
-    //DLL load attempt (that is why this precedes EnsureNativeAvailable).
-    //K2 slice 4 (§2.5): host code is unauditable, so the hook always
-    //runs through the blocking protocol (staged cells + GIL release);
-    //a declined call merely wastes the (state-neutral) dance.
+    //Extension point ⑤ first: the host hook answers before
+    //EnsureNativeAvailable (host registrations win over same-named DLL
+    //natives). Host code is unauditable, so the hook always runs
+    //through the blocking protocol (staged cells + GIL release); a
+    //declined call merely wastes the (state-neutral) dance. K7: the
+    //guard supplies the thread's current holder once the dispatch
+    //window is gone.
     if (m_pHostFunctions) {
         const CompiledFunction* cal = &callee;
-        //K7: the blocking protocol hands the GIL over through the
-        //thread's current holder — the guard supplies that holder
-        //once the dispatch window is gone.
         GilEnsureGuard g(*this);
         if (RunBlockingNative(callee, callParamBase, locals, pResult,
                 [this, cal](const uint8_t* args, uint32_t argc,
@@ -190,6 +194,8 @@ void VmExecutor::CallNativeDispatch(const CompiledFunction& callee,
     if (it == m_natives.end())
         throw std::runtime_error(
             "NLang VM: native function not registered: " + callee.name);
+    //The tensor native layer's device-array argument gate (v0.14.x).
+    CheckDeviceArrayArgs(callee, callParamBase, locals);
     VmNativeHost host;
     InitNativeHost(host);
     FillNativeReceiver(host, callee, callParamBase, locals);

@@ -1,8 +1,8 @@
 class P {
     int x;
-    int getHashCode() { return 69; }
-    int equals(Object other) { return 7; }
-    string toString() { return "P"; }
+    override int getHashCode() { return 69; }
+    override int equals(Object other) { return 7; }
+    override string toString() { return "P"; }
 }
 int main() {
     P p = P();

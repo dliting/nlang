@@ -14,7 +14,7 @@ interface IShape {
 
 class Square implements IShape {
     public int side;
-    public int Area() { return this.side * this.side; }
+    public override int Area() { return this.side * this.side; }
     public int Perimeter() { return 4 * this.side; }
 }
 ```

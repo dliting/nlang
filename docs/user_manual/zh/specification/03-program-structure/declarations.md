@@ -68,14 +68,14 @@ Node n2;                    // class（null）
 
 struct变量取字段默认值——未声明初始化器时所有字段 = 0，声明了则为所声明的默认值。class变量默认为null。
 
-`T name();`是**无参构造**：执行类型的无参构造函数，顶层与函数体内一致（`Foo f();`等价于`Foo f = Foo();`）。基本类型用此形态报编译错误（`"Int32" is not a class or struct type.`）。无函数体的函数声明写法保留`func`标记（`func Foo f();`）。
+构造统一用赋值初始化：`Foo f = Foo(args);`；零参数用`Foo f = Foo();`。C++式`Foo f(args);`/`Foo f();`声明形态已退场，报`direct initialization is retired; write 'T name = T(args);'.`；struct体与class体内的同形写法（`struct S { Vec p(base.x); }`、`class C { Vec p(base.x); }`）报同一条退休诊断，而非裸语法错误。无函数体的函数声明写法保留`func`标记（`func Foo f();`）。
 
-一条声明可以用逗号列出多个声明符，且每个声明符都可以使用首声明符的任意形态——裸声明、`= 值`、`= {…}`初始化器、`(参数)`直接初始化、`()`零参构造、`[n]`定长、`[n] = [...]`定长带条目：
+一条声明可以用逗号列出多个声明符，且每个声明符都可以使用首声明符的任意形态——裸声明、`= 值`、`= {…}`初始化器、`[n]`定长、`[n] = [...]`定长带条目：
 
 ```nlang
 int a, b = 5;               // a为0，b为5
 int xs[3], ys[2];           // 两个长度不同的数组
-Vec v(2), w();              // 都执行构造（w走零参构造函数）
+Vec v = Vec(2), w = Vec();  // 都用赋值初始化构造
 List<int> l, m = {1, 2};    // m获得花括号初始化器
 int p[3], q;                // p是int数组，q是普通int
 ```

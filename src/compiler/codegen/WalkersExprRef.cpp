@@ -133,7 +133,15 @@ uint16_t VmBackend::MakeRefPeakDepth(SnExpression& expr,
         return static_cast<uint16_t>(1 + ExprPeakDepth(
             *static_cast<SnMemberExpr&>(expr).Outer(), visited));
     if (kind == NK_SubscriptExpr)
+    {
+        //v0.14.21: the lowered fancy read takes EmitMakeRef's rvalue
+        //arm (a reference to the fresh gather1d result) — mirror that
+        //arm's claim, not the element arm's staging.
+        auto& sub = static_cast<SnSubscriptExpr&>(expr);
+        if (sub.ContainFlags(NF_TensorOp))
+            return static_cast<uint16_t>(1 + ExprPeakDepth(expr, visited));
         return SubscriptExprPeakDepth(expr, visited);
+    }
     return static_cast<uint16_t>(1 + ExprPeakDepth(expr, visited));
 }
 

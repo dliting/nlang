@@ -18,8 +18,8 @@ std::string VmExecutor::DebugViewShortTag(
     uint16_t arrayTypeIdx = static_cast<uint16_t>(view[1]);
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string tag = "<" + std::string(DebugKindName(elemKind)) + "[";
     for (int32_t d = 1; d < view[2]; ++d)
         tag += ",";
@@ -27,13 +27,22 @@ std::string VmExecutor::DebugViewShortTag(
 }
 
 std::string VmExecutor::FormatDebugArray(int32_t heapIdx) const {
-    const auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
+    //v0.14.x device line: stage a device record's payload before the
+    //element loop (one bulk D2H through the shared staging arm — the
+    //same primitive the print path uses; the debugger reads the staged
+    //cells like any host record).
+    std::vector<int32_t> stagedSlot;
+    StageDeviceArrayForFormat(heapIdx, stagedSlot);
+    const auto& slot = stagedSlot.empty()
+        ? static_cast<const std::vector<int32_t>&>(
+            m_structHeap[static_cast<size_t>(heapIdx)])
+        : stagedSlot;
     uint16_t arrayTypeIdx = static_cast<uint16_t>(slot[1]);
     int32_t length = slot[3];  //stage-2 header: elemCount
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string result = std::string(DebugKindName(elemKind)) + "["
         + std::to_string(length) + "]{";
     int bound = length < kMaxElementsShown ? length : kMaxElementsShown;
@@ -65,8 +74,8 @@ std::string VmExecutor::FormatDebugViewArray(int32_t heapIdx) const {
     const uint8_t rank = static_cast<uint8_t>(view[2]);
     uint8_t elemKind = RTK_Int32;
     if (m_currModule
-        && arrayTypeIdx < m_currModule->arrayTypes.size())
-        elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+        && arrayTypeIdx < m_arrayTypeRows.size())
+        elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     std::string result = std::string(DebugKindName(elemKind)) + "[";
     for (uint8_t d = 0; d < rank; ++d)
         result += (d == 0 ? "" : ", ") + std::to_string(view[4 + d]);
@@ -79,8 +88,19 @@ std::string VmExecutor::FormatDebugViewArray(int32_t heapIdx) const {
     const int32_t length = view[3];
     int bound = length < kMaxElementsShown ? length : kMaxElementsShown;
     const int cells = ArrayElemCells(elemKind);
-    const auto& owner = m_structHeap[static_cast<size_t>(
-        view[ArrayViewTargetCell(rank)])];
+    //v0.14.x device line: a device-resident owner carries its payload in
+    //the 2-cell device-pointer descriptor — stage it before the affine
+    //walk (the display twin of the print path's FormatViewArray arm;
+    //unstaged reads show pointer fragments and run past the record end).
+    const int32_t target = view[ArrayViewTargetCell(rank)];
+    std::vector<int32_t> stagedOwner;
+    if (target > 0
+        && static_cast<size_t>(target) < m_arrResidency.size())
+        StageDeviceArrayForFormat(target, stagedOwner);
+    const auto& owner = stagedOwner.empty()
+        ? static_cast<const std::vector<int32_t>&>(
+            m_structHeap[static_cast<size_t>(target)])
+        : stagedOwner;
     const size_t ownerBase = ArrayPayloadBase(owner);
     for (int32_t i = 0; i < bound; ++i) {
         if (i > 0) result += ", ";

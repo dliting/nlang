@@ -1,0 +1,5 @@
+// The sibling b stays an int, so the array face is not available.
+int main() {
+    int a[3], b;
+    return b.length();
+}

@@ -1,0 +1,6 @@
+// Enum values are distinct types: arithmetic on enum operands is a
+// compile-time error (compare them, or cast to the underlying integer).
+enum Color { Red, Green }
+int main() {
+    return Color.Red + Color.Green;
+}

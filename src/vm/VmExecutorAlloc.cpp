@@ -36,6 +36,11 @@ void VmExecutor::GrowHeapShardBlockLocked(size_t shard) {
         m_slotKinds.Emplace(0);
         m_slotStructIdx.Emplace(0);
         m_instDescByHeap.Emplace(nullptr);
+        //v0.14.x device line: every slot starts host-resident (the
+        //per-alloc writes set device explicitly when minting one);
+        //the device selector pairs the residency byte slot-for-slot.
+        m_arrResidency.Emplace(0);
+        m_arrDevice.Emplace(0);
     }
     m_heapShards.PushBlockDescending(shard, base, m_allocQuantum);
 }
@@ -188,11 +193,15 @@ int32_t VmExecutor::ValidateArrayDims(uint8_t rank, const int32_t* dims)
 }
 
 int32_t VmExecutor::AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
-    const int32_t* dims) {
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    const int32_t* dims, ArrayResidency residency) {
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index");
-    const auto& at = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& at = m_arrayTypeRows[arrayTypeIdx];
     const int32_t size = ValidateArrayDims(rank, dims);
+    //The device path skips the inline payload: the mint inside writes
+    //the record's device entry (the active device — 0 until nameable).
+    if (FollowActiveDeviceMint(arrayTypeIdx, residency))
+        return AllocDeviceArrayOnHeap(arrayTypeIdx, rank, dims, 0);
     //0.7.5: 8-byte scalar elements occupy two cells each (registry-
     //driven stride — see ArrayElemCells).
     const int cells = ArrayElemCells(at.elemKind);
@@ -207,9 +216,11 @@ int32_t VmExecutor::AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
     m_slotKinds[static_cast<size_t>(heapIdx)] = RTK_Array;
     m_slotStructIdx[static_cast<size_t>(heapIdx)] = arrayTypeIdx;
     //v0.13.1 D5: clear the descriptor carrier cell — free-list slots
-    //recycle across kinds, and the element stamp write (StampElemDescriptor)
-    //is optional, so a previous tenant's stamp must not survive here.
+    //recycle across kinds, and the optional stamp write may leave a stale stamp.
     m_instDescByHeap[static_cast<size_t>(heapIdx)] = nullptr;
+    //v0.14.x free-list reuse guard: no stale device residency/selector.
+    m_arrResidency[static_cast<size_t>(heapIdx)] = 0;
+    m_arrDevice[static_cast<size_t>(heapIdx)] = 0;
     auto& record = m_structHeap[static_cast<size_t>(heapIdx)];
     record[0] = RTK_Array;
     record[1] = arrayTypeIdx;
@@ -242,7 +253,7 @@ int32_t VmExecutor::AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
 int32_t VmExecutor::ValidateViewCreation(uint16_t arrayTypeIdx,
     uint8_t rank, const int32_t* dims, const int32_t* strides,
     int32_t offset, int32_t targetIdx, int32_t& elemCountOut) {
-    if (arrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (arrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error("NLang VM: invalid array type index");
     if (rank < 1 || rank > kMaxArrayRank)
         RaiseNlangException(m_oobExcClassIdx, "view rank out of range");
@@ -291,13 +302,13 @@ int32_t VmExecutor::ValidateViewCreation(uint16_t arrayTypeIdx,
 //carry their own row, not the owner's) and the same element as the
 //owner's row. Rank itself may differ — slicing changes it. The heap
 //cell reads happen as rvalues (no reference held across the raise,
-//which may grow the store); the arrayTypes rows live on the immutable
-//module and stay stable.
+//which may grow the store); the row space (module rows + pre-registered
+//overlay tail, 0.14.24) is built at run bind and stays stable in-run.
 void VmExecutor::ValidateViewTypeMatch(uint16_t arrayTypeIdx,
                                        uint8_t rank, int32_t ownerIdx) {
-    const auto& callerRow = m_currModule->arrayTypes[arrayTypeIdx];
+    const auto& callerRow = m_arrayTypeRows[arrayTypeIdx];
     const auto& ownerRow =
-        m_currModule->arrayTypes[static_cast<size_t>(
+        m_arrayTypeRows[static_cast<size_t>(
             static_cast<uint16_t>(
                 m_structHeap[static_cast<size_t>(ownerIdx)][1]))];
     if (callerRow.rank != rank
@@ -388,9 +399,15 @@ int32_t VmExecutor::MaterializeViewRecord(int32_t viewHeapIdx) {
     if (elemCount == 0)
         return heapIdx;
 
-    const uint8_t elemKind = m_currModule->arrayTypes[arrayTypeIdx].elemKind;
+    const uint8_t elemKind = m_arrayTypeRows[arrayTypeIdx].elemKind;
     const int cells = ArrayElemCells(elemKind);
     size_t ownerBase = 0;
+    //v0.14.x device line: the owner's payload stages before the walk
+    //when it lives on the device (one bulk D2H; the mint is ForceHost —
+    //the materialized copy is host-resident by definition).
+    std::vector<int32_t> stagedOwner;
+    const bool deviceOwner =
+        StageDeviceOwnerForView(viewHeapIdx, rank, cells, stagedOwner);
     auto& owner = ElementPayloadRecord(
         m_structHeap[static_cast<size_t>(viewHeapIdx)], RTK_ArrayView,
         ownerBase);
@@ -401,7 +418,10 @@ int32_t VmExecutor::MaterializeViewRecord(int32_t viewHeapIdx) {
         const int64_t addr = ViewFlatElementAddress(view, flat);
         for (int c = 0; c < cells; ++c)
             dst[dstBase + static_cast<size_t>(flat) * cells + c] =
-                owner[ownerBase + static_cast<size_t>(addr) * cells + c];
+                deviceOwner
+                    ? stagedOwner[static_cast<size_t>(addr) * cells + c]
+                    : owner[ownerBase + static_cast<size_t>(addr) * cells
+                        + c];
     }
     return heapIdx;
 }
@@ -452,43 +472,4 @@ int32_t VmExecutor::DeepCopyStruct(int32_t srcHeapIdx,
 //record-level lock (see the m_slotKinds block in VmExecutor.h).
 //Established records are NOT re-marked: hasInitializer-style marking
 //belongs to the store sites, not the copy primitive.
-int32_t VmExecutor::CopyStructInPlace(int32_t dstHeapIdx,
-        int32_t srcHeapIdx, uint16_t structIdx) {
-    if (dstHeapIdx == srcHeapIdx)
-        return dstHeapIdx;
-    if (dstHeapIdx <= 0)
-        return DeepCopyStruct(srcHeapIdx, structIdx);
-    CopyStructCellsInPlace(dstHeapIdx, srcHeapIdx, structIdx);
-    return dstHeapIdx;
-}
-
-//The unguarded cell walk: struct-typed fields recurse into the EXISTING
-//dst sub-records (both trees stay alive — no release, no allocation);
-//every other field copies its FULL row width — a wide scalar (long,
-//ulong, double) carries its value across both quota cells, and
-//dropping the hi cell truncates it silently (the StructValuesEqual
-//hi-cell rule, its copy-side dual). Narrow rows copy their single cell
-//(the value-extension convention keeps the payload in the lo cell
-//alone, so the uniform phase's hi-cell garbage copy is dead weight).
-//Strings carry immutable handles; class/array/func fields copy the
-//reference. dst and src trees are type-level disjoint, so reading
-//srcCells while writing dstCells cannot alias.
-void VmExecutor::CopyStructCellsInPlace(int32_t dstHeapIdx,
-        int32_t srcHeapIdx, uint16_t structIdx) {
-    const auto& cs = m_currModule->structs[structIdx];
-    const auto& srcCells = m_structHeap[static_cast<size_t>(srcHeapIdx)];
-    auto& dstCells = m_structHeap[static_cast<size_t>(dstHeapIdx)];
-    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
-        const size_t off = cs.fieldCellOffsets[i];
-        if (cs.fieldTypeKinds[i] == RTK_Struct
-            && cs.fieldStructIndices[i] != 0xFFFF) {
-            CopyStructCellsInPlace(dstCells[off], srcCells[off],
-                cs.fieldStructIndices[i]);
-        } else {
-            for (uint8_t c = 0; c < cs.fieldCellWidths[i]; ++c)
-                dstCells[off + c] = srcCells[off + c];
-        }
-    }
-}
-
 } // namespace nlang

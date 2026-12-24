@@ -87,9 +87,14 @@ void StatementResolveAccessor::Access(SnEnumDecl &sn)
 //visitor asserts a current type context, and both callers run outside
 //any function; since the 0.7.5 sign retirement `A = -1` is an OP_Neg
 //tree that needs a real resolve — same shape as formal defaults), fold
-//it via the shared constant extractor, and apply the non-negative
-//invariant. Returns true when the member carried a value expression
-//(assigned or rejected) — false leaves the caller nothing to do.
+//it through the shared integer-constant evaluator, and apply the
+//non-negative invariant. A value that does not fold to an int32
+//constant fails the declaration by name (fail-closed: the mainstream
+//languages all require a compile-time constant here, and silently
+//leaving the member at zero both mis-values it and stalls the
+//auto-increment sequence). Returns true when the member carried a
+//value expression (assigned or rejected) — false leaves the caller
+//nothing to do.
 bool StatementResolveAccessor::TryAssignExplicitEnumValue(
 	SnEnumMember &member, SnEnumDecl &sn, int32_t &nextValue)
 {
@@ -97,15 +102,24 @@ bool StatementResolveAccessor::TryAssignExplicitEnumValue(
 		m_ExprResolver.Resolve(*member.ValueExpr(), sn, sn, ERF_None);
 	auto* pValueType = member.ValueExpr()->IsResolved()
 		? member.ValueExpr()->EvalDataType() : nullptr;
-	if (!pValueType || pValueType->Kind() != NK_Int32)
-		return true;  //diagnosed by its own resolve; not implicitly bumped
+	if (!pValueType)
+		return true;  // unresolved: the expression's own resolve diagnosed
 	//0.7.5 sign retirement: `A = -1` parses as OP_Neg over an int
-	//literal. The shared constant fold covers both the plain and the
-	//negated shape (negated ulong folds to long, so the NK_Int32 gate
-	//still rejects it).
+	//literal. The shared fold covers the plain, the negated and the
+	//arithmetic shapes (the result kind is NK_Int32 whenever it fits);
+	//everything else — a call, a variable, a float/string value, a
+	//division by zero, an out-of-int32 result — is not a constant
+	//expression and rejects the whole declaration.
 	ConstLiteralValue v;
-	if (!TryGetConstantLiteral(member.ValueExpr(), v) || v.kind != NK_Int32)
-		return true;  //non-constant value: not implicitly bumped
+	if (pValueType->Kind() != NK_Int32
+		|| !TryGetConstantLiteral(member.ValueExpr(), v)
+		|| v.kind != NK_Int32)
+	{
+		m_Env.Log(CLL_Error, member.ValueExpr()->Location(),
+			"the value of enum member \"%s\" must be a constant "
+			"expression.", member.Name().c_str());
+		return true;
+	}
 	//The runtime enum name table is indexed by the member value
 	//(RegisterEnums), so a negative value has no slot — reject at
 	//declaration instead of letting the backend's table fill run away.

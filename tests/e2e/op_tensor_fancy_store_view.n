@@ -1,0 +1,17 @@
+// The language's fancy store through an offset view writes the view's
+// own cell: v = a[2:6]; v[[1]] = 77 must land at a[3].
+import tensor;
+
+int main() {
+    int[] a = tensor.arange(0, 8, 1);
+    int[] v = a[2:6];
+    int[] idx = int[1];
+    idx[0] = 1;
+    int[] vals = int[1];
+    vals[0] = 77;
+    v[idx] = vals;
+    if (a[1] != 1) return 1;
+    if (a[3] != 77) return 2;
+    if (v[1] != 77) return 3;
+    return 0;
+}

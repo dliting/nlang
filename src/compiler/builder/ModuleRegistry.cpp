@@ -384,6 +384,7 @@ std::vector<SnFunction*> ModuleRegistry::ModuleFunctions(
 	return std::vector<SnFunction*>{};
 }
 
+
 namespace {
 
 //The source-level declarations a `path.Type` reference can bind.

@@ -7,7 +7,7 @@
 import io;
 
 class Badge {
-    public string toString() { return "badge"; }
+    public override string toString() { return "badge"; }
 }
 
 string wrap(string s) { return "[" + s + "]"; }

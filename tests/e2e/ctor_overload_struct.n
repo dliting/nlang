@@ -9,7 +9,7 @@ struct Point {
 int main() {
     Point a = Point();
     if (a.tag != 0) return 1;
-    Point b(3);
+    Point b = Point(3);
     if (b.tag != 13) return 2;
     Point c = Point("n");
     if (c.tag != 2) return 3;

@@ -1,0 +1,40 @@
+// v0.14.31: a reference reads through to its value in comparisons. Two
+// references that name equal values are equal even when they alias
+// different storage; a reference and its target compare equal. Class
+// handles keep identity comparison.
+import io;
+
+struct P {
+    int x;
+    int y;
+}
+
+class C {
+    int x;
+}
+
+int main() {
+    int a = 5;
+    int c = 5;
+    int& ra = a;
+    int& rc = c;
+    if (ra != c) return 1;
+    if (ra != rc) return 2;
+    if (a != rc) return 3;
+    P p = P{1, 2};
+    P q = P{1, 2};
+    P& rp = p;
+    P& rq = q;
+    if (rp != q) return 4;
+    if (rp != rq) return 5;
+    Dict<P, int> d = {};
+    d.set(p, 7);
+    if (d.get(rq) != 7) return 6;
+    C c1 = C{x: 1};
+    C c2 = C{x: 1};
+    C& c1r = c1;
+    if (c1 == c2) return 7;
+    if (c1r != c1) return 8;
+    io.print("ok");
+    return 0;
+}

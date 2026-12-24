@@ -1,7 +1,7 @@
 // Axis max over a zero-size source: the family-consistent empty guard
 // (the scalar reductions and argmax/argmin raise the same way) — the
 // scan would otherwise read past the allocation when the axis dim
-// itself is zero. Uncaught Exception, exit 1 by design.
+// itself is zero. Uncaught Exception, exit 101 by design.
 import tensor;
 import tensor.kernel;
 

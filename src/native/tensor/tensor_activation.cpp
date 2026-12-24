@@ -1,13 +1,16 @@
 /*---
     tensor_activation.cpp — the ReLU gate backward and tanh of the
-    tensor native module. Both ride the tier-dispatched driver lanes:
-    reluGrad is a strict same-shape binary (flat kernel on contiguous
-    spans, carrier walk otherwise), tanh is the VecMath unary lane.
-    float/double only — integers have no activation semantics.
+    tensor native module. P1 T1.2a migration: validation and output
+    minting stay in the dispatcher; the run routes per call by the primary operand's residency
+    (OpsForResidency) — reluGrad is the BinaryKernelOp::ReLUGrad binary (flat kernel
+    on contiguous spans, paired odometers otherwise), tanh the VecMath
+    unary lane. float/double only — integers have no activation
+    semantics.
 ---*/
 #include "TensorKernels.h"
 
-#include "Elementwise.h"
+#include "TensorOps.h"
+#include "backend_registry.h"
 
 #include <cstdint>
 #include <string>
@@ -32,6 +35,10 @@ void ReluGradKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     ArgArray(host, args, 1, &vz);
     if (vd.elemKind != vz.elemKind)
         Raise(host, NEXC_Base, "tensor.kernel.reluGrad: element type mismatch");
+    {
+        const NativeArrayView operands[] = {vd, vz};
+        AssertSameDevice(host, operands, 2);
+    }
     if (vd.rank != vz.rank)
         Raise(host, NEXC_Base, "tensor.kernel.reluGrad: rank mismatch ("
             + ShapeText(vd) + " vs " + ShapeText(vz) + ")");
@@ -40,26 +47,15 @@ void ReluGradKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
             Raise(host, NEXC_Base, "tensor.kernel.reluGrad: shape mismatch ("
                 + ShapeText(vd) + " vs " + ShapeText(vz) + ")");
     }
-    const int32_t handle = NewArrayShaped(host, vd.elemKind, vd.rank,
-                                          vd.dims);
+    const int32_t handle = MintOutputLike(host, vd.elemKind, vd.rank,
+                                          vd.dims, vd);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    if (!TryRunBinaryFlat<T>(vd, vz, out, BinaryKernelOp::ReLUGrad)) {
-        //Same shape, non-contiguous: paired odometers — each view walks
-        //its own recorded strides (a z slice view must not read d's).
-        const T* dCells = CellsOf<const T>(vd);
-        const T* zCells = CellsOf<const T>(vz);
-        T* outCells = CellsOf<T>(out);
-        int64_t idxD[nlang::kMaxArrayRank] = {0};
-        int64_t idxZ[nlang::kMaxArrayRank] = {0};
-        int64_t addrD = vd.offset;
-        int64_t addrZ = vz.offset;
-        for (int64_t i = 0; i < vd.elemCount; ++i) {
-            outCells[i] = detail::CarrierBinary<T>(
-                BinaryKernelOp::ReLUGrad, dCells[addrD], zCells[addrZ]);
-            StrideWalkAdvance(vd, idxD, &addrD);
-            StrideWalkAdvance(vz, idxZ, &addrZ);
-        }
+    const TensorOps& ops = OpsForResidency(host, vd);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.binaryF32(host, BinaryKernelOp::ReLUGrad, vd, vz, out);
+    } else {
+        ops.binaryF64(host, BinaryKernelOp::ReLUGrad, vd, vz, out);
     }
     ReturnInt(ret, handle);
 }
@@ -68,11 +64,16 @@ template <typename T>
 void TanhKernel(NativeHost* host, uint8_t* ret, const uint8_t* args) {
     NativeArrayView v;
     ArgArray(host, args, 0, &v);
-    const int32_t handle = NewArrayShaped(host, v.elemKind, v.rank,
-                                          v.dims);
+    const int32_t handle = MintOutputLike(host, v.elemKind, v.rank,
+                                          v.dims, v);
     NativeArrayView out;
     host->getArrayView(host, handle, &out);
-    RunUnaryFlat<T>(v, out, UnaryKernelOp::Tanh);
+    const TensorOps& ops = OpsForResidency(host, v);
+    if constexpr (std::is_same_v<T, float>) {
+        ops.unaryF32(host, UnaryKernelOp::Tanh, v, out);
+    } else {
+        ops.unaryF64(host, UnaryKernelOp::Tanh, v, out);
+    }
     ReturnInt(ret, handle);
 }
 

@@ -15,13 +15,13 @@ interface Holder<T: number> {
     public T value();
 }
 class Doc implements Pred {
-    public bool test(int v) { return v > 0; }
+    public override bool test(int v) { return v > 0; }
 }
 class Num implements Comparable<Num> {
-    public bool less(Num other) { return false; }
+    public override bool less(Num other) { return false; }
 }
 class Cell implements Holder<int> {
-    public int value() { return 1; }
+    public override int value() { return 1; }
 }
 class Sum<T: number> {
     public T f;

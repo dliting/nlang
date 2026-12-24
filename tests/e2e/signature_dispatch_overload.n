@@ -1,0 +1,50 @@
+// v0.14.32: virtual slots are keyed by name + parameter types, so a
+// subclass may add a same-name overload beside the inherited virtual,
+// and an override continues to be overridable.
+import io;
+
+class A {
+    public virtual int f(int x) { return x + 1; }
+}
+
+class B : A {
+    public int f(string s) { return 100; }
+    public override int f(int x) { return x + 10; }
+}
+
+class C : B {
+    public override int f(int x) { return x + 100; }
+    public int f(long x) { return 7; }
+}
+
+interface I {
+    public int g(int x);
+}
+
+interface J {
+    public int g(int x);
+}
+
+class D implements I, J {
+    public override int g(int x) { return x + 1000; }
+    public int g(string s) { return 5; }
+}
+
+int main() {
+    B b = B();
+    if (b.f(1) != 11) return 1;
+    if (b.f("x") != 100) return 2;
+    A a = C();
+    if (a.f(2) != 102) return 3;
+    C c = C();
+    if (c.f(2) != 102) return 4;
+    long two = 2;
+    if (c.f(two) != 7) return 5;
+    if (c.f("x") != 100) return 6;
+    I i = D();
+    if (i.g(1) != 1001) return 7;
+    D d = D();
+    if (d.g("x") != 5) return 8;
+    io.print("sig ok");
+    return 0;
+}

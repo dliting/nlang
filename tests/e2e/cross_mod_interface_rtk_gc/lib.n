@@ -10,8 +10,8 @@ interface Counter {
 }
 class Cell implements Counter {
     int v = 0;
-    public void set(int x) { v = x; }
-    public int get() { return v; }
+    public override void set(int x) { v = x; }
+    public override int get() { return v; }
 }
 public Counter makeCounter() { return Cell(); }
 Counter makeStart() { Cell c = Cell(); c.set(3); return c; }

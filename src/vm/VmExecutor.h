@@ -7,6 +7,7 @@
 #include "IHostIo.h"
 #include "TokenView.h"
 #include "VmExecutorNativeHost.h"
+#include "VmRng.h"
 #include "VmClassLayout.h"
 #include "VmStaticSlots.h"
 #include "NativeLibraryLoader.h"
@@ -1082,6 +1083,12 @@ private:
     void CopyAssembleRows(int32_t heapIdx,
         const CompiledArrayType& arrayType,
         const std::vector<int32_t>& rowHandles);
+    //Device-arm twin: every element resolves through its row's OWNER
+    //residency (device owners read through the hooks' one-element
+    //transfer); numeric elements only.
+    void CopyAssembleRowsDevice(int32_t staging,
+        const CompiledArrayType& arrayType,
+        const std::vector<int32_t>& rowHandles);
     //View-row arm of the copy: every element runs through the affine
     //map into the row's owner payload (see the implementation).
     void CopyAssembleViewRow(int32_t heapIdx, size_t rowSlot,
@@ -1108,12 +1115,24 @@ private:
     //coordinate count verifies at run time (catchable OOB on mismatch).
     void OpLoadElementDyn(BytecodeReader& reader, uint8_t* locals);
     void OpStoreElementDyn(BytecodeReader& reader, uint8_t* locals);
+    //Shared prologue of the element op family: resolves the base slot
+    //and rejects a null or non-array-typed base (the kind gate is a
+    //compiler invariant violation, so uncatchable).
+    int32_t ResolveElementArrayBase(uint16_t arr, uint8_t* locals,
+                                    const char* opcode);
     //v0.12.7 Task 4: `Array(dims)` — the rank is dims.length() and the
     //extents are the dims payload, validated through AllocArrayOnHeap.
     void OpAllocArrayDyn(BytecodeReader& reader, uint8_t* locals);
+    //v0.14.22 D-2/D-3: the single coordinate normalization shared by the
+    //language's subscript positions — a negative position counts from the
+    //end (one add, never clamped: -len-1 stays negative and fails the
+    //caller's own bounds gate). int64 in/out so each site tests and
+    //addresses with the result without a narrowing step; no bounds
+    //decision lives here — exception class and wording stay per-site.
+    static int64_t WrapSubscriptIndex(int64_t idx, int64_t len);
     //Row-major element address shared by the element op family: per-dim
-    //bounds check (catchable OOB naming the dimension), then the flat
-    //index in OWNER payload space — an owning record folds computed
+    //wrap + bounds check (catchable OOB naming the dimension), then the
+    //flat index in OWNER payload space — an owning record folds computed
     //row-major strides from offset 0, a view folds its recorded strides
     //from its recorded offset. The caller has already gated
     //null/kind/rank.
@@ -1189,7 +1208,7 @@ private:
         const std::function<void(const std::string&)>& fail) const;
     bool ClassChainImplementsFace(int32_t classIdx, uint16_t faceIdx) const;
     int32_t ResolveFuncRecordTarget(
-        const std::vector<int32_t>& rec) const;
+        const std::vector<int32_t>& rec);
     std::vector<TypeArgDesc> FuncRecordInstantiationEnv(
         const std::vector<int32_t>& rec, const CompiledFunction& erased);
     size_t RenderFuncRecordArgs(const CompiledFunction& erased,
@@ -1231,6 +1250,11 @@ private:
     void UnboxAccumulatorAs(uint8_t expectedTag, uint8_t* pResult);
     void OpCheckCast(BytecodeReader& reader, uint8_t* locals,
                      uint8_t* pResult);
+    //v0.14.31: OP_IsType — the accumulator's handle against a TypeDesc
+    //constant row; null and every non-matching shape yield false. Boxed
+    //scalars compare their payload tag, references reuse the same
+    //predicate the as-T binding runs.
+    void OpIsType(BytecodeReader& reader, uint8_t* pResult);
     //v0.13.1: a cast's descriptor row → target descriptor (static rows
     //pre-interned; composition record rows compose against the executing frame's
     //context cell — 0.13.1a unified the compose source onto the frame).
@@ -1680,11 +1704,19 @@ private:
     //view itself is untouched.
     int32_t MaterializeViewRecord(int32_t viewHeapIdx);
 
-    //General arrayTypes-row lookup by (elemKind, elemTypeIdx, rank) —
-    //the scalar finder is the elemTypeIdx==0xFFFF case. Throws when the
-    //program never declared the shape (no row to create with).
+    //General row lookup by (elemKind, elemTypeIdx, rank) in the
+    //VM-owned full row space (m_arrayTypeRows: module rows first, so
+    //declared shapes keep their compile-time indices; the pre-
+    //registered overlay tail covers undeclared scalar shapes). A miss
+    //names a shape outside the row space — for stream reads this is a
+    //legitimate reject (unknown kind, or a struct the reader never
+    //declared), and the historical diagnostic stands.
     uint16_t FindArrayTypeDef(uint8_t elemRtk, uint16_t elemTypeIdx,
                               uint8_t rank) const;
+    //Build the VM-owned full row space at run bind: copy the module
+    //rows, then append the overlay tail (m_arrayTypeRows). Throws if
+    //the total would overflow the uint16 row-index cells.
+    void BuildArrayRowSpace();
 
     //Allocate a struct on the heap with recursive nested struct allocation.
     //Returns the heap index.
@@ -1805,8 +1837,65 @@ private:
     //invalidated: read what is needed into locals first, call, then
     //re-index. OpArrayShape once read the source record's dims through
     //a reference held across this call and landed in freed memory.
+    //v0.14.x device line: the residency policy for an array mint. The
+    //single choke point (AllocArrayOnHeap) serves eight callers with
+    //different rulings (spec D2's mechanism/kind gate):
+    //  FollowActiveDevice - language creation (sized creation opcodes,
+    //      init-list assembly): numeric four-kind arrays mint device
+    //      when a device backend is active;
+    //  ForceHost          - native minting (newArray/newArrayShaped),
+    //      deserialization, view materialization and the shape() helper
+    //      mint: I/O buffers and VM-internal metadata stay host.
+    enum class ArrayResidency : uint8_t { FollowActiveDevice, ForceHost };
     int32_t AllocArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
-        const int32_t* dims);
+        const int32_t* dims,
+        ArrayResidency residency = ArrayResidency::ForceHost);
+    //The device mint (newArrayResident's path): numeric four-kind +
+    //hooks active or raise by name; allocates through the hooks on
+    //`device` and stores the device pointer in the record's descriptor
+    //cells (the side vector pins the record's device entry to it).
+    int32_t AllocDeviceArrayOnHeap(uint16_t arrayTypeIdx, uint8_t rank,
+        const int32_t* dims, int32_t device);
+    //The spec D2 kind/mechanism gate: true when the mint routes to
+    //AllocDeviceArrayOnHeap (numeric four-kind + FollowActiveDevice +
+    //active hooks).
+    bool FollowActiveDeviceMint(uint16_t arrayTypeIdx,
+                               ArrayResidency residency);
+    //Device payload helpers (definitions in VmExecutorDeviceArray.cpp):
+    //the 64-bit device pointer lives in the record's payload-area
+    //descriptor cells.
+    void* DevicePayloadOf(int32_t heapIdx) const;
+    void SetDevicePayload(int32_t heapIdx, void* devicePtr);
+    //Transparent element access on device records (the subscript ops'
+    //branch): one-element synchronous transfer through the hooks.
+    //elemCell is the ELEMENT index (payload-relative); cellBytes the
+    //carrier width; cell receives/reads the 8-byte frame cell (4-byte
+    //kinds in the low half, matching the staging convention).
+    void DeviceLoadElement(int32_t heapIdx, int64_t elemCell,
+        int64_t cellBytes, uint8_t* cell) const;
+    void DeviceStoreElement(int32_t heapIdx, int64_t elemCell,
+        int64_t cellBytes, const uint8_t* cell) const;
+    //Bulk device→host staging (serialization/print/debug paths): one
+    //copy into a caller-owned byte buffer.
+    void DeviceStageToHost(int32_t heapIdx, void* dst, size_t bytes) const;
+    //Bulk host→device landing (the assemble staging twin, toDevice):
+    //one copy from a caller-owned host buffer.
+    void DeviceStageFromHost(int32_t heapIdx, const void* src,
+        size_t bytes) const;
+    //The view materialization's device arm: stages the view's owner
+    //payload (the owner's WHOLE element space) into `staged` when the
+    //owner is device-resident; false (and `staged` empty) when it is
+    //host-resident.
+    bool StageDeviceOwnerForView(int32_t viewHeapIdx, uint8_t rank,
+                                 int cells,
+                                 std::vector<int32_t>& staged);
+    //The formatter's device arm: stages the record's real payload into
+    //`stagedSlot` (a record-shaped local) when it is device-resident;
+    //leaves it empty when host-resident.
+    void StageDeviceArrayForFormat(int32_t heapIdx,
+        std::vector<int32_t>& stagedSlot) const;
+    //True when the handle's record carries a device payload.
+    bool IsDeviceArray(int32_t heapIdx) const;
     //Per-dim and product validation; raises OutOfBounds. Returns elemCount.
     int32_t ValidateArrayDims(uint8_t rank, const int32_t* dims);
     //Validation half of AllocViewOnHeap (function-size split): target
@@ -1923,6 +2012,10 @@ private:
     void FreeOwnedStructs(int32_t heapIdx);
     void FreeNestedStructs(int32_t heapIdx, uint16_t structIdx);
     void FreeOwnedArrayStructElements(int32_t heapIdx);
+    //The sweep's RTK_Array arm: release a dead device-resident array's
+    //payload through the hooks, clear the residency mark, then free the
+    //record's struct elements.
+    void FreeDeadArrayRecord(int32_t heapIdx);
 
     //Build a backtrace string from UnwindFrames(). Called when an exception
     //propagates out of main(); format is "  at <func> (<module>.n:<line>)".
@@ -2557,6 +2650,20 @@ private:
     //can share it). Returns a functions[] index or -1.
     int FindMethodByName(int classIdx, const std::string& methodName) const;
 
+    //v0.14.32: signature virtual dispatch — the nearest same-name record on
+    //the class chain whose parameter descriptors and own type-parameter
+    //count match. Two passes: exact identity first, then a placeholder
+    //wildcard pass for erased generic rows. Returns a functions[] index or -1.
+    int FindMethodBySignature(int classIdx, const std::string& methodName,
+                              const TypeDesc& signature,
+                              uint16_t ownTypeParamCount);
+    //The RTK_Func signature row for one compiled function record
+    //(params + &/const flags); shared by delegate anchors and calls.
+    TypeDesc SignatureDescOfFunction(uint16_t funcIdx) const;
+    //OP_CallMethodSig executor; declared with the call family.
+    bool OpCallMethodSig(BytecodeReader& reader, uint8_t* locals,
+                         uint8_t* pResult);
+
     //0.13.1c: raised by FindMethodByName when a lookup lands on an
     //abstract record (artifact corruption, not a user-land exception).
     [[noreturn]] void RaiseAbstractMethodError(
@@ -2596,6 +2703,16 @@ private:
     //declaration's empty bytecode.
     void CallNative(const CompiledFunction& callee, uint16_t callParamBase,
         uint8_t* locals, uint8_t* pResult);
+    //Extension point ⑤'s dispatch arm (definition in
+    //VmExecutorBlockingNative.cpp): the host hook through the blocking
+    //protocol; false when there is no host or the hook declined.
+    bool DispatchHostFunction(const CompiledFunction& callee,
+        uint16_t callParamBase, uint8_t* locals, uint8_t* pResult);
+    //The spec D2 consumer-side gate: raise by name when a device-resident
+    //array reaches a non-tensor native (definition in
+    //VmExecutorDeviceArray.cpp).
+    void CheckDeviceArrayArgs(const CompiledFunction& callee,
+        uint16_t callParamBase, uint8_t* locals);
 
     //The three dispatch arms (host hook, blocking DLL, direct DLL),
     //split out of CallNative so the single ruling-D27 boundary check
@@ -2655,6 +2772,11 @@ private:
                             int count);
     NativeLibraryLoader& EnsureNativeLoader();
     void EnsureNativeAvailable(const std::string& name);
+    //Run-bind native pre-warm: resolve every native the module declares
+    //once, so the table stays read-only while frames execute. A missing
+    //module keeps its exact lazy failure at the first call (the loader
+    //caches no failures; CallNative's lazy path is the cold fallback).
+    void PreWarmNativeRegistry(const CompiledModule& module);
     //NativeHost function-table callbacks (static; they restore the
     //VmExecutor through the VmNativeHost wrapper whose first member is the
     //public table). v13: the string family carries byte lengths, because a
@@ -2715,6 +2837,21 @@ private:
     static uint32_t NativeTypeArgCount(NativeHost* self);
     static uint8_t NativeTypeArgKind(NativeHost* self, uint32_t i);
     static const char* NativeTypeArgName(NativeHost* self, uint32_t i);
+    //v13 tensor device side (contracts in NativeHost.h; definitions in
+    //VmExecutorNativeCallbacks.cpp). setTensorDeviceHooks registers the
+    //tensor module's device backend once at module init; newArrayResident
+    //mints device-resident numeric arrays; snapshotRngForDevice is the
+    //atomic snapshot+discard composite the uniform kernel's shared-stream
+    //contract needs.
+    static void NativeSetTensorDeviceHooks(NativeHost* self,
+        const TensorDeviceHooks* hooks);
+    static int32_t NativeNewArrayResident(NativeHost* self,
+        uint8_t elemKind, int32_t rank, const int32_t* dims,
+        int32_t device);
+    static void NativeSnapshotRngForDevice(NativeHost* self,
+        uint32_t* out624, uint32_t* outPosition, int64_t n);
+    static void NativeSnapshotWindowRng(NativeHost* self,
+        uint32_t* outWords, int64_t n, int64_t offset);
     //v10 helpers of the two callbacks above (definitions in
     //VmExecutorNativeCallbacks.cpp): the arm fills from a view record's
     //own strides/offset, the resolver peels depth-one to the owning
@@ -2723,11 +2860,10 @@ private:
                                         NativeArrayView* out);
     static uint16_t ResolveViewOwnerType(VmExecutor* e, int32_t targetHandle,
                                          uint8_t rank);
-    //Locate the scalar array-type record for (elemRtk, rank) in the linked
-    //module's arrayTypes (elemTypeIdx == 0xFFFF). Lookup-only: m_currModule
-    //is const and the stdlib TU inlining registers every declared array
-    //type at compile time — a miss is an invariant violation, not an
-    //appendable state.
+    //Locate the scalar row for (elemRtk, rank) (elemTypeIdx == 0xFFFF)
+    //through FindArrayTypeDef. Lookup-only against the immutable in-run
+    //row space: declared shapes resolve to their module rows, undeclared
+    //scalar shapes to the pre-registered overlay tail.
     uint16_t FindScalarArrayTypeIdx(uint8_t elemRtk, uint8_t rank) const;
 
     //Allocate a handle from the ByteStream side table. Returns 1-based handle.
@@ -2815,6 +2951,20 @@ private:
     //0.12.6: static slot storage for the bound module — one zeroed
     //8-byte cell per staticSlots record, rebuilt with the layout view.
     VmStaticSlots m_staticSlots;
+    //0.14.24 D3b: the VM-owned full array-type row space — the module
+    //rows copied in order (a declared shape keeps its compile-time
+    //row index, so the as-cast row-index identity holds), followed by
+    //a pre-registered overlay tail: {kind, 0xFFFF, rank} for every
+    //streamable scalar kind (12 primitives + string) x rank 1..
+    //kMaxArrayRank. Rank-generic native outputs and cross-process
+    //stream shapes the reader never declared mint through these rows;
+    //the row space itself is the stream-side accept whitelist (a kind
+    //or rank outside it misses and is rejected with the historical
+    //diagnostic). Built at run bind (BuildArrayRowSpace, the
+    //m_classLayout ownership precedent) and immutable in-run — no
+    //carrier, collector or host bridge ever races a writer. All VM
+    //row consumers read THIS member, never m_currModule->arrayTypes.
+    std::vector<CompiledArrayType> m_arrayTypeRows;
     //String objectization: runtime strings are GC-managed immutable objects.
     //An RTK_String slot holds a handle into m_stringObjs; the string domain
     //has no null (0.13.4 ruling D26) — handle 0 is the immortal, interned
@@ -2951,6 +3101,12 @@ private:
     uint16_t CurrentFuncIdx() const;
 
     //ndb: OnThrow checkpoint fired from every NLangThrow raise site
+    //v14 (ABI): the device status → language exception conversion —
+    //the single mapping table (the category semantics are fixed in the
+    //TensorDeviceStatus doc comment in NativeHost.h). The GC release
+    //path does NOT call this (it cannot throw inside the sweep
+    //invariants; its status parks in the backend's sticky register).
+    void RaiseDeviceStatus(const TensorDeviceStatus& st);
     //(built-in RaiseNlangException, OP_Throw, OP_Rethrow) before the
     //throw, so the full NLang stack is still alive. pc/line are the
     //frame's position (PositionOfFrame): the interval of the raising
@@ -3143,6 +3299,30 @@ private:
     //stays null. Descriptors are interned and process-immortal, so the
     //sweep needs no hook here (freeing the slot just orphans the null).
     ChunkedArray<GenericInstDescriptor*> m_instDescByHeap;
+    //v0.14.x device line: per-array payload residency, parallel to
+    //m_structHeap — 0 = host payload inline in the record cells (every
+    //pre-existing path), 1 = device payload (record stores the 64-bit
+    //device pointer in its payload-area descriptor cells; byte/ubyte and
+    //every native-minted array stay host — the D2 kind/mechanism gate).
+    //Every Alloc*OnHeap writes it (host) before any device branch
+    //overrides it; SweepPhase clears released device slots back to 0 so
+    //free-list reuse never inherits a stale device mark.
+    ChunkedArray<uint8_t>  m_arrResidency;
+    //The device line's device selector (ABI v16): parallel to
+    //m_arrResidency, meaningful only where that says device (1) — the
+    //device id whose context owns the payload. Every lifecycle site
+    //that writes m_arrResidency writes this entry in the same step;
+    //host records keep it 0. uint8_t bounds the device count at 255 —
+    //far above any device a single process hosts.
+    ChunkedArray<uint8_t>  m_arrDevice;
+    //The tensor module's device backend hooks (set once at module init
+    //via setTensorDeviceHooks, immutable afterwards — the run-init
+    //sequence registers natives before any user frame or carrier
+    //starts). m_tensorHooksActive distinguishes "registered" from the
+    //all-zero struct; device creation and transfers raise the Base
+    //family by name when inactive.
+    TensorDeviceHooks m_tensorHooks = {};
+    bool m_tensorHooksActive = false;
     //v0.13.1: descriptor-table rows resolved at run start (index
     //parallel to CompiledModule::descriptorTable). Static rows intern
     //from their canonical name; composition record rows (runtime composition)
@@ -3323,12 +3503,16 @@ private:
     int16_t m_channelClosedExcClassIdx = -1;  //K3: ChannelClosedException
     int16_t m_domainExcClassIdx = -1;  //v0.13.21 Task 6: DomainException
 
-    //Phase 11 Q9: PRNG for math.random/randomi. Bare mt19937 arithmetic
+    //Phase 11 Q9: PRNG for math.random/randomi. Bare MT19937 arithmetic
     //only — std::uniform_*_distribution is implementation-defined and
-    //would break cross-platform determinism after math.srand. Reselected
-    //from random_device at each Execute() so runs differ unless the
-    //program calls math.srand itself.
-    std::mt19937 m_rng;
+    //would break cross-platform determinism after math.srand. The engine
+    //is the self-implemented VmMt19937 (bit-identical to std::mt19937 —
+    //pinned by the vm_tests RNG test): the standard engine hides its
+    //state, and the device line needs an exact snapshot + discard for
+    //the uniform kernel's shared-stream contract. Reselected from
+    //random_device at each Execute() so runs differ unless the program
+    //calls math.srand itself.
+    VmMt19937 m_rng;
     //K8: serializes the shared engine's draws and reseeds (host-boundary
     //leaf mutex — the engine is not a store).
     mutable std::mutex m_rngMutex;

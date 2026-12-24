@@ -9,11 +9,12 @@ Console-style suite (same shape as test_array_token).
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/Logger.h>
 #include <nlang/langservice/SymbolIndex.h>
-#include "test_support/test_scratch.h"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+
+#include "test_support/test_scratch.h"
 
 using namespace nlang;
 
@@ -34,7 +35,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 443;
+constexpr std::size_t kStdlibSymbolPin = 628;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -61,7 +62,7 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 443 records: the free-function surface — io 22 (13 natives + 5
+    // 628 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
     // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
@@ -128,6 +129,11 @@ static void TestLoadsStdLib()
     // from the file's path under the library root, dotted for
     // sub-directories (stdlib/http/client.n indexes as http.client),
     // not from any in-file head.
+    //The v0.14.25 device-line merge adds the tensor surface's four
+    //modules (root 26, tensor.kernel 253, tensor.index 84 and
+    //tensor.device 20 = 383 records, +183 over the 200 above) and two
+    //net natives (SocketException's named error-code readers
+    //_errAddrInUse/_errHostNotFound), moving the pin 443 -> 628.
     if (env.LibraryIndex().size() != kStdlibSymbolPin)
         PrintIndexShape(env.LibraryIndex());
     CHECK(env.LibraryIndex().size() == kStdlibSymbolPin);

@@ -1,5 +1,5 @@
 class B : A {
-    public int f(int x) { return x + 1; }
+    public override int f(int x) { return x + 1; }
 }
 class A {
     public virtual int f(int x) { return x; }

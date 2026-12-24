@@ -3,7 +3,7 @@ interface IPrintable {
 }
 
 class Foo implements IPrintable {
-    public int print() {
+    public override int print() {
         return 42;
     }
 }

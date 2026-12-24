@@ -35,15 +35,24 @@ void VmExecutor::OpAllocArrayN(BytecodeReader& reader, uint8_t* locals) {
         std::memcpy(&dims[d], locals + dimsBase + d * kFrameSlotBytes,
                     sizeof(int32_t));
     int32_t heapIdx = AllocArrayOnHeap(arrayTypeIdx,
-        static_cast<uint8_t>(rank), dims);
+        static_cast<uint8_t>(rank), dims,
+        ArrayResidency::FollowActiveDevice);
     StampElemDescriptor(heapIdx, descIdx);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();
 }
 
+//The single wrap shared by every language-level subscript position
+//(v0.14.22 spec D-3): negative counts from the end in the object's own
+//coordinate system, one add, no clamp — the domain test stays at each
+//interpretation point (their exception classes and wordings differ).
+int64_t VmExecutor::WrapSubscriptIndex(int64_t idx, int64_t len) {
+    return idx < 0 ? idx + len : idx;
+}
+
 //Dual-shape element address shared by the element op family: per-dim
-//bounds check against the record's own dims (catchable OOB naming the
-//dimension keeps ND debugging humane), then the flat index in OWNER
+//wrap + bounds check against the record's own dims (catchable OOB
+//naming the dimension keeps ND debugging humane), then the flat index in OWNER
 //payload space. An owning record folds computed row-major strides from
 //offset 0; a view record folds its recorded strides from its recorded
 //offset (negative strides reverse, zero strides broadcast). The caller
@@ -71,11 +80,15 @@ int64_t VmExecutor::ElementFlatAddress(const std::vector<int32_t>& slot,
         int32_t idx;
         std::memcpy(&idx, locals + idxBase + d * kFrameSlotBytes,
                     sizeof(idx));
-        if (idx < 0 || idx >= dims[d])
+        //v0.14.22 D-2: the position wraps in the record's own
+        //coordinate system (a view against its own dim) before the
+        //gate; the int64 result feeds the check and the fold whole.
+        const int64_t pos = WrapSubscriptIndex(idx, dims[d]);
+        if (pos < 0 || pos >= dims[d])
             RaiseNlangException(m_oobExcClassIdx,
                 "NLang VM: array index out of bounds (dim "
                 + std::to_string(d) + ")");
-        flat += static_cast<int64_t>(idx) * strides[d];
+        flat += pos * strides[d];
     }
     return flat;
 }
@@ -147,18 +160,9 @@ void VmExecutor::OpLoadElementN(BytecodeReader& reader, uint8_t* locals) {
     uint16_t arr = reader.ReadUint16();
     uint16_t idxBase = reader.ReadUint16();
     uint16_t rank = reader.ReadUint16();
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
-    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        RaiseNlangException(m_nullPtrExcClassIdx,
-                            "NLang VM: null array access");
-    //Element opcodes are only emitted for array-typed bases, and both
-    //record kinds are array-typed values; any other slot kind is a
-    //compiler invariant violation (uncatchable).
+    int32_t heapIdx = ResolveElementArrayBase(arr, locals,
+                                              "OP_LoadElementN");
     const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
-    if (kind != RTK_Array && kind != RTK_ArrayView)
-        throw std::runtime_error(
-            "NLang VM: OP_LoadElementN expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t recRank = slot[2];
     if (static_cast<uint16_t>(recRank) != rank)
@@ -173,11 +177,21 @@ void VmExecutor::OpLoadElementN(BytecodeReader& reader, uint8_t* locals) {
     //element copies 8 bytes — the destination frame slot is the
     //uniform 8-byte cell.
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementN on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
+    //v0.14.x device line: a device-resident owner transfers the one
+    //element through the hooks (transparent element access, spec D2).
+    const int32_t ownerIdx = kind == RTK_ArrayView
+        ? slot[ArrayViewTargetCell(static_cast<uint8_t>(recRank))]
+        : heapIdx;
+    if (m_arrResidency[static_cast<size_t>(ownerIdx)] == 1) {
+        DeviceLoadElement(ownerIdx, flat,
+            static_cast<int64_t>(cells) * kHeapCellBytes, locals + dst);
+        return;
+    }
     std::memcpy(locals + dst,
         payload.data() + payloadBase
             + static_cast<size_t>(flat) * cells,
@@ -189,16 +203,9 @@ void VmExecutor::OpStoreElementN(BytecodeReader& reader, uint8_t* locals) {
     uint16_t idxBase = reader.ReadUint16();
     uint16_t src = reader.ReadUint16();
     uint16_t rank = reader.ReadUint16();
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
-    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        RaiseNlangException(m_nullPtrExcClassIdx,
-                            "NLang VM: null array access");
-    //Same kind gate as OP_LoadElementN (invariant violation, uncatchable).
+    int32_t heapIdx = ResolveElementArrayBase(arr, locals,
+                                              "OP_StoreElementN");
     const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
-    if (kind != RTK_Array && kind != RTK_ArrayView)
-        throw std::runtime_error(
-            "NLang VM: OP_StoreElementN expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t recRank = slot[2];
     if (static_cast<uint16_t>(recRank) != rank)
@@ -215,11 +222,19 @@ void VmExecutor::OpStoreElementN(BytecodeReader& reader, uint8_t* locals) {
     //0.7.5: mirror of OP_LoadElementN's stride read — 2-cell elements
     //copy the full 8 bytes from the source frame slot.
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_StoreElementN on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
+    const int32_t ownerIdx = kind == RTK_ArrayView
+        ? slot[ArrayViewTargetCell(static_cast<uint8_t>(recRank))]
+        : heapIdx;
+    if (m_arrResidency[static_cast<size_t>(ownerIdx)] == 1) {
+        DeviceStoreElement(ownerIdx, flat,
+            static_cast<int64_t>(cells) * kHeapCellBytes, locals + src);
+        return;
+    }
     std::memcpy(payload.data() + payloadBase
             + static_cast<size_t>(flat) * cells,
         locals + src, static_cast<size_t>(cells) * sizeof(int32_t));
@@ -253,27 +268,22 @@ void VmExecutor::OpLoadElementFlat(BytecodeReader& reader, uint8_t* locals) {
     uint16_t dst = reader.ReadUint16();
     uint16_t arr = reader.ReadUint16();
     uint16_t flatSlot = reader.ReadUint16();
-    int32_t heapIdx, flat;
-    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
+    int32_t flat;
     std::memcpy(&flat, locals + flatSlot, sizeof(flat));
-    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        RaiseNlangException(m_nullPtrExcClassIdx,
-                            "NLang VM: null array access");
+    int32_t heapIdx = ResolveElementArrayBase(arr, locals,
+                                              "OP_LoadElementFlat");
     const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
-    if (kind != RTK_Array && kind != RTK_ArrayView)
-        throw std::runtime_error(
-            "NLang VM: OP_LoadElementFlat expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t elemCount = slot[3];
     if (flat < 0 || flat >= elemCount)
         RaiseNlangException(m_oobExcClassIdx,
                             "NLang VM: array index out of bounds");
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementFlat on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     //A view's payload is not contiguous: decode the linear index to
     //coordinates over the view's own dims, then apply the affine map.
     const int64_t addr = kind == RTK_ArrayView
@@ -281,6 +291,14 @@ void VmExecutor::OpLoadElementFlat(BytecodeReader& reader, uint8_t* locals) {
         : static_cast<int64_t>(flat);
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);
+    const int32_t ownerIdx = kind == RTK_ArrayView
+        ? slot[ArrayViewTargetCell(static_cast<uint8_t>(slot[2]))]
+        : heapIdx;
+    if (m_arrResidency[static_cast<size_t>(ownerIdx)] == 1) {
+        DeviceLoadElement(ownerIdx, addr,
+            static_cast<int64_t>(cells) * kHeapCellBytes, locals + dst);
+        return;
+    }
     std::memcpy(locals + dst,
         payload.data() + payloadBase
             + static_cast<size_t>(addr) * cells,
@@ -338,15 +356,9 @@ void VmExecutor::OpLoadElementDyn(BytecodeReader& reader, uint8_t* locals) {
     uint16_t arr = reader.ReadUint16();
     uint16_t idxBase = reader.ReadUint16();
     uint16_t nCoords = reader.ReadUint16();
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
-    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        RaiseNlangException(m_nullPtrExcClassIdx,
-                            "NLang VM: null array access");
+    int32_t heapIdx = ResolveElementArrayBase(arr, locals,
+                                              "OP_LoadElementDyn");
     const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
-    if (kind != RTK_Array && kind != RTK_ArrayView)
-        throw std::runtime_error(
-            "NLang VM: OP_LoadElementDyn expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t recRank = slot[2];
     if (static_cast<uint16_t>(recRank) != nCoords)
@@ -355,14 +367,22 @@ void VmExecutor::OpLoadElementDyn(BytecodeReader& reader, uint8_t* locals) {
             + " indices, got " + std::to_string(nCoords)
             + " (rank " + std::to_string(recRank) + ")");
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_LoadElementDyn on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     int64_t flat = ElementFlatAddress(slot, kind, nCoords, idxBase, locals);
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);
+    const int32_t ownerIdx = kind == RTK_ArrayView
+        ? slot[ArrayViewTargetCell(static_cast<uint8_t>(recRank))]
+        : heapIdx;
+    if (m_arrResidency[static_cast<size_t>(ownerIdx)] == 1) {
+        DeviceLoadElement(ownerIdx, flat,
+            static_cast<int64_t>(cells) * kHeapCellBytes, locals + dst);
+        return;
+    }
     std::memcpy(locals + dst,
         payload.data() + payloadBase
             + static_cast<size_t>(flat) * cells,
@@ -376,15 +396,9 @@ void VmExecutor::OpStoreElementDyn(BytecodeReader& reader, uint8_t* locals) {
     uint16_t idxBase = reader.ReadUint16();
     uint16_t src = reader.ReadUint16();
     uint16_t nCoords = reader.ReadUint16();
-    int32_t heapIdx;
-    std::memcpy(&heapIdx, locals + arr, sizeof(heapIdx));
-    if (heapIdx <= 0 || static_cast<size_t>(heapIdx) >= m_structHeap.size())
-        RaiseNlangException(m_nullPtrExcClassIdx,
-                            "NLang VM: null array access");
+    int32_t heapIdx = ResolveElementArrayBase(arr, locals,
+                                              "OP_StoreElementDyn");
     const uint8_t kind = m_slotKinds[static_cast<size_t>(heapIdx)];
-    if (kind != RTK_Array && kind != RTK_ArrayView)
-        throw std::runtime_error(
-            "NLang VM: OP_StoreElementDyn expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t recRank = slot[2];
     if (static_cast<uint16_t>(recRank) != nCoords)
@@ -395,14 +409,22 @@ void VmExecutor::OpStoreElementDyn(BytecodeReader& reader, uint8_t* locals) {
     if (kind == RTK_ArrayView)
         RejectZeroStrideStore(slot, static_cast<uint8_t>(nCoords));
     uint16_t elemArrayTypeIdx = static_cast<uint16_t>(slot[1]);
-    if (elemArrayTypeIdx >= m_currModule->arrayTypes.size())
+    if (elemArrayTypeIdx >= m_arrayTypeRows.size())
         throw std::runtime_error(
             "NLang VM: OP_StoreElementDyn on invalid array type");
     const int cells = ArrayElemCells(
-        m_currModule->arrayTypes[elemArrayTypeIdx].elemKind);
+        m_arrayTypeRows[elemArrayTypeIdx].elemKind);
     int64_t flat = ElementFlatAddress(slot, kind, nCoords, idxBase, locals);
     size_t payloadBase;
     auto& payload = ElementPayloadRecord(slot, kind, payloadBase);
+    const int32_t ownerIdx = kind == RTK_ArrayView
+        ? slot[ArrayViewTargetCell(static_cast<uint8_t>(recRank))]
+        : heapIdx;
+    if (m_arrResidency[static_cast<size_t>(ownerIdx)] == 1) {
+        DeviceStoreElement(ownerIdx, flat,
+            static_cast<int64_t>(cells) * kHeapCellBytes, locals + src);
+        return;
+    }
     std::memcpy(payload.data() + payloadBase
             + static_cast<size_t>(flat) * cells,
         locals + src, static_cast<size_t>(cells) * sizeof(int32_t));
@@ -443,7 +465,8 @@ void VmExecutor::OpAllocArrayDyn(BytecodeReader& reader, uint8_t* locals) {
             dimsRec.data() + ArrayHeaderCells(1) + d * cells,
             sizeof(int32_t));
     int32_t heapIdx = AllocArrayOnHeap(arrayTypeIdx,
-        static_cast<uint8_t>(rank), dims);
+        static_cast<uint8_t>(rank), dims,
+        ArrayResidency::FollowActiveDevice);
     StampElemDescriptor(heapIdx, descIdx);
     std::memcpy(locals + dst, &heapIdx, sizeof(heapIdx));
     NoteGcPressure();

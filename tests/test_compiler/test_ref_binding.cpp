@@ -23,7 +23,9 @@ the & mark to a no-op.
 #include <nlang/compiler/SnExpressions.h>
 #include "builder/ModuleRegistry.h"
 #include "builder/ExprResolver.h"
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <functional>
 #include <string>
@@ -279,7 +281,7 @@ private slots:
                 "    Point& r(1);\n"
                 "    return 0;\n"
                 "}\n",
-                "constructor initialization"},
+                "direct initialization is retired"},
             {"ref_size_cont",
                 "struct Point { int x; }\n"
                 "int main() {\n"

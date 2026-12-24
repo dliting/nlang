@@ -1,0 +1,6 @@
+// Arithmetic expression inside ${...}.
+int main() {
+    int a = 2; int b = 3;
+    string s = "${a + b}";
+    return s.length();
+}

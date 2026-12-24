@@ -7,7 +7,7 @@ interface Accum {
     void add(int& v);
 }
 class Impl implements Accum {
-    public void add(int& v) {
+    public override void add(int& v) {
         v = v + 2;
     }
 }

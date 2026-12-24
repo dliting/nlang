@@ -1,0 +1,6 @@
+// `${` after a backslash is not a supported escape: the lexer rejects it
+// by name (a literal dollar is written `$$`).
+int main() {
+    string s = "\${x}";
+    return 0;
+}

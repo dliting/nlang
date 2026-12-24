@@ -1,0 +1,24 @@
+// v0.14.22: named string APIs take operation arguments, not subscript
+// positions — charAt/substring keep the strict domain (spec D-1). The
+// one-arg substring(-1) leg is pinned by stdlib_str_substring_oob_caught;
+// this corpus adds charAt's negative and upper ends plus the two-arg
+// substring form. Each guarded leg reports a distinct code if it stops
+// throwing, so the intentional final throw cannot mask a regression
+// behind the same exit 1.
+int main() {
+    string s = "abc";
+    bool caught = false;
+    try { char c = s.charAt(-1); }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    if (!caught) return 2;
+    caught = false;
+    try { char c = s.charAt(3); }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    if (!caught) return 3;
+    caught = false;
+    try { string p = s.substring(-1, 2); }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    if (!caught) return 4;
+    s.charAt(-1);   // the pinned uncaught throw: exits 1
+    return 0;       // unreachable
+}

@@ -5,6 +5,7 @@ compiler.
 -----------------------------------------------------------------------------*/
 
 #include "ScriptScanner.h"
+#include "ScriptScannerProbe.h"
 #include "TranslationUnit.h"
 #include "nlang.tab.h"
 #include "nlang.lex.h"
@@ -63,6 +64,7 @@ static std::string NormalizeLineEndings(const char* content, size_t length)
 bool ScriptScanner::OpenFile(const std::string& sFilePath)
 {
 	m_sOpenError.clear();
+	m_sPendingLexError.clear();
 	//Read the raw bytes and enforce the UTF-8 input contract before any
 	//tokenizing: a legacy-encoded source used to pass silently (mojibake
 	//in string constants) and a UTF-8 BOM rode into the first token and
@@ -119,6 +121,7 @@ void ScriptScanner::OpenString(const char* szInput)
 {
 	//Same text-keeping contract as OpenFile: the spelling probe reads
 	//past the current token through this copy.
+	m_sPendingLexError.clear();
 	m_sScanText = szInput;
 	BuildLineStarts();
 	InitScanInfo();
@@ -149,38 +152,7 @@ bool IsTypeListForeignChar(char c)
 		|| c == '{' || c == '}' || c == ';';
 }
 
-//Skips whitespace and both comment forms from the offset; returns the
-//next content offset (the text size at end of input).
-size_t SkipBlanksAndComments(const std::string& text, size_t offset)
-{
-	const size_t size = text.size();
-	while (offset < size)
-	{
-		const char c = text[offset];
-		if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
-		{
-			++offset;
-			continue;
-		}
-		if (c == '/' && offset + 1 < size && text[offset + 1] == '/')
-		{
-			while (offset < size && text[offset] != '\n')
-				++offset;
-			continue;
-		}
-		if (c == '/' && offset + 1 < size && text[offset + 1] == '*')
-		{
-			offset += 2;
-			while (offset + 1 < size
-				&& !(text[offset] == '*' && text[offset + 1] == '/'))
-				++offset;
-			offset = (offset + 2 < size) ? offset + 2 : size;
-			continue;
-		}
-		break;
-	}
-	return offset;
-}
+using scanner_probe::SkipBlanksAndComments;
 
 //Bound on one probe's forward scan: a pathological open-ended '<'
 //(unterminated comparison) must not walk the rest of the file.
@@ -238,6 +210,78 @@ void ScriptScanner::BuildLineStarts()
 //locations. YY_USER_ACTION stores 1-based start columns and one-past
 //end columns over the same byte grid the line-start table maps, so the
 //conversion matches ProbeTypeArgumentOpener's probe position math.
+void ScriptScanner::BeginStringCtx()
+{
+	m_stringCtx.emplace_back();
+}
+
+void ScriptScanner::AppendStringCtx(const std::string &text)
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.back().text.append(text);
+}
+
+void ScriptScanner::MarkStringInterp()
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.back().usedInterp = true;
+}
+
+bool ScriptScanner::CurrentStringUsedInterp() const
+{
+	return !m_stringCtx.empty() && m_stringCtx.back().usedInterp;
+}
+
+std::string *ScriptScanner::TakeStringPiece()
+{
+	if (m_stringCtx.empty() || m_stringCtx.back().text.empty())
+		return nullptr;
+	std::string *pPiece = new std::string(std::move(m_stringCtx.back().text));
+	m_stringCtx.back().text.clear();
+	return pPiece;
+}
+
+std::string *ScriptScanner::EndStringCtx(bool &usedInterp)
+{
+	usedInterp = false;
+	if (m_stringCtx.empty())
+		return new std::string();
+	usedInterp = m_stringCtx.back().usedInterp;
+	std::string *pText = new std::string(std::move(m_stringCtx.back().text));
+	m_stringCtx.pop_back();
+	return pText;
+}
+
+void ScriptScanner::DiscardStringCtx()
+{
+	if (!m_stringCtx.empty())
+		m_stringCtx.pop_back();
+}
+void ScriptScanner::BeginInterpFrame()
+{
+	m_interpFrames.push_back(InterpFrame{});
+}
+
+void ScriptScanner::MarkInterpBraceOpen()
+{
+	if (!m_interpFrames.empty())
+		m_interpFrames.back().braceDepth += 1;
+}
+
+bool ScriptScanner::InterpBraceCloseOrEnd(bool &endsInterp)
+{
+	endsInterp = false;
+	if (m_interpFrames.empty())
+		return false;
+	if (m_interpFrames.back().braceDepth == 0)
+	{
+		m_interpFrames.pop_back();
+		endsInterp = true;
+		return true;
+	}
+	m_interpFrames.back().braceDepth -= 1;
+	return true;
+}
 std::string ScriptScanner::TextBetween(const ScriptLocation &begin,
 	const ScriptLocation &end) const
 {
@@ -254,6 +298,29 @@ std::string ScriptScanner::TextBetween(const ScriptLocation &begin,
 	if (beginOffset >= endOffset || endOffset > m_sScanText.size())
 		return {};
 	return m_sScanText.substr(beginOffset, endOffset - beginOffset);
+}
+
+//v0.15.0.f3: the class-body retired direct-initialization probe.
+//Preconditions, all conservative:
+//  - compiler mode, a retained text buffer, and a known line/column;
+//  - the innermost tracked type body is a CLASS opened at exactly the
+//    current brace depth (method bodies sit deeper; struct/interface
+//    bodies keep their own arm);
+//  - the text immediately before the '(' ends with two identifiers
+//    (`Type name (`), separated only by blanks on one line;
+//  - the first argument is not a possible formal: `Type [. Type]* name`
+//    or `Type& name`. A numeric/string/char literal, a '(' group, a
+//    unary operator, or an identifier chain with no trailing name all
+//    mean the retired field-initialization spelling.
+//Anything else returns false and the plain '(' keeps the historical
+//syntax error, so the probe can only improve diagnostics, never reject
+//a valid program.
+bool ScriptScanner::RetiredInitParenthesis(size_t line, size_t column) const
+{
+	if (m_ContextType != CT_Compiler || !AtClassMemberLevel())
+		return false;
+	return scanner_probe::RetiredInitParenthesis(
+		m_sScanText, m_scanLineStarts, line, column);
 }
 
 void ScriptScanner::ProbeTypeArgumentOpener(size_t line, size_t column)
@@ -291,6 +358,9 @@ void ScriptScanner::InitScanInfo()
 {
 	NLANG_ASSERT(!m_pScanInfo);
 	m_nGenericDepth = 0;
+	m_pendingTypeBody = TB_None;
+	m_nBraceDepth = 0;
+	m_typeBodyFrames.clear();
 	m_bPendingGenericOpen = false;
 	m_bPendingClassDeclName = false;
 	//Per-file clear: an illegal file ending on a bare '.' must not let

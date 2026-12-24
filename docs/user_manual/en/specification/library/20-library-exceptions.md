@@ -30,7 +30,7 @@ operation; this chapter adds no failure behavior of its own.
 | `tensor` (§19.6) | `NullPointerException` | a null array argument |
 | `tensor` (§19.6) | `IndexOutOfBoundsException` | a creation length past the bound of §4.10; a negative `reshape` dimension |
 | `tensor` (§19.6) | `DivByZeroException` | integer `div` by zero |
-| `tensor` (§19.6) | `Exception` | `arange` with a zero or non-advancing step, or a range past the bound; a length or shape mismatch; `max`, `min` or `mean` on an empty array |
+| `tensor` (§19.6) | `Exception` | `arange` with a zero or non-advancing step, or a range past the bound; a length or shape mismatch; `max`, `min` or `mean` on an empty array; a reduction or sort `axis` outside its bounds — negative axes are rejected, they do not wrap (§19.5.2) |
 | `net` (§21.2–§21.4) | `TimeoutException` | `accept`, `connect`, `read`, `readLine`, `readExactly`, `peekFilled`, `recv`, `recvFrom` or `ping` ending its wait at the deadline |
 | `net` (§21.2–§21.4) | `SocketException` | bind, connect or option-setter platform failures; an unresolvable host; a closed socket — `peekFilled` or `consume` after `close()` included, even while buffered window bytes remain; a second operation parked on the same socket direction; `peerAddress` or `peerPort` on an unconnected `UdpSocket`; a `peekFilled` threshold below `1` or a `consume` count outside `1…unconsumed`; `readExactly` on a stream that ends early |
 | `url` (§22.1–§22.4) | `UrlException` | `Url.parse` on a syntax error or an over-long reference; `resolve` on a non-absolute base; `percentDecode` or `formDecode` on a malformed escape (`queryParams` through `formDecode` included) |

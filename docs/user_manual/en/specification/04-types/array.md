@@ -87,6 +87,13 @@ int f[100] = [7, 8];      // declaration position, partial init: rest zero-fille
 - The element type may be a struct (each element is an independent
   value, §4.7.4) or a class (references are stored, §4.8.1).
 
+*Informative:* when a tensor device backend is active, a created
+array of the four numeric element kinds (`int`, `long`, `float`,
+`double`) may be device-resident (§18.7): the value is the same,
+the elements simply live on the accelerator. `byte` and `ubyte`
+arrays always stay on the host. The choice is made by the device
+selection, not by the program.
+
 ## 4.10.3 Reference semantics
 
 An array value is a reference type: assignment copies the
@@ -125,14 +132,47 @@ name `Array` without type arguments stays a compile-time error.
 ## 4.10.5 Subscripting
 
 `a[i]` reads and writes an element; the index is an integer
-expression. A subscript may also carry slice items, which produce
-views — §4.10.9.
+expression. A negative index counts from the end — `a[-1]` is the
+last element and `a[-len]` the first — exactly as `a[a.length() -
+1]` and `a[0]` spell them; the full range and the per-surface law
+are in §4.10.6. A subscript may also carry slice items, which
+produce views — §4.10.9.
 
 ```nlang
 int[] a = int[3];
 a[0] = 9;
 a[1] = a[0] + 1;
 int x = a[a.length() - 1];
+int y = a[-1];                    // the same element as a[a.length() - 1]
+```
+
+A numeric array's subscript can also carry an *array-valued item*:
+with the tensor package imported (§19), a single `int[]` item
+selects positions — `a[indices]` yields a fresh contiguous array
+with `out[i] = a[indices[i]]`, the exact result of
+`tensor.index.gather1d(a, indices)` (§19.5.2). The result is a copy, not
+a view: stores through it — chained (`a[indices][0] = v`) or
+through a reference bound to it — never reach `a`. The write-side
+twin is the fancy-index assignment `a[indices] = values`
+(§4.10.9, §19.5.4); the compound form `a[indices] += v` stays a
+compile error. The cells of `indices` are data payloads rather
+than subscript positions, so they do not follow the negative
+index law: a negative cell is out of range. An index outside the
+base raises the catchable
+`IndexOutOfBoundsException` of §4.10.6, naming the index and the
+range. Without the tensor import the subscript is a compile-time
+error that names the missing import. An array-valued item alongside
+another subscript item — another coordinate or a slice item — stays
+a named compile error pointing at `tensor.kernel.gather`.
+
+```nlang
+import tensor;
+import tensor.index;
+int[] a = tensor.arange(0, 6, 1);
+int[] idx = int[2];
+idx[0] = 4; idx[1] = 0;
+int[] picked = a[idx];   // the same result as tensor.index.gather1d(a, idx)
+int[] top = a[tensor.index.argsort(a, 0)];  // the sorted-order spelling
 ```
 
 A subscript left-value takes compound assignment (`a[i] += 1`)
@@ -156,11 +196,25 @@ m[1, 2] = 9;                          // two coordinates, rank 2: fine
 int v = m[0];                         // run-time error: 1 coordinate vs rank 2
 ```
 
+*Informative:* when the subscripted array is device-resident
+(§18.7), each element access transfers that single element across
+the device boundary — a transparent element read or write, not a
+copy of the whole array. A hot loop that indexes a device array one
+element at a time pays a transfer per index; express it as a tensor
+kernel instead.
+
 ## 4.10.6 Out of bounds
 
-An index outside `0` to the dimension's length minus one is a
+An index is valid from `-len` to the dimension's length minus
+one, where `len` is the length of its dimension: a negative index
+counts from the end (§4.10.5). An index outside that range is a
 catchable run-time error on both reads and writes, raised as an
-`IndexOutOfBoundsException` (chapter 8).
+`IndexOutOfBoundsException` (chapter 8). Every subscript position
+of the language shares this range and this law — string bytes,
+`List` `get`/`set`, the scalar axes of a slice — while payload
+indices (gather/scatter cells, `removeAt`, `charAt`, `substring`,
+a tensor function's `axis`) keep their own strict ranges (§12,
+§17.2, §19.5.2).
 
 *Informative:* the creation cap of §4.10.2 covers every creation
 path — `T[n]` and the tensor package's native creation alike; 100M
@@ -321,10 +375,34 @@ a[2] = 7;                     // visible through mid[1]
 ```
 
 — and views of views compose: slicing a view addresses the
-original elements, not a copy of the copy. A slice expression
-itself may not be the target of an assignment (`a[1:3] = x` is a
-compile-time error): the view is a value, and stores go through
-its own subscripts, one element at a time.
+original elements, not a copy of the copy. A slice-assign
+statement (`a[1:3] = x`) writes through the view: the value
+broadcasts over the selected cells (a scalar covers every cell;
+an array broadcasts over the view when broadcast-compatible (per-dim equal-or-1, right-aligned; the rank must match) — numpy-aligned, matching the compound op= forms), a broadcast axis
+(read-only, below) rejects the statement, and an empty selection
+writes nothing. On numeric arrays with the tensor package the
+lowering goes through `tensor.index.assignInto` (§19.5.4); without the
+import the statement is a compile-time error.
+
+The selected cells can also be updated in place with the compound
+forms (`a[1:3] += x`, `a[1, :] -= y`, `t[i:j] *= k`): the four
+arithmetic operators read the view, apply the operator cell by
+cell, and write the result back through the same view. The base
+and the subscript expressions evaluate exactly once; a value whose
+shape is broadcast-compatible with the view is carried by the
+operator's own shape rule (numpy-aligned), while an incompatible
+shape raises the operator's shape mismatch. The value must be a
+scalar or an array of the same element kind. An integer scalar
+item mixes freely with slice items in the subscript (`m[:, 1] = v`
+replaces one column, `m[1, :] += v` updates one row): the item
+selects that axis the way a read does, and the view keeps the
+remaining axes. An array-valued subscript item stays outside this
+view family: the fancy selection is never a view — its read form
+`a[indices]` yields a fresh array (§4.10.5) and its plain-store
+form `a[indices] = values` goes through the tensor write path
+(§19.5.4) — and the compound form `a[indices] += v` is rejected by
+name, pointing at the expanded form, rather than silently
+read-modifying a selection that is discarded right after.
 
 An axis can map several view positions onto one source position —
 through a broadcast view (`broadcastTo`, §19.2) or by slicing an

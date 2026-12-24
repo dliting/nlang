@@ -98,7 +98,7 @@ const class DateTime {
     }
 
     // ISO 8601 UTC form "YYYY-MM-DDThh:mm:ss.mmmZ".
-    public string toString() {
+    public override string toString() {
         return pad(year, 4) + "-" + pad(month, 2) + "-" + pad(day, 2)
             + "T" + pad(hour, 2) + ":" + pad(minute, 2) + ":"
             + pad(second, 2) + "." + pad(millis, 3) + "Z";

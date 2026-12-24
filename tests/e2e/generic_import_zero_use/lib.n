@@ -7,7 +7,7 @@ public interface Shape {
 public class Square implements Shape {
     public int side;
     public void init(int s) { side = s; }
-    public int area() { return side * side; }
+    public override int area() { return side * side; }
 }
 public class Box<T> {
     public T item;

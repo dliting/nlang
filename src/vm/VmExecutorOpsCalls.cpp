@@ -125,24 +125,28 @@ void VmExecutor::OpMakeBoundFunc(BytecodeReader& reader, uint8_t* pResult) {
 }
 
 void VmExecutor::OpMakeVFunc(BytecodeReader& reader, uint8_t* pResult) {
-    //Virtual-dispatch handle: stores the method NAME (string
-    //pool index) instead of a function index; dispatch resolves
-    //the override chain on the runtime class at call time. Same
-    //bind-time null-receiver guard as MakeBoundFunc.
-    //K8: lock-free — same shape as OpMakeBoundFunc.
-    uint16_t nameIdx = reader.ReadUint16();
+    //v0.14.32: virtual handle — name index, signature TypeDesc row,
+    //own type-parameter count; call time resolves the runtime class by
+    //signature. Cells 0/3/4/5 of the six-cell record carry the virtual
+    //identity (see AllocFuncRecord). Same bind-time null guard.
+    const uint16_t nameIdx = reader.ReadUint16();
+    const uint16_t sigDescIdx = reader.ReadUint16();
+    const uint16_t ownCount = reader.ReadUint16();
     int32_t thisIdx;
     std::memcpy(&thisIdx, pResult, sizeof(thisIdx));
     if (thisIdx <= 0
         || static_cast<size_t>(thisIdx) >= m_structHeap.size())
         RaiseNlangException(m_nullPtrExcClassIdx,
                             "NLang VM: null receiver in method reference");
-    if (nameIdx >= m_currModule->stringConstants.size())
+    if (nameIdx >= m_currModule->stringConstants.size()
+        || sigDescIdx >= m_currModule->typeDescConstants.size())
         throw std::runtime_error(
-            "NLang VM: invalid string index in MakeVFunc");
+            "NLang VM: invalid virtual handle operands in MakeVFunc");
     int32_t heapIdx = AllocFuncRecord(
-        static_cast<int32_t>(nameIdx), thisIdx, kFuncFormVirtual,
-        kInstDescNone);
+        0, thisIdx, kFuncFormVirtual, static_cast<int32_t>(nameIdx));
+    auto& rec = m_structHeap[static_cast<size_t>(heapIdx)];
+    rec[4] = static_cast<int32_t>(sigDescIdx);
+    rec[5] = static_cast<int32_t>(ownCount);
     std::memcpy(pResult, &heapIdx, sizeof(heapIdx));
 }
 
@@ -267,7 +271,10 @@ void VmExecutor::OpCallIntrinsic(BytecodeReader& reader, uint8_t* locals, uint8_
 int32_t VmExecutor::AllocFuncRecord(int32_t target, int32_t thisIdx,
                                     int32_t form, int32_t descIdx) {
     const int32_t heapIdx = TakeHeapSlot();
-    m_structHeap[static_cast<size_t>(heapIdx)].assign(4, 0);
+    //v0.14.32: six cells — virtual handles store name/signature/own
+    //count in cells 3/4/5 (cell 0 unused); static and bound handles keep
+    //their target/descriptor in cells 0/3.
+    m_structHeap[static_cast<size_t>(heapIdx)].assign(6, 0);
     m_structHeap[static_cast<size_t>(heapIdx)][0] = target;
     m_structHeap[static_cast<size_t>(heapIdx)][1] = thisIdx;
     m_structHeap[static_cast<size_t>(heapIdx)][2] = form;
@@ -321,25 +328,31 @@ int VmExecutor::ResolveDelegateTarget(const std::vector<int32_t>& handle) {
             || static_cast<size_t>(thisIdx) >= m_structHeap.size())
             RaiseNlangException(m_nullPtrExcClassIdx,
                                 "NLang VM: null receiver in virtual delegate");
-        int32_t nameIdx = handle[0];
+        const int32_t nameIdx = handle[3];
+        const int32_t sigIdx = handle[4];
         if (nameIdx < 0
-            || static_cast<size_t>(nameIdx) >= m_currModule->stringConstants.size())
+            || static_cast<size_t>(nameIdx)
+                >= m_currModule->stringConstants.size()
+            || sigIdx < 0
+            || static_cast<size_t>(sigIdx)
+                >= m_currModule->typeDescConstants.size())
             throw std::runtime_error(
-                "NLang VM: invalid string index in virtual delegate handle");
-        const std::string& methodName
-            = m_currModule->stringConstants[static_cast<size_t>(nameIdx)];
-        //ReceiverClassIndex: a boxed receiver's header slot holds a
-        //type tag, not a class index — same dispatch hazard as
-        //OP_CallMethod and InvokeVirtualToString.
+                "NLang VM: invalid virtual delegate handle");
+        const std::string& methodName =
+            m_currModule->stringConstants[static_cast<size_t>(nameIdx)];
+        const TypeDesc& signature =
+            m_currModule->typeDescConstants[static_cast<size_t>(sigIdx)];
         int32_t classIdx = ReceiverClassIndex(thisIdx);
         if (classIdx < 0
             || static_cast<size_t>(classIdx) >= m_currModule->classes.size())
             throw std::runtime_error(
                 "NLang VM: invalid class index in object header");
-        int funcIndex = FindMethodByName(classIdx, methodName);
+        int funcIndex = FindMethodBySignature(classIdx, methodName,
+            signature, static_cast<uint16_t>(handle[5]));
         if (funcIndex < 0)
             throw std::runtime_error(
-                "NLang VM: method not found: " + methodName);
+                "NLang VM: method not found: " + methodName
+                + " with the delegate's signature");
         return funcIndex;
     }
     int funcIndex = handle[0];

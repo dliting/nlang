@@ -494,6 +494,14 @@ class ExprResolveAccessor : public ChildNodeListController,
 {
 	friend class ExprResolver;
 public:
+	//Implicit-lowering invoke: resolve the params, then bind the callee
+	//from an explicit package-wide candidate set (the physical module
+	//that declares it is not part of the language contract). Sets the
+	//invoke's field, bindings and result type so codegen sees an
+	//ordinary resolved call; false = a diagnostic fired.
+	bool ResolveLoweredInvoke(SnInvokeExpr &invoke,
+		const std::vector<SnFunction*> &candidates);
+
 	void Access(SnLiteralExpr &);
 
 	void Access(SnNameExpr &);
@@ -713,6 +721,11 @@ private:
 	//consumed (rejected with a named diagnostic, or resolved as a
 	//shape-decided rendering); false falls through to the binding tail.
 	bool RejectAsArrayOperand(SnAsExpr &sn);
+	//v0.14.31: `expr is Type` resolution — validates the operand/target
+	//shapes and records the bool result type. True when the expression is
+	//fully resolved (or a diagnostic was logged).
+	bool ResolveIsTypeTest(SnAsExpr &sn, SnField *pSrcType,
+		SnField *pTgtType);
 	bool ResolveAsCastKind(SnAsExpr &sn, SnField *pSrcType,
 		SnField *pTgtType, TypeCastKind kind);
 	//0.13.11 split of ResolveAsCastKind: the two `as` verdicts the operand
@@ -977,7 +990,7 @@ private:
 	bool RejectBareGenericTypeUse(SnFieldExpr &fieldExpr,
 		const ISourceLocation *pLoc);
 
-	SnField *FindFieldInUsings(std::string &sName, const UsingList &usings,
+	SnField *FindFieldInUsings(const std::string &sName, const UsingList &usings,
 		const SnField & accessor);
 
 	/*
@@ -1678,9 +1691,41 @@ private:
 		const char *fnName, bool unary, bool scalarLeft);
 	bool BindTensorCall(SnBinaryExpr &sn, SnBinaryExpr::Operator op,
 		bool unary, bool lArr, bool rArr);
+	//v0.14.21: the fancy-read lowering (ExprResolverFancyRead.cpp) —
+	//the same channel shape as the binary lowering above, over the
+	//subscript node: an array-valued item over an array base binds the
+	//tensor.index.gather1d callee and plan onto the node (true = consumed).
+	//The helpers, same TU: the unsupported-shape diagnostic ladder,
+	//the detached plan build and resolve, and the callee/plan binding
+	//— the source-size-guard split of the TryTensorBinary* family.
+	//The plan argument arrives owned: a failed match unwinds the items
+	//back and the local unique_ptr frees the plan; success moves it
+	//into the subscript's TensorCallPlan slot.
+	bool TryFancyReadLowering(SnSubscriptExpr &sn, SnField *arrayType);
+	bool RejectUnsupportedFancyRead(SnSubscriptExpr &sn,
+		SnExpression &item, SnField *arrayType);
+	bool BuildFancyReadPlan(SnSubscriptExpr &sn, SnExpression &item,
+		const std::vector<SnFunction*> &candidates);
+	bool BindFancyReadInvoke(SnSubscriptExpr &sn,
+		std::unique_ptr<SnInvokeExpr> upPlan,
+		const std::vector<SnFunction*> &candidates);
+	//Shared consumed-with-diagnostic epilogue (the binary lowering's
+	//ConsumeInvalidTensorShape relocated).
+	void ConsumeInvalidFancyRead(SnSubscriptExpr &sn);
 	//0.9.9: `<<`/`>>` — the left operand's row decides the result; the
 	//count must convert to that row implicitly (see
 	//ExprResolverBinary.cpp for the full rationale).
+	//Enum operands are rejected by arithmetic/shift/bitwise operators
+	//(enums are distinct types); ordered comparisons and equality stay
+	//legal. True = rejected (diagnostic logged). Implemented in
+	//ExprResolverEnumOps.cpp.
+	bool RejectEnumOperand(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
+	bool RejectArithmeticOperands(SnBinaryExpr &sn,
+		SnBinaryExpr::Operator op);
+	//v0.15.0.f2 H5: the compound-assignment gate reuses the same
+	//enum-value judgment on one operand expression (no SnBinaryExpr is
+	//built for `x op= v`). Implemented in ExprResolverEnumOps.cpp.
+	bool IsEnumValueOperand(SnExpression *pExpr);
 	bool ResolveShiftBinary(SnBinaryExpr &sn, SnBinaryExpr::Operator op);
 	//0.9.10: the count-admission core of the shift family, shared by the
 	//binary form (WrapShiftOperands) and the compound form
@@ -2647,6 +2692,14 @@ public:
 		const ISourceLocation *pLoc, const char *opName)
 	{
 		return m_Accessor.AdmitShiftCount(iCount, pCarrier, pLoc, opName);
+	}
+
+	//v0.15.0.f2 H5: statement-side entry of the enum-operand judgment
+	//(the compound-assignment gate). Same contract as the accessor
+	//member of the same name.
+	bool IsEnumValueOperand(SnExpression *pExpr)
+	{
+		return m_Accessor.IsEnumValueOperand(pExpr);
 	}
 
 	//0.9.11 T6 (D10): statement-side entry of the ctor overload match —

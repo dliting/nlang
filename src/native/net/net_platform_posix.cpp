@@ -16,6 +16,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <signal.h>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <system_error>
@@ -121,7 +122,13 @@ bool MulticastGroupOp(int fd, const std::string& group, bool join) {
 }  //namespace
 
 bool NetPlatformInit() {
-    return true;   //no process-level socket subsystem on POSIX
+    //A write to a broken socket raises SIGPIPE, which by default
+    //terminates the process — a peer that dropped mid-stream would kill
+    //the host instead of surfacing a catchable SocketException. Ignore it
+    //so the send answers EPIPE (the R10 path names the failure) rather
+    //than signalling; idempotent, and set once before any socket I/O.
+    signal(SIGPIPE, SIG_IGN);
+    return true;
 }
 
 int NetOpenTcpStream(NetFamily family) {
@@ -144,6 +151,22 @@ int NetBind(int fd, const std::string& addr, int port) {
     if (!MakeAddr(addr, port, ss, len)) return -1;
     if (ss.ss_family == AF_INET6 && AddrText(reinterpret_cast<sockaddr*>(&ss)) == "::")
         SetSockOptInt(fd, IPPROTO_IPV6, IPV6_V6ONLY, 0);   //dual-stack before bind
+    //A TCP server that shuts down owns TIME_WAIT endpoints on its
+    //port: it force-closed its keep-alive connections, so the
+    //immediate rebind the graceful-shutdown contract calls for fails
+    //with EADDRINUSE without SO_REUSEADDR (stdlib_http_drain_close
+    //leg F on the Linux box; Windows never blocks this way). POSIX
+    //SO_REUSEADDR only bypasses TIME_WAIT for the same address pair,
+    //it cannot hijack an actively listening socket, and it is the
+    //universal TCP server default (nginx, Go, libuv). Stream sockets
+    //only: a duplicate UDP bind is the AddrInUse contract
+    //stdlib_net_udp_bind_code pins, and UDP has no TIME_WAIT to
+    //survive.
+    int sockType = 0;
+    socklen_t typeLen = sizeof(sockType);
+    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &sockType, &typeLen) == 0
+        && sockType == SOCK_STREAM)
+        SetSockOptInt(fd, SOL_SOCKET, SO_REUSEADDR, 1);
     return bind(fd, reinterpret_cast<sockaddr*>(&ss), len) == 0 ? 0 : -1;
 }
 
@@ -440,6 +463,17 @@ std::string NetResolveErrorText(int resolveErr) {
     default:
         return "name resolution failed";
     }
+}
+
+int NetErrAddrInUseCode() {
+    return EADDRINUSE;
+}
+
+int NetErrHostNotFoundCode() {
+    //EAI_NONAME: the AF_UNSPEC resolver's "no such host" code. The ping
+    //and the host-taking natives all resolve through the same
+    //AF_UNSPEC path, so this is the code their failures carry.
+    return EAI_NONAME;
 }
 
 }  //namespace nlang

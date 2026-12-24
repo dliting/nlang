@@ -130,7 +130,7 @@ try {
 | `NullPointerException` | 经由`null`的类、接口或函数引用的成员访问、方法调用或调用（§4.8、§5.6、§5.7） |
 | `DivByZeroException` | 任意数值宽度上的除以零或取余零（§5.2） |
 | `DomainException` | 混入`number`约束类型参数运算的数值字面量超出实例化种类域时（§4.12.12） |
-| `IndexOutOfBoundsException` | 越界的数组或`List`下标（§5.7）；带长度的数组创建中长度为负或元素数超过上限（§4.10）；越界的`string`的`substring`或`charAt`（§17.2） |
+| `IndexOutOfBoundsException` | 越界的数组或`List`下标——取值域含从尾计数的半段（§5.7、§4.10.6）；带长度的数组创建中长度为负或元素数超过上限（§4.10）；越界的`string`的`substring`或`charAt`（§17.2） |
 | `AssertionException` | 失败的`assert`（§6.5） |
 | `InvalidCastException` | 失败的`as`向下转型或拆箱（§4.5、§5.5） |
 | `IOException` | 失败的`io`或`fs`操作（第14章、第16章） |

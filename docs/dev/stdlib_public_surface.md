@@ -963,3 +963,134 @@ package-boundary corpora of the same waves.
 | web/pattern.n | `shapeMatches`, `splitPath`, `joinFrom`, `literalRun`, `isLiteral`, `isWildcardSegment`, `covered`, `parsePattern`, `rejectPattern` |
 | web/session.n | `hexEncode` |
 
+## tensor/index.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
+| native function | gather1d | public |
+| native function | gather1d | public |
+| native function | gather1d | public |
+| native function | gather1d | public |
+| native function | where | public |
+| native function | where | public |
+| native function | where | public |
+| native function | where | public |
+| native function | whereYScalar | public |
+| native function | whereYScalar | public |
+| native function | whereYScalar | public |
+| native function | whereYScalar | public |
+| native function | whereXScalar | public |
+| native function | whereXScalar | public |
+| native function | whereXScalar | public |
+| native function | whereXScalar | public |
+| function | where | public |
+| function | whereYScalar | public |
+| function | where | public |
+| function | whereYScalar | public |
+| function | where | public |
+| function | whereYScalar | public |
+| function | where | public |
+| function | whereYScalar | public |
+| function | where | public |
+| function | whereXScalar | public |
+| function | where | public |
+| function | whereXScalar | public |
+| function | where | public |
+| function | whereXScalar | public |
+| function | where | public |
+| function | whereXScalar | public |
+| native function | where | public |
+| native function | where | public |
+| native function | where | public |
+| native function | where | public |
+| native function | sort | public |
+| native function | sort | public |
+| native function | sort | public |
+| native function | sort | public |
+| native function | argsort | public |
+| native function | argsort | public |
+| native function | argsort | public |
+| native function | argsort | public |
+| native function | takeAlongAxis | public |
+| native function | takeAlongAxis | public |
+| native function | takeAlongAxis | public |
+| native function | takeAlongAxis | public |
+| native function | unique | public |
+| native function | unique | public |
+| native function | unique | public |
+| native function | unique | public |
+| native function | uniqueCounts | public |
+| native function | uniqueCounts | public |
+| native function | uniqueCounts | public |
+| native function | uniqueCounts | public |
+| native function | scatter | public |
+| native function | scatter | public |
+| native function | scatter | public |
+| native function | scatter | public |
+| native function | scatterScalar | public |
+| native function | scatterScalar | public |
+| native function | scatterScalar | public |
+| native function | scatterScalar | public |
+| native function | scatterInto | public |
+| native function | scatterInto | public |
+| native function | scatterInto | public |
+| native function | scatterInto | public |
+| native function | scatterIntoS | public |
+| native function | scatterIntoS | public |
+| native function | scatterIntoS | public |
+| native function | scatterIntoS | public |
+| native function | scatterAdd | public |
+| native function | scatterAdd | public |
+| native function | scatterAdd | public |
+| native function | scatterAdd | public |
+| native function | scatterAddInto | public |
+| native function | scatterAddInto | public |
+| native function | scatterAddInto | public |
+| native function | scatterAddInto | public |
+| function | scatter | public |
+| function | scatterScalar | public |
+| function | scatter | public |
+| function | scatterScalar | public |
+| function | scatter | public |
+| function | scatterScalar | public |
+| function | scatter | public |
+| function | scatterScalar | public |
+| native function | assignInto | public |
+| native function | assignInto | public |
+| native function | assignInto | public |
+| native function | assignInto | public |
+| native function | assignIntoS | public |
+| native function | assignIntoS | public |
+| native function | assignIntoS | public |
+| native function | assignIntoS | public |
+
+Verdict: all 96 top-level declarations public; nothing to
+hide.
+
+## tensor/device.n
+
+| Kind | Name | Effective access |
+|------|------|------------------|
+| native function | streamCreate | public |
+| native function | streamCreate | public |
+| native function | streamDestroy | public |
+| native function | streamPush | public |
+| native function | streamPop | public |
+| native function | streamJoin | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toDevice | public |
+| native function | toHost | public |
+| native function | toHost | public |
+| native function | toHost | public |
+| native function | toHost | public |
+| native function | backend | public |
+| native function | deviceCount | public |
+
+Verdict: all 20 top-level declarations public; nothing to
+hide.

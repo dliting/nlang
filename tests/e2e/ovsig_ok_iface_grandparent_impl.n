@@ -2,7 +2,7 @@ interface IF {
     public int val(int x);
 }
 class A implements IF {
-    public int val(int x) { return x + 2; }
+    public override int val(int x) { return x + 2; }
 }
 class B : A {
     int dummyB() { return 0; }

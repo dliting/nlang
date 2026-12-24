@@ -24,7 +24,9 @@
 #include "builder/BindingTable.h"    //IsHandleClassName
 #include "SyntaxTree.h"
 #include <algorithm>
+#ifndef Q_MOC_RUN
 #include <filesystem>
+#endif
 #include <fstream>
 #include <string>
 #include <vector>

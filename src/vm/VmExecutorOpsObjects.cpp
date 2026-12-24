@@ -445,4 +445,44 @@ int32_t VmExecutor::ReceiverClassIndex(int32_t heapIdx) const {
     return m_structHeap[static_cast<size_t>(heapIdx)][0];
 }
 
+int32_t VmExecutor::CopyStructInPlace(int32_t dstHeapIdx,
+        int32_t srcHeapIdx, uint16_t structIdx) {
+    if (dstHeapIdx == srcHeapIdx)
+        return dstHeapIdx;
+    if (dstHeapIdx <= 0)
+        return DeepCopyStruct(srcHeapIdx, structIdx);
+    CopyStructCellsInPlace(dstHeapIdx, srcHeapIdx, structIdx);
+    return dstHeapIdx;
+}
+
+//The unguarded cell walk: struct-typed fields recurse into the EXISTING
+//dst sub-records (both trees stay alive — no release, no allocation);
+//every other field copies its FULL row width — a wide scalar (long,
+//ulong, double) carries its value across both quota cells, and
+//dropping the hi cell truncates it silently (the StructValuesEqual
+//hi-cell rule, its copy-side dual). Narrow rows copy their single cell
+//(the value-extension convention keeps the payload in the lo cell
+//alone, so the uniform phase's hi-cell garbage copy is dead weight).
+//Strings carry immutable handles; class/array/func fields copy the
+//reference. dst and src trees are type-level disjoint, so reading
+//srcCells while writing dstCells cannot alias.
+void VmExecutor::CopyStructCellsInPlace(int32_t dstHeapIdx,
+        int32_t srcHeapIdx, uint16_t structIdx) {
+    const auto& cs = m_currModule->structs[structIdx];
+    const auto& srcCells = m_structHeap[static_cast<size_t>(srcHeapIdx)];
+    auto& dstCells = m_structHeap[static_cast<size_t>(dstHeapIdx)];
+    for (uint16_t i = 0; i < cs.fieldCount; ++i) {
+        const size_t off = cs.fieldCellOffsets[i];
+        if (cs.fieldTypeKinds[i] == RTK_Struct
+            && cs.fieldStructIndices[i] != 0xFFFF) {
+            CopyStructCellsInPlace(dstCells[off], srcCells[off],
+                cs.fieldStructIndices[i]);
+        } else {
+            for (uint8_t c = 0; c < cs.fieldCellWidths[i]; ++c)
+                dstCells[off + c] = srcCells[off + c];
+        }
+    }
+}
+
+
 } // namespace nlang

@@ -809,7 +809,7 @@ interface Pred {
     public int hit();
 }
 class Doc implements Pred {
-    public int hit() { return 7; }
+    public override int hit() { return 7; }
 }
 class Wrap<T: Pred> {
     public T f;

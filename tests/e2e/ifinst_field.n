@@ -12,7 +12,7 @@ interface Wrapper<T>
 class Impl implements Wrapper<int>
 {
     public int v;
-    public int get() { return v; }
+    public override int get() { return v; }
 }
 
 class Holder

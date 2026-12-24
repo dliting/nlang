@@ -12,7 +12,7 @@ refbind_reject_string_foreach compile_error iterate a string by reference
 refbind_reject_static_scalar compile_error cannot bind a reference to static storage
 refbind_reject_static_ref_decl compile_error syntax error
 refbind_reject_no_init compile_error must bind an initializer
-refbind_reject_ctor_cont compile_error constructor initialization
+refbind_reject_ctor_cont compile_error direct initialization is retired
 refbind_reject_size_cont compile_error array declarator
 refbind_reject_method_result compile_error method call result
 refbind_reject_ref_to_ref compile_error cannot bind a reference to reference
@@ -40,6 +40,7 @@ refbind_param_alias 6
 refbind_param_byval_floor 1
 refbind_local_member 9
 refbind_local_element 8
+refbind_negative_bind 0
 refbind_local_chain 9
 refbind_local_rvalue 3
 # --- v0.13.9 phase 3 Task 6: container getter T& and reference returns ---
@@ -128,3 +129,11 @@ err_outret_call_marker compile_error the out argument marker is retired
 err_outret_func_mark compile_error the out type marker is retired
 err_outret_anchored compile_error
 err_outret_keyword compile_error
+op_stream_smoke 0
+op_stream_prng_window 0
+op_stream_join_order 0
+op_stream_pop_reject 101
+op_rng_seed 0
+op_tensor_cross_device 0
+op_tensor_scatter_empty_index 0
+reference_compare_value 0

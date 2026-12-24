@@ -121,7 +121,7 @@ class JsonValue {
 
     // toString shows the JSON text itself (D-9); equality stays identity
     // on the Object protocol -- a document never claims to equal a copy.
-    public string toString() { return this.serialize(); }
+    public override string toString() { return this.serialize(); }
 
     // Renderer channels: each container overrides what it needs. The
     // defaults are unreachable -- kind dispatch in serializeNode selects
@@ -193,7 +193,7 @@ class JsonValue {
 
 class JsonNull : JsonValue {
     public JsonNull() { }
-    public JsonKind kind() { return JsonKind.Null; }
+    public override JsonKind kind() { return JsonKind.Null; }
 }
 
 class JsonBool : JsonValue {
@@ -201,8 +201,8 @@ class JsonBool : JsonValue {
 
     public JsonBool(bool value) { m_value = value; }
 
-    public JsonKind kind() { return JsonKind.Bool; }
-    public bool getBool() { return m_value; }
+    public override JsonKind kind() { return JsonKind.Bool; }
+    public override bool getBool() { return m_value; }
 }
 
 // Numbers keep a long/double discriminant (D-2): integer tokens within
@@ -232,7 +232,7 @@ class JsonNumber : JsonValue {
     public JsonNumber(long value) { m_isLong = true; m_l = value; }
     public JsonNumber(double value) { m_isLong = false; m_d = value; }
 
-    public JsonKind kind() { return JsonKind.Number; }
+    public override JsonKind kind() { return JsonKind.Number; }
 
     // Unbiased byte value (0..255) for the grammar comparisons below:
     // bytes above 0x7F never match a digit, so widening the signed byte
@@ -311,18 +311,18 @@ class JsonNumber : JsonValue {
         return node;
     }
 
-    public long getLong() {
+    public override long getLong() {
         if (m_isLong) { return m_l; }
         return longFromDouble(m_d);
     }
 
-    public int getInt() {
+    public override int getInt() {
         long v = this.getLong();               // the long-range error comes first
         if ((v as int) != v) { throw JsonException("json: number out of int range"); }
         return v as int;
     }
 
-    public double getDouble() {
+    public override double getDouble() {
         //`as double` records that the long -> double widening is meant:
         //past 2^53 a double cannot hold every long value, and the bare
         //form reports a precision-loss warning.
@@ -330,7 +330,7 @@ class JsonNumber : JsonValue {
         return m_d;
     }
 
-    public string renderNumber() {
+    public override string renderNumber() {
         if (m_rawText != "") { return m_rawText; }
         if (m_isLong) { return m_l.toString(); }
         string text = m_d.toString();
@@ -369,8 +369,8 @@ class JsonString : JsonValue {
 
     public JsonString(string value) { m_value = value; }
 
-    public JsonKind kind() { return JsonKind.String; }
-    public string getString() { return m_value; }
+    public override JsonKind kind() { return JsonKind.String; }
+    public override string getString() { return m_value; }
 }
 
 class JsonArray : JsonValue {
@@ -378,8 +378,8 @@ class JsonArray : JsonValue {
 
     public JsonArray() { m_items = List<JsonValue>(); }
 
-    public JsonKind kind() { return JsonKind.Array; }
-    public JsonArray getArray() { return this; }
+    public override JsonKind kind() { return JsonKind.Array; }
+    public override JsonArray getArray() { return this; }
 
     // The JsonValue form takes an already-built node; the five scalar
     // forms wrap their argument. They are non-virtual and never overload
@@ -396,8 +396,8 @@ class JsonArray : JsonValue {
     public void removeAt(int index) { m_items.removeAt(index); }
     public int length() { return m_items.length(); }
 
-    protected int nodeLength() { return m_items.length(); }
-    protected JsonValue nodeElem(int index) { return m_items.get(index); }
+    protected override int nodeLength() { return m_items.length(); }
+    protected override JsonValue nodeElem(int index) { return m_items.get(index); }
 }
 
 // Objects keep insertion order through Dict, and a repeated key keeps
@@ -408,8 +408,8 @@ class JsonObject : JsonValue {
 
     public JsonObject() { m_entries = Dict<string, JsonValue>(); }
 
-    public JsonKind kind() { return JsonKind.Object; }
-    public JsonObject getObject() { return this; }
+    public override JsonKind kind() { return JsonKind.Object; }
+    public override JsonObject getObject() { return this; }
 
     public void put(string name, JsonValue value) { m_entries.set(name, value); }
     public void put(string name, string value) { m_entries.set(name, JsonString(value)); }
@@ -430,7 +430,7 @@ class JsonObject : JsonValue {
     public List<string> names() { return m_entries.keys(); }
     public int count() { return m_entries.count(); }
 
-    protected int nodeLength() { return m_entries.count(); }
-    protected List<string> nodeNames() { return m_entries.keys(); }
-    protected JsonValue nodeValue(string name) { return m_entries.get(name); }
+    protected override int nodeLength() { return m_entries.count(); }
+    protected override List<string> nodeNames() { return m_entries.keys(); }
+    protected override JsonValue nodeValue(string name) { return m_entries.get(name); }
 }

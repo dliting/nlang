@@ -2,7 +2,7 @@
 """tensor stage-3 benchmark: interpreter matmul vs native kernel.
 
 Compares a hand-written triple-loop NLang matmul against the tensor
-package's tensor.matmul on the same int matrices (128x128, 8 rounds),
+package's tensor.kernel.matmul on the same int matrices (128x128, 8 rounds),
 reporting per-variant medians and the speedup. Manual tool -
 intentionally NOT wired into ctest (timing asserts are flaky in CI).
 Usage:
@@ -66,6 +66,7 @@ int main() {
 SRC_KERNEL = """
 import io;
 import tensor;
+import tensor.kernel;
 int main() {
     int n = @N@;
     int[,] a = int[n, n];
@@ -78,9 +79,9 @@ int main() {
     }
     int[,] c = int[n, n];
     for (int r = 0; r < @ROUNDS@; r = r + 1) {
-        c = tensor.matmul(a, b);
+        c = tensor.kernel.matmul(a, b);
     }
-    io.print(tensor.sum(c));
+    io.print(tensor.kernel.sum(c));
     return 0;
 }
 """
