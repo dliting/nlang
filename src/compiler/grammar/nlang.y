@@ -450,8 +450,10 @@ static SnExpression* InterpAppendPart(SnExpression *pBase,
 static SnExpression* InterpLiteralPart(std::string *pText,
 	const ISourceLocation &loc)
 {
+	std::string sUnescaped = InterpUnescapeDollar(*pText);
+	delete pText;
 	return new SnLiteralExpr(*RnString::Instance(),
-		new std::string(InterpUnescapeDollar(*pText)), loc);
+		new std::string(sUnescaped), loc);
 }
 
 //Phase 9b: scan string literal content for ${identifier} interpolation.

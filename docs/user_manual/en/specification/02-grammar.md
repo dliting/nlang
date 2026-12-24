@@ -130,7 +130,7 @@ return types, `foreach` heads and local declarations (§4.7.9).
 ```ebnf
 NamespaceMember = EnumDecl | StructDecl | ClassDecl | InterfaceDecl ;
 AccessType      = "private" | "protected" | "public" ;
-NodeFlag        = "const" | "static" | "virtual" | "native" ;
+NodeFlag        = "const" | "static" | "virtual" | "native" | "override" ;
 NodeFlags       = NodeFlag { NodeFlag } ;
 
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
@@ -289,6 +289,8 @@ Expression      = ParenthesesExpr | MemberExpr | LiteralExpr
                 | UnaryOp Expression
                 | Expression "as" TypeName [ "[]" | "[,,]" ]
                 | Expression "as" AsGenericTarget
+                | Expression "is" ( TypeName | AsGenericTarget )
+                  [ "[]" | "[,,]" ]
                 | QualifiedGenericReceiver "(" [ ConcreteParamList ] ")"
                 | StringExpr
                 | "func" "<" FuncTypeList ">" "(" [ ConcreteParamList ] ")" ;

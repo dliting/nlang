@@ -102,7 +102,8 @@ NLang IDE：左侧解决方案树（项目与独立`.n`文件）、中部编辑�
    CMake，如置于`/opt/cmake`下的版本）。
 3. 带Qt前缀配置（发行版包可被发现时省略`-DCMAKE_PREFIX_PATH`）：
    ```bash
-   cmake -B build -DCMAKE_PREFIX_PATH=/opt/qt/5.15                   -DNLANG_BUILD_IDE=ON -DNLANG_BUILD_TESTS=ON
+   cmake -B build -DCMAKE_PREFIX_PATH=/opt/qt/5.15 \
+                  -DNLANG_BUILD_IDE=ON -DNLANG_BUILD_TESTS=ON
    ```
    CUDA构建额外传`-DNLANG_CUDA_ROOT`与`-DNLANG_CUDA_ARCH`（见
    多GPU设计笔记）。
