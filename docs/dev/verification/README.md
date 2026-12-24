@@ -27,6 +27,10 @@ v0.15.1 的设计根据首次实测记录整理。其余各版保留开发时的
 
 [运行时边界与共享事实失效](v0161_runtime_boundaries_design.md) · [实施计划](v0161_runtime_boundaries_plan.md)
 
+## v0.16.2
+
+[复杂证明需求评估结果](v0162_proof_evaluation.md)
+
 ## 后续版本
 
 [v0.16.2 评估步骤与 v0.16.4–v0.16.9 候选排期](v016x_roadmap.md)

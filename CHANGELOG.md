@@ -1,3 +1,7 @@
+## [0.16.2] - 2026-12-24
+
+The proof assistant evaluation found no recurring unresolved targets in the available cases. The verifier and its dependencies are unchanged.
+
 ## [0.16.1] - 2026-12-24
 
 Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.
