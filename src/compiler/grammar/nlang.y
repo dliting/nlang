@@ -6,7 +6,12 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
+/*The 2026-12-24 re-measure (bison 3.8.2, the verification-line
+contract grammar invariant/decreases riding TT_Identifier) reads
+75 shift/reduce + 51 reduce/reduce; the record had stayed at the
+2026-12-18 v0.13.21 Task 5 value below because the contract arms
+joined without a re-measure run.
+The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
 re-measure, bison 3.8.2: 74 shift/reduce + 51 reduce/reduce; the
 2026-12-08 v0.13.19 Task 1 state was 74 s/r + 38 r/r; the
 2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
