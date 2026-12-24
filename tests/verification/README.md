@@ -57,6 +57,9 @@ python tests/verification/check_solver.py build-dev/tests/Debug/test_verificatio
 
 ```sh
 python tests/verification/check_boundaries.py path/to/ncc path/to/z3 path/to/nvm
+python tests/verification/check_io_host.py path/to/ncc path/to/z3 path/to/nvm path/to/nlang_io.dll path/to/stdlib
 ```
 
-专项覆盖循环头、回边、continue清理、递减、旧模型复核，比较调度前后字段、局部副本、别名、入口观察和分支，检查未授权调用与项目假设变化。原有 check_runtime.py 另运行双线程信号量探针、无显式让出的循环探针、空引用与数组越界负例，不依赖求解器。
+check_io_host.py 在临时目录复制本次构建文件作为测试参考，覆盖真实输入、EOF、宿主变化和摘要失效。生产使用需要独立审查的参考副本。
+
+调度专项覆盖循环头、回边、continue清理、递减、旧模型复核，比较调度前后字段、局部副本、别名、入口观察和分支，检查未授权调用与项目假设变化。原有 check_runtime.py 另运行双线程信号量探针、无显式让出的循环探针、空引用与数组越界负例，不依赖求解器。

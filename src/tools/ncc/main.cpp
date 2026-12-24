@@ -61,6 +61,7 @@ static void PrintUsage() {
               << "  --no-debug-info            Strip per-statement debug info (no line numbers,\n"
               << "                                breakpoints or stepping in the artifact)\n"
               << "  ncc --verify source.n [--strict --policy file.xml] [--format=json] [--z3 path] [--timeout-ms N]\n"
+              << "      [--assume-nvm-boundaries [--nvm path --io-native path --io-reference dir]]\n"
               << "  ncc --version               Print the compiler version\n";
 }
 

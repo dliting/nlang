@@ -34,11 +34,16 @@ struct BoundaryReport {
 
     void Print(bool json) const {
         if (events.empty()) return;
-        constexpr auto scope = "normal return, isolated scalar locals, interference only at modeled "
+        constexpr auto common = "normal return, isolated scalar locals, interference only at modeled "
                                "suspension points and loop back edges, no lock stability";
         if (json) std::cout << ",\"assumptions\":[";
         bool first = true;
         for (const auto& [caller, event] : events) {
+            const bool io = event.symbol == "io.hasInput";
+            const auto model = io ? "nvm-io-v1" : "nvm-scheduler-v2";
+            string scope = common;
+            if (io) scope += ", reviewed NVM and io files, original host callback and regBlocking, "
+                             "fresh boolean, deployment not attested";
             std::ostringstream fields;
             for (const auto& name : event.invalidated) {
                 if (fields.tellp() > 0) fields << ',';
@@ -49,14 +54,16 @@ struct BoundaryReport {
                 std::cout << "{\"caller\":" << Quote(caller) << ",\"symbol\":" << Quote(event.symbol)
                           << ",\"file\":" << Quote(event.site.file) << ",\"line\":" << event.site.line
                           << ",\"column\":" << event.site.column
-                          << ",\"model\":\"nvm-scheduler-v2\",\"backend\":\"NVM\""
+                          << ",\"model\":" << Quote(model) << ",\"backend\":\"NVM\""
+                          << (io ? ",\"registration\":\"regBlocking\",\"requiresTrustedHost\":true,"
+                                   "\"result\":\"fresh-bool\"" : "")
                           << ",\"scope\":" << Quote(scope)
                           << ",\"maySuspend\":true,\"assumesLockStability\":false"
                           << ",\"runtimeChecks\":\"preserved\""
                           << ",\"invalidated\":[" << fields.str() << "]}";
             } else {
                 std::cout << "Assumption " << caller << " " << event.symbol
-                          << " nvm-scheduler-v2 " << scope << " runtime checks preserved"
+                          << " " << model << " " << scope << " runtime checks preserved"
                           << " invalidated=[" << fields.str() << "] "
                           << event.site.file << ":" << event.site.line << "\n";
             }

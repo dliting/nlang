@@ -35,6 +35,10 @@ v0.15.1 的设计根据首次实测记录整理。其余各版保留开发时的
 
 [隐式调度与循环验证](v0164_implicit_scheduling_design.md) · [实施与验证计划](v0164_implicit_scheduling_plan.md)
 
+## v0.16.5
+
+[io.hasInput 宿主边界](v0165_io_host_design.md) · [实施与验证计划](v0165_io_host_plan.md)
+
 ## 后续版本
 
 [v0.16.2 评估步骤与 v0.16.4–v0.16.9 候选排期](v016x_roadmap.md)

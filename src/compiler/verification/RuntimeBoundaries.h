@@ -1,6 +1,8 @@
 #pragma once
 #include "ArrayGoals.h"
 #include <algorithm>
+#include <nlang/compiler/TranslationUnit.h>
+#include <nlang/compiler/ScriptLocation.h>
 #include "builder/BindingTable.h"
 #include "builder/ModuleRegistry.h"
 #include <nlang/core/Intrinsics.h>
@@ -74,10 +76,51 @@ void Suspend(G& g, State& state, SnInvokeExpr& call)
     g.plan.boundaries.push_back(std::move(event));
 }
 
+// Permit only an entire statement or a local bool assignment. A nested
+// expression might never be evaluated, so Read must remain effect-free.
+template<class G>
+std::optional<TermId> IoInput(G& g, State& state, SnExpression& expr)
+{
+    if (!g.limits.ioHasInput) return {};
+    auto* member = dynamic_cast<SnMemberExpr*>(&expr);
+    if (!member) return {};
+    auto* outer = dynamic_cast<SnIdentifierExpr*>(member->Outer());
+    auto* call = dynamic_cast<SnInvokeExpr*>(member->Inner());
+    if (!outer || outer->Name() != "io" || !call) return {};
+    auto* fn = call->Callee();
+    if (!fn || fn->Name() != "hasInput") return {};
+    if (!g.limits.nvm || g.loop || g.handler || !g.arrays.empty() || !g.expanding.empty())
+        Reject(expr, "io.hasInput requires isolated scalar state");
+    if ((outer->Field() && outer->Field()->Kind() != NK_Namespace) ||
+        call->CalleeExpr() || !fn->ContainFlags(NF_Native) || fn->ContainFlags(NF_Ref) ||
+        fn->IsGenericDeclaration() || fn->Body() || !fn->Contracts().empty() ||
+        !dynamic_cast<const SnNamespace*>(fn->Parent()) || fn->Params().size() ||
+        call->Params().begin() != call->Params().end() ||
+        !fn->EvalDataType() || fn->EvalDataType()->Kind() != NK_Bool)
+        Reject(expr, "unexpected io.hasInput declaration");
+    const auto& registry = *g.limits.nvm;
+    const auto owner = registry.OwnerOfContext(*fn);
+    if (owner == ModuleRegistry::NO_OWNER || registry.ModulePathOf(owner) != "io" ||
+        !(registry.IsExternal(owner) || registry.IsLibraryModule(owner)))
+        Reject(expr, "io.hasInput requires the standard io module");
+    auto* loc = dynamic_cast<const ScriptLocation*>(outer->Location());
+    bool imported = false;
+    if (loc && loc->m_pTransUnit)
+        for (const auto& spec : loc->m_pTransUnit->Imports())
+            if (!spec.wildcard && spec.DottedName() == "io") imported = true;
+    if (!imported) Reject(expr, "io.hasInput requires an explicit io import");
+
+    BoundaryAssumption event{Source(*call), "io.hasInput", {}};
+    RefreshReceiver(g, state, *call, "@resume", &event);
+    g.plan.boundaries.push_back(std::move(event));
+    return Input(g, *call, NK_Bool, "io.hasInput@result");
+}
+
 template<class G>
 void CallStatement(G& g, State& state, SnInvokeStmt& stmt)
 {
     auto* expr = stmt.Expr();
+    if (expr && IoInput(g, state, *expr)) return;
     if (auto* member = dynamic_cast<SnMemberExpr*>(expr)) {
         auto* outer = dynamic_cast<SnIdentifierExpr*>(member->Outer());
         if (!outer || outer->Name() != "thread" ||

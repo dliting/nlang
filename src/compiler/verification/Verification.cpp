@@ -243,8 +243,13 @@ struct Generator {
         }
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
-        auto value = Read(state, *stmt.Right());
         const auto type = plan.terms[it->second].type;
+        std::optional<TermId> input;
+        if constexpr (std::is_same_v<Assignment, SnAssignStmt>) {
+            if (type == NK_Bool && dynamic_cast<const SnLocalVar*>(field))
+                input = IoInput(*this, state, *stmt.Right());
+        }
+        auto value = input ? *input : Read(state, *stmt.Right());
         if (plan.terms[value].type != type)
             Reject(stmt, "unsupported implicit assignment conversion");
         if constexpr (std::is_same_v<Assignment, SnCompoundAssignStmt>) {

@@ -94,6 +94,8 @@ struct Limits {
     std::size_t terms = 65536;
     // Opt in only for resolved declarations from this exact builder.
     const ModuleRegistry* nvm = nullptr;
+    // Caller has checked the reviewed NVM, native I/O and stdlib files.
+    bool ioHasInput = false;
 };
 
 NLANG_COMPILER_API ProofPlan GenerateForReceiver(const SnFunction&, const SnClassDecl&, Limits = {});

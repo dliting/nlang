@@ -1,3 +1,7 @@
+## [0.16.5] - 2026-12-24
+
+With a reviewed NVM and io library, the verifier can model io.hasInput as a possible suspension returning an unknown boolean. Project checks reject changed host evidence.
+
 ## [0.16.4] - 2026-12-24
 
 The opt-in NVM verifier now invalidates receiver fields at loop back edges, including continue after cleanup. Project checks reject evidence from the older scheduler model.

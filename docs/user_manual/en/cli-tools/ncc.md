@@ -251,3 +251,15 @@ This mode rejects loops in functions with array parameters. When receiver fields
 Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points and loop back edges. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
 
 For `tools/verify_project.py`, pass `--assume-nvm-boundaries --nvm path/to/nvm` to both record and check. The tool compares the specified NVM file fingerprint and regenerated assumptions. It does not run the file or attest which runtime a deployment will use.
+
+#### Checking the host files for io.hasInput
+
+```sh
+ncc --verify --assume-nvm-boundaries --nvm path/to/nvm --io-native path/to/nlang_io.dll --io-reference reviewed --format=json main.n
+```
+
+Independently review NVM, the native io library with its original registration and host callback, and the matching standard library. Keep separate read-only copies as `reviewed/nvm`, `reviewed/nlang_io`, `reviewed/io.n` and `reviewed/io.npkg`. Only the first two reference names omit platform extensions. Use actual platform filenames on the command line. Before and after verification, ncc compares the selected files and its standard library with the copies. Missing, empty, identical by file identity (including hard links), or byte-mismatched pairs block verification, as does a shadowing `io.ncu`.
+
+With an explicit `import io;`, use a standalone `io.hasInput();` or assign directly to a local as in `bool ready = io.hasInput();`. The reported `nvm-io-v1` assumption allows scheduling during this `regBlocking` call. Each normal return produces a fresh unknown boolean. Saved local scalars survive, but recheck receiver fields through every alias. A positive observation cannot guarantee the next read. Calls in conditions, compound expressions, loops and exception handlers remain unsupported.
+
+Pass the same four options to `tools/verify_project.py` for both record and check. It reruns verification and compares host and reference fingerprints. Keep files and paths immutable throughout verification and deploy the same combination with the original callback. The verifier cannot attest the reference origin or the library actually loaded at deployment.

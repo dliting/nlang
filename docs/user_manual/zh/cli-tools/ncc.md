@@ -181,3 +181,15 @@ ncc --verify --assume-nvm-boundaries --format=json main.n
 报告的`assumptions`逐项列出调用者、位置、符号、后端、模型版本和失效字段。结论以正常返回、局部标量隔离、外界干扰只发生于已建模的挂起点和循环回边为条件。若无法保证其他调度点不产生干扰，请勿采用该结论。验证器不证明任意线程交错下的正确性，不推断互斥锁协议，也不接受任意宿主native调用。运行时保护始终保留。
 
 使用`tools/verify_project.py`时，记录和复核都需同时传入`--assume-nvm-boundaries --nvm path/to/nvm`。工具比对指定NVM文件的指纹和重新生成的假设，不执行该文件，也不能保证部署时选用的运行时与该文件一致。
+
+#### 核对io.hasInput的宿主文件
+
+```sh
+ncc --verify --assume-nvm-boundaries --nvm path/to/nvm --io-native path/to/nlang_io.dll --io-reference reviewed --format=json main.n
+```
+
+先独立审查具备原版注册和宿主回调的NVM、原生io库以及配套标准库。将四份只读参考副本分别存为`reviewed/nvm`、`reviewed/nlang_io`、`reviewed/io.n`、`reviewed/io.npkg`。前两个参考文件不带扩展名，命令中实际文件使用本机文件名。验证前后，工具比对所选文件及编译器标准库与参考副本的内容。缺失、空文件、同一文件或硬链接、内容不同、存在遮蔽包的`io.ncu`均会阻止验证。
+
+显式`import io;`后，可单独调用`io.hasInput();`或直接赋给局部变量，如`bool ready = io.hasInput();`。报告中的`nvm-io-v1`假设允许`regBlocking`调用交接调度。正常返回时，每次结果均为未知布尔值。调用前保存的局部标量仍有效，必须重新检查接收者字段及其别名。不能由此推断下次读取成功。条件、复合表达式、循环和异常处理中的调用仍不支持。
+
+记录与复核项目时向`tools/verify_project.py`传入相同的四个选项。工具会重新验证并比对宿主和参考文件的指纹。验证期间须保证文件及路径不变，部署时须装载相同组合并保留原版回调。工具无法认证参考来源或部署时实际装载的库。

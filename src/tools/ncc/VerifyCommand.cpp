@@ -28,12 +28,14 @@ using namespace verification;
 namespace fs = std::filesystem;
 using std::string;
 struct Options {
-    fs::path source, policy;
+    fs::path source, policy, runtime, ioReference, ioNative;
     std::vector<fs::path> dependencies;
     SolverOptions solver;
     bool strict = false;
     bool nvm = false;
 };
+#include "IoHostChecks.inc"
+
 struct Target {
     Baseline baseline;
     std::optional<ClassEffects> effects;
@@ -137,6 +139,13 @@ Options Parse(int argc, char** argv)
         if (arg == "--strict") opts.strict = true;
         else if (arg == "--assume-nvm-boundaries") opts.nvm = true;
         else if (arg == "--format=json") continue;
+        else if (arg == "--nvm" || arg == "--io-native" || arg == "--io-reference") {
+            auto& path = arg == "--nvm" ? opts.runtime :
+                         arg == "--io-native" ? opts.ioNative : opts.ioReference;
+            if (!path.empty()) throw std::runtime_error("duplicate " + arg);
+            path = fs::u8path(next());
+            if (path.empty()) throw std::runtime_error("empty " + arg);
+        }
         else if (arg == "--dependency") opts.dependencies.push_back(fs::u8path(next()));
         else if (arg == "--policy") opts.policy = fs::u8path(next());
         else if (arg == "--z3") opts.solver.executable = fs::u8path(next());
@@ -153,6 +162,9 @@ Options Parse(int argc, char** argv)
         else opts.source = fs::u8path(arg);
     }
     if (opts.source.empty()) throw std::runtime_error("missing source file");
+    if ((!opts.runtime.empty() || !opts.ioNative.empty() || !opts.ioReference.empty()) &&
+        (!opts.nvm || opts.runtime.empty() || opts.ioNative.empty() || opts.ioReference.empty()))
+        throw std::runtime_error("io requires --assume-nvm-boundaries --nvm --io-native --io-reference");
     if (opts.nvm && (!opts.policy.empty() || opts.strict))
         throw std::runtime_error("NVM boundary assumptions cannot override verification policy");
     if (opts.strict && opts.policy.empty()) throw std::runtime_error("--strict requires --policy");
@@ -359,7 +371,7 @@ Functions Index(const ModuleBuilder& builder)
 
 void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&, Limits)>& use,
              Output* output = nullptr, const SolverOptions* solver = nullptr,
-             const std::vector<fs::path>& dependencies = {}, bool nvm = false)
+             const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false)
 {
     std::ifstream input(file);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
@@ -382,6 +394,7 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
         throw std::runtime_error("source analysis failed");
     Limits limits;
     if (nvm) limits.nvm = &builder.Registry();
+    limits.ioHasInput = io;
     if (output && solver) InterfaceChecks(*output, builder, *solver, limits);
     if (output && !dependencies.empty()) {
         VerificationSummary graph;
@@ -462,7 +475,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
                         out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
             } else VerifySelected(out, *it->second, entry.second, opts, limits);
         }
-    }, &out, &opts.solver, opts.dependencies, opts.nvm);
+    }, &out, &opts.solver, opts.dependencies, opts.nvm, !opts.ioReference.empty());
 }
 } // namespace
 
@@ -472,7 +485,10 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
     bool json = false;
     for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
     try {
-        Run(out, Parse(argc, argv), stdlib);
+        const auto opts = Parse(argc, argv);
+        CheckIoHost(opts, stdlib);
+        Run(out, opts, stdlib);
+        CheckIoHost(opts, stdlib);
     } catch (const std::exception& error) {
         out.Add({"", "configuration", "Error", error.what()});
     }
