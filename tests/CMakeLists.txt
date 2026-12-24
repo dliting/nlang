@@ -1870,6 +1870,19 @@ target_link_libraries(test_lambda_parse
 
 add_test(NAME lambda_parse_tests COMMAND test_lambda_parse)
 
+add_executable(test_parser_corpus test_compiler/test_parser_corpus.cpp)
+target_link_libraries(test_parser_corpus PRIVATE nlang_compiler nlang_runtime)
+# Keep generated scratch trees (tests/temp) out of the source corpus.
+add_test(NAME parser_corpus_tests COMMAND test_parser_corpus
+    examples stdlib tests/e2e tests/fixtures tests/verification)
+set_tests_properties(parser_corpus_tests PROPERTIES
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 180)
+if(PYTHON3_EXECUTABLE)
+    add_test(NAME glr_matrix_tests COMMAND ${PYTHON3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler/check_glr_matrix.py
+        $<TARGET_FILE:test_parser_corpus>)
+endif()
+
 # v0.13.23 exception-surface grammar tests: defer statement shapes and
 # rejections, catch alternative type lists with when-filters, and the
 # reserved-word occupancy diagnostics (parse only — Tasks 3-4 own the

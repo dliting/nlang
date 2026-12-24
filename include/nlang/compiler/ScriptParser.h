@@ -49,7 +49,7 @@ public:
 	std::string CaptureSpanText(const ScriptLocation &begin,
 		const ScriptLocation &end);
 
-	void Log(CompileLogLevel, ISourceLocation&, const char *szFormat, ...);
+	void Log(CompileLogLevel, const ISourceLocation&, const char *szFormat, ...);
 
 	/*
 	v0.13.13b D-1 (module variables): name feed for the hidden module holder

@@ -14,14 +14,9 @@ endif()
 
 add_custom_command(
     OUTPUT ${GENERATED_DIR}/nlang.tab.cpp ${GENERATED_DIR}/nlang.tab.h
-    #The grammar carries accepted conflicts (2026-11-30 merged-grammar
-    #re-measure: the counts live in the header ledger in nlang.y), and
-    #deterministic parsers cannot
-    #use %expect alongside any r/r conflict, so the conflict notices are
-    #silenced here; the counts are pinned by the accepted-conflict ledger
-    #in nlang.y and its re-measurement gate.
+    # GLR split counts are explicit in the grammar. Runtime ambiguities
+    # are checked independently by parser_corpus_tests.
     COMMAND ${BISON_EXE} -d --header=${GENERATED_DIR}/nlang.tab.h
-        -Wno-conflicts-sr -Wno-conflicts-rr
         -o ${GENERATED_DIR}/nlang.tab.cpp ${GRAMMAR_DIR}/nlang.y
     DEPENDS ${GRAMMAR_DIR}/nlang.y
     COMMENT "Generating Bison parser"

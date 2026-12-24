@@ -1,11 +1,25 @@
 /*bison version 3.8.2 */
 %require "3.0"
+%glr-parser
+%expect 41
+%expect-rr 67
 %define api.pure
 %parse-param { nlang::ScriptParser &parser }
 %parse-param { yyscan_t yyscanner }
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
+/* GLR policy (v0.16.3). Counts pin potential splits only. The corpus
+gate rejects unresolved parses. Dynamic priorities apply only to alternatives
+of the same nonterminal over the same input:
+  TopItem: rejected formal prefix > module variable > script statement >
+           const function diagnostic > modifier-led function.
+  Statement: dedicated invoke/declaration > expression wrapper.
+  Expression: qualified cast > direct call/member/group > postfix fallback.
+  Members and module variables keep the specific modifier arm (including
+  its source range); primitive constraint keywords retain their diagnostic.
+The old LALR ledger below records the origins of these overlaps. */
+
 /*The 2026-12-24 re-measure (bison 3.8.2, the verification-line
 contract grammar invariant/decreases riding TT_Identifier) reads
 75 shift/reduce + 51 reduce/reduce; the record had stayed at the
@@ -120,11 +134,7 @@ for all 16 type-starting lookaheads, and `>` leaves only the `$@2`
 reduce. The group's readings are pinned by test_compiler/
 test_module_var.cpp (every TopModuleVar spelling including named-type
 and `func<>` heads) and the module_var_* e2e family.
-Deterministic parsers cannot use %expect alongside any r/r
-conflict, so there is no %expect here. The counts are pinned by the
-accepted-conflict ledger below and re-measured by the direct bison
-gate on every grammar edit; the build passes -Wno-conflicts-sr and
--Wno-conflicts-rr to stay silent.*/
+End of the historical LALR summary.*/
 
 %code requires {
 
@@ -181,7 +191,7 @@ using namespace nlang;
 //wrap to a small rank. Both OT_BracketsND productions route through
 //this one factory.
 static SnArrayTypeExpr* MakeArrayTypeND(SnFieldExpr *pElem,
-	ISourceLocation& loc, int commaCount, ScriptParser& parser)
+	const ISourceLocation& loc, int commaCount, ScriptParser& parser)
 {
 	const int rank = commaCount + 1;
 	if (rank > kMaxArrayRank)
@@ -226,7 +236,7 @@ static SnStatement* WrapBodyParagraph(SnStatement *pBody,
 //The loc parameter is non-const by necessity: ScriptParser::Log takes the
 //location by non-const reference (the MakeArrayTypeND precedent above).
 static void RejectModuleVarModifiers(ScriptParser &parser, NodeBits flags,
-	ISourceLocation &loc)
+	const ISourceLocation &loc)
 {
 	if ((flags & NF_Virtual) != 0)
 		parser.Log(CLL_Error, loc,
@@ -281,7 +291,7 @@ static void DisposeLambdaParam(nlang::LambdaParam &param)
 //raw for the parameter gate. Returns false when the item does not
 //match and must stay raw.
 static bool FoldGenericHeadParam(nlang::LambdaParam &param,
-	nlang::SnBinaryExpr *pOuter, ISourceLocation &loc)
+	nlang::SnBinaryExpr *pOuter, const ISourceLocation &loc)
 {
 	if (pOuter->Op() != nlang::SnBinaryExpr::OP_Greater
 		|| pOuter->Right()->Kind() != NK_IdentifierExpr
@@ -315,7 +325,7 @@ static bool FoldGenericHeadParam(nlang::LambdaParam &param,
 }
 
 static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
-	ISourceLocation &loc)
+	const ISourceLocation &loc)
 {
 	for (auto &param : params)
 	{
@@ -363,7 +373,7 @@ static void FoldBareIdentifierParams(std::vector<nlang::LambdaParam> &params,
 //semantic diagnostics here. The placeholder returned on the reject paths
 //is never resolved (HasError aborts the build before the resolver runs).
 static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
-	std::vector<nlang::LambdaParam> *pParams, ISourceLocation& loc)
+	std::vector<nlang::LambdaParam> *pParams, const ISourceLocation& loc)
 {
 	if (pParams->empty())
 	{
@@ -394,7 +404,7 @@ static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
 //Returns SnLiteralExpr if no ${...} found; otherwise builds OP_Add tree.
 //$$ escape: $$ -> $ (literal dollar).
 static SnExpression* BuildStringExpr(
-	std::string* pRawText, ISourceLocation& loc, ScriptParser& parser)
+	std::string* pRawText, const ISourceLocation& loc, ScriptParser& parser)
 {
 	//Fast path: no '$' at all -> plain literal. Transfer pRawText ownership.
 	if (pRawText->find('$') == std::string::npos)
@@ -652,7 +662,7 @@ struct TypeParamElem
 //constraint) so the parse recovers past the declaration and the
 //build fails on the diagnostic.
 static SnTypeConstraint* RejectTypeKeywordConstraint(
-	ScriptParser &parser, ISourceLocation &loc)
+	ScriptParser &parser, const ISourceLocation &loc)
 {
 	parser.Log(CLL_Error, loc,
 		"a type keyword cannot name a constraint; use \"number\"/"
@@ -712,7 +722,7 @@ static void ApplyTypeParams(TDecl *pDecl,
 }
 
 static void AppendLoopClause(ScriptParser &parser, SnFunction::ContractList &clauses,
-    std::string *raw, SnExpression *condition, ISourceLocation &loc)
+    std::string *raw, SnExpression *condition, const ISourceLocation &loc)
 {
     std::unique_ptr<std::string> name(raw);
     using Mode = SnAssertStmt::Mode;
@@ -725,7 +735,7 @@ static void AppendLoopClause(ScriptParser &parser, SnFunction::ContractList &cla
 }
 
 static void AppendContract(ScriptParser &parser, SnFunction::ContractList &clauses,
-	std::string *pName, SnExpression *pCondition, ISourceLocation &loc)
+	std::string *pName, SnExpression *pCondition, const ISourceLocation &loc)
 {
 	std::unique_ptr<std::string> name(pName);
 	using Mode = SnAssertStmt::Mode;
@@ -736,7 +746,7 @@ static void AppendContract(ScriptParser &parser, SnFunction::ContractList &claus
 }
 
 static void AttachContracts(ScriptParser &parser, SnField *pTarget,
-	SnFunction::ContractList *pClauses, ISourceLocation &loc)
+	SnFunction::ContractList *pClauses, const ISourceLocation &loc)
 {
 	std::unique_ptr<SnFunction::ContractList> clauses(pClauses);
 	bool measured = false;
@@ -1049,6 +1059,9 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %nonassoc P_Then
 %nonassoc KT_Else
 
+// Shift '<' and '.' into a cast target; lambda bodies consume operators greedily.
+%precedence P_TypePrefix
+%precedence OT_Arrow
 %right OT_BXORS OT_BORS OT_DIVS OT_DECS OT_INCS OT_MULS OT_BANDS OT_MODS
 %left OT_OR
 %left OT_AND
@@ -1057,7 +1070,7 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %left '&'
 %left OT_EQ OT_NE
 %left OT_GE '>' OT_LE '<'
-%left OT_RSH OT_LSH
+%left OT_RSH OT_LSH OT_GluedGt
 %left '-' '+'
 %left '/' '*' '%'
 %right '~' P_Minus '!'
@@ -1084,10 +1097,11 @@ namespace nlang
 
 typedef yyscan_t NScanInfo;
 typedef YYSTYPE NToken;
+static_assert(std::is_trivially_copyable_v<NToken>);
 
 } //namespace nlang
 
-void yyerror(YYLTYPE *loc, nlang::ScriptParser&, yyscan_t, char *s, ...);
+void yyerror(YYLTYPE *loc, nlang::ScriptParser&, yyscan_t, const char *s, ...);
 
 extern int yylex \
     (YYSTYPE *yylval_param, YYLTYPE *yylloc_param, yyscan_t yyscanner);
@@ -1227,7 +1241,23 @@ Contracts: '@' TT_Identifier '(' Expression ')' {
 				AppendContract(parser, *$$, $3, $5, @2);
 			} ;
 
-TopItem:    Contracts ClassDecl {
+// At file scope the first constructor argument also starts a formal
+// parameter. Preserve the existing diagnostic when a qualified or
+// incomplete generic type reaches its delimiter without a parameter name.
+RejectedFormal: QualifiedType { delete $1; }
+              | IdentifierExpr '<' Type { delete $1; delete $3; } ;
+
+TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
+                    parser.Log(CLL_Error, @5, "syntax error");
+                    parser.Log(CLL_Error, @1, "Invalid statement.");
+                    delete $1; delete $2; $$ = nullptr;
+                } |
+                HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 5 {
+                    parser.Log(CLL_Error, @5, "syntax error");
+                    parser.Log(CLL_Error, @1, "Invalid statement.");
+                    delete $1; delete $2; delete $6; $$ = nullptr;
+                } |
+                Contracts ClassDecl {
                         std::unique_ptr<SnFunction::ContractList> clauses($1);
                         for (const auto& clause : *clauses)
                             if (clause->AssertionMode() != SnAssertStmt::Mode::Invariant)
@@ -1246,23 +1276,20 @@ TopItem:    Contracts ClassDecl {
 					NamespaceMember {
 						$$ = $1;
 					} |
-					Statement {
+					Statement %dprec 3 {
 						$$ = $1;
 					} |
 					TopBareFunc {
 						$$ = $1;
 					} |
-					TopModFunc {
+					TopModFunc %dprec 1 {
 						$$ = $1;
 					} |
 					//v0.13.13b D-1: a file-level variable declaration reads as a
 					//module variable (CompileUnit routes the field into the hidden
 					//module holder). The shape is the local-declaration statement's
-					//spelling; at the top level the shared-prefix reduce/reduce
-					//states resolve to the module-variable reading because the
-					//TopModuleVar rules are declared before the statement family
-					//(per-rule order breaks r/r ties — see the ledger header counts).
-					TopModuleVar {
+					//spelling; prefer module storage to script locals.
+					TopModuleVar %dprec 4 {
 						$$ = $1;
 					} |
 					//v0.13.0 D5: bare const-led function shapes parse here so
@@ -1275,23 +1302,19 @@ TopItem:    Contracts ClassDecl {
 					//Adds one shared-paren conflict state (1 s/r + 2 r/r) of
 					//the accepted epsilon family — see the FormalParamList
 					//comment and the ledger header counts.
-					KT_Const HeadType TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+					KT_Const HeadType TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
 						$$ = nullptr;
 					} |
-					KT_Const KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+					KT_Const KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
 						$$ = nullptr;
 					} ;
 
-//v3H (updated 0.9.15): the bare form without a body is a declaration and
-//moves behind the explicit KT_Func marker (func Foo f();). The bare
-//"T name();" is no longer ambiguous: the explicit empty-parens arms make
-//')' a shift, and the token after ')' decides — '{' reads a zero-parameter
-//definition, ';' or ',' reads a zero-argument construction (the same
-//reading the in-body form has always had).
+// The nullable parameter lists share the empty prefix. A following
+// body selects a function; a bare T name(); constructs a value.
 TopBareFunc:	TopBareHeader Paragraph {
 						$1->Body($2);
 						$$ = $1;
@@ -1324,10 +1347,7 @@ TopGenericBareHeader:	HeadType TT_Identifier TypeParams '(' FormalParamList ')' 
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, $5, @1);
 							ApplyTypeParams($$, $3);
 						} |
-						HeadType TT_Identifier TypeParams '(' ')' {
-							$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, new PtrList<SnFormalParam>(), @1);
-							ApplyTypeParams($$, $3);
-						} |
+
 						//v0.13.9 phase 3: `T& pick<T>(...)` — the '&' mark rides
 						//the return-type node (same convention as the out mark).
 						HeadType '&' TT_Identifier TypeParams '(' FormalParamList ')' {
@@ -1335,11 +1355,7 @@ TopGenericBareHeader:	HeadType TT_Identifier TypeParams '(' FormalParamList ')' 
 							$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, $6, @1);
 							ApplyTypeParams($$, $4);
 						} |
-						HeadType '&' TT_Identifier TypeParams '(' ')' {
-							$1->AddFlags(NF_Ref);
-							$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, new PtrList<SnFormalParam>(), @1);
-							ApplyTypeParams($$, $4);
-						} |
+
 						KT_Void TT_Identifier TypeParams '(' FormalParamList ')' {
 							$$ = new SnFunction(FA_Default, NF_NONE | NF_ExplicitVoid, nullptr, $2, $5, @1);
 							ApplyTypeParams($$, $3);
@@ -1348,19 +1364,14 @@ TopGenericBareHeader:	HeadType TT_Identifier TypeParams '(' FormalParamList ')' 
 TopBareHeader:	HeadType TT_Identifier '(' FormalParamList ')' {
 						$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, $4, @1);
 					} |
-					HeadType TT_Identifier '(' ')' {
-						$$ = new SnFunction(FA_Default, NF_NONE, $1, $2, new PtrList<SnFormalParam>(), @1);
-					} |
+
 					//v0.13.9 phase 3: `int& f()` — inline '&' arm; the mark
 					//rides the return-type node.
 					HeadType '&' TT_Identifier '(' FormalParamList ')' {
 						$1->AddFlags(NF_Ref);
 						$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, $5, @1);
 					} |
-					HeadType '&' TT_Identifier '(' ')' {
-						$1->AddFlags(NF_Ref);
-						$$ = new SnFunction(FA_Default, NF_NONE, $1, $3, new PtrList<SnFormalParam>(), @1);
-					} |
+
 					KT_Void TT_Identifier '(' FormalParamList ')' {
 						$$ = new SnFunction(FA_Default, NF_NONE | NF_ExplicitVoid, nullptr, $2, $4, @1);
 					} ;
@@ -1516,13 +1527,7 @@ FormalParamList:	FormalParamList ',' FormalParam {
 						{
 							/*on empty */
 							$$ = new PtrList<SnFormalParam>();
-							//v0.9.1: this epsilon and ConcreteParamList's epsilon meet in
-							//the shared paren state (2 r/r; a third such state exists
-						//since v0.13.0 behind the top-level const-function
-						//diagnostic arms on TopItem). Rule order picks the winner:
-							//FormalParamList stays earlier in this file, so the function
-							//header wins and zero-parameter definitions parse (D6).
-						} ;
+							} ;
 
 FormalParam:	NodeFlagsNonEmpty TypeRef TT_Identifier '=' Expression {
 						$$ = new SnFormalParam($1, $2, $3, $5, @1);
@@ -1632,36 +1637,36 @@ TopModuleVar:	HeadType TT_Identifier ';' {
 				//keep the statement reading. `const` keeps the D5
 				//function-header arm's `'('` shift untouched (a header
 				//diverges from these arms at the `'('`).
-				KT_Static HeadType TT_Identifier ';' {
+				KT_Static HeadType TT_Identifier ';' %dprec 2 {
 					$$ = new SnClassField($2, $3, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
-				KT_Static HeadType TT_Identifier '=' Expression ';' {
+				KT_Static HeadType TT_Identifier '=' Expression ';' %dprec 2 {
 					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
 					$$->AddFlags(NF_Static | NF_ModuleVar);
 				} |
-				KT_Static KT_Const HeadType TT_Identifier ';' {
+				KT_Static KT_Const HeadType TT_Identifier ';' %dprec 2 {
 					$$ = new SnClassField($3, $4, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
-				KT_Static KT_Const HeadType TT_Identifier '=' Expression ';' {
+				KT_Static KT_Const HeadType TT_Identifier '=' Expression ';' %dprec 2 {
 					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
-				KT_Const HeadType TT_Identifier ';' {
+				KT_Const HeadType TT_Identifier ';' %dprec 2 {
 					$$ = new SnClassField($2, $3, FA_Public, @1);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
-				KT_Const HeadType TT_Identifier '=' Expression ';' {
+				KT_Const HeadType TT_Identifier '=' Expression ';' %dprec 2 {
 					$$ = new SnClassField($2, $3, FA_Public, @1, $5);
 					$$->AddFlags(NF_Static | NF_Const | NF_ModuleVar);
 				} |
-				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' {
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier ';' %dprec 1 {
 					RejectModuleVarModifiers(parser, $2, @2);
 					$$ = new SnClassField($3, $4, FA_Public, @1);
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} |
-				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' {
+				AccessTypeEmpty NodeFlagsNonEmpty HeadType TT_Identifier '=' Expression ';' %dprec 1 {
 					RejectModuleVarModifiers(parser, $2, @2);
 					$$ = new SnClassField($3, $4, FA_Public, @1, $6);
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
@@ -1713,10 +1718,10 @@ Statement:	';' {
 				ReturnStmt {
 					$$ = $1;
 				} |
-				InvokeStmt {
+				InvokeStmt %dprec 2 {
 					$$ = $1;
 				} |
-				LocalDeclStmt {
+				LocalDeclStmt %dprec 2 {
 					$$ = $1;
 				} |
 				DeclLocalConst {
@@ -1777,7 +1782,7 @@ Statement:	';' {
 				//shift wins), so they keep their existing shape. Only a
 				//call may stand as a statement — a bare value expression
 				//(`g;`) still fails, now with an exact diagnosis.
-				Expression ';' {
+				Expression ';' %dprec 1 {
 					if ($1->Kind() != NK_InvokeExpr)
 					{
 						parser.Log(CLL_Error, @1,
@@ -1878,7 +1883,17 @@ DeferStmt:	KT_Defer Expression ';' {
 Local variable declaration statement.
 Phase 9a: `const Type decls;` form marks all locals as const (NF_Const).
 */
-LocalDeclStmt: HeadType LocalDeclList ';' {
+LocalDeclStmt: KT_Static HeadType '&' LocalDeclList ';' {
+                        parser.Log(CLL_Error, @3, "syntax error");
+                        parser.Log(CLL_Error, @1, "Invalid statement.");
+                        $$ = new SnLocalDeclStmt($2, $4, @1);
+                    } |
+                    HeadType '&' OT_Brackets LocalDeclList ';' {
+                        parser.Log(CLL_Error, @3, "syntax error");
+                        parser.Log(CLL_Error, @1, "Invalid statement.");
+                        $$ = new SnLocalDeclStmt($1, $4, @1);
+                    } |
+                    HeadType LocalDeclList ';' {
 						$$ = new SnLocalDeclStmt($1, $2, @1);
 					} |
 					//v0.13.9 phase 3: reference local declarations. The
@@ -1940,12 +1955,6 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//arm; the resolver dispatches per declarator.
 					LocalDeclList ',' TT_Identifier '(' ConcreteParamList ')' {
 						$1->push_back({*$3, nullptr, $5, nullptr});
-						$$ = $1;
-					} |
-					//0.10.7 D1: zero-argument direct-init continuation
-					//`T a, b();` — explicit empty parens (0.9.15 reading).
-					LocalDeclList ',' TT_Identifier '(' ')' {
-						$1->push_back({*$3, nullptr, new PtrList<SnExpression>(), nullptr});
 						$$ = $1;
 					} |
 					//0.10.7 D1: sized continuation `T a, b[n];` (and the
@@ -2022,14 +2031,6 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '(' ConcreteParamList ')' {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, $3, nullptr});
-					} |
-					//0.9.15: zero-argument direct-init `T name();` — the
-					//explicit empty-parens arms make ')' a shift instead of
-					//the double-epsilon reduce that forced the function
-					//header reading; the token after ')' decides.
-					TT_Identifier '(' ')' {
-						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
-						$$->push_back({*$1, nullptr, new PtrList<SnExpression>(), nullptr});
 					} |
 					//0.9.0: C-style sized array declaration `T name[n];`
 					//(and the partial-init form `T name[n] = [e1, e2];`).
@@ -2794,12 +2795,17 @@ TypeParamsOpt:	TypeParams { $$ = $1; } |
 //`class C<K` the parser needed '>' to reduce the base arm, so the ','
 //had no action (0.11.0 shipped single-parameter-only; the spec's
 //TypeParams EBNF always described the list).
-TypeParams:	'<' TypeParam TypeParamRests '>' {
+// A declared generic opener may still be a comparison on another
+// stack. Never change shared lexer state from a deferred reduction.
+// Only adjacent right angles can also form a shift expression.
+TypeClose: '>' | OT_GluedGt ;
+
+TypeParams:	'<' TypeParam TypeParamRests TypeClose {
 					$$ = $3;
 					$$->insert($$->begin(), *$2);
 					delete $2;
 				} |
-				OT_TypeLt TypeParam TypeParamRests '>' {
+				OT_TypeLt TypeParam TypeParamRests TypeClose {
 					/*0.13.1a: the probe-matched spelling. A generic
 					 *FUNCTION declaration `f<T>(...)` scans as OT_TypeLt —
 					 *the forward probe sees identifier '<' ids '>' '(' and
@@ -2891,56 +2897,48 @@ TypeConstraint:	KT_Number {
 							nlang::TypeParamConstraintFamily::Ordered,
 							nullptr};
 					} |
-					ConstraintName {
+					ConstraintName %dprec 1 {
 						$$ = new nlang::SnTypeConstraint{
 							nlang::TypeParamConstraintKind::Nominal,
 							nlang::TypeParamConstraintFamily::Number,
 							$1};
 					} |
-					KT_Int { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Byte { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Ubyte { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Short { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Ushort { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Uint { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Long { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_ULong { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Float { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Double { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_String { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Bool { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Char { $$ = RejectTypeKeywordConstraint(parser, @1); } |
-					KT_Void { $$ = RejectTypeKeywordConstraint(parser, @1); }
+					KT_Int %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Byte %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Ubyte %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Short %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Ushort %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Uint %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Long %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_ULong %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Float %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Double %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_String %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Bool %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Char %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); } |
+					KT_Void %dprec 2 { $$ = RejectTypeKeywordConstraint(parser, @1); }
 				;
 
 /*
 The nominal constraint target: a mirror of BaseName's arm set (bare /
 qualified / instantiated, both angle spellings — the position-local
 discipline the ClassInheritOpt comment below records, with the
-position-local generic arms and their own mid-rule depth increment).
-After the constraint ':' a '<' following a type head can only open
-type arguments, so `class FBound<T: Comparable<T>>` closes on the
-scanner's glued-">>" split — the mid-rule IncGenericDepth below feeds
-it exactly like the base-position twin.
+position-local generic arms sharing TypeClose).
 */
 ConstraintName:	TypeName { $$ = $1; } |
-				IdentifierExpr OT_TypeLt TypeList '>' {
+				IdentifierExpr OT_TypeLt TypeList TypeClose {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 						$3, @1);
 				} |
-				IdentifierExpr '<' {
-						parser.Scanner().IncGenericDepth();
-						} TypeList '>' {
+				IdentifierExpr '<' TypeList TypeClose {
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
-							$4, @1);
+							$3, @1);
 					} |
-				QualifiedType OT_TypeLt TypeList '>' {
+				QualifiedType OT_TypeLt TypeList TypeClose {
 					$$ = new SnGenericTypeExpr($1, $3, @1);
 				} |
-				QualifiedType '<' {
-						parser.Scanner().IncGenericDepth();
-						} TypeList '>' {
-						$$ = new SnGenericTypeExpr($1, $4, @1);
+				QualifiedType '<' TypeList TypeClose {
+						$$ = new SnGenericTypeExpr($1, $3, @1);
 					} ;
 
 /*
@@ -2956,9 +2954,7 @@ reachable solely through the TypeParamsOpt state, arming a bogus
 colon-less base spelling instead of the intended one. The base position
 is unambiguous (after ':' a '<' following a type head can only open
 type arguments), so the dual angle spellings follow the Type rule's
-own discipline: OT_TypeLt for scan-flagged names, plain '<' (with the
-mid-rule
-depth increment) for user-declared generics. Both create the same
+own discipline: OT_TypeLt for scan-flagged names, plain '<' for user-declared generics. Both create the same
 SnGenericTypeExpr the type path builds, so the base resolves through
 the one generic-use path and the class binds the INSTANTIATED base
 (the 0.13.15 spec's D-C mapping).
@@ -2973,23 +2969,19 @@ ClassInheritOpt comment above for why the arms live position-local
 here.
 */
 BaseName:	TypeName { $$ = $1; } |
-			IdentifierExpr OT_TypeLt TypeList '>' {
+			IdentifierExpr OT_TypeLt TypeList TypeClose {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 					$3, @1);
 			} |
-			IdentifierExpr '<' {
-					parser.Scanner().IncGenericDepth();
-				} TypeList '>' {
+			IdentifierExpr '<' TypeList TypeClose {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
-						$4, @1);
+						$3, @1);
 				} |
-			QualifiedType OT_TypeLt TypeList '>' {
+			QualifiedType OT_TypeLt TypeList TypeClose {
 				$$ = new SnGenericTypeExpr($1, $3, @1);
 			} |
-			QualifiedType '<' {
-					parser.Scanner().IncGenericDepth();
-				} TypeList '>' {
-					$$ = new SnGenericTypeExpr($1, $4, @1);
+			QualifiedType '<' TypeList TypeClose {
+					$$ = new SnGenericTypeExpr($1, $3, @1);
 				} ;
 
 //A type spelled at a position that has a unique leading token (':' after a
@@ -2999,8 +2991,8 @@ BaseName:	TypeName { $$ = $1; } |
 //expects a '.' AFTER a type name, so bison's shift default is the only
 //correct reading. A statement head cannot use this shape (see the
 //HeadType comment above).
-TypeName:	NameExpr { $$ = $1; } |
-			QualifiedType { $$ = $1; } ;
+TypeName:	NameExpr %prec P_TypePrefix { $$ = $1; } |
+			QualifiedType %prec P_TypePrefix { $$ = $1; } ;
 
 /*
 Optional "implements I1, I2" clause on a class. Empty when omitted.
@@ -3029,32 +3021,28 @@ position-local is what leaves the remaining non-generic as-targets
 untouched. The implements position is unambiguous (a '<' after an
 entry's head can only open type arguments), so the dual angle
 spellings follow the Type rule exactly: OT_TypeLt for scan-flagged
-names, plain '<' (with the mid-rule depth increment) for user-declared
+names, plain '<' for user-declared
 generics. Both create the same SnGenericTypeExpr the type path builds,
 so the clause resolves through the one generic-use path and the class
 binds the INSTANTIATED interface.
 */
 ImplementsName:	TypeName { $$ = $1; } |
-				IdentifierExpr OT_TypeLt TypeList '>' {
+				IdentifierExpr OT_TypeLt TypeList TypeClose {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 						$3, @1);
 				} |
-				IdentifierExpr '<' {
-						parser.Scanner().IncGenericDepth();
-					} TypeList '>' {
+				IdentifierExpr '<' TypeList TypeClose {
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
-							$4, @1);
+							$3, @1);
 					} |
 				//v0.13.14 (T5): the qualified twin —
 				//`implements lib.Pair<int, string>`. Same dual angle
 				//spellings as the bare arms above.
-				QualifiedType OT_TypeLt TypeList '>' {
+				QualifiedType OT_TypeLt TypeList TypeClose {
 					$$ = new SnGenericTypeExpr($1, $3, @1);
 				} |
-				QualifiedType '<' {
-						parser.Scanner().IncGenericDepth();
-					} TypeList '>' {
-						$$ = new SnGenericTypeExpr($1, $4, @1);
+				QualifiedType '<' TypeList TypeClose {
+						$$ = new SnGenericTypeExpr($1, $3, @1);
 					} ;
 
 /*
@@ -3219,7 +3207,7 @@ ClassMember: RawClassMember { $$ = $1; } |
 			$$ = $2;
 		} ;
 
-RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					auto* func = new SnFunction($1, $2, $3, $4, $6, @2);
 					if ($8 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract | NF_Virtual);
@@ -3233,7 +3221,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 				//state and lose it to the field-arm identifier shifts,
 				//dead-ending every plain-type method; the twins instead
 				//shift '&' directly in that state.
-				AccessType NodeFlag Type '&' TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag Type '&' TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					$3->AddFlags(NF_Ref);
 					auto* func = new SnFunction($1, $2, $3, $5, $7, @2);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3242,7 +3230,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($9);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty Type TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					auto* func = new SnFunction($1, $2, $3, $4, $6, @3);
 					if ($8 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract | NF_Virtual);
@@ -3250,7 +3238,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($8);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					$3->AddFlags(NF_Ref);
 					auto* func = new SnFunction($1, $2, $3, $5, $7, @3);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3277,7 +3265,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 					$$ = func;
 				} |
 
-				AccessType NodeFlag KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $6, @2);
 					if ($8 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract | NF_Virtual);
@@ -3285,7 +3273,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($8);
 					$$ = func;
 				}
-				| AccessType NodeFlagsNonEmpty KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				| AccessType NodeFlagsNonEmpty KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $6, @3);
 					if ($8 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract | NF_Virtual);
@@ -3315,7 +3303,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 				//unchanged and no mid-rule hook is needed. The ctor-spelling
 				//arms keep no twin: a constructor's type parameters are the
 				//owning class's, never its own.
-				AccessType NodeFlag Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					auto* func = new SnFunction($1, $2, $3, $4, $7, @2);
 					ApplyTypeParams(func, $5);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3324,7 +3312,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($9);
 					$$ = func;
 				} |
-				AccessType NodeFlag Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					$3->AddFlags(NF_Ref);
 					auto* func = new SnFunction($1, $2, $3, $5, $8, @2);
 					ApplyTypeParams(func, $6);
@@ -3334,7 +3322,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($10);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty Type TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					auto* func = new SnFunction($1, $2, $3, $4, $7, @3);
 					ApplyTypeParams(func, $5);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3343,7 +3331,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($9);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty Type '&' TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					$3->AddFlags(NF_Ref);
 					auto* func = new SnFunction($1, $2, $3, $5, $8, @3);
 					ApplyTypeParams(func, $6);
@@ -3372,7 +3360,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($9);
 					$$ = func;
 				} |
-				AccessType NodeFlag KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @2);
 					ApplyTypeParams(func, $5);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3381,7 +3369,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($9);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty KT_Void TT_Identifier TypeParams '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					auto* func = new SnFunction($1, $2 | NF_ExplicitVoid, nullptr, $4, $7, @3);
 					ApplyTypeParams(func, $5);
 					if ($9 == nullptr && ($2 & NF_Native) == 0)
@@ -3412,7 +3400,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 				//is dispatch bookkeeping a constructor must never carry
 				//(the ctor flag contract rejects it), and the resolver's
 				//abstract contract pass names the ctor conflict itself.
-				AccessType NodeFlag TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlag TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 					auto* func = new SnFunction($1, $2, nullptr, $3, $5, @2);
 					if ($7 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract);
@@ -3420,7 +3408,7 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 						func->Body($7);
 					$$ = func;
 				} |
-				AccessType NodeFlagsNonEmpty TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi {
+				AccessType NodeFlagsNonEmpty TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 1 {
 					auto* func = new SnFunction($1, $2, nullptr, $3, $5, @3);
 					if ($7 == nullptr && ($2 & NF_Native) == 0)
 						func->AddFlags(NF_Abstract);
@@ -3458,12 +3446,12 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 				//function arm waiting for '('. The ';'/`=`/`(` split after
 				//`AccessType NodeFlag Type TT_Identifier` is the same clean
 				//token split as the plural arms.
-				AccessType NodeFlag Type TT_Identifier ';' {
+				AccessType NodeFlag Type TT_Identifier ';' %dprec 2 {
 					auto* field = new SnClassField($3, $4, $1, @1);
 					field->AddFlags($2);
 					$$ = field;
 				} |
-				AccessType NodeFlag Type TT_Identifier '=' Expression ';' {
+				AccessType NodeFlag Type TT_Identifier '=' Expression ';' %dprec 2 {
 					auto* field = new SnClassField($3, $4, $1, @1, $6);
 					field->AddFlags($2);
 					$$ = field;
@@ -3475,12 +3463,12 @@ RawClassMember:	AccessType NodeFlag Type TT_Identifier '(' FormalParamList ')' F
 				//TT_Identifier` is the same one proven in the interface
 				//body. The member contract (StatementResolverTypes.cpp)
 				//admits only NF_Static and NF_Static|NF_Const here.
-				AccessType NodeFlagsNonEmpty Type TT_Identifier ';' {
+				AccessType NodeFlagsNonEmpty Type TT_Identifier ';' %dprec 1 {
 					auto* field = new SnClassField($3, $4, $1, @1);
 					field->AddFlags($2);
 					$$ = field;
 				} |
-				AccessType NodeFlagsNonEmpty Type TT_Identifier '=' Expression ';' {
+				AccessType NodeFlagsNonEmpty Type TT_Identifier '=' Expression ';' %dprec 1 {
 					auto* field = new SnClassField($3, $4, $1, @1, $6);
 					field->AddFlags($2);
 					$$ = field;
@@ -3507,6 +3495,7 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //the InterfaceDecl empty-body production) took the grammar from 75 rr
 //conflicts down to none, as the re-measure below shows. Removed in the
 //Phase 10 audit; do not re-add without a real use.
+//Historical LALR ledger (superseded by the GLR policy above).
 //Accepted-conflict ledger (re-measured 2026-10-28, bison 3.8.2, on the
 //0.11 merge grammar): 30 shift/reduce, 3 reduce/reduce. Re-measured
 //unchanged 2026-10-29 (v0.12.1, bison 3.8.2): the Type arm's mid-rule
@@ -3827,7 +3816,7 @@ AccessType:	KT_Private  	{ $$ = FA_Private;      } |
 //tests/e2e/generic_constraint_decl_ok.n (all three declaration surfaces
 //parse and run) and tests/e2e/err_generic_constraint_type_keyword.n
 //(the rejection diagnostic).
-NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
+NameExpr:	IdentifierExpr %prec P_TypePrefix { $$ = new SnNameExpr($1, @1); } ;
 
 //Type non-terminal used in type contexts (declarations, params, fields).
 //Uses OT_Brackets ('[]' as single token) to disambiguate array type
@@ -3840,14 +3829,11 @@ NameExpr:	IdentifierExpr	{ $$ = new SnNameExpr($1, @1); } ;
 //plain '<' for user-declared generics, whose names cannot live in a
 //scan-time set. The openers are distinct tokens, so the sister
 //productions never compete over one lookahead.
-//v0.12.1: the plain-'<' arm carries a mid-rule depth increment — the
-//scanner's glued-closer split (">>" as two '>') reads the nesting
-//depth, and only the parser can know a declared generic's '<' opened
-//a type-argument list.
+// Plain openers use TypeClose without touching scanner state.
 Type:	NameExpr		{ $$ = $1; } |
 				QualifiedType	{ $$ = $1; } |
-				IdentifierExpr OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1); } |
-				IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1); } |
+				IdentifierExpr OT_TypeLt TypeList TypeClose	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1); } |
+				IdentifierExpr '<' TypeList TypeClose	{ $$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1); } |
 				//v0.13.14 (T5): the qualified-instance spellings —
 				//`lib.Box<int>` at type positions (fields, params,
 				//return types, type arguments). The base rides
@@ -3855,31 +3841,31 @@ Type:	NameExpr		{ $$ = $1; } |
 				//module-anchored template lookup; both angle spellings
 				//mirror the bare arms above (OT_TypeLt covers a
 				//scan-flagged member name such as a module's own List,
-				//plain '<' with the mid-rule depth increment covers
+				//plain '<' with TypeClose covers
 				//declared templates).
-				QualifiedType OT_TypeLt TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $3, @1); } |
-				QualifiedType '<' { parser.Scanner().IncGenericDepth(); } TypeList '>'	{ $$ = new SnGenericTypeExpr($1, $4, @1); } |
+				QualifiedType OT_TypeLt TypeList TypeClose	{ $$ = new SnGenericTypeExpr($1, $3, @1); } |
+				QualifiedType '<' TypeList TypeClose	{ $$ = new SnGenericTypeExpr($1, $3, @1); } |
 				//Phase 13: void in the first type-arg slot (func's return
 				//slot). KT_Void never derives Type, so the void spellings
 				//need their own sister productions; the void node must be a
 				//real type argument so `func<void,int>` and `func<int>`
 				//produce different GenericInstKeys.
-				IdentifierExpr OT_TypeLt KT_Void '>'	{
+				IdentifierExpr OT_TypeLt KT_Void TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 							new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 					} |
-				IdentifierExpr '<' KT_Void '>'	{
+				IdentifierExpr '<' KT_Void TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 							new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 					} |
-				IdentifierExpr OT_TypeLt KT_Void ',' TypeList '>'	{
+				IdentifierExpr OT_TypeLt KT_Void ',' TypeList TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$5->insert($5->begin(), pVoid);
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 					} |
-				IdentifierExpr '<' KT_Void ',' TypeList '>'	{
+				IdentifierExpr '<' KT_Void ',' TypeList TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$5->insert($5->begin(), pVoid);
 						$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
@@ -3890,15 +3876,15 @@ Type:	NameExpr		{ $$ = $1; } |
 				//keyword is always scan-flagged, so only the OT_TypeLt
 				//spelling is reachable here. v0.13.9 phase 3: the argument
 				//slots ride FuncTypeList so `func<int&>` parses.
-				KT_Func OT_TypeLt FuncTypeList '>'	{
+				KT_Func OT_TypeLt FuncTypeList TypeClose	{
 						$$ = MakeFuncType($3, @1);
 					} |
-				KT_Func OT_TypeLt KT_Void '>'	{
+				KT_Func OT_TypeLt KT_Void TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$$ = MakeFuncType(
 							new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 					} |
-				KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>'	{
+				KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 						$5->insert($5->begin(), pVoid);
 						$$ = MakeFuncType($5, @1);
@@ -3959,33 +3945,28 @@ HeadType:	IdentifierExpr {
 			//init contexts hold no HeadType items, so bitwise '&' stays
 			//an expression operator there. See the conflict ledger in
 			//this file's header.
-			IdentifierExpr OT_TypeLt TypeList '>' {
+			IdentifierExpr OT_TypeLt TypeList TypeClose {
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
 			} |
-			//v0.13.14 (T5): the missing mid-rule depth increment —
-			//without it a nested user-declared generic at a statement
-			//head (`Box<Box<int>> x;`) never splits the closing ">>"
-			//and dies on OT_RSH. The Type rule's plain arm has carried
-			//the increment since v0.12.1; this bare twin now matches.
-			IdentifierExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
-				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $4, @1);
+			IdentifierExpr '<' TypeList TypeClose {
+				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
 			} |
-			IdentifierExpr OT_TypeLt KT_Void '>' {
+			IdentifierExpr OT_TypeLt KT_Void TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 					new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 			} |
-			IdentifierExpr '<' KT_Void '>' {
+			IdentifierExpr '<' KT_Void TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 					new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 			} |
-			IdentifierExpr OT_TypeLt KT_Void ',' TypeList '>' {
+			IdentifierExpr OT_TypeLt KT_Void ',' TypeList TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$5->insert($5->begin(), pVoid);
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
 			} |
-			IdentifierExpr '<' KT_Void ',' TypeList '>' {
+			IdentifierExpr '<' KT_Void ',' TypeList TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$5->insert($5->begin(), pVoid);
 				$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
@@ -4001,11 +3982,11 @@ HeadType:	IdentifierExpr {
 			//form (probed 2026-11-28: `3 < z;` dies at the statement
 			//rule), so these arms only turn dead spellings into
 			//declarations.
-			MemberExpr OT_TypeLt TypeList '>' {
+			MemberExpr OT_TypeLt TypeList TypeClose {
 				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $3, @1);
 			} |
-			MemberExpr '<' { parser.Scanner().IncGenericDepth(); } TypeList '>' {
-				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $4, @1);
+			MemberExpr '<' TypeList TypeClose {
+				$$ = new SnGenericTypeExpr(MakeQualifiedChainBase($1, @1), $3, @1);
 			} |
 			//0.8.3: func is a keyword; its generic spellings mirror
 			//the IdentifierExpr ones above but start from KT_Func and
@@ -4013,15 +3994,15 @@ HeadType:	IdentifierExpr {
 			//keyword is always scan-flagged, so only the OT_TypeLt
 			//spelling is reachable. v0.13.9 phase 3: the argument
 			//slots ride FuncTypeList so `func<int&>` parses.
-			KT_Func OT_TypeLt FuncTypeList '>' {
+			KT_Func OT_TypeLt FuncTypeList TypeClose {
 				$$ = MakeFuncType($3, @1);
 			} |
-			KT_Func OT_TypeLt KT_Void '>' {
+			KT_Func OT_TypeLt KT_Void TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$$ = MakeFuncType(
 					new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 			} |
-			KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' {
+			KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose {
 				auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 				$5->insert($5->begin(), pVoid);
 				$$ = MakeFuncType($5, @1);
@@ -4068,15 +4049,15 @@ HeadType:	IdentifierExpr {
 ParenHeadType:	IdentifierExpr {
 					$$ = new SnNameExpr($1, @1);
 				} |
-				IdentifierExpr OT_TypeLt TypeList '>' {
+				IdentifierExpr OT_TypeLt TypeList TypeClose {
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1);
 				} |
-				IdentifierExpr OT_TypeLt KT_Void '>' {
+				IdentifierExpr OT_TypeLt KT_Void TypeClose {
 					auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1),
 						new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 				} |
-				IdentifierExpr OT_TypeLt KT_Void ',' TypeList '>' {
+				IdentifierExpr OT_TypeLt KT_Void ',' TypeList TypeClose {
 					auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 					$5->insert($5->begin(), pVoid);
 					$$ = new SnGenericTypeExpr(new SnNameExpr($1, @1), $5, @1);
@@ -4084,15 +4065,15 @@ ParenHeadType:	IdentifierExpr {
 				MemberExpr {
 					$$ = MakeQualifiedChainBase($1, @1);
 				} |
-				KT_Func OT_TypeLt FuncTypeList '>' {
+				KT_Func OT_TypeLt FuncTypeList TypeClose {
 					$$ = MakeFuncType($3, @1);
 				} |
-				KT_Func OT_TypeLt KT_Void '>' {
+				KT_Func OT_TypeLt KT_Void TypeClose {
 					auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 					$$ = MakeFuncType(
 						new std::vector<nlang::SnFieldExpr*>{ pVoid }, @1);
 				} |
-				KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' {
+				KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose {
 					auto* pVoid = new SnIdentifierExpr(NK_Void, @3);
 					$5->insert($5->begin(), pVoid);
 					$$ = MakeFuncType($5, @1);
@@ -4149,10 +4130,10 @@ FuncTypeList:	FuncTypeArg {
 						$$ = $1;
 					} ;
 
-Expression:	ParenthesesExpr	{ $$ = $1; } |
-				MemberExpr		{ $$ = $1; } |
+Expression:	ParenthesesExpr	%dprec 2 { $$ = $1; } |
+				MemberExpr		%dprec 2 { $$ = $1; } |
 				LiteralExpr		{ $$ = $1; } |
-				InvokeExpr		{ $$ = $1; } |
+				InvokeExpr		%dprec 2 { $$ = $1; } |
 				IdentifierExpr	{ $$ = $1; } |
 				SubscriptExpr		{ $$ = $1; } |
 				KT_This		{ $$ = new SnThisExpr(@1); } |
@@ -4197,7 +4178,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//(below); their type contexts still parse on the
 				//plain-'<' arms. In this state '{' shifts
 				//(the literal) and a name reduces the type.
-				IdentifierExpr OT_TypeLt TypeList '>' '{' InitEntries '}' {
+				IdentifierExpr OT_TypeLt TypeList TypeClose '{' InitEntries '}' {
 					$$ = new SnInitListExpr(
 						new SnGenericTypeExpr(new SnNameExpr($1, @1), $3, @1),
 						*$6, false, @1);
@@ -4227,10 +4208,10 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//expression resolution gates the type and the resolver
 				//reports the not-callable diagnostic (value-call channel,
 				//ExprResolverInvoke.cpp).
-				Expression '(' ConcreteParamList ')' {
+				Expression '(' ConcreteParamList ')' %dprec 1 {
 					$$ = new SnInvokeExpr($1, $3, @1);
 				} |
-				Expression '+' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Add, $1, $3, @1); } |
+				Expression '+' Expression	%dprec 1 { $$ = new SnBinaryExpr(SnBinaryExpr::OP_Add, $1, $3, @1); } |
 				Expression '-' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Sub, $1, $3, @1); } |
 				Expression '*' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Mul, $1, $3, @1); } |
 				Expression '/' Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Div, $1, $3, @1); } |
@@ -4242,7 +4223,8 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//0.9.9: shift operators; tokens and precedence existed since
 				//0.7.5 (between relational and additive), productions did not.
 				Expression OT_LSH Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Shl, $1, $3, @1); } |
-				Expression OT_RSH Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Shr, $1, $3, @1); } |
+				Expression OT_GluedGt '>' Expression %prec OT_RSH { $$ = new SnBinaryExpr(SnBinaryExpr::OP_Shr, $1, $4, @1); } |
+                Expression OT_RSH Expression	{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_Shr, $1, $3, @1); } |
 				//v0.13.7: bitwise family; tokens and precedence existed
 				//since 0.7.5, productions did not (same history as shift).
 				Expression '&' Expression		{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitAnd, $1, $3, @1); } |
@@ -4256,7 +4238,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				'+' Expression %prec P_Minus	{ $$ = $2; } |
 				'!' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_LogicalNot, $2, @1); } |
 				'~' Expression					{ $$ = new SnBinaryExpr(SnBinaryExpr::OP_BitNot, $2, @1); } |
-				Expression KT_As TypeName		{ $$ = new SnAsExpr($1, $3, @2); } |
+				Expression KT_As TypeName		%dprec 3 { $$ = new SnAsExpr($1, $3, @2); } |
 				//v0.13.15 Task 11: the as-target gains the func spellings —
 				//`o as func<int, int>` binds the target signature into the
 				//TypeDesc constant pool (OP_CheckCastFunc). The keyword is
@@ -4264,17 +4246,17 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//(the Type-context func arms' rule); the node is the same
 				//MakeFuncType generic spelling the type positions build, and
 				//the resolver's builtin-generic dispatch resolves it.
-				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>'	{
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList TypeClose	{
 						$$ = new SnAsExpr($1, MakeFuncType($5, @3), @2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void '>'	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$$ = new SnAsExpr($1,
 							MakeFuncType(
 								new std::vector<nlang::SnFieldExpr*>{ pVoid }, @3),
 							@2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>'	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$7->insert($7->begin(), pVoid);
 						$$ = new SnAsExpr($1, MakeFuncType($7, @3), @2);
@@ -4289,11 +4271,11 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//func spelling never reaches AsGenericTarget) and the
 				//scanner's keyword rule already opened the generic
 				//depth, so no mid-rule depth action belongs here.
-				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_Brackets	{
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList TypeClose OT_Brackets	{
 						$$ = new SnAsExpr($1,
 							new SnArrayTypeExpr(MakeFuncType($5, @3), @7), @2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_Brackets	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void TypeClose OT_Brackets	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$$ = new SnAsExpr($1,
 							new SnArrayTypeExpr(
@@ -4302,17 +4284,17 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 								@7),
 							@2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_Brackets	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose OT_Brackets	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$7->insert($7->begin(), pVoid);
 						$$ = new SnAsExpr($1,
 							new SnArrayTypeExpr(MakeFuncType($7, @3), @9), @2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt FuncTypeList '>' OT_BracketsND	{
+				Expression KT_As KT_Func OT_TypeLt FuncTypeList TypeClose OT_BracketsND	{
 						$$ = new SnAsExpr($1,
 							MakeArrayTypeND(MakeFuncType($5, @3), @7, $7, parser), @2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void '>' OT_BracketsND	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void TypeClose OT_BracketsND	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$$ = new SnAsExpr($1,
 							MakeArrayTypeND(
@@ -4321,7 +4303,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 								@7, $7, parser),
 							@2);
 					} |
-				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList '>' OT_BracketsND	{
+				Expression KT_As KT_Func OT_TypeLt KT_Void ',' FuncTypeList TypeClose OT_BracketsND	{
 						auto* pVoid = new SnIdentifierExpr(NK_Void, @4);
 						$7->insert($7->begin(), pVoid);
 						$$ = new SnAsExpr($1,
@@ -4331,9 +4313,8 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//`o as Box<int>` distinguishes instantiations of one erased
 				//template row (the descriptor check joins OP_CheckCast).
 				//Both angle spellings mirror Type's generic arms: OT_TypeLt
-				//for scan-flagged names (built-ins), plain '<' with the
-				//mid-rule depth increment for user-declared templates.
-				Expression KT_As IdentifierExpr OT_TypeLt TypeList '>'	{
+				//for scan-flagged names (built-ins), plain '<' for user-declared templates.
+				Expression KT_As IdentifierExpr OT_TypeLt TypeList TypeClose	{
 						$$ = new SnAsExpr($1,
 							new SnGenericTypeExpr(new SnNameExpr($3, @3), $5, @3), @2);
 					} |
@@ -4341,7 +4322,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//`h as lib.Pair<string, int>`. The OT_TypeLt spelling
 				//arms here; the plain-'<' twin rides AsGenericTarget
 				//below so the bracket variants inherit it too.
-				Expression KT_As QualifiedType OT_TypeLt TypeList '>'	{
+				Expression KT_As QualifiedType OT_TypeLt TypeList TypeClose	{
 						$$ = new SnAsExpr($1,
 							new SnGenericTypeExpr($3, $5, @3), @2);
 					} |
@@ -4354,7 +4335,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//v0.13.1 D5: the annotated array of instantiations —
 				//`o as Box<string>[]`. The element check joins the rank
 				//check (OP_CheckArrayType + the element descriptor row).
-				Expression KT_As IdentifierExpr OT_TypeLt TypeList '>' OT_Brackets	{
+				Expression KT_As IdentifierExpr OT_TypeLt TypeList TypeClose OT_Brackets	{
 						$$ = new SnAsExpr($1,
 							new SnArrayTypeExpr(
 								new SnGenericTypeExpr(new SnNameExpr($3, @3), $5, @3), @7),
@@ -4362,7 +4343,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 					} |
 				Expression KT_As AsGenericTarget OT_Brackets
 					{ $$ = new SnAsExpr($1, new SnArrayTypeExpr($3, @4), @2); } |
-				Expression KT_As IdentifierExpr OT_TypeLt TypeList '>' OT_BracketsND	{
+				Expression KT_As IdentifierExpr OT_TypeLt TypeList TypeClose OT_BracketsND	{
 						$$ = new SnAsExpr($1,
 							MakeArrayTypeND(
 								new SnGenericTypeExpr(new SnNameExpr($3, @3), $5, @3),
@@ -4386,7 +4367,7 @@ Expression:	ParenthesesExpr	{ $$ = $1; } |
 				//this arm cannot collide with the generic-name parses; the
 				//keyword is always scan-flagged, so only the OT_TypeLt
 				//spelling is reachable.
-				KT_Func OT_TypeLt FuncTypeList '>' '(' ConcreteParamList ')' {
+				KT_Func OT_TypeLt FuncTypeList TypeClose '(' ConcreteParamList ')' {
 					$$ = new SnNewExpr(MakeFuncType($3, @1), $6, @1);
 				} ;
 
@@ -4452,26 +4433,18 @@ LambdaExpr:	ParenPrefix OT_Arrow Expression {
 						delete $1;
 					} ;
 
-//v0.13.1 D5: the plain-'<' generic as-target core for the array-suffix
-//arms (`o as Box<string>[]`). Its ONE mid-rule depth increment is its
-//own parse position — an inline twin inside the Expression arms would
-//put three empty actions on one position, and the reduce/reduce
-//resolution keeps only the first (the suffix arms would go dead).
-AsGenericTarget:	IdentifierExpr '<' {
-						parser.Scanner().IncGenericDepth();
-					} TypeList '>'	{
+// Share the plain-angle target between the scalar and array arms.
+AsGenericTarget:	IdentifierExpr '<' TypeList TypeClose	{
 						$$ = new SnGenericTypeExpr(
-							new SnNameExpr($1, @1), $4, @1);
+							new SnNameExpr($1, @1), $3, @1);
 					} |
 					//v0.13.14 (T5): the qualified twin — plain-'<'
 					//spelling only (the OT_TypeLt one arms directly in
 					//the as-family). A qualified base routes the generic
 					//use through the module-anchored template lookup, and
 					//the as-family's bracket variants inherit this arm.
-					QualifiedType '<' {
-						parser.Scanner().IncGenericDepth();
-					} TypeList '>'	{
-						$$ = new SnGenericTypeExpr($1, $4, @1);
+					QualifiedType '<' TypeList TypeClose	{
+						$$ = new SnGenericTypeExpr($1, $3, @1);
 					} ;
 
 //0.13.1a Task 3: expression-position generic spelling on a declared
@@ -4485,7 +4458,7 @@ AsGenericTarget:	IdentifierExpr '<' {
 //continuations live in MemberExpr ('.'), the Expression constructor
 //arm ('('), and the SubscriptExpr array-creation arm ('[').
 QualifiedGenericReceiver:
-				IdentifierExpr OT_TypeLt TypeList '>'	{
+				IdentifierExpr OT_TypeLt TypeList TypeClose	{
 					$$ = new SnGenericTypeExpr(
 						new SnNameExpr($1, @1), $3, @1);
 				} |
@@ -4502,7 +4475,7 @@ QualifiedGenericReceiver:
 				//OT_TypeLt is the probe's dedicated token (the balanced
 				//body terminates on '.', '(' or '['), so this arm never
 				//competes with the comparison '<'.
-				MemberExpr OT_TypeLt TypeList '>'	{
+				MemberExpr OT_TypeLt TypeList TypeClose	{
 					$$ = new SnGenericTypeExpr(
 						MakeCallReceiverChainBase($1, @1), $3, @1);
 				} ;
@@ -4728,10 +4701,7 @@ ConcreteParamList:	ConcreteParamList ',' ConcreteParam {
 						{
 							//on empty
 							$$ = new PtrList<SnExpression>();
-								//v0.9.1: must stay BELOW FormalParamList in this file —
-								//the two epsilons meet in the shared paren state; see
-								//the note there (D6).
-						} ;
+								} ;
 
 //Phase 9c: a concrete parameter is either a positional argument (any
 //expression) or a named argument `name = expr`. The `=` here is at the
@@ -4762,7 +4732,7 @@ ConcreteParam:	TT_Identifier '=' BracedInitExpr {
 
 %%
 
-void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t, char *szFmt, ...)
+void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t, const char *szFmt, ...)
 {
     va_list ap;
     va_start(ap, szFmt);
