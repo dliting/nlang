@@ -131,3 +131,32 @@ def test_teardown_removes_only_its_own_namespace():
         assert os.path.isfile(marker)
     finally:
         shutil.rmtree(ns_first, ignore_errors=True)
+
+
+def test_asan_shard_assignment():
+    assert runner._shard_owner('stdlib_http_big_head', 4, 1) == 0
+    assert runner._shard_owner('stdlib_http_big_head', 4, 3) == 3
+    assert runner._shard_owner('http_conc_bench', 0, 3) == 3
+    assert [runner._shard_owner('basic', i, 3) for i in range(6)] == [0, 1, 2, 0, 1, 2]
+
+
+@pytest.mark.parametrize('rc,output,expected_rc', [
+    (0, 'SKIP second (env)', 0),
+    (0, 'PASS first', 1),
+    (0, '', 1),
+    (1, 'FAIL second', 1),
+])
+def test_asan_shard_verdict(monkeypatch, rc, output, expected_rc):
+    from collections import Counter
+    tags = set()
+
+    def run(argv, env, **kwargs):
+        tags.add(env['NLANG_E2E_SCRATCH_TAG'])
+        if '](0,2)' in argv[2]:
+            return subprocess.CompletedProcess(argv, 0, 'PASS first')
+        return subprocess.CompletedProcess(argv, rc, output)
+
+    monkeypatch.setattr(runner.subprocess, 'run', run)
+    expected = Counter(['first', 'second'])
+    assert runner.run_shards(runner.__file__, 2, expected) == expected_rc
+    assert len(tags) == 2

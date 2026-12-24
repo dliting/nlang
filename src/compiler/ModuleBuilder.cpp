@@ -60,6 +60,11 @@ bool ModuleBuilder::AnalyzeSource(const std::string &source)
 		PrepareUnits(source.c_str()) && ResolveAll();
 }
 
+bool ModuleBuilder::AnalyzeFiles()
+{
+    return !m_upEnv->Params().m_SourceFiles.empty() && PrepareUnits() && ResolveAll();
+}
+
 bool ModuleBuilder::PrepareUnits(const char *source)
 {
 	if (!CreateModule())

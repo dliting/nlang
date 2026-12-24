@@ -6,7 +6,12 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
+/*The 2026-12-24 re-measure (bison 3.8.2, the verification-line
+contract grammar invariant/decreases riding TT_Identifier) reads
+75 shift/reduce + 51 reduce/reduce; the record had stayed at the
+2026-12-18 v0.13.21 Task 5 value below because the contract arms
+joined without a re-measure run.
+The grammar carries accepted conflicts (2026-12-18 v0.13.21 Task 5
 re-measure, bison 3.8.2: 74 shift/reduce + 51 reduce/reduce; the
 2026-12-08 v0.13.19 Task 1 state was 74 s/r + 38 r/r; the
 2026-11-30 merged-grammar state was 74 s/r + 12 r/r, the dev
@@ -706,22 +711,44 @@ static void ApplyTypeParams(TDecl *pDecl,
 	pDecl->SetTypeParamConstraints(std::move(constraints));
 }
 
+static void AppendLoopClause(ScriptParser &parser, SnFunction::ContractList &clauses,
+    std::string *raw, SnExpression *condition, ISourceLocation &loc)
+{
+    std::unique_ptr<std::string> name(raw);
+    using Mode = SnAssertStmt::Mode;
+    if ((*name != "invariant" && *name != "decreases") ||
+        (clauses.empty() && *name != "invariant") ||
+        (!clauses.empty() && clauses.back()->AssertionMode() == Mode::Decreases))
+        parser.Log(CLL_Error, loc, "Expected loop invariants followed by an optional decreases clause.");
+    clauses.push_back(std::make_unique<SnAssertStmt>(condition, loc,
+        *name == "invariant" ? Mode::Invariant : Mode::Decreases));
+}
+
 static void AppendContract(ScriptParser &parser, SnFunction::ContractList &clauses,
 	std::string *pName, SnExpression *pCondition, ISourceLocation &loc)
 {
 	std::unique_ptr<std::string> name(pName);
 	using Mode = SnAssertStmt::Mode;
-	if (*name != "requires" && *name != "ensures")
+	if (*name != "requires" && *name != "ensures" && *name != "invariant" && *name != "decreases")
 		parser.Log(CLL_Error, loc, "Unknown contract annotation '@%s'.", name->c_str());
 	clauses.push_back(std::make_unique<SnAssertStmt>(pCondition, loc,
-		*name == "requires" ? Mode::Requires : Mode::Ensures));
+		*name == "decreases" ? Mode::Decreases : *name == "invariant" ? Mode::Invariant : (*name == "requires" ? Mode::Requires : Mode::Ensures)));
 }
 
 static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 	SnFunction::ContractList *pClauses, ISourceLocation &loc)
 {
 	std::unique_ptr<SnFunction::ContractList> clauses(pClauses);
-	if (pTarget->Kind() != NK_Function)
+	bool measured = false;
+    for (const auto& clause : *clauses) {
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Decreases) {
+            if (measured) parser.Log(CLL_Error, loc, "Duplicate recursion measure.");
+            measured = true;
+        }
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Invariant)
+            parser.Log(CLL_Error, loc, "An invariant requires a class or loop.");
+    }
+    if (pTarget->Kind() != NK_Function)
 		parser.Log(CLL_Error, loc, "Contract annotations require a function.");
 	else
 		static_cast<SnFunction *>(pTarget)->SetContracts(std::move(*clauses));
@@ -842,7 +869,7 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 %type <v_pImportSpec>			ImportPath ImportTail
 %type <v_pField>				NamespaceMember
 %type <v_pField>				TopModuleVar
-%type <v_pContracts> Contracts
+%type <v_pContracts> Contracts LoopClauses
 %type <v_pField> RawClassMember RawInterfaceMember
 %type <v_pFunction> RawEnumMethod
 %type <v_pSyntaxNode>			TopItem
@@ -1200,7 +1227,15 @@ Contracts: '@' TT_Identifier '(' Expression ')' {
 				AppendContract(parser, *$$, $3, $5, @2);
 			} ;
 
-TopItem:	Contracts TopBareFunc {
+TopItem:    Contracts ClassDecl {
+                        std::unique_ptr<SnFunction::ContractList> clauses($1);
+                        for (const auto& clause : *clauses)
+                            if (clause->AssertionMode() != SnAssertStmt::Mode::Invariant)
+                                parser.Log(CLL_Error, @1, "Only invariants may annotate classes.");
+                        $2->Invariants() = std::move(*clauses);
+                        $$ = $2;
+                    } |
+                    Contracts TopBareFunc {
 						AttachContracts(parser, $2, $1, @1);
 						$$ = $2;
 					} |
@@ -1642,7 +1677,22 @@ TopModuleVar:	HeadType TT_Identifier ';' {
 					$$->AddFlags($2 | NF_Static | NF_ModuleVar);
 				} ;
 
-StatementList:	StatementList '@' KT_Assert '(' Expression ')' ';' {
+LoopClauses: '@' TT_Identifier '(' Expression ')' {
+                    $$ = new SnFunction::ContractList();
+                    AppendLoopClause(parser, *$$, $2, $4, @1);
+                } |
+                LoopClauses '@' TT_Identifier '(' Expression ')' {
+                    $$ = $1;
+                    AppendLoopClause(parser, *$$, $3, $5, @2);
+                } ;
+
+StatementList: StatementList LoopClauses WhileStmt {
+                        std::unique_ptr<SnFunction::ContractList> clauses($2);
+                        for (auto &clause : *clauses) $1->push_back(clause.release());
+                        $1->push_back($3);
+                        $$ = $1;
+                    } |
+                    StatementList '@' KT_Assert '(' Expression ')' ';' {
 						$1->push_back(new SnAssertStmt($5, @2, SnAssertStmt::Mode::Verify));
 						$$ = $1;
 					} |

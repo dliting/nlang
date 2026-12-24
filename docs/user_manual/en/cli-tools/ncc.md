@@ -168,3 +168,68 @@ search-dir entry for it.
 For the full five-level order, `native` libraries and graphical
 configuration in nide, see
 ["Packages and Import Search"](../specification/03-program-structure/packages.md).
+
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets during continuous integration.
+
+## Verifying functions
+
+Verification requires Z3. Supply the executable path with `--z3` or put its directory on PATH. Ordinary compilation does not require Z3. Use `--timeout-ms` to set the per-query timeout in milliseconds, which defaults to 5000. Verification analyzes source without running the user program.
+
+Keep the accepted source and independent examples in a trusted location. This policy protects a function named identity that returns its input. The baseline path is relative to the policy file.
+
+```xml
+<verification baseline="accepted.n">
+  <target name="identity">
+    <example name="zero" inputs="0" expected="0"/>
+  </target>
+</verification>
+```
+
+Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons select functions by name and require a scalar return value. Use uniquely named wrappers for overloaded functions.
+
+In the JSON report, gate gives the overall decision. Each item in checks identifies the target, function, property, location, path and candidate values. Integer values are decimal strings. MayWrap indicates possible machine integer wraparound. Missing targets, removed properties, contradictory preconditions, unsupported operations, timeouts and tool errors cause a nonzero exit code.
+
+In the NLang editor, right-click to fold contracts or open a verification report.
+
+Run the following command from the source directory. Save the report beside the source so relative paths resolve correctly.
+
+```sh
+ncc --verify --format=json main.n > checks.json
+```
+
+Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
+
+**Fold Contracts** hides single-line `@requires` and `@ensures` declarations on separate lines. **Expand Contracts** restores them. Editing also restores hidden lines. Viewing a report does not invoke Z3.
+
+Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
+
+Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
+
+For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. Only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
+
+The verifier checks interface promises against implementations in the same source unit.
+
+Run `ncc --verify` on the source containing the interface and its implementations. Each implementation must meet every applicable interface contract. A method without annotations inherits the promise. An explicit scalar contract must accept all inputs permitted by the interface and preserve its guarantees. The verifier also checks the body. Incompatible promises from two interfaces can therefore fail at the same method.
+
+A parameterless observation such as `remaining()` must return a read-only scalar expression. In an inherited postcondition, `old(remaining())` reads its entry value and `remaining()` reads its value at return. A getter that writes state, calls another function or has multiple statements blocks verification. The check covers the implementation set in this source unit. It cannot certify unknown implementations loaded later.
+
+Class verification checks construction, invariant restoration and changes to field writes.
+
+Place `@invariant(0 <= pos && pos <= size)` immediately before a top-level class. The constructor must establish the condition without assuming it. Verification assumes it at method entry and checks it at each normal return. A subclass must preserve the inherited condition. Verification also checks inherited method bodies against the stronger subclass condition.
+
+An observation can return a scalar field or an expression using field addition and subtraction. In a postcondition, `old(remaining())` uses the field values at entry. A local alias initialized from `this` shares the receiver state. Other alias sources and calls with unknown effects block verification.
+
+Use a qualified method name such as `<target name="Buffer.skip"/>` in a strict policy with an accepted baseline. The verifier compares the fields written by the two bodies, including writes through a receiver alias. Writing an additional field fails the `write_scope` check even if all return values still satisfy the interface. This comparison requires an explicit class invariant and a method body. Changes to protected clauses require review.
+
+Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
+
+Use `ncc --verify --dependency lib.n --format=json main.n` to analyze source units together. Repeat `--dependency` for additional units. Public contracts are checked against the implementations in this set. The verifier can follow a concrete generic function with a single expression return and a known expression lambda passed as a callback. Captured scalars use their values at the call. Unknown targets, recursive callbacks and block lambdas are unsupported.
+
+From the repository root, record evidence for a dedicated directory of source files with the following command.
+
+```sh
+python tools/verify_project.py record --root sample --entry main.n --ncc path/to/ncc --z3 path/to/z3 --summary proof.json
+```
+
+Replace `record` with `check` to compare the source inventory and tool fingerprints, then verify again. Adding a new implementation, editing a dependency or removing a source invalidates the previous summary. Review changes and record a new summary only after verification passes. The tool uses all NLang source files under the root as one compilation unit set. It does not certify dynamically loaded code or consume contracts from compiled imports.
+For multiple sources, the JSON `summary` lists declarations, contracts, call sites and implementation relationships. Use `import lib;` and `lib.helper(x)` to call a free function in lib.n in the same source set. Indirect calls may have a null static target. Checking regenerates and compares this summary. The summary alone cannot establish a proof.

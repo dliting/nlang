@@ -39,8 +39,9 @@ Using           = "using" NameExpr ";"
                 | "using" NameExpr "=" Type ";" ;
 TopMemberList   = { TopItem } ;
 TopItem         = NamespaceMember | TopModuleVar | Statement
+                | "@" "invariant" "(" Expression ")" { "@" "invariant" "(" Expression ")" } ClassDecl
                 | [ Contracts ] ( TopBareFunc | TopModFunc ) ;
-Contracts       = "@" ( "requires" | "ensures" ) "(" Expression ")"
+Contracts       = "@" ( "requires" | "ensures" | "decreases" ) "(" Expression ")"
                   [ Contracts ] ;
 TopBareFunc     = TopBareHeader Paragraph
                 | "func" TopBareHeader ";"
@@ -200,7 +201,11 @@ Statement       = ";" | ReturnStmt | InvokeStmt | LocalDeclStmt
                 | ContinueStmt | TryStmt | ThrowStmt | DeferStmt
                 | SuperCallStmt
                 | Paragraph ;
-StatementList   = { Statement | "@" "assert" "(" Expression ")" ";" } ;
+StatementList   = { Statement | "@" "assert" "(" Expression ")" ";"
+                  | LoopClauses WhileStmt } ;
+LoopClauses     = "@" "invariant" "(" Expression ")"
+                  { "@" "invariant" "(" Expression ")" }
+                  [ "@" "decreases" "(" Expression ")" ] ;
 Paragraph       = "{" StatementList "}" ;
 
 LocalDeclStmt   = HeadType [ "&" ] LocalDeclList ";"

@@ -1,7 +1,10 @@
 /*---
     Generate proof goals from the resolved tree, before bytecode emission.
 ---*/
-#include <nlang/compiler/Solver.h>
+#include "ContractPair.h"
+#include "CallSession.h"
+#include "ExitGoals.h"
+#include "CallbackGoals.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -12,50 +15,20 @@
 namespace nlang::verification {
 namespace {
 
-using Op = SnBinaryExpr;
-using Store = std::unordered_map<const SnField*, TermId>;
-struct State {
-    Store current;
-    std::vector<Decision> path;
-    std::vector<Definition> definitions;
-};
-using States = std::vector<State>;
-
-Site Source(const SyntaxNode& node)
-{
-    auto* loc = dynamic_cast<const ScriptLocation*>(node.Location());
-    if (!loc) return {};
-    return {loc->m_pTransUnit ? loc->m_pTransUnit->FilePath() : loc->m_sFileName,
-        loc->m_nStartLine, loc->m_nStartCol, loc->m_nEndLine, loc->m_nEndCol};
-}
-
-[[noreturn]] void Reject(const SyntaxNode& node, const char* message)
-{
-    throw Diagnostic{Source(node), message};
-}
-
-NodeKind Scalar(const SyntaxNode& node, const SnField* type)
-{
-    if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
-        Reject(node, "expected a bound integer or bool");
-    return type->Kind();
-}
-
-struct CallSession {
-    const SolverOptions& options;
-    Limits limits;
-    CallReport result;
-    enum class Visit { Active, Failed, Verified };
-    std::unordered_map<const SnFunction*, Visit> visits;
-    bool Check(const SnFunction& fn);
-};
+using namespace generation;
 
 struct Generator {
     const SnFunction& function;
     Limits limits;
     CallSession* calls = nullptr;
+    const SnFunction* inherited = nullptr;
+    const SnClassDecl* receiver = nullptr;
     ProofPlan plan;
     Store entry;
+    Arrays arrays;
+    LoopEdges* loop = nullptr;
+    Handler* handler = nullptr;
+    std::unordered_set<const SyntaxNode*> expanding;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
     std::size_t paths = 1;
     std::size_t snapshots = 0;
@@ -115,7 +88,7 @@ struct Generator {
                 std::optional<TermId> result)
     {
         TermId id;
-        if (result && expr.Field() == &function) {
+        if (result && (expr.Field() == &function || (inherited && expr.Field() == inherited))) {
             id = *result;
         } else {
             const auto& store = state.current;
@@ -129,25 +102,11 @@ struct Generator {
         return id;
     }
 
-    TermId Constant(SnLiteralExpr& expr, Domain domain)
-    {
-        if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
-        auto type = expr.Value().Type()->Kind();
-        auto& bits = expr.Value().Data();
-        std::string value;
-        switch (type) {
-        case NK_Bool: case NK_Int32: value = std::to_string(bits.m_Int); break;
-        case NK_Long: value = std::to_string(bits.m_Long); break;
-        case NK_ULong: value = std::to_string(bits.m_ULong); break;
-        default: Reject(expr, "unsupported literal");
-        }
-        return Add(expr, type, domain, Literal{value});
-    }
-
     TermId Binary(State& state, SnBinaryExpr& expr, Domain domain,
                   std::optional<TermId> result)
     {
         const auto op = expr.Op();
+        if (auto test = NullComparison(*this, expr)) return *test;
         const auto left = Read(state, *expr.Left(), domain, result);
         std::optional<TermId> right;
         const bool guarded = op == Op::OP_LogicalAnd || op == Op::OP_LogicalOr;
@@ -190,48 +149,22 @@ struct Generator {
         state.path.push_back({predicate, true, Source(node)});
     }
 
-    Store Arguments(State& state, SnInvokeExpr& call, SnFunction& fn)
-    {
-        std::unordered_map<const SnExpression*, TermId> values;
-        for (auto& arg : call.Params()) {
-            //Formal bindings reference the payload of a named argument.
-            auto* expr = arg.Kind() == NK_NamedArgExpr ?
-                static_cast<SnNamedArgExpr&>(arg).Inner() : &arg;
-            values.emplace(expr, Read(state, *expr));
-        }
-        Store args;
-        if (call.Bindings().empty()) {
-            auto pos = call.Params().begin();
-            for (auto& formal : fn.Params()) {
-                if (pos == call.Params().end()) Reject(call, "missing argument");
-                args.emplace(&formal, values.at(&*pos));
-                ++pos;
-            }
-        } else {
-            for (const auto& binding : call.Bindings()) {
-                auto value = values.find(binding.pCallerExpr);
-                if (value == values.end()) Reject(call, "unsupported argument binding");
-                args.emplace(binding.pFormal, value->second);
-            }
-        }
-        if (args.size() != values.size()) Reject(call, "argument count mismatch");
-        for (auto& formal : fn.Params()) {
-            auto it = args.find(&formal);
-            if (it == args.end() || plan.terms[it->second].type != Scalar(call, formal.EvalDataType()))
-                Reject(call, "unsupported argument conversion");
-        }
-        return args;
-    }
-
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
+        if (loop) Reject(call, "loop calls require a termination summary");
+        if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
+        auto callback = state.callbacks.find(call.Field());
+        if (!fn && callback != state.callbacks.end() && callback->second)
+            return InlineClosure(*this, state, call, *callback->second);
         if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
             fn->ContainFlags(NF_Native) || !fn->Body())
             Reject(call, "expected a direct call to a local function with a body");
-        auto args = Arguments(state, call, *fn);
-        if (!calls->Check(*fn))
-            throw Diagnostic{Source(call), "unverified or recursive dependency: " + fn->Name()};
+        bool expand = fn->IsGenericDeclaration();
+        for (auto& formal : fn->Params()) expand |= FunctionValue(formal);
+        if (expand) return InlineBody(*this, state, call, *fn);
+        auto args = Arguments(*this, state, call, *fn);
+        Dependency(*this, state, call, *fn, args);
         std::optional<TermId> result;
         if (fn->EvalDataType() && fn->EvalDataType()->Kind() != NK_Void) {
             const auto type = Scalar(call, fn->EvalDataType());
@@ -261,8 +194,20 @@ struct Generator {
                 std::optional<TermId> result = {})
     {
         switch (expr.Kind()) {
+        case NK_MemberExpr:
+            if (domain == Domain::Machine && QualifiedCall(static_cast<SnMemberExpr&>(expr)))
+                return Read(state, *static_cast<SnMemberExpr&>(expr).Inner(), domain, result);
+            if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
+                auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
+                auto it = state.current.find(field);
+                if (it == state.current.end()) Reject(expr, "unavailable receiver field");
+                return it->second;
+            }
+            return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
+        case NK_SubscriptExpr:
+            return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
         case NK_InvokeExpr: {
-            if (domain != Domain::Machine) Reject(expr, "call in contract");
+            if (domain != Domain::Machine) return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
             auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
             if (!value) Reject(expr, "void call used as value");
             return *value;
@@ -270,7 +215,7 @@ struct Generator {
         case NK_IdentifierExpr:
             return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
         case NK_LiteralExpr:
-            return Constant(static_cast<SnLiteralExpr&>(expr), domain);
+            return Constant(*this, static_cast<SnLiteralExpr&>(expr), domain);
         case NK_BinaryExpr:
             return Binary(state, static_cast<SnBinaryExpr&>(expr), domain, result);
         case NK_CastExpr: case NK_AsExpr: {
@@ -287,9 +232,12 @@ struct Generator {
     template<class Assignment>
     void Assign(State& state, Assignment& stmt)
     {
-        if (stmt.Left()->Kind() != NK_IdentifierExpr)
-            Reject(stmt, "assignment requires a scalar variable");
-        auto* field = static_cast<SnIdentifierExpr*>(stmt.Left())->Field();
+        auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        if (!loop && BindAlias(state, field, *stmt.Right())) return;
+        if (!loop && state.callbacks.count(field)) {
+            state.callbacks[field] = Closure(state, *stmt.Right());
+            return;
+        }
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
         auto value = Read(state, *stmt.Right());
@@ -310,47 +258,53 @@ struct Generator {
         state.definitions.push_back({it->second, value});
     }
 
-    void Return(State& state, const SyntaxNode& site, SnExpression* value)
+    void Return(State& state, const SyntaxNode& site, std::optional<TermId> result)
     {
-        std::optional<TermId> result;
-        if (value) result = Read(state, *value);
         //The path ends here. Postconditions refer to the entry parameters.
-        state.current = entry;
-        for (const auto& clause : function.Contracts()) {
+        Invariants(*this, state, false);
+        RestoreParameters(state, entry);
+        for (const auto& clause : (inherited ? *inherited : function).Contracts()) {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
             auto predicate = Read(state, *clause->Cond(), Domain::Mathematical, result);
             GoalAt(state, GoalKind::Postcondition, *clause, predicate, Source(site));
         }
     }
 
-    void Branch(State state, SnIfStmt& stmt, States& out)
-    {
-        if (++paths > limits.paths) Reject(stmt, "verification path limit reached");
-        auto condition = Read(state, *stmt.Cond());
-        for (bool truth : {true, false}) {
-            State arm = state;
-            arm.path.push_back({condition, truth, Source(*stmt.Cond())});
-            auto* body = truth ? stmt.ThenStmt() : stmt.ElseStmt();
-            if (body) Step(std::move(arm), *body, out);
-            else out.push_back(std::move(arm));
-        }
-    }
-
     void Step(State state, SnStatement& stmt, States& out)
     {
         switch (stmt.Kind()) {
+        case NK_TryStmt:
+            ProtectedBlock(*this, std::move(state), static_cast<SnTryStmt&>(stmt), out);
+            return;
+        case NK_ThrowStmt:
+            Transfer(*this, {std::move(state), &stmt, {}, ExceptionClass(static_cast<SnThrowStmt&>(stmt))});
+            return;
+        case NK_BreakStmt: case NK_ContinueStmt:
+            Transfer(*this, {std::move(state), &stmt, {}, nullptr});
+            return;
         case NK_Paragraph:
             Block(std::move(state), static_cast<SnParagraph&>(stmt), out);
             return;
         case NK_IfStmt:
-            Branch(std::move(state), static_cast<SnIfStmt&>(stmt), out);
+            Branch(*this, std::move(state), static_cast<SnIfStmt&>(stmt), out);
             return;
-        case NK_ReturnStmt:
-            Return(state, stmt, static_cast<SnReturnStmt&>(stmt).Result());
+        case NK_ReturnStmt: {
+            std::optional<TermId> result;
+            if (auto* value = static_cast<SnReturnStmt&>(stmt).Result()) result = Read(state, *value);
+            Transfer(*this, {std::move(state), &stmt, result, nullptr});
             return;
+        }
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                if (!loop && FunctionValue(*decl.pNode)) {
+                    state.callbacks[decl.pNode] = nullptr;
+                    continue;
+                }
+                if (inherited && !loop && decl.pNode->EvalDataType() == function.Parent()) {
+                    state.receiverAliases[decl.pNode] = false;
+                    continue;
+                }
                 auto id = Declare(state, *decl.pNode, stmt);
                 //Initializers have been lowered to following assignments.
                 auto zero = Add(stmt, plan.terms[id].type, Domain::Machine, Literal{"0"});
@@ -387,17 +341,26 @@ struct Generator {
         States active;
         active.push_back(std::move(state));
         std::vector<const SnField*> locals;
+        LoopSpec spec;
         for (auto& stmt : block.Statements()) {
             if (active.empty()) break;
+            if (spec.Collect(stmt)) continue;
+            if (!spec.invariants.empty() && stmt.Kind() != NK_WhileStmt)
+                Reject(stmt, "loop annotation requires a while statement");
             if (stmt.Kind() == NK_LocalDeclStmt)
                 for (auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls())
                     locals.push_back(decl.pNode);
             States next;
-            for (auto& current : active) Step(std::move(current), stmt, next);
+            for (auto& current : active) {
+                if (stmt.Kind() == NK_WhileStmt)
+                    CheckLoop(*this, std::move(current), static_cast<SnWhileStmt&>(stmt), spec, next);
+                else Step(std::move(current), stmt, next);
+            }
+            spec = {};
             active = std::move(next);
         }
         for (auto& current : active) {
-            for (auto* local : locals) current.current.erase(local);
+            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
             out.push_back(std::move(current));
         }
     }
@@ -407,10 +370,17 @@ struct Generator {
         if (!function.Body() || function.ContainFlags(NF_Ref))
             Reject(function, "expected a function body with value semantics");
         State state;
-        for (auto& param : function.Params())
-            plan.inputs.push_back(Declare(state, param, param));
+        for (auto& param : function.Params()) {
+            if (param.IsArrayType()) DeclareArray(*this, param);
+            else plan.inputs.push_back(Declare(state, param, param));
+        }
+        if (inherited) {
+            if (inherited != &function) BindInterface(*this, state, *inherited);
+            ReceiverInputs(*this, state);
+        }
         entry = state.current;
-        for (const auto& clause : function.Contracts())
+        Invariants(*this, state, true);
+        for (const auto& clause : (inherited ? *inherited : function).Contracts())
             if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
                 plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
         States exits;
@@ -418,47 +388,83 @@ struct Generator {
         for (auto& exit : exits) {
             if (function.EvalDataType() && function.EvalDataType()->Kind() != NK_Void)
                 Reject(function, "non-void fallthrough");
-            Return(exit, *function.Body(), nullptr);
+            Return(exit, *function.Body(), {});
         }
         return std::move(plan);
     }
 };
 
-bool CallSession::Check(const SnFunction& fn)
-{
-    auto found = visits.find(&fn);
-    if (found != visits.end()) return found->second == Visit::Verified;
-    visits.emplace(&fn, Visit::Active);
-    ProofPlan plan;
-    try {
-        plan = Generator{fn, limits, this}.Run();
-    } catch (const Diagnostic& error) {
-        plan.error = error;
-    }
-    auto report = Verify(plan, options);
-    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size();
-    for (const auto& item : report.goals)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
-    for (const auto& item : report.ranges)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
-                    item.status == Status::Counterexample);
-    result.functions.push_back({fn.Name(), std::move(plan), std::move(report)});
-    visits[&fn] = ok ? Visit::Verified : Visit::Failed;
-    return ok;
-}
 } // namespace
 
-CallReport VerifyCalls(const SnFunction& fn, const SolverOptions& options, Limits limits)
+Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
 {
-    CallSession session{options, limits};
-    session.result.complete = session.Check(fn);
-    return std::move(session.result);
+    auto snapshot = std::make_shared<ContractBaseline>();
+    snapshot->name = fn.Name();
+    snapshot->interfaceMethod = dynamic_cast<const SnInterfaceDecl*>(fn.Parent()) != nullptr;
+    auto& pair = snapshot->pair;
+    try {
+        const auto type = Scalar(fn, fn.EvalDataType());
+        if (fn.ContainFlags(NF_Ref)) Reject(fn, "reference result is unsupported");
+        Generator gen{fn, limits};
+        State state;
+        for (const auto& param : fn.Params())
+            gen.plan.inputs.push_back(gen.Declare(state, param, param));
+        pair.result = gen.Add(fn, type, Domain::Machine,
+            Symbol{gen.nextDeclaration++, 0, "result", Source(fn)});
+        pair.baseline = Contract(gen, fn, pair.result);
+        pair.plan = std::move(gen.plan);
+    } catch (const Diagnostic& error) {
+        pair.plan.error = error;
+    }
+    return snapshot;
+}
+
+ContractPair ExtractContracts(const Baseline& baseline, const SnFunction& current, Limits limits)
+{
+    if (!baseline) Reject(current, "missing contract baseline");
+    const auto& pair = baseline->pair;
+    if (pair.plan.error) throw *pair.plan.error;
+    if (baseline->name != current.Name() || current.ContainFlags(NF_Ref) ||
+        Scalar(current, current.EvalDataType()) != pair.plan.terms.at(pair.result).type)
+        Reject(current, "incompatible function signature");
+    if (pair.plan.terms.size() > limits.terms) Reject(current, "baseline exceeds term limit");
+    Generator gen{current, limits};
+    gen.plan = pair.plan;
+    auto now = Contract(gen, current, pair.result, baseline->interfaceMethod);
+    return {std::move(gen.plan), pair.result, pair.baseline, std::move(now)};
 }
 
 ProofPlan Generate(const SnFunction& function, Limits limits)
 {
+    return GeneratePlan(function, limits, nullptr);
+}
+
+ProofPlan GeneratePlan(const SnFunction& function, Limits limits, CallSession* calls)
+{
     try {
-        return Generator{function, limits}.Run();
+        return Generator{function, limits, calls}.Run();
+    } catch (const Diagnostic& error) {
+        ProofPlan failed;
+        failed.error = error;
+        return failed;
+    }
+}
+
+ProofPlan GenerateImplementation(const SnFunction& function, const SnFunction& spec, Limits limits)
+{
+    try {
+        return Generator{function, limits, nullptr, &spec}.Run();
+    } catch (const Diagnostic& error) {
+        ProofPlan failed;
+        failed.error = error;
+        return failed;
+    }
+}
+
+ProofPlan GenerateForReceiver(const SnFunction& method, const SnClassDecl& receiver, Limits limits)
+{
+    try {
+        return Generator{method, limits, nullptr, &method, &receiver}.Run();
     } catch (const Diagnostic& error) {
         ProofPlan failed;
         failed.error = error;

@@ -6,6 +6,9 @@ Usage:
         [--timeout=SEC] [--config=Debug|ASan|Release] [--table=FILE]
         [--record-out FILE]
 
+NLANG_ASAN_E2E_JOBS=2..8 opts ASan sweeps into isolated workers.
+Sampling with --record-out always stays serial.
+
 Reads the main e2e manifest (name + expected_exit_code [+ optional
 expected stdout substring]) — physically the families/ directory's
 *.txt files concatenated in name order since the Task 16 split; a
@@ -88,7 +91,10 @@ import time
 import re
 import contextlib
 import itertools
-from collections import namedtuple
+from collections import Counter, namedtuple
+from pathlib import Path
+import concurrent.futures
+import uuid
 
 #The startup notice, kill notes and advisory lines are Chinese (project
 #docs language) and are parsed by the gate guards and junit post-
@@ -853,7 +859,47 @@ def _emit_verdict(name, verdict, entry_started, record_file,
               file=record_file)
 
 
-def main():
+# These loopback workloads have their own real-time deadlines. Run them
+# after all workers exit, preserving the normal per-entry gate budgets.
+_SERIAL_ASAN = frozenset(("stdlib_http_big_head", "http_conc_bench"))
+
+
+def _shard_owner(name, ordinal, workers):
+    if workers > 1 and name in _SERIAL_ASAN:
+        return workers
+    return ordinal % workers
+
+
+def run_shards(runner, jobs, expected):
+    if not 2 <= jobs <= 8:
+        raise ValueError("expected 2..8 workers")
+    prefix = "e2e" + uuid.uuid4().hex
+
+    def run(index):
+        env = dict(os.environ, NLANG_E2E_SCRATCH_TAG=f"{prefix}_{index}",
+                   PYTHONIOENCODING="utf-8")
+        code = ("import runpy,sys;sys.argv.pop(0);"
+                f"runpy.run_path(sys.argv[0])['main']({index},{jobs})")
+        return subprocess.run([sys.executable, "-c", code, str(Path(runner).resolve()),
+                               *sys.argv[1:]], env=env, stdout=subprocess.PIPE,
+                              encoding="utf-8", errors="replace")
+    seen = Counter()
+    failed = False
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        results = list(pool.map(run, range(jobs)))
+    if _SERIAL_ASAN.intersection(expected):
+        results.append(run(jobs))
+    for result in results:
+        print(result.stdout, end="", flush=True)
+        failed |= result.returncode != 0
+        seen.update(re.findall(r"^(?:PASS|FAIL|SKIP) (\S+)", result.stdout, re.M))
+    if seen != expected:
+        print("ERROR: shard coverage mismatch", expected - seen, seen - expected)
+        failed = True
+    return int(failed)
+
+
+def main(worker=0, workers=1):
     global ENTRY_ADVISORY_BUDGET
     args, timeout = _split_timeout_arg(sys.argv[1:])
     args, record_out = _split_record_out_arg(args)
@@ -956,6 +1002,7 @@ def main():
     #leg (NLANG_E2E_MANIFEST set) sees only its family's entries, so
     #the orphan check would flag every other family's sidecar — suite
     #coverage is a full-tour invariant, skip it here.
+    expected = Counter()
     known_names = set()
     for manifest_files, _, _, _ in _manifest_configs(main_files):
         for manifest_path in manifest_files:
@@ -964,6 +1011,7 @@ def main():
                     line = line.strip()
                     if line and not line.startswith('#'):
                         known_names.add(line.split(None, 1)[0])
+                        expected[line.split(None, 1)[0]] += 1
     if not os.environ.get('NLANG_E2E_MANIFEST'):
         for orphan in _orphan_run_stderr_sidecars(known_names):
             #Not a per-entry run: no entry work happened, so this FAIL
@@ -976,6 +1024,14 @@ def main():
 
     #Scratch for this run (per-tag namespace when NLANG_E2E_SCRATCH_TAG is
     #set): created before the first entry, dropped in teardown_scratch.
+    jobs = 1
+    if workers == 1 and config_key == 'e2e-ASan' and not record_out:
+        jobs = int(os.environ.get('NLANG_ASAN_E2E_JOBS', '1'))
+    if jobs > 1:
+        if failed:
+            sys.exit(1)
+        sys.exit(run_shards(__file__, jobs, expected))
+    ordinal = -1
     prepare_scratch()
     #Raw-measure sink (--record-out): opened after every startup guard
     #so an aborted run leaves no half-written file; one MEASURE row per
@@ -1015,6 +1071,9 @@ def main():
             if len(parts) < 2:
                 continue
             name = parts[0]
+            ordinal += 1
+            if _shard_owner(name, ordinal, workers) != worker:
+                continue
             #Environment gate: a gated entry whose capability the OS
             #oracle says is absent is skipped before any tooling runs
             #(the reason is authoritative — the machine cannot perform

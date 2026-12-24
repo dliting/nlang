@@ -3,6 +3,7 @@
     values but perform their own arithmetic without truncation.
 ---*/
 #include "Encoding.h"
+#include <unordered_set>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <climits>
 #include <sstream>
@@ -128,6 +129,15 @@ Encoding Encode(const ProofPlan& plan)
         result.exact.push_back(value);
         if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
+    }
+    //Stable reads of the same array and index have the same value.
+    std::unordered_set<TermId> declared;
+    for (auto read : plan.reads) {
+        auto array = "elements" + Name(read.array);
+        if (declared.insert(read.array).second)
+            out << "(declare-fun " << array << " (Int) Int)\n";
+        out << "(assert (= " << Name(read.value) << " (" << array << " "
+            << Name(read.index) << ")))\n";
     }
     for (auto& clause : plan.preconditions)
         out << "(assert " << Name(clause.predicate) << ")\n";

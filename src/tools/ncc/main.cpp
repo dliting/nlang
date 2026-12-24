@@ -17,6 +17,7 @@
 #endif
 #include <nlang_version.h>  // generated from the repo VERSION file
 #include "ProjectFile.h"
+#include "VerifyCommand.h"
 #include "RunProgram.h"
 #ifdef _WIN32
 #include <crtdbg.h>
@@ -59,7 +60,20 @@ static void PrintUsage() {
               << "  --no-warn                   Suppress compile warnings (e.g. lossy conversion)\n"
               << "  --no-debug-info            Strip per-statement debug info (no line numbers,\n"
               << "                                breakpoints or stepping in the artifact)\n"
+              << "  ncc --verify source.n [--strict --policy file.xml] [--format=json] [--z3 path] [--timeout-ms N]\n"
               << "  ncc --version               Print the compiler version\n";
+}
+
+static std::filesystem::path CompilerPath() {
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    char exeBuf[MAX_PATH] = {};
+    GetModuleFileNameA(nullptr, exeBuf, MAX_PATH);
+    fs::path exePath(exeBuf);
+#else
+    fs::path exePath = fs::read_symlink("/proc/self/exe");
+#endif
+    return exePath;
 }
 
 int main(int argc, char* argv[]) {
@@ -101,7 +115,16 @@ int main(int argc, char* argv[]) {
     //calls this — runtime must stay compiler-free for nvm/ndb links).
     TypeCastInfo::StaticInit();
 
+    const auto exePath = CompilerPath();
     std::string command = argv[1];
+    if (command == "--verify") {
+        const auto result = nlang::VerifyCommand(argc, argv,
+            langservice::FindStdLibDir(exePath.parent_path().string()));
+#ifdef _WIN32
+        ExitProcessFlushed(static_cast<UINT>(result));
+#endif
+        return result;
+    }
 
     // ncc run <program.ncu|.npkg> [-I <dir>...] [--verbose | -v]
     if (command == "run") {
@@ -298,13 +321,6 @@ int main(int argc, char* argv[]) {
 
     //Locate the standard library declarations (stdlib/*.n) relative to this
     //executable; they are the authority for stdlib function signatures.
-#ifdef _WIN32
-    char exeBuf[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, exeBuf, MAX_PATH);
-    fs::path exePath(exeBuf);
-#else
-    fs::path exePath = fs::read_symlink("/proc/self/exe");
-#endif
     params.m_sStdLibDir =
         langservice::FindStdLibDir(exePath.parent_path().string());
 

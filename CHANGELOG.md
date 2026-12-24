@@ -1,3 +1,39 @@
+## [0.15.14] - 2026-12-23
+
+Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
+
+## [0.15.13] - 2026-12-23
+
+Verification follows cleanup paths and checks decreasing measures for recursive calls.
+
+## [0.15.12] - 2026-12-23
+
+Class verification checks construction, invariant restoration and changes to field writes.
+
+## [0.15.11] - 2026-12-23
+
+The verifier checks interface promises against implementations in the same source unit.
+
+## [0.15.10] - 2026-12-23
+
+The verifier checks while loop invariants and optional decreases clauses.
+
+## [0.15.9] - 2026-12-23
+
+Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
+
+## [0.15.8] - 2026-12-22
+
+In the NLang editor, right-click to fold contracts or open a verification report.
+
+## [0.15.7] - 2026-12-22
+
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets in CI.
+
+## [0.15.6] - 2026-12-22
+
+Use `CaptureBaseline` to retain an accepted function contract and `AuditContracts` to check a new contract against it and independent examples.
+
 ## [0.15.5] - 2026-12-22
 
 Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions.

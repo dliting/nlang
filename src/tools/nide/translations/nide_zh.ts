@@ -688,6 +688,46 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Expand Contracts</source>
+        <translation>展开契约</translation>
+    </message>
+    <message>
+        <source>Fold Contracts</source>
+        <translation>折叠契约</translation>
+    </message>
+    <message>
+        <source>Open Verification Report</source>
+        <translation>打开验证报告</translation>
+    </message>
+    <message>
+        <source>Check</source>
+        <translation>检查</translation>
+    </message>
+    <message>
+        <source>Related</source>
+        <translation>关联</translation>
+    </message>
+    <message>
+        <source>Branch</source>
+        <translation>分支</translation>
+    </message>
+    <message>
+        <source>Verification passed</source>
+        <translation>验证通过</translation>
+    </message>
+    <message>
+        <source>Unreadable or invalid verification report.</source>
+        <translation>验证报告无法读取或格式无效。</translation>
+    </message>
+    <message>
+        <source>Select a location</source>
+        <translation>选择位置</translation>
+    </message>
+    <message>
+        <source>Location unavailable in the current file.</source>
+        <translation>无法在当前文件中定位。</translation>
+    </message>
+    <message>
         <source>Rename Parameter (F2)</source>
         <translation>重命名形参 (F2)</translation>
     </message>

@@ -321,6 +321,10 @@ Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `
 
 Tool authors can use `nlang::verification::VerifyCalls` for acyclic direct calls between scalar functions. The caller must satisfy the callee’s preconditions. For example, passing −1 as an offset that must be nonnegative produces a counterexample at the call site. A caller can use return guarantees only after the callee passes verification. Each verification session rechecks dependencies. Recursion, dynamic dispatch and external functions without analyzable bodies prevent success.
 
+Use `CaptureBaseline` to retain an accepted function contract and `AuditContracts` to check a new contract against it and independent examples. Capture the baseline before analyzing another source. Supply decimal integers or booleans for example inputs and expected results. Omit the expected result for inputs that must be rejected. The audit reports inputs that are no longer accepted and results previously forbidden. For example, a promise that every successful read is valid still allows rejecting a valid request. Keep acceptance examples separate from the implementation and verify the function body independently.
+
+Run `ncc --verify main.n` to check function contracts and assertions. Use `--strict --policy checks.xml --format=json` to check protected targets during continuous integration.
+
 Pass the output of `Generate` and a `SolverOptions` object to `Verify`. Check input feasibility first, then inspect the results in the same order as the goals and arithmetic range checks. Program integers wrap at the target width. Contract addition and subtraction use exact integers. For example, adding two nonnegative integers can wrap to a negative value. The range check reports both values. Replay candidate inputs against the actual program. Contradictory preconditions, unreachable paths, timeouts, unsupported operations and tool errors do not constitute proof.
 
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
@@ -337,3 +341,27 @@ a return type, are compile-time errors.
 Reaching the end of a `void` function returns without a value.
 Reaching the end of a function with a return type returns the
 default value of that type (§4).
+
+## Loop verification
+
+Place one or more boolean `@invariant` clauses immediately before a `while` statement in a block. An optional final `@decreases` clause takes an integer expression. Neither annotation generates runtime code.
+
+The verifier checks the invariant before the first test and on every path back to the loop head, including `continue`. It checks the measure separately for nonnegativity on entry to the body and strict decrease on each back edge. Replacing the increment below with `continue;` preserves the invariant but fails the decrease check. A `break` exits with its current state and cannot assume the condition is false. Without a measure, termination is unchecked. Nested loops and calls inside the loop are currently unsupported.
+
+```csharp
+@requires(n >= 0)
+@ensures(result == n)
+int countTo(int n) {
+    int i = 0;
+    @invariant(0 <= i && i <= n)
+    @decreases(n - i)
+    while (i < n) { i += 1; }
+    return i;
+}
+```
+
+## Cleanup and recursion
+
+A return expression is evaluated before `finally`. The verifier checks the saved result and the visible state after cleanup. A direct `throw Exception("message")` flows through enclosing cleanup blocks to a matching handler. An uncaught exception fails the `exception_escape` check. Catch filters, rethrows and other exception constructors currently block verification. The compiler rejects control transfers out of a finally block.
+
+For direct or mutual recursion, annotate every function in the recursive group with one integer measure such as `@decreases(n)`. On each recursive edge the verifier checks the entry measure for nonnegativity, the new measure for strict decrease and the arguments against the callee preconditions. For example, a call with `n - 1` guarded by `n > 0` can establish progress. Passing `n` unchanged fails the decrease check.
