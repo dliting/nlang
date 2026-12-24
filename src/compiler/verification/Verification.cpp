@@ -27,6 +27,7 @@ struct Generator {
     ProofPlan plan;
     Store entry;
     Arrays arrays;
+    TermId nextContents = 0;
     LoopEdges* loop = nullptr;
     Handler* handler = nullptr;
     std::unordered_set<const SyntaxNode*> expanding;
@@ -107,7 +108,7 @@ struct Generator {
                   std::optional<TermId> result)
     {
         const auto op = expr.Op();
-        if (auto test = NullComparison(*this, expr)) return *test;
+        if (auto test = NullComparison(*this, state, expr)) return *test;
         const auto left = Read(state, *expr.Left(), domain, result);
         std::optional<TermId> right;
         const bool guarded = op == Op::OP_LogicalAnd || op == Op::OP_LogicalOr;
@@ -237,6 +238,14 @@ struct Generator {
     void Assign(State& state, Assignment& stmt)
     {
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        auto alias = state.arrayAliases.find(field);
+        if (alias != state.arrayAliases.end()) {
+            auto* key = ArrayKey(state, stmt.Right());
+            if (loop || alias->second || !arrays.count(key) || !std::is_same_v<Assignment, SnAssignStmt>)
+                Reject(stmt, "expected a single array alias binding");
+            alias->second = key;
+            return;
+        }
         if (MutexWrite(state, field, *stmt.Right(), std::is_same_v<Assignment, SnAssignStmt>)) return;
         if (!loop && BindAlias(state, field, *stmt.Right())) return;
         if (!loop && state.callbacks.count(field)) {
@@ -310,6 +319,10 @@ struct Generator {
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                if (limits.nvm && !loop && decl.pNode->IsArrayType() && !arrays.empty()) {
+                    state.arrayAliases.emplace(decl.pNode, nullptr);
+                    continue;
+                }
                 if (!loop && FunctionValue(*decl.pNode)) {
                     state.callbacks[decl.pNode] = nullptr;
                     continue;
@@ -329,6 +342,9 @@ struct Generator {
             break;
         case NK_CompoundAssignStmt:
             Assign(state, static_cast<SnCompoundAssignStmt&>(stmt));
+            break;
+        case NK_SubscriptAssignStmt:
+            StoreElement(*this, state, static_cast<SnSubscriptAssignStmt&>(stmt));
             break;
         case NK_AssignStmt:
             Assign(state, static_cast<SnAssignStmt&>(stmt));
@@ -370,7 +386,7 @@ struct Generator {
             active = std::move(next);
         }
         for (auto& current : active) {
-            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
+            for (auto* local : locals) { current.arrayAliases.erase(local); current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
             out.push_back(std::move(current));
         }
     }
@@ -381,7 +397,7 @@ struct Generator {
             Reject(function, "expected a function body with value semantics");
         State state;
         for (auto& param : function.Params()) {
-            if (param.IsArrayType()) DeclareArray(*this, param);
+            if (param.IsArrayType()) DeclareArray(*this, state, param);
             else plan.inputs.push_back(Declare(state, param, param));
         }
         if (inherited) {

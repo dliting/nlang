@@ -1,3 +1,7 @@
+## [0.16.8] - 2026-12-24
+
+`@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. A write forgets other elements and possible parameter aliases. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
+
 ## [0.16.7] - 2026-12-24
 
 With `--assume-nvm-boundaries`, a closed class with an invariant can protect private scalar fields with one private `concurrent.Mutex`. Construct it once before publication, call `guard.lock()` before writing and release on every modeled exit, including `finally`. A recognized yield while holding the lock preserves protected observations. Acquisition and release discard them. The proof assumes the standard exclusive lock and checked writers. Loops in these classes, extra locks, deadlock and implicit runtime exceptions are outside this model.

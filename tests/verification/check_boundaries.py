@@ -69,7 +69,7 @@ int count() {
 }
 """
     assert not check(scalar, "Verified", prop="normal_return").get("assumptions")
-    check(scalar.replace("count()", "count(int[] a)"), "Unsupported")
+    check(scalar.replace("count()", "count(int[] a)"), "Verified", prop="normal_return")
 
 
 def main():

@@ -58,6 +58,7 @@ template<class G>
 void RefreshReceiver(G& g, State& state, const SyntaxNode& site, const char* suffix,
                      BoundaryAssumption* event = nullptr, bool lockTransition = false)
 {
+    RefreshElements(g, state, event);
     if (state.held && event && !lockTransition) {
         event->heldMutex = "this." + state.guard->Name();
         return;
@@ -74,7 +75,7 @@ void RefreshReceiver(G& g, State& state, const SyntaxNode& site, const char* suf
 template<class G>
 void Suspend(G& g, State& state, SnInvokeExpr& call)
 {
-    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || !g.arrays.empty() || !g.expanding.empty())
+    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || (state.guard && !g.arrays.empty()) || !g.expanding.empty())
         Reject(call, "native boundary requires explicit NVM assumptions and isolated scalar state");
     BoundaryAssumption event{Source(call), SuspensionSymbol(*g.limits.nvm, call), {}};
     RefreshReceiver(g, state, call, "@resume", &event);
@@ -94,7 +95,7 @@ std::optional<TermId> IoInput(G& g, State& state, SnExpression& expr)
     if (!outer || outer->Name() != "io" || !call) return {};
     auto* fn = call->Callee();
     if (!fn || fn->Name() != "hasInput") return {};
-    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || !g.arrays.empty() || !g.expanding.empty())
+    if (!g.limits.nvm || g.loop || state.constructing || (g.handler && !state.held) || (state.guard && !g.arrays.empty()) || !g.expanding.empty())
         Reject(expr, "io.hasInput requires isolated scalar state");
     if ((outer->Field() && outer->Field()->Kind() != NK_Namespace) ||
         call->CalleeExpr() || !fn->ContainFlags(NF_Native) || fn->ContainFlags(NF_Ref) ||

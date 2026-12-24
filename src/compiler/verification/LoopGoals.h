@@ -68,10 +68,8 @@ void CheckLoop(G& g, State head, SnWhileStmt& stmt, const LoopSpec& spec, States
         auto pred = g.Read(head, *clause->Cond(), Domain::Mathematical);
         g.GoalAt(head, GoalKind::LoopEntry, *clause, pred);
     }
-    if (g.limits.nvm && !g.arrays.empty())
-        Reject(stmt, "NVM loop back edges may invalidate array contents");
     Freshen(g, head, *stmt.Body());
-    const bool interference = g.limits.nvm && HasReceiverFields(head);
+    const bool interference = g.limits.nvm && (HasReceiverFields(head) || !g.arrays.empty());
     if (interference) {
         // An arbitrary iteration can start after another thread ran. The
         // pre-loop field values only justify entry, never the induction step.

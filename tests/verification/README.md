@@ -71,3 +71,7 @@ v0.16.6 跨调用效果与递归摘要
 v0.16.7 单把互斥锁与字段验证
 
 `python tests/verification/check_mutex.py path/to/ncc path/to/z3`
+
+v0.16.8 一维数组别名与循环回边
+
+`python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`

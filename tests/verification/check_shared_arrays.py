@@ -1,0 +1,68 @@
+"""Shared array contents and loop interference"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def cases(check):
+    source = """import thread;
+@ensures(result == 0)
+int probe(int[] a) {
+    if (a != null && a.length() > 0) {
+        int[] alias = a;
+        alias[0] = 7;
+        @assert(a[0] == 7);
+        int saved = alias[0];
+        thread.yield();
+        @assert(saved == 7);
+        int observed = a[0];
+    }
+    return 0;
+}
+"""
+    events = check(source, "Verified")
+    assert events[0]["invalidated"] == ["a[*]"], events
+    check(source.replace("saved == 7", "a[0] == 7"), "Failed")
+    check(source.replace("int observed = a[0];", "int size = alias.length(); @assert(size > 0);"), "Verified")
+    check(source.replace("thread.yield();", "alias[0] = 8;").replace("saved == 7", "a[0] == 7"), "Failed")
+    check(source.replace("alias[0] = 7;", "alias[1] = 7;"), "Failed")
+    check(source.replace("a != null && ", ""), "Failed")
+    check(source.replace("thread.yield();", "alias = a;"), "Unsupported")
+    check(source.replace("int[] a", "int[] a, int[] b", 1).replace(
+        "thread.yield();", "if (b != null && b.length() > 0) { b[0] = 3; @assert(a[0] == 7); }"), "Failed")
+
+    loop = """int i = 0;
+        @invariant(0 <= i && i <= 1)
+        while (i < 1) { alias[0] = 7; i += 1; }"""
+    program = source.replace("thread.yield();", loop)
+    assert check(program, "Verified")[0]["symbol"] == "nvm.loop.backedge"
+    check(program.replace("saved == 7", "a[0] == 7"), "Failed")
+    check(program.replace("while (i", "@invariant(a[0] == 7) while (i"), "Failed")
+    check(program.replace("int observed = a[0];", "int size = alias.length(); @assert(size > 0);"), "Verified")
+
+
+def main():
+    compiler, solver = [Path(x).resolve() for x in sys.argv[1:]]
+    with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "temp") as tmp:
+        path = Path(tmp) / "probe.n"
+
+        def check(source, expected, enabled=True):
+            path.write_text(source, encoding="utf8")
+            options = ["--assume-nvm-boundaries"] if enabled else []
+            run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver,
+                                  *options, path], capture_output=True, timeout=90)
+            report = json.loads(run.stdout)
+            reasons = [(c["status"], c["reason"]) for c in report["checks"]
+                       if c["status"] not in ("Verified", "Feasible", "Unreachable", "MayWrap")]
+            assert (run.returncode == 0) == (expected == "Verified"), (reasons, run.stderr, source)
+            assert any(c["status"] == expected for c in report["checks"]), (reasons, source)
+            return report.get("assumptions", [])
+
+        cases(check)
+    print(__doc__, "passed")
+
+
+if __name__ == "__main__":
+    main()

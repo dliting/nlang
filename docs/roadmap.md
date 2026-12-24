@@ -142,7 +142,7 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
 | v0.16.5 | 单个宿主 native 的效果建模 | [io.hasInput 宿主边界](dev/verification/v0165_io_host_design.md)核对参考文件，阻塞调用后重新检查字段 |
 | v0.16.6 | 跨调用传播阻塞与写入效果 | [跨调用效果与递归摘要](dev/verification/v0166_to_v0169_design.md) |
 | v0.16.7 | Mutex 保护的字段 | [单把互斥锁与字段验证](dev/verification/v0166_to_v0169_design.md) |
-| v0.16.8 | 数组别名与循环中的共享写入 | 跨干扰点重查元素与边界，拒绝失效的不变量 |
+| v0.16.8 | 数组别名与循环中的共享写入 | [一维数组别名与循环回边](dev/verification/v0166_to_v0169_design.md) |
 | v0.16.9 | 严格验证与诊断一致性 | 命令行、项目验证和 NIDE 对同一证据给出一致结论 |
 
 ## 远期特性

@@ -12,6 +12,8 @@ using Op = SnBinaryExpr;
 using Store = std::unordered_map<const SnField*, TermId>;
 struct State {
     Store current;
+    std::unordered_map<const SnField*, const SnField*> arrayAliases;
+    std::unordered_map<TermId, TermId> contents;
     const SnField* guard = nullptr;
     bool held = false, constructing = false, initialized = false;
     std::unordered_map<const SnField*, SnLambdaExpr*> callbacks;
@@ -73,7 +75,7 @@ TermId Input(G& g, const SyntaxNode& node, NodeKind type, std::string name)
 }
 
 template<class G>
-void DeclareArray(G& g, const SnDataField& param)
+void DeclareArray(G& g, State& state, const SnDataField& param)
 {
     auto* type = dynamic_cast<SnArrayTypeExpr*>(param.Type());
     if (param.ContainFlags(NF_Ref) || !type || type->Rank() != 1 ||
@@ -81,35 +83,43 @@ void DeclareArray(G& g, const SnDataField& param)
         Reject(param, "expected a stable one-dimensional int array");
     auto present = Input(g, param, NK_Bool, param.Name() + ".present");
     auto length = Input(g, param, NK_Int32, param.Name() + ".length");
+    state.contents[length] = g.nextContents++;
     g.arrays.emplace(&param, Array{present, length, param.Name()});
     auto zero = g.Add(param, NK_Int32, Domain::Machine, Literal{"0"});
     auto valid = g.Add(param, NK_Bool, Domain::Machine, Operation{Op::OP_GreaterEqual, length, zero});
     g.plan.preconditions.push_back({Source(param), valid});
 }
 
-inline const Array& Lookup(const Arrays& arrays, SnExpression* expr)
+inline const SnField* ArrayKey(const State& state, SnExpression* expr)
 {
     auto* id = dynamic_cast<SnIdentifierExpr*>(expr);
-    auto it = arrays.find(id ? id->Field() : nullptr);
+    const auto* field = id ? id->Field() : nullptr;
+    auto bound = state.arrayAliases.find(field);
+    return bound == state.arrayAliases.end() ? field : bound->second;
+}
+
+inline const Array& Lookup(const Arrays& arrays, const State& state, SnExpression* expr)
+{
+    auto it = arrays.find(ArrayKey(state, expr));
     if (it == arrays.end()) Reject(*expr, "expected a stable array parameter");
     return it->second;
 }
 
 template<class G>
-std::optional<TermId> NullComparison(G& g, SnBinaryExpr& expr)
+std::optional<TermId> NullComparison(G& g, const State& state, SnBinaryExpr& expr)
 {
     if (g.arrays.empty() || !expr.Right() ||
         (expr.Op() != Op::OP_Equal && expr.Op() != Op::OP_NotEqual)) return {};
     auto* value = expr.Left();
     if (value->ContainFlags(NF_NullLiteral)) value = expr.Right();
     else if (!expr.Right()->ContainFlags(NF_NullLiteral)) return {};
-    auto present = Lookup(g.arrays, value).present;
+    auto present = Lookup(g.arrays, state, value).present;
     if (expr.Op() == Op::OP_NotEqual) return present;
     return g.Add(expr, NK_Bool, Domain::Machine, Operation{Op::OP_LogicalNot, present, {}});
 }
 
 template<class G>
-void Require(G& g, State& state, GoalKind kind, SnExpression& node, TermId condition)
+void Require(G& g, State& state, GoalKind kind, SyntaxNode& node, TermId condition)
 {
     g.GoalAt(state, kind, node, condition);
     state.path.push_back({condition, true, Source(node)});
@@ -118,7 +128,7 @@ void Require(G& g, State& state, GoalKind kind, SnExpression& node, TermId condi
 template<class G>
 TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
 {
-    const auto& array = Lookup(g.arrays, expr.Outer());
+    const auto& array = Lookup(g.arrays, state, expr.Outer());
     auto* call = dynamic_cast<SnInvokeExpr*>(expr.Inner());
     if (domain != Domain::Machine || !call || call->CalleeExpr() ||
         call->CalleeName() != "length" || call->Params().begin() != call->Params().end())
@@ -127,12 +137,22 @@ TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
     return array.length;
 }
 
+// Array references and lengths are immutable. Each content identifier names
+// one index-to-value function in the solver and is unique across all paths.
 template<class G>
-TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
+void RefreshElements(G& g, State& state, BoundaryAssumption* event = nullptr)
 {
-    if (domain != Domain::Machine || expr.NewArrayElem() || expr.Indices().size() != 1)
-        Reject(expr, "expected a one-dimensional array read in the body");
-    const auto& array = Lookup(g.arrays, expr.Array());
+    for (auto& [field, array] : g.arrays) {
+        state.contents[array.length] = g.nextContents++;
+        if (event) event->invalidated.push_back(array.name + "[*]");
+    }
+}
+
+template<class G, class Access>
+TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
+{
+    if (expr.Indices().size() != 1) Reject(expr, "expected one index");
+    const auto domain = Domain::Machine;
     auto index = g.Read(state, *expr.Index());
     if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
     Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
@@ -141,9 +161,30 @@ TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
     auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
     auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
     Require(g, state, GoalKind::ArrayBounds, expr, valid);
-    auto value = Input(g, expr, NK_Int32, array.name + "[read]");
-    g.plan.reads.push_back({array.length, index, value});
-    return value;
+    return index;
 }
 
+template<class G>
+TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
+{
+    if (expr.NewArrayElem()) Reject(expr, "expected an array read");
+    const auto& array = Lookup(g.arrays, state, expr.Array());
+    auto index = CheckIndex(g, state, expr, array);
+    auto value = Input(g, expr, NK_Int32, array.name + "[read]");
+    g.plan.reads.push_back({state.contents.at(array.length), index, value});
+    return domain == Domain::Machine ? value : g.Add(expr, NK_Int32, domain, Conversion{value});
+}
+
+template<class G>
+void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
+{
+    if (!g.limits.nvm || state.guard) Reject(stmt, "array writes require the NVM array model");
+    const auto& array = Lookup(g.arrays, state, stmt.Array());
+    auto index = CheckIndex(g, state, stmt, array);
+    auto value = g.Read(state, *stmt.Value());
+    if (g.plan.terms.at(value).type != NK_Int32) Reject(stmt, "expected an int element");
+    // Parameters may alias. Forget old observations even through another parameter.
+    RefreshElements(g, state);
+    g.plan.reads.push_back({state.contents.at(array.length), index, value});
+}
 } // namespace nlang::verification::generation

@@ -33,3 +33,7 @@
 ### v0.16.7 实施记录
 
 基准 c453aef5。Debug 核心验证目标、求解器及 check_mutex.py 通过。重获锁前的旧值不可证，错锁、漏解锁、未保护写入会阻断。显式异常和提前返回均经过 finally。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。
+
+### v0.16.8 实施记录
+
+基准 9b830a22。Debug 核心测试、check_shared_arrays.py、check_arrays.py、check_boundaries.py 和 check_runtime.py 通过，含 VM 越界重放。未覆盖可变视图、多维数组及复合写入。 本版为源码标签，未跑完整 ASan、IDE 及 Release 门禁。
