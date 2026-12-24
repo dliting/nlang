@@ -743,6 +743,14 @@ t0() {
   fi
   [ ${#impact_args[@]} -gt 0 ] || { echo "T0: no changed paths"; return 2; }
   local map rc unit_regex e2e_regex keep_regex="" sched_extra=()
+  #A whole-line merge changes more paths than Windows can pass through
+  #one argv (a 880-path merge face burst the limit); a face that big
+  #is the conservative full-suite case anyway, so fall to the same arm
+  #the unmapped-paths verdict uses instead of dying at the exec boundary.
+  if [ ${#impact_args[@]} -gt 512 ]; then
+    echo "T0: ${#impact_args[@]} changed paths -> conservative full Debug units"
+    unit_regex="."
+  else
   map=$("$PY" -I "$REPO/tools/test_impact.py" \
       --e2e-dir "$REPO/tests/e2e" \
       "$REPO/tools/test_families.txt" "${impact_args[@]}")
@@ -758,6 +766,7 @@ t0() {
     if [ "$unit_regex" != "." ]; then
       keep_regex="$unit_regex"
     fi
+  fi
   fi
   if [ -n "$unit_regex" ]; then
     # Slow-set exclusion (D-7): print-slow owns the membership and the

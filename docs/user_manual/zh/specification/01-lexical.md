@@ -55,12 +55,14 @@
 | `int64` |
 | `int8` |
 | `interface` |
+| `is` |
 | `long` |
 | `native` |
 | `null` |
 | `number` |
 | `ordered` |
 | `out` |
+| `override` |
 | `private` |
 | `protected` |
 | `public` |

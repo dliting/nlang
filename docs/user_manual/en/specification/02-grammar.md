@@ -290,6 +290,7 @@ Expression      = ParenthesesExpr | MemberExpr | LiteralExpr
                 | Expression "as" TypeName [ "[]" | "[,,]" ]
                 | Expression "as" AsGenericTarget
                 | QualifiedGenericReceiver "(" [ ConcreteParamList ] ")"
+                | StringExpr
                 | "func" "<" FuncTypeList ">" "(" [ ConcreteParamList ] ")" ;
 BinaryOp        = "+" | "-" | "*" | "/" | "%"
                 | "<" | "<=" | ">" | ">=" | "<<" | ">>"
@@ -310,6 +311,9 @@ LiteralExpr     = <int-literal> | <long-literal> | <ulong-literal>
                 | <float-literal> | <double-literal>
                 | <char-literal> | <string-literal>
                 | "true" | "false" ;
+StringExpr      = <string-literal> | InterpBody <interpolation-end> ;
+InterpBody      = ( <string-piece> | "${" Expression "}" )
+                  { <string-piece> | "${" Expression "}" | "${" "}" } ;
 IdentifierExpr  = <identifier> | TypeKeyword ;
 TypeKeyword     = "int" | "byte" | "ubyte" | "short" | "ushort"
                 | "uint" | "long" | "ulong" | "float" | "double"
@@ -335,6 +339,8 @@ InitEntry       = Expression [ ":" ( Expression | BracedInitExpr ) ]
 ConcreteParamList = ConcreteParam { "," ConcreteParam } ;
 ConcreteParam   = <identifier> "=" ( Expression | BracedInitExpr )
                 | Expression | BracedInitExpr ;
+RetiredInitArg     = ConcreteParam | QualifiedType ;
+RetiredInitArgList = RetiredInitArg { "," RetiredInitArg } ;
 ```
 
 `IdentifierExpr` admits the primitive type keywords so that a type

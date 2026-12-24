@@ -110,7 +110,7 @@ return 0;
 Error: direct initialization is retired; write 'T name = T(args);'.
 ```
 
-C++式声明形态不属于本语言：请用赋值初始化`Vec p = Vec(base.x);`。该已退役拼写在函数体内、struct体与class体内都报这条专门诊断，而不是裸语法错误。
+C++式声明形态不属于本语言：请用赋值初始化`Vec p = Vec(base.x);`。该已退役拼写在模块层、函数体内、struct体与class体内都报这条专门诊断，而不是裸语法错误。
 
 ### 赋值目标
 
