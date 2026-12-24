@@ -6,7 +6,7 @@ v0.16.1 首批实现仅在显式启用 --assume-nvm-boundaries 时处理独立�
 
 ## 跨分支版本对照
 
-本次核对 master（166586d6）与 tensor-simd（182ba70e）的 docs/roadmap.md。按 master 现行表和两分支的 GLR 排期，v0.16.3 留给解析器迁移。验证工作可并行准备，合入新解析器后复查契约注解的 AST、源码位置和错误诊断。
+本次核对 master（166586d6）与 tensor-simd（182ba70e）的 docs/roadmap.md。按 master 现行表和两分支的 GLR 排期，v0.16.3 由 dev 实施[解析器迁移](../v0163_glr_design.md)。验证工作可并行准备，合入新解析器后复查契约注解的 AST、源码位置和错误诊断。
 
 | tensor-simd 旧验证表 | 现行编号 | 内容 |
 | --- | --- | --- |

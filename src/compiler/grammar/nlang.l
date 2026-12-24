@@ -360,6 +360,15 @@ LineComment	\/\/[^\n]*
                     scanner.DecGenericDepth();
                     return '>';
                 }
+                /* At an undecided plain '<', let GLR consume the first
+                 * angle as a type closer or join it to the next '>' for
+                 * a shift. Editor-mode callers still receive OT_RSH. */
+                if (scanner.ScanType() == nlang::ScriptScanner::CT_Compiler)
+                {
+                    yyless(1);
+                    --yycolumn;
+                    return OT_GluedGt;
+                }
                 return OT_RSH;
             }
 ">>="       {
@@ -416,7 +425,7 @@ LineComment	\/\/[^\n]*
                  * states. Any other '<' arrives plain; TYPE-context
                  * generic use (declared generics such as `Box<int> b;`)
                  * parses on the plain spelling — a declared generic's
-                 * name cannot live in a scan-time set. All openers
+                 * name cannot live in a scan-time set. Only dedicated openers
                  * increment the depth counter, which makes ">>" split
                  * into two '>' tokens inside a type-argument list.
                  * Both flags are consumed unconditionally: the probe

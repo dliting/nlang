@@ -56,12 +56,18 @@ TopModuleVar    = [ AccessType ] [ NodeFlags ] HeadType <identifier>
 
 写在文件作用域的变量声明是*模块变量*（§3.1）：其编译单元的顶层成员，而非语句。访问修饰符可选；`static`修饰符被接受且冗余——它指称同一份单元所属的存储——`const`加上常量约束（§6.1）。关键字顺序固定：`static const T x = e;`被接受，`const static`是语法错误。`native`与`virtual`标志在模块变量上被拒绝：`The "native" modifier is not allowed on module variables.`，同一句把名字换成`virtual`。`&`声明符、定长声明符与逗号分隔的多声明符表没有模块变量形式：写在文件作用域时它们仍是语句（§2.5），进脚本体（§3.2）。
 
+在文件作用域，`T item(obj.x);`中的首个实参`obj.x`也可以作为形参类型的开头。请写成`T item = T(obj.x);`明确表示调用。下面的规则只描述用于错误诊断的前缀，不属于可接受的语法。
+
+```ebnf
+RejectedFormal  = QualifiedType | IdentifierExpr "<" Type ;
+```
+
 ## 2.3 类型与类型实参
 
 ```ebnf
 Type            = ( NameExpr | QualifiedType
-                  | IdentifierExpr "<" TypeArgs ">"
-                  | "func" "<" FuncTypeArgs ">" )
+                  | IdentifierExpr "<" TypeArgs TypeClose
+                  | "func" "<" FuncTypeArgs TypeClose )
                   { "[]" | "[,,]" } ;
 TypeArgs        = TypeList | "void" | "void" "," TypeList ;
 TypeList        = TypeArg { "," TypeArg } ;
@@ -77,13 +83,15 @@ NameList        = ImplementsName { "," ImplementsName } ;
 ImplementsName  = TypeName | TypeName "<" TypeList ">" ;
 BaseName        = TypeName | TypeName "<" TypeList ">" ;
 HeadType        = ( IdentifierExpr [ "<" TypeArgs ">" ]
-                  | "func" "<" FuncTypeArgs ">" | MemberExpr )
+                  | "func" "<" FuncTypeArgs TypeClose | MemberExpr )
                   { "[]" | "[,,]" } ;
 ```
 
 `TypeArgs`允许`void`作为第一个类型实参（泛型类型的无结果形式），也允许`void`后接其余实参；哪些泛型类型接受哪些形式由第4章定义。`HeadType`是局部声明中可用的类型拼写形式；它与`Type`的唯一区别是允许以`MemberExpr`为基础（经由成员表达式到达的限定名）。
 
 `FuncTypeArgs`是`TypeArgs`的函数类型孪生：它的实参允许`&`标记（§4.7.9）——`func<int, int&>`。普通泛型实参保持`TypeArg`，不接受`&`：`List<int&>`是语法错误（§4.12.5）。`TypeRef`是`Type`带`&`的形式，用于声明处命名类型的位：形参、方法返回类型、`foreach`头与局部声明（§4.7.9）。
+
+在嵌套类型`Box<Box<int>>`中，每个`>`结束一个类型实参表。在表达式`x >> 1`中，两个相邻的字符表示右移。
 
 ## 2.4 声明
 
@@ -96,7 +104,8 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParams      = "<" TypeParam { "," TypeParam } TypeClose ;
+TypeClose       = ">" ;
 TypeParam       = <identifier> ConstraintOpt ;
 ConstraintOpt   = [ ":" TypeConstraintList ] ;
 TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
@@ -253,7 +262,7 @@ InnerList       = InnerListElem { "," InnerListElem } ;
 InnerListElem   = Expression | ParenHeadType <identifier> ;
 LambdaExpr      = ParenPrefix "->" ( Expression | Paragraph ) ;
 ParenHeadType   = ( IdentifierExpr [ "<" TypeArgs ">" ]
-                  | "func" "<" FuncTypeArgs ">" | MemberExpr )
+                  | "func" "<" FuncTypeArgs TypeClose | MemberExpr )
                   { "[]" | "[,,]" } ;
 LiteralExpr     = <int-literal> | <long-literal> | <ulong-literal>
                 | <float-literal> | <double-literal>

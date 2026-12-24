@@ -1,3 +1,7 @@
+## [0.16.3] - 2026-12-24
+
+The compiler uses Bison GLR to resolve competing parses. Regression tests check nested generic types, shifts, declarations and diagnostic locations.
+
 ## [0.16.2] - 2026-12-24
 
 The proof assistant evaluation found no recurring unresolved targets in the available cases. The verifier and its dependencies are unchanged.

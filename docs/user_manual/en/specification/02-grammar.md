@@ -86,12 +86,18 @@ a sized declarator and a comma-separated multi-declarator list have
 no module-variable form: written at file scope they remain
 statements (§2.5) and join the script body (§3.2).
 
+At file scope, a first argument such as `obj.x` in `T item(obj.x);` can also begin a parameter type. Use `T item = T(obj.x);` to make the call explicit. The following rule describes a rejected prefix for diagnostics only. It does not extend the accepted syntax.
+
+```ebnf
+RejectedFormal  = QualifiedType | IdentifierExpr "<" Type ;
+```
+
 ## 2.3 Types and Type Arguments
 
 ```ebnf
 Type            = ( NameExpr | QualifiedType
-                  | IdentifierExpr "<" TypeArgs ">"
-                  | "func" "<" FuncTypeArgs ">" )
+                  | IdentifierExpr "<" TypeArgs TypeClose
+                  | "func" "<" FuncTypeArgs TypeClose )
                   { "[]" | "[,,]" } ;
 TypeArgs        = TypeList | "void" | "void" "," TypeList ;
 TypeList        = TypeArg { "," TypeArg } ;
@@ -107,7 +113,7 @@ NameList        = ImplementsName { "," ImplementsName } ;
 ImplementsName  = TypeName | TypeName "<" TypeList ">" ;
 BaseName        = TypeName | TypeName "<" TypeList ">" ;
 HeadType        = ( IdentifierExpr [ "<" TypeArgs ">" ]
-                  | "func" "<" FuncTypeArgs ">" | MemberExpr )
+                  | "func" "<" FuncTypeArgs TypeClose | MemberExpr )
                   { "[]" | "[,,]" } ;
 ```
 
@@ -125,6 +131,8 @@ syntax error (§4.12.5). `TypeRef` is the `&`-bearing form of `Type`
 used where a declaration names a type: formal parameters, method
 return types, `foreach` heads and local declarations (§4.7.9).
 
+In a nested type such as `Box<Box<int>>`, each `>` closes one list. In `x >> 1`, the adjacent characters form a right shift.
+
 ## 2.4 Declarations
 
 ```ebnf
@@ -136,7 +144,8 @@ NodeFlags       = NodeFlag { NodeFlag } ;
 ClassDecl       = [ AccessType ] "class" <identifier> TypeParamsOpt
                   ClassInheritOpt ImplementsOpt "{" ClassMemberList "}" ;
 TypeParamsOpt   = [ TypeParams ] ;
-TypeParams      = "<" TypeParam { "," TypeParam } ">" ;
+TypeParams      = "<" TypeParam { "," TypeParam } TypeClose ;
+TypeClose       = ">" ;
 TypeParam       = <identifier> ConstraintOpt ;
 ConstraintOpt   = [ ":" TypeConstraintList ] ;
 TypeConstraintList = TypeConstraint { "&" TypeConstraint } ;
@@ -304,7 +313,7 @@ InnerList       = InnerListElem { "," InnerListElem } ;
 InnerListElem   = Expression | ParenHeadType <identifier> ;
 LambdaExpr      = ParenPrefix "->" ( Expression | Paragraph ) ;
 ParenHeadType   = ( IdentifierExpr [ "<" TypeArgs ">" ]
-                  | "func" "<" FuncTypeArgs ">" | MemberExpr )
+                  | "func" "<" FuncTypeArgs TypeClose | MemberExpr )
                   { "[]" | "[,,]" } ;
 LiteralExpr     = <int-literal> | <long-literal> | <ulong-literal>
                 | <float-literal> | <double-literal>
