@@ -244,6 +244,10 @@ The default verifier rejects unmodeled external calls. This option recognizes st
 
 Suppose a receiver field equals 7 and you copy it to a local scalar before suspension. The copy still equals 7 after resumption. Read and check the field again before using its current value, even through an alias. Entry snapshots retain their meaning. Reacquiring a lock does not restore the field.
 
-Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
+An annotated `while` can hand off control on a back edge even without an explicit yield. For methods with modeled receiver fields, `nvm.loop.backedge` marks the loop site, not an observed scheduling event. Fields receive fresh values at the arbitrary iteration head. After cleanup on a normal or `continue` back edge, the verifier refreshes them again before checking preservation and decrease. This conservative abstraction can lose entry facts even for zero iterations. A `break` or `return` does not add a back edge.
+
+This mode rejects loops in functions with array parameters. When receiver fields are in scope, unmodeled ordinary calls and exception construction produce `Unsupported`. Recheck shared fields after the loop or save a local scalar copy beforehand.
+
+Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points and loop back edges. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
 
 For `tools/verify_project.py`, pass `--assume-nvm-boundaries --nvm path/to/nvm` to both record and check. The tool compares the specified NVM file fingerprint and regenerated assumptions. It does not run the file or attest which runtime a deployment will use.

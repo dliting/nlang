@@ -155,6 +155,8 @@ struct Generator {
         if (loop) Reject(call, "loop calls require a termination summary");
         if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
+        if (limits.nvm && HasReceiverFields(state))
+            Reject(call, "NVM call entry may invalidate receiver fields");
         auto callback = state.callbacks.find(call.Field());
         if (!fn && callback != state.callbacks.end() && callback->second)
             return InlineClosure(*this, state, call, *callback->second);
@@ -278,6 +280,8 @@ struct Generator {
             ProtectedBlock(*this, std::move(state), static_cast<SnTryStmt&>(stmt), out);
             return;
         case NK_ThrowStmt:
+            if (limits.nvm && HasReceiverFields(state))
+                Reject(stmt, "NVM exception construction may invalidate receiver fields");
             Transfer(*this, {std::move(state), &stmt, {}, ExceptionClass(static_cast<SnThrowStmt&>(stmt))});
             return;
         case NK_BreakStmt: case NK_ContinueStmt:

@@ -42,21 +42,35 @@ inline std::string SuspensionSymbol(const ModuleRegistry& registry, SnInvokeExpr
     return symbol;
 }
 
+inline bool HasReceiverFields(const State& state)
+{
+    return std::any_of(state.current.begin(), state.current.end(), [](const auto& binding) {
+        return binding.first->Kind() == NK_ClassField;
+    });
+}
+
+// Keep history and local copies intact. All receiver aliases share a field
+// key, so they will resolve to the same new value after interference.
+template<class G>
+void RefreshReceiver(G& g, State& state, const SyntaxNode& site, const char* suffix,
+                     BoundaryAssumption* event = nullptr)
+{
+    for (auto& [field, id] : state.current) {
+        if (field->Kind() != NK_ClassField) continue;
+        auto name = "this." + field->Name();
+        if (event) event->invalidated.push_back(name);
+        id = Input(g, site, g.plan.terms.at(id).type, name + suffix);
+    }
+    if (event) std::sort(event->invalidated.begin(), event->invalidated.end());
+}
+
 template<class G>
 void Suspend(G& g, State& state, SnInvokeExpr& call)
 {
     if (!g.limits.nvm || g.loop || g.handler || !g.arrays.empty() || !g.expanding.empty())
         Reject(call, "native boundary requires explicit NVM assumptions and isolated scalar state");
     BoundaryAssumption event{Source(call), SuspensionSymbol(*g.limits.nvm, call), {}};
-    // Old symbols still describe entry/history and copied locals. All aliases
-    // resolve through the same field key, so only its current binding changes.
-    for (auto& [field, id] : state.current) {
-        if (field->Kind() != NK_ClassField) continue;
-        auto name = "this." + field->Name();
-        event.invalidated.push_back(name);
-        id = Input(g, call, g.plan.terms.at(id).type, name + "@resume");
-    }
-    std::sort(event.invalidated.begin(), event.invalidated.end());
+    RefreshReceiver(g, state, call, "@resume", &event);
     g.plan.boundaries.push_back(std::move(event));
 }
 

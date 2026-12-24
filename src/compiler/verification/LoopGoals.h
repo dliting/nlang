@@ -1,5 +1,5 @@
 #pragma once
-#include "ArrayGoals.h"
+#include "RuntimeBoundaries.h"
 
 namespace nlang::verification::generation {
 struct LoopEdges {
@@ -67,7 +67,17 @@ void CheckLoop(G& g, State head, SnWhileStmt& stmt, const LoopSpec& spec, States
         auto pred = g.Read(head, *clause->Cond(), Domain::Mathematical);
         g.GoalAt(head, GoalKind::LoopEntry, *clause, pred);
     }
+    if (g.limits.nvm && !g.arrays.empty())
+        Reject(stmt, "NVM loop back edges may invalidate array contents");
     Freshen(g, head, *stmt.Body());
+    const bool interference = g.limits.nvm && HasReceiverFields(head);
+    if (interference) {
+        // An arbitrary iteration can start after another thread ran. The
+        // pre-loop field values only justify entry, never the induction step.
+        BoundaryAssumption event{Source(stmt), "nvm.loop.backedge", {}};
+        RefreshReceiver(g, head, stmt, "@loopHead", &event);
+        g.plan.boundaries.push_back(std::move(event));
+    }
     for (auto* clause : spec.invariants) {
         auto pred = g.Read(head, *clause->Cond(), Domain::Mathematical);
         head.path.push_back({pred, true, Source(*clause)});
@@ -88,7 +98,11 @@ void CheckLoop(G& g, State head, SnWhileStmt& stmt, const LoopSpec& spec, States
     }
     g.Step(std::move(head), *stmt.Body(), edges.backs);
     g.loop = nullptr;
-    for (auto& back : edges.backs) BackEdge(g, back, spec, before);
+    for (auto& back : edges.backs) {
+        // OpJump polls GC and the scheduler after cleanup, including continue.
+        if (interference) RefreshReceiver(g, back, stmt, "@backedge");
+        BackEdge(g, back, spec, before);
+    }
     for (auto& exit : edges.exits) out.push_back(std::move(exit));
 }
 } // namespace nlang::verification::generation

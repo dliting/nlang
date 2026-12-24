@@ -21,7 +21,7 @@ def snapshot(root, entry, compiler, solver, nvm):
               "sources": {p.relative_to(root).as_posix(): fingerprint(p) for p in files},
               "compiler": fingerprint(compiler), "solver": fingerprint(solver)}
     if nvm:
-        inputs.update({"schema": 3, "runtime": fingerprint(nvm), "boundary_model": "nvm-scheduler-v1"})
+        inputs.update({"schema": 3, "runtime": fingerprint(nvm), "boundary_model": "nvm-scheduler-v2"})
     return inputs
 
 

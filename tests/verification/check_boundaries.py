@@ -23,6 +23,55 @@ class Sample {
 """
 
 
+def check_loops(check):
+    loop = """int i = 0;
+            @invariant(0 <= i && i <= 1)
+            while (i < 1) { i += 1; }"""
+    program = SOURCE.replace("thread.yield();", loop)
+    stale = program.replace("saved == 7", "value == 7")
+    report = check(stale, "Failed")
+    failed, = [c for c in report["checks"] if c["status"] == "Failed"]
+    assert failed["values"]["this.value"] == "7" and failed["values"]["this.value@loopHead"] != "7", failed
+    event, = report["assumptions"]
+    assert event["symbol"] == "nvm.loop.backedge" and event["line"] == 11, event
+    assert event["invalidated"] == ["this.value"] and event["maySuspend"], event
+    assert not check(stale, "Verified", False).get("assumptions")
+    # The field set comes from the class, including fields first read in the body.
+    unused = program.replace("private int value;", "private int value; private int other;")
+    first_read = check(unused.replace("i += 1;", "int x = this.other; i += 1;"), "Verified")
+    event, = first_read["assumptions"]
+    assert event["invalidated"] == ["this.other", "this.value"], event
+    check(program, "Verified")
+    check(stale.replace("int i = 0;", "Sample alias = this; int i = 0;")
+          .replace("@assert(value", "int observed = alias.value; @assert(observed"), "Failed")
+    check(stale.replace("@assert(value == 7);",
+                        "if (value == 7) { @assert(value == 7); }"), "Verified")
+    observed = program.replace("public int read()", "public int peek() { return this.value; } public int read()")
+    preserved = observed.replace("i <= 1", "i <= 1 && peek() == 7")
+    for body in ("i += 1;", "i += 1; continue;",
+                 "try { i += 1; continue; } finally { value = 7; }"):
+        check(preserved.replace("i += 1;", body), "Failed", prop="loop_preservation")
+    check(observed.replace(loop, "@invariant(true) @decreases(peek()) while (value > 0) { value -= 1; }"),
+          "Failed", prop="measure_decrease")
+    check(stale.replace(loop, "@invariant(true) while (true) { value = 7; break; }"), "Verified")
+    check(SOURCE.replace("thread.yield();", 'try { throw Exception("x"); } catch (Exception e) { }'),
+          "Unsupported")
+    helper = SOURCE.replace("thread.yield();", "int ignored = helper();").replace(
+        "import thread;", "@ensures(result == 1) int helper() { return 1; }")
+    rejected = check(helper, "Unsupported")
+    assert any("NVM call entry" in c["reason"] for c in rejected["checks"]), rejected
+    scalar = """@ensures(result == 1)
+int count() {
+    int i = 0;
+    @invariant(0 <= i && i <= 1)
+    while (i < 1) { i += 1; }
+    return i;
+}
+"""
+    assert not check(scalar, "Verified", prop="normal_return").get("assumptions")
+    check(scalar.replace("count()", "count(int[] a)"), "Unsupported")
+
+
 def main():
     ncc, solver, nvm = [Path(x).resolve() for x in sys.argv[1:]]
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "temp") as tmp:
@@ -40,12 +89,13 @@ def main():
                        for c in report["checks"]), report
             return report
 
+        check_loops(check)
         check(SOURCE, "Unsupported", False)
         report = check(SOURCE, "Verified")
         event, = report["assumptions"]
         assert event["symbol"] == "thread.yield" and event["caller"] == "Sample.read", event
         assert event["invalidated"] == ["this.value"] and event["line"] == 9, event
-        assert event["backend"] == "NVM" and event["model"] == "nvm-scheduler-v1"
+        assert event["backend"] == "NVM" and event["model"] == "nvm-scheduler-v2"
         assert event["maySuspend"] and not event["assumesLockStability"]
         assert event["runtimeChecks"] == "preserved"
         stale = SOURCE.replace("saved == 7", "value == 7")
@@ -106,6 +156,10 @@ def check_project(source, ncc, solver, nvm):
     run("check", nvm, True)
     run("check", ncc, False)
     record = json.loads(proof.read_text())
+    assert record["inputs"]["boundary_model"] == "nvm-scheduler-v2"
+    old = dict(record, inputs=dict(record["inputs"], boundary_model="nvm-scheduler-v1"))
+    proof.write_text(json.dumps(old))
+    run("check", nvm, False)
     record["evidence"]["assumptions"].clear()
     proof.write_text(json.dumps(record))
     run("check", nvm, False)

@@ -1,3 +1,7 @@
+## [0.16.4] - 2026-12-24
+
+The opt-in NVM verifier now invalidates receiver fields at loop back edges, including continue after cleanup. Project checks reject evidence from the older scheduler model.
+
 ## [0.16.1] - 2026-12-24
 
 Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.

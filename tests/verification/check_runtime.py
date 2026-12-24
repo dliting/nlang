@@ -21,6 +21,7 @@ OUTPUTS = {
     "neg": ["-3"],
     "short": ["2"],
     "suspend": [],
+    "backedge": [],
 }
 
 

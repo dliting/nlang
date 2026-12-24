@@ -56,7 +56,7 @@ NLang IDE：左侧解决方案树（项目与独立`.n`文件）、中部编辑�
 
 使用`ncc --verify main.n`检查函数契约和断言。持续集成可使用`--strict --policy checks.xml --format=json`核对受保护目标。
 
-通过`--assume-nvm-boundaries`显式验证调度点。验证器保留局部标量副本，对可能改变的接收者字段重新求值。适用条件见[ncc手册](docs/user_manual/zh/cli-tools/ncc.md)。
+通过`--assume-nvm-boundaries`验证显式挂起点和循环回边。验证器保留局部标量副本，对可能改变的接收者字段重新求值。适用条件见[ncc手册](docs/user_manual/zh/cli-tools/ncc.md)。
 
 在编辑器中右键可折叠契约或打开验证报告。
 
