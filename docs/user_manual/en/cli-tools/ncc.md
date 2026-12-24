@@ -275,3 +275,14 @@ With `--assume-nvm-boundaries`, a closed class with an invariant can protect pri
 `@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. A write forgets other elements and possible parameter aliases. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
 
 For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.
+
+#### Auditing the verifier
+
+From the repository root, run the fixed probes with Python 3.13. Use a new JSON filename for every report.
+
+```sh
+python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output first.json
+python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --against first.json --output second.json
+```
+
+Use matching ncc and nvm versions. Each run uses the local probes. A comparison never runs code from the previous report. Use `--allow-build-change` only with `--against` to compare different compiler and runtime builds while keeping the solver, library files, platform and budgets fixed. The audit checks expected failures as well as successes. Exit zero means the observed outcomes matched the expectations. A baseline cannot certify a project or establish which source built the binaries.

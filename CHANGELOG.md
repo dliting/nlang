@@ -1,3 +1,7 @@
+## [0.16.10] - 2026-12-25
+
+The verification audit runs fixed positive and negative probes and compares their obligations, assumptions and VM observations across builds.
+
 ## [0.16.9] - 2026-12-24
 
 For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.

@@ -79,3 +79,7 @@ v0.16.8 一维数组别名与循环回边
 v0.16.9 严格验证和报告一致性
 
 `python tests/verification/check_reports.py path/to/ncc path/to/z3 path/to/nvm [path/to/test_editor]`。最后一项启用真实Qt报告交互测试。离屏运行前设置`QT_QPA_PLATFORM=offscreen`和指向对应Qt版本的`QT_QPA_PLATFORM_PLUGIN_PATH`。
+
+v0.16.10 验证器审计
+
+`python tests/verification/check_audit.py path/to/ncc path/to/nvm path/to/z3`。覆盖正反例、目标丢失、假设改变、构建身份变化、图顺序及禁止覆盖已有基线。单独留存证据与跨构建对照见[实施记录](../../docs/dev/verification/v01610_reliability_plan.md)。
