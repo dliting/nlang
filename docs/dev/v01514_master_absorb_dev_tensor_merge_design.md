@@ -1,6 +1,6 @@
 # v0.15.14+0.14.x双线并入master概要设计（第七次双线合并·范围修正版）
 
-状态：待评审（替代已作废的v0156_master_tensor_merge_design.md——其范围漏dev线0.15.6–14）
+状态：已冻结（两轮评审收敛：轮1 8M/11L/4I全折入、轮2 8M全ADDRESSED零新M判可冻结、3项建议Low顺手闭合；替代已作废的v0156_master_tensor_merge_design.md——其范围漏dev线0.15.6–14）
 日期：2026-12-24
 事实底座：`temp/v156/facts_base.md`
 
