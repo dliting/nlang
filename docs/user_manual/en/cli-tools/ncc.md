@@ -286,3 +286,14 @@ python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path
 ```
 
 Use matching ncc and nvm versions. Each run uses the local probes. A comparison never runs code from the previous report. Use `--allow-build-change` only with `--against` to compare different compiler and runtime builds while keeping the solver, library files, platform and budgets fixed. The audit checks expected failures as well as successes. Exit zero means the observed outcomes matched the expectations. A baseline cannot certify a project or establish which source built the binaries.
+
+#### Replaying a differential test
+
+Run a bounded scalar sample set with the same tools as the audit. Use the reported zero-based index to regenerate one case with the same generator version, Python version and seed.
+
+```sh
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --count 16 --output run.json
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --index 10 --output replay.json
+```
+
+The first ten cases cover fixed boundaries, followed by seeded combinations. The tool compares an independent integer calculation, the observed NVM value and the verifier's decision on a true or deliberately false postcondition. It keeps the original case even if a discrepancy cannot be reduced. A mismatch, an inconclusive observation or a tool change causes a nonzero exit. A match covers only the generated input.

@@ -83,3 +83,7 @@ v0.16.9 严格验证和报告一致性
 v0.16.10 验证器审计
 
 `python tests/verification/check_audit.py path/to/ncc path/to/nvm path/to/z3`。覆盖正反例、目标丢失、假设改变、构建身份变化、图顺序及禁止覆盖已有基线。单独留存证据与跨构建对照见[实施记录](../../docs/dev/verification/v01610_reliability_plan.md)。
+
+v0.16.11 差分测试
+
+`python tests/verification/check_differential.py path/to/ncc path/to/nvm path/to/z3`。覆盖独立解释、生成重放、错误通过检测和运算错误缩减。批量命令见[实施记录](../../docs/dev/verification/v01611_differential_plan.md)。

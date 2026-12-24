@@ -216,3 +216,14 @@ python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path
 ```
 
 请使用同版本的ncc和nvm。工具每次都运行本地样本，不执行旧报告中的代码。跨构建对照时，将`--allow-build-change`与`--against`一起使用，仅允许编译器和运行时构建变化。求解器、标准库文件、平台及预算须一致。审计同时检查应通过和应拒绝的样本。退出码为0表示观测符合预期，不能据此判定项目验证通过或确认二进制文件的源码来源。
+
+#### 重放差分测试
+
+使用与审计相同的工具运行有界标量样本。保持生成器版本、Python版本和种子一致，按报告中从0开始的序号重建单个样本。
+
+```sh
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --count 16 --output run.json
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --index 10 --output replay.json
+```
+
+前10例覆盖固定边界，之后按种子组合操作。工具核对独立整数计算、NVM实测值和验证器对正确或故意写错的后置条件的判定。即使分歧无法缩减，原样本仍保留。发现分歧、结果未决或工具变化时以非零状态退出。结果一致只覆盖生成的输入。

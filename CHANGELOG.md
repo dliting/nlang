@@ -1,3 +1,7 @@
+## [0.16.11] - 2026-12-25
+
+Added bounded differential tests for integer programs, replay by seed and index, and reduction of reproducible mismatches.
+
 ## [0.16.10] - 2026-12-25
 
 The verification audit runs fixed positive and negative probes and compares their obligations, assumptions and VM observations across builds.
