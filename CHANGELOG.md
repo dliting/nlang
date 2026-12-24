@@ -1,4 +1,4 @@
-## [0.15.15] - 2026-12-24
+## [0.16.0] - 2026-12-24
 
 The seventh double-line merge into master. The dev line's verification work through v0.15.14 (independent examples and contract baselines, the verification CLI, NIDE contract folding and verification reports, loop invariants, interface promises, class invariants, exceptional exits, and dependency summaries) and the tensor-simd line's 278 commits (the 0.14.1–0.14.32 device and language-surface line: CUDA backend and device dispatch, tensor syntax and operations, interpolation expressions, direct-initialization retirement, value semantics and signature-based dispatch, plus the 0.15.0 stamps and their f1–f3 fixes) enter master as one release. Their per-section details stay under the [0.14.25]–[0.14.32], [0.15.0], [0.15.0.f1]–[0.15.0.f3] and [0.15.6]–[0.15.14] entries. The merged wire minor is 2.36, the host ABI is 17 and the device ABI is 3.
 

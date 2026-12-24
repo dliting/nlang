@@ -39,7 +39,7 @@ retire_struct_field_direct_init compile_error direct initialization is retired
 # routes the shape to a dedicated member arm).
 retire_class_field_direct_init compile_error direct initialization is retired
 
-# v0.15.15: the module-scope retirement keeps its diagnostic when the
+# v0.16.0: the module-scope retirement keeps its diagnostic when the
 # argument is a dotted spelling (it reduces to QualifiedType beside the
 # bare-function header, so the retirement arms carry RetiredInitArgList).
 decl_direct_member_arg_retired compile_error direct initialization is retired

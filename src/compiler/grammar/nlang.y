@@ -6,7 +6,7 @@
 %lex-param { yyscan_t yyscanner }
 %locations
 %debug
-/*The 2026-12-24 v0.15.15 merge re-measure (bison 3.8.2) reads
+/*The 2026-12-24 v0.16.0 merge re-measure (bison 3.8.2) reads
 77 shift/reduce + 46 reduce/reduce. The two lines' shapes first
 joined at 79 s/r + 51 r/r (dev's 75/51 contract-bearing grammar plus
 the tensor line's 78/51); the four retired direct-initialization arms
