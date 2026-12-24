@@ -1,3 +1,7 @@
+## [0.16.6] - 2026-12-24
+
+`summary.effects` reports each function’s signature, location, `maySuspend` flag and possible shared writes. A call entry can suspend. Unknown dispatch and native targets allow arbitrary writes (`*`). Project checks recompute the graph, including recursive groups. Empty writes alone cannot authorize a call.
+
 ## [0.16.5] - 2026-12-24
 
 With a reviewed NVM and io library, the verifier can model io.hasInput as a possible suspension returning an unknown boolean. Project checks reject changed host evidence.

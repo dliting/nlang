@@ -396,7 +396,7 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
     if (nvm) limits.nvm = &builder.Registry();
     limits.ioHasInput = io;
     if (output && solver) InterfaceChecks(*output, builder, *solver, limits);
-    if (output && !dependencies.empty()) {
+    if (output) {
         VerificationSummary graph;
         graph.Visit(builder.TreeRootView());
         output->summary = graph.Json();

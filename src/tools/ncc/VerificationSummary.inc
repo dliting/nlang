@@ -6,10 +6,13 @@ string Origin(const SyntaxNode& node)
     return "{\"file\":" + Quote(file) + ",\"line\":" + std::to_string(loc->m_nStartLine) + "}";
 }
 
+#include "CallEffects.inc"
+
 struct VerificationSummary {
+    CallEffects effects;
     string declarations, calls, implementations;
 
-    void Visit(const SyntaxNode& node, string owner = {})
+    void Visit(const SyntaxNode& node, string owner = {}, const SnFunction* current = nullptr)
     {
         if (auto* field = dynamic_cast<const SnField*>(&node); field && field->IsImported()) return;
         if (auto* cls = dynamic_cast<const SnClassDecl*>(&node)) {
@@ -21,6 +24,7 @@ struct VerificationSummary {
             }
         }
         if (auto* fn = dynamic_cast<const SnFunction*>(&node)) {
+            current = fn;
             owner += fn->Name();
             if (!declarations.empty()) declarations += ",";
             declarations += "{\"name\":" + Quote(owner) + ",\"signature\":" + Quote(fn->ToString()) +
@@ -33,6 +37,7 @@ struct VerificationSummary {
             }
             declarations += "]}";
         }
+        effects.Record(current, owner, node);
         if (auto* call = dynamic_cast<const SnInvokeExpr*>(&node)) {
             auto* target = call->Callee();
             if (!calls.empty()) calls += ",";
@@ -41,12 +46,12 @@ struct VerificationSummary {
                 ",\"definition\":" + (target ? Origin(*target) : "null") + "}";
         }
         for (auto it = node.Children().cbegin(); it != node.Children().cend(); ++it)
-            Visit(static_cast<const SyntaxNode&>(*it), owner);
+            Visit(static_cast<const SyntaxNode&>(*it), owner, current);
     }
 
-    string Json() const
+    string Json()
     {
         return "{\"declarations\":[" + declarations + "],\"calls\":[" + calls +
-            "],\"implementations\":[" + implementations + "]}";
+            "],\"implementations\":[" + implementations + "],\"effects\":" + effects.Json() + "}";
     }
 };
