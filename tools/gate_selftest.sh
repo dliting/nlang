@@ -1560,6 +1560,10 @@ seed_fresh_stub_tree() { # seed_fresh_stub_tree <tree>
 }
 
 case_a10_gate_tier_batch() {
+    if ! command -v cygpath > /dev/null 2>&1; then
+        skip "$case_name" "no cygpath: the stub doors need Windows-form paths"
+        return
+    fi
     local out=a10-tier.out rc
     # T-perf-names (D-6) repeats the master tree's cache shape in two
     # scratch configures to learn the perf class, so this batch needs a
@@ -1598,6 +1602,10 @@ case_a10_gate_tier_batch() {
 }
 
 case_a19_preflight_red_aborts() {
+    if ! command -v cygpath > /dev/null 2>&1; then
+        skip "$case_name" "no cygpath: the stub doors need Windows-form paths"
+        return
+    fi
     #Finding 1 of the preflight review, round two: leg() used to
     #return the trailing echo's status (always 0), so the carried red
     #was dead code and the batch swept on past a red preflight. The
@@ -1649,6 +1657,10 @@ case_a19_preflight_red_aborts() {
 # would read the real reference table and show one, and the samples
 # members it must not hold are the close-out members themselves.
 case_a20_t2_lite_assembly() {
+    if ! command -v cygpath > /dev/null 2>&1; then
+        skip "$case_name" "no cygpath: the stub doors need Windows-form paths"
+        return
+    fi
     local out=a20-t2-lite.out rc first release_specs ctest_trees verdict_head
     local legs unit_e
     make_stub_doors a20
