@@ -27,7 +27,7 @@ QString summary(const QJsonObject& check) {
 } // namespace
 
 CodeEditor::VerificationRows CodeEditor::verificationRows(
-        const QByteArray& json, const QString& source, const QString& base) const {
+        const QByteArray& json, const QString& source, const QString& base, QStringList* locations) const {
     const auto document = QJsonDocument::fromJson(json).object();
     const bool project = document.contains("evidence") || document.contains("inputs");
     const auto root = project ? document.value("evidence").toObject() : document;
@@ -92,7 +92,8 @@ CodeEditor::VerificationRows CodeEditor::verificationRows(
         auto append = [&](const QString& label, int line) {
             const auto text = QString("%1  %2 %3:%4  %5")
                 .arg(rows.size() + 1).arg(label, file).arg(line).arg(details);
-            rows.append(qMakePair(prefix + text, matches ? line : 0));
+            if (locations) locations->append(reported.absoluteFilePath());
+            rows.append(qMakePair(prefix + text, (matches || locations) ? line : 0));
         };
         append(tr("Check"), loc.value("line").toInt());
         for (auto line : check.value("related_lines").toArray())

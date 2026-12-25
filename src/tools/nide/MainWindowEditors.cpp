@@ -4,6 +4,10 @@
 #include "MainWindow.h"
 #include "BreakpointStore.h"
 #include "CodeEditor.h"
+#include "SavedVerification.h"
+#include <QStandardPaths>
+#include <QFile>
+#include <QTextStream>
 #include "FileEditor.h"
 #include "NewFileDialog.h"
 #include "ProjectModel.h"
@@ -26,6 +30,7 @@
 #include <QTextCursor>
 
 namespace nlang {
+#include "SavedSources.inc"
 
 //--- files / editors ---
 
@@ -119,6 +124,11 @@ void MainWindow::addEditorTab(FileEditor* editor) {
         //One shared font size for every editor (Tools > Options and
         //Ctrl+wheel both write the same persisted setting).
         code->setEditorFontPt(SettingsStore::persisted().editorFontPt());
+        connect(code, &CodeEditor::verifySavedRequested, this, [this, code] {
+            verifySaved(code, toolPath("ncc"), QStandardPaths::findExecutable("z3"),
+                [this, code](bool full) { return savedSources(code, full); },
+                [this](const QString& path, int line) { locateSource(path, line, 1); });
+        });
         connect(code, &CodeEditor::goToDefinitionRequested, this,
                 &MainWindow::openLibraryDefinition);
         connect(code, &CodeEditor::jumpTargetAvailable, this,

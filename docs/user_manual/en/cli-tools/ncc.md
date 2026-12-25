@@ -197,7 +197,9 @@ Run the following command from the source directory. Save the report beside the 
 ncc --verify --format=json main.n > checks.json
 ```
 
-Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
+In NIDE, save the project and its sources. Keep ncc beside NIDE and make Z3 available on PATH. Right-click the entry file and select **Verify Saved Project**. The editor runs standard verification for the project files in the background. For a standalone file it checks only that file and the standard library. Double-click a diagnostic to open its source. Close the window to cancel. If an input changes, save or reload and verify again. Run strict checks separately.
+
+To inspect an offline report, open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
 
 Open either ncc JSON or a project record. Each row includes the gate and mode. Select a conditional assumption to inspect its location and invalidated fields. NIDE checks report structure and consistency. It cannot authenticate the report or detect source edits. Run project check again after changes.
 

@@ -393,6 +393,7 @@ void CodeEditor::contextMenuEvent(QContextMenuEvent* event) {
                     &CodeEditor::showParameterReferences);
     menu->addAction(m_contractsFolded ? tr("Expand Contracts") : tr("Fold Contracts"),
                     this, [this] { setContractsFolded(!m_contractsFolded); });
+    menu->addAction(tr("Verify Saved Project"), this, &CodeEditor::verifySavedRequested);
     menu->addAction(tr("Open Verification Report"), this, &CodeEditor::verificationReportRequested);
     menu->exec(event->globalPos());
     delete menu;

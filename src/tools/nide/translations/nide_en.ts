@@ -688,6 +688,10 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Verify Saved Project</source>
+        <translation>Verify Saved Project</translation>
+    </message>
+    <message>
         <source>Expand Contracts</source>
         <translation>Expand Contracts</translation>
     </message>
@@ -1240,6 +1244,61 @@
         <location filename="../terminal/TerminalWidget.cpp" line="312"/>
         <source>Select &amp;All</source>
         <translation>Select &amp;All</translation>
+    </message>
+</context>
+<context>
+    <name>SavedVerification</name>
+    <message>
+        <source>Source, project or tools changed. Verify again.</source>
+        <translation>Source, project or tools changed. Verify again.</translation>
+    </message>
+    <message>
+        <source>Verification failed. Check ncc, Z3 and the saved sources.</source>
+        <translation>Verification failed. Check ncc, Z3 and the saved sources.</translation>
+    </message>
+    <message>
+        <source>Saved sources passed standard verification.</source>
+        <translation>Saved sources passed standard verification.</translation>
+    </message>
+    <message>
+        <source>Verification blocked. Activate a diagnostic to locate it.</source>
+        <translation>Verification blocked. Activate a diagnostic to locate it.</translation>
+    </message>
+    <message>
+        <source>Verify saved file and standard library</source>
+        <translation>Verify saved file and standard library</translation>
+    </message>
+    <message>
+        <source>Verify saved project</source>
+        <translation>Verify saved project</translation>
+    </message>
+    <message>
+        <source>Close / Cancel</source>
+        <translation>Close / Cancel</translation>
+    </message>
+    <message>
+        <source>Save or reload all changed files and the project first.</source>
+        <translation>Save or reload all changed files and the project first.</translation>
+    </message>
+    <message>
+        <source>Expected ncc beside NIDE and Z3 on PATH.</source>
+        <translation>Expected ncc beside NIDE and Z3 on PATH.</translation>
+    </message>
+    <message>
+        <source>Cannot monitor all saved sources, tools or standard library files.</source>
+        <translation>Cannot monitor all saved sources, tools or standard library files.</translation>
+    </message>
+    <message>
+        <source>Cannot run the verification process.</source>
+        <translation>Cannot run the verification process.</translation>
+    </message>
+    <message>
+        <source>Verification timed out.</source>
+        <translation>Verification timed out.</translation>
+    </message>
+    <message>
+        <source>Verifying %1 saved files (90 second limit)…</source>
+        <translation>Verifying %1 saved files (90 second limit)…</translation>
     </message>
 </context>
 </TS>

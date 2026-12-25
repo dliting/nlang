@@ -32,6 +32,7 @@ class DebugClient;
 class FileNode;
 class HelpBrowser;
 class ProjectNode;
+struct SavedSources;
 class SolutionNode;
 class SolutionTreeModel;
 
@@ -227,6 +228,7 @@ private:
 
     //--- context accessors (null when nothing applicable is selected) ---
     FileEditor* currentEditor() const;
+    SavedSources savedSources(CodeEditor*, bool full) const;
     //The current tab's CodeEditor (null for non-code tabs / no tab).
     CodeEditor* currentCodeEditor() const;
     ProjectNode* currentProject() const;

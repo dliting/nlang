@@ -6,6 +6,9 @@ unit tests ---*/
 #include "nlang/langservice/SymbolIndex.h"
 #include "nide_test_process_names.h"
 
+#include "../../../src/tools/nide/SavedVerification.h"
+#include <QDialog>
+#include <QListWidget>
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -59,6 +62,58 @@ private:
     }
 
 private slots:
+    void savedVerification() {
+        const QString compiler = qEnvironmentVariable("NLANG_TEST_NCC");
+        const QString solver = qEnvironmentVariable("NLANG_TEST_Z3");
+        if (compiler.isEmpty() || solver.isEmpty()) QSKIP("Set NLANG_TEST_NCC and NLANG_TEST_Z3");
+        QTemporaryDir dir;
+        const QString file = dir.filePath("entry.n"), lib = dir.filePath("lib.n");
+        const QString manifest = dir.filePath("test.nproj");
+        writeAllText(manifest, "test");
+        writeAllText(file, "import lib;\n@ensures(result == x)\nint top(int x){return lib.helper(x);}\n");
+        writeAllText(lib, "@ensures(result == x)\nint helper(int x){return x;}\n");
+        CodeEditor editor, dependency;
+        QString located;
+        bool dirty = false;
+        auto start = [&] {
+            return verifySaved(&editor, compiler, solver, [&](bool) {
+                return dirty ? SavedSources{} : SavedSources{{file, lib}, manifest, {}, {&editor, &dependency}};
+            }, [&](QString path, int) { located = path; });
+        };
+        dirty = true;
+        auto* window = start();
+        QCOMPARE(window->property("state").toString(), QString("save"));
+        dirty = false;
+        window = start();
+        QCOMPARE(window->property("state").toString(), QString("running"));
+        window->close();
+        window = start();
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("state").toString(), QString("passed"), 30000);
+        writeAllText(lib, "@ensures(result == x)\nint helper(int x){return 0;}\n");
+        QTRY_COMPARE(window->property("state").toString(), QString("stale"));
+        window = start();
+        QTRY_COMPARE_WITH_TIMEOUT(window->property("state").toString(), QString("blocked"), 30000);
+        auto* rows = window->findChild<QListWidget*>();
+        QVERIFY(rows && rows->count());
+        for (int i = 0; i < rows->count() && located.isEmpty(); ++i) rows->itemActivated(rows->item(i));
+        QCOMPARE(located, lib);
+        dependency.insertPlainText(" ");
+        QCOMPARE(window->property("state").toString(), QString("stale"));
+        const auto tool = dir.filePath("test-solver.exe");
+        QVERIFY(QFile::copy(solver, tool));
+        window = verifySaved(&editor, compiler, tool, [&](bool) {
+            return SavedSources{{file, lib}, manifest, {}, {}};
+        }, [](QString, int) {});
+        QCOMPARE(window->property("state").toString(), QString("running"));
+        QVERIFY(QFile::remove(tool));
+        QTRY_COMPARE(window->property("state").toString(), QString("stale"));
+        window = start();
+        dirty = true;
+        QTRY_COMPARE(window->property("state").toString(), QString("stale"));
+        dirty = false;
+        window->close();
+    }
+
     void verificationReportFile() {
         const auto path = qEnvironmentVariable("NLANG_TEST_REPORT");
         if (path.isEmpty()) QSKIP("Run via tests/verification/check_reports.py");

@@ -60,7 +60,7 @@ public:
     //The line-number gutter widget (child of the editor).
     using VerificationRows = QList<QPair<QString, int>>;
     VerificationRows verificationRows(const QByteArray& json, const QString& source,
-                                      const QString& base) const;
+                                      const QString& base, QStringList* locations = nullptr) const;
     bool showVerificationLine(int line);
     void openVerificationReport(const QString& source);
     void setContractsFolded(bool folded);
@@ -240,6 +240,7 @@ private:
 
 signals:
     void verificationReportRequested();
+    void verifySavedRequested();
     //A gutter click toggled the breakpoint of this 1-based line; the
     //owner resolves the file (the editor itself stays path-free).
     void breakpointToggled(int line);

@@ -688,6 +688,10 @@
 <context>
     <name>nlang::CodeEditor</name>
     <message>
+        <source>Verify Saved Project</source>
+        <translation>验证已保存的项目</translation>
+    </message>
+    <message>
         <source>Expand Contracts</source>
         <translation>展开契约</translation>
     </message>
@@ -1240,6 +1244,61 @@
         <location filename="../terminal/TerminalWidget.cpp" line="312"/>
         <source>Select &amp;All</source>
         <translation>全选(&amp;A)</translation>
+    </message>
+</context>
+<context>
+    <name>SavedVerification</name>
+    <message>
+        <source>Source, project or tools changed. Verify again.</source>
+        <translation>源码、项目或工具已变化。请重新验证。</translation>
+    </message>
+    <message>
+        <source>Verification failed. Check ncc, Z3 and the saved sources.</source>
+        <translation>验证失败。请检查ncc、Z3和已保存的源码。</translation>
+    </message>
+    <message>
+        <source>Saved sources passed standard verification.</source>
+        <translation>已保存的源码通过普通验证。</translation>
+    </message>
+    <message>
+        <source>Verification blocked. Activate a diagnostic to locate it.</source>
+        <translation>验证受阻。双击诊断项可定位。</translation>
+    </message>
+    <message>
+        <source>Verify saved file and standard library</source>
+        <translation>验证已保存的单个文件和标准库</translation>
+    </message>
+    <message>
+        <source>Verify saved project</source>
+        <translation>验证已保存的项目</translation>
+    </message>
+    <message>
+        <source>Close / Cancel</source>
+        <translation>关闭并取消</translation>
+    </message>
+    <message>
+        <source>Save or reload all changed files and the project first.</source>
+        <translation>请先保存或重新加载所有已修改的文件及项目。</translation>
+    </message>
+    <message>
+        <source>Expected ncc beside NIDE and Z3 on PATH.</source>
+        <translation>请将ncc放在NIDE旁，并将Z3加入PATH。</translation>
+    </message>
+    <message>
+        <source>Cannot monitor all saved sources, tools or standard library files.</source>
+        <translation>无法监视全部源码、工具或标准库文件。</translation>
+    </message>
+    <message>
+        <source>Cannot run the verification process.</source>
+        <translation>无法运行验证进程。</translation>
+    </message>
+    <message>
+        <source>Verification timed out.</source>
+        <translation>验证超时。</translation>
+    </message>
+    <message>
+        <source>Verifying %1 saved files (90 second limit)…</source>
+        <translation>正在验证%1个已保存的文件，限时90秒…</translation>
     </message>
 </context>
 </TS>

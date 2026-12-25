@@ -1,3 +1,7 @@
+## [0.16.17] - 2026-12-25
+
+NIDE can verify saved projects in the background, locate diagnostics and withdraw stale results when inputs change.
+
 ## [0.16.16] - 2026-12-25
 
 Held-lock diagnostics now list constructor and locked writes for each protected field. An unchecked writer prevents a stability claim.
