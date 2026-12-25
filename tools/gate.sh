@@ -716,9 +716,16 @@ tail -n 15 "$stem.out"
 echo "----- $name: stderr tail ($stem.err) -----"
 tail -n 15 "$stem.err"
 
-if [ "$rc" -eq 0 ]; then
+# A ctest leg can pass while some entries were marked skipped (SKIP_RETURN_CODE
+# 77): ctest's own percentage counts a skipped entry as passed, so the leg
+# verdict has to name the skip count itself -- a skipped solver-dependent
+# check is reported, never folded into PASS.
+skipped=$(grep -c '\*\*\*Skipped' "$stem.out" 2>/dev/null || true)
+if [ "$rc" -eq 0 ] && [ "${skipped:-0}" -gt 0 ]; then
+    echo "GATE $name: SKIP $skipped"
+elif [ "$rc" -eq 0 ]; then
     echo "GATE $name: PASS"
 else
-    echo "GATE $name: FAIL rc=$rc"
+    echo "GATE $name: FAIL rc=$rc skipped=${skipped:-0}"
 fi
 exit "$rc"

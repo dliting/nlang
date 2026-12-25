@@ -179,3 +179,11 @@ family exception src src/vm/VmExecutorOpsControl.cpp
 family exception src src/compiler/codegen/EmitStmtTry.cpp
 family exception unit exception_unwind|exception_grammar|debugger_tests|exitcodes_|vm_tests
 family exception e2e ^(exception_|finally_|super_|defer_|filter_|alt_)|user_throw_backtrace
+
+# Verification core (v0.16.20): a verifier-source edit selects every
+# registered verification check (the 23 v0.16.20 entries, the two older
+# verification_* entries and the offline contract checker). The family
+# stays narrow: only src/compiler/verification is covered; the ncc CLI
+# and VM runtime paths keep their own families or fall back.
+family verification src src/compiler/verification/*
+family verification unit verification_.*_tests|contracts_checker_offline
