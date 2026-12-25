@@ -294,7 +294,7 @@ void Compare(Output& out, const SnFunction& fn, const Target& target, const Solv
 {
     const auto audit = AuditContracts(target.baseline, fn, target.examples, solver);
     auto record = [&](const string& property, const Outcome& result) {
-        out.Add(Describe(fn.Name(), property, result, audit.symbols));
+        out.Add(Describe(TargetKey(fn), property, result, audit.symbols));
     };
     record("baseline_entry", audit.baselineEntry);
     record("candidate_entry", audit.entry);
@@ -302,7 +302,7 @@ void Compare(Output& out, const SnFunction& fn, const Target& target, const Solv
     record("input_domain", audit.domain);
     record("return_guarantee", audit.guarantee);
     for (auto& example : audit.examples) {
-        auto item = Describe(fn.Name(), "example:" + example.name, example.evidence, audit.symbols);
+        auto item = Describe(TargetKey(fn), "example:" + example.name, example.evidence, audit.symbols);
         switch (example.status) {
         case ExampleStatus::Matched: item.status = "Verified"; break;
         case ExampleStatus::Excluded: item.status = "Excluded"; break;
@@ -317,21 +317,25 @@ void Compare(Output& out, const SnFunction& fn, const Target& target, const Solv
 }
 
 using Functions = std::map<string, const SnFunction*>;
+
 Functions Index(const ModuleBuilder& builder)
 {
     Functions functions;
     for (const auto& field : builder.TreeRootView().Members()) {
         if (field.IsImported()) continue;
         if (field.Kind() == NK_ClassDecl) {
-            for (const auto& m : static_cast<const SnClassDecl&>(field).Members()) {
+            const auto& cls = static_cast<const SnClassDecl&>(field);
+            for (const auto& m : cls.Members()) {
                 if (m.Kind() != NK_Function) continue;
-                const auto key = field.Name() + "." + m.Name();
-                if (!functions.emplace(key, &static_cast<const SnFunction&>(m)).second) functions[key] = nullptr;
+                const auto& fn = static_cast<const SnFunction&>(m);
+                auto [it, inserted] = functions.try_emplace(TargetKey(fn), &fn);
+                if (!inserted) it->second = nullptr;
             }
         }
         if (field.Kind() != NK_Function) continue;
         const auto& fn = static_cast<const SnFunction&>(field);
-        if (!functions.emplace(fn.Name(), &fn).second) functions[fn.Name()] = nullptr;
+        auto [it, inserted] = functions.try_emplace(TargetKey(fn), &fn);
+        if (!inserted) it->second = nullptr;
     }
     return functions;
 }
@@ -383,14 +387,14 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
 
 void VerifySelected(Output& out, const SnFunction& fn, const Target& target, const Options& opts, Limits limits)
 {
-    out.target = fn.Name();
+    out.target = TargetKey(fn);
     const auto calls = VerifyCalls(fn, opts.solver, limits);
     for (const auto& function : calls.functions) ReportFunction(out, function);
     if (!calls.complete) out.blocked = true;
     const auto& plan = calls.functions.back().plan;
     auto present = Properties(fn);
     if (plan.goals.empty() && !plan.error)
-        out.Add({fn.Name(), "scope", "MissingProperty", "no proof obligations"});
+        out.Add({TargetKey(fn), "scope", "MissingProperty", "no proof obligations"});
     if (opts.strict && calls.complete) {
         //An assertion can produce several paths, or none after an early return.
         std::set<std::pair<size_t, size_t>> proved;
@@ -401,11 +405,11 @@ void VerifySelected(Output& out, const SnFunction& fn, const Target& target, con
                 proved.emplace(g.site.line, g.site.column);
         }
         if (proved.size() < present["assertion"])
-            out.Add({fn.Name(), "assertion", "MissingProperty", "assertion has no verified path"});
+            out.Add({TargetKey(fn), "assertion", "MissingProperty", "assertion has no verified path"});
     }
     for (const auto& required : target.required)
         if (present[required.first] < required.second)
-            out.Add({fn.Name(), required.first, "MissingProperty", "protected property removed"});
+            out.Add({TargetKey(fn), required.first, "MissingProperty", "protected property removed"});
     if (target.baseline) Compare(out, fn, target, opts.solver);
     out.target.clear();
 }
@@ -435,8 +439,10 @@ void Run(Output& out, const Options& opts, const string& stdlib)
     }
     Analyze(opts.source, stdlib, [&](const Functions& functions, Limits limits) {
         if (opts.policy.empty())
+            //Ambiguous signatures (null) are not targets: they are reported
+            //only when a policy or --defer names them.
             for (auto& entry : functions)
-                if (entry.first.find('.') == string::npos && (!entry.second || !Properties(*entry.second).empty()))
+                if (entry.second && entry.first.find('.') == string::npos && !Properties(*entry.second).empty())
                     targets.emplace(entry.first, Target{});
         for (const auto& name : opts.deferred) {
             auto it = functions.find(name);
