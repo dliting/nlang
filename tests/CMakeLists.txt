@@ -4388,4 +4388,49 @@ if(Python3_FOUND)
     endfunction()
 
     nlang_verification_check(verification_check_tests check.py)
+    nlang_verification_check(verification_arrays_tests check_arrays.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_cli_tests check_cli.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_boundaries_tests check_boundaries.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_classes_tests check_classes.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_shared_arrays_tests check_shared_arrays.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_audit_tests check_audit.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_io_host_tests check_io_host.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>
+        NLANG_IO $<TARGET_FILE:nlang_io> STDLIB ${PROJECT_BINARY_DIR}/stdlib)
+    nlang_verification_check(verification_loops_tests check_loops.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_mutex_tests check_mutex.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_callbacks_tests check_callbacks.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_preview_tests check_preview.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_pilot_tests check_pilot.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_exits_tests check_exits.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_reports_tests check_reports.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_runtime_tests check_runtime.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_impact_tests check_impact.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_differential_tests check_differential.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_interfaces_tests check_interfaces.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_project_tests check_project.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_counterexample_tests check_counterexample.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_effects_tests check_effects.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_acceptance_tests check_acceptance.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
 endif()
