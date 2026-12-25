@@ -322,3 +322,16 @@ python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc -
 Enter `check`, save your edits and enter `check` again. Each line of JSON lists the targets checked this time in `fresh` and those reused from the previous run in `reused`. Read `reason` for the decision. Inspect `checks` for a blocked run and `reason` for an error. Preview results do not provide a verification gate. Run the project's required checks independently.
 
 Enter `clear` to discard the record or `quit` to exit. Ctrl+C cancels and exits. The process keeps only the last eligible standard result, with a default limit of 128 targets and an 8 MiB serialized size limit. Use `--capacity 0` to disable reuse. Location changes, unresolved dependencies and recursion trigger rechecking.
+
+#### Inspect and replay counterexamples
+
+The first command verifies the current source. The second also permits compiling and running a replay program. Use it only with trusted source.
+
+```sh
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output model.json
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output replay.json --replay --nvm path/to/nvm
+```
+
+Read `findings` for the target, location, branch decisions and values. A solver witness alone is `model_only`. An observed NVM return value that violates the postcondition is `reproduced`. An inconclusive check is `unresolved`. Replay cannot clear a blocked result. See `full.gate` for the decision.
+
+Replay supports a single function taking and returning an int, with one simple result comparison, an optional argument comparison and an optional early return in an if block. Each run tries at most two witnesses. Inspect `reason` if replay is unavailable. Choose a new output file for each run.

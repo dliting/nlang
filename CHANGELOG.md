@@ -1,3 +1,7 @@
+## [0.16.14] - 2026-12-25
+
+Added counterexample reports with model values, branch decisions and optional NVM replay for simple integer postconditions.
+
 ## [0.16.13] - 2026-12-25
 
 Added an opt-in verification preview that reuses eligible results in one process. Standard and strict checks still run independently.

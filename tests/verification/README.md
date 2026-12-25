@@ -95,3 +95,7 @@ v0.16.12 依赖失效预测
 v0.16.13 交互验证
 
 `python tests/verification/check_preview.py path/to/ncc path/to/z3`。将每轮预览与独立全量检查对照，覆盖命令隔离、依赖更改、失败恢复、清空、损坏、容量、取消及并发编辑。见[实施记录](../../docs/dev/verification/v01613_preview_plan.md)。
+
+v0.16.14 反例证据
+
+`python tests/verification/check_counterexample.py path/to/ncc path/to/nvm path/to/z3`。覆盖分支、负值、整数边界、路径不一致、无法重放、未决目标和防覆盖。见[实施记录](../../docs/dev/verification/v01614_counterexample_plan.md)。

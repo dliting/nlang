@@ -252,3 +252,16 @@ python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc -
 输入`check`并回车，保存代码后再次输入`check`。每轮输出一行JSON。`fresh`列出本轮重验的目标，`reused`列出复用了上轮结果的目标，`reason`说明原因。遇到`blocked`请检查`checks`，遇到`error`请查看`reason`。预览不提供门禁结论，提交前仍须按项目要求独立复核。
 
 输入`clear`清空记录，`quit`退出，Ctrl+C取消并退出。只保留上一轮可复用的普通验证结果，默认最多128个目标，记录序列化后不超过8 MiB。使用`--capacity 0`关闭复用。位置变化、依赖不明或递归都会触发重验。
+
+#### 查看和重放反例
+
+第一条命令只验证当前源码。第二条命令还允许编译并运行重放程序，仅对可信源码使用。
+
+```sh
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output model.json
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output replay.json --replay --nvm path/to/nvm
+```
+
+在`findings`中查看目标、位置、分支路径和参数值。`model_only`表示只有求解器反例，`reproduced`表示NVM实测返回值违反后置条件，`unresolved`表示验证未决。重放不会解除阻断，完整结论见`full.gate`。
+
+重放仅支持单个接收并返回int的函数，带一个简单结果比较，可有一个参数比较前提和一个提前返回的if分支。每轮最多尝试两条反例。无法重放时请查看`reason`，重新运行需指定新报告文件。
