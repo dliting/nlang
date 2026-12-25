@@ -42,6 +42,7 @@
 - NIDE的入口是`CodeEditorVerification.cpp:29`的`verificationRows`（离线报告）与`SavedVerification.cpp:89、102`（已保存工程的验证）。它读`gate`、`mode`、`assumptions`＋`assumptionCount`（两处须一致）、`checks[]`的`status/property/location/related_lines/path`、`gate == "passed"`时的`summary`四个数组；**失败是按状态枚举自行推导的，不读结论字段**——迁移后它应改读函数的`conclusion`，推导逻辑退役。
 - 同一入口还校验工程证据形态：`inputs.schema`取值2（普通）、3/4（条件）、5（严格）。格式的分组结构一变，`verify_project.py`的快照schema与NIDE的校验两侧必须同步升版本，不同步即互相拒绝（这正好是fail-closed的，迁移期两侧一起改）。
 - `CodeEditorVerification.cpp:58`还有一条legacy兼容臂（`blocked`且无`mode`按旧失败报告处理）；不向下兼容的裁定下，这条臂随本版删除。
+- Python工具的读取面（2026-12-25 grep核实）：`verification_audit`、`verification_differential`、`verification_pilot`、`verification_acceptance`、`verify_counterexample`、`verify_impact`、`verification_graph`、`verify_preview`全部读同一套信封字段（`gate`、`mode`、`assumptions`、`assumptionCount`、`checks`）加逐条字段（`target`、`function`、`property`、`status`、`location`、`related_lines`、`path`、`values`）。因此迁移是机械的：信封保持、`checks`改挂在按函数分组的结构下、目标拼写统一为完整签名。逐工具改动点：`verify_impact`与`verification_graph`的目标身份（`targets()`、`candidates_for`）、`verify_preview`的`--defer`与缓存键、`verify_counterexample`的`target==function`约定（新拼写下两者不同，需按签名取）、其余工具的`report["checks"]`遍历改为`functions[].checks`。
 
 ## 4. 验收
 
