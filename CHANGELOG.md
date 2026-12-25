@@ -1,3 +1,7 @@
+## [0.16.18] - 2026-12-25
+
+Added an engineering pilot that applies fixed contracts to repository samples in temporary copies, reports verified, unsupported and control outcomes with costs, and rejects missing targets, changed inputs, timeouts and mismatched negative controls.
+
 ## [0.16.17] - 2026-12-25
 
 NIDE can verify saved projects in the background, locate diagnostics and withdraw stale results when inputs change.

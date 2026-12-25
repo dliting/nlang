@@ -107,3 +107,7 @@ v0.16.15 数组写入
 v0.16.16 写入者核对
 
 `python tests/verification/check_mutex.py path/to/ncc path/to/z3`。覆盖私有写入、分字段报告、异常清理、错误锁和持锁退出。见[实施记录](../../docs/dev/verification/v01616_writer_plan.md)。
+
+v0.16.18 工程验证试点
+
+`python tests/verification/check_pilot.py path/to/ncc path/to/nvm path/to/z3`。覆盖五个仓库样本的正向目标与互斥对照、原件不变、目标缺失、输入与工具变化、超时、结果不一致、负对照误通过及禁止覆盖。见[实施记录](../../docs/dev/verification/v01618_pilot_plan.md)。

@@ -337,3 +337,13 @@ python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 
 Read `findings` for the target, location, branch decisions and values. A solver witness alone is `model_only`. An observed NVM return value that violates the postcondition is `reproduced`. An inconclusive check is `unresolved`. Replay cannot clear a blocked result. See `full.gate` for the decision.
 
 Replay supports a single function taking and returning an int, with one simple result comparison, an optional argument comparison and an optional early return in an if block. Each run tries at most two witnesses. Inspect `reason` if replay is unavailable. Choose a new output file for each run.
+
+#### Engineering pilot
+
+From the repository root, run the fixed pilot with Python 3.13. It keeps the originals, writes traced contracts only into a temporary directory and refuses to overwrite a report.
+
+```sh
+python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output pilot.json
+```
+
+Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Unsupported goals stay listed and are not counted as detected counterexamples.

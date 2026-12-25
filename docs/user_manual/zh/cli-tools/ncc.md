@@ -267,3 +267,13 @@ python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 
 在`findings`中查看目标、位置、分支路径和参数值。`model_only`表示只有求解器反例，`reproduced`表示NVM实测返回值违反后置条件，`unresolved`表示验证未决。重放不会解除阻断，完整结论见`full.gate`。
 
 重放仅支持单个接收并返回int的函数，带一个简单结果比较，可有一个参数比较前提和一个提前返回的if分支。每轮最多尝试两条反例。无法重放时请查看`reason`，重新运行需指定新报告文件。
+
+#### 工程验证试点
+
+在仓库根目录使用Python 3.13运行固定试点。工具保留原件，只在临时目录写入可追溯的契约，并拒绝覆盖已有报告。
+
+```sh
+python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output pilot.json
+```
+
+每轮使用不带边界假设的普通验证。报告逐目标列出性质、状态和成本，并把正向目标与互斥的对照分开。退出码为0表示全部预期吻合；为1表示某条应证目标被阻断；为2表示目标缺失、输入变化、异常或负对照未按预期失败等结构性问题。未支持的目标单独列出，不计作检出了反例。
