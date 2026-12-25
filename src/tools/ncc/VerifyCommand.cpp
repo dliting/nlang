@@ -73,43 +73,6 @@ string Quote(const string& value)
 #include "VerificationSummary.inc"
 #include "VerificationOutput.inc"
 
-struct Output {
-    BoundaryReport assumptions;
-    string summary;
-    bool blocked = false;
-    string mode = "invalid";
-    string target;
-    std::vector<Check> checks;
-    void Add(Check item) {
-        if (item.status != "Verified" && item.status != "Feasible" &&
-            item.status != "Unreachable" && item.status != "MayWrap") blocked = true;
-        item.target = target.empty() ? item.function : target;
-        checks.push_back(std::move(item));
-    }
-
-    int Print(bool json) {
-        if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
-        if (json) {
-            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode)
-                      << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
-            for (size_t i = 0; i < checks.size(); ++i) {
-                if (i) std::cout << ',';
-                PrintCheck(checks[i]);
-            }
-            std::cout << "]";
-            assumptions.Print(true);
-            if (!summary.empty()) std::cout << ",\"summary\":" << summary;
-            std::cout << "}\n";
-        } else {
-            assumptions.Print(false);
-            for (const auto& item : checks)
-                std::cout << item.function << " " << item.property << " " << item.status << " "
-                          << item.reason << " " << item.location.file << ":" << item.location.line << "\n";
-        }
-        return blocked ? 1 : 0;
-    }
-};
-
 fs::path DefaultSolver()
 {
     auto* env = std::getenv("PATH");
@@ -369,11 +332,13 @@ Functions Index(const ModuleBuilder& builder)
     return functions;
 }
 
+#include "VerificationIndex.inc"
 #include "ObjectChecks.inc"
 
 void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&, Limits)>& use,
              Output* output = nullptr, const SolverOptions* solver = nullptr,
-             const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false)
+             const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false,
+             string* index = nullptr)
 {
     std::ifstream input(file);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
@@ -394,6 +359,12 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
     if (text.find('\0') != string::npos ||
         !(dependencies.empty() ? builder.AnalyzeSource(text) : builder.AnalyzeFiles()))
         throw std::runtime_error("source analysis failed");
+    if (index) {
+        VerificationIndex graph;
+        graph.Visit(builder.TreeRootView());
+        *index = graph.Json(Index(builder));
+        return;
+    }
     Limits limits;
     if (nvm) limits.nvm = &builder.Registry();
     limits.ioHasInput = io;
@@ -488,11 +459,22 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
     for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
     try {
         const auto opts = Parse(argc, argv);
+        if (string(argv[1]) == "--verification-index") {
+            if (opts.nvm || !opts.policy.empty()) throw std::runtime_error("standard mode only");
+            string index;
+            Analyze(opts.source, stdlib, {}, nullptr, nullptr, opts.dependencies, false, false, &index);
+            std::cout << index << "\n";
+            return 0;
+        }
         out.mode = opts.nvm ? "conditional" : opts.strict ? "strict" : opts.policy.empty() ? "standard" : "policy";
         CheckIoHost(opts, stdlib);
         Run(out, opts, stdlib);
         CheckIoHost(opts, stdlib);
     } catch (const std::exception& error) {
+        if (string(argv[1]) == "--verification-index") {
+            std::cerr << error.what() << "\n";
+            return 1;
+        }
         out.Add({"", "configuration", "Error", error.what()});
     }
     return out.Print(json);

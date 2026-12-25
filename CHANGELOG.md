@@ -1,3 +1,7 @@
+## [0.16.12] - 2026-12-25
+
+Added a compiler dependency index and a tool that predicts which verification targets an edit affects. Every prediction is checked against a full run.
+
 ## [0.16.11] - 2026-12-25
 
 Added bounded differential tests for integer programs, replay by seed and index, and reduction of reproducible mismatches.

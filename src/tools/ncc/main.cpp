@@ -60,6 +60,7 @@ static void PrintUsage() {
               << "  --no-warn                   Suppress compile warnings (e.g. lossy conversion)\n"
               << "  --no-debug-info            Strip per-statement debug info (no line numbers,\n"
               << "                                breakpoints or stepping in the artifact)\n"
+              << "  ncc --verification-index source.n [--dependency file.n]\n"
               << "  ncc --verify source.n [--strict --policy file.xml] [--format=json] [--z3 path] [--timeout-ms N]\n"
               << "      [--assume-nvm-boundaries [--nvm path --io-native path --io-reference dir]]\n"
               << "  ncc --version               Print the compiler version\n";
@@ -118,7 +119,7 @@ int main(int argc, char* argv[]) {
 
     const auto exePath = CompilerPath();
     std::string command = argv[1];
-    if (command == "--verify") {
+    if (command == "--verify" || command == "--verification-index") {
         const auto result = nlang::VerifyCommand(argc, argv,
             langservice::FindStdLibDir(exePath.parent_path().string()));
 #ifdef _WIN32

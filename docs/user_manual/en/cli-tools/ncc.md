@@ -297,3 +297,16 @@ python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --
 ```
 
 The first ten cases cover fixed boundaries, followed by seeded combinations. The tool compares an independent integer calculation, the observed NVM value and the verifier's decision on a true or deliberately false postcondition. It keeps the original case even if a discrepancy cannot be reduced. A mismatch, an inconclusive observation or a tool change causes a nonzero exit. A match covers only the generated input.
+
+#### Predict the impact of an edit
+
+Run the first command before editing the project and the second after saving. Use a new output file each time. The tool includes every `.n` file under the root.
+
+```sh
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --output before.json
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --against before.json --output after.json
+```
+
+`prediction.candidates` lists ordinary verification targets expected to keep the same result. For example, changing a helper invalidates its callers while an independent function can remain a candidate. A change to a contract, the compiler or the solver discards the prediction for the entire project.
+
+Each run invokes full standard verification. Read `full.gate` for its decision. A blocked run, a disagreement or a tool error returns a nonzero exit code. The baseline cannot skip checks. To inspect bindings alone, run `ncc --verification-index project/main.n --dependency project/lib.n`. Its JSON contains no verification decision.

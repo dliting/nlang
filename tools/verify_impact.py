@@ -1,0 +1,105 @@
+"""Predict NLang recheck scope, then always check the entire project."""
+import argparse
+import json
+from pathlib import Path
+import platform
+import subprocess
+import sys
+
+from verification_audit import library, library_inputs, portable, PROCESS_SECONDS, SOLVER_MS
+from verification_graph import digest, evidence, extract, predict, recursive_groups, targets
+from verify_project import snapshot
+
+
+VERSION = 1
+BAD_RECORD = (ValueError, TypeError, KeyError, IndexError, AttributeError, OSError, RecursionError)
+
+
+def read_baseline(path):
+    if not path:
+        raise ValueError("initial run")
+    old = json.loads(path.read_text(encoding="utf8"))
+    checksum = old.pop("checksum")
+    if old["version"] != VERSION or checksum != digest(old):
+        raise ValueError("damaged or incompatible baseline")
+    return old
+
+
+def run(root, entry, compiler, solver, baseline):
+    def inputs():
+        data = snapshot(root, entry, compiler, solver, None)
+        data.update(stdlib=library_inputs(library(compiler)),
+                    platform=[platform.system(), platform.machine()],
+                    budget=[SOLVER_MS, PROCESS_SECONDS], rules=VERSION)
+        return data
+
+    current = inputs()
+    record = dict(version=VERSION, inputs=current, nodes={}, groups=[], context={}, disagreements=[])
+    sources = []
+    for name in current["sources"]:
+        if root / name != entry:
+            sources.extend(["--dependency", root / name])
+    sources.append(entry)
+    try:
+        index = subprocess.run([compiler, "--verification-index", *sources], capture_output=True,
+                               timeout=PROCESS_SECONDS, check=True)
+        nodes, context = extract(root, current, json.loads(index.stdout))
+        record.update(nodes=nodes, context=context, groups=recursive_groups(nodes))
+    except BAD_RECORD + (subprocess.SubprocessError,) as error:
+        record["index_error"] = str(error)
+
+    try:
+        old = read_baseline(baseline)
+        prediction = predict(old, record)
+    except BAD_RECORD as error:
+        prediction = dict(candidates=[], invalidated={}, fallback=str(error))
+    record["prediction"] = prediction
+    prediction["targets"] = len(targets(record))
+    prediction["predicted_hits"] = len(prediction["candidates"])
+
+    # Neither an index failure nor an apparent hit may bypass this invocation.
+    result = subprocess.run([compiler, "--verify", "--format=json", "--timeout-ms", str(SOLVER_MS),
+                             "--z3", solver, *sources], capture_output=True, timeout=PROCESS_SECONDS)
+    full = portable(json.loads(result.stdout), root, library(compiler))
+    record["full"] = full
+    if inputs() != current:
+        record["disagreements"].append("inputs changed during verification")
+    if (result.returncode != {"passed": 0, "blocked": 1}.get(full["gate"])
+            or full["mode"] != "standard" or not full["checks"]
+            or full["assumptionCount"] or full["assumptions"]):
+        record["disagreements"].append("invalid standard verification report")
+    for name in prediction["candidates"]:
+        try:
+            if evidence(old, name) == evidence(record, name):
+                continue
+        except BAD_RECORD:
+            pass
+        record["disagreements"].append(name)
+    record["checksum"] = digest(record)
+    return record
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for flag in ("ncc", "z3", "root", "entry", "output", "against"):
+        parser.add_argument("--" + flag, required=flag != "against", type=Path)
+    args = parser.parse_args()
+    try:
+        root = args.root.resolve(strict=True)
+        if args.output.suffix.lower() != ".json" or args.output.exists():
+            raise ValueError("expected a new .json output file")
+        report = run(root, (root / args.entry).resolve(strict=True), args.ncc.resolve(strict=True),
+                     args.z3.resolve(strict=True), args.against)
+        with args.output.open("x", encoding="utf8") as stream:
+            json.dump(report, stream, ensure_ascii=False, indent=2)
+        summary = report["prediction"]
+        print(f"Predicted {summary['predicted_hits']}/{summary['targets']}, "
+              f"full verification {report['full']['gate']}, disagreements {report['disagreements']}")
+        return int(report["full"]["gate"] != "passed" or bool(report["disagreements"]))
+    except BAD_RECORD + (subprocess.SubprocessError,) as error:
+        print(error, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

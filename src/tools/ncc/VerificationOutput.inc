@@ -78,3 +78,40 @@ struct BoundaryReport {
         if (json) std::cout << ']';
     }
 };
+
+struct Output {
+    BoundaryReport assumptions;
+    string summary;
+    bool blocked = false;
+    string mode = "invalid";
+    string target;
+    std::vector<Check> checks;
+    void Add(Check item) {
+        if (item.status != "Verified" && item.status != "Feasible" &&
+            item.status != "Unreachable" && item.status != "MayWrap") blocked = true;
+        item.target = target.empty() ? item.function : target;
+        checks.push_back(std::move(item));
+    }
+
+    int Print(bool json) {
+        if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
+        if (json) {
+            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode)
+                      << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
+            for (size_t i = 0; i < checks.size(); ++i) {
+                if (i) std::cout << ',';
+                PrintCheck(checks[i]);
+            }
+            std::cout << "]";
+            assumptions.Print(true);
+            if (!summary.empty()) std::cout << ",\"summary\":" << summary;
+            std::cout << "}\n";
+        } else {
+            assumptions.Print(false);
+            for (const auto& item : checks)
+                std::cout << item.function << " " << item.property << " " << item.status << " "
+                          << item.reason << " " << item.location.file << ":" << item.location.line << "\n";
+        }
+        return blocked ? 1 : 0;
+    }
+};

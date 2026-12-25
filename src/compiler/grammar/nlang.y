@@ -1565,7 +1565,7 @@ FormalParam:	NodeFlagsNonEmpty TypeRef TT_Identifier '=' Expression {
 					} ;
 
 Paragraph:	'{' StatementList '}' {
-					$$ = new SnParagraph($2, @1);
+					$$ = new SnParagraph($2, @$);
 				} ;
 
 //v0.13.13b D-1 (module variables): `[private|protected|public] [modifiers]

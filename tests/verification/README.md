@@ -87,3 +87,7 @@ v0.16.10 验证器审计
 v0.16.11 差分测试
 
 `python tests/verification/check_differential.py path/to/ncc path/to/nvm path/to/z3`。覆盖独立解释、生成重放、错误通过检测和运算错误缩减。批量命令见[实施记录](../../docs/dev/verification/v01611_differential_plan.md)。
+
+v0.16.12 依赖失效预测
+
+`python tests/verification/check_impact.py path/to/ncc path/to/z3`。覆盖跨模块调用、重载、递归组、函数体与契约变化、未知回调、工具指纹、损坏或篡改的基线及防覆盖行为。见[实施记录](../../docs/dev/verification/v01612_impact_plan.md)。

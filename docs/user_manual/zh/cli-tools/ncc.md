@@ -227,3 +227,16 @@ python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --
 ```
 
 前10例覆盖固定边界，之后按种子组合操作。工具核对独立整数计算、NVM实测值和验证器对正确或故意写错的后置条件的判定。即使分歧无法缩减，原样本仍保留。发现分歧、结果未决或工具变化时以非零状态退出。结果一致只覆盖生成的输入。
+
+#### 预测修改影响
+
+修改项目前运行第一条命令，保存后运行第二条命令。每次指定新的输出文件。工具会纳入根目录下所有`.n`文件。
+
+```sh
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --output before.json
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --against before.json --output after.json
+```
+
+`prediction.candidates`列出预计结论不变的普通验证目标。例如，修改辅助函数会使调用者失效，同文件内的独立函数仍可保留候选资格。修改契约、更换编译器或求解器会使整个项目的预测失效。
+
+每轮都执行普通模式全量验证，结论见`full.gate`。验证受阻、预测与实测不符或工具出错时，退出码非零。基线不能跳过检查。可用`ncc --verification-index project/main.n --dependency project/lib.n`单独查看绑定关系，输出的JSON不含验证结论。
