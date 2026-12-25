@@ -99,3 +99,7 @@ v0.16.13 交互验证
 v0.16.14 反例证据
 
 `python tests/verification/check_counterexample.py path/to/ncc path/to/nvm path/to/z3`。覆盖分支、负值、整数边界、路径不一致、无法重放、未决目标和防覆盖。见[实施记录](../../docs/dev/verification/v01614_counterexample_plan.md)。
+
+v0.16.15 数组写入
+
+`python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`。覆盖异址保持、同址覆盖、关系未知、别名、分支、交接与回边。见[实施记录](../../docs/dev/verification/v01615_array_plan.md)。

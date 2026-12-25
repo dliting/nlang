@@ -183,8 +183,9 @@ void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
     auto index = CheckIndex(g, state, stmt, array);
     auto value = g.Read(state, *stmt.Value());
     if (g.plan.terms.at(value).type != NK_Int32) Reject(stmt, "expected an int element");
-    // Parameters may alias. Forget old observations even through another parameter.
+    // Local aliases share this root. Other parameters may alias it and lose all facts.
+    const auto before = state.contents.at(array.length);
     RefreshElements(g, state);
-    g.plan.reads.push_back({state.contents.at(array.length), index, value});
+    g.plan.writes.push_back({before, state.contents.at(array.length), index, value});
 }
 } // namespace nlang::verification::generation

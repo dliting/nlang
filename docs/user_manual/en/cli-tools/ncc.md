@@ -207,7 +207,7 @@ Verification checks null references and bounds on reads from stable one-dimensio
 
 Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
 
-For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. Only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
+For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. In standard mode, only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
 
 The verifier checks interface promises against implementations in the same source unit.
 
@@ -272,7 +272,7 @@ Pass the same four options to `tools/verify_project.py` for both record and chec
 
 With `--assume-nvm-boundaries`, a closed class with an invariant can protect private scalar fields with one private `concurrent.Mutex`. Construct it once before publication, call `guard.lock()` before writing and release on every modeled exit, including `finally`. A recognized yield while holding the lock preserves protected observations. Acquisition and release discard them. The proof assumes the standard exclusive lock and checked writers. Loops in these classes, extra locks, deadlock and implicit runtime exceptions are outside this model.
 
-`@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. A write forgets other elements and possible parameter aliases. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
+`@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. After writing `a[j]`, a read of `a[i]` sees the new value if i equals j and keeps the previous value if the indices are known to differ. If equality is unknown, both outcomes must be considered. Other array parameters lose their element facts because they may alias the modified array. To check a variable index, read the element into a local before the assertion. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
 
 For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.
 

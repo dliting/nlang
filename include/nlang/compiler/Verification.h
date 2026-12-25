@@ -72,6 +72,7 @@ struct RangeCheck {
     std::vector<Definition> definitions;
     TermId operation;
 };
+struct ArrayWrite { TermId before, after, index, value; };
 struct ArrayRead { TermId array, index, value; };
 struct BoundaryAssumption {
     Site site;
@@ -81,6 +82,7 @@ struct BoundaryAssumption {
 };
 struct ProofPlan {
     std::vector<ArrayRead> reads;
+    std::vector<ArrayWrite> writes;
     std::vector<Term> terms;
     std::vector<TermId> inputs;
     std::vector<Precondition> preconditions;

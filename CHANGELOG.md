@@ -1,3 +1,7 @@
+## [0.16.15] - 2026-12-25
+
+Under explicit NVM assumptions, writes preserve known values at provably distinct indices of the same array.
+
 ## [0.16.14] - 2026-12-25
 
 Added counterexample reports with model values, branch decisions and optional NVM replay for simple integer postconditions.

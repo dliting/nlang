@@ -6,6 +6,33 @@ import sys
 import tempfile
 
 
+def point_updates(check):
+    source = """@ensures(result == 0)
+int update(int[] a, int i, int j) {
+    if (a != null && 0 <= i && i < a.length() && 0 <= j && j < a.length() && i != j) {
+        int[] alias = a;
+        int old = a[i];
+        alias[j] = 7;
+        int after = a[i];
+        int written = a[j];
+        @assert(after == old);
+        @assert(written == 7);
+    }
+    return 0;
+}
+"""
+    check(source, "Verified")
+    check(source.replace(" && i != j", ""), "Failed")
+    check(source.replace("i != j", "i == j").replace("after == old", "after == 7"), "Verified")
+    check(source.replace("i != j", "i == j"), "Failed")
+    check(source.replace("alias[j] = 7;", "a[j] = 8; alias[j] = 7;"), "Verified")
+    check(source.replace("alias[j] = 7;", "if (i == 0) { alias[j] = 7; }")
+          .replace("@assert(written == 7);", ""), "Verified")
+    check(source.replace("alias[j] = 7;", "if (i == 0) { alias[i] = 7; }")
+          .replace("@assert(written == 7);", ""), "Failed")
+    check(source.replace("alias[j] = 7;", "alias[a.length()] = 7;"), "Failed")
+
+
 def cases(check):
     source = """import thread;
 @ensures(result == 0)
@@ -60,6 +87,7 @@ def main():
             assert any(c["status"] == expected for c in report["checks"]), (reasons, source)
             return report.get("assumptions", [])
 
+        point_updates(check)
         cases(check)
     print(__doc__, "passed")
 
