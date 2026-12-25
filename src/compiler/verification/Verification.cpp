@@ -25,6 +25,7 @@ struct Generator {
     const SnFunction* inherited = nullptr;
     const SnClassDecl* receiver = nullptr;
     ProofPlan plan;
+    std::unordered_set<const SnField*> fieldWrites;
     Store entry;
     Arrays arrays;
     TermId nextContents = 0;
@@ -247,6 +248,7 @@ struct Generator {
             return;
         }
         if (MutexWrite(state, field, *stmt.Right(), std::is_same_v<Assignment, SnAssignStmt>)) return;
+        if (state.guard && field && field->Kind() == NK_ClassField) fieldWrites.insert(field);
         if (!loop && BindAlias(state, field, *stmt.Right())) return;
         if (!loop && state.callbacks.count(field)) {
             state.callbacks[field] = Closure(state, *stmt.Right());
@@ -420,6 +422,7 @@ struct Generator {
     }
 };
 
+#include "MutexWriters.inc"
 } // namespace
 
 Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
@@ -467,35 +470,17 @@ ProofPlan Generate(const SnFunction& function, Limits limits)
 
 ProofPlan GeneratePlan(const SnFunction& function, Limits limits, CallSession* calls)
 {
-    try {
-        return Generator{function, limits, calls}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{function, limits, calls});
 }
 
 ProofPlan GenerateImplementation(const SnFunction& function, const SnFunction& spec, Limits limits)
 {
-    try {
-        return Generator{function, limits, nullptr, &spec}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{function, limits, nullptr, &spec});
 }
 
 ProofPlan GenerateForReceiver(const SnFunction& method, const SnClassDecl& receiver, Limits limits)
 {
-    try {
-        return Generator{method, limits, nullptr, &method, &receiver}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{method, limits, nullptr, &method, &receiver});
 }
 
 } // namespace nlang::verification

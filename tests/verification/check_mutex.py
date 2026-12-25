@@ -18,6 +18,20 @@ class Sample {
     public int read() { BODY return 1; }
 }
 """.replace("BODY", body)
+    # Even the reader alone must not advertise stability with a hidden, unlocked writer.
+    bad = src.replace("public int read", "private void bad() { value = 1; } public int read")
+    assert not any(e.get("heldMutex") for e in check(bad, "Unsupported"))
+    multi = src.replace("private int value;", "private int value; private int count;").replace(
+        "public int read", "private void bump() { guard.lock(); count += 1; guard.unlock(); } public int read")
+    records = next(e for e in check(multi, "Verified") if e["symbol"] == "thread.yield")
+    fields = {item["name"]: item for item in records["protectedFields"]}
+    assert set(fields) == {"this.value", "this.count"}
+    assert len(fields["this.value"]["constructors"]) == 1
+    assert not fields["this.count"]["constructors"]
+    assert len(fields["this.count"]["writers"]) == 1 and "bump(" in fields["this.count"]["writers"][0]
+    assert len(fields["this.value"]["writers"]) == 1 and "read(" in fields["this.value"]["writers"][0]
+    escaped = multi.replace("count += 1; guard.unlock();", "guard.unlock(); count += 1;")
+    assert not any(e.get("heldMutex") for e in check(escaped, "Unsupported"))
     events = check(src, "Verified")
     assert [e["symbol"] for e in events] == ["concurrent.Mutex.lock", "thread.yield",
                                              "concurrent.Mutex.unlock"], events

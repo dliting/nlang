@@ -29,6 +29,26 @@ void PrintCheck(const Check& check)
     std::cout << "]}";
 }
 
+string ProtectedFields(const BoundaryAssumption& event)
+{
+    if (event.heldMutex.empty()) return {};
+    auto names = [](const std::vector<string>& values) {
+        string list;
+        for (auto& value : values) {
+            if (!list.empty()) list += ",";
+            list += Quote(value);
+        }
+        return "[" + list + "]";
+    };
+    string fields;
+    for (const auto& field : event.protectedFields) {
+        if (!fields.empty()) fields += ",";
+        fields += "{\"name\":" + Quote(field.name) + ",\"constructors\":" + names(field.constructors)
+            + ",\"writers\":" + names(field.writers) + "}";
+    }
+    return ",\"protectedFields\":[" + fields + "]";
+}
+
 struct BoundaryReport {
     std::vector<std::pair<string, BoundaryAssumption>> events;
 
@@ -65,6 +85,7 @@ struct BoundaryReport {
                           << ",\"maySuspend\":true,\"assumesLockStability\":"
                           << (!event.heldMutex.empty() ? "true" : "false")
                           << (mutex ? ",\"heldMutex\":" + Quote(event.heldMutex) : "")
+                          << ProtectedFields(event)
                           << ",\"runtimeChecks\":\"preserved\""
                           << ",\"invalidated\":[" << fields.str() << "]}";
             } else {

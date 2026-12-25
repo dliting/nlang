@@ -1,3 +1,7 @@
+## [0.16.16] - 2026-12-25
+
+Held-lock diagnostics now list constructor and locked writes for each protected field. An unchecked writer prevents a stability claim.
+
 ## [0.16.15] - 2026-12-25
 
 Under explicit NVM assumptions, writes preserve known values at provably distinct indices of the same array.

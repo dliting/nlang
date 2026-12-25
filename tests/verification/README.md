@@ -103,3 +103,7 @@ v0.16.14 反例证据
 v0.16.15 数组写入
 
 `python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`。覆盖异址保持、同址覆盖、关系未知、别名、分支、交接与回边。见[实施记录](../../docs/dev/verification/v01615_array_plan.md)。
+
+v0.16.16 写入者核对
+
+`python tests/verification/check_mutex.py path/to/ncc path/to/z3`。覆盖私有写入、分字段报告、异常清理、错误锁和持锁退出。见[实施记录](../../docs/dev/verification/v01616_writer_plan.md)。

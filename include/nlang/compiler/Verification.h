@@ -74,11 +74,16 @@ struct RangeCheck {
 };
 struct ArrayWrite { TermId before, after, index, value; };
 struct ArrayRead { TermId array, index, value; };
+struct ProtectedField {
+    std::string name;
+    std::vector<std::string> constructors, writers;
+};
 struct BoundaryAssumption {
     Site site;
     std::string symbol;
     std::vector<std::string> invalidated;
     std::string heldMutex;
+    std::vector<ProtectedField> protectedFields;
 };
 struct ProofPlan {
     std::vector<ArrayRead> reads;
