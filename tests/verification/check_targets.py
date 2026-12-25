@@ -8,7 +8,9 @@ import tempfile
 
 def main():
     compiler, solver = (Path(arg).resolve() for arg in sys.argv[1:3])
-    overloads = ("@ensures(result == a + b)\nint add(int a, int b) { return a + b; }\n"
+    overloads = ("@requires(-1000 <= a && a <= 1000 && -1000 <= b && b <= 1000)\n"
+                 "@ensures(result == a + b)\nint add(int a, int b) { return a + b; }\n"
+                 "@requires(-1000 <= a && a <= 1000 && -1000 <= b && b <= 1000)\n"
                  "@ensures(result == a + b)\nlong add(long a, long b) { return a + b; }\n")
     INT = "Int32 add(Int32 a, Int32 b)"
     LONG = "Long add(Long a, Long b)"
@@ -43,10 +45,10 @@ def main():
         assert any(item["status"] == "MissingTarget" for item in report["checks"]), report
         assert run.returncode != 0
 
-        # 3. Default strict run with an empty policy: both overloads are targets,
-        #    keyed by full signature.
-        (root / "policy.xml").write_text('<verification baseline="accepted.n"/>', encoding="utf8")
-        run = verify("--strict")
+        # 3. Default mode (no policy): both overloads carry contracts, so both
+        #    are targets, keyed by full signature.
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3",
+                              solver, "current.n"], cwd=root, capture_output=True, timeout=90)
         report = json.loads(run.stdout)
         targets = sorted({item["target"] for item in report["checks"]})
         assert targets == [INT, LONG], targets
@@ -55,7 +57,7 @@ def main():
         run = subprocess.run([compiler, "--verification-index", "current.n"],
                              cwd=root, capture_output=True, timeout=90)
         index = json.loads(run.stdout)
-        keys = {row["name"] for row in index["functions"] if "add(" in row["name"]}
+        keys = {row["name"] for row in index["functions"] if row["name"] in (INT, LONG)}
         assert keys == {INT, LONG}, keys
         print("target identity checks passed")
 

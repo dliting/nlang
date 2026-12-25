@@ -9,15 +9,14 @@ struct VerificationIndex {
     std::map<const SnFunction*, size_t> ids;
     std::vector<Entry> entries;
 
-    void Visit(const SyntaxNode& node, string owner = {}, const SnFunction* current = nullptr)
+    void Visit(const SyntaxNode& node, const SnFunction* current = nullptr)
     {
         if (auto* field = dynamic_cast<const SnField*>(&node); field && field->IsImported()) return;
-        if (auto* cls = dynamic_cast<const SnClassDecl*>(&node)) owner += cls->Name() + ".";
         if (auto* fn = dynamic_cast<const SnFunction*>(&node)) {
             current = fn;
             ids.emplace(fn, order.size());
             order.push_back(fn);
-            entries.push_back({owner + fn->Name(), !fn->Body() || fn->IsGenericDeclaration() ||
+            entries.push_back({TargetKey(*fn), !fn->Body() || fn->IsGenericDeclaration() ||
                 fn->ContainFlags(NF_Native) || !dynamic_cast<const SnNamespace*>(fn->Parent()), {}});
         }
         if (current) {
@@ -37,7 +36,7 @@ struct VerificationIndex {
             }
         }
         for (auto it = node.Children().cbegin(); it != node.Children().cend(); ++it)
-            Visit(static_cast<const SyntaxNode&>(*it), owner, current);
+            Visit(static_cast<const SyntaxNode&>(*it), current);
     }
 
     static string Span(const SnFunction& fn)

@@ -29,6 +29,10 @@ struct FunctionReport {
     ProofPlan plan;
     Report report;
 };
+//The single spelling of a verification target: the enclosing class chain plus
+// the full signature, so same-name overloads are distinct targets. Every
+// consumer (policy files, --defer, the dependency index, report keys) uses it.
+NLANG_COMPILER_API std::string TargetKey(const SnFunction&);
 struct CallReport {
     std::vector<FunctionReport> functions;
     bool complete = false;

@@ -2,8 +2,23 @@
     Verify callees once per analysis, before using their guarantees.
 ---*/
 #include "CallSession.h"
+#include <nlang/compiler/SnMisc.h>
 
 namespace nlang::verification {
+std::string TargetKey(const SnFunction& fn)
+{
+    //Prepend the enclosing class names outermost first; free functions keep
+    //the bare signature. Same-name overloads differ by signature.
+    std::vector<const std::string*> owners;
+    for (auto* node = fn.Parent(); node; node = node->Parent())
+        if (auto* cls = dynamic_cast<const SnClassDecl*>(node))
+            owners.push_back(&cls->Name());
+    std::string key;
+    for (auto it = owners.rbegin(); it != owners.rend(); ++it)
+        key += **it + ".";
+    return key + fn.ToString();
+}
+
 bool CallSession::Check(const SnFunction& fn)
 {
     auto found = visits.find(&fn);
@@ -17,7 +32,7 @@ bool CallSession::Check(const SnFunction& fn)
     for (const auto& item : report.ranges)
         ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
                     item.status == Status::Counterexample);
-    result.functions.push_back({fn.Name(), std::move(plan), std::move(report)});
+    result.functions.push_back({TargetKey(fn), std::move(plan), std::move(report)});
     visits[&fn] = ok ? Visit::Verified : Visit::Failed;
     return ok;
 }
