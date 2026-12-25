@@ -1,3 +1,7 @@
+## [0.16.20] - 2026-12-25
+
+Registered the remaining 23 verification check scripts as ctest entries, with Z3 lookup, explicit skip verdicts, Debug timings and slow-set classification.
+
 ## [0.16.19] - 2026-12-25
 
 Added an integration acceptance benchmark that measures interactive verification reuse, confirms strict verification remains independent, and keeps reuse opt-in unless the measured hit rate and latency reduction meet the thresholds.

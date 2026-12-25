@@ -67,4 +67,38 @@
 
 ## 验证记录
 
-（实施完成后填写）
+2026-12-25，dev，VS2022 Debug，ncc/nvm 0.16.20，Z3 5.5.0，Python 3.13（py313）。开工前`git rev-parse --show-toplevel`输出`E:/cases/nlang/dev`，与计划要求的仓库一致。
+
+### 登记与运行
+
+23个检查脚本各一条ctest条目，名字为`verification_<脚本名去check前缀>_tests`。`check.py`去前缀为空，取`verification_check_tests`，避免双下划线；这是本计划的命名裁决。
+
+Z3按`NLANG_Z3`、解释器同目录及其`Scripts`/`bin`、`PATH`查找。显式设置的`NLANG_Z3`无效时直接跳过，不静默回退；否则本机py313/bin自带z3时无法复现跳过路径。这是裁决，列在遗留问题。
+
+本机Z3可用时，23条全部通过，总耗时673.58秒。Debug实测秒数已写入`tests/gate_time_reference.txt`，形态为`ctest-junit-serial`：
+
+- 快条目：arrays 19.55、audit 21.34、boundaries 54.88、callbacks 8.82、check 4.39、classes 36.63、cli 25.61、counterexample 17.41、differential 19.09、effects 9.36、exits 18.60、impact 26.70、interfaces 19.03、io_host 32.56、loops 18.86、mutex 23.24、pilot 22.51、project 16.95、reports 18.99、runtime 20.66、shared_arrays 48.70。
+- 慢条目（超过60秒）：acceptance 121.59、preview 68.09。`tools/gate_time_check.py print-slow ctest-Debug`的排除集包含这两条。`check-constants`通过。
+
+### 跳过
+
+`NLANG_Z3=/no/such/z3 ctest --test-dir build-dev -C Debug -R '^verification_check_tests$' -V`得到`***Skipped`和`The following tests did not run`。经`tools/gate.sh`运行时：
+
+- 正常路径输出`GATE verification-pass: PASS`。
+- 跳过路径输出`GATE verification-skip: SKIP 1`；这是独立于PASS/FAIL的第三类判定，不记为通过。
+
+`check-timeouts`在重新配置后有一项既有发现：`parser_corpus_tests`注册了180秒手写TIMEOUT，但没有计时表行。该项不属于本版改动，列入遗留问题；23条新条目的TIMEOUT与表推导值一致。
+
+### 影响映射
+
+`python tools/test_impact.py tools/test_families.txt src/compiler/verification/Encoding.cpp`输出`unit verification_.*_tests|contracts_checker_offline`，退出0。无关的`src/vm/VmExecutorOpsPrim.cpp`仍输出`UNMAPPED`并回落全量Debug，行为未改变。
+
+### 破坏性验收
+
+临时把`src/compiler/verification/Solver.cpp`的求解答案改成一律`Unknown`，重建ncc；`verification_arrays_tests`失败，报告状态为`Unknown`、门禁`blocked`。随后`git checkout --`恢复该文件并重建ncc，同一条目通过（17.63秒）。源码已恢复，未提交任何破坏性改动。
+
+### 遗留问题
+
+1. `parser_corpus_tests`的手写180秒TIMEOUT与计时表不一致；`check-timeouts`在配置新鲜时报告该行。属既有问题，由主会话裁决是否补计时行或删除手写属性。
+2. 计划验收第2条写的是“清掉NLANG_Z3并使PATH里没有z3”，但本机py313/bin自带z3，清PATH后设计规定的解释器bin查找仍会命中。跳过路径用显式无效的`NLANG_Z3`验证；运行器把显式设置视为权威，不静默回退。若期望回退到其他查找位置，需要重新裁决。
+3. `check.py`的条目名`verification_check_tests`是本计划的命名裁决（去`check`前缀为空）。

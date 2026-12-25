@@ -11,7 +11,9 @@
 #   - stdout and stderr are captured SEPARATELY to <stem>.out/.err
 #     (merged capture can interleave and drop lines).
 #   - The command runs without a pipe; its own exit code is final.
-#   - Prints both tails, then one verdict line: "GATE <name>: PASS" or
+#   - Prints both tails, then one verdict line: "GATE <name>: PASS",
+#     "GATE <name>: SKIP <n>" when the command passed but n entries were
+#     skipped (ctest counts a skipped entry as passed), or
 #     "GATE <name>: FAIL rc=<n>". The script exits with that rc.
 # Read a gate result ONLY from the verdict line or the exit code —
 # never from a tail alone. Wait/report lines use a "LOCK " prefix, so
@@ -725,7 +727,9 @@ if [ "$rc" -eq 0 ] && [ "${skipped:-0}" -gt 0 ]; then
     echo "GATE $name: SKIP $skipped"
 elif [ "$rc" -eq 0 ]; then
     echo "GATE $name: PASS"
+elif [ "${skipped:-0}" -gt 0 ]; then
+    echo "GATE $name: FAIL rc=$rc skipped=$skipped"
 else
-    echo "GATE $name: FAIL rc=$rc skipped=${skipped:-0}"
+    echo "GATE $name: FAIL rc=$rc"
 fi
 exit "$rc"

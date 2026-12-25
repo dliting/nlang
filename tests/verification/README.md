@@ -115,3 +115,13 @@ v0.16.18 工程验证试点
 v0.16.19 集成验收
 
 `python tests/verification/check_acceptance.py path/to/ncc path/to/nvm path/to/z3`。快速模式覆盖五种复用场景、严格验证独立可用、指标与决定一致性、过期成功拒绝及禁止覆盖。完整测量见[实施记录](../../docs/dev/verification/v01619_acceptance_plan.md)。
+
+v0.16.20 自动化登记
+
+23个检查脚本已登记为ctest条目`verification_<脚本名去check前缀>_tests`（`check.py`取`verification_check_tests`）。运行：
+
+```sh
+ctest --test-dir build-dev -C Debug -R '^verification_.*_tests$'
+```
+
+Z3按`NLANG_Z3`、ctest所用解释器的同目录及`Scripts`/`bin`、`PATH`顺序查找；找不到时条目跳过（退出77），`tools/gate.sh`的判定行显示`SKIP n`，不计为通过。Debug实测秒数与慢集见[gate_time_reference.txt](../gate_time_reference.txt)；`verification_acceptance_tests`与`verification_preview_tests`超过60秒，只在提交前批次运行。
