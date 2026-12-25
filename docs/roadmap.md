@@ -163,6 +163,21 @@ NLang是一门面向嵌入与自动化场景的类型安全语言，配有字节
 | v0.16.7 | Mutex 保护的字段 | [单把互斥锁与字段验证](dev/verification/v0166_to_v0169_design.md) |
 | v0.16.8 | 数组别名与循环中的共享写入 | [一维数组别名与循环回边](dev/verification/v0166_to_v0169_design.md) |
 | v0.16.9 | 严格验证与诊断一致性 | [严格验证和报告一致性](dev/verification/v0166_to_v0169_design.md) |
+### v0.16.10验证可靠性审计
+
+[固定样本与集成对照](dev/verification/v01610_reliability_plan.md)在dev上建立单分支基线，跨分支集成待master合入后复核。
+
+### v0.16.11有界差分验证
+
+[差分测试与反例缩减](dev/verification/v01611_differential_plan.md)比较标量程序的独立计算、虚拟机输出和后置条件判定。
+
+### v0.16.12依赖失效预测
+
+[依赖索引与预测工具](dev/verification/v01612_impact_plan.md)记录函数体变化、递归组和调用者失效原因。每轮以全量验证核对预测，不跳过求解。
+
+### v0.16.13–v0.16.19候选方向
+
+[程序验证概要设计](dev/verification/v01610_to_v01619_design.md)提议在核对依赖失效后评估交互式复用，再推进反例重放、数组与共享状态验证和NIDE交互。严格复核保持独立重验。版本号与性能目标尚未定版。
 
 ## 远期特性
 
