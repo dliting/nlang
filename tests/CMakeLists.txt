@@ -4357,3 +4357,35 @@ if(Python3_FOUND)
             $<TARGET_FILE:ndisasm>
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/verification)
 endif()
+
+#v0.16.20 verification checks registered as ctest entries (plan
+#docs/dev/verification/v01620_gate_plan.md). run_check.py supplies the
+#script's own argv and locates Z3 (NLANG_Z3, the interpreter's
+#dir/Scripts/bin, PATH); a miss exits 77 and SKIP_RETURN_CODE marks the
+#entry skipped, never passed. Each entry names one script; the tools it
+#needs are passed explicitly so the gate's build step supplies them.
+if(Python3_FOUND)
+    function(nlang_verification_check name script)
+        cmake_parse_arguments(VC "" "NCC;NVM;NLANG_IO;STDLIB" "" ${ARGN})
+        set(command ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/verification/run_check.py ${script})
+        if(VC_NCC)
+            list(APPEND command --ncc "${VC_NCC}")
+        endif()
+        if(VC_NVM)
+            list(APPEND command --nvm "${VC_NVM}")
+        endif()
+        if(VC_NLANG_IO)
+            list(APPEND command --nlang-io "${VC_NLANG_IO}")
+        endif()
+        if(VC_STDLIB)
+            list(APPEND command --stdlib "${VC_STDLIB}")
+        endif()
+        add_test(NAME ${name} COMMAND ${command})
+        set_tests_properties(${name} PROPERTIES
+            SKIP_RETURN_CODE 77
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    endfunction()
+
+    nlang_verification_check(verification_check_tests check.py)
+endif()
