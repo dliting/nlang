@@ -111,3 +111,7 @@ v0.16.16 写入者核对
 v0.16.18 工程验证试点
 
 `python tests/verification/check_pilot.py path/to/ncc path/to/nvm path/to/z3`。覆盖五个仓库样本的正向目标与互斥对照、原件不变、目标缺失、输入与工具变化、超时、结果不一致、负对照误通过及禁止覆盖。见[实施记录](../../docs/dev/verification/v01618_pilot_plan.md)。
+
+v0.16.19 集成验收
+
+`python tests/verification/check_acceptance.py path/to/ncc path/to/nvm path/to/z3`。快速模式覆盖五种复用场景、严格验证独立可用、指标与决定一致性、过期成功拒绝及禁止覆盖。完整测量见[实施记录](../../docs/dev/verification/v01619_acceptance_plan.md)。

@@ -277,3 +277,13 @@ python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path
 ```
 
 每轮使用不带边界假设的普通验证。报告逐目标列出性质、状态和成本，并把正向目标与互斥的对照分开。退出码为0表示全部预期吻合；为1表示某条应证目标被阻断；为2表示目标缺失、输入变化、异常或负对照未按预期失败等结构性问题。未支持的目标单独列出，不计作检出了反例。
+
+#### 集成验收基准
+
+在仓库根目录使用Python 3.13运行固定基准。每次输出使用新的JSON文件名，不读取或覆盖旧报告。
+
+```sh
+python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output acceptance.json
+```
+
+基准在固定样本上测量冷启动、无修改复用、改独立叶函数、改契约和替换工具，并单独检查严格验证。只有无修改命中率达到99%、单叶编辑耗时降幅达到90%、没有过期成功且严格验证通过时，`decision.preview_default`才为`on`；否则复用保持显式开启。环境无法测量子进程内存时，`peak_memory_kb`为`null`。

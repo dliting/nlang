@@ -347,3 +347,13 @@ python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path
 ```
 
 Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Unsupported goals stay listed and are not counted as detected counterexamples.
+
+#### Acceptance benchmark
+
+From the repository root, run the fixed acceptance benchmark with Python 3.13. It writes a new JSON report and never reuses an existing file.
+
+```sh
+python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output acceptance.json
+```
+
+The benchmark measures cold verification, unchanged reuse, a leaf edit, a contract edit and a tool replacement on a fixed sample, and checks strict verification separately. `decision.preview_default` is `on` only when the unchanged hit rate reaches 99%, the leaf-edit latency reduction reaches 90%, no stale success appears and strict verification passes. Otherwise reuse stays opt-in. `peak_memory_kb` is `null` when the environment cannot measure child-process memory.

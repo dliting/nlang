@@ -1,3 +1,7 @@
+## [0.16.19] - 2026-12-25
+
+Added an integration acceptance benchmark that measures interactive verification reuse, confirms strict verification remains independent, and keeps reuse opt-in unless the measured hit rate and latency reduction meet the thresholds.
+
 ## [0.16.18] - 2026-12-25
 
 Added an engineering pilot that applies fixed contracts to repository samples in temporary copies, reports verified, unsupported and control outcomes with costs, and rejects missing targets, changed inputs, timeouts and mismatched negative controls.
