@@ -1,6 +1,16 @@
 # v0.16.20 验证检查登记为自动化测试
 
-基准为dev的`637b80e6`（v0.16.19）。[总体设计](v01620_onward_design.md)第5.2节。本版只做登记和接线，不修改任何检查脚本的判定逻辑。实施者：deveco code代理；遇到本计划未覆盖的裁决，交主会话处理。
+基准为dev的`637b80e6`（v0.16.19）。[总体设计](v01620_onward_design.md)第5.2节。本版只做登记和接线，不修改任何检查脚本的判定逻辑。实施者：deveco code代理；遇到本计划未覆盖的裁决，不要自行扩大改动面，将其记录在验证记录的遗留问题小节，由主会话裁决。
+
+## 0. 执行者须知
+
+- 开工前核验：`git rev-parse --show-toplevel`必须输出`E:\cases\nlang\dev`；当前基线见`git log -1`（应为v0.16.20计划的文档提交）。不符则停下，不要动仓库。
+- 工作方式：按第4节的实施顺序推进；每完成一个可运行里程碑（可运行、有绿色状态）就提交一次，提交信息形式`feat(verification): v0.16.20 <步骤>`，不要攒到完工一次性提交。主会话通过git历史观察进度。
+- 逐文件点名`git add`（指定路径），禁止`git add -A`。以下与本任务无关，绝不暂存：`tools/verification-start/`、`.homegraph/`、`docs/dev/v0156_master_tensor_merge_design.md`。
+- 测试先行：每个登记先写或先改对应的验收断言，再接线。
+- 收尾只运行受改动影响的Debug层测试，判定只认`tools/gate.sh`输出里以GATE开头的判定行和命令退出码；本版不运行AddressSanitizer、IDE树、Release级别的检查。
+- 提交不需要另行确认（项目负责人已授权），但不要推送到远端——推送由主会话统一执行。
+- 构建树`build-dev`已配置；ctest用`-C Debug`；Python用conda的`py313`环境。
 
 ## 1. 目标与边界
 
