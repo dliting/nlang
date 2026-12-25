@@ -240,3 +240,15 @@ python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project -
 `prediction.candidates`列出预计结论不变的普通验证目标。例如，修改辅助函数会使调用者失效，同文件内的独立函数仍可保留候选资格。修改契约、更换编译器或求解器会使整个项目的预测失效。
 
 每轮都执行普通模式全量验证，结论见`full.gate`。验证受阻、预测与实测不符或工具出错时，退出码非零。基线不能跳过检查。可用`ncc --verification-index project/main.n --dependency project/lib.n`单独查看绑定关系，输出的JSON不含验证结论。
+
+#### 交互验证预览
+
+修改同一工程时，可在终端中保持以下进程运行。
+
+```sh
+python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc --z3 path/to/z3
+```
+
+输入`check`并回车，保存代码后再次输入`check`。每轮输出一行JSON。`fresh`列出本轮重验的目标，`reused`列出复用了上轮结果的目标，`reason`说明原因。遇到`blocked`请检查`checks`，遇到`error`请查看`reason`。预览不提供门禁结论，提交前仍须按项目要求独立复核。
+
+输入`clear`清空记录，`quit`退出，Ctrl+C取消并退出。只保留上一轮可复用的普通验证结果，默认最多128个目标，记录序列化后不超过8 MiB。使用`--capacity 0`关闭复用。位置变化、依赖不明或递归都会触发重验。

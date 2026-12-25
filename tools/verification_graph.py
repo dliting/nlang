@@ -29,7 +29,8 @@ def extract(root, inputs, index):
         if key in nodes:
             raise ValueError("ambiguous declaration")
         ids[i] = key
-        nodes[key] = dict(file=file, name=fn["name"], line=at["line"], body=None, target=fn["target"],
+        nodes[key] = dict(file=file, name=fn["name"], line=at["line"], body=None, span=fn["body"],
+                          target=fn["target"],
                           opaque=fn["opaque"] or not fn["body"], contracts=fn["contracts"])
         if fn["body"]:
             ranges[file].append((fn["body"], key))
@@ -143,10 +144,10 @@ def targets(report):
     return {n["name"] for n in report["nodes"].values() if n["target"]}
 
 
-def evidence(report, name):
+def evidence(report, name, checks=None):
     nodes = {n["name"]: n for n in report["nodes"].values()}
     rows = []
-    for check in report["full"]["checks"]:
+    for check in (report["full"]["checks"] if checks is None else checks):
         if check["target"] != name:
             continue
         node = nodes[check["function"]]
@@ -168,6 +169,13 @@ def evidence(report, name):
 def predict(old, new):
     if old["disagreements"] or old["full"]["gate"] != "passed":
         raise ValueError("no successful baseline")
+    full = old["full"]
+    if full["mode"] != "standard" or full["assumptions"] or full["assumptionCount"]:
+        raise ValueError("nonstandard baseline")
+    return candidates_for(old, new, full["checks"])
+
+
+def candidates_for(old, new, rows):
     for record in (old, new):
         if record.get("index_error"):
             raise ValueError("index unavailable")
@@ -181,10 +189,7 @@ def predict(old, new):
         raise ValueError("project context changed")
     if recursive_groups(old["nodes"]) != old["groups"]:
         raise ValueError("invalid recursive groups")
-    full = old["full"]
-    if full["mode"] != "standard" or full["assumptions"] or full["assumptionCount"]:
-        raise ValueError("nonstandard baseline")
-    if {c["target"] for c in full["checks"]} != targets(old):
+    if {c["target"] for c in rows} != targets(old):
         raise ValueError("incomplete target set")
     invalid = changes(old, new)
     names = Counter(n["name"] for n in new["nodes"].values())
@@ -193,11 +198,11 @@ def predict(old, new):
         name = node["name"]
         if key in invalid or not node["target"] or names[name] != 1:
             continue
-        checks = [c for c in full["checks"] if c["target"] == name]
+        checks = [c for c in rows if c["target"] == name]
         own = {(c["property"], c["status"]) for c in checks if c["function"] == name}
         if (("entry", "Feasible") in own and any(status == "Verified" for _, status in own)
                 and all(c["status"] in {"Verified", "Feasible", "Unreachable"} for c in checks)
-                and evidence(old, name)):
+                and evidence(old, name, checks)):
             candidates.append(name)
         else:
             invalid[key] = "incomplete evidence"

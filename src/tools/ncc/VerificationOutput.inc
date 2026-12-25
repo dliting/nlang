@@ -93,11 +93,21 @@ struct Output {
         checks.push_back(std::move(item));
     }
 
-    int Print(bool json) {
-        if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
+    int Print(bool json, const std::set<string>* deferred = nullptr) {
+        if (checks.empty() && (!deferred || deferred->empty())) Add({"", "scope", "MissingTarget", "no verification targets"});
         if (json) {
-            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode)
-                      << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
+            if (deferred) {
+                std::cout << "{\"deferred\":[";
+                string separator;
+                for (const auto& name : *deferred) {
+                    std::cout << separator << Quote(name);
+                    separator = ",";
+                }
+                std::cout << "],\"mode\":\"preview\"";
+            } else {
+                std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode);
+            }
+            std::cout << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
             for (size_t i = 0; i < checks.size(); ++i) {
                 if (i) std::cout << ',';
                 PrintCheck(checks[i]);

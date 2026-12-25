@@ -310,3 +310,15 @@ python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project -
 `prediction.candidates` lists ordinary verification targets expected to keep the same result. For example, changing a helper invalidates its callers while an independent function can remain a candidate. A change to a contract, the compiler or the solver discards the prediction for the entire project.
 
 Each run invokes full standard verification. Read `full.gate` for its decision. A blocked run, a disagreement or a tool error returns a nonzero exit code. The baseline cannot skip checks. To inspect bindings alone, run `ncc --verification-index project/main.n --dependency project/lib.n`. Its JSON contains no verification decision.
+
+#### Interactive verification preview
+
+Keep the following process running while editing a project.
+
+```sh
+python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc --z3 path/to/z3
+```
+
+Enter `check`, save your edits and enter `check` again. Each line of JSON lists the targets checked this time in `fresh` and those reused from the previous run in `reused`. Read `reason` for the decision. Inspect `checks` for a blocked run and `reason` for an error. Preview results do not provide a verification gate. Run the project's required checks independently.
+
+Enter `clear` to discard the record or `quit` to exit. Ctrl+C cancels and exits. The process keeps only the last eligible standard result, with a default limit of 128 targets and an 8 MiB serialized size limit. Use `--capacity 0` to disable reuse. Location changes, unresolved dependencies and recursion trigger rechecking.

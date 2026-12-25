@@ -31,6 +31,7 @@ struct Options {
     fs::path source, policy, runtime, ioReference, ioNative;
     std::vector<fs::path> dependencies;
     SolverOptions solver;
+    std::set<string> deferred;
     bool strict = false;
     bool nvm = false;
 };
@@ -110,6 +111,9 @@ Options Parse(int argc, char** argv)
             if (!path.empty()) throw std::runtime_error("duplicate " + arg);
             path = fs::u8path(next());
             if (path.empty()) throw std::runtime_error("empty " + arg);
+        }
+        else if (arg == "--defer" && string(argv[1]) == "--verification-preview") {
+            if (!opts.deferred.insert(next()).second) throw std::runtime_error("duplicate deferred target");
         }
         else if (arg == "--dependency") opts.dependencies.push_back(fs::u8path(next()));
         else if (arg == "--policy") opts.policy = fs::u8path(next());
@@ -434,6 +438,11 @@ void Run(Output& out, const Options& opts, const string& stdlib)
             for (auto& entry : functions)
                 if (entry.first.find('.') == string::npos && (!entry.second || !Properties(*entry.second).empty()))
                     targets.emplace(entry.first, Target{});
+        for (const auto& name : opts.deferred) {
+            auto it = functions.find(name);
+            if (it == functions.end() || !it->second || !targets.erase(name))
+                throw std::runtime_error("invalid deferred target: " + name);
+        }
         for (auto& entry : targets) {
             auto it = functions.find(entry.first);
             if (it == functions.end() || !it->second)
@@ -455,6 +464,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
 int VerifyCommand(int argc, char** argv, const std::string& stdlib)
 {
     Output out;
+    const bool preview = string(argv[1]) == "--verification-preview";
     bool json = false;
     for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
     try {
@@ -466,12 +476,15 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
             std::cout << index << "\n";
             return 0;
         }
+        if (preview && (opts.nvm || !opts.policy.empty()))
+            throw std::runtime_error("preview requires standard verification");
         out.mode = opts.nvm ? "conditional" : opts.strict ? "strict" : opts.policy.empty() ? "standard" : "policy";
         CheckIoHost(opts, stdlib);
         Run(out, opts, stdlib);
+        if (preview) return out.Print(true, &opts.deferred);
         CheckIoHost(opts, stdlib);
     } catch (const std::exception& error) {
-        if (string(argv[1]) == "--verification-index") {
+        if (preview || string(argv[1]) == "--verification-index") {
             std::cerr << error.what() << "\n";
             return 1;
         }

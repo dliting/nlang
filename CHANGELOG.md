@@ -1,3 +1,7 @@
+## [0.16.13] - 2026-12-25
+
+Added an opt-in verification preview that reuses eligible results in one process. Standard and strict checks still run independently.
+
 ## [0.16.12] - 2026-12-25
 
 Added a compiler dependency index and a tool that predicts which verification targets an edit affects. Every prediction is checked against a full run.

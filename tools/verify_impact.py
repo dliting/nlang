@@ -1,5 +1,6 @@
 """Predict NLang recheck scope, then always check the entire project."""
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import platform
@@ -25,29 +26,53 @@ def read_baseline(path):
     return old
 
 
-def run(root, entry, compiler, solver, baseline):
-    def inputs():
-        data = snapshot(root, entry, compiler, solver, None)
-        data.update(stdlib=library_inputs(library(compiler)),
+@dataclass(frozen=True)
+class Project:
+    root: Path
+    entry: Path
+    compiler: Path
+    solver: Path
+
+    def inputs(self):
+        data = snapshot(self.root, self.entry, self.compiler, self.solver, None)
+        data.update(stdlib=library_inputs(library(self.compiler)),
                     platform=[platform.system(), platform.machine()],
                     budget=[SOLVER_MS, PROCESS_SECONDS], rules=VERSION)
         return data
 
-    current = inputs()
-    record = dict(version=VERSION, inputs=current, nodes={}, groups=[], context={}, disagreements=[])
-    sources = []
-    for name in current["sources"]:
-        if root / name != entry:
-            sources.extend(["--dependency", root / name])
-    sources.append(entry)
-    try:
-        index = subprocess.run([compiler, "--verification-index", *sources], capture_output=True,
-                               timeout=PROCESS_SECONDS, check=True)
-        nodes, context = extract(root, current, json.loads(index.stdout))
-        record.update(nodes=nodes, context=context, groups=recursive_groups(nodes))
-    except BAD_RECORD + (subprocess.SubprocessError,) as error:
-        record["index_error"] = str(error)
+    def sources(self, current):
+        sources = []
+        for name in current["sources"]:
+            if self.root / name != self.entry:
+                sources.extend(["--dependency", self.root / name])
+        return [*sources, self.entry]
 
+    def index(self):
+        current = self.inputs()
+        record = dict(version=VERSION, inputs=current, nodes={}, groups=[], context={}, disagreements=[])
+        try:
+            index = subprocess.run([self.compiler, "--verification-index", *self.sources(current)],
+                                   capture_output=True, timeout=PROCESS_SECONDS, check=True)
+            nodes, context = extract(self.root, current, json.loads(index.stdout))
+            record.update(nodes=nodes, context=context, groups=recursive_groups(nodes))
+        except BAD_RECORD + (subprocess.SubprocessError,) as error:
+            record["index_error"] = str(error)
+        return record
+
+    def verify(self, current, deferred=()):
+        flags = ["--verification-preview" if deferred else "--verify", "--format=json"]
+        for name in deferred:
+            flags.extend(["--defer", name])
+        result = subprocess.run([self.compiler, *flags, "--timeout-ms", str(SOLVER_MS),
+                                 "--z3", self.solver, *self.sources(current)],
+                                capture_output=True, timeout=PROCESS_SECONDS)
+        return result.returncode, portable(json.loads(result.stdout), self.root, library(self.compiler))
+
+
+def run(root, entry, compiler, solver, baseline):
+    project = Project(root, entry, compiler, solver)
+    record = project.index()
+    current = record["inputs"]
     try:
         old = read_baseline(baseline)
         prediction = predict(old, record)
@@ -58,13 +83,11 @@ def run(root, entry, compiler, solver, baseline):
     prediction["predicted_hits"] = len(prediction["candidates"])
 
     # Neither an index failure nor an apparent hit may bypass this invocation.
-    result = subprocess.run([compiler, "--verify", "--format=json", "--timeout-ms", str(SOLVER_MS),
-                             "--z3", solver, *sources], capture_output=True, timeout=PROCESS_SECONDS)
-    full = portable(json.loads(result.stdout), root, library(compiler))
+    code, full = project.verify(current)
     record["full"] = full
-    if inputs() != current:
+    if project.inputs() != current:
         record["disagreements"].append("inputs changed during verification")
-    if (result.returncode != {"passed": 0, "blocked": 1}.get(full["gate"])
+    if (code != {"passed": 0, "blocked": 1}.get(full["gate"])
             or full["mode"] != "standard" or not full["checks"]
             or full["assumptionCount"] or full["assumptions"]):
         record["disagreements"].append("invalid standard verification report")

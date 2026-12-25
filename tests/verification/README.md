@@ -91,3 +91,7 @@ v0.16.11 差分测试
 v0.16.12 依赖失效预测
 
 `python tests/verification/check_impact.py path/to/ncc path/to/z3`。覆盖跨模块调用、重载、递归组、函数体与契约变化、未知回调、工具指纹、损坏或篡改的基线及防覆盖行为。见[实施记录](../../docs/dev/verification/v01612_impact_plan.md)。
+
+v0.16.13 交互验证
+
+`python tests/verification/check_preview.py path/to/ncc path/to/z3`。将每轮预览与独立全量检查对照，覆盖命令隔离、依赖更改、失败恢复、清空、损坏、容量、取消及并发编辑。见[实施记录](../../docs/dev/verification/v01613_preview_plan.md)。
