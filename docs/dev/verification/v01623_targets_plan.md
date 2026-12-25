@@ -37,6 +37,12 @@
 
 `src/tools/ncc/VerifyCommand.cpp`与`VerificationOutput.inc`（格式）；NIDE报告解析与结果窗（`src/tools/nide/`及`tests/test_nide/`）；`tools/`下`verify_project.py`、`verify_impact.py`、`verify_preview.py`、`verify_counterexample.py`、`verification_audit.py`、`verification_differential.py`、`verification_pilot.py`、`verification_acceptance.py`、`verification_graph.py`；`tests/verification/check_*.py`的断言；`docs/user_manual`中验证相关页与规范第6章的示例输出。
 
+勘察补充（2026-12-25，主会话）：
+
+- NIDE的入口是`CodeEditorVerification.cpp:29`的`verificationRows`（离线报告）与`SavedVerification.cpp:89、102`（已保存工程的验证）。它读`gate`、`mode`、`assumptions`＋`assumptionCount`（两处须一致）、`checks[]`的`status/property/location/related_lines/path`、`gate == "passed"`时的`summary`四个数组；**失败是按状态枚举自行推导的，不读结论字段**——迁移后它应改读函数的`conclusion`，推导逻辑退役。
+- 同一入口还校验工程证据形态：`inputs.schema`取值2（普通）、3/4（条件）、5（严格）。格式的分组结构一变，`verify_project.py`的快照schema与NIDE的校验两侧必须同步升版本，不同步即互相拒绝（这正好是fail-closed的，迁移期两侧一起改）。
+- `CodeEditorVerification.cpp:58`还有一条legacy兼容臂（`blocked`且无`mode`按旧失败报告处理）；不向下兼容的裁定下，这条臂随本版删除。
+
 ## 4. 验收
 
 1. 只导入`tensor`的文件（如`examples/tensor_tour.n`）不再出现`missing or ambiguous function`诊断。
