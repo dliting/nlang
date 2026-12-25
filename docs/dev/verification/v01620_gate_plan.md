@@ -75,7 +75,7 @@
 
 Z3按`NLANG_Z3`、解释器同目录及其`Scripts`/`bin`、`PATH`查找。显式设置的`NLANG_Z3`无效时直接跳过，不静默回退；否则本机py313/bin自带z3时无法复现跳过路径。这是裁决，列在遗留问题。
 
-本机Z3可用时，23条全部通过，总耗时673.58秒。Debug实测秒数已写入`tests/gate_time_reference.txt`，形态为`ctest-junit-serial`：
+本机Z3可用时，23条全部通过，总耗时673.58秒。统一重建0.16.20工具后，经`tools/gate.sh verification-tests`复跑23条，输出`GATE verification-tests: PASS`（651.78秒）。Debug实测秒数已写入`tests/gate_time_reference.txt`，形态为`ctest-junit-serial`：
 
 - 快条目：arrays 19.55、audit 21.34、boundaries 54.88、callbacks 8.82、check 4.39、classes 36.63、cli 25.61、counterexample 17.41、differential 19.09、effects 9.36、exits 18.60、impact 26.70、interfaces 19.03、io_host 32.56、loops 18.86、mutex 23.24、pilot 22.51、project 16.95、reports 18.99、runtime 20.66、shared_arrays 48.70。
 - 慢条目（超过60秒）：acceptance 121.59、preview 68.09。`tools/gate_time_check.py print-slow ctest-Debug`的排除集包含这两条。`check-constants`通过。
