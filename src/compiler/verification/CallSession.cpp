@@ -7,12 +7,16 @@
 namespace nlang::verification {
 std::string TargetKey(const SnFunction& fn)
 {
-    //Prepend the enclosing class names outermost first; free functions keep
+    //Prepend the enclosing class names outermost first. A constructor's
+    //ToString already starts with the class name, so the chain would double
+    //it; skip the innermost class name for constructors. Free functions keep
     //the bare signature. Same-name overloads differ by signature.
     std::vector<const std::string*> owners;
     for (auto* node = fn.Parent(); node; node = node->Parent())
         if (auto* cls = dynamic_cast<const SnClassDecl*>(node))
             owners.push_back(&cls->Name());
+    bool ctor = !owners.empty() && *owners.back() == fn.Name();
+    if (ctor) owners.pop_back();
     std::string key;
     for (auto it = owners.rbegin(); it != owners.rend(); ++it)
         key += **it + ".";

@@ -43,7 +43,7 @@ def main():
             if strict:
                 policy = Path(tmp) / "policy.xml"
                 (Path(tmp) / "accepted.n").write_text(SOURCE, encoding="utf8")
-                policy.write_text('<verification baseline="accepted.n"><target name="Buffer.skip"/></verification>')
+                policy.write_text('<verification baseline="accepted.n"><target name="Buffer.skip(Int32 n)"/></verification>')
                 flags = ["--strict", "--policy", policy]
             run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, *flags, path],
                                  capture_output=True, timeout=90)

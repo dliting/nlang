@@ -16,7 +16,7 @@ void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions&
                 if (!method.Body() && method.ContainFlags(NF_Abstract)) continue;
                 auto plan = GenerateForReceiver(method, cls, limits);
                 auto proof = Verify(plan, solver);
-                ReportFunction(out, {cls.Name() + "." + method.Name(), std::move(plan), std::move(proof)});
+                ReportFunction(out, {TargetKey(method), std::move(plan), std::move(proof)});
             }
         }
         bool constructed = false;
@@ -33,7 +33,7 @@ void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions&
             if (!ctor && covered && fn.Contracts().empty()) continue;
             auto plan = GenerateImplementation(fn, fn, limits);
             auto report = Verify(plan, solver);
-            ReportFunction(out, {cls.Name() + "." + fn.Name(), std::move(plan), std::move(report)});
+            ReportFunction(out, {TargetKey(fn), std::move(plan), std::move(report)});
         }
         if (!constructed) out.Add({cls.Name(), "constructor", "Unsupported", "explicit constructor required"});
     }
@@ -61,7 +61,7 @@ void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOpti
                 }
                 if (!base) continue;
                 found = true;
-                out.target = iface.Name() + "." + spec.Name();
+                out.target = TargetKey(spec);
                 const auto* impl = cls.FindDispatchWinner(spec.Name());
                 if (!impl) {
                     out.Add({cls.Name(), "implementation", "MissingTarget", "missing implementation"});
@@ -75,16 +75,16 @@ void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOpti
                     }
                     auto plan = GenerateImplementation(*impl, spec, limits);
                     auto report = Verify(plan, solver);
-                    ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(plan), std::move(report)});
+                    ReportFunction(out, {TargetKey(*impl), std::move(plan), std::move(report)});
                     if (!impl->Contracts().empty()) {
                         auto own = Generate(*impl, limits);
                         auto proof = Verify(own, solver);
-                        ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(own), std::move(proof)});
+                        ReportFunction(out, {TargetKey(*impl), std::move(own), std::move(proof)});
                     }
                 }
                 out.target.clear();
             }
-            if (!found) out.Add({iface.Name() + "." + spec.Name(), "scope", "MissingTarget", "no implementation"});
+            if (!found) out.Add({TargetKey(spec), "scope", "MissingTarget", "no implementation"});
         }
     }
 }
