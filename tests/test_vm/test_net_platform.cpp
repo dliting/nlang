@@ -19,6 +19,9 @@
 #include <ipexport.h>   //IP_SUCCESS / IP_TIMEOUT / IP_DEST_UNREACHABLE
 #else
 #include <cerrno>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <unistd.h>
 #endif
 
 using namespace nlang;   //the brief's test body calls the entries unqualified
@@ -60,11 +63,13 @@ static void TestTcpLoopbackRoundTrip() {
         ;
     CHECK(n == 3);
     CHECK(got[0] == 10 && got[1] == 20 && got[2] == 30);
-    //EOF after peer shutdown.
+    //EOF after peer shutdown. Linux can surface WouldBlock before the
+    //FIN lands, so -1 inside the budget means keep waiting (the data
+    //loop above uses the same idiom); only n >= 0 ends the wait.
     NetShutdownWrite(cli);
     NetClose(cli);
     n = -1;
-    for (int spin = 0; spin < 10000 && ((n = NetRecv(srv, got, 3)) > 0); ++spin)
+    for (int spin = 0; spin < 10000 && ((n = NetRecv(srv, got, 3)) < 0); ++spin)
         ;
     CHECK(n == 0);   //EOF
     NetClose(srv);
@@ -111,6 +116,23 @@ static bool OsLoopbackIcmpAlive() {
 #endif
 }
 
+//Unprivileged DGRAM-ICMP capability: stock Linux confines it with
+//net.ipv4.ping_group_range, and the setuid ping binary above passes the
+//OS oracle while the socket() the platform opens is denied (WSL and
+//default server images). Probe the same socket the implementation
+//opens so a stock box reports a visible skip, not a code failure.
+static bool DgramIcmpAvailable() {
+#ifdef _WIN32
+    return true;   //IcmpSendEcho2 needs no capability grant
+#else
+    const int probe = socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP);
+    if (probe < 0)
+        return false;
+    close(probe);
+    return true;
+#endif
+}
+
 static void TestResolveAndIcmp() {
     std::vector<NetEndpoint> eps;
     CHECK(NetResolve("localhost", 80, eps));
@@ -121,6 +143,11 @@ static void TestResolveAndIcmp() {
     if (!OsLoopbackIcmpAlive()) {
         std::cerr << "SKIP live loopback echo: OS ping fails "
                      "(ambient ICMP interception)\n";
+        return;
+    }
+    if (!DgramIcmpAvailable()) {
+        std::cerr << "SKIP live loopback echo: unprivileged DGRAM ICMP "
+                     "is denied (net.ipv4.ping_group_range)\n";
         return;
     }
     const uint8_t payload[4] = { 'p', 'i', 'n', 'g' };
