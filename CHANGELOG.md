@@ -1,3 +1,7 @@
+## [0.16.26] - 2026-12-27
+
+Cleared the package manager's five deferred items and added the Linux CI leg. npkg list's missing-lock error points at install, the reserved-key duplicate failure is bounded to versioned archives, ParseManifest rejects stray Manifest attributes and a second Dependencies block, non-ASCII bytes stay outside package names, and the narrowing docstring drops its stray equals sign. CPack builds a portable TGZ and a DEB from the same install rules, and a GitHub Actions workflow runs configure, build, ctest, the e2e corpus and packaging on every push, with the live ping e2e rows gated on the unprivileged DGRAM ICMP grant. Module-scope retired direct initializations now report the named retirement diagnostic, and the TCP connect verdict no longer misreads the in-progress sentinel as a failure.
+
 ## [0.16.25] - 2026-12-26
 
 Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.

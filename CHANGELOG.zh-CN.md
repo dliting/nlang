@@ -1,3 +1,7 @@
+## [0.16.26] - 2026-12-27
+
+清账包管理器五条顺延小项，并落地Linux持续集成。npkg list缺锁报错补install指引，保留键重复失败限定到版本化构建，ParseManifest拒绝多余的Manifest属性与第二个Dependencies块，非ASCII字节不得进入包名，narrowing文档串去掉多余的等号。CPack用同一套安装规则产出可移植TGZ与DEB包，GitHub Actions工作流在每次push上依次跑配置、构建、ctest、e2e语料与打包，真实ping用例门在无特权DGRAM ICMP能力上。模块层已退役直接初始化拼写改报具名退役诊断，TCP连接裁决不再把进行中哨兵误判为失败。
+
 ## [0.16.25] - 2026-12-26
 
 新增包管理器npkg：声明版本的工程在.npkg内嵌身份清单，npkg向目录树注册表发布（版本不可变），并以贪心策略解析依赖闭包装进工程商店并写锁。ncc工程构建经新的"project packages"搜索层消费锁，锁过期或缺锁直接拒绝；nvm以--lock在进程外运行产物。容器格式1.2新增清单成员种类。
