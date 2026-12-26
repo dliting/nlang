@@ -40,8 +40,11 @@ int RunList(int argc, char* argv[]) {
     const std::string projectDir =
         fs::absolute(fs::path(projectPath)).parent_path().string();
     LockData data;
+    //Every lock-read failure's remedy is the same - install re-derives
+    //and rewrites the lock - and the manual's list section promises the
+    //missing-lock error points at install, so the guidance rides here.
     if (!ReadLockFile(LockFilePath(projectDir), data, &error)) {
-        std::cerr << "npkg list: " << error << "\n";
+        std::cerr << "npkg list: " << error << "; run npkg install\n";
         return EXIT_TOOL_FAILURE;
     }
     for (const auto& entry : data.packages)

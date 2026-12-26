@@ -489,6 +489,26 @@ def scenario_wrong_slot(ncc, nvm, npkg, root):
     return True
 
 
+def scenario_list_no_lock(ncc, nvm, npkg, root):
+    """npkg list before the first install fails, and the error names
+    the remedy: the manual's list section promises the missing-lock
+    error points at install."""
+    registry = root / 'registry'
+    out = root / 'out'
+    lib = make_library(
+        root / 'lib', 'lib', '1.0.0',
+        {'lib.n': 'int lib_value() { return 7; }\n'})
+    build_and_publish(ncc, npkg, lib, registry, out)
+    app = make_app(
+        root / 'app', 'app', 'int main() { return 0; }\n',
+        dependencies=[('lib', '^1.0.0')])
+    run = invoke([npkg, 'list', '-p', app], expected=1)
+    if 'run npkg install' not in run.stderr:
+        raise CorpusFailure(
+            f'list error lacks the install guidance:\n{run.stderr!r}')
+    return True
+
+
 SCENARIOS = [
     ('publish_install_run', scenario_publish_install_run),
     ('narrowing', scenario_narrowing),
@@ -500,6 +520,7 @@ SCENARIOS = [
     ('multi_registry', scenario_multi_registry),
     ('upgrade', scenario_upgrade),
     ('wrong_slot', scenario_wrong_slot),
+    ('list_no_lock', scenario_list_no_lock),
 ]
 
 
