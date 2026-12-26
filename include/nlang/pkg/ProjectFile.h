@@ -64,4 +64,16 @@ struct ProjectFile {
                      std::string& errorMessage);
 };
 
+//The project's declared identity as the embedded manifest member bytes
+//(v0.17.0 design D2/D3): name + parsed version + dependencies through
+//the serializer's golden template. No declared version = no manifest,
+//so true with empty memberBytes (the "embedded iff version declared"
+//rule). A declared version that fails to parse is false with a
+//user-facing error - defense in depth: Load validated it already, but
+//this seam must not assume its caller did. Dependencies ride in
+//project order; SerializeManifest owns the name sort.
+bool BuildProjectManifestMember(const ProjectFile& project,
+                                std::string& memberBytes,
+                                std::string& errorMessage);
+
 } //namespace nlang::pkg

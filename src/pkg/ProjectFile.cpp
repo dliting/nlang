@@ -323,4 +323,24 @@ bool ProjectFile::Load(const std::string& projectPath, ProjectFile& out,
     return true;
 }
 
+bool BuildProjectManifestMember(const ProjectFile& project,
+                                std::string& memberBytes,
+                                std::string& errorMessage) {
+    memberBytes.clear();
+    if (project.version.empty())
+        return true;
+    Manifest manifest;
+    manifest.name = project.name;
+    std::string versionError;
+    if (!Version::Parse(project.version, manifest.version,
+                       &versionError)) {
+        errorMessage = "invalid project version '" + project.version
+            + "': " + versionError;
+        return false;
+    }
+    manifest.dependencies = project.dependencies;
+    memberBytes = SerializeManifest(manifest);
+    return true;
+}
+
 } //namespace nlang::pkg

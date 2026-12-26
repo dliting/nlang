@@ -20,11 +20,13 @@ namespace
 //Container magic: 8 bytes, NUL-padded spelling of "NLANGPKG".
 const char NPKG_MAGIC[8] = {'N', 'L', 'A', 'N', 'G', 'P', 'K', 'G'};
 constexpr uint16_t NPKG_FORMAT_MAJOR = 1;
-//1.1 adds the member-kind byte to the table. Reading accepts every
-//earlier minor; writing always emits the current format (a 1.1 package
-//is refused by a 1.0-only reader with the version named - the no
-//backward compatibility rule).
-constexpr uint16_t NPKG_FORMAT_MINOR = 1;
+//1.1 added the member-kind byte to the table; 1.2 adds the Manifest
+//member kind (v0.17.0: the package's embedded identity). The row
+//layout is unchanged - the kind byte already existed. Reading accepts
+//every earlier minor; writing always emits the current format (a 1.2
+//package is refused by a 1.1-only reader with the version named - the
+//no backward compatibility rule).
+constexpr uint16_t NPKG_FORMAT_MINOR = 2;
 constexpr uint8_t NPKG_SIGNATURE_ALGO_NONE = 0;
 
 void PutU16(std::string &out, uint16_t v)
@@ -233,8 +235,8 @@ bool ParseEntryRecord(const std::string &image, size_t &pos,
     return true;
 }
 
-//The kind byte of a 1.1 row at pos (a 1.0 row has none and every
-//1.0 member is a unit). Advances pos. False on an unknown value.
+//The kind byte of a 1.1-or-later row at pos (a 1.0 row has none and
+//every 1.0 member is a unit). Advances pos. False on an unknown value.
 bool ParseMemberKind(const std::string &image, size_t &pos,
                      uint16_t formatMinor, NcuMemberKind &kind,
                      const std::string &modulePath,
@@ -247,7 +249,7 @@ bool ParseMemberKind(const std::string &image, size_t &pos,
     }
     const uint8_t rawKind = static_cast<uint8_t>(image[pos]);
     ++pos;
-    if (rawKind > static_cast<uint8_t>(NcuMemberKind::Native))
+    if (rawKind > static_cast<uint8_t>(NcuMemberKind::Manifest))
     {
         if (error)
             *error = "Invalid package '" + path + "': member '"

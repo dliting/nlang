@@ -233,6 +233,27 @@ bool PackNativeMembers(BuildEnvironment& env, NcuPackageWriter& packer)
 	return true;
 }
 
+//The embedded-manifest half of WritePackageArtifact (v0.17.0, design
+//D2/D3): the bytes ncc main prepared ride the archive as a Manifest
+//member keyed "package.manifest" - the package's identity authority.
+//Empty bytes = the project declared no version = nothing to embed.
+bool PackManifestMember(BuildEnvironment& env, NcuPackageWriter& packer)
+{
+	const std::string& bytes = env.Params().m_manifestMember;
+	if (bytes.empty())
+		return true;
+	NcuMember member;
+	member.modulePath = "package.manifest";
+	member.bytes = bytes;
+	member.kind = NcuMemberKind::Manifest;
+	if (!packer.AddMember(std::move(member)))
+	{
+		env.Log(CLL_Fatal, "Failed to pack the package manifest.");
+		return false;
+	}
+	return true;
+}
+
 //Project-mode builds pack the distribution archive: one member per
 //unit image, the member name being the unit's own module path (the
 //loader's identity rule refuses a member whose header names anything
@@ -270,6 +291,8 @@ bool ModuleBuilder::WritePackageArtifact(
 		}
 	}
 	if (!PackNativeMembers(*m_upEnv, packer))
+		return false;
+	if (!PackManifestMember(*m_upEnv, packer))
 		return false;
 	return WritePackageFile(*m_upEnv, packer, entry);
 }

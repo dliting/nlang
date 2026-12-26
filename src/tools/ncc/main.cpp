@@ -314,6 +314,15 @@ int main(int argc, char* argv[]) {
         params.m_bProjectMode = true;
         for (const auto& n : project.nativeMembers)
             params.m_nativeMembers.push_back(n);
+        //v0.17.0 design D2: a declared version embeds the identity
+        //manifest as a format-1.2 member (no version = no member; the
+        //compiler carries bytes only, nlang_pkg builds them).
+        std::string manifestErr;
+        if (!nlang::pkg::BuildProjectManifestMember(project,
+                params.m_manifestMember, manifestErr)) {
+            std::cerr << "Error: " << manifestErr << "\n";
+            return 1;
+        }
     } else {
         params.m_SourceFiles.push_back(sourceFile);
     }

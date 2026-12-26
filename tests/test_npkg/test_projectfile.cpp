@@ -372,6 +372,62 @@ int main() {
         CHECK(!err.empty());
     }
 
+    // 25. BuildProjectManifestMember: a declared version yields the
+    //     golden manifest bytes, dependencies sorted by name regardless
+    //     of project order (the serializer owns the sort).
+    {
+        WriteFixture(tmp, "main.n", "");
+        auto proj = WriteFixture(tmp, "memb_ok.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\" version=\"1.2.3\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"zulu\" range=\"^2.0.0\"/>"
+            "<Dep name=\"alpha\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        std::string bytes;
+        CHECK(nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes ==
+            "<Manifest name=\"mylib\" version=\"1.2.3\">\n"
+            "    <Dependencies>\n"
+            "        <Dep name=\"alpha\" range=\"^1.0.0\"/>\n"
+            "        <Dep name=\"zulu\" range=\"^2.0.0\"/>\n"
+            "    </Dependencies>\n"
+            "</Manifest>\n");
+    }
+
+    // 26. No declared version = no member: true with empty bytes (the
+    //     "embedded iff version declared" rule, D2).
+    {
+        WriteFixture(tmp, "main.n", "");
+        auto proj = WriteFixture(tmp, "memb_noversion.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"json\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        std::string bytes;
+        CHECK(nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes.empty());
+    }
+
+    // 27. A hand-built ProjectFile with an unparsable version is a
+    //     named error - the seam defends itself even though Load
+    //     validates the attribute (npkg calls it on its own paths).
+    {
+        nlang::pkg::ProjectFile pf;
+        pf.name = "mylib";
+        pf.version = "1.2";
+        std::string bytes = "sentinel";
+        std::string err;
+        CHECK(!nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes.empty());
+        CHECK(err.find("version") != std::string::npos);
+    }
+
     std::printf("\n=== Results: %s (%d failure%s) ===\n",
         g_failures == 0 ? "all passed" : "FAILURES",
         g_failures, g_failures == 1 ? "" : "s");
