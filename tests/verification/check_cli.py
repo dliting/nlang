@@ -9,8 +9,9 @@ import tempfile
 def main():
     compiler, solver = (Path(arg).resolve() for arg in sys.argv[1:])
     baseline = "@requires(x >= 0)\n@ensures(result == x)\nint identity(int x) { return x; }\n"
-    policy = ('<verification baseline="accepted.n"><target name="identity">'
-              '<example name="zero" inputs="0" expected="0"/></target></verification>')
+    identity = "Int32 identity(Int32 x)"
+    policy = ('<verification baseline="accepted.n"><target name="%s">'
+              '<example name="zero" inputs="0" expected="0"/></target></verification>' % identity)
     with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[2] / "temp") as d:
         root = Path(d)
         (root / "accepted.n").write_text(baseline, encoding="utf8")
@@ -40,7 +41,7 @@ def main():
         check("native int sub(int x);\n" + baseline.replace("return x;", "return sub(x);"), "Unsupported")
         helper = "@ensures(result == x)\nint sub(int x) { return 0; }\n"
         dependency = check(helper + baseline.replace("return x;", "return sub(x);"), "Failed")
-        assert any(c["function"] == "sub" and c["target"] == "identity"
+        assert any(c["function"] == "Int32 sub(Int32 x)" and c["target"] == identity
                    for c in dependency["checks"]), dependency
         (root / "accepted.n").write_text(baseline.replace(
             "return x;", "@assert(x >= 0); return x;"), encoding="utf8")

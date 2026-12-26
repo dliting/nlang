@@ -53,10 +53,12 @@ def main():
         base = run("base")
         assert not base["prediction"]["candidates"]
         same = run("same", "base")
-        assert set(same["prediction"]["candidates"]) == {"helper", "top", "independent"}, same["prediction"]
+        assert set(same["prediction"]["candidates"]) == {"Int32 helper(Int32 x)", "Int32 top(Int32 x)",
+                                                                   "Int32 independent(Int32 x)"}, same["prediction"]
         assert any(len(group) == 2 for group in same["groups"])
         keys = {n["name"]: k for k, n in base["nodes"].items()}
-        assert same["prediction"]["invalidated"][keys["apply"]] == "opaque"
+        apply = next(k for name, k in keys.items() if "apply(" in name)
+        assert same["prediction"]["invalidated"][apply] == "opaque"
         for field in ("solver", "compiler", "platform", "stdlib", "budget"):
             altered = deepcopy(base)
             altered["inputs"][field] = None
@@ -69,30 +71,33 @@ def main():
 
         # Even internally consistent, edited disk evidence cannot replace fresh checks.
         forged = deepcopy(base)
-        row = next(c for c in forged["full"]["checks"] if c["target"] == "top" and c["function"] == "top"
+        row = next(c for c in forged["full"]["checks"] if c["target"] == "Int32 top(Int32 x)" and c["function"] == "Int32 top(Int32 x)"
                    and c["property"] == "normal_return")
         row["location"]["column"] += 1
         del forged["checksum"]
         forged["checksum"] = digest(forged)
         (root / "forged.json").write_text(json.dumps(forged), encoding="utf8")
-        assert run("mismatch", "forged", mismatch=True)["disagreements"] == ["top"]
+        assert run("mismatch", "forged", mismatch=True)["disagreements"] == ["Int32 top(Int32 x)"]
         entry.write_text(ENTRY.replace("return lib.helper(x);", "\n return x;"), encoding="utf8")
         redirected = run("redirect", "base")
-        assert set(redirected["prediction"]["candidates"]) == {"independent", "helper"}
-        assert not redirected["nodes"][keys["top"]]["calls"]
+        assert set(redirected["prediction"]["candidates"]) == {"Int32 independent(Int32 x)", "Int32 helper(Int32 x)"}
+        top_key = next(k for name, k in keys.items() if name.endswith("Int32 top(Int32 x)"))
+        assert not redirected["nodes"][top_key]["calls"]
         entry.write_text(ENTRY, encoding="utf8")
         lib.write_text(LIB.replace("return x;", "return 0;"), encoding="utf8")
         bad = run("bad", "base", False)
         assert base["full"]["summary"] == bad["full"]["summary"]
-        assert bad["prediction"]["candidates"] == ["independent"], bad["prediction"]
+        assert bad["prediction"]["candidates"] == ["Int32 independent(Int32 x)"], bad["prediction"]
         assert any(c["status"] == "Failed" for c in bad["full"]["checks"])
         lib.write_text(LIB.replace("return x;", "\n return x + 0;"), encoding="utf8")
         edited = run("edit", "base")
-        assert edited["prediction"]["candidates"] == ["independent"]
+        assert edited["prediction"]["candidates"] == ["Int32 independent(Int32 x)"]
         lib.write_text(LIB.replace("return a(x);", "return x;"), encoding="utf8")
         split = run("split", "base")
         invalidated = split["prediction"]["invalidated"]
-        assert invalidated[keys["b"]] == "body" and invalidated[keys["a"]] == "calls " + keys["b"]
+        b_key = next(k for name, k in keys.items() if " b(" in name)
+        a_key = next(k for name, k in keys.items() if " a(" in name)
+        assert invalidated[b_key] == "body" and invalidated[a_key] == "calls " + b_key
         assert not any(len(group) > 1 for group in split["groups"])
         lib.write_text(LIB.replace("result == x", "result == x + 0"), encoding="utf8")
         assert not run("contract", "base")["prediction"]["candidates"]
@@ -108,7 +113,7 @@ def main():
         entry.write_text("int f(int x){return x;} bool f(bool x){return x;} int take(int x){return f(x);}")
         result = subprocess.run([ncc, "--verification-index", entry], timeout=60, capture_output=True, check=True)
         functions = json.loads(result.stdout)["functions"]
-        take = next(f for f in functions if f["name"] == "take")
+        take = next(f for f in functions if f["name"] == "Int32 take(Int32 x)")
         assert len(take["calls"]) == 1 and functions[take["calls"][0]]["signature"] == "Int32 f(Int32 x)"
         print("Impact checks passed")
 

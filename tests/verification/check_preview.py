@@ -25,12 +25,18 @@ def main():
             return subprocess.run([cc, *flags, "--format=json", "--z3", z3, *args],
                                   capture_output=True, timeout=90)
 
-        assert call("--verify", "--defer", "top").returncode
-        part = call("--verification-preview", "--defer", "independent")
+        # Target spellings are qualified signatures, so int f(int x) is
+        # "Int32 f(Int32 x)". The fixtures all use that one shape.
+        def sig(name):
+            return "Int32 %s(Int32 x)" % name
+
+        TOP, HELPER, INDEPENDENT = sig("top"), sig("helper"), sig("independent")
+        assert call("--verify", "--defer", TOP).returncode
+        part = call("--verification-preview", "--defer", INDEPENDENT)
         assert not part.returncode, (part.stderr, part.stdout[:200])
         data = json.loads(part.stdout)
-        assert "gate" not in data and data["deferred"] == ["independent"]
-        assert {c["target"] for c in data["checks"]} == {"top", "helper"}
+        assert "gate" not in data and data["deferred"] == [INDEPENDENT]
+        assert {c["target"] for c in data["checks"]} == {TOP, HELPER}
         assert call("--verification-preview", "--defer", "missing").returncode
         assert call("--verification-preview", "--strict", "--policy", "unused").returncode
         assert call("--verification-preview", "--assume-nvm-boundaries").returncode
@@ -39,7 +45,7 @@ def main():
         from verify_impact import Project
         project = Project(root, entry, cc, z3)
         session = Session(project)
-        all_names = ["helper", "independent", "top"]
+        all_names = [HELPER, INDEPENDENT, TOP]
 
         def check(hits, ok=True):
             result = session.check()
@@ -61,10 +67,10 @@ def main():
         check([])
         check(all_names)
         lib.write_text(source.replace("中文", "示例"), encoding="utf8")
-        check(["independent"])
+        check([INDEPENDENT])
         check(all_names)
         lib.write_text(source.replace("return x;", "return 0;").replace("中文", "示例"), encoding="utf8")
-        check(["independent"], False)
+        check([INDEPENDENT], False)
         lib.write_text(source, encoding="utf8")
         check([])
         session.cache["checks"].clear()
