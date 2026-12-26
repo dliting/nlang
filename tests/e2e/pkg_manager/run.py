@@ -174,8 +174,15 @@ def scenario_publish_install_run(ncc, nvm, npkg, root):
     if 'name="libbar"' not in lock:
         raise CorpusFailure(f'transitive package missing from lock:\n{lock}')
 
-    app_package = out / 'app.npkg'
+    run_out = root / 'run'
+    #The app artifact goes to a dir with NO library archives: with the
+    #build artifacts of libfoo/libbar still in out/, a bare run would
+    #resolve them from the module dir and the lock would never be
+    #exercised. Here the run needs the lock's store, and a bare run
+    #fails by design.
+    app_package = run_out / 'app.npkg'
     build_package(ncc, app, app_package)
+    invoke([ncc, 'run', app_package], expected=1)
     run = invoke(
         [ncc, 'run', app_package, '--lock', root / 'app' / 'nlang.lock'])
     if run.stdout.strip() != '10':
@@ -364,11 +371,23 @@ def scenario_nvm_lock(ncc, nvm, npkg, root):
         'int main() { io.print(libone.one_value()); return 0; }\n',
         dependencies=[('libone', '^1.0.0')])
     install(npkg, app, [registry])
-    build_package(ncc, app, out / 'app.npkg')
+    run_out = root / 'run'
+    #out/ still holds libone.npkg from the publish step; built there,
+    #the artifact would resolve libone from its own module dir and the
+    #lock would never be exercised. A clean dir makes the bare run fail
+    #by design and puts the store on the path only through --lock.
+    app_package = run_out / 'app.npkg'
+    build_package(ncc, app, app_package)
+    invoke([nvm, app_package], expected=1)
     run = invoke(
-        [nvm, out / 'app.npkg', '--lock', root / 'app' / 'nlang.lock'])
+        [nvm, app_package, '--lock', root / 'app' / 'nlang.lock'])
     if run.stdout.strip() != '21':
         raise CorpusFailure(f'nvm printed {run.stdout!r}, expected 21')
+    glued = invoke(
+        [nvm, app_package, f'--lock={root / "app" / "nlang.lock"}'])
+    if glued.stdout.strip() != '21':
+        raise CorpusFailure(
+            f'nvm --lock= glued form printed {glued.stdout!r}, expected 21')
     return True
 
 

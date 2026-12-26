@@ -171,6 +171,17 @@ int main(int argc, char* argv[]) {
             importDirs.push_back(argv[++i]);
         } else if (a.size() > 2 && a.compare(0, 2, "-I") == 0) {
             importDirs.push_back(a.substr(2));
+        } else if (a.rfind("--lock=", 0) == 0) {
+            //Glued twin of --lock (the --gc-stress=/--carriers= house
+            //spelling): a dropped --lock= would run the artifact
+            //without the store — under stdlib shadowing that silently
+            //executes the wrong package, so the value is not optional.
+            lockPath = a.substr(7);
+            if (lockPath.empty()) {
+                std::fprintf(stderr,
+                    "nvm: option --lock requires a value\n");
+                return 1;
+            }
         } else if (a == "--lock") {
             //v0.16.25 D7: the project lock whose store dirs feed the
             //project-packages search layer; a missing value is a mistake.
