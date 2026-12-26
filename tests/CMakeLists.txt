@@ -2025,7 +2025,7 @@ nlang_stdlib_test(test_module_var)
 
 add_test(NAME module_var_tests COMMAND test_module_var)
 
-# Package-manager unit tests (v0.17.0): one small executable per pkg
+# Package-manager unit tests (v0.16.25): one small executable per pkg
 # unit file, each linking the library under test (nlang_pkg itself
 # carries core via its PUBLIC link face and tinyxml2 PRIVATE). The
 # scratch helper (test_support/test_scratch.h) is header-only inline.
@@ -3457,6 +3457,19 @@ if(Python3_FOUND)
             $<TARGET_FILE:ncc>
             $<TARGET_FILE:nvm>
             $<TARGET_FILE:nlang_pkgprobe>
+            ${CMAKE_BINARY_DIR}/e2e_out)
+endif()
+
+#v0.16.25 package-manager corpus: a Python driver exercises publish ->
+#install -> build -> run with the real npkg/ncc/nvm inside one isolated
+#scratch tree (docs/dev/package_manager_design.md section 5).
+if(Python3_FOUND)
+    add_test(NAME pkg_manager
+        COMMAND ${NLANG_DOCS_PYTHON}
+            ${PROJECT_SOURCE_DIR}/tests/e2e/pkg_manager/run.py
+            $<TARGET_FILE:ncc>
+            $<TARGET_FILE:nvm>
+            $<TARGET_FILE:npkg>
             ${CMAKE_BINARY_DIR}/e2e_out)
 endif()
 
