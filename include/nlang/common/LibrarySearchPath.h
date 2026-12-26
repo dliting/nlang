@@ -8,9 +8,13 @@
  * Layer order (first wins), modeled on Python's sys.path and GCC's -I:
  *   1. explicitDirs  - command-line -I (highest)
  *   2. configuredDirs - project file <ImportPaths>
- *   3. baseDirs       - project/source/module directory (local)
- *   4. pathEnv        - NLANG_PATH (after the local dir, like PYTHONPATH)
- *   5. systemDirs     - stdlib dir, executable dir, "." (lowest)
+ *   3. packageDirs    - lock-validated store dirs of the project's
+ *                      packages (v0.17.0 D7; shadowing a same-named
+ *                      stdlib package is the point - the store holds
+ *                      exactly the locked closure)
+ *   4. baseDirs       - project/source/module directory (local)
+ *   5. pathEnv        - NLANG_PATH (after the local dir, like PYTHONPATH)
+ *   6. systemDirs     - stdlib dir, executable dir, "." (lowest)
  *
  * Pure: directories are never checked for existence (lexical normalization
  * only), so the result is deterministic and unit-testable.
@@ -28,6 +32,10 @@ namespace nlang {
 struct SearchPathInput {
     std::vector<std::string> explicitDirs;
     std::vector<std::string> configuredDirs;
+    //Lock-validated package store dirs (v0.17.0 D7): one directory per
+    //lock entry, filled by ncc -p from ValidateProjectLock and by nvm
+    //from LoadLockForRun. Empty = no lock in play.
+    std::vector<std::string> packageDirs;
     std::vector<std::string> baseDirs;
     std::string pathEnv;
     std::vector<std::string> systemDirs;
@@ -37,11 +45,12 @@ struct SearchPathInput {
 //its first (winning) occurrence. The layer names mirror the fields of
 //SearchPathInput in priority order.
 enum class SearchLayer {
-    CommandLine,  //-I
-    Project,      //.nproj <ImportPaths>
-    Local,        //source / project / module directory
-    Environment,  //NLANG_PATH
-    System        //standard library, executable dir, working dir
+    CommandLine,      //-I
+    Project,          //.nproj <ImportPaths>
+    ProjectPackages,  //lock-validated store dirs (v0.17.0 D7)
+    Local,            //source / project / module directory
+    Environment,      //NLANG_PATH
+    System            //standard library, executable dir, working dir
 };
 
 //One resolved search-path directory with its layer attribution.
@@ -115,6 +124,7 @@ inline std::vector<SearchDirEntry> BuildLibrarySearchPathLayered(
     };
     appendLayer(input.explicitDirs, SearchLayer::CommandLine);
     appendLayer(input.configuredDirs, SearchLayer::Project);
+    appendLayer(input.packageDirs, SearchLayer::ProjectPackages);
     appendLayer(input.baseDirs, SearchLayer::Local);
     //envDirs must stay a named local, not an inline temporary in the
     //appendLayer call: layers stores const std::string* pointers into it,
@@ -155,6 +165,7 @@ inline const char* SearchLayerLabel(SearchLayer layer) {
     switch (layer) {
     case SearchLayer::CommandLine: return "-I";
     case SearchLayer::Project: return "project import paths";
+    case SearchLayer::ProjectPackages: return "project packages";
     case SearchLayer::Local: return "local directory";
     case SearchLayer::Environment: return "NLANG_PATH";
     case SearchLayer::System: return "system";
