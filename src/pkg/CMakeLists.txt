@@ -7,6 +7,7 @@ add_library(nlang_pkg
     Manifest.cpp
     ProjectFile.cpp
     LockFile.cpp
+    Registry.cpp
 )
 target_include_directories(nlang_pkg
     PUBLIC
