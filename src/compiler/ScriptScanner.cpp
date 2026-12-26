@@ -8,7 +8,7 @@ compiler.
 #include "TranslationUnit.h"
 #include "nlang.tab.h"
 #include "nlang.lex.h"
-#include "nlang/compiler/Utf8.h"
+#include "nlang/core/Utf8.h"
 #include <cassert>
 #include <fstream>
 #include <iterator>

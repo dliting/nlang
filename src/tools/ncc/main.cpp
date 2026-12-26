@@ -16,7 +16,7 @@
 #include <windows.h>  //SetErrorMode/ExitProcess (was transitive via CrashReporter.h)
 #endif
 #include <nlang_version.h>  // generated from the repo VERSION file
-#include "ProjectFile.h"
+#include <nlang/pkg/ProjectFile.h>
 #include "VerifyCommand.h"
 #include "RunProgram.h"
 #ifdef _WIN32
@@ -35,6 +35,7 @@
 namespace fs = std::filesystem;
 
 using namespace nlang;
+using nlang::pkg::ProjectFile;
 
 #ifdef _WIN32
 //ExitProcess skips the CRT's atexit table (that is the point — runtime

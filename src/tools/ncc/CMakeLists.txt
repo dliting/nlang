@@ -1,7 +1,6 @@
 add_executable(ncc
     main.cpp
     VerifyCommand.cpp
-    ProjectFile.cpp
     RunProgram.cpp
 )
 
@@ -22,7 +21,8 @@ target_link_libraries(ncc
         nlang_runtime
         nlang_vm
         nlang_langservice
-        tinyxml2
+        nlang_pkg
+        tinyxml2  # VerifyCommand reads verification-plan XML directly
         nlang_version
 )
 

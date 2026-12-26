@@ -6,6 +6,10 @@
 #nlang_compiler and nlang_vm depend on it, never on each other.
 add_library(nlang_core
     OpCodeTable.cpp
+    #The UTF-8 input contract shared by the scanner and the .nproj
+    #reader (sunk here in v0.17.0 with the ProjectFile move into
+    #nlang_pkg - core is the lowest face both consumers reach).
+    Utf8.cpp
     GenericInstDescriptor.cpp
     CanonicalArgSpelling.cpp
     GenericInstSpelling.cpp

@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-#include "ProjectFile.h"
+#include "nlang/pkg/ProjectFile.h"
 #include "nlang/common/LibrarySearchPath.h"
 
 namespace nccsearch {
@@ -19,7 +19,7 @@ namespace nccsearch {
 //layered result keeps per-directory attribution for --verbose.
 inline std::vector<nlang::SearchDirEntry> ResolveCompileImportDirs(
     const std::vector<std::string>& cliDirs,
-    const nlang::ProjectFile& project,
+    const nlang::pkg::ProjectFile& project,
     const std::string& sourceFile,
     const std::string& stdlibDir,
     const std::filesystem::path& exePath) {

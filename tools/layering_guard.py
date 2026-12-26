@@ -74,7 +74,7 @@ CORE_PRIVATE_DIRS = ("src/core",)
 COMPILER_PRIVATE_DIRS = ("src/compiler", "src/compiler/generated",
                          "src/compiler/builder", "src/compiler/codegen",
                          "include/nlang/compiler")
-PKG_PRIVATE_DIRS = ("src/pkg",)
+PKG_PRIVATE_DIRS = ("src/pkg", "src/3rdparty/tinyxml2")
 
 # Include-face assertions: (number, ((guarded dir, private dirs), ...)).
 # One number per library face: the private tree and the public header

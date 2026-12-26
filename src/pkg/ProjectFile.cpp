@@ -1,7 +1,7 @@
-/*--- ProjectFile.cpp - .nproj project file loader for ncc (-p mode) ---*/
-#include "ProjectFile.h"
+/*--- ProjectFile.cpp - .nproj project file reader (nlang_pkg, D9) ---*/
+#include "nlang/pkg/ProjectFile.h"
 
-#include "nlang/compiler/Utf8.h"
+#include "nlang/core/Utf8.h"
 #include "tinyxml2.h"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 
 namespace fs = std::filesystem;
 
-namespace nlang {
+namespace nlang::pkg {
 
 //Dedup key for <File> entries: lexically normalized (folding "sub/../"),
 //and on Windows case-folded to match NTFS semantics — entries naming the
@@ -30,9 +30,12 @@ static std::string SourceKey(const fs::path& abs) {
 }
 
 //Header half of Load: reset `out` and read the <Project> attributes
-//(name defaults to the file stem, outputDir may be empty).
-static void ParseProjectHeader(const tinyxml2::XMLElement* root,
-    const fs::path& proj, ProjectFile& out) {
+//(name defaults to the file stem, outputDir may be empty). v0.17.0 adds
+//the optional version attribute: its presence opts the project into
+//embedding a manifest and into publish (design D2). A declared but
+//malformed version is a named error, not a silent default.
+static bool ParseProjectHeader(const tinyxml2::XMLElement* root,
+    const fs::path& proj, ProjectFile& out, std::string& errorMessage) {
     out = ProjectFile();
     out.projectDir = fs::absolute(proj).parent_path().string();
     out.name = root->Attribute("name") ? root->Attribute("name") : "";
@@ -42,6 +45,18 @@ static void ParseProjectHeader(const tinyxml2::XMLElement* root,
     }
     out.outputDir = root->Attribute("outputDir")
         ? root->Attribute("outputDir") : "";
+    const char* version = root->Attribute("version");
+    if (version && *version) {
+        Version parsed;
+        std::string why;
+        if (!Version::Parse(version, parsed, &why)) {
+            errorMessage = "project version '" + std::string(version)
+                + "' is invalid: " + why;
+            return false;
+        }
+        out.version = version;
+    }
+    return true;
 }
 
 //<Sources> half of Load: every <File path=...> resolved absolute and
@@ -175,6 +190,70 @@ static bool CollectImportPathsBlock(const tinyxml2::XMLElement* root,
     return CollectImportDirs(importPaths, projectPath, out, error);
 }
 
+//<Dependencies> half of Load (v0.17.0, design D2): each <Dep name range/>
+//names a third-party requirement. The name must be inside the package
+//charset (a name outside it is a path-escape attempt) and the range must
+//parse; a duplicate name is a user mistake rejected like a duplicate
+//<File>. The row keeps file order here - the embedded manifest sorts.
+static bool CollectDependencyRows(const tinyxml2::XMLElement* deps,
+    const std::string& projectPath, ProjectFile& out,
+    std::string& errorMessage) {
+    std::set<std::string> seen;
+    for (const tinyxml2::XMLElement* dep =
+             deps->FirstChildElement("Dep");
+         dep; dep = dep->NextSiblingElement("Dep")) {
+        const char* name = dep->Attribute("name");
+        if (!name || !*name) {
+            errorMessage = "<Dep> entry without a name attribute in "
+                + projectPath;
+            return false;
+        }
+        const char* range = dep->Attribute("range");
+        if (!range || !*range) {
+            errorMessage = "<Dep> entry without a range attribute in "
+                + projectPath;
+            return false;
+        }
+        ManifestDependency row;
+        if (!IsValidPackageName(name)) {
+            errorMessage = "dependency name '" + std::string(name)
+                + "' is invalid: expected [A-Za-z0-9_][A-Za-z0-9._-]*";
+            return false;
+        }
+        std::string why;
+        if (!VersionRange::Parse(range, row.range, &why)) {
+            errorMessage = "dependency '" + std::string(name)
+                + "' has an invalid range: " + why;
+            return false;
+        }
+        if (!seen.insert(name).second) {
+            errorMessage = "duplicate dependency entry: "
+                + std::string(name);
+            return false;
+        }
+        row.name = name;
+        out.dependencies.push_back(std::move(row));
+    }
+    return true;
+}
+
+//Validate the optional single <Dependencies> block and collect its rows.
+static bool CollectDependenciesBlock(const tinyxml2::XMLElement* root,
+                                      const std::string& projectPath,
+                                      ProjectFile& out,
+                                      std::string& error) {
+    const tinyxml2::XMLElement* deps =
+        root->FirstChildElement("Dependencies");
+    if (!deps)
+        return true;   // optional
+    if (deps->NextSiblingElement("Dependencies")) {
+        error = "project file has more than one <Dependencies> element: "
+            + projectPath;
+        return false;
+    }
+    return CollectDependencyRows(deps, projectPath, out, error);
+}
+
 //Byte half of Load: read the raw file and enforce the same UTF-8 input
 //contract as source files (before XML parsing — a legacy-encoded .nproj
 //used to smuggle mojibake names into the build or crash later; a UTF-8
@@ -231,14 +310,17 @@ bool ProjectFile::Load(const std::string& projectPath, ProjectFile& out,
         return false;
     }
 
-    ParseProjectHeader(root, proj, out);
+    if (!ParseProjectHeader(root, proj, out, errorMessage))
+        return false;
     if (!CollectSourcesBlock(root, projectPath, out, errorMessage))
         return false;
     if (!CollectImportPathsBlock(root, projectPath, out, errorMessage))
         return false;
     if (!CollectNativesBlock(root, projectPath, out, errorMessage))
         return false;
+    if (!CollectDependenciesBlock(root, projectPath, out, errorMessage))
+        return false;
     return true;
 }
 
-} //namespace nlang
+} //namespace nlang::pkg

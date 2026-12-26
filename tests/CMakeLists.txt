@@ -2025,33 +2025,11 @@ nlang_stdlib_test(test_module_var)
 
 add_test(NAME module_var_tests COMMAND test_module_var)
 
-# ncc .nproj loader unit tests (Phase 10 Step 0).
-add_executable(test_projectfile
-    test_ncc/test_projectfile.cpp
-    ${PROJECT_SOURCE_DIR}/src/tools/ncc/ProjectFile.cpp
-    #ProjectFile.cpp validates bytes via Utf8ContentCheck (public
-    #header nlang/compiler/Utf8.h); ncc itself reaches both by linking
-    #nlang_compiler, which this standalone target stays out of.
-    ${PROJECT_SOURCE_DIR}/src/compiler/Utf8.cpp
-)
-
-target_include_directories(test_projectfile
-    PRIVATE
-        ${PROJECT_SOURCE_DIR}/src/tools/ncc
-        ${PROJECT_SOURCE_DIR}/include
-)
-
-target_link_libraries(test_projectfile
-    PRIVATE
-        tinyxml2
-)
-
-add_test(NAME projectfile_tests COMMAND test_projectfile)
-
 # Package-manager unit tests (v0.17.0): one small executable per pkg
-# unit file, each linking the library under test plus nlang_core (the
-# FNV checksum face) and tinyxml2.
-foreach(pkg_test test_version_range test_manifest)
+# unit file, each linking the library under test (nlang_pkg itself
+# carries core via its PUBLIC link face and tinyxml2 PRIVATE). The
+# scratch helper (test_support/test_scratch.h) is header-only inline.
+foreach(pkg_test test_version_range test_manifest test_projectfile)
     add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
     target_link_libraries(test_pkg_${pkg_test}
         PRIVATE nlang_pkg nlang_core tinyxml2)

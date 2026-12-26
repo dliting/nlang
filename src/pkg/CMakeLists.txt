@@ -5,6 +5,7 @@
 add_library(nlang_pkg
     VersionRange.cpp
     Manifest.cpp
+    ProjectFile.cpp
 )
 target_include_directories(nlang_pkg
     PUBLIC

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 
 #include "nlang/core/NcuPackage.h"
 #include "tinyxml2.h"
@@ -103,6 +104,82 @@ std::string SerializeManifest(const Manifest& manifest)
     return out + "</Manifest>\n";
 }
 
+//One <Dep> row: presence-checked attributes, charset and range
+//validation, duplicate detection. Appends to parsed.dependencies.
+bool ParseDepRow(const tinyxml2::XMLElement* dep,
+                 std::vector<ManifestDependency>& rows,
+                 std::set<std::string>& seen, std::string* error)
+{
+    if (std::string(dep->Name()) != "Dep")
+    {
+        Fail(error, std::string("<Dependencies> may hold only <Dep> "
+            "rows, found <") + dep->Name() + ">");
+        return false;
+    }
+    const char* depName = RequiredAttr(dep, "name", error, "<Dep>");
+    if (!depName)
+        return false;
+    const char* depRange = RequiredAttr(dep, "range", error, "<Dep>");
+    if (!depRange)
+        return false;
+    ManifestDependency row;
+    if (!IsValidPackageName(depName))
+    {
+        Fail(error, std::string("invalid dependency name '")
+            + depName + "'");
+        return false;
+    }
+    if (!VersionRange::Parse(depRange, row.range, error))
+    {
+        if (error)
+            *error = "dependency '" + std::string(depName)
+                + "': " + *error;
+        return false;
+    }
+    if (!seen.insert(depName).second)
+    {
+        Fail(error, std::string("duplicate dependency '") + depName
+            + "'");
+        return false;
+    }
+    row.name = depName;
+    rows.push_back(std::move(row));
+    return true;
+}
+
+//Header half of ParseManifest: XML well-formedness, the root element
+//and its name/version attributes. Fills parsed.name/version.
+bool ParseManifestHeader(const tinyxml2::XMLDocument& doc,
+                         const tinyxml2::XMLElement* root, Manifest& parsed,
+                         std::string* error)
+{
+    const char* name = root->Attribute("name");
+    if (!name)
+    {
+        Fail(error, "manifest is missing the 'name' attribute");
+        return false;
+    }
+    const char* version = root->Attribute("version");
+    if (!version)
+    {
+        Fail(error, "manifest is missing the 'version' attribute");
+        return false;
+    }
+    if (!IsValidPackageName(name))
+    {
+        Fail(error, std::string("invalid package name '") + name + "'");
+        return false;
+    }
+    if (!Version::Parse(version, parsed.version, error))
+    {
+        if (error)
+            *error = "manifest version: " + *error;
+        return false;
+    }
+    parsed.name = name;
+    return true;
+}
+
 bool ParseManifest(std::string_view bytes, Manifest& out, std::string* error)
 {
     Fail(error, "");  //reset so every rejection below overwrites cleanly
@@ -120,86 +197,25 @@ bool ParseManifest(std::string_view bytes, Manifest& out, std::string* error)
         Fail(error, "manifest root element must be <Manifest>");
         return false;
     }
-    const char* name = root->Attribute("name");
-    if (!name)
-    {
-        Fail(error, "manifest is missing the 'name' attribute");
-        return false;
-    }
-    const char* version = root->Attribute("version");
-    if (!version)
-    {
-        Fail(error, "manifest is missing the 'version' attribute");
-        return false;
-    }
     Manifest parsed;
-    if (!IsValidPackageName(name))
-    {
-        Fail(error, std::string("invalid package name '") + name + "'");
+    if (!ParseManifestHeader(doc, root, parsed, error))
         return false;
-    }
-    if (!Version::Parse(version, parsed.version, error))
-    {
-        if (error)
-            *error = "manifest version: " + *error;
-        return false;
-    }
-    parsed.name = name;
-    std::map<std::string, size_t> seen;
+    std::set<std::string> seen;
     for (const tinyxml2::XMLElement* child = root->FirstChildElement();
          child != nullptr; child = child->NextSiblingElement())
     {
         const std::string tag(child->Name());
-        if (tag == "Dependencies")
+        if (tag != "Dependencies")
         {
-            for (const tinyxml2::XMLElement* dep =
-                     child->FirstChildElement();
-                 dep != nullptr; dep = dep->NextSiblingElement())
-            {
-                if (std::string(dep->Name()) != "Dep")
-                {
-                    Fail(error, std::string("<Dependencies> may hold only "
-                        "<Dep> rows, found <") + dep->Name() + ">");
-                    return false;
-                }
-                ManifestDependency row;
-                const char* depName = RequiredAttr(dep, "name", error,
-                                                   "<Dep>");
-                if (!depName)
-                    return false;
-                const char* depRange = RequiredAttr(dep, "range", error,
-                                                    "<Dep>");
-                if (!depRange)
-                    return false;
-                if (!IsValidPackageName(depName))
-                {
-                    Fail(error, std::string("invalid dependency name '")
-                        + depName + "'");
-                    return false;
-                }
-                if (!VersionRange::Parse(depRange, row.range, error))
-                {
-                    if (error)
-                        *error = "dependency '" + std::string(depName)
-                            + "': " + *error;
-                    return false;
-                }
-                if (seen.count(depName) != 0)
-                {
-                    Fail(error, std::string("duplicate dependency '")
-                        + depName + "'");
-                    return false;
-                }
-                seen.emplace(depName, 0);
-                row.name = depName;
-                parsed.dependencies.push_back(std::move(row));
-            }
-        }
-        else
-        {
-            Fail(error, std::string("unexpected element <") + tag
+            Fail(error, "unexpected element <" + tag
                 + "> in the manifest (only <Dependencies> is legal)");
             return false;
+        }
+        for (const tinyxml2::XMLElement* dep = child->FirstChildElement();
+             dep != nullptr; dep = dep->NextSiblingElement())
+        {
+            if (!ParseDepRow(dep, parsed.dependencies, seen, error))
+                return false;
         }
     }
     parsed.dependencies = SortedCopy(parsed.dependencies);
