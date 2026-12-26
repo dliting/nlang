@@ -5022,7 +5022,11 @@ void yyerror(YYLTYPE *pLoc, nlang::ScriptParser &parser, yyscan_t yyscanner, con
     std::string pending = pScanner ? pScanner->TakePendingLexError()
                                    : std::string();
     if (!pending.empty()) {
-        parser.Env().Log(CLL_Error, pLoc, "%s", pending.c_str());
+        //Master's form passed the YYLTYPE pointer straight to Env().Log,
+        //which assumed YYLTYPE was ScriptLocation itself; the GLR span type
+        //binds through ParserSpan's ScriptLocation conversion instead, so
+        //the diagnostic rides ScriptParser::Log like every grammar arm.
+        parser.Log(CLL_Error, *pLoc, "%s", pending.c_str());
         return;
     }
     va_list ap;
