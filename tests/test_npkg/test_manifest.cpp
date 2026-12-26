@@ -85,6 +85,14 @@ int main() {
         "<Manifest name=\"x\" version=\"1.0.0\"><Dependencies>"
         "<Dep name=\"a\" range=\"*\"/><Dep name=\"a\" range=\"^1\"/>"
         "</Dependencies></Manifest>", bad, &why));  //duplicate dep
+    CHECK(!ParseManifest(
+        "<Manifest name=\"x\" version=\"1.0.0\" extra=\"1\"/>",
+        bad, &why));  //exactly the name/version attributes
+    CHECK(!ParseManifest(
+        "<Manifest name=\"x\" version=\"1.0.0\"><Dependencies>"
+        "<Dep name=\"a\" range=\"^1.0.0\"/></Dependencies>"
+        "<Dependencies><Dep name=\"b\" range=\"^1.0.0\"/></Dependencies>"
+        "</Manifest>", bad, &why));  //one <Dependencies> block, not two
     CHECK(!ParseManifest(SerializeManifest(m) + "junk", bad, &why));
     CHECK(!ParseManifest("", bad, &why));
 
