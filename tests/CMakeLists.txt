@@ -2030,7 +2030,7 @@ add_test(NAME module_var_tests COMMAND test_module_var)
 # carries core via its PUBLIC link face and tinyxml2 PRIVATE). The
 # scratch helper (test_support/test_scratch.h) is header-only inline.
 foreach(pkg_test test_version_range test_manifest test_projectfile
-                test_lockfile test_registry)
+                test_lockfile test_registry test_resolver)
     add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
     target_link_libraries(test_pkg_${pkg_test}
         PRIVATE nlang_pkg nlang_core tinyxml2)

@@ -8,6 +8,7 @@ add_library(nlang_pkg
     ProjectFile.cpp
     LockFile.cpp
     Registry.cpp
+    Resolver.cpp
 )
 target_include_directories(nlang_pkg
     PUBLIC
