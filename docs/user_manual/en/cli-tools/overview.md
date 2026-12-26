@@ -5,7 +5,7 @@ and disassemble — and fit scripted builds, automated testing, and
 headless environments; for a graphical workflow see nide
 ([Three Ways to Run](../getting-started/running.md)).
 
-Six tools ship in the installation's `bin\` directory, five of them
+Seven tools ship in the installation's `bin\` directory, six of them
 command-line tools. If PATH is not set up, prefix commands with
 `bin\` (e.g. `bin\ncc build ...`).
 
@@ -16,6 +16,7 @@ command-line tools. If PATH is not set up, prefix commands with
 | nlang | Run scripts directly (no `main()` boilerplate) | [nlang](nlang.md) |
 | ncc | Compile (with optional immediate execution) | [ncc](ncc.md) |
 | nvm | Run a compiled module (the number of OS threads running virtual threads is configurable) | [nvm](nvm.md) |
+| npkg | Package management (dependency resolution, versioned publishing) | [npkg](npkg.md) |
 | ndb | Debug a compiled module | [ndb](ndb.md) |
 | ndisasm | Bytecode disassembly | [ndisasm](ndisasm.md) |
 | nide | The graphical integrated development environment (IDE) (build, run, and debug) | [Three Ways to Run](../getting-started/running.md), [Debugging in nide](../getting-started/debugging.md) |
@@ -25,13 +26,13 @@ flags, and behavior.
 
 ## Version Queries
 
-All five tools report their version with `--version`, in the form
+All six tools report their version with `--version`, in the form
 `ncc (NLang) <version>`; nide shows its version in Help → About, and
 the documentation site in its footer.
 
 ## Encoding Conventions
 
-The five command-line tools use Unicode Transformation Format (UTF-8) as the process encoding
+The six command-line tools use Unicode Transformation Format (UTF-8) as the process encoding
 (declared in the tools' embedded manifest, Windows 10 1903+):
 command-line arguments and file paths accept full Unicode,
 diagnostics are UTF-8 bytes, and at startup the attached console is

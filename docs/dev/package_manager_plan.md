@@ -1,4 +1,6 @@
-# 包管理器（v0.17.0）实施计划
+# 包管理器（v0.16.25）实施计划
+
+> 版本注记（2026-12-26交付时补记）：本计划写作时按当时预约记为v0.17.0；交付时按用户指示改盖0.16.x线首个空槽v0.16.25（0.16.21至0.16.24为验证线预约槽），0.17.x编号让出。文内各任务的v0.17.0字样系计划时既文，均按v0.16.25理解。
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. 本计划按自主开发流程执行：执行方式裁定见文末，过程不交互。
 

@@ -152,6 +152,18 @@ whole import closure along the search path and links it into one runtime
 module (the standard library ships with the toolchain as domain packages,
 `io.npkg` among them).
 
+```text
+npkg install -p <project.nproj> [--registry <dir>]...  Resolve and install dependencies
+npkg publish <file.npkg> --registry <dir>             Publish a versioned package
+npkg list -p <project.nproj>                           List the locked packages
+```
+
+npkg manages versioned third-party packages: a project declares its
+dependencies in the `.nproj`, `npkg install` resolves the closure from
+directory registries into a per-project store and writes `nlang.lock`, and
+`ncc`/`nvm` consume the lock through the `project packages` search layer
+(`docs/user_manual/en/cli-tools/npkg.md` has the full semantics).
+
 ### Debugging
 
 ```text
@@ -438,7 +450,7 @@ cd build-ide && cpack -C Release -B ../release
 This produces `release/NLang-<version>-win64.zip` (portable) and
 `release/NLang-<version>-win64.exe` (NSIS installer; requires NSIS 3.03+ —
 either on `PATH` or passed via `-DNLANG_NSIS_MAKENSIS`). Both contain the
-same layout: `bin/` with `nide`, `ncc`, `nvm`, `ndisasm`, `ndb`, the Qt runtime
+same layout: `bin/` with `nide`, `ncc`, `nvm`, `ndisasm`, `ndb`, `npkg`, the Qt runtime
 and the native stdlib libraries, `stdlib/` with the declarations and the
 compiled domain packages (`io.npkg`, `math.npkg`, ...), plus `examples/`,
 the generated documentation site (`docs/site/`), `LICENSE`, `CHANGELOG.md`
@@ -473,6 +485,7 @@ src/compiler/              - Compiler implementation (grammar, generated, builde
 src/vm/                    - VM backend implementation
 src/tools/ncc/             - Command-line compiler
 src/tools/nvm/             - VM runner
+src/tools/npkg/            - Package manager
 src/tools/ndisasm/         - Bytecode disassembler
 src/tools/ndb/             - Debugger
 src/tools/nide/            - Qt5 IDE

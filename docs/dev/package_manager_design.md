@@ -1,6 +1,6 @@
-# 包管理器（0.17.x首版）概要设计
+# 包管理器（v0.16.25）概要设计
 
-状态：初稿（2026-12-26）。按用户指示以自主开发流程推进：远期特性实施优先级P1（2026-12-26排定，见roadmap「实施优先级」），不交互，各阶段裁定由本文记录理由。版本归0.17.x系列，首版v0.17.0，不占验证线0.16.21至0.16.24的预约槽（版本槽位即成版号的既有裁定，编号倒挂系并行既态）。
+状态：初稿（2026-12-26）。按用户指示以自主开发流程推进：远期特性实施优先级P1（2026-12-26排定，见roadmap「实施优先级」），不交互，各阶段裁定由本文记录理由。版本原定0.17.x系列首版v0.17.0；交付时按用户指示改记0.16.x线首个空槽v0.16.25（0.16.21至0.16.24为验证线预约槽，版本槽位即成版号的既有裁定，编号倒挂系并行既态），0.17.x编号让出。
 
 ## 一、问题
 
@@ -104,7 +104,7 @@
 
 ncc main改为链接nlang_pkg取ProjectFile；`BuildParams`加`m_manifestMember`（字节，空＝无）——**编译器对清单语义零知识**（ncc main用Manifest序列化填充，ModuleBuilderUnits在PackNativeMembers旁加PackManifestMember按字节入容器），层边界保持nlang_compiler不依赖nlang_pkg。nvm链接nlang_pkg实现`--lock`。npkg链接nlang_pkg。新文件遵守source size guard（≤500行/文件、≤50行/函数，npkg的main按命令拆分TU，解析器按事件处理拆分）。
 
-**D10 版本槽位与文档面**：roadmap「版本一览」新增`0.17.x：包管理器`一节，v0.17.0一行（设计即本文）；交付时状态翻「已交付」、VERSION盖0.17.0、CHANGELOG双语记录。文档面：用户手册新页`cli-tools/npkg.md`（中英成对）；`specification/formats/28-npkg.md`格式1.2节；packages.md/developing-libraries.md依赖声明节；ncc.md（搜索层与`--verbose`标签）、nvm.md（`--lock`）各补。NIDE集成递延（IDE面板后议，仅保证`.nproj`新节不破坏其装载）。
+**D10 版本槽位与文档面**：roadmap「版本一览」的包管理器一节v0.16.25一行（设计即本文）；交付时状态翻「已交付」、VERSION盖0.16.25、CHANGELOG双语记录（版本号按交付时用户指示改记0.16.x，见状态行）。文档面：用户手册新页`cli-tools/npkg.md`（中英成对）；`specification/formats/28-npkg.md`格式1.2节；packages.md/developing-libraries.md依赖声明节；ncc.md（搜索层与`--verbose`标签）、nvm.md（`--lock`）各补。NIDE集成递延（IDE面板后议，仅保证`.nproj`新节不破坏其装载）。
 
 ## 四、落地顺序（依赖序）
 

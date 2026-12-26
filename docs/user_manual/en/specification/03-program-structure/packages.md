@@ -59,16 +59,25 @@ order, earlier entries first:
 
 1. each `-I <dir>` command-line option, in order of appearance;
 2. the `<ImportPaths>` entries of the project file;
-3. the local directory: the project, source or module directory;
-4. the `NLANG_PATH` environment variable, split on `;` on
+3. the project package store: the directories holding the packages
+   `npkg install` locked. A `-p` project build fills them
+   from lock validation; a run fills them from nvm's `--lock`. With no
+   lock in play the layer is empty;
+4. the local directory: the project, source or module directory;
+5. the `NLANG_PATH` environment variable, split on `;` on
    Windows and `:` on POSIX;
-5. the system defaults: the standard-library directory, the
+6. the system defaults: the standard-library directory, the
    executable's directory, the current directory.
 
 Entries are normalized; a directory listed more than once keeps
 its first occurrence (paths compare case-insensitively on
 Windows). Every tool includes all three system-default
 directories; their relative order is *unspecified* (§0.4).
+
+A store directory outranking the standard-library directory is
+deliberate: the lock holds exactly the resolved closure of the
+dependencies, so a same-named store package is the one that should win
+(see [npkg](../../cli-tools/npkg.md)).
 
 An import of the module path `a.b.c` (§3.3) can be supplied by
 source or by a compiled library. At compile time, resolution follows

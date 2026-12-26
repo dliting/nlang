@@ -16,7 +16,7 @@ use it too. Artifacts come in two forms: single-source builds produce a
 | Compile only | `ncc build <source.n> [-o out.ncu] [-I <dir>...]` | Produces a .ncu |
 | Project: compile and execute | `ncc -p <project.nproj> [-o out.npkg] [-I <dir>...]` | Compiles the whole project, then runs |
 | Project: compile only | `ncc build -p <project.nproj> [-o out.npkg]` | Produces a .npkg |
-| Execute only | `ncc run <program.ncu\|.npkg>` | Same as nvm; extra arguments besides `-I` and `--verbose`/`-v` are an error |
+| Execute only | `ncc run <program.ncu\|.npkg> [-I <dir>...] [--lock <nlang.lock>]` | Same as nvm; extra arguments besides `-I`, `--lock` and `--verbose`/`-v` are an error |
 
 ## Flags
 
@@ -27,6 +27,7 @@ use it too. Artifacts come in two forms: single-source builds produce a
 | `--no-warn` | 1-4 | Suppresses the implicit-conversion precision-loss warnings (the `loses precision` family); other warnings — e.g. `Empty statement will be ignored.` — are still reported |
 | `--no-debug-info` | 1-4 | Produces a module whose per-function line tables are empty: a smaller artifact, but no backtrace line numbers and no breakpoints/stepping (see [Debugging in nide](../getting-started/debugging.md)) |
 | `-I <dir>` (or `-I<dir>` glued) | 1-5 | Library search path, may be given repeatedly: at compile time it locates imported `.n` files and external `.ncu`/`.npkg`; at run time it locates all dependency members and native dynamic libraries |
+| `--lock <path>` | 5 | Names the project's `nlang.lock`: its store directories enter the `project packages` search layer, and every store file is validated before execution (see [npkg](npkg.md)) |
 | `--verbose` / `-v` | 1-5 | Prints the resolved import search path — one directory per line, annotated with the layer it came from — then proceeds normally (the listing shape is the same as nvm's) |
 
 Form 5 (`ncc run`) does not take `--no-warn` or `--no-debug-info`; like
@@ -120,23 +121,56 @@ output directory outright.
 file), and `File` paths are relative to the project file's directory.
 See `examples/hello_project/` for a complete example.
 
+## Project dependencies and the lock
+
+A `.nproj` can declare a version and dependencies, leaving resolution
+to [npkg](npkg.md):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="app" version="1.0.0">
+  <Sources><File path="main.n"/></Sources>
+  <Dependencies>
+    <Dep name="libfoo" range="^1.0.0"/>
+  </Dependencies>
+</Project>
+```
+
+A project that declares `version` gets an identity manifest embedded
+into its `.npkg` as the `package.manifest` member (the format is
+chapter [29](../specification/formats/29-npkg.md)). A project that
+declares `<Dependencies>` must compile against the `nlang.lock` written
+by `npkg install`: ncc consumes the lock, it never resolves and never
+touches a registry. A missing lock, a lock whose recorded dependency
+hash does not match the current `.nproj`, or a missing store file all
+fail before compilation starts, with the error pointing at
+`npkg install`. Once the lock validates, each package's store directory
+enters the `project packages` import-search layer, and imported
+dependencies resolve from the store.
+
+A project without `<Dependencies>` ignores any stale lock beside it.
+
 ## Library search paths
 
 Imported modules are looked up across an ordered set of directories.
 At compile time, all source matches are considered first; when no source
 supplies the module, ncc searches loose `.ncu` images and library-package
 member tables. The directory order is: `-I` entries, the `.nproj`'s
-`<ImportPaths>`, the source or project directory, `NLANG_PATH` (`;` on
-Windows and `:` on POSIX), and finally system defaults such as the
-standard-library directory. Duplicate directories keep their first
-occurrence. Within the artifact arm, earlier directories win; source
-still has priority over artifacts across the whole path. The same
-directory set keeps serving the run time for dependency loading
-(`.ncu` files and `.npkg` members) and native dynamic-library loading.
-`--verbose` (short form `-v`) makes ncc print this resolved ordering
-(each line annotated with its layer, e.g. `(-I)`,
-`(project import paths)`, `(local directory)`, `(NLANG_PATH)`,
-`(system)`) before compiling.
+`<ImportPaths>`, the locked packages' store directories (the
+`project packages` layer, filled by lock validation), the source or
+project directory, `NLANG_PATH` (`;` on Windows and `:` on POSIX), and
+finally system defaults such as the standard-library directory.
+Duplicate directories keep their first occurrence. Within the artifact
+arm, earlier directories win; source still has priority over artifacts
+across the whole path. A store package outranking a same-named
+standard-library package is deliberate: the lock holds exactly the
+resolved closure, so it should shadow what ships with the toolchain.
+The same directory set keeps serving the run time for dependency
+loading (`.ncu` files and `.npkg` members) and native dynamic-library
+loading. `--verbose` (short form `-v`) makes ncc print this resolved
+ordering (each line annotated with its layer, e.g. `(-I)`,
+`(project import paths)`, `(project packages)`, `(local directory)`,
+`(NLANG_PATH)`, `(system)`) before compiling.
 
 A `.nproj` can persist search dirs under `<ImportPaths>` (paths stored
 relative to the project file):
@@ -165,7 +199,7 @@ only — and at run time it is extracted to the package cache before
 loading (§28.5), so consumers need neither the library file nor a
 search-dir entry for it.
 
-For the full five-level order, `native` libraries and graphical
+For the full six-level order, `native` libraries and graphical
 configuration in nide, see
 ["Packages and Import Search"](../specification/03-program-structure/packages.md).
 

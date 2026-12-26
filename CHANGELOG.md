@@ -1,3 +1,7 @@
+## [0.16.25] - 2026-12-26
+
+Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.
+
 ## [0.16.20] - 2026-12-25
 
 Registered the remaining 23 verification check scripts as ctest entries, with Z3 lookup, explicit skip verdicts, Debug timings and slow-set classification.
