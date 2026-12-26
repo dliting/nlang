@@ -4989,15 +4989,22 @@ ConcreteParam:	TT_Identifier '=' BracedInitExpr {
 					} ;
 
 //The retired direct-initialization arms parse their payload with a wider
-//argument nonterminal than InvokeExpr's. At module scope the shape shares
-//its state with the bare-function header, where a dotted spelling reduces
-//to QualifiedType; accepting it here keeps the retirement diagnostic for
-//`T name(a.b);` without adding the same alternative to Expression (which
-//would open a reduce/reduce in every call-argument state).
-RetiredInitArg:	ConcreteParam {
+//argument nonterminal than InvokeExpr's. The dotted spelling is the one
+//shape both readings can complete - `a.b` reaches RetiredInitArg as a
+//member-expression ConcreteParam AND as a QualifiedType - so the GLR
+//merge at RetiredInitArg needs a dynamic-precedence ruling: the value
+//(member) reading outranks the qualified-type one, because the payload
+//feeds the resolver's `T name = T(args);` decomposition and the type
+//reading only ever rides alongside it (every state that consumes this
+//list keeps the full expression continuations). The type arm still
+//carries the shapes the value reading cannot finish: the generic-qualified
+//`a.b<int>` (a comparison chain, not an expression, once closed) and the
+//module-scope state beside the bare-function header, where a dotted
+//spelling reduces to QualifiedType only.
+RetiredInitArg:	ConcreteParam %dprec 2 {
 					$$ = $1;
 				} |
-				QualifiedType {
+				QualifiedType %dprec 1 {
 					$$ = $1;
 				} ;
 
