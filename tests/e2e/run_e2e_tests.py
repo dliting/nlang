@@ -514,6 +514,25 @@ def _probe_dns():
     except socket.gaierror:
         return True
 
+
+def _probe_dgram_icmp():
+    """True when this process may open the unprivileged DGRAM ICMP
+    socket the platform's ping implementation opens. Stock Linux
+    confines it with net.ipv4.ping_group_range, and the setuid ping
+    binary passes the OS icmp oracle while the socket the language
+    actually opens is denied (WSL, default server images); probe the
+    implementation's own socket so such a box skips the live ping
+    rows visibly instead of failing them. Windows needs no grant."""
+    if os.name == 'nt':
+        return True
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM,
+                          socket.IPPROTO_ICMP)
+    except (OSError, PermissionError):
+        return False
+    s.close()
+    return True
+
 #Client and server live in ONE process for the concurrency examples:
 #net_conc_bench holds ~2000 open sockets (1000 client arms + 1000
 #server arms) on top of the std fds. A POSIX soft RLIMIT_NOFILE of
@@ -539,7 +558,8 @@ def _probe_fds():
         return True
     return soft >= BENCH_SOCKET_BUDGET
 
-ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns, 'fds': _probe_fds}
+ENV_PROBES = {'icmp': _probe_icmp, 'dns': _probe_dns, 'fds': _probe_fds,
+              'dgram-icmp': _probe_dgram_icmp}
 
 def parse_env_gates(path):
     """name -> set of capability keys. Unknown keys and keyless rows

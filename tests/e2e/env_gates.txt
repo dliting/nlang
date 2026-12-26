@@ -8,14 +8,23 @@
 #(ENV_PROBES for the oracle definitions).
 #
 #  icmp  the OS gets loopback ICMP echo answers (ping exit code)
+#  dgram-icmp  this process may open the unprivileged DGRAM ICMP socket
+#        the platform's ping implementation opens (stock Linux confines
+#        it with net.ipv4.ping_group_range; the setuid ping binary passes
+#        the icmp oracle while the language's own socket is denied —
+#        WSL, default server images)
 #  dns   the resolver fails a reserved TLD (.invalid, RFC 2606)
 #  fds   the soft RLIMIT_NOFILE covers the concurrency examples' two
 #        process-local socket populations (client + server arms);
 #        POSIX defaults of 1024 run the 1000-client bench out of
 #        descriptors mid-run. Windows has no comparable cliff.
 
-stdlib_net_ping_loopback icmp
-stdlib_net_ping_stress icmp
+stdlib_net_ping_loopback icmp dgram-icmp
+stdlib_net_ping_stress icmp dgram-icmp
+#The closed-state ledger rows ping before asserting the socket ledger:
+#on a box without the DGRAM ICMP grant the ping bind fails with
+#EACCES before the ledger has anything to observe.
+stdlib_net_closed_state dgram-icmp
 #Both resolver-phrase cases rest on the same premise: the resolver answers
 #the reserved TLD with NXDOMAIN. A fake-ip DNS hijack hands out an address
 #for `.invalid`, and the case then connects or pings instead of reporting

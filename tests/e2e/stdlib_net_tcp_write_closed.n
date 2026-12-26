@@ -10,11 +10,20 @@ int main() {
     c.close();                       //peer gone
     thread.sleep(100);               //let FIN land
     try {
-        // A big write guarantees the first send hits the closed peer
-        // (a tiny one may sit in the socket buffer — the loop then
-        // surfaces EPIPE on the retry).
-        cli.write(io.toBytes("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
-        cli.write(io.toBytes("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"));
+        // The write must outrun the loopback buffers: Windows fails a
+        // 40-byte send against a closed peer at once, but Linux's
+        // loopback buffers swallow megabytes before the RST surfaces
+        // (a 2x40-byte probe passed silently there), so the payload is
+        // sized past any loopback send buffer — ten 256KB chunks — and
+        // the loop surfaces EPIPE on whichever send drains past the
+        // buffer. A smaller fixed payload is a platform assumption,
+        // not a contract.
+        byte[] big = byte[262144];
+        int i = 0;
+        while (i < 10) {
+            cli.write(big);
+            i = i + 1;
+        }
         return 1;
     } catch (SocketException e) {
         io.print("ok");
