@@ -27,6 +27,7 @@ int main() {
     CHECK(!IsValidPackageName("a b"));  //whitespace
     CHECK(!IsValidPackageName("a/b"));  //path separator
     CHECK(!IsValidPackageName("a\\b"));
+    CHECK(!IsValidPackageName("\xE5\x8C\x85"));  //non-ASCII bytes stay outside
     CHECK(IsValidPackageName("lib"));
 
     // Serialization golden and determinism
