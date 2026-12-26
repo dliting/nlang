@@ -5,6 +5,7 @@
 #include "CallSession.h"
 #include "ExitGoals.h"
 #include "CallbackGoals.h"
+#include "RuntimeBoundaries.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
@@ -24,8 +25,10 @@ struct Generator {
     const SnFunction* inherited = nullptr;
     const SnClassDecl* receiver = nullptr;
     ProofPlan plan;
+    std::unordered_set<const SnField*> fieldWrites;
     Store entry;
     Arrays arrays;
+    TermId nextContents = 0;
     LoopEdges* loop = nullptr;
     Handler* handler = nullptr;
     std::unordered_set<const SyntaxNode*> expanding;
@@ -106,7 +109,7 @@ struct Generator {
                   std::optional<TermId> result)
     {
         const auto op = expr.Op();
-        if (auto test = NullComparison(*this, expr)) return *test;
+        if (auto test = NullComparison(*this, state, expr)) return *test;
         const auto left = Read(state, *expr.Left(), domain, result);
         std::optional<TermId> right;
         const bool guarded = op == Op::OP_LogicalAnd || op == Op::OP_LogicalOr;
@@ -151,9 +154,12 @@ struct Generator {
 
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
+        if (state.guard) Reject(call, "mutex receiver cannot call unverified functions");
         if (loop) Reject(call, "loop calls require a termination summary");
         if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
         auto* fn = call.Callee();
+        if (limits.nvm && HasReceiverFields(state))
+            Reject(call, "NVM call entry may invalidate receiver fields");
         auto callback = state.callbacks.find(call.Field());
         if (!fn && callback != state.callbacks.end() && callback->second)
             return InlineClosure(*this, state, call, *callback->second);
@@ -233,6 +239,16 @@ struct Generator {
     void Assign(State& state, Assignment& stmt)
     {
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        auto alias = state.arrayAliases.find(field);
+        if (alias != state.arrayAliases.end()) {
+            auto* key = ArrayKey(state, stmt.Right());
+            if (loop || alias->second || !arrays.count(key) || !std::is_same_v<Assignment, SnAssignStmt>)
+                Reject(stmt, "expected a single array alias binding");
+            alias->second = key;
+            return;
+        }
+        if (MutexWrite(state, field, *stmt.Right(), std::is_same_v<Assignment, SnAssignStmt>)) return;
+        if (state.guard && field && field->Kind() == NK_ClassField) fieldWrites.insert(field);
         if (!loop && BindAlias(state, field, *stmt.Right())) return;
         if (!loop && state.callbacks.count(field)) {
             state.callbacks[field] = Closure(state, *stmt.Right());
@@ -240,8 +256,13 @@ struct Generator {
         }
         auto it = state.current.find(field);
         if (it == state.current.end()) Reject(stmt, "nonlocal assignment");
-        auto value = Read(state, *stmt.Right());
         const auto type = plan.terms[it->second].type;
+        std::optional<TermId> input;
+        if constexpr (std::is_same_v<Assignment, SnAssignStmt>) {
+            if (type == NK_Bool && dynamic_cast<const SnLocalVar*>(field))
+                input = IoInput(*this, state, *stmt.Right());
+        }
+        auto value = input ? *input : Read(state, *stmt.Right());
         if (plan.terms[value].type != type)
             Reject(stmt, "unsupported implicit assignment conversion");
         if constexpr (std::is_same_v<Assignment, SnCompoundAssignStmt>) {
@@ -261,6 +282,7 @@ struct Generator {
     void Return(State& state, const SyntaxNode& site, std::optional<TermId> result)
     {
         //The path ends here. Postconditions refer to the entry parameters.
+        MutexExit(state, site);
         Invariants(*this, state, false);
         RestoreParameters(state, entry);
         for (const auto& clause : (inherited ? *inherited : function).Contracts()) {
@@ -277,6 +299,8 @@ struct Generator {
             ProtectedBlock(*this, std::move(state), static_cast<SnTryStmt&>(stmt), out);
             return;
         case NK_ThrowStmt:
+            if (limits.nvm && HasReceiverFields(state) && !state.held)
+                Reject(stmt, "NVM exception construction may invalidate receiver fields");
             Transfer(*this, {std::move(state), &stmt, {}, ExceptionClass(static_cast<SnThrowStmt&>(stmt))});
             return;
         case NK_BreakStmt: case NK_ContinueStmt:
@@ -297,6 +321,10 @@ struct Generator {
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                if (limits.nvm && !loop && decl.pNode->IsArrayType() && !arrays.empty()) {
+                    state.arrayAliases.emplace(decl.pNode, nullptr);
+                    continue;
+                }
                 if (!loop && FunctionValue(*decl.pNode)) {
                     state.callbacks[decl.pNode] = nullptr;
                     continue;
@@ -311,14 +339,14 @@ struct Generator {
                 state.definitions.push_back({id, zero});
             }
             break;
-        case NK_InvokeStmt: {
-            auto* expr = static_cast<SnInvokeStmt&>(stmt).Expr();
-            if (!expr || expr->Kind() != NK_InvokeExpr) Reject(stmt, "indirect call");
-            Invoke(state, static_cast<SnInvokeExpr&>(*expr));
+        case NK_InvokeStmt:
+            CallStatement(*this, state, static_cast<SnInvokeStmt&>(stmt));
             break;
-        }
         case NK_CompoundAssignStmt:
             Assign(state, static_cast<SnCompoundAssignStmt&>(stmt));
+            break;
+        case NK_SubscriptAssignStmt:
+            StoreElement(*this, state, static_cast<SnSubscriptAssignStmt&>(stmt));
             break;
         case NK_AssignStmt:
             Assign(state, static_cast<SnAssignStmt&>(stmt));
@@ -360,7 +388,7 @@ struct Generator {
             active = std::move(next);
         }
         for (auto& current : active) {
-            for (auto* local : locals) { current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
+            for (auto* local : locals) { current.arrayAliases.erase(local); current.current.erase(local); current.receiverAliases.erase(local); current.callbacks.erase(local); }
             out.push_back(std::move(current));
         }
     }
@@ -371,7 +399,7 @@ struct Generator {
             Reject(function, "expected a function body with value semantics");
         State state;
         for (auto& param : function.Params()) {
-            if (param.IsArrayType()) DeclareArray(*this, param);
+            if (param.IsArrayType()) DeclareArray(*this, state, param);
             else plan.inputs.push_back(Declare(state, param, param));
         }
         if (inherited) {
@@ -394,6 +422,7 @@ struct Generator {
     }
 };
 
+#include "MutexWriters.inc"
 } // namespace
 
 Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
@@ -441,35 +470,17 @@ ProofPlan Generate(const SnFunction& function, Limits limits)
 
 ProofPlan GeneratePlan(const SnFunction& function, Limits limits, CallSession* calls)
 {
-    try {
-        return Generator{function, limits, calls}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{function, limits, calls});
 }
 
 ProofPlan GenerateImplementation(const SnFunction& function, const SnFunction& spec, Limits limits)
 {
-    try {
-        return Generator{function, limits, nullptr, &spec}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{function, limits, nullptr, &spec});
 }
 
 ProofPlan GenerateForReceiver(const SnFunction& method, const SnClassDecl& receiver, Limits limits)
 {
-    try {
-        return Generator{method, limits, nullptr, &method, &receiver}.Run();
-    } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
-    }
+    return BuildPlan(Generator{method, limits, nullptr, &method, &receiver});
 }
 
 } // namespace nlang::verification

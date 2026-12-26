@@ -1,3 +1,86 @@
+## [0.16.25] - 2026-12-26
+
+Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.
+
+## [0.16.20] - 2026-12-25
+
+Registered the remaining 23 verification check scripts as ctest entries, with Z3 lookup, explicit skip verdicts, Debug timings and slow-set classification.
+
+## [0.16.19] - 2026-12-25
+
+Added an integration acceptance benchmark that measures interactive verification reuse, confirms strict verification remains independent, and keeps reuse opt-in unless the measured hit rate and latency reduction meet the thresholds.
+
+## [0.16.18] - 2026-12-25
+
+Added an engineering pilot that applies fixed contracts to repository samples in temporary copies, reports verified, unsupported and control outcomes with costs, and rejects missing targets, changed inputs, timeouts and mismatched negative controls.
+
+## [0.16.17] - 2026-12-25
+
+NIDE can verify saved projects in the background, locate diagnostics and withdraw stale results when inputs change.
+
+## [0.16.16] - 2026-12-25
+
+Held-lock diagnostics now list constructor and locked writes for each protected field. An unchecked writer prevents a stability claim.
+
+## [0.16.15] - 2026-12-25
+
+Under explicit NVM assumptions, writes preserve known values at provably distinct indices of the same array.
+
+## [0.16.14] - 2026-12-25
+
+Added counterexample reports with model values, branch decisions and optional NVM replay for simple integer postconditions.
+
+## [0.16.13] - 2026-12-25
+
+Added an opt-in verification preview that reuses eligible results in one process. Standard and strict checks still run independently.
+
+## [0.16.12] - 2026-12-25
+
+Added a compiler dependency index and a tool that predicts which verification targets an edit affects. Every prediction is checked against a full run.
+
+## [0.16.11] - 2026-12-25
+
+Added bounded differential tests for integer programs, replay by seed and index, and reduction of reproducible mismatches.
+
+## [0.16.10] - 2026-12-25
+
+The verification audit runs fixed positive and negative probes and compares their obligations, assumptions and VM observations across builds.
+
+## [0.16.9] - 2026-12-24
+
+For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.
+
+## [0.16.8] - 2026-12-24
+
+`@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. A write forgets other elements and possible parameter aliases. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
+
+## [0.16.7] - 2026-12-24
+
+With `--assume-nvm-boundaries`, a closed class with an invariant can protect private scalar fields with one private `concurrent.Mutex`. Construct it once before publication, call `guard.lock()` before writing and release on every modeled exit, including `finally`. A recognized yield while holding the lock preserves protected observations. Acquisition and release discard them. The proof assumes the standard exclusive lock and checked writers. Loops in these classes, extra locks, deadlock and implicit runtime exceptions are outside this model.
+
+## [0.16.6] - 2026-12-24
+
+`summary.effects` reports each function’s signature, location, `maySuspend` flag and possible shared writes. A call entry can suspend. Unknown dispatch and native targets allow arbitrary writes (`*`). Project checks recompute the graph, including recursive groups. Empty writes alone cannot authorize a call.
+
+## [0.16.5] - 2026-12-24
+
+With a reviewed NVM and io library, the verifier can model io.hasInput as a possible suspension returning an unknown boolean. Project checks reject changed host evidence.
+
+## [0.16.4] - 2026-12-24
+
+The opt-in NVM verifier now invalidates receiver fields at loop back edges, including continue after cleanup. Project checks reject evidence from the older scheduler model.
+
+## [0.16.3] - 2026-12-24
+
+The compiler uses Bison GLR to resolve competing parses. Regression tests check nested generic types, shifts, declarations and diagnostic locations.
+
+## [0.16.2] - 2026-12-24
+
+The proof assistant evaluation found no recurring unresolved targets in the available cases. The verifier and its dependencies are unchanged.
+
+## [0.16.1] - 2026-12-24
+
+Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.
 ## [0.16.0] - 2026-12-24
 
 The seventh double-line merge into master. The dev line's verification work through v0.15.14 (independent examples and contract baselines, the verification CLI, NIDE contract folding and verification reports, loop invariants, interface promises, class invariants, exceptional exits, and dependency summaries) and the tensor-simd line's 278 commits (the 0.14.1–0.14.32 device and language-surface line: CUDA backend and device dispatch, tensor syntax and operations, interpolation expressions, direct-initialization retirement, value semantics and signature-based dispatch, plus the 0.15.0 stamps and their f1–f3 fixes) enter master as one release. Their per-section details stay under the [0.14.25]–[0.14.32], [0.15.0], [0.15.0.f1]–[0.15.0.f3] and [0.15.6]–[0.15.14] entries. The merged wire minor is 2.36, the host ABI is 17 and the device ABI is 3.

@@ -55,4 +55,77 @@ python tests/verification/check_solver.py build-dev/tests/Debug/test_verificatio
 
 ## 契约面基线
 
-契约面（ContractChecker）的最小编译器e2e族已挂载到`tests/e2e/families/56-contract-diagnostics.txt`：`@requires`/`@ensures`/`@assert`各含正负例，普通构建只做名称与类型检查、不依赖求解器。`tests/verification/`的全量门禁挂载（check_contracts.py的全量探针）仍按T1量评估后单独立项，理由见`docs/roadmap.md`「未定版挂账」。
+契约面（ContractChecker）的最小编译器e2e族已挂载到`tests/e2e/families/56-contract-diagnostics.txt`：`@requires`/`@ensures`/`@assert`各含正负例，普通构建只做名称与类型检查、不依赖求解器。`tests/verification/`的其余检查脚本挂载由v0.16.20完成（23个脚本登记为ctest条目，见下文v0.16.20小节）。
+
+## NVM 运行时边界
+
+```sh
+python tests/verification/check_boundaries.py path/to/ncc path/to/z3 path/to/nvm
+python tests/verification/check_io_host.py path/to/ncc path/to/z3 path/to/nvm path/to/nlang_io.dll path/to/stdlib
+```
+
+check_io_host.py 在临时目录复制本次构建文件作为测试参考，覆盖真实输入、EOF、宿主变化和摘要失效。生产使用需要独立审查的参考副本。
+
+调度专项覆盖循环头、回边、continue清理、递减、旧模型复核，比较调度前后字段、局部副本、别名、入口观察和分支，检查未授权调用与项目假设变化。原有 check_runtime.py 另运行双线程信号量探针、无显式让出的循环探针、空引用与数组越界负例，不依赖求解器。
+
+v0.16.6 跨调用效果与递归摘要
+
+`python tests/verification/check_effects.py path/to/ncc path/to/z3`
+
+v0.16.7 单把互斥锁与字段验证
+
+`python tests/verification/check_mutex.py path/to/ncc path/to/z3`
+
+v0.16.8 一维数组别名与循环回边
+
+`python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`
+
+v0.16.9 严格验证和报告一致性
+
+`python tests/verification/check_reports.py path/to/ncc path/to/z3 path/to/nvm [path/to/test_editor]`。最后一项启用真实Qt报告交互测试。离屏运行前设置`QT_QPA_PLATFORM=offscreen`和指向对应Qt版本的`QT_QPA_PLATFORM_PLUGIN_PATH`。
+
+v0.16.10 验证器审计
+
+`python tests/verification/check_audit.py path/to/ncc path/to/nvm path/to/z3`。覆盖正反例、目标丢失、假设改变、构建身份变化、图顺序及禁止覆盖已有基线。单独留存证据与跨构建对照见[实施记录](../../docs/dev/verification/v01610_reliability_plan.md)。
+
+v0.16.11 差分测试
+
+`python tests/verification/check_differential.py path/to/ncc path/to/nvm path/to/z3`。覆盖独立解释、生成重放、错误通过检测和运算错误缩减。批量命令见[实施记录](../../docs/dev/verification/v01611_differential_plan.md)。
+
+v0.16.12 依赖失效预测
+
+`python tests/verification/check_impact.py path/to/ncc path/to/z3`。覆盖跨模块调用、重载、递归组、函数体与契约变化、未知回调、工具指纹、损坏或篡改的基线及防覆盖行为。见[实施记录](../../docs/dev/verification/v01612_impact_plan.md)。
+
+v0.16.13 交互验证
+
+`python tests/verification/check_preview.py path/to/ncc path/to/z3`。将每轮预览与独立全量检查对照，覆盖命令隔离、依赖更改、失败恢复、清空、损坏、容量、取消及并发编辑。见[实施记录](../../docs/dev/verification/v01613_preview_plan.md)。
+
+v0.16.14 反例证据
+
+`python tests/verification/check_counterexample.py path/to/ncc path/to/nvm path/to/z3`。覆盖分支、负值、整数边界、路径不一致、无法重放、未决目标和防覆盖。见[实施记录](../../docs/dev/verification/v01614_counterexample_plan.md)。
+
+v0.16.15 数组写入
+
+`python tests/verification/check_shared_arrays.py path/to/ncc path/to/z3`。覆盖异址保持、同址覆盖、关系未知、别名、分支、交接与回边。见[实施记录](../../docs/dev/verification/v01615_array_plan.md)。
+
+v0.16.16 写入者核对
+
+`python tests/verification/check_mutex.py path/to/ncc path/to/z3`。覆盖私有写入、分字段报告、异常清理、错误锁和持锁退出。见[实施记录](../../docs/dev/verification/v01616_writer_plan.md)。
+
+v0.16.18 工程验证试点
+
+`python tests/verification/check_pilot.py path/to/ncc path/to/nvm path/to/z3`。覆盖五个仓库样本的正向目标与互斥对照、原件不变、目标缺失、输入与工具变化、超时、结果不一致、负对照误通过及禁止覆盖。见[实施记录](../../docs/dev/verification/v01618_pilot_plan.md)。
+
+v0.16.19 集成验收
+
+`python tests/verification/check_acceptance.py path/to/ncc path/to/nvm path/to/z3`。快速模式覆盖五种复用场景、严格验证独立可用、指标与决定一致性、过期成功拒绝及禁止覆盖。完整测量见[实施记录](../../docs/dev/verification/v01619_acceptance_plan.md)。
+
+v0.16.20 自动化登记
+
+23个检查脚本已登记为ctest条目`verification_<脚本名去check前缀>_tests`（`check.py`取`verification_check_tests`）。运行：
+
+```sh
+ctest --test-dir build-dev -C Debug -R '^verification_.*_tests$'
+```
+
+Z3按`NLANG_Z3`、ctest所用解释器的同目录及`Scripts`/`bin`、`PATH`顺序查找；找不到时条目跳过（退出77），`tools/gate.sh`的判定行显示`SKIP n`，不计为通过。Debug实测秒数与慢集见[gate_time_reference.txt](../gate_time_reference.txt)；`verification_acceptance_tests`与`verification_preview_tests`超过60秒，只在提交前批次运行。

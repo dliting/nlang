@@ -1,5 +1,5 @@
 /*-----------------------------------------------------------------------------
-	compiler/Utf8.cpp
+	core/Utf8.cpp
 	Strict UTF-8 validation for the input contract of `.n` sources and
 	`.nproj` project files (0.7.6). A legacy-encoded file used to pass
 	silently into string constants; a UTF-8 BOM rode into the first token
@@ -7,7 +7,7 @@
 	free on the success path — the caller scans the validated bytes in place.
 -----------------------------------------------------------------------------*/
 
-#include "nlang/compiler/Utf8.h"
+#include "nlang/core/Utf8.h"
 
 #include <cstring>
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "MutexGoals.h"
 #include "ContractPair.h"
 #include "LoopGoals.h"
 
@@ -132,6 +133,7 @@ void ReceiverInputs(G& g, State& state)
 {
     auto* owner = g.receiver ? g.receiver : dynamic_cast<const SnClassDecl*>(g.function.Parent());
     if (!owner) Reject(g.function, "missing receiver class");
+    MutexReceiver(g, state, *owner);
     const bool constructor = owner->Name() == g.function.Name();
     for (auto* cls = owner; cls; cls = cls->SuperClass()) {
         for (const auto& field : cls->Members()) {

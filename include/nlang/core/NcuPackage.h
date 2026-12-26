@@ -1,15 +1,17 @@
 /*---
-NcuPackage.h - .npkg package archive writer/reader (formats 1.0/1.1).
+NcuPackage.h - .npkg package archive writer/reader (formats 1.0-1.2).
 
 A package (.npkg) is the distribution form of one NLang package: a
 header (package name, format version, flags, signature-block descriptor
 - reserved, algorithm 0 = unsigned - and, for programs, an entry-point
 record), a member table (module path -> offset/length/checksum, sorted
 by path for deterministic output), and the embedded member blobs.
-Format 1.1 adds a member-kind byte to the table: a member is a compiled
+Format 1.1 added a member-kind byte to the table: a member is a compiled
 unit image or a native host library keyed by file name (no import name
-ever matches it). Reading accepts 1.0 and 1.1; writing is version-
-locked to the current format.
+ever matches it). Format 1.2 (v0.16.25) adds the Manifest member kind -
+the package's embedded identity, keyed "package.manifest". Reading
+accepts 1.0, 1.1 and 1.2; writing is version-locked to the current
+format.
 
 The runtime loads the import closure from packages on the search path
 and links symbolically; this header only describes the container.
@@ -38,10 +40,14 @@ uint64_t NcuChecksum(const char *data, size_t size);
 //Member kinds. A unit member is a compiled unit image named by its
 //dotted module path; a native member is a host dynamic library named by
 //its file name and carried for run-time extraction - no import name
-//resolves to it.
+//resolves to it. A manifest member (format 1.2, v0.16.25) is the
+//package's embedded identity - XML bytes keyed "package.manifest", the
+//authority for name/version at install time, and like native members
+//no import name ever resolves to it.
 enum class NcuMemberKind : uint8_t {
     Unit = 0,
     Native = 1,
+    Manifest = 2,
 };
 
 //One embedded member: unit members key by module path, native members

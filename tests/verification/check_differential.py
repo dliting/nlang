@@ -1,0 +1,68 @@
+"""Test the independent NLang interpreter, replay and real toolchain discrepancies."""
+from copy import deepcopy
+from pathlib import Path
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import verification_differential as diff
+
+
+class DifferentialTests(unittest.TestCase):
+    def test_machine(self):
+        for x, op, expected in [
+            (2147483647, ("add", 1), -2147483648),
+            (-2147483648, ("sub", 1), 2147483647),
+            (128, ("narrow", 0), -128),
+            (-129, ("narrow", 0), 127),
+            (0, ("short", 3), 0),
+            (-4, ("short", 3), -4),
+            (2, ("short", 3), 5),
+            (1, ("loop", 3), 4),
+            (0, ("cleanup", 2), 3),
+        ]:
+            self.assertEqual(diff.interpret(x, [op])[-1], expected)
+
+    def test_replay(self):
+        for i in range(15):
+            self.assertEqual(diff.generate(42, i), diff.generate(42, i))
+        self.assertNotEqual(diff.generate(42, 14), diff.generate(43, 14))
+
+    def test_real_counterexample(self):
+        item = diff.observe(paths, 5, [("add", 2)], False)
+        self.assertEqual(item["outcome"], "match", item)
+        report = deepcopy(item["report"])
+        for check in report["checks"]:
+            if check["property"] == "normal_return":
+                check["status"] = "Verified"
+        report["gate"] = "passed"
+        self.assertEqual(diff.classify(report, 0, False), "false-pass")
+        ret = next(c for c in report["checks"] if c["property"] == "normal_return")
+        report["checks"].append(deepcopy(ret))
+        self.assertEqual(diff.classify(report, 0, True), "inconclusive")
+        report["checks"].pop()
+        ret["status"] = "Unknown"
+        self.assertEqual(diff.classify(report, 1, False), "inconclusive")
+        report["checks"].clear()
+        self.assertEqual(diff.classify(report, 0, False), "inconclusive")
+
+    def test_injected_fault(self):
+        # Deliberately mistranslate addition only in this test. Every candidate
+        # runs through ncc, Z3 and NVM, including the recheck and reduction.
+        def faulty(ops):
+            def emit(x, program, expected):
+                return diff.render(x, program, expected).replace("y = y + ", "y = y - ")
+            return diff.observe(paths, 3, ops, True, emit)
+
+        ops = [("sub", 1), ("add", 1)]
+        initial = faulty(ops)
+        self.assertEqual(initial["outcome"], "runtime-mismatch", initial)
+        reduced = diff.reduce_case(ops, initial["outcome"], faulty, 5)
+        self.assertEqual(reduced["best"]["ops"], [("add", 1)])
+        self.assertTrue(reduced["reproduced"])
+
+
+if __name__ == "__main__":
+    paths = dict(zip(("ncc", "nvm", "z3"), (Path(x).resolve() for x in sys.argv[1:]), strict=True))
+    unittest.main(argv=sys.argv[:1])

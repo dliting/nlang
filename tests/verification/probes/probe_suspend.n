@@ -1,0 +1,39 @@
+// The semaphore pair orders the write without relying on timing.
+import concurrent;
+import thread;
+
+class Exchange {
+    public Mutex guard;
+    public Semaphore ready;
+    public Semaphore changed;
+    public int value;
+
+    public void update() {
+        ready.acquire();
+        guard.lock();
+        value = 9;
+        guard.unlock();
+        changed.release();
+    }
+}
+
+int main() {
+    Exchange box = Exchange();
+    box.guard = Mutex();
+    box.ready = Semaphore(0);
+    box.changed = Semaphore(0);
+    box.value = 7;
+    Thread writer = thread.spawn(box.update);
+    box.guard.lock();
+    int saved = box.value;
+    box.guard.unlock();
+    box.ready.release();
+    box.changed.acquire();
+    box.guard.lock();
+    int current = box.value;
+    box.guard.unlock();
+    thread.join(writer);
+    if (saved != 7) { return 1; }
+    if (current != 9) { return 2; }
+    return 0;
+}

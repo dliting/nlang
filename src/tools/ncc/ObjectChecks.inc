@@ -1,5 +1,5 @@
 // Included in the verification command namespace to share diagnostic formatting.
-void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver)
+void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver, Limits limits)
 {
     for (const auto& field : builder.TreeRootView().Members()) {
         if (field.Kind() != NK_ClassDecl || field.IsImported()) continue;
@@ -14,7 +14,7 @@ void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions&
                     || member.Name() == parent->Name()) continue;
                 const auto& method = static_cast<const SnFunction&>(member);
                 if (!method.Body() && method.ContainFlags(NF_Abstract)) continue;
-                auto plan = GenerateForReceiver(method, cls);
+                auto plan = GenerateForReceiver(method, cls, limits);
                 auto proof = Verify(plan, solver);
                 ReportFunction(out, {cls.Name() + "." + method.Name(), std::move(plan), std::move(proof)});
             }
@@ -31,7 +31,7 @@ void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions&
                 if (spec && !spec->Contracts().empty()) covered = true;
             }
             if (!ctor && covered && fn.Contracts().empty()) continue;
-            auto plan = GenerateImplementation(fn, fn);
+            auto plan = GenerateImplementation(fn, fn, limits);
             auto report = Verify(plan, solver);
             ReportFunction(out, {cls.Name() + "." + fn.Name(), std::move(plan), std::move(report)});
         }
@@ -39,10 +39,10 @@ void ClassChecks(Output& out, const ModuleBuilder& builder, const SolverOptions&
     }
 }
 
-void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver)
+void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOptions& solver, Limits limits)
 {
     const auto& members = builder.TreeRootView().Members();
-    ClassChecks(out, builder, solver);
+    ClassChecks(out, builder, solver, limits);
     for (const auto& field : members) {
         if (field.Kind() != NK_InterfaceDecl || field.IsImported()) continue;
         const auto& iface = static_cast<const SnInterfaceDecl&>(field);
@@ -73,11 +73,11 @@ void InterfaceChecks(Output& out, const ModuleBuilder& builder, const SolverOpti
                         contract.baseline = CaptureBaseline(spec);
                         Compare(out, *impl, contract, solver);
                     }
-                    auto plan = GenerateImplementation(*impl, spec);
+                    auto plan = GenerateImplementation(*impl, spec, limits);
                     auto report = Verify(plan, solver);
                     ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(plan), std::move(report)});
                     if (!impl->Contracts().empty()) {
-                        auto own = Generate(*impl);
+                        auto own = Generate(*impl, limits);
                         auto proof = Verify(own, solver);
                         ReportFunction(out, {cls.Name() + "." + impl->Name(), std::move(own), std::move(proof)});
                     }

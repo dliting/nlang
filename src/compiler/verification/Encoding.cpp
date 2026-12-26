@@ -132,10 +132,21 @@ Encoding Encode(const ProofPlan& plan)
     }
     //Stable reads of the same array and index have the same value.
     std::unordered_set<TermId> declared;
-    for (auto read : plan.reads) {
-        auto array = "elements" + Name(read.array);
-        if (declared.insert(read.array).second)
+    auto contents = [&](TermId id) {
+        auto array = "elements" + Name(id);
+        if (declared.insert(id).second)
             out << "(declare-fun " << array << " (Int) Int)\n";
+        return array;
+    };
+    // Each store defines a fresh function on its path, leaving earlier versions intact.
+    for (auto write : plan.writes) {
+        const auto before = contents(write.before);
+        if (!declared.insert(write.after).second) throw Unsupported("duplicate array version");
+        out << "(define-fun elements" << Name(write.after) << " ((i Int)) Int (ite (= i "
+            << Name(write.index) << ") " << Name(write.value) << " (" << before << " i)))\n";
+    }
+    for (auto read : plan.reads) {
+        const auto array = contents(read.array);
         out << "(assert (= " << Name(read.value) << " (" << array << " "
             << Name(read.index) << ")))\n";
     }

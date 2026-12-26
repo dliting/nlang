@@ -1,0 +1,31 @@
+// No explicit yield, sleep, lock or join between snapshot and observation.
+// Atomic flags order the single writer and the reader. This tests an allowed
+// interleaving, not which particular scheduler poll ran the writer.
+import concurrent;
+import thread;
+
+class Exchange {
+    public AtomicInt phase;
+    public int value;
+
+    public void update() {
+        while (phase.load() == 0) { }
+        value = 9;
+        phase.store(2);
+    }
+}
+
+int main() {
+    Exchange box = Exchange();
+    box.phase = AtomicInt(0);
+    box.value = 7;
+    Thread writer = thread.spawn(box.update);
+    int saved = box.value;
+    box.phase.store(1);
+    while (box.phase.load() == 1) { }
+    int current = box.value;
+    thread.join(writer);
+    if (saved != 7) { return 1; }
+    if (current != 9) { return 2; }
+    return 0;
+}

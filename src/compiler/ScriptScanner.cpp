@@ -9,7 +9,7 @@ compiler.
 #include "TranslationUnit.h"
 #include "nlang.tab.h"
 #include "nlang.lex.h"
-#include "nlang/compiler/Utf8.h"
+#include "nlang/core/Utf8.h"
 #include <cassert>
 #include <fstream>
 #include <iterator>
@@ -388,7 +388,11 @@ int ScriptScanner::NextToken()
 	//Editor-mode rules only write scalar yylval members, so the union
 	//is scratch space here; locations land in m_Location for the caller.
 	YYSTYPE tokenValue;
-	return yylex(&tokenValue, &m_Location, m_pScanInfo);
+	ParserSpan span{m_Location.m_nStartLine, m_Location.m_nEndLine,
+        m_Location.m_nStartCol, m_Location.m_nEndCol, m_Location.m_pTransUnit};
+    const int token = yylex(&tokenValue, &span, m_pScanInfo);
+    m_Location = static_cast<ScriptLocation>(span);
+    return token;
 }
 
 } //namespace nlang

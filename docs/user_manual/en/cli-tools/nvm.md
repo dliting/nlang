@@ -7,7 +7,7 @@ program repeatedly, and as the execution step in scripts and pipelines
 where the exit code decides the outcome.
 
 ```text
-nvm <program.ncu|.npkg> [-I <dir>...] [--verbose | -v] [--gc-stress=N] [--carriers=N] [--tensor-backend=NAME]
+nvm <program.ncu|.npkg> [-I <dir>...] [--lock <nlang.lock>] [--verbose | -v] [--gc-stress=N] [--carriers=N] [--tensor-backend=NAME]
 ```
 
 Runs a compiled program; the process exit code is `main`'s return value
@@ -42,13 +42,29 @@ in [ncc](ncc.md), "Artifacts and load-time linking").
 
 `-I <dir>` appends a library search directory (repeatable). At run time
 all dependency members and native dynamic libraries are located across
-ordered directories: `-I` dirs → the program's directory → the `NLANG_PATH`
+ordered directories: `-I` dirs → the store directories named by
+`--lock` → the program's directory → the `NLANG_PATH`
 environment variable (`;` on Windows, `:` on POSIX) → the executable
 directory / current directory → the standard-library directory (where
 the domain packages such as `io.npkg` live); earlier dirs win and
 duplicates keep only the first. See
 ["Packages and Import Search"](../specification/03-program-structure/packages.md)
 for the full rules.
+
+`--lock <nlang.lock>` serves projects installed by [npkg](npkg.md):
+the artifact's imported dependencies live in the store, and once the
+lock validates, the store directories enter the search path so nvm can
+run such artifacts out of process. Every store file is validated before
+execution starts; a missing file is named and the run fails. Without
+`--lock`, behavior is exactly as before.
+
+`--verbose` (short form `-v`) prints the resolved search path before
+the program runs —
+one directory per line, in search order, each line annotated with the
+layer it came from (`(-I)`, `(project packages)`, `(local directory)`,
+`(NLANG_PATH)`, `(system)`) — then executes normally. When the not-found diagnostic above fires, rerun the failing
+invocation with `--verbose` to see every directory that will be
+searched.
 
 ## Concurrency and carriers
 
@@ -72,11 +88,3 @@ See [Carriers and
 Parallelism](../specification/10-concurrency/carriers.md) for what
 multiple carriers actually parallelize; the shipped `examples/conc_*.n`
 demonstrate the flag.
-
-`--verbose` (short form `-v`) prints the resolved search path before
-the program runs —
-one directory per line, in search order, each line annotated with the
-layer it came from (`(-I)`, `(local directory)`, `(NLANG_PATH)`,
-`(system)`) — then executes normally. When the not-found diagnostic above fires, rerun the failing
-invocation with `--verbose` to see every directory that will be
-searched.

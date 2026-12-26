@@ -9,7 +9,7 @@
 // Lines are 1-based; OpenString pins yy_bs_lineno to 1 because flex only
 // initializes it for FILE buffers.
 #include "nlang/compiler/ScriptScanner.h"
-#include "nlang/compiler/Utf8.h"
+#include "nlang/core/Utf8.h"
 #include "nlang.tab.h"
 
 #include <cstdio>

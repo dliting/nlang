@@ -16,7 +16,7 @@ use it too. Artifacts come in two forms: single-source builds produce a
 | Compile only | `ncc build <source.n> [-o out.ncu] [-I <dir>...]` | Produces a .ncu |
 | Project: compile and execute | `ncc -p <project.nproj> [-o out.npkg] [-I <dir>...]` | Compiles the whole project, then runs |
 | Project: compile only | `ncc build -p <project.nproj> [-o out.npkg]` | Produces a .npkg |
-| Execute only | `ncc run <program.ncu\|.npkg>` | Same as nvm; extra arguments besides `-I` and `--verbose`/`-v` are an error |
+| Execute only | `ncc run <program.ncu\|.npkg> [-I <dir>...] [--lock <nlang.lock>]` | Same as nvm; extra arguments besides `-I`, `--lock` and `--verbose`/`-v` are an error |
 
 ## Flags
 
@@ -27,6 +27,7 @@ use it too. Artifacts come in two forms: single-source builds produce a
 | `--no-warn` | 1-4 | Suppresses the implicit-conversion precision-loss warnings (the `loses precision` family); other warnings — e.g. `Empty statement will be ignored.` — are still reported |
 | `--no-debug-info` | 1-4 | Produces a module whose per-function line tables are empty: a smaller artifact, but no backtrace line numbers and no breakpoints/stepping (see [Debugging in nide](../getting-started/debugging.md)) |
 | `-I <dir>` (or `-I<dir>` glued) | 1-5 | Library search path, may be given repeatedly: at compile time it locates imported `.n` files and external `.ncu`/`.npkg`; at run time it locates all dependency members and native dynamic libraries |
+| `--lock <path>` | 5 | Names the project's `nlang.lock`: its store directories enter the `project packages` search layer, and every store file is validated before execution (see [npkg](npkg.md)) |
 | `--verbose` / `-v` | 1-5 | Prints the resolved import search path — one directory per line, annotated with the layer it came from — then proceeds normally (the listing shape is the same as nvm's) |
 
 Form 5 (`ncc run`) does not take `--no-warn` or `--no-debug-info`; like
@@ -120,23 +121,56 @@ output directory outright.
 file), and `File` paths are relative to the project file's directory.
 See `examples/hello_project/` for a complete example.
 
+## Project dependencies and the lock
+
+A `.nproj` can declare a version and dependencies, leaving resolution
+to [npkg](npkg.md):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="app" version="1.0.0">
+  <Sources><File path="main.n"/></Sources>
+  <Dependencies>
+    <Dep name="libfoo" range="^1.0.0"/>
+  </Dependencies>
+</Project>
+```
+
+A project that declares `version` gets an identity manifest embedded
+into its `.npkg` as the `package.manifest` member (the format is
+chapter [29](../specification/formats/29-npkg.md)). A project that
+declares `<Dependencies>` must compile against the `nlang.lock` written
+by `npkg install`: ncc consumes the lock, it never resolves and never
+touches a registry. A missing lock, a lock whose recorded dependency
+hash does not match the current `.nproj`, or a missing store file all
+fail before compilation starts, with the error pointing at
+`npkg install`. Once the lock validates, each package's store directory
+enters the `project packages` import-search layer, and imported
+dependencies resolve from the store.
+
+A project without `<Dependencies>` ignores any stale lock beside it.
+
 ## Library search paths
 
 Imported modules are looked up across an ordered set of directories.
 At compile time, all source matches are considered first; when no source
 supplies the module, ncc searches loose `.ncu` images and library-package
 member tables. The directory order is: `-I` entries, the `.nproj`'s
-`<ImportPaths>`, the source or project directory, `NLANG_PATH` (`;` on
-Windows and `:` on POSIX), and finally system defaults such as the
-standard-library directory. Duplicate directories keep their first
-occurrence. Within the artifact arm, earlier directories win; source
-still has priority over artifacts across the whole path. The same
-directory set keeps serving the run time for dependency loading
-(`.ncu` files and `.npkg` members) and native dynamic-library loading.
-`--verbose` (short form `-v`) makes ncc print this resolved ordering
-(each line annotated with its layer, e.g. `(-I)`,
-`(project import paths)`, `(local directory)`, `(NLANG_PATH)`,
-`(system)`) before compiling.
+`<ImportPaths>`, the locked packages' store directories (the
+`project packages` layer, filled by lock validation), the source or
+project directory, `NLANG_PATH` (`;` on Windows and `:` on POSIX), and
+finally system defaults such as the standard-library directory.
+Duplicate directories keep their first occurrence. Within the artifact
+arm, earlier directories win; source still has priority over artifacts
+across the whole path. A store package outranking a same-named
+standard-library package is deliberate: the lock holds exactly the
+resolved closure, so it should shadow what ships with the toolchain.
+The same directory set keeps serving the run time for dependency
+loading (`.ncu` files and `.npkg` members) and native dynamic-library
+loading. `--verbose` (short form `-v`) makes ncc print this resolved
+ordering (each line annotated with its layer, e.g. `(-I)`,
+`(project import paths)`, `(project packages)`, `(local directory)`,
+`(NLANG_PATH)`, `(system)`) before compiling.
 
 A `.nproj` can persist search dirs under `<ImportPaths>` (paths stored
 relative to the project file):
@@ -165,7 +199,7 @@ only — and at run time it is extracted to the package cache before
 loading (§28.5), so consumers need neither the library file nor a
 search-dir entry for it.
 
-For the full five-level order, `native` libraries and graphical
+For the full six-level order, `native` libraries and graphical
 configuration in nide, see
 ["Packages and Import Search"](../specification/03-program-structure/packages.md).
 
@@ -197,7 +231,11 @@ Run the following command from the source directory. Save the report beside the 
 ncc --verify --format=json main.n > checks.json
 ```
 
-Open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
+In NIDE, save the project and its sources. Keep ncc beside NIDE and make Z3 available on PATH. Right-click the entry file and select **Verify Saved Project**. The editor runs standard verification for the project files in the background. For a standalone file it checks only that file and the standard library. Double-click a diagnostic to open its source. Close the window to cancel. If an input changes, save or reload and verify again. Run strict checks separately.
+
+To inspect an offline report, open the saved source in the editor. Right-click and choose **Open Verification Report**, then select a check, related clause or branch. Each row shows the property, status, reason, input values and path when available. A jump expands hidden contracts. Missing locations and references to other files cannot navigate in the active tab. Regenerate the report after edits because line numbers refer to the verified revision.
+
+Open either ncc JSON or a project record. Each row includes the gate and mode. Select a conditional assumption to inspect its location and invalidated fields. NIDE checks report structure and consistency. It cannot authenticate the report or detect source edits. Run project check again after changes.
 
 **Fold Contracts** hides single-line `@requires` and `@ensures` declarations on separate lines. **Expand Contracts** restores them. Editing also restores hidden lines. Viewing a report does not invoke Z3.
 
@@ -205,7 +243,7 @@ Verification checks null references and bounds on reads from stable one-dimensio
 
 Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
 
-For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. Only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
+For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. In standard mode, only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
 
 The verifier checks interface promises against implementations in the same source unit.
 
@@ -233,3 +271,123 @@ python tools/verify_project.py record --root sample --entry main.n --ncc path/to
 
 Replace `record` with `check` to compare the source inventory and tool fingerprints, then verify again. Adding a new implementation, editing a dependency or removing a source invalidates the previous summary. Review changes and record a new summary only after verification passes. The tool uses all NLang source files under the root as one compilation unit set. It does not certify dynamically loaded code or consume contracts from compiled imports.
 For multiple sources, the JSON `summary` lists declarations, contracts, call sites and implementation relationships. Use `import lib;` and `lib.helper(x)` to call a free function in lib.n in the same source set. Indirect calls may have a null static target. Checking regenerates and compares this summary. The summary alone cannot establish a proof.
+
+### Conditional verification at NVM suspension points
+
+```sh
+ncc --verify --assume-nvm-boundaries --format=json main.n
+```
+
+The default verifier rejects unmodeled external calls. This option recognizes standalone calls bound to the NVM intrinsics `thread.yield();` and `thread.sleep(1);`. Sleep requires a nonnegative int literal. A matching user function name is insufficient. The option cannot be combined with `--policy` or `--strict`.
+
+Suppose a receiver field equals 7 and you copy it to a local scalar before suspension. The copy still equals 7 after resumption. Read and check the field again before using its current value, even through an alias. Entry snapshots retain their meaning. Reacquiring a lock does not restore the field.
+
+An annotated `while` can hand off control on a back edge even without an explicit yield. For methods with modeled receiver fields, `nvm.loop.backedge` marks the loop site, not an observed scheduling event. Fields receive fresh values at the arbitrary iteration head. After cleanup on a normal or `continue` back edge, the verifier refreshes them again before checking preservation and decrease. This conservative abstraction can lose entry facts even for zero iterations. A `break` or `return` does not add a back edge.
+
+When receiver fields are in scope, unmodeled ordinary calls and unprotected exception construction produce `Unsupported`. Recheck shared fields after the loop or save a local scalar copy beforehand.
+
+Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points and loop back edges. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
+
+For `tools/verify_project.py`, pass `--assume-nvm-boundaries --nvm path/to/nvm` to both record and check. The tool compares the specified NVM file fingerprint and regenerated assumptions. It does not run the file or attest which runtime a deployment will use.
+
+#### Checking the host files for io.hasInput
+
+```sh
+ncc --verify --assume-nvm-boundaries --nvm path/to/nvm --io-native path/to/nlang_io.dll --io-reference reviewed --format=json main.n
+```
+
+Independently review NVM, the native io library with its original registration and host callback, and the matching standard library. Keep separate read-only copies as `reviewed/nvm`, `reviewed/nlang_io`, `reviewed/io.n` and `reviewed/io.npkg`. Only the first two reference names omit platform extensions. Use actual platform filenames on the command line. Before and after verification, ncc compares the selected files and its standard library with the copies. Missing, empty, identical by file identity (including hard links), or byte-mismatched pairs block verification, as does a shadowing `io.ncu`.
+
+With an explicit `import io;`, use a standalone `io.hasInput();` or assign directly to a local as in `bool ready = io.hasInput();`. The reported `nvm-io-v1` assumption allows scheduling during this `regBlocking` call. Each normal return produces a fresh unknown boolean. Saved local scalars survive, but recheck receiver fields through every alias. A positive observation cannot guarantee the next read. Calls in conditions, compound expressions, loops and exception handlers remain unsupported.
+
+Pass the same four options to `tools/verify_project.py` for both record and check. It reruns verification and compares host and reference fingerprints. Keep files and paths immutable throughout verification and deploy the same combination with the original callback. The verifier cannot attest the reference origin or the library actually loaded at deployment.
+
+#### Call effects, locks and arrays
+
+`summary.effects` reports each function’s signature, location, `maySuspend` flag and possible shared writes. A call entry can suspend. Unknown dispatch and native targets allow arbitrary writes (`*`). Project checks recompute the graph, including recursive groups. Empty writes alone cannot authorize a call.
+
+With `--assume-nvm-boundaries`, a closed class with an invariant can protect private scalar fields with one private `concurrent.Mutex`. Construct it once before publication, call `guard.lock()` before writing and release on every modeled exit, including `finally`. A recognized yield while holding the lock preserves protected observations. Acquisition and release discard them. The proof assumes the standard exclusive lock and checked writers. For a yield under the lock, inspect `protectedFields` in the JSON event. Each field lists the constructors and locked methods that write it. An unprotected write in any method, even an unused private method, prevents this stability claim. Loops in these classes, extra locks, deadlock and implicit runtime exceptions are outside this model.
+
+`@assert` and loop `@invariant` can read an `int[]` parameter at a literal `int` index, for example `@assert(a[0] == 7)`. Establish non-nullness and bounds first. The NVM model accepts a single local alias binding outside loops and direct element writes. After writing `a[j]`, a read of `a[i]` sees the new value if i equals j and keeps the previous value if the indices are known to differ. If equality is unknown, both outcomes must be considered. Other array parameters lose their element facts because they may alias the modified array. To check a variable index, read the element into a local before the assertion. A suspension or loop back edge discards element facts while keeping fixed lengths and local references.
+
+For strict project verification, pass `--strict --policy path/to/checks.xml` to both `record` and `check`. Keep the baseline outside the project source root. The policy and baseline are fingerprinted alongside the compiler, solver and project. NVM assumptions cannot be combined with strict mode. JSON includes `mode`, `assumptions` and `assumptionCount`. NIDE labels conditional reports separately and rejects incomplete passing reports. Regenerate older records before use.
+
+#### Auditing the verifier
+
+From the repository root, run the fixed probes with Python 3.13. Use a new JSON filename for every report.
+
+```sh
+python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output first.json
+python tools/verification_audit.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --against first.json --output second.json
+```
+
+Use matching ncc and nvm versions. Each run uses the local probes. A comparison never runs code from the previous report. Use `--allow-build-change` only with `--against` to compare different compiler and runtime builds while keeping the solver, library files, platform and budgets fixed. The audit checks expected failures as well as successes. Exit zero means the observed outcomes matched the expectations. A baseline cannot certify a project or establish which source built the binaries.
+
+#### Replaying a differential test
+
+Run a bounded scalar sample set with the same tools as the audit. Use the reported zero-based index to regenerate one case with the same generator version, Python version and seed.
+
+```sh
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --count 16 --output run.json
+python tools/verification_differential.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --seed 42 --index 10 --output replay.json
+```
+
+The first ten cases cover fixed boundaries, followed by seeded combinations. The tool compares an independent integer calculation, the observed NVM value and the verifier's decision on a true or deliberately false postcondition. It keeps the original case even if a discrepancy cannot be reduced. A mismatch, an inconclusive observation or a tool change causes a nonzero exit. A match covers only the generated input.
+
+#### Predict the impact of an edit
+
+Run the first command before editing the project and the second after saving. Use a new output file each time. The tool includes every `.n` file under the root.
+
+```sh
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --output before.json
+python tools/verify_impact.py --ncc path/to/ncc --z3 path/to/z3 --root project --entry main.n --against before.json --output after.json
+```
+
+`prediction.candidates` lists ordinary verification targets expected to keep the same result. For example, changing a helper invalidates its callers while an independent function can remain a candidate. A change to a contract, the compiler or the solver discards the prediction for the entire project.
+
+Each run invokes full standard verification. Read `full.gate` for its decision. A blocked run, a disagreement or a tool error returns a nonzero exit code. The baseline cannot skip checks. To inspect bindings alone, run `ncc --verification-index project/main.n --dependency project/lib.n`. Its JSON contains no verification decision.
+
+#### Interactive verification preview
+
+Keep the following process running while editing a project.
+
+```sh
+python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc --z3 path/to/z3
+```
+
+Enter `check`, save your edits and enter `check` again. Each line of JSON lists the targets checked this time in `fresh` and those reused from the previous run in `reused`. Read `reason` for the decision. Inspect `checks` for a blocked run and `reason` for an error. Preview results do not provide a verification gate. Run the project's required checks independently.
+
+Enter `clear` to discard the record or `quit` to exit. Ctrl+C cancels and exits. The process keeps only the last eligible standard result, with a default limit of 128 targets and an 8 MiB serialized size limit. Use `--capacity 0` to disable reuse. Location changes, unresolved dependencies and recursion trigger rechecking.
+
+#### Inspect and replay counterexamples
+
+The first command verifies the current source. The second also permits compiling and running a replay program. Use it only with trusted source.
+
+```sh
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output model.json
+python tools/verify_counterexample.py --source example.n --ncc path/to/ncc --z3 path/to/z3 --output replay.json --replay --nvm path/to/nvm
+```
+
+Read `findings` for the target, location, branch decisions and values. A solver witness alone is `model_only`. An observed NVM return value that violates the postcondition is `reproduced`. An inconclusive check is `unresolved`. Replay cannot clear a blocked result. See `full.gate` for the decision.
+
+Replay supports a single function taking and returning an int, with one simple result comparison, an optional argument comparison and an optional early return in an if block. Each run tries at most two witnesses. Inspect `reason` if replay is unavailable. Choose a new output file for each run.
+
+#### Engineering pilot
+
+From the repository root, run the fixed pilot with Python 3.13. It keeps the originals, writes traced contracts only into a temporary directory and refuses to overwrite a report.
+
+```sh
+python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output pilot.json
+```
+
+Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Unsupported goals stay listed and are not counted as detected counterexamples.
+
+#### Acceptance benchmark
+
+From the repository root, run the fixed acceptance benchmark with Python 3.13. It writes a new JSON report and never reuses an existing file.
+
+```sh
+python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output acceptance.json
+```
+
+The benchmark measures cold verification, unchanged reuse, a leaf edit, a contract edit and a tool replacement on a fixed sample, and checks strict verification separately. `decision.preview_default` is `on` only when the unchanged hit rate reaches 99%, the leaf-edit latency reduction reaches 90%, no stale success appears and strict verification passes. Otherwise reuse stays opt-in. `peak_memory_kb` is `null` when the environment cannot measure child-process memory.

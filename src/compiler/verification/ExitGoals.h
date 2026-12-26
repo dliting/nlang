@@ -51,6 +51,7 @@ void Transfer(G& g, Pending exit)
         auto& states = site.Kind() == NK_BreakStmt ? g.loop->exits : g.loop->backs;
         states.push_back(std::move(exit.state));
     } else if (exit.exception) {
+        MutexExit(exit.state, site);
         Invariants(g, exit.state, false);
         auto noEscape = g.Add(site, NK_Bool, Domain::Machine, Literal{"0"});
         g.GoalAt(exit.state, GoalKind::ExceptionEscape, site, noEscape);

@@ -6,6 +6,7 @@ This file define the interface of a script location in the nlang compiler.
 #pragma once
 #include "TypeDef.h"
 #include <string>
+#include <type_traits>
 
 namespace nlang
 {
@@ -36,10 +37,28 @@ public:
 	std::string m_sFileName;
 };
 
+// Bison's C GLR skeleton relocates stack items as raw bytes. Keep virtual
+// dispatch and the diagnostic filename snapshot off that stack.
+struct ParserSpan {
+    size_t m_nStartLine, m_nEndLine, m_nStartCol, m_nEndCol;
+    TranslationUnit* m_pTransUnit;
+
+    operator ScriptLocation() const
+    {
+        ScriptLocation loc;
+        loc.m_nStartLine = m_nStartLine;
+        loc.m_nEndLine = m_nEndLine;
+        loc.m_nStartCol = m_nStartCol;
+        loc.m_nEndCol = m_nEndCol;
+        loc.m_pTransUnit = m_pTransUnit;
+        return loc;
+    }
+};
+static_assert(std::is_trivial_v<ParserSpan> && std::is_standard_layout_v<ParserSpan>);
+
 } //namespace nlang
 
-//The source location type used by flex.
-typedef ::nlang::ScriptLocation YYLTYPE;
+typedef ::nlang::ParserSpan YYLTYPE;
 
 /* alert the parser that we have our own definition */
 # define YYLTYPE_IS_DECLARED 1

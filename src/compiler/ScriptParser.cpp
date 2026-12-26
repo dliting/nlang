@@ -211,7 +211,7 @@ std::string ScriptParser::CaptureSpanText(const ScriptLocation &begin,
 	return m_Scanner.TextBetween(begin, end);
 }
 
-void ScriptParser::Log(CompileLogLevel level, ISourceLocation &loc,
+void ScriptParser::Log(CompileLogLevel level, const ISourceLocation &loc,
 	const char *szFormat, ...)
 {
 	va_list ap;

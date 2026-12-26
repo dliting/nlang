@@ -34,6 +34,14 @@ class Direct implements Identity { public int read(int x) { return x; } }
 
         run("record", True)
         run("check", True)
+        proof = root / "proof.json"
+        original = proof.read_text(encoding="utf8")
+        for key, value in (("gate", "blocked"), ("checks", [])):
+            altered = json.loads(original)
+            altered["evidence"][key] = value
+            proof.write_text(json.dumps(altered), encoding="utf8")
+            run("check", False, "stale")
+        proof.write_text(original, encoding="utf8")
         graph = json.loads((root / "proof.json").read_text())["evidence"]["summary"]
         assert any(x["class"] == "Direct" and x["interface"] == "Identity"
                    for x in graph["implementations"])

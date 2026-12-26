@@ -35,6 +35,7 @@ add_library(nide_editor
     CodeEditor.cpp
     CodeEditorAssist.cpp
     CodeEditorVerification.cpp
+    SavedVerification.cpp
     CodeEditorParameters.cpp
     CodeEditorCompletion.cpp
     CodeFileEditor.cpp

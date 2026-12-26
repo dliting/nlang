@@ -179,6 +179,38 @@ static void TestFormat() {
     CHECK(text == want, "format: header + 'dir (layer)' lines");
 }
 
+static void TestProjectPackagesLayer() {
+    // v0.16.25 D7: the project-packages layer sits between the project
+    // import paths and the local dir, so a store package shadows any
+    // same-named stdlib package (the system layer) - a feature, not a
+    // leak: the store holds exactly the locked closure.
+    SearchPathInput in;
+    in.explicitDirs = {"E"};
+    in.configuredDirs = {"C"};
+    in.packageDirs = {"P"};
+    in.baseDirs = {"B"};
+    in.pathEnv = "ENV";
+    in.systemDirs = {"S"};
+    auto traced = BuildLibrarySearchPathLayered(in);
+    CHECK(traced.size() == 6,
+          "project packages: all six entries survive");
+    CHECK(traced[0].layer == SearchLayer::CommandLine,
+          "project packages: -I first");
+    CHECK(traced[1].layer == SearchLayer::Project,
+          "project packages: project second");
+    CHECK(traced[2].layer == SearchLayer::ProjectPackages,
+          "project packages: store third, before local");
+    CHECK(traced[3].layer == SearchLayer::Local,
+          "project packages: local fourth");
+    CHECK(traced[4].layer == SearchLayer::Environment,
+          "project packages: NLANG_PATH fifth");
+    CHECK(traced[5].layer == SearchLayer::System,
+          "project packages: system last");
+    CHECK(std::string(SearchLayerLabel(SearchLayer::ProjectPackages))
+              == std::string("project packages"),
+          "project packages: label text");
+}
+
 int main() {
     std::printf("=== LibrarySearchPath Unit Tests ===\n");
     TestSplit();
@@ -190,6 +222,7 @@ int main() {
 #endif
     TestLayeredAttribution();
     TestLayeredDedupKeepsFirstLayer();
+    TestProjectPackagesLayer();
     TestFormat();
     std::printf("\n=== Results: %s (%d pass, %d fail) ===\n",
         g_fail == 0 ? "all passed" : "FAILURES", g_pass, g_fail);

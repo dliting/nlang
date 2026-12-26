@@ -1,0 +1,149 @@
+"""Opt-in interactive verification. Commands on stdin: check, clear, quit."""
+import argparse
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from verification_graph import candidates_for, canonical, digest, targets
+from verify_impact import BAD_RECORD, Project
+
+MAX_BYTES = 8 * 1024 * 1024
+SUCCESS = {"Verified", "Feasible", "Unreachable"}
+
+
+def exclusion(record, capacity):
+    if not capacity:
+        return "disabled"
+    if record.get("index_error"):
+        return "index unavailable"
+    if not targets(record) or len(targets(record)) > capacity:
+        return "target count outside capacity"
+    if record["groups"]:
+        return "recursive project"
+    nodes = list(record["nodes"].values())
+    if len({n["name"] for n in nodes}) != len(nodes) or any(n["opaque"] for n in nodes):
+        return "ambiguous or opaque dependency"
+    return None
+
+
+def reusable(old, current):
+    result = candidates_for(old, current, old["checks"])
+    for key, node in current["nodes"].items():
+        past = old["nodes"][key]
+        if past["span"] != node["span"] or past["line"] != node["line"]:
+            raise ValueError("source locations changed")
+    return result["candidates"], result["invalidated"]
+
+
+def check_subset(report, deferred, expected):
+    actual = {c["target"] for c in report["checks"]}
+    return (report["mode"] == "preview" and "gate" not in report and
+            sorted(report["deferred"]) == deferred and actual == expected - set(deferred)
+            and not report["assumptions"] and not report["assumptionCount"])
+
+
+class Session:
+    def __init__(self, project, capacity=128):
+        self.project = project
+        self.capacity = capacity
+        self.clear()
+
+    def clear(self):
+        self.cache = self.checksum = None
+
+    def check(self):
+        # Consume first, publish last. Exceptions and interrupts leave no usable evidence.
+        old, checksum = self.cache, self.checksum
+        self.clear()
+        current = self.project.index()
+        expected = targets(current)
+        excluded = exclusion(current, self.capacity)
+        reason = excluded or "cold start"
+        hits, invalid = [], {}
+        if not excluded and old is not None:
+            try:
+                if digest(old) != checksum:
+                    raise ValueError("damaged session record")
+                hits, invalid = reusable(old, current)
+                reason = "session reuse" if hits else "no reusable target"
+            except BAD_RECORD as error:
+                reason = str(error)
+
+        inputs = current["inputs"]
+        if hits:
+            try:
+                code, report = self.project.verify(inputs, hits)
+                if not check_subset(report, hits, expected):
+                    raise ValueError("incomplete preview")
+            except BAD_RECORD + (subprocess.SubprocessError,):
+                hits, reason = [], "preview unavailable, full recheck"
+        if not hits:
+            code, report = self.project.verify(inputs)
+            if report["mode"] != "standard" or {"passed": 0, "blocked": 1}.get(report["gate"]) != code:
+                raise ValueError("inconsistent verification result")
+        if self.project.inputs() != inputs:
+            raise ValueError("inputs changed during verification")
+        fresh = {row["target"] for row in report["checks"]}
+        rows = list(report["checks"])
+        if hits:
+            rows.extend(c for c in old["checks"] if c["target"] in hits)
+        if code not in (0, 1) or not rows or report["assumptions"] or report["assumptionCount"]:
+            raise ValueError("incomplete standard evidence")
+
+        if code:
+            retention = "blocked"
+        elif excluded:
+            retention = excluded
+        elif {c["target"] for c in rows} != expected or any(c["status"] not in SUCCESS for c in rows):
+            retention = "unsupported evidence"
+        else:
+            current["checks"] = rows
+            if len(canonical(current).encode()) > MAX_BYTES:
+                retention = "size limit"
+            else:
+                self.cache, self.checksum = deepcopy(current), digest(current)
+                retention = "stored"
+        return dict(state="blocked" if code else "complete", inputs=digest(inputs), reason=reason,
+                    cache=retention, reused=hits, fresh=sorted(fresh), invalidated=invalid,
+                    checks=rows, assumptions=report["assumptions"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for flag in ("root", "entry", "ncc", "z3"):
+        parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--capacity", type=int, default=128)
+    args = parser.parse_args()
+    if args.capacity < 0:
+        parser.error("expected nonnegative capacity")
+    root = args.root.resolve()
+    project = Project(root, (root / args.entry).resolve(), args.ncc.resolve(), args.z3.resolve())
+    session = Session(project, args.capacity)
+    try:
+        for line in sys.stdin:
+            command = line.strip()
+            if command == "quit":
+                break
+            if command == "clear":
+                session.clear()
+                result = dict(state="cleared")
+            elif command == "check":
+                try:
+                    result = session.check()
+                except BAD_RECORD + (subprocess.SubprocessError,) as error:
+                    session.clear()
+                    result = dict(state="error", reason=str(error))
+            else:
+                result = dict(state="error", reason="expected check, clear or quit")
+            print(json.dumps(result), flush=True)
+    except KeyboardInterrupt:
+        session.clear()
+        print(json.dumps(dict(state="cancelled")), flush=True)
+        return 130
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

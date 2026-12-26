@@ -16,7 +16,7 @@
 
 规范末尾的参考页——[命名约定](../specification/reference/naming-convention.md)、[已知限制](../specification/reference/known-limitations.md)与[常见错误消息](../specification/reference/common-errors.md)——是编号章节的资料性补充。
 
-想了解执行引擎：[VM架构/概览](../vm-architecture/overview.md)，再按需读编译管线、栈帧布局、字节码指令等章节。五个命令行工具（nlang/ncc/nvm/ndb/ndisasm）的用法见[命令行工具](../cli-tools/overview.md)一章。在集成开发环境（IDE，integrated development environment）里调试程序见[在nide中调试](debugging.md)。
+想了解执行引擎：[VM架构/概览](../vm-architecture/overview.md)，再按需读编译管线、栈帧布局、字节码指令等章节。六个命令行工具（nlang/ncc/nvm/ndb/ndisasm/npkg）的用法见[命令行工具](../cli-tools/overview.md)一章。在集成开发环境（IDE，integrated development environment）里调试程序见[在nide中调试](debugging.md)。
 
 想看能跑的完整程序：`examples/README.zh-CN.md`按主题列出全部示例与预期退出码，本页速览片段也大多能在其中找到对应示例。
 

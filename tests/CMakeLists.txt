@@ -1924,6 +1924,19 @@ target_link_libraries(test_lambda_parse
 
 add_test(NAME lambda_parse_tests COMMAND test_lambda_parse)
 
+add_executable(test_parser_corpus test_compiler/test_parser_corpus.cpp)
+target_link_libraries(test_parser_corpus PRIVATE nlang_compiler nlang_runtime)
+# Keep generated scratch trees (tests/temp) out of the source corpus.
+add_test(NAME parser_corpus_tests COMMAND test_parser_corpus
+    examples stdlib tests/e2e tests/fixtures tests/verification)
+set_tests_properties(parser_corpus_tests PROPERTIES
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 180)
+if(PYTHON3_EXECUTABLE)
+    add_test(NAME glr_matrix_tests COMMAND ${PYTHON3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler/check_glr_matrix.py
+        $<TARGET_FILE:test_parser_corpus>)
+endif()
+
 # v0.13.23 exception-surface grammar tests: defer statement shapes and
 # rejections, catch alternative type lists with when-filters, and the
 # reserved-word occupancy diagnostics (parse only — Tasks 3-4 own the
@@ -2066,28 +2079,17 @@ nlang_stdlib_test(test_module_var)
 
 add_test(NAME module_var_tests COMMAND test_module_var)
 
-# ncc .nproj loader unit tests (Phase 10 Step 0).
-add_executable(test_projectfile
-    test_ncc/test_projectfile.cpp
-    ${PROJECT_SOURCE_DIR}/src/tools/ncc/ProjectFile.cpp
-    #ProjectFile.cpp validates bytes via Utf8ContentCheck (public
-    #header nlang/compiler/Utf8.h); ncc itself reaches both by linking
-    #nlang_compiler, which this standalone target stays out of.
-    ${PROJECT_SOURCE_DIR}/src/compiler/Utf8.cpp
-)
-
-target_include_directories(test_projectfile
-    PRIVATE
-        ${PROJECT_SOURCE_DIR}/src/tools/ncc
-        ${PROJECT_SOURCE_DIR}/include
-)
-
-target_link_libraries(test_projectfile
-    PRIVATE
-        tinyxml2
-)
-
-add_test(NAME projectfile_tests COMMAND test_projectfile)
+# Package-manager unit tests (v0.16.25): one small executable per pkg
+# unit file, each linking the library under test (nlang_pkg itself
+# carries core via its PUBLIC link face and tinyxml2 PRIVATE). The
+# scratch helper (test_support/test_scratch.h) is header-only inline.
+foreach(pkg_test test_version_range test_manifest test_projectfile
+                test_lockfile test_registry test_resolver)
+    add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
+    target_link_libraries(test_pkg_${pkg_test}
+        PRIVATE nlang_pkg nlang_core tinyxml2)
+    add_test(NAME pkg_${pkg_test}_tests COMMAND test_pkg_${pkg_test})
+endforeach()
 
 # IDE ProjectModel unit tests (Phase 10 Step 1).
 # Requires Qt5 (Core + Test) — only built when IDE is enabled.
@@ -3579,6 +3581,19 @@ if(Python3_FOUND)
             ${CMAKE_BINARY_DIR}/e2e_out)
 endif()
 
+#v0.16.25 package-manager corpus: a Python driver exercises publish ->
+#install -> build -> run with the real npkg/ncc/nvm inside one isolated
+#scratch tree (docs/dev/package_manager_design.md section 5).
+if(Python3_FOUND)
+    add_test(NAME pkg_manager
+        COMMAND ${NLANG_DOCS_PYTHON}
+            ${PROJECT_SOURCE_DIR}/tests/e2e/pkg_manager/run.py
+            $<TARGET_FILE:ncc>
+            $<TARGET_FILE:nvm>
+            $<TARGET_FILE:npkg>
+            ${CMAKE_BINARY_DIR}/e2e_out)
+endif()
+
 #Concurrency import redesign F11: the Channel init-list arm must find
 #the template row through the alias (ClassSlotFor), not the current
 #unit's image — in a .nproj build the row lives in the owning unit's
@@ -4501,4 +4516,81 @@ if(Python3_FOUND)
             $<TARGET_FILE:nvm>
             $<TARGET_FILE:ndisasm>
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tests/verification)
+endif()
+
+#v0.16.20 verification checks registered as ctest entries (plan
+#docs/dev/verification/v01620_gate_plan.md). run_check.py supplies the
+#script's own argv and locates Z3 (NLANG_Z3, the interpreter's
+#dir/Scripts/bin, PATH); a miss exits 77 and SKIP_RETURN_CODE marks the
+#entry skipped, never passed. Each entry names one script; the tools it
+#needs are passed explicitly so the gate's build step supplies them.
+if(Python3_FOUND)
+    function(nlang_verification_check name script)
+        cmake_parse_arguments(VC "" "NCC;NVM;NLANG_IO;STDLIB" "" ${ARGN})
+        set(command ${Python3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tests/verification/run_check.py ${script})
+        if(VC_NCC)
+            list(APPEND command --ncc "${VC_NCC}")
+        endif()
+        if(VC_NVM)
+            list(APPEND command --nvm "${VC_NVM}")
+        endif()
+        if(VC_NLANG_IO)
+            list(APPEND command --nlang-io "${VC_NLANG_IO}")
+        endif()
+        if(VC_STDLIB)
+            list(APPEND command --stdlib "${VC_STDLIB}")
+        endif()
+        add_test(NAME ${name} COMMAND ${command})
+        set_tests_properties(${name} PROPERTIES
+            SKIP_RETURN_CODE 77
+            WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+    endfunction()
+
+    nlang_verification_check(verification_check_tests check.py)
+    nlang_verification_check(verification_arrays_tests check_arrays.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_cli_tests check_cli.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_boundaries_tests check_boundaries.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_classes_tests check_classes.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_shared_arrays_tests check_shared_arrays.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_audit_tests check_audit.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_io_host_tests check_io_host.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>
+        NLANG_IO $<TARGET_FILE:nlang_io> STDLIB ${PROJECT_BINARY_DIR}/stdlib)
+    nlang_verification_check(verification_loops_tests check_loops.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_mutex_tests check_mutex.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_callbacks_tests check_callbacks.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_preview_tests check_preview.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_pilot_tests check_pilot.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_exits_tests check_exits.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_reports_tests check_reports.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_runtime_tests check_runtime.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_impact_tests check_impact.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_differential_tests check_differential.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_interfaces_tests check_interfaces.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_project_tests check_project.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_counterexample_tests check_counterexample.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_effects_tests check_effects.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_acceptance_tests check_acceptance.py
+        NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
 endif()

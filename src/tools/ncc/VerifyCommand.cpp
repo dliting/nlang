@@ -28,11 +28,15 @@ using namespace verification;
 namespace fs = std::filesystem;
 using std::string;
 struct Options {
-    fs::path source, policy;
+    fs::path source, policy, runtime, ioReference, ioNative;
     std::vector<fs::path> dependencies;
     SolverOptions solver;
+    std::set<string> deferred;
     bool strict = false;
+    bool nvm = false;
 };
+#include "IoHostChecks.inc"
+
 struct Target {
     Baseline baseline;
     std::optional<ClassEffects> effects;
@@ -67,69 +71,8 @@ string Quote(const string& value)
     return text + '"';
 }
 
-void PrintCheck(const Check& check)
-{
-    std::cout << "{\"function\":" << Quote(check.function)
-              << ",\"property\":" << Quote(check.property)
-              << ",\"status\":" << Quote(check.status)
-              << ",\"reason\":" << Quote(check.reason)
-              << ",\"location\":{\"file\":" << Quote(check.location.file)
-              << ",\"line\":" << check.location.line << ",\"column\":" << check.location.column
-              << "},\"values\":{";
-    bool first = true;
-    for (const auto& entry : check.values) {
-        if (!first) std::cout << ',';
-        first = false;
-        std::cout << Quote(entry.first) << ':' << Quote(entry.second);
-    }
-    std::cout << "},\"target\":" << Quote(check.target) << ",\"related_lines\":[";
-    for (size_t i = 0; i < check.related.size(); ++i) {
-        if (i) std::cout << ',';
-        std::cout << check.related[i];
-    }
-    std::cout << "],\"path\":[";
-    for (size_t i = 0; i < check.path.size(); ++i) {
-        if (i) std::cout << ',';
-        const auto& decision = check.path[i];
-        std::cout << "{\"line\":" << decision.site.line << ",\"truth\":"
-                  << (decision.truth ? "true" : "false") << "}";
-    }
-    std::cout << "]}";
-}
-
 #include "VerificationSummary.inc"
-
-struct Output {
-    string summary;
-    bool blocked = false;
-    string target;
-    std::vector<Check> checks;
-    void Add(Check item) {
-        if (item.status != "Verified" && item.status != "Feasible" &&
-            item.status != "Unreachable" && item.status != "MayWrap") blocked = true;
-        item.target = target.empty() ? item.function : target;
-        checks.push_back(std::move(item));
-    }
-
-    int Print(bool json) {
-        if (checks.empty()) Add({"", "scope", "MissingTarget", "no verification targets"});
-        if (json) {
-            std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"checks\":[";
-            for (size_t i = 0; i < checks.size(); ++i) {
-                if (i) std::cout << ',';
-                PrintCheck(checks[i]);
-            }
-            std::cout << "]";
-            if (!summary.empty()) std::cout << ",\"summary\":" << summary;
-            std::cout << "}\n";
-        } else {
-            for (const auto& item : checks)
-                std::cout << item.function << " " << item.property << " " << item.status << " "
-                          << item.reason << " " << item.location.file << ":" << item.location.line << "\n";
-        }
-        return blocked ? 1 : 0;
-    }
-};
+#include "VerificationOutput.inc"
 
 fs::path DefaultSolver()
 {
@@ -160,7 +103,18 @@ Options Parse(int argc, char** argv)
             return argv[i];
         };
         if (arg == "--strict") opts.strict = true;
+        else if (arg == "--assume-nvm-boundaries") opts.nvm = true;
         else if (arg == "--format=json") continue;
+        else if (arg == "--nvm" || arg == "--io-native" || arg == "--io-reference") {
+            auto& path = arg == "--nvm" ? opts.runtime :
+                         arg == "--io-native" ? opts.ioNative : opts.ioReference;
+            if (!path.empty()) throw std::runtime_error("duplicate " + arg);
+            path = fs::u8path(next());
+            if (path.empty()) throw std::runtime_error("empty " + arg);
+        }
+        else if (arg == "--defer" && string(argv[1]) == "--verification-preview") {
+            if (!opts.deferred.insert(next()).second) throw std::runtime_error("duplicate deferred target");
+        }
         else if (arg == "--dependency") opts.dependencies.push_back(fs::u8path(next()));
         else if (arg == "--policy") opts.policy = fs::u8path(next());
         else if (arg == "--z3") opts.solver.executable = fs::u8path(next());
@@ -177,6 +131,11 @@ Options Parse(int argc, char** argv)
         else opts.source = fs::u8path(arg);
     }
     if (opts.source.empty()) throw std::runtime_error("missing source file");
+    if ((!opts.runtime.empty() || !opts.ioNative.empty() || !opts.ioReference.empty()) &&
+        (!opts.nvm || opts.runtime.empty() || opts.ioNative.empty() || opts.ioReference.empty()))
+        throw std::runtime_error("io requires --assume-nvm-boundaries --nvm --io-native --io-reference");
+    if (opts.nvm && (!opts.policy.empty() || opts.strict))
+        throw std::runtime_error("NVM boundary assumptions cannot override verification policy");
     if (opts.strict && opts.policy.empty()) throw std::runtime_error("--strict requires --policy");
     if (opts.solver.executable.empty()) opts.solver.executable = DefaultSolver();
     return opts;
@@ -279,6 +238,7 @@ void ReportFunction(Output& out, const FunctionReport& function)
 {
     const auto& report = function.report;
     const auto& plan = function.plan;
+    for (const auto& event : plan.boundaries) out.assumptions.events.emplace_back(function.name, event);
     auto entry = Describe(function.name, "entry", report.entry, plan);
     if (plan.error) entry.location = plan.error->site;
     out.Add(std::move(entry));
@@ -376,11 +336,13 @@ Functions Index(const ModuleBuilder& builder)
     return functions;
 }
 
+#include "VerificationIndex.inc"
 #include "ObjectChecks.inc"
 
-void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&)>& use,
+void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&, Limits)>& use,
              Output* output = nullptr, const SolverOptions* solver = nullptr,
-             const std::vector<fs::path>& dependencies = {})
+             const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false,
+             string* index = nullptr)
 {
     std::ifstream input(file);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
@@ -401,19 +363,28 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
     if (text.find('\0') != string::npos ||
         !(dependencies.empty() ? builder.AnalyzeSource(text) : builder.AnalyzeFiles()))
         throw std::runtime_error("source analysis failed");
-    if (output && solver) InterfaceChecks(*output, builder, *solver);
-    if (output && !dependencies.empty()) {
+    if (index) {
+        VerificationIndex graph;
+        graph.Visit(builder.TreeRootView());
+        *index = graph.Json(Index(builder));
+        return;
+    }
+    Limits limits;
+    if (nvm) limits.nvm = &builder.Registry();
+    limits.ioHasInput = io;
+    if (output && solver) InterfaceChecks(*output, builder, *solver, limits);
+    if (output) {
         VerificationSummary graph;
         graph.Visit(builder.TreeRootView());
         output->summary = graph.Json();
     }
-    use(Index(builder));
+    use(Index(builder), limits);
 }
 
-void VerifySelected(Output& out, const SnFunction& fn, const Target& target, const Options& opts)
+void VerifySelected(Output& out, const SnFunction& fn, const Target& target, const Options& opts, Limits limits)
 {
     out.target = fn.Name();
-    const auto calls = VerifyCalls(fn, opts.solver);
+    const auto calls = VerifyCalls(fn, opts.solver, limits);
     for (const auto& function : calls.functions) ReportFunction(out, function);
     if (!calls.complete) out.blocked = true;
     const auto& plan = calls.functions.back().plan;
@@ -445,7 +416,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
     if (!opts.policy.empty()) {
         fs::path baseline;
         targets = ReadPolicy(opts.policy, baseline);
-        Analyze(baseline, stdlib, [&](const Functions& functions) {
+        Analyze(baseline, stdlib, [&](const Functions& functions, Limits) {
             for (auto& entry : targets) {
                 auto it = functions.find(entry.first);
                 if (it == functions.end() || !it->second) {
@@ -462,11 +433,16 @@ void Run(Output& out, const Options& opts, const string& stdlib)
             }
         });
     }
-    Analyze(opts.source, stdlib, [&](const Functions& functions) {
+    Analyze(opts.source, stdlib, [&](const Functions& functions, Limits limits) {
         if (opts.policy.empty())
             for (auto& entry : functions)
                 if (entry.first.find('.') == string::npos && (!entry.second || !Properties(*entry.second).empty()))
                     targets.emplace(entry.first, Target{});
+        for (const auto& name : opts.deferred) {
+            auto it = functions.find(name);
+            if (it == functions.end() || !it->second || !targets.erase(name))
+                throw std::runtime_error("invalid deferred target: " + name);
+        }
         for (auto& entry : targets) {
             auto it = functions.find(entry.first);
             if (it == functions.end() || !it->second)
@@ -479,20 +455,39 @@ void Run(Output& out, const Options& opts, const string& stdlib)
                 for (auto& name : now.writes)
                     if (!old.writes.count(name))
                         out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
-            } else VerifySelected(out, *it->second, entry.second, opts);
+            } else VerifySelected(out, *it->second, entry.second, opts, limits);
         }
-    }, &out, &opts.solver, opts.dependencies);
+    }, &out, &opts.solver, opts.dependencies, opts.nvm, !opts.ioReference.empty());
 }
 } // namespace
 
 int VerifyCommand(int argc, char** argv, const std::string& stdlib)
 {
     Output out;
+    const bool preview = string(argv[1]) == "--verification-preview";
     bool json = false;
     for (int i = 2; i < argc; ++i) json |= string(argv[i]) == "--format=json";
     try {
-        Run(out, Parse(argc, argv), stdlib);
+        const auto opts = Parse(argc, argv);
+        if (string(argv[1]) == "--verification-index") {
+            if (opts.nvm || !opts.policy.empty()) throw std::runtime_error("standard mode only");
+            string index;
+            Analyze(opts.source, stdlib, {}, nullptr, nullptr, opts.dependencies, false, false, &index);
+            std::cout << index << "\n";
+            return 0;
+        }
+        if (preview && (opts.nvm || !opts.policy.empty()))
+            throw std::runtime_error("preview requires standard verification");
+        out.mode = opts.nvm ? "conditional" : opts.strict ? "strict" : opts.policy.empty() ? "standard" : "policy";
+        CheckIoHost(opts, stdlib);
+        Run(out, opts, stdlib);
+        if (preview) return out.Print(true, &opts.deferred);
+        CheckIoHost(opts, stdlib);
     } catch (const std::exception& error) {
+        if (preview || string(argv[1]) == "--verification-index") {
+            std::cerr << error.what() << "\n";
+            return 1;
+        }
         out.Add({"", "configuration", "Error", error.what()});
     }
     return out.Print(json);

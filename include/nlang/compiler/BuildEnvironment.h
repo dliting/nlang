@@ -65,6 +65,13 @@ struct BuildParams
 	//resolves to them and the run-time loader consumes them via its
 	//own extraction seam. Absolute paths, project-file order.
 	std::vector<std::string> m_nativeMembers;
+	//v0.16.25: the serialized package manifest (design D2) packed into
+	//the .npkg as a Manifest member keyed "package.manifest". The
+	//compiler carries bytes only - the manifest's semantics live in
+	//nlang_pkg, and ncc main fills this from the .nproj's version +
+	//<Dependencies>. Empty = the project declared no version = no
+	//member is embedded.
+	std::string m_manifestMember;
 	//Directory holding the standard library declaration files
 	//(stdlib/io.n, ...). Located by the host tool (ncc/nide via
 	//langservice::FindStdLibDir) and passed in; empty means no

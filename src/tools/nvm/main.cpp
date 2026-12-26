@@ -7,6 +7,7 @@
 #include "CrashReporter.h"
 #include "nlang/common/LibrarySearchPath.h"
 #include <nlang/core/ExitCodes.h>
+#include <nlang/pkg/LockFile.h>
 #include <nlang/runtime/Runtime.h>
 #ifdef _WIN32
 #include <windows.h>  //SetErrorMode/ExitProcess (was transitive via CrashReporter.h)
@@ -73,7 +74,8 @@ void ExitProcessFlushed(UINT code) {
 int main(int argc, char* argv[]) {
     if (argc < 2) {
         std::cerr << "Usage: nvm <program.ncu|.npkg> [-I <dir>...] "
-                     "[--verbose | -v] [--gc-stress=N] [--carriers=N]\n"
+                     "[--lock <nlang.lock>] [--verbose | -v] "
+                     "[--gc-stress=N] [--carriers=N]\n"
                   << "       nvm --version\n";
         return 1;
     }
@@ -121,6 +123,7 @@ int main(int argc, char* argv[]) {
     constexpr long kMaxCarrierThreads = 64;
     uint32_t carriers = 0;  //0 = auto (cap the default by the machine)
     std::vector<std::string> importDirs;
+    std::string lockPath;  //v0.16.25 D7: the project's nlang.lock, if any
     bool verbose = false;
     int moduleArg = -1;
     for (int i = 1; i < argc; ++i) {
@@ -185,6 +188,26 @@ int main(int argc, char* argv[]) {
             importDirs.push_back(argv[++i]);
         } else if (a.size() > 2 && a.compare(0, 2, "-I") == 0) {
             importDirs.push_back(a.substr(2));
+        } else if (a.rfind("--lock=", 0) == 0) {
+            //Glued twin of --lock (the --gc-stress=/--carriers= house
+            //spelling): a dropped --lock= would run the artifact
+            //without the store — under stdlib shadowing that silently
+            //executes the wrong package, so the value is not optional.
+            lockPath = a.substr(7);
+            if (lockPath.empty()) {
+                std::fprintf(stderr,
+                    "nvm: option --lock requires a value\n");
+                return 1;
+            }
+        } else if (a == "--lock") {
+            //v0.16.25 D7: the project lock whose store dirs feed the
+            //project-packages search layer; a missing value is a mistake.
+            if (i + 1 >= argc) {
+                std::fprintf(stderr,
+                    "nvm: option --lock requires a value\n");
+                return 1;
+            }
+            lockPath = argv[++i];
         } else if (a == "--verbose" || a == "-v") {
             //Print the resolved import search path, then run normally.
             verbose = true;
@@ -194,7 +217,8 @@ int main(int argc, char* argv[]) {
     }
     if (moduleArg < 0) {
         std::cerr << "Usage: nvm <program.ncu|.npkg> [-I <dir>...] "
-                     "[--verbose | -v] [--gc-stress=N] [--carriers=N]\n"
+                     "[--lock <nlang.lock>] [--verbose | -v] "
+                     "[--gc-stress=N] [--carriers=N]\n"
                   << "       nvm --version\n";
         return 1;
     }
@@ -208,6 +232,17 @@ int main(int argc, char* argv[]) {
     executor.SetCarrierThreadCount(carriers);
     //Phase 9f: host-provided natives (e2e test surface).
     RegisterTestNatives(executor);
+    //v0.16.25 D7: a lock consumes, never resolves — every store file is
+    //validated up front so a missing package fails before the user
+    //program's first instruction, tool-failure style.
+    std::vector<std::string> packageDirs;
+    if (!lockPath.empty()) {
+        std::string lockErr;
+        if (!nlang::pkg::LoadLockForRun(lockPath, packageDirs, &lockErr)) {
+            std::cerr << "Error: " << lockErr << "\n";
+            return EXIT_TOOL_FAILURE;
+        }
+    }
     int result = 1;
     try {
         //Phase 6: every artifact executes through the closure loader and
@@ -218,18 +253,20 @@ int main(int argc, char* argv[]) {
         fs::path modPath(argv[moduleArg]);
         SearchPathInput search;
         search.explicitDirs = importDirs;
+        search.packageDirs = packageDirs;
         search.baseDirs.push_back(modPath.parent_path().string());
         if (const char* env = std::getenv("NLANG_PATH"))
             search.pathEnv = env;
         search.systemDirs = {
             NativeLibraryLoader::ExecutableDir(), "."
         };
-        //Unified library search: CLI -I > module dir > NLANG_PATH >
-        //exe dir/cwd (native DLLs may ship beside the module or in -I
-        //dirs), plus the system stdlib directory (where the stdlib
-        //packages live) last. ONE list serves both the native search dirs
-        //and the closure loader (ndb composes the same way). The layered
-        //build keeps per-directory attribution for --verbose.
+        //Unified library search: CLI -I > --lock store dirs (v0.16.25 D7)
+        //> module dir > NLANG_PATH > exe dir/cwd (native DLLs may ship
+        //beside the module or in -I dirs), plus the system stdlib
+        //directory (where the stdlib packages live) last. ONE list
+        //serves both the native search dirs and the closure loader
+        //(ndb composes the same way). The layered build keeps
+        //per-directory attribution for --verbose.
         std::vector<SearchDirEntry> tracedDirs =
             BuildLibrarySearchPathLayered(search);
         const std::string stdlibDir = langservice::FindStdLibDir(

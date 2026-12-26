@@ -4,7 +4,7 @@
 // project file's directory. Fixtures are written to a temp dir so the test
 // is self-contained.
 #include "test_support/test_scratch.h"
-#include "ProjectFile.h"
+#include "nlang/pkg/ProjectFile.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -45,9 +45,9 @@ int main() {
             "    <File path=\"sub/utils.n\"/>\n"
             "  </Sources>\n"
             "</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.name == "Hello");
         CHECK(pf.projectDir == tmp.string());
         CHECK(pf.sources.size() == 2);
@@ -57,10 +57,10 @@ int main() {
 
     // 2. Missing project file → error mentions the path.
     {
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
         auto missing = (tmp / "no_such.nproj").string();
-        CHECK(!nlang::ProjectFile::Load(missing, pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(missing, pf, err));
         CHECK(!err.empty());
     }
 
@@ -68,9 +68,9 @@ int main() {
     {
         auto proj = WriteFixture(tmp, "broken.nproj",
             "<Project name='x'><Sources>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -78,9 +78,9 @@ int main() {
     {
         auto proj = WriteFixture(tmp, "wrongroot.nproj",
             "<?xml version=\"1.0\"?>\n<Solution name=\"s\"/>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -90,9 +90,9 @@ int main() {
         auto proj = WriteFixture(tmp, "empty.nproj",
             "<?xml version=\"1.0\"?>\n"
             "<Project name=\"Empty\">\n  <Sources/>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -101,9 +101,9 @@ int main() {
         auto proj = WriteFixture(tmp, "noattr.nproj",
             "<?xml version=\"1.0\"?>\n"
             "<Project name=\"X\">\n  <Sources>\n    <File/>\n  </Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -113,9 +113,9 @@ int main() {
             "<?xml version=\"1.0\"?>\n"
             "<Project name=\"Out\" outputDir=\"bin\">\n"
             "  <Sources><File path=\"main.n\"/></Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.outputDir == "bin");
     }
 
@@ -124,9 +124,9 @@ int main() {
         auto proj = WriteFixture(tmp, "noname.nproj",
             "<?xml version=\"1.0\"?>\n"
             "<Project>\n  <Sources><File path=\"main.n\"/></Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.name == "noname");
     }
 
@@ -139,9 +139,9 @@ int main() {
             "    <File path=\"main.n\"/>\n"
             "    <File path=\"sub/../main.n\"/>\n"
             "  </Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -153,9 +153,9 @@ int main() {
             "  <Sources><File path=\"" + abs.string() + "\"/></Sources>\n"
             "</Project>\n";
         auto proj = WriteFixture(tmp, "absfile.nproj", xml);
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.sources.size() == 1);
         CHECK(pf.sources[0] == abs.string());
     }
@@ -171,9 +171,9 @@ int main() {
             "    <File path=\"Main.n\"/>\n"
             "    <File path=\"main.n\"/>\n"
             "  </Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 #endif
@@ -185,9 +185,9 @@ int main() {
             "<?xml version=\"1.0\"?>\n"
             "<Project name=\"T\">\n  <Sources><File path=\"main.n\"/></Sources>\n"
             "  <Sources><File path=\"extra.n\"/></Sources>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -203,9 +203,9 @@ int main() {
             "    <Dir path=\"vendor/x\"/>\n"
             "  </ImportPaths>\n"
             "</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.importPaths.size() == 2);
         CHECK(pf.importPaths[0] ==
             (tmp / "libs/acme").lexically_normal().string());
@@ -219,9 +219,9 @@ int main() {
             "<?xml version=\"1.0\"?>\n<Project name=\"X\">\n"
             "  <Sources><File path=\"main.n\"/></Sources>\n"
             "  <ImportPaths><Dir/></ImportPaths>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -233,9 +233,9 @@ int main() {
             "  <Sources><File path=\"main.n\"/></Sources>\n"
             "  <ImportPaths><Dir path=\"a\"/></ImportPaths>\n"
             "  <ImportPaths><Dir path=\"b\"/></ImportPaths>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -252,9 +252,9 @@ int main() {
             "    <Native path=\"vendor/zlib.dll\"/>\n"
             "  </Natives>\n"
             "</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(pf.nativeMembers.size() == 2);
         CHECK(pf.nativeMembers[0] ==
             (tmp / "libs/nlang_net.dll").lexically_normal().string());
@@ -268,9 +268,9 @@ int main() {
             "<?xml version=\"1.0\"?>\n<Project name=\"X\">\n"
             "  <Sources><File path=\"main.n\"/></Sources>\n"
             "  <Natives><Native/></Natives>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
     }
 
@@ -282,10 +282,150 @@ int main() {
             "  <Sources><File path=\"main.n\"/></Sources>\n"
             "  <Natives><Native path=\"a.dll\"/></Natives>\n"
             "  <Natives><Native path=\"b.dll\"/></Natives>\n</Project>\n");
-        nlang::ProjectFile pf;
+        nlang::pkg::ProjectFile pf;
         std::string err;
-        CHECK(!nlang::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
         CHECK(!err.empty());
+    }
+
+    // --- v0.16.25: version attribute + <Dependencies> block (design D2) ---
+
+    // 19. Dependencies load: file order, range parsed.
+    {
+        auto proj = WriteFixture(tmp, "deps_ok.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"app\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"json\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(pf.version.empty());
+        CHECK(pf.dependencies.size() == 1);
+        CHECK(pf.dependencies[0].name == "json");
+        CHECK(pf.dependencies[0].range.ToString() == "^1.0.0");
+    }
+
+    // 20. version attribute loads (declared version enables manifest+publish).
+    {
+        auto proj = WriteFixture(tmp, "version_ok.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\" version=\"1.2.0\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(pf.version == "1.2.0");
+        CHECK(pf.dependencies.empty());
+    }
+
+    // 21. A bad version is a named diagnostic.
+    {
+        auto proj = WriteFixture(tmp, "version_bad.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\" version=\"1.2\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(err.find("version") != std::string::npos);
+    }
+
+    // 22. A bad range is a named diagnostic.
+    {
+        auto proj = WriteFixture(tmp, "range_bad.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"app\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"json\" range=\"^1\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(err.find("range") != std::string::npos);
+    }
+
+    // 23. A dependency name outside the package charset (path escape
+    //     attempt) is a named diagnostic.
+    {
+        auto proj = WriteFixture(tmp, "name_bad.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"app\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"../evil\" range=\"*\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(err.find("name") != std::string::npos);
+    }
+
+    // 24. Duplicate <Dep> names are rejected (same rule as duplicate <File>).
+    {
+        auto proj = WriteFixture(tmp, "dup_dep.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"app\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"json\" range=\"*\"/>"
+            "<Dep name=\"json\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(!nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        CHECK(!err.empty());
+    }
+
+    // 25. BuildProjectManifestMember: a declared version yields the
+    //     golden manifest bytes, dependencies sorted by name regardless
+    //     of project order (the serializer owns the sort).
+    {
+        WriteFixture(tmp, "main.n", "");
+        auto proj = WriteFixture(tmp, "memb_ok.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\" version=\"1.2.3\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"zulu\" range=\"^2.0.0\"/>"
+            "<Dep name=\"alpha\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        std::string bytes;
+        CHECK(nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes ==
+            "<Manifest name=\"mylib\" version=\"1.2.3\">\n"
+            "    <Dependencies>\n"
+            "        <Dep name=\"alpha\" range=\"^1.0.0\"/>\n"
+            "        <Dep name=\"zulu\" range=\"^2.0.0\"/>\n"
+            "    </Dependencies>\n"
+            "</Manifest>\n");
+    }
+
+    // 26. No declared version = no member: true with empty bytes (the
+    //     "embedded iff version declared" rule, D2).
+    {
+        WriteFixture(tmp, "main.n", "");
+        auto proj = WriteFixture(tmp, "memb_noversion.nproj",
+            "<?xml version=\"1.0\"?>\n<Project name=\"mylib\">\n"
+            "  <Sources><File path=\"main.n\"/></Sources>\n"
+            "  <Dependencies><Dep name=\"json\" range=\"^1.0.0\"/></Dependencies>\n"
+            "</Project>\n");
+        nlang::pkg::ProjectFile pf;
+        std::string err;
+        CHECK(nlang::pkg::ProjectFile::Load(proj.string(), pf, err));
+        std::string bytes;
+        CHECK(nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes.empty());
+    }
+
+    // 27. A hand-built ProjectFile with an unparsable version is a
+    //     named error - the seam defends itself even though Load
+    //     validates the attribute (npkg calls it on its own paths).
+    {
+        nlang::pkg::ProjectFile pf;
+        pf.name = "mylib";
+        pf.version = "1.2";
+        std::string bytes = "sentinel";
+        std::string err;
+        CHECK(!nlang::pkg::BuildProjectManifestMember(pf, bytes, err));
+        CHECK(bytes.empty());
+        CHECK(err.find("version") != std::string::npos);
     }
 
     std::printf("\n=== Results: %s (%d failure%s) ===\n",

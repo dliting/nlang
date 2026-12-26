@@ -96,6 +96,21 @@ class ContractChecker
 
     Type Check(SnExpression &expr)
     {
+        if (expr.Kind() == NK_SubscriptExpr && m_function &&
+            (m_clause.AssertionMode() == Mode::Verify || m_clause.AssertionMode() == Mode::Invariant)) {
+            auto& read = static_cast<SnSubscriptExpr&>(expr);
+            auto* id = dynamic_cast<SnIdentifierExpr*>(read.Array());
+            auto* param = id ? dynamic_cast<SnDataField*>(Lookup(id->Name())) : nullptr;
+            auto* array = param ? dynamic_cast<SnArrayTypeExpr*>(param->Type()) : nullptr;
+            auto* index = dynamic_cast<SnLiteralExpr*>(read.Index());
+            if (!array || array->Rank() != 1 || !array->ElementType()->Field() ||
+                array->ElementType()->Field()->Kind() != NK_Int32 || param->Kind() != NK_FormalParam ||
+                param->ContainFlags(NF_Ref) || read.NewArrayElem() || read.Indices().size() != 1 ||
+                !index || index->ContainFlags(NF_NullLiteral) || index->Value().Type()->Kind() != NK_Int32)
+                return Error(expr, "expected an int array parameter and literal int index");
+            id->m_pField = param;
+            return Type::Integer;
+        }
         if (expr.Kind() == NK_InvokeExpr)
             return Observation(static_cast<SnInvokeExpr &>(expr));
         if (expr.Kind() == NK_IdentifierExpr)
