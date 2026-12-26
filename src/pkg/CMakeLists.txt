@@ -6,6 +6,7 @@ add_library(nlang_pkg
     VersionRange.cpp
     Manifest.cpp
     ProjectFile.cpp
+    LockFile.cpp
 )
 target_include_directories(nlang_pkg
     PUBLIC
