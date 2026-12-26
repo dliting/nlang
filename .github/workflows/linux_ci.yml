@@ -1,0 +1,74 @@
+# linux_ci.yml -- the Linux continuous-integration leg (v0.16.26 design,
+# docs/dev/linux_ci_design.md D3): configure -> build -> ctest -> e2e ->
+# package, mirroring tools/wsl_linux_check.sh's first four legs. The tree
+# under test is the pushed branch itself (the merged master line carries
+# both the Windows and the Linux code since the 8th merge).
+#
+# Exclusions and premises, from the design:
+# - source_size_guard: four pre-existing size debts stay red by ruling;
+#   a permanently red test destroys the CI signal, so it is excluded
+#   until the debts are paid.
+# - The e2e runner's timing-gate exemptions (2026-11-26 ruling) ride in
+#   the runner's own logic; CI does not re-litigate them.
+# - Z3 is installed to widen the verification check surface (its absence
+#   would SKIP, not fail); CUDA is not installed, keeping the runner
+#   light -- the cuda leg semantics are SKIP, not FAIL.
+# - Docs are OFF: the mkdocs pipeline needs the pinned Windows-side
+#   Python environment; the docs site is published by another flow.
+name: linux_ci
+
+on:
+  push:
+    branches: [dev, master]
+  pull_request:
+    branches: [master]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flex bison ninja-build z3
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Debug
+          -DNLANG_BUILD_TESTS=ON
+          -DNLANG_BUILD_DOCS=OFF
+          -DPython3_EXECUTABLE=$(command -v python3)
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Test
+        working-directory: build
+        run: ctest --output-on-failure -E "^source_size_guard$"
+
+      # Tool paths must be absolute: the runner compiles each scenario
+      # with cwd=its output dir (run_e2e_tests.py's out_dir), so relative
+      # tool paths resolve against the scenario dir and every compile
+      # dies with ENOENT before the first test runs.
+      - name: E2E
+        run: >
+          NLANG_E2E_TENSOR_BACKEND=cpu
+          python3 -I tests/e2e/run_e2e_tests.py
+          $PWD/build/src/tools/ncc/ncc
+          $PWD/build/src/tools/nvm/nvm
+          $PWD/build/src/tools/ndb/ndb
+          --config=Debug --timeout=120
+
+      - name: Package
+        run: cmake --build build --target package
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nlang-linux-packages-${{ github.run_number }}
+          path: |
+            build/NLang-*-linux-x64.tar.gz
+            build/NLang-*-linux-x64.deb
