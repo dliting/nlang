@@ -748,9 +748,15 @@ elseif(UNIX)
     #The portable-archive counterpart of the Windows zip: the same
     #install layout, unpack-and-run. TGZ over XZ for the widest tar
     #compatibility; the premise is a prefix-installed Qt (see the
-    #install rules' Linux arm).
-    set(CPACK_GENERATOR "TGZ")
-    set(CPACK_PACKAGE_FILE_NAME "NLang-${NLANG_VERSION}-linux64")
+    #install rules' Linux arm). DEB rides the same install rules and
+    #claims no runtime dependencies of its own (libstdc++ ships with
+    #the system); Debian policy lowercases the package name, so the
+    #binary package is "nlang" while the file names keep the NLang
+    #spelling and the win64-symmetric linux-x64 tag.
+    set(CPACK_GENERATOR "TGZ;DEB")
+    set(CPACK_PACKAGE_FILE_NAME "NLang-${NLANG_VERSION}-linux-x64")
+    set(CPACK_DEBIAN_PACKAGE_NAME "nlang")
+    set(CPACK_DEBIAN_PACKAGE_MAINTAINER "NLang Project <maintainer@nlang>")
 endif()
 # Values with quotes (the NSIS extra install commands) must reach cpack
 # verbatim: without this the config file writes them unescaped and the
