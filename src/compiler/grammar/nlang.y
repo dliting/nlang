@@ -1387,17 +1387,26 @@ Contracts: '@' TT_Identifier '(' Expression ')' {
 			} ;
 
 // At file scope the first constructor argument also starts a formal
-// parameter. Preserve the existing diagnostic when a qualified or
-// incomplete generic type reaches its delimiter without a parameter name.
+// parameter. The retirement carrier (Statement -> LocalDeclStmt's
+// LocalDeclList arm) finishes the same spellings, so the rejection arms
+// rank below it (dprec 2 < Statement's 3): every module-scope
+// direct-initialization shape both readings can finish reports the named
+// retirement diagnostic the manual and the top-level corpus rows pin
+// (v0.16.26 probes: the plain-type, dotted, bare-identifier and
+// incomplete-generic spellings all report it; err_top_level_rel_arg is
+// the pin that moved with them). The bare rejection survives where the
+// statement reading dies first - the closed generic-qualified
+// `a.b<int>` shape, whose comparison chain cannot close as an
+// expression, keeps it.
 RejectedFormal: QualifiedType { delete $1; }
               | IdentifierExpr '<' Type { delete $1; delete $3; } ;
 
-TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
+TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 2 {
                     parser.Log(CLL_Error, @5, "syntax error");
                     parser.Log(CLL_Error, @1, "Invalid statement.");
                     delete $1; delete $2; $$ = nullptr;
                 } |
-                HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 5 {
+                HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 2 {
                     parser.Log(CLL_Error, @5, "syntax error");
                     parser.Log(CLL_Error, @1, "Invalid statement.");
                     delete $1; delete $2; delete $6; $$ = nullptr;
@@ -1433,7 +1442,12 @@ TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 5 {
 					//v0.13.13b D-1: a file-level variable declaration reads as a
 					//module variable (CompileUnit routes the field into the hidden
 					//module holder). The shape is the local-declaration statement's
-					//spelling; prefer module storage to script locals.
+					//spelling; prefer module storage to script locals. No
+					//parenthesized arm rides here, so the retired direct-init
+					//spellings never compete at this rule (v0.16.26 note: an
+					//earlier attempt raised this to 6 on the wrong theory that
+					//this rule carried them; the real ruling sits on the
+					//RejectedFormal arms above).
 					TopModuleVar %dprec 4 {
 						$$ = $1;
 					} |
