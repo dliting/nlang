@@ -192,7 +192,7 @@ def scenario_publish_install_run(ncc, nvm, npkg, root):
 
 def scenario_narrowing(ncc, nvm, npkg, root):
     """base 1.3.0 and 1.9.0 are published; a wants ^1.2.0 (which alone
-    would take 1.9.0), b pins =1.3.0 - the app's lock lands on 1.3.0."""
+    would take 1.9.0), b pins 1.3.0 - the app's lock lands on 1.3.0."""
     registry = root / 'registry'
     out = root / 'out'
 
