@@ -1,5 +1,5 @@
 /*---
-    ProjectBuild.h — the ncc project-mode glue (v0.17.0, design D2/D7):
+    ProjectBuild.h — the ncc project-mode glue (v0.16.25, design D2/D7):
     one seam assembling the BuildParams for a loaded .nproj and one
     enforcing the lock contract, so main.cpp stays a thin CLI shell
     under the size guard and every project-mode semantic (sources,

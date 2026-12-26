@@ -233,7 +233,7 @@ bool PackNativeMembers(BuildEnvironment& env, NcuPackageWriter& packer)
 	return true;
 }
 
-//The embedded-manifest half of WritePackageArtifact (v0.17.0, design
+//The embedded-manifest half of WritePackageArtifact (v0.16.25, design
 //D2/D3): the bytes ncc main prepared ride the archive as a Manifest
 //member keyed "package.manifest" - the package's identity authority.
 //Empty bytes = the project declared no version = nothing to embed.

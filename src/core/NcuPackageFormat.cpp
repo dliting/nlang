@@ -21,7 +21,7 @@ namespace
 const char NPKG_MAGIC[8] = {'N', 'L', 'A', 'N', 'G', 'P', 'K', 'G'};
 constexpr uint16_t NPKG_FORMAT_MAJOR = 1;
 //1.1 added the member-kind byte to the table; 1.2 adds the Manifest
-//member kind (v0.17.0: the package's embedded identity). The row
+//member kind (v0.16.25: the package's embedded identity). The row
 //layout is unchanged - the kind byte already existed. Reading accepts
 //every earlier minor; writing always emits the current format (a 1.2
 //package is refused by a 1.1-only reader with the version named - the

@@ -338,12 +338,12 @@ add_subdirectory(src/embed)
 #install(DIRECTORY examples/) rule further down.
 add_subdirectory(examples)
 add_subdirectory(src/3rdparty/tinyxml2)
-#nlang_pkg (v0.17.0 package manager) after tinyxml2 which it links, and
+#nlang_pkg (v0.16.25 package manager) after tinyxml2 which it links, and
 #before the tools that consume it (ncc/nvm link it from Task 3 on).
 add_subdirectory(src/pkg)
 add_subdirectory(src/tools/ncc)
 add_subdirectory(src/tools/nvm)
-#npkg (v0.17.0 package manager) after nvm: nlang_pkg is already on the
+#npkg (v0.16.25 package manager) after nvm: nlang_pkg is already on the
 #tree above; npkg consumes it plus core and the generated version lib.
 add_subdirectory(src/tools/npkg)
 add_subdirectory(src/tools/ndisasm)

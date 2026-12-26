@@ -180,7 +180,7 @@ static void TestFormat() {
 }
 
 static void TestProjectPackagesLayer() {
-    // v0.17.0 D7: the project-packages layer sits between the project
+    // v0.16.25 D7: the project-packages layer sits between the project
     // import paths and the local dir, so a store package shadows any
     // same-named stdlib package (the system layer) - a feature, not a
     // leak: the store holds exactly the locked closure.

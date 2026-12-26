@@ -9,7 +9,7 @@
  *   1. explicitDirs  - command-line -I (highest)
  *   2. configuredDirs - project file <ImportPaths>
  *   3. packageDirs    - lock-validated store dirs of the project's
- *                      packages (v0.17.0 D7; shadowing a same-named
+ *                      packages (v0.16.25 D7; shadowing a same-named
  *                      stdlib package is the point - the store holds
  *                      exactly the locked closure)
  *   4. baseDirs       - project/source/module directory (local)
@@ -32,7 +32,7 @@ namespace nlang {
 struct SearchPathInput {
     std::vector<std::string> explicitDirs;
     std::vector<std::string> configuredDirs;
-    //Lock-validated package store dirs (v0.17.0 D7): one directory per
+    //Lock-validated package store dirs (v0.16.25 D7): one directory per
     //lock entry, filled by ncc -p from ValidateProjectLock and by nvm
     //from LoadLockForRun. Empty = no lock in play.
     std::vector<std::string> packageDirs;
@@ -47,7 +47,7 @@ struct SearchPathInput {
 enum class SearchLayer {
     CommandLine,      //-I
     Project,          //.nproj <ImportPaths>
-    ProjectPackages,  //lock-validated store dirs (v0.17.0 D7)
+    ProjectPackages,  //lock-validated store dirs (v0.16.25 D7)
     Local,            //source / project / module directory
     Environment,      //NLANG_PATH
     System            //standard library, executable dir, working dir

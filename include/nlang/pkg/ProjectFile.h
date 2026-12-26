@@ -1,8 +1,8 @@
 /*--- ProjectFile.h - the .nproj project file reader -----------------
  *
- * Phase 10 Step 0 introduced the reader inside ncc; v0.17.0 moved it
+ * Phase 10 Step 0 introduced the reader inside ncc; v0.16.25 moved it
  * here (nlang_pkg, design D9) so npkg and ncc share ONE .nproj parser
- * - never a second implementation. v0.17.0 also extends the shape
+ * - never a second implementation. v0.16.25 also extends the shape
  * (design D2): the <Project> element may carry a version attribute
  * (its presence opts the project into embedding a manifest and into
  * publishing) and a <Dependencies> block of <Dep name range/> rows.
@@ -35,7 +35,7 @@ namespace nlang::pkg {
 //Paths are relative to the .nproj's directory and resolved to absolute on
 //load. intermediateDir is IDE-facing and ignored by ncc, which only
 //consumes name/outputDir/sources/importPaths/nativeMembers. version and
-//dependencies feed the package manager (v0.17.0): a declared version
+//dependencies feed the package manager (v0.16.25): a declared version
 //embeds a manifest at build time and enables publish; dependencies
 //declare third-party requirements resolved by npkg install.
 struct ProjectFile {
@@ -65,7 +65,7 @@ struct ProjectFile {
 };
 
 //The project's declared identity as the embedded manifest member bytes
-//(v0.17.0 design D2/D3): name + parsed version + dependencies through
+//(v0.16.25 design D2/D3): name + parsed version + dependencies through
 //the serializer's golden template. No declared version = no manifest,
 //so true with empty memberBytes (the "embedded iff version declared"
 //rule). A declared version that fails to parse is false with a

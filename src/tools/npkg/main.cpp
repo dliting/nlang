@@ -1,5 +1,5 @@
 /*---
-    npkg main - the package-manager CLI entry (v0.17.0, design D8):
+    npkg main - the package-manager CLI entry (v0.16.25, design D8):
     command dispatch and usage only; every command lives in its own TU
     (Install/Publish/List) so each one's failure surface reads in one
     place and the size guard stays clean. Failure contract: every

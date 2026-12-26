@@ -30,7 +30,7 @@ static std::string SourceKey(const fs::path& abs) {
 }
 
 //Header half of Load: reset `out` and read the <Project> attributes
-//(name defaults to the file stem, outputDir may be empty). v0.17.0 adds
+//(name defaults to the file stem, outputDir may be empty). v0.16.25 adds
 //the optional version attribute: its presence opts the project into
 //embedding a manifest and into publish (design D2). A declared but
 //malformed version is a named error, not a silent default.
@@ -190,7 +190,7 @@ static bool CollectImportPathsBlock(const tinyxml2::XMLElement* root,
     return CollectImportDirs(importPaths, projectPath, out, error);
 }
 
-//<Dependencies> half of Load (v0.17.0, design D2): each <Dep name range/>
+//<Dependencies> half of Load (v0.16.25, design D2): each <Dep name range/>
 //names a third-party requirement. The name must be inside the package
 //charset (a name outside it is a path-escape attempt) and the range must
 //parse; a duplicate name is a user mistake rejected like a duplicate

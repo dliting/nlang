@@ -4,7 +4,7 @@
 	well-formedness validation plus BOM handling. Both the scanner (`.n`)
 	and the project loader (`.nproj`) funnel their raw bytes through here,
 	so an encoding mistake is rejected with one named diagnosis instead of
-	smuggling mojibake into tokens. Lives in core since v0.17.0: the .nproj
+	smuggling mojibake into tokens. Lives in core since v0.16.25: the .nproj
 	reader moved into nlang_pkg, which shares this contract with the
 	scanner and may not reach the compiler's public face.
 -----------------------------------------------------------------------------*/

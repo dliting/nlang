@@ -26,7 +26,7 @@ namespace
 namespace fs = std::filesystem;
 
 //The layered search for a run: -I dirs, the lock-validated package
-//store dirs (v0.17.0 D7), the artifact's own directory, NLANG_PATH,
+//store dirs (v0.16.25 D7), the artifact's own directory, NLANG_PATH,
 //then the system roots (exe directory, stdlib, cwd); verbose prints
 //the per-directory attribution. Order matters: a loose library on an
 //earlier layer outranks its packed copy.
@@ -56,7 +56,7 @@ std::vector<std::string> AssembleRunSearchDirs(const std::string& artifact,
     return allDirs;
 }
 
-//v0.17.0 D7: a lock consumes, never resolves. An empty lockPath = no
+//v0.16.25 D7: a lock consumes, never resolves. An empty lockPath = no
 //lock in play (true, no dirs). A load failure is printed here with the
 //store file it names, so the caller fails before the user program's
 //first instruction, tool-failure style.

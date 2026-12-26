@@ -54,7 +54,7 @@ COMPILER_ZONES = ("src/compiler", "include/nlang/compiler",
                   "include/nlang/core", "include/nlang/runtime",
                   "include/nlang/langservice", "src/3rdparty")
 
-# v0.17.0 package manager (docs/dev/package_manager_design.md D9):
+# v0.16.25 package manager (docs/dev/package_manager_design.md D9):
 # nlang_pkg sits above nlang_core and beside the compiler/vm pair. Its
 # include face may reach core, runtime (via core's public face) and
 # vendored third-party code - never the compiler or the vm.
@@ -115,7 +115,7 @@ CMAKE_ASSERTIONS = [
     (5, [("src/tools/nvm/CMakeLists.txt", ("nlang_compiler",)),
          ("src/tools/ndb/CMakeLists.txt", ("nlang_compiler",)),
          ("src/tools/ndisasm/CMakeLists.txt", ("nlang_compiler",))]),
-    # v0.17.0: the pkg library's build face must not name or borrow the
+    # v0.16.25: the pkg library's build face must not name or borrow the
     # compiler or the vm (the DAG: compiler/vm never depend on pkg, and
     # pkg never depends on either - it only reaches core).
     (7, [("src/pkg/CMakeLists.txt",

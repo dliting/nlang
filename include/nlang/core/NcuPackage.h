@@ -8,7 +8,7 @@ record), a member table (module path -> offset/length/checksum, sorted
 by path for deterministic output), and the embedded member blobs.
 Format 1.1 added a member-kind byte to the table: a member is a compiled
 unit image or a native host library keyed by file name (no import name
-ever matches it). Format 1.2 (v0.17.0) adds the Manifest member kind -
+ever matches it). Format 1.2 (v0.16.25) adds the Manifest member kind -
 the package's embedded identity, keyed "package.manifest". Reading
 accepts 1.0, 1.1 and 1.2; writing is version-locked to the current
 format.
@@ -40,7 +40,7 @@ uint64_t NcuChecksum(const char *data, size_t size);
 //Member kinds. A unit member is a compiled unit image named by its
 //dotted module path; a native member is a host dynamic library named by
 //its file name and carried for run-time extraction - no import name
-//resolves to it. A manifest member (format 1.2, v0.17.0) is the
+//resolves to it. A manifest member (format 1.2, v0.16.25) is the
 //package's embedded identity - XML bytes keyed "package.manifest", the
 //authority for name/version at install time, and like native members
 //no import name ever resolves to it.

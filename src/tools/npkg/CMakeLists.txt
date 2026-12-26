@@ -1,4 +1,4 @@
-#npkg - the package-manager CLI (v0.17.0, design D8): install/publish/
+#npkg - the package-manager CLI (v0.16.25, design D8): install/publish/
 #list. Links nlang_pkg only (the manager's whole surface); nlang_core
 #PUBLIC rides along through nlang_pkg, listed explicitly for the
 #container/exit-code headers npkg includes directly.

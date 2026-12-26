@@ -415,7 +415,7 @@ int main() {
         CHECK(blob == image1, "1.0 lazy bytes identical");
     }
 
-    //(11) Format 1.2 manifest members (v0.17.0): the package identity
+    //(11) Format 1.2 manifest members (v0.16.25): the package identity
     //rides the archive as a Manifest member keyed "package.manifest".
     //It round trips byte-identical, answers no module path, and the
     //duplicate-key rejection covers unit-vs-manifest collisions in

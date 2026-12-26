@@ -1,4 +1,4 @@
-#nlang_pkg — the package-manager library (v0.17.0, design D9): versions
+#nlang_pkg — the package-manager library (v0.16.25, design D9): versions
 #and ranges, the embedded manifest, the .nproj reader, the lock file,
 #the local registry and the resolver. Sits above nlang_core (NcuChecksum,
 #the .npkg reader) and beside the compiler/vm pair; they never link it.

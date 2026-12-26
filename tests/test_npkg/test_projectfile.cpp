@@ -288,7 +288,7 @@ int main() {
         CHECK(!err.empty());
     }
 
-    // --- v0.17.0: version attribute + <Dependencies> block (design D2) ---
+    // --- v0.16.25: version attribute + <Dependencies> block (design D2) ---
 
     // 19. Dependencies load: file order, range parsed.
     {

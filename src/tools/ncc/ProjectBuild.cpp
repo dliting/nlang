@@ -20,7 +20,7 @@ bool ApplyProjectToParams(const nlang::pkg::ProjectFile& project,
     params.m_bProjectMode = true;
     for (const auto& n : project.nativeMembers)
         params.m_nativeMembers.push_back(n);
-    //v0.17.0 design D2: the identity manifest member (no version =
+    //v0.16.25 design D2: the identity manifest member (no version =
     //no member; the compiler carries bytes only, nlang_pkg builds
     //them). The manifest parse was validated at Load already; this
     //seam still owns the failure path for its own callers.

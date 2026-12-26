@@ -233,7 +233,7 @@ int main(int argc, char* argv[]) {
     //Phase 10 Step 0: project mode — load .nproj, collect sources.
     ProjectFile project;
     std::string projectName;
-    //v0.17.0 D7: one store dir per lock entry (the project-packages
+    //v0.16.25 D7: one store dir per lock entry (the project-packages
     //search layer); filled by the lock check below.
     std::vector<std::string> packageDirs;
     if (!projectFile.empty()) {

@@ -14,7 +14,7 @@ namespace nccsearch {
 
 //Assemble the unified, ordered library search path for a compile/build
 //invocation: CLI -I > project <ImportPaths> > project packages (the
-//lock-validated store dirs, v0.17.0 D7) > local source/project dir >
+//lock-validated store dirs, v0.16.25 D7) > local source/project dir >
 //NLANG_PATH > stdlib/exe/cwd. The same dirs drive .n source discovery and
 //native DLL loading. Pure (the resolver does no existence checks). The
 //layered result keeps per-directory attribution for --verbose.

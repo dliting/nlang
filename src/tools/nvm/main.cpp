@@ -123,7 +123,7 @@ int main(int argc, char* argv[]) {
     constexpr long kMaxCarrierThreads = 64;
     uint32_t carriers = 0;  //0 = auto (cap the default by the machine)
     std::vector<std::string> importDirs;
-    std::string lockPath;  //v0.17.0 D7: the project's nlang.lock, if any
+    std::string lockPath;  //v0.16.25 D7: the project's nlang.lock, if any
     bool verbose = false;
     int moduleArg = -1;
     for (int i = 1; i < argc; ++i) {
@@ -172,7 +172,7 @@ int main(int argc, char* argv[]) {
         } else if (a.size() > 2 && a.compare(0, 2, "-I") == 0) {
             importDirs.push_back(a.substr(2));
         } else if (a == "--lock") {
-            //v0.17.0 D7: the project lock whose store dirs feed the
+            //v0.16.25 D7: the project lock whose store dirs feed the
             //project-packages search layer; a missing value is a mistake.
             if (i + 1 >= argc) {
                 std::fprintf(stderr,
@@ -204,7 +204,7 @@ int main(int argc, char* argv[]) {
     executor.SetCarrierThreadCount(carriers);
     //Phase 9f: host-provided natives (e2e test surface).
     RegisterTestNatives(executor);
-    //v0.17.0 D7: a lock consumes, never resolves — every store file is
+    //v0.16.25 D7: a lock consumes, never resolves — every store file is
     //validated up front so a missing package fails before the user
     //program's first instruction, tool-failure style.
     std::vector<std::string> packageDirs;
@@ -232,7 +232,7 @@ int main(int argc, char* argv[]) {
         search.systemDirs = {
             NativeLibraryLoader::ExecutableDir(), "."
         };
-        //Unified library search: CLI -I > --lock store dirs (v0.17.0 D7)
+        //Unified library search: CLI -I > --lock store dirs (v0.16.25 D7)
         //> module dir > NLANG_PATH > exe dir/cwd (native DLLs may ship
         //beside the module or in -I dirs), plus the system stdlib
         //directory (where the stdlib packages live) last. ONE list
