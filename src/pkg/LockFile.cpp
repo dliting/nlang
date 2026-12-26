@@ -140,6 +140,35 @@ bool WriteLockFile(const std::string& path, const LockData& data,
     return stream.good();
 }
 
+//One <Pkg> row: presence-checked attributes, value-shape validation.
+bool ParsePkgRow(const tinyxml2::XMLElement* pkg, LockData& parsed,
+                 const std::string& path, std::string* error)
+{
+    const char* name = pkg->Attribute("name");
+    const char* version = pkg->Attribute("version");
+    const char* checksum = pkg->Attribute("checksum");
+    const char* origin = pkg->Attribute("origin");
+    if (!name || !version || !checksum || !origin)
+    {
+        Fail(error, "lock <Pkg> needs name/version/checksum/origin: "
+            + path);
+        return false;
+    }
+    LockEntry e;
+    e.name = name; e.version = version;
+    e.checksum = checksum; e.origin = origin;
+    Version parsedVersion;
+    if (!EntryValuesValid(e)
+        || !Version::Parse(e.version, parsedVersion))
+    {
+        Fail(error, "lock <Pkg> row has invalid values (name '"
+            + e.name + "', version '" + e.version + "'): " + path);
+        return false;
+    }
+    parsed.packages.push_back(std::move(e));
+    return true;
+}
+
 bool ReadLockFile(const std::string& path, LockData& out, std::string* error)
 {
     std::ifstream stream(path, std::ios::in | std::ios::binary);
@@ -175,28 +204,8 @@ bool ReadLockFile(const std::string& path, LockData& out, std::string* error)
     for (const tinyxml2::XMLElement* pkg = root->FirstChildElement("Pkg");
          pkg; pkg = pkg->NextSiblingElement("Pkg"))
     {
-        LockEntry e;
-        const char* name = pkg->Attribute("name");
-        const char* version = pkg->Attribute("version");
-        const char* checksum = pkg->Attribute("checksum");
-        const char* origin = pkg->Attribute("origin");
-        if (!name || !version || !checksum || !origin)
-        {
-            Fail(error, "lock <Pkg> needs name/version/checksum/origin: "
-                + path);
+        if (!ParsePkgRow(pkg, parsed, path, error))
             return false;
-        }
-        e.name = name; e.version = version;
-        e.checksum = checksum; e.origin = origin;
-        Version parsedVersion;
-        if (!EntryValuesValid(e)
-            || !Version::Parse(e.version, parsedVersion))
-        {
-            Fail(error, "lock <Pkg> row has invalid values (name '"
-                + e.name + "', version '" + e.version + "'): " + path);
-            return false;
-        }
-        parsed.packages.push_back(std::move(e));
     }
     out = std::move(parsed);
     return true;
