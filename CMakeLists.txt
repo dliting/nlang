@@ -343,6 +343,9 @@ add_subdirectory(src/3rdparty/tinyxml2)
 add_subdirectory(src/pkg)
 add_subdirectory(src/tools/ncc)
 add_subdirectory(src/tools/nvm)
+#npkg (v0.17.0 package manager) after nvm: nlang_pkg is already on the
+#tree above; npkg consumes it plus core and the generated version lib.
+add_subdirectory(src/tools/npkg)
 add_subdirectory(src/tools/ndisasm)
 add_subdirectory(src/tools/ndb)
 add_subdirectory(src/tools/nlang)
@@ -593,7 +596,7 @@ endif()
 # together in bin/, because nide invokes ncc/nvm from its own directory.
 # Build packages from the IDE tree (NLANG_BUILD_IDE=ON, which contains all
 # tools) with:  cpack -C Release -B <release_dir>
-install(TARGETS ncc nvm ndisasm ndb nlang embed_host RUNTIME DESTINATION bin)
+install(TARGETS ncc nvm ndisasm ndb nlang npkg embed_host RUNTIME DESTINATION bin)
 
 # Standard library declarations, installed at the top level next to bin/ so
 # FindStdLibDir (which walks up from the executable's directory) resolves them

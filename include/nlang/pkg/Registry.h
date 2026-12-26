@@ -28,6 +28,14 @@ struct RegistryHit {
     std::string filePath;  //<registry>/<name>/<version>/<name>-<version>.npkg
 };
 
+//The one slot-layout rule (D5): <registry>/<name>/<version>/
+//<name>-<version>.npkg. Every registry-side path - the list's existence
+//probe, locate's answer, publish's target - builds through here, so
+//the layout rule cannot drift between the readers and the writer.
+std::string RegistryPackageFile(const std::string& registryDir,
+                                const std::string& name,
+                                const std::string& version);
+
 //D4 operation one: every version of name offered by any registry - the
 //union across registries, deduplicated, descending. Strays are skipped
 //without blocking the scan (a directory that is not a version, a

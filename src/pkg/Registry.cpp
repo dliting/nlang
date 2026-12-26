@@ -20,18 +20,25 @@ namespace nlang::pkg
 namespace
 {
 
-//The one slot-layout rule (D5): <registry>/<name>/<version>/
-//<name>-<version>.npkg. Both list and locate build paths through here
-//so writer (publish, Task 8) and reader can never drift apart.
-std::string PackageSlotFile(const std::string& registryDir,
-                            const std::string& name,
+//The file-name half of the slot rule: <name>-<version>.npkg. The list's
+//existence probe composes it onto a version directory; the full slot
+//path (RegistryPackageFile) composes it onto the registry root. One
+//spelling, two compositions - the rule cannot drift.
+std::string PackageFileName(const std::string& name,
                             const std::string& version)
 {
-    return (fs::path(registryDir) / name / version
-        / (name + "-" + version + ".npkg")).string();
+    return name + "-" + version + ".npkg";
 }
 
 } //namespace
+
+std::string RegistryPackageFile(const std::string& registryDir,
+                                const std::string& name,
+                                const std::string& version)
+{
+    return (fs::path(registryDir) / name / version
+        / PackageFileName(name, version)).string();
+}
 
 std::vector<Version> ListRegistryVersions(
     const std::vector<std::string>& registries, const std::string& name)
@@ -53,7 +60,7 @@ std::vector<Version> ListRegistryVersions(
                 continue;  //stray directory: not a version
             if (!fs::exists(
                     fs::path(it->path())
-                        / (name + "-" + version.ToString() + ".npkg"),
+                        / PackageFileName(name, version.ToString()),
                     ec))
                 continue;  //version directory without the package file
             seen.insert(version);
@@ -72,7 +79,7 @@ bool LocateRegistryPackage(const std::vector<std::string>& registries,
     for (const auto& registry : registries)
     {
         const std::string file =
-            PackageSlotFile(registry, name, version.ToString());
+            RegistryPackageFile(registry, name, version.ToString());
         if (fs::is_regular_file(file, ec))
         {
             out.registryDir = registry;
