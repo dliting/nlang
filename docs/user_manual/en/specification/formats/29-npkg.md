@@ -117,7 +117,10 @@ lines end with a line feed. The manifest member is embedded
 project does not have one (§29.5). `package.manifest` is a
 reserved key: the packer assigns it to no unit, and a source
 whose package path happens to equal `package.manifest` fails the
-build as a duplicate name.
+build as a duplicate name. That failure is the versioned case: the
+manifest member is the key's occupant, and an archive without one
+leaves the key unoccupied, so such a source packs without error
+in an unversioned build.
 
 The manifest member is the identity authority of the package
 manager (npkg's publish, registry and install checks): the

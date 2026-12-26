@@ -59,7 +59,7 @@ WSL 探测树本地打过补丁），已作为 `2431ed27` 落树；dev 独有代
 | # | 事项 | 落点 |
 | --- | --- | --- |
 | S1 | `npkg list` 缺锁报错缺手册承诺的 install 指引 | `src/tools/npkg/List.cpp` 缺锁分支补 `; run npkg install` |
-| S2 | 29-npkg 页对未版本化构建过度声明保留键 | 两棵树 29-npkg.md 各加一句限定 |
+| S2 | 29-npkg 页对未版本化构建过度声明保留键 | master 树 zh/en 两份 29-npkg.md 各加限定句（dev 树随下次 master→dev 合并继承） |
 | S3 | ParseManifest 严格性弱于头文件「恰有」契约 | `src/pkg/Manifest.cpp`：多余属性拒绝＋第二个 `<Dependencies>` 拒绝＋死参数清理 |
 | S4 | 非 ASCII 包名测试用例缺失 | `tests/test_npkg/test_manifest.cpp` 恢复 `IsValidPackageName("\xE5\x8C\x85")` 为假 |
 | S5 | e2e narrowing docstring 的 `=1.3.0` 拼写 | `tests/e2e/pkg_manager/run.py` 一词修正 |
