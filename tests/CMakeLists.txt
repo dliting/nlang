@@ -2051,7 +2051,7 @@ add_test(NAME projectfile_tests COMMAND test_projectfile)
 # Package-manager unit tests (v0.17.0): one small executable per pkg
 # unit file, each linking the library under test plus nlang_core (the
 # FNV checksum face) and tinyxml2.
-foreach(pkg_test test_version_range)
+foreach(pkg_test test_version_range test_manifest)
     add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
     target_link_libraries(test_pkg_${pkg_test}
         PRIVATE nlang_pkg nlang_core tinyxml2)

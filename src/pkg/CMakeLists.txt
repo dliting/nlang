@@ -4,10 +4,17 @@
 #the .npkg reader) and beside the compiler/vm pair; they never link it.
 add_library(nlang_pkg
     VersionRange.cpp
+    Manifest.cpp
 )
 target_include_directories(nlang_pkg
     PUBLIC
         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}
+)
+#tinyxml2 PRIVATE: manifest parsing is an implementation detail; core
+#PUBLIC: Manifest.h reaches NcuChecksum through it (the FNV face).
+target_link_libraries(nlang_pkg
+    PRIVATE tinyxml2
+    PUBLIC nlang_core
 )
