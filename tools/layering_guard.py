@@ -54,6 +54,13 @@ COMPILER_ZONES = ("src/compiler", "include/nlang/compiler",
                   "include/nlang/core", "include/nlang/runtime",
                   "include/nlang/langservice", "src/3rdparty")
 
+# v0.17.0 package manager (docs/dev/package_manager_design.md D9):
+# nlang_pkg sits above nlang_core and beside the compiler/vm pair. Its
+# include face may reach core, runtime (via core's public face) and
+# vendored third-party code - never the compiler or the vm.
+PKG_ZONES = ("src/pkg", "include/nlang/pkg", "include/nlang/core",
+             "include/nlang/runtime", "src/3rdparty")
+
 # The private include dirs each target's CMake adds beyond the public
 # include/ root (target_include_directories in each CMakeLists): the
 # target's own source root and its builder/codegen sub-dirs let bare
@@ -67,6 +74,7 @@ CORE_PRIVATE_DIRS = ("src/core",)
 COMPILER_PRIVATE_DIRS = ("src/compiler", "src/compiler/generated",
                          "src/compiler/builder", "src/compiler/codegen",
                          "include/nlang/compiler")
+PKG_PRIVATE_DIRS = ("src/pkg",)
 
 # Include-face assertions: (number, ((guarded dir, private dirs), ...)).
 # One number per library face: the private tree and the public header
@@ -76,9 +84,11 @@ SOURCE_ASSERTIONS = [
     (2, [("src/core", CORE_PRIVATE_DIRS),
          ("include/nlang/core", ())]),
     (3, [("src/compiler", COMPILER_PRIVATE_DIRS)]),
+    (6, [("src/pkg", PKG_PRIVATE_DIRS), ("include/nlang/pkg", ())]),
 ]
 
-ZONES_BY_ASSERTION = {1: VM_ZONES, 2: CORE_ZONES, 3: COMPILER_ZONES}
+ZONES_BY_ASSERTION = {1: VM_ZONES, 2: CORE_ZONES, 3: COMPILER_ZONES,
+                      6: PKG_ZONES}
 
 # CMake-face assertions: (number, ((CMakeLists path, forbidden
 # substrings),)). Substrings match the target names and borrowed source
@@ -100,10 +110,18 @@ CMAKE_ASSERTIONS = [
            "${PROJECT_SOURCE_DIR}/src/compiler",
            "${PROJECT_SOURCE_DIR}/src/vm")),
          ("src/compiler/CMakeLists.txt",
-          ("nlang_vm", "${PROJECT_SOURCE_DIR}/src/vm"))]),
+          ("nlang_vm", "${PROJECT_SOURCE_DIR}/src/vm",
+           "nlang_pkg", "${PROJECT_SOURCE_DIR}/src/pkg"))]),
     (5, [("src/tools/nvm/CMakeLists.txt", ("nlang_compiler",)),
          ("src/tools/ndb/CMakeLists.txt", ("nlang_compiler",)),
          ("src/tools/ndisasm/CMakeLists.txt", ("nlang_compiler",))]),
+    # v0.17.0: the pkg library's build face must not name or borrow the
+    # compiler or the vm (the DAG: compiler/vm never depend on pkg, and
+    # pkg never depends on either - it only reaches core).
+    (7, [("src/pkg/CMakeLists.txt",
+          ("nlang_compiler", "nlang_vm",
+           "${PROJECT_SOURCE_DIR}/src/compiler",
+           "${PROJECT_SOURCE_DIR}/src/vm"))]),
 ]
 
 # Fixture pairs under tests/fixtures/layering: (assertion, directory name).
@@ -114,6 +132,7 @@ FIXTURE_PAIRS = (
     (2, "a2_src_core"), (2, "a2_include_core"),
     (3, "a3_src_compiler"), (4, "a4_src_vm"), (4, "a4_src_compiler"),
     (4, "a4_src_core"), (5, "a5_nvm"), (5, "a5_ndisasm"), (5, "a5_ndb"),
+    (6, "a6_src_pkg"), (7, "a7_src_pkg"),
 )
 
 

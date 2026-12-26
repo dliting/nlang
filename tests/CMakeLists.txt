@@ -2048,6 +2048,16 @@ target_link_libraries(test_projectfile
 
 add_test(NAME projectfile_tests COMMAND test_projectfile)
 
+# Package-manager unit tests (v0.17.0): one small executable per pkg
+# unit file, each linking the library under test plus nlang_core (the
+# FNV checksum face) and tinyxml2.
+foreach(pkg_test test_version_range)
+    add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
+    target_link_libraries(test_pkg_${pkg_test}
+        PRIVATE nlang_pkg nlang_core tinyxml2)
+    add_test(NAME pkg_${pkg_test}_tests COMMAND test_pkg_${pkg_test})
+endforeach()
+
 # IDE ProjectModel unit tests (Phase 10 Step 1).
 # Requires Qt5 (Core + Test) — only built when IDE is enabled.
 if(NLANG_BUILD_IDE)
