@@ -258,7 +258,7 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 //(v0.16.28 item B) — 0 on a healthy run; >0 when some waiter slept to
 //its deadline past a record the worker had already filled. The stress
 //corpus asserts it stays 0.
-int NetPingWakeOverruns(NativeHost* h, uint8_t* ret, const uint8_t*, int) {
+void NetPingWakeOverruns(NativeHost* h, uint8_t* ret, const uint8_t*, int) {
     NetExecState* st = NetState(h);
     std::lock_guard<std::mutex> g(st->m_mutex);
     ReturnInt(ret, st->m_pingWakeOverruns);
