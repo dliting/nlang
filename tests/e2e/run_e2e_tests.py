@@ -467,10 +467,22 @@ def _manifest_configs(main_files):
     NLANG_E2E_MANIFEST=<path> selects ONLY that manifest file — the
     tiered gate's subset leg runs one slice in place of the full
     tour (the orphan-sidecar check is meaningless for a subset and is
-    skipped, see main)."""
+    skipped, see main). A file NAMED like a committed manifest runs
+    as that scope: examples_manifest.txt keeps the examples pass's
+    sources, artifact dir and gate pricing, so a copied examples
+    manifest rides the same machinery as the committed one."""
     override = os.environ.get('NLANG_E2E_MANIFEST')
     if override:
         path = os.path.abspath(override)
+        #A scope-named override runs as that committed scope (the
+        #shard front door materializes an examples_manifest.txt copy):
+        #the basename IS the logical scope name the gate table prices,
+        #and examples rows resolve in examples/ and isolate in
+        #EXAMPLES_TMP exactly like the committed pass. Anything else
+        #is a tests/e2e-resident subset, as before.
+        if os.path.basename(path) == 'examples_manifest.txt':
+            return [([path], 'examples_manifest.txt',
+                     EXAMPLES_DIR, EXAMPLES_TMP)]
         return [([path], os.path.basename(path), SCRIPT_DIR, SCRIPT_DIR)]
     configs = [(main_files, 'manifest.txt', SCRIPT_DIR, SCRIPT_DIR)]
     if os.path.isfile(EXAMPLES_MANIFEST):
@@ -1150,12 +1162,12 @@ def main(worker=0, workers=1):
                     if line and not line.startswith('#'):
                         expected[line.split(None, 1)[0]] += 1
     #Override manifests (tier subsets, the cuda double-run list) hold
-    #entries of the MAIN tour: their corpora resolve against tests/e2e,
-    #so an examples-manifest name would run the wrong corpus file. The
-    #override channel therefore validates and prices against the main
-    #tour only — main rows come from the families bundle (the logical
-    #main manifest's physical files), never from the examples sample
-    #(class_basic: expected 42 in the tour, 3 in the sample). The
+    #entries of the MAIN tour: their corpora resolve against tests/e2e.
+    #A scope-NAMED override (examples_manifest.txt, the shard front
+    #door's copy) is the one exception: it runs the examples scope, so
+    #same-named entries price and resolve per scope — the collision
+    #is real (class_basic: expected 42 in the tour, 3 in the sample),
+    #and the scope basename is what keeps them apart. The
     #orphan-sidecar check below spans every committed manifest: suite
     #coverage is a full-tour invariant.
     committed_rows = {}

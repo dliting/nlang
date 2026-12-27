@@ -1,16 +1,22 @@
 # e2e_shard.py -- manifest sharder for the tiered gates
 # (docs/dev/gate_tiering_design.md). Splits an e2e manifest into K
 # shards (deterministic round-robin, row text verbatim), runs the
-# shards in parallel through run_e2e_tests.py with NLANG_E2E_MANIFEST,
-# and aggregates one verdict. The A/B mode compares a serial full-suite
-# run against a sharded run by per-entry verdict SETS — per the
-# deterministic-test ruling the assertions are time-independent, so
-# equal sets prove verdict equivalence; shards become a T1 default only
-# after one such A/B passes on a fixed commit.
+# shard legs through run_e2e_tests.py with NLANG_E2E_MANIFEST, and
+# aggregates one verdict. The default run covers the runner's full
+# default tour: the families bundle split K ways plus the examples
+# pass carried by one scope-named override (a families-only default
+# would silently drop the 46-row examples leg). The A/B mode compares
+# a serial full-tour run against a sharded run by per-entry verdict
+# SETS keyed per (scope, name) — per the deterministic-test ruling
+# the assertions are time-independent, so equal sets prove verdict
+# equivalence; shards become a T1 default only after one such A/B
+# passes on a fixed commit.
 #
 # Usage:
 #   python e2e_shard.py run --ncc NCC --nvm NVM [--ndb NDB] --shards K
 #         --work-dir DIR [--manifest FILE] [--config CFG] [--timeout SEC]
+#         (--manifest absent = the runner's default tour: the families
+#          bundle plus the examples pass)
 #   python e2e_shard.py ab --ncc NCC --nvm NVM --shards K --work-dir DIR
 #         [--manifest FILE] [--config CFG] [--timeout SEC]
 # Verdict line: "GATE e2e_shard_<mode>: PASS" (or FAIL), exit code
@@ -26,16 +32,21 @@ RUNNER = Path(__file__).resolve().parent.parent / "tests" / "e2e" / \
     "run_e2e_tests.py"
 
 FAMILIES_DIR = RUNNER.parent / "families"
+EXAMPLES_MANIFEST = RUNNER.parent / "examples_manifest.txt"
 
 
-def default_manifest_text(families_dir=None):
-    """The runner's main manifest is its physical files — the families
-    directory's name-sorted bundle (run_e2e_tests.py's
-    _manifest_configs) — read as the concatenation. The default
-    materializes that same shape so the front door is one command."""
+def default_tour_text(families_dir=None, examples_path=None):
+    """The runner's default tour is TWO passes (run_e2e_tests.py's
+    _manifest_configs): the families bundle as the main scope plus the
+    examples pass when its committed manifest exists — the families
+    bundle alone is NOT the default (2840 vs 2886 rows on this tree).
+    Returns (main_text, examples_text)."""
     d = Path(families_dir) if families_dir else FAMILIES_DIR
-    return "".join(p.read_text(encoding="utf-8")
-                   for p in sorted(d.glob("*.txt")))
+    main = "".join(p.read_text(encoding="utf-8")
+                    for p in sorted(d.glob("*.txt")))
+    ex = Path(examples_path) if examples_path else EXAMPLES_MANIFEST
+    examples = ex.read_text(encoding="utf-8") if ex.is_file() else ""
+    return main, examples
 
 
 def tool_argv(args):
@@ -48,16 +59,28 @@ def tool_argv(args):
     return out
 
 
-def resolve_manifest(args, work_dir):
-    """--manifest wins; absent it defaults to the families bundle,
-    materialized into the work dir (both modes need a file path: the
-    serial leg and the shard writes)."""
+def resolve_tour(args, work_dir, families_dir=None, examples_path=None):
+    """--manifest wins (a single-scope override, as before); absent
+    it materializes the runner's default tour: the families bundle
+    as manifest.txt plus, when the committed examples manifest
+    exists, a scope-named examples_manifest.txt copy — the runner
+    keys an override's sources, artifacts and pricing on that
+    basename, so the copy rides the committed pass's machinery.
+    Returns (main_path, examples_path_or_None)."""
     if args.manifest:
-        return Path(args.manifest)
+        return Path(args.manifest), None
     work_dir.mkdir(parents=True, exist_ok=True)
-    path = work_dir / "manifest.txt"
-    path.write_text(default_manifest_text(), encoding="utf-8")
-    return path
+    main_text, examples_text = default_tour_text(families_dir,
+                                                  examples_path)
+    main = work_dir / "manifest.txt"
+    main.write_text(main_text, encoding="utf-8")
+    if not examples_text:
+        return main, None
+    ex_dir = work_dir / "examples"
+    ex_dir.mkdir(parents=True, exist_ok=True)
+    examples = ex_dir / "examples_manifest.txt"
+    examples.write_text(examples_text, encoding="utf-8")
+    return main, examples
 
 
 def parse_manifest(text):
@@ -98,20 +121,24 @@ def write_shards(rows, shard_count, work_dir):
     return paths
 
 
-def parse_runner_output(text):
+def parse_runner_output(text, scope=""):
     """Per-entry verdict sets from a run_e2e_tests.py log: PASS lines
-    and the trailing Failures: list ("<name>: <reason>")."""
+    and the trailing Failures: list ("<name>: <reason>"). scope
+    prefixes the keys: the default tour runs two passes whose names
+    may repeat (class_basic exists in both corpora), so bare-name
+    sets would collapse the two verdicts and could mask opposite
+    flips."""
     passed, failed = set(), set()
     in_failures = False
     for line in text.splitlines():
         if line.startswith("PASS "):
-            passed.add(line.split()[1])
+            passed.add(scope + line.split()[1])
             continue
         if line.strip() == "Failures:":
             in_failures = True
             continue
         if in_failures and line.startswith("  "):
-            failed.add(line.strip().split(":", 1)[0])
+            failed.add(scope + line.strip().split(":", 1)[0])
     return passed, failed
 
 
@@ -141,14 +168,14 @@ def _run_one(runner_args, manifest_path, log_path, timeout):
     return proc.returncode
 
 
-def _collect(log_path):
+def _collect(log_path, scope=""):
     text = log_path.read_text(encoding="utf-8", errors="replace")
-    return parse_runner_output(text)
+    return parse_runner_output(text, scope)
 
 
 def cmd_run(args):
     work_dir = Path(args.work_dir)
-    manifest = resolve_manifest(args, work_dir)
+    manifest, examples = resolve_tour(args, work_dir)
     rows = parse_manifest(manifest.read_text(encoding="utf-8"))
     paths = write_shards(rows, args.shards, work_dir)
     tool_args = tool_argv(args)
@@ -160,41 +187,66 @@ def cmd_run(args):
     bad = [(name, rc) for name, rc in results if rc != 0]
     for name, rc in results:
         print("shard %s rc=%d" % (name, rc))
+    if examples is not None:
+        #The default tour's second pass: one serial invocation of the
+        #scope-named examples copy (46 tiny rows — the split under
+        #test is the main corpus; the tour stays covered either way).
+        log = work_dir / "examples.log"
+        rc = _run_one(tool_args, examples, log, args.timeout)
+        print("examples pass rc=%d" % rc)
+        bad.append(("examples", rc))
     if bad:
-        print("GATE e2e_shard_run: FAIL (%d shard(s) red)" % len(bad))
+        print("GATE e2e_shard_run: FAIL (%d run(s) red)" % len(bad))
         return 1
-    print("GATE e2e_shard_run: PASS (%d shards)" % len(results))
+    print("GATE e2e_shard_run: PASS (%d shards)" % len(paths))
     return 0
 
 
 def cmd_ab(args):
-    """Serial full-suite run vs sharded run on the same commit and
-    tools: verdict SETS must be equal (deterministic assertions)."""
+    """Serial full-tour run vs sharded run on the same commit and
+    tools: verdict sets keyed per (scope, name) must be equal
+    (deterministic assertions). The examples pass runs in both legs
+    with the same invocation shape — the comparison proves the
+    main split preserves verdicts while the tour's second pass
+    stays covered."""
     work_dir = Path(args.work_dir)
-    manifest = resolve_manifest(args, work_dir)
+    manifest, examples = resolve_tour(args, work_dir)
     rows = parse_manifest(manifest.read_text(encoding="utf-8"))
     tool_args = tool_argv(args)
+    red = []
     serial_log = work_dir / "ab_serial.log"
-    serial_rc = _run_one(tool_args, manifest, serial_log, args.timeout)
+    red.append(_run_one(tool_args, manifest, serial_log, args.timeout))
+    sp, sf = _collect(serial_log)
+    if examples is not None:
+        ex_log = work_dir / "ab_examples.log"
+        red.append(_run_one(tool_args, examples, ex_log, args.timeout))
+        p, f = _collect(ex_log, "examples:")
+        sp |= p
+        sf |= f
     paths = write_shards(rows, args.shards, work_dir)
-    shard_rcs = []
     for path in paths:
         log = work_dir / (path.stem + ".log")
-        shard_rcs.append(_run_one(tool_args, path, log, args.timeout))
-    sp, sf = _collect(serial_log)
+        red.append(_run_one(tool_args, path, log, args.timeout))
     shard_p, shard_f = set(), set()
     for path in paths:
         p, f = _collect(work_dir / (path.stem + ".log"))
         shard_p |= p
         shard_f |= f
+    if examples is not None:
+        ex_log = work_dir / "examples.log"
+        red.append(_run_one(tool_args, examples, ex_log, args.timeout))
+        p, f = _collect(ex_log, "examples:")
+        shard_p |= p
+        shard_f |= f
     match, diffs = ab_compare(sp, sf, shard_p, shard_f)
     for d in diffs:
         print("DIFF: %s" % d)
-    if serial_rc != 0 or any(rc != 0 for rc in shard_rcs):
+    red_rcs = [rc for rc in red if rc != 0]
+    if red_rcs:
         #A red underlying run makes the comparison void — the A/B
         #is only evidence on green runs.
-        print("GATE e2e_shard_ab: FAIL (underlying run red: serial rc=%d)"
-              % serial_rc)
+        print("GATE e2e_shard_ab: FAIL (underlying run red: %d of %d)"
+              % (len(red_rcs), len(red)))
         return 1
     if not match:
         print("GATE e2e_shard_ab: FAIL (%d verdict diffs)" % len(diffs))
@@ -211,8 +263,9 @@ def main():
     for name in ("run", "ab"):
         p = sub.add_parser(name)
         p.add_argument("--manifest", default=None,
-                       help="e2e manifest to shard "
-                            "(default: the families bundle)")
+                       help="e2e manifest to shard (default: the "
+                            "runner's default tour — families "
+                            "bundle plus the examples pass)")
         p.add_argument("--ncc", required=True)
         p.add_argument("--nvm", required=True)
         p.add_argument("--ndb")

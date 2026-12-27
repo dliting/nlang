@@ -14,7 +14,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_shard import (parse_manifest, shard_rows, write_shards,
                        parse_runner_output, ab_compare,
-                       default_manifest_text, tool_argv)
+                       default_tour_text, resolve_tour, tool_argv)
 
 
 failures = []
@@ -94,15 +94,65 @@ def test_ab_compare():
           "ab: a serial-only failure must be reported")
 
 
-def test_default_manifest_text():
+def test_default_tour_text():
     import tempfile
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / "02-b.txt").write_text("b1\nb2\n", encoding="utf-8")
-        (Path(tmp) / "01-a.txt").write_text("# comment\na1\n", encoding="utf-8")
-        (Path(tmp) / "skip.n").write_text("nope\n", encoding="utf-8")
-        rows = parse_manifest(default_manifest_text(tmp))
+        fam = Path(tmp) / "fam"
+        fam.mkdir()
+        (fam / "02-b.txt").write_text("b1\nb2\n", encoding="utf-8")
+        (fam / "01-a.txt").write_text("# comment\na1\n", encoding="utf-8")
+        (fam / "skip.n").write_text("nope\n", encoding="utf-8")
+        ex = Path(tmp) / "examples_manifest.txt"
+        ex.write_text("x1 42\n", encoding="utf-8")
+        main_text, examples_text = default_tour_text(fam, ex)
+        rows = parse_manifest(main_text)
         check(rows == ["a1", "b1", "b2"],
-              "default manifest: name-sorted concat only, got %r" % rows)
+              "tour main: name-sorted families concat, got %r" % rows)
+        check(parse_manifest(examples_text) == ["x1 42"],
+              "tour examples: the pass rides along, got %r"
+              % parse_manifest(examples_text))
+        _, absent = default_tour_text(fam, Path(tmp) / "nope.txt")
+        check(absent == "",
+              "tour examples: absent committed manifest means no pass")
+
+
+def test_parse_runner_output_scope():
+    p, f = parse_runner_output("PASS a\nPASS b\n", "examples:")
+    check(p == {"examples:a", "examples:b"},
+          "scope keys: prefix rides the verdict names, got %r" % p)
+    p, f = parse_runner_output("PASS a\nFailures:\n  b: boom\n",
+                               "examples:")
+    check(f == {"examples:b"},
+          "scope keys: failures prefix too, got %r" % f)
+
+
+class _ManifestArgs:
+    def __init__(self, manifest=None):
+        self.manifest = manifest
+
+
+def test_resolve_tour():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        fam = Path(tmp) / "fam"
+        fam.mkdir()
+        (fam / "01-a.txt").write_text("a1 0 ok\n", encoding="utf-8")
+        ex = Path(tmp) / "examples_manifest.txt"
+        ex.write_text("x1 42\n", encoding="utf-8")
+        work = Path(tmp) / "work"
+        main, examples = resolve_tour(_ManifestArgs(), work, fam, ex)
+        check(main == work / "manifest.txt",
+              "resolve: main materializes at work/manifest.txt, got %r" % main)
+        check(examples == work / "examples" / "examples_manifest.txt",
+              "resolve: examples copy is scope-named, got %r" % examples)
+        check(examples.name == "examples_manifest.txt",
+              "resolve: the runner keys the scope on this basename")
+        check(parse_manifest(examples.read_text(encoding="utf-8"))
+              == ["x1 42"], "resolve: examples rows travel verbatim")
+        m2, e2 = resolve_tour(_ManifestArgs("/some/override.txt"), work,
+                              fam, ex)
+        check(m2 == Path("/some/override.txt") and e2 is None,
+              "resolve: explicit --manifest stays single-scope")
 
 
 class _Args:
@@ -142,7 +192,9 @@ def main():
     test_write_shards_round_trip()
     test_parse_runner_output()
     test_ab_compare()
-    test_default_manifest_text()
+    test_default_tour_text()
+    test_parse_runner_output_scope()
+    test_resolve_tour()
     test_tool_argv()
     if failures:
         for f in failures:
