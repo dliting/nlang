@@ -180,7 +180,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.25 | 已交付 | 首版：本地注册表、依赖声明与内嵌manifest、npkg安装/发布/清单、锁文件与编译器消费 | [设计](dev/package_manager_design.md) |
 | v0.16.26 | 已交付 | 顺延小项清账（npkg list缺锁指引、保留键限定、ParseManifest收紧、非ASCII包名钉、narrowing拼写）＋Linux持续集成（TGZ/DEB包、GitHub Actions工作流、WSL e2e修绿） | [设计](dev/linux_ci_design.md) |
 | v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
-| v0.16.28 | 计划中 | 端到端测试的确定性与分片：验证分片与全量结论一致后设为默认跑法、ping_stress断言改用原生确定性观测、net e2e Linux行凭CI实测证据审计销账、补登记check_source_size_test.py | 设计文档随批次开立 |
+| v0.16.28 | 已交付 | 端到端测试的确定性与分片：分片经双面A/B（Windows 8、WSL 4）转正为默认跑法（GitHub Actions与WSL检查脚本同形，前门缺省由运行器派生完整默认游程）、ping_stress断言改凭原生missed-wake计数（net.pingWakeOverruns）、宏实参失配双面同判硬错（/we4002 /we4003）、net e2e Linux行凭v0.16.26证据审计销账、check_source_size_test.py登记入ctest | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
 
 ## 合并记录
 
@@ -204,9 +204,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 事项 | 登记于 | 什么条件下做 |
 | --- | --- | --- |
 | ping的等待方式需要重做 | v0.13.6 | 等平台的等待方式确定之后 |
-| `net`相关的端到端测试在Linux上运行，并接入验证检查 | v0.13.6 | 等NLang整体支持Linux。张量线已经在验收机上跑通 |
-| `stdlib_net_ping_stress`的断言依赖时间 | v0.13.6 | 等原生代码提供确定性的观测手段后改写（2026-11-12决定） |
-| 端到端测试分片执行 | v0.13.9 | 成为默认做法之前，先验证分片与不分片的结论一致 |
+| `net`相关的端到端测试在Linux上运行，并接入验证检查 | v0.13.6 | 已由 v0.16.26 解决（2026-12-28 凭证据审计销账，三段证据链见 e2e_determinism_v01628_design.md §四） |
 | 标准库自身的DLL迁移 | v0.13.12 | 等Linux的部署方式确定 |
 | 被替换异常的列表 | v0.13.23 | 等出现真实需要时再立项 |
 | CUDA Graphs | v0.14.18 | 等有真实的使用场景，并满足评审定下的三项条件 |
@@ -214,6 +212,8 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 验证方面的检查全部登记为自动化测试 | 2026-12-23登记 | 已由v0.16.20解决（2026-12-25） |
 | ASan下张量原生SIMD归约越界读（`VecReduceSse2.cpp`的`SumF32Sse2`，`_mm_loadu_ps`尾部读过界16字节；三份普查均在，预存缺陷非v0.16.27引入） | 2026-12-27登记（v0.16.27普查发现） | 已由v0.16.27解决（2026-12-27）：触发形`count%4∈{0,1}`；同习语两处一并修复，尾形逐层回归覆盖 |
 | TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 多构建器生命期交叠时先析构者清空后者的合并树（潜在缺陷非泄漏源）；去单例须为运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）设计「当前树」接口，随v0.17量级工程另行立项 |
+| 运行器过期守卫不含原生包DLL | 2026-12-28登记（v0.16.28执行发现） | 原生源改动后需手建nlang_net与nlang_embed_deploy，失败响亮不静默；补守卫需跨平台定位原生包，等下个版本立项 |
+| 分片腿顺序执行 | 2026-12-28登记（v0.16.28执行发现） | 前门目标是判词守恒而非墙钟；等CI时长成为瓶颈时再立项并行化 |
 
 另有一项长期豁免：`e2e_runner_timing_gate`里的三项检查因为本机IPv4环回的ping性能问题而豁免，2026-11-26决定不解冻。
 
