@@ -11,7 +11,7 @@ SOURCE = """interface Identity {
     int read(int x);
 }
 class Direct implements Identity {
-    public int read(int y) { return y; }
+    public override int read(int y) { return y; }
 }
 """
 
@@ -30,13 +30,13 @@ def main():
 
         check(SOURCE, "Verified")
         check(SOURCE.replace("return y;", "return 0;"), "Failed")
-        full = SOURCE.replace("public int", "@requires(y >= 0) @ensures(result == y) public int")
+        full = SOURCE.replace("public override int", "@requires(y >= 0) @ensures(result == y) public override int")
         check(full, "Verified")
         check(full.replace("y >= 0", "y > 0"), "Failed")
         check(full.replace("result == y", "result >= 0"), "Failed")
 
         check(SOURCE.split("class Direct")[0], "MissingTarget")
-        check(SOURCE + "class Other implements Identity { public int read(int x) { return 0; } }",
+        check(SOURCE + "class Other implements Identity { public override int read(int x) { return 0; } }",
               "Failed")
         other = "interface Second { @requires(x >= 0) @ensures(result == 0) int read(int x); }\n"
         multi = other + SOURCE.replace("implements Identity", "implements Identity, Second")
@@ -50,8 +50,8 @@ def main():
 }
 class Reader implements Cursor {
     public int amount = 0;
-    public int remaining() { return this.amount; }
-    public int inspect() { return this.amount; }
+    public override int remaining() { return this.amount; }
+    public override int inspect() { return this.amount; }
 }
 """
         check(observed, "Verified")

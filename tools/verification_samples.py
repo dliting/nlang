@@ -26,7 +26,7 @@ def samples():
 
     origin = "examples/class_basic.n"
     original = source(origin)
-    prefix = original[original.index("class Point {"):original.index("    public string toString()")]
+    prefix = original[original.index("class Point {"):original.index("    public override string toString()")]
     if "return x + y;" not in prefix:
         raise ValueError("review the changed Point implementation")
     for bounded, status in [(True, "Verified"), (False, "Failed")]:

@@ -138,6 +138,7 @@ def edited(project, root, source, transformed, affected, iterations, warmup):
 def replaced(paths, project, root, iterations, warmup):
     copy = root / "z3-copy.exe"
     shutil.copyfile(paths["z3"], copy)
+    shutil.copymode(paths["z3"], copy)
     with copy.open("ab") as stream:
         stream.write(b"\0")
     replacement = Project(root, root / "entry.n", paths["ncc"], copy)

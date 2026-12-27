@@ -20,7 +20,7 @@ int top(int x) { return helper(x); }
 """)
         good = """@ensures(result == x)
 int helper(int x) { return x; }
-class Direct implements Identity { public int read(int x) { return x; } }
+class Direct implements Identity { public override int read(int x) { return x; } }
 """
         lib.write_text(good)
 
@@ -50,7 +50,7 @@ class Direct implements Identity { public int read(int x) { return x; } }
         run("check", False, "stale")
         run("record", False, "Failed")
         lib.write_text(good)
-        extra.write_text("class Added implements Identity { public int read(int x) { return 0; } }")
+        extra.write_text("class Added implements Identity { public override int read(int x) { return 0; } }")
         run("check", False, "stale")
         run("record", False, "Failed")
         extra.write_text(extra.read_text().replace("return 0", "return x"))
