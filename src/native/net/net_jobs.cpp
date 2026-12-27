@@ -161,15 +161,31 @@ long long NetJobParkDeadline(long long deadline, long long nowMs) {
 }
 
 //Declared in net_jobs.h: shared by the resolve wait and the ping wait.
-void NetDrainPipe(int readFd) {
+int NetDrainPipe(int readFd) {
     if (readFd < 0)
-        return;
+        return 0;
     uint8_t scratch[64];
+    int total = 0;
     for (;;) {
         const int n = NetRecv(readFd, scratch, static_cast<int>(sizeof(scratch)));
         if (n <= 0)
-            return;   //would-block (or EOF: the pair is gone)
+            return total;   //would-block (or EOF: the pair is gone)
+        total += n;
     }
+}
+
+//Declared in net_jobs.h: the missed-wake classifier for the ping wait.
+//wokeByBytes is this round's drain result; a waiter that reaches a
+//done record with no ack byte after its park ran to the deadline
+//slept past the fill — the lost-wakeup event. The deadline arm keeps
+//broadcast race losers out: the ready harvest wakes every context
+//parked on the fd, and one that lost the byte race re-enters long
+//before its deadline (VmSchedulerIo.cpp HarvestIoEvents).
+bool PingWakeWasMissed(bool wokeByBytes, long long deadline,
+    long long nowMs) {
+    if (wokeByBytes)
+        return false;
+    return deadline <= 0 || nowMs >= deadline;
 }
 
 void NetFinishResolve(NetExecState* st, int32_t jobId,

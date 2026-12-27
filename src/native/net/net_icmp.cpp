@@ -216,10 +216,14 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
             submit = false;
             PingSubmitWork(h, st, jobId, host, deadline);
         }
-        NetDrainPipe(readFd);
+        const bool wokeByBytes = NetDrainPipe(readFd) > 0;
         std::lock_guard<std::mutex> g(st->m_mutex);
         const NetJobRecord* rec = st->m_jobs.Lookup(jobId);
         if (rec && rec->done) {
+            //v0.16.28 item B: no ack byte this round and the park ran
+            //to the deadline — a lost wake (race losers don't count).
+            if (PingWakeWasMissed(wokeByBytes, deadline, h->nowMs(h)))
+                ++st->m_pingWakeOverruns;
             if (IcmpShouldResubmit(rec->err, deadline, h->nowMs(h))) {
                 PingResubmit(st, &jobId, self, &submit);
                 continue;
@@ -248,6 +252,16 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         if (h->parkForIo(h, readFd, NLANG_EV_READ, parkBy, true) == 0)
             return;   //unwound; re-entry adopts the job (FindOwn)
     }
+}
+
+//_pingWakeOverruns(): the ping wait-loop's missed-wake count
+//(v0.16.28 item B) — 0 on a healthy run; >0 when some waiter slept to
+//its deadline past a record the worker had already filled. The stress
+//corpus asserts it stays 0.
+int NetPingWakeOverruns(NativeHost* h, uint8_t* ret, const uint8_t*, int) {
+    NetExecState* st = NetState(h);
+    std::lock_guard<std::mutex> g(st->m_mutex);
+    ReturnInt(ret, st->m_pingWakeOverruns);
 }
 
 //--- raw IcmpSocket ----------------------------------------------------------
@@ -408,6 +422,8 @@ void NetIcmpClose(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 void NetRegisterIcmpNatives(void* registry, [[maybe_unused]] RegisterNativeFn reg,
     RegisterNativeBlockingFn regBlocking) {
     regBlocking(registry, "net", "_ping", &NetPing);
+    regBlocking(registry, "net", "_pingWakeOverruns",
+        &NetPingWakeOverruns);
     regBlocking(registry, "net", "_icmpBind", &NetIcmpBind);
     regBlocking(registry, "net", "_icmpSendTo", &NetIcmpSendTo);
     regBlocking(registry, "net", "_icmpRecvFrom", &NetIcmpRecvFrom);

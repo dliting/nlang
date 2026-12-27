@@ -69,6 +69,11 @@ struct NetExecState {
     //from its first line, so the half-open stream's handle is stashed
     //per context (one call at a time per context — R14 identity).
     std::unordered_map<int, int32_t> m_connectInFlight;
+    //Ping wait-loop missed wakes (v0.16.28 item B): incremented under
+    //m_mutex when a waiter reached a done record whose ack byte never
+    //reached it and its park ran to the deadline (PingWakeWasMissed).
+    //Healthy runs hold 0; _pingWakeOverruns exposes the count.
+    int m_pingWakeOverruns = 0;
 };
 
 //Ctor/dtor behind the moduleState slot (the C ABI callback shapes).

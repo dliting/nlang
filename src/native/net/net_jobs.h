@@ -121,8 +121,18 @@ void NetFinishIcmp(NetExecState* st, int32_t jobId, int rttMs, int err,
 
 //Drains the self-pipe read end until would-block (ack bytes are hints;
 //the record under the mutex decides). Shared by the resolve wait
-//(net_jobs.cpp) and the ping wait (net_icmp.cpp).
-void NetDrainPipe(int readFd);
+//(net_jobs.cpp) and the ping wait (net_icmp.cpp). Returns the number of
+//bytes drained this round: the ping wait's missed-wake classifier reads
+//it — zero says no ack byte reached this waiter.
+int NetDrainPipe(int readFd);
+
+//The missed-wake classifier for the ping wait (v0.16.28 item B): true
+//when a waiter reached a done record with no ack byte this round and
+//its park ran to the deadline (deadline<=0 parks roll on slices — no
+//absolute anchor, so that arm counts coarsely; diagnostic only, no
+//assertion rides on it).
+bool PingWakeWasMissed(bool wokeByBytes, long long deadline,
+    long long nowMs);
 
 //The resolve natives behind net.n's connect path (registered by
 //net_native.cpp; blocking-channel call shape).
