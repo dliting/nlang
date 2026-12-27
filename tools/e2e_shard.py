@@ -10,9 +10,9 @@
 #
 # Usage:
 #   python e2e_shard.py run --ncc NCC --nvm NVM [--ndb NDB] --shards K
-#         --work-dir DIR [--timeout SEC]
+#         --work-dir DIR [--manifest FILE] [--config CFG] [--timeout SEC]
 #   python e2e_shard.py ab --ncc NCC --nvm NVM --shards K --work-dir DIR
-#         [--timeout SEC]
+#         [--manifest FILE] [--config CFG] [--timeout SEC]
 # Verdict line: "GATE e2e_shard_<mode>: PASS" (or FAIL), exit code
 # follows.
 
@@ -24,6 +24,40 @@ from pathlib import Path
 
 RUNNER = Path(__file__).resolve().parent.parent / "tests" / "e2e" / \
     "run_e2e_tests.py"
+
+FAMILIES_DIR = RUNNER.parent / "families"
+
+
+def default_manifest_text(families_dir=None):
+    """The runner's main manifest is its physical files — the families
+    directory's name-sorted bundle (run_e2e_tests.py's
+    _manifest_configs) — read as the concatenation. The default
+    materializes that same shape so the front door is one command."""
+    d = Path(families_dir) if families_dir else FAMILIES_DIR
+    return "".join(p.read_text(encoding="utf-8")
+                   for p in sorted(d.glob("*.txt")))
+
+
+def tool_argv(args):
+    """The runner prefix: tools first, optional --config last."""
+    out = [args.ncc, args.nvm]
+    if args.ndb:
+        out.append(args.ndb)
+    if args.config:
+        out.append("--config=" + args.config)
+    return out
+
+
+def resolve_manifest(args, work_dir):
+    """--manifest wins; absent it defaults to the families bundle,
+    materialized into the work dir (both modes need a file path: the
+    serial leg and the shard writes)."""
+    if args.manifest:
+        return Path(args.manifest)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    path = work_dir / "manifest.txt"
+    path.write_text(default_manifest_text(), encoding="utf-8")
+    return path
 
 
 def parse_manifest(text):
@@ -113,12 +147,11 @@ def _collect(log_path):
 
 
 def cmd_run(args):
-    rows = parse_manifest(Path(args.manifest).read_text(encoding="utf-8"))
     work_dir = Path(args.work_dir)
+    manifest = resolve_manifest(args, work_dir)
+    rows = parse_manifest(manifest.read_text(encoding="utf-8"))
     paths = write_shards(rows, args.shards, work_dir)
-    tool_args = [args.ncc, args.nvm]
-    if args.ndb:
-        tool_args.append(args.ndb)
+    tool_args = tool_argv(args)
     results = []
     for path in paths:
         log = work_dir / (path.stem + ".log")
@@ -138,12 +171,11 @@ def cmd_ab(args):
     """Serial full-suite run vs sharded run on the same commit and
     tools: verdict SETS must be equal (deterministic assertions)."""
     work_dir = Path(args.work_dir)
-    rows = parse_manifest(Path(args.manifest).read_text(encoding="utf-8"))
-    tool_args = [args.ncc, args.nvm]
-    if args.ndb:
-        tool_args.append(args.ndb)
+    manifest = resolve_manifest(args, work_dir)
+    rows = parse_manifest(manifest.read_text(encoding="utf-8"))
+    tool_args = tool_argv(args)
     serial_log = work_dir / "ab_serial.log"
-    serial_rc = _run_one(tool_args, args.manifest, serial_log, args.timeout)
+    serial_rc = _run_one(tool_args, manifest, serial_log, args.timeout)
     paths = write_shards(rows, args.shards, work_dir)
     shard_rcs = []
     for path in paths:
@@ -178,11 +210,14 @@ def main():
 
     for name in ("run", "ab"):
         p = sub.add_parser(name)
-        p.add_argument("--manifest", required=True,
-                       help="e2e manifest to shard")
+        p.add_argument("--manifest", default=None,
+                       help="e2e manifest to shard "
+                            "(default: the families bundle)")
         p.add_argument("--ncc", required=True)
         p.add_argument("--nvm", required=True)
         p.add_argument("--ndb")
+        p.add_argument("--config", default=None,
+                       help="passed through to the runner (e.g. Debug)")
         p.add_argument("--shards", type=int, required=True)
         p.add_argument("--work-dir", required=True)
         p.add_argument("--timeout", type=int, default=None)

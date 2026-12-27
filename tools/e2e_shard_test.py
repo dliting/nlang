@@ -13,7 +13,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from e2e_shard import (parse_manifest, shard_rows, write_shards,
-                       parse_runner_output, ab_compare)
+                       parse_runner_output, ab_compare,
+                       default_manifest_text, tool_argv)
 
 
 failures = []
@@ -93,6 +94,34 @@ def test_ab_compare():
           "ab: a serial-only failure must be reported")
 
 
+def test_default_manifest_text():
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "02-b.txt").write_text("b1\nb2\n", encoding="utf-8")
+        (Path(tmp) / "01-a.txt").write_text("# comment\na1\n", encoding="utf-8")
+        (Path(tmp) / "skip.n").write_text("nope\n", encoding="utf-8")
+        rows = parse_manifest(default_manifest_text(tmp))
+        check(rows == ["a1", "b1", "b2"],
+              "default manifest: name-sorted concat only, got %r" % rows)
+
+
+class _Args:
+    def __init__(self, ncc, nvm, ndb=None, config=None):
+        self.ncc, self.nvm, self.ndb, self.config = ncc, nvm, ndb, config
+
+
+def test_tool_argv():
+    check(tool_argv(_Args("n", "v")) == ["n", "v"],
+          "argv: bare shape is tools only, got %r"
+          % tool_argv(_Args("n", "v")))
+    check(tool_argv(_Args("n", "v", ndb="d")) == ["n", "v", "d"],
+          "argv: ndb appends, got %r" % tool_argv(_Args("n", "v", ndb="d")))
+    check(tool_argv(_Args("n", "v", ndb="d", config="Debug")) ==
+          ["n", "v", "d", "--config=Debug"],
+          "argv: config rides last, got %r"
+          % tool_argv(_Args("n", "v", ndb="d", config="Debug")))
+
+
 def test_write_shards_round_trip():
     import tempfile
     rows = parse_manifest(MANIFEST)
@@ -113,6 +142,8 @@ def main():
     test_write_shards_round_trip()
     test_parse_runner_output()
     test_ab_compare()
+    test_default_manifest_text()
+    test_tool_argv()
     if failures:
         for f in failures:
             print("FAIL: %s" % f)
