@@ -3,6 +3,7 @@
 ---*/
 #include "GcWorldStop.h"
 #include <cstdio>
+#include <exception>
 
 namespace nlang {
 //Registry self-identification (one-executor-per-thread assumption, the
