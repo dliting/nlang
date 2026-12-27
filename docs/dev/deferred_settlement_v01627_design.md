@@ -234,7 +234,7 @@ mkdocs 无关；mkdocs 管线与 `NLANG_BUILD_DOCS` 原样保留。缺席必须�
 | Windows build-master | 无需动作（docs ON 已登记） | 全量 ctest 保持 226 绿 |
 | WSL build-dbg | 重新 configure（NLANG_BUILD_DOCS 仍 OFF），pytest 经 miniconda nlang 环境可导入 | 225 变 226，docs 门禁绿 |
 | WSL build-asan | 同上，pytest 经 /usr/bin/python3 user-site 可导入 | 225 变 226；注意见 5.3 |
-| GitHub Actions | linux_ci.yml 增 `python3 -m pip install pytest` 步骤；`NLANG_BUILD_DOCS=OFF` 不动（其注释理由是站点构建，不是门禁） | 工作流改动随树落，首次实跑在用户示意推送后 |
+| GitHub Actions | linux_ci.yml 增 `python3 -m pip install pytest` 步骤；`NLANG_BUILD_DOCS=OFF` 不动（其注释理由是站点构建，不是门禁）；`ctest -E "^source_size_guard$"` 排除随项四清偿一并移除 | 工作流改动随树落，首次实跑在用户示意推送后 |
 
 ### 5.3 Linux 首跑风险与对策
 
@@ -258,8 +258,11 @@ needs_tools 类用例对子进程显式设 `ASAN_OPTIONS=detect_leaks=0`（工�
 | 4 | tools/nlang-docs/tests/test_snippets.py（526 行） | 按 :200/201 切两文件：test_snippets_parsing.py（约 200 行，11 用例）与 test_snippets_audit.py（约 330 行，20 用例） | 两文件均达标 |
 
 第 4 笔须同笔删除 allowlist.json 的 test_snippets 条目与 roadmap :211
-行（整文件豁免无自动到期，条目与行只能与修复一起消失）。拆分全部零
-行为变更，验证靠 source_size_guard 退出码 0 加各面全量门禁。
+行（整文件豁免无自动到期，条目与行只能与修复一起消失）。连带效应：
+linux_ci.yml 自 v0.16.26 起以 `-E "^source_size_guard$"` 把守卫排除在
+CI 外（其头注释自陈因四笔债务），债务清偿后排除行移除，守卫回到 CI
+面内。拆分全部零行为变更，验证靠 source_size_guard 退出码 0 加各面
+全量门禁。
 
 ## 七、整体验证与收尾
 
