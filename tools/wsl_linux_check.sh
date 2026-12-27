@@ -4,7 +4,9 @@
 # full cpu e2e. One leg, four verdict lines, non-zero exit on any red.
 #
 # Runs inside the WSL distro; the canonical Windows-side invocation is:
-#   WSL_UTF8=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'bash <repo>/tools/wsl_linux_check.sh'
+#   WSL_UTF8=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'bash <repo>/tools/wsl_linux_check.sh; echo RC=$? > <repo>/wsl_check.rc'
+# (the exit code lands in a FILE: wsl.exe wraps three shells deep and
+#  pipes/$? lose it — the caller reads wsl_check.rc, never $?)
 # (repo tools scripts carry no exec bit, matching the 100644 house style)
 #
 # bash -lc caveat: the interactive guard at the top of ~/.bashrc returns
