@@ -29,7 +29,7 @@ int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 628;
+constexpr std::size_t kStdlibSymbolPin = 630;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -47,7 +47,7 @@ static void PrintIndexShape(const SymbolIndex &index)
 static void TestLoadsRealStdLib() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    // 628 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
+    // 630 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
@@ -62,10 +62,11 @@ static void TestLoadsRealStdLib() {
     // the v0.13.7 vector-ops layer: neg, the reversed scalar arms,
     // axis max/min, gather, argmax/argmin, eq, oneHot, uniform, and
     // the activation additions reluGrad/tanh),
-    // net 18 (the script ping plus the internal _nowMs/_lastErrorText/
-    // _lastErrorCode/_throwNet/_ping/resolveList, the 4 _tcpResolve*
-    // natives that stay in the root, the internal _toBytes/_fromBytes,
-    // and the 5 _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
+    // net 20 (the script ping and pingWakeOverruns plus the internal
+    // _nowMs/_lastErrorText/_lastErrorCode/_throwNet/_ping/
+    // _pingWakeOverruns/resolveList, the 4 _tcpResolve* natives that
+    // stay in the root, the internal _toBytes/_fromBytes, and the 5
+    // _icmp* natives), net.tcp 16 (the _tcp* natives incl. the
     // option setters), net.udp 20 (the _udp* natives), system 2 (the
     // wall and monotonic clocks), url 4 (the percent and form codecs),
     // gzip 4 (the compress/decompress wrappers and the

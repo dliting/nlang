@@ -46,6 +46,16 @@ int main() {
 }
 ```
 
+## net.pingWakeOverruns
+
+| Member | Shape | Semantics |
+|---|---|---|
+| `net.pingWakeOverruns()` | → `int` | The ping wait-loop's missed-wake count — `0` when every waiter's ack byte reached it, `>0` when some waiter slept to its deadline past a record the worker had already filled |
+
+A diagnostic reading of the wait machinery behind `net.ping`: a
+healthy run holds the count at `0`, so a program watching the ping
+surface can tell a genuinely slow network from a wait that overslept.
+
 ## IcmpSocket
 
 | Member | Shape | Semantics |

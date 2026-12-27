@@ -116,6 +116,7 @@ List<string> resolveList(string host, int port, long deadline = 0) {
 
 // ---- ICMP ----
 native int _ping(string host, long deadlineMs);
+native int _pingWakeOverruns();
 native int _icmpBind(string host);
 native int _icmpSendTo(int handle, byte[] message, string host);
 native int _icmpRecvFrom(int handle, byte[] buf, long deadlineMs);
@@ -138,6 +139,13 @@ int ping(string host, int timeoutMs = 5000) {
     int rtt = _ping(host, deadline);
     if (rtt < 0) { _throwNet(rtt, "ping " + host); }
     return rtt;
+}
+
+// The ping wait-loop's missed-wake count: 0 when every waiter's ack
+// byte reached it — a healthy run; >0 when some waiter slept to its
+// deadline past a record the worker had already filled.
+int pingWakeOverruns() {
+    return _pingWakeOverruns();
 }
 
 // Raw ICMP socket: sends and receives complete ICMP messages.

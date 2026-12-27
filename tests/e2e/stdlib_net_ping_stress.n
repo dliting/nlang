@@ -1,21 +1,16 @@
 import io;
 import thread;
 import net;
-import system;
 
-// Final review I3: concurrent pings share the executor's self-pipe,
-// and the ack byte is only a hint — any waiter's drain can consume a
-// co-waiter's ack. Pre-fix the done-check and the park registration
-// in NetPing were separate critical sections: a co-waiter's drain
-// could eat this waiter's ack inside that window, and the ping then
-// slept to its deadline although the record was already done. The
-// record's rttMs is the worker's echo time, so the lost wakeup is
-// invisible in the results — only the wall clock shows it: loopback
-// echoes answer in single-digit ms, so 16 concurrent pings finishing
-// near the 4000 ms deadline is the signature. The fix holds the state
-// mutex across the check and the first-entry registration (the
-// NetTcpResolveWait shape): either done is visible now, or the ack
-// lands after the registration.
+// v0.16.28 item B: the lost-wakeup event is now observed natively.
+// The wait loop counts every waiter that reached a done record with
+// no ack byte reaching it after its park ran to the deadline
+// (net.pingWakeOverruns; the classifier's deadline arm keeps
+// broadcast race losers out — a waiter that lost the byte race is
+// only microseconds late and re-enters before its deadline). The old
+// wall-clock signature (small rtts with a large total) was
+// load-sensitive: ASan slowdown or system load moved it without any
+// lost wake, and a real lost wake could hide behind inflated rtts.
 
 class Pinger {
     public int rtt = -1;
@@ -25,13 +20,11 @@ class Pinger {
 int main() {
     Pinger[] ps = Pinger[16];
     Thread[] ts = Thread[16];
-    long t0 = system.monoMs();
     for (int i = 0; i < 16; i = i + 1) {
         ps[i] = Pinger();
         ts[i] = thread.spawn(ps[i].run);
     }
     for (int i = 0; i < 16; i = i + 1) { thread.join(ts[i]); }
-    long total = system.monoMs() - t0;
     int maxRtt = 0;
     for (int i = 0; i < 16; i = i + 1) {
         if (ps[i].rtt < 0) {                     //ping failed outright
@@ -40,13 +33,17 @@ int main() {
         }
         if (ps[i].rtt > maxRtt) { maxRtt = ps[i].rtt; }
     }
-    // The lost-wakeup signature is small rtts (the worker stamps rtt at
-    // echo time) with a large wall clock (waiters slept to their deadline).
-    // A merely slow or loaded machine inflates the rtts too, so requiring
-    // small rtts separates the bug from load — a bare total-time check
-    // false-fails under ASan or system load without pinning anything.
-    if (total > 2000 && maxRtt < 500) {
-        io.eprint("lost wakeup: total=" + total.toString() + " maxrtt=" + maxRtt.toString());
+    // The counter is only readable on a machine where the loopback
+    // echoes answer inside their budget: inflated rtts say the box is
+    // unhealthy, and the runner's SKIP sentinel (exit 90) reports that
+    // without failing the corpus.
+    if (maxRtt >= 500) {
+        io.eprint("machine not healthy: maxrtt=" + maxRtt.toString());
+        return 90;
+    }
+    int overruns = net.pingWakeOverruns();
+    if (overruns != 0) {
+        io.eprint("lost wakeup: overruns=" + overruns.toString());
         return 2;
     }
     io.print("ok");
