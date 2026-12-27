@@ -42,6 +42,15 @@ if(MSVC)
     #this switch, after which destructors are not guaranteed to run
     #during unwinding (C4530). Pinning it here makes that impossible.
     add_compile_options(/EHsc)
+    #Macro-argument-count mismatches are warnings on MSVC (C4002 too
+    #many, C4003 too few) but hard errors on GCC — the E3 class (a
+    #single-arg CHECK file given a two-arg call) shipped because the
+    #warning face compiled it and the strict face never saw it.
+    #Escalating both to errors makes the MSVC face refuse what the
+    #GCC face refuses: per-file macro arity agreement becomes a build
+    #invariant on every face. The full-tree build log carries zero
+    #existing occurrences, so this lands green.
+    add_compile_options(/we4002 /we4003)
 endif()
 
 #Generated version header (build tree only, single source: the VERSION
