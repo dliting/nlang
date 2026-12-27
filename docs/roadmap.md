@@ -179,7 +179,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | --- | --- | --- | --- |
 | v0.16.25 | 已交付 | 首版：本地注册表、依赖声明与内嵌manifest、npkg安装/发布/清单、锁文件与编译器消费 | [设计](dev/package_manager_design.md) |
 | v0.16.26 | 已交付 | 顺延小项清账（npkg list缺锁指引、保留键限定、ParseManifest收紧、非ASCII包名钉、narrowing拼写）＋Linux持续集成（TGZ/DEB包、GitHub Actions工作流、WSL e2e修绿） | [设计](dev/linux_ci_design.md) |
-| v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免 | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md) |
+| v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
 
 ## 合并记录
 
