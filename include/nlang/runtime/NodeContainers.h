@@ -240,9 +240,13 @@ public:
 	{
 		return const_iterator(m_pParent->Children().cend());
 	}
-protected:
-	//Prevent from explicit deletion.
+public:
+	//v0.16.27: the owning node's member unique_ptr frees its view
+	//handle (the holder-owns doctrine), so the dtor is public; the
+	//helpers below stay borrow-only behind the protected section.
 	~TypedNodeListBase() {}
+
+protected:
 
 	/*
 	Push back a field and take the ownership of it.

@@ -508,7 +508,7 @@ public:
 	//filtered out of this view — see InvokeParamNodeFilter).
 	SnInvokeParamList &Params() const
 	{
-		return *m_pParams;
+		return *m_upParams;
 	}
 
 	//Get the function name been called.
@@ -607,7 +607,7 @@ public:
 	}
 private:
 	std::unique_ptr<std::string> m_upCalleeName;
-	SnInvokeParamList* m_pParams;
+	std::unique_ptr<SnInvokeParamList> m_upParams;
 	//v0.13.13a D-3: the callee child of the postfix-call shape (null for
 	//name-carrying invokes); owned through the Children() wiring.
 	SnExpression *m_pCalleeExpr = nullptr;
