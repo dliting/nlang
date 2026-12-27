@@ -87,6 +87,7 @@ int query() { if (io.hasInput()) { return 0; } return 0; }
         local = isolated / "stdlib"
         local.mkdir(parents=True)
         shutil.copyfile(ncc, isolated / ncc.name)
+        shutil.copymode(ncc, isolated / ncc.name)
         for name in ("io.n", "io.npkg"):
             shutil.copyfile(stdlib / name, local / name)
         (local / "io.ncu").touch()

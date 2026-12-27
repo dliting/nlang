@@ -24,7 +24,7 @@ def digest(path):
 
 
 def run(argv, cwd):
-    return subprocess.run(argv, cwd=cwd, input=b"", capture_output=True, timeout=PROCESS_SECONDS,
+    return subprocess.run(argv, cwd=cwd, input="", capture_output=True, timeout=PROCESS_SECONDS,
                           text=True, encoding="utf8", errors="replace")
 
 
