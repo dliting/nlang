@@ -171,7 +171,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 第三批 | 计划中 | 为AI修改代码建立评审工具：契约差异报告、修复任务与复验、AI代理指南、验收样例的来源、试点评估 | 同上 |
 | 第四批 | 计划中 | 让标准库自带契约：预置包携带契约、首批标准库契约、字符串与容器按契约推理、工程配置与标准库自检 | 同上 |
 
-### 0.16.x：包管理器
+### 0.16.x：包管理器与后续批次
 
 远期特性实施优先级的P1（2026-12-26排定）。`.nproj`声明依赖与版本约束，npkg工具从注册表解析并安装到工程内商店，锁文件定版，ncc/nvm按锁把依赖注入搜索路径。发布时包身份与依赖内嵌`.npkg`（容器格式1.2）。版本原定0.17.x系列，交付时按用户指示改记0.16.x线首个空槽v0.16.25（0.16.21至0.16.24为验证线预约槽），0.17.x编号让出。
 
@@ -180,6 +180,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.25 | 已交付 | 首版：本地注册表、依赖声明与内嵌manifest、npkg安装/发布/清单、锁文件与编译器消费 | [设计](dev/package_manager_design.md) |
 | v0.16.26 | 已交付 | 顺延小项清账（npkg list缺锁指引、保留键限定、ParseManifest收紧、非ASCII包名钉、narrowing拼写）＋Linux持续集成（TGZ/DEB包、GitHub Actions工作流、WSL e2e修绿） | [设计](dev/linux_ci_design.md) |
 | v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
+| v0.16.28 | 计划中 | 端到端测试的确定性与分片：验证分片与全量结论一致后设为默认跑法、ping_stress断言改用原生确定性观测、net e2e Linux行凭CI实测证据审计销账、补登记check_source_size_test.py | 设计文档随批次开立 |
 
 ## 合并记录
 
@@ -206,7 +207,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | `net`相关的端到端测试在Linux上运行，并接入验证检查 | v0.13.6 | 等NLang整体支持Linux。张量线已经在验收机上跑通 |
 | `stdlib_net_ping_stress`的断言依赖时间 | v0.13.6 | 等原生代码提供确定性的观测手段后改写（2026-11-12决定） |
 | 端到端测试分片执行 | v0.13.9 | 成为默认做法之前，先验证分片与不分片的结论一致 |
-| 四份工具自测还没有登记进ctest | v0.13.9 | `e2e_shard_test.py`、`test_impact_test.py`、`tier_coverage_check_test.py`、`check_source_size_test.py` |
+| 工具自测登记进ctest | v0.13.9 | `e2e_shard_test.py`、`test_impact_test.py`、`tier_coverage_check_test.py`三份已登记，仅剩`check_source_size_test.py`（v0.16.28补齐销账） |
 | 标准库自身的DLL迁移 | v0.13.12 | 等Linux的部署方式确定 |
 | 被替换异常的列表 | v0.13.23 | 等出现真实需要时再立项 |
 | CUDA Graphs | v0.14.18 | 等有真实的使用场景，并满足评审定下的三项条件 |
