@@ -194,7 +194,8 @@ def cmd_run(args):
         log = work_dir / "examples.log"
         rc = _run_one(tool_args, examples, log, args.timeout)
         print("examples pass rc=%d" % rc)
-        bad.append(("examples", rc))
+        if rc != 0:
+            bad.append(("examples", rc))
     if bad:
         print("GATE e2e_shard_run: FAIL (%d run(s) red)" % len(bad))
         return 1
