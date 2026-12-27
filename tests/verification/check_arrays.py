@@ -53,7 +53,7 @@ def main():
         assert high["i"] == high["a.length"], high
 
         fixed = SOURCE.replace("a != null &&", "a != null && a.length() == 1 &&")
-        for mutant, expected in [(fixed.replace("i >= 0", "i >= -1"), "-1"),
+        for mutant, expected in [(fixed.replace("i >= 0", "i >= -2"), "-2"),
                                  (fixed.replace("i < a.length()", "i <= a.length()"), "1")]:
             values = check(mutant, "array_bounds")
             assert values["i"] == expected and values["a.length"] == "1", values

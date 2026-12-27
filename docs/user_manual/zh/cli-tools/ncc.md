@@ -158,6 +158,8 @@ ncc --verify --format=json main.n > checks.json
 
 在调用`length()`和读取元素前使用短路条件。例如，`a != null && i >= 0 && i < a.length() && a[i] == 7`先判空再读取长度，检查下标后才读取元素。将`<`改成`<=`会放行非法下标`a.length()`。
 
+下标越界检查与运行时的下标域一致：负下标从末尾数起，合法范围是`-a.length()`到`a.length()-1`。因此`i >= -a.length() && i < a.length()`这样的卫语句同样能通过验证。
+
 对于`int[]`形参，报告用`array_nonnull`和`array_bounds`标识这两项检查。模型值包含`a.present`、`a.length`以及读取的元素值。普通模式支持在函数体内直接读取形参。数组写入、局部数组别名和可能改变内容的调用会阻断验证。
 
 验证器可核对同一源码单元中的接口承诺和实现。

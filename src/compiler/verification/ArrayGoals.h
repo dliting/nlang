@@ -157,7 +157,13 @@ TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
     if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
     Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
     auto zero = g.Add(expr, NK_Int32, domain, Literal{"0"});
-    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, zero});
+    //Negative subscripts wrap from the end (v0.14.22 D-3; e2e pin
+    //array_negative_index_throws.n), so the executable index domain is
+    //-length..length-1 and the bounds goal is the exact complement of the
+    //VM trap condition. The pre-wrap `index >= 0` lower bound produced
+    //counterexamples the VM could never trap on.
+    auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, array.length});
+    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
     auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
     auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
     Require(g, state, GoalKind::ArrayBounds, expr, valid);

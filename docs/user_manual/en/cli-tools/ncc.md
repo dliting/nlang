@@ -243,6 +243,8 @@ Verification checks null references and bounds on reads from stable one-dimensio
 
 Use short-circuit guards before calling `length()` or reading an element. For example, `a != null && i >= 0 && i < a.length() && a[i] == 7` checks the receiver before the length and the index before the read. Replacing `<` with `<=` admits the invalid index `a.length()`.
 
+The bounds check matches the runtime index domain: negative indexes count from the end, so the valid range is `-a.length()` through `a.length() - 1`. A guard such as `i >= -a.length() && i < a.length()` therefore verifies as well.
+
 For an `int[]` parameter, the report uses `array_nonnull` and `array_bounds` for these checks. Model values include `a.present`, `a.length` and observed elements. In standard mode, only direct reads in the function body are supported. Array writes, local array aliases and calls that could change the contents block verification.
 
 The verifier checks interface promises against implementations in the same source unit.
