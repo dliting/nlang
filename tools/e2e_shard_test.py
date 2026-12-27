@@ -2,19 +2,30 @@
 # Pins the invariants the tiered gates depend on: shard assignment is
 # deterministic, every manifest data row lands in exactly one shard
 # (coverage without loss or duplication), row text travels verbatim
-# (expectations carry spaces), and the A/B comparator judges verdict-set
-# equality rather than line order. Run: python e2e_shard_test.py
+# (expectations carry spaces), and the A/B comparator judges verdict-
+# set equality rather than line order. The systemic-fix pins: the tour
+# comes FROM THE RUNNER (E1 -- the tool holds no copy of what the
+# default tour is made of; the fake-tree sentinel catches the
+# import-time-constant trap C3), an ambient NLANG_E2E_MANIFEST with
+# no --manifest is refused (C2), and both modes collect red legs
+# through ONE code path (E2 -- an all-green leg set must PASS).
+# Run: python e2e_shard_test.py
 # Verdict line: "GATE e2e_shard_selftest: PASS" (or FAIL), exit code
 # follows. Per the ctest-override lesson the sentinel is computed from
 # the assertions themselves, never printed unconditionally.
 
+import contextlib
+import io
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import e2e_shard
 from e2e_shard import (parse_manifest, shard_rows, write_shards,
-                       parse_runner_output, ab_compare,
-                       default_tour_text, resolve_tour, tool_argv)
+                       parse_runner_output, ab_compare, resolve_tour,
+                       tool_argv, plan_legs, ab_serial_legs)
 
 
 failures = []
@@ -94,28 +105,6 @@ def test_ab_compare():
           "ab: a serial-only failure must be reported")
 
 
-def test_default_tour_text():
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        fam = Path(tmp) / "fam"
-        fam.mkdir()
-        (fam / "02-b.txt").write_text("b1\nb2\n", encoding="utf-8")
-        (fam / "01-a.txt").write_text("# comment\na1\n", encoding="utf-8")
-        (fam / "skip.n").write_text("nope\n", encoding="utf-8")
-        ex = Path(tmp) / "examples_manifest.txt"
-        ex.write_text("x1 42\n", encoding="utf-8")
-        main_text, examples_text = default_tour_text(fam, ex)
-        rows = parse_manifest(main_text)
-        check(rows == ["a1", "b1", "b2"],
-              "tour main: name-sorted families concat, got %r" % rows)
-        check(parse_manifest(examples_text) == ["x1 42"],
-              "tour examples: the pass rides along, got %r"
-              % parse_manifest(examples_text))
-        _, absent = default_tour_text(fam, Path(tmp) / "nope.txt")
-        check(absent == "",
-              "tour examples: absent committed manifest means no pass")
-
-
 def test_parse_runner_output_scope():
     p, f = parse_runner_output("PASS a\nPASS b\n", "examples:")
     check(p == {"examples:a", "examples:b"},
@@ -124,35 +113,6 @@ def test_parse_runner_output_scope():
                                "examples:")
     check(f == {"examples:b"},
           "scope keys: failures prefix too, got %r" % f)
-
-
-class _ManifestArgs:
-    def __init__(self, manifest=None):
-        self.manifest = manifest
-
-
-def test_resolve_tour():
-    import tempfile
-    with tempfile.TemporaryDirectory() as tmp:
-        fam = Path(tmp) / "fam"
-        fam.mkdir()
-        (fam / "01-a.txt").write_text("a1 0 ok\n", encoding="utf-8")
-        ex = Path(tmp) / "examples_manifest.txt"
-        ex.write_text("x1 42\n", encoding="utf-8")
-        work = Path(tmp) / "work"
-        main, examples = resolve_tour(_ManifestArgs(), work, fam, ex)
-        check(main == work / "manifest.txt",
-              "resolve: main materializes at work/manifest.txt, got %r" % main)
-        check(examples == work / "examples" / "examples_manifest.txt",
-              "resolve: examples copy is scope-named, got %r" % examples)
-        check(examples.name == "examples_manifest.txt",
-              "resolve: the runner keys the scope on this basename")
-        check(parse_manifest(examples.read_text(encoding="utf-8"))
-              == ["x1 42"], "resolve: examples rows travel verbatim")
-        m2, e2 = resolve_tour(_ManifestArgs("/some/override.txt"), work,
-                              fam, ex)
-        check(m2 == Path("/some/override.txt") and e2 is None,
-              "resolve: explicit --manifest stays single-scope")
 
 
 class _Args:
@@ -185,6 +145,217 @@ def test_write_shards_round_trip():
               "write: shard files must round-trip every row verbatim")
 
 
+def _fake_runner_tree(base):
+    """A minimal runner-layout tree: families/*.txt plus the committed
+    examples manifest at the SCRIPT_DIR level, every file carrying
+    sentinel rows distinct from the real tree's -- a content check can
+    then tell the fake derivation from the real one's (C3's trap: a
+    structural "two passes" assertion passes even when the derivation
+    still reads the real tree)."""
+    script_dir = Path(base) / "runner"
+    fam = script_dir / "families"
+    fam.mkdir(parents=True, exist_ok=True)
+    (fam / "01-a.txt").write_text("# comment\nA1 0 ok\n", encoding="utf-8")
+    (fam / "02-b.txt").write_text("B2 42\n", encoding="utf-8")
+    (script_dir / "examples_manifest.txt").write_text("X9 42\n",
+                                                      encoding="utf-8")
+    return script_dir
+
+
+def _with_runner_script_dir(script_dir, fn):
+    """Run fn with the loaded runner module's SCRIPT_DIR pointing at a
+    fake tree. default_tour() derives every path from SCRIPT_DIR at
+    CALL time (never the import-time EXAMPLES_MANIFEST constant), so
+    this one patch redirects the whole derivation."""
+    old = e2e_shard.RUNNER.SCRIPT_DIR
+    e2e_shard.RUNNER.SCRIPT_DIR = str(script_dir)
+    try:
+        fn()
+    finally:
+        e2e_shard.RUNNER.SCRIPT_DIR = old
+
+
+def test_default_tour():
+    with tempfile.TemporaryDirectory() as tmp:
+        def derive():
+            tour = e2e_shard.RUNNER.default_tour()
+            check([s for s, _ in tour] ==
+                  ["manifest.txt", "examples_manifest.txt"],
+                  "tour: two passes (E1), got %r" % [s for s, _ in tour])
+            main_rows = parse_manifest("".join(
+                Path(p).read_text(encoding="utf-8") for p in tour[0][1]))
+            check(main_rows == ["A1 0 ok", "B2 42"],
+                  "tour main: the fake families' rows, name-sorted -- an "
+                  "import-time path constant would return the real "
+                  "tree's rows here (C3)")
+            check([Path(p).name for p in tour[1][1]] ==
+                  ["examples_manifest.txt"],
+                  "tour examples: the pass is the scope-named file")
+            check(parse_manifest(Path(tour[1][1][0]).read_text(
+                      encoding="utf-8")) == ["X9 42"],
+                  "tour examples: the fake pass's rows, not the real "
+                  "tree's (C3)")
+        _with_runner_script_dir(_fake_runner_tree(tmp), derive)
+        #C2's pure-function face: an ambient override must not narrow
+        #the tour the tool derives from.
+        old_env = os.environ.get("NLANG_E2E_MANIFEST")
+        os.environ["NLANG_E2E_MANIFEST"] = "stale/override.txt"
+        try:
+            _with_runner_script_dir(_fake_runner_tree(tmp), derive)
+        finally:
+            if old_env is None:
+                del os.environ["NLANG_E2E_MANIFEST"]
+            else:
+                os.environ["NLANG_E2E_MANIFEST"] = old_env
+
+
+class _RunArgs:
+    def __init__(self, shards=2, manifest=None, work_dir=""):
+        self.manifest = manifest
+        self.shards = shards
+        self.work_dir = work_dir
+        self.ncc = "ncc"
+        self.nvm = "nvm"
+        self.ndb = None
+        self.config = None
+        self.timeout = None
+
+
+def test_resolve_tour():
+    with tempfile.TemporaryDirectory() as tmp:
+        def resolve():
+            work = Path(tmp) / "work"
+            tour = resolve_tour(_RunArgs(), work)
+            check([s for s, _ in tour] ==
+                  ["manifest.txt", "examples_manifest.txt"],
+                  "resolve: the runner's tour, scope-named, got %r"
+                  % [s for s, _ in tour])
+            main = tour[0][1]
+            ex = tour[1][1]
+            check(main == work / "manifest.txt",
+                  "resolve: main materializes at work/manifest.txt, got %r"
+                  % main)
+            check(ex == work / "examples" / "examples_manifest.txt",
+                  "resolve: examples copy is scope-named, got %r" % ex)
+            check(parse_manifest(main.read_text(encoding="utf-8"))
+                  == ["A1 0 ok", "B2 42"],
+                  "resolve: main rows follow the patched derivation (C3), "
+                  "not the real tree's")
+            check(parse_manifest(ex.read_text(encoding="utf-8"))
+                  == ["X9 42"], "resolve: examples rows travel verbatim")
+        _with_runner_script_dir(_fake_runner_tree(tmp), resolve)
+        #A tree without the committed examples manifest: one pass only.
+        bare = Path(tmp) / "runner_bare"
+        (bare / "families").mkdir(parents=True)
+        (bare / "families" / "01-a.txt").write_text("A1 0 ok\n",
+                                                    encoding="utf-8")
+        _with_runner_script_dir(bare, lambda: check(
+            [s for s, _ in resolve_tour(_RunArgs(), Path(tmp) / "work_bare")]
+            == ["manifest.txt"],
+            "resolve: absent examples manifest means no second pass"))
+        ov = resolve_tour(_RunArgs(manifest="/some/override.txt"),
+                          Path(tmp) / "work_ov")
+        check(ov == [(None, Path("/some/override.txt"))],
+              "resolve: explicit --manifest stays single-scope, got %r"
+              % ov)
+
+
+def test_plan_and_run_legs():
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "w"
+        def plan():
+            args = _RunArgs(shards=2, work_dir=str(work))
+            legs = plan_legs(args, work)
+            shape = [(l.kind, l.scope) for l in legs]
+            check(shape == [("shard", ""), ("shard", ""),
+                            ("serial", "examples:")],
+                  "plan: the main pass splits K ways, the examples pass "
+                  "rides whole with the committed scope spelling, "
+                  "got %r" % shape)
+            check(legs[2].manifest == work / "examples" /
+                  "examples_manifest.txt",
+                  "plan: the serial leg carries the scope-named copy")
+            check(legs[2].log == work / "examples.log",
+                  "plan: the serial leg's log keeps the committed name")
+            a = ab_serial_legs(args, work)
+            check([(l.scope, l.log.name) for l in a] ==
+                  [("", "ab_serial.log"),
+                   ("examples:", "ab_examples.log")],
+                  "plan: ab's A side is the tour run whole with "
+                  "ab_-prefixed logs (the examples pass runs in BOTH "
+                  "legs), got %r" % [(l.scope, l.log.name) for l in a])
+        _with_runner_script_dir(_fake_runner_tree(tmp), plan)
+        #E2's class, pinned on the ONE shared collector: an all-green
+        #leg set must PASS (the shipped bug appended the examples leg
+        #unconditionally and failed an all-green run); a red leg set
+        #must FAIL -- shard red and examples red both.
+        stub = {}
+        def fake_run_one(runner_args, manifest, log, timeout):
+            return stub.get(Path(manifest).name, 0)
+        old_run_one = e2e_shard._run_one
+        e2e_shard._run_one = fake_run_one
+        try:
+            results = {}
+            def gates():
+                def gate():
+                    buf = io.StringIO()
+                    with contextlib.redirect_stdout(buf):
+                        rc = e2e_shard.cmd_run(_RunArgs(shards=2,
+                                                        work_dir=str(work)))
+                    return rc, buf.getvalue()
+                results["green"] = gate()
+                stub["shard_002.txt"] = 1
+                results["shard_red"] = gate()
+                del stub["shard_002.txt"]
+                stub["examples_manifest.txt"] = 1
+                results["examples_red"] = gate()
+            _with_runner_script_dir(_fake_runner_tree(tmp), gates)
+            rc, out = results["green"]
+            check(rc == 0 and "GATE e2e_shard_run: PASS (2 shards)" in out,
+                  "run mode: an all-green leg set must PASS (E2's class), "
+                  "rc=%r out=%r" % (rc, out))
+            check("examples pass rc=0" in out,
+                  "run mode: the examples leg reports its rc line")
+            rc, out = results["shard_red"]
+            check(rc == 1 and "GATE e2e_shard_run: FAIL (1 run(s) red)"
+                  in out,
+                  "run mode: a red shard must FAIL, rc=%r out=%r"
+                  % (rc, out))
+            rc, out = results["examples_red"]
+            check(rc == 1 and "GATE e2e_shard_run: FAIL (1 run(s) red)"
+                  in out,
+                  "run mode: a red examples leg must FAIL (the "
+                  "conditional append), rc=%r out=%r" % (rc, out))
+        finally:
+            e2e_shard._run_one = old_run_one
+
+
+def test_front_door_refusal():
+    old_env = os.environ.get("NLANG_E2E_MANIFEST")
+    os.environ["NLANG_E2E_MANIFEST"] = "stale/override.txt"
+    old_argv = sys.argv
+    sys.argv = ["e2e_shard.py", "run", "--ncc", "n", "--nvm", "v",
+                "--shards", "2", "--work-dir", "unused"]
+    try:
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(buf):
+                e2e_shard.main()
+            check(False, "front door: an ambient override with no "
+                  "--manifest must be refused")
+        except SystemExit as e:
+            check(e.code == 2, "front door: refusal exits 2, got %r"
+                  % e.code)
+            check("NLANG_E2E_MANIFEST" in buf.getvalue(),
+                  "front door: the message names the variable")
+    finally:
+        sys.argv = old_argv
+        if old_env is None:
+            del os.environ["NLANG_E2E_MANIFEST"]
+        else:
+            os.environ["NLANG_E2E_MANIFEST"] = old_env
+
+
 def main():
     test_parse_manifest()
     test_shard_rows_round_robin()
@@ -192,10 +363,12 @@ def main():
     test_write_shards_round_trip()
     test_parse_runner_output()
     test_ab_compare()
-    test_default_tour_text()
     test_parse_runner_output_scope()
-    test_resolve_tour()
     test_tool_argv()
+    test_default_tour()
+    test_resolve_tour()
+    test_plan_and_run_legs()
+    test_front_door_refusal()
     if failures:
         for f in failures:
             print("FAIL: %s" % f)

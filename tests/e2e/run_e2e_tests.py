@@ -457,13 +457,29 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
                     sys.exit(2)
 
 
-def _manifest_configs(main_files):
-    """(files, scope, sources_dir, out_dir) passes to run in order. The
-    main manifest is its physical files — the families directory's
-    name-sorted bundle, resolved once by main() — presented under the
-    logical scope name "manifest.txt" (the gate-time table's scope rows
-    price the whole sweep whatever the physical shape); the examples
-    pass follows when present.
+def default_tour():
+    """The committed tour this runner runs by default, as (scope,
+    files) passes derived at call time from SCRIPT_DIR: the families
+    bundle in the gate table's run order plus the examples pass when
+    its committed manifest exists. Reads NO environment — the
+    NLANG_E2E_MANIFEST override is _manifest_configs' channel, and a
+    front-door tool deriving its tour through this function must not
+    have it narrowed by ambient env. Paths are call-time derived from
+    SCRIPT_DIR: a SCRIPT_DIR patch redirects the whole tour (the
+    import-time EXAMPLES_MANIFEST constant would not follow one)."""
+    gate = _load_gate_time_table()
+    tour = [('manifest.txt', gate.main_manifest_files(SCRIPT_DIR))]
+    examples_path = os.path.join(SCRIPT_DIR, 'examples_manifest.txt')
+    if os.path.isfile(examples_path):
+        tour.append(('examples_manifest.txt', [examples_path]))
+    return tour
+
+
+def _manifest_configs(tour):
+    """(files, scope, sources_dir, out_dir) passes to run in order.
+    The committed tour arrives as default_tour()'s (scope, files)
+    passes — one derivation of what the tour is, shared by this pass
+    loop, the sidecar-coverage counter and the orphan-name list.
     NLANG_E2E_MANIFEST=<path> selects ONLY that manifest file — the
     tiered gate's subset leg runs one slice in place of the full
     tour (the orphan-sidecar check is meaningless for a subset and is
@@ -484,11 +500,12 @@ def _manifest_configs(main_files):
             return [([path], 'examples_manifest.txt',
                      EXAMPLES_DIR, EXAMPLES_TMP)]
         return [([path], os.path.basename(path), SCRIPT_DIR, SCRIPT_DIR)]
-    configs = [(main_files, 'manifest.txt', SCRIPT_DIR, SCRIPT_DIR)]
-    if os.path.isfile(EXAMPLES_MANIFEST):
-        configs.append(([EXAMPLES_MANIFEST],
-                        os.path.basename(EXAMPLES_MANIFEST),
-                        EXAMPLES_DIR, EXAMPLES_TMP))
+    configs = []
+    for scope, files in tour:
+        if scope == 'examples_manifest.txt':
+            configs.append((files, scope, EXAMPLES_DIR, EXAMPLES_TMP))
+        else:
+            configs.append((files, scope, SCRIPT_DIR, SCRIPT_DIR))
     return configs
 
 #Environment gating: an entry whose live-success premise needs a
@@ -1121,12 +1138,14 @@ def main(worker=0, workers=1):
               f"参考秒数{short_ref:g}对应旧Debug平帽90s；处置是经门禁跑完成校准，"
               f"或导出NLANG_GATE_MACHINE_SCALE")
 
-    #The main manifest's physical files, resolved once through the
-    #gate-time table module (the families bundle) and shared by every
-    #consumer below; a tree whose families directory is absent or hollow
-    #is a broken layout and a startup error.
+    #The committed tour (the families bundle plus the examples pass
+    #when present), resolved once through the same default_tour() the
+    #front-door tools consume and shared by every consumer below — the
+    #sidecar counter, the orphan-name list and the pass loop; a tree
+    #whose families directory is absent or hollow is a broken layout
+    #and a startup error.
     try:
-        main_files = gate_table.main_manifest_files(SCRIPT_DIR)
+        tour = default_tour()
     except ValueError as e:
         print(f"ERROR: {e}")
         sys.exit(1)
@@ -1154,7 +1173,7 @@ def main(worker=0, workers=1):
     #the orphan check would flag every other family's sidecar — suite
     #coverage is a full-tour invariant, skip it here.
     expected = Counter()
-    for manifest_files, _, _, _ in _manifest_configs(main_files):
+    for manifest_files, _, _, _ in _manifest_configs(tour):
         for manifest_path in manifest_files:
             with open(manifest_path, encoding='utf-8') as mf:
                 for line in mf:
@@ -1169,24 +1188,23 @@ def main(worker=0, workers=1):
     #is real (class_basic: expected 42 in the tour, 3 in the sample),
     #and the scope basename is what keeps them apart. The
     #orphan-sidecar check below spans every committed manifest: suite
-    #coverage is a full-tour invariant.
+    #coverage is a full-tour invariant. Both the committed expectation
+    #map and the orphan-name set read the SAME tour resolved above —
+    #no second isfile judgment to drift out of step with what runs.
     committed_rows = {}
-    for manifest_path in main_files:
-        with open(manifest_path, encoding='utf-8') as mf:
-            for line in mf:
-                line = line.strip()
-                if line and not line.startswith('#'):
-                    parts = line.split(None, 2)
-                    if parts:
-                        committed_rows[parts[0]] = (
-                            parts[1] if len(parts) > 1 else '')
-    known_names = set(committed_rows)
-    if os.path.isfile(EXAMPLES_MANIFEST):
-        with open(EXAMPLES_MANIFEST, encoding='utf-8') as mf:
-            for line in mf:
-                line = line.strip()
-                if line and not line.startswith('#'):
-                    known_names.add(line.split(None, 1)[0])
+    known_names = set()
+    for scope, manifest_files in tour:
+        for manifest_path in manifest_files:
+            with open(manifest_path, encoding='utf-8') as mf:
+                for line in mf:
+                    line = line.strip()
+                    if line and not line.startswith('#'):
+                        parts = line.split(None, 2)
+                        if parts:
+                            known_names.add(parts[0])
+                            if scope == 'manifest.txt':
+                                committed_rows[parts[0]] = (
+                                    parts[1] if len(parts) > 1 else '')
     #Override-manifest validation: the cuda double-run leg once passed
     #its entry list positionally and the runner silently ignored it; the
     #NLANG_E2E_MANIFEST channel must not repeat that silence. An EMPTY
@@ -1230,7 +1248,7 @@ def main(worker=0, workers=1):
     record_file = (open(record_out, 'w', encoding='utf-8')
                    if record_out else None)
 
-    for manifest_files, manifest_scope, sources_dir, out_dir in _manifest_configs(main_files):
+    for manifest_files, manifest_scope, sources_dir, out_dir in _manifest_configs(tour):
       #The coarse scope that owns this pass's entries: one of the two
       #committed manifests, recognized by its LOGICAL name — the
       #families bundle prices under "manifest.txt"; a subset or

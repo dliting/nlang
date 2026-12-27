@@ -2,51 +2,85 @@
 # (docs/dev/gate_tiering_design.md). Splits an e2e manifest into K
 # shards (deterministic round-robin, row text verbatim), runs the
 # shard legs through run_e2e_tests.py with NLANG_E2E_MANIFEST, and
-# aggregates one verdict. The default run covers the runner's full
-# default tour: the families bundle split K ways plus the examples
-# pass carried by one scope-named override (a families-only default
-# would silently drop the 46-row examples leg). The A/B mode compares
-# a serial full-tour run against a sharded run by per-entry verdict
-# SETS keyed per (scope, name) — per the deterministic-test ruling
-# the assertions are time-independent, so equal sets prove verdict
-# equivalence; shards become a T1 default only after one such A/B
-# passes on a fixed commit.
+# aggregates one verdict. The default tour is THE RUNNER'S to define:
+# this tool imports the runner module and asks it (default_tour), and
+# owns no copy of "what the default tour is made of" — the duplicated
+# knowledge whose stale copy once dropped the 46-row examples leg
+# (E1). Both modes run their legs through ONE collector (run_legs), so
+# "a red leg means FAIL" exists in one place, not one per mode (E2).
+# An ambient NLANG_E2E_MANIFEST with no --manifest is refused: the
+# front door has exactly two shapes, the full default tour or
+# --manifest, and an environment variable is not a third one.
+#
+# The A/B mode compares a serial full-tour run against a sharded run
+# by per-entry verdict SETS keyed per (scope, name) — per the
+# deterministic-test ruling the assertions are time-independent, so
+# equal sets prove verdict equivalence; shards become a T1 default
+# only after one such A/B passes on a fixed commit.
 #
 # Usage:
 #   python e2e_shard.py run --ncc NCC --nvm NVM [--ndb NDB] --shards K
 #         --work-dir DIR [--manifest FILE] [--config CFG] [--timeout SEC]
-#         (--manifest absent = the runner's default tour: the families
-#          bundle plus the examples pass)
+#         (--manifest absent = the runner's default tour)
 #   python e2e_shard.py ab --ncc NCC --nvm NVM --shards K --work-dir DIR
 #         [--manifest FILE] [--config CFG] [--timeout SEC]
 # Verdict line: "GATE e2e_shard_<mode>: PASS" (or FAIL), exit code
 # follows.
 
 import argparse
+import collections
+import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
 
-RUNNER = Path(__file__).resolve().parent.parent / "tests" / "e2e" / \
+RUNNER_PATH = Path(__file__).resolve().parent.parent / "tests" / "e2e" / \
     "run_e2e_tests.py"
 
-FAMILIES_DIR = RUNNER.parent / "families"
-EXAMPLES_MANIFEST = RUNNER.parent / "examples_manifest.txt"
+
+def _load_runner():
+    """The runner module loaded by path — the same importlib shape the
+    runner itself uses for the gate-time table (_load_gate_time_table):
+    the tour contract is the runner's to own, so the tool imports the
+    module instead of restating the contract. The runner validates the
+    ambient NLANG_E2E_SCRATCH_TAG at import; a bad value exits cleanly
+    naming the variable, not as a raw traceback."""
+    spec = importlib.util.spec_from_file_location("run_e2e_tests",
+                                                  RUNNER_PATH)
+    #An absent runner file is missing input, not a silent fallback.
+    if spec is None or spec.loader is None:
+        raise RuntimeError("cannot load %s" % RUNNER_PATH)
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except ValueError as e:
+        print("ERROR: %s (bad NLANG_E2E_SCRATCH_TAG — unset it or use "
+              "a valid tag)" % e, file=sys.stderr)
+        sys.exit(2)
+    return module
 
 
-def default_tour_text(families_dir=None, examples_path=None):
-    """The runner's default tour is TWO passes (run_e2e_tests.py's
-    _manifest_configs): the families bundle as the main scope plus the
-    examples pass when its committed manifest exists — the families
-    bundle alone is NOT the default (2840 vs 2886 rows on this tree).
-    Returns (main_text, examples_text)."""
-    d = Path(families_dir) if families_dir else FAMILIES_DIR
-    main = "".join(p.read_text(encoding="utf-8")
-                    for p in sorted(d.glob("*.txt")))
-    ex = Path(examples_path) if examples_path else EXAMPLES_MANIFEST
-    examples = ex.read_text(encoding="utf-8") if ex.is_file() else ""
-    return main, examples
+RUNNER = _load_runner()
+
+Leg = collections.namedtuple("Leg", "kind label scope manifest log")
+#One runner invocation: the manifest to run, the log to write and the
+#scope prefix its collected verdict keys carry. kind 'shard' = one of
+#the main pass's K splits (counts in the GATE PASS line); 'serial' = a
+#pass carried whole (the examples leg, ab's unsharded side).
+
+
+def _scope_prefix(scope):
+    """The collection prefix for one tour pass's verdict keys, pinned
+    verbatim — 'examples:' — so DIFF lines keep the committed shape.
+    A scope the map does not know (some future third pass) fails
+    loudly here instead of collapsing two passes' keys into one
+    bucket."""
+    if scope == "manifest.txt":
+        return ""
+    if scope == "examples_manifest.txt":
+        return "examples:"
+    raise KeyError("no collection prefix for scope %r" % scope)
 
 
 def tool_argv(args):
@@ -59,28 +93,30 @@ def tool_argv(args):
     return out
 
 
-def resolve_tour(args, work_dir, families_dir=None, examples_path=None):
-    """--manifest wins (a single-scope override, as before); absent
-    it materializes the runner's default tour: the families bundle
-    as manifest.txt plus, when the committed examples manifest
-    exists, a scope-named examples_manifest.txt copy — the runner
-    keys an override's sources, artifacts and pricing on that
-    basename, so the copy rides the committed pass's machinery.
-    Returns (main_path, examples_path_or_None)."""
+def resolve_tour(args, work_dir):
+    """--manifest wins (a single-scope override, as before); absent,
+    the RUNNER's default tour, materialized under the work dir: each
+    (scope, files) pass concatenates verbatim into a scope-named file
+    — a file NAMED examples_manifest.txt rides the committed pass's
+    machinery (the runner keys an override's sources, artifacts and
+    gate pricing on that basename). The tool holds no knowledge of
+    what the tour contains. Returns [(scope, path)]; scope None for
+    the --manifest override."""
     if args.manifest:
-        return Path(args.manifest), None
+        return [(None, Path(args.manifest))]
     work_dir.mkdir(parents=True, exist_ok=True)
-    main_text, examples_text = default_tour_text(families_dir,
-                                                  examples_path)
-    main = work_dir / "manifest.txt"
-    main.write_text(main_text, encoding="utf-8")
-    if not examples_text:
-        return main, None
-    ex_dir = work_dir / "examples"
-    ex_dir.mkdir(parents=True, exist_ok=True)
-    examples = ex_dir / "examples_manifest.txt"
-    examples.write_text(examples_text, encoding="utf-8")
-    return main, examples
+    tour = []
+    for scope, files in RUNNER.default_tour():
+        text = "".join(Path(p).read_text(encoding="utf-8")
+                       for p in files)
+        path = work_dir / scope
+        if scope == "examples_manifest.txt":
+            ex_dir = work_dir / "examples"
+            ex_dir.mkdir(parents=True, exist_ok=True)
+            path = ex_dir / scope
+        path.write_text(text, encoding="utf-8")
+        tour.append((scope, path))
+    return tour
 
 
 def parse_manifest(text):
@@ -156,16 +192,84 @@ def ab_compare(serial_passed, serial_failed, shard_passed, shard_failed):
     return (not diffs), diffs
 
 
+def _shard_legs(manifest, args, work_dir):
+    """One shard leg per split of the main corpus; logs named after
+    the shard files."""
+    rows = parse_manifest(Path(manifest).read_text(encoding="utf-8"))
+    legs = []
+    for path in write_shards(rows, args.shards, work_dir):
+        legs.append(Leg("shard", "shard " + path.stem, "", path,
+                        work_dir / (path.stem + ".log")))
+    return legs
+
+
+def plan_legs(args, work_dir):
+    """The sharded-side leg plan both modes share: --manifest shards
+    alone (the override is the whole plan); the default tour shards
+    its manifest.txt pass K ways and carries every other pass whole —
+    splitting the big corpus while the 46-row examples leg rides the
+    runner's scope machinery is this tool's split POLICY; WHAT the
+    tour contains stays the runner's to say."""
+    tour = resolve_tour(args, work_dir)
+    if args.manifest:
+        return _shard_legs(tour[0][1], args, work_dir)
+    legs = []
+    for scope, path in tour:
+        if scope == "manifest.txt":
+            legs.extend(_shard_legs(path, args, work_dir))
+        else:
+            legs.append(Leg("serial",
+                            "examples pass" if scope == "examples_manifest.txt"
+                            else "pass " + scope,
+                            _scope_prefix(scope), path,
+                            work_dir / "examples.log"))
+    return legs
+
+
+def ab_serial_legs(args, work_dir):
+    """The A leg: the same tour (or override) run whole, unsharded —
+    the ab_-prefixed logs never collide with the B side's. The
+    examples pass runs in BOTH legs (once here, once on the sharded
+    side), so the tour's second pass stays covered while the
+    comparison proves the split preserves verdicts."""
+    legs = []
+    for scope, path in resolve_tour(args, work_dir):
+        if scope is None or scope == "manifest.txt":
+            legs.append(Leg("serial", "", "", path,
+                            work_dir / "ab_serial.log"))
+        else:
+            legs.append(Leg("serial", "", _scope_prefix(scope), path,
+                            work_dir / "ab_examples.log"))
+    return legs
+
+
 def _run_one(runner_args, manifest_path, log_path, timeout):
     env = dict(os.environ)
     env["NLANG_E2E_MANIFEST"] = str(manifest_path)
-    argv = [sys.executable, str(RUNNER)] + runner_args
+    argv = [sys.executable, str(RUNNER_PATH)] + runner_args
     if timeout:
         argv.append("--timeout=%d" % timeout)
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
         proc = subprocess.run(argv, env=env, stdout=log,
                               stderr=subprocess.STDOUT)
     return proc.returncode
+
+
+def run_legs(legs, args, quiet=False):
+    """Run every leg through the same _run_one shell and collect
+    (leg, rc) — the ONE red-leg collection path both modes share. E2's
+    defect class was two hand-written aggregations (ab filtered reds
+    at the end, run appended unconditionally mid-loop); one collector,
+    one condition. The modes differ only in what they do with the
+    results."""
+    tool_args = tool_argv(args)
+    results = []
+    for leg in legs:
+        rc = _run_one(tool_args, leg.manifest, leg.log, args.timeout)
+        if not quiet:
+            print("%s rc=%d" % (leg.label, rc))
+        results.append((leg, rc))
+    return results
 
 
 def _collect(log_path, scope=""):
@@ -175,85 +279,52 @@ def _collect(log_path, scope=""):
 
 def cmd_run(args):
     work_dir = Path(args.work_dir)
-    manifest, examples = resolve_tour(args, work_dir)
-    rows = parse_manifest(manifest.read_text(encoding="utf-8"))
-    paths = write_shards(rows, args.shards, work_dir)
-    tool_args = tool_argv(args)
-    results = []
-    for path in paths:
-        log = work_dir / (path.stem + ".log")
-        rc = _run_one(tool_args, path, log, args.timeout)
-        results.append((path.stem, rc))
-    bad = [(name, rc) for name, rc in results if rc != 0]
-    for name, rc in results:
-        print("shard %s rc=%d" % (name, rc))
-    if examples is not None:
-        #The default tour's second pass: one serial invocation of the
-        #scope-named examples copy (46 tiny rows — the split under
-        #test is the main corpus; the tour stays covered either way).
-        log = work_dir / "examples.log"
-        rc = _run_one(tool_args, examples, log, args.timeout)
-        print("examples pass rc=%d" % rc)
-        if rc != 0:
-            bad.append(("examples", rc))
+    results = run_legs(plan_legs(args, work_dir), args)
+    bad = [(leg.label, rc) for leg, rc in results if rc != 0]
     if bad:
         print("GATE e2e_shard_run: FAIL (%d run(s) red)" % len(bad))
         return 1
-    print("GATE e2e_shard_run: PASS (%d shards)" % len(paths))
+    shards = sum(1 for leg, _ in results if leg.kind == "shard")
+    print("GATE e2e_shard_run: PASS (%d shards)" % shards)
     return 0
 
 
 def cmd_ab(args):
     """Serial full-tour run vs sharded run on the same commit and
     tools: verdict sets keyed per (scope, name) must be equal
-    (deterministic assertions). The examples pass runs in both legs
-    with the same invocation shape — the comparison proves the
-    main split preserves verdicts while the tour's second pass
-    stays covered."""
+    (deterministic assertions). Both sides' legs flow through the
+    same run_legs; each side's keys carry its legs' scope prefixes."""
     work_dir = Path(args.work_dir)
-    manifest, examples = resolve_tour(args, work_dir)
-    rows = parse_manifest(manifest.read_text(encoding="utf-8"))
-    tool_args = tool_argv(args)
-    red = []
-    serial_log = work_dir / "ab_serial.log"
-    red.append(_run_one(tool_args, manifest, serial_log, args.timeout))
-    sp, sf = _collect(serial_log)
-    if examples is not None:
-        ex_log = work_dir / "ab_examples.log"
-        red.append(_run_one(tool_args, examples, ex_log, args.timeout))
-        p, f = _collect(ex_log, "examples:")
+    a = run_legs(ab_serial_legs(args, work_dir), args, quiet=True)
+    b = run_legs(plan_legs(args, work_dir), args, quiet=True)
+    sp = set()
+    sf = set()
+    for leg, _ in a:
+        p, f = _collect(leg.log, leg.scope)
         sp |= p
         sf |= f
-    paths = write_shards(rows, args.shards, work_dir)
-    for path in paths:
-        log = work_dir / (path.stem + ".log")
-        red.append(_run_one(tool_args, path, log, args.timeout))
-    shard_p, shard_f = set(), set()
-    for path in paths:
-        p, f = _collect(work_dir / (path.stem + ".log"))
-        shard_p |= p
-        shard_f |= f
-    if examples is not None:
-        ex_log = work_dir / "examples.log"
-        red.append(_run_one(tool_args, examples, ex_log, args.timeout))
-        p, f = _collect(ex_log, "examples:")
+    shard_p = set()
+    shard_f = set()
+    for leg, _ in b:
+        p, f = _collect(leg.log, leg.scope)
         shard_p |= p
         shard_f |= f
     match, diffs = ab_compare(sp, sf, shard_p, shard_f)
     for d in diffs:
         print("DIFF: %s" % d)
-    red_rcs = [rc for rc in red if rc != 0]
-    if red_rcs:
-        #A red underlying run makes the comparison void — the A/B
-        #is only evidence on green runs.
+    red = [rc for _, rc in a + b if rc != 0]
+    if red:
+        #A red underlying run makes the comparison void — the A/B is
+        #only evidence on green runs.
         print("GATE e2e_shard_ab: FAIL (underlying run red: %d of %d)"
-              % (len(red_rcs), len(red)))
+              % (len(red), len(a) + len(b)))
         return 1
     if not match:
         print("GATE e2e_shard_ab: FAIL (%d verdict diffs)" % len(diffs))
         return 1
+    shards = sum(1 for leg, _ in b if leg.kind == "shard")
     print("GATE e2e_shard_ab: PASS (%d entries, %d shards)"
-          % (len(sp) + len(sf), len(paths)))
+          % (len(sp) + len(sf), shards))
     return 0
 
 
@@ -265,8 +336,7 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("--manifest", default=None,
                        help="e2e manifest to shard (default: the "
-                            "runner's default tour — families "
-                            "bundle plus the examples pass)")
+                            "runner's default tour)")
         p.add_argument("--ncc", required=True)
         p.add_argument("--nvm", required=True)
         p.add_argument("--ndb")
@@ -277,6 +347,17 @@ def main():
         p.add_argument("--timeout", type=int, default=None)
 
     args = parser.parse_args()
+    if not args.manifest and os.environ.get("NLANG_E2E_MANIFEST"):
+        #The front door has exactly two shapes: the runner's full
+        #default tour, or --manifest. An ambient NLANG_E2E_MANIFEST is
+        #not a third door — honoring it would silently narrow the
+        #front door (E1's class), and silently ignoring it would hand
+        #an interactive user an unexpected full run. Refuse loudly.
+        print("ERROR: NLANG_E2E_MANIFEST is set; this tool's front "
+              "door is the full default tour or --manifest — unset "
+              "the variable or pass --manifest to scope the run",
+              file=sys.stderr)
+        sys.exit(2)
     if args.mode == "run":
         sys.exit(cmd_run(args))
     sys.exit(cmd_ab(args))
