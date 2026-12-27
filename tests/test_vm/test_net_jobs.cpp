@@ -53,18 +53,12 @@ static void TestReleasedFreesOnDone() {
 
 //v0.16.28 item B: the missed-wake classifier's truth table.
 static void TestPingWakeWasMissed() {
-    CHECK(!PingWakeWasMissed(true, 4000, 100),
-          "classify: a byte-woken waiter is never a missed wake");
-    CHECK(PingWakeWasMissed(false, 4000, 4000),
-          "classify: drain-empty + done + at deadline counts");
-    CHECK(PingWakeWasMissed(false, 4000, 5000),
-          "classify: drain-empty + done past the deadline counts");
-    CHECK(!PingWakeWasMissed(false, 4000, 3999),
-          "classify: broadcast race loser (before deadline) is not counted");
-    CHECK(PingWakeWasMissed(false, 0, 1234),
-          "classify: deadline-free parks count coarsely (diagnostic arm)");
-    CHECK(!PingWakeWasMissed(true, 0, 1234),
-          "classify: byte-woken stays false with no deadline");
+    CHECK(!PingWakeWasMissed(true, 4000, 100));   //byte-woken: never
+    CHECK(PingWakeWasMissed(false, 4000, 4000));  //drain-empty, at deadline
+    CHECK(PingWakeWasMissed(false, 4000, 5000));  //drain-empty, past deadline
+    CHECK(!PingWakeWasMissed(false, 4000, 3999)); //race loser: not counted
+    CHECK(PingWakeWasMissed(false, 0, 1234));     //deadline-free: coarse arm
+    CHECK(!PingWakeWasMissed(true, 0, 1234));     //byte-woken, no deadline
 }
 
 int main() {
