@@ -228,13 +228,8 @@ SnLocalDeclStmt::SnLocalDeclStmt(SnFieldExpr *pType,
 
 SnLocalDeclStmt::~SnLocalDeclStmt()
 {
-	//v0.16.27: mirrors the resolver's own delete-and-null
-	//(StatementResolverDeclCtor) for the paths resolution never
-	//reaches — a parse-abort discard through the grammar destructors
-	//or a tree teardown before resolution. The argument nodes
-	//themselves are children (freed by the base dtor); only the raw
-	//list shell needs this sweep, and the null-out keeps a later
-	//destruction from ever seeing a dangling pointer.
+	//The ownership contract lives at the declaration (header): this
+	//sweep mirrors the resolver's delete-and-null for the discard paths.
 	for (auto &decl : *m_upDecls)
 	{
 		delete decl.pCtorArgs;

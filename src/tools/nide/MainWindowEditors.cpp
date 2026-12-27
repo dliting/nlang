@@ -107,10 +107,6 @@ void MainWindow::on_actSaveAll_triggered() {
         saveUnsavedChanges();
 }
 
-void MainWindow::on_actQuit_triggered() {
-    close();
-}
-
 void MainWindow::addEditorTab(FileEditor* editor) {
     QWidget* widget = editor->widget();
     m_ui->tabCodes->addTab(widget, widget->windowTitle());

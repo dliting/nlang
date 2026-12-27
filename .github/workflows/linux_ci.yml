@@ -5,9 +5,8 @@
 # both the Windows and the Linux code since the 8th merge).
 #
 # Exclusions and premises, from the design:
-# - source_size_guard: four pre-existing size debts stay red by ruling;
-#   a permanently red test destroys the CI signal, so it is excluded
-#   until the debts are paid.
+# - source_size_guard: the four size debts behind the v0.16.26 exclusion
+#   were paid in v0.16.27; the guard is back on the CI face.
 # - The e2e runner's timing-gate exemptions (2026-11-26 ruling) ride in
 #   the runner's own logic; CI does not re-litigate them.
 # - Z3 is installed to widen the verification check surface (its absence
@@ -53,7 +52,7 @@ jobs:
 
       - name: Test
         working-directory: build
-        run: ctest --output-on-failure -E "^source_size_guard$"
+        run: ctest --output-on-failure
 
       # Tool paths must be absolute: the runner compiles each scenario
       # with cwd=its output dir (run_e2e_tests.py's out_dir), so relative

@@ -83,6 +83,19 @@ string ExpressionText(const Operation& op, NodeKind type)
     default: throw Unsupported("unsupported operator");
     }
 }
+
+string TermValue(const ProofPlan& plan, const Term& term, bool boolean)
+{
+    const auto& expr = term.expression;
+    if (auto lit = std::get_if<Literal>(&expr))
+        return boolean ? (lit->decimal == "0" ? "false" : "true") : Numeral(lit->decimal);
+    if (auto cast = std::get_if<Conversion>(&expr)) {
+        if ((plan.terms.at(cast->operand).type == NK_Bool) != boolean)
+            throw Unsupported("conversion between bool and integer");
+        return Name(cast->operand);
+    }
+    return ExpressionText(std::get<Operation>(expr), term.type);
+}
 } // namespace
 
 string InRange(NodeKind type, const string& value)
@@ -119,13 +132,7 @@ Encoding Encode(const ProofPlan& plan)
             result.exact.push_back(name);
             continue;
         }
-        if (auto lit = std::get_if<Literal>(&expr))
-            value = boolean ? (lit->decimal == "0" ? "false" : "true") : Numeral(lit->decimal);
-        else if (auto cast = std::get_if<Conversion>(&expr)) {
-            if ((plan.terms.at(cast->operand).type == NK_Bool) != boolean)
-                throw Unsupported("conversion between bool and integer");
-            value = Name(cast->operand);
-        } else value = ExpressionText(std::get<Operation>(expr), term.type);
+        value = TermValue(plan, term, boolean);
         result.exact.push_back(value);
         if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";

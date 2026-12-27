@@ -208,7 +208,6 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 端到端测试分片执行 | v0.13.9 | 成为默认做法之前，先验证分片与不分片的结论一致 |
 | 四份工具自测还没有登记进ctest | v0.13.9 | `e2e_shard_test.py`、`test_impact_test.py`、`tier_coverage_check_test.py`、`check_source_size_test.py` |
 | 标准库自身的DLL迁移 | v0.13.12 | 等Linux的部署方式确定 |
-| `tools/nlang-docs/tests/test_snippets.py`超过源码规模上限 | v0.13.12 | 待拆成两份按主题组织的测试文件。`tools/source_size_guard/allowlist.json`指向这一条（2026-11-21登记） |
 | 被替换异常的列表 | v0.13.23 | 等出现真实需要时再立项 |
 | CUDA Graphs | v0.14.18 | 等有真实的使用场景，并满足评审定下的三项条件 |
 | 多块设备并发执行张量操作时的错误状态和资源加锁 | 2026-12-23登记，由v0.15.0.f3顺延 | 单独立项。v0.15.0.f1至f3只修了单线程下就能看到的问题 |

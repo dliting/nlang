@@ -385,4 +385,8 @@ void MainWindow::indexOpenEditorDirs() {
     }
 }
 
+void MainWindow::on_actQuit_triggered() {
+    close();
+}
+
 } // namespace nlang
