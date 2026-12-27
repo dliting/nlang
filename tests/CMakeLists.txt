@@ -3917,9 +3917,15 @@ endif()
 #pytest is not a mkdocs dependency, so a missing pytest must not fail the
 #configure -- but the skip must say so: a silently absent entry is
 #indistinguishable from a green one.
-if(NLANG_BUILD_DOCS)
+#v0.16.27 deferred-settlement item 2: the gate stands on its own option —
+#the suite never needed mkdocs, only python+pytest and the built tools.
+if(NLANG_BUILD_DOCS OR NLANG_DOCS_TESTS)
+    #The probe covers the suite's full collection-time import surface:
+    #four modules import yaml at module scope (spec clauses/structure/
+    #version, tree parity), so a pytest-only machine would register a
+    #gate that dies in collection — a visible skip is the honest state.
     execute_process(
-        COMMAND ${NLANG_DOCS_PYTHON} -c "import pytest"
+        COMMAND ${NLANG_DOCS_PYTHON} -c "import pytest, yaml"
         RESULT_VARIABLE NLANG_DOCS_PYTEST_PROBE
         OUTPUT_QUIET ERROR_QUIET)
     if(NLANG_DOCS_PYTEST_PROBE EQUAL 0)
@@ -3933,9 +3939,14 @@ if(NLANG_BUILD_DOCS)
                 ${NLANG_DOCS_PYTHON} -m pytest ${NLANG_DOCS_DIR}/tests -q
             WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
     else()
-        message(STATUS "nlang_docs_pytest skipped: pytest is not importable "
-            "via '${NLANG_DOCS_PYTHON}' (pip install pytest to enable)")
+        message(STATUS "nlang_docs_pytest skipped: pytest/pyyaml are not "
+            "importable via '${NLANG_DOCS_PYTHON}' (pip install pytest "
+            "pyyaml to enable)")
     endif()
+elseif(NOT NLANG_DOCS_TESTS)
+    #The skip must say so: a silently absent gate is indistinguishable
+    #from a green one (same discipline as the pytest probe above).
+    message(STATUS "nlang_docs_pytest skipped: NLANG_DOCS_TESTS=OFF")
 endif()
 
 #--- gate.sh selftest (bash) -------------------------------------------------

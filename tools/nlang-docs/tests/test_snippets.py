@@ -103,11 +103,13 @@ def _labeled_block_doc(label, code="int twice(int x) { return x * 2; }\n"):
 def test_grouping_refuses_escaping_labels(tmp_path):
     #A <path> label becomes a file under the scratch dir; one that is
     #absolute or climbs out with '..' would write outside it, so the
-    #grouping refuses it instead of rewriting the author's path.
+    #grouping refuses it instead of rewriting the author's path. (The
+    #backslash-rooted spelling is a Windows separator attack and has its
+    #own win32-only test below — on POSIX a backslash is a legal
+    #filename character and the guard must NOT flag it.)
     absolute = str(Path(tmp_path.anchor or "/") / "escape.n")
     cases = [(absolute, "escape.n"),
-             ("modules/../helper.n", "'modules/../helper.n'"),
-             ("..\\helper.n", "helper.n")]
+             ("modules/../helper.n", "'modules/../helper.n'")]
     for label, fragment in cases:
         doc = (_labeled_block_doc("modules/main.n",
                                   "int main() { return 0; }\n")
@@ -125,6 +127,22 @@ def test_grouping_refuses_escaping_labels(tmp_path):
     assert fragments == []
     assert len(problems) == 1
     assert "line 1" in problems[0]
+
+
+@pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="the backslash-rooted escape is a Windows separator attack; "
+           "POSIX treats a backslash as a legal filename character")
+def test_grouping_refuses_backslash_escape_labels():
+    doc = (_labeled_block_doc("modules/main.n",
+                              "int main() { return 0; }\n")
+           + _labeled_block_doc("..\\helper.n"))
+    programs, fragments, problems = group_programs(parse_blocks(doc)[0])
+    assert len(programs) == 1
+    assert fragments == []
+    assert len(problems) == 1
+    assert "line 4" in problems[0]
+    assert "helper.n" in problems[0]
 
 
 def test_grouping_refuses_duplicate_labels():

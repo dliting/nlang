@@ -308,8 +308,20 @@ def _materialize(program, workdir):
 
 
 def _run(cmd, cwd=None):
+    #v0.16.27 docs gate on the asan face: the ncc/nvm children inherit
+    #the suite's ASAN_OPTIONS, whose detect_leaks=1 would fail their
+    #exit codes on exit-time leak reports — the audit's contract is the
+    #snippets' exit codes, not leak hygiene. Override just that key so
+    #sibling options survive; on non-asan binaries the setting is inert.
+    env = dict(os.environ)
+    opts = dict(
+        kv.split("=", 1) for kv in env.get("ASAN_OPTIONS", "").split(":")
+        if "=" in kv)
+    opts["detect_leaks"] = "0"
+    env["ASAN_OPTIONS"] = ":".join(f"{k}={v}" for k, v in opts.items())
     return subprocess.run(
-        cmd, capture_output=True, timeout=_SNIPPET_TIMEOUT_SEC, cwd=cwd)
+        cmd, capture_output=True, timeout=_SNIPPET_TIMEOUT_SEC, cwd=cwd,
+        env=env)
 
 
 def _build_cmd(program, ncc, scratch, nproj):

@@ -13,8 +13,11 @@
 # - Z3 is installed to widen the verification check surface (its absence
 #   would SKIP, not fail); CUDA is not installed, keeping the runner
 #   light -- the cuda leg semantics are SKIP, not FAIL.
-# - Docs are OFF: the mkdocs pipeline needs the pinned Windows-side
-#   Python environment; the docs site is published by another flow.
+# - Docs: the mkdocs site build stays OFF (it needs the pinned
+#   Windows-side Python environment; the site is published by another
+#   flow), but the pytest gate now stands on its own option
+#   (NLANG_DOCS_TESTS, default ON) — the suite needs only python with
+#   pytest+pyyaml and the built ncc/nvm, so CI runs it.
 name: linux_ci
 
 on:
@@ -33,6 +36,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y flex bison ninja-build z3
+
+      - name: Install docs-gate python deps
+        run: python3 -m pip install pytest pyyaml
 
       - name: Configure
         run: >

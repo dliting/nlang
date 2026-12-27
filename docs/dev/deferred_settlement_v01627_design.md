@@ -220,30 +220,49 @@ ncc/nvm，不需要 mkdocs；但它的登记被链在 mkdocs 站点构建选项�
 「不开门禁」，四面里三面失明。
 
 设计：把 pytest 门禁从 `NLANG_BUILD_DOCS` 解耦为独立选项
-`NLANG_DOCS_TESTS`（默认 ON，语义「docs python 可导入 pytest 即登记
-nlang_docs_pytest」）。tests/CMakeLists.txt 的登记块外层条件改为
-`if(NLANG_BUILD_DOCS OR NLANG_DOCS_TESTS)`，探测与 add_test 逻辑保持
-mkdocs 无关；mkdocs 管线与 `NLANG_BUILD_DOCS` 原样保留。缺席必须可见：
-两条件皆不满足或 pytest 探测失败时，打 STATUS 行报出面名（对齐既有
-六处 e2e_runner 缺席可见的格式）。
+`NLANG_DOCS_TESTS`（默认 ON，语义「docs python 可导入 pytest 与 pyyaml
+即登记 nlang_docs_pytest」——首跑实测四个测试模块（spec 条款/结构/版本、
+树对齐）在收集期 `import yaml`，探测面必须覆盖套件真实的收集期进口，
+否则 pytest-only 机器会登记出一个收集期即死的门禁）。tests/CMakeLists.txt
+的登记块外层条件改为 `if(NLANG_BUILD_DOCS OR NLANG_DOCS_TESTS)`，探测与
+add_test 逻辑保持 mkdocs 无关；mkdocs 管线与 `NLANG_BUILD_DOCS` 原样
+保留。缺席必须可见：两条件皆不满足或探测失败时，打 STATUS 行报出
+缺什么（对齐既有六处 e2e_runner 缺席可见的格式）。
 
 ### 5.2 各面落点
 
 | 面 | 动作 | 验证 |
 | --- | --- | --- |
 | Windows build-master | 无需动作（docs ON 已登记） | 全量 ctest 保持 226 绿 |
-| WSL build-dbg | 重新 configure（NLANG_BUILD_DOCS 仍 OFF），pytest 经 miniconda nlang 环境可导入 | 225 变 226，docs 门禁绿 |
-| WSL build-asan | 同上，pytest 经 /usr/bin/python3 user-site 可导入 | 225 变 226；注意见 5.3 |
-| GitHub Actions | linux_ci.yml 增 `python3 -m pip install pytest` 步骤；`NLANG_BUILD_DOCS=OFF` 不动（其注释理由是站点构建，不是门禁）；`ctest -E "^source_size_guard$"` 排除随项四清偿一并移除 | 工作流改动随树落，首次实跑在用户示意推送后 |
+| WSL build-dbg | 重新 configure（NLANG_BUILD_DOCS 仍 OFF）；门禁解释器即 wsl_linux_check.sh 默认的 miniconda nlang 环境，pip 装 pyyaml | 225 变 226，docs 门禁绿 |
+| WSL build-asan | 同上（同一解释器）；子进程设防见 5.3 | 225 变 226；注意见 5.3 |
+| GitHub Actions | linux_ci.yml 增 `python3 -m pip install pytest pyyaml` 步骤；`NLANG_BUILD_DOCS=OFF` 不动（其注释理由是站点构建，不是门禁）；`ctest -E "^source_size_guard$"` 排除随项四清偿一并移除 | 工作流改动随树落，首次实跑在用户示意推送后 |
 
-### 5.3 Linux 首跑风险与对策
+### 5.3 Linux 首跑风险与对策（首跑已实跑，2026-12-27）
 
-套件从未在 Linux 面跑过。首跑决定论：路径分隔、pyenv 假设类失败给
-`pytest.mark.skipif` 标注并保计数可见，不得静默。build-asan 面上
-pytest 会拉起 asan 工具化的 ncc/nvm 子进程：若子进程继承
-`detect_leaks=1`，工具自身的退出期检查会把失败传染给测试。对策：
-needs_tools 类用例对子进程显式设 `ASAN_OPTIONS=detect_leaks=0`（工具
-泄漏本身随项三修复，此设防是门禁独立性的保证）。
+套件首次在 Linux 面实跑，三类发现，全部就地收口：
+
+1. **pyyaml 缺席**（收集期 4 个 import 错误整场中断）：探测扩为
+   pytest+pyyaml（5.1 已述），门禁解释器环境装包，CI pip 步骤列两包。
+2. **七个站点管线用例**（highlight×3、lang_switch×2、site_version×2，
+   均为真实 `mkdocs build` 集成）：其运行面是 pinned docs 环境
+   （mkdocs-material、pymdownx），WSL/CI 门禁面刻意不装。落
+   `_site_env.py` 依赖探测式 `skipif`（探测 importability 而非
+   `sys.platform`——条件是「docs 环境在场」不是「Windows」，装了管线的
+   Linux 面自动赢回用例），理由报出缺的依赖，计数可见。
+3. **反斜杠逃逸用例**（`..\helper.n` 是 Windows 分隔符攻击拼写；POSIX
+   上反斜杠是合法文件名字符，生产守卫按平台语义正确放行）：拆为
+   win32 专属用例，跨平台用例保留绝对路径与中段爬升两形。
+
+build-asan 面上 pytest 拉起 asan 工具化的 ncc/nvm 子进程：`snippets.py`
+的 `_run` 咽喉点对子进程改写 `ASAN_OPTIONS` 仅覆盖 `detect_leaks=0` 一键
+（同级选项保留；非 asan 二进制上无操作），工具自身的退出码即片断审计
+的契约，不再被退出期泄漏检查传染（工具泄漏本身已随项三修复，此设防是
+门禁独立性的保证）。
+
+实测结果：WSL dbg 127 过 + 8 跳（7 站点管线 + 1 win32）零败；WSL asan
+同形绿（7.45s）；Windows 31.3s 全跑绿（pinned 环境下站点管线用例全在
+场）；四面各恰 1 登记。
 
 ## 六、项四：source_size_guard 债务清零
 

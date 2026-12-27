@@ -500,6 +500,13 @@ add_custom_target(nlang_stdlib_package ALL
 option(NLANG_BUILD_DOCS
     "Build the mkdocs documentation site (needs the pinned Python env)"
     ON)
+#v0.16.27 deferred-settlement item 2: the pytest gate is decoupled from
+#the mkdocs site build. The suite needs python+pytest and the built
+#ncc/nvm only; chaining it to NLANG_BUILD_DOCS left every non-Windows
+#face blind to spec-anchor drift (0.16.26 shipped through that gap).
+option(NLANG_DOCS_TESTS
+    "Register the nlang_docs_pytest ctest gate (needs pytest importable)"
+    ON)
 #Interpreter default: the CMake-found Python, not the bare "python"
 #alias — a bare alias that does not exist (or lacks pytest) silently
 #dropped the pytest-based ctest entries at configure time (the runner
