@@ -365,15 +365,16 @@ SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
 		}
 	}
 
-	auto pPlan = new SnInvokeExpr(new std::string(fnName),
+	//v0.16.27 pattern C: hold the plan uniquely — the failed-list unwind
+	//returns without the hand-rolled delete, the caller handoff releases.
+	auto upPlan = std::make_unique<SnInvokeExpr>(new std::string(fnName),
 		std::move(params), *sn.Location());
-	if (!ResolveExpressionList(pPlan->Params()))
+	if (!ResolveExpressionList(upPlan->Params()))
 	{
-		UnwindTensorCallPlan(sn, *pPlan, unary);
-		delete pPlan;
+		UnwindTensorCallPlan(sn, *upPlan, unary);
 		return nullptr;
 	}
-	return pPlan;
+	return upPlan.release();
 }
 
 /*
@@ -405,28 +406,31 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 		ConsumeInvalidTensorShape(sn);
 		return true;
 	}
+	//v0.16.27 pattern C: adopt the plan for this scope — the no-match arm
+	//unwinds and returns without the hand-rolled delete, the binding arm
+	//moves the unique_ptr straight into the statement.
+	auto upPlan = std::unique_ptr<SnInvokeExpr>(pPlan);
 
 	SnFunction *pCallee = nullptr;
 	std::vector<FormalBinding> bindings;
 	bool bAmbiguous = false;
-	auto match = MatchInvokeAgainst(*pPlan, candidates, pCallee,
+	auto match = MatchInvokeAgainst(*upPlan, candidates, pCallee,
 		bindings, bAmbiguous);
 	if (match != FFR_ExactMatch && match != FFR_ApproximateMatch)
 	{
 		m_Env.Log(CLL_Error, sn.Location(),
 			"operator '%s': no matching tensor primitive for the "
 			"operand kinds.", opName);
-		UnwindTensorCallPlan(sn, *pPlan, unary);
-		delete pPlan;
+		UnwindTensorCallPlan(sn, *upPlan, unary);
 		ConsumeInvalidTensorShape(sn);
 		return true;
 	}
 	if (match == FFR_ApproximateMatch)
-		FixupParamTypesWithBindings(*pPlan, bindings);
-	pPlan->SetBindings(std::move(bindings));
+		FixupParamTypesWithBindings(*upPlan, bindings);
+	upPlan->SetBindings(std::move(bindings));
 
 	sn.TensorCallee(pCallee);
-	sn.TensorCallPlan(std::unique_ptr<SnInvokeExpr>(pPlan));
+	sn.TensorCallPlan(std::move(upPlan));
 	//Result type = the callee's return row (the tensor element array).
 	sn.EvalDataType(pCallee->ReturnType()->EvalDataType());
 	sn.AddFlags(NF_TensorOp | NF_Resolved);

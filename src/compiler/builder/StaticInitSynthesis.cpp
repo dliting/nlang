@@ -93,12 +93,14 @@ void SynthesizeOneClass(SnClassDecl& decl)
 		stmts.Add(assign);
 	}
 
-	auto* func = new SnFunction(FA_Public,
+	//v0.16.27 pattern B: hold the synthesized $staticInit uniquely
+	//across the body build; the member-list push hands it over.
+	auto upFunc = std::make_unique<SnFunction>(FA_Public,
 		NF_Static | NF_Generated | NF_ExplicitVoid, nullptr,
 		new std::string(kStaticInitFuncName),
 		UniquePtrList<SnFormalParam>(), loc);
-	func->Body(new SnParagraph(std::move(stmts), loc));
-	decl.Members().push_back(func);
+	upFunc->Body(new SnParagraph(std::move(stmts), loc));
+	decl.Members().push_back(upFunc.release());
 }
 
 //D12 layer 1: a class's static-field initializers execute in
@@ -227,12 +229,14 @@ void SynthesizeOneInterface(SnInterfaceDecl& decl)
 		stmts.Add(assign);
 	}
 
-	auto* func = new SnFunction(FA_Public,
+	//v0.16.27 pattern B: hold the synthesized $staticInit uniquely
+	//across the body build; the member-list push hands it over.
+	auto upFunc = std::make_unique<SnFunction>(FA_Public,
 		NF_Static | NF_Generated | NF_ExplicitVoid, nullptr,
 		new std::string(kStaticInitFuncName),
 		UniquePtrList<SnFormalParam>(), loc);
-	func->Body(new SnParagraph(std::move(stmts), loc));
-	decl.Members().push_back(func);
+	upFunc->Body(new SnParagraph(std::move(stmts), loc));
+	decl.Members().push_back(upFunc.release());
 }
 
 } //namespace

@@ -203,23 +203,25 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 			sn.RemoveChild(iChild);
 		}
 	}
-	auto pPlan = new SnInvokeExpr(
+	//v0.16.27 pattern C: hold the plan uniquely — the failed resolve
+	//releases the params and returns (the dtor frees the emptied plan),
+	//the bound arm moves the unique_ptr into the statement.
+	auto upPlan = std::make_unique<SnInvokeExpr>(
 		new std::string(fnName), std::move(params), *sn.Location());
-	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*pPlan, candidates))
+	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*upPlan, candidates))
 	{
 		//The invoke's diagnostic is logged; unwind the operands back
 		//to the statement (the binary's UnwindTensorCallPlan shape:
 		//erase releases the params without destroying, the statement
 		//re-adopts them into its child list).
-		while (pPlan->Params().begin() != pPlan->Params().end())
-			pPlan->Params().erase(pPlan->Params().begin());
-		delete pPlan;
+		while (upPlan->Params().begin() != upPlan->Params().end())
+			upPlan->Params().erase(upPlan->Params().begin());
 		sn.AddChild(sn.Array());
 		sn.AddChild(sn.Index());
 		sn.AddChild(sn.Value());
 		return false;
 	}
-	sn.TensorBody(std::unique_ptr<SnInvokeExpr>(pPlan));
+	sn.TensorBody(std::move(upPlan));
 	return true;
 }
 
@@ -358,22 +360,24 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 	UniquePtrList<SnExpression> params;
 	params.Add(pView);
 	params.Add(pValue);
-	auto pPlan = new SnInvokeExpr(
+	//v0.16.27 pattern C: same unique hold as the indexed-assign plan —
+	//the failed resolve rolls the operands back and returns, the dtor
+	//frees the emptied plan; the bound arm moves the unique_ptr along.
+	auto upPlan = std::make_unique<SnInvokeExpr>(
 		new std::string(pValRow2 ? "assignInto" : "assignIntoS"),
 		std::move(params), *sn.Location());
-	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*pPlan, candidates))
+	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*upPlan, candidates))
 	{
 		//The invoke's diagnostic is logged; the operands roll back two
 		//levels into the statement (the view first, so its children keep
 		//their order under the statement's). The params release through
 		//the public list API (the FancyAssign rollback shape).
-		while (pPlan->Params().begin() != pPlan->Params().end())
-			pPlan->Params().erase(pPlan->Params().begin());
-		delete pPlan;
+		while (upPlan->Params().begin() != upPlan->Params().end())
+			upPlan->Params().erase(upPlan->Params().begin());
 		sn.AddChild(pView);
 		return true;
 	}
-	sn.TensorBody(std::unique_ptr<SnInvokeExpr>(pPlan));
+	sn.TensorBody(std::move(upPlan));
 	return true;
 }
 
