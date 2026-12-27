@@ -156,3 +156,14 @@ def test_refusal_names_the_delete_first_remedy(tmp_path, capsys,
     refuse(tools)
     out = capsys.readouterr().out
     assert 'delete' in out
+
+
+def test_final_exit_code_is_a_verdict_not_a_count():
+    #The process exit code must be a verdict, never the failure count:
+    #POSIX takes sys.exit's argument mod 256, so a 256-failure run read
+    #green to every shell consumer while Windows (32-bit rc) read 256 --
+    #two platforms, two truths off one channel. The count stays in the
+    #Results line, where every leg's log already carries it.
+    assert runner._final_exit_code(0) == 0
+    for count in (1, 46, 255, 256, 355):
+        assert runner._final_exit_code(count) == 1
