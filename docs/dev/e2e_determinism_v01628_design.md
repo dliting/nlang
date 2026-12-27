@@ -57,8 +57,13 @@ build-master`、WSL `/opt/nlang/master/build-dbg`，同 commit
 ——三者都是真实缺陷，逐个修复后重跑 A/B，不得放宽判等）。
 
 转正前置（工具自身，先于 A/B 落）：`e2e_shard.py` 的
-`--manifest` 收缺省值（families 目录名序拼接，与运行器同一
-物理形状），增可选 `--config` 透传，前门成为一条命令；自测
+`--manifest` 收缺省值。缺省＝运行器的完整默认游程（两遍：
+families 名序拼接为主清单，examples 遍随行；只取 families 会
+静默丢掉 examples 这一腿）。examples 副本以
+`examples_manifest.txt` 命名落工作目录，运行器按该 basename 认
+scope，源目录、隔离与计价都与在册遍同形。判词按（scope, name）
+记键：`class_basic` 在两份语料同名且期望不同，裸名集合会塌缩
+两个判词。增可选 `--config` 透传，前门成为一条命令；自测
 补对应用例。
 
 转正落点（A/B 通过后同笔改）：
@@ -148,8 +153,8 @@ ctest 名 `source_size_guard_selftest`（与自测的 GATE 判定行
 ## 六、整体验证与收尾
 
 1. **Windows**：重配后全量 ctest（226＋项D 新登记 1＝227）；
-   分片 A/B（K=8）一次通过；e2e 底线随 A/B 串行腿记录
-   （2885/0/1 格局不破）。
+   分片 A/B（K=8）一次通过；e2e 底线随 A/B 记录：串行腿分两遍
+   （主清单＋examples 遍），合计仍 2885/0/1 格局不破。
 2. **WSL dbg**：同形全量＋A/B（K=4，CI 等价预演）。
 3. **WSL asan**：全量零失败（ping_stress 确定性断言在 asan 面
    同样成立，负载免疫正是本项收益的验收面）。
