@@ -4,7 +4,7 @@
 # full cpu e2e. One leg, four verdict lines, non-zero exit on any red.
 #
 # Runs inside the WSL distro; the canonical Windows-side invocation is:
-#   WSL_UTF8=1 wsl.exe -d Ubuntu-22.04 -- bash -lc 'bash <repo>/tools/wsl_linux_check.sh'
+#   WSL_UTF8=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'bash <repo>/tools/wsl_linux_check.sh'
 # (repo tools scripts carry no exec bit, matching the 100644 house style)
 #
 # bash -lc caveat: the interactive guard at the top of ~/.bashrc returns
@@ -79,11 +79,12 @@ if [ "$worst" -ne 0 ]; then
 fi
 
 (cd "$root" && NLANG_E2E_TENSOR_BACKEND="$e2e_backend" "$python_bin" -I \
-    tests/e2e/run_e2e_tests.py \
-    "$build_dir/src/tools/ncc/ncc" \
-    "$build_dir/src/tools/nvm/nvm" \
-    "$build_dir/src/tools/ndb/ndb" \
-    --config=Debug --timeout=120) >"$log_dir/wsl_e2e.log" 2>&1
+    tools/e2e_shard.py run \
+    --ncc "$build_dir/src/tools/ncc/ncc" \
+    --nvm "$build_dir/src/tools/nvm/nvm" \
+    --ndb "$build_dir/src/tools/ndb/ndb" \
+    --shards 4 --config=Debug --timeout=120 \
+    --work-dir "$build_dir/e2e_shards") >"$log_dir/wsl_e2e.log" 2>&1
 verdict e2e $?
 tail -2 "$log_dir/wsl_e2e.log"
 

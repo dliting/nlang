@@ -61,11 +61,12 @@ jobs:
       - name: E2E
         run: >
           NLANG_E2E_TENSOR_BACKEND=cpu
-          python3 -I tests/e2e/run_e2e_tests.py
-          $PWD/build/src/tools/ncc/ncc
-          $PWD/build/src/tools/nvm/nvm
-          $PWD/build/src/tools/ndb/ndb
-          --config=Debug --timeout=120
+          python3 -I tools/e2e_shard.py run
+          --ncc $PWD/build/src/tools/ncc/ncc
+          --nvm $PWD/build/src/tools/nvm/nvm
+          --ndb $PWD/build/src/tools/ndb/ndb
+          --shards 4 --config=Debug --timeout=120
+          --work-dir $PWD/build/e2e_shards
 
       - name: Package
         run: cmake --build build --target package
