@@ -335,7 +335,8 @@ the tree, childless but with its operand slots pointing at the live
 plan-owned operands). Returns null when param resolution logs its own
 diagnostic; the caller consumes the binary.
 */
-SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
+std::unique_ptr<SnInvokeExpr> ExprResolveAccessor::BuildTensorCallPlan(
+	SnBinaryExpr &sn,
 	const char *fnName, bool unary, bool scalarLeft)
 {
 	UniquePtrList<SnExpression> params;
@@ -365,8 +366,8 @@ SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
 		}
 	}
 
-	//v0.16.27 pattern C: hold the plan uniquely — the failed-list unwind
-	//returns without the hand-rolled delete, the caller handoff releases.
+	//v0.16.27 pattern C: the plan is owned from creation; the failed-list
+	//unwind returns through RAII, the caller receives it already owned.
 	auto upPlan = std::make_unique<SnInvokeExpr>(new std::string(fnName),
 		std::move(params), *sn.Location());
 	if (!ResolveExpressionList(upPlan->Params()))
@@ -374,7 +375,7 @@ SnInvokeExpr *ExprResolveAccessor::BuildTensorCallPlan(SnBinaryExpr &sn,
 		UnwindTensorCallPlan(sn, *upPlan, unary);
 		return nullptr;
 	}
-	return upPlan.release();
+	return upPlan;
 }
 
 /*
@@ -400,16 +401,13 @@ bool ExprResolveAccessor::BindTensorCall(SnBinaryExpr &sn,
 		return true;
 	}
 
-	auto pPlan = BuildTensorCallPlan(sn, fnName, unary, scalarLeft);
-	if (!pPlan)
+	//v0.16.27 pattern C: the factory returns the plan already owned.
+	auto upPlan = BuildTensorCallPlan(sn, fnName, unary, scalarLeft);
+	if (!upPlan)
 	{
 		ConsumeInvalidTensorShape(sn);
 		return true;
 	}
-	//v0.16.27 pattern C: adopt the plan for this scope — the no-match arm
-	//unwinds and returns without the hand-rolled delete, the binding arm
-	//moves the unique_ptr straight into the statement.
-	auto upPlan = std::unique_ptr<SnInvokeExpr>(pPlan);
 
 	SnFunction *pCallee = nullptr;
 	std::vector<FormalBinding> bindings;

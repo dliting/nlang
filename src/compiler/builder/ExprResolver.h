@@ -1687,7 +1687,8 @@ private:
 	void LogTensorElemKindMismatch(SnBinaryExpr &sn, const char *opName,
 		const SnField *pL, const SnField *pR);
 	bool TensorImportAdmitted(SnBinaryExpr &sn, const char *opName);
-	SnInvokeExpr *BuildTensorCallPlan(SnBinaryExpr &sn,
+	//v0.16.27: the factory hands the plan over already owned.
+	std::unique_ptr<SnInvokeExpr> BuildTensorCallPlan(SnBinaryExpr &sn,
 		const char *fnName, bool unary, bool scalarLeft);
 	bool BindTensorCall(SnBinaryExpr &sn, SnBinaryExpr::Operator op,
 		bool unary, bool lArr, bool rArr);

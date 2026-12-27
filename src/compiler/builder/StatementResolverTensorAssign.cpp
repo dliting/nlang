@@ -203,9 +203,7 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 			sn.RemoveChild(iChild);
 		}
 	}
-	//v0.16.27 pattern C: hold the plan uniquely — the failed resolve
-	//releases the params and returns (the dtor frees the emptied plan),
-	//the bound arm moves the unique_ptr into the statement.
+	//v0.16.27 pattern C: the plan is owned from creation (RAII rollback).
 	auto upPlan = std::make_unique<SnInvokeExpr>(
 		new std::string(fnName), std::move(params), *sn.Location());
 	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*upPlan, candidates))
