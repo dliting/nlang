@@ -241,7 +241,30 @@ void VmExecutor::FillNativeReceiver(VmNativeHost& host,
 //so the pool must outlive the dtors. Carriers are already joined (the
 //run ended before the executor dies), satisfying the R8 precondition.
 VmExecutor::~VmExecutor() {
+    ReleaseResidualDeviceArrays();
     TeardownModuleStates();
+}
+
+//v0.16.27 rider (native_array_abi leak): device mirrors are
+//executor-owned — the sweep releases DEAD records, but a record still
+//live (or simply never collected) when the executor dies stranded its
+//mirror in the backend (the resident roundtrip test mints one array
+//and never collects before teardown). Residency 1 always means exactly
+//one live mirror: the mint is the only producer, the sweep's free the
+//only other releaser and it clears the mark, host allocs re-assert 0 —
+//so this walk frees each mirror exactly once. Free's failure status
+//parks in the backend exactly as in the sweep (the dtor must not
+//raise); it runs first, so the heap records and hook table this walk
+//reads are all still intact.
+void VmExecutor::ReleaseResidualDeviceArrays() {
+    if (!m_tensorHooksActive)
+        return;
+    for (size_t i = 1; i < m_arrResidency.size(); ++i) {
+        if (m_arrResidency[i] != 1 || m_slotKinds[i] != RTK_Array)
+            continue;
+        m_tensorHooks.free(static_cast<int32_t>(m_arrDevice[i]),
+            DevicePayloadOf(static_cast<int32_t>(i)));
+    }
 }
 
 void VmExecutor::TeardownModuleStates() {

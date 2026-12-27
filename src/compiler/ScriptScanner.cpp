@@ -385,19 +385,24 @@ void ScriptScanner::ResetCol()
 
 int ScriptScanner::NextToken()
 {
-	//Editor-mode rules only write scalar yylval members, with one
-	//exception: the string-literal closer hands the accumulated text
-	//here as a fresh heap string (EndStringCtx allocates in both scan
-	//modes and it is the only producer of TT_String /
-	//OT_InterpStringEnd). The highlighter never reads the union, so
-	//that spelling is destroyed at the call's end — one per literal
-	//per highlighting pass used to leak (v0.16.27 parse-lifetime
-	//settlement, family D rider).
-	YYSTYPE tokenValue;
+	//This is the standalone scanner API (highlighter, tests): the
+	//YYSTYPE union is scratch space nobody reads back. Exactly four
+	//token types carry a heap spelling through the v_pStr channel
+	//(identifier via SET_TEXT — compiler mode only — string piece via
+	//TakeStringPiece, and the two closing-quote forms via EndStringCtx
+	//— allocated in both scan modes). The zero-init keeps v_pStr null
+	//when a gated rule produced nothing (editor mode), and the
+	//token-type gate is REQUIRED, not cosmetic: scalar tokens (TT_Int
+	//and friends) write their values into the same union storage, so an
+	//ungated delete would free a casted integer (pinned by
+	//scanner_tests' "int 5;" fixture). (v0.16.27 parse-lifetime
+	//settlement, family D rider.)
+	YYSTYPE tokenValue{};
 	ParserSpan span{m_Location.m_nStartLine, m_Location.m_nEndLine,
         m_Location.m_nStartCol, m_Location.m_nEndCol, m_Location.m_pTransUnit};
     const int token = yylex(&tokenValue, &span, m_pScanInfo);
-    if (token == TT_String || token == OT_InterpStringEnd)
+    if (token == TT_Identifier || token == TT_String
+        || token == TT_StringPiece || token == OT_InterpStringEnd)
         delete tokenValue.v_pStr;
     m_Location = static_cast<ScriptLocation>(span);
     return token;

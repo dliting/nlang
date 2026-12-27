@@ -2016,6 +2016,13 @@ private:
     //payload through the hooks, clear the residency mark, then free the
     //record's struct elements.
     void FreeDeadArrayRecord(int32_t heapIdx);
+    //v0.16.27 rider (native_array_abi leak): a device-resident record
+    //still marked when the executor dies strands its mirror in the
+    //backend — the sweep only releases DEAD records. ~VmExecutor walks
+    //every live mark and frees it exactly once (mint is the sole
+    //producer, the sweep's free the sole other releaser and it clears
+    //the mark, host allocs re-assert zero).
+    void ReleaseResidualDeviceArrays();
 
     //Build a backtrace string from UnwindFrames(). Called when an exception
     //propagates out of main(); format is "  at <func> (<module>.n:<line>)".

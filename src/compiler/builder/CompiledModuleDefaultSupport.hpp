@@ -239,6 +239,53 @@ inline SnExpression *SynthExprDescRef(ExprDescCursor &cur,
 		loc);
 }
 
+//v0.16.27 family F: synthesis is a throwing factory — a malformed
+//stream raises the named reader error MID-build, and a completed
+//subtree (or a partially filled argument list) still held in a raw
+//local at that moment leaked (pinned by default_exprdesc_tests'
+//malformed probes). Each guard owns the partial product until Adopt
+//hands it to the parent node; the list guard drains its elements
+//first, the same shell-then-elements contract as the grammar's
+//list %destructor block. The consumer's CtorStub caller gets the
+//same guarantee: a caught LoadImports error no longer strands the
+//half-built default.
+class SynthTreeGuard
+{
+public:
+	explicit SynthTreeGuard(SnExpression *p = nullptr) : m_p(p) {}
+	~SynthTreeGuard() { delete m_p; }
+	SynthTreeGuard(const SynthTreeGuard&) = delete;
+	SynthTreeGuard &operator=(const SynthTreeGuard&) = delete;
+	SnExpression *Adopt() { SnExpression *p = m_p; m_p = nullptr; return p; }
+private:
+	SnExpression *m_p;
+};
+
+class SynthArgListGuard
+{
+public:
+	SynthArgListGuard() : m_p(new PtrList<SnExpression>()) {}
+	~SynthArgListGuard()
+	{
+		if (m_p == nullptr)
+			return;
+		for (SnExpression *p : *m_p)
+			delete p;
+		delete m_p;
+	}
+	SynthArgListGuard(const SynthArgListGuard&) = delete;
+	SynthArgListGuard &operator=(const SynthArgListGuard&) = delete;
+	PtrList<SnExpression> *Adopt()
+	{
+		PtrList<SnExpression> *p = m_p;
+		m_p = nullptr;
+		return p;
+	}
+	PtrList<SnExpression> *List() const { return m_p; }
+private:
+	PtrList<SnExpression> *m_p;
+};
+
 //ED_Call arm's target header: read the dotted key and arity fields and
 //validate the producing-module target. A free-function key (single dot)
 //is checked against cm's function table (its keys carry the producing
@@ -304,12 +351,14 @@ inline SnExpression *SynthExprDescCall(ExprDescCursor &cur,
 	size_t lastDot = 0;
 	uint8_t argCount = 0;
 	ReadExprDescCallTarget(cur, cm, funcName, key, lastDot, argCount);
-	auto *pArgs = new PtrList<SnExpression>();
+	//Family F: a later argument's synthesis can still throw — the
+	//guard keeps the completed ones until the invoke adopts the list.
+	SynthArgListGuard args;
 	for (uint8_t i = 0; i < argCount; ++i)
-		pArgs->push_back(SynthExprDescNode(cur, cm, funcName,
+		args.List()->push_back(SynthExprDescNode(cur, cm, funcName,
 			stubFormalNames, loc, depth + 1));
 	auto *pInvoke = new SnInvokeExpr(new std::string(key.substr(lastDot + 1)),
-		UniquePtrList<SnExpression>(pArgs), loc);
+		UniquePtrList<SnExpression>(args.Adopt()), loc);
 	return new SnMemberExpr(
 		SynthModuleChainExpr(key.substr(0, lastDot), loc),
 		pInvoke, loc);
@@ -356,10 +405,12 @@ inline SnExpression *SynthExprDescNode(ExprDescCursor &cur,
 			uint8_t opCode = 0;
 			if (!cur.U8(opCode) || opCode > EDB_BitXor)
 				ThrowMalformedDefault(funcName, "bad binary operator");
-			SnExpression *pLeft = SynthExprDescNode(cur, cm, funcName,
-				stubFormalNames, loc, depth + 1);
-			SnExpression *pRight = SynthExprDescNode(cur, cm, funcName,
-				stubFormalNames, loc, depth + 1);
+			//Family F: the right operand's synthesis can still throw —
+			//the guards free whichever operand never reached the parent.
+			SynthTreeGuard left(SynthExprDescNode(cur, cm, funcName,
+				stubFormalNames, loc, depth + 1));
+			SynthTreeGuard right(SynthExprDescNode(cur, cm, funcName,
+				stubFormalNames, loc, depth + 1));
 			static const SnBinaryExpr::Operator kOps[] = {
 				SnBinaryExpr::OP_Add, SnBinaryExpr::OP_Sub,
 				SnBinaryExpr::OP_Mul, SnBinaryExpr::OP_Div,
@@ -371,7 +422,8 @@ inline SnExpression *SynthExprDescNode(ExprDescCursor &cur,
 			//Positional wire-code table: one row per EDB_* code.
 			static_assert(sizeof(kOps) / sizeof(kOps[0])
 				== EDB_BitXor + 1, "kOps must cover every EDB binary code");
-			return new SnBinaryExpr(kOps[opCode], pLeft, pRight, loc);
+			return new SnBinaryExpr(kOps[opCode], left.Adopt(),
+				right.Adopt(), loc);
 		}
 		case ED_Call:
 			return SynthExprDescCall(cur, cm, funcName,
@@ -393,11 +445,13 @@ inline SnExpression *SynthDefaultExpr(const DefaultValueDesc &dv,
 	if (dv.tag == RTK_Expr)
 	{
 		ExprDescCursor cur(dv.exprBytes);
-		SnExpression *pExpr = SynthExprDescNode(cur, cm, funcName,
-			stubFormalNames, loc, 0);
+		//Family F: the trailing-bytes reject fires AFTER the tree is
+		//whole — the guard frees it when that check throws.
+		SynthTreeGuard expr(SynthExprDescNode(cur, cm, funcName,
+			stubFormalNames, loc, 0));
 		if (!cur.AtEnd())
 			ThrowMalformedDefault(funcName, "trailing bytes");
-		return pExpr;
+		return expr.Adopt();
 	}
 	if (dv.tag == RTK_Unfoldable)
 	{

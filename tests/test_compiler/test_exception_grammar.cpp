@@ -277,13 +277,15 @@ int main()
     nlang::TypeCastInfo::StaticInit();
     //The parser resolves literal/type names against the global AST that
     //ModuleBuilder::InitSyntaxTree primes; a bare process asserts on
-    //the first SnLiteralExpr without this priming.
-    auto *pPrimingLogger = new nlang::ListCompileLogger();
-    auto *pPrimingParams = new nlang::BuildParams();
-    auto *pPrimingEnv = new nlang::BuildEnvironment(*pPrimingParams,
-        *pPrimingLogger);
+    //the first SnLiteralExpr without this priming. Stack objects in the
+    //test_parser_corpus shape; the mirrored tree dies first at the end
+    //of main, then the environment unwinds with the stack (v0.16.27
+    //settlement, design row G).
+    nlang::ListCompileLogger primingLogger;
+    nlang::BuildParams primingParams;
+    nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
     nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(*pPrimingEnv);
+    nlang::TheAST().BuildFromRuntime(primingEnv);
     std::fprintf(stderr, "priming ok\n");
     TestDeferNamedCall();
     std::fprintf(stderr, "defer call ok\n");
@@ -301,6 +303,9 @@ int main()
     std::fprintf(stderr, "catch alternatives ok\n");
     TestCatchRejections();
     std::fprintf(stderr, "catch rejections ok\n");
+    //The mirrored tree dies before the priming environment unwinds
+    //(destruction-order contract, design row G).
+    nlang::TheAST().Clear();
     if (g_failures == 0)
         std::printf("exception_grammar: all passed\n");
     else

@@ -159,9 +159,9 @@ SnStatements.cpp:453）都是 `CreateChildNodes` 裸 new 出的视图对象，
 | C | SnSuperCallStmt 视图句柄 15 | 同 B | 确定性 |
 | D | yylex 起源 1696 / 770KB | 机制已由双向全量审计定案（v_pStr 消费审计 158 动作：转移 114/删除 17/异常 27；容器消费审计 23 个列表型非终极符全量盘点）。同一根因的四个子缺陷：**D-1** 动作级拼写串拷贝不删 27 站（LocalDeclList 22 臂拷入按值 name、ForeachStmt×2、CatchClause、TopItem const 拒绝臂×2 整臂丢弃）→ 逐臂补 `delete`/整臂 RHS 释放；**D-2** 弃置路径孤儿化——`<*>` 析构只删壳不删元素（错误中止 82292B/1706 探针即此级联）→ 按类型逐元素排空的 `%destructor` 覆盖块（v_pImportList 纯值元素、v_pContracts unique_ptr 元素留在 `<*>`，普通删除已是精确语义）；**D-3** 动作级壳丢弃 8 站（const 拒绝臂参数表×2、ClassDeclCore ImplementsOpt×4、SuperCallStmt、ParenGroup 空组）→ 消费点补壳删除；**D-4** 壳删元素放生 1 站（RejectedFormal 多参臂）→ 元素扫后删壳。配套：`~SnLocalDeclStmt` 扫尾 pCtorArgs 壳；nide `NextToken` 闭引号串门控删除（编辑器高亮每字面量每遍一漏）。所有权契约自此显式化：**列表型语义值在消费前拥有壳与元素；消费动作排空后删壳，丢弃路径由排空式析构器全权回收；已消费的值永不触发析构器**（GLR 获胜分支单消费不变量，与既有 114 个转移动作同基）。bison/flex 重生并核对生成物 | 审计驱动（已定案） |
 | E | yyparse GLR 残渣 12 | 机制澄清：GLR 中止弹出循环只析构**第一条幸存栈**（yyreturnlab 的 break），其余栈语义值不释放；无 error 恢复规则、无中规则标记，故析构器仅触发于中止清理/GLR 淘汰/前瞻丢弃三上下文。属上游骨架（bison 3.8.2 glr.c）行为，.y 层不可修。**D 落地后实测：残量为零**——parser_corpus 与 threads_tests 在 detect_leaks=1 下整绿，基线 12 块残渣全部由 D 的持有修复覆盖（原先的“残渣”实为丢弃路径上无排空析构器的同族持有），无 roadmap 项 | 上游边界（已定量：零） |
-| F | SynthExprDesc 3 | 单测重跑归因后在计划内落持有者 | 审计驱动 |
-| G | 测试裸 new BuildEnvironment 2 | test_exception_grammar.cpp:283、test_lambda_parse.cpp:475：改栈对象或 unique_ptr，注意预激环境必须活过它镜像出来的节点树——先 `TheAST().Clear()` 再析构环境 | 确定性 |
-| H | 11 项无报文失败 | 主导假说是工具子进程泄漏传染退出码；缺陷 A/B/C/D 修复后重跑实测重归因，残余单独定位 | 假说验证 |
+| F | SynthExprDesc 3（实查 3 直根：:647 畸形流半成品树×2、:707 成功树；另有 :689/:757×3/:774 四处成功树的全部子块，LSan 归入间接簇，随根删除一并释放） | 已落地，双层：生产端 `SynthDefaultExpr` 是抛出工厂——三处「已完成子树悬在裸局部跨抛点」缺口（ED_Binary 左操作数、ED_Call 实参表、尾部字节整棵树）以 `SynthTreeGuard`/`SynthArgListGuard` 转移式 RAII 封闭（列表守卫先排空元素再删壳，与文法析构契约同形），CtorStub 消费方随得同一保证（LoadImports 捕获的半成品默认值不再搁浅）；测试端四处成功树持于 `unique_ptr`（CHECK 失败早退同样释放） | 已落地 |
+| G | 测试裸 new BuildEnvironment 2 | 已落地：两个测试 main（test_exception_grammar.cpp、test_lambda_parse.cpp）改为栈构造预激三件套（env 最后声明，持其构造入参的引用）并在 main 收尾先 `TheAST().Clear()` 再随栈回卷析构（镜像树先死、环境后死），asan 下两测零泄漏 | 已落地 |
+| H | 11 项无报文失败 | 已定量归零：A–D 与 F/G 修复落地后的全量复测（build-asan 全树，detect_leaks=1）唯一 `***Failed` 为 source_size_guard（项四目标），全日志零泄漏块、无新增族——假说（工具子进程泄漏传染）随持有修复整体消失，无残余需单独定位 | 已定量：零 |
 
 契约面影响评估：`ClearRoot` 是唯一调用点（ModuleBuilder.cpp:326），
 release 与 reset 之后 `Root()` 同样返回空，无行为差异。错误路径成员在

@@ -467,15 +467,16 @@ int main()
     //ModuleBuilder::InitSyntaxTree before the parser runs: SnLiteralExpr
     //construction looks its type node up in TheAST, so a bare process
     //without this priming asserts on the first literal. The priming
-    //environment lives for the whole process (leaked): the AST nodes it
-    //resolves names for stay in the global tree after the call, and
-    //production keeps the building environment alive alongside them.
-    auto *pPrimingLogger = new nlang::ListCompileLogger();
-    auto *pPrimingParams = new nlang::BuildParams();
-    auto *pPrimingEnv = new nlang::BuildEnvironment(*pPrimingParams,
-        *pPrimingLogger);
+    //environment is a stack object like test_parser_corpus's; the
+    //mirrored tree it primes dies first at the end of main, then the
+    //environment unwinds with the stack (v0.16.27 settlement, design
+    //row G — nothing in the tree points back into the environment, the
+    //former whole-process leak was pure test debt).
+    nlang::ListCompileLogger primingLogger;
+    nlang::BuildParams primingParams;
+    nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
     nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(*pPrimingEnv);
+    nlang::TheAST().BuildFromRuntime(primingEnv);
     std::fprintf(stderr, "priming ok\n");
     TestLambdaShapes();
     std::fprintf(stderr, "shapes ok\n");
@@ -488,6 +489,9 @@ int main()
     TestGreedyBody();
     std::fprintf(stderr, "greedy ok\n");
     TestPostfixCallShapes();
+    //The mirrored tree dies before the priming environment unwinds
+    //(destruction-order contract, design row G).
+    nlang::TheAST().Clear();
     if (g_failures == 0)
         std::printf("lambda_parse: all passed\n");
     else

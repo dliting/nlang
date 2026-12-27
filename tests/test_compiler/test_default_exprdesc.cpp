@@ -686,8 +686,10 @@ static void test_reader_rejects_malformed()
         dv.tag = RTK_Expr;
         dv.exprBytes = {ED_Call, 10, 0, 'l', 'i', 'b', '.', 'h', 'e',
             'l', 'p', 'e', 'r', 1, 0, 0, 0, 1, ED_FormalRef, 0};
-        SnExpression* pExpr = SynthDefaultExpr(dv, cm, "caller", 1,
-            formals, loc);
+        //v0.16.27 family F: the probe owns its rebuilt tree — unique_ptr
+        //frees it even when a failed CHECK returns early.
+        std::unique_ptr<SnExpression> pExpr(SynthDefaultExpr(dv, cm,
+            "caller", 1, formals, loc));
         CHECK(pExpr && pExpr->Kind() == NK_MemberExpr,
             "valid call rebuilds a module-qualified member invoke");
     }
@@ -704,8 +706,8 @@ static void test_reader_rebuilds_formal_ref()
     DefaultValueDesc dv;
     dv.tag = RTK_Expr;
     dv.exprBytes = {ED_FormalRef, 0};
-    SnExpression* pExpr = SynthDefaultExpr(dv, cm, "caller", 1, formals,
-        stubLocation());
+    std::unique_ptr<SnExpression> pExpr(SynthDefaultExpr(dv, cm, "caller",
+        1, formals, stubLocation()));
     CHECK(pExpr && pExpr->Kind() == NK_IdentifierExpr,
         "formal reference rebuilds an identifier");
     PASS();
@@ -754,8 +756,8 @@ static void test_reader_rebuilds_new_forms()
             static_cast<uint16_t>(std::strlen(valid.key)));
         dv.exprBytes.insert(dv.exprBytes.end(), valid.key,
             valid.key + std::strlen(valid.key));
-        SnExpression* pExpr = SynthDefaultExpr(dv, cm, "caller", 1,
-            formals, stubLocation());
+        std::unique_ptr<SnExpression> pExpr(SynthDefaultExpr(dv, cm,
+            "caller", 1, formals, stubLocation()));
         CHECK(pExpr && pExpr->Kind() == NK_MemberExpr,
             std::string(valid.key) + ": expected a member chain rebuild");
     }
@@ -771,8 +773,8 @@ static void test_reader_rebuilds_new_forms()
         dv.exprBytes.insert(dv.exprBytes.end(), key, key + std::strlen(key));
         pushU32(dv.exprBytes, 0);   //paramCount = 0
         dv.exprBytes.push_back(0);  //argCount = 0
-        SnExpression* pExpr = SynthDefaultExpr(dv, cm, "caller", 1,
-            formals, stubLocation());
+        std::unique_ptr<SnExpression> pExpr(SynthDefaultExpr(dv, cm,
+            "caller", 1, formals, stubLocation()));
         CHECK(pExpr && pExpr->Kind() == NK_MemberExpr,
             "static call rebuilds a member-chain invoke");
     }
