@@ -316,12 +316,12 @@ void ModuleBuilder::MergeTransUnits()
 		root.MergeFrom(*pTransUnit->Root(), *m_upEnv);
 		//Drop the owner tags of nodes still left in the unit: a
 		//namespace declared by several TUs merges member-wise, so the
-		//losing NS shell stays in the unit root and dies with it. The
-		//owner table is pointer-keyed — keeping the dead shell's entry
-		//would let a later allocation reusing that address (e.g. a
-		//GetBuiltinClassDecl SnClassDecl created during resolution)
-		//silently inherit a stale owner. Only shells (and members left
-		//by error paths) remain here, so the sweep is cheap.
+		//losing NS shell (plus any error-path members) stays in the
+		//unit root until ClearRoot destroys it below. The owner table
+		//is pointer-keyed — keeping the dead shell's entry would let a
+		//later allocation reusing that address (e.g. a GetBuiltinClassDecl
+		//SnClassDecl created during resolution) silently inherit a
+		//stale owner, so erase first, destroy after.
 		EraseUnitOwners(*pTransUnit->Root());
 		pTransUnit->ClearRoot();
 		++moduleIndex;

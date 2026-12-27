@@ -90,12 +90,15 @@ public:
 		return m_pRoot.get();
 	}
 
-	//Hand the merged unit root away without deleting it: after
-	//ModuleBuilder::MergeTransUnits has drained the root's members into
-	//the tree root, this releases the shell from unit ownership.
+	//Destroy the merged unit root instead of leaking it: after
+	//ModuleBuilder::MergeTransUnits drained the root's members into
+	//the tree root, what remains is the shell itself, nested shells
+	//from member-wise merges and any error-path members — all junk
+	//that dies here (v0.16.27 deferred settlement,
+	//docs/dev/deferred_settlement_v01627_design.md 3.1).
 	void ClearRoot()
 	{
-		m_pRoot.release();
+		m_pRoot.reset();
 	}
 
 	/*
