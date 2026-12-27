@@ -347,8 +347,11 @@ public:
 		//v0.13.9 phase 3 Task 4: the declarator's SnLocalVar descriptor,
 		//set by CreateDeclaratorLocal. Codegen reads its NF_Promoted
 		//flag to compile the slot as a stable boxed record instead of a
-		//bare value slot.
-		SnLocalVar *pNode = nullptr;
+		//bare value slot. The declarator owns the descriptor: the
+		//resolver hands it over once, and SnParagraph::m_Locals only
+		//borrows it for name lookup, so the descriptor lives exactly
+		//as long as its declaring statement.
+		std::unique_ptr<SnLocalVar> pNode;
 	};
 
 	SnLocalDeclStmt(SnFieldExpr *pType,
@@ -694,8 +697,8 @@ public:
 	//The resolver publishes it here — the swap/restore of the paragraph
 	//map means the capture analysis cannot recover it by name lookup
 	//after resolution finishes.
-	SnLocalVar *VarLocal() const { return m_pVarLocal; }
-	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal = pLocal; }
+	SnLocalVar *VarLocal() const { return m_pVarLocal.get(); }
+	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal.reset(pLocal); }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -706,7 +709,7 @@ private:
 	std::string   m_varName;
 	SnExpression *m_pIterable;
 	SnStatement  *m_pBody;
-	SnLocalVar   *m_pVarLocal = nullptr;
+	std::unique_ptr<SnLocalVar> m_pVarLocal;
 };
 
 /*
@@ -846,8 +849,8 @@ public:
 	//descriptor. The resolver publishes it here — the clause registers
 	//the name into the catch body's own paragraph, so the backend cannot
 	//recover the binding by name lookup after resolution finishes.
-	SnLocalVar *VarLocal() const { return m_pVarLocal; }
-	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal = pLocal; }
+	SnLocalVar *VarLocal() const { return m_pVarLocal.get(); }
+	void SetVarLocal(SnLocalVar *pLocal) { m_pVarLocal.reset(pLocal); }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -859,7 +862,7 @@ private:
 	std::string m_sVarName;
 	SnStatement *m_pBody;
 	SnExpression *m_pFilter;
-	SnLocalVar *m_pVarLocal = nullptr;
+	std::unique_ptr<SnLocalVar> m_pVarLocal;
 	std::unique_ptr<ImmutableNodeList> m_upChildren;
 };
 

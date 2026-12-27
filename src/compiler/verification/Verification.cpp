@@ -322,15 +322,15 @@ struct Generator {
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
                 if (limits.nvm && !loop && decl.pNode->IsArrayType() && !arrays.empty()) {
-                    state.arrayAliases.emplace(decl.pNode, nullptr);
+                    state.arrayAliases.emplace(decl.pNode.get(), nullptr);
                     continue;
                 }
                 if (!loop && FunctionValue(*decl.pNode)) {
-                    state.callbacks[decl.pNode] = nullptr;
+                    state.callbacks[decl.pNode.get()] = nullptr;
                     continue;
                 }
                 if (inherited && !loop && decl.pNode->EvalDataType() == function.Parent()) {
-                    state.receiverAliases[decl.pNode] = false;
+                    state.receiverAliases[decl.pNode.get()] = false;
                     continue;
                 }
                 auto id = Declare(state, *decl.pNode, stmt);
@@ -377,7 +377,7 @@ struct Generator {
                 Reject(stmt, "loop annotation requires a while statement");
             if (stmt.Kind() == NK_LocalDeclStmt)
                 for (auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls())
-                    locals.push_back(decl.pNode);
+                    locals.push_back(decl.pNode.get());
             States next;
             for (auto& current : active) {
                 if (stmt.Kind() == NK_WhileStmt)

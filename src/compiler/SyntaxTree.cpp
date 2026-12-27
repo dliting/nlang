@@ -17,20 +17,18 @@ namespace nlang
 SyntaxTree SyntaxTree::s_Instance;
 
 SyntaxTree::SyntaxTree() :
-	m_pRoot(nullptr), m_upNodeMap(new NodeRegistry())
+	m_upNodeMap(new NodeRegistry())
 {
 }
 
 SyntaxTree::~SyntaxTree()
 {
 	// m_pRoot may already have been cleared by ModuleBuilder destructor.
-	// If not, delete it here.
+	// If not, delete it here. The map goes first while the root still
+	// lives, mirroring Clear()'s teardown order under RAII.
 	if (m_pRoot)
-	{
 		m_upNodeMap->clear();
-		delete m_pRoot;
-		m_pRoot = nullptr;
-	}
+	m_pRoot.reset();
 }
 
 void SyntaxTree::Print(std::ostream &os)
@@ -48,8 +46,7 @@ void SyntaxTree::BuildFromRuntime(BuildEnvironment &env)
 
 void SyntaxTree::Clear()
 {
-	delete m_pRoot;
-	m_pRoot = nullptr;
+	m_pRoot.reset();
 	m_upNodeMap->clear();
 }
 

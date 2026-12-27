@@ -75,7 +75,7 @@ public:
 		else
 		{
 			NLANG_ASSERT(rn.Name() == Runtime::GlobalNamespaceName());
-			m_Tree.m_pRoot = pNode;
+			m_Tree.m_pRoot.reset(pNode);
 		}
 		RegNode(rn, *pNode);
 	}

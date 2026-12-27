@@ -29,7 +29,7 @@ public:
 	//Get the root namespace.
 	SnNamespace *Root() const
 	{
-		return m_pRoot;
+		return m_pRoot.get();
 	}
 
 	//Get node a by meta node.
@@ -68,7 +68,10 @@ private:
 	//Build type name references of existing nodes.
 	void CreateNodesFromRuntime();
 	void ResolveNamesFromRuntime(BuildEnvironment &env);
-	SnNamespace *m_pRoot;
+	//The tree root is owned by the tree (v0.16.27 smart-pointer
+	//conversion, design docs/dev/smart_pointer_conversion_design.md
+	//pattern A); every reader borrows it as a raw pointer.
+	std::unique_ptr<SnNamespace> m_pRoot;
 	std::unique_ptr<NodeRegistry> m_upNodeMap;
 };
 

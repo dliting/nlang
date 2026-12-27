@@ -291,8 +291,9 @@ SnLocalVar *StatementResolveAccessor::CreateLocalDescriptor(
 		? pSizedArrayField : pTypeField;
 	auto *pLocal = new SnLocalVar(decl.name, pDeclField, loc);
 	//v0.13.9 phase 3 Task 4: hand the descriptor back through the decl
-	//so codegen can read its NF_Promoted flag.
-	decl.pNode = pLocal;
+	//so codegen can read its NF_Promoted flag. reset hands ownership to
+	//the declarator; the paragraph map registration only borrows.
+	decl.pNode.reset(pLocal);
 	//0.9.0/0.10.7: bare [...] inference and member receivers key on
 	//the array flag — a head-array statement flags every
 	//declarator, a size payload flags only its own.

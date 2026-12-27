@@ -237,8 +237,8 @@ void CapturePass::WalkFor(SnForStmt &stmt)
 	if (auto *pDecl = dynamic_cast<SnLocalDeclStmt *>(stmt.Init())) {
 		for (const auto &decl : pDecl->Decls()) {
 			if (decl.pNode) {
-				pBody->AddLoopHeadLocal(decl.pNode);
-				m_loopHeadParaOf[decl.pNode] = pBody;
+				pBody->AddLoopHeadLocal(decl.pNode.get());
+				m_loopHeadParaOf[decl.pNode.get()] = pBody;
 			}
 		}
 	}

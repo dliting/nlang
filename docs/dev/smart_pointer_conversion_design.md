@@ -52,8 +52,8 @@ roadmap 原文要求「编译器内部的内存管理全部改用智能指针，
 - 所有权的协议缝单一：`SyntaxNode::ReplaceChildNode` 内部 `delete pOld`（`SyntaxNode.cpp:99`），注释明言协议独占销毁、调用方不得再删。此缝保持原签名。
 - 尚存的裸所有权缺口有四类：
   1. 树的所有权成员：`SyntaxTree::m_pRoot`（`SnNamespace*`，单例 `SyntaxTree::s_Instance` 持有）、`TranslationUnit::m_pRoot` 与 `m_pScriptParagraph`（析构手动 `delete`，`TranslationUnit.cpp:22-25`）。
-  2. `SnParagraph::m_Locals`：`map<string, SnLocalVar*>` 裸值表，`~SnParagraph`（`SnStatements.cpp:40`）手动循环删除，是全库唯一一处子列表之外的裸所有权成员。
-  3. 构建器错误路径 10 处半成品删除：`ExprResolverGenericDefaults.cpp:81,199`；`ExprResolverGenerics.cpp:38`；`StatementResolverDeclArray.cpp:119`；`StatementResolverDeclCtor.cpp:169`；`ExprResolverArrayOps.cpp:373,420`；`StatementResolverTensorAssign.cpp:216,319,372`。
+  2. `SnParagraph::m_Locals`：`map<string, SnLocalVar*>` 裸值表，`~SnParagraph`（`SnStatements.cpp:40`）手动循环删除留在表内的描述符。侦察修正：这张表不是干净的所有者。`RestoreLocal` 擦除时不删除，循环头描述符正是靠这个泄漏活着的，`m_loopHeadLocals` 借用向量和 `VarLocal()` 锚点都要在擦除之后继续读它。实际缺口是「离开表的描述符无人释放」，不是「表不是智能指针」。
+  3. 构建器错误路径 10 处半成品删除：`ExprResolverGenericDefaults.cpp:81,199`；`ExprResolverGenerics.cpp:38`；`StatementResolverDeclArray.cpp:119`；`StatementResolverDeclCtor.cpp:169`；`ExprResolverArrayOps.cpp:373,420`；`StatementResolverTensorAssign.cpp:216,319,372`。实施普查修正：其中 6 处是真实错误路径 RAII 窗口（GenericDefaults 两处、ArrayOps 两处、TensorAssign 216/372），按模式丙转换；3 处核对后裁定不动——TensorAssign:319 是紧邻的纪律性回滚（RemoveChild 与 delete 相邻，零窗口，引入 unique_ptr 反而制造子列表与持有者的双所有权窗口）、DeclArray:119 与 DeclCtor:169 是成功路径的空容器消费删除（零窗口）；Generics:38 不是错误路径而是所有权容器（`SyntheticBuiltinRegistry::m_created`），归模式甲处置。
   4. 合成与克隆的裸持有窗口：`new` 出来的节点在转交给父列表之前有一段裸持有，中途抛异常即泄漏。
 
 ## 四、转换模式
@@ -64,15 +64,15 @@ roadmap 原文要求「编译器内部的内存管理全部改用智能指针，
 
 **模式乙（局部持有直到转交）**：合成与克隆处先 `std::make_unique<SnX>(...)` 持有，转交给成员列表或父节点时 `release()`。转交前的异常路径由 RAII 自然回收，转交后所有权与现状一致。三个热区的 57 处与 builder 其余位点按此模式处置。
 
-**模式丙（错误路径 RAII 化）**：第三节的 10 处「失败时 delete 半成品」改为局部 `unique_ptr` 持有，失败分支直接返回，析构回收，`delete` 语句消失。成功分支 `release()` 转交。
+**模式丙（错误路径 RAII 化）**：「失败时 delete 半成品」改为局部 `unique_ptr` 持有，失败分支直接返回，析构回收，`delete` 语句消失。成功分支 `release()` 转交。实施数字见第三节缺口 3 的普查修正：6 处转换，3 处零窗口裁定不动。
 
-**模式丁（内聚所有权容器）**：`SnParagraph::m_Locals` 改为值是 `std::unique_ptr<SnLocalVar>` 的表，`~SnParagraph` 的手动循环删除消失。查询接口（`FindLocal` 等）返回裸指针，调用方语义不变。
+**模式丁（锚点所有权）**：实施时修正为描述符所有权放声明点，表退纯借用。`SnLocalDeclStmt::LocalDecl::pNode`、`SnForeachStmt::m_pVarLocal`、`SnCatchClause::m_pVarLocal` 改为 `std::unique_ptr` 锚点（三个 `new SnLocalVar` 站点各自只有一个发布者），`m_Locals` 保持 `map<string, SnLocalVar*>` 借用表不动，`~SnParagraph` 的手动循环删除消失。若按原案把表值改成 `unique_ptr`，`RestoreLocal` 的擦除会当场删除循环头描述符，悬垂 `m_loopHeadLocals` 与 `VarLocal()` 的全部读者，还会与锚点形成双重删除。锚点方案达成同一目标（循环删除消失、离开表的描述符得到释放），描述符生命周期与读者完全对齐。查询接口（`FindLocal`、`VarLocal` 等）返回裸指针，调用方语义不变。
 
 ## 五、实施切片
 
-- **S1**：模式甲 + 模式丁（树所有权成员与 `SnLocalVar` 表）。文件面最小，先落「所有者 RAII」的地基。
-- **S2**：模式丙（10 处错误路径）。每处都是真实泄漏窗口，优先级高于纯卫生的转交改写。
-- **S3**：三个合成热区（模式乙，57 处）。
+- **S1**：模式甲 + 模式丁（树所有权成员与描述符锚点所有权）。文件面最小，先落「所有者 RAII」的地基。
+- **S2**：模式丙（6 处错误路径 RAII 化）＋ `SyntheticBuiltinRegistry::m_created` 所有权容器（模式甲）。每处转换都是真实泄漏窗口，3 处零窗口站点按第三节裁定不动。
+- **S3**：三个合成热区（模式乙）。实施裁定：普查标旗的 9 个真窗口（多语句裸持有：GenericDefaults 5 处随模式丙并入、ClassFieldInitializerInjection 2 处、StaticInitSynthesis 2 处）全部转换；其余零窗口位点（单语句 ctor 链、即建即返）保持文法面习语——构造成功即被父节点收养，中途失败只可能是 bad_alloc，本就整树拆除，逐表达式 RAII 化换不来安全收益。
 - **S4**：构建器与 codegen 全扫（builder 其余约 280 处、codegen 34 处、verification 6 处、头文件面约 45 处），按模式逐一处置；注释命中与既有 RAII 命中不动。
 - **S5**：全量门禁，见第六节。
 
@@ -82,7 +82,7 @@ roadmap 原文要求「编译器内部的内存管理全部改用智能指针，
 
 1. Windows `ctest` 除既有四笔预裁定债务（`source_size_guard` 的 4 条）外全绿。
 2. WSL `ctest` + e2e 全语料（2882 场景）结果不劣于 v0.16.26 基线。
-3. ASan 树构建并跑测试面（`CMakeLists.txt` 已有 EnableASAN 机制，例行门禁本就含 ASan 腿）。改造后无新报告。
+3. ASan 树构建并跑测试面（`CMakeLists.txt` 已有 EnableASAN 机制）。基线修正：WSL 的 ASan 树从未全绿，LSan 在基线上就有大面既有报告，全绿不是可判定的终点。判据改为：第三节缺口 2 与缺口 3 对应的目标泄漏族在报告中消失，且不出现新泄漏族。
 4. GitHub Actions `linux_ci` 绿。
 5. bison 冲突针 `%expect 44`、`%expect-rr 64` 不动（语义值平面未改，冲突面不应变化）。
 6. `check_source_size.py` 不新增违规（模式乙的 `make_unique` 行不把任何函数推过 50 线）。

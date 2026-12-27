@@ -87,12 +87,15 @@ public:
 
 	SnNamespace *Root() const
 	{
-		return m_pRoot;
+		return m_pRoot.get();
 	}
 
+	//Hand the merged unit root away without deleting it: after
+	//ModuleBuilder::MergeTransUnits has drained the root's members into
+	//the tree root, this releases the shell from unit ownership.
 	void ClearRoot()
 	{
-		m_pRoot = nullptr;
+		m_pRoot.release();
 	}
 
 	/*
@@ -106,14 +109,12 @@ public:
 
 	SnParagraph *ScriptParagraph() const
 	{
-		return m_pScriptParagraph;
+		return m_pScriptParagraph.get();
 	}
 
 	SnParagraph *DetachScriptParagraph()
 	{
-		SnParagraph *pScript = m_pScriptParagraph;
-		m_pScriptParagraph = nullptr;
-		return pScript;
+		return m_pScriptParagraph.release();
 	}
 	//@}
 
@@ -141,8 +142,12 @@ public:
 private:
 	std::unique_ptr<UsingList> m_upUsings;
 	std::unique_ptr<std::vector<ImportSpec>> m_upImports;
-	SnNamespace *m_pRoot;
-	SnParagraph *m_pScriptParagraph;
+	//The unit root and the parked script paragraph are owned by the
+	//unit (v0.16.27 smart-pointer conversion, design
+	//docs/dev/smart_pointer_conversion_design.md pattern A); readers
+	//borrow them as raw pointers.
+	std::unique_ptr<SnNamespace> m_pRoot;
+	std::unique_ptr<SnParagraph> m_pScriptParagraph;
 	std::unordered_map<std::string, SnFieldExpr*> m_aliasTable;
 	const std::string m_sFilePath;
 };

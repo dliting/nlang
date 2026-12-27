@@ -39,15 +39,13 @@ SnParagraph::SnParagraph(UniquePtrList<SnStatement> upStmts,
 
 SnParagraph::~SnParagraph()
 {
-	//SnLocalVar descriptors are allocated via new in StatementResolver and
-	//stored as raw pointers in m_Locals. They are not AST children (not
-	//owned by the child list), so we must release them here.
-	for (auto &pair : m_Locals)
-	{
-		auto *pLocal = pair.second;
-		if (pLocal && pLocal->Kind() == NK_FormalParam)
-			delete pLocal;
-	}
+	//v0.16.27: nothing to release. Every SnLocalVar descriptor is owned
+	//by its declaring statement (LocalDecl::pNode, SnForeachStmt and
+	//SnCatchClause m_pVarLocal — all unique_ptr anchors); m_Locals only
+	//borrows the pointers for name lookup. The old NK_FormalParam sweep
+	//deleted whatever was still resident in the map and leaked every
+	//descriptor a swap window had already erased (the loop heads); anchor
+	//ownership frees both cases exactly once, with the statement.
 }
 
 std::string SnParagraph::ToString() const

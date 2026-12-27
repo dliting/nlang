@@ -46,7 +46,7 @@ void CapturePass::EnterParagraph(SnParagraph &para)
 		auto &decl = static_cast<SnLocalDeclStmt &>(stmt);
 		for (auto &local : decl.Decls())
 			if (local.pNode)
-				m_declParaOfLocal[local.pNode] = &para;
+				m_declParaOfLocal[local.pNode.get()] = &para;
 	}
 	for (auto &child : para.Children())
 		Walk(child);
