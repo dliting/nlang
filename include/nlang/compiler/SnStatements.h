@@ -372,6 +372,13 @@ public:
 		std::vector<LocalDecl> *pDecls, NodeBits nodeFlags,
 		const ISourceLocation &loc);
 
+	//v0.16.27: the declarator-payload shells (LocalDecl::pCtorArgs) are
+	//grammar-allocated lists; the resolver deletes them on every path
+	//that reaches it and nulls the slot. This sweep closes the remaining
+	//paths — a parse-abort discard or a teardown before resolution — so
+	//the shells die with the statement exactly once either way.
+	~SnLocalDeclStmt();
+
 	//Get the type name expression.
 	SnFieldExpr *Type() const { return m_pType; }
 

@@ -226,6 +226,22 @@ SnLocalDeclStmt::SnLocalDeclStmt(SnFieldExpr *pType,
 			AddChild(decl.pArraySize);
 }
 
+SnLocalDeclStmt::~SnLocalDeclStmt()
+{
+	//v0.16.27: mirrors the resolver's own delete-and-null
+	//(StatementResolverDeclCtor) for the paths resolution never
+	//reaches — a parse-abort discard through the grammar destructors
+	//or a tree teardown before resolution. The argument nodes
+	//themselves are children (freed by the base dtor); only the raw
+	//list shell needs this sweep, and the null-out keeps a later
+	//destruction from ever seeing a dangling pointer.
+	for (auto &decl : *m_upDecls)
+	{
+		delete decl.pCtorArgs;
+		decl.pCtorArgs = nullptr;
+	}
+}
+
 std::string SnLocalDeclStmt::ToString() const
 {
 	std::stringstream ss;

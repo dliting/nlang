@@ -412,6 +412,9 @@ static SnExpression* ParenGroupAsExpression(ScriptParser &parser,
 	{
 		parser.Log(CLL_Error, loc,
 			"empty parenthesized group is not an expression.");
+		//No elements to sweep on this path; free the shell before the
+		//placeholder takes over (v0.16.27 parse-lifetime settlement).
+		delete pParams;
 		return new SnLiteralExpr(*RnInt32::Instance(), 0, loc);
 	}
 	if (pParams->size() == 1 && (*pParams)[0].pValueExpr)
@@ -980,6 +983,38 @@ static void AttachContracts(ScriptParser &parser, SnField *pTarget,
 
 %destructor { } <v_Char> <v_Int> <v_Long> <v_ULong> <v_Float> <v_Double>
 %destructor { } <v_NodeFlags> <v_AccessType>
+//v0.16.27 parse-lifetime settlement (design
+//docs/dev/deferred_settlement_v01627_design.md 3, family D): a
+//list-valued semantic value owns both its container and its elements
+//until a consuming action drains the elements into a node and deletes
+//the emptied shell. These overrides run where the parser DISCARDS a
+//value instead — abort cleanup, error recovery (yyrecoverSyntaxError)
+//and GLR alternative elimination — so they free the elements too; the
+//<*> fallback below would free only the container and orphan every
+//element. NULL IS A LEGAL VALUE for the optional-list spellings
+//(TypeParamsOpt / ImplementsOpt / ConstraintOpt empty arms), so every
+//element drain is null-guarded — `delete $$` alone was null-safe, a
+//range-for is not (parser_corpus pinned this: SEGV at the TypeParamsOpt
+//discard). The
+//struct-element containers drain member-wise, deleting only
+//parser-allocated slots (resolver-owned ones like
+//SnTypeConstraint::pTargetDecl are still null on every discard path,
+//so they are left alone). The two lists that hold no nodes at all
+//(v_pImportList of strings, v_pContracts of unique_ptr) stay on the
+// <*> line: plain container deletion is already exact for them.
+%destructor { if ($$) { for (auto *p : *$$) delete p; } delete $$; } <v_pUsingList> <v_pFormalParamList> <v_pExpressionList> <v_pStatementList> <v_pEnumMemberList> <v_pEnumMethodList> <v_pStructMemberList> <v_pClassMemberList> <v_pNameExprList> <v_pSyntaxNodeVec> <v_pCatchClauseList> <v_pCatchTypeList> <v_pCaseClauseList> <v_pFieldExprVec>
+%destructor { if ($$) { for (auto &e : *$$) { delete e.pKey; delete e.pValue; } } delete $$; } <v_pInitEntryList>
+%destructor { if ($$) { for (auto &e : *$$) { delete e.pType; delete e.pValueExpr; } } delete $$; } <v_pLambdaParamList>
+%destructor { if ($$) { for (auto &c : *$$) delete c.pTarget; } delete $$; } <v_pConstraintList>
+%destructor { if ($$) { for (auto &e : *$$) { for (auto &c : e.constraints) delete c.pTarget; } } delete $$; } <v_pTypeParamList>
+%destructor { if ($$) { for (auto &c : $$->constraints) delete c.pTarget; } delete $$; } <v_pTypeParamElem>
+//Single-struct values with owning member slots — the same member-wise
+//drain as their list forms above (pTargetDecl is resolver-owned and
+//null on every discard path, so it is left alone).
+%destructor { if ($$) delete $$->pTarget; delete $$; } <v_pTypeConstraint>
+%destructor { if ($$) { delete $$->pKey; delete $$->pValue; } delete $$; } <v_pInitEntry>
+%destructor { if ($$) { delete $$->pType; delete $$->pValueExpr; } delete $$; } <v_pLambdaParam>
+%destructor { if ($$) { for (auto &d : *$$) { delete d.pInitExpr; delete d.pArraySize; if (d.pCtorArgs) { for (auto *p : *d.pCtorArgs) delete p; delete d.pCtorArgs; } } } delete $$; } <v_pLocalDeclList>
 %destructor { delete $$; } <*>
 
 %printer { fprintf (yyoutput, "%d", $$); } <v_Int>
@@ -1409,7 +1444,9 @@ TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 2 {
                 HeadType TT_Identifier '(' RejectedFormal ',' ConcreteParamList ')' ';' %dprec 2 {
                     parser.Log(CLL_Error, @5, "syntax error");
                     parser.Log(CLL_Error, @1, "Invalid statement.");
-                    delete $1; delete $2; delete $6; $$ = nullptr;
+                    delete $1; delete $2;
+                    for (auto *pExpr : *$6) delete pExpr;
+                    delete $6; $$ = nullptr;
                 } |
                 Contracts ClassDecl {
                         std::unique_ptr<SnFunction::ContractList> clauses($1);
@@ -1464,11 +1501,29 @@ TopItem:    HeadType TT_Identifier '(' RejectedFormal ')' ';' %dprec 2 {
 					KT_Const HeadType TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
+						//This arm is the shape's only surviving parse, so
+						//it owns every RHS value; release them here — the
+						//parameter list's elements first, then its shell,
+						//the head expression and the name spelling
+						//(v0.16.27 parse-lifetime settlement).
+						delete $2;
+						delete $3;
+						for (auto *pParam : *$5)
+							delete pParam;
+						delete $5;
+						delete $7;
 						$$ = nullptr;
 					} |
 					KT_Const KT_Void TT_Identifier '(' FormalParamList ')' FunctionBodyOrSemi %dprec 2 {
 						parser.Log(CLL_Error, @1,
 							"const is not allowed on functions; declare it without const.");
+						//Same release as the HeadType arm above; $2 is
+						//the untyped KT_Void token, so it owns nothing.
+						delete $3;
+						for (auto *pParam : *$5)
+							delete pParam;
+						delete $5;
+						delete $7;
 						$$ = nullptr;
 					} ;
 
@@ -2096,10 +2151,12 @@ DeclLocalConst:	KT_Const HeadType '&' LocalDeclList ';' {
 
 LocalDeclList: LocalDeclList ',' TT_Identifier {
 						$1->push_back({*$3, nullptr});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '=' Expression {
 						$1->push_back({*$3, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: brace-init continuation `T a, b = {…};` —
@@ -2107,6 +2164,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//(resolver-side inference, same as the first arm).
 					LocalDeclList ',' TT_Identifier '=' BracedInitExpr {
 						$1->push_back({*$3, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: direct-init continuation `T a, b(args);` —
@@ -2116,6 +2174,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						parser.Log(CLL_Error, @2,
 							"direct initialization is retired; write 'T name = T(args);'.");
 						$1->push_back({*$3, nullptr, $5, nullptr});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: zero-argument direct-init continuation
@@ -2124,6 +2183,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						parser.Log(CLL_Error, @2,
 							"direct initialization is retired; write 'T name = T();'.");
 						$1->push_back({*$3, nullptr, new PtrList<SnExpression>(), nullptr});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D1: sized continuation `T a, b[n];` (and the
@@ -2131,10 +2191,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//its own declarator — siblings keep the head type.
 					LocalDeclList ',' TT_Identifier '[' Expression ']' {
 						$1->push_back({*$3, nullptr, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression ']' '=' Expression {
 						$1->push_back({*$3, $8, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.10.7 D3: brace form on a sized continuation
@@ -2142,6 +2204,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					//form violation.
 					LocalDeclList ',' TT_Identifier '[' Expression ']' '=' BracedInitExpr {
 						$1->push_back({*$3, $8, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					//0.11.3: comma sizes on a continuation declarator
@@ -2156,6 +2219,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, nullptr, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression
@@ -2168,6 +2232,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, $10, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					LocalDeclList ',' TT_Identifier '[' Expression
@@ -2180,11 +2245,13 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							delete pExpr;
 						delete $7;
 						$1->push_back({*$3, $10, nullptr, $5});
+						delete $3;
 						$$ = $1;
 					} |
 					TT_Identifier '=' Expression {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $3});
+						delete $1;
 					} |
 					//0.9.0: bare brace declaration initializer — decomposed
 					//into the same AssignStmt as the Expression arm, and the
@@ -2192,6 +2259,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '=' BracedInitExpr {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $3});
+						delete $1;
 					} |
 					//0.9.0: direct-init declaration `T name(args);` — the
 					//resolver decomposes it into the same tree as
@@ -2202,6 +2270,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							"direct initialization is retired; write 'T name = T(args);'.");
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, $3, nullptr});
+						delete $1;
 					} |
 					//0.9.15: zero-argument direct-init `T name();` — the
 					//explicit empty-parens arms make ')' a shift instead of
@@ -2212,6 +2281,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 							"direct initialization is retired; write 'T name = T();'.");
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, new PtrList<SnExpression>(), nullptr});
+						delete $1;
 					} |
 					//0.9.0: C-style sized array declaration `T name[n];`
 					//(and the partial-init form `T name[n] = [e1, e2];`).
@@ -2222,10 +2292,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '[' Expression ']' {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ']' '=' Expression {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $6, nullptr, $3});
+						delete $1;
 					} |
 					//0.10.7 D3: the brace form parses so the resolver can
 					//name the form violation (array initializers keep the
@@ -2233,6 +2305,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 					TT_Identifier '[' Expression ']' '=' BracedInitExpr {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $6, nullptr, $3});
+						delete $1;
 					} |
 					//0.11.3: comma sizes parse so the parser can name the
 					//C-style form and point at the creation twin. The first
@@ -2251,6 +2324,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ',' ConcreteParamList ']'
 					'=' Expression {
@@ -2263,6 +2337,7 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $8, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier '[' Expression ',' ConcreteParamList ']'
 					'=' BracedInitExpr {
@@ -2275,10 +2350,12 @@ LocalDeclList: LocalDeclList ',' TT_Identifier {
 						delete $5;
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, $8, nullptr, $3});
+						delete $1;
 					} |
 					TT_Identifier {
 						$$ = new std::vector<SnLocalDeclStmt::LocalDecl>();
 						$$->push_back({*$1, nullptr});
+						delete $1;
 					} ;
 
 /*
@@ -2448,6 +2525,9 @@ CatchClause: KT_Catch '(' CatchTypeList TT_Identifier ')' WhenClauseOpt Statemen
 					$$ = new SnCatchClause(*$3, *$4,
 						WrapBodyParagraph($7, @7), $6, @1);
 					delete $3;
+					//The variable name was copied into the clause's
+					//by-value member; the token spelling dies here.
+					delete $4;
 				} ;
 
 CatchTypeList: Type {
@@ -2490,6 +2570,10 @@ resolver).
 */
 SuperCallStmt: KT_Super '(' ConcreteParamList ')' ';' {
 					$$ = new SnSuperCallStmt(*$3, @1);
+					//The statement adopted every argument as a
+					//child; the grammar-owned list shell dies
+					//here (v0.16.27 parse-lifetime settlement).
+					delete $3;
 				} ;
 
 /*
@@ -2604,12 +2688,20 @@ Iterates Array / List<T> / Dict<K,V> (keys).
 */
 ForeachStmt:	KT_Foreach '(' TypeRef TT_Identifier KT_In Expression ')' Statement {
 					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
+					//The loop variable name was copied into the
+					//statement's by-value member; free the token
+					//spelling (v0.16.27 parse-lifetime settlement).
+					delete $4;
 				} |
 				//0.9.13 B1: bare brace source for foreach.
 				//v0.13.9 phase 3: TypeRef — `foreach (int& v in xs)` marks
 				//the element binding as a reference.
 				KT_Foreach '(' TypeRef TT_Identifier KT_In BracedInitExpr ')' Statement {
 					$$ = new SnForeachStmt($3, *$4, $6, WrapBodyParagraph($8, @8), @1);
+					//The loop variable name was copied into the
+					//statement's by-value member; free the token
+					//spelling (v0.16.27 parse-lifetime settlement).
+					delete $4;
 				} ;
 
 /*
@@ -2933,8 +3025,14 @@ ClassDecl:	AccessTypeNonEmpty ClassDeclCore {
 ClassDeclCore:	KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' ClassMemberList '}' {
 					auto* pClass = new SnClassDecl($2, $4, $7, @1);
 					if ($5)
+					{
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
+						//The name expressions were adopted as children;
+						//the grammar-owned list shell dies here
+						//(v0.16.27 parse-lifetime settlement).
+						delete $5;
+					}
 					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
@@ -2945,8 +3043,14 @@ ClassDeclCore:	KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOp
 KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					auto* pClass = new SnClassDecl($2, $4, new PtrList<SnField>(), @1);
 					if ($5)
+					{
 						for (auto *pNode : *$5)
 							pClass->AddImplementsName(pNode);
+						//The name expressions were adopted as children;
+						//the grammar-owned list shell dies here
+						//(v0.16.27 parse-lifetime settlement).
+						delete $5;
+					}
 					ApplyTypeParams(pClass, $3);
 					$$ = pClass;
 				} |
@@ -2956,8 +3060,12 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 			KT_Const KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' ClassMemberList '}' {
 					auto* pClass = new SnClassDecl($3, $5, $8, @2);
 					if ($6)
+					{
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
+						//Same shell release as the non-const arm above.
+						delete $6;
+					}
 					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;
@@ -2965,8 +3073,12 @@ KT_Class	TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 			KT_Const KT_Class TT_Identifier TypeParamsOpt ClassInheritOpt ImplementsOpt '{' '}' {
 					auto* pClass = new SnClassDecl($3, $5, new PtrList<SnField>(), @2);
 					if ($6)
+					{
 						for (auto *pNode : *$6)
 							pClass->AddImplementsName(pNode);
+						//Same shell release as the non-const arm above.
+						delete $6;
+					}
 					ApplyTypeParams(pClass, $4);
 					pClass->SetConstAggregate();
 					$$ = pClass;

@@ -385,12 +385,20 @@ void ScriptScanner::ResetCol()
 
 int ScriptScanner::NextToken()
 {
-	//Editor-mode rules only write scalar yylval members, so the union
-	//is scratch space here; locations land in m_Location for the caller.
+	//Editor-mode rules only write scalar yylval members, with one
+	//exception: the string-literal closer hands the accumulated text
+	//here as a fresh heap string (EndStringCtx allocates in both scan
+	//modes and it is the only producer of TT_String /
+	//OT_InterpStringEnd). The highlighter never reads the union, so
+	//that spelling is destroyed at the call's end — one per literal
+	//per highlighting pass used to leak (v0.16.27 parse-lifetime
+	//settlement, family D rider).
 	YYSTYPE tokenValue;
 	ParserSpan span{m_Location.m_nStartLine, m_Location.m_nEndLine,
         m_Location.m_nStartCol, m_Location.m_nEndCol, m_Location.m_pTransUnit};
     const int token = yylex(&tokenValue, &span, m_pScanInfo);
+    if (token == TT_String || token == OT_InterpStringEnd)
+        delete tokenValue.v_pStr;
     m_Location = static_cast<ScriptLocation>(span);
     return token;
 }

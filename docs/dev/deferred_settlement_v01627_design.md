@@ -157,8 +157,8 @@ SnStatements.cpp:453）都是 `CreateChildNodes` 裸 new 出的视图对象，
 | A | 放生壳族（直接小、间接大：TU 成员 380KB+定位克隆 289KB） | `ClearRoot` 改 `m_pRoot.reset()`（删壳及其残树），注释按 reset 语义重写；`EraseUnitOwners` 顺序不变（先清表再删） | 确定性 |
 | B | SnNewExpr 视图句柄 812 | `m_pArgs` 转 `std::unique_ptr<SnExpressionList>`（名 m_upArgs），`Args()` 返回引用不变，析构自动删 | 确定性 |
 | C | SnSuperCallStmt 视图句柄 15 | 同 B | 确定性 |
-| D | yylex 起源 1696 / 770KB | `SET_TEXT` 每次 `new std::string`（nlang.l:58）。文法 `%destructor { delete $$; } <*>`（nlang.y:983）只管**解析器丢弃**的符号；规约动作把 `$n` 用掉不删就漏。逐一审计携带 `v_pStr` 的 token 到全部消费点（含 nlang.l:655 字符串片、:773 `EndStringCtx`），凡丢弃处补 `delete`。改文法动作后需 bison/flex 重生并核对生成物 | 审计驱动 |
-| E | yyparse GLR 残渣 12 | D 落地后单测重跑归因，预判为 GLR 剪枝路径上裸 `PtrList` 的持有缺口，随 D 一并审计 | 审计驱动 |
+| D | yylex 起源 1696 / 770KB | 机制已由双向全量审计定案（v_pStr 消费审计 158 动作：转移 114/删除 17/异常 27；容器消费审计 23 个列表型非终极符全量盘点）。同一根因的四个子缺陷：**D-1** 动作级拼写串拷贝不删 27 站（LocalDeclList 22 臂拷入按值 name、ForeachStmt×2、CatchClause、TopItem const 拒绝臂×2 整臂丢弃）→ 逐臂补 `delete`/整臂 RHS 释放；**D-2** 弃置路径孤儿化——`<*>` 析构只删壳不删元素（错误中止 82292B/1706 探针即此级联）→ 按类型逐元素排空的 `%destructor` 覆盖块（v_pImportList 纯值元素、v_pContracts unique_ptr 元素留在 `<*>`，普通删除已是精确语义）；**D-3** 动作级壳丢弃 8 站（const 拒绝臂参数表×2、ClassDeclCore ImplementsOpt×4、SuperCallStmt、ParenGroup 空组）→ 消费点补壳删除；**D-4** 壳删元素放生 1 站（RejectedFormal 多参臂）→ 元素扫后删壳。配套：`~SnLocalDeclStmt` 扫尾 pCtorArgs 壳；nide `NextToken` 闭引号串门控删除（编辑器高亮每字面量每遍一漏）。所有权契约自此显式化：**列表型语义值在消费前拥有壳与元素；消费动作排空后删壳，丢弃路径由排空式析构器全权回收；已消费的值永不触发析构器**（GLR 获胜分支单消费不变量，与既有 114 个转移动作同基）。bison/flex 重生并核对生成物 | 审计驱动（已定案） |
+| E | yyparse GLR 残渣 12 | 机制澄清：GLR 中止弹出循环只析构**第一条幸存栈**（yyreturnlab 的 break），其余栈语义值不释放；无 error 恢复规则、无中规则标记，故析构器仅触发于中止清理/GLR 淘汰/前瞻丢弃三上下文。属上游骨架（bison 3.8.2 glr.c）行为，.y 层不可修。**D 落地后实测：残量为零**——parser_corpus 与 threads_tests 在 detect_leaks=1 下整绿，基线 12 块残渣全部由 D 的持有修复覆盖（原先的“残渣”实为丢弃路径上无排空析构器的同族持有），无 roadmap 项 | 上游边界（已定量：零） |
 | F | SynthExprDesc 3 | 单测重跑归因后在计划内落持有者 | 审计驱动 |
 | G | 测试裸 new BuildEnvironment 2 | test_exception_grammar.cpp:283、test_lambda_parse.cpp:475：改栈对象或 unique_ptr，注意预激环境必须活过它镜像出来的节点树——先 `TheAST().Clear()` 再析构环境 | 确定性 |
 | H | 11 项无报文失败 | 主导假说是工具子进程泄漏传染退出码；缺陷 A/B/C/D 修复后重跑实测重归因，残余单独定位 | 假说验证 |
