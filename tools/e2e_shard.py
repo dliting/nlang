@@ -107,8 +107,15 @@ def resolve_tour(args, work_dir):
     work_dir.mkdir(parents=True, exist_ok=True)
     tour = []
     for scope, files in RUNNER.default_tour():
-        text = "".join(Path(p).read_text(encoding="utf-8")
-                       for p in files)
+        chunks = [Path(p).read_text(encoding="utf-8") for p in files]
+        #The runner reads each pass's files as line streams, so a
+        #family file saved without a final newline costs it nothing;
+        #THIS concat is the tool's own and owns the boundary — without
+        #the guard the last row fuses into the next file's first in
+        #every sharded run while the A/B (both sides read the same
+        #materialized file) stays blind to it.
+        text = "".join(c if c.endswith("\n") else c + "\n"
+                       for c in chunks)
         path = work_dir / scope
         if scope == "examples_manifest.txt":
             ex_dir = work_dir / "examples"
@@ -246,7 +253,13 @@ def ab_serial_legs(args, work_dir):
 def _run_one(runner_args, manifest_path, log_path, timeout):
     env = dict(os.environ)
     env["NLANG_E2E_MANIFEST"] = str(manifest_path)
-    argv = [sys.executable, str(RUNNER_PATH)] + runner_args
+    argv = [sys.executable]
+    if sys.flags.isolated:
+        #Both committed chains launch this tool under -I; the legs
+        #inherit that isolation instead of silently dropping it.
+        argv.append("-I")
+    argv.append(str(RUNNER_PATH))
+    argv.extend(runner_args)
     if timeout:
         argv.append("--timeout=%d" % timeout)
     with open(log_path, "w", encoding="utf-8", errors="replace") as log:
@@ -277,9 +290,39 @@ def _collect(log_path, scope=""):
     return parse_runner_output(text, scope)
 
 
+def _leg_digest(log_path, rc):
+    """The console's one window into a leg log: the Results: count
+    always — a green leg still shows its pass/skip counts online —
+    and on a red leg the Failures: block plus the log head, where
+    the startup guards print. CI keeps only what the console
+    carried: a bare "rc=355" line hides every entry name and every
+    guard message behind a discarded VM."""
+    if not Path(log_path).is_file():
+        return
+    lines = Path(log_path).read_text(
+        encoding="utf-8", errors="replace").splitlines()
+    for line in lines:
+        if line.startswith("Results:"):
+            print(line)
+            break
+    if rc == 0:
+        return
+    head = next((i for i, line in enumerate(lines)
+                 if line.strip() == "Failures:"), None)
+    if head is not None:
+        for line in lines[head + 1:]:
+            if line.strip() and not line.startswith(" "):
+                break
+            print(line)
+    for line in lines[:10]:
+        print(line)
+
+
 def cmd_run(args):
     work_dir = Path(args.work_dir)
     results = run_legs(plan_legs(args, work_dir), args)
+    for leg, rc in results:
+        _leg_digest(leg.log, rc)
     bad = [(leg.label, rc) for leg, rc in results if rc != 0]
     if bad:
         print("GATE e2e_shard_run: FAIL (%d run(s) red)" % len(bad))
@@ -347,6 +390,14 @@ def main():
         p.add_argument("--timeout", type=int, default=None)
 
     args = parser.parse_args()
+    #The runner pins each entry's compile to its artifact directory
+    #(run_e2e_tests.py's cwd=out_dir), so a relative tool path passes
+    #the throat's isfile check and then dies with ENOENT on every
+    #entry — the 2026-12-28 acceptance misfire. Resolve at the door;
+    #the legs only ever see absolute tool paths.
+    for tool in ("ncc", "nvm", "ndb"):
+        if getattr(args, tool):
+            setattr(args, tool, os.path.abspath(getattr(args, tool)))
     if not args.manifest and os.environ.get("NLANG_E2E_MANIFEST"):
         #The front door has exactly two shapes: the runner's full
         #default tour, or --manifest. An ambient NLANG_E2E_MANIFEST is

@@ -25,7 +25,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_shard
 from e2e_shard import (parse_manifest, shard_rows, write_shards,
                        parse_runner_output, ab_compare, resolve_tour,
-                       tool_argv, plan_legs, ab_serial_legs)
+                       tool_argv, plan_legs, ab_serial_legs,
+                       _leg_digest)
 
 
 failures = []
@@ -291,6 +292,9 @@ def test_plan_and_run_legs():
         #must FAIL -- shard red and examples red both.
         stub = {}
         def fake_run_one(runner_args, manifest, log, timeout):
+            Path(log).write_text(
+                "Results: 2 passed, 0 failed, 0 skipped\n",
+                encoding="utf-8")
             return stub.get(Path(manifest).name, 0)
         old_run_one = e2e_shard._run_one
         e2e_shard._run_one = fake_run_one
@@ -316,6 +320,10 @@ def test_plan_and_run_legs():
                   "rc=%r out=%r" % (rc, out))
             check("examples pass rc=0" in out,
                   "run mode: the examples leg reports its rc line")
+            check("Results: 2 passed" in out,
+                  "run mode: each leg's Results line reaches the console "
+                  "(a bare rc line hides every count behind a discarded "
+                  "CI VM)")
             rc, out = results["shard_red"]
             check(rc == 1 and "GATE e2e_shard_run: FAIL (1 run(s) red)"
                   in out,
@@ -333,27 +341,167 @@ def test_plan_and_run_legs():
 def test_front_door_refusal():
     old_env = os.environ.get("NLANG_E2E_MANIFEST")
     os.environ["NLANG_E2E_MANIFEST"] = "stale/override.txt"
+    calls = []
     old_argv = sys.argv
-    sys.argv = ["e2e_shard.py", "run", "--ncc", "n", "--nvm", "v",
-                "--shards", "2", "--work-dir", "unused"]
-    try:
-        buf = io.StringIO()
+    with tempfile.TemporaryDirectory() as tmp:
+        sys.argv = ["e2e_shard.py", "run", "--ncc", "n", "--nvm", "v",
+                    "--shards", "2", "--work-dir", str(Path(tmp) / "w")]
+        old_run_one = e2e_shard._run_one
+        e2e_shard._run_one = \
+            lambda a, m, l, t: calls.append(1) or 0
         try:
-            with contextlib.redirect_stderr(buf):
-                e2e_shard.main()
-            check(False, "front door: an ambient override with no "
-                  "--manifest must be refused")
-        except SystemExit as e:
-            check(e.code == 2, "front door: refusal exits 2, got %r"
-                  % e.code)
-            check("NLANG_E2E_MANIFEST" in buf.getvalue(),
-                  "front door: the message names the variable")
-    finally:
-        sys.argv = old_argv
-        if old_env is None:
-            del os.environ["NLANG_E2E_MANIFEST"]
-        else:
-            os.environ["NLANG_E2E_MANIFEST"] = old_env
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stderr(buf):
+                    e2e_shard.main()
+                check(False, "front door: an ambient override with no "
+                      "--manifest must be refused")
+            except SystemExit as e:
+                check(e.code == 2, "front door: refusal exits 2, got %r"
+                      % e.code)
+                check("NLANG_E2E_MANIFEST" in buf.getvalue(),
+                      "front door: the message names the variable")
+            check(not calls,
+                  "front door: refusal runs no leg (a regressed check "
+                  "must not spawn real runner processes or write into "
+                  "the worktree)")
+        finally:
+            sys.argv = old_argv
+            e2e_shard._run_one = old_run_one
+            if old_env is None:
+                del os.environ["NLANG_E2E_MANIFEST"]
+            else:
+                os.environ["NLANG_E2E_MANIFEST"] = old_env
+
+
+def test_leg_digest():
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "leg.log"
+        log.write_text("Results: 2 passed, 0 failed, 0 skipped\n",
+                       encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _leg_digest(log, 0)
+        check("Results: 2 passed" in buf.getvalue(),
+              "digest: a green leg still shows its Results count")
+        check("Failures:" not in buf.getvalue(),
+              "digest: a green leg shows no Failures block")
+        log.write_text("ERROR: nvm is older than net_state.h\n"
+                       "second startup guard line\n"
+                       "PASS A (exit=0)\n"
+                       "Results: 0 passed, 1 failed, 0 skipped\n"
+                       "Failures:\n  B: compile error\n",
+                       encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _leg_digest(log, 1)
+        out = buf.getvalue()
+        check("Results: 0 passed" in out,
+              "digest: a red leg shows its Results count")
+        check("B: compile error" in out,
+              "digest: a red leg shows its Failures block")
+        check("ERROR: nvm is older" in out,
+              "digest: a red leg shows the log head (startup guards)")
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            _leg_digest(Path(tmp) / "absent.log", 1)
+        check(buf.getvalue() == "",
+              "digest: an absent log stays silent (stubbed runs)")
+
+
+def test_cmd_ab_stubbed():
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "w"
+        stub = {"extra_shard": False}
+        def fake_run_one(runner_args, manifest, log, timeout):
+            name = Path(manifest).name
+            content = "PASS A1 (exit=0)\nPASS B2 (exit=0)\n"
+            if name == "examples_manifest.txt":
+                content = "PASS X9 (exit=42)\n"
+            elif name.startswith("shard") and stub["extra_shard"]:
+                content += "PASS C3 (exit=0)\n"
+            Path(log).write_text(content, encoding="utf-8")
+            return 0
+        def gate():
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = e2e_shard.cmd_ab(_RunArgs(shards=2,
+                                               work_dir=str(work)))
+            return rc, buf.getvalue()
+        results = {}
+        def both():
+            results["green"] = gate()
+            stub["extra_shard"] = True
+            results["diff"] = gate()
+        old_run_one = e2e_shard._run_one
+        e2e_shard._run_one = fake_run_one
+        try:
+            _with_runner_script_dir(_fake_runner_tree(tmp), both)
+        finally:
+            e2e_shard._run_one = old_run_one
+        rc, out = results["green"]
+        check(rc == 0 and "GATE e2e_shard_ab: PASS" in out,
+              "ab: equal verdict sets gate PASS, rc=%r out=%r"
+              % (rc, out[-200:]))
+        rc, out = results["diff"]
+        check(rc == 1 and "shard PASS, serial not: C3" in out
+              and "GATE e2e_shard_ab: FAIL (1 verdict diffs)" in out,
+              "ab: a shard-only PASS is a DIFF and a FAIL, rc=%r out=%r"
+              % (rc, out[-200:]))
+
+
+def test_resolve_tour_row_boundary():
+    with tempfile.TemporaryDirectory() as tmp:
+        tree = Path(tmp) / "runner"
+        fam = tree / "families"
+        fam.mkdir(parents=True)
+        (fam / "01-x.txt").write_text("X1 1", encoding="utf-8")
+        (fam / "02-y.txt").write_text("Y2 2\n", encoding="utf-8")
+        def derive():
+            tour = resolve_tour(_RunArgs(), Path(tmp) / "wb")
+            rows = parse_manifest(
+                Path(tour[0][1]).read_text(encoding="utf-8"))
+            check(rows == ["X1 1", "Y2 2"],
+                  "resolve: a family file saved without a final newline "
+                  "must not fuse its last row into the next file's "
+                  "first, got %r" % rows)
+        _with_runner_script_dir(tree, derive)
+
+
+def test_tool_paths_absolute():
+    seen = []
+    def recorder(runner_args, manifest, log, timeout):
+        seen.append(runner_args)
+        Path(log).write_text("Results: 1 passed, 0 failed, 0 skipped\n",
+                             encoding="utf-8")
+        return 0
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp) / "w"
+        old_argv = sys.argv
+        old_run_one = e2e_shard._run_one
+        e2e_shard._run_one = recorder
+        sys.argv = ["e2e_shard.py", "run", "--ncc", "ncc", "--nvm", "v",
+                    "--shards", "2", "--work-dir", str(work)]
+        rc = []
+        def go():
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    e2e_shard.main()
+            except SystemExit as e:
+                rc.append(e.code)
+        try:
+            _with_runner_script_dir(_fake_runner_tree(tmp), go)
+        finally:
+            sys.argv = old_argv
+            e2e_shard._run_one = old_run_one
+        check(rc == [0], "argv: a stubbed green run still exits 0, "
+              "rc=%r" % rc)
+        check(seen and all(os.path.isabs(a[0]) and os.path.isabs(a[1])
+                           for a in seen),
+              "argv: the door resolves tool paths to absolute before "
+              "the legs — the runner pins each entry's cwd, a relative "
+              "path passes the throat's isfile check and then dies "
+              "with ENOENT on every entry, got %r" % (seen[:1],))
 
 
 def main():
@@ -369,6 +517,10 @@ def main():
     test_resolve_tour()
     test_plan_and_run_legs()
     test_front_door_refusal()
+    test_leg_digest()
+    test_cmd_ab_stubbed()
+    test_resolve_tour_row_boundary()
+    test_tool_paths_absolute()
     if failures:
         for f in failures:
             print("FAIL: %s" % f)

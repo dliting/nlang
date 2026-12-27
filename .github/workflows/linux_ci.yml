@@ -68,6 +68,19 @@ jobs:
           --shards 4 --config=Debug --timeout=120
           --work-dir $PWD/build/e2e_shards
 
+      # The tool's console carries the rc lines, the per-leg Results:
+      # counts and (on red) each leg's Failures block — but the leg
+      # logs hold the full per-entry story. Keep them on every run:
+      # the runner VM is discarded, a green run's counts and a red
+      # run's entry names are otherwise lost with it.
+      - name: Upload e2e leg logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nlang-linux-e2e-logs-${{ github.run_number }}
+          path: build/e2e_shards/*.log
+          if-no-files-found: ignore
+
       - name: Package
         run: cmake --build build --target package
 
