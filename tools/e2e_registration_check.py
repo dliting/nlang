@@ -29,17 +29,21 @@ ALLOWED_UNREGISTERED = (
     "filter_depth_hostdeath",
 )
 
-# Transient corpora the timing-gate test plants in tests/e2e for the
-# span of one run (the runner's manifest override resolves entries
-# against that directory, so they cannot live in a scratch dir). Under
-# a parallel ctest -- or across two build trees' ctest invocations --
+# Transient corpora a runner test plants in tests/e2e for the span of
+# one run (the runner's manifest override resolves entries against
+# that directory, so they cannot live in a scratch dir). Under a
+# parallel ctest -- or across two build trees' ctest invocations --
 # they are simply alive while this guard scans, and no RESOURCE_LOCK
 # spans separate invocations. Their random hex suffix is the contract
 # that marks them transient (see the prefixes in
-# tests/e2e/test_runner_timing_gate.py); a real corpus never carries
-# one. A straggler left by a killed run is reclaimed by that test's
-# own pre-clean, so exempting the pattern loses nothing.
-TRANSIENT = re.compile(r"^timing_gate_(?:pass|fail|budget)_probe_[0-9a-f]{8}$")
+# tests/e2e/test_runner_timing_gate.py and the failure-detail runner's
+# module/reject probes in tests/e2e/test_runner_failure_detail.py); a
+# real corpus never carries one. A straggler left by a killed run is
+# reclaimed by the planter's own cleanup, so exempting the pattern
+# loses nothing.
+TRANSIENT = re.compile(
+    r"^(?:timing_gate_(?:pass|fail|budget)_|failure_detail_(?:module|reject)_)"
+    r"probe_[0-9a-f]{8}$")
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 E2E_DIR = os.path.join(os.path.dirname(TOOLS_DIR), "tests", "e2e")
@@ -104,14 +108,20 @@ def RunSelftest():
     rows2 = rows | {"norow"}
     assert sorted(got2 - rows2 - set(ALLOWED_UNREGISTERED)) == ["unrowed"]
     assert sorted(rows2 - got2) == ["norow"]
-    # A transient timing-gate probe (file- or directory-form) is exempt
-    # in the orphan direction; a real corpus with a near-miss name is not.
+    # A transient probe (file- or directory-form) is exempt in the
+    # orphan direction; a real corpus with a near-miss name is not.
     transient = {
         "timing_gate_pass_probe_deadbeef",
         "timing_gate_fail_probe_deadbeef",
         "timing_gate_budget_probe_deadbeef",
+        "failure_detail_module_probe_deadbeef",
+        "failure_detail_reject_probe_deadbeef",
     }
-    real = {"timing_gate_pass_probe_deadbeefg", "timing_gate_x_probe_deadbeef"}
+    real = {
+        "timing_gate_pass_probe_deadbeefg",
+        "timing_gate_x_probe_deadbeef",
+        "failure_detail_module_probe_deef5173g",
+    }
     flagged = [n for n in sorted(transient | real) if not TRANSIENT.match(n)]
     assert flagged == sorted(real), flagged
     print("selftest ok")
