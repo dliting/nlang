@@ -138,7 +138,7 @@ void VmBackend::MaxArgsForStmt(SnStatement& stmt, uint16_t& maxArgs) {
     if (f.Init()) MaxArgsWalkStmt(*f.Init(), maxArgs);
     //Round-10: decomposed init assigns (local-decl split) may
     //contain calls — mirror the codegen's InitExtras loop.
-    for (auto* pExtra : f.InitExtras()) MaxArgsWalkStmt(*pExtra, maxArgs);
+    for (auto& pExtra : f.InitExtras()) MaxArgsWalkStmt(*pExtra, maxArgs);
     if (f.Cond()) MaxArgsWalkExpr(*f.Cond(), maxArgs);
     if (f.Fini()) MaxArgsWalkStmt(*f.Fini(), maxArgs);
     if (f.Body()) MaxArgsWalkStmt(*f.Body(), maxArgs);

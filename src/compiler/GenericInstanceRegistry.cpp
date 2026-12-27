@@ -15,18 +15,12 @@
 namespace nlang
 {
 
+GenericInstanceRegistry::GenericInstanceRegistry() = default;
+
 GenericInstanceRegistry::~GenericInstanceRegistry()
 {
-	//The registry owns every node it created. Instances and placeholders
-	//are detached from any tree, so nothing else frees them.
-	for (auto& kv : m_instances)
-		delete kv.second;
-	for (auto& kv : m_ifaceInstances)
-		delete kv.second;
-	for (auto& kv : m_structInstances)
-		delete kv.second;
-	for (auto& kv : m_placeholders)
-		delete kv.second;
+	//v0.16.27: the owning maps hold unique_ptr — their entries release
+	//with the maps themselves; the hand-delete sweep is gone.
 }
 
 SnField* GenericInstanceRegistry::PlaceholderFor(SyntaxNode& tmpl,
@@ -35,7 +29,7 @@ SnField* GenericInstanceRegistry::PlaceholderFor(SyntaxNode& tmpl,
 	const PlaceholderKey key{&tmpl, name};
 	auto it = m_placeholders.find(key);
 	if (it != m_placeholders.end())
-		return it->second;
+		return it->second.get();
 	//An opaque class-typed node: every type-binding site accepts it and
 	//nothing dereferences into it (members never reference placeholders).
 	//The node flag marks it for the backend's context-free kind
@@ -45,7 +39,7 @@ SnField* GenericInstanceRegistry::PlaceholderFor(SyntaxNode& tmpl,
 	auto* pPlaceholder = new SnClassDecl(pName, nullptr,
 		new PtrList<SnField>(), *tmpl.Location());
 	pPlaceholder->SetTypeParamPlaceholder();
-	m_placeholders[key] = pPlaceholder;
+	m_placeholders[key].reset(pPlaceholder);
 	m_placeholderIndex[pPlaceholder] = position;
 	m_placeholderTemplate[pPlaceholder] = &tmpl;
 	return pPlaceholder;
@@ -235,7 +229,7 @@ void GenericInstanceRegistry::AdoptInstance(SnClassDecl* pInstance,
 	const std::vector<const SnField*>& typeArgs)
 {
 	InstanceKey<SnClassDecl> key{pTemplate, typeArgs};
-	m_instances[key] = pInstance;
+	m_instances[key].reset(pInstance);
 	m_instanceTemplate[pInstance] = pTemplate;
 	//Node-side mirror of m_instanceTemplate: the visibility folds read it
 	//from the record with no registry handle. const_cast like InstanceOf —
@@ -282,7 +276,7 @@ SnClassDecl* GenericInstanceRegistry::FindInstance(
 	const std::vector<const SnField*>& typeArgs) const
 {
 	auto it = m_instances.find(InstanceKey<SnClassDecl>{pTemplate, typeArgs});
-	return it != m_instances.end() ? it->second : nullptr;
+	return it != m_instances.end() ? it->second.get() : nullptr;
 }
 
 void GenericInstanceRegistry::ForEachInstance(
@@ -298,7 +292,7 @@ SnInterfaceDecl* GenericInstanceRegistry::FindInterfaceInstance(
 {
 	auto it = m_ifaceInstances.find(
 		InstanceKey<SnInterfaceDecl>{pTemplate, typeArgs});
-	return it != m_ifaceInstances.end() ? it->second : nullptr;
+	return it != m_ifaceInstances.end() ? it->second.get() : nullptr;
 }
 
 void GenericInstanceRegistry::AdoptInterfaceInstance(
@@ -306,7 +300,7 @@ void GenericInstanceRegistry::AdoptInterfaceInstance(
 	const std::vector<const SnField*>& typeArgs)
 {
 	InstanceKey<SnInterfaceDecl> key{pTemplate, typeArgs};
-	m_ifaceInstances[key] = pInstance;
+	m_ifaceInstances[key].reset(pInstance);
 	m_ifaceInstanceTemplate[pInstance] = pTemplate;
 	pInstance->InstantiatedFrom(const_cast<SnInterfaceDecl*>(pTemplate));
 }
@@ -325,7 +319,7 @@ SnStructDecl* GenericInstanceRegistry::FindStructInstance(
 {
 	auto it = m_structInstances.find(
 		InstanceKey<SnStructDecl>{pTemplate, typeArgs});
-	return it != m_structInstances.end() ? it->second : nullptr;
+	return it != m_structInstances.end() ? it->second.get() : nullptr;
 }
 
 void GenericInstanceRegistry::AdoptStructInstance(SnStructDecl* pInstance,
@@ -333,7 +327,7 @@ void GenericInstanceRegistry::AdoptStructInstance(SnStructDecl* pInstance,
 	const std::vector<const SnField*>& typeArgs)
 {
 	InstanceKey<SnStructDecl> key{pTemplate, typeArgs};
-	m_structInstances[key] = pInstance;
+	m_structInstances[key].reset(pInstance);
 	m_structInstanceTemplate[pInstance] = pTemplate;
 	//Node-side mirror of m_structInstanceTemplate (AdoptInstance's
 	//doctrine): the naming contract's QualifiedName arm reads the

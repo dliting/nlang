@@ -72,7 +72,7 @@ bool ModuleBuilder::BuildImportGates()
 		UnreadablePackagesOf(*m_upEnv);
 	std::vector<std::string> gateErrors;
 	uint32_t gateModuleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		if (!reg.BuildGate(gateModuleIndex++, pTransUnit->Imports(),
 				gateErrors, unreadablePackages,
@@ -131,8 +131,8 @@ bool ModuleBuilder::ParseLibraryUnit(const std::string &path,
 	if (m_upEnv->ContainFlags(MBF_ShowBuildingSteps))
 		m_upEnv->Log(CLL_Info, "Parsing library %s ...", path.c_str());
 
-	TranslationUnit *pUnit = new TranslationUnit(path);
-	m_upTransUnits->push_back(pUnit);
+	auto* pUnit = m_upTransUnits->emplace_back(
+		std::make_unique<TranslationUnit>(path)).get();
 	ScriptParser parser(*m_upEnv);
 	parser.ParseUnit(*pUnit, m_upEnv->ContainFlags(MBF_ParserDebug),
 		pSourceText);
@@ -388,7 +388,7 @@ void ModuleBuilder::RunDiscoveryFixedPoint(
 		{
 			if (seen < scanned)
 				continue;
-			const TranslationUnit *pUnit = *it;
+			const TranslationUnit *pUnit = it->get();
 			for (const ImportSpec &spec : pUnit->Imports())
 			{
 				if (!spec.wildcard)

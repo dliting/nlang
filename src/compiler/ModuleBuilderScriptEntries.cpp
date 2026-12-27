@@ -21,7 +21,7 @@ namespace nlang
 //body, D2).
 void ModuleBuilder::SynthesizeScriptEntries()
 {
-	for (auto pTransUnit : *m_upTransUnits)   // mirrors RegisterUnits
+	for (auto& pTransUnit : *m_upTransUnits)   // mirrors RegisterUnits
 	{
 		SnParagraph* pScript = pTransUnit->ScriptParagraph();
 		if (pScript == nullptr)

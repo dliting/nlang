@@ -652,8 +652,8 @@ public:
 
 	//Decomposition extras: AssignStmts from init LocalDeclStmt decomposition.
 	//The child list contains the decomposed AssignStmts.
-	std::vector<SnAssignStmt*> &InitExtras() { return m_initExtras; }
-	const std::vector<SnAssignStmt*> &InitExtras() const { return m_initExtras; }
+	std::vector<std::unique_ptr<SnAssignStmt>> &InitExtras() { return m_initExtras; }
+	const std::vector<std::unique_ptr<SnAssignStmt>> &InitExtras() const { return m_initExtras; }
 
 	std::string ToString() const override;
 	SnField *FindField(const std::string& sName) const override;
@@ -664,7 +664,7 @@ private:
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override; //SnForStmt.m_pCond
 	SnStatement *m_pFini;
 	SnStatement *m_pBody;
-	std::vector<SnAssignStmt*> m_initExtras;
+	std::vector<std::unique_ptr<SnAssignStmt>> m_initExtras;
 };
 
 /*

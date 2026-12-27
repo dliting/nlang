@@ -35,15 +35,15 @@ namespace nlang
 ModuleBuilder::ModuleBuilder(const BuildParams &params,
 	CompileLogger &logger):
 	m_upEnv(std::make_unique<BuildEnvironment>(params, logger)),
-	m_upTransUnits(std::make_unique<PtrList<TranslationUnit>>())
+	m_upTransUnits(std::make_unique<std::list<std::unique_ptr<TranslationUnit>>>())
 {
 }
 
 ModuleBuilder::~ModuleBuilder()
 {
-	for (auto pUnit : *m_upTransUnits)
-		delete pUnit;
 	// m_upTransUnits and m_upEnv are now unique_ptr - auto-deleted
+	// v0.16.27: the TU elements are unique_ptr too — the list's own
+	// destructor releases them; the hand-delete loop is gone.
 	// Clear the AST to avoid static destruction order issues.
 	TheAST().Clear();
 }
@@ -158,7 +158,7 @@ bool ModuleBuilder::RegisterUnits()
 	m_upDetachedImportHolders.clear();
 	std::vector<std::string> regErrors;
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		//Library TUs (parsed from a search-path <pkg>.n) are registered
 		//with isLibrary so they are compiled in but not project modules.
@@ -230,8 +230,8 @@ void ModuleBuilder::ParseTransUnits(const char *source)
 		m_projectSourceFiles.insert(
 			std::filesystem::absolute(std::filesystem::path(sFilePath),
 				fsError).lexically_normal().string());
-		TranslationUnit *pTransUnit = new TranslationUnit(sFilePath);
-		m_upTransUnits->push_back(pTransUnit);
+		auto* pTransUnit = m_upTransUnits->emplace_back(
+			std::make_unique<TranslationUnit>(sFilePath)).get();
 		parser.ParseUnit(*pTransUnit, m_upEnv->ContainFlags(MBF_ParserDebug), source);
 	}
 }
@@ -285,7 +285,7 @@ void ModuleBuilder::ExpandTypeAliases()
 	//path here; TU order == module index).
 	std::map<std::string, SnNamespace*> unitRootByPath;
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		if (registry.IsPreludeModule(moduleIndex))
 			preludeRoots.push_back(pTransUnit->Root());
@@ -293,7 +293,7 @@ void ModuleBuilder::ExpandTypeAliases()
 			= pTransUnit->Root();
 		++moduleIndex;
 	}
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		checker.CheckUnitAliases(*pTransUnit, TreeRoot(), preludeRoots,
 			ImportedRootsOf(*pTransUnit, unitRootByPath));
@@ -306,7 +306,7 @@ void ModuleBuilder::MergeTransUnits()
 	SnNamespace &root = TreeRoot();
 	//TU order == module index (ModuleRegistry registration contract).
 	uint32_t moduleIndex = 0;
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		NLANG_ASSERT(pTransUnit->Root());
 		//Tag this unit's top-level members (and namespace members,
@@ -335,7 +335,7 @@ void ModuleBuilder::ResolveUsingLists()
 {
 	SnNamespace &root = TreeRoot();
 	ExprResolver resolver(*m_upEnv);
-	for (auto pTransUnit : *m_upTransUnits)
+	for (auto& pTransUnit : *m_upTransUnits)
 	{
 		auto pUsings = pTransUnit->Usings();
 		NLANG_ASSERT(pUsings);

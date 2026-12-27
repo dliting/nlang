@@ -73,7 +73,7 @@ roadmap 原文要求「编译器内部的内存管理全部改用智能指针，
 - **S1**：模式甲 + 模式丁（树所有权成员与描述符锚点所有权）。文件面最小，先落「所有者 RAII」的地基。
 - **S2**：模式丙（6 处错误路径 RAII 化）＋ `SyntheticBuiltinRegistry::m_created` 所有权容器（模式甲）。每处转换都是真实泄漏窗口，3 处零窗口站点按第三节裁定不动。
 - **S3**：三个合成热区（模式乙）。实施裁定：普查标旗的 9 个真窗口（多语句裸持有：GenericDefaults 5 处随模式丙并入、ClassFieldInitializerInjection 2 处、StaticInitSynthesis 2 处）全部转换；其余零窗口位点（单语句 ctor 链、即建即返）保持文法面习语——构造成功即被父节点收养，中途失败只可能是 bad_alloc，本就整树拆除，逐表达式 RAII 化换不来安全收益。
-- **S4**：构建器与 codegen 全扫（builder 其余约 280 处、codegen 34 处、verification 6 处、头文件面约 45 处），按模式逐一处置；注释命中与既有 RAII 命中不动。
+- **S4**：构建器与 codegen 全扫（builder 其余约 280 处、codegen 34 处、verification 6 处、头文件面约 45 处），按模式逐一处置；注释命中与既有 RAII 命中不动。实施普查结论：全量扫描后真窗口共 8 项全部转换——GenericInstanceRegistry 四张属主表与 SyntheticBuiltinRegistry::m_created（模式甲，`[key].reset()` 同时消除双 adopt 覆盖泄漏）、`SnForStmt::m_initExtras`（侧存预解析语句，三读者零体改）、`CompileLogItem::m_pLocation` 与 ListCompileLogger 列表元素（36 个消费者全是 `(*it)->` 形）、ModuleBuilder 的 TU 列表元素（两填充站与手删循环消失）、BuildEnvironment 的 LLVM 元模块成员（顺带修复重复 `CurrModule()` 覆盖泄漏；该面被 `NLANG_ENABLE_LLVM` 门控，当前无编译腿覆盖）、GenericInstantiation 与 GenericRewrite 两个乙形窗口。codegen 70 文件与 verification 6 文件零真命中（命中全为注释行文）；builder 其余位点为即建即用/置位即返习语，按 S3 同一裁定不动。
 - **S5**：全量门禁，见第六节。
 
 ## 六、验收

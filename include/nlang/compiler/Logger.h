@@ -78,7 +78,7 @@ public:
 
 	inline ISourceLocation* Location() const
 	{
-		return m_pLocation;
+		return m_upLocation.get();
 	}
 
 	inline const std::string& Message() const
@@ -89,14 +89,14 @@ public:
 	std::string FullMessage() const;
 private:
 	CompileLogLevel m_Level;
-	ISourceLocation* m_pLocation;
+	std::unique_ptr<ISourceLocation> m_upLocation;
 	std::unique_ptr<std::string> m_upMessage;
 };
 
 //A logger stored the log items in a list.
 class NLANG_COMPILER_API ListCompileLogger: public CompileLogger
 {
-	typedef std::list<CompileLogItem*> ItemList;
+	typedef std::list<std::unique_ptr<CompileLogItem>> ItemList;
 	typedef ItemList::const_iterator const_iterator;
 public:
 	ListCompileLogger();

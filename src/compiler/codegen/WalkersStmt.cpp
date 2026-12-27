@@ -184,7 +184,7 @@ uint16_t VmBackend::ForStmtPeakDepth(SnStatement& stmt,
     //Round-10: a for-init local decl decomposes into AssignStmts
     //(InitExtras) that the codegen emits after Init() — mirror them or
     //a staged initializer drifts past the reserved frame.
-    for (auto* pExtra : forStmt.InitExtras()) {
+    for (auto& pExtra : forStmt.InitExtras()) {
         uint16_t ed = StmtPeakDepth(*pExtra, visited);
         if (ed > d) d = ed;
     }

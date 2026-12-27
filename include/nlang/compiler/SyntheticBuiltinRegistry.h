@@ -28,6 +28,7 @@
 
 #include <nlang/runtime/TypeDef.h>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -40,6 +41,10 @@ class SnField;
 class SyntheticBuiltinRegistry
 {
 public:
+	//v0.16.27: declared and defined out-of-line — a make_unique caller
+	//with only forward-declared pointee types must not instantiate the
+	//implicit ctor's member-destruction cleanup (GCC does; MSVC defers).
+	SyntheticBuiltinRegistry();
 	~SyntheticBuiltinRegistry();
 
 	//--- builtin generic instantiations ---------------------------------
@@ -101,7 +106,7 @@ private:
 	std::map<GenericInstKey, SnClassDecl*> m_genericInstances;
 	std::map<std::string, SnClassDecl*> m_builtinClasses;
 	std::map<std::string, SnClassDecl*> m_faceClasses;
-	std::vector<SnClassDecl*> m_created;
+	std::vector<std::unique_ptr<SnClassDecl>> m_created;
 };
 
 } //namespace nlang

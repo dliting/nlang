@@ -216,14 +216,18 @@ SnMemberExpr *ExprResolveAccessor::BuildReceiverChainCall(
 	SnNewExpr &newExpr, const std::vector<std::string> &segments,
 	const std::string &calleeName, const ISourceLocation &loc)
 {
-	auto *pInvoke = BuildInvokeFromGenericReceiver(newExpr, calleeName);
-	SnExpression *pChain = new SnIdentifierExpr(
-		new std::string(segments[0]), loc);
+	//v0.16.27 pattern B: hold the rebuilt invoke and each chain link
+	//uniquely until the member-expression ctor adopts them.
+	auto upInvoke = std::unique_ptr<SnInvokeExpr>(
+		BuildInvokeFromGenericReceiver(newExpr, calleeName));
+	auto upChain = std::unique_ptr<SnExpression>(
+		new SnIdentifierExpr(new std::string(segments[0]), loc));
 	for (size_t k = 1; k + 1 < segments.size(); ++k)
-		pChain = new SnMemberExpr(pChain,
+		upChain = std::make_unique<SnMemberExpr>(upChain.release(),
 			new SnIdentifierExpr(new std::string(segments[k]), loc),
 			loc);
-	return new SnMemberExpr(pChain, pInvoke, loc);
+	return new SnMemberExpr(upChain.release(), upInvoke.release(),
+		loc);
 }
 
 //v0.13.20 Task 4: the `this.` receiver form (`this.pick<int>(7)`) —

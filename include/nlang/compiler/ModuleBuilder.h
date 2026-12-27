@@ -342,7 +342,7 @@ private:
 		const SnField &accessor);
 
 	std::unique_ptr<BuildEnvironment> m_upEnv;
-	std::unique_ptr<PtrList<TranslationUnit>> m_upTransUnits;
+	std::unique_ptr<std::list<std::unique_ptr<TranslationUnit>>> m_upTransUnits;
 	//Cross-module import infrastructure (Phase 9c follow-up): external
 	//units read from unit files and packages during the import pipeline.
 	//Kept whole — never merged into the build's units; BuildUnitImages
