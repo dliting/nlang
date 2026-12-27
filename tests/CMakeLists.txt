@@ -4465,6 +4465,10 @@ if(Python3_FOUND)
         COMMAND ${PYTHON3_EXECUTABLE}
             ${PROJECT_SOURCE_DIR}/tools/test_impact_test.py
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools)
+    add_test(NAME source_size_guard_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/source_size_guard/check_source_size_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}/tools/source_size_guard)
     #Orphan-corpus guard (same lesson, third recurrence at the 0.14.19
     #split pins): every tests/e2e corpus must ride the manifest or an
     #explicit ctest-channel exemption, or it silently never runs.
