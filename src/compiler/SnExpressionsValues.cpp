@@ -159,7 +159,7 @@ std::string SnBinaryExpr::ToString() const
 SnNewExpr::SnNewExpr(SnFieldExpr *pClassName, UniquePtrList<SnExpression> upArgs,
 	const ISourceLocation &loc) :
 	Super_(s_Kind, loc), m_pClassName(pClassName),
-	m_pArgs(CreateChildNodes(upArgs, this)), m_pClassDecl(nullptr)
+	m_upArgs(CreateChildNodes(upArgs, this)), m_pClassDecl(nullptr)
 {
 	NLANG_ASSERT(m_pClassName);
 	AddChild(m_pClassName);
@@ -167,6 +167,7 @@ SnNewExpr::SnNewExpr(SnFieldExpr *pClassName, UniquePtrList<SnExpression> upArgs
 
 SnNewExpr::~SnNewExpr()
 {
+	// m_upArgs is now unique_ptr - auto-deleted
 }
 
 bool SnNewExpr::IsDataExpr() const

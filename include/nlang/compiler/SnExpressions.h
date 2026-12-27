@@ -1078,7 +1078,7 @@ public:
 	//is the class name (a NameExpr for `new Foo`, a GenericTypeExpr for
 	//`new List<int>`). Consumers must skip it by identity:
 	//`if (&param == ClassName()) continue;`
-	SnExpressionList &Args() const { return *m_pArgs; }
+	SnExpressionList &Args() const { return *m_upArgs; }
 	//0.9.11 D2: exactly one of ClassDecl()/StructDecl() is bound on a
 	//resolved new-expression (the direct-init `T name(args);` spelling
 	//decomposes into one of these). CtorFunction() records the selected
@@ -1108,7 +1108,9 @@ public:
 	bool ReplaceChildNode(SyntaxNode*, SyntaxNode*) override;
 private:
 	SnFieldExpr *m_pClassName;
-	SnExpressionList *m_pArgs;
+	//The view object is owned by the node and dies with it; the view
+	//itself never owns the argument nodes (the child list does).
+	std::unique_ptr<SnExpressionList> m_upArgs;
 	SnClassDecl *m_pClassDecl;
 	SnStructDecl *m_pStructDecl = nullptr;
 	SnFunction *m_pCtorFunction = nullptr;

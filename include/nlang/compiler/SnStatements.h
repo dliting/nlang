@@ -974,7 +974,7 @@ public:
 
 	//A view over the statement's children: every child is an argument
 	//(the view type has no size(); ArgCount() answers the count).
-	SnExpressionList &Args() const { return *m_pArgs; }
+	SnExpressionList &Args() const { return *m_upArgs; }
 	size_t ArgCount() const { return Children().size(); }
 
 	//Non-owning: the ctor member belongs to the parent class declaration.
@@ -986,7 +986,9 @@ public:
 	SnField *FindField(const std::string& sName) const override;
 	void Accept(nlang::ISyntaxNodeVisitor&) override;
 private:
-	SnExpressionList *m_pArgs;
+	//The view object is owned by the statement and dies with it; the
+	//view itself never owns the argument nodes (the child list does).
+	std::unique_ptr<SnExpressionList> m_upArgs;
 	SnFunction *m_pCtorFunction = nullptr;
 };
 
