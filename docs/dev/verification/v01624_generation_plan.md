@@ -17,6 +17,7 @@
 
 ## 2. 设计决定
 
+0. **机制勘察（2026-12-28对HEAD实测）**：中止点唯一咽喉＝`BuildPlan`（`src/compiler/verification/MutexWriters.inc:44`的catch把`Diagnostic`填进`plan.error`）；`Diagnostic`已带`category`（默认`unsupported_construct`，`include/nlang/compiler/Verification.h:67`），v0.16.23已通输出面；`Encoding.cpp:107`见`plan.error`整体抛`Unsupported`——本版要把这个整体抛改成「前置义务照常求解、后置义务记Unknown」；`ContractPair`基线路径（`Verification.cpp:445`）catch同形。改造集中在三处，无需动`Reject`的每个调用点。
 1. **中止改继续**：`src/compiler/verification/`里`[[noreturn]] Reject`改为可恢复形式：记诊断、把当前`State`置为「受污染」、表达式求值返回一个新的不受约束符号。`Solver::Verify`不再因`plan.error`整体返回；`plan.error`退役。
 2. **污染的传播**：受污染的`State`继续走后续语句；此后`GoalAt`产生的义务标记为受污染，不送求解器，直接记`Unknown`（原因「依赖未支持写法之后的未知状态」）。已不受污染路径（如未支持之前的分支）的义务照常求解。受污染不回退：一旦状态被污染，该路径后续义务全部无法判定（保守，符合总体设计第3节第3条）。
 3. **放弃已知信息**：未支持写法处，当前函数作用域内的局部变量、接收者字段、数组元素事实全部转为不受约束的新符号；路径条件保留。「取任何值，而不是取默认值」落实为：新符号出现在`values`里时标记`"unknown"`。
