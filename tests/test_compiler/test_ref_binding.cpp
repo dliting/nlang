@@ -804,11 +804,28 @@ private slots:
     //marks; slot-copy types (scalar/enum/struct/string) do not.
     void refNoOpClassification()
     {
-        QVERIFY(IsRefNoOpType(
-            SnBuiltinDataType::InstanceOf(NK_Int32)) == false);
-        QVERIFY(IsRefNoOpType(
-            SnBuiltinDataType::InstanceOf(NK_String)) == false);
-        QVERIFY(IsRefNoOpType(nullptr) == false);
+        //v0.16.29 (design §1.3 patch site): prime a local tree so the
+        //two probes below ask a real mirror set. Before this the
+        //shared tree was always empty here (no builder in scope; the
+        //first build starts at buildVisitRoot below) and
+        //IsRefNoOpType(nullptr) is false — the assertions ran
+        //vacuously true. The priming scope CLOSES after the probes:
+        //buildVisitRoot below builds the singleton's own mirror set,
+        //and the per-class mirror guard asserts one live set per
+        //process, so the priming mirrors must die first.
+        {
+            BuildParams primingParams;
+            MemLogger primingLogger;
+            BuildEnvironment primingEnv(primingParams, primingLogger);
+            SyntaxTree primingTree;
+            CurrentTreeGuard primingGuard(primingTree);
+            primingTree.BuildFromRuntime(primingEnv);
+            QVERIFY(IsRefNoOpType(
+                SnBuiltinDataType::InstanceOf(NK_Int32)) == false);
+            QVERIFY(IsRefNoOpType(
+                SnBuiltinDataType::InstanceOf(NK_String)) == false);
+            QVERIFY(IsRefNoOpType(nullptr) == false);
+        }
         std::vector<std::string> errors;
         const bool built = buildVisitRoot("ref_noop_kinds",
             "enum Color { Red }\n"
