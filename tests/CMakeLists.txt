@@ -4435,4 +4435,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_acceptance_tests check_acceptance.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_targets_tests check_targets.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_resolution_tests check_resolution.py
+        NCC $<TARGET_FILE:ncc>)
 endif()

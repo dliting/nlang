@@ -36,6 +36,8 @@ SCRIPTS = {
     "check_counterexample.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_effects.py": ["{ncc}", "{z3}"],
     "check_acceptance.py": ["{ncc}", "{nvm}", "{z3}"],
+    "check_targets.py": ["{ncc}", "{z3}"],
+    "check_resolution.py": ["{ncc}"],
 }
 
 

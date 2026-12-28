@@ -59,4 +59,19 @@
 
 ## 验证记录
 
-（实施完成后填写）
+2026-12-28，dev（含v0.16.25包管理器线与v0.16.23报告格式的合入），VS2022 Debug，ncc 0.16.25。
+
+### 实现
+
+入口统一防护落在`ExprResolveAccessor::Access`（`src/compiler/builder/ExprResolverSubscript.cpp`）：解析完下标基后，`EvalDataType()`为空（上游声明已出错）即记录诊断并返回，不再进入`ResolveStringSubscript`、`TryResolveContainerSubscript`、`BindSubscriptElemType`等各绑定函数；索引解析失败的短路同样收敛在入口。新增诊断「Cannot resolve the subscript base type.」仅在环境尚未报错时发出，不重复已有错误。各绑定函数原有判空防御保持不动，不扩大改动面。
+
+### 验收
+
+- 验收1、2（两个必崩样例＋变异语料）：`tests/verification/check_resolution.py`——13个变异探针（删类型定义、错名导入、错形参、双下标、浮点下标、未知字段等）加`stdlib/regex/charset.n`、`stdlib/web/form/body.n`两个原始崩溃文件，build与verify两种模式全部只产生诊断、退出非零、无访问冲突。通过。
+- 验收3（全语料）：`--corpus`模式对全部97个受跟踪NLang源文件（examples＋stdlib）逐一`ncc build`，无一崩溃（分析失败允许，崩溃为零）。通过。
+- 验收4（回归）：验证族代表性条目（arrays、classes、cli、targets）4/4通过；全族26条另批复核。
+
+### 遗留问题
+
+1. 本版改动源自deveco未完成轮次的真增量回收：2026-12-28盘点时，工作树混有对该版之前已合入内容的回退（roadmap撤包管理器小节、撤v0.16.23状态、删`category`字段等）与本版防护；按「以HEAD为底、单文件捞回真增量」处理，其余回退存stash（`e4a11a94`，标签`stale-mixed-20261228-before-v01621`）待废弃裁决。
+2. 崩溃防护的入口收敛仅覆盖下标访问族；其他表达式族（成员访问等）的同类无保护路径未逐一清查，如再现崩溃按同一模式（入口统一防护）处理。

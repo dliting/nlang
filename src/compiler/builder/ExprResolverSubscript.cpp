@@ -306,17 +306,25 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	if (TrySizedArrayCreation(sn))
 		return;
 
+	// A resolved name may have no value type after an earlier declaration
+	// error. Type syntax has already had its chance to form a sized array.
+	auto* arrayType = sn.Array()->EvalDataType();
+	if (!arrayType)
+	{
+		if (!m_Env.HasError())
+			m_Env.Log(CLL_Error, sn.Array()->Location(),
+				"Cannot resolve the subscript base type.");
+		return;
+	}
+
 	//Resolve every index (rank-1 subscripts hold exactly one).
 	for (auto *pIndex : sn.Indices())
 	{
 		pIndex->Accept(*m_pVisitor);
-		if (!pIndex->IsResolved())
+		if (!pIndex->IsResolved() || (!pIndex->EvalDataType() && m_Env.HasError()))
 			return;
 	}
 
-	//Look up arr.length-style access is handled by MemberExpr.
-	//For now, the result type of subscript is the element type.
-	auto* arrayType = sn.Array()->EvalDataType();
 	if (ResolveStringSubscript(sn, arrayType))
 		return;
 	if (TryResolveContainerSubscript(sn, arrayType))

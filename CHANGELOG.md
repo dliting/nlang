@@ -1,3 +1,7 @@
+## [0.16.26] - 2026-12-28
+
+Fixed a compiler access violation after semantic errors: a subscript whose base type failed to resolve no longer crashes ncc, the diagnostic is reported at the base expression, and the guard is centralized at the subscript access entry instead of per-binding null checks. A corpus scan over all tracked NLang sources shows zero crashes, guarded by 13 mutation probes plus the two original crash files in the new verification_resolution_tests entry.
+
 ## [0.16.25] - 2026-12-26
 
 Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.
