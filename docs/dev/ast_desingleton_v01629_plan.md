@@ -1,11 +1,11 @@
 /*---
-    ast_desingleton_v0170_plan.md — v0.17.0 实施计划
-    （依据 docs/dev/ast_desingleton_v0170_design.md，评审吸收版 9ed816c3）
+    ast_desingleton_v01629_plan.md — v0.16.29 实施计划
+    （依据 docs/dev/ast_desingleton_v01629_design.md，评审吸收版 9ed816c3）
     执行方式：superpowers:executing-plans 内联执行（自主模式）
-    账本：F:\temp\sdd_v0170\progress.md
+    账本：F:\temp\sdd_v01629\progress.md
 -----------------------------------------------------------------------------*/
 
-# v0.17.0 AST 去单例与原生包过期守卫 实施计划
+# v0.16.29 AST 去单例与原生包过期守卫 实施计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans
 > to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax
@@ -28,12 +28,12 @@ gate_freshness 的 per-module 界（运行器经 importlib 复用，单一
 **Tech Stack:** C++17/MSVC+Ninja+GCC13、CMake、pytest、NLang e2e
 运行器与分片器、GitHub Actions（ubuntu-latest）。
 
-**Spec:** docs/dev/ast_desingleton_v0170_design.md（本计划从其论证；
+**Spec:** docs/dev/ast_desingleton_v01629_design.md（本计划从其论证；
 执行者两份都读，冲突以设计为准并在账本登记）。
 
 ## Global Constraints
 
-- 全部落 `E:\cases\nlang\v0.17.0`（分支 v0.17.0）；不推送；不触
+- 全部落 `E:\cases\nlang\v0.16.29`（分支 v0.16.29）；不推送；不触
   `E:\cases\nlang\master` 与 `E:\cases\nlang\dev`；不跑交互式 git。
 - 本阶段不编辑 `docs/roadmap.md`、`CHANGELOG*`、`VERSION`：本分支
   roadmap 未收录 2026-12-28 原生包守卫登记行（登记在 v0.16.28 执行
@@ -47,7 +47,7 @@ gate_freshness 的 per-module 界（运行器经 importlib 复用，单一
   不可界定的改动（项一是构建系统级半径＝编译器全树，全量面的界定
   理由已入设计 §三与账本，属政策允许的全量）。
 - Windows ctest 必须 `-C Debug`；Windows 构建树用
-  `E:\cases\nlang\v0.17.0\build`（`.gitignore:2` 的 `build/` 已忽略；
+  `E:\cases\nlang\v0.16.29\build`（`.gitignore:2` 的 `build/` 已忽略；
   `build-master` 不在忽略清单里，勿用该名）。
 - Python 调用纪律：`python` 是 WindowsApps 存根（exit 49）；Windows
   统一 `C:/Users/dliting/.conda/envs/py313/python.exe -I` 前台直跑加
@@ -62,25 +62,25 @@ gate_freshness 的 per-module 界（运行器经 importlib 复用，单一
   Debug 扫描不传 ndb 会静默换上错误配置的调试器。规范形见
   wsl_linux_check.sh:83-89（三工具全显式、全绝对路径）。
 - WSL 面：Ubuntu-24.04。WSL git 打不开 `/mnt/e` 工作树（gitdir 是
-  Windows 路径），故 WSL 腿在 `/opt/nlang/v0.17.0` 本地克隆上跑：
-  `git clone --branch v0.17.0 /mnt/e/cases/nlang/v0.17.0 /opt/nlang/v0.17.0`
-  （克隆源＝v0.17.0 工作树本体：git clone 接受 linked-worktree 目录，
+  Windows 路径），故 WSL 腿在 `/opt/nlang/v0.16.29` 本地克隆上跑：
+  `git clone --branch v0.16.29 /mnt/e/cases/nlang/v0.16.29 /opt/nlang/v0.16.29`
+  （克隆源＝v0.16.29 工作树本体：git clone 接受 linked-worktree 目录，
   origin 即指该工作树、fetch 即见其新提交；/opt/nlang 下主线的
-  master 克隆互不相扰），每条 WSL 腿前 `git -C /opt/nlang/v0.17.0
-  fetch origin && git -C /opt/nlang/v0.17.0 reset --hard
-  origin/v0.17.0` 对齐分支尖。
+  master 克隆互不相扰），每条 WSL 腿前 `git -C /opt/nlang/v0.16.29
+  fetch origin && git -C /opt/nlang/v0.16.29 reset --hard
+  origin/v0.16.29` 对齐分支尖。
   克隆只跑构建与测试，不在其中提交；其 build-dbg/build-asan 是
   未忽略目录，克隆的 git status 噪声不做门。Windows 路径传入 wsl
   命令加 `MSYS_NO_PATHCONV=1`；多行命令走 `wsl python3 -I` 桥或
   `bash -lc` 单行；wsl.exe 的退出码一律落文件（头部约定：
-  `... ; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc`，读文件、
+  `... ; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc`，读文件、
   不读 `$?`）。
 - 标准术语：GitHub Actions；不加 macOS 腿。
 - source_size_guard：文件 500 行／函数 50 行上限，零新增违规
   （ctest 目标 `source_size_guard`）。
 - 超过 10 分钟的跑批（全量 ctest、e2e、WSL 构建）一律后台执行，等
   完成通知，不轮询。
-- 账本先行：`F:\temp\sdd_v0170\progress.md` 每任务完成即记（含提交
+- 账本先行：`F:\temp\sdd_v01629\progress.md` 每任务完成即记（含提交
   SHA、跑批证据），压缩后凭账本与 git log 续作。
 - 提交纪律：每任务一提交，`git add` 只加该任务 Files 清单里的文件；
   构建树、账本、wsl_check.rc 不入库。
@@ -118,18 +118,18 @@ gate_freshness 的 per-module 界（运行器经 importlib 复用，单一
 ### Task 0: 工作树构建树起立（Windows）
 
 **Files:**
-- Create: `E:\cases\nlang\v0.17.0\build`（构建树，不入库）
+- Create: `E:\cases\nlang\v0.16.29\build`（构建树，不入库）
 
 **Interfaces:**
 - Produces: 后续一切任务共用的 Windows 构建树
-  （`E:/cases/nlang/v0.17.0/build`，多配置 VS 生成器）。ctest 面
+  （`E:/cases/nlang/v0.16.29/build`，多配置 VS 生成器）。ctest 面
   227 项绿基线；工具路径形状
-  `E:/cases/nlang/v0.17.0/build/src/tools/<tool>/Debug/<tool>.exe`。
+  `E:/cases/nlang/v0.16.29/build/src/tools/<tool>/Debug/<tool>.exe`。
 
 - [ ] **步骤 1：configure。**
 
 ```
-cmake -S E:/cases/nlang/v0.17.0 -B E:/cases/nlang/v0.17.0/build -DPython3_EXECUTABLE=C:/Users/dliting/.conda/envs/py313/python.exe
+cmake -S E:/cases/nlang/v0.16.29 -B E:/cases/nlang/v0.16.29/build -DPython3_EXECUTABLE=C:/Users/dliting/.conda/envs/py313/python.exe
 ```
 
 Expected: 生成器完成、零错。（与 master 树同款裸配置加解释器钉子；
@@ -138,7 +138,7 @@ ctest 面与 master 基线 227 对齐由步骤 3 验证。）
 - [ ] **步骤 2：全量构建（后台，约 30 分钟）。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --config Debug
+cmake --build E:/cases/nlang/v0.16.29/build --config Debug
 ```
 
 Expected: 零错退出。等完成通知，不轮询。
@@ -146,7 +146,7 @@ Expected: 零错退出。等完成通知，不轮询。
 - [ ] **步骤 3：全量 ctest 基线（后台，约 20 分钟）。**
 
 ```
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug --output-on-failure
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug --output-on-failure
 ```
 
 Expected: `100% tests passed, 0 tests failed out of 227`。任何红都是
@@ -186,7 +186,7 @@ Expected: 空（`build/` 已被忽略）。若出现未忽略的新路径，登�
         const SnField* pPipeB = findPipe(*builderB);
         QVERIFY2(pPipeA && pPipeB,
             "each package tree must declare its Pipe template");
-        //v0.17.0 anchor witness (design §三 item 4): each package must
+        //v0.16.29 anchor witness (design §三 item 4): each package must
         //own a DISTINCT Pipe node. On the process-level singleton both
         //walks read the last-rebuilt tree (B's), so the two pointers
         //are the same address and this line is RED — the overlap
@@ -199,8 +199,8 @@ Expected: 空（`build/` 已被忽略）。若出现未忽略的新路径，登�
 - [ ] **步骤 2：构建并跑，核红。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target test_descriptor_spelling --config Debug
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R descriptor_spelling_tests --output-on-failure
+cmake --build E:/cases/nlang/v0.16.29/build --target test_descriptor_spelling --config Debug
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R descriptor_spelling_tests --output-on-failure
 ```
 
 Expected: **FAIL**，输出含 `per-builder trees must give each package
@@ -243,8 +243,8 @@ Expected: 提交成功。此后到 Task 4 为止，树面恰好带一个已知�
 纪律 CRLF，Write 后核对）：
 
 ```cpp
-//Mechanics tests for the v0.17.0 current-tree slot and its RAII guard
-//(design docs/dev/ast_desingleton_v0170_design.md §1.3). No builder,
+//Mechanics tests for the v0.16.29 current-tree slot and its RAII guard
+//(design docs/dev/ast_desingleton_v01629_design.md §1.3). No builder,
 //no stdlib: these pin the slot contract itself.
 //  - both faces: guard nesting saves and restores; a same-tree double
 //    guard is legal; reverse-order destruction never trips the Debug
@@ -354,8 +354,8 @@ int main()
 `tests/CMakeLists.txt` 在 parser_corpus 块（:1932-1933）之后插入：
 
 ```cmake
-# v0.17.0 de-singleton: the current-tree slot and guard mechanics in
-# isolation (design docs/dev/ast_desingleton_v0170_design.md §1.3) —
+# v0.16.29 de-singleton: the current-tree slot and guard mechanics in
+# isolation (design docs/dev/ast_desingleton_v01629_design.md §1.3) —
 # nesting/save-restore on both faces, the Release empty-slot fallback,
 # and the Release out-of-order restoration shape (the Debug face of
 # the detector is the guard destructor's assert; the Debug cases here
@@ -374,7 +374,7 @@ add_test(NAME current_tree_tests COMMAND test_current_tree)
 - [ ] **步骤 2：构建，核红（编译失败即 TDD 的红）。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target test_current_tree --config Debug
+cmake --build E:/cases/nlang/v0.16.29/build --target test_current_tree --config Debug
 ```
 
 Expected: 编译失败——`SyntaxTree::Current` 与 `CurrentTreeGuard` 未
@@ -387,13 +387,13 @@ Expected: 编译失败——`SyntaxTree::Current` 与 `CurrentTreeGuard` 未
 到类外？否——保留原行，在它前面插入新接口；TheAST() :78-82 保留）：
 
 ```cpp
-	//v0.17.0 de-singleton (design docs/dev/ast_desingleton_v0170_design.md
+	//v0.16.29 de-singleton (design docs/dev/ast_desingleton_v01629_design.md
 	//§1.3): the process-level non-owning "current tree" slot the runtime
 	//reverse lookups resolve through. Debug: an empty slot is a misuse
 	//and the assert names the contract (a mirror reverse lookup needs a
 	//live builder or a primed guard scope). Release: an empty slot
 	//returns a process-level read-only empty tree — FindNode misses
-	//answer null and Root() is null, the same answers the pre-v0.17.0
+	//answer null and Root() is null, the same answers the pre-v0.16.29
 	//cleared singleton gave, so empty-slot call sites behave
 	//identically (design: 空槽点行为零变化).
 	static SyntaxTree& Current();
@@ -408,7 +408,7 @@ private:
 在类定义之后、`TheAST()`（:78-82）之前插入：
 
 ```cpp
-//v0.17.0: RAII owner of the current-tree slot. Construction installs
+//v0.16.29: RAII owner of the current-tree slot. Construction installs
 //tree (saving the previous slot value); destruction (Debug) asserts
 //the slot still holds this guard's tree — the detector for the two
 //slot preconditions (destruction stack order, mirror-resolution work
@@ -450,7 +450,7 @@ SyntaxTree &SyntaxTree::Current()
 	//Release fallback: one process-level read-only empty tree. It is
 	//never cleared and never primed; FindNode misses return null and
 	//Root() is null — an empty-slot call site gets the same answers
-	//the pre-v0.17.0 cleared singleton gave.
+	//the pre-v0.16.29 cleared singleton gave.
 	static SyntaxTree s_Empty;
 	return s_pCurrent ? *s_pCurrent : s_Empty;
 }
@@ -459,8 +459,8 @@ SyntaxTree &SyntaxTree::Current()
 - [ ] **步骤 4：构建并跑测试。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target test_current_tree --config Debug
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R current_tree_tests --output-on-failure
+cmake --build E:/cases/nlang/v0.16.29/build --target test_current_tree --config Debug
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R current_tree_tests --output-on-failure
 ```
 
 Expected: PASS（`current_tree: all passed`）。
@@ -469,8 +469,8 @@ Expected: PASS（`current_tree: all passed`）。
   NDEBUG 分支可编）。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target test_current_tree --config Release
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Release -R current_tree_tests --output-on-failure
+cmake --build E:/cases/nlang/v0.16.29/build --target test_current_tree --config Release
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Release -R current_tree_tests --output-on-failure
 ```
 
 Expected: PASS。Release 分支的两个残余形状用例（空槽兜底、乱序还原）
@@ -479,7 +479,7 @@ Expected: PASS。Release 分支的两个残余形状用例（空槽兜底、乱�
 - [ ] **步骤 6：回归一支已知面（接口未接任何消费方）。**
 
 ```
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R lambda_parse_tests --output-on-failure
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R lambda_parse_tests --output-on-failure
 ```
 
 Expected: PASS（TheAST 路径未动）。
@@ -517,7 +517,7 @@ git commit -m "feat(compiler): add the current-tree slot and its RAII guard"
 ```cpp
     void refNoOpClassification()
     {
-        //v0.17.0 (design §1.3 patch site): prime a local tree so the
+        //v0.16.29 (design §1.3 patch site): prime a local tree so the
         //two probes below ask a real mirror set. Before this the
         //shared tree was always empty here (no builder in scope; the
         //first build starts at buildVisitRoot below) and
@@ -550,8 +550,8 @@ git commit -m "feat(compiler): add the current-tree slot and its RAII guard"
 - [ ] **步骤 3：构建并跑两个目标。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target test_ref_binding test_prelude_faces --config Debug
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R "ref_binding_tests|prelude_faces_tests" --output-on-failure
+cmake --build E:/cases/nlang/v0.16.29/build --target test_ref_binding test_prelude_faces --config Debug
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R "ref_binding_tests|prelude_faces_tests" --output-on-failure
 ```
 
 Expected: 双 PASS。ref_binding 的两条断言此刻仍空跑（InstanceOf 未
@@ -605,7 +605,7 @@ git commit -m "test(compiler): prime ref_binding's no-op probes and route prelud
 
 ```cpp
 	//Read-only view of the builder's OWN merged tree (tests and
-	//tooling; internal passes use TreeRoot()). v0.17.0: reads the
+	//tooling; internal passes use TreeRoot()). v0.16.29: reads the
 	//builder-owned tree, not a process singleton.
 	const SnNamespace& TreeRootView() const
 	{
@@ -624,8 +624,8 @@ private:
 `:391` 的 `m_upDetachedImportHolders` 之后（`};` 前）加：
 
 ```cpp
-	//v0.17.0 de-singleton (design
-	//docs/dev/ast_desingleton_v0170_design.md §1.3): the builder OWNS
+	//v0.16.29 de-singleton (design
+	//docs/dev/ast_desingleton_v01629_design.md §1.3): the builder OWNS
 	//its syntax tree — every builder carries its own, overlap can no
 	//longer destroy a neighbor's build. The guard (declared LAST)
 	//installs the tree as the process-level current tree for the
@@ -648,7 +648,7 @@ ModuleBuilder::ModuleBuilder(const BuildParams &params,
 	m_upEnv(std::make_unique<BuildEnvironment>(params, logger)),
 	m_upTransUnits(std::make_unique<std::list<std::unique_ptr<TranslationUnit>>>())
 {
-	//v0.17.0 (design §1.3): the registry reads roots through its own
+	//v0.16.29 (design §1.3): the registry reads roots through its own
 	//tree handle; the builder owns the tree, so it hands the handle
 	//over at construction. The guard member (declared last) already
 	//installed the tree as the current tree.
@@ -659,7 +659,7 @@ ModuleBuilder::~ModuleBuilder()
 {
 	// v0.16.27: the TU elements are unique_ptr too — the list's own
 	// destructor releases them; the hand-delete loop is gone.
-	// v0.17.0: the builder's tree dies with m_upTree (RAII); the
+	// v0.16.29: the builder's tree dies with m_upTree (RAII); the
 	// guard member (declared last) already restored the current-tree
 	// slot, and the static-destruction-order note that motivated the
 	// old TheAST().Clear() is gone with the singleton.
@@ -686,7 +686,7 @@ AnalyzeSource（:56）、AnalyzeFiles（:63）首行加
 ```cpp
 bool ModuleBuilder::AnalyzeSource(const std::string &source)
 {
-	//v0.17.0 (design §1.3 four-entry guard): the WORKING builder is
+	//v0.16.29 (design §1.3 four-entry guard): the WORKING builder is
 	//the current tree for the duration of the entry point — an older
 	//builder working while a younger one is alive resolves mirrors in
 	//its own tree, not the younger's.
@@ -708,7 +708,7 @@ bool ModuleBuilder::AnalyzeSource(const std::string &source)
 `class SyntaxTree;`；公共段加；私有段尾（m_upSyntheticBuiltins 后）加：
 
 ```cpp
-	//v0.17.0 de-singleton (design §1.3): the tree this registry's root
+	//v0.16.29 de-singleton (design §1.3): the tree this registry's root
 	//scans read. Attached once by the owning ModuleBuilder's
 	//constructor; NOT cleared by Reset (the handle names the tree
 	//object — the entries' owner tags point INTO the tree and are
@@ -721,7 +721,7 @@ bool ModuleBuilder::AnalyzeSource(const std::string &source)
 ```
 
 ```cpp
-	//v0.17.0: the attached tree whose root the scans read (AttachTree).
+	//v0.16.29: the attached tree whose root the scans read (AttachTree).
 	SyntaxTree *m_pTree = nullptr;
 ```
 
@@ -760,7 +760,7 @@ public:
 	typedef typename	ImportInfo::CppType		CppType;
 	static const		NodeKind			s_Kind = ImportInfo::s_Kind;
 protected:
-	//v0.17.0: the per-class s_pInstance/Instance() guard is deleted
+	//v0.16.29: the per-class s_pInstance/Instance() guard is deleted
 	//(design §1.3) — mirror uniqueness is the tree registry's own
 	//find==end assert (SyntaxTree::RegNode), one mirror per tree per
 	//RTTI; callers fetch mirrors through the current tree's reverse
@@ -815,7 +815,7 @@ git rm src/compiler/builder/DataGenerator.hpp
 ```cpp
 SyntaxTree::~SyntaxTree()
 {
-	// v0.17.0: trees are owned (the builder's unique_ptr; a test's
+	// v0.16.29: trees are owned (the builder's unique_ptr; a test's
 	// local or member tree) and die by RAII; Clear() remains the
 	// between-builds reset a reused builder runs. The map goes first
 	// while the root still lives, mirroring Clear()'s teardown order.
@@ -836,7 +836,7 @@ test_exception_grammar（:287-288 与 :306-308）同形——main 内改：
     nlang::ListCompileLogger primingLogger;
     nlang::BuildParams primingParams;
     nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
-    //v0.17.0 stack form (design §1.3): a local tree under a
+    //v0.16.29 stack form (design §1.3): a local tree under a
     //CurrentTreeGuard replaces the process singleton — literal
     //construction resolves against the guarded tree, and the guard
     //dies before the tree and env unwind (row G's order is now
@@ -872,7 +872,7 @@ SynthTypeExprFromDesc 走 CURRENT 树反查，作用域守卫下的局部树即�
 绑定标量；旧注释的单例理由随单例消亡」）：
 
 ```cpp
-        //v0.17.0 stack form (design §1.3): the consumer stubs live in
+        //v0.16.29 stack form (design §1.3): the consumer stubs live in
         //a LOCAL tree under a CurrentTreeGuard; the scalar
         //pre-binding inside SynthTypeExprFromDesc resolves through
         //the current tree, so a guarded local tree gives bound scalar
@@ -891,7 +891,7 @@ SynthTypeExprFromDesc 走 CURRENT 树反查，作用域守卫下的局部树即�
 ```cpp
 private:
 	std::unique_ptr<BuildEnvironment> m_upEnv;
-	//v0.17.0 member form (design §1.3): slots run long after
+	//v0.16.29 member form (design §1.3): slots run long after
 	//initTestCase, so the primed tree must live as long as the
 	//object. Declaration order = init order (tree before guard);
 	//teardown is reverse (guard restores the slot, then the tree
@@ -906,7 +906,7 @@ private:
 		BuildParams params;
 		QuietLogger logger;
 		m_upEnv = std::make_unique<BuildEnvironment>(params, logger);
-		//v0.17.0: the object's own tree, primed here and read by the
+		//v0.16.29: the object's own tree, primed here and read by the
 		//slots through the guard (the runtime reverse lookups resolve
 		//through the current tree).
 		m_tree.BuildFromRuntime(*m_upEnv);
@@ -917,7 +917,7 @@ private:
 
 ```cpp
 //The primitive type fields as the resolver presents them to CastInfo.
-//v0.17.0: the per-class Instance() accessors are gone with the
+//v0.16.29: the per-class Instance() accessors are gone with the
 //singleton guard; the mirror is fetched by the same reverse lookup
 //the compiler uses — primitiveHost's builder is alive for the whole
 //run, so its constructor-installed guard holds the current-tree slot
@@ -978,7 +978,7 @@ test_descriptor_spelling 的 findPipe lambda（:280-303）参数化 name，
 （Task 1 的锚点断言不动。）新增私有槽（Qt 自动发现，无需注册）：
 
 ```cpp
-    //v0.17.0 (design §1.3 four-entry guards): an OLDER builder doing
+    //v0.16.29 (design §1.3 four-entry guards): an OLDER builder doing
     //entry-point work while a YOUNGER builder is alive must resolve
     //its mirrors into its OWN tree. Without the entry-point guard the
     //older build's literal resolution reads the younger's tree and
@@ -1029,8 +1029,8 @@ test_descriptor_spelling 的 findPipe lambda（:280-303）参数化 name，
 - [ ] **步骤 13：构建＋受影响面定点重跑。**
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --config Debug
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R "current_tree|descriptor_spelling|module_import|lambda_parse|parser_corpus|exception_grammar|generic_descriptor|array_token|prelude_faces|ref_binding|primitivetypes|generic_decl|method_contracts|import_parse|script_wrap|embed" --output-on-failure
+cmake --build E:/cases/nlang/v0.16.29/build --config Debug
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R "current_tree|descriptor_spelling|module_import|lambda_parse|parser_corpus|exception_grammar|generic_descriptor|array_token|prelude_faces|ref_binding|primitivetypes|generic_decl|method_contracts|import_parse|script_wrap|embed" --output-on-failure
 ```
 
 Expected: 全绿。**锚点在此转绿**：descriptor_spelling_tests 的
@@ -1077,7 +1077,7 @@ Expected: 提交后 `grep -rn "TheAST()" src include tests` 零命中（唯一
 `test_runner_stale_tool_inputs.py` 追加（文件既有 pin/make_tools 复用）：
 
 ```python
-#--- v0.17.0 native-module locator (design §2.2) ---
+#--- v0.16.29 native-module locator (design §2.2) ---
 
 
 def make_native_layout(root, sub):
@@ -1156,9 +1156,9 @@ def module_of_native_dll(dll):
     """The module named by an nlang_<module>.dll / libnlang_<module>.so
     artifact name, or None when the name spells no module (the class
     bound then judges it, so an unknown artifact is never left
-    unjudged). The libnlang_ arm is the v0.17.0 runner-guard face: the
+    unjudged). The libnlang_ arm is the v0.16.29 runner-guard face: the
     batch tool only ever saw .dll, but the e2e runner judges POSIX
-    trees too (design docs/dev/ast_desingleton_v0170_design.md §2.2)."""
+    trees too (design docs/dev/ast_desingleton_v01629_design.md §2.2)."""
     stem = Path(dll).stem
     for prefix in ("libnlang_", "nlang_"):
         if stem.startswith(prefix):
@@ -1170,7 +1170,7 @@ def module_of_native_dll(dll):
 在 `_display_path`（:283-291）之后插入：
 
 ```python
-#--- v0.17.0 native-module stale guard (design §2) ---
+#--- v0.16.29 native-module stale guard (design §2) ---
 #The loader's own search order, mirrored: the executable directory,
 #then up to 8 ancestor levels, each probing <dir>/native/<exe-dir-leaf>
 #and <dir>/native (NativeLibraryLoader.cpp:132-153; the explicit
@@ -1418,7 +1418,7 @@ Expected: 新用例 FAIL（`_fail_on_stale_native_modules` 未定义；包根
 
 ```python
 def _fail_on_stale_native_modules(nvm):
-    """v0.17.0 design §2.2: every located native module artifact must
+    """v0.16.29 design §2.2: every located native module artifact must
     be at least as new as the sources its module compiles. The bound
     is gate_freshness's per-module rule (the generated project's
     compiled closure when readable, the module-directory glob
@@ -1482,7 +1482,7 @@ def _fail_on_stale_native_modules(nvm):
 函数尾部（包检查后）追加：
 
 ```python
-    #v0.17.0 (design §2): the native module artifacts the VM will
+    #v0.16.29 (design §2): the native module artifacts the VM will
     #actually load — loader-order located, one judged file per
     #module, per-module bounds from gate_freshness.
     _fail_on_stale_native_modules(nvm)
@@ -1501,7 +1501,7 @@ Expected: 全绿（本任务新增 4 例；Task 5 的 5 例与既有工具/包�
 
 ```
 PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I -m pytest tests/e2e/test_runner_package_guard.py tests/e2e/test_runner_timing_gate.py tests/e2e/test_runner_failure_detail.py tests/e2e/test_runner_env_gate.py tests/e2e/test_runner_stale_tool_inputs.py tests/e2e/test_runner_scratch_isolation.py -q
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R e2e_shard_selftest --output-on-failure
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R e2e_shard_selftest --output-on-failure
 PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I tools/gate_freshness_native_test.py
 ```
 
@@ -1518,7 +1518,7 @@ git commit -m "feat(e2e): judge native module staleness in the runner throat; sp
 ### Task 7: WSL dbg 腿起立＋项二两面真陈旧演练
 
 **Files:**
-- Create: `/opt/nlang/v0.17.0`（WSL 克隆；构建树 build-dbg 于其内）
+- Create: `/opt/nlang/v0.16.29`（WSL 克隆；构建树 build-dbg 于其内）
 - Modify: 无入库文件（演练编辑全部当场还原）
 
 **Interfaces:**
@@ -1529,11 +1529,11 @@ git commit -m "feat(e2e): judge native module staleness in the runner throat; sp
 - [ ] **步骤 1：克隆与构建（后台，首次约 30-60 分钟）。**
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git clone --branch v0.17.0 /mnt/e/cases/nlang/v0.17.0 /opt/nlang/v0.17.0 && bash /opt/nlang/v0.17.0/tools/wsl_linux_check.sh; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git clone --branch v0.16.29 /mnt/e/cases/nlang/v0.16.29 /opt/nlang/v0.16.29 && bash /opt/nlang/v0.16.29/tools/wsl_linux_check.sh; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
-（若 `/opt/nlang/v0.17.0` 已存在：跳过 clone，先 `fetch origin &&
-reset --hard origin/v0.17.0` 对齐再跑脚本。）Expected: `GATE
+（若 `/opt/nlang/v0.16.29` 已存在：跳过 clone，先 `fetch origin &&
+reset --hard origin/v0.16.29` 对齐再跑脚本。）Expected: `GATE
 wsl-configure/build/ctest/e2e: PASS` 四行（克隆时无既有树，configure
 应为 PASS 而非 SKIP；ctest 227 项零失败）＋ `GATE e2e_shard_run:
 PASS`（cuda 腿无工具包时 SKIP，正常）；`wsl_check.rc` 读出 RC=0。
@@ -1542,7 +1542,7 @@ PASS`（cuda 腿无工具包时 SKIP，正常）；`wsl_check.rc` 读出 RC=0。
 - [ ] **步骤 2：单行清单准备（供演练的运行器调用）。**
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'first=$(ls /opt/nlang/v0.17.0/tests/e2e/families/*.txt | head -1) && grep -m1 -v "^[[:space:]]*#" "$first" > /tmp/one_row_v0170.txt && cat /tmp/one_row_v0170.txt; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'first=$(ls /opt/nlang/v0.16.29/tests/e2e/families/*.txt | head -1) && grep -m1 -v "^[[:space:]]*#" "$first" > /tmp/one_row_v01629.txt && cat /tmp/one_row_v01629.txt; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 （家文件首行是注释行，head -1 会取到注释；跳过注释取首条真实行，
@@ -1556,7 +1556,7 @@ RC=0。
 注释），随后：
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'NLANG_E2E_MANIFEST=/tmp/one_row_v0170.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.17.0/tests/e2e/run_e2e_tests.py /opt/nlang/v0.17.0/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.17.0/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.17.0/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'NLANG_E2E_MANIFEST=/tmp/one_row_v01629.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.16.29/tests/e2e/run_e2e_tests.py /opt/nlang/v0.16.29/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.16.29/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.16.29/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 Expected: **exit 2**，报文含 `libnlang_net.so is older than
@@ -1565,11 +1565,11 @@ Expected: **exit 2**，报文含 `libnlang_net.so is older than
 ninja 面走回退界）。重建清红：
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cmake --build /opt/nlang/v0.17.0/build-dbg --target nlang_net -j8 && NLANG_E2E_MANIFEST=/tmp/one_row_v0170.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.17.0/tests/e2e/run_e2e_tests.py /opt/nlang/v0.17.0/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.17.0/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.17.0/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cmake --build /opt/nlang/v0.16.29/build-dbg --target nlang_net -j8 && NLANG_E2E_MANIFEST=/tmp/one_row_v01629.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.16.29/tests/e2e/run_e2e_tests.py /opt/nlang/v0.16.29/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.16.29/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.16.29/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 Expected: RC=0（守卫放行、单行语料跑过）。还原编辑：
-`git -C /opt/nlang/v0.17.0 checkout -- src/native/net/net_platform_posix.cpp`。
+`git -C /opt/nlang/v0.16.29 checkout -- src/native/net/net_platform_posix.cpp`。
 
 - [ ] **步骤 4：WSL 演练乙——Windows 专属源形态（Review Focus 4 的
   实跑）。**
@@ -1578,7 +1578,7 @@ Expected: RC=0（守卫放行、单行语料跑过）。还原编辑：
 注释）；先普通重建一次确认「无事可做」：
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cmake --build /opt/nlang/v0.17.0/build-dbg --target nlang_net -j8; NLANG_E2E_MANIFEST=/tmp/one_row_v0170.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.17.0/tests/e2e/run_e2e_tests.py /opt/nlang/v0.17.0/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.17.0/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.17.0/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'cmake --build /opt/nlang/v0.16.29/build-dbg --target nlang_net -j8; NLANG_E2E_MANIFEST=/tmp/one_row_v01629.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.16.29/tests/e2e/run_e2e_tests.py /opt/nlang/v0.16.29/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.16.29/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.16.29/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 Expected: ninja 判 up to date（该源不在它的编译面），运行器 **exit
@@ -1586,7 +1586,7 @@ Expected: ninja 判 up to date（该源不在它的编译面），运行器 **ex
 修法不可执行的实证——残余 5 的方向）。随后强制清链重建清红：
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'ninja -C /opt/nlang/v0.17.0/build-dbg -t clean nlang_net && cmake --build /opt/nlang/v0.17.0/build-dbg --target nlang_net -j8 && NLANG_E2E_MANIFEST=/tmp/one_row_v0170.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.17.0/tests/e2e/run_e2e_tests.py /opt/nlang/v0.17.0/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.17.0/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.17.0/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'ninja -C /opt/nlang/v0.16.29/build-dbg -t clean nlang_net && cmake --build /opt/nlang/v0.16.29/build-dbg --target nlang_net -j8 && NLANG_E2E_MANIFEST=/tmp/one_row_v01629.txt NLANG_E2E_TENSOR_BACKEND=cpu /opt/miniconda3/envs/nlang/bin/python -I /opt/nlang/v0.16.29/tests/e2e/run_e2e_tests.py /opt/nlang/v0.16.29/build-dbg/src/tools/ncc/ncc /opt/nlang/v0.16.29/build-dbg/src/tools/nvm/nvm /opt/nlang/v0.16.29/build-dbg/src/tools/ndb/ndb --config=Debug --timeout=120; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 Expected: RC=0。还原编辑（同步骤 3 形态），并同步记录 WSL 包检查
@@ -1598,17 +1598,17 @@ Expected: RC=0。还原编辑（同步骤 3 形态），并同步记录 WSL 包�
 工作树内编辑 `src/native/net/net_tcp.cpp`（加一行注释）：
 
 ```
-NLANG_E2E_MANIFEST=F:/temp/v0170_one_row.txt PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I E:/cases/nlang/v0.17.0/tests/e2e/run_e2e_tests.py E:/cases/nlang/v0.17.0/build/src/tools/ncc/Debug/ncc.exe E:/cases/nlang/v0.17.0/build/src/tools/nvm/Debug/nvm.exe E:/cases/nlang/v0.17.0/build/src/tools/ndb/Debug/ndb.exe --config=Debug --timeout=120
+NLANG_E2E_MANIFEST=F:/temp/v01629_one_row.txt PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I E:/cases/nlang/v0.16.29/tests/e2e/run_e2e_tests.py E:/cases/nlang/v0.16.29/build/src/tools/ncc/Debug/ncc.exe E:/cases/nlang/v0.16.29/build/src/tools/nvm/Debug/nvm.exe E:/cases/nlang/v0.16.29/build/src/tools/ndb/Debug/ndb.exe --config=Debug --timeout=120
 ```
 
-（`F:/temp/v0170_one_row.txt` 内容＝步骤 2 的同一行语料
+（`F:/temp/v01629_one_row.txt` 内容＝步骤 2 的同一行语料
 `return_literal 42`。）Expected:
 **exit 2**，报文含 `nlang_net.dll is older than ...net_tcp.cpp` 与
 `rebuild the nlang_net target`、**不含**强制清链尾巴（vcxproj 精化
 界、修法总是可执行）。重建清红：
 
 ```
-cmake --build E:/cases/nlang/v0.17.0/build --target nlang_net --config Debug
+cmake --build E:/cases/nlang/v0.16.29/build --target nlang_net --config Debug
 ```
 
 再跑同命令 Expected: 放行。还原 `git checkout --
@@ -1622,7 +1622,7 @@ src/native/net/net_tcp.cpp` 并重建一次回基线。演练三段全部入账�
 ### Task 8: 全量验收（项一三面＋项二注册面）
 
 **Files:**
-- Create: `/opt/nlang/v0.17.0/build-asan`（WSL asan 构建树）
+- Create: `/opt/nlang/v0.16.29/build-asan`（WSL asan 构建树）
 
 **Interfaces:**
 - Consumes: Task 4-7 全部提交与证据。
@@ -1632,7 +1632,7 @@ src/native/net/net_tcp.cpp` 并重建一次回基线。演练三段全部入账�
 - [ ] **步骤 1：Windows 全量 ctest（后台）。**
 
 ```
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug --output-on-failure
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug --output-on-failure
 ```
 
 Expected: `100% tests passed, 0 tests failed out of 227`（含
@@ -1642,7 +1642,7 @@ current_tree_tests＝228？否——227 基线＋current_tree 新目标＝**228*
 - [ ] **步骤 2：source_size_guard。**
 
 ```
-ctest --test-dir E:/cases/nlang/v0.17.0/build -C Debug -R "source_size_guard" --output-on-failure
+ctest --test-dir E:/cases/nlang/v0.16.29/build -C Debug -R "source_size_guard" --output-on-failure
 ```
 
 Expected: PASS（零新增违规；本计划新增代码量最大者为
@@ -1651,7 +1651,7 @@ run_e2e_tests.py，任务内自查行数）。
 - [ ] **步骤 3：e2e 全语料（后台，分片转正跑法）。**
 
 ```
-PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I E:/cases/nlang/v0.17.0/tools/e2e_shard.py run --ncc E:/cases/nlang/v0.17.0/build/src/tools/ncc/Debug/ncc.exe --nvm E:/cases/nlang/v0.17.0/build/src/tools/nvm/Debug/nvm.exe --ndb E:/cases/nlang/v0.17.0/build/src/tools/ndb/Debug/ndb.exe --shards 8 --config=Debug --timeout=120 --work-dir F:/temp/e2e_v0170_win
+PYTHONIOENCODING=utf-8 C:/Users/dliting/.conda/envs/py313/python.exe -I E:/cases/nlang/v0.16.29/tools/e2e_shard.py run --ncc E:/cases/nlang/v0.16.29/build/src/tools/ncc/Debug/ncc.exe --nvm E:/cases/nlang/v0.16.29/build/src/tools/nvm/Debug/nvm.exe --ndb E:/cases/nlang/v0.16.29/build/src/tools/ndb/Debug/ndb.exe --shards 8 --config=Debug --timeout=120 --work-dir F:/temp/e2e_v01629_win
 ```
 
 Expected: `GATE e2e_shard_run: PASS`。硬条件＝零挂；裁决集合与基线
@@ -1663,7 +1663,7 @@ Expected: `GATE e2e_shard_run: PASS`。硬条件＝零挂；裁决集合与基�
 - [ ] **步骤 4：WSL asan 面（后台，起立＋全量）。**
 
 ```
-MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git -C /opt/nlang/v0.17.0 fetch origin && git -C /opt/nlang/v0.17.0 reset --hard origin/v0.17.0 && cmake -S /opt/nlang/v0.17.0 -B /opt/nlang/v0.17.0/build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNLANG_BUILD_TESTS=ON -DNLANG_BUILD_DOCS=OFF -DNLANG_BUILD_IDE=OFF -DCMAKE_CXX_FLAGS="-fsanitize=address -g" -DPython3_EXECUTABLE=/opt/miniconda3/envs/nlang/bin/python && cmake --build /opt/nlang/v0.17.0/build-asan -j8 && cd /opt/nlang/v0.17.0/build-asan && ASAN_OPTIONS=detect_leaks=1 ctest --output-on-failure; echo RC=$? > /opt/nlang/v0.17.0/wsl_check.rc'
+MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git -C /opt/nlang/v0.16.29 fetch origin && git -C /opt/nlang/v0.16.29 reset --hard origin/v0.16.29 && cmake -S /opt/nlang/v0.16.29 -B /opt/nlang/v0.16.29/build-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DNLANG_BUILD_TESTS=ON -DNLANG_BUILD_DOCS=OFF -DNLANG_BUILD_IDE=OFF -DCMAKE_CXX_FLAGS="-fsanitize=address -g" -DPython3_EXECUTABLE=/opt/miniconda3/envs/nlang/bin/python && cmake --build /opt/nlang/v0.16.29/build-asan -j8 && cd /opt/nlang/v0.16.29/build-asan && ASAN_OPTIONS=detect_leaks=1 ctest --output-on-failure; echo RC=$? > /opt/nlang/v0.16.29/wsl_check.rc'
 ```
 
 （asan 树配置形自 gate_tiering 设计 :71 的纪律：IDE=OFF、
@@ -1674,7 +1674,7 @@ MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git -C /opt/nlang/v0.17.
 
 - [ ] **步骤 5：账本收口。** 四面证据（Windows ctest、e2e 分片、
   source_size_guard、WSL dbg＋asan）＋演练三段＋提交链写入
-  `F:\temp\sdd_v0170\progress.md`；未推送；全部提交在 v0.17.0。
+  `F:\temp\sdd_v01629\progress.md`；未推送；全部提交在 v0.16.29。
   roadmap/CHANGELOG/VERSION 不动（集成期归账，见 Global
   Constraints）。若有任一面红：定位改前/改后（git 提交边界），
   修、定点重测、重跑该面，全程入账本。
