@@ -33,6 +33,7 @@ nav:
       - nlang: cli-tools/nlang.md
       - ncc: cli-tools/ncc.md
       - nvm: cli-tools/nvm.md
+      - npkg: cli-tools/npkg.md
       - ndb: cli-tools/ndb.md
       - ndisasm: cli-tools/ndisasm.md
   - 语言参考:

@@ -10,7 +10,7 @@ ncc把源码编译为字节码产物，可选立即执行。它是日常开发�
 | 仅编译 | `ncc build <source.n> [-o out.ncu] [-I <dir>...]` | 产出 .ncu |
 | 项目：编译并执行 | `ncc -p <project.nproj> [-o out.npkg] [-I <dir>...]` | 整项目编译后运行 |
 | 项目：仅编译 | `ncc build -p <project.nproj> [-o out.npkg]` | 产出 .npkg |
-| 仅执行 | `ncc run <program.ncu\|.npkg>` | 等价nvm；除`-I`与`--verbose`/`-v`外的多余参数报错 |
+| 仅执行 | `ncc run <program.ncu\|.npkg> [-I <dir>...] [--lock <nlang.lock>]` | 等价nvm；除`-I`、`--lock`与`--verbose`/`-v`外的多余参数报错 |
 
 ## 标志
 
@@ -21,6 +21,7 @@ ncc把源码编译为字节码产物，可选立即执行。它是日常开发�
 | `--no-warn` | 形态1-4 | 抑制隐式转换的精度损失警告（`loses precision`一族）；其余警告（如`Empty statement will be ignored.`）仍会报告 |
 | `--no-debug-info` | 形态1-4 | 产出各函数行号表为空的模块：产物更小，但回溯无行号、断点与单步不可用（见[在nide中调试](../getting-started/debugging.md)） |
 | `-I <dir>`（或`-I<dir>`连写） | 形态1-5 | 库搜索路径，可多次给：编译期查找被import的`.n`与外部`.ncu`/`.npkg`，运行期定位全部依赖成员与native动态库 |
+| `--lock <path>` | 形态5 | 声明工程锁`nlang.lock`：其商店目录进入`project packages`搜索层，全部商店文件在执行前校验（见[npkg](npkg.md)） |
 | `--verbose` / `-v` | 形态1-5 | 打印解析后的导入搜索路径——每行一个目录，括注来源层——随后照常执行（列表形态与nvm相同） |
 
 形态5（`ncc run`）不接受`--no-warn`与`--no-debug-info`，与`-o`、`-p`一样按多余参数报错。错误与诊断信息打到stderr，`Compiled successfully:`成功行打到stdout。常见错误形态：
@@ -73,9 +74,27 @@ Runtime error: nloader failed:
 
 `name`是输出模块名（缺省取文件名主干），`outputDir`可选重定向`.npkg`（相对项目文件），`File`路径相对项目文件所在目录。完整示例见`examples/hello_project/`。
 
+## 工程依赖与锁
+
+`.nproj`可以声明版本与依赖，交给[npkg](npkg.md)解析：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="app" version="1.0.0">
+  <Sources><File path="main.n"/></Sources>
+  <Dependencies>
+    <Dep name="libfoo" range="^1.0.0"/>
+  </Dependencies>
+</Project>
+```
+
+声明了`version`的工程，编译时把身份清单嵌进`.npkg`成员`package.manifest`（格式见[29章](../specification/formats/29-npkg.md)）。声明了`<Dependencies>`的工程，编译前必须先有`npkg install`写下的`nlang.lock`：ncc只消费锁，不解析、不碰注册表。锁不在、锁里记录的依赖块哈希与当前`.nproj`不符，或者商店里缺文件，都会在编译开始前报错，并指向`npkg install`。锁校验通过后，每个包的商店目录进入导入搜索的`project packages`层，被import的依赖从商店解析。
+
+没有`<Dependencies>`的工程忽略身边的旧锁。
+
 ## 库搜索路径
 
-被`import`的模块按一组有序目录查找。编译期先考虑所有源码匹配项；没有源码提供该模块时，ncc再查找独立`.ncu`映像与库包成员表。目录顺序是：`-I`指定的目录、`.nproj`的`<ImportPaths>`、源文件或项目目录、环境变量`NLANG_PATH`（Windows以`;`、POSIX以`:`分隔），最后是标准库目录等系统缺省。重复目录只保留第一次出现。产物臂内部靠前目录优先；源码则在整个搜索路径上优先于产物。同一组目录在运行期继续服务依赖装载（`.ncu`文件与`.npkg`成员）和native动态库加载。`--verbose`（短写法`-v`）让ncc在开始编译之前打印这份解析后的顺序（每行括注来源层，如`(-I)`、`(project import paths)`、`(local directory)`、`(NLANG_PATH)`、`(system)`）。
+被`import`的模块按一组有序目录查找。编译期先考虑所有源码匹配项；没有源码提供该模块时，ncc再查找独立`.ncu`映像与库包成员表。目录顺序是：`-I`指定的目录、`.nproj`的`<ImportPaths>`、工程依赖的商店目录（`project packages`层，来自锁校验）、源文件或项目目录、环境变量`NLANG_PATH`（Windows以`;`、POSIX以`:`分隔），最后是标准库目录等系统缺省。重复目录只保留第一次出现。产物臂内部靠前目录优先；源码则在整个搜索路径上优先于产物。商店里的同名包排在标准库之前是刻意设计：锁里装着的就是精确闭包，理应盖过随工具链分发的同名包。同一组目录在运行期继续服务依赖装载（`.ncu`文件与`.npkg`成员）和native动态库加载。`--verbose`（短写法`-v`）让ncc在开始编译之前打印这份解析后的顺序（每行括注来源层，如`(-I)`、`(project import paths)`、`(project packages)`、`(local directory)`、`(NLANG_PATH)`、`(system)`）。
 
 `.nproj`可用`<ImportPaths>`持久化搜索目录（路径相对项目文件存储）：
 
@@ -97,7 +116,7 @@ Runtime error: nloader failed:
 
 `Native`路径与`File`路径一样相对项目文件所在目录解析。库以原生成员身份随`.npkg`分发（§28.3）：没有导入会解析到它——导入只见单元成员——运行期先把它抽取到包缓存再装载（§28.5），使用方既不需要库文件本体，也不需要为它单列搜索目录。
 
-完整的五层顺序、`native`库以及在nide中的图形配置，见[包与导入查找](../specification/03-program-structure/packages.md)。
+完整的六层顺序、`native`库以及在nide中的图形配置，见[包与导入查找](../specification/03-program-structure/packages.md)。
 
 使用`ncc --verify main.n`检查函数契约和断言。持续集成可使用`--strict --policy checks.xml --format=json`核对受保护目标。
 

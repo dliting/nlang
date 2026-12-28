@@ -2025,28 +2025,17 @@ nlang_stdlib_test(test_module_var)
 
 add_test(NAME module_var_tests COMMAND test_module_var)
 
-# ncc .nproj loader unit tests (Phase 10 Step 0).
-add_executable(test_projectfile
-    test_ncc/test_projectfile.cpp
-    ${PROJECT_SOURCE_DIR}/src/tools/ncc/ProjectFile.cpp
-    #ProjectFile.cpp validates bytes via Utf8ContentCheck (public
-    #header nlang/compiler/Utf8.h); ncc itself reaches both by linking
-    #nlang_compiler, which this standalone target stays out of.
-    ${PROJECT_SOURCE_DIR}/src/compiler/Utf8.cpp
-)
-
-target_include_directories(test_projectfile
-    PRIVATE
-        ${PROJECT_SOURCE_DIR}/src/tools/ncc
-        ${PROJECT_SOURCE_DIR}/include
-)
-
-target_link_libraries(test_projectfile
-    PRIVATE
-        tinyxml2
-)
-
-add_test(NAME projectfile_tests COMMAND test_projectfile)
+# Package-manager unit tests (v0.16.25): one small executable per pkg
+# unit file, each linking the library under test (nlang_pkg itself
+# carries core via its PUBLIC link face and tinyxml2 PRIVATE). The
+# scratch helper (test_support/test_scratch.h) is header-only inline.
+foreach(pkg_test test_version_range test_manifest test_projectfile
+                test_lockfile test_registry test_resolver)
+    add_executable(test_pkg_${pkg_test} test_npkg/${pkg_test}.cpp)
+    target_link_libraries(test_pkg_${pkg_test}
+        PRIVATE nlang_pkg nlang_core tinyxml2)
+    add_test(NAME pkg_${pkg_test}_tests COMMAND test_pkg_${pkg_test})
+endforeach()
 
 # IDE ProjectModel unit tests (Phase 10 Step 1).
 # Requires Qt5 (Core + Test) — only built when IDE is enabled.
@@ -3468,6 +3457,19 @@ if(Python3_FOUND)
             $<TARGET_FILE:ncc>
             $<TARGET_FILE:nvm>
             $<TARGET_FILE:nlang_pkgprobe>
+            ${CMAKE_BINARY_DIR}/e2e_out)
+endif()
+
+#v0.16.25 package-manager corpus: a Python driver exercises publish ->
+#install -> build -> run with the real npkg/ncc/nvm inside one isolated
+#scratch tree (docs/dev/package_manager_design.md section 5).
+if(Python3_FOUND)
+    add_test(NAME pkg_manager
+        COMMAND ${NLANG_DOCS_PYTHON}
+            ${PROJECT_SOURCE_DIR}/tests/e2e/pkg_manager/run.py
+            $<TARGET_FILE:ncc>
+            $<TARGET_FILE:nvm>
+            $<TARGET_FILE:npkg>
             ${CMAKE_BINARY_DIR}/e2e_out)
 endif()
 

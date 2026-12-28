@@ -201,13 +201,13 @@ int main() {
         CHECK(writer.Write(pkgPath.string(), "native", &entry, &error),
               "1.1 write succeeds");
         //The writer is version-locked to the current format: the raw
-        //version field must read 1.1 (major at byte 8, minor at 10).
+        //version field must read 1.2 (major at byte 8, minor at 10).
         {
             std::string raw;
             std::ifstream in(pkgPath, std::ios::binary);
             raw.assign(std::istreambuf_iterator<char>(in), {});
-            CHECK(raw.size() >= 12 && raw[8] == '\x01' && raw[10] == '\x01',
-                  "written package carries format version 1.1");
+            CHECK(raw.size() >= 12 && raw[8] == '\x01' && raw[10] == '\x02',
+                  "written package carries format version 1.2");
         }
         NcuPackageReader reader;
         CHECK(reader.Open(pkgPath.string(), &error), "1.1 read succeeds");
@@ -304,7 +304,7 @@ int main() {
             std::ifstream in(pkgPath, std::ios::binary);
             bytes.assign(std::istreambuf_iterator<char>(in), {});
         }
-        bytes[10] = 2;   //claim format 1.2
+        bytes[10] = 3;   //claim format 1.3 (one past the current 1.2)
         {
             std::ofstream out(pkgPath, std::ios::binary);
             out.write(bytes.data(),
@@ -313,12 +313,12 @@ int main() {
         NcuPackageReader full;
         CHECK(!full.Open(pkgPath.string(), &error),
               "full open refuses a future format version");
-        CHECK(error.find("1.2") != std::string::npos,
+        CHECK(error.find("1.3") != std::string::npos,
               "the refusal names the version");
         NcuPackageReader table;
         CHECK(!table.OpenTable(pkgPath.string(), &error),
               "table-level open refuses a future format version");
-        CHECK(error.find("1.2") != std::string::npos,
+        CHECK(error.find("1.3") != std::string::npos,
               "the table-level refusal names the version");
     }
 
@@ -413,6 +413,100 @@ int main() {
         CHECK(lazy.ExtractMember("a.first", &blob, &error),
               "1.0 lazy extraction");
         CHECK(blob == image1, "1.0 lazy bytes identical");
+    }
+
+    //(11) Format 1.2 manifest members (v0.16.25): the package identity
+    //rides the archive as a Manifest member keyed "package.manifest".
+    //It round trips byte-identical, answers no module path, and the
+    //duplicate-key rejection covers unit-vs-manifest collisions in
+    //both orders.
+    {
+        const std::string manifestBytes =
+            "<Manifest name=\"libfoo\" version=\"1.0.0\">\n"
+            "</Manifest>\n";
+        NcuPackageWriter writer;
+        CHECK(writer.AddMember({"libfoo.main", someBytes("unit", 16)}),
+              "unit member accepted");
+        CHECK(writer.AddMember({"package.manifest", manifestBytes,
+                                NcuMemberKind::Manifest}),
+              "manifest member accepted");
+        std::string error;
+        const fs::path pkgPath = dir / "manifest.npkg";
+        CHECK(writer.Write(pkgPath.string(), "libfoo", nullptr, &error),
+              "1.2 manifest write succeeds");
+        NcuPackageReader reader;
+        CHECK(reader.Open(pkgPath.string(), &error),
+              "1.2 manifest read succeeds");
+        const auto &paths = reader.MemberPaths();
+        CHECK(paths.size() == 2 && paths[0] == "libfoo.main"
+                  && paths[1] == "package.manifest",
+              "manifest member listed with its key");
+        const auto &kinds = reader.MemberKinds();
+        CHECK(kinds.size() == 2 && kinds[0] == NcuMemberKind::Unit
+                  && kinds[1] == NcuMemberKind::Manifest,
+              "manifest kind round trips");
+        CHECK(!reader.HasUnitMember("package.manifest"),
+              "no import name resolves to the manifest member");
+        std::string blob;
+        CHECK(reader.ExtractMember("package.manifest", &blob, &error),
+              "manifest member extracts");
+        CHECK(blob == manifestBytes, "manifest bytes identical");
+
+        //Duplicate-key rejection across kinds, both orders: a unit
+        //named "package.manifest" collides with the manifest member
+        //exactly like any duplicate key.
+        {
+            NcuPackageWriter unitFirst;
+            CHECK(unitFirst.AddMember({"package.manifest", "unit bytes"}),
+                  "unit named like the manifest key accepted first");
+            CHECK(!unitFirst.AddMember({"package.manifest", manifestBytes,
+                                        NcuMemberKind::Manifest}),
+                  "manifest over a unit of the same key is rejected");
+        }
+        {
+            NcuPackageWriter manifestFirst;
+            CHECK(manifestFirst.AddMember({"package.manifest",
+                                          manifestBytes,
+                                          NcuMemberKind::Manifest}),
+                  "manifest member accepted first");
+            CHECK(!manifestFirst.AddMember({"package.manifest",
+                                            "unit bytes"}),
+                  "unit over a manifest of the same key is rejected");
+        }
+
+        //Unknown kind byte (3) under format 1.2 is still rejected.
+        {
+            std::string bytes;
+            {
+                std::ifstream in(pkgPath, std::ios::binary);
+                bytes.assign(std::istreambuf_iterator<char>(in), {});
+            }
+            //Member table: the first row is a u16 key length (11,
+            //little-endian), the 11-byte key, then the kind byte.
+            size_t scan = 0;
+            for (size_t i = 12; i < bytes.size(); ++i)
+            {
+                if (static_cast<uint8_t>(bytes[i]) == 11
+                    && bytes.compare(i + 2, 11, "libfoo.main") == 0)
+                {
+                    scan = i + 2 + 11;   //past the key: the kind byte
+                    break;
+                }
+            }
+            CHECK(scan != 0, "located the first member kind byte");
+            bytes[scan] = static_cast<char>(3);
+            const fs::path badKindPath = dir / "bad-kind.npkg";
+            {
+                std::ofstream out(badKindPath, std::ios::binary);
+                out.write(bytes.data(),
+                          static_cast<std::streamsize>(bytes.size()));
+            }
+            NcuPackageReader badKind;
+            CHECK(!badKind.Open(badKindPath.string(), &error),
+                  "unknown kind byte is rejected");
+            CHECK(error.find("kind") != std::string::npos,
+                  "the kind refusal names the condition");
+        }
     }
 
 

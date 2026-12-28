@@ -16,7 +16,8 @@
 #include <windows.h>  //SetErrorMode/ExitProcess (was transitive via CrashReporter.h)
 #endif
 #include <nlang_version.h>  // generated from the repo VERSION file
-#include "ProjectFile.h"
+#include <nlang/pkg/ProjectFile.h>
+#include "ProjectBuild.h"
 #include "VerifyCommand.h"
 #include "RunProgram.h"
 #ifdef _WIN32
@@ -35,6 +36,7 @@
 namespace fs = std::filesystem;
 
 using namespace nlang;
+using nlang::pkg::ProjectFile;
 
 #ifdef _WIN32
 //ExitProcess skips the CRT's atexit table (that is the point — runtime
@@ -54,7 +56,7 @@ static void PrintUsage() {
               << "  ncc build <source.n> [-o out.ncu] [-I <dir>...]  Compile only\n"
               << "  ncc -p <project.nproj> [-o out.npkg] [-I <dir>...]  Compile and execute a project\n"
               << "  ncc build -p <project.nproj> [-o out.npkg]  Compile a project\n"
-              << "  ncc run <program.ncu|.npkg>  Execute only\n"
+              << "  ncc run <program.ncu|.npkg> [-I <dir>...] [--lock <nlang.lock>]  Execute only\n"
               << "  -I <dir>                    Add directory to import search path\n"
               << "  --verbose, -v               Print the import search path, then proceed\n"
               << "  --no-warn                   Suppress compile warnings (e.g. lossy conversion)\n"
@@ -129,43 +131,14 @@ int main(int argc, char* argv[]) {
         return result;
     }
 
-    // ncc run <program.ncu|.npkg> [-I <dir>...] [--verbose | -v]
+    // ncc run <program.ncu|.npkg> [-I <dir>...] [--lock <nlang.lock>]
+    //        [--verbose | -v] — the whole subcommand (parse, search
+    //assembly, closure load, link, run) lives in RunProgram.h.
     if (command == "run") {
-        if (argc < 3) {
-            std::cerr << "Error: 'run' requires a module file path.\n";
-            return 1;
-        }
-        //Optional -I dirs (a native package may live off-module) and the
-        //--verbose/-v modifier; any other extra argument is a command-line
-        //mistake.
-        std::vector<std::string> runDirs;
-        bool runVerbose = false;
-        for (int i = 3; i < argc; ++i) {
-            const std::string a = argv[i];
-            if (a == "-I") {
-                if (i + 1 >= argc) {
-                    std::cerr << "Error: option -I requires a value.\n";
-                    return 1;
-                }
-                runDirs.push_back(argv[++i]);
-            } else if (a.size() > 2 && a.compare(0, 2, "-I") == 0) {
-                runDirs.push_back(a.substr(2));
-            } else if (a == "--verbose" || a == "-v") {
-                //Print the resolved import search path, then run normally.
-                runVerbose = true;
-            } else {
-                std::cerr << "Error: unexpected extra argument '" << a
-                          << "'.\n";
-                return 1;
-            }
-        }
-        //The execution path (layered search assembly, closure load with
-        //the native-member cache wiring, link, run) lives in RunProgram.h.
-        const int result = RunProgramArtifact(argv[2], runDirs, runVerbose);
 #ifdef _WIN32
-        ExitProcessFlushed(static_cast<UINT>(result));
+        ExitProcessFlushed(static_cast<UINT>(RunSubcommand(argc, argv)));
 #else
-        return result;
+        return RunSubcommand(argc, argv);
 #endif
     }
 
@@ -260,6 +233,9 @@ int main(int argc, char* argv[]) {
     //Phase 10 Step 0: project mode — load .nproj, collect sources.
     ProjectFile project;
     std::string projectName;
+    //v0.16.25 D7: one store dir per lock entry (the project-packages
+    //search layer); filled by the lock check below.
+    std::vector<std::string> packageDirs;
     if (!projectFile.empty()) {
         std::string projErr;
         if (!ProjectFile::Load(projectFile, project, projErr)) {
@@ -267,6 +243,14 @@ int main(int argc, char* argv[]) {
             return 1;
         }
         projectName = project.name;
+        //D7: declared dependencies consume the lock - ncc never
+        //resolves. depsHash mismatch, a missing lock or a missing
+        //store file all fail here, before any compilation starts.
+        if (!nccproject::ApplyProjectLock(project, packageDirs,
+                                          projErr)) {
+            std::cerr << "Error: " << projErr << "\n";
+            return 1;
+        }
     }
 
     // Determine module name from source file (project mode: from .nproj)
@@ -303,16 +287,14 @@ int main(int argc, char* argv[]) {
     // Compile
     BuildParams params;
     if (!projectFile.empty()) {
-        for (const auto& s : project.sources)
-            params.m_SourceFiles.push_back(s);
-        //Project mode: module paths are computed relative to the
-        //.nproj directory (utils/helper.n -> "utils.helper"), and the
-        //build also packs the .npkg distribution archive. The
-        //<Natives> files ride the archive unchanged (key = file name).
-        params.m_sProjectDir = project.projectDir;
-        params.m_bProjectMode = true;
-        for (const auto& n : project.nativeMembers)
-            params.m_nativeMembers.push_back(n);
+        //The project-mode semantics (sources, natives, the embedded
+        //manifest member) live in ProjectBuild.h.
+        std::string projectErr;
+        if (!nccproject::ApplyProjectToParams(project, params,
+                                              projectErr)) {
+            std::cerr << "Error: " << projectErr << "\n";
+            return 1;
+        }
     } else {
         params.m_SourceFiles.push_back(sourceFile);
     }
@@ -327,11 +309,12 @@ int main(int argc, char* argv[]) {
     params.m_sStdLibDir =
         langservice::FindStdLibDir(exePath.parent_path().string());
 
-    //Unified library search path (CLI -I > project <ImportPaths> > local dir
-    //> NLANG_PATH > stdlib/exe/cwd); drives both .n discovery and DLL loading.
+    //Unified library search path (CLI -I > project <ImportPaths> >
+    //project packages > local dir > NLANG_PATH > stdlib/exe/cwd);
+    //drives both .n discovery and DLL loading.
     const std::vector<SearchDirEntry> resolvedDirs =
         nccsearch::ResolveCompileImportDirs(importDirs, project, sourceFile,
-            params.m_sStdLibDir, exePath);
+            packageDirs, params.m_sStdLibDir, exePath);
     if (verbose)
         std::cout << FormatSearchDirs(resolvedDirs) << "\n";
     //Replace, not append: BuildParams' constructor seeds a literal "." and

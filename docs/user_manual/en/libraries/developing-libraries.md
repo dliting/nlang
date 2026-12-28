@@ -1,8 +1,8 @@
 # Developing Libraries
 
-NLang has exactly one library mechanism: a library is a directory on the import search path, and the standard library and third-party libraries go through the same discovery, compilation and execution path. This page is for library authors: how to organize a pure NLang library, how to write a mixed library with a native implementation, and how to distribute the result.
+NLang has exactly one library mechanism: a library is a directory on the import search path, and the standard library and third-party libraries go through the same discovery, compilation and execution path. This page is for library authors: how to organize a pure NLang library, how to write a mixed library with a native implementation, how to distribute the result, and how to declare dependencies when the library enters the package manager.
 
-The design rationale behind the mechanism lives in [Library Mechanism](../vm-architecture/library-mechanism.md); the `import` syntax and visibility rules live in [Packages and Modules](../specification/03-program-structure/packages.md); the five-layer search path is specified in [Libraries and Search Paths](../specification/03-program-structure/packages.md). The examples here are identical to `examples/libdemo/` in the repository and compile as-is.
+The design rationale behind the mechanism lives in [Library Mechanism](../vm-architecture/library-mechanism.md); the `import` syntax and visibility rules live in [Packages and Modules](../specification/03-program-structure/packages.md); the six-layer search path is specified in [Libraries and Search Paths](../specification/03-program-structure/packages.md). The examples here are identical to `examples/libdemo/` in the repository and compile as-is.
 
 ## 1. What a library is
 
@@ -18,7 +18,7 @@ libs/
 
 After `import mylib.math;` the consumer calls through the qualified name, e.g. `mylib.math.square(6)`. Imported members are not visible to unqualified names — making every dependency visible at the call site is deliberate.
 
-The five search-path layers, `-I` and `NLANG_PATH` are covered under [ncc](../cli-tools/ncc.md) and [nvm](../cli-tools/nvm.md). Dotted-name libraries are not compiled into standalone units — they ship as project-file packages, see section 4.
+The six search-path layers, `-I` and `NLANG_PATH` are covered under [ncc](../cli-tools/ncc.md) and [nvm](../cli-tools/nvm.md). Dotted-name libraries are not compiled into standalone units — they ship as project-file packages, see section 4.
 
 ## 2. A pure NLang library
 
@@ -133,9 +133,48 @@ Two shapes:
 - Source directory (flat): drop `mylib.n` into any search directory; consumers inline the signatures at compile time. The library unit is compiled once (`ncc build mylib.n -o mylib.ncu`, section 2) and shipped alongside the consumer. Simplest — and the shape the standard library uses.
 - Precompiled package: `ncc build -p <project>.nproj -o <package>.npkg` packs the library units, for distributing without sources; dotted subdirectory libraries (e.g. `mylib/math.n`) ship in this shape as well. A mixed library's DLL rides the same archive — list the library file under the project's `<Natives>` block ([ncc](../cli-tools/ncc.md)). Unit images travel with the package and linking happens at load time — consumers point `-I` at the package directory and never need the library sources.
 
-Consumers see no difference: both shapes are consumed as `import <package>;`; the five search-path layers are under [ncc](../cli-tools/ncc.md).
+Consumers see no difference: both shapes are consumed as `import <package>;`; the six search-path layers are under [ncc](../cli-tools/ncc.md).
 
-## 5. Compatibility notes
+## 5. Versioned distribution and dependencies
+
+The shapes above carry no version information; placement is up to people. To enter the package manager ([npkg](../cli-tools/npkg.md)), declare a `version` and a `<Dependencies>` block in the `.nproj`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="mylib" version="1.0.0">
+  <Sources><File path="mylib/math.n"/></Sources>
+  <Dependencies>
+    <Dep name="basekit" range="^1.2.0"/>
+  </Dependencies>
+</Project>
+```
+
+The `version` makes ncc embed an identity manifest into the `.npkg`
+(chapter [29](../specification/formats/29-npkg.md)); without it there is
+nothing to `npkg publish`. Ranges come in three spellings: `*` accepts
+anything; `^X.Y.Z` is the compatible caret (`^1.2.0` accepts everything
+in `1.x` from `1.2.0` on, `^0.2.3` accepts `0.2.x` only); a bare
+`X.Y.Z` pins that exact version.
+
+A project with declared dependencies compiles against a lock, so the
+library author installs the library's own dependencies first, then
+builds and publishes:
+
+```text
+npkg install -p mylib.nproj --registry <reg>
+ncc build -p mylib.nproj -o mylib.npkg
+npkg publish mylib.npkg --registry <reg>
+```
+
+The consumer declares the dependency on `mylib` in their own `.nproj`;
+`npkg install` resolves the whole closure (including `basekit`, which
+`mylib` depends on — the consumer does not declare it), copies the
+packages into the `packages/<name>/<version>/` store beside the
+`.nproj`, and writes `nlang.lock`. From then on `ncc build -p` and
+nvm's `--lock` resolve dependencies out of the store: no network, no
+resolution at compile or run time.
+
+## 6. Compatibility notes
 
 A host ABI version mismatch is rejected at load (the numbers are the versions each side reports and vary with the mismatch):
 

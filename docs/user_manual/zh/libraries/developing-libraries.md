@@ -1,8 +1,8 @@
 # 开发第三方库
 
-NLang的库机制只有一套：一个库就是导入搜索路径上的一个目录，标准库与第三方库走完全相同的发现、编译与执行路径。本页面向库作者，讲三件事：纯NLang库怎么组织、带native实现的混合库怎么写、写好之后怎么分发。
+NLang的库机制只有一套：一个库就是导入搜索路径上的一个目录，标准库与第三方库走完全相同的发现、编译与执行路径。本页面向库作者，讲四件事：纯NLang库怎么组织、带native实现的混合库怎么写、写好之后怎么分发，以及要进包管理器时怎么声明依赖。
 
-机制内部的设计依据见[库机制](../vm-architecture/library-mechanism.md)，import语法与可见性规则见[包与模块](../specification/03-program-structure/packages.md)，五层搜索路径的完整机制见[包与导入查找](../specification/03-program-structure/packages.md)。本页示例与仓库中的`examples/libdemo/`完全一致，可直接编译运行。
+机制内部的设计依据见[库机制](../vm-architecture/library-mechanism.md)，import语法与可见性规则见[包与模块](../specification/03-program-structure/packages.md)，六层搜索路径的完整机制见[包与导入查找](../specification/03-program-structure/packages.md)。本页示例与仓库中的`examples/libdemo/`完全一致，可直接编译运行。
 
 ## 1. 库的形态
 
@@ -18,7 +18,7 @@ libs/
 
 使用方`import mylib.math;`之后用限定名调用，如`mylib.math.square(6)`。非限定名（不带包前缀）访问不到导入的成员——依赖在调用点一目了然是刻意的设计。
 
-搜索路径的五个层次、`-I`与`NLANG_PATH`的用法见[ncc](../cli-tools/ncc.md)与[nvm](../cli-tools/nvm.md)。点分名字的库不单独编译成单元——它们用工程文件打包分发，见第4节。
+搜索路径的六个层次、`-I`与`NLANG_PATH`的用法见[ncc](../cli-tools/ncc.md)与[nvm](../cli-tools/nvm.md)。点分名字的库不单独编译成单元——它们用工程文件打包分发，见第4节。
 
 ## 2. 纯NLang库
 
@@ -133,9 +133,35 @@ NLANG_DEFINE_NATIVE_INIT
 - 源码目录（平面）：把`mylib.n`放进任一搜索目录，使用方编译时内联解析签名；库单元要先编译一次（`ncc build mylib.n -o mylib.ncu`，见第2节），与使用方一起交付。最简单，也是标准库的形态。
 - 预编译包：`ncc build -p <工程>.nproj -o <包名>.npkg`把库单元打包，适合不带源码分发；点分子目录库（如`mylib/math.n`）也以这种形态配套分发。混合库的DLL随同一个档案走——在工程的`<Natives>`块里列出库文件即可（见[ncc](../cli-tools/ncc.md)）。库单元的映像随包走，链接在加载期完成——使用方`-I`指向包所在目录即可，全程不需要库源码。
 
-使用方一侧无需区别对待：两种形态都按`import <包名>;`消费，搜索路径五层见[ncc](../cli-tools/ncc.md)。
+使用方一侧无需区别对待：两种形态都按`import <包名>;`消费，搜索路径六层见[ncc](../cli-tools/ncc.md)。
 
-## 5. 兼容性注意
+## 5. 版本化分发与依赖
+
+上面的形态不带版本信息，靠人摆目录。要进包管理器（[npkg](../cli-tools/npkg.md)），在`.nproj`里声明`version`与`<Dependencies>`：
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="mylib" version="1.0.0">
+  <Sources><File path="mylib/math.n"/></Sources>
+  <Dependencies>
+    <Dep name="basekit" range="^1.2.0"/>
+  </Dependencies>
+</Project>
+```
+
+`version`让ncc把身份清单嵌进`.npkg`（见[29章](../specification/formats/29-npkg.md)），有了它才能`npkg publish`。范围三种：`*`任意；`^X.Y.Z`兼容（`^1.2.0`接受`1.2.0`起的一切`1.x`，`^0.2.3`只接受`0.2.x`）；裸`X.Y.Z`精确钉。
+
+带依赖声明的工程编译前必须有锁，所以库作者先给自己的工程装依赖再编译发布：
+
+```text
+npkg install -p mylib.nproj --registry <reg>
+ncc build -p mylib.nproj -o mylib.npkg
+npkg publish mylib.npkg --registry <reg>
+```
+
+使用方在自己的`.nproj`里声明对`mylib`的依赖，`npkg install`解析出整个闭包（包括`mylib`依赖的`basekit`，使用方不必声明它），把包复制到`.nproj`旁的`packages/<名>/<版本>/`商店并写下`nlang.lock`。之后`ncc build -p`与nvm的`--lock`都从商店解析依赖，不联网、不解析。
+
+## 6. 兼容性注意
 
 宿主ABI版本不匹配时装载被拒绝（数字为双方各自报告的版本，随错配对象不同而不同）：
 
