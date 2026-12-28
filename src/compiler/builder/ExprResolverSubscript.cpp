@@ -306,18 +306,25 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	if (TrySizedArrayCreation(sn))
 		return;
 
-	// A resolved name may have no value type after an earlier declaration
-	// error. Type syntax has already had its chance to form a sized array.
+	// A resolved expression may carry no value type for two reasons: a void
+	// result (the established null-means-void convention) or an earlier
+	// declaration error. Type syntax has already had its chance to form a
+	// sized array, so neither shape can subscript.
 	auto* arrayType = sn.Array()->EvalDataType();
 	if (!arrayType)
 	{
-		if (!m_Env.HasError())
+		if (sn.Array()->IsResolved() && !m_Env.HasError())
 			m_Env.Log(CLL_Error, sn.Array()->Location(),
-				"Cannot resolve the subscript base type.");
+				"cannot subscript the result of void function \"%s\".",
+				sn.Array()->ToString().c_str());
 		return;
 	}
 
-	//Resolve every index (rank-1 subscripts hold exactly one).
+	//Resolve every index (rank-1 subscripts hold exactly one). A resolved
+	//index with a null type is the same void-invoke convention: the null
+	//type flows on and fails the later bindings, matching the pre-guard
+	//behavior for string subscripts — keep it silent to avoid a second
+	//report when the binding family already speaks.
 	for (auto *pIndex : sn.Indices())
 	{
 		pIndex->Accept(*m_pVisitor);
