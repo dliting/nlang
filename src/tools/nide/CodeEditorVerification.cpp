@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMessageBox>
+#include <QSet>
 #include <QTextBlock>
 
 namespace nlang {
@@ -16,9 +17,43 @@ QString compact(const QJsonDocument& doc) {
     return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
 }
 
+//The grouped report format (v0.16.23): every function carries its checks and
+//a declared conclusion, and the totals block must agree with the walk. An
+//empty result means the report is not grouped (legacy flat checks array) or
+//fails one of the consistency arms.
+QJsonArray groupedChecks(const QJsonObject& root, bool& failure) {
+    if (root.contains("checks")) return {};
+    QSet<QString> names;
+    QJsonObject totals{{"Verified", 0}, {"Failed", 0}, {"Unknown", 0}, {"Unsupported", 0}};
+    QJsonArray rows;
+    for (const auto value : root.value("functions").toArray()) {
+        const auto group = value.toObject();
+        const auto fn = group.value("function").toString();
+        const auto checks = group.value("checks").toArray();
+        if (names.contains(fn) || checks.isEmpty()) return {};
+        names.insert(fn);
+        QString conclusion = "passed";
+        for (const auto entry : checks) {
+            const auto row = entry.toObject();
+            const auto status = row.value("status").toString();
+            if (!row.value("function").isString() || row.value("function").toString() != fn ||
+                row.value("category").toString().isEmpty() || !row.value("message").isString()) return {};
+            totals.insert(status, totals.value(status).toInt() + 1);
+            if (status == "Failed") conclusion = "defective";
+            else if (conclusion == "passed" && status != "Verified" && status != "Feasible" &&
+                     status != "Unreachable" && status != "MayWrap") conclusion = "incomplete";
+            rows.append(entry);
+        }
+        const auto declared = group.value("conclusion").toString();
+        if (declared != conclusion) return {};
+        if (declared != "passed") failure = true;
+    }
+    return totals == root.value("totals").toObject() ? rows : QJsonArray{};
+}
+
 QString summary(const QJsonObject& check) {
     QStringList fields;
-    for (const auto key : {"target", "function", "property", "status", "reason"})
+    for (const auto key : {"target", "function", "property", "status", "category", "message"})
         fields << check.value(key).toString();
     fields << compact(QJsonDocument(check.value("values").toObject()))
            << compact(QJsonDocument(check.value("path").toArray()));
@@ -33,10 +68,10 @@ bool projectInputsValid(const QJsonObject& document, const QString& mode) {
         || inputs.value("solver").toString().isEmpty() || inputs.value("sources").toObject().isEmpty())
         return false;
     const int schema = inputs.value("schema").toInt();
-    if ((mode == "strict" && schema != 5) || (mode == "standard" && schema != 2) ||
-        (mode == "conditional" && schema != 3 && schema != 4) ||
+    if ((mode == "strict" && schema != 9) || (mode == "standard" && schema != 6) ||
+        (mode == "conditional" && schema != 7 && schema != 8) ||
         (mode != "strict" && mode != "conditional" && mode != "standard")) return false;
-    if (schema == 4) {
+    if (schema == 8) {
         auto refs = inputs.value("io_reference").toObject();
         if (inputs.value("io_native").toString().isEmpty()) return false;
         for (const auto name : {"nvm", "nlang_io", "io.n", "io.npkg"})
@@ -48,26 +83,17 @@ bool projectInputsValid(const QJsonObject& document, const QString& mode) {
     return true;
 }
 
-bool gateStructureValid(const QJsonObject& root, const QString& mode, bool project,
+bool gateStructureValid(const QJsonObject& root, const QString& mode,
                         QString* gate, QJsonArray* events) {
     *gate = root.value("gate").toString();
     if (*gate != "blocked" && *gate != "passed")
         return false;
     *events = root.value("assumptions").toArray();
-    const bool legacyFailure = *gate == "blocked" && !project && !root.contains("mode");
-    if (!legacyFailure) {
-        if (mode != "standard" && mode != "policy" && mode != "conditional" &&
-            mode != "strict" && !(*gate == "blocked" && mode == "invalid")) return false;
-        if (!root.value("assumptions").isArray() ||
-            root.value("assumptionCount").toInt(-1) != events->size() ||
-            (mode != "conditional" && !events->isEmpty())) return false;
-    }
-    if (root.value("checks").toArray().isEmpty()) return false;
-    if (*gate == "passed") {
-        const auto graph = root.value("summary").toObject();
-        for (const auto name : {"declarations", "calls", "implementations", "effects"})
-            if (!graph.value(name).isArray()) return false;
-    }
+    if (mode != "standard" && mode != "policy" && mode != "conditional" &&
+        mode != "strict" && !(*gate == "blocked" && mode == "invalid")) return false;
+    if (!root.value("assumptions").isArray() ||
+        root.value("assumptionCount").toInt(-1) != events->size() ||
+        (mode != "conditional" && !events->isEmpty())) return false;
     return true;
 }
 
@@ -75,14 +101,15 @@ bool appendCheckRows(const QJsonObject& root, const QString& gate, const QString
                      const QString& base, const QString& source, QStringList* locations,
                      CodeEditor::VerificationRows* rows, QString* prefix) {
     bool failure = false;
+    const auto observations = groupedChecks(root, failure);
+    if (observations.isEmpty())
+        return false;
     *prefix = gate + " " + mode + "  ";
-    for (const auto item : root.value("checks").toArray()) {
+    for (const auto item : observations) {
         const auto check = item.toObject();
         const auto status = check.value("status").toString();
         if (status.isEmpty())
             return false;
-        if (status != "Verified" && status != "Feasible" && status != "Unreachable" &&
-            status != "MayWrap") failure = true;
         if (gate == "passed" && (failure || check.value("property").toString().isEmpty() ||
             !check.value("location").isObject())) return false;
         if (status == "Verified" || status == "Feasible" || status == "Unreachable")
@@ -120,7 +147,7 @@ bool appendEventRows(const QJsonObject& document, const QJsonArray& events, bool
             || !event.value("invalidated").isArray()) return false;
         if (event.value("symbol").toString() == "io.hasInput" &&
             (!event.value("requiresTrustedHost").toBool() ||
-             (project && document.value("inputs").toObject().value("schema").toInt() != 4))) return false;
+             (project && document.value("inputs").toObject().value("schema").toInt() != 8))) return false;
         const QFileInfo reported(QDir(base), file);
         const bool matches = reported.isFile() && reported == QFileInfo(source);
         const auto text = prefix + QString::number(rows->size() + 1) + "  " +
@@ -141,7 +168,7 @@ CodeEditor::VerificationRows CodeEditor::verificationRows(
         return {};
     QString gate;
     QJsonArray events;
-    if (!gateStructureValid(root, mode, project, &gate, &events))
+    if (!gateStructureValid(root, mode, &gate, &events))
         return {};
     VerificationRows rows;
     QString prefix;

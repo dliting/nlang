@@ -1,4 +1,5 @@
 """Run fixed NLang reliability probes and compare observations across builds."""
+from verification_report import report_checks
 import argparse
 from collections import Counter
 import hashlib
@@ -12,7 +13,7 @@ from time import perf_counter
 
 from verification_samples import ROOT, samples
 
-SCHEMA = 1
+SCHEMA = 2
 SOLVER_MS = 5000
 PROCESS_SECONDS = 90
 GRAPH_KEYS = ("declarations", "calls", "implementations", "effects")
@@ -77,7 +78,7 @@ def portable(value, work, stdlib):
 def validate_case(item):
     report, expected = item["report"], item["expected"]
     observed = sorted([[check[k] for k in ("target", "function", "property", "status")]
-                       for check in report["checks"]])
+                       for check in report_checks(report)])
     if not observed or observed != expected["checks"]:
         raise ValueError(f"unexpected verification obligations: {observed}")
     blocked = any(row[-1] in ("Failed", "Unsupported") for row in expected["checks"])
@@ -95,7 +96,7 @@ def validate_case(item):
     if event:
         e = events[0]
         if (e["backend"] != "NVM" or not e["maySuspend"] or e["assumesLockStability"] or
-                e["runtimeChecks"] != "preserved" or e["caller"] != "Sample.read" or
+                e["runtimeChecks"] != "preserved" or e["caller"] != "Sample.Int32 read()" or
                 e["file"] != "entry.n" or e["line"] != 9 or e["model"] != "nvm-scheduler-v2"):
             raise ValueError("wrong scheduler model or site")
     runtime = item["runtime"]
@@ -166,7 +167,7 @@ def compare(before, after, allow_build_change):
         def obligations(item):
             return Counter(json.dumps({k: c[k] for k in ("target", "function", "property",
                                                           "status", "location", "related_lines")},
-                                      sort_keys=True) for c in item["report"]["checks"])
+                                      sort_keys=True) for c in report_checks(item["report"]))
         if obligations(left) != obligations(right):
             differences.append(name + ": obligations or sites")
     return differences
@@ -228,7 +229,7 @@ def main():
         print("Comparison:", audit["comparison"])
     with args.output.open("x", encoding="utf8") as stream:
         json.dump(audit, stream, indent=2, ensure_ascii=False)
-    counts = Counter(c["status"] for case in audit["cases"].values() for c in case["report"]["checks"])
+    counts = Counter(c["status"] for case in audit["cases"].values() for c in report_checks(case["report"]))
     print(len(audit["cases"]), "cases", dict(counts))
     for error in audit["errors"]:
         print(error, file=sys.stderr)

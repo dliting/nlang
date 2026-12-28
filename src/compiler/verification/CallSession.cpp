@@ -15,8 +15,8 @@ std::string TargetKey(const SnFunction& fn)
     for (auto* node = fn.Parent(); node; node = node->Parent())
         if (auto* cls = dynamic_cast<const SnClassDecl*>(node))
             owners.push_back(&cls->Name());
-    bool ctor = !owners.empty() && *owners.back() == fn.Name();
-    if (ctor) owners.pop_back();
+    bool ctor = !owners.empty() && *owners.front() == fn.Name();
+    if (ctor) owners.erase(owners.begin());
     std::string key;
     for (auto it = owners.rbegin(); it != owners.rend(); ++it)
         key += **it + ".";

@@ -1,4 +1,5 @@
 """Target identity by full signature: policy targets, default targets, index keys."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -34,15 +35,22 @@ def main():
         policy(INT)
         run = verify("--strict")
         report = json.loads(run.stdout)
-        targets = sorted({item["target"] for item in report["checks"]})
+        assert "checks" not in report and report["totals"]["Failed"] == 0
+        assert [(g["function"], g["conclusion"]) for g in report["functions"]] == [(INT, "passed")]
+        targets = sorted({item["target"] for item in report_checks(report)})
         assert targets == [INT], targets
         assert run.returncode == 0 and report["gate"] == "passed", report
+
+        policy(LONG)
+        run = verify("--strict")
+        assert run.returncode == 0
+        assert {c["target"] for c in report_checks(json.loads(run.stdout))} == {LONG}
 
         # 2. The bare name is ambiguous and is reported, not guessed.
         policy("add")
         run = verify("--strict")
         report = json.loads(run.stdout)
-        assert any(item["status"] == "MissingTarget" for item in report["checks"]), report
+        assert any(item["status"] == "MissingTarget" for item in report_checks(report)), report
         assert run.returncode != 0
 
         # 3. Default mode (no policy): both overloads carry contracts, so both
@@ -50,7 +58,7 @@ def main():
         run = subprocess.run([compiler, "--verify", "--format=json", "--z3",
                               solver, "current.n"], cwd=root, capture_output=True, timeout=90)
         report = json.loads(run.stdout)
-        targets = sorted({item["target"] for item in report["checks"]})
+        targets = sorted({item["target"] for item in report_checks(report)})
         assert targets == [INT, LONG], targets
 
         # 4. The verification index keys functions by the same spelling.
@@ -59,6 +67,22 @@ def main():
         index = json.loads(run.stdout)
         keys = {row["name"] for row in index["functions"] if row["name"] in (INT, LONG)}
         assert keys == {INT, LONG}, keys
+        for body, verdict, status in [
+                ("@assert(false);", "defective", "Failed"),
+                ("@assert(true);", "passed", "Verified"),
+                ("return missing(x);", "incomplete", "Unsupported")]:
+            (root / "current.n").write_text("native int missing(int x);\n@ensures(result == x)\n"
+                "int probe(int x) { " + body + " return x; }", encoding="utf8")
+            run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, "current.n"],
+                                 cwd=root, capture_output=True, timeout=90)
+            data = json.loads(run.stdout)
+            assert data["functions"][0]["conclusion"] == verdict and data["totals"][status], data
+            assert all(c["category"] and "message" in c for c in data["functions"][0]["checks"])
+        tour = Path(__file__).resolve().parents[2] / "examples/tensor_tour.n"
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, tour],
+                             capture_output=True, timeout=90)
+        rows = report_checks(json.loads(run.stdout))
+        assert run.returncode == 1 and [c["message"] for c in rows] == ["no verification targets"]
         print("target identity checks passed")
 
 

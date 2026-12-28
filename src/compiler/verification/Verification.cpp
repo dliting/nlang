@@ -96,7 +96,7 @@ struct Generator {
         } else {
             const auto& store = state.current;
             auto it = store.find(expr.Field());
-            if (it == store.end()) Reject(expr, "unbound or nonlocal value");
+            if (it == store.end()) Reject(expr, "unbound or nonlocal value", "unbound_scalar");
             id = it->second;
         }
         const NodeKind type = plan.terms.at(id).type;
@@ -359,7 +359,7 @@ struct Generator {
             if (!spec) state.path.push_back({predicate, true, Source(stmt)});
             break;
         }
-        default: Reject(stmt, "unsupported statement in verification");
+        default: Reject(stmt, "unsupported statement in verification", "unsupported_statement");
         }
         out.push_back(std::move(state));
     }

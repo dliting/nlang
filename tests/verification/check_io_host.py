@@ -1,4 +1,5 @@
 """Exercise the conditional io.hasInput proof with real NVM deployment files."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import shutil
@@ -45,7 +46,7 @@ def main():
                                   *options, source], capture_output=True, timeout=90)
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (status == "Verified"), report
-            assert any(c["status"] == status for c in report["checks"]), report
+            assert any(c["status"] == status for c in report_checks(report)), report
             return report
 
         check(SOURCE, "Unsupported", [])
@@ -70,7 +71,7 @@ def main():
 int query() { if (io.hasInput()) { return 0; } return 0; }
 """
         blocked = check(plain, "Unsupported")
-        assert any("direct call to a local function" in c["reason"] for c in blocked["checks"]), blocked
+        assert any("direct call to a local function" in c["message"] for c in report_checks(blocked)), blocked
         shadow = SOURCE.replace("import io;", "native bool hasInput();").replace("io.hasInput", "hasInput")
         check(shadow, "Unsupported")
         other = root / "io.n"
@@ -92,7 +93,7 @@ int query() { if (io.hasInput()) { return 0; } return 0; }
             shutil.copyfile(stdlib / name, local / name)
         (local / "io.ncu").touch()
         rejected = check(SOURCE, "Error", compiler=isolated / ncc.name)
-        assert "io.ncu" in rejected["checks"][0]["reason"]
+        assert "io.ncu" in report_checks(rejected)[0]["message"]
         for bad in (flags[1:], flags[:-2], [*flags, "--strict"], [*flags, "--policy", "p.xml"]):
             check(SOURCE, "Error", bad)
 
@@ -109,7 +110,7 @@ int query() { if (io.hasInput()) { return 0; } return 0; }
         project("check", True)
         summary = base / "summary.json"
         evidence = json.loads(summary.read_text(encoding="utf8"))
-        assert evidence["inputs"]["schema"] == 4
+        assert evidence["inputs"]["schema"] == 8
         evidence["evidence"]["assumptions"][0]["requiresTrustedHost"] = False
         summary.write_text(json.dumps(evidence), encoding="utf8")
         project("check", False)

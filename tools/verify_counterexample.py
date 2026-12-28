@@ -1,4 +1,5 @@
 """Explain fresh NLang counterexamples. Execute a narrow replay only on request."""
+from verification_report import report_checks
 import argparse
 from hashlib import sha256
 import json
@@ -34,7 +35,10 @@ def prepare(text, item):
     if not m or m["name"] in ("main", "io"):
         raise ValueError("unsupported replay source")
     name, param = m["name"], m["param"]
-    if item["target"] != name or item["function"] != name or item["property"] != "normal_return":
+    #Targets are qualified signatures; a single-parameter replay unit matches
+    #a target whose name part is this function and whose only parameter is param.
+    signature = "Int32 %s(Int32 %s)" % (name, param)
+    if item["target"] != signature or item["function"] != signature or item["property"] != "normal_return":
         raise ValueError("unsupported obligation")
     if param not in item["values"]:
         raise ValueError("missing argument")
@@ -61,11 +65,11 @@ def prepare(text, item):
     rhs = x if m["rhs"] == param else int(m["rhs"])
     if m["sign"]:
         rhs += int(m["sign"] + m["delta"])
-    return x, m["op"], rhs
+    return x, m["op"], rhs, name
 
 
 def replay(text, item, index, source, paths):
-    x, op, rhs = prepare(text, item)
+    x, op, rhs, name = prepare(text, item)
     declarations = [f for f in index["functions"] if f["target"] and f["name"] == item["target"]
                     and f["at"] and Path(f["at"]["file"]) == source]
     if (len(declarations) != 1 or declarations[0]["opaque"] or declarations[0]["calls"]
@@ -73,7 +77,9 @@ def replay(text, item, index, source, paths):
         raise ValueError("unconfirmed function binding")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        harness = "import io;\n" + text + "\nint main() { io.printLine(" + item["target"]
+        #The harness calls the bare function name from the source unit; the
+        #signature spelling is the report key, not callable NLang syntax.
+        harness = "import io;\n" + text + "\nint main() { io.printLine(" + name
         harness += "(" + literal(x) + ")); return 0; }\n"
         (work / "probe.n").write_text(harness, encoding="utf8")
         build = run([paths["ncc"], "build", "probe.n", "-o", "probe.ncu"], work)
@@ -102,15 +108,15 @@ def collect(source, paths):
             "--timeout-ms", str(SOLVER_MS), source]
     result = run(args, source.parent)
     full = json.loads(result.stdout)
-    if (full["mode"] != "standard" or not full["checks"] or full["assumptions"]
+    if (full["mode"] != "standard" or not report_checks(full) or full["assumptions"]
             or full["assumptionCount"] or {"passed": 0, "blocked": 1}.get(full["gate"]) != result.returncode):
         raise ValueError("inconsistent verification report")
     findings, index, remaining = [], None, 2
-    for check in full["checks"]:
+    for check in report_checks(full):
         status = check["status"]
         if status in ("Verified", "Feasible", "Unreachable"):
             continue
-        item = dict(check)
+        item = dict(check, reason=check["message"])
         findings.append(item)
         if status != "Failed":
             item["state"] = "warning" if status == "MayWrap" else "unresolved"

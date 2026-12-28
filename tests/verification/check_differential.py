@@ -33,18 +33,18 @@ class DifferentialTests(unittest.TestCase):
         item = diff.observe(paths, 5, [("add", 2)], False)
         self.assertEqual(item["outcome"], "match", item)
         report = deepcopy(item["report"])
-        for check in report["checks"]:
+        for check in report["functions"][0]["checks"]:
             if check["property"] == "normal_return":
                 check["status"] = "Verified"
         report["gate"] = "passed"
         self.assertEqual(diff.classify(report, 0, False), "false-pass")
-        ret = next(c for c in report["checks"] if c["property"] == "normal_return")
-        report["checks"].append(deepcopy(ret))
+        ret = next(c for c in report["functions"][0]["checks"] if c["property"] == "normal_return")
+        report["functions"][0]["checks"].append(deepcopy(ret))
         self.assertEqual(diff.classify(report, 0, True), "inconclusive")
-        report["checks"].pop()
+        report["functions"][0]["checks"].pop()
         ret["status"] = "Unknown"
         self.assertEqual(diff.classify(report, 1, False), "inconclusive")
-        report["checks"].clear()
+        report["functions"][0]["checks"].clear()
         self.assertEqual(diff.classify(report, 0, False), "inconclusive")
 
     def test_injected_fault(self):

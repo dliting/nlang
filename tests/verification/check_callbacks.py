@@ -1,4 +1,5 @@
 """Concrete generic calls and closed callback targets."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -30,7 +31,7 @@ def main():
                                  capture_output=True, timeout=90)
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (expected == "Verified"), (source, report)
-            assert any(c["status"] == expected for c in report["checks"]), report
+            assert any(c["status"] == expected for c in report_checks(report)), report
 
         check(CASES[1].replace("return f(2);", "n = 9; return f(2);").replace("result == n", "result == 9"),
               "Verified")

@@ -1,4 +1,5 @@
 """Interface substitution checks using ncc and a real solver."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -26,7 +27,7 @@ def main():
                                  capture_output=True, timeout=90)
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (expected == "Verified"), report
-            assert any(c["status"] == expected for c in report["checks"]), report
+            assert any(c["status"] == expected for c in report_checks(report)), report
 
         check(SOURCE, "Verified")
         check(SOURCE.replace("return y;", "return 0;"), "Failed")

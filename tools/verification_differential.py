@@ -1,4 +1,5 @@
 """Generate and replay bounded scalar NLang programs against ncc, NVM and an independent oracle."""
+from verification_report import report_checks
 import argparse
 from collections import Counter
 import json
@@ -110,9 +111,9 @@ def classify(report, code, positive):
         return "inconclusive"
     returns = []
     feasible = False
-    for check in report["checks"]:
+    for check in report_checks(report):
         prop, status = check["property"], check["status"]
-        if check["function"] != "probe" or check["target"] != "probe":
+        if check["function"] != "Int32 probe(Int32 x)" or check["target"] != check["function"]:
             return "inconclusive"
         if prop == "entry":
             if status != "Feasible" or feasible:

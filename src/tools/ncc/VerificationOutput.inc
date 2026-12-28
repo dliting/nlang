@@ -4,7 +4,8 @@ void PrintCheck(const Check& check)
     std::cout << "{\"function\":" << Quote(check.function)
               << ",\"property\":" << Quote(check.property)
               << ",\"status\":" << Quote(check.status)
-              << ",\"reason\":" << Quote(check.reason)
+              << ",\"category\":" << Quote(check.category)
+              << ",\"message\":" << Quote(check.reason)
               << ",\"location\":{\"file\":" << Quote(check.location.file)
               << ",\"line\":" << check.location.line << ",\"column\":" << check.location.column
               << "},\"values\":{";
@@ -100,6 +101,65 @@ struct BoundaryReport {
     }
 };
 
+// Group observations by the function being checked. Keep the initiating
+// target on each observation so repeated callee obligations are not lost.
+bool Successful(const string& status)
+{
+    return status == "Verified" || status == "Feasible" ||
+           status == "Unreachable" || status == "MayWrap";
+}
+
+struct FunctionChecks {
+    std::vector<const Check*> rows;
+    string conclusion = "passed";
+
+    void Add(const Check& row)
+    {
+        rows.push_back(&row);
+        if (row.status == "Failed") conclusion = "defective";
+        else if (!Successful(row.status) && conclusion == "passed") conclusion = "incomplete";
+    }
+};
+
+void PrintFunctions(const std::vector<Check>& checks, bool json)
+{
+    std::map<string, FunctionChecks> groups;
+    std::map<string, size_t> totals{{"Verified", 0}, {"Failed", 0}, {"Unsupported", 0}, {"Unknown", 0}};
+    for (const auto& item : checks) {
+        groups[item.function].Add(item);
+        ++totals[item.status];
+    }
+    if (json) std::cout << ",\"functions\":[";
+    bool first = true;
+    for (const auto& [name, group] : groups) {
+        if (json) {
+            if (!first) std::cout << ',';
+            std::cout << "{\"function\":" << Quote(name) << ",\"conclusion\":"
+                      << Quote(group.conclusion) << ",\"checks\":[";
+        } else std::cout << name << " " << group.conclusion << "\n";
+        first = false;
+        for (const auto* row : group.rows) {
+            if (json) {
+                if (row != group.rows.front()) std::cout << ',';
+                PrintCheck(*row);
+            } else {
+                std::cout << row->function << " " << row->property << " " << row->status << " "
+                          << row->category << " " << row->reason << " " << row->location.file
+                          << ":" << row->location.line << "\n";
+            }
+        }
+        if (json) std::cout << "]}";
+    }
+    if (json) std::cout << "],\"totals\":{";
+    first = true;
+    for (const auto& [status, count] : totals) {
+        if (json) std::cout << (first ? "" : ",") << Quote(status) << ":" << count;
+        else std::cout << status << " " << count << "\n";
+        first = false;
+    }
+    if (json) std::cout << "}";
+}
+
 struct Output {
     BoundaryReport assumptions;
     string summary;
@@ -108,8 +168,8 @@ struct Output {
     string target;
     std::vector<Check> checks;
     void Add(Check item) {
-        if (item.status != "Verified" && item.status != "Feasible" &&
-            item.status != "Unreachable" && item.status != "MayWrap") blocked = true;
+        if (!Successful(item.status)) blocked = true;
+        if (item.category.empty()) item.category = item.property.substr(0, item.property.find(':'));
         item.target = target.empty() ? item.function : target;
         checks.push_back(std::move(item));
     }
@@ -128,20 +188,14 @@ struct Output {
             } else {
                 std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode);
             }
-            std::cout << ",\"assumptionCount\":" << assumptions.events.size() << ",\"checks\":[";
-            for (size_t i = 0; i < checks.size(); ++i) {
-                if (i) std::cout << ',';
-                PrintCheck(checks[i]);
-            }
-            std::cout << "]";
+            std::cout << ",\"assumptionCount\":" << assumptions.events.size();
+            PrintFunctions(checks, true);
             assumptions.Print(true);
             if (!summary.empty()) std::cout << ",\"summary\":" << summary;
             std::cout << "}\n";
         } else {
             assumptions.Print(false);
-            for (const auto& item : checks)
-                std::cout << item.function << " " << item.property << " " << item.status << " "
-                          << item.reason << " " << item.location.file << ":" << item.location.line << "\n";
+            PrintFunctions(checks, false);
         }
         return blocked ? 1 : 0;
     }

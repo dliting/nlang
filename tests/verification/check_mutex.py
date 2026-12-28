@@ -1,4 +1,5 @@
 """Single Mutex protocol"""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -72,10 +73,10 @@ def main():
             run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver,
                                   *options, path], capture_output=True, timeout=90)
             report = json.loads(run.stdout)
-            reasons = [(c["status"], c["reason"]) for c in report["checks"]
+            reasons = [(c["status"], c["message"]) for c in report_checks(report)
                        if c["status"] not in ("Verified", "Feasible", "Unreachable", "MayWrap")]
             assert (run.returncode == 0) == (expected == "Verified"), (reasons, run.stderr, source)
-            assert any(c["status"] == expected for c in report["checks"]), (reasons, source)
+            assert any(c["status"] == expected for c in report_checks(report)), (reasons, source)
             return report.get("assumptions", [])
 
         cases(check)

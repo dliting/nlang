@@ -1,4 +1,5 @@
 """Check guarded array reads and one-token boundary mutations with ncc and Z3."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -25,7 +26,7 @@ def main():
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (failure is None), report
             assert report["gate"] == ("blocked" if failure else "passed"), report
-            checks = report["checks"]
+            checks = report_checks(report)
             if failure == "Unsupported":
                 assert any(c["status"] == failure for c in checks), report
                 return

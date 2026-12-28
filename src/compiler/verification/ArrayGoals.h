@@ -31,15 +31,16 @@ inline Site Source(const SyntaxNode& node)
         loc->m_nStartLine, loc->m_nStartCol, loc->m_nEndLine, loc->m_nEndCol};
 }
 
-[[noreturn]] inline void Reject(const SyntaxNode& node, const char* message)
+[[noreturn]] inline void Reject(const SyntaxNode& node, const char* message,
+                                const char* category = "unsupported_construct")
 {
-    throw Diagnostic{Source(node), message};
+    throw Diagnostic{Source(node), message, category};
 }
 
 inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
 {
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
-        Reject(node, "expected a bound integer or bool");
+        Reject(node, "expected a bound integer or bool", "unbound_scalar");
     return type->Kind();
 }
 

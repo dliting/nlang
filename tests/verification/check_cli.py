@@ -1,4 +1,5 @@
 """End-to-end verification CLI checks with a real compiler and solver."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -25,7 +26,7 @@ def main():
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (expected == "Verified"), (run, report)
             assert report["gate"] == ("passed" if run.returncode == 0 else "blocked"), report
-            assert expected in [item["status"] for item in report["checks"]], report
+            assert expected in [item["status"] for item in report_checks(report)], report
 
             return report
 
@@ -35,14 +36,14 @@ def main():
         check(baseline, "ToolError", tool=root / "missing.exe")
         check(baseline, "Unknown", "--timeout-ms", "0")
         failed = check(baseline.replace("return x;", "return 0;"), "Failed")
-        item = next(x for x in failed["checks"] if x["status"] == "Failed")
+        item = next(x for x in report_checks(failed) if x["status"] == "Failed")
         assert item["location"]["line"] == 2 and item["related_lines"] == [3], item
         assert int(item["values"]["x"]) > 0, item
         check("native int sub(int x);\n" + baseline.replace("return x;", "return sub(x);"), "Unsupported")
         helper = "@ensures(result == x)\nint sub(int x) { return 0; }\n"
         dependency = check(helper + baseline.replace("return x;", "return sub(x);"), "Failed")
         assert any(c["function"] == "Int32 sub(Int32 x)" and c["target"] == identity
-                   for c in dependency["checks"]), dependency
+                   for c in report_checks(dependency)), dependency
         (root / "accepted.n").write_text(baseline.replace(
             "return x;", "@assert(x >= 0); return x;"), encoding="utf8")
         check(baseline, "MissingProperty")

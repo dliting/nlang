@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 STRICT = "@requires(x >= 0)\n@ensures(result == x)\nint identity(int x) { return x; }\n"
-POLICY = ('<verification baseline="accepted.n"><target name="identity">'
+POLICY = ('<verification baseline="accepted.n"><target name="Int32 identity(Int32 x)">'
           '<example name="zero" inputs="0" expected="0"/></target></verification>')
 
 
@@ -92,7 +92,14 @@ def obligations(name, fn, prop, status):
     checks = []
 
     def expect(function, kind="entry", outcome="Feasible", target=None):
-        checks.append([target or function, function, kind, outcome])
+        signatures = {
+            "probe": "Int32 probe(Int32[] a, Int32 i)" if name.startswith("array-") else "Int32 probe()",
+            "Point.Point": "Point(Int32 x, Int32 y)", "Point.manhattan": "Point.Int32 manhattan()",
+            "Sample.Sample": "Sample()", "Sample.read": "Sample.Int32 read()",
+            "helper": "Int32 helper(Int32 x)", "top": "Int32 top(Int32 x)",
+            "identity": "Int32 identity(Int32 x)",
+        }
+        checks.append([signatures[target or function], signatures[function], kind, outcome])
 
     if prop != "entry":
         expect(fn)
