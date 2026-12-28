@@ -305,6 +305,14 @@ private slots:
         const SnField* pPipeB = findPipe(*builderB);
         QVERIFY2(pPipeA && pPipeB,
             "each package tree must declare its Pipe template");
+        //v0.16.29 anchor witness (design §三 item 4): each package must
+        //own a DISTINCT Pipe node. On the process-level singleton both
+        //walks read the last-rebuilt tree (B's), so the two pointers
+        //are the same address and this line is RED — the overlap
+        //defect is live; per-builder trees make the two nodes
+        //distinct and it goes green.
+        QVERIFY2(pPipeA != pPipeB,
+            "per-builder trees must give each package its own Pipe node");
         QCOMPARE(LinkKeyOf(builderA->Registry(), *pPipeA),
             std::string("Pipe"));
         QCOMPARE(LinkKeyOf(builderB->Registry(), *pPipeB),
