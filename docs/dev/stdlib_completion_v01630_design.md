@@ -9,8 +9,10 @@
     证据：F:\temp\sdd_v01630\census_stdlib.md（46 份 stdlib 源全读
     ＋编译器退役机制与命名审计）、census_blast.md（io.print 全库
     552 文件 1517 处爆破半径与零期望牵连证明）
-    状态：设计稿，待独立评审（自主开发流程：设计→独立评审→
-    吸收→计划→执行，不交互）
+    状态：独立评审已吸收（v01630-review 报告 F:\temp\sdd_v01630\
+    design_review.md，2026-12-28，总裁决「需改后可」；C-1＋I-1~I-7
+    全数回写，M-1~M-6 随行；自主开发流程：设计→独立评审→吸收→
+    计划→执行，不交互）
 -----------------------------------------------------------------------------*/
 
 # v0.16.30 标准库补全与命名整备 概要设计
@@ -43,10 +45,10 @@ max/min 一名三义（kernel 文档已钉住按元素类型区分，不动）�
 | # | 普查发现 | 裁决 | 半径 | 理由 |
 | --- | --- | --- | --- | --- |
 | 1 | io.print 隐瞒换行＋flush，且名字挂在编译器强制转换例外上 | 改 printLine | 1517 处/552 文件（census_blast 全量测绘） | printLine 全库零占用。println 与 test_editor.cpp:736,950 和 test_nculoader.cpp 四处合成夹具同名，占用后每次 grep 审计都添噪音，且 println 不是 camelCase。宅法 casing 与审计洁净度双取 printLine |
-| 2 | List.length 与 Dict.count/Set.count 尺寸动词分裂（JsonArray.length 与 JsonObject.count 同病，HttpHeaders.count 亦同） | count→length 统一 | `.count()` 全库 62 处（length 1151 处，count→length 是便宜方向）；含语料用户自定义同名方法，精确半径由计划期爆破普查落 | Array/List/JsonArray 已是 length。统一后「均匀容器的尺寸查询一律 length()」成为一条规则；FormData.fieldCount/fileCount/partCount 保留（数的是子集，不是容器尺寸） |
+| 2 | List.length 与 Dict.count/Set.count 尺寸动词分裂（JsonArray.length 与 JsonObject.count 同病，HttpHeaders.count 亦同） | count→length 统一 | 实测 `.count()` 全库 151 处/46 文件（C++ 同形 Qt spy/chrono 101 处排除；nlang 面＝约 45 处调用＋8 行手册方法表＋四处声明），`.length(` 1421 处——count→length 是便宜方向；语料确有用户自定义同名（interface_multi.n 的 ICountable 全链），精确逐处清单落 census_count.md | Array/List/JsonArray 已是 length。统一后「均匀容器的尺寸查询一律 length()」成为一条规则；FormData.fieldCount/fileCount/partCount 保留（数的是子集，不是容器尺寸） |
 | 3 | thread.isFailed（is- 谓词）与 thread.failure（裸名词）不对称 | failure→getFailure | e2e 5 处 | get- 是宅法取值器前缀（Object.getHashCode、Dict.getOrDefault）；getFailure 让谓词/取值器对齐 |
-| 4 | tensor 标量臂两拼法：addScalar 等全词 vs scatterIntoS/assignIntoS 单字母 S | *S→*Scalar | stdlib 内部 4＋4 处，语料与 examples 零调用 | 同一「标量臂」概念两种拼法；纯 stdlib 整改，公开面更名手册同步 |
-| 5 | math 缩写族 absi/absf/mini/maxi/minf/maxf/clampi/clampf | 缓议 | e2e 10 处 | tensor 的同名超载纪律是替代方案，但宿主模块（nlang_math.dll）同名超载注册机制未验证（tensor kernel 62 注册服务 209 超载是 VM 内建通道先例，宿主侧未见）；C 系 abs/fabs/labs 又是缩写后缀的正统先例，现状可辩护。将来立项先验证宿主超载机制 |
+| 4 | tensor 标量臂两拼法：addScalar 等全词 vs scatterIntoS/assignIntoS 单字母 S | *S→*Scalar | **三层锁步**：index.n 八行声明＋tensor_native.cpp:445/:453 注册键＋编译器下推硬键 StatementResolverTensorAssign.cpp:186,:292,:338-339,:365,:393（fancy/slice 赋值按字面名查 ModuleFunctionsInPackage 并合成 invoke）；语料零直接调用、手册零面，但 op_tensor_fancy_assign.n:27,34,42,48 标量臂 RHS 正钉此下推 | 同一「标量臂」概念两种拼法；漏编译器层则标量臂 fancy/slice 赋值退化成「requires the tensor package」错诊断（io.print 同型硬键故障），三层必须同笔 |
+| 5 | math 缩写族 absi/absf/mini/maxi/minf/maxf/clampi/clampf | 缓议 | e2e 实测 46 处/6 文件 | 统一机制树内已证，无需立项前置：tensor kernel 本身就是宿主模块（tensor_native.cpp 与 math_native.cpp 同机制），tensor.n 创建族即「同名 .n 超载→各自派生异名 native（fullI/L/F/D）」先例（tensor_native.cpp:361-364），net 下划线 native＋.n 包装同理。缓议纯因范围与 churn（46 处）；C 系 abs/fabs 先例可辩护现状。递延表按此措辞登记 |
 | 6 | Object.equals/String.equals 返回 int 而非 bool；Dict.remove 返回 int 而 Set.remove 返回 bool | 缓议 | 跨全树 | 前奏协议改动，触及所有 override 与全语料，量级自成一版 |
 | 7 | 关键字回避拼法无记注：web 的 del（delete）、String.replace 形参 new_、Url.resolve 形参 ref | 手册记注 | 0（纯文档） | 语言层关键字碰撞是既定事实，命名规范页补约定记注（§六） |
 | 8 | timeoutMs（相对）与 deadlineMs（绝对）两套名，区分只在注释里 | 手册记注 | 0（纯文档） | 区分真实且各处按义使用，命名规范页补约定记注（§六） |
@@ -72,10 +74,13 @@ printLine（stdout＋行）、write（stdout 裸写）、eprintLine（stderr＋�
 3. `src/compiler/builder/ExprResolverPackageAdmission.cpp:44` 强制
    三函数名检查 print/write/eprint → printLine/write/eprintLine。
 
-漏掉第 3 处，隐式转换例外随旧名死去：`printLine(42)` 这类非字符串
-实参调用会命中 RejectPackageStringCoercion 硬错，全语料崩。同笔
-改写 io.n:10-11 陈旧注释（现文说「class, interface or enum value must
-call .toString() first」，实况是编译器自动转换标量/数组/枚举/类，只
+漏掉第 3 处，隐式转换例外随旧名死去：限定拼法 `io.printLine(42)`
+这类非字符串实参命中 RejectPackageStringCoercion 硬错（裸拼法不经
+三函数 admission——裸调用走用户函数一般转换规则，
+ExprResolverPackageAdmission.cpp:29-30——硬错半径是限定拼法，
+但语料限定拼法的量足以让这一漏不可接受）。同笔改写 io.n:10-11
+陈旧注释（现文说「class, interface or enum value must call
+.toString() first」，实况是编译器自动转换标量/数组/枚举/类，只
 拒绝 interface/struct/null）。
 
 **裸拼法同死**：declarations.md:40 让 import 后的标准库函数可裸调用。
@@ -100,15 +105,26 @@ census_blast §8）。
 
 落点与边界：
 
-- **触发位置**：限定调用 callee 解析失败处（TryResolveModuleQualified
-  → ResolveModuleQualifiedCallee 链）与类成员调用解析失败处，先于
-  泛型「is not a member of package」诊断查表。包键覆盖裸拼法（裸
-  调用走同一解析路径，deepmain.n 那处裸调用退役后同样得指引）。
-- **只在调用形状触发**：`io.print.nope()` 这类链式成员访问是命名
-  空间名解析失败，不是调用，查表不触发。tests/e2e/
-  io_func_chain_member_error.n 钉的正是泛型成员诊断
-  「is not a member of package」，退役机制不得侵入这条路径——该
-  回归是本机制的边界测试。
+- **触发位置（单收敛点）**：裸名（ResolveFailedInvoke，
+  ExprResolverInvoke.cpp:295→:333）、模块限定
+  （ExprResolverPackageAdmission.cpp:253）、thread 命名空间
+  （ExprResolverThreadNs.cpp:102）、fancy-read
+  （ExprResolverFancyRead.cpp:259）四条调用失败路径全部汇聚于
+  LogInvokeFailure（ExprResolverInvokeDiag.cpp:265）——包键查表挂
+  在它入口处、先于 MaybeLogPackageHint（:287）：包提示受进口状态
+  抑制（io 已 import 时静默），退役指引不得受抑制（旧名已删，
+  BindingPackageForName 自然消音，退役表是指引唯一来源）。
+  deepmain.n 的裸调用由此同样得指引。类成员键第二挂点：成员未
+  命中诊断族（「Type '%s' is not a member of package '%s'」，
+  ExprResolverQualified.cpp:207 一带），先于泛型文本查表。
+- **只在调用形状触发**：`io.printLine.nope()` 这类链式成员访问是
+  命名空间名解析失败，不是调用，查表不触发（
+  TryResolveModuleCallTarget 要求 Inner 是 InvokeExpr，
+  ExprResolverStdLib.cpp:64-70）。原边界回归 io_func_chain_
+  member_error.n 的活动行是旧名，机械爆破后改写新名——它测的
+  「退役名在链形下不得触发退役指引」边界由**新增 e2e 钉**接手
+  （任务 2 落）：退役名＋链形（io.print.nope）→ 泛型成员诊断、
+  不得出现退役文本。
 - **旧名删除，非双名共存**：io.n 不再声明 print，v0.16.26 直接
   初始化拼写退役即此模式：具名诊断，无别名宽限期。
 - **函数值引用不触发**（`fn = io.print;` 不走调用解析，落泛型缺失
@@ -146,9 +162,16 @@ census_blast 已全量测绘，执行照单：
 统一原则：均匀容器的尺寸查询一律 length()。Array/List/JsonArray 已
 合规，本版补齐四个，全部挂类键退役：
 
-- **Dict**：新增 VM 内建成员 length()（IntrinsicsContainers 注册面
-  照抄 count 的注册形状），删除 count() 声明。本版唯一的 VM 内建
-  新成员。
+- **Dict**：改编译侧绑定行的**键串**——BindingTable.cpp:126
+  `{"containers","Dict.count",INTR_Dict_Count}` 的 "Dict.count" 改
+  "Dict.length"；intrinsicId（INTR_Dict_Count＝59，
+  include/nlang/core/Intrinsics.h:85）冻结不动，VM 分发 case
+  （IntrinsicsContainer.cpp:435-441，**单数文件名**）原封不动，仅
+  case 内 ReadDictHandle 的诊断字串 "count"→"length" 随行（纯
+  文案，零 ABI 影响）。id 纪律：表内 id 冻结、新 id 一律
+  append-only（IntrinsicsFileStream.cpp:36-37 readArray＝175 先例）
+  ——本改法不新增 id。陈旧 .ncu 零影响（.ncu 携带 id 不携带名）；
+  SymbolIndex/NIDE 补全随 .n 声明自动走。
 - **Set**：.n 转发体改名（Set 本就是 Dict 上的 PURE 层）。
 - **JsonObject / HttpHeaders**：.n 改名。
 - FormData 三复合计数器保留（§二 #2）。
@@ -160,32 +183,46 @@ census_blast 已全量测绘，执行照单：
 
 ### 4.2 thread.getFailure 与 tensor 标量臂
 
-- thread.failure→thread.getFailure：thread 是 VM 内建通道，成员名
-  在 Intrinsics 注册表改一处；thread 以自由函数面暴露（形如
-  `isFailed(Thread)`/`failure(Thread)`），退役表挂包键；语料 5 处
-  随行。
-- tensor scatterIntoS→scatterIntoScalar、assignIntoS→assignIntoScalar：
-  stdlib 内部 4＋4 处，零语料半径；19-tensor.md 手册页同步。
+- thread.failure→thread.getFailure：功能性改名**两处**——thread.n:26
+  声明＋BindingTable.cpp:39 绑定行键串 "thread.failure"；VM 侧
+  IntrinsicsThread.cpp 的 id 与实现不动（诊断文案随行）。退役表挂
+  包键（§3.2 单收敛点，ThreadNs 路径同达）；语料 5 行＋内嵌 8 行
+  ＋文档约 12 处随行（census_count.md §3）。
+- tensor scatterIntoS→scatterIntoScalar、assignIntoS→
+  assignIntoScalar：**三层锁步**——index.n:123-126,170-173 八行
+  声明、tensor_native.cpp:445/:453 注册键、编译器下推硬键
+  StatementResolverTensorAssign.cpp:186,:292,:338-339,:365,:393。
+  语料零直接调用，但 op_tensor_fancy_assign.n:27,34,42,48 与
+  op_tensor_fancy_capture 的标量臂 RHS 正钉此下推（漏编译器层即
+  红）；19-tensor.md 不列此二内建，零手册面。
 
 ### 4.3 缓议登记
 
-math 缩写族与 equals-int 的缓议理由在 §二表；将来立项的验证前置
-（宿主模块超载机制）随行。这两项连同 §五缓议项，在收口时按
-npkg 先例进 roadmap 递延表登记。
+math 缩写族与 equals-int 的缓议理由在 §二表（math 按 I-4 改写后
+的措辞登记：机制先例树内已证，缓议纯因范围与 churn，无立项前置）。
+这两项连同 §五缓议项，在收口时按 npkg 先例进 roadmap 递延表登记。
 
 ## 五、fs 补全面与 .n 优先
 
 ### 5.1 join 迁移（最大倒挂销账）
 
 fs.join 是纯字符串逻辑的非阻塞注册，本版迁入 stdlib/fs.n 作 .n 体：
-算法从 fs_native.cpp 原样移植（正斜杠规范、右侧根段整体替换左段），
-删除原生注册。行为等价为准：现有 join 覆盖全绿，另补钉边值（右段
-根、两侧空串、重复分隔符）。fs 包由此获得第一个 .n 层。
+算法按词法移植（正斜杠规范、右侧根段＝以 '/' 起的右段整体替换左段，
+与 stdlib_fs_join.n:12 现钉一致），删除原生注册。**等价范围裁决
+（评审 I-6）**：等价面＝受钉的全正斜杠表面；Windows 形输入行为
+改变并改善——原实现经 fs::path 把反斜杠当 Windows 分隔符、盘符
+右段当根段，且该行为平台相依（POSIX 上反斜杠就是普通字符），.n
+词法版两平台同答（反斜杠＝普通字符、根段只认 '/'），跨平台确定
+性反而提升；树内零反斜杠/零盘符调用方（实测）。七钉全绿为准，另
+补两平台同答的反斜杠钉（迁移与钉同笔，不要求旧实现过新钉）。
+fs 包由此获得第一个 .n 层。
 
 ### 5.2 路径族（新面，全部 .n）
 
 约定：fs 路径族沿 join 的既定约定做正斜杠词法处理，不内建盘符与
 反斜杠的平台语义（web.static 的盘符扫描是调用方逻辑，不入 fs）。
+isAbsolute 对 `X:/`、`//` 前形的识别是**词法识别**（只看字符形状、
+不做任何系统调用），不是平台语义——两者并存不悖。
 语义取 Go filepath 先例（主流、边界清楚、basename＋extension 可
 拼回）：
 
@@ -224,13 +261,21 @@ fs.join 是纯字符串逻辑的非阻塞注册，本版迁入 stdlib/fs.n 作 .
 文件（清理生命期需独立设计）、权限/属主属性（POSIX 位与 Windows
 ACL 的平台矩阵，暂缓）。
 
+注册通道（沿 fs_native.cpp:304-306 现约）：触盘的属性族与操作族
+走 regBlocking（VM 停泊调用上下文并释放锁），absolute（取 cwd＋
+词法清洗，纯计算）走 reg。宿主 DLL 无过期守卫（stale 拒绝只覆盖
+npkg 包与工具输入，声明漏注册的失败形态是调用时运行期抛错
+「native function not registered」）——**逐函数 e2e 钉是实际守卫**，
+任务 6 的 e2e 家族按逐函数覆盖写。
+
 ### 5.4 web 三处私有助手收敛
 
 web.static mimeFor 的叶段/点扫描、web.form FormFile.tailOf、
 web.form Form.stripPath 是三份「路径尾段」树内重实现
 （census_stdlib §5）。fs.basename/extension 落地后同笔收敛：三处
-改调 fs 路径族，私有助手删除。web 引 fs 是 stdlib 内部依赖边；
-fs.n 的 .n 体只依赖 String，无环。
+改调 fs 路径族，私有助手删除。web 引 fs 是**既有**依赖边
+（web/form.n:31、web/static.n:14 今天就 import fs 并调用 join）——
+本条是复用既有边，非新增；fs.n 的 .n 体只依赖 String，无环。
 
 ## 六、顺带修复与文档整备
 
@@ -248,7 +293,10 @@ fs.n 的 .n 体只依赖 String，无环。
    primitives:146、string.md:45、function-values:396、
    library-mechanism:217、vm-architecture、fs 页新面、thread/
    tensor/json/http 各改名页；en/zh 双镜像逐处对齐；README＋
-   README.zh-CN 的 import 表。
+   README.zh-CN 的 import 表。nlang_docs_pytest 以真实 ncc/nvm
+   编译运行手册代码块（tools/nlang-docs/tests/test_snippets_audit.py:
+   15-23）——该门在无 NLANG_NCC/NLANG_NVM 环境可见跳过，故手册
+   逐页对齐仍是独立验收项，不以该门为唯一防线。
 5. CHANGELOG 与 docs/dev 是历史记录不触碰；README 是现行文档必须
    改。
 
@@ -259,11 +307,13 @@ fs.n 的 .n 体只依赖 String，无环。
 1. 退役表机制（解析器侧查表＋诊断＋单测，先 RED 后 GREEN）
 2. io 三函数锁步改名＋io.n 注释改写＋退役表项＋全库爆破＋手册
    README 同笔 → 全量 e2e＋nlang_docs_pytest
-3. count→length 精确爆破普查 → Dict VM 成员＋三个 .n 改名＋退役表
-   项＋语料同笔 → e2e
-4. thread.getFailure＋tensor 标量臂改名＋退役表项 → e2e
-5. fs .n 层：join 迁移＋路径族实现＋边值测试
-6. fs 原生新面：属性族＋操作族＋e2e 新家族
+3. count→length：Dict 绑定行键串＋三处 .n 声明体＋退役表项＋语料
+   与手册方法表同笔 → e2e（interface_multi.n 整文件排除）
+4. thread.getFailure（声明＋绑定行）＋tensor 标量臂三层锁步＋退役
+   表项 → e2e（op_tensor_fancy_assign 家族为编译器层护网）
+5. fs .n 层：join 迁移＋路径族实现＋边值测试（含反斜杠两平台钉）
+6. fs 原生新面：属性族＋操作族（regBlocking）＋absolute（reg）＋
+   **逐函数** e2e 新家族（逐函数钉是实际守卫）
 7. web 收敛＋FileStream 模式文档修复
 8. 手册双镜像整备＋命名记注（若未随任务 2 同笔的部分）
 9. 收口：VERSION、CHANGELOG 双语、roadmap 行→已交付、规范锚点
@@ -272,12 +322,21 @@ fs.n 的 .n 体只依赖 String，无环。
 验收判据：
 
 - 双面 e2e 全绿（Windows 验收树全量；WSL 按定点重测政策跑改动面）
-- 全库 `io.print`/`io.eprint`/`thread.failure`/四类容器 `.count()`
-  零残留（docs/dev 与 CHANGELOG 历史区除外）；`io.println` 保持
-  零出现
-- 退役诊断实测：io.print( 报 printLine 指引、Dict.count() 报 length
-  指引；io_func_chain_member_error 与 proj_bare_import_sub 两处
-  回归钉绿
-- nlang_docs_pytest 三面绿
+- 出货表面 `io.print`/`io.eprint`/`thread.failure`/四类容器
+  `.count()` 零残留——例外区：docs/dev 与 CHANGELOG（历史）、
+  docs/roadmap.md 的 v0.16.30 立项行自引（收口改「已交付」时自然
+  消解，收口验收核它）、interface_multi.n 的用户自定义
+  ICountable.count()（整文件白名单）
+- `io.println` 零出现——例外＝合成夹具（test_nculoader.cpp:208,
+  216,233,357 与 test_editor.cpp 自造 io.n 夹具声明及注释）；
+  printLine 占用核查限定出货表面（设计文档与 roadmap 自引除外）
+- 退役诊断实测：限定与裸两拼法的 io.print( 报 printLine 指引、
+  Dict.count() 报 length 指引；新链形边界钉（退役名＋链形→泛型
+  成员诊断、无退役文本）绿；proj_bare_import_sub 回归钉绿
+- 675 个 compile_error 钉中无一钉 io.print 诊断文本（6 个 IPrint
+  钉是用户接口名，无关面）
+- nlang_docs_pytest 三面绿（非唯一防线，见 §六）
 - 手册 en/zh 改动处逐一对齐；fs 新面文档 en/zh 同笔
-- 爆破对账：census_blast 分区计数前后对平
+- 爆破对账：census_blast 分区计数前后对平；`.count()` 对账按
+  census_count.md 口径（151 总量 −101 C++ 同形 −历史区＝nlang 面
+  替换目标全数迁移）
