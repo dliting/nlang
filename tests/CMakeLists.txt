@@ -1931,6 +1931,23 @@ add_test(NAME parser_corpus_tests COMMAND test_parser_corpus
     examples stdlib tests/e2e tests/fixtures tests/verification)
 set_tests_properties(parser_corpus_tests PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 180)
+
+# v0.16.29 de-singleton: the current-tree slot and guard mechanics in
+# isolation (design docs/dev/ast_desingleton_v01629_design.md §1.3) —
+# nesting/save-restore on both faces, the Release empty-slot fallback,
+# and the Release out-of-order restoration shape (the Debug face of
+# the detector is the guard destructor's assert; the Debug cases here
+# stay on legal orders so the assert stays silent).
+add_executable(test_current_tree
+    test_compiler/test_current_tree.cpp
+)
+target_link_libraries(test_current_tree
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+)
+add_test(NAME current_tree_tests COMMAND test_current_tree)
+
 if(PYTHON3_EXECUTABLE)
     add_test(NAME glr_matrix_tests COMMAND ${PYTHON3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler/check_glr_matrix.py

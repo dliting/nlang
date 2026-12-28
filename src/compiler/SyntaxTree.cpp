@@ -16,6 +16,21 @@ namespace nlang
 
 SyntaxTree SyntaxTree::s_Instance;
 
+SyntaxTree *SyntaxTree::s_pCurrent = nullptr;
+
+SyntaxTree &SyntaxTree::Current()
+{
+	NLANG_ASSERT(s_pCurrent && "no current syntax tree: a mirror "
+		"reverse lookup needs a live builder or a primed guard scope "
+		"(design §1.3)");
+	//Release fallback: one process-level read-only empty tree. It is
+	//never cleared and never primed; FindNode misses return null and
+	//Root() is null — an empty-slot call site gets the same answers
+	//the pre-v0.16.29 cleared singleton gave.
+	static SyntaxTree s_Empty;
+	return s_pCurrent ? *s_pCurrent : s_Empty;
+}
+
 SyntaxTree::SyntaxTree() :
 	m_upNodeMap(new NodeRegistry())
 {
