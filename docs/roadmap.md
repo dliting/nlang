@@ -182,6 +182,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
 | v0.16.28 | 已交付 | 端到端测试的确定性与分片：分片经双面A/B（Windows 8、WSL 4）转正为默认跑法（GitHub Actions与WSL检查脚本同形，前门缺省由运行器派生完整默认游程）、ping_stress断言改凭原生missed-wake计数（net.pingWakeOverruns）、宏实参失配双面同判硬错（/we4002 /we4003）、net e2e Linux行凭v0.16.26证据审计销账、check_source_size_test.py登记入ctest、终审修复与小项清账（出厂ab模式现场实证相等、运行器退出码改裁决、carrier的e2e腿游程改由腿上运行器派生） | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
 | v0.16.29 | 执行中 | TheAST进程级单例去单例化（builder持有语法树、Current()当前树接口与CurrentTreeGuard，多构建器合并树不再互相清空）＋e2e运行器过期守卫扩至原生包DLL；原0.17.0槽位工程，2026-12-28用户裁定改号，0.17.x槽位保留待前序完成 | [设计](dev/ast_desingleton_v01629_design.md)、[计划](dev/ast_desingleton_v01629_plan.md) |
+| v0.16.30 | 执行中 | 标准库补全与命名整备：io.print/eprint改printLine/eprintLine并配编译期具名退役表（先例out标记与强制三函数）、容器尺寸动词统一length()、thread.getFailure与tensor标量臂正名、fs补路径/属性/操作三族（join迁.n，新面能用nlang实现的以.n落实）、web三处私有路径助手收敛 | [设计](dev/stdlib_completion_v01630_design.md) |
 
 ## 合并记录
 
