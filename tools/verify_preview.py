@@ -1,4 +1,5 @@
 """Opt-in interactive verification. Commands on stdin: check, clear, quit."""
+from verification_report import report_checks, grouped, validate
 import argparse
 from copy import deepcopy
 import json
@@ -38,7 +39,7 @@ def reusable(old, current):
 
 
 def check_subset(report, deferred, expected):
-    actual = {c["target"] for c in report["checks"]}
+    actual = {c["target"] for c in report_checks(report)}
     return (report["mode"] == "preview" and "gate" not in report and
             sorted(report["deferred"]) == deferred and actual == expected - set(deferred)
             and not report["assumptions"] and not report["assumptionCount"])
@@ -75,18 +76,20 @@ class Session:
         if hits:
             try:
                 code, report = self.project.verify(inputs, hits)
+                validate(report)
                 if not check_subset(report, hits, expected):
                     raise ValueError("incomplete preview")
             except BAD_RECORD + (subprocess.SubprocessError,):
                 hits, reason = [], "preview unavailable, full recheck"
         if not hits:
             code, report = self.project.verify(inputs)
+            validate(report)
             if report["mode"] != "standard" or {"passed": 0, "blocked": 1}.get(report["gate"]) != code:
                 raise ValueError("inconsistent verification result")
         if self.project.inputs() != inputs:
             raise ValueError("inputs changed during verification")
-        fresh = {row["target"] for row in report["checks"]}
-        rows = list(report["checks"])
+        fresh = {row["target"] for row in report_checks(report)}
+        rows = list(report_checks(report))
         if hits:
             rows.extend(c for c in old["checks"] if c["target"] in hits)
         if code not in (0, 1) or not rows or report["assumptions"] or report["assumptionCount"]:
@@ -107,7 +110,7 @@ class Session:
                 retention = "stored"
         return dict(state="blocked" if code else "complete", inputs=digest(inputs), reason=reason,
                     cache=retention, reused=hits, fresh=sorted(fresh), invalidated=invalid,
-                    checks=rows, assumptions=report["assumptions"])
+                    assumptions=report["assumptions"], **grouped(rows))
 
 
 def main():

@@ -64,7 +64,11 @@ struct Goal {
     std::optional<Site> clause;
 };
 
-struct Diagnostic { Site site; std::string message; };
+struct Diagnostic {
+    Site site;
+    std::string message;
+    std::string category = "unsupported_construct";
+};
 struct Precondition { Site site; TermId predicate; };
 struct RangeCheck {
     Site site;

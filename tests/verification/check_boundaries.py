@@ -1,4 +1,5 @@
 """NVM suspension boundaries: require proof of local snapshots, refute stale state."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -30,7 +31,7 @@ def check_loops(check):
     program = SOURCE.replace("thread.yield();", loop)
     stale = program.replace("saved == 7", "value == 7")
     report = check(stale, "Failed")
-    failed, = [c for c in report["checks"] if c["status"] == "Failed"]
+    failed, = [c for c in report_checks(report) if c["status"] == "Failed"]
     assert failed["values"]["this.value"] == "7" and failed["values"]["this.value@loopHead"] != "7", failed
     event, = report["assumptions"]
     assert event["symbol"] == "nvm.loop.backedge" and event["line"] == 11, event
@@ -59,7 +60,7 @@ def check_loops(check):
     helper = SOURCE.replace("thread.yield();", "int ignored = helper();").replace(
         "import thread;", "@ensures(result == 1) int helper() { return 1; }")
     rejected = check(helper, "Unsupported")
-    assert any("NVM call entry" in c["reason"] for c in rejected["checks"]), rejected
+    assert any("NVM call entry" in c["message"] for c in report_checks(rejected)), rejected
     scalar = """@ensures(result == 1)
 int count() {
     int i = 0;
@@ -86,21 +87,21 @@ def main():
             assert (run.returncode == 0) == (status == "Verified"), report
             assert any(c["status"] == status and
                        (status == "Unsupported" or c["property"] == prop)
-                       for c in report["checks"]), report
+                       for c in report_checks(report)), report
             return report
 
         check_loops(check)
         check(SOURCE, "Unsupported", False)
         report = check(SOURCE, "Verified")
         event, = report["assumptions"]
-        assert event["symbol"] == "thread.yield" and event["caller"] == "Sample.read", event
+        assert event["symbol"] == "thread.yield" and event["caller"] == "Sample.Int32 read()", event
         assert event["invalidated"] == ["this.value"] and event["line"] == 9, event
         assert event["backend"] == "NVM" and event["model"] == "nvm-scheduler-v2"
         assert event["maySuspend"] and not event["assumesLockStability"]
         assert event["runtimeChecks"] == "preserved"
         stale = SOURCE.replace("saved == 7", "value == 7")
         failed = check(stale, "Failed")
-        violation, = [c for c in failed["checks"] if c["status"] == "Failed"]
+        violation, = [c for c in report_checks(failed) if c["status"] == "Failed"]
         assert violation["values"]["this.value"] == "7", violation
         assert violation["values"]["this.value@resume"] != "7", violation
         check(stale.replace("thread.yield();", "thread.yield(); this.value = 7;"), "Verified")
@@ -121,8 +122,8 @@ def main():
                                       "public void yield() { this.value = 9; } public int read()")
                        .replace("thread.yield();", "Sample thread = this; thread.yield();"), "Unsupported")
         assert not shadow.get("assumptions") and any(
-            c["function"] == "Sample.read" and c["status"] == "Unsupported"
-            for c in shadow["checks"]), shadow
+            c["function"] == "Sample.Int32 read()" and c["status"] == "Unsupported"
+            for c in report_checks(shadow)), shadow
         check(SOURCE.replace("import thread;", "import concurrent;")
               .replace("private int value;", "private int value; private Mutex guard;")
               .replace("thread.yield();", "guard.unlock();"), "Unsupported")

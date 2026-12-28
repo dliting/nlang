@@ -1,4 +1,5 @@
 """Loop induction and optional progress checks through the actual CLI."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -27,7 +28,7 @@ def main():
                                  capture_output=True, timeout=90)
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (failed is None), report
-            checks = report["checks"]
+            checks = report_checks(report)
             if failed:
                 assert any(c["property"] == failed and c["status"] == "Failed" for c in checks), report
             return {c["property"] for c in checks if c["status"] == "Verified"}

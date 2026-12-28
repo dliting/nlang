@@ -159,7 +159,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.20 | 已交付 | 把验证方面的检查脚本登记为自动化测试 | [总体设计](dev/verification/v01620_onward_design.md) · [计划与记录](dev/verification/v01620_gate_plan.md) |
 | v0.16.21 | 计划中 | 修复编译器在语义错误后崩溃的缺陷 | [实施计划](dev/verification/v01621_guard_plan.md) |
 | v0.16.22 | 计划中 | 编辑后继续复用上一轮验证结果；在Release配置下实测耗时 | [实施计划](dev/verification/v01622_reuse_plan.md) |
-| v0.16.23 | 计划中 | 验证目标改用完整签名标识；定下验证结果的格式 | [实施计划](dev/verification/v01623_targets_plan.md) |
+| v0.16.23 | 已在dev实现 | 验证目标改用完整签名标识；定下验证结果的格式 | [实施计划](dev/verification/v01623_targets_plan.md) |
 | v0.16.24 | 计划中 | 生成证明义务时不中途停止；提供全仓库统计工具 | [实施计划](dev/verification/v01624_generation_plan.md) |
 | 第二批（并入master之后） | 计划中 | 让验证器能检查普通代码：异常的流向、与Z3的通信方式、默认验证全部函数、按工程文件验证、支持`for`等常见写法、写验证指南 | 同上 |
 | 第三批 | 计划中 | 为AI修改代码建立评审工具：契约差异报告、修复任务与复验、AI代理指南、验收样例的来源、试点评估 | 同上 |

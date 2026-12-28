@@ -36,9 +36,9 @@ class AuditTests(unittest.TestCase):
     def test_changed(self):
         for action in (
             lambda r: r["cases"].pop("assert-false"),
-            lambda r: r["cases"]["assert-true"]["report"]["checks"].clear(),
+            lambda r: r["cases"]["assert-true"]["report"]["functions"][0]["checks"].clear(),
             lambda r: r["cases"]["yield"]["report"]["assumptions"].clear(),
-            lambda r: r["cases"]["assert-true"]["report"]["checks"][-1].update(status="Failed"),
+            lambda r: r["cases"]["assert-true"]["report"]["functions"][0]["checks"][-1].update(status="Failed"),
             lambda r: r["cases"]["assert-true"]["runtime"].update(exit=1),
             lambda r: r["cases"]["assert-true"]["files"].update({"entry.n": "changed"}),
             lambda r: r["cases"]["assert-true"]["report"]["summary"]["effects"].clear(),
@@ -57,14 +57,14 @@ class AuditTests(unittest.TestCase):
         other = deepcopy(self.baseline)
         case = other["cases"]["point-overflow"]["report"]
         case["summary"]["effects"].reverse()
-        case["checks"].reverse()
-        for check in case["checks"]:
+        case["functions"][0]["checks"].reverse()
+        for check in case["functions"][0]["checks"]:
             check["values"] = {}
         self.assertFalse(compare(self.baseline, other, False))
 
     def test_missing_obligation(self):
         item = deepcopy(self.baseline["cases"]["assert-true"])
-        item["report"]["checks"].pop()
+        item["report"]["functions"][0]["checks"].pop()
         with self.assertRaises(ValueError):
             validate_case(item)
 

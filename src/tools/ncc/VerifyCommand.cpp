@@ -52,6 +52,7 @@ struct Check {
     string target;
     std::vector<size_t> related;
     std::vector<Decision> path;
+    string category;
 };
 
 string Quote(const string& value)
@@ -240,7 +241,10 @@ void ReportFunction(Output& out, const FunctionReport& function)
     const auto& plan = function.plan;
     for (const auto& event : plan.boundaries) out.assumptions.events.emplace_back(function.name, event);
     auto entry = Describe(function.name, "entry", report.entry, plan);
-    if (plan.error) entry.location = plan.error->site;
+    if (plan.error) {
+        entry.location = plan.error->site;
+        entry.category = plan.error->category;
+    }
     out.Add(std::move(entry));
     for (size_t i = 0; i < report.goals.size(); ++i) {
         const auto& goal = plan.goals.at(i);
@@ -442,7 +446,8 @@ void Run(Output& out, const Options& opts, const string& stdlib)
             //Ambiguous signatures (null) are not targets: they are reported
             //only when a policy or --defer names them.
             for (auto& entry : functions)
-                if (entry.second && entry.first.find('.') == string::npos && !Properties(*entry.second).empty())
+                if (entry.second && dynamic_cast<const SnNamespace*>(entry.second->Parent()) &&
+                    !Properties(*entry.second).empty())
                     targets.emplace(entry.first, Target{});
         for (const auto& name : opts.deferred) {
             auto it = functions.find(name);

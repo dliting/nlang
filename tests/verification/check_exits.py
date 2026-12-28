@@ -1,4 +1,5 @@
 """Run exception cleanup and recursive induction cases against ncc."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -36,7 +37,7 @@ def main():
             report = json.loads(run.stdout)
             assert (run.returncode == 0) == (expected == "Verified"), report
             assert any(c["status"] == expected and (not prop or c["property"] == prop)
-                       for c in report["checks"]), report
+                       for c in report_checks(report)), report
 
         check(CLEANUP, "Verified", "normal_return")
         check(CLEANUP.replace("g + 1", "g + 2"), "Failed", "normal_return")

@@ -1,4 +1,5 @@
 """Measure interactive verification reuse and decide its default switch."""
+from verification_report import report_checks
 import argparse
 from copy import deepcopy
 import json
@@ -19,7 +20,7 @@ from verification_samples import POLICY, STRICT
 from verify_impact import Project
 from verify_preview import Session
 
-SCHEMA = 1
+SCHEMA = 2
 ITERATIONS = 30
 WARMUP = 2
 SAMPLE_FUNCTIONS = 12
@@ -69,7 +70,7 @@ def measure(run_once, iterations, warmup):
 
 def statuses(report):
     return sorted((row.get("target"), row.get("property"), row.get("function"), row.get("status"))
-                  for row in report.get("checks", []))
+                  for row in report_checks(report))
 
 
 def summary(measured, full=None, reference=None, affected=None):
@@ -170,9 +171,9 @@ def strict_check(paths, root):
     except (TypeError, ValueError):
         report = {}
     ok = (result.returncode == 0 and report.get("gate") == "passed"
-          and report.get("mode") == "strict" and report.get("checks"))
+          and report.get("mode") == "strict" and report_checks(report))
     return {"exit": result.returncode, "gate": report.get("gate"),
-            "mode": report.get("mode"), "checks": len(report.get("checks", [])), "ok": bool(ok)}
+            "mode": report.get("mode"), "checks": len(report_checks(report)), "ok": bool(ok)}
 
 
 def decide(metrics):
@@ -227,9 +228,9 @@ def run(paths, iterations, warmup):
         record["scenarios"]["cold"] = cold(project, iterations, warmup)
         record["scenarios"]["no_change"] = no_change(project, iterations, warmup)
         record["scenarios"]["leaf_edit"] = edited(project, root, source,
-                                                  leaf_source(source), "f6", iterations, warmup)
+                                                  leaf_source(source), "Int32 f6(Int32 x)", iterations, warmup)
         record["scenarios"]["contract_edit"] = edited(project, root, source,
-                                                      contract_source(source), "f7",
+                                                      contract_source(source), "Int32 f7(Int32 x)",
                                                       iterations, warmup)
         record["scenarios"]["tool_replace"] = replaced(paths, project, root,
                                                        iterations, warmup)

@@ -1,4 +1,5 @@
 """Shadow invalidation must agree with real ncc results after project edits."""
+from report_support import report_checks
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ def main():
             assert proc.returncode == (0 if ok and not mismatch else 1), (name, proc.stderr, proc.stdout[:300])
             report = json.loads(path.read_text(encoding="utf8"))
             assert report["full"]["gate"] == ("passed" if ok else "blocked")
-            assert report["full"]["checks"] and bool(report["disagreements"]) == mismatch, name
+            assert report_checks(report["full"]) and bool(report["disagreements"]) == mismatch, name
             return report
 
         base = run("base")
@@ -71,7 +72,7 @@ def main():
 
         # Even internally consistent, edited disk evidence cannot replace fresh checks.
         forged = deepcopy(base)
-        row = next(c for c in forged["full"]["checks"] if c["target"] == "Int32 top(Int32 x)" and c["function"] == "Int32 top(Int32 x)"
+        row = next(c for c in report_checks(forged["full"]) if c["target"] == "Int32 top(Int32 x)" and c["function"] == "Int32 top(Int32 x)"
                    and c["property"] == "normal_return")
         row["location"]["column"] += 1
         del forged["checksum"]
@@ -88,7 +89,7 @@ def main():
         bad = run("bad", "base", False)
         assert base["full"]["summary"] == bad["full"]["summary"]
         assert bad["prediction"]["candidates"] == ["Int32 independent(Int32 x)"], bad["prediction"]
-        assert any(c["status"] == "Failed" for c in bad["full"]["checks"])
+        assert any(c["status"] == "Failed" for c in report_checks(bad["full"]))
         lib.write_text(LIB.replace("return x;", "\n return x + 0;"), encoding="utf8")
         edited = run("edit", "base")
         assert edited["prediction"]["candidates"] == ["Int32 independent(Int32 x)"]

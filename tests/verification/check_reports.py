@@ -23,7 +23,7 @@ def main():
         code = "@requires(x >= 0)\n@ensures(result == x)\nint identity(int x) { return x; }\n"
         src.write_text(code)
         baseline.write_text(code)
-        policy.write_text('<verification baseline="accepted.n"><target name="identity">'
+        policy.write_text('<verification baseline="accepted.n"><target name="Int32 identity(Int32 x)">'
                           '<example name="zero" inputs="0" expected="0"/></target></verification>')
         strict = ["--strict", "--policy", policy]
         conditional = ["--assume-nvm-boundaries"]
@@ -87,8 +87,15 @@ def main():
             proof.write_text(json.dumps(dict(record, evidence=altered)))
             project("check", flags, False)
         inspect(dict(record, inputs=dict(record["inputs"], runtime="")), "invalid")
-        for key in ("checks", "mode", "assumptions", "summary"):
+        for key in ("functions", "totals", "mode", "assumptions", "summary"):
             inspect({k: v for k, v in verified.items() if k != key}, "invalid")
+        for field, value in (("conclusion", "passed"), ("function", "other")):
+            altered = json.loads(json.dumps(failed))
+            group = next(g for g in altered["functions"] if g["conclusion"] != "passed")
+            group[field] = value
+            inspect(altered, "invalid")
+        inspect(dict(verified, checks=[]), "invalid")
+        inspect(dict(verified, totals={}), "invalid")
         # Normal compilation and VM execution do not require a solver.
         src.write_text("int main() { return 0; }")
         artifact = root / "entry.ncu"

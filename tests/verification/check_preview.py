@@ -1,4 +1,5 @@
 """Compare every interactive edit with a fresh verification process."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -36,7 +37,7 @@ def main():
         assert not part.returncode, (part.stderr, part.stdout[:200])
         data = json.loads(part.stdout)
         assert "gate" not in data and data["deferred"] == [INDEPENDENT]
-        assert {c["target"] for c in data["checks"]} == {TOP, HELPER}
+        assert {c["target"] for c in report_checks(data)} == {TOP, HELPER}
         assert call("--verification-preview", "--defer", "missing").returncode
         assert call("--verification-preview", "--strict", "--policy", "unused").returncode
         assert call("--verification-preview", "--assume-nvm-boundaries").returncode
@@ -56,12 +57,12 @@ def main():
             assert cold.returncode == int(not ok)
             full = portable(json.loads(cold.stdout), root, library(cc))
             assert result["assumptions"] == full["assumptions"] == []
-            assert set(result["fresh"]) == {c["target"] for c in full["checks"]} - set(hits)
+            assert set(result["fresh"]) == {c["target"] for c in report_checks(full)} - set(hits)
 
             def normalize(rows):
                 return sorted(json.dumps({k: v for k, v in row.items() if k != "values"},
                                          sort_keys=True) for row in rows)
-            assert normalize(result["checks"]) == normalize(full["checks"])
+            assert normalize(report_checks(result)) == normalize(report_checks(full))
             return result
 
         check([])

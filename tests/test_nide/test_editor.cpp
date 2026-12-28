@@ -144,9 +144,12 @@ private slots:
         CodeEditor editor;
         editor.setPlainText("@ensures(result == x)\nint f(int x) { return 0; }");
         editor.setContractsFolded(true);
-        const QByteArray report = R"({"gate":"blocked","checks":[{"status":"Failed",
+        const QByteArray report = R"({"gate":"blocked","mode":"standard","assumptions":[],"assumptionCount":0,
+            "totals":{"Failed":1,"Verified":0,"Unsupported":0,"Unknown":0},
+            "functions":[{"function":"f","conclusion":"defective","checks":[{"status":"Failed",
+            "category":"normal_return","message":"",
             "function":"f","property":"normal_return","location":{"file":"f.n","line":1},
-            "values":{"x":"-1"},"related_lines":[2],"path":[{"line":2,"truth":false}]}]})";
+            "values":{"x":"-1"},"related_lines":[2],"path":[{"line":2,"truth":false}]}]}]})";
         QVERIFY(QFile(abs("f.n")).open(QIODevice::WriteOnly));
         QVERIFY(QFile(abs("other.n")).open(QIODevice::WriteOnly));
         auto rows = editor.verificationRows(report, abs("f.n"), m_tmpDir.path());

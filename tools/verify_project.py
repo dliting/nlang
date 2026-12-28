@@ -1,4 +1,5 @@
 """Record and revalidate a closed set of NLang verification source units."""
+from verification_report import report_checks, validate
 import argparse
 import hashlib
 import json
@@ -30,17 +31,17 @@ def snapshot(root, entry, compiler, solver, nvm, io_ref=None, io_native=None, po
     files = sorted(root.rglob("*.n"))
     if entry not in files or any(p.resolve() != p or not p.is_file() for p in files):
         raise ValueError("expected regular source files and an entry under the project root")
-    inputs = {"schema": 2, "entry": entry.relative_to(root).as_posix(),
+    inputs = {"schema": 6, "entry": entry.relative_to(root).as_posix(),
               "sources": {p.relative_to(root).as_posix(): fingerprint(p) for p in files},
               "compiler": fingerprint(compiler), "solver": fingerprint(solver)}
     if nvm:
-        inputs.update({"schema": 3, "runtime": fingerprint(nvm), "boundary_model": "nvm-scheduler-v2"})
+        inputs.update({"schema": 7, "runtime": fingerprint(nvm), "boundary_model": "nvm-scheduler-v2"})
     if io_ref:
-        inputs.update({"schema": 4, "io_model": "nvm-io-v1",
+        inputs.update({"schema": 8, "io_model": "nvm-io-v1",
                        "io_reference": {name: fingerprint(io_ref / name) for name in IO_REFERENCE_SLOTS},
                        "io_native": fingerprint(io_native)})
     if policy:
-        inputs.update({"schema": 5, "policy": fingerprint(policy),
+        inputs.update({"schema": 9, "policy": fingerprint(policy),
                        "baseline": fingerprint(policy_baseline(policy))})
     inputs["mode"] = "strict" if policy else "conditional" if nvm else "standard"
     return inputs
@@ -64,7 +65,7 @@ def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None,
             command.extend(["--dependency", root / name])
     run = subprocess.run([*command, entry], capture_output=True, timeout=300)
     report = json.loads(run.stdout)
-    if run.returncode != 0 or report.get("gate") != "passed" or not report.get("checks"):
+    if run.returncode != 0 or report.get("gate") != "passed" or not validate(report):
         print(json.dumps(report, ensure_ascii=False))
         return 1
     if snapshot(root, entry, compiler, solver, nvm, io_ref, io_native, policy) != current:
@@ -86,7 +87,7 @@ def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None,
                                          delete=False) as out:
             json.dump({"inputs": current, "evidence": report}, out, indent=2)
         Path(out.name).replace(summary)
-    print(f"Verified {len(current['sources'])} source units and {len(report['checks'])} checks")
+    print(f"Verified {len(current['sources'])} source units and {len(report_checks(report))} checks")
     return 0
 
 

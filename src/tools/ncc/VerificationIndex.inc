@@ -57,7 +57,7 @@ struct VerificationIndex {
             const auto& entry = entries[i];
             auto match = functions.find(entry.name);
             const bool target = match != functions.end() && match->second == fn &&
-                entry.name.find('.') == string::npos && !Properties(*fn).empty();
+                dynamic_cast<const SnNamespace*>(fn->Parent()) && !Properties(*fn).empty();
             if (i) out += ",";
             out += "{\"name\":" + Quote(entry.name) + ",\"signature\":" + Quote(fn->ToString()) +
                 ",\"at\":" + Origin(*fn) + ",\"body\":" + Span(*fn) + ",\"contracts\":[";

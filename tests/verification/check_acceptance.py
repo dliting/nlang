@@ -39,6 +39,8 @@ class AcceptanceTests(unittest.TestCase):
             self.assertGreaterEqual(item["iterations"], 1)
             self.assertGreater(item["median_ms"], 0)
             self.assertGreaterEqual(item["p95_ms"], item["median_ms"])
+        for case in ("leaf_edit", "contract_edit"):
+            self.assertIn(report["scenarios"][case]["affected"], report["scenarios"][case]["fresh"])
         metrics = report["metrics"]
         self.assertEqual(metrics, derive(report))
         self.assertEqual(metrics["no_change_hit_rate"], 1.0)
@@ -74,9 +76,9 @@ class AcceptanceTests(unittest.TestCase):
             ("errors", lambda r: r["scenarios"]["cold"].update({"median_ms": -1})),
             ("errors", lambda r: r["metrics"].update({"no_change_hit_rate": 0.5})),
             ("errors", lambda r: r["metrics"].update({"stale_success": True})),
-            ("errors", lambda r: r["scenarios"]["tool_replace"].update({"reused": ["f0"]})),
-            ("errors", lambda r: r["scenarios"]["leaf_edit"].update({"reused": ["f6"]})),
-            ("errors", lambda r: r["scenarios"]["contract_edit"].update({"reused": ["f7"]})),
+            ("errors", lambda r: r["scenarios"]["tool_replace"].update({"reused": ["Int32 f0(Int32 x)"]})),
+            ("errors", lambda r: r["scenarios"]["leaf_edit"].update({"reused": ["Int32 f6(Int32 x)"]})),
+            ("errors", lambda r: r["scenarios"]["contract_edit"].update({"reused": ["Int32 f7(Int32 x)"]})),
             ("errors", lambda r: r["scenarios"]["contract_edit"].update({"state": "complete"})),
             ("errors", lambda r: r["scenarios"]["no_change"].update({"agree": False})),
             ("errors", lambda r: r["scenarios"]["cold"]["times_ms"].pop()),

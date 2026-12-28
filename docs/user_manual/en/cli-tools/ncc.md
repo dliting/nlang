@@ -213,13 +213,15 @@ Keep the accepted source and independent examples in a trusted location. This po
 
 ```xml
 <verification baseline="accepted.n">
-  <target name="identity">
+  <target name="Int32 identity(Int32 x)">
     <example name="zero" inputs="0" expected="0"/>
   </target>
 </verification>
 ```
 
-Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons select functions by name and require a scalar return value. Use uniquely named wrappers for overloaded functions.
+Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate example arguments with spaces in parameter order. Omit expected for an input that should be rejected. Strict comparisons require a scalar return value. Copy the exact target name from `ncc --verification-index main.n`, including the parameter names and types. Overloads have distinct signatures. For example, `Int32 identity(Int32 x)` and `Long identity(Long x)` select different functions.
+
+The JSON report groups observations under `functions`. Each group has a `function` signature, a `conclusion` and a `checks` array. A failed check makes the conclusion `defective`. Other blocking results make it `incomplete`. Otherwise it is `passed`. Each check identifies the initiating `target`, the checked `function`, a stable `category`, a readable `message` and the source location. A callee may appear under more than one target. `totals` counts checks by status, including repeats. Use `gate` for the overall result.
 
 In the JSON report, gate gives the overall decision. Each item in checks identifies the target, function, property, location, path and candidate values. Integer values are decimal strings. MayWrap indicates possible machine integer wraparound. Missing targets, removed properties, contradictory preconditions, unsupported operations, timeouts and tool errors cause a nonzero exit code.
 
@@ -257,7 +259,7 @@ Place `@invariant(0 <= pos && pos <= size)` immediately before a top-level class
 
 An observation can return a scalar field or an expression using field addition and subtraction. In a postcondition, `old(remaining())` uses the field values at entry. A local alias initialized from `this` shares the receiver state. Other alias sources and calls with unknown effects block verification.
 
-Use a qualified method name such as `<target name="Buffer.skip"/>` in a strict policy with an accepted baseline. The verifier compares the fields written by the two bodies, including writes through a receiver alias. Writing an additional field fails the `write_scope` check even if all return values still satisfy the interface. This comparison requires an explicit class invariant and a method body. Changes to protected clauses require review.
+Use a qualified method name such as `<target name="Buffer.Bool skip(Int32 n)"/>` in a strict policy with an accepted baseline. The verifier compares the fields written by the two bodies, including writes through a receiver alias. Writing an additional field fails the `write_scope` check even if all return values still satisfy the interface. This comparison requires an explicit class invariant and a method body. Changes to protected clauses require review.
 
 Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
 
@@ -355,7 +357,7 @@ Keep the following process running while editing a project.
 python tools/verify_preview.py --root project --entry main.n --ncc path/to/ncc --z3 path/to/z3
 ```
 
-Enter `check`, save your edits and enter `check` again. Each line of JSON lists the targets checked this time in `fresh` and those reused from the previous run in `reused`. Read `reason` for the decision. Inspect `checks` for a blocked run and `reason` for an error. Preview results do not provide a verification gate. Run the project's required checks independently.
+Enter `check`, save your edits and enter `check` again. Each line of JSON lists the targets checked this time in `fresh` and those reused from the previous run in `reused`. Read `reason` for the decision. Inspect `functions[].checks` for a blocked run and `reason` for an error. Preview results do not provide a verification gate. Run the project's required checks independently.
 
 Enter `clear` to discard the record or `quit` to exit. Ctrl+C cancels and exits. The process keeps only the last eligible standard result, with a default limit of 128 targets and an 8 MiB serialized size limit. Use `--capacity 0` to disable reuse. Location changes, unresolved dependencies and recursion trigger rechecking.
 

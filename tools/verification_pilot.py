@@ -1,4 +1,5 @@
 """Run a fixed engineering pilot over repository samples and report every goal."""
+from verification_report import report_checks
 import argparse
 from collections import Counter
 import difflib
@@ -79,11 +80,11 @@ PROJECTS = {
                         "property": "exit", "expected": "Observed"}]},
             {"id": "proof", "kind": "verify", "entry": "entry.n", "sources": ["entry.n"],
              "modify": {"entry.n": lambda text: text + CLASS_BOUNDED},
-             "goals": [{"id": "bounded_sum", "kind": "proof", "target": "boundedSum",
+             "goals": [{"id": "bounded_sum", "kind": "proof", "target": "Int32 boundedSum(Int32 x, Int32 y)",
                         "property": "normal_return", "expected": "Verified"}]},
             {"id": "control", "kind": "verify", "entry": "entry.n", "sources": ["entry.n"],
              "control": True, "modify": {"entry.n": lambda text: text + CLASS_BOUNDED_BAD},
-             "goals": [{"id": "bounded_sum_bad", "kind": "proof", "target": "boundedSum",
+             "goals": [{"id": "bounded_sum_bad", "kind": "proof", "target": "Int32 boundedSum(Int32 x, Int32 y)",
                         "property": "normal_return", "expected": "Failed"}]},
         ],
     },
@@ -96,11 +97,11 @@ PROJECTS = {
                         "property": "exit", "expected": "Observed"}]},
             {"id": "proof", "kind": "verify", "entry": "entry.n", "sources": ["entry.n"],
              "modify": {"entry.n": lambda text: text + ARRAY_FIRST},
-             "goals": [{"id": "first_read", "kind": "proof", "target": "firstRead",
+             "goals": [{"id": "first_read", "kind": "proof", "target": "Int32 firstRead(Int32[] a)",
                         "property": "normal_return", "expected": "Verified"}]},
             {"id": "control", "kind": "verify", "entry": "entry.n", "sources": ["entry.n"],
              "control": True, "modify": {"entry.n": lambda text: text + ARRAY_FIRST_BAD},
-             "goals": [{"id": "first_read_bad", "kind": "proof", "target": "firstRead",
+             "goals": [{"id": "first_read_bad", "kind": "proof", "target": "Int32 firstRead(Int32[] a)",
                         "property": "normal_return", "expected": "Failed"}]},
         ],
     },
@@ -109,19 +110,19 @@ PROJECTS = {
         "runs": [
             {"id": "read_int", "kind": "verify", "entry": "entry.n", "sources": [],
              "add": {"entry.n": IO_READ_INT},
-             "goals": [{"id": "read_int", "kind": "proof", "target": "readProbe",
+             "goals": [{"id": "read_int", "kind": "proof", "target": "Int32 readProbe()",
                         "property": "entry", "expected": "Unsupported"}]},
             {"id": "has_input", "kind": "verify", "entry": "entry.n", "sources": [],
              "add": {"entry.n": IO_HAS_INPUT},
-             "goals": [{"id": "has_input", "kind": "proof", "target": "hasProbe",
+             "goals": [{"id": "has_input", "kind": "proof", "target": "Int32 hasProbe()",
                         "property": "entry", "expected": "Unsupported"}]},
             {"id": "read_int_control", "kind": "verify", "entry": "entry.n", "sources": [],
              "control": True, "add": {"entry.n": IO_READ_INT_BAD},
-             "goals": [{"id": "read_int_bad", "kind": "proof", "target": "readProbe",
+             "goals": [{"id": "read_int_bad", "kind": "proof", "target": "Int32 readProbe()",
                         "property": "entry", "expected": "Unsupported"}]},
             {"id": "has_input_control", "kind": "verify", "entry": "entry.n", "sources": [],
              "control": True, "add": {"entry.n": IO_HAS_INPUT_BAD},
-             "goals": [{"id": "has_input_bad", "kind": "proof", "target": "hasProbe",
+             "goals": [{"id": "has_input_bad", "kind": "proof", "target": "Int32 hasProbe()",
                         "property": "entry", "expected": "Unsupported"}]},
         ],
     },
@@ -133,17 +134,17 @@ PROJECTS = {
              "sources": ["main.n", "utils.n"],
              "modify": {"main.n": lambda text: HELLO_MAIN + text, "utils.n": hello_utils},
              "goals": [
-                 {"id": "entry_return", "kind": "proof", "target": "main",
+                 {"id": "entry_return", "kind": "proof", "target": "Int32 main()",
                   "property": "normal_return", "expected": "Verified"},
-                 {"id": "fixed_call", "kind": "proof", "target": "check",
+                 {"id": "fixed_call", "kind": "proof", "target": "Int32 check()",
                   "property": "normal_return", "expected": "Verified"}]},
             {"id": "control", "kind": "verify", "entry": "main.n", "deps": ["utils.n"],
              "sources": ["main.n", "utils.n"], "control": True,
              "modify": {"main.n": lambda text: HELLO_MAIN + text, "utils.n": hello_utils_bad},
              "goals": [
-                 {"id": "entry_return_bad", "kind": "proof", "target": "main",
+                 {"id": "entry_return_bad", "kind": "proof", "target": "Int32 main()",
                   "property": "normal_return", "expected": "Failed"},
-                 {"id": "fixed_call_bad", "kind": "proof", "target": "check",
+                 {"id": "fixed_call_bad", "kind": "proof", "target": "Int32 check()",
                   "property": "normal_return", "expected": "Failed"}]},
         ],
     },
@@ -152,16 +153,16 @@ PROJECTS = {
         "runs": [
             {"id": "proof_call", "kind": "verify", "entry": "mylib.n", "sources": ["mylib.n"],
              "modify": {"mylib.n": lib_square},
-             "goals": [{"id": "fixed_call", "kind": "proof", "target": "check",
+             "goals": [{"id": "fixed_call", "kind": "proof", "target": "Int32 check()",
                         "property": "normal_return", "expected": "Verified"}]},
             {"id": "proof_entry", "kind": "verify", "entry": "main.n", "deps": ["mylib.n"],
              "sources": ["main.n", "mylib.n"],
              "modify": {"main.n": lambda text: LIB_MAIN + text},
-             "goals": [{"id": "entry_return", "kind": "proof", "target": "main",
+             "goals": [{"id": "entry_return", "kind": "proof", "target": "Int32 main()",
                         "property": "normal_return", "expected": "Unsupported"}]},
             {"id": "control", "kind": "verify", "entry": "mylib.n", "sources": ["mylib.n"],
              "control": True, "modify": {"mylib.n": lib_square_bad},
-             "goals": [{"id": "fixed_call_bad", "kind": "proof", "target": "check",
+             "goals": [{"id": "fixed_call_bad", "kind": "proof", "target": "Int32 check()",
                         "property": "normal_return", "expected": "Failed"}]},
         ],
     },
@@ -216,12 +217,12 @@ def execute(argv, work):
 
 
 def aggregate(report, target, prop):
-    rows = [row for row in report.get("checks", [])
+    rows = [row for row in report_checks(report)
             if row.get("target") == target and row.get("property") == prop]
     if not rows:
         return "Missing", "no matching obligation"
     statuses = [row.get("status") for row in rows]
-    reason = next((row.get("reason", "") for row in rows if row.get("reason")), "")
+    reason = next((row.get("message", "") for row in rows if row.get("message")), "")
     if "Failed" in statuses:
         return "Failed", reason
     if "Unsupported" in statuses:
@@ -303,10 +304,10 @@ def observe_run(run, files, paths, stdlib, work):
                                     elapsed_ms(start)) for spec in run["goals"]]
             record["elapsed_ms"] = elapsed_ms(start)
             return record
-        configuration = next((row for row in report.get("checks", [])
+        configuration = next((row for row in report_checks(report)
                               if row.get("property") == "configuration"), None)
         if configuration is not None:
-            record["analysis_error"] = configuration.get("reason", "analysis failed")
+            record["analysis_error"] = configuration.get("message", "analysis failed")
         for spec in run["goals"]:
             if configuration is not None:
                 actual, reason = "Unsupported", record["analysis_error"]

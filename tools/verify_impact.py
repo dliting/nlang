@@ -1,4 +1,5 @@
 """Predict NLang recheck scope, then always check the entire project."""
+from verification_report import report_checks, validate
 import argparse
 from dataclasses import dataclass
 import json
@@ -84,11 +85,12 @@ def run(root, entry, compiler, solver, baseline):
 
     # Neither an index failure nor an apparent hit may bypass this invocation.
     code, full = project.verify(current)
+    validate(full)
     record["full"] = full
     if project.inputs() != current:
         record["disagreements"].append("inputs changed during verification")
     if (code != {"passed": 0, "blocked": 1}.get(full["gate"])
-            or full["mode"] != "standard" or not full["checks"]
+            or full["mode"] != "standard" or not report_checks(full)
             or full["assumptionCount"] or full["assumptions"]):
         record["disagreements"].append("invalid standard verification report")
     for name in prediction["candidates"]:

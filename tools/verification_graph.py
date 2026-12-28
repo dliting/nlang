@@ -1,4 +1,5 @@
 """Dependency graph for shadow predictions. A graph never authorizes proof reuse."""
+from verification_report import report_checks
 from collections import Counter, defaultdict, deque
 from hashlib import sha256
 import json
@@ -147,7 +148,7 @@ def targets(report):
 def evidence(report, name, checks=None):
     nodes = {n["name"]: n for n in report["nodes"].values()}
     rows = []
-    for check in (report["full"]["checks"] if checks is None else checks):
+    for check in (report_checks(report["full"]) if checks is None else checks):
         if check["target"] != name:
             continue
         node = nodes[check["function"]]
@@ -172,7 +173,7 @@ def predict(old, new):
     full = old["full"]
     if full["mode"] != "standard" or full["assumptions"] or full["assumptionCount"]:
         raise ValueError("nonstandard baseline")
-    return candidates_for(old, new, full["checks"])
+    return candidates_for(old, new, report_checks(full))
 
 
 def candidates_for(old, new, rows):

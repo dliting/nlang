@@ -1,4 +1,5 @@
 """Check constructor, invariant restoration and cursor promises through ncc."""
+from report_support import report_checks
 import json
 from pathlib import Path
 import subprocess
@@ -43,7 +44,7 @@ def main():
             if strict:
                 policy = Path(tmp) / "policy.xml"
                 (Path(tmp) / "accepted.n").write_text(SOURCE, encoding="utf8")
-                policy.write_text('<verification baseline="accepted.n"><target name="Buffer.skip(Int32 n)"/></verification>')
+                policy.write_text('<verification baseline="accepted.n"><target name="Buffer.Bool skip(Int32 n)"/></verification>')
                 flags = ["--strict", "--policy", policy]
             run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, *flags, path],
                                  capture_output=True, timeout=90)
@@ -51,8 +52,8 @@ def main():
             assert (run.returncode == 0) == (failed is None), report
             if failed:
                 assert any(c["property"] == failed and c["status"] == "Failed"
-                           for c in report["checks"]), report
-            return {c["property"] for c in report["checks"] if c["status"] == "Verified"}
+                           for c in report_checks(report)), report
+            return {c["property"] for c in report_checks(report) if c["status"] == "Verified"}
 
         assert {"class_invariant", "assertion", "normal_return"} <= check(SOURCE)
         check(SOURCE.replace("pos = 0", "pos = 1"), "class_invariant")

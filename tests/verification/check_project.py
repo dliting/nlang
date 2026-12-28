@@ -36,7 +36,7 @@ class Direct implements Identity { public int read(int x) { return x; } }
         run("check", True)
         proof = root / "proof.json"
         original = proof.read_text(encoding="utf8")
-        for key, value in (("gate", "blocked"), ("checks", [])):
+        for key, value in (("gate", "blocked"), ("functions", [])):
             altered = json.loads(original)
             altered["evidence"][key] = value
             proof.write_text(json.dumps(altered), encoding="utf8")
