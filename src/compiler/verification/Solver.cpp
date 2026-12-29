@@ -133,15 +133,29 @@ Report Verify(const ProofPlan& plan, const SolverOptions& options)
     try {
         const auto encoding = Encode(plan);
         Session session{plan, options, encoding};
-        Report report{session.Query("", Status::Feasible, Status::Contradictory)};
-        if (report.entry.status != Status::Feasible) return report;
+        //A poisoned entry (an unsupported precondition) never reaches the
+        //solver; the remaining clean goals are still checked below.
+        Report report{plan.entryUnknown
+            ? Outcome{Status::Unknown, "depends on unsupported construct"}
+            : session.Query("", Status::Feasible, Status::Contradictory)};
+        if (!plan.entryUnknown && report.entry.status != Status::Feasible) return report;
         for (const auto& goal : plan.goals) {
+            //A tainted obligation carries no trustworthy state; report it
+            //without asking the solver, so no stale fact can prove it.
+            if (goal.tainted) {
+                report.goals.push_back({Status::Unknown, "depends on unsupported construct"});
+                continue;
+            }
             report.goals.push_back(session.Check(goal, Name(goal.predicate)));
             const auto status = report.goals.back().status;
             if (goal.kind == GoalKind::CallPrecondition && status != Status::Proved &&
                 status != Status::Unreachable) return report;
         }
         for (const auto& range : plan.ranges) {
+            if (range.tainted) {
+                report.ranges.push_back({Status::Unknown, "depends on unsupported construct"});
+                continue;
+            }
             const auto id = range.operation;
             report.ranges.push_back(session.Check(range,
                 InRange(plan.terms.at(id).type, session.encoding.exact.at(id)), id));

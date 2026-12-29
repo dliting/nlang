@@ -117,7 +117,6 @@ bool Fits(NodeKind type, const string& decimal)
 
 Encoding Encode(const ProofPlan& plan)
 {
-    if (plan.error) throw Unsupported(plan.error->message);
     Encoding result;
     std::ostringstream out;
     for (const auto& term : plan.terms) {

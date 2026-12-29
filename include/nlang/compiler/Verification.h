@@ -62,12 +62,14 @@ struct Goal {
     std::vector<Definition> definitions;
     TermId predicate;
     std::optional<Site> clause;
+    bool tainted = false;
 };
 
 struct Diagnostic {
     Site site;
     std::string message;
     std::string category = "unsupported_construct";
+    std::string property = "statement";
 };
 struct Precondition { Site site; TermId predicate; };
 struct RangeCheck {
@@ -75,6 +77,7 @@ struct RangeCheck {
     std::vector<Decision> path;
     std::vector<Definition> definitions;
     TermId operation;
+    bool tainted = false;
 };
 struct ArrayWrite { TermId before, after, index, value; };
 struct ArrayRead { TermId array, index, value; };
@@ -97,7 +100,11 @@ struct ProofPlan {
     std::vector<Precondition> preconditions;
     std::vector<Goal> goals;
     std::vector<RangeCheck> ranges;
-    std::optional<Diagnostic> error;
+    // Unsupported constructs no longer abort generation: each diagnostic
+    // names the site, category and check property; goals and ranges after
+    // the poison point are marked tainted and reported as Unknown.
+    std::vector<Diagnostic> diagnostics;
+    bool entryUnknown = false;
     std::vector<BoundaryAssumption> boundaries;
 };
 

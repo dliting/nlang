@@ -241,10 +241,6 @@ void ReportFunction(Output& out, const FunctionReport& function)
     const auto& plan = function.plan;
     for (const auto& event : plan.boundaries) out.assumptions.events.emplace_back(function.name, event);
     auto entry = Describe(function.name, "entry", report.entry, plan);
-    if (plan.error) {
-        entry.location = plan.error->site;
-        entry.category = plan.error->category;
-    }
     out.Add(std::move(entry));
     for (size_t i = 0; i < report.goals.size(); ++i) {
         const auto& goal = plan.goals.at(i);
@@ -263,6 +259,14 @@ void ReportFunction(Output& out, const FunctionReport& function)
         if (outcome.status == Status::Counterexample) item.status = "MayWrap";
         if (outcome.exact) item.values["$exact"] = *outcome.exact;
         if (outcome.machine) item.values["$machine"] = *outcome.machine;
+        out.Add(std::move(item));
+    }
+    //Unsupported constructs are reported once per poisoned path. The other
+    //rows keep their own results, so a real defect is never hidden by them.
+    for (const auto& diagnostic : plan.diagnostics) {
+        Check item{function.name, diagnostic.property, "Unsupported", diagnostic.message};
+        item.location = diagnostic.site;
+        item.category = diagnostic.category;
         out.Add(std::move(item));
     }
 }
@@ -397,7 +401,7 @@ void VerifySelected(Output& out, const SnFunction& fn, const Target& target, con
     if (!calls.complete) out.blocked = true;
     const auto& plan = calls.functions.back().plan;
     auto present = Properties(fn);
-    if (plan.goals.empty() && !plan.error)
+    if (plan.goals.empty() && plan.diagnostics.empty())
         out.Add({TargetKey(fn), "scope", "MissingProperty", "no proof obligations"});
     if (opts.strict && calls.complete) {
         //An assertion can produce several paths, or none after an early return.
