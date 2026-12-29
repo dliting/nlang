@@ -34,7 +34,9 @@ namespace nlang
 bool ExprResolveAccessor::ResolveStringSubscript(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (!pBaseType || pBaseType->Kind() != NK_String)
+	//Access's entry gate rejects the type-less base, so the binds
+	//below it never see a null type (v0.16.21 convergence).
+	if (pBaseType->Kind() != NK_String)
 		return false;
 	//v0.12.7 Task 11: slices view arrays; strings are immutable values.
 	for (auto *pIndex : sn.Indices())
@@ -82,7 +84,8 @@ bool ExprResolveAccessor::ResolveStringSubscript(SnSubscriptExpr &sn,
 bool ExprResolveAccessor::TryResolveContainerSubscript(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (!pBaseType || pBaseType->Kind() != NK_ClassDecl)
+	//Access's entry gate rejects the type-less base (v0.16.21).
+	if (pBaseType->Kind() != NK_ClassDecl)
 		return false;
 	auto* pClass = static_cast<SnClassDecl*>(pBaseType);
 	if (!pClass->IsGenericInstantiation())
@@ -341,6 +344,21 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	//Look up arr.length-style access is handled by MemberExpr.
 	//For now, the result type of subscript is the element type.
 	auto* arrayType = sn.Array()->EvalDataType();
+	//v0.16.21: the ONE judgment point for "the base never got a
+	//type". A failed signature (an unresolved return type stops the
+	//signature, so later parameters are never typed) leaves the
+	//base's EvalDataType null, and every bind below reads the type's
+	//kind — the element bind used to walk the null into
+	//ArrayInstantiationElem (the charset.n / form/body.n standalone
+	//crash). Reject here with the base-kind wording and none of the
+	//binds see a null type.
+	if (!arrayType)
+	{
+		m_Env.Log(CLL_Error, sn.Location(),
+			"subscript requires an array, string, List or Dict base, "
+			"got \"null\".");
+		return;
+	}
 	if (ResolveStringSubscript(sn, arrayType))
 		return;
 	if (TryResolveContainerSubscript(sn, arrayType))
@@ -406,7 +424,10 @@ bool ExprResolveAccessor::BindSliceViewType(SnSubscriptExpr &sn)
 bool ExprResolveAccessor::BindSubscriptElemType(SnSubscriptExpr &sn,
 	SnField *pBaseType)
 {
-	if (pBaseType && pBaseType->Kind() == NK_ArrayTypeToken)
+	//Access's entry gate rejects the type-less base (v0.16.21), so
+	//pBaseType is non-null here and ArrayInstantiationElem below is
+	//safe.
+	if (pBaseType->Kind() == NK_ArrayTypeToken)
 	{
 		//Stage-2: the index count must equal the token rank — the named
 		//arity diagnostic replaces the old single-index assumption.
@@ -439,7 +460,7 @@ bool ExprResolveAccessor::BindSubscriptElemType(SnSubscriptExpr &sn,
 		m_Env.Log(CLL_Error, sn.Location(),
 			"subscript requires an array, string, List or Dict base, "
 			"got \"%s\".",
-			pBaseType ? pBaseType->ToString().c_str() : "null");
+			pBaseType->ToString().c_str());
 		return false;
 	}
 	return true;
