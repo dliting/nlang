@@ -101,6 +101,13 @@ def obligations(name, fn, prop, status):
         }
         checks.append([signatures[target or function], signatures[function], kind, outcome])
 
+    if name == "untrusted-io":
+        #The generator now keeps the entry feasible, reports the native call
+        #as an unsupported expression and leaves the postcondition Unknown.
+        expect("probe")
+        expect("probe", "expression", "Unsupported")
+        expect("probe", "normal_return", "Unknown")
+        return sorted(checks)
     if prop != "entry":
         expect(fn)
     expect(fn, prop, status)
@@ -122,7 +129,11 @@ def obligations(name, fn, prop, status):
         expect(fn, target="top")
         expect(fn, prop, status, "top")
         if status == "Failed":
-            expect("top", "entry", "Unsupported")
+            #The caller's own entry stays feasible; the previously swallowed
+            #unsupported call and its tainted postcondition are reported.
+            expect("top")
+            expect("top", "expression", "Unsupported")
+            expect("top", "normal_return", "Unknown")
         else:
             expect("top")
             expect("top", prop, "Verified")
