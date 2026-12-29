@@ -99,6 +99,6 @@ Z3按`NLANG_Z3`、解释器同目录及其`Scripts`/`bin`、`PATH`查找。显�
 
 ### 遗留问题
 
-1. `parser_corpus_tests`的手写180秒TIMEOUT与计时表不一致；`check-timeouts`在配置新鲜时报告该行。属既有问题，由主会话裁决是否补计时行或删除手写属性。
+1. ~~`parser_corpus_tests`的手写180秒TIMEOUT与计时表不一致~~已解决（2026-12-29，`92c2ebdb`）：实测Debug 3.48秒补入计时行，删除手写TIMEOUT，三树口径的`check-timeouts`与`check-constants`均通过。
 2. 计划验收第2条写的是“清掉NLANG_Z3并使PATH里没有z3”，但本机py313/bin自带z3，清PATH后设计规定的解释器bin查找仍会命中。跳过路径用显式无效的`NLANG_Z3`验证；运行器把显式设置视为权威，不静默回退。若期望回退到其他查找位置，需要重新裁决。
 3. `check.py`的条目名`verification_check_tests`是本计划的命名裁决（去`check`前缀为空）。
