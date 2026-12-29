@@ -211,10 +211,8 @@ NATIVE_MODULE_SOURCE_PATTERNS = ("**/*.cpp", "**/*.h", "**/*.hpp")
 def module_of_native_dll(dll):
     """The module named by an nlang_<module>.dll / libnlang_<module>.so
     artifact name, or None when the name spells no module (the class
-    bound then judges it, so an unknown artifact is never left
-    unjudged). The libnlang_ arm is the v0.16.29 runner-guard face: the
-    batch tool only ever saw .dll, but the e2e runner judges POSIX
-    trees too (design docs/dev/ast_desingleton_v01629_design.md §2.2)."""
+    bound then judges it); the libnlang_ arm is the v0.16.29 runner
+    face — the batch tool only ever saw .dll (design §2.2)."""
     stem = Path(dll).stem
     for prefix in ("libnlang_", "nlang_"):
         if stem.startswith(prefix):
