@@ -76,3 +76,5 @@
 JSON按被检查函数分组，保留发起目标。函数结论为passed、defective、incomplete。totals按状态计数。诊断以category和message分列，未专门分类的生成错误使用unsupported_construct。工程schema分别更新为6、7、8、9。NIDE核对分组、统计与结论，拒绝旧格式。Qwen独立复审未报告中高问题。
 
 VS2022 Debug定向验收通过。两个重载分别按策略选择，tensor_tour仅报告无目标。CLI、工程复核、类、接口、循环、数组、条件边界、宿主、回调、异常、单锁、预览、失效、重放、差分、试点、固定审计及五个交互验收场景通过。Qt离屏编辑器48项通过，外部报告用例经check_reports.py单独通过。验证目标、求解器和手册测试通过。未运行发布级T2，合并与补签按第一批收尾安排。
+
+主会话独立复验（2026-12-29）：tensor_tour实测仅剩1条正确的「no verification targets」scope行（此前40条歧义诊断全部消除）；`verification_(targets|reports)_tests`通过；`check_reports.py`含CLI臂通过；IDE树`editor_tests`48项离屏全绿（复跑时确认Qt平台插件路径用msvc2019_64/plugins/platforms——一次误传路径导致无头运行失败弹窗，属测试环境问题非代码问题）。28项验证族在v0.16.22批次一并全绿。
