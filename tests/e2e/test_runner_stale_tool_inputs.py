@@ -345,7 +345,8 @@ def test_native_remedy_shape_depends_on_the_bound(
         runner._fail_on_stale_native_modules(tools['nvm'])
     assert exit_info.value.code == 2
     out = capsys.readouterr().out
-    assert 'nlang_net.dll' in out
+    #the message names the judged artifact (its per-platform spelling).
+    assert os.path.basename(artifact) in out
     assert 'rebuild the nlang_net target' in out
     assert 'force a clean of the target first' in out
     assert 'ninja -t clean nlang_net' in out
