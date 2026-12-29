@@ -60,11 +60,14 @@ def measure(run_once, iterations, warmup):
     for _ in range(iterations):
         start = perf_counter()
         last = run_once()
-        times.append(MS_PER_SECOND * (perf_counter() - start))
+        times.append(round(MS_PER_SECOND * (perf_counter() - start), 1))
+    # Summaries derive from the same rounded list that gets stored, so a
+    # later validation recomputes them exactly (a raw-median can sit on a
+    # .x5 boundary that the rounded items do not reproduce).
     return {"iterations": iterations,
             "median_ms": round(statistics.median(times), 1),
             "p95_ms": round(percentile(times, 0.95), 1),
-            "times_ms": [round(value, 1) for value in times],
+            "times_ms": times,
             "last": last}
 
 

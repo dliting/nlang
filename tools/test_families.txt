@@ -184,7 +184,13 @@ family exception e2e ^(exception_|finally_|super_|defer_|filter_|alt_)|user_thro
 # Verification core (v0.16.20): a verifier-source edit selects every
 # registered verification check (the 23 v0.16.20 entries, the two older
 # verification_* entries and the offline contract checker). The family
-# stays narrow: only src/compiler/verification is covered; the ncc CLI
-# and VM runtime paths keep their own families or fall back.
+# covers the verifier sources and the verification check corpus/tests:
+# editing a check script or its fixture is exactly a verification-family
+# change. The ncc CLI and VM runtime paths keep their own families or
+# fall back.
 family verification src src/compiler/verification/*
+family verification src tests/verification/*
+family verification src tools/verify_*.py
+family verification src tools/verification_*.py
+family verification src tools/verification_report.py
 family verification unit verification_.*_tests|contracts_checker_offline
