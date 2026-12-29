@@ -116,6 +116,41 @@ def main():
         check([])
         assert session.cache is None
 
+        # v0.16.22: reuse follows edits. Only the reused candidates' own
+        # positions matter; edits elsewhere no longer void the session.
+        # The targets live in entry.n (top line 3, independent line 5);
+        # helper lives in lib.n and any helper edit invalidates top.
+        session = Session(project)
+        lib.write_text(source, encoding="utf8")
+        entry.write_text(ENTRY, encoding="utf8")
+        check([])
+        # An edit inside helper: helper is fresh and its caller top is
+        # invalidated by the dependency graph; independent keeps reusing.
+        lib.write_text(source.replace("return x;", "int extra = 1;\n int more = 2;\n return x;"),
+                       encoding="utf8")
+        shifted = check([INDEPENDENT])
+        assert shifted["fresh"] == [HELPER, TOP]
+        lib.write_text(source, encoding="utf8")
+        # Restoring the library makes helper's body differ from the cached
+        # (edited) body, so helper re-verifies and top with it; independent
+        # keeps its reusable identity.
+        check([INDEPENDENT])
+        # Lines added between the import and the targets: the project
+        # context net (the hash over the text between functions) sees the
+        # insertion the dependency graph cannot, and voids the session —
+        # cached rows never ride over a graph-invisible edit.
+        entry.write_text(ENTRY.replace("import lib;\n",
+                                        "import lib;\nint pad1() { return 1; }\nint pad2() { return 2; }\n"),
+                         encoding="utf8")
+        padded = check([])
+        assert "context" in padded["reason"]
+        entry.write_text(ENTRY, encoding="utf8")
+        # An edited candidate cannot ride anything: the edit invalidates it.
+        entry.write_text("\n\n" + ENTRY.replace("return x;", "return x + 1;"), encoding="utf8")
+        edited = check([], False)
+        entry.write_text(ENTRY, encoding="utf8")
+        check([])
+
         cli = [sys.executable, ROOT / "tools/verify_preview.py", "--ncc", cc, "--z3", z3,
                "--root", root, "--entry", entry.name]
         for commands in ("check\ncheck\nclear\ncheck\nquit\n", "check\nquit\n"):

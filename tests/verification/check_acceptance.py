@@ -46,7 +46,13 @@ class AcceptanceTests(unittest.TestCase):
         self.assertEqual(metrics["no_change_hit_rate"], 1.0)
         self.assertFalse(metrics["stale_success"])
         self.assertTrue(report["scenarios"]["no_change"]["agree"])
-        self.assertEqual(report["scenarios"]["leaf_edit"]["reused"], [])
+        # v0.16.22: the position guard only binds the reused candidates, so
+        # a leaf edit reuses every other target; only the edited f6 is fresh.
+        reused = report["scenarios"]["leaf_edit"]["reused"]
+        self.assertEqual(sorted(reused), sorted(set(reused)))
+        self.assertIn(report["scenarios"]["leaf_edit"]["affected"], report["scenarios"]["leaf_edit"]["fresh"])
+        self.assertNotIn(report["scenarios"]["leaf_edit"]["affected"], reused)
+        self.assertEqual(len(reused), 12)
         self.assertEqual(report["scenarios"]["leaf_edit"]["state"], "complete")
         self.assertEqual(report["scenarios"]["contract_edit"]["reused"], [])
         self.assertEqual(report["scenarios"]["contract_edit"]["state"], "blocked")

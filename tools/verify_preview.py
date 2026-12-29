@@ -31,8 +31,24 @@ def exclusion(record, capacity):
 
 def reusable(old, current):
     result = candidates_for(old, current, old["checks"])
-    for key, node in current["nodes"].items():
-        past = old["nodes"][key]
+    # Only the reused candidates need stable positions: an edit elsewhere in
+    # the file may change other functions' lines without changing what the
+    # candidate itself verified. An edited candidate has already lost
+    # candidacy through the dependency graph. Names are unique among
+    # candidates (candidates_for rejects duplicates), so the name-keyed
+    # view below resolves each candidate to its single node.
+    #
+    # No line-shift handling is needed: the project-context net (the hash
+    # over the text between functions, per file) pins that text, so equal
+    # context implies unchanged line positions for every surviving
+    # function; a context change voids the session before reuse is even
+    # considered. Cached rows therefore always sit at their original
+    # lines whenever they are reused at all.
+    now = {n["name"]: (key, n) for key, n in current["nodes"].items()}
+    before = {n["name"]: n for n in old["nodes"].values()}
+    for name in result["candidates"]:
+        key, node = now[name]
+        past = before[name]
         if past["span"] != node["span"] or past["line"] != node["line"]:
             raise ValueError("source locations changed")
     return result["candidates"], result["invalidated"]
@@ -91,7 +107,9 @@ class Session:
         fresh = {row["target"] for row in report_checks(report)}
         rows = list(report_checks(report))
         if hits:
-            rows.extend(c for c in old["checks"] if c["target"] in hits)
+            # Cached rows keep their original lines: reuse only happens with
+            # an unchanged project context, which pins every line position.
+            rows.extend(deepcopy(c) for c in old["checks"] if c["target"] in hits)
         if code not in (0, 1) or not rows or report["assumptions"] or report["assumptionCount"]:
             raise ValueError("incomplete standard evidence")
 
