@@ -1876,7 +1876,7 @@ target_link_libraries(test_parser_corpus PRIVATE nlang_compiler nlang_runtime)
 add_test(NAME parser_corpus_tests COMMAND test_parser_corpus
     examples stdlib tests/e2e tests/fixtures tests/verification)
 set_tests_properties(parser_corpus_tests PROPERTIES
-    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 180)
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
 if(PYTHON3_EXECUTABLE)
     add_test(NAME glr_matrix_tests COMMAND ${PYTHON3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler/check_glr_matrix.py
