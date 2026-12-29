@@ -314,6 +314,25 @@ void ExprResolveAccessor::Access(SnSliceItemExpr &sn)
 //ExprResolverFancyRead.cpp — the 500-line source-size-guard split of
 //the acceptor, same shape as the v0.13.7 ExprResolverArrayOps.cpp.
 
+//v0.16.21: the ONE judgment point for "the base never got a type".
+//A failed signature (an unresolved return type stops the signature,
+//so later parameters are never typed) leaves the base's EvalDataType
+//null, and every bind below reads the type's kind — the element bind
+//used to walk the null into ArrayInstantiationElem (the charset.n /
+//form/body.n standalone crash). Reject here with the base-kind
+//wording; none of the binds see a null type, and the four
+//single-caller in-family guards converge to this point.
+bool ExprResolveAccessor::RejectTypeLessBase(SnSubscriptExpr &sn,
+	SnField *pBaseType)
+{
+	if (pBaseType)
+		return false;
+	m_Env.Log(CLL_Error, sn.Location(),
+		"subscript requires an array, string, List or Dict base, "
+		"got \"null\".");
+	return true;
+}
+
 void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 {
 	NLANG_ASSERT(!sn.IsResolved());
@@ -344,21 +363,10 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	//Look up arr.length-style access is handled by MemberExpr.
 	//For now, the result type of subscript is the element type.
 	auto* arrayType = sn.Array()->EvalDataType();
-	//v0.16.21: the ONE judgment point for "the base never got a
-	//type". A failed signature (an unresolved return type stops the
-	//signature, so later parameters are never typed) leaves the
-	//base's EvalDataType null, and every bind below reads the type's
-	//kind — the element bind used to walk the null into
-	//ArrayInstantiationElem (the charset.n / form/body.n standalone
-	//crash). Reject here with the base-kind wording and none of the
-	//binds see a null type.
-	if (!arrayType)
-	{
-		m_Env.Log(CLL_Error, sn.Location(),
-			"subscript requires an array, string, List or Dict base, "
-			"got \"null\".");
+	//v0.16.21: RejectTypeLessBase is the one type-less-base judgment
+	//point; the binds below never see a null type.
+	if (RejectTypeLessBase(sn, arrayType))
 		return;
-	}
 	if (ResolveStringSubscript(sn, arrayType))
 		return;
 	if (TryResolveContainerSubscript(sn, arrayType))
