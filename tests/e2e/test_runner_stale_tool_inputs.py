@@ -216,7 +216,142 @@ def test_module_of_native_dll_strips_both_prefixes():
 def test_native_build_root_is_the_native_dirs_parent(tmp_path):
     tools = make_tools(tmp_path)
     two = make_native_layout(tmp_path, 'Release')
+    #the build root anchors on a dir that JUDGES an artifact (design
+    #§2.3): an in-repo src/native sources dir exists earlier on the
+    #walk in real layouts and must never answer, so each layout here
+    #plants one.
+    (two / 'nlang_net.dll').write_text('stub', encoding='utf-8')
     assert runner._native_build_root(tools['nvm']) == str(tmp_path)
     shutil.rmtree(two)
     one = make_native_layout(tmp_path, None)
+    (one / 'nlang_net.dll').write_text('stub', encoding='utf-8')
     assert runner._native_build_root(tools['nvm']) == str(tmp_path)
+
+
+#--- v0.16.29 native staleness in the throat (design §2.2/§2.3) ---
+
+
+def make_native_repo_tree(tmp_path, with_project):
+    """A scratch repo that the native judgment can bind: the build
+    tree layout (tools + native/Release artifacts) and src/native
+    sources in one root; with_project plants a readable vcxproj so
+    the refined bound applies (listing the module's own sources
+    only)."""
+    tools = make_tools(tmp_path)
+    artifact = make_native_layout(tmp_path, 'Release') / 'nlang_net.dll'
+    artifact.write_text('stub', encoding='utf-8')
+    pin(artifact, TOOL_STAMP)
+    own = write_source(
+        tmp_path, 'src/native/net/net_core.cpp', OLD_SOURCE_STAMP)
+    if with_project:
+        project = tmp_path / 'src' / 'native' / 'nlang_net.vcxproj'
+        project.write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<Project xmlns="http://schemas.microsoft.com/developer/'
+            'msbuild/2003">\n'
+            '  <ItemGroup>\n'
+            '    <ClCompile Include="net/net_core.cpp" />\n'
+            '  </ItemGroup>\n'
+            '</Project>\n', encoding='utf-8')
+        pin(project, OLD_SOURCE_STAMP)
+    return tools, own, artifact
+
+
+def test_native_module_source_staleness_refuses_with_rebuild_remedy(
+        tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    tools, own, artifact = make_native_repo_tree(tmp_path, False)
+    pin(own, NEW_SOURCE_STAMP)
+    with pytest.raises(SystemExit) as exit_info:
+        runner._fail_on_stale_native_modules(tools['nvm'])
+    assert exit_info.value.code == 2
+
+
+def test_native_remedy_shape_depends_on_the_bound(
+        tmp_path, monkeypatch, capsys):
+    #Fallback bound (no readable project): the message carries the
+    #forced-clean tail — the WSL face's unperformable-plain-rebuild
+    #shape (design §2.2 / Review Focus 4).
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    tools, own, artifact = make_native_repo_tree(tmp_path, False)
+    posix = write_source(
+        tmp_path, 'src/native/net/net_platform_posix.cpp',
+        NEW_SOURCE_STAMP)
+    with pytest.raises(SystemExit) as exit_info:
+        runner._fail_on_stale_native_modules(tools['nvm'])
+    assert exit_info.value.code == 2
+    out = capsys.readouterr().out
+    assert 'nlang_net.dll' in out
+    assert 'rebuild the nlang_net target' in out
+    assert 'force a clean of the target first' in out
+    assert 'ninja -t clean nlang_net' in out
+    #Refined bound (project readable): the sibling platform unit is
+    #out of the bound and the refusal must NOT fire — nor may the
+    #plain remedy appear for the refined shape.
+    tools, own, artifact = make_native_repo_tree(tmp_path, True)
+    pin(posix, NEW_SOURCE_STAMP)
+    assert runner._fail_on_stale_native_modules(tools['nvm']) is None
+
+
+def test_native_header_in_closure_stales_the_artifact(
+        tmp_path, monkeypatch):
+    #The header, not the edit's own mtime, must be load-bearing: the
+    #appended include is re-pinned OLD, so only the include-closure
+    #walk can bring the NEW-stamped header into the bound.
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    tools, own, artifact = make_native_repo_tree(tmp_path, False)
+    header = tmp_path / 'include' / 'nlang_native_probe.h'
+    header.parent.mkdir()
+    header.write_text('// stub header', encoding='utf-8')
+    pin(header, NEW_SOURCE_STAMP)
+    with open(own, 'a', encoding='utf-8') as f:
+        #write_source pins no trailing newline; without the leading
+        #one the include fuses into the stub comment line and the
+        #line-anchored INCLUDE_LINE never sees it.
+        f.write('\n#include "nlang_native_probe.h"\n')
+    pin(own, OLD_SOURCE_STAMP)
+    with pytest.raises(SystemExit) as exit_info:
+        runner._fail_on_stale_native_modules(tools['nvm'])
+    assert exit_info.value.code == 2
+
+
+def test_package_build_root_now_derives_from_the_locator(
+        tmp_path, monkeypatch):
+    #Design §2.3: a WSL-shape tool layout (ninja: no config leaf) made
+    #the old dirname^5 derivation land one level ABOVE the build root
+    #and silently skip the package check; the locator-derived root must
+    #judge the stdlib pieces planted under the real build root. (A
+    #five-level MSVC shape would hand the old derivation the same
+    #root, so the red must come from the four-level shape.)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    make_repo(tmp_path)
+    for tool in ('ncc', 'nvm', 'ndb'):
+        path = tmp_path / 'src' / 'tools' / tool / tool
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('stub', encoding='utf-8')
+        pin(path, TOOL_STAMP)
+    (tmp_path / 'native').mkdir()
+    #the locator anchors on an artifact it judged (design §2.3); a
+    #real WSL build root carries libnlang_*.so, so the WSL-shape
+    #fixture plants the POSIX spelling — but the locator's artifact
+    #pattern itself is per-platform, so the WSL face must plant the
+    #POSIX name and this Windows-run face the DLL name for the test
+    #to judge the stdlib pieces on both (the libnlang_ arm itself is
+    #unit-pinned by test_module_of_native_dll_strips_both_prefixes).
+    native_dll = tmp_path / 'native' / (
+        'nlang_net.dll' if os.name == 'nt' else 'libnlang_net.so')
+    native_dll.write_text('stub', encoding='utf-8')
+    pin(native_dll, TOOL_STAMP)
+    (tmp_path / 'stdlib').mkdir()
+    for rel, stamp in (('stdlib/stdlib_x.nproj', TOOL_STAMP),
+                       ('stdlib/stdlib_x.npkg', OLD_SOURCE_STAMP),
+                       ('stdlib/stdlib_x.n', NEW_SOURCE_STAMP)):
+        path = tmp_path / rel
+        path.write_text('stub', encoding='utf-8')
+        pin(path, stamp)
+    with pytest.raises(SystemExit) as exit_info:
+        runner._fail_on_stale_tools(
+            str(tmp_path / 'src' / 'tools' / 'ncc' / 'ncc'),
+            str(tmp_path / 'src' / 'tools' / 'nvm' / 'nvm'),
+            str(tmp_path / 'src' / 'tools' / 'ndb' / 'ndb'))
+    assert exit_info.value.code == 2

@@ -366,16 +366,20 @@ def _native_module_files(nvm):
 def _native_build_root(nvm):
     """The build tree root for the package check and the vcxproj
     refinement (design §2.3): the parent of the build root's own
-    `native` directory. The first located dir is either
-    <build>/native/<cfg> (MSVC) or <build>/native (WSL ninja) -- strip
-    the config leaf, then take the parent."""
-    dirs = _native_search_dirs(nvm)
-    if not dirs:
-        return None
-    native_dir = Path(dirs[0])
-    if native_dir.name.lower() != 'native':
-        native_dir = native_dir.parent
-    return str(native_dir.parent)
+    `native` directory -- the parent of the first search-order dir
+    that actually holds an artifact (the judgment dir), either
+    <build>/native/<cfg> (MSVC) or <build>/native (WSL ninja). Not
+    merely the first EXISTING dir: an in-repo src/native sources dir
+    sits earlier on the walk in every real layout (both faces nest the
+    build tree beside src/) and would hand back a source directory the
+    refinement then reads one level off."""
+    for search_dir in _native_search_dirs(nvm):
+        if glob.glob(os.path.join(search_dir, NATIVE_ARTIFACT_PATTERN)):
+            native_dir = Path(search_dir)
+            if native_dir.name.lower() != 'native':
+                native_dir = native_dir.parent
+            return str(native_dir.parent)
+    return None
 
 
 #Directories the tools are built from, and the suffixes of the sources in
@@ -470,12 +474,13 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
-    The native modules (src/native, dlopen'd at runtime) and the IDE
-    sources (src/tools/nide, built only behind NLANG_BUILD_IDE) are
-    excluded the same way: no tool links either, so their edits can
-    never advance the tools' mtime and the alarm they raise is one no
-    tool rebuild can ever clear. A stale native .so is caught by its
-    own check; a stale IDE binary belongs to the IDE tree's gate.
+    Native modules now have their own staleness check below
+    (_fail_on_stale_native_modules, per-module, loader-order
+    located); the IDE sources (src/tools/nide, built only behind
+    NLANG_BUILD_IDE) stay excluded the same way: no tool links them,
+    so their edits can never advance the tools' mtime and the alarm
+    they raise is one no tool rebuild can ever clear — a stale IDE
+    binary belongs to the IDE tree's gate.
     """
     newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
@@ -507,14 +512,15 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     #projects name the package set (<build>/stdlib/<domain>.nproj, one
     #per domain): a project without its package means the packing step
     #has not run, and every import of that domain would fail at load
-    #time. Derived from the ncc path (<build>/src/tools/ncc/<cfg>/
-    #ncc.exe); skipped when no project sits at that layout (an installed
-    #tool tree ships its packages beside the binaries, not under a build
-    #root).
-    build_root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.dirname(ncc)))))
+    #time. Derived from the loader-order native locator (design §2.3:
+    #the parent of the build root's own native dir — the old
+    #dirname-of-ncc^5 landed one level ABOVE a WSL ninja build root and
+    #silently skipped the whole check); None for an installed tool
+    #tree, which ships its packages beside the binaries, not under a
+    #build root.
+    build_root = _native_build_root(nvm)
     projects = sorted(glob.glob(os.path.join(
-        build_root, 'stdlib', '*.nproj')))
+        build_root, 'stdlib', '*.nproj'))) if build_root else []
     if projects:
         #The packing step's own source glob (recursive under every unit's
         #directory), spelled out one pattern per depth because glob's "*"
@@ -542,6 +548,59 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
                           f"nlang_stdlib_package target before running the "
                           f"suite (stale-package results are meaningless)")
                     sys.exit(2)
+    #v0.16.29 (design §2): the native module artifacts the VM will
+    #actually load — loader-order located, one judged file per
+    #module, per-module bounds from gate_freshness.
+    _fail_on_stale_native_modules(nvm)
+
+
+def _fail_on_stale_native_modules(nvm):
+    """v0.16.29 design §2.2: every located native module artifact must
+    be at least as new as the sources its module compiles. The bound
+    is gate_freshness's per-module rule (the generated project's
+    compiled closure when readable, the module-directory glob
+    otherwise) with the shared sources merged into every module bound;
+    the remedy text is split by bound — a refined bound's rebuild is
+    always performable, a fallback bound can contain platform
+    siblings this configuration never compiles (a Windows-only edit on
+    an incremental WSL tree), so its message carries the forced-clean
+    tail. No located artifacts at all (an installed tool tree) is the
+    skip shape, same as the package check's."""
+    module_files = _native_module_files(nvm)
+    if not module_files:
+        return
+    gate = _gate_freshness_module()
+    repo = REPO_ROOT
+    shared = gate.native_shared_inputs(repo)
+    for module, artifact in sorted(module_files.items()):
+        if not os.path.isfile(artifact):
+            continue
+        compiled = gate.gate_freshness_project\
+            .project_compiled_sources(
+                _native_build_root(nvm), module)
+        refined = bool(compiled)
+        files = (gate.include_closure(repo, compiled)[0] if refined
+                 else gate.native_module_inputs(repo, module))
+        if files:
+            bound, bound_name = _newest_file(files + shared)
+        else:
+            #No module graph at all (an orphan artifact): the class
+            #bound, never a guessed-narrower one (gate_freshness's
+            #orphan rule; the shared sources are part of that bound).
+            bound, bound_name = _newest_file(
+                gate.native_inputs(repo))
+        if os.path.getmtime(artifact) < bound:
+            message = (f"ERROR: {_display_path(artifact)} is older "
+                       f"than {bound_name} - rebuild the "
+                       f"nlang_{module} target before running the "
+                       f"suite (stale native-module results are "
+                       f"meaningless)")
+            if not refined:
+                message += (" If the build system considers it up to "
+                            "date, force a clean of the target first "
+                            "(ninja -t clean nlang_%s)" % module)
+            print(message)
+            sys.exit(2)
 
 
 def default_tour():

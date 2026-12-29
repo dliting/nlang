@@ -161,6 +161,9 @@ INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 
 def native_sources(repo):
     """The units the native DLLs compile."""
+    #Path-normalized like the rest of this module: the runner passes
+    #REPO_ROOT, a str (the batch tool passes a Path; both work).
+    repo = Path(repo)
     return [path
             for pattern in NATIVE_SOURCE_PATTERNS
             for path in glob.glob(str(repo / pattern), recursive=True)]
