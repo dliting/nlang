@@ -437,10 +437,30 @@ def _git_human_sources():
             if rel.endswith(TOOL_SOURCE_SUFFIXES)]
 
 
+def _is_non_tool_source(rel):
+    """True for repo-relative sources no tool consumes: src/native (the
+    dlopen'd native modules -- the native guard below judges them per
+    module, with the nlang_<module> target as the remedy) and
+    src/tools/nide (the IDE targets behind NLANG_BUILD_IDE -- a stale
+    IDE binary belongs to the IDE tree's batch gate). Accepts either
+    separator spelling: git lists forward slashes, the no-git fallback
+    globs in os.sep. The filter predates the git-listing rewrite and
+    was lost by it while the guard's docstring kept claiming the
+    exclusion; v0.16.29 restores it."""
+    parts = rel.replace(os.sep, '/').split('/')
+    if len(parts) < 2 or parts[0] != 'src':
+        return False
+    if parts[1] == 'native':
+        return True
+    return len(parts) >= 3 and parts[1] == 'tools'         and parts[2] == 'nide'
+
+
 def _tool_source_paths():
     """Files the stale-tool check compares the tools against: the sources
-    the repository declares as its own, or — when git cannot answer —
-    every source-suffixed file under the tool source dirs."""
+    the repository declares as its own, minus the subtrees no tool
+    consumes (_is_non_tool_source), or — when git cannot answer —
+    every source-suffixed file under the tool source dirs, minus the
+    same subtrees."""
     listed = _git_human_sources()
     if listed is None:
         paths = [path
@@ -448,10 +468,13 @@ def _tool_source_paths():
                  for suffix in TOOL_SOURCE_SUFFIXES
                  for path in glob.glob(
                      os.path.join(REPO_ROOT, directory, '**/*' + suffix),
-                     recursive=True)]
+                     recursive=True)
+                 if not _is_non_tool_source(
+                     os.path.relpath(path, REPO_ROOT))]
     else:
         paths = [os.path.join(REPO_ROOT, rel.replace('/', os.sep))
-                 for rel in listed]
+                 for rel in listed
+                 if not _is_non_tool_source(rel)]
     return [path for path in paths if os.path.isfile(path)]
 
 
