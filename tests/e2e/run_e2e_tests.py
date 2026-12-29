@@ -90,6 +90,7 @@ import shlex
 import time
 import re
 import contextlib
+import importlib.util
 import itertools
 from collections import Counter, namedtuple
 from pathlib import Path
@@ -289,6 +290,92 @@ def _display_path(path):
         return os.path.relpath(path, REPO_ROOT)
     except ValueError:
         return os.path.normpath(path)
+
+
+#--- v0.16.29 native-module stale guard (design §2) ---
+#The loader's own search order, mirrored: the executable directory,
+#then up to 8 ancestor levels, each probing <dir>/native/<exe-dir-leaf>
+#and <dir>/native (NativeLibraryLoader.cpp:132-153; the explicit
+#directory list starts with the executable directory --
+#VmExecutorNativeLoader.cpp:46-53). The nvm-only runtime additions
+#(library dirs and the package native cache, nvm/main.cpp:282-289) are
+#deliberately NOT mirrored: the runner cannot know package cache paths
+#and package-bundled natives are outside the judgment set (design
+#§2.2). The gate module is loaded from THIS runner's own repository
+#(SCRIPT_DIR-relative), so a monkeypatched REPO_ROOT changes the data
+#it judges, never the code it loads.
+NATIVE_WALK_UP_LEVELS = 8
+_GATE_FRESHNESS = None
+_GATE_FRESHNESS_PATH = os.path.normpath(os.path.join(
+    SCRIPT_DIR, '..', '..', 'tools', 'gate_freshness.py'))
+#The artifact spelling per platform, matching NativeLibraryLoader's
+#file-name table (nlang_<ns>.dll / libnlang_<ns>.so).
+NATIVE_ARTIFACT_PATTERN = 'nlang_*.dll' if os.name == 'nt' \
+    else 'libnlang_*.so'
+
+
+def _gate_freshness_module():
+    """tools/gate_freshness.py loaded by path -- the per-module bound
+    stays the single source of truth, not restated here (the
+    e2e_frontdoor importlib house pattern; the module-level sys.path
+    side effect is the design's residual 8)."""
+    global _GATE_FRESHNESS
+    if _GATE_FRESHNESS is None:
+        spec = importlib.util.spec_from_file_location(
+            'gate_freshness', _GATE_FRESHNESS_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _GATE_FRESHNESS = module
+    return _GATE_FRESHNESS
+
+
+def _native_search_dirs(nvm):
+    """Every directory in the loader's search order that exists, in
+    order (first hit wins per module)."""
+    dirs = []
+    exe_dir = os.path.dirname(os.path.abspath(nvm))
+    leaf = os.path.basename(exe_dir)
+    current = exe_dir
+    for _ in range(NATIVE_WALK_UP_LEVELS + 1):
+        for rel in (('native', leaf), ('native',)):
+            candidate = os.path.join(current, *rel)
+            if os.path.isdir(candidate) and candidate not in dirs:
+                dirs.append(candidate)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return dirs
+
+
+def _native_module_files(nvm):
+    """{module: artifact} -- each module's judged file: the FIRST hit
+    in the loader's own search order (the file the VM would actually
+    load), not merely the newest anywhere (design §2.2)."""
+    gate = _gate_freshness_module()
+    found = {}
+    for search_dir in _native_search_dirs(nvm):
+        for path in sorted(glob.glob(os.path.join(
+                search_dir, NATIVE_ARTIFACT_PATTERN))):
+            module = gate.module_of_native_dll(path)
+            if module and module not in found:
+                found[module] = path
+    return found
+
+
+def _native_build_root(nvm):
+    """The build tree root for the package check and the vcxproj
+    refinement (design §2.3): the parent of the build root's own
+    `native` directory. The first located dir is either
+    <build>/native/<cfg> (MSVC) or <build>/native (WSL ninja) -- strip
+    the config leaf, then take the parent."""
+    dirs = _native_search_dirs(nvm)
+    if not dirs:
+        return None
+    native_dir = Path(dirs[0])
+    if native_dir.name.lower() != 'native':
+        native_dir = native_dir.parent
+    return str(native_dir.parent)
 
 
 #Directories the tools are built from, and the suffixes of the sources in

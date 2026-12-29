@@ -156,3 +156,67 @@ def test_refusal_names_the_delete_first_remedy(tmp_path, capsys,
     refuse(tools)
     out = capsys.readouterr().out
     assert 'delete' in out
+
+
+#--- v0.16.29 native-module locator (design §2.2) ---
+
+
+def make_native_layout(root, sub):
+    """The loader's two real layouts under root: sub='Release' plants
+    the two-level MSVC shape (root/native/Release), sub=None the
+    single-level WSL shape (root/native). Returns the artifact dir."""
+    native_dir = root / 'native' / sub if sub else root / 'native'
+    #exist_ok: one test plants both layouts in one tree (the Release
+    #layout leaves the plain native/ parent behind after its rmtree).
+    native_dir.mkdir(parents=True, exist_ok=True)
+    return native_dir
+
+
+def test_locator_finds_both_native_layouts(tmp_path):
+    tools = make_tools(tmp_path)
+    for sub in ('Release', None):
+        native_dir = make_native_layout(tmp_path, sub)
+        artifact = native_dir / 'nlang_net.dll'
+        artifact.write_text('stub', encoding='utf-8')
+        pin(artifact, TOOL_STAMP)
+        found = runner._native_module_files(tools['nvm'])
+        assert found.get('net') == str(artifact)
+        shutil.rmtree(native_dir)
+
+
+def test_locator_first_hit_wins_per_module(tmp_path):
+    #The judged file is the FIRST hit in the loader's own order, not
+    #the newest anywhere: the leaf-probe dir outranks the plain
+    #native dir at the same walk-up level.
+    tools = make_tools(tmp_path)
+    two = make_native_layout(tmp_path, 'Release')
+    one = make_native_layout(tmp_path, None)
+    stale = two / 'nlang_net.dll'
+    stale.write_text('stub', encoding='utf-8')
+    pin(stale, OLD_SOURCE_STAMP)
+    fresh = one / 'nlang_net.dll'
+    fresh.write_text('stub', encoding='utf-8')
+    pin(fresh, NEW_SOURCE_STAMP)
+    found = runner._native_module_files(tools['nvm'])
+    assert found.get('net') == str(stale)
+
+
+def test_locator_no_native_dirs_answers_empty(tmp_path):
+    tools = make_tools(tmp_path)
+    assert runner._native_module_files(tools['nvm']) == {}
+
+
+def test_module_of_native_dll_strips_both_prefixes():
+    gate = runner._gate_freshness_module()
+    assert gate.module_of_native_dll('nlang_net.dll') == 'net'
+    assert gate.module_of_native_dll('/x/build/native/libnlang_net.so') == 'net'
+    assert gate.module_of_native_dll('weird.dll') is None
+
+
+def test_native_build_root_is_the_native_dirs_parent(tmp_path):
+    tools = make_tools(tmp_path)
+    two = make_native_layout(tmp_path, 'Release')
+    assert runner._native_build_root(tools['nvm']) == str(tmp_path)
+    shutil.rmtree(two)
+    one = make_native_layout(tmp_path, None)
+    assert runner._native_build_root(tools['nvm']) == str(tmp_path)
