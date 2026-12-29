@@ -20,6 +20,9 @@ struct State {
     std::unordered_map<const SnField*, bool> receiverAliases;
     std::vector<Decision> path;
     std::vector<Definition> definitions;
+    // Set when an unsupported construct was reported on this path; every
+    // later obligation is Unknown rather than solved from stale facts.
+    bool tainted = false;
 };
 using States = std::vector<State>;
 

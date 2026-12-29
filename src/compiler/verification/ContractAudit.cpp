@@ -111,7 +111,8 @@ ContractAudit AuditContracts(const Baseline& baseline, const SnFunction& current
         audit.result = pair.result;
         audit.symbols = std::move(pair.plan);
     } catch (const Diagnostic& error) {
-        audit.symbols.error = error;
+        audit.symbols.diagnostics.push_back(error);
+        audit.symbols.entryUnknown = true;
         audit.entry = {Status::Unsupported, error.message};
     } catch (const Unsupported& error) {
         audit.entry = {Status::Unsupported, error.what()};

@@ -2,8 +2,11 @@
 // sibling value obligations or recursively requesting another writer audit.
 ProofPlan BuildPlan(Generator gen)
 {
+    ProofPlan plan;
+    bool generated = false;
     try {
-        auto plan = gen.Run();
+        plan = gen.Run();
+        generated = true;
         bool retains = false;
         for (const auto& event : plan.boundaries) retains |= !event.heldMutex.empty();
         if (!retains) return plan;
@@ -44,8 +47,11 @@ ProofPlan BuildPlan(Generator gen)
             if (!event.heldMutex.empty()) event.protectedFields = fields;
         return plan;
     } catch (const Diagnostic& error) {
-        ProofPlan failed;
-        failed.error = error;
-        return failed;
+        if (!generated) plan = std::move(gen.plan);
+        if (plan.diagnostics.empty()) plan.diagnostics.push_back(error);
+        for (auto& goal : plan.goals) goal.tainted = true;
+        for (auto& range : plan.ranges) range.tainted = true;
+        plan.entryUnknown = true;
+        return plan;
     }
 }

@@ -38,6 +38,7 @@ SCRIPTS = {
     "check_acceptance.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_targets.py": ["{ncc}", "{z3}"],
     "check_resolution.py": ["{ncc}"],
+    "check_generation.py": ["{ncc}", "{z3}"],
 }
 
 

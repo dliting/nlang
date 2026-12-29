@@ -61,7 +61,7 @@ struct Generator {
         if (domain == Domain::Machine && (op == Op::OP_Add || op == Op::OP_Sub ||
             op == Op::OP_Mul || op == Op::OP_Neg || op == Op::OP_Div)) {
             ReserveSnapshot(state, node);
-            plan.ranges.push_back({Source(node), state.path, state.definitions, id});
+            plan.ranges.push_back({Source(node), state.path, state.definitions, id, state.tainted});
         }
         return id;
     }
@@ -71,7 +71,7 @@ struct Generator {
     {
         ReserveSnapshot(state, node);
         plan.goals.push_back({kind, Source(node), exit, state.path,
-            state.definitions, predicate});
+            state.definitions, predicate, {}, state.tainted});
     }
 
     TermId Declare(State& state, const SnField& field, const SyntaxNode& node)
@@ -199,40 +199,57 @@ struct Generator {
     TermId Read(State& state, SnExpression& expr, Domain domain = Domain::Machine,
                 std::optional<TermId> result = {})
     {
-        switch (expr.Kind()) {
-        case NK_MemberExpr:
-            if (domain == Domain::Machine && QualifiedCall(static_cast<SnMemberExpr&>(expr)))
-                return Read(state, *static_cast<SnMemberExpr&>(expr).Inner(), domain, result);
-            if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
-                auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
-                auto it = state.current.find(field);
-                if (it == state.current.end()) Reject(expr, "unavailable receiver field");
-                return it->second;
+        //The expression entry is the one place an unsupported operand turns
+        //into a poisoned path: report once per clean path, keep going with a
+        //fresh unconstrained symbol, and let later obligations become Unknown.
+        try {
+            switch (expr.Kind()) {
+            case NK_MemberExpr:
+                if (domain == Domain::Machine && QualifiedCall(static_cast<SnMemberExpr&>(expr)))
+                    return Read(state, *static_cast<SnMemberExpr&>(expr).Inner(), domain, result);
+                if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
+                    auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
+                    auto it = state.current.find(field);
+                    if (it == state.current.end()) Reject(expr, "unavailable receiver field");
+                    return it->second;
+                }
+                return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
+            case NK_SubscriptExpr:
+                return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
+            case NK_InvokeExpr: {
+                if (domain != Domain::Machine) return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
+                auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
+                if (!value) Reject(expr, "void call used as value");
+                return *value;
             }
-            return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
-        case NK_SubscriptExpr:
-            return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
-        case NK_InvokeExpr: {
-            if (domain != Domain::Machine) return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
-            auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
-            if (!value) Reject(expr, "void call used as value");
-            return *value;
+            case NK_IdentifierExpr:
+                return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
+            case NK_LiteralExpr:
+                return Constant(*this, static_cast<SnLiteralExpr&>(expr), domain);
+            case NK_BinaryExpr:
+                return Binary(state, static_cast<SnBinaryExpr&>(expr), domain, result);
+            case NK_CastExpr: case NK_AsExpr: {
+                auto* inner = expr.Kind() == NK_CastExpr ?
+                    static_cast<SnCastExpr&>(expr).Source() : static_cast<SnAsExpr&>(expr).Operand();
+                const auto operand = Read(state, *inner);
+                return Add(expr, Scalar(expr, expr.EvalDataType()), domain, Conversion{operand});
+            }
+            default:
+                Reject(expr, "unsupported expression in verification");
+            }
+        } catch (const Diagnostic& error) {
+            if (!state.tainted) {
+                Diagnostic reported = error;
+                reported.property = "expression";
+                plan.diagnostics.push_back(std::move(reported));
+            }
+            state.tainted = true;
+            auto kind = expr.EvalDataType() ? expr.EvalDataType()->Kind() : NK_Int32;
+            if (kind != NK_Bool && !PrimKindIsInteger(kind)) kind = NK_Int32;
+            return Add(expr, kind, Domain::Machine,
+                Symbol{nextDeclaration++, 0, "<unsupported>", Source(expr)});
         }
-        case NK_IdentifierExpr:
-            return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
-        case NK_LiteralExpr:
-            return Constant(*this, static_cast<SnLiteralExpr&>(expr), domain);
-        case NK_BinaryExpr:
-            return Binary(state, static_cast<SnBinaryExpr&>(expr), domain, result);
-        case NK_CastExpr: case NK_AsExpr: {
-            auto* inner = expr.Kind() == NK_CastExpr ?
-                static_cast<SnCastExpr&>(expr).Source() : static_cast<SnAsExpr&>(expr).Operand();
-            const auto operand = Read(state, *inner);
-            return Add(expr, Scalar(expr, expr.EvalDataType()), domain, Conversion{operand});
-        }
-        default:
-            Reject(expr, "unsupported expression in verification");
-        }
+        return Add(expr, NK_Int32, Domain::Machine, Literal{"0"}); //unreachable
     }
 
     template<class Assignment>
@@ -380,9 +397,27 @@ struct Generator {
                     locals.push_back(decl.pNode);
             States next;
             for (auto& current : active) {
-                if (stmt.Kind() == NK_WhileStmt)
-                    CheckLoop(*this, std::move(current), static_cast<SnWhileStmt&>(stmt), spec, next);
-                else Step(std::move(current), stmt, next);
+                //The statement entry is the choke point: a rejected construct
+                //discards the partial states of this statement and continues
+                //with the pre-statement state poisoned. A diagnostic already
+                //reported from its expression is not repeated.
+                State backup = current;
+                const auto mark = next.size();
+                const auto reported = plan.diagnostics.size();
+                try {
+                    if (stmt.Kind() == NK_WhileStmt)
+                        CheckLoop(*this, std::move(current), static_cast<SnWhileStmt&>(stmt), spec, next);
+                    else Step(std::move(current), stmt, next);
+                } catch (const Diagnostic& error) {
+                    next.resize(mark);
+                    if (!backup.tainted && plan.diagnostics.size() == reported) {
+                        Diagnostic item = error;
+                        item.property = "statement";
+                        plan.diagnostics.push_back(std::move(item));
+                    }
+                    backup.tainted = true;
+                    next.push_back(std::move(backup));
+                }
             }
             spec = {};
             active = std::move(next);
@@ -395,30 +430,41 @@ struct Generator {
 
     ProofPlan Run()
     {
-        if (!function.Body() || function.ContainFlags(NF_Ref))
-            Reject(function, "expected a function body with value semantics");
-        State state;
-        for (auto& param : function.Params()) {
-            if (param.IsArrayType()) DeclareArray(*this, state, param);
-            else plan.inputs.push_back(Declare(state, param, param));
+        try {
+            if (!function.Body() || function.ContainFlags(NF_Ref))
+                Reject(function, "expected a function body with value semantics");
+            State state;
+            for (auto& param : function.Params()) {
+                if (param.IsArrayType()) DeclareArray(*this, state, param);
+                else plan.inputs.push_back(Declare(state, param, param));
+            }
+            if (inherited) {
+                if (inherited != &function) BindInterface(*this, state, *inherited);
+                ReceiverInputs(*this, state);
+            }
+            entry = state.current;
+            Invariants(*this, state, true);
+            for (const auto& clause : (inherited ? *inherited : function).Contracts())
+                if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
+                    plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
+            plan.entryUnknown = state.tainted;
+            States exits;
+            Block(std::move(state), *function.Body(), exits);
+            for (auto& exit : exits) {
+                if (function.EvalDataType() && function.EvalDataType()->Kind() != NK_Void)
+                    Reject(function, "non-void fallthrough");
+                Return(exit, *function.Body(), {});
+            }
+            return std::move(plan);
+        } catch (const Diagnostic& error) {
+            if (plan.diagnostics.empty()) {
+                Diagnostic item = error;
+                item.property = "function";
+                plan.diagnostics.push_back(std::move(item));
+            }
+            plan.entryUnknown = true;
+            return std::move(plan);
         }
-        if (inherited) {
-            if (inherited != &function) BindInterface(*this, state, *inherited);
-            ReceiverInputs(*this, state);
-        }
-        entry = state.current;
-        Invariants(*this, state, true);
-        for (const auto& clause : (inherited ? *inherited : function).Contracts())
-            if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
-                plan.preconditions.push_back({Source(*clause), Read(state, *clause->Cond(), Domain::Mathematical)});
-        States exits;
-        Block(std::move(state), *function.Body(), exits);
-        for (auto& exit : exits) {
-            if (function.EvalDataType() && function.EvalDataType()->Kind() != NK_Void)
-                Reject(function, "non-void fallthrough");
-            Return(exit, *function.Body(), {});
-        }
-        return std::move(plan);
     }
 };
 
@@ -431,10 +477,10 @@ Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
     snapshot->name = fn.Name();
     snapshot->interfaceMethod = dynamic_cast<const SnInterfaceDecl*>(fn.Parent()) != nullptr;
     auto& pair = snapshot->pair;
+    Generator gen{fn, limits};
     try {
         const auto type = Scalar(fn, fn.EvalDataType());
         if (fn.ContainFlags(NF_Ref)) Reject(fn, "reference result is unsupported");
-        Generator gen{fn, limits};
         State state;
         for (const auto& param : fn.Params())
             gen.plan.inputs.push_back(gen.Declare(state, param, param));
@@ -443,7 +489,9 @@ Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
         pair.baseline = Contract(gen, fn, pair.result);
         pair.plan = std::move(gen.plan);
     } catch (const Diagnostic& error) {
-        pair.plan.error = error;
+        pair.plan = std::move(gen.plan);
+        if (pair.plan.diagnostics.empty()) pair.plan.diagnostics.push_back(error);
+        pair.plan.entryUnknown = true;
     }
     return snapshot;
 }
@@ -452,7 +500,7 @@ ContractPair ExtractContracts(const Baseline& baseline, const SnFunction& curren
 {
     if (!baseline) Reject(current, "missing contract baseline");
     const auto& pair = baseline->pair;
-    if (pair.plan.error) throw *pair.plan.error;
+    if (!pair.plan.diagnostics.empty()) throw pair.plan.diagnostics.front();
     if (baseline->name != current.Name() || current.ContainFlags(NF_Ref) ||
         Scalar(current, current.EvalDataType()) != pair.plan.terms.at(pair.result).type)
         Reject(current, "incompatible function signature");

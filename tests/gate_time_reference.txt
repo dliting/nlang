@@ -733,3 +733,4 @@ ctest-Debug verification_resolution_tests 33.96 1 ctest-junit-serial
 ctest-Debug verification_runtime_tests 20.66 1 ctest-junit-serial
 ctest-Debug verification_shared_arrays_tests 48.70 1 ctest-junit-serial
 ctest-Debug verification_targets_tests 15.49 1 ctest-junit-serial
+ctest-Debug verification_generation_tests 3.33 1 ctest-junit-serial
