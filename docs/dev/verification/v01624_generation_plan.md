@@ -52,4 +52,28 @@
 
 ## 验证记录
 
-（实施完成后填写）
+2026-12-29，dev，VS2022 Debug，ncc 0.16.26（v0.16.24实现），Z3 5.5.0，Python 3.13。开工前`git rev-parse --show-toplevel`输出`E:/cases/nlang/dev`；HEAD含v0.16.20收尾提交之后的验证线提交。
+
+### 实现
+
+- `Reject`仍在表达式或语句内部抛出，但入口统一接住：`Read`把未解析操作数记为`expression`诊断并返回新的不受约束符号；`Block`把语句失败记为`statement`诊断并以污染前的状态继续；`Run`接住函数级失败。`State.tainted`沿路径向前传播，`GoalAt`/`Arithmetic`给之后的义务打`tainted`标记。
+- `Solver::Verify`不把受污染义务送求解器，直接记`Unknown`（原因「depends on unsupported construct」）；污染前生成的义务照常求解。入口`Unknown`时跳过可行域查询。`plan.error`从`ProofPlan`退役，改为`diagnostics`与`entryUnknown`；`Encoding`、`VerifyCommand`、`ContractAudit`、`CaptureBaseline`/`ExtractContracts`同步改写。
+- 诊断自带`property`（`statement`/`expression`/`function`）与既有`category`；报告按`function`→`checks`列出。`VerifyCommand`在`ReportFunction`末尾追加诊断行；`VerifySelected`的「no proof obligations」判定改为看`diagnostics`而非`plan.error`。
+- 互斥写入审计：子方法出现「unprotected field write」时，读取方法的持锁稳定性假设撤销，`heldMutex`/`protectedFields`清空，受污染义务记`Unknown`；`check_mutex`的「隐藏未加锁写入者」用例恢复通过。
+- 新增`tests/verification/check_generation.py`与`verification_generation_tests`；新增`tools/verification_census.py`。
+
+### 验收
+
+1. 例4的`probe`：`assertion Failed`（`a = -1`，第2行）、`nonzero_divisor Failed`（`b = 0`，第3行）、`statement Unsupported`（第4行）；函数结论`defective`；`totals.Unsupported = 1`。`check_generation.py`通过。
+2. 负对照一（未支持之前的断言）：`assertion Failed`保留，未支持语句单列，结论`defective`。通过。
+3. 负对照二（未支持之后的断言）：`assertion Unknown`，无`values`，结论`incomplete`，无`Failed`。通过。
+4. 固定样本：全族`verification_.*_tests`与`contracts_checker_offline`共29条，最终29/29通过，总耗时677.96秒。首轮出现的3处差异均为旧期望把「整体中止」当作入口未支持：`untrusted-io`改为入口Feasible＋`expression Unsupported`＋`normal_return Unknown`；`project-0`的`top`同样保留入口并新增`expression Unsupported`/`normal_return Unknown`；pilot的`stdlib_io`目标改为`expression Unsupported`。`verification_samples.py`与`verification_pilot.py`已按新报告更新；`check_audit`、`check_pilot`、`check_mutex`通过。
+5. 普查：`python tools/verification_census.py --ncc <ncc> --z3 <z3> --output new.json`，97个源文件、75个标量返回的自由函数；69个有首处未支持，6个没有证明义务，14个单文件分析失败，0个崩溃，0个缺失；未支持比例0.92。首处未支持类别（稳定标识）：`unbound_scalar` 42、`unsupported_construct` 25、`unsupported_statement` 2。与2026-12-25基线（72个函数、62个未支持、比例0.861、6个无义务、3个分析失败、1个缺失）相比，函数数增加3、未支持增加7；原因是2026-12-29的语料已含v0.16.21至v0.16.25的提交，且本版不再在第一处未支持处中止。统计口径相同（标量返回的自由函数、每函数第一处）。
+6. T2发布级门禁（ASan全套、IDE树全量ctest、全量e2e、慢测试、文档腿、Release构建与Release e2e）未在本轮执行；本记录只报告Debug T0与普查结果。按计划留到版本收口，由主会话在对应树上统一跑并作废重扫。
+
+### 复审与遗留
+
+- 普查的标量返回过滤与2026-12-25同口径；类方法与构造函数（索引`body`为null）不在逐函数普查里，它们属于类不变量路径，需另用类级策略检查。14个分析失败均为单文件缺少同目录依赖或既有字段解析失败，不计崩溃。
+- `MutexWriters.inc`的增量构建依赖：修改`.inc`后MSBuild未重编`Verification.cpp`，本轮用touch强制重编才验证到修复。建议把该`.inc`显式加入编译目标的源列表或在门禁里做受影响目标的全量重编；否则增量构建可能带旧对象。
+- 受污染义务的`Unknown`原因统一为「depends on unsupported construct」；未使用更细的分类。`plan.error`退役改变了`ProofPlan`的公共字段，外部消费者已全部改读`diagnostics`/`entryUnknown`。
+- `verification_census.py`的原始JSON含工具指纹、语料指纹、逐文件诊断与结论，可复现；报告只允许新建。
