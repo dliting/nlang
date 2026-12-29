@@ -53,7 +53,8 @@ def make_tree(root, packages, missing=()):
     #empty locally, so the package half below is what judges).
     native_cfg = root / 'native' / 'Release'
     native_cfg.mkdir(parents=True)
-    (native_cfg / 'nlang_net.dll').write_text('stub', encoding='utf-8')
+    (native_cfg / runner.NATIVE_ARTIFACT_PATTERN.replace(
+        '*', 'net')).write_text('stub', encoding='utf-8')
     (root / 'stdlib').mkdir(exist_ok=True)
     for domain in packages:
         (root / 'stdlib' / f'{domain}.nproj').write_text(

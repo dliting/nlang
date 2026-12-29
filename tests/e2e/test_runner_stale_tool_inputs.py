@@ -158,6 +158,62 @@ def test_refusal_names_the_delete_first_remedy(tmp_path, capsys,
     assert 'delete' in out
 
 
+#--- the non-tool subtrees (native modules, IDE targets) ---
+
+
+def add_tracked_source(root, rel, stamp):
+    """write_source plus git add: a human-written source the
+    repository declares as its own."""
+    path = write_source(root, rel, stamp)
+    subprocess.run(['git', '-C', str(root), 'add', '--', rel],
+                   check=True, capture_output=True)
+    return path
+
+
+@needs_git
+def test_native_source_edits_do_not_red_the_tool_guard(tmp_path,
+                                                       monkeypatch):
+    #The dlopen'd modules are the native guard's jurisdiction (its
+    #bound and its remedy name the nlang_<module> target, which no
+    #tool rebuild can fix): editing src/native must leave the tool
+    #bound, as the guard's docstring has claimed since the glob era.
+    make_repo(tmp_path)
+    add_tracked_source(tmp_path, 'src/native/net/net_core.cpp',
+                       NEW_SOURCE_STAMP)
+    tools = make_tools(tmp_path)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])
+
+
+@needs_git
+def test_ide_source_edits_do_not_red_the_tool_guard(tmp_path,
+                                                    monkeypatch):
+    #src/tools/nide feeds only the IDE targets behind NLANG_BUILD_IDE;
+    #a stale IDE binary belongs to the IDE tree's batch gate, not to a
+    #tool rebuild this runner could name.
+    make_repo(tmp_path)
+    add_tracked_source(tmp_path, 'src/tools/nide/ide_main.cpp',
+                       NEW_SOURCE_STAMP)
+    tools = make_tools(tmp_path)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])
+
+
+def test_fallback_bound_skips_the_non_tool_subtrees(tmp_path,
+                                                    monkeypatch):
+    #No repository to ask: the glob fallback must judge the same set
+    #the git arm does, so the non-tool subtrees stay out here too.
+    write_source(tmp_path, 'src/compiler/builder/plain.cpp',
+                 OLD_SOURCE_STAMP)
+    write_source(tmp_path, 'src/native/net/net_core.cpp',
+                 NEW_SOURCE_STAMP)
+    write_source(tmp_path, 'src/tools/nide/ide_main.cpp',
+                 NEW_SOURCE_STAMP)
+    tools = make_tools(tmp_path)
+    monkeypatch.setattr(runner, 'REPO_ROOT', str(tmp_path))
+    runner._fail_on_stale_tools(tools['ncc'], tools['nvm'], tools['ndb'])
+
+
 #--- v0.16.29 native-module locator (design §2.2) ---
 
 
@@ -172,11 +228,19 @@ def make_native_layout(root, sub):
     return native_dir
 
 
+def artifact_name(module):
+    """The per-platform artifact spelling the locator hunts for --
+    derived from the runner's own pattern so fixture and production
+    never drift (the spellings themselves are pinned by
+    test_module_of_native_dll_strips_both_prefixes)."""
+    return runner.NATIVE_ARTIFACT_PATTERN.replace('*', module)
+
+
 def test_locator_finds_both_native_layouts(tmp_path):
     tools = make_tools(tmp_path)
     for sub in ('Release', None):
         native_dir = make_native_layout(tmp_path, sub)
-        artifact = native_dir / 'nlang_net.dll'
+        artifact = native_dir / artifact_name('net')
         artifact.write_text('stub', encoding='utf-8')
         pin(artifact, TOOL_STAMP)
         found = runner._native_module_files(tools['nvm'])
@@ -191,10 +255,10 @@ def test_locator_first_hit_wins_per_module(tmp_path):
     tools = make_tools(tmp_path)
     two = make_native_layout(tmp_path, 'Release')
     one = make_native_layout(tmp_path, None)
-    stale = two / 'nlang_net.dll'
+    stale = two / artifact_name('net')
     stale.write_text('stub', encoding='utf-8')
     pin(stale, OLD_SOURCE_STAMP)
-    fresh = one / 'nlang_net.dll'
+    fresh = one / artifact_name('net')
     fresh.write_text('stub', encoding='utf-8')
     pin(fresh, NEW_SOURCE_STAMP)
     found = runner._native_module_files(tools['nvm'])
@@ -220,11 +284,11 @@ def test_native_build_root_is_the_native_dirs_parent(tmp_path):
     #§2.3): an in-repo src/native sources dir exists earlier on the
     #walk in real layouts and must never answer, so each layout here
     #plants one.
-    (two / 'nlang_net.dll').write_text('stub', encoding='utf-8')
+    (two / artifact_name('net')).write_text('stub', encoding='utf-8')
     assert runner._native_build_root(tools['nvm']) == str(tmp_path)
     shutil.rmtree(two)
     one = make_native_layout(tmp_path, None)
-    (one / 'nlang_net.dll').write_text('stub', encoding='utf-8')
+    (one / artifact_name('net')).write_text('stub', encoding='utf-8')
     assert runner._native_build_root(tools['nvm']) == str(tmp_path)
 
 
@@ -238,7 +302,7 @@ def make_native_repo_tree(tmp_path, with_project):
     the refined bound applies (listing the module's own sources
     only)."""
     tools = make_tools(tmp_path)
-    artifact = make_native_layout(tmp_path, 'Release') / 'nlang_net.dll'
+    artifact = make_native_layout(tmp_path, 'Release')         / artifact_name('net')
     artifact.write_text('stub', encoding='utf-8')
     pin(artifact, TOOL_STAMP)
     own = write_source(
@@ -331,15 +395,11 @@ def test_package_build_root_now_derives_from_the_locator(
         path.write_text('stub', encoding='utf-8')
         pin(path, TOOL_STAMP)
     (tmp_path / 'native').mkdir()
-    #the locator anchors on an artifact it judged (design §2.3); a
-    #real WSL build root carries libnlang_*.so, so the WSL-shape
-    #fixture plants the POSIX spelling — but the locator's artifact
-    #pattern itself is per-platform, so the WSL face must plant the
-    #POSIX name and this Windows-run face the DLL name for the test
-    #to judge the stdlib pieces on both (the libnlang_ arm itself is
-    #unit-pinned by test_module_of_native_dll_strips_both_prefixes).
-    native_dll = tmp_path / 'native' / (
-        'nlang_net.dll' if os.name == 'nt' else 'libnlang_net.so')
+    #the locator anchors on an artifact it judged (design §2.3); the
+    #fixture plants the per-platform spelling (the libnlang_ arm
+    #itself is unit-pinned by
+    #test_module_of_native_dll_strips_both_prefixes).
+    native_dll = tmp_path / 'native' / artifact_name('net')
     native_dll.write_text('stub', encoding='utf-8')
     pin(native_dll, TOOL_STAMP)
     (tmp_path / 'stdlib').mkdir()
