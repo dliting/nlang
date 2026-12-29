@@ -26,12 +26,9 @@ from e2e_shard import (parse_manifest, shard_rows, write_shards,
 from e2e_shard_test_runner import check, failures
 from e2e_shard_test_runner import run as run_runner_tests
 
-
-failures = []
-
-def check(cond, msg):
-    if not cond:
-        failures.append(msg)
+#failures/check are the RUNNER MODULE's ledger (imported above); this
+#file must not rebind them, or the runner half's failures never reach
+#the combined verdict below.
 
 MANIFEST = """#section header comment
 return_literal 42
@@ -147,6 +144,15 @@ def test_write_shards_round_trip():
 
 
 def main():
+    #The two halves must append to ONE ledger: a local rebinding of
+    #failures/check in this file would orphan the runner half's
+    #failures and leave the combined verdict blind to its regressions
+    #(the review-found split defect, pinned here so a rebinding can
+    #never silently return).
+    import e2e_shard_test_runner
+    check(e2e_shard_test_runner.failures is failures,
+          "ledger: the two halves must share ONE failure ledger (a "
+          "local rebinding orphans the runner half's failures)")
     test_parse_manifest()
     test_shard_rows_round_robin()
     test_shard_rows_deterministic_and_clamped()
