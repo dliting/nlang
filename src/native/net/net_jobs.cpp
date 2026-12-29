@@ -181,6 +181,8 @@ int NetDrainPipe(int readFd) {
 //broadcast race losers out: the ready harvest wakes every context
 //parked on the fd, and one that lost the byte race re-enters long
 //before its deadline (VmSchedulerIo.cpp HarvestIoEvents).
+//A deadline-free wait (deadline<=0) has no anchor, so that arm counts
+//every empty re-entry — coarse by design, diagnostic only.
 bool PingWakeWasMissed(bool wokeByBytes, long long deadline,
     long long nowMs) {
     if (wokeByBytes)

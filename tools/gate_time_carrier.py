@@ -25,6 +25,7 @@
 # maps names, schedule owns the registration, this module owns the
 # check). Stdlib only; run with -I.
 
+import importlib.util
 import re
 import shlex
 import sys
@@ -32,7 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gate_time_guards import read_perf_names
-from gate_time_table import SENTINEL_MARK, load_table, main_manifest_files
+from gate_time_table import SENTINEL_MARK, load_table
 from gate_time_timeouts import read_timeouts, show_only_json
 
 # The --config= values an e2e leg may spell out (the e2e config keys
@@ -184,21 +185,47 @@ def _enumerated_names(name, tokens, tree, findings):
     return names
 
 
+def _leg_default_tour(script, findings, name):
+    """The leg's OWN runner, loaded by path and asked for its default
+    tour -- the same shape e2e_shard.py uses for the same reason: the
+    runner owns the tour (E1), so this checker holds no copy of what
+    the default resolution reads. The script token comes back from
+    bash in mount form, so it goes through _native_form before the
+    import; a runner that refuses its own tree (a hollow families
+    bundle) or will not load at all is the LEG's finding, never a
+    checker crash."""
+    try:
+        path = _native_form(script)
+        spec = importlib.util.spec_from_file_location("run_e2e_tests",
+                                                      path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("cannot load %s" % path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return [(Path(source), scope)
+                for scope, files in module.default_tour()
+                for source in files]
+    except Exception as exc:
+        findings.append("CARRIER %s: %s" % (name, exc))
+        return []
+
+
 def _e2e_leg(name, tokens, findings):
     """(config key, run set) for an e2e leg. The config key is the
     explicit --config= VALUE: the ASan sweep runs instrumented-Debug
     binaries while its rows sit under e2e-ASan, so a tool-path prefix
     pairs no config and an absent flag has no key to pair against. The
     run set is what the runner reads: the NLANG_E2E_MANIFEST file
-    (pairing under its own basename), else the runner's default
-    resolution -- the families-bundle main manifest
-    plus examples_manifest.txt (the examples file's absence is
-    tolerated exactly as the runner tolerates it; a broken families
-    layout is the leg's own finding, never a checker crash). The main
-    manifest pairs under its LOGICAL scope name manifest.txt whatever
-    its physical files -- a family file's basename is not a scope --
-    entry names plus those scope names, which is what guard eleven's
-    scope rows pair against."""
+    (pairing under its own basename), else the leg's OWN runner loaded
+    by path and asked for its default tour (E1 -- the runner owns the
+    composition; this module once restated families-plus-examples and
+    would have paired nothing for a third pass the runner reads every
+    run). A runner that refuses its tree or will not load is the leg's
+    own finding, never a checker crash. The main manifest pairs under
+    its LOGICAL scope name manifest.txt whatever its physical files --
+    a family file's basename is not a scope -- entry names plus those
+    scope names, which is what guard eleven's scope rows pair
+    against."""
     config = None
     for token in tokens:
         if not token.startswith("--config="):
@@ -224,21 +251,13 @@ def _e2e_leg(name, tokens, findings):
         path = Path(_native_form(env.split("=", 1)[1]))
         pairs = [(path, path.name)]
     else:
-        script_dir = Path(_native_form(script)).parent if script else None
-        if script_dir is None:
+        if script is None:
             pairs = []
         else:
-            try:
-                # The families bundle IS the main manifest's layout; a
-                # tree whose families directory is absent or hollow is
-                # this leg's finding, never a checker crash.
-                pairs = [(main_path, "manifest.txt")
-                         for main_path in main_manifest_files(script_dir)]
-            except ValueError as exc:
-                findings.append("CARRIER %s: %s" % (name, exc))
-                pairs = []
-            pairs.append((script_dir / "examples_manifest.txt",
-                          "examples_manifest.txt"))
+            # The default-resolution run set is THE RUNNER'S to say
+            # (E1): load the leg's own module and ask, never restate
+            # the composition here.
+            pairs = _leg_default_tour(script, findings, name)
     names = set()
     for path, scope in pairs:
         if not path.is_file():

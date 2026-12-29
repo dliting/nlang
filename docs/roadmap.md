@@ -163,7 +163,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 版本 | 状态 | 做什么 | 设计与记录 |
 | --- | --- | --- | --- |
 | v0.16.20 | 已交付 | 把验证方面的检查脚本登记为自动化测试 | [总体设计](dev/verification/v01620_onward_design.md) · [计划与记录](dev/verification/v01620_gate_plan.md) |
-| v0.16.21 | 计划中 | 修复编译器在语义错误后崩溃的缺陷 | [实施计划](dev/verification/v01621_guard_plan.md) |
+| v0.16.21 | 已交付 | 修复编译器在语义错误后崩溃的缺陷 | [实施计划](dev/verification/v01621_guard_plan.md) |
 | v0.16.22 | 计划中 | 编辑后继续复用上一轮验证结果；在Release配置下实测耗时 | [实施计划](dev/verification/v01622_reuse_plan.md) |
 | v0.16.23 | 计划中 | 验证目标改用完整签名标识；定下验证结果的格式 | [实施计划](dev/verification/v01623_targets_plan.md) |
 | v0.16.24 | 计划中 | 生成证明义务时不中途停止；提供全仓库统计工具 | [实施计划](dev/verification/v01624_generation_plan.md) |
@@ -180,7 +180,8 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.25 | 已交付 | 首版：本地注册表、依赖声明与内嵌manifest、npkg安装/发布/清单、锁文件与编译器消费 | [设计](dev/package_manager_design.md) |
 | v0.16.26 | 已交付 | 顺延小项清账（npkg list缺锁指引、保留键限定、ParseManifest收紧、非ASCII包名钉、narrowing拼写）＋Linux持续集成（TGZ/DEB包、GitHub Actions工作流、WSL e2e修绿） | [设计](dev/linux_ci_design.md) |
 | v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
-| v0.16.28 | 计划中 | 端到端测试的确定性与分片：验证分片与全量结论一致后设为默认跑法、ping_stress断言改用原生确定性观测、net e2e Linux行凭CI实测证据审计销账、补登记check_source_size_test.py | 设计文档随批次开立 |
+| v0.16.28 | 已交付 | 端到端测试的确定性与分片：分片经双面A/B（Windows 8、WSL 4）转正为默认跑法（GitHub Actions与WSL检查脚本同形，前门缺省由运行器派生完整默认游程）、ping_stress断言改凭原生missed-wake计数（net.pingWakeOverruns）、宏实参失配双面同判硬错（/we4002 /we4003）、net e2e Linux行凭v0.16.26证据审计销账、check_source_size_test.py登记入ctest、终审修复与小项清账（出厂ab模式现场实证相等、运行器退出码改裁决、carrier的e2e腿游程改由腿上运行器派生） | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
+| v0.16.29 | 执行中 | TheAST进程级单例去单例化（builder持有语法树、Current()当前树接口与CurrentTreeGuard，多构建器合并树不再互相清空）＋e2e运行器过期守卫扩至原生包DLL；原0.17.0槽位工程，2026-12-28用户裁定改号，0.17.x槽位保留待前序完成 | [设计](dev/ast_desingleton_v01629_design.md)、[计划](dev/ast_desingleton_v01629_plan.md) |
 
 ## 合并记录
 
@@ -204,16 +205,16 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 事项 | 登记于 | 什么条件下做 |
 | --- | --- | --- |
 | ping的等待方式需要重做 | v0.13.6 | 等平台的等待方式确定之后 |
-| `net`相关的端到端测试在Linux上运行，并接入验证检查 | v0.13.6 | 等NLang整体支持Linux。张量线已经在验收机上跑通 |
-| `stdlib_net_ping_stress`的断言依赖时间 | v0.13.6 | 等原生代码提供确定性的观测手段后改写（2026-11-12决定） |
-| 端到端测试分片执行 | v0.13.9 | 成为默认做法之前，先验证分片与不分片的结论一致 |
+| `net`相关的端到端测试在Linux上运行，并接入验证检查 | v0.13.6 | 已由 v0.16.26 解决（2026-12-28 凭证据审计销账，三段证据链见 e2e_determinism_v01628_design.md §四） |
 | 标准库自身的DLL迁移 | v0.13.12 | 等Linux的部署方式确定 |
 | 被替换异常的列表 | v0.13.23 | 等出现真实需要时再立项 |
 | CUDA Graphs | v0.14.18 | 等有真实的使用场景，并满足评审定下的三项条件 |
 | 多块设备并发执行张量操作时的错误状态和资源加锁 | 2026-12-23登记，由v0.15.0.f3顺延 | 单独立项。v0.15.0.f1至f3只修了单线程下就能看到的问题 |
 | 验证方面的检查全部登记为自动化测试 | 2026-12-23登记 | 已由v0.16.20解决（2026-12-25） |
 | ASan下张量原生SIMD归约越界读（`VecReduceSse2.cpp`的`SumF32Sse2`，`_mm_loadu_ps`尾部读过界16字节；三份普查均在，预存缺陷非v0.16.27引入） | 2026-12-27登记（v0.16.27普查发现） | 已由v0.16.27解决（2026-12-27）：触发形`count%4∈{0,1}`；同习语两处一并修复，尾形逐层回归覆盖 |
-| TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 多构建器生命期交叠时先析构者清空后者的合并树（潜在缺陷非泄漏源）；去单例须为运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）设计「当前树」接口，随v0.17量级工程另行立项 |
+| TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 多构建器生命期交叠时先析构者清空后者的合并树（潜在缺陷非泄漏源）；去单例须为运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）设计「当前树」接口，随v0.17量级工程另行立项。2026-12-28用户裁定改号v0.16.29立项，执行中（0.17.x槽位保留待前序完成） |
+| 运行器过期守卫不含原生包DLL | 2026-12-28登记（v0.16.28执行发现） | 原生源改动后需手建nlang_net与nlang_embed_deploy，失败响亮不静默；补守卫需跨平台定位原生包，等下个版本立项。已由v0.16.29接手（跨平台定位与过期判定入守卫），执行中 |
+| 分片腿顺序执行 | 2026-12-28登记（v0.16.28执行发现） | 前门目标是判词守恒而非墙钟；等CI时长成为瓶颈时再立项并行化 |
 
 另有一项长期豁免：`e2e_runner_timing_gate`里的三项检查因为本机IPv4环回的ping性能问题而豁免，2026-11-26决定不解冻。
 

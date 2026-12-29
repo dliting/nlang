@@ -256,8 +256,10 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 //_pingWakeOverruns(): the ping wait-loop's missed-wake count
 //(v0.16.28 item B) — 0 on a healthy run; >0 when some waiter slept to
-//its deadline past a record the worker had already filled. The stress
-//corpus asserts it stays 0.
+//its deadline past a record the worker had already filled. A
+//deadline-free ping (deadline<=0) has no anchor and counts every
+//empty re-entry (PingWakeWasMissed, net_jobs.cpp). The stress corpus
+//asserts it stays 0.
 void NetPingWakeOverruns(NativeHost* h, uint8_t* ret, const uint8_t*, int) {
     NetExecState* st = NetState(h);
     std::lock_guard<std::mutex> g(st->m_mutex);

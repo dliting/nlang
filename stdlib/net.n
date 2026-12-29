@@ -143,7 +143,9 @@ int ping(string host, int timeoutMs = 5000) {
 
 // The ping wait-loop's missed-wake count: 0 when every waiter's ack
 // byte reached it — a healthy run; >0 when some waiter slept to its
-// deadline past a record the worker had already filled.
+// deadline past a record the worker had already filled. A deadline-free
+// ping (timeoutMs 0) has no anchor and counts every empty re-entry;
+// the count is coarse by design and diagnostic only.
 int pingWakeOverruns() {
     return _pingWakeOverruns();
 }

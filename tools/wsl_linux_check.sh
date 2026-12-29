@@ -89,6 +89,14 @@ fi
     --work-dir "$build_dir/e2e_shards") >"$log_dir/wsl_e2e.log" 2>&1
 verdict e2e $?
 tail -2 "$log_dir/wsl_e2e.log"
+if [ "$worst" -ne 0 ] && [ -d "$build_dir/e2e_shards" ]; then
+    #The tool's console carries the rc lines and the GATE; the leg
+    #logs hold the per-entry story (Results counts, failure names,
+    #startup guards). On a red e2e leg surface them here so the
+    #caller sees the cause without fishing the work dir.
+    grep -hE "^Results:|^Failures:|^  \S+: " \
+        "$build_dir/e2e_shards"/*.log 2>/dev/null | head -40
+fi
 
 # --- optional cuda leg ----------------------------------------------------
 #Runs only when a CUDA toolkit exists (NLANG_WSL_CUDA_ROOT, default

@@ -18,6 +18,10 @@ temp/
 tests/temp/
 tests/log/
 
+# The WSL check's exit-code file (wsl.exe wraps three shells deep and
+# pipes lose $?; the canonical invocation writes it at the repo root)
+wsl_check.rc
+
 # Qt/ctest logs captured by running `ctest -o qtest_logs/` at the repo root
 qtest_logs/
 

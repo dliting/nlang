@@ -21,8 +21,9 @@ which .gitignore keeps out of the repository — never next to the
 corpora.
 NLANG_E2E_SCRATCH_TAG=<name> namespaces this run's scratch under
 ../temp/<name>/ and moves the manifest pass's run CWD into it, so several
-runners can work one manifest at the same time (the shard tool gives each
-shard its own tag); unset, every path and CWD is exactly as above.
+runners can work one manifest at the same time (the ASan multi-worker
+sweep gives each worker its own tag); unset, every path and CWD is
+exactly as above.
 --timeout=SEC now prices only entries with no gate-time table row (the
 fallback kill point; absent, the fallback is DEFAULT_TIMEOUT_FALLBACK_S).
 Row-backed entries take their kill from the table below, so this flag no
@@ -78,6 +79,9 @@ entry behind a machine capability (icmp: OS loopback echo answers; dns:
 reserved-TLD NXDOMAIN honesty). When the out-of-band OS oracle says the
 capability is absent (VPN filter drivers, DNS hijacks), the entry is
 skipped with a printed SKIP line — counted, never silently green.
+Exit code: 0 green, 1 red, 2 refused input — a verdict, never the
+failure count (POSIX takes an exit status mod 256, so a count channel
+reads a 256-failure run as green; the count stays in the Results line).
 """
 
 import os
@@ -150,8 +154,8 @@ _TIMING_SECONDS_FMT = '{:.2f}'
 #keeps out of the repository.
 SCRATCH_ROOT = os.path.normpath(os.path.join(SCRIPT_DIR, '..', 'temp'))
 #Scratch namespace for concurrent runs, selected by
-#NLANG_E2E_SCRATCH_TAG (the shard tool sets one tag per shard). Concurrent
-#runs share the manifest, the sources and the .ncu output dir, but they
+#NLANG_E2E_SCRATCH_TAG (the ASan sweep's workers each set their own).
+#Concurrent runs share the manifest, the sources and the .ncu output dir, but they
 #cannot share scratch: every run wipes its scratch per entry and again at
 #teardown, and wiping a file a sibling process still holds open raises on
 #Windows. The fs-writing corpora spell their scratch the literal relative
@@ -1226,6 +1230,15 @@ def run_shards(runner, jobs, expected):
     return int(failed)
 
 
+def _final_exit_code(failed):
+    """The process exit code: a verdict, never the failure count.
+    POSIX takes sys.exit's argument mod 256, so a count channel reads a
+    256-failure run as green while Windows reads 256 -- two platforms,
+    two truths off one channel. The count stays in the Results line,
+    which every leg's log already carries."""
+    return 1 if failed else 0
+
+
 def main(worker=0, workers=1):
     global ENTRY_ADVISORY_BUDGET
     args, timeout = _split_timeout_arg(sys.argv[1:])
@@ -2106,7 +2119,7 @@ def main(worker=0, workers=1):
         print("Failures:")
         for e in errors:
             print(e)
-    sys.exit(failed)
+    sys.exit(_final_exit_code(failed))
 
 
 if __name__ == '__main__':
