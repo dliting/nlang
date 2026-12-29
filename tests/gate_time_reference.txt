@@ -171,6 +171,7 @@ ctest-Debug nvm_carriers_flag 0.76 1 ctest-junit-serial
 ctest-Debug nvm_gc_stress_position 0.60 1 ctest-junit-serial
 ctest-Debug nvm_native_paths 1.26 1 ctest-junit-serial
 ctest-Debug perunit_tests 12.50 1 ctest-junit-serial
+ctest-Debug parser_corpus_tests 3.48 1 ctest-junit-serial
 ctest-Debug primitivetypes_tests 0.22 1 ctest-junit-serial
 ctest-Debug primops_tests 1.58 1 ctest-junit-serial
 ctest-Debug proj_ambiguous_bare_compile 0.45 1 ctest-junit-serial
