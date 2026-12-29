@@ -463,20 +463,21 @@ int main()
 {
     nlang::Runtime::StaticInit();
     nlang::TypeCastInfo::StaticInit();
-    //Prime the global AST with the builtin type nodes, exactly like
+    //Prime a local tree with the builtin type nodes, exactly like
     //ModuleBuilder::InitSyntaxTree before the parser runs: SnLiteralExpr
-    //construction looks its type node up in TheAST, so a bare process
-    //without this priming asserts on the first literal. The priming
-    //environment is a stack object like test_parser_corpus's; the
-    //mirrored tree it primes dies first at the end of main, then the
-    //environment unwinds with the stack (v0.16.27 settlement, design
-    //row G — nothing in the tree points back into the environment, the
-    //former whole-process leak was pure test debt).
+    //construction looks its type node up in the current tree, so a
+    //bare process without this priming asserts on the first literal.
     nlang::ListCompileLogger primingLogger;
     nlang::BuildParams primingParams;
     nlang::BuildEnvironment primingEnv(primingParams, primingLogger);
-    nlang::TheAST().Clear();
-    nlang::TheAST().BuildFromRuntime(primingEnv);
+    //v0.16.29 stack form (design §1.3): a local tree under a
+    //CurrentTreeGuard replaces the process singleton — literal
+    //construction resolves against the guarded tree, and the guard
+    //dies before the tree and env unwind (row G's order is now
+    //structural).
+    nlang::SyntaxTree primingTree;
+    nlang::CurrentTreeGuard primingGuard(primingTree);
+    primingTree.BuildFromRuntime(primingEnv);
     std::fprintf(stderr, "priming ok\n");
     TestLambdaShapes();
     std::fprintf(stderr, "shapes ok\n");
@@ -489,9 +490,6 @@ int main()
     TestGreedyBody();
     std::fprintf(stderr, "greedy ok\n");
     TestPostfixCallShapes();
-    //The mirrored tree dies before the priming environment unwinds
-    //(destruction-order contract, design row G).
-    nlang::TheAST().Clear();
     if (g_failures == 0)
         std::printf("lambda_parse: all passed\n");
     else

@@ -69,7 +69,7 @@ SnClassDecl* GetBuiltinClassDecl(ModuleRegistry& reg,
 SnClassDecl *FindPreludeClassDecl(const ModuleRegistry &reg,
 	const std::string &name)
 {
-	SnNamespace *pRoot = TheAST().Root();
+	SnNamespace *pRoot = reg.TreeRoot();
 	if (!pRoot)
 		return nullptr;
 	auto range = pRoot->Members().NameDict().equal_range(name);

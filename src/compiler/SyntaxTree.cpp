@@ -14,8 +14,6 @@
 namespace nlang
 {
 
-SyntaxTree SyntaxTree::s_Instance;
-
 SyntaxTree *SyntaxTree::s_pCurrent = nullptr;
 
 SyntaxTree &SyntaxTree::Current()
@@ -38,9 +36,10 @@ SyntaxTree::SyntaxTree() :
 
 SyntaxTree::~SyntaxTree()
 {
-	// m_pRoot may already have been cleared by ModuleBuilder destructor.
-	// If not, delete it here. The map goes first while the root still
-	// lives, mirroring Clear()'s teardown order under RAII.
+	// v0.16.29: trees are owned (the builder's unique_ptr; a test's
+	// local or member tree) and die by RAII; Clear() remains the
+	// between-builds reset a reused builder runs. The map goes first
+	// while the root still lives, mirroring Clear()'s teardown order.
 	if (m_pRoot)
 		m_upNodeMap->clear();
 	m_pRoot.reset();

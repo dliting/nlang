@@ -101,16 +101,18 @@ class TestGenericDescriptor : public QObject
 
 private slots:
 	//The hand-built AST nodes below need the runtime type singletons
-	//AND the AST's builtin type nodes (SnBuiltinDataType::InstanceOf
-	//resolves through TheAST) — the same two-step init ModuleBuilder
-	//runs before resolving anything.
+	//AND the tree's builtin type nodes (SnBuiltinDataType::InstanceOf
+	//resolves through the current tree) — the same two-step init
+	//ModuleBuilder runs before resolving anything.
 	void initTestCase() {
 		Runtime::StaticInit();
 		BuildParams params;
 		QuietLogger logger;
 		m_upEnv = std::make_unique<BuildEnvironment>(params, logger);
-		TheAST().Clear();
-		TheAST().BuildFromRuntime(*m_upEnv);
+		//v0.16.29: the object's own tree, primed here and read by the
+		//slots through the guard (the runtime reverse lookups resolve
+		//through the current tree).
+		m_tree.BuildFromRuntime(*m_upEnv);
 	}
 
 	//Intern identity: the same instantiation asked for twice yields the
@@ -494,7 +496,7 @@ private slots:
 		QStringList problems;
 		for (size_t i = 0; i < rowCount; ++i)
 		{
-			if (TheAST().Root()->Members().find(std::string(rows[i].name)))
+			if (m_tree.Root()->Members().find(std::string(rows[i].name)))
 			{
 				problems << "the root namespace indexes the mirror name \""
 					+ QString::fromLatin1(rows[i].name)
@@ -685,6 +687,13 @@ private slots:
 
 private:
 	std::unique_ptr<BuildEnvironment> m_upEnv;
+	//v0.16.29 member form (design §1.3): slots run long after
+	//initTestCase, so the primed tree must live as long as the
+	//object. Declaration order = init order (tree before guard);
+	//teardown is reverse (guard restores the slot, then the tree
+	//dies, then the env — the v0.16.27 row-G order).
+	SyntaxTree m_tree;
+	CurrentTreeGuard m_treeGuard{ m_tree };
 };
 
 QTEST_GUILESS_MAIN(TestGenericDescriptor)

@@ -6,6 +6,7 @@ This file define the implementation of miscellaneous syntax node types.
 #include "SnMisc.h"
 #include "SyntaxNodeVisitor.h"
 #include "BuildEnvironment.h"
+#include "SyntaxTree.h"
 #include <nlang/compiler/SnTypes.h>
 #include <nlang/runtime/StackDump.h>
 
@@ -171,7 +172,7 @@ void SnNamespace::Accept(ISyntaxNodeVisitor &v)
 
 SnField * SnNamespace::EvalDataType() const
 {
-	return SnType::Instance();
+	return SyntaxTree::Current().FindNodeT<SnType>(*RnType::Instance());
 }
 
 //--- SnUsing ---

@@ -86,19 +86,20 @@ public:
 	//member-miss notes); the same consumer face as Registry().
 	const BuildEnvironment& Environment() const { return *m_upEnv; }
 
-	//Read-only view of the merged syntax-tree root (tests and tooling;
-	//internal passes use TreeRoot()).
+	//Read-only view of the builder's OWN merged tree (tests and
+	//tooling; internal passes use TreeRoot()). v0.16.29: reads the
+	//builder-owned tree, not a process singleton.
 	const SnNamespace& TreeRootView() const
 	{
-		NLANG_ASSERT(TheAST().Root());
-		return *TheAST().Root();
+		NLANG_ASSERT(m_upTree->Root());
+		return *m_upTree->Root();
 	}
 private:
-	//Get the root of the syntax tree.
+	//Get the root of the builder's own syntax tree.
 	SnNamespace &TreeRoot()
 	{
-		NLANG_ASSERT(TheAST().Root());
-		return *TheAST().Root();
+		NLANG_ASSERT(m_upTree->Root());
+		return *m_upTree->Root();
 	}
 
 	//Create a empty module as the current module to be built.
@@ -389,6 +390,17 @@ private:
 	//owns them so the entries stay valid until the build ends (dropped
 	//beside the registry reset, same duty as the detached stubs above).
 	std::vector<std::unique_ptr<SnField>> m_upDetachedImportHolders;
+	//v0.16.29 de-singleton (design
+	//docs/dev/ast_desingleton_v01629_design.md §1.3): the builder OWNS
+	//its syntax tree — every builder carries its own, overlap can no
+	//longer destroy a neighbor's build. The guard (declared LAST)
+	//installs the tree as the process-level current tree for the
+	//builder's whole lifetime: member init runs in declaration order
+	//(tree first), destruction in reverse (guard first — restores the
+	//slot; then the tree dies; then the env — the v0.16.27 row-G
+	//order contract preserved).
+	std::unique_ptr<SyntaxTree> m_upTree = std::make_unique<SyntaxTree>();
+	CurrentTreeGuard m_currentTree{ *m_upTree };
 };
 
 } //namespace nlang

@@ -43,7 +43,8 @@ void ExprResolveAccessor::FinishConsumedMember(
 {
 	if (!snMember.m_pField)
 	{
-		auto *pSentinel = SnType::Instance();
+		auto *pSentinel = SyntaxTree::Current().FindNodeT<SnType>(
+			*RnType::Instance());
 		snMember.m_pField = pSentinel;
 		snMember.EvalDataType(pSentinel);
 	}

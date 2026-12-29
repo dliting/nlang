@@ -41,28 +41,16 @@ public:
 	typedef				RTTI_T				ImportInfo;
 	typedef typename	ImportInfo::CppType		CppType;
 	static const		NodeKind			s_Kind = ImportInfo::s_Kind;
-public:
-	~SnBuiltinDataTypeT() override
-	{
-		s_pInstance = nullptr;
-	}
-
-	static FIELD_T *Instance()
-	{
-		return s_pInstance;
-	}
 protected:
+	//v0.16.29: the per-class s_pInstance/Instance() guard is deleted
+	//(design §1.3) — mirror uniqueness is the tree registry's own
+	//find==end assert (SyntaxTree::RegNode), one mirror per tree per
+	//RTTI; callers fetch mirrors through the current tree's reverse
+	//lookup (SyntaxTree::Current().FindNodeT<FIELD_T>).
 	SnBuiltinDataTypeT() : Super_(*ImportInfo::Instance())
 	{
-		NLANG_ASSERT(s_pInstance == nullptr);
-		s_pInstance = static_cast<FIELD_T *>(this);
 	}
-private:
-	static FIELD_T *s_pInstance;
 };
-
-template<class RTTI_T, class FIELD_T> 
-FIELD_T *SnBuiltinDataTypeT<RTTI_T, FIELD_T>::s_pInstance = nullptr;
 
 class NLANG_COMPILER_API SnInt32 : public SnBuiltinDataTypeT<RnInt32, SnInt32>
 {

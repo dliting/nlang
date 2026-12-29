@@ -74,7 +74,6 @@ public:
 	//identically (design: 空槽点行为零变化).
 	static SyntaxTree& Current();
 
-	static SyntaxTree s_Instance;
 private:
 	friend class CurrentTreeGuard;
 	static SyntaxTree *s_pCurrent;
@@ -115,11 +114,5 @@ private:
 	SyntaxTree *m_pTree;
 	SyntaxTree *m_pSaved;
 };
-
-//Get the global syntax tree instance.
-inline SyntaxTree &TheAST()
-{
-	return SyntaxTree::s_Instance;
-}
 
 } //namespace nlang

@@ -26,6 +26,8 @@ class SnField;
 class SnFunction;
 class SnClassDecl;
 class TranslationUnit;
+class SyntaxTree;
+class SnNamespace;
 struct ImportSpec;
 
 //Predicate deciding whether a single-segment name is a known library
@@ -372,6 +374,17 @@ public:
 		return *m_upSyntheticBuiltins;
 	}
 
+	//v0.16.29 de-singleton (design §1.3): the tree this registry's root
+	//scans read. Attached once by the owning ModuleBuilder's
+	//constructor; NOT cleared by Reset (the handle names the tree
+	//object — the entries' owner tags point INTO the tree and are
+	//Reset's business); a standalone registry (no AttachTree) keeps
+	//the null handle and the null-root short circuits answer as
+	//before (test_generic_decl's standalone registry shape).
+	void AttachTree(SyntaxTree &tree) { m_pTree = &tree; }
+	//The attached tree's root; null with no tree attached.
+	SnNamespace *TreeRoot() const;
+
 	uint32_t ModuleCount() const
 	{
 		return static_cast<uint32_t>(m_modules.size());
@@ -445,6 +458,8 @@ private:
 	//SyntheticBuiltinRegistry.h).
 	std::unique_ptr<SyntheticBuiltinRegistry> m_upSyntheticBuiltins
 		= std::make_unique<SyntheticBuiltinRegistry>();
+	//v0.16.29: the attached tree whose root the scans read (AttachTree).
+	SyntaxTree *m_pTree = nullptr;
 };
 
 } //namespace nlang

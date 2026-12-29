@@ -4908,22 +4908,24 @@ private slots:
         QCOMPARE(outcome.units.size(), size_t(1));
 
         //Create the consumer stubs over a fresh runtime tree (the same
-        //path ModuleBuilderImports takes for an imported .ncu). The
-        //global tree is required, not a local one: the scalar
+        //path ModuleBuilderImports takes for an imported .ncu).
+        //v0.16.29 stack form (design §1.3): the consumer stubs live in
+        //a LOCAL tree under a CurrentTreeGuard; the scalar
         //pre-binding inside SynthTypeExprFromDesc resolves through
-        //TheAST().FindNode (SnBuiltinDataType::InstanceOf), and
-        //compile()'s ModuleBuilder destructor clears the global tree
-        //— a local tree would create unbound scalar field types.
+        //the current tree, so a guarded local tree gives bound scalar
+        //field types (the old comment's singleton reasons died with
+        //the singleton).
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pVec =
-            findMember(TheAST().Root()->Members(), NK_StructDecl, "Vec");
+            findMember(tree.Root()->Members(), NK_StructDecl, "Vec");
         QVERIFY2(pVec != nullptr, "Vec stub must reach the consumer root");
         QVERIFY(pVec->ContainFlags(NF_Imported));
         const auto& vec = static_cast<const SnStructDecl&>(*pVec);
@@ -4974,17 +4976,18 @@ private slots:
         QVERIFY2(outcome.ok, "producer lib must build clean");
         QCOMPARE(outcome.units.size(), size_t(1));
 
-        //Global tree, same reason as importedStructStubRebuildsFields.
+        //Local guarded tree, same reason as importedStructStubRebuildsFields.
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pColor =
-            findMember(TheAST().Root()->Members(), NK_EnumDecl, "Color");
+            findMember(tree.Root()->Members(), NK_EnumDecl, "Color");
         QVERIFY2(pColor != nullptr, "Color stub must reach the consumer root");
         QVERIFY(pColor->ContainFlags(NF_Imported));
         const auto& color = static_cast<const SnEnumDecl&>(*pColor);
@@ -5012,7 +5015,7 @@ private slots:
             static_cast<int>(FA_Private));
 
         //Free-stub filter: the enum's methods stay owned by the enum.
-        QVERIFY2(findMember(TheAST().Root()->Members(), NK_Function, "rank")
+        QVERIFY2(findMember(tree.Root()->Members(), NK_Function, "rank")
             == nullptr, "enum method must not be promoted to a free stub");
     }
 
@@ -5038,17 +5041,19 @@ private slots:
         QVERIFY2(outcome.ok, "producer lib must build clean");
         QCOMPARE(outcome.units.size(), size_t(1));
 
-        //Global tree, same reason as importedStructStubRebuildsFields.
+        //Local guarded tree, same reason as
+        //importedStructStubRebuildsFields.
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(outcome.units[0]);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         QVERIFY(pBox->ContainFlags(NF_Imported));
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
@@ -5140,18 +5145,19 @@ private slots:
         QVERIFY2(loadedBox >= 0, "the forged row must survive the wire");
         QVERIFY(!loaded.classes[loadedBox].isTemplate);
 
-        //Stub rebuild over the loaded module (global tree, same reason
-        //as importedTemplateStubCarriesTypeParams).
+        //Stub rebuild over the loaded module (local guarded tree, same
+        //reason as importedTemplateStubCarriesTypeParams).
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
         QVERIFY2(!box.IsGenericDeclaration(),
@@ -5238,13 +5244,14 @@ private slots:
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pPlain =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Plain");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Plain");
         QVERIFY2(pPlain != nullptr, "Plain stub must reach the consumer root");
         const auto& plain = static_cast<const SnClassDecl&>(*pPlain);
         QVERIFY2(plain.IsGenericDeclaration(),
@@ -5341,13 +5348,14 @@ private slots:
         BuildParams params;
         MemLogger logger;
         BuildEnvironment env(params, logger);
-        TheAST().Clear();
-        TheAST().BuildFromRuntime(env);
-        CompiledModuleNodeBuilder stubBuilder(TheAST(), "lib");
+        SyntaxTree tree;
+        CurrentTreeGuard treeGuard(tree);
+        tree.BuildFromRuntime(env);
+        CompiledModuleNodeBuilder stubBuilder(tree, "lib");
         stubBuilder.BuildFromCompiledModule(loaded);
 
         const SnField* pBox =
-            findMember(TheAST().Root()->Members(), NK_ClassDecl, "Box");
+            findMember(tree.Root()->Members(), NK_ClassDecl, "Box");
         QVERIFY2(pBox != nullptr, "Box stub must reach the consumer root");
         const auto& box = static_cast<const SnClassDecl&>(*pBox);
         QVERIFY2(box.IsGenericDeclaration(),
@@ -5392,6 +5400,19 @@ private slots:
     //contract predicate itself, shape by shape.
     void templateLeafContract_acceptsCanonicalShapes()
     {
+        //v0.16.29 (design §1.3): the hand-built leaves ask the mirror
+        //reverse lookups — the SnIdentifierExpr NodeKind ctor resolves
+        //its builtin through the current tree — and no builder is in
+        //scope in this slot, so it primes a local tree first (the
+        //refNoOpClassification priming shape, Task 3). The priming
+        //mirrors die at slot end; the slots after this one build real
+        //builders whose lifetime guards install their own mirror sets.
+        BuildParams primingParams;
+        MemLogger primingLogger;
+        BuildEnvironment primingEnv(primingParams, primingLogger);
+        SyntaxTree primingTree;
+        CurrentTreeGuard primingGuard(primingTree);
+        primingTree.BuildFromRuntime(primingEnv);
         CompiledModuleNodeLocation loc(std::string("t"));
         //Pre-bound builtin leaves (the SnIdentifierExpr NodeKind ctor).
         auto* pPrebound = new SnIdentifierExpr(NK_Int32, loc);

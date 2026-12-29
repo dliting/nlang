@@ -127,6 +127,10 @@ bool ModuleBuilder::RunCapturePromotion()
 
 ModuleBuilder::UnitImages ModuleBuilder::BuildUnitImages()
 {
+	//v0.16.29 (design §1.3 four-entry guard): the working builder owns
+	//the current-tree slot for the entry point's duration (BuildArtifacts
+	//re-enters through here — the same-tree double guard is legal).
+	CurrentTreeGuard currentTree{ *m_upTree };
 	UnitImages none;
 	if (!PrepareUnits() || !ResolveAll())
 		return none;
@@ -174,6 +178,10 @@ ModuleBuilder::UnitImages ModuleBuilder::BuildUnitImages()
 //import slots name them, and the run-time search path locates them.
 bool ModuleBuilder::BuildArtifacts()
 {
+	//v0.16.29 (design §1.3 four-entry guard): same shape as
+	//BuildUnitImages — this entry point nests a same-tree guard over
+	//the one BuildUnitImages installs (legal double guard).
+	CurrentTreeGuard currentTree{ *m_upTree };
 	UnitImages images = BuildUnitImages();
 	if (images.units.empty())
 		return false;   //front-end/codegen errors are already logged
