@@ -14,6 +14,12 @@ Cleared the package manager's five deferred items and added the Linux CI leg. np
 
 Added the package manager npkg: versioned projects embed an identity manifest in their .npkg, npkg publishes to directory-tree registries (immutable versions) and installs the greedy dependency closure into a per-project store with a lock. ncc project builds consume the lock through a new "project packages" search layer and refuse a stale or missing lock; nvm runs artifacts out of process with --lock. Container format 1.2 adds the manifest member kind.
 
+## [0.16.21] - 2026-12-29
+
+### Fixed
+
+- A subscript over a base whose type never resolved rejects with the standard base-kind wording at the expression-resolution entry instead of crashing inside the element bind. A failed function signature (an unresolved return type) stops the signature, so the later parameters are never typed, and reading such a parameter through `[]` used to walk the null type into `ArrayInstantiationElem`'s unguarded kind read — the access violation behind the standalone compiles of `stdlib/regex/charset.n` and `stdlib/web/form/body.n` (`ncc build` and `ncc --verify` alike). The single-caller bind helpers' own null guards converge to the one entry judgment point. Regression: `tests/test_compiler/test_subscript_unresolved_base.cpp`; a 14-form mutation corpus and the full tracked-source scan (101 files) produce only diagnostics.
+
 ## [0.16.20] - 2026-12-25
 
 Registered the remaining 23 verification check scripts as ctest entries, with Z3 lookup, explicit skip verdicts, Debug timings and slow-set classification.

@@ -59,4 +59,18 @@
 
 ## 验证记录
 
-（实施完成后填写）
+实施于master线（2026-12-29）。基线裁决：本计划原文钉dev`637b80e6`（v0.16.19）；第八次合并（2026-12-26）后验证线整树并入master，实施在master HEAD（含v0.16.28，本会话环境固定master worktree）进行，§2机制坐标先按当前树复核后才动工。`tools/gate.sh`已随合并入master，Debug门禁走gate裁决行。
+
+**机制核实（先于实施）**：两必崩样例在当前树复现——`ncc build`与`ncc --verify`先具名报错（`Cannot resolve the field: RENode/FormData.`）后`0xC0000005`，栈自`Access`→`BindSubscriptElemType`→`ArrayInstantiationElem`→`Node::Kind`（空this），与§2一致。触发矩阵（14探针）：未解析**返回类型**＋同函数内对`List<int>`形参下标＝崩溃；未解析形参类型（vE）、未解析局部（vF）、对同形参的成员访问（vJ）、对局部List的下标（vK）、对未类型化基的下标**写**（vM）均只产诊断。读法：签名停在失败的返回类型上，后续形参不获得类型；string（`ExprResolverSubscript.cpp:37`）、container（:85）、fancy-read（`ExprResolverFancyRead.cpp:90`）三个前置绑定全部头判空，唯元素绑定的`ArrayInstantiationElem(pBaseType)`（:428→`SnArrayTypeToken.cpp:57`）解引用空——即§2「同族两处两种做法」的现状。`BindSubscriptElemType`唯一调用方为`Access`（grep证实）。原else臂的`got "null"`措辞是死代码（崩溃先于它发生）；入口检查沿用该措辞，可观察诊断无一改变。
+
+**实施（TDD红→绿）**：回归单测`tests/test_compiler/test_subscript_unresolved_base.cpp`（普通非Qt作用域——Qt测试目标被`if(NLANG_BUILD_IDE)`门控，本版门禁是tools树Debug ctest；自举`Runtime::StaticInit`＋`TypeCastInfo::StaticInit`）。RED：测试进程在`BuildUnitImages`内段崩溃（139）。GREEN（c594ab22）：`Access`在取基类型后单点拒绝空类型（沿用基类别措辞），单调用方绑定助手的四处判空收敛至该判定点；`BindSliceViewType`的元素槽守卫保留（守的是元素绑定后的槽，非基）。回归测试绿；`ncc`重链后全部探针rc=1。
+
+**§4验收逐条**：
+1. 两必崩样例：`charset.n`/`body.n`各自`ncc build`与`ncc --verify`退出码1（非零）、具名诊断全保留（156/19条）、无访问冲突。✅
+2. 变异语料14形（删类型定义、错名导入、错位下标、删形参、标量基、void基、struct基、浮点串下标、串切片、Dict错键、未解析类型成员、泛型实参数错、未解析元素数组、未定义标识符）：14/14退出非零＋只产诊断＋无AV；m01/m06带入口门措辞。✅
+3. 全部受跟踪NLang源文件（examples＋stdlib共101个）逐一`ncc build`：0崩溃（74净编译、27仅诊断——包内文件脱离包编译的预期诊断）。✅
+4. T0影响映射Debug测试：以全量Debug ctest覆盖影响映射超集，判定只认GATE裁决行——见下。
+
+**§4.4结果**：全量Debug ctest（228项）经`tools/gate.sh`裁决，只认GATE行。首跑`GATE debug_ctest_v1621: FAIL rc=8`，唯一失败项`source_size_guard`，两项违例：`ExprResolveAccessor::Access`占61行（>50，c594ab22的门内注释所致，本版引入）与`tools/e2e_shard_test.py`534行（>500，`6c0f00fd`于0.16.28线把该文件从382行推过顶，先在红、非本版改动面）。处置：①入口门提为私有助手`RejectTypeLessBase`（e6c48410）——判定点字面单一化（一函数一调用方），诊断措辞与行为不变，回归单测重链后绿、`charset.n`探针复核rc=1无AV；②该文件按主题缝拆分为主文件169行＋`e2e_shard_test_runner.py`400行（9778ce6a），失败账本由新模块持有、主文件打印唯一合并裁决行，拆后`GATE e2e_shard_selftest: PASS`。复跑全量门禁：`GATE debug_ctest_v1621: SKIP 22`（228/228通过、0失败；22项跳过为`NLANG_BUILD_IDE`门控的Qt条目，tools树无Qt，与本版及既往各版门禁口径一致）。✅
+
+**遗留问题**：①`ArrayInstantiationElem`其余调用点（`ExprResolverArrayOps.cpp:51`、`ExprResolverCast.cpp:241`、`ExprResolverMemberProtocol.cpp:75`、`ExprResolverNewArray.cpp:48`、`ExprResolverValues.cpp:300/320`、`StatementResolverAssign.cpp:350`、`SynthResolvedTypes.cpp:42`、`SnClassDecls.cpp:301`）依赖各自调用侧的种类门保证非空——本版语料未以空类型触及它们，未改动（不扩面），下标**写**路径（`StatementResolverAssign`）经vM探针证实对未类型化基只产诊断。②成版裁决：本内容按预约槽记**v0.16.21**（计划标题即此号；roadmap「0.16.21至0.16.24为验证线预约槽」；「成版盖槽位号不顺延」），VERSION盖0.16.21——21..24回填先于v0.16.29落地，与2026-12-28改号裁决隐含的次序一致；若用户裁定易号，两文件提交即可改。③`tools/e2e_shard_test.py`的500行违例系先在红（`6c0f00fd`，0.16.28线），因§4.4须PASS的GATE裁决而随本版处置（按0.16.27尺寸债先例拆分，9778ce6a）；guard自身无豁免出路（`60aa6fec`已撤豁免，`maxLines`钉只能收紧）。④规格锚点随戳移至0.16.21（en/zh`specification/index.md`）——数字从0.16.28回落是回填槽裁决的既账成本，与`ncc --version`读数一致，21..24回填完毕、v0.16.29落地后自然转正。
