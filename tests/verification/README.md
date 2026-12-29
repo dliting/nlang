@@ -125,3 +125,9 @@ ctest --test-dir build-dev -C Debug -R '^verification_.*_tests$'
 ```
 
 Z3按`NLANG_Z3`、ctest所用解释器的同目录及`Scripts`/`bin`、`PATH`顺序查找；找不到时条目跳过（退出77），`tools/gate.sh`的判定行显示`SKIP n`，不计为通过。Debug实测秒数与慢集见[gate_time_reference.txt](../gate_time_reference.txt)；`verification_acceptance_tests`与`verification_preview_tests`超过60秒，只在提交前批次运行。
+
+v0.16.24 生成不中途停止与全仓库普查
+
+`python tests/verification/check_generation.py path/to/ncc path/to/z3`。覆盖总体设计例4：断言与除数的失败保留，未支持语句单列，未支持之后的断言记`Unknown`；函数结论按`Failed`优先、其次未支持或未决为未能检查完。
+
+全仓库统计：`python tools/verification_census.py --ncc path/to/ncc --z3 path/to/z3 --output new.json`。按2026-12-25同口径（标量返回的自由函数）输出函数结论、首处未支持类别与比例，只写新JSON；缺少同目录依赖的单文件分析失败单独计数。

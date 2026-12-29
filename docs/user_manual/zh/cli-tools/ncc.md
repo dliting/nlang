@@ -136,7 +136,7 @@ Runtime error: nloader failed:
 
 运行`ncc --verify --strict --policy checks.xml --format=json main.n`。样例输入按形参顺序排列，用空格分隔。省略expected表示应拒绝该输入。严格比较要求函数返回标量。从`ncc --verification-index main.n`复制完整的验证目标名，包括参数类型和参数名。例如，`Int32 identity(Int32 x)`和`Long identity(Long x)`分别选择两个重载。
 
-JSON报告的`functions`按函数分组。每组包含签名`function`、结论`conclusion`和检查列表`checks`。有检查失败时结论为`defective`，否则有阻断项时为`incomplete`，其余为`passed`。每条检查记录发起验证的`target`、被检查的`function`、稳定类别`category`、说明`message`和源码位置。同一个被调用函数可由不同目标触发检查。`totals`按状态统计检查次数，包含重复检查。整体验证结论见`gate`。
+JSON报告的`functions`按函数分组。每组包含签名`function`、结论`conclusion`和检查列表`checks`。有检查失败时结论为`defective`，否则有阻断项时为`incomplete`，其余为`passed`。遇到不支持的写法不再中止函数验证：该写法记为`Unsupported`，之后的义务记为`Unknown`；已经发现的失败仍使结论为`defective`。每条检查记录发起验证的`target`、被检查的`function`、稳定类别`category`、说明`message`和源码位置。同一个被调用函数可由不同目标触发检查。`totals`按状态统计检查次数，包含重复检查。整体验证结论见`gate`。
 
 JSON中的gate表示整体能否通过，checks逐项列出验证目标、实际检查的函数、性质、位置、分支和候选值。整数值用十进制文本表示。MayWrap提示可能发生机器整数回绕。缺少目标、删除受保护性质、前提矛盾、未支持的操作、超时和工具错误都返回非零退出码。
 
