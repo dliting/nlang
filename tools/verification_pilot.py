@@ -2,8 +2,6 @@
 from verification_report import report_checks
 import argparse
 from collections import Counter
-import difflib
-import hashlib
 import json
 from pathlib import Path
 import platform
@@ -14,6 +12,8 @@ from time import perf_counter
 
 from verification_audit import (PROCESS_SECONDS, SOLVER_MS, checkout, identity,
                                 library, library_inputs, portable)
+from verification_pilot_origins import (diff_text, digest_file, digest_text,
+                                        origin_hashes, origin_paths, read_origin)
 
 SCHEMA = 1
 BUDGET = {"solver_ms": SOLVER_MS, "process_seconds": PROCESS_SECONDS}
@@ -169,26 +169,6 @@ PROJECTS = {
 }
 
 
-def digest_text(text):
-    return hashlib.sha256(text.encode("utf8")).hexdigest()
-
-
-def digest_file(path):
-    with Path(path).open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
-
-
-def origin_paths(spec):
-    root = Path(__file__).resolve().parents[1]
-    return {dest: root / path for dest, path in spec["origin"].items()}
-
-
-def read_origin(spec):
-    return {dest: path.read_text(encoding="utf8") for dest, path in origin_paths(spec).items()}
-
-
-def origin_hashes(spec):
-    return {dest: digest_file(path) for dest, path in origin_paths(spec).items()}
 
 
 def stdlib_source(stdlib):
@@ -206,9 +186,6 @@ def run_files(run, originals):
     return files
 
 
-def diff_text(before, after, name):
-    return "".join(difflib.unified_diff(before.splitlines(True), after.splitlines(True),
-                                        fromfile="a/" + name, tofile="b/" + name))
 
 
 def execute(argv, work):

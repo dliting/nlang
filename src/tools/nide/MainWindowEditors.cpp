@@ -484,10 +484,8 @@ QStringList MainWindow::standaloneEditorPaths() const {
 }
 
 void MainWindow::refreshStandaloneFiles() {
-    //Expand the group's chain only when its membership actually
-    //changed: this refresh runs on every menu-state update (tab
-    //switch, save, tree selection...), an unconditional expand would
-    //keep re-opening whatever the user had collapsed.
+    //Expand only when membership changed: this runs on every menu-state
+    //update, so an unconditional expand would re-open collapsed groups.
     if (!m_solutionTree->setStandaloneFiles(standaloneEditorPaths()))
         return;
     if (SolutionTreeItem* group = m_solutionTree->standaloneGroupItem()) {
