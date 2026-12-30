@@ -149,6 +149,7 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 | Exception class | Meaning | Suggested handling |
 |---|---|---|
 | `nlang::Exception` | an uncaught script exception (script-side failure) | catch at the host boundary; read `message()`, `backtrace()`, `exceptionClass()` |
+| `nlang::Cancelled` | an uncaught script cancellation (cooperative cancel escaped the entry) | catch separately at the host boundary; read `message()`, `backtrace()`, `reason()` |
 | `nlang::BadValue` | host misuse: kind mismatches, index out of bounds, re-entry, lifetime errors | a host bug — fix the host code rather than catching around it |
 | `nlang::LoadError` | load and environment failures: bad path, bad artifact, missing native module | catch and report the environment problem to the user |
 | `std::runtime_error` | VM-internal errors and concurrency boundaries: deadlock reports, suspension or `thread.spawn` rejections inside a nested window | catch at the host boundary and report |

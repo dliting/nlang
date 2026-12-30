@@ -85,7 +85,7 @@ int rc = nlang::runScript("import io; io.print(\"hi\");", opts);
 | `addImportDir(d)` | 任意次，均须在装载程序来源之前 | 追加`import`的链接期搜索目录（如`stdlib`所在目录） |
 | `load(artifact)` | 每实例恰一次，与`runSource()`/`runFile()`三选一 | 装载`.ncu`/`.npkg`并装齐其全部依赖；失败抛`LoadError` |
 | `runSource(src)`/`runFile(path)` | 每实例恰一次，与`load()`三选一 | 进程内编译 + 执行源码脚本（见第3节）；失败抛`LoadError`，编译失败不消耗程序来源 |
-| `run()` | 至多一次 | 调脚本`main`，返回退出码；未捕获的脚本异常抛`Exception` |
+| `run()` | 至多一次 | 调脚本`main`，返回退出码；未捕获的脚本异常抛`Exception`，未捕获的取消抛`Cancelled`（退出码130） |
 | `call(name, args)` | 任意次（装载后、`run()`前后皆可） | 按「单元词干.函数名」键调用模块级函数 |
 
 同一个`Interpreter`实例内不得重入：宿主函数回调里再调同一实例的`run()`/`call()`会抛`BadValue`。
@@ -149,6 +149,7 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 | 异常类 | 含义 | 捕获建议 |
 |---|---|---|
 | `nlang::Exception` | 未捕获的脚本异常（脚本侧错误） | 宿主边界捕获，读`message()`/`backtrace()`/`exceptionClass()` |
+| `nlang::Cancelled` | 未捕获的脚本取消（协作取消逃出入口） | 宿主边界单独捕获，读`message()`/`backtrace()`/`reason()` |
 | `nlang::BadValue` | 宿主用法错误：kind错配、索引越界、重入、生命周期误用 | 属宿主缺陷，修宿主代码而非捕获绕过 |
 | `nlang::LoadError` | 装载与环境失败：坏路径、坏产物、native模块缺失 | 捕获后向使用者报告环境问题 |
 | `std::runtime_error` | VM内部错误与并发边界：死锁报告、重入求值内的挂起或`thread.spawn`拒绝 | 宿主边界捕获并报告 |

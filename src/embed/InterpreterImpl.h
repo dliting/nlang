@@ -50,6 +50,11 @@ struct Interpreter::Impl {
     //Exception 的友元是本类型，成员函数才能写 m_heapIdx。
     static Exception TranslateNLangThrow(VmExecutor& executor,
                                          const struct NLangThrow& t);
+    //v0.17.1: run/call's shared terminal throw. A Cancelled script object
+    //is mapped to nlang::Cancelled (reason from field 3); everything else
+    //keeps the nlang::Exception mapping.
+    [[noreturn]] static void ThrowTranslated(VmExecutor& executor,
+                                             const struct NLangThrow& t);
 };
 
 //环境类失败的判别（spec §5：原生绑定族 → LoadError；集中一处维护）

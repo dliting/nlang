@@ -1,3 +1,6 @@
+## [0.17.1] - 2026-12-30
+
+引入 Throwable 根：Cancelled 与 Exception 平级，catch (Exception) 不会吞掉取消，catch (Throwable) 与 catch (Cancelled) 可以观察。协作取消在目标入口与循环安全点交付同一个 Cancelled 对象，并唤醒 timer/join 停泊；thread.cancel/isCancelled 与 Future.cancel/isCancelled 暴露该能力。逃出根的 Cancelled 是取消终态而非失败，main 退出码为 130。所有异常构造器的 cause 参数改为 Throwable。
 ## [0.16.26] - 2026-12-28
 
 修复编译器在语义错误后的访问冲突：基类型解析失败的下标不再使ncc崩溃，改为在基表达式处报告诊断；防护统一放在下标访问的入口，而不是各绑定函数各自判空。全部受跟踪NLang源文件逐一编译零崩溃，由13个变异探针加两个原始崩溃文件守护，登记为新测试条目verification_resolution_tests。

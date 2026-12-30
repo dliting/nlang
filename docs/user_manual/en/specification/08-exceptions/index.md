@@ -99,13 +99,15 @@ statement with neither a `catch` clause nor a `finally` clause is
 a compile-time error; `try { } finally { }` with no `catch` is
 legal.
 
-The type of a `catch` clause must be `Exception` or a subclass of
+The type of a `catch` clause must be `Throwable` or a subclass of
 it; any other type is a compile-time error. The clauses of a `try`
 statement are matched in declaration order. The first clause whose
 type is the raised exception's class or an ancestor of that class
 runs its body; the remaining clauses are skipped.
-`catch (Exception e)` therefore matches every exception, and a
-clause for a more specific class listed after it is unreachable.
+`catch (Throwable e)` therefore matches every throwable, and a
+clause for a more specific class listed after it is unreachable;
+`catch (Exception e)` matches ordinary exceptions but not a
+cancellation (§10.5.1).
 The `catch` parameter is a regular local variable of the `catch`
 body (§3.5): it may be read and assigned.
 
@@ -247,7 +249,9 @@ try {
 
 ## 8.3 Built-in Exceptions
 
-`Exception` extends `Object` (§4.11). The built-in exception
+`Throwable` is the root of the exception hierarchy and extends
+`Object` (§4.11); its two direct subclasses are `Exception` and
+`Cancelled` (§10.5.1). The built-in exception
 classes are `Exception` and its eight direct subclasses:
 
 | Class | Raised by |
@@ -291,7 +295,7 @@ class, and `catch` treats them like every other subclass.
 
 Every built-in exception class is a const class (§4.8.12), and
 every constructor has the same shape:
-`XxxException(string message, Exception cause = null)` — the
+`XxxException(string message, Throwable cause = null)` — the
 second argument is optional and wraps the causing exception.
 `HttpException` is the one library exception class carrying more
 than the inherited three: its `status` field names the HTTP status
@@ -300,7 +304,7 @@ constructor takes that status between the message and the cause
 (§23.8).
 
 Every exception instance carries three read-only fields,
-inherited from `Exception`; the classes are const, so a write
+inherited from `Throwable`; the classes are const, so a write
 outside a constructor is a compile-time error (§4.8.12):
 
 - `message` (`string`) — set by the constructor call that creates
@@ -349,6 +353,8 @@ if (wrap.cause != null) {
     string rootMsg = wrap.cause.message;   // "disk full"
 }
 ```
+
+`Cancelled` inherits the same three fields and adds a read-only `reason` (`string`) naming the cancellation source; its constructor is private and only the VM creates instances (§10.5.1).
 
 ## 8.4 User Exception Classes
 

@@ -1,3 +1,6 @@
+## [0.17.1] - 2026-12-30
+
+Introduced the Throwable root: Cancelled is a direct sibling of Exception, so catch (Exception) never swallows a cancellation while catch (Throwable) and catch (Cancelled) observe it. Cooperative cancellation delivers one Cancelled object at the target's entry and loop safe points and wakes timer/join parking; thread.cancel/isCancelled and Future.cancel/isCancelled expose it. An escaped Cancelled is a cancelled terminal, not a failure, and main exits 130. All exception constructors now take a Throwable cause.
 ## [0.16.26] - 2026-12-28
 
 Fixed a compiler access violation after semantic errors: a subscript whose base type failed to resolve no longer crashes ncc, the diagnostic is reported at the base expression, and the guard is centralized at the subscript access entry instead of per-binding null checks. A corpus scan over all tracked NLang sources shows zero crashes, guarded by 13 mutation probes plus the two original crash files in the new verification_resolution_tests entry.

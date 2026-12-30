@@ -197,6 +197,26 @@ Exception Interpreter::Impl::TranslateNLangThrow(
     return ex;
 }
 
+void Interpreter::Impl::ThrowTranslated(VmExecutor& executor,
+                                        const struct NLangThrow& t) {
+    Exception ex = TranslateNLangThrow(executor, t);
+    if (ex.exceptionClass() == "Cancelled" && t.heapIdx > 0) {
+        std::string reason;
+        try {
+            uint8_t cell[8] = {};
+            executor.HostFieldCellGet(t.heapIdx, 3, cell);   //reason
+            int32_t handle = 0;
+            std::memcpy(&handle, cell, sizeof(handle));
+            if (handle != 0)
+                reason = executor.StrValCopy(handle);
+        } catch (const std::runtime_error&) {
+            //degrade: keep the message/backtrace, drop the reason text
+        }
+        throw Cancelled(ex.message(), ex.backtrace(), std::move(reason));
+    }
+    throw ex;
+}
+
 //--- Impl ------------------------------------------------------------------
 
 //Re-entry guard as RAII: every exit path from run()/call() — including
@@ -308,7 +328,7 @@ int Interpreter::Impl::Run() {
             static_cast<uint16_t>(module.entryPoint), resultCell);
         std::memcpy(&exitCode, resultCell, sizeof(exitCode));
     } catch (const NLangThrow& t) {
-        throw TranslateNLangThrow(executor, t);
+        ThrowTranslated(executor, t);
     } catch (std::runtime_error& e) {
         if (IsEnvironmentFailure(e.what()))
             throw LoadError(e.what());
@@ -337,7 +357,7 @@ Value Interpreter::Impl::Call(const char* funcName,
                                    resultCell);
         return DecodeResult(f, resultCell);
     } catch (const NLangThrow& t) {
-        throw TranslateNLangThrow(executor, t);
+        ThrowTranslated(executor, t);
     } catch (std::runtime_error& e) {
         if (IsEnvironmentFailure(e.what()))
             throw LoadError(e.what());

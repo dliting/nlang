@@ -254,6 +254,44 @@ first wins, later calls yield `false` without effect — and every
 waiter wakes with the value, or has `e` rethrown into it by
 `get()`.
 
+### 10.5.1 Cancellation
+
+`thread.cancel(t)` asks the target to stop at its next safe point and
+reports whether the request was accepted. A running or queued target,
+a target inside a blocking native, and a target parked in `join` or
+`sleep` accept the request; a finished target or one already requested
+returns `false`. This version does not cancel a target parked on
+`Mutex`, `Semaphore`, `Channel`, IO, or the static-initialization gate
+(their cancellation and the IO retry protocol are left to a later
+version), and such a request returns `false`.
+`thread.isCancelled(t)` returns `true` while a request is outstanding
+or after the target ended cancelled. `Future<T>` exposes the same
+`cancel()`/`isCancelled()` pair for its target context; the future of
+a `Promise` reports `false` from `cancel()`.
+
+Once accepted, the target receives one `Cancelled` object at an entry,
+loop back-edge, or post-native safe point — the same object `join` and
+`get` rethrow. `Cancelled` is a direct subclass of `Throwable`, a
+sibling of `Exception`: `catch (Exception)` does not catch it,
+`catch (Cancelled)` handles it explicitly, and `catch (Throwable)`
+catches everything. A `Cancelled` carries `message`, `backtrace`,
+`cause` and `reason`; it is a const class, and user code cannot
+construct or throw it. Cancellation is delivered once; a
+`catch (Cancelled)` body is not cancelled again. Cleanup regions
+(`defer`, `finally`) still run.
+
+When `Cancelled` escapes the target's root, the target is *cancelled*,
+not *failed*: `isFailed` stays `false`, `isDone` is `true`, `join`
+and `get` rethrow the same `Cancelled` object to their waiters, and
+the run-end unobserved-failure report does not list it. Cancellation
+does not undo effects the target already produced; a target parked on
+a primitive this version does not cancel keeps the request until its
+next safe point.
+When the entry context is cancelled and `Cancelled` escapes it, the
+process exits with code 130 instead of 101. A blocking native's own
+exception takes priority over cancellation: it propagates first, and
+the request stays pending until the next safe point after a handler
+catches it.
 ## 10.6 AtomicInt
 
 An `AtomicInt` (handle class of `concurrent`) wraps one integer

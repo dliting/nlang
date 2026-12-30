@@ -22,7 +22,9 @@ Spawning a delegate with a return value (`func<T>`) yields a `Future<T>` — the
 | Member | Semantics |
 |---|---|
 | `get()` | Blocking take: suspends while the target runs, then delivers the return value as the declared type `T`; if the target failed, rethrows the original exception object into this context (the `join` shape) |
-| `isDone()` | Non-suspension probe: `true` once the target has finished (normally or by failure), `false` otherwise |
+| `isDone()` | Non-suspension probe: `true` once the target has finished (normally, by failure, or by cancellation), `false` otherwise |
+| `cancel()` | Asks the target to cancel; returns whether the request was accepted (§10.5.1). A `Promise`-backed future returns `false` |
+| `isCancelled()` | `true` while a request is outstanding or after the target ended cancelled |
 
 ```nlang
 import io;

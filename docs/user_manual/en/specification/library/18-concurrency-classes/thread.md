@@ -9,6 +9,8 @@ usage of each function. Every example below imports `thread`.
 |---|---|---|
 | `thread.spawn(f)` | zero-argument `func<void>` delegate → `Thread`; zero-argument `func<T>` delegate → `Future<T>` | Spawns a new virtual thread and returns its handle object immediately; the delegate's return type decides the handle shape |
 | `thread.join(t)` | `Thread` | Suspends until the target finishes; if the target failed, rethrows the original exception object into this context |
+| `thread.cancel(t)` | `Thread` → `bool` | Asks the target to stop at its next safe point; running/queued, blocking-native, and `join`/`sleep`-parked targets accept it, finished or already-requested targets return `false` (§10.5.1) |
+| `thread.isCancelled(t)` | `Thread` → `bool` | `true` while a request is outstanding or after the target ended cancelled |
 | `thread.yield()` | — | Voluntary handoff inside long compute loops: give other tasks a chance to run. Blocking calls (`sleep`, `recv`, `get`, `lock`, `acquire`) hand off automatically; a tight loop without `yield` is still preempted after about 1000 loop iterations — `yield` only hands off sooner |
 | `thread.id()` | → `int` | The current context's identifier; main is always 0, spawned contexts are non-zero |
 | `thread.sleep(ms)` | `int` milliseconds | Suspends until the deadline — the usual way to pace a polling loop or delay a retry; `sleep(0)` is equivalent to a yield; a negative duration is a runtime error (after compilation) |

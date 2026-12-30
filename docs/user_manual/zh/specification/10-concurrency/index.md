@@ -70,6 +70,13 @@ NLang并发构建在*虚拟线程*之上：由实现调度到*载体*线程（�
 
 `Promise<T>`（同属`thread`）是用户构造的完成源——派生future的对偶，服务于一个上下文算出、多个上下文等待的值。`promise.future()`创建取值句柄：可重复创建，每次创建共享同一定局。`complete(v)`以值`v`定局；`completeExceptionally(e)`以异常对象`e`定局。恰有一次调用定局——先到者胜，后续调用无效果地产出`false`——每个等待者以该值醒来，或由`get()`把`e`重新抛入。
 
+### 10.5.1 取消
+
+`thread.cancel(t)`请求目标在下一个安全点停止，返回请求是否被接受。运行中或排队中的目标、阻塞原生中的目标、因`join`或`sleep`停泊的目标都接受请求；已终结、已请求过的目标返回`false`。本版不取消因`Mutex`、`Semaphore`、`Channel`、IO或静态初始化门停泊的目标（这些停泊的取消与IO重试协议留给后续版本），对它们的请求返回`false`。`thread.isCancelled(t)`在请求存在或目标以取消终结时返回`true`；`Future<T>`的同名`cancel()`/`isCancelled()`作用于其目标上下文，`Promise`产生的future的`cancel()`返回`false`。
+
+接受请求后，目标在入口、循环回边或阻塞原生返回后的安全点收到一个`Cancelled`对象——与`join`/`get`的普通重抛是同一个对象。`Cancelled`是`Throwable`的直接子类、与`Exception`平级：`catch (Exception)`不捕获它，`catch (Cancelled)`显式处理，`catch (Throwable)`捕获全部。`Cancelled`携带`message`、`backtrace`、`cause`与`reason`；它是const类，用户代码不能构造或抛出它。取消只交付一次；`catch (Cancelled)`体中不再重复收到。清理区（`defer`、`finally`）照常运行。
+
+若`Cancelled`逃出目标顶部，该目标是*已取消*而不是*失败*：`isFailed`保持`false`，`isDone`为`true`，`join`/`get`向等待者重新抛出同一个`Cancelled`对象，运行结束的未观察失败报告不包含它。取消不撤销目标已经产生的效果；目标停泊在本版不取消的原语上时，请求保留到它下次到达安全点。入口上下文被取消并以`Cancelled`逃出时，进程以退出码130结束而不是101。阻塞原生的自身异常优先于取消：先传播该异常，取消请求保留到处理器接住后的下一个安全点。
 ## 10.6 AtomicInt
 
 `AtomicInt`（`concurrent`的句柄类）包装一个整数，其操作是原子的：每次读取、判定与写入构成一个不可分割的步骤，所以不同载体上的上下文绝不在一个操作内部交错。
