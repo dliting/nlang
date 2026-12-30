@@ -97,8 +97,18 @@ bool VmExecutor::IntrinsicSemaphoreAcquire(uint16_t callParamBase,
     if (!mustPark)
         return true;
     m_spScheduler->ParkForSemaphore(selfId);
-    ConsumeSemaphoreParkStamp(handle, selfId);   //commits or consumes
-    m_spScheduler->AbortPark(selfId);            //stamp path: never stole
+    const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+    const auto recheck = ConsumeSemaphoreParkStamp(handle, selfId,
+                                                   cancelAtPark);
+    if (recheck == SyncParkRecheck::kAcquired) {
+        m_spScheduler->AbortPark(selfId);   //handoff: never stole
+        return true;
+    }
+    if (recheck == SyncParkRecheck::kMissing
+        && !m_spScheduler->CancelRequested(selfId))
+        throw std::runtime_error("NLang VM: sync waiter entry vanished");
+    m_spScheduler->AbortPark(selfId);
+    DeliverCancelledIfPending();   //[[noreturn]]
     return true;
 }
 
@@ -175,15 +185,17 @@ bool VmExecutor::IntrinsicSemaphoreTryAcquire(uint16_t callParamBase,
 
 //P2-1: the semaphore recheck half — the ConsumeMutexParkStamp shape
 //over the semaphore store (delegates to the shared stamp consumer).
-void VmExecutor::ConsumeSemaphoreParkStamp(int32_t handle, int selfId)
+VmExecutor::SyncParkRecheck VmExecutor::ConsumeSemaphoreParkStamp(
+        int32_t handle, int selfId, bool cancelAtPark)
 {
     DomainGuard g(m_domainLocks, DomainId::Sync);
     SemaphoreSlot* slot = SyncSemaphoreSlotAt(handle);
     if (!slot)
         throw std::runtime_error(
             "NLang VM: Semaphore call on an uninitialized instance");
-    ConsumeSyncWaiterStamp(slot->waiters, selfId,
-                           ParkSignal::Reason::Semaphore);
+    return ConsumeSyncWaiterStamp(slot->waiters, selfId,
+                                  ParkSignal::Reason::Semaphore,
+                                  cancelAtPark);
 }
 
 //P2-1 shared: semaphore side-table lookup — call sites hold the Sync

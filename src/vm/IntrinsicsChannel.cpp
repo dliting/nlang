@@ -121,7 +121,18 @@ bool VmExecutor::IntrinsicChannelSend(uint16_t callParamBase, uint8_t* locals)
     if (!mustPark)
         return true;
     m_spScheduler->ParkForChanSend(selfId);
-    CommitOrAbortChanSend(handle, selfId);
+    {
+        const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+        const auto recheck = CommitOrAbortChanSend(handle, selfId,
+                                                   cancelAtPark);
+        if (recheck == AbortOutcome::kCancelled
+            || (recheck == AbortOutcome::kMissing
+                && m_spScheduler->CancelRequested(selfId)))
+            DeliverCancelledIfPending();   //[[noreturn]]
+        if (recheck == AbortOutcome::kMissing)
+            throw std::runtime_error(
+                "NLang VM: channel sender entry vanished");
+    }
     return true;   //kValue: recv staged the value into the buffer
 }
 
@@ -169,9 +180,21 @@ bool VmExecutor::IntrinsicChannelRecv(uint16_t callParamBase, uint8_t* locals,
     if (!mustPark)
         return true;
     m_spScheduler->ParkForChanRecv(selfId);
-    if (CommitOrAbortChanRecv(handle, selfId) == AbortOutcome::kClosed)
-        RaiseNlangException(m_channelClosedExcClassIdx,
-            "recv on a closed and drained channel");   //[[noreturn]]
+    {
+        const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+        const auto recheck = CommitOrAbortChanRecv(handle, selfId,
+                                                   cancelAtPark);
+        if (recheck == AbortOutcome::kClosed)
+            RaiseNlangException(m_channelClosedExcClassIdx,
+                "recv on a closed and drained channel");   //[[noreturn]]
+        if (recheck == AbortOutcome::kCancelled
+            || (recheck == AbortOutcome::kMissing
+                && m_spScheduler->CancelRequested(selfId)))
+            DeliverCancelledIfPending();   //[[noreturn]]
+        if (recheck == AbortOutcome::kMissing)
+            throw std::runtime_error(
+                "NLang VM: channel waiter entry vanished");
+    }
     return true;   //kValue: the deliverer already wrote pResult
 }
 
@@ -267,12 +290,11 @@ void VmExecutor::CollectClosedSenders(ChannelSlot& slot,
 //through resultPtr and the K7 framesParked handshake enqueues us.
 //Abort path: pop the entry, undo the state migration (the frames never
 //left this carrier), report the stamp.
-VmExecutor::AbortOutcome VmExecutor::CommitOrAbortChanRecv(int32_t handle,
-                                                           int selfId)
+VmExecutor::AbortOutcome VmExecutor::CommitOrAbortChanRecv(
+        int32_t handle, int selfId, bool cancelAtPark)
 {
-    AbortOutcome outcome = AbortOutcome::kValue;
+    AbortOutcome outcome = AbortOutcome::kMissing;
     bool commit = false;
-    bool found = false;
     {
         DomainGuard g(m_domainLocks, DomainId::Sync);
         ChannelSlot* slot = SyncChannelSlotAt(handle);
@@ -283,35 +305,37 @@ VmExecutor::AbortOutcome VmExecutor::CommitOrAbortChanRecv(int32_t handle,
              ++it) {
             if (it->contextId != selfId)
                 continue;
-            found = true;
             if (it->phase == ChannelWaiter::Phase::kPending) {
-                it->phase = ChannelWaiter::Phase::kCommitted;
-                commit = true;
+                if (cancelAtPark) {
+                    slot->waiters.erase(it);
+                    outcome = AbortOutcome::kCancelled;
+                } else {
+                    it->phase = ChannelWaiter::Phase::kCommitted;
+                    commit = true;
+                }
             } else {
-                if (it->phase == ChannelWaiter::Phase::kClosed)
-                    outcome = AbortOutcome::kClosed;
+                outcome = it->phase == ChannelWaiter::Phase::kClosed
+                    ? AbortOutcome::kClosed : AbortOutcome::kValue;
                 slot->waiters.erase(it);   //consume the stamp
             }
             break;
         }
-        if (!found)
-            throw std::runtime_error(
-                "NLang VM: channel waiter entry vanished");
+        if (commit)
+            RequestPark(ParkSignal::Reason::ChanRecv);   //[[noreturn]]
     }
-    if (commit)
-        RequestPark(ParkSignal::Reason::ChanRecv);   //[[noreturn]]
-    m_spScheduler->AbortPark(selfId);
+    if (outcome != AbortOutcome::kMissing)
+        m_spScheduler->AbortPark(selfId);
     return outcome;
 }
 
 //K8: the recheck half for a parked send (same shape; the outcome raises
 //at the call site — kValue means recv staged the value into the
 //buffer, the send is complete).
-void VmExecutor::CommitOrAbortChanSend(int32_t handle, int selfId)
+VmExecutor::AbortOutcome VmExecutor::CommitOrAbortChanSend(
+        int32_t handle, int selfId, bool cancelAtPark)
 {
+    AbortOutcome outcome = AbortOutcome::kMissing;
     bool commit = false;
-    bool closed = false;
-    bool found = false;
     {
         DomainGuard g(m_domainLocks, DomainId::Sync);
         ChannelSlot* slot = SyncChannelSlotAt(handle);
@@ -322,26 +346,30 @@ void VmExecutor::CommitOrAbortChanSend(int32_t handle, int selfId)
              ++it) {
             if (it->senderId != selfId)
                 continue;
-            found = true;
             if (it->phase == PendingSend::Phase::kPending) {
-                it->phase = PendingSend::Phase::kCommitted;
-                commit = true;
+                if (cancelAtPark) {
+                    slot->pending.erase(it);
+                    outcome = AbortOutcome::kCancelled;
+                } else {
+                    it->phase = PendingSend::Phase::kCommitted;
+                    commit = true;
+                }
             } else {
-                closed = it->phase == PendingSend::Phase::kClosed;
+                outcome = it->phase == PendingSend::Phase::kClosed
+                    ? AbortOutcome::kClosed : AbortOutcome::kValue;
                 slot->pending.erase(it);   //consume the stamp
             }
             break;
         }
-        if (!found)
-            throw std::runtime_error(
-                "NLang VM: channel sender entry vanished");
+        if (commit)
+            RequestPark(ParkSignal::Reason::ChanSend);   //[[noreturn]]
     }
-    if (commit)
-        RequestPark(ParkSignal::Reason::ChanSend);   //[[noreturn]]
-    m_spScheduler->AbortPark(selfId);
-    if (closed)
+    if (outcome != AbortOutcome::kMissing)
+        m_spScheduler->AbortPark(selfId);
+    if (outcome == AbortOutcome::kClosed)
         RaiseNlangException(m_channelClosedExcClassIdx,
                             "send on a closed channel");   //[[noreturn]]
+    return outcome;
 }
 
 //K8: send's handoff — the first live waiter (kPending or kCommitted;

@@ -1,0 +1,27 @@
+//v0.17.2: a context parked on a held Mutex accepts cancellation; the
+//catch (Cancelled) runs before taking the lock.
+import thread;
+import concurrent;
+Mutex m = Mutex();
+int started = 0;
+int worker() {
+    try {
+        started = 1;
+        m.lock();
+        defer m.unlock();
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 0;
+}
+int main() {
+    m.lock();
+    Future<int> f = thread.spawn(worker);
+    while (started == 0) { thread.sleep(0); }
+    thread.sleep(50);
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    m.unlock();
+    if (v == -1) return 7;
+    return 2;
+}

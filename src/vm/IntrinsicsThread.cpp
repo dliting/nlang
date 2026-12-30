@@ -398,13 +398,37 @@ bool VmExecutor::IntrinsicThreadFailure(uint16_t callParamBase,
 
 //v0.17.1: cooperative cancel/observe. The target's own state machine
 //decides acceptance; a terminal or already-requested target reports false.
+bool VmExecutor::RequestCancelTarget(int id, const std::string& reason)
+{
+    const ExecutionContext* ctx = m_spScheduler->Find(id);
+    if (!ctx)
+        return false;
+    switch (ctx->state) {
+    case ContextState::ParkedMutex:
+    case ContextState::ParkedSemaphore:
+    case ContextState::ParkedChanRecv:
+    case ContextState::ParkedChanSend: {
+        const ContextState kind = ctx->state;
+        m_spScheduler->SetCancelPending(id, reason);
+        const bool removed = CancelSyncWaiter(id, kind);
+        if (removed)
+            m_spScheduler->RequestCancelState(id);
+        else if (ExecutionContext* target = m_spScheduler->FindMutable(id))
+            target->suppressCancelOnce = true;   //committed handoff
+        return true;
+    }
+    default:
+        return m_spScheduler->RequestCancel(id, reason);
+    }
+}
+
 bool VmExecutor::IntrinsicThreadCancel(uint16_t callParamBase,
                                        uint8_t* locals, uint8_t* pResult)
 {
     const ExecutionContext& target
         = ResolveProbeTarget(callParamBase, locals);
-    const int32_t r = m_spScheduler->RequestCancel(
-        target.id, "thread cancelled") ? 1 : 0;
+    const int32_t r = RequestCancelTarget(target.id, "thread cancelled")
+        ? 1 : 0;
     std::memcpy(pResult, &r, sizeof(r));
     return true;
 }

@@ -218,6 +218,11 @@ struct ExecutionContext {
     bool cancelRequested = false;
     bool cancelDelivered = false;
     int cancelMaskDepth = 0;
+    //v0.17.2: consume one entry safe point without delivering — a
+    //committed handoff (lock/permit/value/close) must return to script
+    //before cancellation, so its waker arms this and the first entry
+    //skips delivery once.
+    bool suppressCancelOnce = false;
     std::string cancelReason;
     int32_t cancelExcHeapIdx = 0;
     //Slice 7：ParkedTimer 的唤醒时刻（epoch = 未排定）。
@@ -511,6 +516,12 @@ public:
     bool CancelRequested(int id);
     //One-shot delivery marker.
     void MarkCancelDelivered(int id);
+    //v0.17.2: set the sticky request without migrating state (used when
+    //the executor already handled the primitive side table).
+    void SetCancelPending(int id, const std::string& reason);
+    //v0.17.2: flip an erased parked sync waiter back to Runnable and
+    //enqueue only when its frames have landed.
+    void RequestCancelState(int id);
     //Publish the delivered Cancelled object as a GC root on the context.
     void SetCancelException(int id, int32_t excIdx);
 

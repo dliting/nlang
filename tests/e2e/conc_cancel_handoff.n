@@ -1,0 +1,30 @@
+//v0.17.2: a committed mutex handoff returns from lock() first; the
+//cancellation lands at the next loop back-edge and defer releases.
+import thread;
+import concurrent;
+Mutex m = Mutex();
+int started = 0;
+int worker() {
+    try {
+        started = 1;
+        m.lock();
+        defer m.unlock();
+        int n = 0;
+        while (n < 50) { n = n + 1; }
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 10;
+}
+int main() {
+    m.lock();
+    Future<int> f = thread.spawn(worker);
+    while (started == 0) { thread.sleep(0); }
+    thread.sleep(30);
+    m.unlock();
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    if (v == 10) return 3;
+    if (v == -1) return 7;
+    return 2;
+}

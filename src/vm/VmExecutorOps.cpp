@@ -38,14 +38,22 @@ void VmExecutor::RunFrames(size_t baseDepth)
 
 void VmExecutor::RunFramesInner(size_t baseDepth)
 {
+    //v0.17.2: the entry safe point runs once per call, before the
+    //handler-search loop; a committed ChannelClosedException reaches
+    //its catch body before cancellation (later safe points are
+    //back-edges).
+    bool firstEntry = true;
     for (;;) {
+        const bool atEntry = firstEntry;
+        firstEntry = false;
         std::exception_ptr inflight;
         int32_t inflightExc = 0;
         CallFrame* searchOwner = nullptr;
         try {
-            //v0.17.1: entry safe point — delivered inside the handler
-            //search try so `catch (Cancelled)` at the resume frame sees it.
-            DeliverCancelledIfPending();
+            //Delivered inside the handler-search try so `catch (Cancelled)`
+            //at the resume frame sees it; only the first iteration.
+            if (atEntry)
+                DeliverCancelledIfPending();
             ConsumeResumeThrow();
             DispatchFrames(baseDepth);
             return;

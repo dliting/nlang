@@ -8,7 +8,6 @@
     zero behavior change).
 ---*/
 #include "VmExecutor.h"
-#include <cstdio>
 #include <chrono>
 #include <mutex>
 #include <stdexcept>
@@ -178,6 +177,13 @@ void VmExecutor::DeliverCancelledIfPending() {
     if (!ctx || !ctx->cancelRequested || ctx->cancelDelivered
         || ctx->cancelMaskDepth > 0)
         return;
+    //v0.17.2: a committed handoff returns to script before cancellation;
+    //its waker (or the recheck) armed this flag. Consume it once without
+    //marking the sticky request delivered.
+    if (ctx->suppressCancelOnce) {
+        m_spScheduler->FindMutable(id)->suppressCancelOnce = false;
+        return;
+    }
     const std::string reason = ctx->cancelReason;
     m_spScheduler->MarkCancelDelivered(id);
     const int32_t excIdx = BuildCancelled(reason);

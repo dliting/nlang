@@ -12,3 +12,7 @@ conc_cancel_swallow 7
 conc_cancel_thread 7
 conc_cancel_finished 7
 conc_cancel_parked 7
+conc_cancel_mutex 7
+conc_cancel_semaphore 7
+conc_cancel_channel_recv 7
+conc_cancel_handoff 7

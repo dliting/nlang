@@ -30,6 +30,9 @@ void VmScheduler::WakeForMutex(int id) {
     if (!ctx)
         return;
     ctx->state = ContextState::Runnable;
+    //v0.17.2: every WakeForX is a committed handoff — let the resumed
+    //intrinsic return before delivering a cancellation.
+    ctx->suppressCancelOnce = true;
     if (ctx->framesParked)
         m_runQueue.push_back(id);
     m_runQueueCv.notify_all();
@@ -57,6 +60,9 @@ void VmScheduler::WakeForSemaphore(int id) {
     if (!ctx)
         return;
     ctx->state = ContextState::Runnable;
+    //v0.17.2: every WakeForX is a committed handoff — let the resumed
+    //intrinsic return before delivering a cancellation.
+    ctx->suppressCancelOnce = true;
     if (ctx->framesParked)
         m_runQueue.push_back(id);
     m_runQueueCv.notify_all();
@@ -90,6 +96,9 @@ void VmScheduler::WakeForChanRecv(int id, int32_t rethrowExcHeapIdx) {
         ctx->resumeExcHeapIdx = rethrowExcHeapIdx;
     }
     ctx->state = ContextState::Runnable;
+    //v0.17.2: every WakeForX is a committed handoff — let the resumed
+    //intrinsic return before delivering a cancellation.
+    ctx->suppressCancelOnce = true;
     if (ctx->framesParked)
         m_runQueue.push_back(id);
     m_runQueueCv.notify_all();
@@ -122,6 +131,9 @@ void VmScheduler::WakeForChanSend(int id, int32_t rethrowExcHeapIdx) {
         ctx->resumeExcHeapIdx = rethrowExcHeapIdx;
     }
     ctx->state = ContextState::Runnable;
+    //v0.17.2: every WakeForX is a committed handoff — let the resumed
+    //intrinsic return before delivering a cancellation.
+    ctx->suppressCancelOnce = true;
     if (ctx->framesParked)
         m_runQueue.push_back(id);
     m_runQueueCv.notify_all();

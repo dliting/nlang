@@ -194,6 +194,42 @@ void VmScheduler::MarkCancelDelivered(int id) {
         ctx->cancelDelivered = true;
 }
 
+void VmScheduler::SetCancelPending(int id, const std::string& reason) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (!ctx || ctx->state == ContextState::Finished
+        || ctx->state == ContextState::Failed
+        || ctx->state == ContextState::Cancelled)
+        return;
+    if (!ctx->cancelRequested) {
+        ctx->cancelRequested = true;
+        ctx->cancelReason = reason;
+    }
+}
+
+//v0.17.2: the executor removed the sync waiter entry; flip the target
+//back to Runnable. Enqueue only after its frames landed — a mid-park
+//carrier will AbortPark in place, so queuing it would double-dispatch.
+void VmScheduler::RequestCancelState(int id) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (!ctx)
+        return;
+    switch (ctx->state) {
+    case ContextState::ParkedMutex:
+    case ContextState::ParkedSemaphore:
+    case ContextState::ParkedChanRecv:
+    case ContextState::ParkedChanSend:
+    case ContextState::ParkedIo:
+        ctx->state = ContextState::Runnable;
+        if (ctx->framesParked)
+            m_runQueue.push_back(id);
+        m_runQueueCv.notify_all();
+        break;
+    default:
+        break;
+    }
+}
 void VmScheduler::SetCancelException(int id, int32_t excIdx) {
     GilEnsureGuard g(*this);
     ExecutionContext* ctx = FindMutable(id);

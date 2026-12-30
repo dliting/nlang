@@ -67,22 +67,36 @@ bool VmExecutor::IntrinsicMutexLock(uint16_t callParamBase, uint8_t* locals)
     if (!mustPark)
         return true;
     m_spScheduler->ParkForMutex(selfId);
-    ConsumeMutexParkStamp(handle, selfId);   //commits or consumes a stamp
-    m_spScheduler->AbortPark(selfId);        //stamp path: never stole
+    //v0.17.2: a cancel that lands after the recheck's last look still
+    //wins here — the request is sticky and this recheck is the
+    //rendezvous.
+    const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+    const auto recheck = ConsumeMutexParkStamp(handle, selfId,
+                                               cancelAtPark);
+    if (recheck == SyncParkRecheck::kAcquired) {
+        m_spScheduler->AbortPark(selfId);   //handoff: never stole
+        return true;
+    }
+    if (recheck == SyncParkRecheck::kMissing
+        && !m_spScheduler->CancelRequested(selfId))
+        throw std::runtime_error("NLang VM: sync waiter entry vanished");
+    m_spScheduler->AbortPark(selfId);
+    DeliverCancelledIfPending();   //[[noreturn]]
     return true;
 }
 
 //K8: the recheck half of the mutex handshake — delegates to the shared
 //stamp consumer (P2-1) with the mutex park reason.
-void VmExecutor::ConsumeMutexParkStamp(int32_t handle, int selfId)
+VmExecutor::SyncParkRecheck VmExecutor::ConsumeMutexParkStamp(
+        int32_t handle, int selfId, bool cancelAtPark)
 {
     DomainGuard g(m_domainLocks, DomainId::Sync);
     MutexSlot* slot = SyncMutexSlotAt(handle);
     if (!slot)
         throw std::runtime_error(
             "NLang VM: Mutex call on an uninitialized instance");
-    ConsumeSyncWaiterStamp(slot->waiters, selfId,
-                           ParkSignal::Reason::Mutex);
+    return ConsumeSyncWaiterStamp(slot->waiters, selfId,
+                                  ParkSignal::Reason::Mutex, cancelAtPark);
 }
 
 //P2-1: the stamp-consumption core shared by the Mutex/Semaphore recheck
@@ -91,23 +105,100 @@ void VmExecutor::ConsumeMutexParkStamp(int32_t handle, int selfId)
 //K7 framesParked handshake), a kAcquired stamp is consumed here and
 //the caller aborts the migration. A missing entry is a corrupt-table
 //tripwire.
-void VmExecutor::ConsumeSyncWaiterStamp(std::deque<SyncWaiter>& waiters,
-                                        int selfId,
-                                        ParkSignal::Reason reason)
+VmExecutor::SyncParkRecheck VmExecutor::ConsumeSyncWaiterStamp(
+        std::deque<SyncWaiter>& waiters, int selfId,
+        ParkSignal::Reason reason, bool cancelAtPark)
 {
-    for (auto it = waiters.begin(); it != waiters.end(); ++it) {
-        if (it->contextId != selfId)
-            continue;
-        if (it->phase == SyncWaiter::Phase::kPending) {
-            it->phase = SyncWaiter::Phase::kCommitted;
-            RequestPark(reason);   //[[noreturn]]
+    SyncParkRecheck outcome = SyncParkRecheck::kMissing;
+    {
+        DomainGuard g(m_domainLocks, DomainId::Sync);
+        bool commit = false;
+        for (auto it = waiters.begin(); it != waiters.end(); ++it) {
+            if (it->contextId != selfId)
+                continue;
+            if (it->phase == SyncWaiter::Phase::kPending) {
+                if (cancelAtPark) {
+                    waiters.erase(it);
+                    outcome = SyncParkRecheck::kCancelled;
+                } else {
+                    it->phase = SyncWaiter::Phase::kCommitted;
+                    commit = true;
+                }
+            } else {
+                waiters.erase(it);   //consume the kAcquired stamp
+                outcome = SyncParkRecheck::kAcquired;
+            }
+            break;
         }
-        waiters.erase(it);   //consume the stamp
-        return;
+        if (commit)
+            RequestPark(reason);   //[[noreturn]]
     }
-    throw std::runtime_error("NLang VM: sync waiter entry vanished");
+    return outcome;
 }
 
+//v0.17.2: erase a parked sync waiter by context id. Scans the primitive
+//store of the given kind (the executor owns the side tables; the
+//scheduler only holds state). A kAcquired / kValue / kClosed entry is
+//a committed handoff — leave it. No entry means a waker already popped
+//it (the cancel path still sets the sticky request).
+bool VmExecutor::CancelSyncWaiter(int targetId, ContextState kind)
+{
+    DomainGuard g(m_domainLocks, DomainId::Sync);
+    switch (kind) {
+    case ContextState::ParkedMutex:
+        for (MutexSlot& slot : m_mutexStore)
+            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
+                if (it->contextId == targetId) {
+                    if (it->phase == SyncWaiter::Phase::kAcquired)
+                        return false;
+                    slot.waiters.erase(it);
+                    return true;
+                }
+        for (RMutexSlot& slot : m_rmutexStore)
+            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
+                if (it->contextId == targetId) {
+                    if (it->phase == SyncWaiter::Phase::kAcquired)
+                        return false;
+                    slot.waiters.erase(it);
+                    return true;
+                }
+        return false;
+    case ContextState::ParkedSemaphore:
+        for (SemaphoreSlot& slot : m_semaphoreStore)
+            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
+                if (it->contextId == targetId) {
+                    if (it->phase == SyncWaiter::Phase::kAcquired)
+                        return false;
+                    slot.waiters.erase(it);
+                    return true;
+                }
+        return false;
+    case ContextState::ParkedChanRecv:
+        for (ChannelSlot& slot : m_channelStore)
+            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
+                if (it->contextId == targetId) {
+                    if (it->phase == ChannelWaiter::Phase::kValue
+                        || it->phase == ChannelWaiter::Phase::kClosed)
+                        return false;
+                    slot.waiters.erase(it);
+                    return true;
+                }
+        return false;
+    case ContextState::ParkedChanSend:
+        for (ChannelSlot& slot : m_channelStore)
+            for (auto it = slot.pending.begin(); it != slot.pending.end(); ++it)
+                if (it->senderId == targetId) {
+                    if (it->phase == PendingSend::Phase::kValue
+                        || it->phase == PendingSend::Phase::kClosed)
+                        return false;
+                    slot.pending.erase(it);
+                    return true;
+                }
+        return false;
+    default:
+        return false;
+    }
+}
 //tryLock()：空闲取之返 true，被持返 false——绝不停泊（唯一不挂起的探
 //测路径，可在嵌套求值窗口内安全调用）。
 bool VmExecutor::IntrinsicMutexTryLock(uint16_t callParamBase,
@@ -287,21 +378,32 @@ bool VmExecutor::IntrinsicReentrantMutexLock(uint16_t callParamBase,
     if (!mustPark)
         return true;
     m_spScheduler->ParkForMutex(selfId);
-    ConsumeRMutexParkStamp(handle, selfId);   //commits or consumes a stamp
-    m_spScheduler->AbortPark(selfId);         //stamp path: never stole
+    const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+    const auto recheck = ConsumeRMutexParkStamp(handle, selfId,
+                                                cancelAtPark);
+    if (recheck == SyncParkRecheck::kAcquired) {
+        m_spScheduler->AbortPark(selfId);   //handoff: never stole
+        return true;
+    }
+    if (recheck == SyncParkRecheck::kMissing
+        && !m_spScheduler->CancelRequested(selfId))
+        throw std::runtime_error("NLang VM: sync waiter entry vanished");
+    m_spScheduler->AbortPark(selfId);
+    DeliverCancelledIfPending();   //[[noreturn]]
     return true;
 }
 
 //The recheck half — the mutex stamp consumer against the RMutex store.
-void VmExecutor::ConsumeRMutexParkStamp(int32_t handle, int selfId)
+VmExecutor::SyncParkRecheck VmExecutor::ConsumeRMutexParkStamp(
+        int32_t handle, int selfId, bool cancelAtPark)
 {
     DomainGuard g(m_domainLocks, DomainId::Sync);
     RMutexSlot* slot = SyncRMutexSlotAt(handle);
     if (!slot)
         throw std::runtime_error(
             "NLang VM: ReentrantMutex call on an uninitialized instance");
-    ConsumeSyncWaiterStamp(slot->waiters, selfId,
-                           ParkSignal::Reason::Mutex);
+    return ConsumeSyncWaiterStamp(slot->waiters, selfId,
+                                  ParkSignal::Reason::Mutex, cancelAtPark);
 }
 
 bool VmExecutor::IntrinsicReentrantMutexTryLock(uint16_t callParamBase,

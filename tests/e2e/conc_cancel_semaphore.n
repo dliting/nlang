@@ -1,0 +1,25 @@
+//v0.17.2: a zero-permit Semaphore.acquire parked waiter is cancellable.
+import thread;
+import concurrent;
+Semaphore s = Semaphore(0);
+int started = 0;
+int worker() {
+    try {
+        started = 1;
+        s.acquire();
+        defer s.release();
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 10;
+}
+int main() {
+    Future<int> f = thread.spawn(worker);
+    while (started == 0) { thread.sleep(0); }
+    thread.sleep(50);
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    if (v == 10) return 3;
+    if (v == -1) return 7;
+    return 2;
+}

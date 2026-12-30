@@ -109,8 +109,8 @@ bool VmExecutor::IntrinsicFutureCancel(uint16_t callParamBase,
 {
     const ExecutionContext& ctx
         = ResolveFutureContext(callParamBase, locals);
-    const int32_t r = m_spScheduler->RequestCancel(
-        ctx.id, "future cancelled") ? 1 : 0;
+    const int32_t r = RequestCancelTarget(ctx.id, "future cancelled")
+        ? 1 : 0;
     std::memcpy(pResult, &r, sizeof(r));
     return true;
 }

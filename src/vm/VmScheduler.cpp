@@ -411,6 +411,7 @@ void VmScheduler::MarkFinished(int id, int64_t result) {
     if (!ctx)
         return;
     ctx->state = ContextState::Finished;
+    ctx->suppressCancelOnce = false;
     ctx->resultCell = result;
     ReleaseHeldIfCurrent(id);
     //K4：焦点可能正终结（离开 Runnable）——唤醒门等待者（main 分支的
@@ -430,6 +431,7 @@ void VmScheduler::MarkFailed(int id, int32_t failExcHeapIdx) {
     if (!ctx)
         return;
     ctx->state = ContextState::Failed;
+    ctx->suppressCancelOnce = false;
     ctx->failExcHeapIdx = failExcHeapIdx;
     ReleaseHeldIfCurrent(id);
     //K4：同 MarkFinished——焦点终结唤醒门等待者。

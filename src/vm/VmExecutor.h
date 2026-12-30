@@ -2327,6 +2327,9 @@ private:
                                uint8_t* pResult);
     bool IntrinsicThreadIsCancelled(uint16_t callParamBase, uint8_t* locals,
                                     uint8_t* pResult);
+    //v0.17.2: shared cancel dispatch — sync-parked targets need the
+    //executor's side table first; everything else uses the scheduler.
+    bool RequestCancelTarget(int id, const std::string& reason);
     //Shared validation prologue of the two probes (join's shape).
     const ExecutionContext& ResolveProbeTarget(uint16_t callParamBase,
                                                uint8_t* locals);
@@ -2389,10 +2392,15 @@ private:
     int32_t ReadSyncPrimitiveHandle(uint16_t callParamBase, uint8_t* locals,
                                     const char* callName);
     MutexSlot* SyncMutexSlotAt(int32_t handle);
+    //v0.17.2: kAcquired = handoff stamp consumed (caller aborts);
+    //kCancelled = the waiter was cancelled before handoff (caller aborts
+    //and delivers); kMissing = entry gone (cancel already erased it).
+    enum class SyncParkRecheck : uint8_t { kAcquired, kCancelled, kMissing };
     //0.10.21: the ReentrantMutex side-table helpers (same contracts).
     int32_t AllocRMutexHandle();
     RMutexSlot* SyncRMutexSlotAt(int32_t handle);
-    void ConsumeRMutexParkStamp(int32_t handle, int selfId);
+    SyncParkRecheck ConsumeRMutexParkStamp(int32_t handle, int selfId,
+                                           bool cancelAtPark);
     //0.10.22: the AtomicInt side-table helpers (same contracts; no
     //park-stamp consumer — nothing parks).
     int32_t AllocAtomicHandle();
@@ -2401,11 +2409,17 @@ private:
     //entry (RequestPark follows, [[noreturn]]) or consume a kAcquired
     //stamp (the caller aborts the migration).
     struct SyncWaiter;   //defined beside the side-table members below
-    void ConsumeMutexParkStamp(int32_t handle, int selfId);
+    //v0.17.2: erase a parked sync waiter of the given kind (no entry =
+    //handoff already erased it); returns true when this call removed it.
+    bool CancelSyncWaiter(int targetId, ContextState kind);
+    SyncParkRecheck ConsumeMutexParkStamp(int32_t handle, int selfId,
+                                          bool cancelAtPark);
     //P2-1: the stamp-consumption core shared by the Mutex/Semaphore
     //recheck halves — both stores hold SyncWaiter deques.
-    void ConsumeSyncWaiterStamp(std::deque<SyncWaiter>& waiters,
-                                int selfId, ParkSignal::Reason reason);
+    SyncParkRecheck ConsumeSyncWaiterStamp(std::deque<SyncWaiter>& waiters,
+                                           int selfId,
+                                           ParkSignal::Reason reason,
+                                           bool cancelAtPark);
     //P2-1 (v0.10.17): Semaphore method intrinsics
     //(IntrinsicsSemaphore.cpp). acquire parks FIFO at zero permits (the
     //two-phase handshake, Mutex shape — release hands the permit to
@@ -2424,7 +2438,8 @@ private:
     //P2-1: the semaphore store lookup + recheck half (the
     //ConsumeMutexParkStamp shapes over m_semaphoreStore).
     SemaphoreSlot* SyncSemaphoreSlotAt(int32_t handle);
-    void ConsumeSemaphoreParkStamp(int32_t handle, int selfId);
+    SyncParkRecheck ConsumeSemaphoreParkStamp(int32_t handle, int selfId,
+                                              bool cancelAtPark);
     //K1 Slice 9 / K8: Channel method intrinsics (IntrinsicsChannel.cpp).
     //send parks when bounded and full, recv parks on an empty open
     //channel (the result is written at WAKE time through the saved
@@ -2451,14 +2466,16 @@ private:
     //outcome a channel aborter self-serves at its call site (kValue:
     //the deliverer already wrote pResult / moved the value into the
     //buffer; kClosed: raise the closed exception after the release).
-    enum class AbortOutcome : uint8_t { kValue, kClosed };
+    enum class AbortOutcome : uint8_t { kValue, kClosed, kCancelled, kMissing };
     //K8: the recheck halves. Under Sync: our entry still kPending →
     //commit (mark kCommitted; RequestPark follows — [[noreturn]]).
     //Stamped → pop the entry, abort the migration, return the outcome.
     //A missing entry is a corrupt-table tripwire (each entry has
     //exactly one consumer by construction).
-    AbortOutcome CommitOrAbortChanRecv(int32_t handle, int selfId);
-    void CommitOrAbortChanSend(int32_t handle, int selfId);
+    AbortOutcome CommitOrAbortChanRecv(int32_t handle, int selfId,
+                                       bool cancelAtPark);
+    AbortOutcome CommitOrAbortChanSend(int32_t handle, int selfId,
+                                       bool cancelAtPark);
     //K8: send's handoff to the first live waiter (see
     //IntrinsicsChannel.cpp); recv's slot-free staging of the head live
     //pending value into the buffer (returns the committed sender to
