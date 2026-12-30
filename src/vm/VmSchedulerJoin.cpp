@@ -144,6 +144,23 @@ void VmScheduler::DeliverJoinResults(int targetId, int64_t resultCell) {
     }
 }
 
+void VmScheduler::CancelParkedIo(ExecutionContext* ctx) {
+    for (auto it = m_ioWaits.begin(); it != m_ioWaits.end(); ) {
+        if (it->contextId == ctx->id)
+            it = m_ioWaits.erase(it);
+        else
+            ++it;
+    }
+    ctx->state = ContextState::Runnable;
+    ctx->ioParkCancelled = true;
+    ctx->ioResumePending = true;
+    ctx->ioParkArmed = false;
+    ctx->suppressCancelOnce = true;
+    if (ctx->framesParked)
+        m_runQueue.push_back(ctx->id);
+    m_ioCv.notify_all();
+}
+
 //v0.17.1: cooperative cancellation request. Only states whose resume
 //path reaches a cancel-safe point without an unsupported primitive are
 //accepted; parked joiners/timers are moved back to Runnable so the
@@ -167,23 +184,9 @@ bool VmScheduler::RequestCancel(int id, const std::string& reason) {
         break;
     case ContextState::BlockedNative:
         break;
-    case ContextState::ParkedIo: {
-        for (auto it = m_ioWaits.begin(); it != m_ioWaits.end(); ) {
-            if (it->contextId == id)
-                it = m_ioWaits.erase(it);
-            else
-                ++it;
-        }
-        ctx->state = ContextState::Runnable;
-        ctx->ioParkCancelled = true;
-        ctx->ioResumePending = true;
-        ctx->ioParkArmed = false;
-        ctx->suppressCancelOnce = true;
-        if (ctx->framesParked)
-            m_runQueue.push_back(id);
-        m_ioCv.notify_all();
+    case ContextState::ParkedIo:
+        CancelParkedIo(ctx);
         break;
-    }
     case ContextState::ParkedJoin:
         ctx->selectAnyTargets.clear();
         ctx->joinResultDst = nullptr;

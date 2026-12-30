@@ -121,19 +121,22 @@ bool VmExecutor::IntrinsicChannelSend(uint16_t callParamBase, uint8_t* locals)
     if (!mustPark)
         return true;
     m_spScheduler->ParkForChanSend(selfId);
-    {
-        const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
-        const auto recheck = CommitOrAbortChanSend(handle, selfId,
-                                                   cancelAtPark);
-        if (recheck == AbortOutcome::kCancelled
-            || (recheck == AbortOutcome::kMissing
-                && m_spScheduler->CancelRequested(selfId)))
-            DeliverCancelledIfPending();   //[[noreturn]]
-        if (recheck == AbortOutcome::kMissing)
-            throw std::runtime_error(
-                "NLang VM: channel sender entry vanished");
-    }
+    FinishChannelSendRecheck(handle, selfId);
     return true;   //kValue: recv staged the value into the buffer
+}
+
+void VmExecutor::FinishChannelSendRecheck(int32_t handle, int selfId)
+{
+    const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+    const auto recheck = CommitOrAbortChanSend(handle, selfId,
+                                               cancelAtPark);
+    if (recheck == AbortOutcome::kCancelled
+        || (recheck == AbortOutcome::kMissing
+            && m_spScheduler->CancelRequested(selfId)))
+        DeliverCancelledIfPending();   //[[noreturn]]
+    if (recheck == AbortOutcome::kMissing)
+        throw std::runtime_error(
+            "NLang VM: channel sender entry vanished");
 }
 
 //recv(): buffer non-empty → pop the head into pResult (the freed slot
@@ -180,22 +183,25 @@ bool VmExecutor::IntrinsicChannelRecv(uint16_t callParamBase, uint8_t* locals,
     if (!mustPark)
         return true;
     m_spScheduler->ParkForChanRecv(selfId);
-    {
-        const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
-        const auto recheck = CommitOrAbortChanRecv(handle, selfId,
-                                                   cancelAtPark);
-        if (recheck == AbortOutcome::kClosed)
-            RaiseNlangException(m_channelClosedExcClassIdx,
-                "recv on a closed and drained channel");   //[[noreturn]]
-        if (recheck == AbortOutcome::kCancelled
-            || (recheck == AbortOutcome::kMissing
-                && m_spScheduler->CancelRequested(selfId)))
-            DeliverCancelledIfPending();   //[[noreturn]]
-        if (recheck == AbortOutcome::kMissing)
-            throw std::runtime_error(
-                "NLang VM: channel waiter entry vanished");
-    }
+    FinishChannelRecvRecheck(handle, selfId);
     return true;   //kValue: the deliverer already wrote pResult
+}
+
+void VmExecutor::FinishChannelRecvRecheck(int32_t handle, int selfId)
+{
+    const bool cancelAtPark = m_spScheduler->CancelRequested(selfId);
+    const auto recheck = CommitOrAbortChanRecv(handle, selfId,
+                                               cancelAtPark);
+    if (recheck == AbortOutcome::kClosed)
+        RaiseNlangException(m_channelClosedExcClassIdx,
+            "recv on a closed and drained channel");   //[[noreturn]]
+    if (recheck == AbortOutcome::kCancelled
+        || (recheck == AbortOutcome::kMissing
+            && m_spScheduler->CancelRequested(selfId)))
+        DeliverCancelledIfPending();   //[[noreturn]]
+    if (recheck == AbortOutcome::kMissing)
+        throw std::runtime_error(
+            "NLang VM: channel waiter entry vanished");
 }
 
 //close(): idempotent flag; waiters drain buffered values first (sent

@@ -203,6 +203,15 @@ void PingSubmitWork(NativeHost* h, NetExecState* st, int32_t jobId,
 //even against a black-hole host. The record is released on every exit
 //path — a worker still in flight keeps it alive until it fills
 //(net_jobs.h lifetime rule).
+//One park attempt for the job waiters: true = return now (unwound or
+//cancelled), false = retry the loop.
+static bool NetJobParkOnce(NativeHost* h, int readFd, long long deadline) {
+    const long long parkBy = (deadline > 0) ? deadline
+        : h->nowMs(h) + kJobParkSliceMs;
+    const int parked = h->parkForIo(h, readFd, NLANG_EV_READ,
+                                    parkBy, true);
+    return parked != 1;
+}
 void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
     NetExecState* st = NetState(h);
     const std::string host = ArgString(h, a, 0);
@@ -245,16 +254,8 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         //bounded slices (external review M9): a lost ack byte or a
         //dead poller thread delays the wake by one slice, never
         //forever.
-        const long long parkBy = (deadline > 0) ? deadline
-            : h->nowMs(h) + kJobParkSliceMs;
-        {
-            const int parked = h->parkForIo(h, readFd, NLANG_EV_READ,
-                                            parkBy, true);
-            if (parked == 0)
-                return;   //unwound;
-            if (parked == 2)
-                return;   //v0.17.2: cancelled; no retry
-        }
+        if (NetJobParkOnce(h, readFd, deadline))
+            return;
     }
 }
 

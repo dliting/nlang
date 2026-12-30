@@ -529,6 +529,9 @@ public:
     //v0.17.2: flip an erased parked sync waiter back to Runnable and
     //enqueue only when its frames have landed.
     void RequestCancelState(int id);
+    //v0.17.2: drop a ParkedIo write entry and mark the abort (request
+    //already set); called under the GIL.
+    void CancelParkedIo(ExecutionContext* ctx);
     //Publish the delivered Cancelled object as a GC root on the context.
     void SetCancelException(int id, int32_t excIdx);
 

@@ -2409,9 +2409,15 @@ private:
     //entry (RequestPark follows, [[noreturn]]) or consume a kAcquired
     //stamp (the caller aborts the migration).
     struct SyncWaiter;   //defined beside the side-table members below
+    struct ChannelWaiter;
+    struct PendingSend;
     //v0.17.2: erase a parked sync waiter of the given kind (no entry =
     //handoff already erased it); returns true when this call removed it.
     bool CancelSyncWaiter(int targetId, ContextState kind);
+    bool EraseSyncWaiter(std::deque<SyncWaiter>& waiters, int targetId);
+    bool EraseChannelWaiter(std::deque<ChannelWaiter>& waiters,
+                            int targetId);
+    bool ErasePendingSend(std::deque<PendingSend>& pending, int targetId);
     SyncParkRecheck ConsumeMutexParkStamp(int32_t handle, int selfId,
                                           bool cancelAtPark);
     //P2-1: the stamp-consumption core shared by the Mutex/Semaphore
@@ -2476,6 +2482,10 @@ private:
                                        bool cancelAtPark);
     AbortOutcome CommitOrAbortChanSend(int32_t handle, int selfId,
                                        bool cancelAtPark);
+    //v0.17.2: the post-park recheck dispatchers (kept out of the
+    //intrinsics' size budget).
+    void FinishChannelSendRecheck(int32_t handle, int selfId);
+    void FinishChannelRecvRecheck(int32_t handle, int selfId);
     //K8: send's handoff to the first live waiter (see
     //IntrinsicsChannel.cpp); recv's slot-free staging of the head live
     //pending value into the buffer (returns the committed sender to
@@ -3398,6 +3408,9 @@ private:
     //when the current context has an undelivered request and is outside
     //any handler/cleanup mask and nested evaluation window.
     void DeliverCancelledIfPending();
+    //v0.17.2: post-native IO-cancel delivery (aborted retry vs a
+    //syscall that won the race).
+    void DeliverBlockingNativeCancel(ExecutionContext* ctx);
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic

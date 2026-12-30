@@ -76,6 +76,7 @@ add_library(nlang_vm
     IntrinsicsPromise.cpp
     IntrinsicsChannel.cpp
     IntrinsicsMutex.cpp
+    IntrinsicsSyncCancel.cpp
     IntrinsicsSemaphore.cpp
     IntrinsicsAtomic.cpp
     CrashReporter.cpp

@@ -158,10 +158,16 @@ bool VmExecutor::RunBlockingNative(const CompiledFunction& callee,
                          stolenDepth);
     if (nativeExc)
         std::rethrow_exception(nativeExc);
-    //v0.17.2: IO cancellation. An aborted retry delivers now (the
-    //native already released its claim); a successful syscall that won
-    //the race is a committed handoff — keep the result and let the next
-    //safe point cancel.
+    DeliverBlockingNativeCancel(ctx);
+    std::memcpy(pResult, stagedRet, kFrameSlotBytes);
+    return handled;
+}
+
+void VmExecutor::DeliverBlockingNativeCancel(ExecutionContext* ctx)
+{
+    //An aborted retry delivers now (the native released its claim); a
+    //successful syscall that won the race is a committed handoff —
+    //keep the result and let the next safe point cancel.
     if (ctx->ioAbortedForCancel) {
         ctx->ioAbortedForCancel = false;
         ctx->ioParkCancelled = false;
@@ -176,8 +182,6 @@ bool VmExecutor::RunBlockingNative(const CompiledFunction& callee,
         ctx->ioResumePending = false;
         DeliverCancelledIfPending();
     }
-    std::memcpy(pResult, stagedRet, kFrameSlotBytes);
-    return handled;
 }
 
 //K6: reacquire tail (see the header declaration comment for the split).

@@ -136,69 +136,6 @@ VmExecutor::SyncParkRecheck VmExecutor::ConsumeSyncWaiterStamp(
     return outcome;
 }
 
-//v0.17.2: erase a parked sync waiter by context id. Scans the primitive
-//store of the given kind (the executor owns the side tables; the
-//scheduler only holds state). A kAcquired / kValue / kClosed entry is
-//a committed handoff — leave it. No entry means a waker already popped
-//it (the cancel path still sets the sticky request).
-bool VmExecutor::CancelSyncWaiter(int targetId, ContextState kind)
-{
-    DomainGuard g(m_domainLocks, DomainId::Sync);
-    switch (kind) {
-    case ContextState::ParkedMutex:
-        for (MutexSlot& slot : m_mutexStore)
-            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
-                if (it->contextId == targetId) {
-                    if (it->phase == SyncWaiter::Phase::kAcquired)
-                        return false;
-                    slot.waiters.erase(it);
-                    return true;
-                }
-        for (RMutexSlot& slot : m_rmutexStore)
-            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
-                if (it->contextId == targetId) {
-                    if (it->phase == SyncWaiter::Phase::kAcquired)
-                        return false;
-                    slot.waiters.erase(it);
-                    return true;
-                }
-        return false;
-    case ContextState::ParkedSemaphore:
-        for (SemaphoreSlot& slot : m_semaphoreStore)
-            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
-                if (it->contextId == targetId) {
-                    if (it->phase == SyncWaiter::Phase::kAcquired)
-                        return false;
-                    slot.waiters.erase(it);
-                    return true;
-                }
-        return false;
-    case ContextState::ParkedChanRecv:
-        for (ChannelSlot& slot : m_channelStore)
-            for (auto it = slot.waiters.begin(); it != slot.waiters.end(); ++it)
-                if (it->contextId == targetId) {
-                    if (it->phase == ChannelWaiter::Phase::kValue
-                        || it->phase == ChannelWaiter::Phase::kClosed)
-                        return false;
-                    slot.waiters.erase(it);
-                    return true;
-                }
-        return false;
-    case ContextState::ParkedChanSend:
-        for (ChannelSlot& slot : m_channelStore)
-            for (auto it = slot.pending.begin(); it != slot.pending.end(); ++it)
-                if (it->senderId == targetId) {
-                    if (it->phase == PendingSend::Phase::kValue
-                        || it->phase == PendingSend::Phase::kClosed)
-                        return false;
-                    slot.pending.erase(it);
-                    return true;
-                }
-        return false;
-    default:
-        return false;
-    }
-}
 //tryLock()：空闲取之返 true，被持返 false——绝不停泊（唯一不挂起的探
 //测路径，可在嵌套求值窗口内安全调用）。
 bool VmExecutor::IntrinsicMutexTryLock(uint16_t callParamBase,
