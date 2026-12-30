@@ -265,7 +265,7 @@ bool ExprResolveAccessor::MaybeLogNonGenericSpelledTarget(
 void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	FindFuncResult res, SnFunction *pCallee, bool bNameMatchedImported,
 	const std::vector<SnFunction*> &candidates,
-	bool bAmbiguityAlreadyLogged)
+	bool bAmbiguityAlreadyLogged, const std::string &modulePath)
 {
 	NLANG_ASSERT((res == FFR_Incompatible || res == FFR_FuncNameNotFound)
 		&& "failure logging takes failure results only");
@@ -282,7 +282,7 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	//reports its replacement instead of the generic text (import-state
 	//independent; invoke shape only — io_func_chain_retired pins the
 	//chain boundary). The arms live in ExprResolverRetiredDiag.cpp.
-	if (MaybeLogRetiredNameMiss(invoke))
+	if (MaybeLogRetiredNameMiss(invoke, modulePath))
 		return;
 	m_Env.Log(CLL_Error, invoke.Location(),
 		"The function \"%s\" does not exist or is not accessible.",

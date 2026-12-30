@@ -1,0 +1,11 @@
+// v0.16.30 review-fix pin: a private member spelled like a retired
+// package function, called from outside, misses by access — the miss
+// is the class's story and must not borrow the retirement text.
+class Logger {
+    private void print(string s) { }
+}
+int main() {
+    Logger l = Logger();
+    l.print("x");
+    return 0;
+}

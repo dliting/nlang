@@ -1338,21 +1338,30 @@ private:
 	v0.16.30: the compile-time named-retirement arms of the not-found
 	branch — a deleted stdlib name reports its replacement instead of
 	the generic text (import-state independent; invoke shape only —
-	io_func_chain_retired pins the chain boundary). Defined in
-	ExprResolverRetiredDiag.cpp.
+	io_func_chain_retired pins the chain boundary). v0.16.30 review
+	fix: the arms are gated to the name's own vocabulary — the
+	package arm under the row's module path when the call is
+	module-qualified, and never over a resolved member receiver or a
+	bare call shadowed by a live same-name declaration; the class arm
+	only over a receiver class the compilation did not author.
+	Defined in ExprResolverRetiredDiag.cpp.
 	*/
-	bool MaybeLogRetiredNameMiss(SnInvokeExpr &invoke);
+	bool MaybeLogRetiredNameMiss(SnInvokeExpr &invoke,
+		const std::string &modulePath);
 
 	/*
 	The failure branch of Access(SnInvokeExpr) — not-found, imported-stub
 	and generic incompatibility diagnostics. Shared with the module-qualified
 	call path so both surfaces report identically (spec §7 / M4). Takes
 	failure results only (FFR_Incompatible / FFR_FuncNameNotFound).
+	modulePath carries the qualified callee's dotted module path (empty
+	for every bare/instance shape — the retirement gate reads it).
 	*/
 	void LogInvokeFailure(SnInvokeExpr &invoke, FindFuncResult res,
 		SnFunction *pCallee, bool bNameMatchedImported,
 		const std::vector<SnFunction*> &candidates,
-		bool bAmbiguityAlreadyLogged = false);
+		bool bAmbiguityAlreadyLogged = false,
+		const std::string &modulePath = std::string());
 
 	/*
 	The failure tail of Access(SnInvokeExpr) — the 0.9.0 ctor fallback

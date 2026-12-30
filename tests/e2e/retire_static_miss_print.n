@@ -1,0 +1,9 @@
+// v0.16.30 review-fix pin: a static member miss through a user type
+// names the type's vocabulary, not a retired package function.
+class Logger {
+    public static void printLine(string s) { }
+}
+int main() {
+    Logger.print("x");
+    return 0;
+}

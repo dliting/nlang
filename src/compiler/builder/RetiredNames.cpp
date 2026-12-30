@@ -17,12 +17,12 @@ namespace
 //spellings; the display form names the qualified spelling the manual
 //documents.
 const RetiredPackageFunction kRetiredPackageFunctions[] = {
-	{"print", "io.print", "io.printLine(...)"},
-	{"eprint", "io.eprint", "io.eprintLine(...)"},
+	{"io", "print", "io.print", "io.printLine(...)"},
+	{"io", "eprint", "io.eprint", "io.eprintLine(...)"},
 	//Task 3: the thread failure-getter aligns on the get- accessor
 	//prefix (thread.isFailed stays the predicate); one entry covers
 	//the qualified and the import-admitted bare spelling, same as io.
-	{"failure", "thread.failure", "thread.getFailure(...)"},
+	{"thread", "failure", "thread.failure", "thread.getFailure(...)"},
 };
 
 //Task 2: the container size-verb unification. count is retired on

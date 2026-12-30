@@ -1,0 +1,12 @@
+// v0.16.30 review-fix pin: a member-name miss on a user class belongs
+// to the receiver's own vocabulary. The retirement tables speak only
+// for the standard-library names they retired, never for a same-spelled
+// miss on user code — the guidance must stay the generic not-found text.
+class Logger {
+    public void printLine(string s) { }
+}
+int main() {
+    Logger l = Logger();
+    l.print("x");
+    return 0;
+}

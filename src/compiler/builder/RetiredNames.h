@@ -7,6 +7,11 @@
     callee name for package functions (the qualified io.print and the
     bare print share the invoke's callee name at the failure point) and
     on (receiver class, member name) for class members.
+    v0.16.30 review fix: a package row also names the module that
+    retired the name — the qualified-callee arm fires only under its
+    own module path (util.print must never borrow io's text), and the
+    bare-call arm fires only while no module in the compilation
+    declares a live same-name function.
 -----------------------------------------------------------------------------*/
 #pragma once
 
@@ -17,6 +22,7 @@ namespace nlang
 
 struct RetiredPackageFunction
 {
+	const char *modulePath;  //owning module ("io"); the qualified gate
 	const char *name;        //callee name at the miss ("print")
 	const char *retiredForm; //display ("io.print")
 	const char *replacement; //display ("io.printLine(...)")

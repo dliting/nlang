@@ -253,7 +253,7 @@ bool ExprResolveAccessor::ReportQualifiedCalleeMiss(
 	LogInvokeFailure(invoke, res, pCallee,
 		res == FFR_Incompatible && !bAmbiguous
 			&& AnyNameMatchedImported(candidates), candidates,
-		bAmbiguous);
+		bAmbiguous, modulePath);
 	//spec D-9: the qualified miss is the one the multi-module package
 	//shape made common, so it owes the import that would have admitted the
 	//member. It goes after LogInvokeFailure on purpose: that shared emitter

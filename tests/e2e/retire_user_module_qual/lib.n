@@ -1,0 +1,5 @@
+public int other() { return 0; }
+
+public class Helper {
+    public static void printLine(string s) { }
+}

@@ -1,0 +1,14 @@
+// v0.16.30 review-fix pin: this-qualified member miss on a user class
+// — the import io in scope changes nothing; the receiver owns the name.
+import io;
+
+class C {
+    public int go() {
+        this.print("x");
+        return 0;
+    }
+}
+int main() {
+    C c = C();
+    return c.go();
+}

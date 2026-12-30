@@ -1,0 +1,10 @@
+// v0.16.30 review-fix pin: the class rows are bound to the standard
+// library's own containers — a user class named Dict misses by its own
+// vocabulary and must not inherit the length() guidance.
+class Dict {
+    public int size() { return 0; }
+}
+int main() {
+    Dict d = Dict();
+    return d.count();
+}
