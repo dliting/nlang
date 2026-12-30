@@ -18,6 +18,26 @@
 
 namespace nlang {
 
+//v0.17.1: the thread.*/Thread-probe family predicate, split out to keep
+//ExecuteIntrinsicThread under the size guard.
+static bool IsThreadFamilyIntrinsic(uint16_t intrinsicId)
+{
+    switch (intrinsicId) {
+    case INTR_Thread_Yield:
+    case INTR_Thread_Id:
+    case INTR_Thread_Spawn:
+    case INTR_Thread_Join:
+    case INTR_Thread_Sleep:
+    case INTR_Thread_Cancel:
+    case INTR_Thread_IsCancelled:
+    case INTR_Thread_IsFailed:
+    case INTR_Thread_Failure:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
     uint16_t callParamBase, uint8_t* locals, uint8_t* pResult)
 {
@@ -26,22 +46,9 @@ bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
     //Mutex/Channel arms own the Sync domain and must never hold the
     //scheduler lock across their park/wake calls (domain-lock
     //invariant; see the file header).
-    switch (intrinsicId)
-    {
-    case INTR_Thread_Yield:
-    case INTR_Thread_Id:
-    case INTR_Thread_Spawn:
-    case INTR_Thread_Join:
-    case INTR_Thread_Sleep:
-    case INTR_Thread_IsFailed:
-    case INTR_Thread_Failure:
-    case INTR_Thread_Cancel:
-    case INTR_Thread_IsCancelled:
-        break;
-    default:
+    if (!IsThreadFamilyIntrinsic(intrinsicId))
         return ExecuteIntrinsicHandleMethods(intrinsicId, callParamBase,
                                              locals, pResult);
-    }
     GilEnsureGuard g(*this);
     switch (intrinsicId)
     {
@@ -75,6 +82,24 @@ bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
     }
 }
 
+//The receiver-dispatched Future family, split out to keep the handle
+//dispatcher under the size guard.
+bool VmExecutor::ExecuteIntrinsicFutureFamily(uint16_t intrinsicId,
+    uint16_t callParamBase, uint8_t* locals, uint8_t* pResult)
+{
+    GilEnsureGuard g(*this);
+    switch (intrinsicId) {
+    case INTR_Future_IsDone:
+        return IntrinsicFutureIsDone(callParamBase, locals, pResult);
+    case INTR_Future_Get:
+        return IntrinsicFutureGet(callParamBase, locals, pResult);
+    case INTR_Future_Cancel:
+        return IntrinsicFutureCancel(callParamBase, locals, pResult);
+    default:
+        return IntrinsicFutureIsCancelled(callParamBase, locals, pResult);
+    }
+}
+
 //The receiver-dispatched concurrency builtins (slot 0 = the instance):
 //Mutex (Slice 8), Channel (Slice 9), Future (K3). An unknown id returns
 //false — ExecuteIntrinsic reaches the unknown-id throw.
@@ -89,19 +114,8 @@ bool VmExecutor::ExecuteIntrinsicHandleMethods(uint16_t intrinsicId,
     case INTR_Future_Get:
     case INTR_Future_Cancel:
     case INTR_Future_IsCancelled:
-    {
-        GilEnsureGuard g(*this);
-        switch (intrinsicId) {
-        case INTR_Future_IsDone:
-            return IntrinsicFutureIsDone(callParamBase, locals, pResult);
-        case INTR_Future_Get:
-            return IntrinsicFutureGet(callParamBase, locals, pResult);
-        case INTR_Future_Cancel:
-            return IntrinsicFutureCancel(callParamBase, locals, pResult);
-        default:
-            return IntrinsicFutureIsCancelled(callParamBase, locals, pResult);
-        }
-    }
+        return ExecuteIntrinsicFutureFamily(intrinsicId, callParamBase,
+                                            locals, pResult);
     //The STATIC face rides the same Future family despite the no-
     //receiver ABI (slot 0 = the wait-set array): the whole call is
     //registry state and a possible park — the readers' domain.

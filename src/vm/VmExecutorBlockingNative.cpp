@@ -158,10 +158,8 @@ bool VmExecutor::RunBlockingNative(const CompiledFunction& callee,
                          stolenDepth);
     if (nativeExc)
         std::rethrow_exception(nativeExc);
-    //v0.17.1: native exceptions take priority (rethrown above); with no
-    //native failure, a cancellation requested while blocked is delivered
-    //now that the evaluation stack is restored.
-    DeliverCancelledIfPending();
+    DeliverCancelledIfPending();  //v0.17.1: native errors take priority
+
     std::memcpy(pResult, stagedRet, kFrameSlotBytes);
     return handled;
 }

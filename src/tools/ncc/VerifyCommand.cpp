@@ -447,8 +447,6 @@ void Run(Output& out, const Options& opts, const string& stdlib)
     }
     Analyze(opts.source, stdlib, [&](const Functions& functions, Limits limits) {
         if (opts.policy.empty())
-            //Ambiguous signatures (null) are not targets: they are reported
-            //only when a policy or --defer names them.
             for (auto& entry : functions)
                 if (entry.second && dynamic_cast<const SnNamespace*>(entry.second->Parent()) &&
                     !Properties(*entry.second).empty())

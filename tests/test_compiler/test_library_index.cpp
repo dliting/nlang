@@ -34,7 +34,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 443;
+constexpr std::size_t kStdlibSymbolPin = 445;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {

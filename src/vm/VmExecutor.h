@@ -2503,6 +2503,10 @@ private:
                                uint8_t* pResult);
     bool IntrinsicFutureIsCancelled(uint16_t callParamBase, uint8_t* locals,
                                     uint8_t* pResult);
+    //Future receiver family dispatch (isDone/get/cancel/isCancelled).
+    bool ExecuteIntrinsicFutureFamily(uint16_t intrinsicId,
+                                      uint16_t callParamBase,
+                                      uint8_t* locals, uint8_t* pResult);
     //Static face — NO receiver: the wait-set array rides slot 0 (the
     //binding row's noReceiver ABI); dispatched via OP_CallIntrinsic.
     bool IntrinsicFutureSelectAny(uint16_t callParamBase, uint8_t* locals,

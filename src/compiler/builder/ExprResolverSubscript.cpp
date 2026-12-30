@@ -297,7 +297,6 @@ void ExprResolveAccessor::Access(SnSliceItemExpr &sn)
 void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 {
 	NLANG_ASSERT(!sn.IsResolved());
-
 	//Resolve array expression (the 0.9.0 alias splice included).
 	if (!ResolveArrayBase(sn))
 		return;
@@ -306,10 +305,9 @@ void ExprResolveAccessor::Access(SnSubscriptExpr &sn)
 	if (TrySizedArrayCreation(sn))
 		return;
 
-	// A resolved expression may carry no value type for two reasons: a void
-	// result (the established null-means-void convention) or an earlier
-	// declaration error. Type syntax has already had its chance to form a
-	// sized array, so neither shape can subscript.
+	// A resolved expression may carry no value type: a void result (the
+	// null-means-void convention) or an earlier declaration error; neither
+	// shape can subscript after type syntax already tried sized creation.
 	auto* arrayType = sn.Array()->EvalDataType();
 	if (!arrayType)
 	{

@@ -129,7 +129,6 @@ Encoding Encode(const ProofPlan& plan)
         if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }
-    //Stable reads of the same array and index have the same value.
     std::unordered_set<TermId> declared;
     auto contents = [&](TermId id) {
         auto array = "elements" + Name(id);
@@ -137,7 +136,6 @@ Encoding Encode(const ProofPlan& plan)
             out << "(declare-fun " << array << " (Int) Int)\n";
         return array;
     };
-    // Each store defines a fresh function on its path, leaving earlier versions intact.
     for (auto write : plan.writes) {
         const auto before = contents(write.before);
         if (!declared.insert(write.after).second) throw Unsupported("duplicate array version");
