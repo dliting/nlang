@@ -50,7 +50,8 @@ int main(int argc, char** argv) {
             if (fn.Body()) plans.emplace(fn.Name(), Generate(fn));
         }
         const auto& good = plans.at("canRead");
-        CHECK(!good.error && good.ranges.size() == 1);
+        CHECK(good.diagnostics.empty() && !good.entryUnknown
+              && good.ranges.size() == 1);
         CHECK(good.ranges.at(0).path.empty());
         CHECK(good.ranges.at(0).site.line == 4);
         CHECK(plans.at("lazy").ranges.at(0).path.at(0).truth);
@@ -74,7 +75,7 @@ int main(int argc, char** argv) {
             CHECK(simulate(mode).goals.at(0).status == Status::ToolError);
         options.timeout = std::chrono::milliseconds(0);
         CHECK(Verify(good, options).entry.status == Status::Unknown);
-        CHECK(plans.at("accepted").error.has_value());
+        CHECK(!plans.at("accepted").diagnostics.empty());
         auto blocked = checkCalls(source, params, options, "accepted");
         CHECK(!blocked.complete && blocked.functions.front().report.entry.status == Status::Unknown);
         CHECK(!checkCalls(source, params, options, "externalCaller").complete);
