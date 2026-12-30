@@ -1730,3 +1730,7 @@ MSYS_NO_PATHCONV=1 wsl.exe -d Ubuntu-24.04 -- bash -lc 'git -C /opt/nlang/v0.16.
   分片转正跑法（设计裁定）为主，串行 2885/0/1 为历史参照——若
   分片器在前门收口后又变，以 tools/e2e_shard.py 文件头 Usage 为
   准并在账本记当时形状。
+
+## 验证记录
+
+实施于v0.16.29线（2026-12-29/30），四面全绿：Windows全量Debug ctest 228/228（227基线＋current_tree_tests，source_size_guard面内PASS）；Windows e2e全语料8分片＋examples腿通过，裁决集合与串行基线逐条判等（2885过/0挂/1豁免，硬条件零挂成立）；WSL Debug 228/228＋examples＋4分片通过；WSL asan面（-fsanitize=address、detect_leaks=1）228/228、全日志零LeakSanitizer块——树生命期改造（~ModuleBuilder持树、守卫作用域当前槽）经LSan实证。守卫演练三段实跑见证：Windows细界（vcxproj界、纯rebuild修法、零forced-clean）、WSL演练甲（posix真输入、回退界＋ninja -t clean尾）、WSL演练乙（net_platform_windows.cpp形——普通rebuild"no work to do"而守卫仍拒绝，forced-clean修法可执行）。终审（全分支fresh评审，7遍全diff）：0 Critical/0 Important/6 Minor缓办入账——Review Focus 1/2（Debug abort报文与触发点、Release空槽/乱序形状）按本计划委托由评审确认无误。落地合并master（吸收v0.16.28与v0.16.21收口块，24个master侧提交）：唯一冲突tests/e2e/test_runner_stale_tool_inputs.py（双方EOF追加）keep-both解决——master侧11行退出码裁决钉留原位、本侧260行辖界/定位器测试随其後，其余（含run_e2e_tests.py的守卫工作与确定性机制）自动合并；合并树27/27 runner faces＋shard自测＋全量ctest绿后盖章（specification锚点随戳转正0.16.29）。
