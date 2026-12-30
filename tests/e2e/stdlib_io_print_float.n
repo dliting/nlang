@@ -1,7 +1,7 @@
-// stdlib_io_print_float — io.print accepts a float argument; the %g format
+// stdlib_io_print_float — io.printLine accepts a float argument; the %g format
 // prints 1.5 (not 1.500000).
 import io;
 int main() {
-    io.print(1.5);
+    io.printLine(1.5);
     return 0;
 }

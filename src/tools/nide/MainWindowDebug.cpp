@@ -340,7 +340,7 @@ void MainWindow::onDebugContextReceived(int contextId, const QString& state,
 
 void MainWindow::onDebugOutput(const QString& text) {
     //Program output shares the run page's terminal; the wire splits
-    //io.print into a text half plus a newline half, so insert verbatim.
+    //io.printLine into a text half plus a newline half, so insert verbatim.
     m_pTerminal->feedUtf8(text);
 }
 

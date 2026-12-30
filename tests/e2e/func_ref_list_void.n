@@ -25,6 +25,6 @@ int main() {
     g(c);
     if (c.log != "[alpha][beta][gamma]") { return 8; }
     if (hooks.length() != 2 || named.count() != 1) { return 9; }
-    io.print(c.log);
+    io.printLine(c.log);
     return 0;
 }

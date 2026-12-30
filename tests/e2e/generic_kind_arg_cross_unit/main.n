@@ -61,7 +61,7 @@ int main() {
         acc = acc + 8;             // row forgery if hit
     } catch (InvalidCastException e) { acc = acc + 16; }
     // Full green = class 1+8 + struct 16+128 + enum 32+16 = 201.
-    if (acc == 1 + 8 + 16 + 128 + 32 + 16) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8 + 16 + 128 + 32 + 16) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

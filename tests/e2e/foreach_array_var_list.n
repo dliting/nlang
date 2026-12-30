@@ -11,6 +11,6 @@ int main() {
     foreach (int[] row in li) {
         sum = sum + row[0] + row[1];
     }
-    io.print(sum.toString());      // 10
+    io.printLine(sum.toString());      // 10
     return 0;
 }

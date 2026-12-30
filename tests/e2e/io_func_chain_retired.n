@@ -1,0 +1,12 @@
+// v0.16.30 boundary pin: a retired name in CHAIN form (the middle
+// segment of a member chain, the invoke at the tip) is a callee-miss on
+// the tip name, never a call of the retired function — the generic
+// not-found text reports and the retirement guidance must stay absent
+// (the table keys the invoke's callee name; the chain's outer segments
+// never reach it).
+import io;
+
+int main() {
+    io.print.nope();
+    return 0;
+}

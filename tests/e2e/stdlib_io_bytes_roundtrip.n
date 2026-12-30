@@ -17,6 +17,6 @@ int main() {
     } catch (IOException e) {
         if (e.message != "late") { return 5; }   //TimeoutException : IOException
     }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

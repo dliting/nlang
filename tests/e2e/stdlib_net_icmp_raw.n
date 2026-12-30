@@ -6,10 +6,10 @@ int main() {
         IcmpSocket s = IcmpSocket.bind("127.0.0.1");
         // Administrator host: the raw socket works — smoke a send.
         s.close();
-        io.print("ok");
+        io.printLine("ok");
         return 0;
     } catch (SocketException e) {
-        io.print("ok");   //unprivileged: the documented error path
+        io.printLine("ok");   //unprivileged: the documented error path
         return 0;
     }
 }

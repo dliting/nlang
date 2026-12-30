@@ -34,6 +34,6 @@ int main() {
     Point r = g as Point;
     assert(r.x == 9);   //the generic entry boxed a copy too —
     assert(r.y == 2);   //the post-box mutation never shows in it
-    io.print("independence-ok");
+    io.printLine("independence-ok");
     return 0;
 }

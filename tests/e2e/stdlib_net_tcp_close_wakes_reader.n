@@ -29,6 +29,6 @@ int main() {
     thread.join(t);
     if (r.result != 2) { return 1; }
     cli.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

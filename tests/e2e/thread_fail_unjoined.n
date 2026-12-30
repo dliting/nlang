@@ -12,6 +12,6 @@ void boom() {
 int main() {
     Thread t = thread.spawn(boom);
     thread.sleep(200);
-    io.print("main-done");
+    io.printLine("main-done");
     return 0;
 }

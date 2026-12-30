@@ -17,6 +17,6 @@ class SubSub : Sub {
 }
 int main() {
     SubSub s = SubSub();
-    io.print(s.value);
+    io.printLine(s.value);
     return 0;
 }

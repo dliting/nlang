@@ -36,7 +36,7 @@ NLang IDE：左侧解决方案树（项目与独立`.n`文件）、中部编辑�
    `examples/conc_spawn_join.n`开始。
 
    想在终端一行跑通？运行
-   `bin\nlang -c "import io; io.print(\"hello\");"`，
+   `bin\nlang -c "import io; io.printLine(\"hello\");"`，
    无需`main()`样板，也不在磁盘留下产物。
 
 可执行文件动态链接MSVC运行时——若机器上没有Visual Studio 2022，
@@ -223,7 +223,7 @@ import来源共用一种语法：
 | 同目录其他文件 | 否（隐式） | 裸名或限定名 |
 | 跨目录、同项目 | **是** | 仅限定名（`utils.helper.f()`） |
 | 外部模块 | **是** | 仅限定名（`lib.f()`） |
-| 标准库包 | **是** | 限定名（`io.print`） |
+| 标准库包 | **是** | 限定名（`io.printLine`） |
 
 此矩阵覆盖根级函数。跨目录共享的命名空间成员是v1的唯一例外——
 任何形式都无法从另一目录访问（见「声明」章的Import Declaration）。
@@ -256,7 +256,7 @@ import math;
 import fs;
 
 int main() {
-    io.print(math.sqrt(2.0));                   // 1.4142135623730951（double 精度）
+    io.printLine(math.sqrt(2.0));                   // 1.4142135623730951（double 精度）
     string s = "hello world".substring(0, 5);   // "hello"（字节偏移）
     List<string> words = "a,b,c".split(",");    // 3 个元素
     fs.makeDirs("out");
@@ -279,7 +279,7 @@ PRNG——见规范的标准库部分（`docs/user_manual/zh/specification/index
 宿主C++程序链接`nlang_embed`库，经由`nlang::Interpreter`在进程内
 驱动引擎：装载`.ncu`/`.npkg`，运行`main`，按名调用模块函数，交换
 类型化的值（含容器与对象），注册`native`宿主函数，并把
-`io.print`/`io.eprint`重定向到宿主回调。脚本也可以直接从源码运行：
+`io.printLine`/`io.eprintLine`重定向到宿主回调。脚本也可以直接从源码运行：
 `runSource`/`runFile`进程内编译并执行ad-hoc脚本（免写`main()`
 样板），`runScript`则把整套流程封装成一次性调用。脚本线程的共享存储操作
 按域加锁保护；`Interpreter`默认使用单载体，在`VmExecutor`层嵌入的

@@ -42,6 +42,6 @@ int main() {
         if (e.message == "NLang VM: invalid cast - expected `func<string,int>`, got `func<int,int>`")
             acc = acc + 2;
     }
-    io.print("msgs=" + acc.toString());
+    io.printLine("msgs=" + acc.toString());
     return acc;
 }

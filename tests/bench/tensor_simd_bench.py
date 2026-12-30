@@ -59,7 +59,7 @@ int main() {
     for (int r = 0; r < @ROUNDS@; r += 1) {
         c = tensor.kernel.matmul(a, b);
     }
-    io.print(tensor.kernel.sum(c));
+    io.printLine(tensor.kernel.sum(c));
     return 0;
 }
 """

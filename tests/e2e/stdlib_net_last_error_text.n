@@ -47,6 +47,6 @@ int main() {
     if (net._lastErrorText() != "") { return 4; }
 
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

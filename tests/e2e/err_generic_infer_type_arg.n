@@ -13,6 +13,6 @@ string kindOf<T>(T v) {
 
 int main() {
     Type t;
-    io.print(kindOf(t));
+    io.printLine(kindOf(t));
     return 0;
 }

@@ -18,7 +18,7 @@ class RangeSum {
             total = total + i;
         }
         result = total;
-        io.print("${name}: ${from}..${to} sums to ${result}");
+        io.printLine("${name}: ${from}..${to} sums to ${result}");
     }
 }
 
@@ -36,7 +36,7 @@ int main() {
     thread.join(ta);
     thread.join(tb);
     int total = a.result + b.result;
-    io.print("total 1..1000: ${total}");
+    io.printLine("total 1..1000: ${total}");
     if (total == 500500) {
         return 20;
     }

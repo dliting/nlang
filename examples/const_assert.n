@@ -6,7 +6,7 @@ int main() {
     int used = 20;
     used += LIMIT / 4;             // 45
     assert(used == 45);            // throws when violated
-    io.print(NAME + " used " + used);
+    io.printLine(NAME + " used " + used);
     if (used == 45)
         return 11;
     return 1;

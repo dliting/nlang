@@ -35,6 +35,6 @@ int main() {
     C& c1r = c1;
     if (c1 == c2) return 7;
     if (c1r != c1) return 8;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -1,4 +1,4 @@
 import io;
 
-io.print("hello from script");
+io.printLine("hello from script");
 return 3;

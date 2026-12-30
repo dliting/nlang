@@ -21,6 +21,6 @@ int main() {
     if (text.indexOf("(error " + code.toString() + ")") < 0) { return 3; }
 
     first.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

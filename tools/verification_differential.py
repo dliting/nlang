@@ -100,7 +100,7 @@ def render(x, ops, expected):
                         f'catch (Exception e) {{ y = y + {n}; }}'),
         }[kind]
         lines.append("    " + statement)
-    lines += ["    return y;", "}", f"int main() {{ io.print(probe({literal(x)})); return 0; }}"]
+    lines += ["    return y;", "}", f"int main() {{ io.printLine(probe({literal(x)})); return 0; }}"]
     return "\n".join(lines) + "\n"
 
 

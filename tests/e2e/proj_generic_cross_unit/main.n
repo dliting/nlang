@@ -53,7 +53,7 @@ int main()
     if (boxlib.countAt("sub.pipe2.Pipe<int>") != 1) { return 18; }
     if (boxlib.countAt("boxlib.Pipe<string>") != 1) { return 19; }
     if (boxlib.countAt("sub.pipe2.Pipe<string>") != 1) { return 20; }
-    io.print(r);
-    io.print("pkg-identity-ok");
+    io.printLine(r);
+    io.printLine("pkg-identity-ok");
     return 0;
 }

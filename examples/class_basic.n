@@ -20,10 +20,10 @@ class Point {
 
 int main() {
     Point p = Point(2, 5);
-    io.print(p.manhattan());       // 7
-    io.print(p.toString());        // Point(2, 5)
+    io.printLine(p.manhattan());       // 7
+    io.printLine(p.toString());        // Point(2, 5)
     string where = "at " + p;      // implicit toString in concatenation
-    io.print(where);               // at Point(2, 5)
+    io.printLine(where);               // at Point(2, 5)
     if (p.manhattan() == 7)
         return 3;
     return 1;

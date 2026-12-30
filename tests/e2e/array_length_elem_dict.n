@@ -6,6 +6,6 @@ int main() {
     int[] a = int[1];
     a[0] = 7;
     d.set("k", a);
-    io.print(d.get("k").length());   // array builtin via get()
+    io.printLine(d.get("k").length());   // array builtin via get()
     return 0;
 }

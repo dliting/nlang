@@ -7,6 +7,6 @@ import math;
 int main() {
     List<float[]> l = {};
     l.add(float[1]);
-    io.print(math.pow(2.0, l[0]));
+    io.printLine(math.pow(2.0, l[0]));
     return 0;
 }

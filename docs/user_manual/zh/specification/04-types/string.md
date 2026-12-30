@@ -18,7 +18,7 @@ string在类型系统中是**值类型**：赋值、参数传递、返回都拷�
 
 ### 编码与长度
 
-字符串字面量以其Unicode转换格式（UTF-8，Unicode Transformation Format）字节序列存入模块字符串常量表。`string.length()`返回**字节数**，不是Unicode码点数——`"héllo".length()`是6（5个码点，但`é`在UTF-8中占2字节）；码点数用`charCount()`。按字节还是按码点访问字符串是两条不同的路径——见下方「char桥接」。`io.print`把原始字节原样写入标准输出，控制台看到的就是UTF-8；完整表示链（源文件、编译后的char、控制台）见[基本类型](primitives.md)「表示链：从源码到控制台」节。
+字符串字面量以其Unicode转换格式（UTF-8，Unicode Transformation Format）字节序列存入模块字符串常量表。`string.length()`返回**字节数**，不是Unicode码点数——`"héllo".length()`是6（5个码点，但`é`在UTF-8中占2字节）；码点数用`charCount()`。按字节还是按码点访问字符串是两条不同的路径——见下方「char桥接」。`io.printLine`把原始字节原样写入标准输出，控制台看到的就是UTF-8；完整表示链（源文件、编译后的char、控制台）见[基本类型](primitives.md)「表示链：从源码到控制台」节。
 
 ### 内存语义
 

@@ -20,6 +20,6 @@ int churn() {
     return keep.get(0)[0].x + keep.get(0)[1].y;   // 10+13=23, nested field assertion
 }
 int main() {
-    io.print(churn().toString());
+    io.printLine(churn().toString());
     return 0;
 }

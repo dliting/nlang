@@ -101,7 +101,7 @@ int main() {
     }
     if (thread.isFailed(t)) {
         Exception e = thread.failure(t);
-        io.print(e.message);       // disk full
+        io.printLine(e.message);       // disk full
     }
     return 0;
 }

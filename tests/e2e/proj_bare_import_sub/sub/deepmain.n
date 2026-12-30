@@ -5,7 +5,7 @@
 import io;
 
 int main() {
-    io.print("bare-import-sub");
-    print("bare-after-import");
+    io.printLine("bare-import-sub");
+    printLine("bare-after-import");
     return 0;
 }

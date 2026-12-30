@@ -27,7 +27,7 @@ class Churner {
             acc = acc + "x" + i.toString();
             i = i + 1;
         }
-        io.print("churn done");
+        io.printLine("churn done");
     }
 }
 

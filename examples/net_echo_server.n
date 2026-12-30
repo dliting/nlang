@@ -20,7 +20,7 @@ class Connection {
             total = total + n;
         }
         conn.close();
-        io.print("connection " + id.toString() + " served "
+        io.printLine("connection " + id.toString() + " served "
             + total.toString() + " bytes\n");
     }
 }
@@ -48,7 +48,7 @@ class AcceptLoop {
 
 int main() {
     TcpListener listener = TcpListener.bind("127.0.0.1", 0);
-    io.print("echo server on port " + listener.localPort().toString() + "\n");
+    io.printLine("echo server on port " + listener.localPort().toString() + "\n");
     AcceptLoop loop = AcceptLoop();
     loop.listener = listener;
     Thread t = thread.spawn(loop.run);
@@ -59,12 +59,12 @@ int main() {
         cli.write("hello " + i.toString() + "\n");
         cli.shutdownWrite();                //half-close: done writing
         string reply = cli.readLine(5000);
-        io.print("client " + i.toString() + " got: " + reply + "\n");
+        io.printLine("client " + i.toString() + " got: " + reply + "\n");
         cli.close();
     }
     thread.sleep(200);
     listener.close();
     thread.join(t);
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

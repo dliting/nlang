@@ -8,6 +8,6 @@ int main() {
     List<func<int, int>> fs2 = [twice];
     int y = fs2.get(0)(5);
     string s = fs2.get(0)(5).toString();
-    if (y == 10 && s == "10") { io.print("ok"); }
+    if (y == 10 && s == "10") { io.printLine("ok"); }
     return 0;
 }

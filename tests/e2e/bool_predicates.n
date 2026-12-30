@@ -9,7 +9,7 @@ int main() {
     bool e = fs.exists("no_such_file_xyz");
     if (!b) { return 1; }
     if (e) { return 2; }
-    io.print(b);
-    io.print(e);
+    io.printLine(b);
+    io.printLine(e);
     return 0;
 }

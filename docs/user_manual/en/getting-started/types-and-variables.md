@@ -18,8 +18,8 @@ int main() {
     bool ok = level * 10 == 30; // comparisons produce bool
     string title = "demo";
     const int MAX = 100;        // const: assigning after initialization is a compile error
-    io.print(title + ": " + level * 10 + " / " + scale);
-    io.print(grade + " " + ok + " " + total);
+    io.printLine(title + ": " + level * 10 + " / " + scale);
+    io.printLine(grade + " " + ok + " " + total);
     if (ok)
         return 30;              // exit code 30
     return 1;
@@ -46,8 +46,8 @@ enum Color { Red, Green, Blue }
 int main() {
     Color c = Color.Blue;
     int n = c;                   // enum values are integers
-    io.print(c.toString());       // "Blue"
-    io.print(n);                  // 2
+    io.printLine(c.toString());       // "Blue"
+    io.printLine(n);                  // 2
     switch (c) {
         case Color.Red: return 1;
         case Color.Green: return 2;
@@ -79,7 +79,7 @@ int main() {
     p.y = 4;
     Point q = p;                 // deep copy (value semantics)
     q.x = 9;                     // does not affect p
-    io.print(p.x + p.y);          // 7
+    io.printLine(p.x + p.y);          // 7
     if (q.x == 9 && p.x == 3)
         return 34;
     return 1;
@@ -107,7 +107,7 @@ using Ints = int[];
 
 int main() {
     Ints xs = [10, 20, 30];
-    io.print(xs[0] + xs.length());  // 10 + 3 = 13
+    io.printLine(xs[0] + xs.length());  // 10 + 3 = 13
     if (xs.length() == 3)
         return 13;
     return 1;
@@ -129,8 +129,8 @@ import io;
 int main() {
     string who = "NLang";
     int year = 2026;
-    io.print("hello, ${who}");      // interpolation
-    io.print("year: " + year);      // int converts to string on concatenation
+    io.printLine("hello, ${who}");      // interpolation
+    io.printLine("year: " + year);      // int converts to string on concatenation
     if ("${who} ${year}" == "NLang 2026")
         return 9;
     return 1;

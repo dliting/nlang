@@ -22,7 +22,7 @@ This page collects the language-level limitations visible to user programs, with
 
   Details: `string` targets cover whole values and element slots alike
   — string locals and fields, returns, concatenation, string
-  parameters (`f(arr)`), `io.print(arr)`, array subscripts
+  parameters (`f(arr)`), `io.printLine(arr)`, array subscripts
   (`string[] sa; sa[0] = arr`) and container stores (`List<string>`
   subscript and `.add`) — all via runtime toString coercion
   (`"[1, 2]"`); `==` / `!=` work only against another array or `null`.

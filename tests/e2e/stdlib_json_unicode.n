@@ -8,7 +8,7 @@ import json.parse;
 int checkBytes(string text, int[] want) {
     byte[] got = io.toBytes(text);
     if (got.length() != want.length()) {
-        io.print("bytes len " + got.length() + " want " + want.length());
+        io.printLine("bytes len " + got.length() + " want " + want.length());
         return 1;
     }
     int i = 0;
@@ -16,7 +16,7 @@ int checkBytes(string text, int[] want) {
         int b = got[i];
         if (b < 0) { b = b + 256; }
         if (b != want[i]) {
-            io.print("bytes at " + i + " got " + b + " want " + want[i]);
+            io.printLine("bytes at " + i + " got " + b + " want " + want[i]);
             return 1;
         }
         i = i + 1;
@@ -33,7 +33,7 @@ int checkParseMessage(string text, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("parse row [" + text + "] got [" + got + "] want [" + want + "]");
+    io.printLine("parse row [" + text + "] got [" + got + "] want [" + want + "]");
     return 1;
 }
 

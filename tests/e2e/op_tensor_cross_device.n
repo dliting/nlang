@@ -14,7 +14,7 @@ import tensor.device;
 int main() {
     int count = tensor.device.deviceCount();
     if (count < 2) {
-        io.eprint("skip: deviceCount() = " + count + " < 2");
+        io.eprintLine("skip: deviceCount() = " + count + " < 2");
         return 90;
     }
     if (tensor.device.backend() != "cuda") return 100;

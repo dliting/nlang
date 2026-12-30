@@ -142,7 +142,7 @@ static void TestLoadsStdLib()
     //The "io" in this lookup now comes from the file's PATH (the stem of
     //io.n), not from any in-file head — same string, new source of truth.
     const langservice::SymbolInfo* print =
-        env.LibraryIndex().Resolve("io", "print");
+        env.LibraryIndex().Resolve("io", "printLine");
     CHECK(print != nullptr);
     if (print) {
         CHECK(print->native);
@@ -163,7 +163,7 @@ static void TestEmptyDirLeavesIndexEmpty()
     NullLogger logger;
     BuildEnvironment env(params, logger);
     CHECK(env.LibraryIndex().size() == 0);
-    CHECK(env.LibraryIndex().Resolve("io", "print") == nullptr);
+    CHECK(env.LibraryIndex().Resolve("io", "printLine") == nullptr);
 }
 
 //Low 2 defect A: the lazy single-file index load must derive the package

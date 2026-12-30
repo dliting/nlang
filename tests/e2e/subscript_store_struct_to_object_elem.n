@@ -17,6 +17,6 @@ int main() {
     p.x = 9;                    //mutate the source after the store...
     Point q = a[0] as Point;
     assert(q.x == 1);           //...the element kept the boxed copy
-    io.print("entry-ok");
+    io.printLine("entry-ok");
     return 0;
 }

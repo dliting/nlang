@@ -214,7 +214,7 @@ carries no standard-library knowledge.
 | `String`/`Array` face declarations (`stdlib/lang.n`) + the binding table (`src/compiler/builder/BindingTable.cpp`) | the string and array member methods — declared in the prelude, dispatched as intrinsics; a library package is not implemented this way |
 | ctest `no_builtin_stdlib` | fails if a hardcoded table, a math/io/fs intrinsic family or their ids return, or if `stdlib/*.n` is deleted while the table remains |
 
-`io.print` is `native void print(string)`: int/float/array coerce through
+`io.printLine` is `native void printLine(string)`: int/float/array coerce through
 the general string formal, while class/enum/func require an explicit
 `.toString()`. There is no `TypeKind::Any` and no print-specific
 argument-to-string codegen.

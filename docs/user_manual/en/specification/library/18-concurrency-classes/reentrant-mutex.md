@@ -67,7 +67,7 @@ int main() {
     s.gate = ReentrantMutex();
     Thread t = thread.spawn(s.outer);
     thread.join(t);
-    io.print(s.count);     //11: the two lock/unlock pairs balance to zero
+    io.printLine(s.count);     //11: the two lock/unlock pairs balance to zero
     return 0;
 }
 ```

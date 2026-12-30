@@ -9,6 +9,6 @@ int main() {
         total = total + x[0];
         break;
     }
-    io.print(total.toString());    // 1 -- init effective + body reference
+    io.printLine(total.toString());    // 1 -- init effective + body reference
     return 0;
 }

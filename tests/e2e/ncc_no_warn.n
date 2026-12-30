@@ -6,7 +6,7 @@
 import io;
 int main() {
     float f = 16777217;
-    if (f == 16777216) { io.print("rounded"); }
-    else { io.print("exact"); }
+    if (f == 16777216) { io.printLine("rounded"); }
+    else { io.printLine("exact"); }
     return 0;
 }

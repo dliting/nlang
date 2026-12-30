@@ -17,6 +17,6 @@ int main() {
     if (apply(w.twice, 21) != 42) {
         return 1;
     }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

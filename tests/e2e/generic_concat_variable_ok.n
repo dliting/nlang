@@ -11,6 +11,6 @@ class Wrap<T> {
 int main() {
     Wrap<int> wi = Wrap<int>();
     string p = "y";
-    io.print(wi.tag(7, p));
+    io.printLine(wi.tag(7, p));
     return 0;
 }

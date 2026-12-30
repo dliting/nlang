@@ -15,10 +15,10 @@ class Money {
 int main() {
     string who = "nlang";
     int year = 2026;
-    io.print("hello, ${who}");     // hello, nlang
-    io.print("year: ${year}");     // year: 2026
+    io.printLine("hello, ${who}");     // hello, nlang
+    io.printLine("year: ${year}");     // year: 2026
     Money price = Money(4990);
-    io.print("costs " + price);    // costs 4990c
+    io.printLine("costs " + price);    // costs 4990c
     string banner = "${who} ${year}";
     if (banner == "nlang 2026")
         return 9;

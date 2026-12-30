@@ -20,14 +20,14 @@ int main() {
     byte[] packed = gzip.compress(data);
     byte[] back = gzip.decompress(packed);
     if (io.fromBytes(back) != text) { return 1; }
-    io.print("packed " + packed.length().toString() + " of " + data.length().toString());
+    io.printLine("packed " + packed.length().toString() + " of " + data.length().toString());
     try {
         gzip.decompress(io.toBytes("not gzip at all"));
         return 1;
     } catch (GzipException e) {
-        io.print("refused: " + e.message);
+        io.printLine("refused: " + e.message);
     }
-    io.print("ok");
+    io.printLine("ok");
     return 24;
 }
 ```

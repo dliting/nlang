@@ -24,6 +24,6 @@ int main() {
     assert(back.f == 8);        //...shows in the boxed view — same instance
     back.f = 3;
     assert(t.f == 3);           //writes through the unbox reach it too
-    io.print("handle-ok");
+    io.printLine("handle-ok");
     return 0;
 }

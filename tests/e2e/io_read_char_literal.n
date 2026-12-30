@@ -9,6 +9,6 @@ int main() {
     bool caught = false;
     try { io.readChar(); } catch (IOException e) { caught = true; }
     if (!caught) return 4;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

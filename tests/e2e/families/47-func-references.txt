@@ -157,3 +157,5 @@ foreach_dict_array_key 0 10
 forinit_array_local 0 1
 keys_explicit_typed 0 9
 generic_key_coexist 49
+# --- v0.16.30 chain-form boundary pin: retirement text must stay absent ---
+io_func_chain_retired compile_error does not exist or is not accessible;!is retired

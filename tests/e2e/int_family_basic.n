@@ -10,15 +10,15 @@ int main() {
     uint u = 4000000000;
     long l = 9007199254740993;
     ulong ul = 18000000000000000000;
-    io.print(b);
-    io.print(ub);
-    io.print(s);
-    io.print(us);
-    io.print(i);
-    io.print(u);
-    io.print(l);
-    io.print(ul);
+    io.printLine(b);
+    io.printLine(ub);
+    io.printLine(s);
+    io.printLine(us);
+    io.printLine(i);
+    io.printLine(u);
+    io.printLine(l);
+    io.printLine(ul);
     byte w = (127 + 1) as byte;
-    io.print(w);
+    io.printLine(w);
     return 0;
 }

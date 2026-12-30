@@ -21,6 +21,6 @@ int main() {
     Object o = "abc";
     string b = wrap(d);
     string c = wrap(o);
-    io.print(b + c);
+    io.printLine(b + c);
     return 0;
 }

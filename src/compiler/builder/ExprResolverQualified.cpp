@@ -318,7 +318,7 @@ bool ExprResolveAccessor::TryResolveModuleFuncValue(SnMemberExpr &snMember)
 	std::string modulePath = JoinDots(segs);
 
 	//Candidates BEFORE the import gate: a chain whose middle segment is a
-	//function, not a module (io.print.nope), finds no functions here and
+	//function, not a module (io.printLine.nope), finds no functions here and
 	//declines — the package-value / generic paths keep it and report the
 	//real member diagnostic. Only a resolved function reference of a
 	//registered-but-unimported module reaches the import wording below.

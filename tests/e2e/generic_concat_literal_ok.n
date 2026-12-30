@@ -6,4 +6,4 @@
 // a concat, never a T arithmetic.
 import io;
 class Tag<T> { public string tag(T v) { return "x" + v; } }
-int main() { Tag<int> t = Tag<int>(); io.print(t.tag(7)); return 0; }
+int main() { Tag<int> t = Tag<int>(); io.printLine(t.tag(7)); return 0; }

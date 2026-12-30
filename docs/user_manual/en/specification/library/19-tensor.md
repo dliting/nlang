@@ -144,11 +144,11 @@ int main() {
     int[] six = int[1];
     six[0] = 6;
     double[] flat = tensor.kernel.reshape(m, six);  // one dimension -> rank 1
-    io.print(flat.length());                 // 6
+    io.printLine(flat.length());                 // 6
     int[] inferred = int[2];
     inferred[0] = -1; inferred[1] = 2;
     double[,] rows = tensor.kernel.reshape(m, inferred);  // [-1, 2] -> [3, 2]
-    io.print(rows.length());                 // 6
+    io.printLine(rows.length());                 // 6
     return 0;
 }
 ```
@@ -224,8 +224,8 @@ int main() {
     double[] a = tensor.arange(0.0, 1.0, 0.25);    // 0.0 0.25 0.5 0.75
     double[] b = tensor.full(4, 2.0);
     double[] c = tensor.kernel.add(a, b);          // 2.0 2.25 2.5 2.75
-    io.print(tensor.kernel.sum(c));                // 9.5
-    io.print(tensor.kernel.dot(a, a));             // 0.875
+    io.printLine(tensor.kernel.sum(c));                // 9.5
+    io.printLine(tensor.kernel.dot(a, a));             // 0.875
     double[] e = tensor.kernel.exp(c);             // element-wise e^x
     double[] lo = tensor.kernel.max(a, 0.5);       // 0.5 0.5 0.5 0.75
     return 0;
@@ -324,10 +324,10 @@ int main() {
     double[] logits = [2.0, 1.0, 0.1];
     double[] labels = [1.0, 0.0, 0.0];
     double loss = tensor.crossEntropyLoss(logits, labels);
-    io.print(loss);                    // ≈ 0.417 (soft target of argmax)
+    io.printLine(loss);                    // ≈ 0.417 (soft target of argmax)
     double[] shifted = tensor.kernel.sub(logits, [1.0, 1.0, 1.0]);  // [1, 0, -0.9]
     double[] act = tensor.relu(shifted);                             // [1, 0, 0]
-    io.print(act[2]);                  // 0 — clipped at zero
+    io.printLine(act[2]);                  // 0 — clipped at zero
     return 0;
 }
 ```

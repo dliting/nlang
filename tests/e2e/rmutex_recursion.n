@@ -24,6 +24,6 @@ int main() {
     if (w.depth != 8) return 1;
     if (!w.m.tryLock()) return 2;
     w.m.unlock();
-    io.print("depth=8");
+    io.printLine("depth=8");
     return 6;
 }

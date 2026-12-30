@@ -15,7 +15,7 @@ int expectMissingKey(JsonObject obj, string key) {
     }
     string want = "json: object has no key \"" + key + "\"";
     if (got == want) { return 0; }
-    io.print("missing key row [" + key + "] got [" + got + "]");
+    io.printLine("missing key row [" + key + "] got [" + got + "]");
     return 1;
 }
 

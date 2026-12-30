@@ -4,7 +4,7 @@
 import io;
 class Box {
     public void probe(List<string[]> p) {
-        io.print(p.get(0).length());
+        io.printLine(p.get(0).length());
     }
 }
 int main() {

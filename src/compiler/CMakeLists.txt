@@ -178,6 +178,8 @@ add_library(nlang_compiler
     builder/ExprResolverSubstStaging.cpp
     builder/ExprResolverBinding.cpp
     builder/ExprResolverCastFit.cpp
+    builder/RetiredNames.cpp
+    builder/ExprResolverRetiredDiag.cpp
     builder/StatementResolver.cpp
     verification/Verification.cpp
     verification/Encoding.cpp

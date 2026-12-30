@@ -6,6 +6,6 @@ int main() {
         return 1;
     }
     if (io.readLine() != "") return 2;
-    io.print("empty");
+    io.printLine("empty");
     return 0;
 }

@@ -5,7 +5,7 @@ enum Level {
     public void announce() {
         //void method: no return value, called at statement position.
         //High = 1 (Low=0), so this + 100 prints 101.
-        io.print(this + 100);
+        io.printLine(this + 100);
     }
 }
 

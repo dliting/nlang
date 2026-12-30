@@ -14,25 +14,25 @@ int main() {
     try {
         tensor.kernel.matmul(a, b3);                 // batch dims 2 vs 3
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     int[,,] b2 = [[[1, 2], [3, 4]], [[5, 6], [7, 8]]];  // k: 3 vs 2
     try {
         tensor.kernel.matmul(a, b2);
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     int[] v = [1, 2, 3];
     try {
         tensor.kernel.matmul(v, v);                  // rank-1 x rank-1
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     int[,] m = [[1, 2, 3], [4, 5, 6]];
     try {
         tensor.kernel.matmul(v, m);                  // rank-1 x rank-2
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     return 0;
 }

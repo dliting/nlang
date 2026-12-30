@@ -130,7 +130,7 @@ int main() {
     if (rejectStatus(io.toBytes("GET / HTTP/1.1\rHost: x\r\n\r\n")) != 400) { return 24; }
     if (rejectStatus(withNul("GET /a", "b HTTP/1.1\r\nHost: x\r\n\r\n")) != 400) { return 24; }
 
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

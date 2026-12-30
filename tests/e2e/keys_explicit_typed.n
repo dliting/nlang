@@ -8,6 +8,6 @@ int main() {
     List<int[]> ks = d.keys();
     int v = ks.get(0)[1];                 // 5
     foreach (int[] k in d.keys()) { v = v + k[0]; }   // combined form
-    io.print(v.toString());               // 9
+    io.printLine(v.toString());               // 9
     return 0;
 }

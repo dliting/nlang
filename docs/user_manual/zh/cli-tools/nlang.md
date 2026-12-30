@@ -12,7 +12,7 @@ nlang不经`main()`样板直接运行NLang语句，用法与python解释器一�
 
 每次调用只做一件事：要么给脚本文件，要么给`-c`。两样都给、都没给，或者出现不认识的标志时，nlang打印用法并以退出码1结束。`-c`的文本原样写进一个临时`.n`文件（内嵌换行保留），按脚本执行，诊断里的行号就来自这个文件。命令行参数按宽字符解码，中文字符串这类美国信息交换标准代码（ASCII，American Standard Code for Information Interchange）之外的内容可以直接使用。
 
-示例中的引号写法面向cmd与bash。Windows PowerShell 5.1里保留反斜杠，外层改用单引号：`nlang -c 'import io; io.print(\"hello\");'`。PowerShell 7里用单引号并去掉反斜杠：`nlang -c 'import io; io.print("hello");'`。或者把语句写进`.n`文件运行`nlang <文件>`，完全绕开引号问题。
+示例中的引号写法面向cmd与bash。Windows PowerShell 5.1里保留反斜杠，外层改用单引号：`nlang -c 'import io; io.printLine(\"hello\");'`。PowerShell 7里用单引号并去掉反斜杠：`nlang -c 'import io; io.printLine("hello");'`。或者把语句写进`.n`文件运行`nlang <文件>`，完全绕开引号问题。
 
 ## 标志
 
@@ -22,7 +22,7 @@ nlang不经`main()`样板直接运行NLang语句，用法与python解释器一�
 | `-I <dir>`（或`-I<dir>`连写） | 库搜索路径，可重复给出：编译期查找被import的`.n`与外部`.ncu`/`.npkg`，运行期定位全部依赖成员与native动态库 |
 | `--version` | 版本查询，在任何初始化之前生效 |
 
-搜索路径的层序与ncc相同（`-I`＞脚本所在目录＞`NLANG_PATH`＞标准库等系统目录）。标准库不需要`-I`或任何配置——`import io;`后即可用`io.print`；要引用第三方库时，用`-I`指路（见[ncc](ncc.md)页的同名条目）。
+搜索路径的层序与ncc相同（`-I`＞脚本所在目录＞`NLANG_PATH`＞标准库等系统目录）。标准库不需要`-I`或任何配置——`import io;`后即可用`io.printLine`；要引用第三方库时，用`-I`指路（见[ncc](ncc.md)页的同名条目）。
 
 ## 脚本模式语义
 

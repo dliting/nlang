@@ -29,7 +29,7 @@ class Dog : Animal {
 
 int main() {
     Animal a = Dog();           // base-class reference, virtual dispatch
-    io.print(a + " has " + a.legs() + " legs");
+    io.printLine(a + " has " + a.legs() + " legs");
     if (a.legs() == 4)
         return 4;
     return 1;
@@ -59,7 +59,7 @@ class Registry {
 int main() {
     Registry.note();                   // first use runs the initializer
     Registry.note();
-    io.print("counted " + Registry.count);
+    io.printLine("counted " + Registry.count);
     if (Registry.count == 2)
         return 2;
     return 1;
@@ -100,7 +100,7 @@ int main() {
     Square sq = Square();
     sq.side = 4;                  // set via the concrete type
     IShape shape = sq;             // upcast to the interface
-    io.print(total(shape));        // 16
+    io.printLine(total(shape));        // 16
     if (total(shape) == 16)
         return 16;
     return 1;

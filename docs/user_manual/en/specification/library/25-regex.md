@@ -31,18 +31,18 @@ int main() {
     Regex re = Regex("(?P<key>\\w+)=(?P<value>[^\\s]*)");
     Match m = re.match("server=127.0.0.1 port=8080");
     if (m != null) {
-        io.print("key=" + m.group("key") + " value=" + m.group("value"));
+        io.printLine("key=" + m.group("key") + " value=" + m.group("value"));
     }
     List<Match> all = re.matches("server=127.0.0.1 port=8080");
-    io.print("count=" + all.length().toString());
+    io.printLine("count=" + all.length().toString());
     for (int i = 0; i < all.length(); i = i + 1) {
         Match pair = all[i];
-        io.print("at " + pair.start.toString() + ": " + pair.text);
+        io.printLine("at " + pair.start.toString() + ": " + pair.text);
     }
     // $$ is the dollar escape: the template layer sees ${value}; and
     // expands the value group for every match.
-    io.print(re.replaceAll("a=1 b=2", "$${value};"));
-    io.print("ok");
+    io.printLine(re.replaceAll("a=1 b=2", "$${value};"));
+    io.printLine("ok");
     return 0;
 }
 ```
@@ -198,9 +198,9 @@ import regex;
 
 int main() {
     Regex g = Regex("(\\w)(\\d)");
-    io.print(g.replaceAll("x7", "$1x $${2}y") + "\n");  // " 7y" — see §25.8
-    io.print(g.replaceFirst("x7", "$${1}x") + "\n");    // "xx"
-    io.print(Regex("a+").replaceFirst("a-aa-a", "$$$") + "\n");  // "$-aa-a"
+    io.printLine(g.replaceAll("x7", "$1x $${2}y") + "\n");  // " 7y" — see §25.8
+    io.printLine(g.replaceFirst("x7", "$${1}x") + "\n");    // "xx"
+    io.printLine(Regex("a+").replaceFirst("a-aa-a", "$$$") + "\n");  // "$-aa-a"
     return 0;
 }
 ```

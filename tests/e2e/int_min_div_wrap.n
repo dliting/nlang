@@ -38,6 +38,6 @@ int main() {
     long nl = 0 - l;               // -INT64_MIN wraps to INT64_MIN
     if (nl != l) return 8;
 
-    io.print(iw + 1);              // -2147483647: values are real
+    io.printLine(iw + 1);              // -2147483647: values are real
     return 0;
 }

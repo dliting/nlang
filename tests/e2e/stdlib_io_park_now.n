@@ -19,6 +19,6 @@ int main() {
     if (dt < 150) { return 1; }          //停泊确实等待了
     thread.join(t);
     if (tk.ticks <= 0) { return 2; }     //停泊期间载体跑了另一上下文
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

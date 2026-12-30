@@ -10,12 +10,12 @@ class Summer {
     public string name;
     public int count;
     public void run() {
-        io.print("${name}: summing 0..${count}");
+        io.printLine("${name}: summing 0..${count}");
         int total = 0;
         for (int i = 0; i < count; i = i + 1) {
             total = total + i;
         }
-        io.print("${name}: total ${total}");
+        io.printLine("${name}: total ${total}");
     }
 }
 
@@ -30,6 +30,6 @@ int main() {
     Thread tb = thread.spawn(b.run);
     thread.join(ta);
     thread.join(tb);
-    io.print("both tasks finished");
+    io.printLine("both tasks finished");
     return 13;
 }

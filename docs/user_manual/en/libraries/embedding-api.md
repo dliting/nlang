@@ -52,7 +52,7 @@ nlang::Interpreter itp;
 itp.addImportDir("path/to/stdlib");   // no implicit stdlib discovery
 itp.setOutputHandler(
     [](const char* s) { std::printf("%s", s); }, nullptr);
-int rc = itp.runSource("import io; io.print(6*7);");   // rc == 0
+int rc = itp.runSource("import io; io.printLine(6*7);");   // rc == 0
 ```
 
 To `import io`, add the standard-library directory to the import path first: library declarations and packages resolve through the directories you pass to `addImportDir` — plus, for `runFile`, the script's own directory, which joins the search automatically (in-process embedding reads no `NLANG_PATH` and searches neither the host executable's directory nor the current directory). Native modules (`nlang_io.dll`, ...) follow the import directories too, but the executable's own directory always sits first in the native search list — a stale DLL left there silently shadows the copy in your import directory. The typical deployment places the whole stdlib directory (`.n` declarations, the domain packages such as `io.npkg`, and native dynamic-link library (DLL) files) under your application data directory and points `addImportDir` at it once at startup.
@@ -72,7 +72,7 @@ For one-shot execution there is also a pair of convenience functions:
 ```cpp
 nlang::ScriptOptions opts;
 opts.importDirs.push_back("path/to/stdlib");
-int rc = nlang::runScript("import io; io.print(\"hi\");", opts);
+int rc = nlang::runScript("import io; io.printLine(\"hi\");", opts);
 ```
 
 `runScript`/`runScriptFile` build an interpreter, run, and destroy it, keeping no state; use the full `Interpreter` flow when you need host functions or post-run `call`. Keep top-level `return` values within 0-255: the process exit code travels as the full 32-bit value, but POSIX shells observe only the low 8 bits (see the [program entry and exit](../specification/09-execution-model/exit-codes.md)).
@@ -155,7 +155,7 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 
 ## 8. Input and output redirection
 
-`setOutputHandler(out, err)` forwards the script's `io.print` and `io.eprint` to two separate callbacks (text arrives as Unicode Transformation Format (UTF-8) bytes); passing two empty callbacks uninstalls the handlers and returns to the real standard streams. Callbacks fire on the execution thread and hold no global lock — concurrent output serializes through the console mutex, so keep them short to reduce queueing; they must not throw. The input side defaults to no channel: the script's first `io.readLine` raises a catchable `IOException`; host-injected input is future work.
+`setOutputHandler(out, err)` forwards the script's `io.printLine` and `io.eprintLine` to two separate callbacks (text arrives as Unicode Transformation Format (UTF-8) bytes); passing two empty callbacks uninstalls the handlers and returns to the real standard streams. Callbacks fire on the execution thread and hold no global lock — concurrent output serializes through the console mutex, so keep them short to reduce queueing; they must not throw. The input side defaults to no channel: the script's first `io.readLine` raises a catchable `IOException`; host-injected input is future work.
 
 ```cpp
 itp.setOutputHandler(

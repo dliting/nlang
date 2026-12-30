@@ -28,6 +28,6 @@ int main() {
     cli.close();
     c1.close();
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

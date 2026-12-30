@@ -126,7 +126,7 @@ static void TestLoadsRealStdLib() {
 static void TestResolvePrint() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
-    const SymbolInfo* s = index.Resolve("io", "print");
+    const SymbolInfo* s = index.Resolve("io", "printLine");
     CHECK(s != nullptr);
     if (!s) return;
     CHECK(s->returnType == "void");
@@ -446,7 +446,7 @@ static void TestTypeKinds() {
     SymbolIndex index;
     index.LoadLibraryDir(STDLIB_DIR);
 
-    const SymbolInfo* print = index.Resolve("io", "print");
+    const SymbolInfo* print = index.Resolve("io", "printLine");
     CHECK(print != nullptr);
     if (print) {
         CHECK(print->returnKind == TypeKind::Void);
@@ -486,7 +486,7 @@ static void TestClear() {
     CHECK(index.size() == kStdlibSymbolPin);
     index.Clear();
     CHECK(index.size() == 0);
-    CHECK(index.Resolve("io", "print") == nullptr);
+    CHECK(index.Resolve("io", "printLine") == nullptr);
     CHECK(index.Packages().empty());
     //Loaded-file markers were dropped too: the same dir re-indexes fully.
     index.LoadLibraryDir(STDLIB_DIR);

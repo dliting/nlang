@@ -27,7 +27,7 @@ int main() {
         Object mismatched = objectValue as Box<func<int, Box<int>>>;
         acc = acc + 4;
     } catch (InvalidCastException e) { acc = acc + 8; }
-    io.print("acc=" + acc.toString());
-    if (acc == 9) io.print("ok");
+    io.printLine("acc=" + acc.toString());
+    if (acc == 9) io.printLine("ok");
     return acc;
 }

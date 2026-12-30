@@ -22,6 +22,6 @@ int main() {
     //binding (and the call through it) must stay legal.
     func<string, int> h = nameOf;
     if (h(1) != "n") { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

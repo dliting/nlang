@@ -15,6 +15,6 @@ int main() {
         if (at >= 0 && at + 8 < m.length()) { sawText = 1; }
     }
     if (sawText != 1) { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

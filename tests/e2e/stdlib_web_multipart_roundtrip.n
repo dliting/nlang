@@ -26,7 +26,7 @@ import web.*;
 // line quotes what was expected against what arrived.
 int want(bool ok, string what, string detail) {
     if (!ok) {
-        io.print(what + " -- " + detail);
+        io.printLine(what + " -- " + detail);
         return 1;
     }
     return 0;
@@ -429,17 +429,17 @@ int main() {
     app.post("/raw", rawHandler);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    if (legA(base) != 0) { io.print("legA"); bad = bad | 1; }
-    if (legB(base) != 0) { io.print("legB"); bad = bad | 2; }
-    if (legC(base) != 0) { io.print("legC"); bad = bad | 4; }
-    if (legD(base) != 0) { io.print("legD"); bad = bad | 8; }
-    if (legE(base) != 0) { io.print("legE"); bad = bad | 16; }
-    if (legF(base) != 0) { io.print("legF"); bad = bad | 32; }
-    if (legG(base) != 0) { io.print("legG"); bad = bad | 64; }
-    if (legH(base) != 0) { io.print("legH"); bad = bad | 128; }
-    if (legI(base) != 0) { io.print("legI"); bad = bad | 256; }
+    if (legA(base) != 0) { io.printLine("legA"); bad = bad | 1; }
+    if (legB(base) != 0) { io.printLine("legB"); bad = bad | 2; }
+    if (legC(base) != 0) { io.printLine("legC"); bad = bad | 4; }
+    if (legD(base) != 0) { io.printLine("legD"); bad = bad | 8; }
+    if (legE(base) != 0) { io.printLine("legE"); bad = bad | 16; }
+    if (legF(base) != 0) { io.printLine("legF"); bad = bad | 32; }
+    if (legG(base) != 0) { io.printLine("legG"); bad = bad | 64; }
+    if (legH(base) != 0) { io.printLine("legH"); bad = bad | 128; }
+    if (legI(base) != 0) { io.printLine("legI"); bad = bad | 256; }
     app.drain(5000);
     app.close();
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }

@@ -29,7 +29,7 @@ const char kProgSource[] =
     "int main() {\n"               //3
     "    int total = 0;\n"         //4
     "    int i = 7;\n"             //5
-    "    io.print(\"hi\");\n"      //6
+    "    io.printLine(\"hi\");\n"      //6
     "    total = total + i * 6;\n" //7
     "    return total;\n"          //8
     "}\n";                         //9
@@ -113,7 +113,7 @@ const char kEchoSource[] =
     "int main() {\n"                        //3
     "    io.write(\"Name: \");\n"           //4
     "    string n = io.readLine();\n"       //5
-    "    io.print(\"Hi \" + n);\n"          //6
+    "    io.printLine(\"Hi \" + n);\n"          //6
     "    return 0;\n"                       //7
     "}\n";                                  //8
 

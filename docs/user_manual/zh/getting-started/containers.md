@@ -13,8 +13,8 @@ int main() {
         {"cn": 14, "us": 3};
     nums.add(40);
     pop["jp"] = 1;                  // 键值写入
-    io.print(nums.length() + pop.count());   // 4 + 3
-    io.print(nums[0] + pop["cn"]);           // 下标读取
+    io.printLine(nums.length() + pop.count());   // 4 + 3
+    io.printLine(nums[0] + pop["cn"]);           // 下标读取
     if (pop.containsKey("us"))
         return 17;
     return 1;
@@ -33,8 +33,8 @@ import io;
 int main() {
     int[] sizes = [10, 20, 30];  // 定长数组，列表初始化
     sizes[1] = 25;               // 下标写入
-    io.print(sizes.length());
-    io.print(sizes[2]);          // 下标读取
+    io.printLine(sizes.length());
+    io.printLine(sizes[2]);          // 下标读取
     return 30;
 }
 ```

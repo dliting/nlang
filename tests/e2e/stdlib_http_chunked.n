@@ -53,7 +53,7 @@ int main() {
     //     has to stay inside int32 for the arithmetic above to mean anything).
     if (chunkReject(io.toBytes("100000000\r\nx")) != 400) { return 11; }
 
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

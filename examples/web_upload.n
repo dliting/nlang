@@ -46,23 +46,23 @@ int main() {
     web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
-    io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
+    io.printLine("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
     ok = ok && mp.contentType().startsWith("multipart/form-data; boundary=");
 
     http.HttpResponse res = sendForm(srv, mp);
-    io.print("status=" + res.statusCode.toString());
-    io.print("body=[" + res.bodyText() + "]");
+    io.printLine("status=" + res.statusCode.toString());
+    io.printLine("body=[" + res.bodyText() + "]");
     ok = ok && (res.statusCode == 200);
     ok = ok && (res.bodyText() == "saved report.txt 18 hello web");
 
     // The saved file has a random suffix before its extension, so list the
     // directory instead of guessing the name.
     List<string> names = fs.listFiles("uploads");
-    io.print("count=" + names.length().toString());
+    io.printLine("count=" + names.length().toString());
     string disk = fs.join("uploads", names[0]);
-    io.print("suffixed=" + (names[0].startsWith("report-") && names[0].endsWith(".txt")).toString());
-    io.print("bytes=" + fs.size(disk).toString());
-    io.print("content=[" + io.fromBytes(fs.readBytes(disk)) + "]");
+    io.printLine("suffixed=" + (names[0].startsWith("report-") && names[0].endsWith(".txt")).toString());
+    io.printLine("bytes=" + fs.size(disk).toString());
+    io.printLine("content=[" + io.fromBytes(fs.readBytes(disk)) + "]");
     ok = ok && (names.length() == 1);
     ok = ok && names[0].startsWith("report-") && names[0].endsWith(".txt");
     ok = ok && (fs.size(disk) == text.length());
@@ -72,7 +72,7 @@ int main() {
     web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
-    io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");
+    io.printLine("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");
     ok = ok && (res.statusCode == 400);
     ok = ok && (res.bodyText() == "no file part");
 
@@ -81,10 +81,10 @@ int main() {
 
     int rc = 0;
     if (ok == false) {
-        io.print("mismatch");
+        io.printLine("mismatch");
         rc = 1;
     } else {
-        io.print("ok");
+        io.printLine("ok");
     }
     return rc;
 }

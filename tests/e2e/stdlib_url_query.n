@@ -28,6 +28,6 @@ int main() {
     p.set("k", vs);
     if (Url.encodeQuery(p) != "k=x+y") { return 7; }
     if (queryParamsThrows() != 1) { return 8; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -8,6 +8,6 @@ int main() {
 	int[] a = int[2]; a[0] = 5; a[1] = 6;
 	xs.add(a);
 	int[] b = xs.get(0);
-	io.print((b[0] + b[1]).toString());   // 11
+	io.printLine((b[0] + b[1]).toString());   // 11
 	return 0;
 }

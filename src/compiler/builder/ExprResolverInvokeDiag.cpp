@@ -278,6 +278,12 @@ void ExprResolveAccessor::LogInvokeFailure(SnInvokeExpr &invoke,
 	}
 
 	NLANG_ASSERT(res == FFR_FuncNameNotFound);
+	//v0.16.30: compile-time named retirement — a deleted stdlib name
+	//reports its replacement instead of the generic text (import-state
+	//independent; invoke shape only — io_func_chain_retired pins the
+	//chain boundary). The arms live in ExprResolverRetiredDiag.cpp.
+	if (MaybeLogRetiredNameMiss(invoke))
+		return;
 	m_Env.Log(CLL_Error, invoke.Location(),
 		"The function \"%s\" does not exist or is not accessible.",
 		invoke.CalleeName().c_str());

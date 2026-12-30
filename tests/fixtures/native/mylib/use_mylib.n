@@ -21,6 +21,6 @@ int main()
         return 4;
 
     // Route a native string result through the host IO.
-    io.print(mylib.greet("world"));
+    io.printLine(mylib.greet("world"));
     return 0;
 }

@@ -67,6 +67,6 @@ int main() {
     }
 
     c.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

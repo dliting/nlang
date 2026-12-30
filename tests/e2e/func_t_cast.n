@@ -34,7 +34,7 @@ int main() {
         Object r = c.asT(on);
         acc = acc + 16;            // null passthrough
     } catch (InvalidCastException e) { acc = acc + 32; }
-    if (acc == 1 + 8 + 16) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 8 + 16) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

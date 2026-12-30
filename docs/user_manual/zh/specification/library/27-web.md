@@ -142,20 +142,20 @@ int main() {
 
     // Middleware short-circuit: no key, so no route lookup happened at all.
     http.HttpResponse res = ask(srv, "GET", "/items/7?v=list", "", "");
-    io.print("nokey=" + res.statusCode.toString());
+    io.printLine("nokey=" + res.statusCode.toString());
     ok = ok && (res.statusCode == 401);
 
     // The `:id` route, the raw query string, and the wrapping middleware.
     res = ask(srv, "GET", "/items/7?v=list", "demo", "");
-    io.print("item=" + res.bodyText());
-    io.print("elapsed=" + res.headers.has("X-Elapsed-Ms").toString());
+    io.printLine("item=" + res.bodyText());
+    io.printLine("elapsed=" + res.headers.has("X-Elapsed-Ms").toString());
     ok = ok && (res.bodyText() == "item 7 query v=list");
     ok = ok && res.headers.has("X-Elapsed-Ms");
 
     // The group's middleware wraps the group's own route: the reply carries
     // the header auditCount set on its way through.
     res = ask(srv, "GET", "/api/ping", "demo", "");
-    io.print("ping=" + res.bodyText()
+    io.printLine("ping=" + res.bodyText()
              + " audited=" + res.headers.has("X-Audit-Count").toString());
     ok = ok && (res.bodyText() == "pong");
     ok = ok && res.headers.has("X-Audit-Count");
@@ -163,28 +163,28 @@ int main() {
     // A login writes the session, so this reply carries the session cookie.
     res = ask(srv, "POST", "/login", "demo", "");
     string cookie = sessionCookie(res);
-    io.print("login=" + res.statusCode.toString());
-    io.print("issued=" + cookie.startsWith("nlang_session=").toString());
+    io.printLine("login=" + res.statusCode.toString());
+    io.printLine("issued=" + cookie.startsWith("nlang_session=").toString());
     ok = ok && (res.statusCode == 200);
     ok = ok && cookie.startsWith("nlang_session=");
 
     // The same request with that cookie reads the session back, and a reply
     // that only read the session sets no cookie again (D-12).
     res = ask(srv, "GET", "/whoami", "demo", cookie);
-    io.print("whoami=" + res.bodyText());
-    io.print("reissued=" + res.headers.has("Set-Cookie").toString());
+    io.printLine("whoami=" + res.bodyText());
+    io.printLine("reissued=" + res.headers.has("Set-Cookie").toString());
     ok = ok && (res.bodyText() == "user dlite");
     ok = ok && (res.headers.has("Set-Cookie") == false);
 
     // An anonymous visit gets its own empty session, not somebody else's.
     res = ask(srv, "GET", "/whoami", "demo", "");
-    io.print("anon=" + res.bodyText());
+    io.printLine("anon=" + res.bodyText());
     ok = ok && (res.bodyText() == "user -");
 
     // Server-sent events, framed by the helper rather than by hand.
     res = ask(srv, "GET", "/feed", "demo", "");
     string frames = res.bodyText();
-    io.print("feed=" + (frames.indexOf("data: one") == 0).toString()
+    io.printLine("feed=" + (frames.indexOf("data: one") == 0).toString()
              + " tail=" + frames.endsWith("\r\n\r\n").toString());
     ok = ok && (frames.indexOf("data: one") == 0);
     ok = ok && frames.endsWith("\r\n\r\n");
@@ -192,11 +192,11 @@ int main() {
     // The mounted handler serves the directory index; anything else under that
     // prefix is a 404 written by the sub-tree's own serve() (D-10).
     res = ask(srv, "GET", "/static/", "demo", "");
-    io.print("static=" + res.statusCode.toString() + " " + res.bodyText());
+    io.printLine("static=" + res.statusCode.toString() + " " + res.bodyText());
     ok = ok && (res.statusCode == 200);
     ok = ok && (res.bodyText() == "<h1>hello web</h1>");
     res = ask(srv, "GET", "/static/absent.css", "demo", "");
-    io.print("missing=" + res.statusCode.toString());
+    io.printLine("missing=" + res.statusCode.toString());
     ok = ok && (res.statusCode == 404);
 
     app.drain(5000);                    // let in-flight requests finish (D-22)
@@ -204,10 +204,10 @@ int main() {
 
     int rc = 0;
     if (ok == false) {
-        io.print("mismatch");
+        io.printLine("mismatch");
         rc = 1;
     } else {
-        io.print("ok");
+        io.printLine("ok");
     }
     return rc;
 }
@@ -541,23 +541,23 @@ int main() {
     web.form.multipart.MultipartBody mp = web.form.multipart.MultipartBody();
     mp.addField("note", "hello web");
     mp.addFile("doc", "C:\\fakepath\\report.txt", "text/plain", io.toBytes(text));
-    io.print("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
+    io.printLine("ctype=" + mp.contentType().startsWith("multipart/form-data; boundary=").toString());
     ok = ok && mp.contentType().startsWith("multipart/form-data; boundary=");
 
     http.HttpResponse res = sendForm(srv, mp);
-    io.print("status=" + res.statusCode.toString());
-    io.print("body=[" + res.bodyText() + "]");
+    io.printLine("status=" + res.statusCode.toString());
+    io.printLine("body=[" + res.bodyText() + "]");
     ok = ok && (res.statusCode == 200);
     ok = ok && (res.bodyText() == "saved report.txt 18 hello web");
 
     // The saved file has a random suffix before its extension, so list the
     // directory instead of guessing the name.
     List<string> names = fs.listFiles("uploads");
-    io.print("count=" + names.length().toString());
+    io.printLine("count=" + names.length().toString());
     string disk = fs.join("uploads", names[0]);
-    io.print("suffixed=" + (names[0].startsWith("report-") && names[0].endsWith(".txt")).toString());
-    io.print("bytes=" + fs.size(disk).toString());
-    io.print("content=[" + io.fromBytes(fs.readBytes(disk)) + "]");
+    io.printLine("suffixed=" + (names[0].startsWith("report-") && names[0].endsWith(".txt")).toString());
+    io.printLine("bytes=" + fs.size(disk).toString());
+    io.printLine("content=[" + io.fromBytes(fs.readBytes(disk)) + "]");
     ok = ok && (names.length() == 1);
     ok = ok && names[0].startsWith("report-") && names[0].endsWith(".txt");
     ok = ok && (fs.size(disk) == text.length());
@@ -567,7 +567,7 @@ int main() {
     web.form.multipart.MultipartBody onlyField = web.form.multipart.MultipartBody();
     onlyField.addField("note", "no file");
     res = sendForm(srv, onlyField);
-    io.print("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");
+    io.printLine("nofile=" + res.statusCode.toString() + " [" + res.bodyText() + "]");
     ok = ok && (res.statusCode == 400);
     ok = ok && (res.bodyText() == "no file part");
 
@@ -576,10 +576,10 @@ int main() {
 
     int rc = 0;
     if (ok == false) {
-        io.print("mismatch");
+        io.printLine("mismatch");
         rc = 1;
     } else {
-        io.print("ok");
+        io.printLine("ok");
     }
     return rc;
 }

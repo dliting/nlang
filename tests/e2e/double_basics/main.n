@@ -15,6 +15,6 @@ int main() {
     assert(f == 1.5f);
     double big = 1e50;        // exponent form is a double literal
     assert(big > 1e49);
-    io.print(d);
+    io.printLine(d);
     return 0;
 }

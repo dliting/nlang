@@ -43,7 +43,7 @@ def test_expected_exit_single_guard_pattern_and_no_main():
     #code sits in the self-check guard — several returns derive to the max.
     assert expected_exit(
         "int main() { if (x == 30) { return 30; } return 1; }") == 30
-    assert expected_exit("int main() { io.print(1); }") == 0
+    assert expected_exit("int main() { io.printLine(1); }") == 0
     #helpers without main are skipped by the audit, not derived to 0
     assert expected_exit("int twice(int x) { return x * 2; }") is None
     #a negative return cannot name a process exit code — refuse it

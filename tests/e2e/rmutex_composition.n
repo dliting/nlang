@@ -30,6 +30,6 @@ int main() {
     Thread t = thread.spawn(s.outer);
     thread.join(t);
     if (s.count != 11) return 1;
-    io.print("outer+inner+done");
+    io.printLine("outer+inner+done");
     return 5;
 }

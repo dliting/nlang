@@ -27,7 +27,7 @@ import system;
 
 int main() {
     DateTime t = DateTime.parse("2026-01-01T00:00:00.000Z");
-    io.print(t.addMillis(500).toString());
+    io.printLine(t.addMillis(500).toString());
     return 0;
 }
 ```

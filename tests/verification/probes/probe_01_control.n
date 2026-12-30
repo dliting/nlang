@@ -11,8 +11,8 @@ int packetSize(int size, int header, int body)
 }
 int main()
 {
-    io.print(packetSize(100, 20, 80));
-    io.print(packetSize(100, 20, 90));
-    io.print(packetSize(100, 101, 0));
+    io.printLine(packetSize(100, 20, 80));
+    io.printLine(packetSize(100, 20, 90));
+    io.printLine(packetSize(100, 101, 0));
     return 0;
 }

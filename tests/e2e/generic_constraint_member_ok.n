@@ -16,6 +16,6 @@ int main() {
     Wrap<Doc> w = Wrap<Doc>(Doc());
     int r = w.call(Doc());
     if (r != 7) { return 3; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -14,6 +14,6 @@ int main() {
     if (empty.length() != 0) { return 2; }
     if (s.substring(0, 0) != "") { return 3; }
     ubyte b = empty[0];
-    io.print(b);
+    io.printLine(b);
     return 0;
 }

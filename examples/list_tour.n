@@ -6,9 +6,9 @@ int main() {
     foreach (int i in basis) {
         squares.add(i * i);        // 1 4 9 16
     }
-    io.print(squares.length());    // 4
-    io.print(squares.contains(9)); // 1
-    io.print(squares.indexOf(16)); // 3
+    io.printLine(squares.length());    // 4
+    io.printLine(squares.contains(9)); // 1
+    io.printLine(squares.indexOf(16)); // 3
     int total = 0;
     foreach (int v in squares) {
         total = total + v;

@@ -41,7 +41,7 @@ import tensor.device;
 int main() {
     int count = tensor.device.deviceCount();
     if (count < 2) {
-        io.eprint("skip: deviceCount() = " + count + " < 2");
+        io.eprintLine("skip: deviceCount() = " + count + " < 2");
         return 90;
     }
 
@@ -152,7 +152,7 @@ int main() {
             firstLoss = epochLoss;
         }
         lastLoss = epochLoss;
-        io.print("epoch " + (epoch + 1) + ": loss " + epochLoss);
+        io.printLine("epoch " + (epoch + 1) + ": loss " + epochLoss);
     }
 
     // Final evaluation on device 0: the whole test plane uploads once.
@@ -161,7 +161,7 @@ int main() {
     float[,] testProbs = layers.softmaxRows(
         layers.forward(p, testImages).logits);
     double acc = layers.accuracy(testProbs, testLabels);
-    io.print("test accuracy " + acc);
+    io.printLine("test accuracy " + acc);
 
     // The acceptance gate, same shape as main.n: training must reduce
     // the mean loss, and the frozen baseline must be met.

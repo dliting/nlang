@@ -40,13 +40,13 @@ int main() {
         tensor.kernel.maxAxis(v, 0);
         return 9;
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     try {
         tensor.kernel.argmax(v, 0);
         return 10;
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
     }
     return 0;
 }

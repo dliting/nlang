@@ -15,14 +15,14 @@ int main() {
         thread.yield();
     }
     Exception e1 = thread.failure(t);
-    io.print(e1.message);
+    io.printLine(e1.message);
     Exception e2 = thread.failure(t);
-    io.print(e2.message);
+    io.printLine(e2.message);
     try {
         thread.join(t);
         return 1;
     } catch (Exception re) {
-        io.print(re.message);
+        io.printLine(re.message);
     }
     return 0;
 }

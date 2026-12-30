@@ -14,6 +14,6 @@ int main()
     if (r != 4) { return 9; }
     if (bi.kind() != "int") { return 6; }
     if (bs.kind() != "string") { return 5; }
-    io.print(r);
+    io.printLine(r);
     return 0;
 }

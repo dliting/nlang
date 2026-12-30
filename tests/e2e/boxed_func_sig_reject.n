@@ -42,6 +42,6 @@ int main() {
     } catch (InvalidCastException ex) {
         acc = acc + 1;   //non-func operand: a class instance is no func record
     }
-    io.print("sig-reject-ok");
+    io.printLine("sig-reject-ok");
     return acc;
 }

@@ -101,6 +101,6 @@ int main() {
     if (c.readLine(5000) != "") { return 11; }
 
     cli.close(); c.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

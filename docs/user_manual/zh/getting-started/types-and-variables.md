@@ -15,8 +15,8 @@ int main() {
     bool ok = level * 10 == 30; // 比较产生bool
     string title = "demo";
     const int MAX = 100;        // const：初始化后再赋值是编译错误
-    io.print(title + ": " + level * 10 + " / " + scale);
-    io.print(grade + " " + ok + " " + total);
+    io.printLine(title + ": " + level * 10 + " / " + scale);
+    io.printLine(grade + " " + ok + " " + total);
     if (ok)
         return 30;              // 退出码30
     return 1;
@@ -37,8 +37,8 @@ enum Color { Red, Green, Blue }
 int main() {
     Color c = Color.Blue;
     int n = c;                   // 枚举值就是整数
-    io.print(c.toString());       // "Blue"
-    io.print(n);                  // 2
+    io.printLine(c.toString());       // "Blue"
+    io.printLine(n);                  // 2
     switch (c) {
         case Color.Red: return 1;
         case Color.Green: return 2;
@@ -67,7 +67,7 @@ int main() {
     p.y = 4;
     Point q = p;                 // 深拷贝（值语义）
     q.x = 9;                     // 不影响p
-    io.print(p.x + p.y);          // 7
+    io.printLine(p.x + p.y);          // 7
     if (q.x == 9 && p.x == 3)
         return 34;
     return 1;
@@ -87,7 +87,7 @@ using Ints = int[];
 
 int main() {
     Ints xs = [10, 20, 30];
-    io.print(xs[0] + xs.length());  // 10 + 3 = 13
+    io.printLine(xs[0] + xs.length());  // 10 + 3 = 13
     if (xs.length() == 3)
         return 13;
     return 1;
@@ -106,8 +106,8 @@ import io;
 int main() {
     string who = "NLang";
     int year = 2026;
-    io.print("hello, ${who}");      // 插值
-    io.print("year: " + year);      // 拼接时int自动转string
+    io.printLine("hello, ${who}");      // 插值
+    io.printLine("year: " + year);      // 拼接时int自动转string
     if ("${who} ${year}" == "NLang 2026")
         return 9;
     return 1;

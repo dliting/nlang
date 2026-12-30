@@ -7,10 +7,10 @@ int main() {
     bool b = 1 < 2;
     bool c = a && !b || false;   // true && false || false = false
     bool d = a && b;             // true
-    if (c == false) { io.print("cf"); }
-    if (c != true) { io.print("cnt"); }
+    if (c == false) { io.printLine("cf"); }
+    if (c != true) { io.printLine("cnt"); }
     assert(d);
-    io.print(a);
-    io.print(c);
+    io.printLine(a);
+    io.printLine(c);
     return 0;
 }

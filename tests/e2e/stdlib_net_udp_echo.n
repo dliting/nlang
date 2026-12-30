@@ -30,6 +30,6 @@ int main() {
     if (n != 5 || io.fromBytes(msg) != "dgram") { return 1; }
     if (from != "127.0.0.1" || port != srv.localPort()) { return 2; }
     cli.close(); srv.close(); thread.join(t);
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -11,7 +11,7 @@ string[] mk(int x) {
 int main() {
     func<string[], int> f = mk;
     string[] r = f(1);
-    io.print(r[0] + r[1]);           // pq
-    io.print(r.length());          // 2 — method-style on the local
+    io.printLine(r[0] + r[1]);           // pq
+    io.printLine(r.length());          // 2 — method-style on the local
     return 0;
 }

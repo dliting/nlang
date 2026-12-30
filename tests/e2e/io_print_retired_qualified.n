@@ -1,0 +1,10 @@
+// v0.16.30 retirement probe: the qualified spelling of the deleted
+// io.print must report the named retirement guidance instead of the
+// generic not-found text (the old name is gone from io.n, so this
+// compile_error pin is the only surface that still spells it).
+import io;
+
+int main() {
+    io.print("x");
+    return 0;
+}

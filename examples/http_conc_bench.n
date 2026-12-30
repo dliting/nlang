@@ -73,9 +73,9 @@ int main() {
     cli.close();
     srv.close();
     if (BenchCounters.fail.load() > 0) {
-        io.print("failures " + BenchCounters.fail.load().toString());
+        io.printLine("failures " + BenchCounters.fail.load().toString());
         return 1;
     }
-    io.print("done " + BenchCounters.ok.load().toString());
+    io.printLine("done " + BenchCounters.ok.load().toString());
     return 0;
 }

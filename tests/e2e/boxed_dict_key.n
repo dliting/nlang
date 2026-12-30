@@ -36,6 +36,6 @@ int main() {
     e.set(five2, 2);
     assert(e.count() == 1);
     assert(e.get(five2) == 2);
-    io.print("boxed-dict-key-ok");
+    io.printLine("boxed-dict-key-ok");
     return 0;
 }

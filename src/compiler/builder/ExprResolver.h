@@ -1335,6 +1335,15 @@ private:
 	//rejected — the writeback mask is baked into the call instruction
 
 	/*
+	v0.16.30: the compile-time named-retirement arms of the not-found
+	branch — a deleted stdlib name reports its replacement instead of
+	the generic text (import-state independent; invoke shape only —
+	io_func_chain_retired pins the chain boundary). Defined in
+	ExprResolverRetiredDiag.cpp.
+	*/
+	bool MaybeLogRetiredNameMiss(SnInvokeExpr &invoke);
+
+	/*
 	The failure branch of Access(SnInvokeExpr) — not-found, imported-stub
 	and generic incompatibility diagnostics. Shared with the module-qualified
 	call path so both surfaces report identically (spec §7 / M4). Takes

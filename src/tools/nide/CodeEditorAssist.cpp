@@ -86,7 +86,7 @@ QString CodeEditor::qualifiedNameAt(const QString& lineText, int column,
     if (nsStart == nsEnd)
         return QString();
     // Extend left across a dotted PACKAGE prefix: library calls are
-    // package-qualified (`io.print`, `vendor.graphics.hue`), so the whole
+    // package-qualified (`io.printLine`, `vendor.graphics.hue`), so the whole
     // chain left of the call name is the package path. An object member
     // chain yields the same shape; the index lookup below simply misses
     // for those.

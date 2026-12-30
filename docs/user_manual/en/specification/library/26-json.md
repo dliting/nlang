@@ -31,7 +31,7 @@ int main() {
     int i = 0;
     while (i < books.length()) {
         JsonObject book = books.get(i).getObject();
-        io.print(book.get("title").getString() + " (" + book.get("year").getInt() + ")");
+        io.printLine(book.get("title").getString() + " (" + book.get("year").getInt() + ")");
         i = i + 1;
     }
     // DOM edits keep insertion order: the second book gains a rating and
@@ -39,16 +39,16 @@ int main() {
     JsonObject second = books.get(1).getObject();
     second.put("rating", 4);
     second.remove("available");
-    io.print(root.serialize());
-    io.print(root.serialize(2));
+    io.printLine(root.serialize());
+    io.printLine(root.serialize(2));
     // A syntax error arrives as a catchable JsonException carrying the
     // byte offset where the document went wrong.
     try {
         json.parse.parse("{\"year\": 199");
     } catch (JsonException e) {
-        io.print("rejected: " + e.message);
+        io.printLine("rejected: " + e.message);
     }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 ```
@@ -201,7 +201,7 @@ ports.add(8443);
 root.put("name", "nlang");
 root.put("ports", ports);
 root.put("debug", false);
-io.print(root.serialize());
+io.printLine(root.serialize());
 // {"name":"nlang","ports":[8080,8443],"debug":false}
 ```
 

@@ -7,6 +7,6 @@ class M {
 }
 int main() {
     M m = M();
-    io.print(m.mk().length());
+    io.printLine(m.mk().length());
     return 0;
 }

@@ -4,7 +4,7 @@
 The tool executables declare a UTF-8 active code page (manifest), so
 argv arrives as UTF-8, narrow file APIs accept it, and the tools' own
 diagnostics echo paths as UTF-8 bytes — the same console contract
-io.print already documents. Without it, the CRT narrows wide argv
+io.printLine already documents. Without it, the CRT narrows wide argv
 through the system code page: CJK path segments round-trip through it
 but echo back in that code page (mojibake for UTF-8 readers like nide),
 and segments outside it (emoji, rare CJK) are destroyed into '?' before
@@ -53,7 +53,7 @@ SOURCE = (
     "    if (s != \"%s\") {\n"
     "        return %d;\n"
     "    }\n"
-    "    io.print(s);\n"
+    "    io.printLine(s);\n"
     "    return %d;\n"
     "}\n" % (NON_ASCII_FILE, FILE_CONTENT, NON_ASCII_FILE,
              FILE_CONTENT, EXIT_CONTENT_MISMATCH, EXPECTED_EXIT)

@@ -8,6 +8,6 @@ int main() {
     if (!io.hasInput()) return 3;
     if (io.readLine() != "") return 4;
     if (io.hasInput()) return 5;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

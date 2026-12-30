@@ -48,6 +48,6 @@ int main() {
     if (PStatic.stat() != 23) return 13;
     if (PConsumer().tier() != 21) return 14;
     if (PConsumer().callStat() != 23) return 15;
-    io.print("protected-same-package-ok");
+    io.printLine("protected-same-package-ok");
     return 0;
 }

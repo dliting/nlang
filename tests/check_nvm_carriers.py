@@ -31,8 +31,8 @@ int main() {
 \t\tsum = sum + i;
 \t\ti = i + 1;
 \t}
-\tio.print(sum);
-\tio.print("carrier-parity");
+\tio.printLine(sum);
+\tio.printLine("carrier-parity");
 \treturn 7;
 }
 """

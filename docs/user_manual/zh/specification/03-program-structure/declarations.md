@@ -32,7 +32,7 @@ import utils.*;            // 递归通配符
 | 跨目录、同一项目，精确导入 | **是**（`import utils.helper;`） | 非限定名**或**限定名：`f()` / `utils.helper.f()` |
 | 跨目录、同一项目，通配导入 | **是**（`import utils.*;`） | 仅限定名：`utils.helper.f()` |
 | 外部模块 | **是**（`import lib;`） | 非限定名**或**限定名：`f()` / `lib.f()` |
-| 标准库`io`/`math`/`fs`/`thread`/`concurrent` | **是**（`import io;`） | 非限定名**或**限定名：`print(...)` / `io.print(...)` |
+| 标准库`io`/`math`/`fs`/`thread`/`concurrent` | **是**（`import io;`） | 非限定名**或**限定名：`printLine(...)` / `io.printLine(...)` |
 
 - 非限定名解析覆盖本文件、同目录文件，以及本文件按精确路径导入的每个模块：`import lib;`之后，非限定名`f()`与限定名`lib.f()`均可调用。通配导入不贡献任何自由函数的非限定名——仅放行限定调用；类型名不受这条限制，模块一经装载，其类型即可按非限定名访问（§3.9.3）。无属主符号（`Exception`类家族等根级内建、native宿主绑定）保持全局非限定名可见。
 - 通配符`import utils.*;`是模块路径空间中的**递归前缀匹配**：所有名字等于`utils`或以`utils.`开头的可用路径都进入导入面（`utils`、`utils.helper`、`utils.sub.x`等）。它只缩写导入清单——调用时仍写完整路径。源码单元与库包成员共同构成这份并集。

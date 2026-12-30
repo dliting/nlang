@@ -50,7 +50,7 @@ int main() {
     s.gate = ReentrantMutex();
     Thread t = thread.spawn(s.outer);
     thread.join(t);
-    io.print(s.count);     //11：两层lock/unlock平衡归零
+    io.printLine(s.count);     //11：两层lock/unlock平衡归零
     return 0;
 }
 ```

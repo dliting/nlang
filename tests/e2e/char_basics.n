@@ -11,6 +11,6 @@ int main() {
     if (a != 'a') { return 3; }
     if (c != '中') { return 4; }
     if (!('a' < '中')) { return 5; }   // U+0061 < U+4E2D
-    io.print(a < b);                   // true
+    io.printLine(a < b);                   // true
     return 0;
 }

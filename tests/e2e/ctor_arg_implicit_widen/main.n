@@ -45,13 +45,13 @@ long takeLong(long v) { return v; }
 
 int checkLong(string label, long got, long want) {
     if (got == want) { return 0; }
-    io.print(label + " got [" + got.toString() + "] want [" + want.toString() + "]");
+    io.printLine(label + " got [" + got.toString() + "] want [" + want.toString() + "]");
     return 1;
 }
 
 int checkDouble(string label, double got, double want) {
     if (got == want) { return 0; }
-    io.print(label + " got [" + got.toString() + "] want [" + want.toString() + "]");
+    io.printLine(label + " got [" + got.toString() + "] want [" + want.toString() + "]");
     return 1;
 }
 

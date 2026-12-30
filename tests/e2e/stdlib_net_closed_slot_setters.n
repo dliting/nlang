@@ -44,6 +44,6 @@ int main() {
     if (r.woke != 1) { bad = bad + 8; }
     cli.close();
     if (bad != 0) { return bad; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -9,19 +9,20 @@
 // The parameter is a string: array and scalar primitive values convert
 // implicitly (an array renders as e.g. [1, 2]); a class, interface
 // or enum value must call .toString() first, and the null literal is
-// rejected.
-native void print(string s);
+// rejected. (The original spelling io.printLine is retired — a call
+// spelling it reports the rename at compile time.)
+native void printLine(string s);
 
-// Write a value to stdout with NO newline, flush included — print's
+// Write a value to stdout with NO newline, flush included — printLine's
 // prompt-building counterpart, so a typed reply lands on the same line.
-// Same implicit conversion as print.
+// Same implicit conversion as printLine.
 native void write(string s);
 
-// Print a value to stderr followed by a newline and flush — print's
+// Print a value to stderr followed by a newline and flush — printLine's
 // diagnostic twin, keeping diagnostics separable from normal output.
 // Inside a debug session the two streams merge into the session's
-// single output view. Same implicit conversion as print.
-native void eprint(string s);
+// single output view. Same implicit conversion as printLine.
+native void eprintLine(string s);
 
 // Probe whether more input is available (never raises): true means the
 // next readLine() returns a line (possibly "") rather than the

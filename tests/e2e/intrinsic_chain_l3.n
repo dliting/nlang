@@ -9,8 +9,8 @@ int main() {
     int[] a = int[3];
     a[0] = 1; a[1] = 2; a[2] = 3;
     string s = "hello";
-    io.print(a.length().toString());            // 3  -- array length -> int -> toString
-    io.print(s.toString().length().toString()); // 5  -- string toString -> string -> length
-    io.print(s.length() + a.length());          // 8  -- intrinsic ints in arithmetic
+    io.printLine(a.length().toString());            // 3  -- array length -> int -> toString
+    io.printLine(s.toString().length().toString()); // 5  -- string toString -> string -> length
+    io.printLine(s.length() + a.length());          // 8  -- intrinsic ints in arithmetic
     return s.length() + a.length();            // 8
 }

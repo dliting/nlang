@@ -30,11 +30,11 @@ class Square : Shape {
 
 int main() {
     Shape s = Triangle();      // base-typed reference
-    io.print(s.toString() + " has " + s.sides() + " sides");
+    io.printLine(s.toString() + " has " + s.sides() + " sides");
     if (s.sides() != 3)
         return 1;
     s = Square();
-    io.print(s.toString() + " has " + s.sides() + " sides");
+    io.printLine(s.toString() + " has " + s.sides() + " sides");
     if (s.sides() == 4)
         return 4;
     return 1;

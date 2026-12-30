@@ -48,7 +48,7 @@ int main() {
     t0 = system.monoMs();
     if (Regex("a*a*a*a*b").isMatch(hay)) { bad = bad + 1; }
     long d4 = system.monoMs() - t0;
-    io.print("redos ms: " + d1.toString() + " " + d2.toString() + " "
+    io.printLine("redos ms: " + d1.toString() + " " + d2.toString() + " "
         + d3.toString() + " " + d4.toString() + "\n");
     if (d1 > perCaseCapMs) { bad = bad + 1; }
     if (d2 > perCaseCapMs) { bad = bad + 1; }
@@ -60,12 +60,12 @@ int main() {
     t0 = system.monoMs();
     if (Regex("needle").isMatch(longHay)) { bad = bad + 1; }
     long d5 = system.monoMs() - t0;
-    io.print("needle miss ms: " + d5.toString() + "\n");
+    io.printLine("needle miss ms: " + d5.toString() + "\n");
     if (d5 > needleCapMs) { bad = bad + 1; }
     string hitHay = nTimes("x", 32000) + "needle";
     Match mh = Regex("needle").match(hitHay);
     if (mh == null) { return bad + 1; }
     if (mh.start != 32000 || mh.end != 32006) { bad = bad + 1; }
-    io.print("perf caps bad=" + bad.toString() + "\n");
+    io.printLine("perf caps bad=" + bad.toString() + "\n");
     return bad;
 }

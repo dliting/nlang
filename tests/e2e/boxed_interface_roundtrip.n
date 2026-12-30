@@ -47,6 +47,6 @@ int main() {
     }
     Object n = null;
     Greeter ng = n as Greeter;  //null passes — no membership to check
-    io.print("iface-ok");
+    io.printLine("iface-ok");
     return acc;
 }

@@ -1,7 +1,7 @@
-// stdlib_io_print — io.print writes the string to stdout followed by '\n'.
+// stdlib_io_print — io.printLine writes the string to stdout followed by '\n'.
 // The manifest's third column asserts the stdout substring.
 import io;
 int main() {
-    io.print("hello");
+    io.printLine("hello");
     return 0;
 }

@@ -16,6 +16,6 @@ int main() {
     if (!d.containsKey(0)) return 5;
     if (d.get(4294967295) != 7) return 6;
     if (d.get(0) != 9) return 7;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

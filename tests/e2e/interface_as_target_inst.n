@@ -32,7 +32,7 @@ int main() {
         Pred<string> pc = oe as Pred<string>;
         acc = acc + 16;            // cross instantiation hole if hit
     } catch (InvalidCastException e) { acc = acc + 32; }
-    if (acc == 1 + 4 + 32) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 4 + 32) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

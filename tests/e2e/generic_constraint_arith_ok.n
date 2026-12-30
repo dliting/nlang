@@ -47,6 +47,6 @@ int main() {
     if (sg.sub() != -106) { return 14; }      // 150 wraps in byte domain
     Sum<double> sh = Sum<double>(2.5, 0.5);
     if (sh.sub() != 2.0) { return 15; }       // OP_Sub_T: float domain
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

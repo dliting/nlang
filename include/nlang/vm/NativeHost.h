@@ -31,7 +31,7 @@ extern "C" {
 // version mismatch (or a module without the probe) is rejected without
 // calling nlang_native_init. Version 2: the value slot widened from 4 to 8 bytes (the
 // 0.7.5 slot-width ABI — one uniform frame cell per value). Version 3:
-// the writeError callback added (io.eprint's stderr channel — only the
+// the writeError callback added (io.eprintLine's stderr channel — only the
 // host knows whether a session owns the streams). Version 4: the input
 // side — readToken/readChar/hasInput added and readLine's null-at-end-
 // of-input contract made explicit. Version 5: the registration side
@@ -312,7 +312,7 @@ struct NativeHost {
 
     // Write `len` bytes verbatim to the program's diagnostic channel:
     // stderr in console mode, the session's single merged output view when
-    // a host owns the streams (io.eprint's route).
+    // a host owns the streams (io.eprintLine's route).
     void (*writeError)(NativeHost* self, const char* text, int64_t len);
 
     // Read one line from standard input (trailing CR/LF stripped).

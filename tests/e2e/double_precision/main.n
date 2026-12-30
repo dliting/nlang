@@ -4,7 +4,7 @@ import io;
 int main() {
     double d = 0.1 + 0.2;
     float f = 0.1f + 0.2f;
-    io.print(d);
-    io.print(f);
+    io.printLine(d);
+    io.printLine(f);
     return 0;
 }

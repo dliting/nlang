@@ -4450,7 +4450,7 @@ private slots:
             const char* szNs;
             const char* szCall;
         } cases[] = {
-            {"io", "io.print(\"x\")"},
+            {"io", "io.printLine(\"x\")"},
             {"math", "math.sqrt(4.0)"},
             {"fs", "fs.exists(\"a\")"},
         };
@@ -4489,7 +4489,7 @@ private slots:
             "import math;\n"
             "int main()\n"
             "{\n"
-            "    io.print(\"x\");\n"
+            "    io.printLine(\"x\");\n"
             "    if (math.sqrt(4.0) != 2.0) { return 7; }\n"
             "    return 0;\n"
             "}\n"});
@@ -4497,7 +4497,7 @@ private slots:
             "imported builtin package must build and run").c_str());
         QVERIFY2(run.runtimeError.empty(), "execution must be clean");
         QVERIFY2(run.exitValue == 0,
-            "io.print must run and math.sqrt(4.0) must equal 2.0");
+            "io.printLine must run and math.sqrt(4.0) must equal 2.0");
     }
 
     //--- Task 8: owner-aware duplicate check (spec section 3.2) --------
@@ -4654,7 +4654,7 @@ private slots:
         QCOMPARE(reg.PackageOf(rootView), std::string());
         QCOMPARE(reg.QualifiedName(rootView), rootView.Name());
 
-        //(c) D12 anchor: a stdlib member keeps today's key. `io.print`
+        //(c) D12 anchor: a stdlib member keeps today's key. `io.printLine`
         //    sits on the root (the shell syntax is gone; the unit root is
         //    the only container) and its owner tag is the unit whose path
         //    is "io" -- same string as the pre-Task-5 shell spelling, so
@@ -4670,16 +4670,16 @@ private slots:
         //    (a)/(b)/(d) views point into.
         GateProjectOptions ioOpts;
         ioOpts.szMainBody = "import io;\n"
-                            "int main() { io.print(1); return 0; }\n";
+                            "int main() { io.printLine(1); return 0; }\n";
         auto ioRes = buildGateProject(ioOpts);
         QVERIFY2(ioRes.ok, "gate project importing stdlib io must build");
         const ModuleRegistry& ioReg = ioRes.builder->Registry();
         const SnNamespace& ioRoot = ioRes.builder->TreeRootView();
         const SnField* pPrint = findMember(
             ioRoot.Members(), NK_Function, "print");
-        QVERIFY2(pPrint != nullptr, "io.print must be indexed on the root");
+        QVERIFY2(pPrint != nullptr, "io.printLine must be indexed on the root");
         QCOMPARE(ioReg.PackageOf(*pPrint), std::string("io"));
-        QCOMPARE(ioReg.QualifiedName(*pPrint), std::string("io.print"));
+        QCOMPARE(ioReg.QualifiedName(*pPrint), std::string("io.printLine"));
     }
 
     //Phase 5 §3: two project units sharing a LAST path segment (utils/helper.n

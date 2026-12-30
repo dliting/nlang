@@ -77,7 +77,7 @@ int main() {
     io.write(inside);
     io.write(" of ");
     io.write(total);
-    io.print(")");
+    io.printLine(")");
 
     tensor.device.streamDestroy(s1);
     tensor.device.streamDestroy(s2);

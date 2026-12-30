@@ -50,6 +50,6 @@ int main() {
     Holder h = Holder{Badge{n: 7}};
     if (h.toString() != "Holder{b=B7}") return 9;
     if ("${p}!" != "Point{x=1, y=2}!") return 10;
-    io.print(p);
+    io.printLine(p);
     return 0;
 }

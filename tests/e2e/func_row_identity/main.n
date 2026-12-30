@@ -25,7 +25,7 @@ int main() {
         acc = acc + 4;             // cross signature must not pass
     } catch (InvalidCastException e) { acc = acc + 8; }
     int libAcc = lib_rows.legs();
-    if (acc == 1 + 8 && libAcc == 1 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString() + " libAcc=" + libAcc.toString());
+    if (acc == 1 + 8 && libAcc == 1 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString() + " libAcc=" + libAcc.toString());
     return acc * 16 + libAcc;
 }

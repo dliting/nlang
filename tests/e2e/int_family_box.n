@@ -4,7 +4,7 @@ import io;
 int main() {
     Object o = 5000000000;
     long back = o as long;
-    io.print(back);
+    io.printLine(back);
     if (o == null) { return 1; }
     return 0;
 }

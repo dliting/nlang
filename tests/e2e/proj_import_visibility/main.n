@@ -10,8 +10,8 @@ int main()
     if (utils.helper.help() != 3) { return 9; }
     if (utils.sub.deep.deep() != 4) { return 9; }
     if (logic.samer.same() != 5) { return 9; }
-    io.print(utils.helper.help());      // 3 (explicit)
-    io.print(utils.sub.deep.deep());    // 4 (recursive wildcard)
-    io.print(logic.samer.same());       // 5 (cross-directory explicit)
+    io.printLine(utils.helper.help());      // 3 (explicit)
+    io.printLine(utils.sub.deep.deep());    // 4 (recursive wildcard)
+    io.printLine(logic.samer.same());       // 5 (cross-directory explicit)
     return 0;
 }

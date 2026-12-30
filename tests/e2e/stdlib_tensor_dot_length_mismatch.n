@@ -12,7 +12,7 @@ int main() {
     try {
         tensor.kernel.dot(a, b);
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
         return 0;
     }
     return 1;

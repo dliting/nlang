@@ -67,6 +67,6 @@ int main() {
     if (v.recv(buf, 3000) != 4) { return 12; }
     u.close(); v.close();
 
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -1,0 +1,8 @@
+// v0.16.30 retirement probe: eprint renames in sympathy with print —
+// the qualified miss reports the eprintLine guidance.
+import io;
+
+int main() {
+    io.eprint("x");
+    return 0;
+}

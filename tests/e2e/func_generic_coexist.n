@@ -9,6 +9,6 @@ int main() {
     arr[0] = "hello"; arr[1] = "world";
     func<int,string> f1 = lenOne;
     func<int,string[]> f2 = firstLen;
-    io.print((f1("abc") + f2(arr)).toString());
+    io.printLine((f1("abc") + f2(arr)).toString());
     return 0;
 }

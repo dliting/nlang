@@ -88,7 +88,7 @@ const char* const kDebugSource =
     "import io;\n"
     "\n"
     "public int main() {\n"
-    "    io.print(\"hi\");\n"
+    "    io.printLine(\"hi\");\n"
     "    int total = 40;\n"
     "    total = total + 2;\n"
     "    return 42;\n"
@@ -924,7 +924,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -934,7 +934,7 @@ private slots:
         CodeEditor* src = currentCode(window);
         QVERIFY(src != nullptr);
 
-        // Put the cursor inside "print" on the io.print line.
+        // Put the cursor inside "print" on the io.printLine line.
         QTextBlock block = src->document()->findBlockByNumber(2);
         QVERIFY(block.isValid());
         const int nameCol = block.text().indexOf("print");
@@ -962,7 +962,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -994,7 +994,7 @@ private slots:
         writeFile(srcPath,
             "import io;\n"
             "public int main() {\n"
-            "    io.print(\"hi\");\n"
+            "    io.printLine(\"hi\");\n"
             "    return 0;\n"
             "}\n");
 
@@ -3030,7 +3030,7 @@ private slots:
         writeFile(QDir(dir.path()).filePath("App/main.n"),
             "import io;\n"
             "public int main() {\n"
-            "    io.print('\xE4\xB8\xAD');\n"  // '中' as raw UTF-8
+            "    io.printLine('\xE4\xB8\xAD');\n"  // '中' as raw UTF-8
             "    return 42;\n"
             "}\n");
 
@@ -3064,7 +3064,7 @@ private slots:
             "public int main() {\n"
             "    io.write(\"Name: \");\n"
             "    string n = io.readLine();\n"
-            "    io.print(\"Hi \" + n);\n"
+            "    io.printLine(\"Hi \" + n);\n"
             "    return 7;\n"
             "}\n");
 
@@ -3121,7 +3121,7 @@ private slots:
             "public int main() {\n"
             "    io.write(\"Name: \");\n"
             "    string n = io.readLine();\n"
-            "    io.print(\"Hi \" + n);\n"
+            "    io.printLine(\"Hi \" + n);\n"
             "    return 0;\n"
             "}\n");
         inExec([&path] { acceptFileDialog(path); });
@@ -3452,7 +3452,7 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(hasTotalRow(), 10000);
         //Program output landed on the terminal before the pause --
-        //verbatim: io.print rides in as a text half plus a newline half,
+        //verbatim: io.printLine rides in as a text half plus a newline half,
         //so the reset screen holds exactly "hi" (ScreenText drops
         //trailing blank rows; the newline only moved the cursor).
         QCOMPARE(runTerminal(window)->screenText(), std::string("hi"));

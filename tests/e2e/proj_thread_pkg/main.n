@@ -8,6 +8,6 @@ int main()
     //exit code).
     int r = work.spawnSum();
     if (r != 42) { return 9; }
-    io.print(r);
+    io.printLine(r);
     return 0;
 }

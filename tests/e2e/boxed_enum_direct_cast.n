@@ -26,7 +26,7 @@ int main() {
         Color wrong = of as Color;
         acc = acc + 64;
     } catch (InvalidCastException e) { acc = acc + 128; }
-    if (acc == 16 + 64) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 16 + 64) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

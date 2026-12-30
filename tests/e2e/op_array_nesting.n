@@ -35,6 +35,6 @@ int main() {
     g[1, 0] = 10.0f; g[1, 1] = 10.0f;
     p.w1 = p.w1 - g * 0.5f;
     if (p.w1[1, 0] != -2.0f) return 3;
-    io.print("walker shapes ok");
+    io.printLine("walker shapes ok");
     return 0;
 }

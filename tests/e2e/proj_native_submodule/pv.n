@@ -7,6 +7,6 @@ import io;
 import pv.inner;
 int main() {
     if (nativecheck() != 42) { return 1; }
-    io.print("native-submodule-ok");
+    io.printLine("native-submodule-ok");
     return 0;
 }

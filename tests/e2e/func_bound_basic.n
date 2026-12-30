@@ -10,7 +10,7 @@ class Counter {
 }
 
 void foobar(func<int, int> f) {
-    io.print(f(10));
+    io.printLine(f(10));
 }
 
 int main() {

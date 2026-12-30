@@ -29,7 +29,7 @@ int main() {
     int[] evens = [2, 4, 6];
     foreach (int e in evens)
         total = total + e;      // 25
-    io.print(classify(2));      // 200
+    io.printLine(classify(2));      // 200
     if (total == 25)
         return 25;
     return 1;
@@ -64,7 +64,7 @@ int risky(int mode) {
     } catch (IndexOutOfBoundsException e) {
         return 2;
     } finally {
-        io.print("finally always runs");
+        io.printLine("finally always runs");
     }
 }
 
@@ -74,7 +74,7 @@ int main() {
     try {
         throw Exception("boom");
     } catch (Exception e) {
-        io.print(e.message);
+        io.printLine(e.message);
         return 5;
     }
     return 1;

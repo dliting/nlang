@@ -58,9 +58,9 @@ int main() {
     string base = "http://127.0.0.1:" + srv.localPort().toString();
 
     HttpResponse res = http.client.get(base + "/world");
-    io.print(res.statusCode.toString() + " " + res.bodyText());
+    io.printLine(res.statusCode.toString() + " " + res.bodyText());
     HttpResponse echoed = http.client.post(base + "/echo", "round trip");
-    io.print(echoed.bodyText());
+    io.printLine(echoed.bodyText());
     srv.close();
     if (res.statusCode == 200 && echoed.bodyText() == "echo: round trip") {
         return 23;
@@ -343,7 +343,7 @@ int main() {
     wg.wait();
     cli.close();
     srv.close();
-    if (Tally.fail.load() == 0) { io.print("done " + Tally.ok.load().toString()); return 23; }
+    if (Tally.fail.load() == 0) { io.printLine("done " + Tally.ok.load().toString()); return 23; }
     return 1;
 }
 ```

@@ -31,8 +31,8 @@ DEMO_SOURCE = (
     "import io;\n"
     "\n"
     "int main() {\n"
-    "    io.print(\"hello from the embedded runtime\");\n"
-    "    io.eprint(\"a diagnostic on the error channel\");\n"
+    "    io.printLine(\"hello from the embedded runtime\");\n"
+    "    io.eprintLine(\"a diagnostic on the error channel\");\n"
     "    return 0;\n"
     "}\n"
 )

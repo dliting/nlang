@@ -6,8 +6,8 @@
 import io;
 int main() {
     int a = 2, b = a * 3, c = b + 4;
-    io.print(a);
-    io.print(b);
-    io.print(c);
+    io.printLine(a);
+    io.printLine(b);
+    io.printLine(c);
     return c;
 }

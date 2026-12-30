@@ -31,6 +31,6 @@ int main() {
     assert(r.y == 2);   //...and the old box's fields stay untouched
     p.x = 5;
     assert(Inspect(p) == 5);    //argument entry carries the value
-    io.print("entry-ok");
+    io.printLine("entry-ok");
     return 0;
 }

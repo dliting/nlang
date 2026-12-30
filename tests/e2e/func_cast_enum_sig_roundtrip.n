@@ -13,7 +13,7 @@ int main() {
     func<int, Color> back = o as func<int, Color>;
     int acc = 0;
     if (back(Color.Green) == 1) { acc = acc + 1; }
-    if (acc == 1) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

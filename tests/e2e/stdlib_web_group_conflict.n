@@ -83,7 +83,7 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
     req.method = method;
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != status || res.bodyText() != body) {
-        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+        io.printLine(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
             + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
         return 1;
     }
@@ -109,11 +109,11 @@ web.RequestContext freshCtx(web.app.App app, string path) {
 // message's owner gets pinned, which is the whole point of 丙 and 己.
 int refusedMsg(string what, bool threw, string message, string prefix, string phrase) {
     if (!threw) {
-        io.print(what + " must be refused");
+        io.printLine(what + " must be refused");
         return 1;
     }
     if (!message.startsWith(prefix) || !message.contains(phrase)) {
-        io.print(what + " refusal says " + message + ", want prefix " + prefix
+        io.printLine(what + " refusal says " + message + ", want prefix " + prefix
             + " containing " + phrase);
         return 1;
     }
@@ -123,7 +123,7 @@ int refusedMsg(string what, bool threw, string message, string prefix, string ph
 // A registration or use the framework must accept.
 int accepted(string what, bool threw, string message) {
     if (threw) {
-        io.print(what + " must be accepted, got " + message);
+        io.printLine(what + " must be accepted, got " + message);
         return 1;
     }
     return 0;
@@ -141,7 +141,7 @@ int main() {
     if (legSiblingBeforeGroupAccepted() != 0) { bad = bad + 1; }
     if (legLiteralAtPrefixBoundary() != 0) { bad = bad + 1; }
     if (legClosedBeforeChainRuns() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 

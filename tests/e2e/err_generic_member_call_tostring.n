@@ -10,6 +10,6 @@ class Wrap<T> {
 }
 int main() {
     Wrap<int> wi = Wrap<int>(5);
-    io.print("tag=" + wi.tag());
+    io.printLine("tag=" + wi.tag());
     return 0;
 }

@@ -150,7 +150,7 @@ inline void ReturnString(NativeHost* host, uint8_t* ret,
 }
 
 // Write text bytes verbatim to the program's standard output and to its
-// diagnostic channel (io.print/io.write and io.eprint's routes).
+// diagnostic channel (io.printLine/io.write and io.eprintLine's routes).
 inline void WriteOutput(NativeHost* host, std::string_view text) {
     host->writeOutput(host, text.data(), static_cast<int64_t>(text.size()));
 }

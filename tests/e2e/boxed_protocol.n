@@ -80,6 +80,6 @@ int main() {
     Object of2 = f2;
     assert(of.equals(of2) == 0);
     assert(of.equals(of) == 1);
-    io.print("boxed-protocol-ok");
+    io.printLine("boxed-protocol-ok");
     return 0;
 }

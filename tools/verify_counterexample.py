@@ -73,7 +73,7 @@ def replay(text, item, index, source, paths):
         raise ValueError("unconfirmed function binding")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        harness = "import io;\n" + text + "\nint main() { io.print(" + item["target"]
+        harness = "import io;\n" + text + "\nint main() { io.printLine(" + item["target"]
         harness += "(" + literal(x) + ")); return 0; }\n"
         (work / "probe.n").write_text(harness, encoding="utf8")
         build = run([paths["ncc"], "build", "probe.n", "-o", "probe.ncu"], work)
