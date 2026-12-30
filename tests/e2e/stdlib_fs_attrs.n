@@ -1,0 +1,28 @@
+// stdlib_fs_attrs — the attribute family. A freshly written file's
+// created and accessed times sit at the write moment (Windows reports
+// the creation time, POSIX answers the inode-change time: the
+// documented platform difference), so both land within a 5000 ms slop
+// of modifiedTimeMs — the slop absorbs clock sampling and POSIX's
+// second granularity. isReadOnly answers false for a fresh writable
+// file and false for a missing path, never raising.
+import fs;
+
+int main() {
+    string p = "fs_attrs_probe.tmp";
+    byte[] data = byte[3];
+    data[0] = 1;
+    data[1] = 2;
+    data[2] = 3;
+    fs.writeBytes(p, data);
+    long created = fs.createdTimeMs(p);
+    long accessed = fs.accessedTimeMs(p);
+    long modified = fs.modifiedTimeMs(p);
+    if (created <= 0) return 1;
+    if (accessed <= 0) return 2;
+    if (created < modified - 5000 || created > modified + 5000) return 3;
+    if (accessed < modified - 5000 || accessed > modified + 5000) return 4;
+    if (fs.isReadOnly(p)) return 5;
+    if (fs.isReadOnly("fs_attrs_missing_dir/nope.tmp")) return 6;
+    fs.remove(p);
+    return 0;
+}

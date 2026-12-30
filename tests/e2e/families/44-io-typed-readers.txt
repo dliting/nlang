@@ -75,3 +75,5 @@ switch_fwd_enum_ok 0
 switch_dup_not_rejected_enum 0
 switch_float_nan 0
 stdlib_fs_paths 0
+stdlib_fs_attrs 0
+stdlib_fs_ops 0

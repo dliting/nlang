@@ -21,12 +21,33 @@ native int size(string path);
 // Non-recursive, names only, sorted lexicographically.
 native List<string> listFiles(string path);
 
+// List subdirectory names directly in a directory.
+// Non-recursive, names only, sorted lexicographically — the mirror of
+// listFiles for subdirectories.
+native List<string> listDirs(string path);
+
 // Create directories recursively (mkdir -p); idempotent.
 native void makeDirs(string path);
 
 // Remove a file or an empty directory.
 // A missing path is a silent no-op.
 native void remove(string path);
+
+// Copy the regular file at src onto dst. A destination that already
+// exists raises IOException — no silent overwrite; remove it first.
+// Directories do not copy.
+native void copy(string src, string dst);
+
+// Move (rename) src to dst. The same-volume move is atomic and
+// replaces an existing destination file; a cross-volume move falls
+// back to copy-then-remove for regular files.
+native void move(string src, string dst);
+
+// Remove the whole tree at p, files and subdirectories alike. A
+// missing path is a silent no-op; an empty path raises IOException.
+// This is the dangerous member: it deletes recursively and asks
+// nothing first.
+native void removeTree(string path);
 
 // Join two path segments; always uses forward slashes. A right segment
 // starting with '/' replaces the left entirely. The backslash is an
@@ -175,6 +196,22 @@ bool isAbsolute(string path) {
     return false;
 }
 
+// The process's working directory in generic form (forward slashes on
+// every platform). Pure computation: registers on the non-blocking
+// channel.
+native string cwd();
+
+// The path made absolute: an already-rooted path (the isAbsolute
+// shapes: leading '/', drive form, '//' prefix) normalizes alone,
+// everything else joins the working directory first. Lexical only —
+// no filesystem access beyond the cwd query, no symlink resolution.
+string absolute(string path) {
+    if (isAbsolute(path)) {
+        return normalize(path);
+    }
+    return normalize(join(cwd(), path));
+}
+
 // Whole file as raw bytes. A null path raises NullPointerException;
 // failures raise IOException.
 native byte[] readBytes(string path);
@@ -192,3 +229,20 @@ native void writeBytes(string path, byte[] data);
 // A missing path raises IOException; the value feeds HTTP Last-Modified
 // and ETag comparison, so it shares the clock domain of http.HttpDate.
 native long modifiedTimeMs(string path);
+
+// Creation time of a file, in milliseconds since the Unix epoch.
+// Windows reports the creation moment; POSIX has no creation time and
+// answers the inode-change time instead (the Python os.stat
+// precedent). A missing path raises IOException.
+native long createdTimeMs(string path);
+
+// Last-access time of a file, in milliseconds since the Unix epoch.
+// A missing path raises IOException. Windows may refresh the access
+// time lazily, so a just-read file can still show the creation
+// moment.
+native long accessedTimeMs(string path);
+
+// Whether the file carries the read-only mark. Missing paths answer
+// false; like the type predicates this never raises. On POSIX the
+// answer is "not writable by this process" — the os.access precedent.
+native bool isReadOnly(string path);
