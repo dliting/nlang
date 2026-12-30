@@ -260,10 +260,9 @@ waiter wakes with the value, or has `e` rethrown into it by
 reports whether the request was accepted. A running or queued target,
 a target inside a blocking native, and a target parked in `join` or
 `sleep` accept the request; a finished target or one already requested
-returns `false`. This version does not cancel a target parked on
-`Mutex`, `Semaphore`, `Channel`, input/output (IO), or the static-initialization gate
-(their cancellation and the IO retry protocol are left to a later
-version), and such a request returns `false`.
+returns `false`. A target parked on `Mutex`, `Semaphore`, `Channel`,
+or input/output (IO) accepts the request as well; a target parked on
+the static-initialization gate or a `Promise` still returns `false`.
 `thread.isCancelled(t)` returns `true` while a request is outstanding
 or after the target ended cancelled. `Future<T>` exposes the same
 `cancel()`/`isCancelled()` pair for its target context; the future of
@@ -285,8 +284,10 @@ not *failed*: `isFailed` stays `false`, `isDone` is `true`, `join`
 and `get` rethrow the same `Cancelled` object to their waiters, and
 the run-end unobserved-failure report does not list it. Cancellation
 does not undo effects the target already produced; a target parked on
-a primitive this version does not cancel keeps the request until its
-next safe point.
+a primitive that already completed its handoff (mutex ownership, a
+semaphore permit, a channel value or close outcome, a successful IO
+syscall) returns that result first; cancellation arrives at the next
+safe point, and cleanup regions release the lock or permit.
 When the entry context is cancelled and `Cancelled` escapes it, the
 process exits with code 130 instead of 101. A blocking native's own
 exception takes priority over cancellation: it propagates first, and

@@ -1,3 +1,7 @@
+## [0.17.2] - 2026-12-30
+
+Cancellation now reaches parked synchronization primitives and IO. thread.cancel/Future.cancel accept a target parked on Mutex, Semaphore, Channel send/recv, or io.parkForIo; an uncommitted wait is cancelled, while an already committed handoff (mutex ownership, semaphore permit, channel value or close outcome, successful IO syscall) completes first and cancellation lands at the next safe point, so no lock, permit, value, or claim is lost. The native parkForIo ABI (version 14) gains return code 2 = cancelled/do not retry, handled by the io and net modules with claim cleanup.
+
 ## [0.17.1] - 2026-12-30
 
 Introduced the Throwable root: Cancelled is a direct sibling of Exception, so catch (Exception) never swallows a cancellation while catch (Throwable) and catch (Cancelled) observe it. Cooperative cancellation delivers one Cancelled object at the target's entry and loop safe points and wakes timer/join parking; thread.cancel/isCancelled and Future.cancel/isCancelled expose it. An escaped Cancelled is a cancelled terminal, not a failure, and main exits 130. All exception constructors now take a Throwable cause.

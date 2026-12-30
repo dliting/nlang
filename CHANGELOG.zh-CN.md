@@ -1,3 +1,7 @@
+## [0.17.2] - 2026-12-30
+
+取消现在可以到达停泊中的同步原语与IO。thread.cancel/Future.cancel接受停在Mutex、Semaphore、Channel发送/接收或io.parkForIo上的目标；尚未交接的等待被取消，已经交接的操作（互斥所有权、信号量许可、通道值或关闭结果、成功的IO系统调用）先完成，取消在下一个安全点交付，因此不会丢失锁、许可、值或claim。原生parkForIo ABI升到14，新增返回码2=已取消/勿重试，io与net模块处理并释放claim。
+
 ## [0.17.1] - 2026-12-30
 
 引入 Throwable 根：Cancelled 与 Exception 平级，catch (Exception) 不会吞掉取消，catch (Throwable) 与 catch (Cancelled) 可以观察。协作取消在目标入口与循环安全点交付同一个 Cancelled 对象，并唤醒 timer/join 停泊；thread.cancel/isCancelled 与 Future.cancel/isCancelled 暴露该能力。逃出根的 Cancelled 是取消终态而非失败，main 退出码为 130。所有异常构造器的 cause 参数改为 Throwable。
