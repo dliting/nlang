@@ -13,7 +13,7 @@ int main() {
         {"cn": 14, "us": 3};
     nums.add(40);
     pop["jp"] = 1;                  // write by key
-    io.printLine(nums.length() + pop.count());   // 4 + 3
+    io.printLine(nums.length() + pop.length());   // 4 + 3
     io.printLine(nums[0] + pop["cn"]);           // subscript read
     if (pop.containsKey("us"))
         return 17;

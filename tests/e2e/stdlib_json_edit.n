@@ -24,7 +24,7 @@ int main() {
     // Duplicate keys: count and names list the key once, the later value
     // wins, and the slot keeps the first occurrence's position (D-4).
     JsonObject dup = json.parse.parse("{\"a\":1,\"b\":2,\"a\":3}").getObject();
-    if (dup.count() != 2) { bad = bad + 1; }
+    if (dup.length() != 2) { bad = bad + 1; }
     List<string> dupNames = dup.names();
     if (dupNames.length() != 2) { bad = bad + 1; }
     if (dupNames.get(0) != "a") { bad = bad + 1; }

@@ -21,9 +21,14 @@ const RetiredPackageFunction kRetiredPackageFunctions[] = {
 	{"eprint", "io.eprint", "io.eprintLine(...)"},
 };
 
-//Task 1 opens the member table empty (sentinel row only); later tasks
-//append their rows above the sentinel.
+//Task 2: the container size-verb unification. count is retired on
+//the four sized containers (Dict, Set, JsonObject, HttpHeaders);
+//length() is the one size verb the manual documents.
 const RetiredClassMember kRetiredClassMembers[] = {
+	{"Dict", "count", ".length()"},
+	{"Set", "count", ".length()"},
+	{"JsonObject", "count", ".length()"},
+	{"HttpHeaders", "count", ".length()"},
 	{nullptr, nullptr, nullptr},
 };
 

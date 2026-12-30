@@ -123,7 +123,7 @@ static const BindingRow s_LiteralRows[] = {
 	{"containers", "Dict.containsKey", INTR_Dict_ContainsKey},
 	{"containers", "Dict.remove",     INTR_Dict_Remove},
 	{"containers", "Dict.clear",      INTR_Dict_Clear},
-	{"containers", "Dict.count",      INTR_Dict_Count},
+	{"containers", "Dict.length",     INTR_Dict_Count},
 	{"containers", "Dict.keys",       INTR_Dict_Keys},
 	{"containers", "Dict.copy",       INTR_Dict_Copy},
 	{"containers", "Dict.toString",   INTR_Dict_toString},

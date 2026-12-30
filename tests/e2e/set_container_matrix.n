@@ -12,7 +12,7 @@ int main() {
 	s.add(10);
 	s.add(20);
 	// Bit 2: a duplicate add reports false and leaves count untouched.
-	if (!s.add(10) && s.count() == 3) { score |= 2; }
+	if (!s.add(10) && s.length() == 3) { score |= 2; }
 	// Bit 4: the contains/remove tri-states — a present key, an absent
 	// key, a removal that reports true and clears contains, a removal
 	// of an absent element reporting false.
@@ -29,7 +29,7 @@ int main() {
 	// reaches the original, and the original's remove never reaches
 	// the copy.
 	if (c.contains(40) && !s.contains(40) && c.contains(30)
-		&& !s.contains(30) && c.count() == 4 && s.count() == 2) { score |= 16; }
+		&& !s.contains(30) && c.length() == 4 && s.length() == 2) { score |= 16; }
 	// Bit 32: toString follows the values() list format (the same
 	// "[30, 10]" style the pinned List format spells).
 	if (s.toString() == "[10, 20]" && s.toString() == s.values().toString()) { score |= 32; }
@@ -44,7 +44,7 @@ int main() {
 	// the same value, and the snapshot view matches.
 	if (typeName(Set<int>) == "Set<int>" && typeName(Set<string>) == "Set<string>") {
 		Set<int> same = s as Set<int>;
-		if (same.count() == s.count() && same.toString() == s.toString()
+		if (same.length() == s.length() && same.toString() == s.toString()
 			&& same.contains(10) && !same.contains(30)) { score |= 128; }
 	}
 	return score;

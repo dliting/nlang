@@ -13,7 +13,7 @@ int main() {
         {"cn": 14, "us": 3};
     nums.add(40);
     pop["jp"] = 1;                  // 键值写入
-    io.printLine(nums.length() + pop.count());   // 4 + 3
+    io.printLine(nums.length() + pop.length());   // 4 + 3
     io.printLine(nums[0] + pop["cn"]);           // 下标读取
     if (pop.containsKey("us"))
         return 17;

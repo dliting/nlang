@@ -110,7 +110,7 @@ A `Dict<K, V>` (§4.12) maps keys of type `K` to values of type `V`.
 | `remove(key)` | `int remove(K key)` | removes the entry for `key`; yields `1` if one was removed, `0` if the key was not found | — |
 | `clear()` | `void clear()` | removes every entry | — |
 | `copy()` | `Dict<K, V> copy()` | a fresh dict carrying the same entry handles (shallow copy; reading a container field of a const aggregate yields this copy, §4.8.12) | — |
-| `count()` | `int count()` | the entry count | — |
+| `length()` | `int length()` | the entry count | — |
 | `keys()` | `List<K> keys()` | a fresh `List<K>` of the keys in insertion order | — |
 | `toString()` | `string toString()` | `{k1: v1, k2: v2, ...}`, in insertion order (§11.2) | — |
 
@@ -160,7 +160,7 @@ table — so its storage and ordering rules are `Dict`'s key rules
 | `add(item)` | `bool add(T item)` | appends `item` in insertion order when absent; yields whether an element was added | — |
 | `contains(item)` | `bool contains(T item)` | whether `item` is in the set | — |
 | `remove(item)` | `bool remove(T item)` | removes `item` when present; yields whether a removal happened | — |
-| `count()` | `int count()` | the element count | — |
+| `length()` | `int length()` | the element count | — |
 | `clear()` | `void clear()` | removes every element | — |
 | `copy()` | `Set<T> copy()` | a fresh set carrying the same element handles (shallow copy) | — |
 | `values()` | `List<T> values()` | a fresh `List<T>` holding every element in insertion order | — |

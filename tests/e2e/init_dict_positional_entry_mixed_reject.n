@@ -2,5 +2,5 @@
 // the gate the keyed entry survived and the keyless one was dropped.
 int main() {
     Dict<string, int> d = {"a": 1, 2};
-    return d.count();
+    return d.length();
 }

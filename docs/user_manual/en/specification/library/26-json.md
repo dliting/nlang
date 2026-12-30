@@ -208,7 +208,7 @@ io.printLine(root.serialize());
 | Builder | Members |
 | --- | --- |
 | `JsonArray()` | `add(v)` — `v` is `JsonValue`, `string`, `int`, `long`, `double` or `bool`; `get(i)`, `set(i, v)`, `removeAt(i)`, `length()` |
-| `JsonObject()` | `put(name, v)` — the same six forms of `v`; `get(name)`, `has(name)`, `remove(name)`, `names()`, `count()` |
+| `JsonObject()` | `put(name, v)` — the same six forms of `v`; `get(name)`, `has(name)`, `remove(name)`, `names()`, `length()` |
 | `JsonString(s)`, `JsonBool(b)`, `JsonNumber(v)`, `JsonNull()` | one leaf value (`JsonNumber` takes a `long` or a `double`) |
 
 Objects keep insertion order: `names` lists the keys in the order

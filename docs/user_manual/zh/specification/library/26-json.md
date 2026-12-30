@@ -151,7 +151,7 @@ io.printLine(root.serialize());
 | 构造器 | 成员 |
 | --- | --- |
 | `JsonArray()` | `add(v)`——`v`是`JsonValue`、`string`、`int`、`long`、`double`或`bool`；`get(i)`、`set(i, v)`、`removeAt(i)`、`length()` |
-| `JsonObject()` | `put(name, v)`——`v`同样六种；`get(name)`、`has(name)`、`remove(name)`、`names()`、`count()` |
+| `JsonObject()` | `put(name, v)`——`v`同样六种；`get(name)`、`has(name)`、`remove(name)`、`names()`、`length()` |
 | `JsonString(s)`、`JsonBool(b)`、`JsonNumber(v)`、`JsonNull()` | 单个叶值（`JsonNumber`接受`long`或`double`） |
 
 对象保持插入顺序：`names`按键的值到达的顺序列出键，这样构建的文档也按被给予的顺序序列化。没有任何东西排序键；输出顺序重要时，就按那个顺序添加键。

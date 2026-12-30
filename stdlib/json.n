@@ -428,9 +428,9 @@ class JsonObject : JsonValue {
     public bool has(string name) { return m_entries.containsKey(name); }
     public bool remove(string name) { return m_entries.remove(name) == 1; }
     public List<string> names() { return m_entries.keys(); }
-    public int count() { return m_entries.count(); }
+    public int length() { return m_entries.length(); }
 
-    protected override int nodeLength() { return m_entries.count(); }
+    protected override int nodeLength() { return m_entries.length(); }
     protected override List<string> nodeNames() { return m_entries.keys(); }
     protected override JsonValue nodeValue(string name) { return m_entries.get(name); }
 }

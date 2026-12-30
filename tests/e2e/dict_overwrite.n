@@ -2,6 +2,6 @@ int main() {
     Dict<int, int> d = {};
     d.set(7, 1);
     d.set(7, 99);
-    if (d.count() != 1) return 0;
+    if (d.length() != 1) return 0;
     return d.get(7);
 }

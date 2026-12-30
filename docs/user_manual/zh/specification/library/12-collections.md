@@ -74,7 +74,7 @@ int main() {
 | `remove(key)` | `int remove(K key)` | 移除`key`的条目；移除了产出`1`，键未找到产出`0` | — |
 | `clear()` | `void clear()` | 移除所有条目 | — |
 | `copy()` | `Dict<K, V> copy()` | 新字典，条目句柄照抄（浅拷贝；const聚合容器字段的读取即返回此副本，§4.8.12） | — |
-| `count()` | `int count()` | 条目数 | — |
+| `length()` | `int length()` | 条目数 | — |
 | `keys()` | `List<K> keys()` | 一个新的`List<K>`，含按插入序的各键 | — |
 | `toString()` | `string toString()` | `{k1: v1, k2: v2, ...}`，按插入序（§11.2） | — |
 
@@ -97,7 +97,7 @@ int main() {
 | `add(item)` | `bool add(T item)` | `item`不在集合中时按插入序追加；返回是否新增了元素 | — |
 | `contains(item)` | `bool contains(T item)` | `item`是否在集合中 | — |
 | `remove(item)` | `bool remove(T item)` | `item`在集合中时移除；返回是否发生了移除 | — |
-| `count()` | `int count()` | 元素数 | — |
+| `length()` | `int length()` | 元素数 | — |
 | `clear()` | `void clear()` | 移除所有元素 | — |
 | `copy()` | `Set<T> copy()` | 新集合，元素句柄照抄（浅拷贝） | — |
 | `values()` | `List<T> values()` | 一个新的`List<T>`，按插入序持有全部元素 | — |

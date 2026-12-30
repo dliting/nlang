@@ -122,7 +122,7 @@ int main() {
 | `remove(name)` | 丢弃`name`的全部值。 |
 | `has(name)` | 名字是否存在，无论其值为何。 |
 | `names()` | 不重复的名字，各按首次写入的拼写。 |
-| `count()` | 名字/值条目数。 |
+| `length()` | 名字/值条目数。 |
 | `copy()` | 独立映射——客户端每次尝试用一个，重定向便无法留下被改写过的头。 |
 
 `set`与`add`在名字或值含有裸回车符或换行符时抛`HttpException`，因为任一个都会把头部在线切成两段。对端把多值头折成一行（`Accept: gzip, deflate`）时由你自己拆：解析器按发送原样交回值，`HttpParser.splitTokens(value)`按逗号拆开。

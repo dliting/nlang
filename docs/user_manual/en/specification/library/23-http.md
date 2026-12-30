@@ -190,7 +190,7 @@ fields the library fills after receiving.
 | `remove(name)` | Drops every value of `name`. |
 | `has(name)` | Whether the name is present, whatever its value. |
 | `names()` | The distinct names, each spelled as it was first written. |
-| `count()` | The number of name/value entries. |
+| `length()` | The number of name/value entries. |
 | `copy()` | An independent map — the client uses one per attempt so a redirect cannot leave a rewritten header behind. |
 
 `set` and `add` raise `HttpException` when a name or value contains
