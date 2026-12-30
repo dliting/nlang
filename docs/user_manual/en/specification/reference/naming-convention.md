@@ -33,3 +33,16 @@ unambiguously) and aligns with the largest developer audience (Java + JS + C++).
   `fs.isFile`, `fs.isDirectory`, `io.hasInput`. (Exception: `equals`
   follows the Object virtual method protocol and returns int 0/1 — see
   [Object and Boxing](../04-types/object.md).)
+
+**Standard-library surface notes**:
+- Bounds carry their shape in the name: a relative duration is
+  `timeoutMs` (0 means wait forever — the `net` timeout family), an
+  absolute wall-clock cutoff is `deadlineMs` (`io.parkForIo`, the net
+  internal faces; the net script layer converts `timeoutMs` to a
+  `deadlineMs` before it waits).
+- A few names keep the shape of retired keywords. `string.replace`
+  spells its target parameter `new_`, a fossil from the era when
+  `new` constructed objects (the keyword has since retired to an
+  ordinary identifier). `http.client` spells the DELETE verb `del` —
+  today a method-row naming choice, not keyword avoidance: the
+  reserved-word table (chapter 1) holds no `delete`.

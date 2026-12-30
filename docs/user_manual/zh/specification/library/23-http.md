@@ -361,7 +361,7 @@ int main() {
 | `http.client.get(url, timeoutMs = 0)` | `GET`，响应正文缓冲。 |
 | `http.client.post(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `POST`，`body`按UTF-8编码。 |
 | `http.client.put(url, body, contentType = "text/plain; charset=utf-8", timeoutMs = 0)` | `PUT`，`body`按UTF-8编码。 |
-| `http.client.del(url, timeoutMs = 0)` | `DELETE`——自由函数取名`del`，因为`delete`是关键字。 |
+| `http.client.del(url, timeoutMs = 0)` | `DELETE`——自由函数行把动词拼作`del`，与get/post/put行统一（这一拼写背后没有保留字）。 |
 | `http.client.request(req, timeoutMs = 0)` | 任意请求，缓冲。 |
 | `http.client.defaultClient()` | 其余函数共用的客户端，首次调用时创建。通过它配置（`defaultHeaders`、各超时、`maxRedirects`、`maxConnsPerHost`），或把你自己的客户端赋给`HttpClient.shared`。 |
 
