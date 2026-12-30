@@ -224,22 +224,18 @@ class StaticFiles {
 
     // Looks the extension of the target's final name component up in the
     // per-instance table; anything off the table is octet-stream (D-14).
-    // Scanned by one-character cells because s[i] yields a raw int byte.
+    // The leaf and its extension come from the fs lexical family. A
+    // leading dot is a dotfile's own head, not an extension: the gate
+    // reads "the extension covers the leaf whole", which is exactly fs.
+    // extension answering the leaf itself.
     private string mimeFor(string path) {
-        int leaf = 0;
-        int dot = -1;
-        for (int i = 0; i < path.length(); i = i + 1) {
-            string cell = path.substring(i, i + 1);
-            if (cell == "/" || cell == "\\") {
-                leaf = i + 1;
-                dot = -1;
-            } else if (cell == ".") {
-                dot = i;
-            }
+        string leaf = fs.basename(path);
+        string ext = fs.extension(leaf);
+        string key = "";
+        if (ext.length() > 0 && ext.length() < leaf.length()) {
+            key = ext.substring(1).toLower();
         }
-        string ext = "";
-        if (dot > leaf) { ext = path.substring(dot + 1).toLower(); }
-        if (m_types.containsKey(ext)) { return m_types.get(ext); }
+        if (m_types.containsKey(key)) { return m_types.get(key); }
         return "application/octet-stream";
     }
 
