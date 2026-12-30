@@ -29,7 +29,7 @@ int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 630;
+constexpr std::size_t kStdlibSymbolPin = 635;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {
@@ -51,8 +51,10 @@ static void TestLoadsRealStdLib() {
     // typed-reader wrappers + 4 Base64 codecs; the v11 park native and the
     // byte helpers moved from net, the monotonic clock moved to system in
     // v0.13.4), math 26 (the v0.13.12 CSPRNG byte surface randomBytes),
-    // fs 12 (the binary read pair readBytes/readFloats, plus the
-    // v0.13.12 writeBytes and modifiedTimeMs),
+    // fs 17 (the binary read pair readBytes/readFloats, the
+    // v0.13.12 writeBytes and modifiedTimeMs, and the v0.16.30 lexical
+    // path family: join (now a .n body), basename, dirname, extension,
+    // normalize, isAbsolute),
     // thread 7 (the K3 materialized package plus the P2-2 failure
     // probes), tensor 200 (the v0.12.7 surface: broadcasting
     // elementwise with scalar arms, the view family
@@ -170,7 +172,7 @@ static void TestCompletion() {
     index.LoadLibraryDir(STDLIB_DIR);
 
     const auto fsSyms = index.CompletePackage("fs");
-    CHECK(fsSyms.size() == 12);
+    CHECK(fsSyms.size() == 17);
 
     //Packages() lists every package with at least one record. Since
     //spec D-2 the scanner also records top-level type headers, so the

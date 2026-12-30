@@ -137,14 +137,6 @@ void FsRemove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
                 + ec.message() + ".");
 }
 
-//--- join -------------------------------------------------------------------
-void FsJoin(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
-    const std::string x = ArgString(h, a, 0);
-    const std::string y = ArgString(h, a, 1);
-    std::string joined = (fsys::path(x) / y).generic_string();
-    ReturnString(h, ret, joined);
-}
-
 //--- readBytes / readFloats / writeBytes / modifiedTimeMs -------------------
 // Shared whole-file read: open check, size cap and short-read check, with
 // every failure mapped to IOException naming the path.
@@ -301,9 +293,9 @@ void FsModifiedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 } // namespace
 
-// Module entry point. Everything touches the filesystem (unbounded
-// latency) and registers through the blocking channel — except join,
-// pure string composition on already-fetched arguments.
+// Module entry point. Everything registered here touches the
+// filesystem (unbounded latency) and goes through the blocking
+// channel; pure string logic moved into fs.n (v0.16.30).
 NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "fs", "exists",         &FsExists);
     regBlocking(registry, "fs", "isFile",         &FsIsFile);
@@ -316,6 +308,5 @@ NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "fs", "readFloats",     &FsReadFloats);
     regBlocking(registry, "fs", "writeBytes",     &FsWriteBytes);
     regBlocking(registry, "fs", "modifiedTimeMs", &FsModifiedTimeMs);
-    reg(registry, "fs", "join",        &FsJoin);
     return NLANG_HOST_ABI_VERSION;
 }

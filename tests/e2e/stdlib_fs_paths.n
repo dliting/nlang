@@ -1,0 +1,75 @@
+// stdlib_fs_paths — the lexical path family's edge-value matrix: the
+// Go filepath semantics table transcribed. basename/dirname/extension/
+// normalize/isAbsolute over the empty string, the root, ".." past the
+// root, repeated slashes, trailing slashes, and the UNC/drive lexical
+// forms. Every check names its own exit code.
+import fs;
+int main() {
+    // basename: Go filepath.Base
+    if (fs.basename("") != ".") return 10;
+    if (fs.basename("/") != "/") return 11;
+    if (fs.basename("a") != "a") return 12;
+    if (fs.basename("a/b") != "b") return 13;
+    if (fs.basename("a/b/") != "b") return 14;
+    if (fs.basename("a//") != "a") return 15;
+    if (fs.basename("//x/y") != "y") return 16;
+    if (fs.basename("C:/x/y") != "y") return 17;
+    if (fs.basename("..") != "..") return 18;
+    if (fs.basename("/..") != "..") return 19;
+
+    // dirname: Go filepath.Dir
+    if (fs.dirname("") != ".") return 20;
+    if (fs.dirname("/") != "/") return 21;
+    if (fs.dirname("a") != ".") return 22;
+    if (fs.dirname("a/b") != "a") return 23;
+    if (fs.dirname("a/b/") != "a/b") return 24;
+    if (fs.dirname("a//b") != "a") return 25;
+    if (fs.dirname("/a") != "/") return 26;
+    if (fs.dirname("a/b/c") != "a/b") return 27;
+    if (fs.dirname("../x") != "..") return 28;
+    if (fs.dirname("a/b/../c") != "a") return 29;
+
+    // extension: Go filepath.Ext
+    if (fs.extension("") != "") return 30;
+    if (fs.extension("a") != "") return 31;
+    if (fs.extension("a.b") != ".b") return 32;
+    if (fs.extension("a/b.c") != ".c") return 33;
+    if (fs.extension("a/.bashrc") != ".bashrc") return 34;
+    if (fs.extension("a/b.") != ".") return 35;
+    if (fs.extension("a.b/c") != "") return 36;
+    if (fs.extension("x/y.tar.gz") != ".gz") return 37;
+    if (fs.extension("a/b/") != "") return 38;
+    if (fs.extension("C:/x.d") != ".d") return 39;
+
+    // normalize: Go filepath.Clean
+    if (fs.normalize("") != ".") return 40;
+    if (fs.normalize("/") != "/") return 41;
+    if (fs.normalize("a//b") != "a/b") return 42;
+    if (fs.normalize("a/./b") != "a/b") return 43;
+    if (fs.normalize("a/../b") != "b") return 44;
+    if (fs.normalize("../a") != "../a") return 45;
+    if (fs.normalize("a/../..") != "..") return 46;
+    if (fs.normalize("a/../../b") != "../b") return 47;
+    if (fs.normalize("/..") != "/") return 48;
+    if (fs.normalize("/../a") != "/a") return 49;
+    if (fs.normalize("a/b/") != "a/b") return 50;
+    if (fs.normalize("./a") != "a") return 51;
+    if (fs.normalize(".") != ".") return 52;
+    if (fs.normalize("..") != "..") return 53;
+    if (fs.normalize("//x") != "/x") return 54;
+    if (fs.normalize("//x//y/../z") != "/x/z") return 55;
+    if (fs.normalize("C:/a/../b") != "C:/b") return 56;
+
+    // isAbsolute: lexical shapes
+    if (fs.isAbsolute("")) return 57;
+    if (fs.isAbsolute("a/b")) return 58;
+    if (!fs.isAbsolute("/")) return 59;
+    if (!fs.isAbsolute("/a")) return 60;
+    if (!fs.isAbsolute("C:/x")) return 61;
+    if (!fs.isAbsolute("c:/x")) return 62;
+    if (fs.isAbsolute("C:")) return 63;
+    if (fs.isAbsolute("C:x")) return 64;
+    if (!fs.isAbsolute("//x")) return 65;
+    if (fs.isAbsolute("1:/x")) return 66;
+    return 0;
+}
