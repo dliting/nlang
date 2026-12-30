@@ -58,7 +58,7 @@ int main() {
             shapeOk = false;
         }
     }
-    io.print("plain length: ${plainLen}, paired length: ${pairedLen}");
+    io.printLine("plain length: ${plainLen}, paired length: ${pairedLen}");
     if (plainLen == 10 && pairedLen == 10 && shapeOk) {
         return 21;
     }

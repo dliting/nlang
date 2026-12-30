@@ -13,7 +13,7 @@ int expectThrowLong(JsonValue node, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("long row got [" + got + "] want [" + want + "]");
+    io.printLine("long row got [" + got + "] want [" + want + "]");
     return 1;
 }
 
@@ -26,7 +26,7 @@ int expectThrowInt(JsonValue node, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("int row got [" + got + "] want [" + want + "]");
+    io.printLine("int row got [" + got + "] want [" + want + "]");
     return 1;
 }
 
@@ -39,7 +39,7 @@ int checkParseMessage(string text, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("parse row [" + text + "] got [" + got + "] want [" + want + "]");
+    io.printLine("parse row [" + text + "] got [" + got + "] want [" + want + "]");
     return 1;
 }
 

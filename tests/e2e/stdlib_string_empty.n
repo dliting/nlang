@@ -27,6 +27,6 @@ int main() {
         default: { bad = 12; break; }
     }
     if (bad != 0) { return bad; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -16,3 +16,15 @@ stdlib_io_writefile_arg_compile_error compile_error
 stdlib_io_void_arg_compile_error compile_error
 stdlib_io_exc_subclass 0
 stdlib_io_write_missing_dir_caught 0
+# --- v0.16.30 retirement probes: io.printLine/eprint renamed printLine/eprintLine ---
+io_print_retired_qualified compile_error is retired; write io.printLine
+io_print_retired_bare compile_error is retired; write io.printLine
+io_eprint_retired_hint compile_error is retired; write io.eprintLine
+retire_member_miss_print compile_error does not exist or is not accessible;!is retired
+retire_static_miss_print compile_error does not exist or is not accessible;!is retired
+retire_private_member_print compile_error does not exist or is not accessible;!is retired
+retire_this_receiver_print compile_error does not exist or is not accessible;!is retired
+retire_user_class_dict compile_error does not exist or is not accessible;!is retired
+retire_shadow_module compile_error does not exist or is not accessible;!is retired
+retire_user_module_qual compile_error does not exist or is not accessible;!is retired
+retire_void_member_miss compile_error does not exist or is not accessible;!is retired

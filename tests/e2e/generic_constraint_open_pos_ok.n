@@ -27,6 +27,6 @@ int main() {
     if (s.f != 7) { return 3; }
     if (i.cmp(2) != 0) { return 4; }
     if (r != 1) { return 5; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

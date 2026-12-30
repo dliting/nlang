@@ -36,6 +36,6 @@ int main() {
     thread.join(t1); thread.join(t2);
     if (p.n != 4) { return 1; }
     cli.close(); c.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

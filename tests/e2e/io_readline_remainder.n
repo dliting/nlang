@@ -7,6 +7,6 @@ int main() {
     if (rest != " 20") return 2;
     if (io.readLine() != "") return 3;   //end-of-input sentinel
     if (io.hasInput()) return 4;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

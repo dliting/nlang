@@ -16,7 +16,7 @@ int main() {
     Promise<int> p = Promise();
     p.complete(1);
     int r = f.get() + p.future().get();
-    io.print(r);
+    io.printLine(r);
     if (r == 6) { return 0; }
     return 9;
 }

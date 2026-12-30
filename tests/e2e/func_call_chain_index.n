@@ -9,6 +9,6 @@ int main() {
     func<int, int>[] fs = [twice];
     int y = fs[0](5);
     string s = fs[0](5).toString();
-    if (y == 10 && s == "10") { io.print("ok"); }
+    if (y == 10 && s == "10") { io.printLine("ok"); }
     return 0;
 }

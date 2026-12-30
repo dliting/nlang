@@ -11,6 +11,6 @@ int main() {
     if (s.indexOf("o", -3) != 4) { return 4; }
     if (s.indexOf("", 3) != 3) { return 5; }
     if (s.indexOf("x", 100) != -1) { return 6; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

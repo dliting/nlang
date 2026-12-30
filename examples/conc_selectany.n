@@ -23,7 +23,7 @@ int main() {
     Future<int>[] arr = [a, b];
     int winner = Future.selectAny(arr);
     int total = a.get() + b.get();
-    io.print("selectAny: winner ${winner}, total ${total}");
+    io.printLine("selectAny: winner ${winner}, total ${total}");
 
     //Form 2 (the old workaround): one forwarder per source; the first
     //message through the channel is the winner.
@@ -38,6 +38,6 @@ int main() {
     thread.join(t0);
     thread.join(t1);
     int total2 = 30 + 20;
-    io.print("channel converge: winner ${winner2}, total ${total2}");
+    io.printLine("channel converge: winner ${winner2}, total ${total2}");
     return 22;
 }

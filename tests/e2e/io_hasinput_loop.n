@@ -7,6 +7,6 @@ int main() {
         echo += io.readLine() + ";";
     }
     if (echo != "a;b;") return 1;
-    io.print("done");
+    io.printLine("done");
     return 0;
 }

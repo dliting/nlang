@@ -32,7 +32,7 @@ int main() {
         Object w = o as List<int>;
         acc = acc + 4;             // direct-channel mirror
     } catch (InvalidCastException e) { acc = acc + 8; }
-    if (acc == 1 + 4) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 4) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

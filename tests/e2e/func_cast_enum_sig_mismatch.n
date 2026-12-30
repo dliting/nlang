@@ -22,7 +22,7 @@ int main() {
         func<int, Color> h = o2 as func<int, Color>;
         acc = acc + 4;             // mirror direction
     } catch (InvalidCastException ex) { acc = acc + 8; }
-    if (acc == 2 + 8) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 2 + 8) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

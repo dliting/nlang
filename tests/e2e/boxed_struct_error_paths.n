@@ -43,6 +43,6 @@ int main() {
     }
     Point q = o as Point;       //the right identity still works
     assert(q.x == 3);
-    io.print("paths");
+    io.printLine("paths");
     return acc;                 //7 = all three error paths fired
 }

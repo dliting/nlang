@@ -6,6 +6,6 @@ int main() {
     if (rtt < 0) { return 1; }
     int rtt2 = net.ping("localhost", 3000);   //DNS path
     if (rtt2 < 0) { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -162,7 +162,7 @@ def scenario_publish_install_run(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import libfoo;\n'
-        'int main() { io.print(libfoo.libfoo_value()); return 0; }\n',
+        'int main() { io.printLine(libfoo.libfoo_value()); return 0; }\n',
         dependencies=[('libfoo', '^1.0.0')])
     result = install(npkg, app, [registry])
     report = result.stdout
@@ -284,7 +284,7 @@ def scenario_stale_lock(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import lib;\n'
-        'int main() { io.print(lib.lib_value()); return 0; }\n',
+        'int main() { io.printLine(lib.lib_value()); return 0; }\n',
         dependencies=[('lib', '^1.0.0')])
     install(npkg, app, [registry])
     build_package(ncc, app, out / 'app.npkg')
@@ -368,7 +368,7 @@ def scenario_nvm_lock(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import libone;\n'
-        'int main() { io.print(libone.one_value()); return 0; }\n',
+        'int main() { io.printLine(libone.one_value()); return 0; }\n',
         dependencies=[('libone', '^1.0.0')])
     install(npkg, app, [registry])
     run_out = root / 'run'
@@ -414,7 +414,7 @@ def scenario_multi_registry(ncc, nvm, npkg, root):
         root / 'app', 'app',
         'import io;\n'
         'import y;\n'
-        'int main() { io.print(y.y_value()); return 0; }\n',
+        'int main() { io.printLine(y.y_value()); return 0; }\n',
         dependencies=[('y', '^1.0.0')])
     install(npkg, app, [registry_a, registry_b])
     lock = lock_text(root / 'app')

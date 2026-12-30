@@ -7,8 +7,8 @@ import io;
 int main() {
     Promise<int> p = Promise();
     Future<int> f = p.future();
-    io.print(f.isDone());          // expect: false
+    io.printLine(f.isDone());          // expect: false
     Future<int> f2 = p.future();   // second handle, same decision state
-    io.print(f2.isDone());         // expect: false
+    io.printLine(f2.isDone());         // expect: false
     return 0;
 }

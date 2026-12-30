@@ -14,8 +14,8 @@ string wrap(string s) { return "[" + s + "]"; }
 
 int main() {
     Badge b = Badge();
-    io.print(wrap(b));
+    io.printLine(wrap(b));
     func<string, string> f = wrap;
-    io.print(wrap(f));
+    io.printLine(wrap(f));
     return 0;
 }

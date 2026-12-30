@@ -11,7 +11,7 @@ int freeCall<T>(T v) {
 }
 int main() {
     int r = freeCall(Doc());
-    io.print("r=" + r.toString());
+    io.printLine("r=" + r.toString());
     if (r != 7) { return 3; }
     return 0;
 }

@@ -5,10 +5,10 @@ import io;
 int main() {
     try {
         char c = 1114112 as char;
-        io.print(c);
+        io.printLine(c);
         return 1;
     } catch (Exception e) {
-        io.print("invalid");
+        io.printLine("invalid");
     }
     return 0;
 }

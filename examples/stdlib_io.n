@@ -3,18 +3,18 @@
 
 import io;
 int main() {
-    io.print("console output");           // string
-    io.print(42);                         // int, converted at the call site
-    io.print(2.5);                        // float (%g format)
+    io.printLine("console output");           // string
+    io.printLine(42);                         // int, converted at the call site
+    io.printLine(2.5);                        // float (%g format)
 
     io.writeFile("io_example.txt", "line one\nline two");
-    io.print(io.readFile("io_example.txt"));
+    io.printLine(io.readFile("io_example.txt"));
     io.appendFile("io_example.txt", "\nline three");
-    io.print(io.readFile("io_example.txt"));
+    io.printLine(io.readFile("io_example.txt"));
 
     // readLine reads one stdin line; EOF and an empty line both give "".
     string echoed = io.readLine();
     if (echoed != "")
-        io.print("hello " + echoed);
+        io.printLine("hello " + echoed);
     return 0;
 }

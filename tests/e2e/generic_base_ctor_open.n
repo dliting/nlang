@@ -15,6 +15,6 @@ class Sub<T> : Box<T> {
 }
 int main() {
     Sub<string> s = Sub<string>("hi");
-    io.print(s.value);
+    io.printLine(s.value);
     return 0;
 }

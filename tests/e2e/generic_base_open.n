@@ -17,7 +17,7 @@ class Dog {
 }
 int main() {
     Wrap<Dog> w = Wrap<Dog>(Dog());
-    io.print(w.value.age);
+    io.printLine(w.value.age);
     //The spec's open-form face: the upcast to the substituted base
     //resolves through the open edge, and typeName spells the
     //module-qualified user-class convention — the generic base never

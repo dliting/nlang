@@ -61,7 +61,7 @@ An exact `import` opens both spellings — the qualified `lib.f()` and
 the bare `f()`; a wildcard `import` opens qualified calls only.
 Referencing a member of an unimported standard library package (or a
 known project module) without importing it reports a "not imported"
-diagnostic — for example, calling `io.print` without `import io;`
+diagnostic — for example, calling `io.printLine` without `import io;`
 reports `Package 'io' is not imported. Add 'import io;' at the top of
 this file.`. Syntax that lowers to a package implicitly reports the
 same diagnostic, naming the lowered shape in parentheses — the fancy

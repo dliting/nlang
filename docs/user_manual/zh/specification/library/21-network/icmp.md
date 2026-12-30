@@ -21,11 +21,11 @@ import net;
 int main() {
     try {
         int rtt = net.ping("127.0.0.1", 3000);
-        io.print("loopback rtt=" + rtt.toString() + "ms\n");
+        io.printLine("loopback rtt=" + rtt.toString() + "ms\n");
     } catch (TimeoutException e) {
-        io.print("no echo before the deadline\n");
+        io.printLine("no echo before the deadline\n");
     } catch (SocketException e) {
-        io.print("icmp unavailable: " + e.message + "\n");
+        io.printLine("icmp unavailable: " + e.message + "\n");
     }
     return 0;
 }

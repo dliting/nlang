@@ -42,7 +42,7 @@ int main() {
     try {
         throw PlainBoom();
     } catch (PlainBoom p) {
-        io.print("normal-caught");
+        io.printLine("normal-caught");
     }
     return 0;
 }
@@ -75,7 +75,7 @@ int main() {
         } catch (BoomA a) {
         }
     } catch (BoomB b) {
-        io.print("repl-caught");
+        io.printLine("repl-caught");
     }
     return 0;
 }

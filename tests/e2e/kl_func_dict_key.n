@@ -11,14 +11,14 @@ int main() {
     d.set(a, 10);
     func<int, int> b = dbl;
     d.set(b, 20);
-    if (d.count() != 1) return 1;        // overwrite, not append
+    if (d.length() != 1) return 1;        // overwrite, not append
     if (!d.containsKey(b)) return 2;
     if (d.get(b) != 20) return 3;
     if (d.remove(b) != 1) return 4;      // removed by content key (bool as int)
-    if (d.count() != 0) return 5;
+    if (d.length() != 0) return 5;
     d.set(a, 5);
     func<int, int> c = inc;
     d.set(c, 6);
-    if (d.count() != 2) return 6;        // distinct functions coexist
+    if (d.length() != 2) return 6;        // distinct functions coexist
     return 0;
 }

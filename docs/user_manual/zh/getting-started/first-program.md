@@ -4,12 +4,12 @@
 import io;
 
 int main() {
-    io.print("hello, NLang");
+    io.printLine("hello, NLang");
     return 0;
 }
 ```
 
-`main`是入口函数，返回值就是进程退出码；`io.print`向标准输出写一行文字。
+`main`是入口函数，返回值就是进程退出码；`io.printLine`向标准输出写一行文字。
 
 ### 路径A：在nide中
 
@@ -32,7 +32,7 @@ int main() {
 
 想省掉`main()`样板？nlang直接运行顶层语句，一行就够（安装包用户用`bin\nlang`）：
 
-    nlang -c "import io; io.print(\"hello, NLang\");"
+    nlang -c "import io; io.printLine(\"hello, NLang\");"
 
 脚本模式的完整语义见[nlang](../cli-tools/nlang.md)。
 

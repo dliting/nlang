@@ -70,12 +70,12 @@ int main() {
 
 ## 探测任务失败
 
-有时等待并不是合适的动作：监视循环想在不挂起的前提下查看任务状态。`thread.isFailed`与`thread.failure`是对派生任务失败状态的非阻塞读取：
+有时等待并不是合适的动作：监视循环想在不挂起的前提下查看任务状态。`thread.isFailed`与`thread.getFailure`是对派生任务失败状态的非阻塞读取：
 
 | 成员 | 形态 | 语义 |
 |---|---|---|
 | `thread.isFailed(t)` | `Thread` → `bool` | 目标以未捕获异常结束后为`true`；运行中与干净完成均为`false`。纯读取——从不把失败标记为已观测 |
-| `thread.failure(t)` | `Thread` → `Exception` | 目标的原异常对象（与`join`重抛的是同一实例），目标尚未失败时为`null`。取回即观测：经此处取走的失败不再出现在运行结束报告里 |
+| `thread.getFailure(t)` | `Thread` → `Exception` | 目标的原异常对象（与`join`重抛的是同一实例），目标尚未失败时为`null`。取回即观测：经此处取走的失败不再出现在运行结束报告里 |
 
 两个函数的句柄校验与`join`相同（null句柄抛`NullPointerException`；已死的上下文id是运行期错误）。它们从不挂起，轮询循环里用是安全的：
 
@@ -95,8 +95,8 @@ int main() {
         thread.yield();
     }
     if (thread.isFailed(t)) {
-        Exception e = thread.failure(t);
-        io.print(e.message);       // disk full
+        Exception e = thread.getFailure(t);
+        io.printLine(e.message);       // disk full
     }
     return 0;
 }

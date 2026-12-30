@@ -4,13 +4,13 @@
 import io;
 
 int main() {
-    io.print("hello, NLang");
+    io.printLine("hello, NLang");
     return 0;
 }
 ```
 
 `main` is the entry function and its return value is the process exit
-code; `io.print` writes one line of text to standard output.
+code; `io.printLine` writes one line of text to standard output.
 
 ### Path A: in nide
 
@@ -48,7 +48,7 @@ Run in the directory that holds the source (installer users use
 Want to skip the `main()` boilerplate? nlang runs top-level statements
 directly — one line is enough (installer users: `bin\nlang`):
 
-    nlang -c "import io; io.print(\"hello, NLang\");"
+    nlang -c "import io; io.printLine(\"hello, NLang\");"
 
 The full script-mode semantics are on the [nlang](../cli-tools/nlang.md)
 page.

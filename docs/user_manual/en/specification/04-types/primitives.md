@@ -143,7 +143,7 @@ a char is in the source file, after compilation, and on the console:
   code point as its 1-4 UTF-8 bytes. In the other direction,
   `s.charAt(i)` decodes the code point starting at byte i, and
   `"65".toChar()` parses a decimal code point.
-- **The console receives UTF-8 bytes.** `io.print` writes a char as
+- **The console receives UTF-8 bytes.** `io.printLine` writes a char as
   its UTF-8 encoding and a string as its raw bytes, verbatim, to
   standard output. The command-line tools switch the attached console
   to the UTF-8 code page at startup, so the default Windows console

@@ -174,7 +174,7 @@ bool isSessionId(string id) {
 // then close it (D-22).
 int closeServer(web.app.App app) {
     if (app.drain(5000) != 0) {
-        io.print("the server drained with a residual connection");
+        io.printLine("the server drained with a residual connection");
         return 1;
     }
     app.close();
@@ -201,7 +201,7 @@ int main() {
     if (legSecureCookie() != 0) { bad = bad + 1; }
     if (legHostPrefix() != 0) { bad = bad + 1; }
     if (legPrefixNeedsSecure() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 
@@ -230,33 +230,33 @@ int legNewCookie() {
     int bad = 0;
     http.HttpResponse res = http.client.get(Harness.base + "/login");
     if (res.statusCode != 200 || res.bodyText() != "login:true:false") {
-        io.print("leg A answered " + res.statusCode.toString() + " body=" + res.bodyText());
+        io.printLine("leg A answered " + res.statusCode.toString() + " body=" + res.bodyText());
         bad = bad + 1;
     }
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg A sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg A sent " + lines.length().toString() + " Set-Cookie lines");
         return bad + 1;
     }
     string line = lines.get(0);
     const string name = "nlang_session";
     if (!line.startsWith(name + "=")) {
-        io.print("leg A the cookie line is " + line);
+        io.printLine("leg A the cookie line is " + line);
         bad = bad + 1;
     }
     // The name and its '=' come before the 32-character id, then the first attribute.
     if (line.indexOf(";") != name.length() + 1 + 32) {
-        io.print("leg A the first ';' is at " + line.indexOf(";").toString() + " of " + line);
+        io.printLine("leg A the first ';' is at " + line.indexOf(";").toString() + " of " + line);
         bad = bad + 1;
     }
     string id = cookieId(line);
     if (!isSessionId(id)) {
-        io.print("leg A the id is not 32 lower-case hex characters: " + id);
+        io.printLine("leg A the id is not 32 lower-case hex characters: " + id);
         bad = bad + 1;
     }
     string want = name + "=" + id + "; Path=/; HttpOnly; SameSite=Lax";
     if (line != want) {
-        io.print("leg A the cookie line is " + line + ", want " + want);
+        io.printLine("leg A the cookie line is " + line + ", want " + want);
         bad = bad + 1;
     }
     SessionTrace.idA = id;
@@ -269,11 +269,11 @@ int legReturnSeen() {
     int bad = 0;
     http.HttpResponse res = getWithCookie(Harness.base + "/count", "nlang_session=" + SessionTrace.idA);
     if (res.bodyText() != "1:false:false") {
-        io.print("leg B the count leg read " + res.bodyText() + ", want 1:false:false");
+        io.printLine("leg B the count leg read " + res.bodyText() + ", want 1:false:false");
         bad = bad + 1;
     }
     if (res.headers.getAll("Set-Cookie").length() != 0) {
-        io.print("leg B a returning session got a Set-Cookie anyway");
+        io.printLine("leg B a returning session got a Set-Cookie anyway");
         bad = bad + 1;
     }
     return bad;
@@ -285,19 +285,19 @@ int legReadOnly() {
     int bad = 0;
     http.HttpResponse res = getWithCookie(Harness.base + "/peek", "nlang_session=" + SessionTrace.idA);
     if (res.bodyText() != "2") {
-        io.print("leg C the read-only pass saw " + res.bodyText() + ", want 2");
+        io.printLine("leg C the read-only pass saw " + res.bodyText() + ", want 2");
         bad = bad + 1;
     }
     if (res.headers.getAll("Set-Cookie").length() != 0) {
-        io.print("leg C a read-only request answered with a Set-Cookie");
+        io.printLine("leg C a read-only request answered with a Set-Cookie");
         bad = bad + 1;
     }
     web.session.Session rec = Harness.store.load(SessionTrace.idA);
     if (rec == null) {
-        io.print("leg C the record of the visited session is gone");
+        io.printLine("leg C the record of the visited session is gone");
         bad = bad + 1;
     } else if (rec.getInt("visits", 0) != 2) {
-        io.print("leg C the record now counts " + rec.getInt("visits", -1).toString() + ", want 2");
+        io.printLine("leg C the record now counts " + rec.getInt("visits", -1).toString() + ", want 2");
         bad = bad + 1;
     }
     return bad;
@@ -312,23 +312,23 @@ int legForgedId() {
     string forged = "00000000000000000000000000000000";
     http.HttpResponse res = getWithCookie(Harness.base + "/login", "nlang_session=" + forged);
     if (res.bodyText() != "login:true:true") {
-        io.print("leg D the forged cookie read " + res.bodyText() + ", want login:true:true");
+        io.printLine("leg D the forged cookie read " + res.bodyText() + ", want login:true:true");
         bad = bad + 1;
     }
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg D sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg D sent " + lines.length().toString() + " Set-Cookie lines");
         bad = bad + 1;
     } else {
         string id = cookieId(lines.get(0));
         if (id == forged || !isSessionId(id)) {
-            io.print("leg D the cookie carried " + id);
+            io.printLine("leg D the cookie carried " + id);
             bad = bad + 1;
         }
         SessionTrace.idC = id;
         http.HttpResponse back = getWithCookie(Harness.base + "/whoami", "nlang_session=" + id);
         if (back.bodyText() != ":false:false") {
-            io.print("leg D the id it just minted reports " + back.bodyText() + ", want :false:false");
+            io.printLine("leg D the id it just minted reports " + back.bodyText() + ", want :false:false");
             bad = bad + 1;
         }
     }
@@ -342,26 +342,26 @@ int legRotate() {
     http.HttpResponse res = getWithCookie(Harness.base + "/login2", "nlang_session=" + SessionTrace.idA);
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg E sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg E sent " + lines.length().toString() + " Set-Cookie lines");
         return bad + 1;
     }
     string idB = cookieId(lines.get(0));
     if (idB == SessionTrace.idA || !isSessionId(idB)) {
-        io.print("leg E the rotated id is " + idB);
+        io.printLine("leg E the rotated id is " + idB);
         bad = bad + 1;
     }
     if (res.bodyText() != idB) {
-        io.print("leg E the handler saw " + res.bodyText() + " and the cookie " + idB);
+        io.printLine("leg E the handler saw " + res.bodyText() + " and the cookie " + idB);
         bad = bad + 1;
     }
     SessionTrace.idB = idB;
     if (Harness.store.load(SessionTrace.idA) != null) {
-        io.print("leg E the old id still has a record in the store");
+        io.printLine("leg E the old id still has a record in the store");
         bad = bad + 1;
     }
     http.HttpResponse who = getWithCookie(Harness.base + "/whoami", "nlang_session=" + idB);
     if (who.bodyText() != "ada:false:false") {
-        io.print("leg E the new id reports " + who.bodyText() + ", want ada:false:false");
+        io.printLine("leg E the new id reports " + who.bodyText() + ", want ada:false:false");
         bad = bad + 1;
     }
     return bad;
@@ -374,27 +374,27 @@ int legDestroy() {
     int bad = 0;
     http.HttpResponse res = getWithCookie(Harness.base + "/logout", "nlang_session=" + SessionTrace.idB);
     if (res.statusCode != 204) {
-        io.print("leg F the logout answered " + res.statusCode.toString());
+        io.printLine("leg F the logout answered " + res.statusCode.toString());
         bad = bad + 1;
     }
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg F sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg F sent " + lines.length().toString() + " Set-Cookie lines");
         bad = bad + 1;
     } else {
         string want = "nlang_session=" + SessionTrace.idB + "; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
         if (lines.get(0) != want) {
-            io.print("leg F the cookie line is " + lines.get(0) + ", want " + want);
+            io.printLine("leg F the cookie line is " + lines.get(0) + ", want " + want);
             bad = bad + 1;
         }
     }
     if (Harness.store.load(SessionTrace.idB) != null) {
-        io.print("leg F the destroyed session still has a record");
+        io.printLine("leg F the destroyed session still has a record");
         bad = bad + 1;
     }
     http.HttpResponse who = getWithCookie(Harness.base + "/whoami", "nlang_session=" + SessionTrace.idB);
     if (who.bodyText() != ":true:true") {
-        io.print("leg F the destroyed id now reads " + who.bodyText() + ", want :true:true");
+        io.printLine("leg F the destroyed id now reads " + who.bodyText() + ", want :true:true");
         bad = bad + 1;
     }
     return bad;
@@ -407,24 +407,24 @@ int legCookiesCoexist() {
     http.HttpResponse res = http.client.get(Harness.base + "/cookies");
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 3) {
-        io.print("leg G sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg G sent " + lines.length().toString() + " Set-Cookie lines");
         return bad + 1;
     }
     if (lines.get(0) != "theme=dark; Path=/; HttpOnly; SameSite=Lax") {
-        io.print("leg G the first line is " + lines.get(0));
+        io.printLine("leg G the first line is " + lines.get(0));
         bad = bad + 1;
     }
     if (lines.get(1) != "sid2=x; Path=/app; Max-Age=86400; HttpOnly; SameSite=Lax") {
-        io.print("leg G the second line is " + lines.get(1));
+        io.printLine("leg G the second line is " + lines.get(1));
         bad = bad + 1;
     }
     string session = lines.get(2);
     if (!session.startsWith("nlang_session=") || !session.endsWith("; Path=/; HttpOnly; SameSite=Lax")) {
-        io.print("leg G the session line is " + session);
+        io.printLine("leg G the session line is " + session);
         bad = bad + 1;
     }
     if (!isSessionId(cookieId(session))) {
-        io.print("leg G the session line carries " + cookieId(session));
+        io.printLine("leg G the session line carries " + cookieId(session));
         bad = bad + 1;
     }
     return bad;
@@ -443,16 +443,16 @@ int legAnonRead() {
     http.HttpResponse res = http.client.get(base + "/anon");
     string body = res.bodyText();
     if (!body.startsWith("true:")) {
-        io.print("leg C2 the anonymous request reports " + body);
+        io.printLine("leg C2 the anonymous request reports " + body);
         bad = bad + 1;
     }
     if (res.headers.getAll("Set-Cookie").length() != 0) {
-        io.print("leg C2 a session that was never written got a Set-Cookie");
+        io.printLine("leg C2 a session that was never written got a Set-Cookie");
         bad = bad + 1;
     }
     string id = body.substring(5);
     if (store.load(id) != null) {
-        io.print("leg C2 an unwritten session still got stored");
+        io.printLine("leg C2 an unwritten session still got stored");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -474,35 +474,35 @@ int legSweep() {
 
     http.HttpResponse first = http.client.get(base + "/s");
     if (first.bodyText() != "true:false") {
-        io.print("leg S the first visit reports " + first.bodyText() + ", want true:false");
+        io.printLine("leg S the first visit reports " + first.bodyText() + ", want true:false");
         bad = bad + 1;
     }
     string id = SessionTrace.stamp.id;
     long deadline = SessionTrace.stamp.expiresAtMs;
     if (big.load(id) == null) {
-        io.print("leg S the visited session has no record to sweep");
+        io.printLine("leg S the visited session has no record to sweep");
         bad = bad + 1;
     }
     if (big.sweepExpired(deadline) != 0) {
-        io.print("leg S the sweep at the expiry instant itself removed a record");
+        io.printLine("leg S the sweep at the expiry instant itself removed a record");
         bad = bad + 1;
     }
     if (big.sweepExpired(deadline + 1) != 1) {
-        io.print("leg S the sweep one millisecond past the expiry removed something else than 1");
+        io.printLine("leg S the sweep one millisecond past the expiry removed something else than 1");
         bad = bad + 1;
     }
     if (big.load(id) != null) {
-        io.print("leg S the swept record came back");
+        io.printLine("leg S the swept record came back");
         bad = bad + 1;
     }
 
     http.HttpResponse again = getWithCookie(base + "/s", "nlang_session=" + id);
     if (again.bodyText() != "true:true") {
-        io.print("leg S the swept id now reports " + again.bodyText() + ", want true:true");
+        io.printLine("leg S the swept id now reports " + again.bodyText() + ", want true:true");
         bad = bad + 1;
     }
     if (big.sweepExpired(deadline + 1) != 0) {
-        io.print("leg S the second sweep at the same instant removed a record again");
+        io.printLine("leg S the second sweep at the same instant removed a record again");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -523,21 +523,21 @@ int legNoStore() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/need");
     if (res.statusCode != 500 || res.bodyText() != "internal error") {
-        io.print("leg I the unconfigured session answered " + res.statusCode.toString()
+        io.printLine("leg I the unconfigured session answered " + res.statusCode.toString()
             + " body=" + res.bodyText());
         bad = bad + 1;
     }
     string want = "web.app.App.useSessions: no session store configured.";
     if (!SessionTrace.errorMsg.startsWith(want)) {
-        io.print("leg I the hook was handed " + SessionTrace.errorMsg);
+        io.printLine("leg I the hook was handed " + SessionTrace.errorMsg);
         bad = bad + 1;
     }
     if (res.headers.get("X-Exc-Msg") != want) {
-        io.print("leg I the response header carries " + res.headers.get("X-Exc-Msg"));
+        io.printLine("leg I the response header carries " + res.headers.get("X-Exc-Msg"));
         bad = bad + 1;
     }
     if (SessionTrace.onErrorCalls != 1) {
-        io.print("leg I the hook ran " + SessionTrace.onErrorCalls.toString() + " times");
+        io.printLine("leg I the hook ran " + SessionTrace.onErrorCalls.toString() + " times");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -555,7 +555,7 @@ int legLateConfig() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/p");
     if (res.statusCode != 200) {
-        io.print("leg J the warm-up request answered " + res.statusCode.toString());
+        io.printLine("leg J the warm-up request answered " + res.statusCode.toString());
         bad = bad + 1;
     }
 
@@ -566,12 +566,12 @@ int legLateConfig() {
         refused = true;
         string want = "web.app.App.useSessions: sessions must be configured before the first request.";
         if (!ex.message.startsWith(want)) {
-            io.print("leg J the late store was refused with " + ex.message);
+            io.printLine("leg J the late store was refused with " + ex.message);
             bad = bad + 1;
         }
     }
     if (!refused) {
-        io.print("leg J a store configured after the first request was accepted");
+        io.printLine("leg J a store configured after the first request was accepted");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -596,28 +596,28 @@ int legWriteBeforeThrow() {
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
     http.HttpResponse res = http.client.get(base + "/boom");
     if (res.statusCode != 500) {
-        io.print("leg K the throwing handler answered " + res.statusCode.toString());
+        io.printLine("leg K the throwing handler answered " + res.statusCode.toString());
         bad = bad + 1;
     }
     if (SessionTrace.onErrorCalls != 1) {
-        io.print("leg K the hook ran " + SessionTrace.onErrorCalls.toString() + " times");
+        io.printLine("leg K the hook ran " + SessionTrace.onErrorCalls.toString() + " times");
         bad = bad + 1;
     }
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg K the thrown request sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg K the thrown request sent " + lines.length().toString() + " Set-Cookie lines");
         bad = bad + 1;
         return bad + closeServer(app);
     }
     string id = cookieId(lines.get(0));
     if (!isSessionId(id)) {
-        io.print("leg K the thrown request's cookie carried " + id);
+        io.printLine("leg K the thrown request's cookie carried " + id);
         bad = bad + 1;
         return bad + closeServer(app);
     }
     http.HttpResponse again = getWithCookie(base + "/peek", "nlang_session=" + id);
     if (again.bodyText() != "1") {
-        io.print("leg K the session written before the throw reads " + again.bodyText() + ", want 1");
+        io.printLine("leg K the session written before the throw reads " + again.bodyText() + ", want 1");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -637,14 +637,14 @@ int legSecureCookie() {
     http.HttpResponse res = http.client.get(base + "/login");
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg L sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg L sent " + lines.length().toString() + " Set-Cookie lines");
         return bad + closeServer(app);
     }
     const string name = "nlang_session";
     string id = cookieId(lines.get(0));
     string want = name + "=" + id + "; Path=/; HttpOnly; Secure; SameSite=Lax";
     if (lines.get(0) != want) {
-        io.print("leg L the cookie line is " + lines.get(0) + ", want " + want);
+        io.printLine("leg L the cookie line is " + lines.get(0) + ", want " + want);
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -666,28 +666,28 @@ int legHostPrefix() {
     const string name = "__Host-nlang_session";
     List<string> lines = res.headers.getAll("Set-Cookie");
     if (lines.length() != 1) {
-        io.print("leg M sent " + lines.length().toString() + " Set-Cookie lines");
+        io.printLine("leg M sent " + lines.length().toString() + " Set-Cookie lines");
         return bad + closeServer(app);
     }
     string line = lines.get(0);
     string id = cookieId(line);
     if (!isSessionId(id)) {
-        io.print("leg M the prefixed cookie carried " + id);
+        io.printLine("leg M the prefixed cookie carried " + id);
         bad = bad + 1;
     }
     // The name is 7 bytes longer than the default one, then comes '=' and the 32-byte id.
     if (line.indexOf(";") != name.length() + 1 + 32) {
-        io.print("leg M the first ';' is at " + line.indexOf(";").toString() + " of " + line);
+        io.printLine("leg M the first ';' is at " + line.indexOf(";").toString() + " of " + line);
         bad = bad + 1;
     }
     string want = name + "=" + id + "; Path=/; HttpOnly; Secure; SameSite=Lax";
     if (line != want) {
-        io.print("leg M the cookie line is " + line + ", want " + want);
+        io.printLine("leg M the cookie line is " + line + ", want " + want);
         bad = bad + 1;
     }
     http.HttpResponse again = getWithCookie(base + "/count", name + "=" + id);
     if (again.bodyText() != "1:false:false") {
-        io.print("leg M the prefixed id read " + again.bodyText() + ", want 1:false:false");
+        io.printLine("leg M the prefixed id read " + again.bodyText() + ", want 1:false:false");
         bad = bad + 1;
     }
     bad = bad + closeServer(app);
@@ -707,12 +707,12 @@ int legPrefixNeedsSecure() {
         refused = true;
         string want = "web.app.App.useSessions: the __Host- cookie prefix requires the Secure attribute.";
         if (!ex.message.startsWith(want)) {
-            io.print("leg N the prefix without Secure was refused with " + ex.message);
+            io.printLine("leg N the prefix without Secure was refused with " + ex.message);
             bad = bad + 1;
         }
     }
     if (!refused) {
-        io.print("leg N the __Host- prefix was accepted without Secure");
+        io.printLine("leg N the __Host- prefix was accepted without Secure");
         bad = bad + 1;
     }
     return bad;

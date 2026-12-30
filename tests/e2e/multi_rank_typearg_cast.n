@@ -33,7 +33,7 @@ int main() {
         Object matched = vectorCaster.cast(vectorValue);
         acc = acc + 16;
     } catch (InvalidCastException e) { acc = acc + 32; }
-    io.print("acc=" + acc.toString());
-    if (acc == 25) io.print("ok");
+    io.printLine("acc=" + acc.toString());
+    if (acc == 25) io.printLine("ok");
     return acc;
 }

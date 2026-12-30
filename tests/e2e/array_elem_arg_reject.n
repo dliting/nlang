@@ -6,6 +6,6 @@ import math;
 int main() {
     List<float[]> l = {};
     l.add(float[1]);
-    io.print(math.sqrt(l.get(0)));
+    io.printLine(math.sqrt(l.get(0)));
     return 0;
 }

@@ -231,7 +231,7 @@ struct CapturingIo : IHostIo {
 void TestWriteOutput() {
     CapturingIo io;
     const std::string source =
-        "int main() { io.print(\"write-check\"); return 0; }\n";
+        "int main() { io.printLine(\"write-check\"); return 0; }\n";
     int rc = runSource("host_write", source, [&io](VmExecutor& e) {
         e.SetHostIo(&io);
     });
@@ -443,7 +443,7 @@ void TestNativeEmbeddedNulBytes() {
         //The console channels write bytes verbatim (the host seam already
         //takes a string_view, so only the ABI boundary was dropping them).
         "  io.write(\"a\\0b\");\n"
-        "  io.eprint(\"x\\0y\");\n"
+        "  io.eprintLine(\"x\\0y\");\n"
         "  return 0;\n"
         "}\n";
     NulCapturingIo nulIo;
@@ -576,7 +576,7 @@ void TestInputPromptSilentOnRedirectedStdout() {
 
     const std::string source =
         "int main() {\n"
-        "  io.print(\"out\");\n"
+        "  io.printLine(\"out\");\n"
         "  if (io.readLine() != \"\") return 1;\n"
         "  return 0;\n"
         "}\n";

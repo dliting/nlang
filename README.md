@@ -39,7 +39,7 @@ no toolchain, no build:
    every example. The concurrency tour starts at `examples/conc_spawn_join.n`.
 
    Prefer a terminal one-liner? Run
-   `bin\nlang -c "import io; io.print(\"hello\");"` —
+   `bin\nlang -c "import io; io.printLine(\"hello\");"` —
    no `main()` boilerplate, no artifacts left behind.
 
 The executables link the MSVC runtime dynamically — install the
@@ -251,7 +251,7 @@ import sources share one syntax:
 | Same directory, other files | no (implicit) | bare or qualified |
 | Cross-directory, same project | **yes** | qualified only (`utils.helper.f()`) |
 | External module | **yes** | qualified only (`lib.f()`) |
-| Standard library package | **yes** | qualified (`io.print`) |
+| Standard library package | **yes** | qualified (`io.printLine`) |
 
 This matrix covers root-level functions. Members of a namespace shared
 across directories are the one v1 exception — unreachable from another
@@ -295,7 +295,7 @@ import math;
 import fs;
 
 int main() {
-    io.print(math.sqrt(2.0));                     // 1.4142135623730951 (double precision)
+    io.printLine(math.sqrt(2.0));                     // 1.4142135623730951 (double precision)
     string s = "hello world".substring(0, 5);     // "hello" (byte offsets)
     List<string> words = "a,b,c".split(",");      // 3 elements
     fs.makeDirs("out");
@@ -320,7 +320,7 @@ Host C++ programs link the `nlang_embed` library and drive the engine in
 process through `nlang::Interpreter`: load a `.ncu`/`.npkg`, run `main`,
 call module functions by name, exchange typed values (containers and
 objects included), register `native` host functions, and redirect
-`io.print`/`io.eprint` to host callbacks. Scripts can also run straight
+`io.printLine`/`io.eprintLine` to host callbacks. Scripts can also run straight
 from source: `runSource`/`runFile` compile and execute ad-hoc scripts
 in-process (no `main()` boilerplate), and `runScript` wraps the whole
 flow for one-shot use. Script threads' shared-store operations are

@@ -275,7 +275,7 @@ void TestTerminal::TestResetTerminal() {
 //diagnostics), where a lone '\n' means "this line is done" — but a
 //terminal newline is CRLF, and libvterm's bare LF only moves down, so
 //the column survives every newline and program output staircases to
-//the right (the wire even splits io.print into a text half plus a
+//the right (the wire even splits io.printLine into a text half plus a
 //literal-\n half). feedUtf8 must normalize every bare LF to CRLF, and
 //an explicit CRLF passes through as ONE line break.
 void TestTerminal::TestFeedUtf8NormalizesNewline() {

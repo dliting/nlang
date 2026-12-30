@@ -434,7 +434,7 @@ bool VmExecutor::ExecuteIntrinsicContainerStructural(uint16_t intrinsicId,
     }
     //INTR_Dict_Count: entry count.
     if (intrinsicId == INTR_Dict_Count) {
-        int32_t handle = ReadDictHandle(callParamBase, locals, "count");
+        int32_t handle = ReadDictHandle(callParamBase, locals, "length");
         int32_t n = static_cast<int32_t>(m_dictStore[handle - 1].entries.size());
         std::memcpy(pResult, &n, sizeof(n));
         return true;

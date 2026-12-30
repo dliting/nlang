@@ -17,6 +17,6 @@ int main() {
     if (code != SocketException.AddrInUse) { return 2; }
 
     first.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

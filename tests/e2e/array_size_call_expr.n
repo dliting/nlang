@@ -9,6 +9,6 @@ int main() {
     Box x = Box();
     int[] a = int[x.size()];
     if (b.length() != 2 || a.length() != 4) { return 1; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

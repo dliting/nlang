@@ -25,6 +25,6 @@ int main() {
     int r2 = h.write(d);
     if (r2 != 5) { return 3; }
     if (d.v != 5) { return 4; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

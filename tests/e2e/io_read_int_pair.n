@@ -5,6 +5,6 @@ int main() {
     int b = io.readInt();
     if (a != 10 || b != 20) return 1;
     if (a + b != 30) return 2;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

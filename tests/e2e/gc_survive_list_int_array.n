@@ -18,6 +18,6 @@ int churn() {
     return keep.get(0)[0] + keep.get(0)[1];   // 40+41=81, element opcode assertion
 }
 int main() {
-    io.print(churn().toString());
+    io.printLine(churn().toString());
     return 0;
 }

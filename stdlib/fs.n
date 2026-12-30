@@ -1,7 +1,9 @@
 // Standard library source for the "fs" package — authoritative
 // declarations, indexed by langservice::SymbolIndex and inlined into every
 // build. The native functions are implemented in the host (nlang_fs.dll);
-// any plain NLang function would compile from this file. Edit freely.
+// any plain NLang function compiles from this file; the path family
+// (join, basename, dirname, extension, normalize, isAbsolute) is the
+// first .n layer (v0.16.30). Edit freely.
 // Whether path exists. Never raises.
 native bool exists(string path);
 
@@ -19,6 +21,11 @@ native int size(string path);
 // Non-recursive, names only, sorted lexicographically.
 native List<string> listFiles(string path);
 
+// List subdirectory names directly in a directory.
+// Non-recursive, names only, sorted lexicographically — the mirror of
+// listFiles for subdirectories.
+native List<string> listDirs(string path);
+
 // Create directories recursively (mkdir -p); idempotent.
 native void makeDirs(string path);
 
@@ -26,9 +33,184 @@ native void makeDirs(string path);
 // A missing path is a silent no-op.
 native void remove(string path);
 
-// Join two path segments; always uses forward slashes.
-// A rooted right segment replaces the left (std::filesystem).
-native string join(string a, string b);
+// Copy the regular file at src onto dst. A destination that already
+// exists raises IOException — no silent overwrite; remove it first.
+// Directories do not copy.
+native void copy(string src, string dst);
+
+// Move (rename) src to dst. The same-volume move is atomic and
+// replaces an existing destination file; a cross-volume move falls
+// back to copy-then-remove for regular files.
+native void move(string src, string dst);
+
+// Remove the whole tree at p, files and subdirectories alike. A
+// missing path is a silent no-op; an empty path raises IOException.
+// This is the dangerous member: it deletes recursively and asks
+// nothing first.
+native void removeTree(string path);
+
+// Join two path segments; always uses forward slashes. A right segment
+// starting with '/' replaces the left entirely. The backslash is an
+// ordinary character on every platform, so both platforms answer
+// identically (v0.16.30: the first .n body of this package).
+string join(string a, string b) {
+    if (b.length() > 0 && b[0] == 47) {
+        return b;
+    }
+    if (a.length() == 0) {
+        return b;
+    }
+    if (a[a.length() - 1] == 47) {
+        return a + b;
+    }
+    return a + "/" + b;
+}
+
+// Lexical cleanup: repeated slashes collapse, "." elements dissolve,
+// ".." retreats one kept element (clipped at a root, kept as prefixes
+// on relative paths). No filesystem access, no symlink resolution
+// (Go filepath.Clean).
+string normalize(string path) {
+    List<string> parts = {};
+    bool rooted = path.length() > 0 && path[0] == 47;
+    int up = 0;
+    int i = 0;
+    while (i < path.length()) {
+        while (i < path.length() && path[i] == 47) {
+            i = i + 1;
+        }
+        if (i < path.length()) {
+            int j = i;
+            while (j < path.length() && path[j] != 47) {
+                j = j + 1;
+            }
+            string elem = path.substring(i, j);
+            if (elem != "." && elem != "..") {
+                parts.add(elem);
+            } else if (elem == "..") {
+                if (parts.length() > 0
+                        && parts.get(parts.length() - 1) != "..") {
+                    parts.removeAt(parts.length() - 1);
+                } else if (!rooted) {
+                    up = up + 1;
+                }
+                //rooted with nothing to pop: the parent of the root
+                //is the root itself
+            }
+            //"." dissolves
+            i = j;
+        }
+    }
+    string result = "";
+    if (rooted) {
+        result = "/";
+    }
+    while (up > 0) {
+        if (result.length() > 0) {
+            result = result + "/";
+        }
+        result = result + "..";
+        up = up - 1;
+    }
+    int k = 0;
+    while (k < parts.length()) {
+        if (result.length() > 0 && result != "/") {
+            result = result + "/";
+        }
+        result = result + parts.get(k);
+        k = k + 1;
+    }
+    if (result.length() == 0) {
+        return ".";
+    }
+    return result;
+}
+
+// Last path element: trailing slashes are stripped first; the empty
+// string yields "." and an all-slashes path yields "/" (Go
+// filepath.Base).
+string basename(string path) {
+    if (path.length() == 0) {
+        return ".";
+    }
+    int end = path.length();
+    while (end > 0 && path[end - 1] == 47) {
+        end = end - 1;
+    }
+    if (end == 0) {
+        return "/";
+    }
+    int start = end;
+    while (start > 0 && path[start - 1] != 47) {
+        start = start - 1;
+    }
+    return path.substring(start, end);
+}
+
+// Everything before the last element: the path splits at its last '/'
+// (a trailing slash is the split point) and the prefix normalizes; a
+// path with no separator yields "." (Go filepath.Dir).
+string dirname(string path) {
+    if (path.length() == 0) {
+        return ".";
+    }
+    int last = path.length() - 1;
+    while (last >= 0 && path[last] != 47) {
+        last = last - 1;
+    }
+    if (last < 0) {
+        return ".";
+    }
+    return normalize(path.substring(0, last + 1));
+}
+
+// Suffix of the last element starting at its final '.', dot included;
+// the empty string when there is none. basename minus its extension
+// plus the extension composes back (Go filepath.Ext).
+string extension(string path) {
+    int i = path.length() - 1;
+    while (i >= 0 && path[i] != 47) {
+        if (path[i] == 46) {
+            return path.substring(i);
+        }
+        i = i - 1;
+    }
+    return "";
+}
+
+// Lexical absolute-shape test: a leading '/' or a drive form like
+// "C:/". Character shapes only; no syscalls.
+bool isAbsolute(string path) {
+    if (path.length() == 0) {
+        return false;
+    }
+    if (path[0] == 47) {
+        return true;
+    }
+    if (path.length() >= 3 && path[1] == 58 && path[2] == 47) {
+        int c = path[0];
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The process's working directory in generic form (forward slashes on
+// every platform). Pure computation: registers on the non-blocking
+// channel.
+native string cwd();
+
+// The path made absolute: an already-rooted path (the isAbsolute
+// shapes: leading '/', drive form) normalizes alone,
+// everything else joins the working directory first. Lexical only —
+// no filesystem access beyond the cwd query, no symlink resolution.
+string absolute(string path) {
+    if (isAbsolute(path)) {
+        return normalize(path);
+    }
+    return normalize(join(cwd(), path));
+}
 
 // Whole file as raw bytes. A null path raises NullPointerException;
 // failures raise IOException.
@@ -47,3 +229,20 @@ native void writeBytes(string path, byte[] data);
 // A missing path raises IOException; the value feeds HTTP Last-Modified
 // and ETag comparison, so it shares the clock domain of http.HttpDate.
 native long modifiedTimeMs(string path);
+
+// Creation time of a file, in milliseconds since the Unix epoch.
+// Windows reports the creation moment; POSIX has no creation time and
+// answers the inode-change time instead (the Python os.stat
+// precedent). A missing path raises IOException.
+native long createdTimeMs(string path);
+
+// Last-access time of a file, in milliseconds since the Unix epoch.
+// A missing path raises IOException. Windows may refresh the access
+// time lazily, so a just-read file can still show the creation
+// moment.
+native long accessedTimeMs(string path);
+
+// Whether the file carries the read-only mark. Missing paths answer
+// false; like the type predicates this never raises. On POSIX the
+// answer is "not writable by this process" — the os.access precedent.
+native bool isReadOnly(string path);

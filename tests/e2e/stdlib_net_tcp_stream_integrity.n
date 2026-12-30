@@ -59,6 +59,6 @@ int main() {
     thread.join(ts);
     if (sv.got != 1048576 + 33554432) { return 2; }
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -1,13 +1,13 @@
 import io;
 bool mark()
 {
-    io.print(99);
+    io.printLine(99);
     return true;
 }
 int test(bool a, bool b)
 {
-    if (a && mark()) io.print(1);
-    if (b || mark()) io.print(2);
+    if (a && mark()) io.printLine(1);
+    if (b || mark()) io.printLine(2);
     return 0;
 }
 

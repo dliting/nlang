@@ -6,7 +6,7 @@
     reaches narrow main() as UTF-8, the narrow file APIs and narrow
     std::filesystem paths accept full-Unicode paths, and the tools'
     diagnostics echo paths as UTF-8 bytes — the console contract the
-    language's own output (io.print) already documents. The tools pair
+    language's own output (io.printLine) already documents. The tools pair
     this with SetConsoleOutputCP(CP_UTF8) at startup so default
     consoles render those bytes.
     The SMI namespace goes on the activeCodePage element itself (the

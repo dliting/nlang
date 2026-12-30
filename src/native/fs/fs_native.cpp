@@ -21,6 +21,12 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 using nlang::native::ArgArray;
 using nlang::native::ArgInt;
@@ -135,14 +141,6 @@ void FsRemove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
     if (ec)
         RaiseIo(h, "fs.remove: cannot remove \"" + path + "\": "
                 + ec.message() + ".");
-}
-
-//--- join -------------------------------------------------------------------
-void FsJoin(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
-    const std::string x = ArgString(h, a, 0);
-    const std::string y = ArgString(h, a, 1);
-    std::string joined = (fsys::path(x) / y).generic_string();
-    ReturnString(h, ret, joined);
 }
 
 //--- readBytes / readFloats / writeBytes / modifiedTimeMs -------------------
@@ -299,11 +297,192 @@ void FsModifiedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
     ReturnLong(ret, static_cast<int64_t>(ms));
 }
 
+
+//--- createdTimeMs / accessedTimeMs ------------------------------------------
+// Windows reads both times straight from the file attributes (the real
+// creation time); POSIX has no creation time, so createdTimeMs answers
+// st_ctime (the inode-change time — the Python os.stat precedent) and
+// accessedTimeMs answers st_atime. The manual documents the difference.
+#if defined(_WIN32)
+long long FileTimeToUnixMs(const FILETIME& ft) {
+    const long long ticks =
+        (static_cast<long long>(ft.dwHighDateTime) << 32)
+        | static_cast<long long>(ft.dwLowDateTime);
+    // FILETIME is 100 ns ticks since 1601-01-01; subtract the 369-year
+    // offset and rescale to milliseconds.
+    return (ticks - 116444736000000000LL) / 10000;
+}
+
+bool StatCreatedAccessedMs(const fsys::path& path, long long& createdOut,
+                           long long& accessedOut) {
+    WIN32_FILE_ATTRIBUTE_DATA attr;
+    if (!GetFileAttributesExA(path.string().c_str(),
+                              GetFileExInfoStandard, &attr))
+        return false;
+    createdOut = FileTimeToUnixMs(attr.ftCreationTime);
+    accessedOut = FileTimeToUnixMs(attr.ftLastAccessTime);
+    return true;
+}
+#else
+bool StatCreatedAccessedMs(const fsys::path& path, long long& createdOut,
+                           long long& accessedOut) {
+    struct stat st;
+    if (::stat(path.string().c_str(), &st) != 0)
+        return false;
+    createdOut = static_cast<long long>(st.st_ctime) * 1000;
+    accessedOut = static_cast<long long>(st.st_atime) * 1000;
+    return true;
+}
+#endif
+
+void FsCreatedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    long long created = 0, accessed = 0;
+    if (!StatCreatedAccessedMs(fsys::path(path), created, accessed))
+        RaiseIo(h, "fs.createdTimeMs: cannot stat \"" + path + "\".");
+    ReturnLong(ret, static_cast<int64_t>(created));
+}
+
+void FsAccessedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    long long created = 0, accessed = 0;
+    if (!StatCreatedAccessedMs(fsys::path(path), created, accessed))
+        RaiseIo(h, "fs.accessedTimeMs: cannot stat \"" + path + "\".");
+    ReturnLong(ret, static_cast<int64_t>(accessed));
+}
+
+//--- isReadOnly --------------------------------------------------------------
+// A missing path answers false; this predicate never raises, like the
+// type predicates.
+#if defined(_WIN32)
+void FsIsReadOnly(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    WIN32_FILE_ATTRIBUTE_DATA attr;
+    if (!GetFileAttributesExA(path.c_str(),
+                              GetFileExInfoStandard, &attr)) {
+        ReturnInt(ret, 0);
+        return;
+    }
+    ReturnInt(ret,
+        (attr.dwFileAttributes & FILE_ATTRIBUTE_READONLY) ? 1 : 0);
+}
+#else
+void FsIsReadOnly(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    struct stat st;
+    if (::stat(path.c_str(), &st) != 0) {
+        ReturnInt(ret, 0);
+        return;
+    }
+    // Read-only == not writable by this process (os.access precedent;
+    // a privileged process can write anything, the manual notes this).
+    ReturnInt(ret, ::access(path.c_str(), W_OK) != 0 ? 1 : 0);
+}
+#endif
+
+//--- copy / move / removeTree / listDirs / cwd -------------------------------
+void FsCopy(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    const std::string src = ArgString(h, a, 0);
+    const std::string dst = ArgString(h, a, 1);
+    std::error_code ec;
+    // copy_options::none: an existing destination is an error — no
+    // silent overwrite; the caller removes the destination first.
+    // Only regular files copy.
+    fsys::copy_file(src, dst, fsys::copy_options::none, ec);
+    if (ec)
+        RaiseIo(h, "fs.copy: cannot copy \"" + src + "\" to \"" + dst
+                + "\": " + ec.message() + ".");
+}
+
+void FsMove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    const std::string src = ArgString(h, a, 0);
+    const std::string dst = ArgString(h, a, 1);
+    std::error_code ec;
+    fsys::rename(src, dst, ec);  // same-volume atomic; replaces dst
+    if (!ec)
+        return;
+    // v0.16.30 review fix: every rename failure now raises — the old
+    // code answered a failed directory move with success (only the
+    // copy-fallback's own errors raised). Cross-volume fallback: copy
+    // the regular file, then drop the source. A directory across
+    // volumes, a non-empty destination, a missing parent — all stay
+    // errors, reported from the step that actually failed.
+    const std::error_code renameEc = ec;
+    std::error_code probeEc;
+    if (fsys::is_regular_file(src, probeEc)) {
+        std::error_code copyEc;
+        fsys::copy_file(src, dst,
+                        fsys::copy_options::overwrite_existing, copyEc);
+        if (!copyEc)
+            fsys::remove(src, copyEc);
+        if (!copyEc)
+            return;              // moved (cross-volume)
+        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+                + "\": " + copyEc.message() + ".");
+    }
+    RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+            + "\": " + (probeEc ? probeEc : renameEc).message() + ".");
+}
+
+void FsRemoveTree(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    if (path.empty())
+        RaiseIo(h, "fs.removeTree: path is empty.");
+    std::error_code ec;
+    fsys::remove_all(path, ec);  // a missing path removes nothing: no-op
+    if (ec)
+        RaiseIo(h, "fs.removeTree: cannot remove \"" + path + "\": "
+                + ec.message() + ".");
+}
+
+void FsListDirs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    const std::string path = ArgString(h, a, 0);
+    std::error_code itEc;
+    fsys::directory_iterator it(path, itEc);
+    if (itEc)
+        RaiseIo(h, "fs.listDirs: cannot open \"" + path + "\": "
+                + itEc.message() + ".");
+
+    // Names only (no directory prefix), directories only, sorted —
+    // the mirror of FsListFiles for subdirectories.
+    std::vector<std::string> names;
+    fsys::directory_iterator end;
+    while (it != end) {
+        std::error_code typeEc;
+        if (it->is_directory(typeEc))
+            names.push_back(it->path().filename().generic_string());
+        it.increment(itEc);
+        if (itEc)
+            RaiseIo(h, "fs.listDirs: iteration error in \"" + path
+                    + "\": " + itEc.message() + ".");
+    }
+    std::sort(names.begin(), names.end());
+
+    std::vector<const char*> ptrs;
+    std::vector<int64_t> lens;
+    ptrs.reserve(names.size());
+    lens.reserve(names.size());
+    for (const std::string& n : names) {
+        ptrs.push_back(n.c_str());
+        lens.push_back(static_cast<int64_t>(n.size()));
+    }
+    ReturnInt(ret, h->newListString(h, ptrs.data(), lens.data(),
+                                    static_cast<int>(ptrs.size())));
+}
+
+void FsCwd(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    std::error_code ec;
+    const fsys::path dir = fsys::current_path(ec);
+    if (ec)
+        RaiseIo(h, "fs.cwd: cannot read the working directory.");
+    ReturnString(h, ret, dir.generic_string());  // forward slashes
+}
+
 } // namespace
 
-// Module entry point. Everything touches the filesystem (unbounded
-// latency) and registers through the blocking channel — except join,
-// pure string composition on already-fetched arguments.
+// Module entry point. Everything registered here touches the
+// filesystem (unbounded latency) and goes through the blocking
+// channel; pure string logic moved into fs.n (v0.16.30).
 NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "fs", "exists",         &FsExists);
     regBlocking(registry, "fs", "isFile",         &FsIsFile);
@@ -316,6 +495,13 @@ NLANG_DEFINE_NATIVE_INIT {
     regBlocking(registry, "fs", "readFloats",     &FsReadFloats);
     regBlocking(registry, "fs", "writeBytes",     &FsWriteBytes);
     regBlocking(registry, "fs", "modifiedTimeMs", &FsModifiedTimeMs);
-    reg(registry, "fs", "join",        &FsJoin);
+    regBlocking(registry, "fs", "createdTimeMs", &FsCreatedTimeMs);
+    regBlocking(registry, "fs", "accessedTimeMs", &FsAccessedTimeMs);
+    regBlocking(registry, "fs", "isReadOnly", &FsIsReadOnly);
+    regBlocking(registry, "fs", "copy", &FsCopy);
+    regBlocking(registry, "fs", "move", &FsMove);
+    regBlocking(registry, "fs", "removeTree", &FsRemoveTree);
+    regBlocking(registry, "fs", "listDirs", &FsListDirs);
+    reg(registry, "fs", "cwd", &FsCwd);
     return NLANG_HOST_ABI_VERSION;
 }

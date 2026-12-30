@@ -2,7 +2,7 @@
     tensor_assign_into.cpp — v0.14.8: assignInto, the slice-assignment
     write half. `tensor.assignInto(view, values)` writes the values
     over the view's cells (exact shape, cell-for-cell);
-    `tensor.assignIntoS(view, scalar)` writes the constant to every
+    `tensor.assignIntoScalar(view, scalar)` writes the constant to every
     cell (the region-zeroing spelling). The view's strides route each
     write to the owning record — a slice view writes through to its
     base — and the writeability gate honors the store gate's rule: a

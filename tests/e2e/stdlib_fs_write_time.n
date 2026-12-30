@@ -22,7 +22,7 @@ int main() {
     fs.writeBytes(roundPath, want);
     byte[] got = fs.readBytes(roundPath);
     if (got.length() != seeds.length()) {
-        io.print("round trip length " + got.length().toString()
+        io.printLine("round trip length " + got.length().toString()
             + ", want " + seeds.length().toString());
         bad = bad + 1;
     }
@@ -30,7 +30,7 @@ int main() {
         // & 0xFF is the unsigned read: a native-sourced byte[] cell holds
         // 0..255 and reads back in the signed byte domain.
         if ((got[i] & 0xFF) != seeds[i]) {
-            io.print("byte " + i.toString() + " is " + (got[i] & 0xFF).toString()
+            io.printLine("byte " + i.toString() + " is " + (got[i] & 0xFF).toString()
                 + ", want " + seeds[i].toString());
             bad = bad + 1;
         }
@@ -42,11 +42,11 @@ int main() {
     fs.writeBytes(roundPath, short0);
     byte[] again = fs.readBytes(roundPath);
     if (again.length() != 2) {
-        io.print("overwrite length " + again.length().toString() + ", want 2");
+        io.printLine("overwrite length " + again.length().toString() + ", want 2");
         bad = bad + 1;
     }
     if ((again[0] & 0xFF) != 0x41 || (again[1] & 0xFF) != 0x42) {
-        io.print("overwrite content is not the second write");
+        io.printLine("overwrite content is not the second write");
         bad = bad + 1;
     }
 
@@ -68,17 +68,17 @@ int main() {
     fs.writeBytes(timePath, want);
     long m = fs.modifiedTimeMs(timePath);
     if (m <= 0) {
-        io.print("mtime of a fresh file is " + m.toString());
+        io.printLine("mtime of a fresh file is " + m.toString());
         bad = bad + 1;
     }
     long wall = system.wallMs();
     if (wall < m) {
-        io.print("wall clock " + wall.toString() + " is behind mtime "
+        io.printLine("wall clock " + wall.toString() + " is behind mtime "
             + m.toString());
         bad = bad + 1;
     }
     if (wall - m > ONE_DAY_MS) {
-        io.print("mtime " + m.toString() + " is " + (wall - m).toString()
+        io.printLine("mtime " + m.toString() + " is " + (wall - m).toString()
             + " ms behind the wall clock " + wall.toString()
             + ", want within one day for a file just written");
         bad = bad + 1;
@@ -96,7 +96,7 @@ int main() {
         statMsg = ex.message;
     }
     if (statMsg != "fs.modifiedTimeMs: cannot stat \"" + absentPath + "\".") {
-        io.print("modifiedTimeMs on a missing path raised [" + statMsg + "]");
+        io.printLine("modifiedTimeMs on a missing path raised [" + statMsg + "]");
         bad = bad + 1;
     }
     if (statBad != 0) { bad = bad + 1; }
@@ -113,7 +113,7 @@ int main() {
     // indexOf == 0 is the prefix test: the message names the path, so only the
     // head of it is fixed.
     if (writeMsg.indexOf("fs.writeBytes: cannot open") != 0) {
-        io.print("writeBytes into a missing directory raised [" + writeMsg + "]");
+        io.printLine("writeBytes into a missing directory raised [" + writeMsg + "]");
         bad = bad + 1;
     }
     if (writeBad != 0) { bad = bad + 1; }
@@ -122,11 +122,11 @@ int main() {
     string emptyPath = fs.join("../temp/fs/stdlib_fs_write_time", "empty.bin");
     fs.writeBytes(emptyPath, byte[0]);
     if (fs.size(emptyPath) != 0) {
-        io.print("empty write left " + fs.size(emptyPath).toString()
+        io.printLine("empty write left " + fs.size(emptyPath).toString()
             + " bytes");
         bad = bad + 1;
     }
 
-    io.print("ok");
+    io.printLine("ok");
     return bad;
 }

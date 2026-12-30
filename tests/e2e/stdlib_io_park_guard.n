@@ -12,6 +12,6 @@ int main() {
     long t1 = system.monoMs();
     io.parkForIo(-1, 1, t1 + 50);
     if (system.monoMs() - t1 < 40) { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

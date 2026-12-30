@@ -18,7 +18,7 @@ class Sub : Box<int> {
 }
 int main() {
     Box<int> b = Sub();
-    io.print(b.Describe());
-    io.print(b.value);
+    io.printLine(b.Describe());
+    io.printLine(b.value);
     return 0;
 }

@@ -117,7 +117,9 @@ class App {
     public Route patch(string pattern, func<void, RequestContext> h) { return m_router.patch(pattern, h); }
     public Route head(string pattern, func<void, RequestContext> h) { return m_router.head(pattern, h); }
 
-    // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
+    // del, not delete: the verb rows spell the short form uniformly
+    // with get/post/put; delete is an ordinary identifier today (the
+    // retired keyword — the reserved-word table holds none).
     public Route del(string pattern, func<void, RequestContext> h) { return m_router.del(pattern, h); }
 
     public Route any(string pattern, func<void, RequestContext> h) { return m_router.any(pattern, h); }

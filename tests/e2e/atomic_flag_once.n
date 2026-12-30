@@ -25,6 +25,6 @@ int main() {
     thread.join(b);
     thread.join(d);
     thread.join(e);
-    io.print("winner=" + c.winners.load());
+    io.printLine("winner=" + c.winners.load());
     return 0;
 }

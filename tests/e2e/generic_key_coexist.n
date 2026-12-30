@@ -10,10 +10,10 @@ int main() {
     int[] a = int[2]; a[0] = 40; a[1] = 41;
     List<int[]> arrs = {};
     arrs.add(a);
-    io.print(plain.get(0).toString());       // 7
+    io.printLine(plain.get(0).toString());       // 7
     int n = arrs.get(0).length();              // 2 -- chained-member carrier
-    io.print(n.toString());
-    io.print(arrs.indexOf(a).toString());    // 0  -- identity equality
-    io.print(arrs.contains(a).toString());   // true
+    io.printLine(n.toString());
+    io.printLine(arrs.indexOf(a).toString());    // 0  -- identity equality
+    io.printLine(arrs.contains(a).toString());   // true
     return plain.get(1) + arrs.get(0)[1];    // 8+41=49
 }

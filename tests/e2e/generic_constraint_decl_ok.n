@@ -49,6 +49,6 @@ int main() {
     string r = tag(Doc());
     if (s.f != 3) { return 1; }
     if (o.f != 'a') { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

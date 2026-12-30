@@ -65,7 +65,7 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
     req.method = method;
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != status || res.bodyText() != body) {
-        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+        io.printLine(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
             + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
         return 1;
     }
@@ -78,11 +78,11 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
 // different tables' guards); the whole sentence stays free to be tuned later.
 int refusedMsg(string what, bool threw, string message, string prefix, string phrase) {
     if (!threw) {
-        io.print(what + " must be refused");
+        io.printLine(what + " must be refused");
         return 1;
     }
     if (!message.startsWith(prefix) || !message.contains(phrase)) {
-        io.print(what + " refusal says " + message + ", want prefix " + prefix
+        io.printLine(what + " refusal says " + message + ", want prefix " + prefix
             + " containing " + phrase);
         return 1;
     }
@@ -92,7 +92,7 @@ int refusedMsg(string what, bool threw, string message, string prefix, string ph
 // A registration or use the framework must accept.
 int accepted(string what, bool threw, string message) {
     if (threw) {
-        io.print(what + " must be accepted, got " + message);
+        io.printLine(what + " must be accepted, got " + message);
         return 1;
     }
     return 0;
@@ -104,7 +104,7 @@ int main() {
     if (legClosedTableRefusesUse() != 0) { bad = bad + 1; }
     if (legShortCircuitKeepsTablesOpen() != 0) { bad = bad + 1; }
     if (legMountHandleAndChainedForm() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 

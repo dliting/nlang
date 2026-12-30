@@ -307,13 +307,13 @@ void test_io_print_accepts_primitives()
         "    int n = 7;\n"
         "    float f = 0.5;\n"
         "    int[] a = int[2];\n"
-        "    io.print(s);\n"
-        "    io.print(n);\n"
-        "    io.print(f);\n"
-        "    io.print(a);\n"
+        "    io.printLine(s);\n"
+        "    io.printLine(n);\n"
+        "    io.printLine(f);\n"
+        "    io.printLine(a);\n"
         "    return 0;\n"
         "}\n");
-    CHECK(rc == 0, "io.print should accept string/int/float/array");
+    CHECK(rc == 0, "io.printLine should accept string/int/float/array");
     PASS();
 }
 
@@ -321,8 +321,8 @@ void test_io_print_void_not_assignable()
 {
     TEST(io_print_void_not_assignable);
     BuildOutcome outcome = buildSource("io_print_void",
-        "int main() { int x = io.print(\"a\"); return x; }\n");
-    CHECK(!outcome.ok, "void io.print result must not be assignable");
+        "int main() { int x = io.printLine(\"a\"); return x; }\n");
+    CHECK(!outcome.ok, "void io.printLine result must not be assignable");
     PASS();
 }
 
@@ -339,33 +339,33 @@ void test_io_print_struct_and_rejects()
     //that exists for its kind — and null, which would print "0".
     BuildOutcome cls = buildSource("io_print_cls",
         "class P { public override string toString() { return \"P\"; } }\n"
-        "int main() { P p = P(); io.print(p); return 0; }\n");
-    CHECK(cls.ok, "io.print(class) must compile (renders toString)");
+        "int main() { P p = P(); io.printLine(p); return 0; }\n");
+    CHECK(cls.ok, "io.printLine(class) must compile (renders toString)");
 
     BuildOutcome st = buildSource("io_print_struct",
         "struct S { int x; }\n"
-        "int main() { S s = S{1}; io.print(s); return 0; }\n");
-    CHECK(st.ok, "io.print(struct) must compile (default field render)");
+        "int main() { S s = S{1}; io.printLine(s); return 0; }\n");
+    CHECK(st.ok, "io.printLine(struct) must compile (default field render)");
 
     BuildOutcome itf = buildSource("io_print_itf",
         "interface IDraw { public override string draw(); }\n"
         "class Dot implements IDraw { public override string draw() { return \"d\"; } }\n"
-        "int main() { IDraw d = Dot(); io.print(d); return 0; }\n");
-    CHECK(!itf.ok, "io.print(interface) must not compile");
+        "int main() { IDraw d = Dot(); io.printLine(d); return 0; }\n");
+    CHECK(!itf.ok, "io.printLine(interface) must not compile");
     CHECK(itf.diagnostics.find("an interface value has no members")
         != std::string::npos,
         "diagnostic should point at a string the interface returns");
 
     BuildOutcome obj = buildSource("io_print_obj",
-        "int main() { Object o = \"abc\"; io.print(o); return 0; }\n");
-    CHECK(!obj.ok, "io.print(Object) must not compile");
+        "int main() { Object o = \"abc\"; io.printLine(o); return 0; }\n");
+    CHECK(!obj.ok, "io.printLine(Object) must not compile");
     CHECK(obj.diagnostics.find("unbox with an as cast")
         != std::string::npos,
         "diagnostic should offer .toString() or the unboxing cast");
 
     BuildOutcome nil = buildSource("io_print_null",
-        "int main() { io.print(null); return 0; }\n");
-    CHECK(!nil.ok, "io.print(null) must not compile");
+        "int main() { io.printLine(null); return 0; }\n");
+    CHECK(!nil.ok, "io.printLine(null) must not compile");
     PASS();
 }
 
@@ -393,12 +393,12 @@ void test_stdlib_void_arg_rejected()
     TEST(stdlib_void_arg_rejected);
     //Step 2 review MAJOR: a resolved void call as a stdlib argument used
     //to pass the !pArgType branch silently (stale pResult in the claim
-    //slot). Both the coercing (io.print) and strict (math.sqrt) paths
+    //slot). Both the coercing (io.printLine) and strict (math.sqrt) paths
     //share the guard, so pin both.
     BuildOutcome ioArg = buildSource("void_arg_io",
         "void f() { }\n"
-        "int main() { io.print(f()); return 0; }\n");
-    CHECK(!ioArg.ok, "io.print(voidCall()) must not compile");
+        "int main() { io.printLine(f()); return 0; }\n");
+    CHECK(!ioArg.ok, "io.printLine(voidCall()) must not compile");
     CHECK(ioArg.diagnostics.find("void") != std::string::npos,
         "diagnostic should name the void problem");
 

@@ -5,9 +5,9 @@ int main() {
     scores["alice"] = 90;
     scores["bob"] = 75;
     scores["alice"] = 95;              // overwrite
-    io.print(scores.count());          // 2
-    io.print(scores.containsKey("alice"));  // 1
-    io.print(scores["alice"]);         // 95
+    io.printLine(scores.length());          // 2
+    io.printLine(scores.containsKey("alice"));  // 1
+    io.printLine(scores["alice"]);         // 95
     int total = 0;
     foreach (string name in scores.keys()) {
         total = total + scores[name];

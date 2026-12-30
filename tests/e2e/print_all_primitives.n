@@ -1,4 +1,4 @@
-//0.7.5 Task 9: io.print accepts every primitive kind (registry-driven
+//0.7.5 Task 9: io.printLine accepts every primitive kind (registry-driven
 //admission + OP_Prim_to_str). One print per scalar family member; the
 //in-program toString assertions pin each FORM (print and toString
 //share the registry ValueToString path), and the manifest's third
@@ -32,17 +32,17 @@ int main() {
     if (by.toString() != "-5")                          { return 10; }
     if (sh.toString() != "-300")                        { return 11; }
     if (i.toString()  != "-42")                         { return 12; }
-    io.print(b);
-    io.print(by);
-    io.print(ub);
-    io.print(sh);
-    io.print(us);
-    io.print(i);
-    io.print(ui);
-    io.print(l);
-    io.print(ul);
-    io.print(f);
-    io.print(d);
-    io.print(c);
+    io.printLine(b);
+    io.printLine(by);
+    io.printLine(ub);
+    io.printLine(sh);
+    io.printLine(us);
+    io.printLine(i);
+    io.printLine(ui);
+    io.printLine(l);
+    io.printLine(ul);
+    io.printLine(f);
+    io.printLine(d);
+    io.printLine(c);
     return 0;
 }

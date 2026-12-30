@@ -192,7 +192,7 @@ void CollectClassDecls(SyntaxNode &node,
 //RETURN type leaking through ResolveFieldExprAs), so all bind sites use
 //the strict IsUnboundFuncRef below. This loose form survives only for
 //the end-of-build sweep (ModuleBuilder::SweepPendingFuncRefs): a ref a
-//func-accepting consumer already handled via MakeFunc (e.g. io.print of
+//func-accepting consumer already handled via MakeFunc (e.g. io.printLine of
 //a func-returning function's unqualified name) must not be re-flagged there.
 bool IsPendingFuncRef(SyntaxNode &expr)
 {

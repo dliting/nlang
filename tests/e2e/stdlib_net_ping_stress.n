@@ -28,7 +28,7 @@ int main() {
     int maxRtt = 0;
     for (int i = 0; i < 16; i = i + 1) {
         if (ps[i].rtt < 0) {                     //ping failed outright
-            io.eprint("ping failed: rtt=" + ps[i].rtt.toString());
+            io.eprintLine("ping failed: rtt=" + ps[i].rtt.toString());
             return 1;
         }
         if (ps[i].rtt > maxRtt) { maxRtt = ps[i].rtt; }
@@ -38,14 +38,14 @@ int main() {
     // unhealthy, and the runner's SKIP sentinel (exit 90) reports that
     // without failing the corpus.
     if (maxRtt >= 500) {
-        io.eprint("machine not healthy: maxrtt=" + maxRtt.toString());
+        io.eprintLine("machine not healthy: maxrtt=" + maxRtt.toString());
         return 90;
     }
     int overruns = net.pingWakeOverruns();
     if (overruns != 0) {
-        io.eprint("lost wakeup: overruns=" + overruns.toString());
+        io.eprintLine("lost wakeup: overruns=" + overruns.toString());
         return 2;
     }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

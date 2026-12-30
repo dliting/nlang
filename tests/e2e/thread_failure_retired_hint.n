@@ -1,0 +1,23 @@
+// v0.16.30 retirement probe: thread.failure is retired — the resolver
+// must name thread.getFailure as the replacement. Mirrors the
+// thread_failure_observed.n shape; the call itself is the point, this
+// entry is expected to fail compilation.
+import thread;
+
+void boomer() {
+    throw Exception("retired-boom");
+}
+
+int main() {
+    Thread t = thread.spawn(boomer);
+    int spins = 0;
+    while (!thread.isFailed(t) && spins < 10000) {
+        spins = spins + 1;
+        thread.yield();
+    }
+    Exception e = thread.failure(t);
+    if (e == null) {
+        return 1;
+    }
+    return 0;
+}

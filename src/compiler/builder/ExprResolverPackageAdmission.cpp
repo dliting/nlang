@@ -28,7 +28,7 @@ namespace nlang
 //package formal admits per the conversion matrix (widening only), while
 //user-function calls keep the general language rule that coerces
 //scalar/array values into any string formal. The io coercing trio
-//(print/write/eprint) is the documented exception: it accepts string,
+//(printLine/write/eprintLine) is the documented exception: it accepts string,
 //arrays, all scalar primitives and function values, converted at the
 //call site. Keyed by package + name because the manual frames it as an
 //io-specific exception, not a language surface — a `coerce` parameter
@@ -41,8 +41,8 @@ static bool IsIoCoercingTrioCall(const std::string &modulePath,
 	const std::string &funcName)
 {
 	return modulePath == "io"
-		&& (funcName == "print" || funcName == "write"
-			|| funcName == "eprint");
+		&& (funcName == "printLine" || funcName == "write"
+			|| funcName == "eprintLine");
 }
 
 //Coerces to string (the trio's accepted argument set): exactly the kinds the
@@ -253,7 +253,7 @@ bool ExprResolveAccessor::ReportQualifiedCalleeMiss(
 	LogInvokeFailure(invoke, res, pCallee,
 		res == FFR_Incompatible && !bAmbiguous
 			&& AnyNameMatchedImported(candidates), candidates,
-		bAmbiguous);
+		bAmbiguous, modulePath);
 	//spec D-9: the qualified miss is the one the multi-module package
 	//shape made common, so it owes the import that would have admitted the
 	//member. It goes after LogInvokeFailure on purpose: that shared emitter

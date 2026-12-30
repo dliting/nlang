@@ -4,15 +4,15 @@ int main() {
     int[,] a = int[2,3];
     try {
         int v = a[2,0];
-        io.print(v);
+        io.printLine(v);
     } catch (IndexOutOfBoundsException e) {
-        io.print("dim0 caught");
+        io.printLine("dim0 caught");
     }
     try {
         int w = a[0,3];
-        io.print(w);
+        io.printLine(w);
     } catch (IndexOutOfBoundsException e) {
-        io.print("dim1 caught");
+        io.printLine("dim1 caught");
     }
     return 0;
 }

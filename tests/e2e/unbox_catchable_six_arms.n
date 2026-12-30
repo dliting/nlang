@@ -20,7 +20,7 @@ int main() {
         if (x == 42) { return 91; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected int, got null") {
-            io.print("arm1: " + e.message);
+            io.printLine("arm1: " + e.message);
             return 1;
         }
     }
@@ -30,7 +30,7 @@ int main() {
         if (s == "x") { return 92; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected string, got null") {
-            io.print("arm2: " + e.message);
+            io.printLine("arm2: " + e.message);
             return 2;
         }
     }
@@ -40,7 +40,7 @@ int main() {
         if (c == Color.Green) { return 93; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected int, got null") {
-            io.print("arm3: " + e.message);
+            io.printLine("arm3: " + e.message);
             return 3;
         }
     }
@@ -50,7 +50,7 @@ int main() {
         if (x == 42) { return 94; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected int, got string") {
-            io.print("arm4: " + e.message);
+            io.printLine("arm4: " + e.message);
             return 4;
         }
     }
@@ -60,7 +60,7 @@ int main() {
         if (s == "x") { return 95; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected string, got int") {
-            io.print("arm5: " + e.message);
+            io.printLine("arm5: " + e.message);
             return 5;
         }
     }
@@ -70,7 +70,7 @@ int main() {
         if (c == Color.Green) { return 96; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected int, got string") {
-            io.print("arm6: " + e.message);
+            io.printLine("arm6: " + e.message);
             return 6;
         }
     }
@@ -80,7 +80,7 @@ int main() {
         if (x == 42) { return 97; }
     } catch (Exception e) {
         if (e.message != "NLang VM: invalid unbox - expected int, got C") {
-            io.print("arm7: " + e.message);
+            io.printLine("arm7: " + e.message);
             return 7;
         }
     }

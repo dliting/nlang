@@ -71,7 +71,7 @@ int main() {
     if (tensor.kernel.sum(tensor.device.toHost(devHalf)) != 6.0f) return 11;
 
     //Serialization staging: the string conversion of a device array
-    //walks the staged payload (the same path io.print takes).
+    //walks the staged payload (the same path io.printLine takes).
     float[] dPrint = tensor.device.toDevice(h);
     if (tensor.kernel.sum(dPrint) != 13.0f) return 12;
 

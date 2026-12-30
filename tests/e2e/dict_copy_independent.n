@@ -6,5 +6,5 @@ int main() {
     b.set("three", 3);
     //2 source entries + 3 copy entries: a shared map inserts into the
     //source too and yields 33.
-    return a.count() * 10 + b.count();
+    return a.length() * 10 + b.length();
 }

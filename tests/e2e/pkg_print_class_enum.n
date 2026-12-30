@@ -15,9 +15,9 @@ enum Mode { FAST, SLOW }
 int main() {
     Tag t = Tag();
     Mode m = Mode.SLOW;
-    io.print(t);
-    io.print("|");
-    io.print(m);
-    io.print("|");
+    io.printLine(t);
+    io.printLine("|");
+    io.printLine(m);
+    io.printLine("|");
     return 0;
 }

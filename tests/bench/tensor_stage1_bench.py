@@ -41,7 +41,7 @@ int main() {
             c[i] = a[i] + b[i];
         }
     }
-    io.print(tensor.sum(c));
+    io.printLine(tensor.sum(c));
     return 0;
 }
 """
@@ -56,7 +56,7 @@ int main() {
     for (int r = 0; r < @ROUNDS@; r = r + 1) {
         c = tensor.add(a, b);
     }
-    io.print(tensor.sum(c));
+    io.printLine(tensor.sum(c));
     return 0;
 }
 """
@@ -75,7 +75,7 @@ int main() {
         }
         acc = acc + s;
     }
-    io.print(acc);
+    io.printLine(acc);
     return 0;
 }
 """
@@ -90,7 +90,7 @@ int main() {
     for (int r = 0; r < @ROUNDS@; r = r + 1) {
         acc = acc + tensor.dot(a, b);
     }
-    io.print(acc);
+    io.printLine(acc);
     return 0;
 }
 """

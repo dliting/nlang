@@ -277,8 +277,8 @@ static bool IsTensorCompoundCandidate(SnCompoundAssignStmt &sn)
 
 //v0.14.17: the tensor compound classification+lowering. The l-value
 //carries a slice item over a numeric tensor array; the value picks
-//the arm (array → add/assignInto, scalar → addScalar/assignIntoS;
-//spellings per stdlib/tensor.n). The read view detaches from the
+//the arm (array → add/assignInto, scalar → addScalar/assignIntoScalar;
+//spellings per stdlib/tensor/index.n). The read view detaches from the
 //statement into the lowering field — the statement is consumed, the
 //plain compound gates never run. Modulo/shift compound forms stay on
 //the plain paths (the array-compound gate names them).
@@ -309,7 +309,7 @@ bool StatementResolveAccessor::TryTensorCompound(SnCompoundAssignStmt &sn)
 		return false;
 	//The op arm always produces an ARRAY (addScalar over the view is
 	//still an array result), so the write arm is always the array-form
-	//assignInto — assignIntoS would take the summed handle as a scalar
+	//assignInto — assignIntoScalar would take the summed handle as a scalar
 	//cell value (the probe wrote the handle's bit pattern into every
 	//cell: 7e-45).
 	const char *writeFn = "assignInto";

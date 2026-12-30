@@ -182,8 +182,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
 | v0.16.28 | 已交付 | 端到端测试的确定性与分片：分片经双面A/B（Windows 8、WSL 4）转正为默认跑法（GitHub Actions与WSL检查脚本同形，前门缺省由运行器派生完整默认游程）、ping_stress断言改凭原生missed-wake计数（net.pingWakeOverruns）、宏实参失配双面同判硬错（/we4002 /we4003）、net e2e Linux行凭v0.16.26证据审计销账、check_source_size_test.py登记入ctest、终审修复与小项清账（出厂ab模式现场实证相等、运行器退出码改裁决、carrier的e2e腿游程改由腿上运行器派生） | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
 | v0.16.29 | 已交付 | TheAST进程级单例去单例化：builder持有语法树、Current()当前树接口与CurrentTreeGuard（Debug逆序析构断言、Release退化形状逐点入设计§五）、四入口作用域守卫（BuildArtifacts同树双层）、交叠缺陷红→绿见证、compileCrossPair经密封.ncu产物交接；e2e运行器过期守卫扩至原生包DLL：定位器镜像加载器搜索顺序（首中即VM所载）、按界拆修法（vcxproj细界纯rebuild／ninja回退界forced-clean）、包根改由定位器派生、非工具源辖界在单choke point恢复（40cb8f6b遗失）；四面全绿（Windows ctest 228/228、e2e全语料8分片＋examples腿与串行逐条判等2885/0/1、WSL dbg 228/228、WSL asan 228/228零泄漏块）、守卫演练三段实跑、终审0 Critical/0 Important（6 Minor缓办入账）、master落地合并唯一冲突keep-both |
-| v0.16.30 | 执行中 | 标准库补全与命名整备：io.print/eprint改printLine/eprintLine并配编译期具名退役表（先例out标记与强制三函数）、容器尺寸动词统一length()、thread.getFailure与tensor标量臂正名、fs补路径/属性/操作三族（join迁.n，新面能用nlang实现的以.n落实）、web三处私有路径助手收敛 | [设计](dev/stdlib_completion_v01630_design.md) | [设计](dev/ast_desingleton_v01629_design.md)、[计划](dev/ast_desingleton_v01629_plan.md) |
-
+| v0.16.30 | 已交付 | 标准库补全与命名整备：io.print/eprint改printLine/eprintLine并配编译期具名退役表（先例out标记与强制三函数）、容器尺寸动词统一length()、thread.getFailure与tensor标量臂正名、fs补路径/属性/操作三族（join迁.n，新面能用nlang实现的以.n落实）、web三处私有路径助手收敛 | [设计](dev/stdlib_completion_v01630_design.md)、[计划](dev/stdlib_completion_v01630_plan.md) |
 ## 合并记录
 
 | 次序 | 时间 | 成版 | 内容 |
@@ -216,6 +215,9 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 多构建器生命期交叠时先析构者清空后者的合并树（潜在缺陷非泄漏源）；去单例须为运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）设计「当前树」接口，随v0.17量级工程另行立项。2026-12-28用户裁定改号v0.16.29立项，已由v0.16.29交付（2026-12-30盖章） |
 | 运行器过期守卫不含原生包DLL | 2026-12-28登记（v0.16.28执行发现） | 原生源改动后需手建nlang_net与nlang_embed_deploy，失败响亮不静默；补守卫需跨平台定位原生包，等下个版本立项。已由v0.16.29接手（跨平台定位与过期判定入守卫），已交付 |
 | 分片腿顺序执行 | 2026-12-28登记（v0.16.28执行发现） | 前门目标是判词守恒而非墙钟；等CI时长成为瓶颈时再立项并行化 |
+| math缩写族（absi/absf/mini/maxi/minf/maxf/clampi/clampf） | 2026-12-30登记（v0.16.30普查） | 机制先例树内已证（tensor.n同名.n超载派生异名native、net下划线native＋.n包装），无立项前置；缓议纯因范围与churn（e2e实测46处/6文件），C系abs/fabs先例可辩护现状。等该面再被触碰时顺手做 |
+| Object.equals/String.equals返回int、Dict.remove返回int而Set.remove返回bool | 2026-12-30登记（v0.16.30普查） | 前奏协议改动，触及所有override与全语料，量级自成一版 |
+| fs缓议四项：split、递归walk、temp文件、权限/属主属性 | 2026-12-30登记（v0.16.30设计§五） | split无调用方（basename/dirname可组合）；walk的排序与过滤语义需独立设计；temp的清理生命期需独立设计；权限属POSIX位与Windows ACL的平台矩阵。各自等真实调用方或独立设计再立项 |
 
 另有一项长期豁免：`e2e_runner_timing_gate`里的三项检查因为本机IPv4环回的ping性能问题而豁免，2026-11-26决定不解冻。
 

@@ -26,15 +26,15 @@ Grid makeGrid() {                       // alias in a return position
 
 int main() {
     Grid g = makeGrid();
-    io.print(sum(g.get("evens")));      // 6 — Grid/Row expand transparently
+    io.printLine(sum(g.get("evens")));      // 6 — Grid/Row expand transparently
 
     List<Grid> grids = {}; // alias inside another generic
     grids.add(g);
-    io.print(grids.get(0).get("evens").get(1));  // 4
+    io.printLine(grids.get(0).get("evens").get(1));  // 4
 
     Ints xs = [10, 20, 30];             // alias to int[] takes an init list
     Ints ys = [xs[1], xs[2]];           // ...and composes with element reads
-    io.print(ys[0] + xs.length());    // 20 + 3 = 23 (array length is
+    io.printLine(ys[0] + xs.length());    // 20 + 3 = 23 (array length is
                                         // a method-style member)
 
     // BinOp (alias to func) combines with the delegates tour:

@@ -33,6 +33,6 @@ int main() {
     cli.close();
     thread.join(t);
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

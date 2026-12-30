@@ -150,7 +150,7 @@ int main() {
     if (tcpMask == 0 && srvMask == 0 && udpMask == 0 && icmpMask == 0 && halfMask == 0) {
         return 0;
     }
-    io.print("closed-state masks: tcp=" + tcpMask.toString()
+    io.printLine("closed-state masks: tcp=" + tcpMask.toString()
              + " listener=" + srvMask.toString()
              + " udp=" + udpMask.toString()
              + " icmp=" + icmpMask.toString()

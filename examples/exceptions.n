@@ -12,7 +12,7 @@ int risky(int mode) {
     } catch (Exception e) {
         return 1;
     } finally {
-        io.print("finally always runs");
+        io.printLine("finally always runs");
     }
 }
 
@@ -33,7 +33,7 @@ int main() {
     try {
         throw AppError("bad input", 5);
     } catch (AppError e) {
-        io.print(e.message);       // bad input
+        io.printLine(e.message);       // bad input
         return e.code;             // 5
     }
     return 1;

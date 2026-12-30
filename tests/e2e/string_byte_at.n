@@ -9,6 +9,6 @@ int main() {
     if (b0 != 228 || b1 != 184 || b2 != 173) { return 1; }
     if ("abc"[1] != 98) { return 2; }  // literal base, ubyte vs int
     ubyte n = "abc"[2];
-    io.print(n);
+    io.printLine(n);
     return 0;
 }

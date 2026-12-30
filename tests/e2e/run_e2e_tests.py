@@ -69,7 +69,7 @@ warnings are compile-time diagnostics invisible in the run's stdout —
 without it, warning tests cannot express their named contract.
 A <name>.stdin file next to the source is piped to the program's stdin.
 A <name>.run.stderr file likewise asserts on the RUN-phase stderr of a
-passing test (io.eprint's console target) — same substring and leading-'!'
+passing test (io.eprintLine's console target) — same substring and leading-'!'
 negation semantics as the compile-phase .stderr file.
 Also reads examples_manifest.txt (when present): entries resolve against
 ../../examples, their .ncu and scratch artifacts live under
@@ -2043,7 +2043,7 @@ def main(worker=0, workers=1):
                             f"{want!r}")
                         continue
                 #0.7.7: <name>.run.stderr asserts on the run-phase stderr
-                #(io.eprint's console target — stdout assertions above
+                #(io.eprintLine's console target — stdout assertions above
                 #cannot see it). Same shape and '!'-negation as the
                 #compile-phase .stderr file.
                 run_stderr_path = os.path.join(
@@ -2089,7 +2089,7 @@ def main(worker=0, workers=1):
                 errors.append(f"  {name}: expected={expected} actual={actual}")
                 #Same shape as the directory-fixture path above: a failing
                 #run's stderr is the only record of *why* — the test's own
-                #io.eprint diagnosis, or an uncaught 'Runtime error' whose
+                #io.eprintLine diagnosis, or an uncaught 'Runtime error' whose
                 #exit code collides with an explicit return 1. Dropped here,
                 #the evidence is gone before anyone reads the log.
                 if stderr_text:

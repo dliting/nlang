@@ -57,6 +57,6 @@ int main() {
     // we merge the two, so the decoder accepts both padded and unpadded
     // input. The padded form must decode like the standard codec's.
     if (io.fromBytes(io.base64UrlDecode("Zm9vYg==")) != "foob") { return 17; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

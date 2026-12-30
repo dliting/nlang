@@ -223,7 +223,7 @@ int main() {
 
     srv.close();
     freeSrv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

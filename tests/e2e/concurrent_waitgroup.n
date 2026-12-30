@@ -49,7 +49,7 @@ int main() {
     Thread c = thread.spawn(w3.work);
     Thread d = thread.spawn(w4.work);
     wg.wait();
-    io.print("sum=" + t.sum.toString());
+    io.printLine("sum=" + t.sum.toString());
     thread.join(a);
     thread.join(b);
     thread.join(c);

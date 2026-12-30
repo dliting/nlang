@@ -129,7 +129,7 @@ class Big : Counter {
     public override int tw(int x) { return x * 100; }
 }
 int bar(int x) { return x + 1; }
-void apply(BinOp f) { io.print(f(10)); }
+void apply(BinOp f) { io.printLine(f(10)); }
 
 int main() {
     Counter c = Counter();
@@ -180,7 +180,7 @@ int main() {
     func<int> seven = () -> 7;
     func<int, int> addOne = (x) -> x + 1;
     func<int, int, int> add = (x, y) -> x + y;
-    func<void> hello = () -> { io.print("hello"); };
+    func<void> hello = () -> { io.printLine("hello"); };
     hello();                     // hello
     return add(20, addOne(1));   // 22
 }
@@ -393,7 +393,7 @@ comparisons with non-`func` operands are compile errors.
 - `f = null` stores the empty handle; **invoking it throws a null-
   pointer exception** at run time. Binding a reference on a **null
   receiver** (`Counter c = null; register(c.tw);`) throws at bind time.
-- `f.toString()`, `f as string`, `"" + f`, `io.print(f)`, and container
+- `f.toString()`, `f as string`, `"" + f`, `io.printLine(f)`, and container
   formatting render `"func <name>"` (static handles — including bound
   non-virtual method references), `"method <name>"` (virtual-dispatch
   handles), or `"lambda"` (closures).

@@ -5,7 +5,7 @@ import io;
 class Box {
     public List<int[]> rows;
     public void probe() {
-        io.print(rows.get(0).length());
+        io.printLine(rows.get(0).length());
     }
 }
 int main() {

@@ -29,7 +29,7 @@ class Dog : Animal {
 
 int main() {
     Animal a = Dog();           // 基类引用，虚分派
-    io.print(a + " has " + a.legs() + " legs");
+    io.printLine(a + " has " + a.legs() + " legs");
     if (a.legs() == 4)
         return 4;
     return 1;
@@ -56,7 +56,7 @@ class Registry {
 int main() {
     Registry.note();                   // 首次使用运行初始化器
     Registry.note();
-    io.print("counted " + Registry.count);
+    io.printLine("counted " + Registry.count);
     if (Registry.count == 2)
         return 2;
     return 1;
@@ -89,7 +89,7 @@ int main() {
     Square sq = Square();
     sq.side = 4;                  // 通过具体类型设置
     IShape shape = sq;             // 向上转型为接口
-    io.print(total(shape));        // 16
+    io.printLine(total(shape));        // 16
     if (total(shape) == 16)
         return 16;
     return 1;

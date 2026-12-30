@@ -13,7 +13,7 @@ interface IPrint {
     void show();
 }
 class Doc implements IPrint {
-    public override void show() { io.print("doc"); }
+    public override void show() { io.printLine("doc"); }
 }
 class Box<T> {
     public Box() { }
@@ -37,6 +37,6 @@ int main() {
     } catch (InvalidCastException e) {
         acc = acc + 8;
     }
-    if (acc == 9) { io.print("ok"); }
+    if (acc == 9) { io.printLine("ok"); }
     return acc;
 }

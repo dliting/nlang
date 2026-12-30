@@ -14,15 +14,15 @@ int main() {
         spins = spins + 1;
         thread.yield();
     }
-    Exception e1 = thread.failure(t);
-    io.print(e1.message);
-    Exception e2 = thread.failure(t);
-    io.print(e2.message);
+    Exception e1 = thread.getFailure(t);
+    io.printLine(e1.message);
+    Exception e2 = thread.getFailure(t);
+    io.printLine(e2.message);
     try {
         thread.join(t);
         return 1;
     } catch (Exception re) {
-        io.print(re.message);
+        io.printLine(re.message);
     }
     return 0;
 }

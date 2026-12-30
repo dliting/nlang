@@ -25,7 +25,7 @@ int main() {
     int i = 0;
     while (i < books.length()) {
         JsonObject book = books.get(i).getObject();
-        io.print(book.get("title").getString() + " (" + book.get("year").getInt() + ")");
+        io.printLine(book.get("title").getString() + " (" + book.get("year").getInt() + ")");
         i = i + 1;
     }
     // DOM edits keep insertion order: the second book gains a rating and
@@ -33,16 +33,16 @@ int main() {
     JsonObject second = books.get(1).getObject();
     second.put("rating", 4);
     second.remove("available");
-    io.print(root.serialize());
-    io.print(root.serialize(2));
+    io.printLine(root.serialize());
+    io.printLine(root.serialize(2));
     // A syntax error arrives as a catchable JsonException carrying the
     // byte offset where the document went wrong.
     try {
         json.parse.parse("{\"year\": 199");
     } catch (JsonException e) {
-        io.print("rejected: " + e.message);
+        io.printLine("rejected: " + e.message);
     }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 ```
@@ -144,14 +144,14 @@ ports.add(8443);
 root.put("name", "nlang");
 root.put("ports", ports);
 root.put("debug", false);
-io.print(root.serialize());
+io.printLine(root.serialize());
 // {"name":"nlang","ports":[8080,8443],"debug":false}
 ```
 
 | 构造器 | 成员 |
 | --- | --- |
 | `JsonArray()` | `add(v)`——`v`是`JsonValue`、`string`、`int`、`long`、`double`或`bool`；`get(i)`、`set(i, v)`、`removeAt(i)`、`length()` |
-| `JsonObject()` | `put(name, v)`——`v`同样六种；`get(name)`、`has(name)`、`remove(name)`、`names()`、`count()` |
+| `JsonObject()` | `put(name, v)`——`v`同样六种；`get(name)`、`has(name)`、`remove(name)`、`names()`、`length()` |
 | `JsonString(s)`、`JsonBool(b)`、`JsonNumber(v)`、`JsonNull()` | 单个叶值（`JsonNumber`接受`long`或`double`） |
 
 对象保持插入顺序：`names`按键的值到达的顺序列出键，这样构建的文档也按被给予的顺序序列化。没有任何东西排序键；输出顺序重要时，就按那个顺序添加键。

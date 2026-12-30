@@ -128,7 +128,7 @@ def test_artifact_surface(ncc, nvm, root):
         'int main() {\n'
         '    int answer = core.base() + pkg.sub.child() + api.total();\n'
         '    if (answer != 23) { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'surface' / 'output' / 'surface_app.npkg'
@@ -167,7 +167,7 @@ def test_source_precedes_earlier_artifact(ncc, nvm, root):
         'int main() {\n'
         '    string answer = choice.value();\n'
         '    if (answer != "source") { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'dual_order' / 'output' / 'dual_order_app.npkg'
@@ -195,7 +195,7 @@ def test_source_artifact_parity(ncc, nvm, root):
         'parity_app',
         'import io;\n'
         'import parity;\n'
-        'int main() { io.print(parity.value()); return 0; }\n')
+        'int main() { io.printLine(parity.value()); return 0; }\n')
     source_app = root / 'parity' / 'output' / 'source_app.npkg'
     artifact_app = root / 'parity' / 'output' / 'artifact_app.npkg'
     build_package(ncc, good_project, source_app, [source_dir])
@@ -252,7 +252,7 @@ def test_first_artifact_directory_wins(ncc, nvm, root):
         'int main() {\n'
         '    int answer = choice.value();\n'
         '    if (answer != 31) { return 9; }\n'
-        '    io.print(answer);\n'
+        '    io.printLine(answer);\n'
         '    return 0;\n'
         '}\n')
     app_package = root / 'directory_order' / 'output' / 'app.npkg'
@@ -323,8 +323,8 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
         'import io;\n'
         'import pkgprobe;\n'
         'int main() {\n'
-        '    io.print(pkgprobe.value());\n'
-        '    io.print(pkgprobe.where());\n'
+        '    io.printLine(pkgprobe.value());\n'
+        '    io.printLine(pkgprobe.where());\n'
         '    return 0;\n'
         '}\n')
     caller_package = case_root / 'output' / 'probe_caller.npkg'
@@ -356,7 +356,7 @@ def test_native_member_cache(ncc, nvm, pkgprobe_dll, root):
         case_root / 'app_plain', 'probe_plain',
         'import io;\n'
         'import plain;\n'
-        'int main() { io.print(plain.triple(3)); return 0; }\n')
+        'int main() { io.printLine(plain.triple(3)); return 0; }\n')
     plain_package = case_root / 'output' / 'probe_plain.npkg'
     build_package(ncc, plain_app, plain_package, [package_dir])
     cache_plain = runs_root / 'cache_plain'

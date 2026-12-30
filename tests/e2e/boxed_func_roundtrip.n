@@ -26,6 +26,6 @@ int main() {
     assert(backm() == 6);
     Object n = null;
     func<int, int> nf = n as func<int, int>;
-    io.print("func-roundtrip-ok");
+    io.printLine("func-roundtrip-ok");
     return 0;
 }

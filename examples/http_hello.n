@@ -24,10 +24,10 @@ int main() {
     // The free functions are the buffered convenience tier (D14): they read
     // the whole body and hand back a finished response.
     HttpResponse r1 = get(base + "/world");
-    io.print(r1.statusCode.toString() + " " + r1.bodyText());
+    io.printLine(r1.statusCode.toString() + " " + r1.bodyText());
 
     HttpResponse r2 = post(base + "/echo", "round trip");
-    io.print(r2.bodyText());
+    io.printLine(r2.bodyText());
 
     // One client, two requests: the second reuses the first connection
     // (keep-alive + the per-host pool, D8/D19).
@@ -36,10 +36,10 @@ int main() {
         HttpRequest req = HttpRequest();
         req.url = Url.parse(base + "/ka" + i.toString());
         HttpResponse r = cli.request(req);
-        io.print(r.bodyText());
+        io.printLine(r.bodyText());
     }
     cli.close();
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -13,8 +13,8 @@ int main() {
         {"cn": 14, "us": 3};
     nums.add(40);
     pop["jp"] = 1;                  // write by key
-    io.print(nums.length() + pop.count());   // 4 + 3
-    io.print(nums[0] + pop["cn"]);           // subscript read
+    io.printLine(nums.length() + pop.length());   // 4 + 3
+    io.printLine(nums[0] + pop["cn"]);           // subscript read
     if (pop.containsKey("us"))
         return 17;
     return 1;
@@ -35,8 +35,8 @@ import io;
 int main() {
     int[] sizes = [10, 20, 30];  // fixed-length array, list-initialized
     sizes[1] = 25;               // write by subscript
-    io.print(sizes.length());
-    io.print(sizes[2]);          // subscript read
+    io.printLine(sizes.length());
+    io.printLine(sizes[2]);          // subscript read
     return 30;
 }
 ```

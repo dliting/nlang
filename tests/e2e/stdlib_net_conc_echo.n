@@ -63,6 +63,6 @@ int main() {
     if (total != 200) { return 1; }
     srv.close();
     thread.join(acceptor);
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -4,24 +4,24 @@
 import io;
 int main() {
     string s = "Hello, NLang";
-    io.print(s.substring(7));             // "NLang" — end defaults to length
-    io.print(s.substring(0, 5));          // "Hello" — end is exclusive
-    io.print(s.indexOf("NLang"));         // 7 (byte offset)
-    io.print(s.toLower());                // "hello, nlang"
-    io.print(s.toUpper());                // "HELLO, NLANG"
-    io.print("  pad  ".trim());           // "pad"
-    io.print(s.contains("NLang"));        // 1
-    io.print("a-b-c".replace("-", "+"));  // "a+b+c"
+    io.printLine(s.substring(7));             // "NLang" — end defaults to length
+    io.printLine(s.substring(0, 5));          // "Hello" — end is exclusive
+    io.printLine(s.indexOf("NLang"));         // 7 (byte offset)
+    io.printLine(s.toLower());                // "hello, nlang"
+    io.printLine(s.toUpper());                // "HELLO, NLANG"
+    io.printLine("  pad  ".trim());           // "pad"
+    io.printLine(s.contains("NLang"));        // 1
+    io.printLine("a-b-c".replace("-", "+"));  // "a+b+c"
     List<string> parts = "one,two,three".split(",");
-    io.print(parts.length());             // 3
-    io.print("héllo".length());           // 6 — UTF-8 byte count
-    io.print("123".toInt() + 1);          // 124
-    io.print("2.5".toFloat() * 2.0);      // 5
+    io.printLine(parts.length());             // 3
+    io.printLine("héllo".length());           // 6 — UTF-8 byte count
+    io.printLine("123".toInt() + 1);          // 124
+    io.printLine("2.5".toFloat() * 2.0);      // 5
     try {
         int bad = "12x".toInt();          // strict whole-string parse...
-        io.print(bad);
+        io.printLine(bad);
     } catch (Exception e) {
-        io.print(e.message);              // ...so this throws instead
+        io.printLine(e.message);              // ...so this throws instead
     }
     return 0;
 }

@@ -131,7 +131,7 @@ static int runSource(const std::string& tag, const std::string& source)
 
 //Slice 6 observation channel: spawned workers cannot return values in K1,
 //so tests capture program output through the host I/O seam (deterministic
-//order assertions — the plan's no-wall-clock rule). io.write/io.print
+//order assertions — the plan's no-wall-clock rule). io.write/io.printLine
 //arrive here verbatim via OnOutput (write = no appended newline, the
 //form exact-string assertions want).
 class CaptureIo : public IHostIo {
@@ -4885,8 +4885,8 @@ static const char* kGcBandSource =
     "        sum = sum + churn2(Box(i + 1), drain(b)) + b.get();\n"
     "        i = i + 1;\n"
     "    }\n"
-    "    io.print(sum);\n"
-    "    io.print(acc);\n"
+    "    io.printLine(sum);\n"
+    "    io.printLine(acc);\n"
     "    return 0;\n"
     "}\n";
 
@@ -5437,7 +5437,7 @@ static void test_gc_escaping_exception_survives_failure_window()
         "int main() {\n"
         "    Thread t = thread.spawn(fragile);\n"
         "    while (!thread.isFailed(t)) { thread.yield(); }\n"
-        "    Exception e = thread.failure(t);\n"
+        "    Exception e = thread.getFailure(t);\n"
         "    io.write(e.message);\n"
         "    return 0;\n"
         "}\n";

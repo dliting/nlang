@@ -1,0 +1,9 @@
+// v0.16.30 review-fix pin: a bare-call miss shadowed by a live
+// same-name declaration in the compilation is a visibility story —
+// the generic text, never the retirement.
+import lib;
+
+int main() {
+    print("x");
+    return 0;
+}

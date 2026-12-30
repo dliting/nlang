@@ -58,7 +58,7 @@ int main() {
             acc = acc + c[i, k];
         }
     }
-    io.print(acc);
+    io.printLine(acc);
     return 0;
 }
 """
@@ -81,7 +81,7 @@ int main() {
     for (int r = 0; r < @ROUNDS@; r = r + 1) {
         c = tensor.kernel.matmul(a, b);
     }
-    io.print(tensor.kernel.sum(c));
+    io.printLine(tensor.kernel.sum(c));
     return 0;
 }
 """

@@ -38,7 +38,7 @@ int main() {
     SubStr s = SubStr();
     string v = s.f;
     if (v == "s") { acc = acc + 16; }   // downstream value intact
-    if (acc == 2 + 8 + 16) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 2 + 8 + 16) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

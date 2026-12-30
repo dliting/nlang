@@ -19,6 +19,6 @@ int main() {
     //Chained shape subscript in a module with no rank-1 declaration:
     //the shape creation must register int[] eagerly at codegen.
     if (a.shape()[1] != 3) return 7;
-    io.print(a.length());
+    io.printLine(a.length());
     return 0;
 }

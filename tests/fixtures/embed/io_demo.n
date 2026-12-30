@@ -7,8 +7,8 @@
 import io;
 
 int emitBoth() {
-    io.print("to-out");
-    io.eprint("to-err");
+    io.printLine("to-out");
+    io.eprintLine("to-err");
     return 0;
 }
 

@@ -131,7 +131,7 @@ int main() {
     l.clear();
     Dict<string, int> d = {};
     d.set("a", 1);
-    if (!d.containsKey("a") || d.get("a") != 1 || d.count() != 1) { return 3; }
+    if (!d.containsKey("a") || d.get("a") != 1 || d.length() != 1) { return 3; }
     List<string> ks = d.keys();
     if (d.remove("a") != 1 || ks.length() != 1) { return 4; }
     d.clear();

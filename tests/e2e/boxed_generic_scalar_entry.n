@@ -20,6 +20,6 @@ int main() {
     Object h = s.o();
     string w = h as string;
     assert(w == "hi-there");
-    io.print("scalar-ok");
+    io.printLine("scalar-ok");
     return 0;
 }

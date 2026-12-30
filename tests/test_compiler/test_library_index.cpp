@@ -35,7 +35,7 @@ static int g_failures = 0;
 //top-level type headers the scanner records since spec D-2 (per-package
 //breakdown in TestLoadsStdLib); the printer turns any future drift into a
 //per-package diff instead of a bare FAIL line.
-constexpr std::size_t kStdlibSymbolPin = 630;
+constexpr std::size_t kStdlibSymbolPin = 644;
 
 static void PrintIndexShape(const langservice::SymbolIndex &index)
 {
@@ -62,12 +62,17 @@ static void TestLoadsStdLib()
     NullLogger logger;
     BuildEnvironment env(params, logger);
 
-    // 630 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
+    // 644 records (443 from the dev line plus the device line's delta): the free-function surface — io 22 (13 natives + 5
     // typed-reader wrappers + the 4 base64 codecs; the v11 clock/park
     // natives and the byte helpers moved from net), math 26 (the
-    // v0.13.12 CSPRNG byte surface randomBytes), fs 12 (the binary read
-    // pair readBytes/readFloats, plus the v0.13.12 writeBytes and
-    // modifiedTimeMs),
+    // v0.13.12 CSPRNG byte surface randomBytes), fs 26 (the binary
+    // read pair readBytes/readFloats, the v0.13.12 writeBytes and
+    // modifiedTimeMs, the v0.16.30 lexical path family: join (now
+    // a .n body), basename, dirname, extension, normalize,
+    // isAbsolute, and the v0.16.30 native face: the attribute trio
+    // createdTimeMs/accessedTimeMs/isReadOnly, the operation trio
+    // copy/move/removeTree, listDirs, and the cwd native with the
+    // absolute composition),
     // thread 7 (the K3 materialized package plus
     // the P2-2 failure probes), tensor 200 (the v0.12.7 surface:
     // broadcasting elementwise with scalar arms, the view family
@@ -142,7 +147,7 @@ static void TestLoadsStdLib()
     //The "io" in this lookup now comes from the file's PATH (the stem of
     //io.n), not from any in-file head — same string, new source of truth.
     const langservice::SymbolInfo* print =
-        env.LibraryIndex().Resolve("io", "print");
+        env.LibraryIndex().Resolve("io", "printLine");
     CHECK(print != nullptr);
     if (print) {
         CHECK(print->native);
@@ -163,7 +168,7 @@ static void TestEmptyDirLeavesIndexEmpty()
     NullLogger logger;
     BuildEnvironment env(params, logger);
     CHECK(env.LibraryIndex().size() == 0);
-    CHECK(env.LibraryIndex().Resolve("io", "print") == nullptr);
+    CHECK(env.LibraryIndex().Resolve("io", "printLine") == nullptr);
 }
 
 //Low 2 defect A: the lazy single-file index load must derive the package

@@ -4,10 +4,10 @@ import io;
 int main() {
     try {
         ubyte b = "abc"[5];
-        io.print(b);
+        io.printLine(b);
         return 1;
     } catch (Exception e) {
-        io.print("oob");
+        io.printLine("oob");
     }
     return 0;
 }

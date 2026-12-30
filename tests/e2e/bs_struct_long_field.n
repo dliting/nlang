@@ -13,9 +13,9 @@ int main() {
     bs.writeStruct(p);
     bs.reset();
     P q = bs.readStruct("P");
-    io.print(q.id);
+    io.printLine(q.id);
     if (q.id == 5000000000 && q.x == 42) {
-        io.print("ok");
+        io.printLine("ok");
         return 0;
     }
     return 1;

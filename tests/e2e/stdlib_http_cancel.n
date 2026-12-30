@@ -96,7 +96,7 @@ int main() {
 
     cli.close();
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

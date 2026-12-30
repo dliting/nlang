@@ -41,11 +41,11 @@ int main() {
     }
     thread.join(reader);
     if (r.got <= 0) {
-        io.print("no datagrams arrived");
+        io.printLine("no datagrams arrived");
         return 1;
     }
     tx.close();
     rx.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

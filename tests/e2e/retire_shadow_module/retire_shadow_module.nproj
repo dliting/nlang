@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Project name="retire_shadow_module">
+  <Sources>
+    <File path="main.n"/>
+    <File path="lib.n"/>
+  </Sources>
+</Project>

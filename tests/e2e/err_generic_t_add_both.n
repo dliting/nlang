@@ -12,4 +12,4 @@ class Box<T> {
     public Box(T v) { f = v; }
     public T add(T o) { return f + o; }
 }
-int main() { Box<int> b = Box<int>(3); io.print(b.add(4)); return 0; }
+int main() { Box<int> b = Box<int>(3); io.printLine(b.add(4)); return 0; }

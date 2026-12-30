@@ -31,6 +31,6 @@ int main() {
     if (ps[0].tag != "") { return 11; }
     if ((ps[1].tag + "q") != "q") { return 12; }
 
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

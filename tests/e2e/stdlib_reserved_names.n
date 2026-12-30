@@ -2,7 +2,7 @@
 // after the builtin packages are ordinary declarations. All three
 // shapes in one file — a function, a class and a local named io/fs/math
 // compile and run; their table keys carry this file's package
-// (stdlib_reserved_names.*), so they never collide with io.print and
+// (stdlib_reserved_names.*), so they never collide with io.printLine and
 // friends. The exit code IS the runtime pin.
 int io(int x) { return x; }     // function named after a package
 class fs { public int v; }      // class named after a package

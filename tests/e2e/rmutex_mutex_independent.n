@@ -38,6 +38,6 @@ int main() {
     Thread b = thread.spawn(st.composedSection);
     thread.join(a);
     thread.join(b);
-    io.print("r+rm+done");
+    io.printLine("r+rm+done");
     return 8;
 }

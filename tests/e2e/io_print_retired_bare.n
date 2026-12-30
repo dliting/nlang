@@ -1,0 +1,10 @@
+// v0.16.30 retirement probe: the bare spelling admitted by import io
+// (declarations spec: standard-library functions are callable
+// unqualified after the import) must report the same retirement
+// guidance at the bare-miss point.
+import io;
+
+int main() {
+    print("x");
+    return 0;
+}

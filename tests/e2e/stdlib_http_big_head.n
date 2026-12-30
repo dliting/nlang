@@ -71,7 +71,7 @@ int main() {
     if (statusOf(sendRaw(port, big)) != 431) { return 7; }
 
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

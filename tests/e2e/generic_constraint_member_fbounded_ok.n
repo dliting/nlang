@@ -19,6 +19,6 @@ int main() {
     Ord<Doc> o = Ord<Doc>(Doc());
     bool r = o.first(Doc(), Doc());
     if (!r) { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

@@ -8,7 +8,7 @@ struct Point {
     int y;
 }
 void Show(Object o) {
-    io.print("obj");
+    io.printLine("obj");
 }
 int main() {
     Point p;
@@ -20,6 +20,6 @@ int main() {
     Point q = a as Point;
     assert(q.x == 4);
     assert(q.y == 2);
-    io.print("roundtrip-ok");
+    io.printLine("roundtrip-ok");
     return 0;
 }

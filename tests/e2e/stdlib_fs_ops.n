@@ -1,0 +1,78 @@
+// stdlib_fs_ops — the operation family matrix: copy round-trips its
+// content and refuses an existing destination (no silent overwrite),
+// move renames atomically with source removal and replaces an existing
+// destination file, removeTree deletes recursively, treats a missing
+// path as a no-op and rejects the empty path, listDirs mirrors
+// listFiles for subdirectories, and the cwd/absolute pair composes
+// with the lexical normalize.
+import fs;
+
+int main() {
+    byte[] data = byte[3];
+    data[0] = 7;
+    data[1] = 8;
+    data[2] = 9;
+
+    fs.makeDirs("ops_root/sub");
+    fs.writeBytes("ops_root/a.bin", data);
+
+    // copy: content round-trips; a second copy raises; a missing
+    // source raises.
+    fs.copy("ops_root/a.bin", "ops_root/sub/b.bin");
+    if (fs.size("ops_root/sub/b.bin") != 3) return 1;
+    try {
+        fs.copy("ops_root/a.bin", "ops_root/sub/b.bin");
+        return 2;
+    } catch (IOException e) {
+    }
+    try {
+        fs.copy("ops_root/missing.bin", "ops_root/never.bin");
+        return 3;
+    } catch (IOException e) {
+    }
+
+    // move: rename removes the source; moving onto an existing file
+    // replaces it; a directory renames the same way.
+    fs.move("ops_root/a.bin", "ops_root/m.bin");
+    if (fs.exists("ops_root/a.bin")) return 4;
+    fs.writeBytes("ops_root/c.bin", data);
+    fs.move("ops_root/m.bin", "ops_root/c.bin");
+    if (fs.size("ops_root/c.bin") != 3) return 5;
+    fs.makeDirs("ops_root/mvdir");
+    fs.move("ops_root/mvdir", "ops_root/mvdir2");
+    if (!fs.isDirectory("ops_root/mvdir2")) return 6;
+    if (fs.exists("ops_root/mvdir")) return 7;
+
+    // removeTree: recursive delete; missing path is a silent no-op;
+    // the empty path raises.
+    fs.removeTree("ops_root");
+    if (fs.exists("ops_root")) return 8;
+    fs.removeTree("ops_root_missing_never_existed");
+    try {
+        fs.removeTree("");
+        return 9;
+    } catch (IOException e) {
+    }
+
+    // listDirs: names only, sorted, directories only — the mirror of
+    // listFiles.
+    fs.makeDirs("ld_root/alpha");
+    fs.makeDirs("ld_root/beta");
+    fs.writeBytes("ld_root/f.txt", data);
+    List<string> dirs = fs.listDirs("ld_root");
+    if (dirs.length() != 2) return 10;
+    if (dirs.get(0) != "alpha" || dirs.get(1) != "beta") return 11;
+    List<string> files = fs.listFiles("ld_root");
+    if (files.length() != 1 || files.get(0) != "f.txt") return 12;
+    fs.removeTree("ld_root");
+
+    // cwd/absolute: generic form, no backslashes anywhere, composed
+    // with normalize per the design table.
+    string dir = fs.cwd();
+    if (dir.length() == 0) return 13;
+    if (dir.indexOf("\\") >= 0) return 14;
+    if (fs.absolute("x/y") != fs.normalize(dir + "/x/y")) return 15;
+    if (fs.absolute(dir + "/z") != dir + "/z") return 16;
+    if (fs.absolute("") != fs.normalize(dir)) return 17;
+    return 0;
+}

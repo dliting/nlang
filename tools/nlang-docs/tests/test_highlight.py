@@ -71,7 +71,7 @@ def test_realistic_program_has_no_error_tokens():
         "}\n"
         "\n"
         "void main() {\n"
-        "    io.print(\"sum: \" + add(1, 2));  // greet\n"
+        "    io.printLine(\"sum: \" + add(1, 2));  // greet\n"
         "}\n")
     errors = [t for t, v in _tokens(program) if v is Error]
     assert [] == errors

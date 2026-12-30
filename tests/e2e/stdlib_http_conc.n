@@ -74,9 +74,9 @@ int main() {
     cli.close();
     srv.close();
     if (ConcCounters.fail.load() > 0) {
-        io.print("failures " + ConcCounters.fail.load().toString());
+        io.printLine("failures " + ConcCounters.fail.load().toString());
         return 1;
     }
-    io.print("done " + ConcCounters.ok.load().toString());
+    io.printLine("done " + ConcCounters.ok.load().toString());
     return 0;
 }

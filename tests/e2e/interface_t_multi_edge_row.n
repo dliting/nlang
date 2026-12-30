@@ -38,7 +38,7 @@ int main() {
         Pred<double> pd = c as Pred<double>;
         acc = acc + 64;            // hole if hit: no edge proves double
     } catch (InvalidCastException e) { acc = acc + 128; }
-    if (acc == 1 + 4 + 16 + 128) { io.print("ok"); }
-    io.print("acc=" + acc.toString());
+    if (acc == 1 + 4 + 16 + 128) { io.printLine("ok"); }
+    io.printLine("acc=" + acc.toString());
     return acc;
 }

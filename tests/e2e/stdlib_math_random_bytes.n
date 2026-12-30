@@ -21,11 +21,11 @@ int main() {
         if (nonZeroAt < 0 && a[i] != 0) { nonZeroAt = i; }
     }
     if (diffAt < 0) {
-        io.print("two 32-byte draws came back identical");
+        io.printLine("two 32-byte draws came back identical");
         bad = bad + 1;
     }
     if (nonZeroAt < 0) {
-        io.print("the first 32-byte draw is all zero");
+        io.printLine("the first 32-byte draw is all zero");
         bad = bad + 1;
     }
 
@@ -49,11 +49,11 @@ int main() {
         if (u >= 128) { highSeen = highSeen + 1; }
     }
     if (outside != 0) {
-        io.print("cells outside the byte domain: " + outside);
+        io.printLine("cells outside the byte domain: " + outside);
         bad = bad + 1;
     }
     if (highSeen == 0) {
-        io.print("no byte with the high bit set across 32 draws");
+        io.printLine("no byte with the high bit set across 32 draws");
         bad = bad + 1;
     }
 
@@ -69,7 +69,7 @@ int main() {
     }
     if (msgNeg != "math.randomBytes: count is negative.") { negBad = 1; }
     if (negBad != 0) {
-        io.print("count is negative: raised [" + msgNeg + "]");
+        io.printLine("count is negative: raised [" + msgNeg + "]");
         bad = bad + 1;
     }
 
@@ -83,10 +83,10 @@ int main() {
     }
     if (msgBig != "math.randomBytes: count is too large.") { bigBad = 1; }
     if (bigBad != 0) {
-        io.print("count is too large: raised [" + msgBig + "]");
+        io.printLine("count is too large: raised [" + msgBig + "]");
         bad = bad + 1;
     }
 
-    io.print("ok");
+    io.printLine("ok");
     return bad;
 }

@@ -6,9 +6,9 @@ int main() {
     ushort us = 5000;
     uint u = 3000000000;
     ulong ul = 7;
-    io.print(b);
-    io.print(us);
-    io.print(u);
-    io.print(ul);
+    io.printLine(b);
+    io.printLine(us);
+    io.printLine(u);
+    io.printLine(ul);
     return 0;
 }

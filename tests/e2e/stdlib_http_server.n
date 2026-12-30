@@ -130,7 +130,7 @@ int main() {
     v2.close(); srv4.close();
 
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

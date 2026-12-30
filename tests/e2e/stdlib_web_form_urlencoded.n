@@ -28,7 +28,7 @@ import web.*;
 // line quotes what was expected against what arrived.
 int want(bool ok, string what, string detail) {
     if (!ok) {
-        io.print(what + " -- " + detail);
+        io.printLine(what + " -- " + detail);
         return 1;
     }
     return 0;
@@ -387,6 +387,6 @@ int main() {
     if (legL(base) != 0) { bad = bad + 1; }
     app.drain(5000);
     app.close();
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }

@@ -13,7 +13,7 @@ class Producer {
             feed.send(i);
         }
         feed.close();
-        io.print("producer: sent 1..10 and closed");
+        io.printLine("producer: sent 1..10 and closed");
     }
 }
 
@@ -31,6 +31,6 @@ int main() {
         }
     }
     thread.join(producer);
-    io.print("consumer: summed 1..10 to ${sum}");
+    io.printLine("consumer: summed 1..10 to ${sum}");
     return 15;
 }

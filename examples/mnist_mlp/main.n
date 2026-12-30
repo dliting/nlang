@@ -83,13 +83,13 @@ int main() {
             firstLoss = epochLoss;
         }
         lastLoss = epochLoss;
-        io.print("epoch " + (epoch + 1) + ": loss " + epochLoss);
+        io.printLine("epoch " + (epoch + 1) + ": loss " + epochLoss);
     }
 
     float[,] testProbs = layers.softmaxRows(
         layers.forward(p, test.images).logits);
     double acc = layers.accuracy(testProbs, test.labels);
-    io.print("test accuracy " + acc);
+    io.printLine("test accuracy " + acc);
 
     // The acceptance gate: training must reduce the mean loss, and the
     // frozen baseline must be met.

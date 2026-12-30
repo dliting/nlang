@@ -26,9 +26,9 @@ strings, for example — works directly.
 
 The quoting in the examples is for cmd and bash. In Windows
 PowerShell 5.1, keep the backslashes and switch the outer quotes to
-single quotes: `nlang -c 'import io; io.print(\"hello\");'`. In
+single quotes: `nlang -c 'import io; io.printLine(\"hello\");'`. In
 PowerShell 7, use single quotes and drop the backslashes:
-`nlang -c 'import io; io.print("hello");'`. Or skip quoting entirely:
+`nlang -c 'import io; io.printLine("hello");'`. Or skip quoting entirely:
 put the statements in a `.n` file and run `nlang <file>`.
 
 ## Flags
@@ -42,7 +42,7 @@ put the statements in a `.n` file and run `nlang <file>`.
 The search-path layering matches ncc (`-I` > the script's own
 directory > `NLANG_PATH` > the system directories including the
 standard library). The standard library needs no `-I` or configuration
-— after `import io;`, `io.print` works; point `-I` at third-party
+— after `import io;`, `io.printLine` works; point `-I` at third-party
 libraries when you need them (see the matching entry on the
 [ncc](ncc.md) page).
 

@@ -1,6 +1,6 @@
 ﻿import io;
 
 int main() {
-    io.print("bom ok");
+    io.printLine("bom ok");
     return 5;
 }

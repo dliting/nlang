@@ -25,7 +25,7 @@ int main() {
     d.containsKey();             // Dict.containsKey expects 1
     d.remove();                  // Dict.remove expects 1
     d.clear(0);                  // Dict.clear expects 0
-    d.count(0);                  // Dict.count expects 0
+    d.length(0);                 // Dict.length expects 0
     List<string> ks = d.keys(1); // Dict.keys expects 0
     string t = d.toString(1);    // Dict.toString expects 0
     return 0;

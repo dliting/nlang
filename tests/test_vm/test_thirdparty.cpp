@@ -77,7 +77,7 @@ const char* kProgram =
     "  if (mylib.add(2, 3) != 5) return 1;\n"
     "  if (mylib.mul(4, 5) != 20) return 2;\n"
     "  if (mylib.greet(\"NLang\") != \"hello, NLang\") return 3;\n"
-    "  io.print(mylib.greet(\"world\"));\n"
+    "  io.printLine(mylib.greet(\"world\"));\n"
     "  return 0;\n"
     "}\n";
 
@@ -324,7 +324,7 @@ void TestMixedLibraryFromFixture() {
                "int main() {\n"
                "  if (mixlib.quad(3) != 12) return 1;\n"
                "  if (mixlib.dbl(5) != 10) return 2;\n"
-               "  io.print(\"mixed ok\");\n"
+               "  io.printLine(\"mixed ok\");\n"
                "  return 0;\n"
                "}\n";
     }

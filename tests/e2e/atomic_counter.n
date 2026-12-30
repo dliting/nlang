@@ -28,6 +28,6 @@ int main() {
     thread.join(c);
     thread.join(d);
     thread.join(e);
-    io.print("total=" + b.counter.load());
+    io.printLine("total=" + b.counter.load());
     return 0;
 }

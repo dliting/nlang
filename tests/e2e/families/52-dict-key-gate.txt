@@ -86,3 +86,4 @@ compound_subscript_string_base_error compile_error string does not support subsc
 compound_subscript_string_elem_op_error compile_error operator not supported on string
 compound_subscript_struct_elem_error compile_error compound assignment is not supported on struct values
 compound_subscript_void_error compile_error cannot assign the result of void function
+dict_count_retired_hint compile_error is retired; write .length() instead

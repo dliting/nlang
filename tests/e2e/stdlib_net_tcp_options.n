@@ -15,6 +15,6 @@ int main() {
     byte[] buf = byte[4];
     if (c.read(buf, 5000) != 4) { return 1; }
     cli.close(); c.close(); srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

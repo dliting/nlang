@@ -6,6 +6,6 @@ int main() {
     int s = 0;
     foreach (int v in a) s = s + 1;
     if (s != 0) return 2;
-    io.print("empty");
+    io.printLine("empty");
     return 0;
 }

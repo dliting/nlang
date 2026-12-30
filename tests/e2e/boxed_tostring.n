@@ -11,11 +11,11 @@ int main() {
     Object b = 2.5;
     Object s = "xy";
     Object zero = 0;
-    io.print(a.toString());
-    io.print(c.o.toString());
-    io.print(b.toString());
-    io.print(s.toString());
-    io.print(zero.toString());
+    io.printLine(a.toString());
+    io.printLine(c.o.toString());
+    io.printLine(b.toString());
+    io.printLine(s.toString());
+    io.printLine(zero.toString());
     if (a.toString() == "5" && c.o.toString() == "7"
         && b.toString() == "2.5" && s.toString() == "xy"
         && zero.toString() == "0") {

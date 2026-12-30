@@ -38,6 +38,6 @@ int main() {
     Pet back = o as Pet;        //unbox copies the record out; the class handle rides along
     assert(back.d.name == "payload-keep");
     assert(back.tag == "k9");
-    io.print("gc-ok");
+    io.printLine("gc-ok");
     return 0;
 }

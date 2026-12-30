@@ -201,7 +201,7 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
     req.method = method;
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != status || res.bodyText() != body) {
-        io.print(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
+        io.printLine(what + ": " + method + " " + path + " answered " + res.statusCode.toString()
             + " with body " + res.bodyText() + ", want " + status.toString() + " with body " + body);
         return 1;
     }
@@ -211,7 +211,7 @@ int wantOffline(web.app.App app, string method, string path, int status, string 
 // The same answer check read straight off a hand-built context, for the direct-call legs.
 int wantCtx(string what, web.RequestContext ctx, int status, string body) {
     if (ctx.res.statusCode != status || ctx.res.bodyText() != body) {
-        io.print(what + ": the context holds " + ctx.res.statusCode.toString()
+        io.printLine(what + ": the context holds " + ctx.res.statusCode.toString()
             + " with body " + ctx.res.bodyText() + ", want " + status.toString()
             + " with body " + body);
         return 1;
@@ -221,7 +221,7 @@ int wantCtx(string what, web.RequestContext ctx, int status, string body) {
 
 int wantMark(string what, string expected) {
     if (Trace.log != expected) {
-        io.print(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
+        io.printLine(what + ": the mark string says [" + Trace.log + "], want [" + expected + "]");
         return 1;
     }
     return 0;
@@ -242,7 +242,7 @@ int main() {
     if (legLiteralBeatsGroup() != 0) { bad = bad + 1; }
     if (legUseAfterRowStillWraps() != 0) { bad = bad + 1; }
     if (legReturnKeepsChildView() != 0) { bad = bad + 1; }
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
 
@@ -367,11 +367,11 @@ int legDispatchMissUntouched() {
     int before = ctx.res.statusCode;
     string beforeBody = ctx.res.bodyText();
     if (sub.dispatch(ctx)) {
-        io.print("庚 a dispatch that found no row must report false");
+        io.printLine("庚 a dispatch that found no row must report false");
         bad = bad + 1;
     }
     if (ctx.res.statusCode != before || ctx.res.bodyText() != beforeBody) {
-        io.print("庚 a dispatch miss must leave the response untouched, got "
+        io.printLine("庚 a dispatch miss must leave the response untouched, got "
             + ctx.res.statusCode.toString() + " with body " + ctx.res.bodyText());
         bad = bad + 1;
     }
@@ -392,11 +392,11 @@ int legDirectTwiceTwoSegments() {
     sub.get("/twice", hRow);
     web.RequestContext ctx = freshCtx(app, "/twice");
     if (!sub.dispatch(ctx)) {
-        io.print("辛 the first direct dispatch must report the row that answered");
+        io.printLine("辛 the first direct dispatch must report the row that answered");
         bad = bad + 1;
     }
     if (!sub.dispatch(ctx)) {
-        io.print("辛 the second direct dispatch must report the row too, on a fresh segment");
+        io.printLine("辛 the second direct dispatch must report the row too, on a fresh segment");
         bad = bad + 1;
     }
     bad = bad + wantCtx("辛 the second call answered again", ctx, 200, "row");
@@ -445,7 +445,7 @@ int legGroup404TwoHalves() {
     req.method = "POST";
     http.HttpResponse res = app.handle(req);
     if (res.statusCode != 405 || res.headers.get("Allow") != "GET, HEAD") {
-        io.print("癸 POST /api/verb answered " + res.statusCode.toString()
+        io.printLine("癸 POST /api/verb answered " + res.statusCode.toString()
             + " with Allow " + res.headers.get("Allow") + ", want 405 with Allow GET, HEAD");
         bad = bad + 1;
     }

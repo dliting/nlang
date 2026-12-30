@@ -37,6 +37,6 @@ int main() {
     if ("z".toInt(36) != 35) { return 16; }
     if ("-2147483648".toInt(10) != -2147483648) { return 17; }
     if (parseThrows("-2147483649", 10) != 1) { return 18; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

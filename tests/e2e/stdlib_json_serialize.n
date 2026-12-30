@@ -59,6 +59,6 @@ int expectSerializeFail(JsonValue doc, string want) {
         got = e.message;
     }
     if (got == want) { return 0; }
-    io.print("serialize row got [" + got + "] want [" + want + "]");
+    io.printLine("serialize row got [" + got + "] want [" + want + "]");
     return 1;
 }

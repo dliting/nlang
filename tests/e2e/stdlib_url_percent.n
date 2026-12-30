@@ -27,6 +27,6 @@ int main() {
     // set (A-Z a-z 0-9 - . _ ~) and escapes every sub-delim in component
     // mode; pin that our encoder agrees on the sub-delims.
     if (url.percentEncode("!*'()") != "%21%2A%27%28%29") { return 10; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

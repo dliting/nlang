@@ -14,6 +14,6 @@ int main() {
     foreach (float v in a + b) {
         sum += v;
     }
-    io.print(sum);
+    io.printLine(sum);
     return 0;
 }

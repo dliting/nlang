@@ -16,7 +16,7 @@ int main() {
     for (int i = 1; i <= 5; i = i + 1) {
         sum = add(sum, i);
     }
-    io.print(sum);              // 15
+    io.printLine(sum);              // 15
     return 0;
 }
 ```

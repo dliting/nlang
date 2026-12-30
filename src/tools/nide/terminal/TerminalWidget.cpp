@@ -73,7 +73,7 @@ void TerminalWidget::feedBytes(const QByteArray& vtBytes) {
 
 void TerminalWidget::feedUtf8(const QString& text) {
     //Cooked-text channel: its '\n' means "this line is done" (the debug
-    //wire even delivers io.print's newline as its own event), but a
+    //wire even delivers io.printLine's newline as its own event), but a
     //terminal newline is CRLF — libvterm's bare LF only moves down and
     //the column survives every newline, so the text staircases right.
     //Normalize every bare LF to CRLF; an explicit CRLF passes through as

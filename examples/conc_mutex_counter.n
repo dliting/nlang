@@ -30,7 +30,7 @@ int main() {
     thread.join(d);
     thread.join(e);
     int total = c.value;
-    io.print("counter after 4x10 increments: ${total}");
+    io.printLine("counter after 4x10 increments: ${total}");
     if (total == 40) {
         return 16;
     }

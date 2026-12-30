@@ -49,7 +49,7 @@ form directly.)
 
 NLang artifacts **do not embed library code**: every participating source
 file yields its own **unit image**, and cross-package symbols
-(`io.print`, `utils.helper.answer`) are recorded in the image as **import
+(`io.printLine`, `utils.helper.answer`) are recorded in the image as **import
 references**. At load time the loader discovers every dependency along the
 library search path — library archives such as the standard library's
 domain packages (`io.npkg`, `math.npkg`), external `.ncu` files — and

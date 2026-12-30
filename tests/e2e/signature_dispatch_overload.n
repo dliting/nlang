@@ -45,6 +45,6 @@ int main() {
     if (i.g(1) != 1001) return 7;
     D d = D();
     if (d.g("x") != 5) return 8;
-    io.print("sig ok");
+    io.printLine("sig ok");
     return 0;
 }

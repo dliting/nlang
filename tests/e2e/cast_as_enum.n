@@ -12,6 +12,6 @@ int main() {
     Card a = Card.Ace;
     long l = a as long;
     if (l != 1) { return 2; }
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

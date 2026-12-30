@@ -31,6 +31,6 @@ int main() {
         if (r[ord[i]] != s[i]) { return 2; }
         i = i + 1;
     }
-    io.print("staging-large-ok");
+    io.printLine("staging-large-ok");
     return 0;
 }

@@ -4,6 +4,6 @@ int main() {
     string[] s1 = string[2]; s1[0] = "ab"; s1[1] = "c";
     List<string[]> ls = {};
     ls.add(s1);
-    io.print(ls.get(0)[0] + ls[0][1]);   // abc
+    io.printLine(ls.get(0)[0] + ls[0][1]);   // abc
     return 0;
 }

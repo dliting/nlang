@@ -25,7 +25,7 @@ int main() {
     Dict<string, int> d = {};
     d.set("a", 1);
     d.set("b", 2);
-    if (!d.containsKey("a") || d.count() != 2) { return 6; }
+    if (!d.containsKey("a") || d.length() != 2) { return 6; }
     if (d.remove("a") != 1 || d.containsKey("a")) { return 7; }
     List<string> keys = d.keys();
     if (keys.get(0) != "b") { return 8; }

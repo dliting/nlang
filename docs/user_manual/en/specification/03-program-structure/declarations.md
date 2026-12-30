@@ -37,7 +37,7 @@ Visibility:
 | Cross-directory, same project, exact import | **yes** (`import utils.helper;`) | unqualified **or** qualified: `f()` / `utils.helper.f()` |
 | Cross-directory, same project, wildcard | **yes** (`import utils.*;`) | qualified only: `utils.helper.f()` |
 | External module | **yes** (`import lib;`) | unqualified **or** qualified: `f()` / `lib.f()` |
-| Standard library `io`/`math`/`fs`/`thread`/`concurrent` | **yes** (`import io;`) | unqualified **or** qualified: `print(...)` / `io.print(...)` |
+| Standard library `io`/`math`/`fs`/`thread`/`concurrent` | **yes** (`import io;`) | unqualified **or** qualified: `printLine(...)` / `io.printLine(...)` |
 
 - Unqualified-name resolution covers the own file, same-directory files, and
   every module this file imports by its exact path: after

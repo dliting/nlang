@@ -1,4 +1,4 @@
 int main() {
     Dict<int, int> d = {};
-    return d.count();
+    return d.length();
 }

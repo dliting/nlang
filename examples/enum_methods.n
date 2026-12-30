@@ -23,13 +23,13 @@ enum Planet {
 
 int main() {
     Planet p = Planet.Earth;
-    io.print(p.weight(10));            // 30 — receiver is a variable
-    io.print(Planet.Mars.weight(10));  // 40 — receiver is a member
-    io.print(p.describe());            // "home"
-    io.print(Planet.Venus.describe()); // "neighbor" — multi-value label hit
+    io.printLine(p.weight(10));            // 30 — receiver is a variable
+    io.printLine(Planet.Mars.weight(10));  // 40 — receiver is a member
+    io.printLine(p.describe());            // "home"
+    io.printLine(Planet.Venus.describe()); // "neighbor" — multi-value label hit
 
     // Methods chain through expressions and work with toString():
-    io.print(p.weight(2).toString());  // "6"
+    io.printLine(p.weight(2).toString());  // "6"
 
     // Duplicate labels are caught at compile time; methods can't be
     // called on an enum array (index it first) — see language spec.

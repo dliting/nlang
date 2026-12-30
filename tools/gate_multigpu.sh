@@ -108,7 +108,7 @@ import tensor.device;
 int main() {
     if (tensor.device.backend() != "cuda") return 1;
     int n = tensor.device.deviceCount();
-    io.print("deviceCount = " + n);
+    io.printLine("deviceCount = " + n);
     if (n < 2) return 2;
     return 0;
 }

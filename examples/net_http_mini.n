@@ -60,11 +60,11 @@ int main() {
         }
     }
     string body = io.fromBytes(cli.readExactly(contentLength, 5000));
-    io.print("status: " + status + "\n");
-    io.print("body: " + body + "\n");
+    io.printLine("status: " + status + "\n");
+    io.printLine("body: " + body + "\n");
     cli.close();
     listener.close();
     thread.join(t);
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

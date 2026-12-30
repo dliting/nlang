@@ -37,8 +37,8 @@ int main() {
         Object w = o as Box<int>;
         acc = acc + 4;             // the direct channel agrees
     } catch (InvalidCastException e) { acc = acc + 8; }
-    io.print("acc=" + acc.toString());
+    io.printLine("acc=" + acc.toString());
     if (acc != 1 + 4) return 90;
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

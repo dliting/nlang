@@ -43,7 +43,7 @@ int main() {
     if (headRequestStaysHeadOnly(port) != 1) { return 22; }
 
     srv.close();
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }
 

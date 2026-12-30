@@ -69,7 +69,7 @@ int main() {
     Thread c = thread.spawn(b.bump);
     thread.join(a);
     thread.join(c);
-    io.print(b.counter.load());   //exactly 5000
+    io.printLine(b.counter.load());   //exactly 5000
     return 0;
 }
 ```

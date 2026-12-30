@@ -54,7 +54,7 @@ int main() {
     Thread c = thread.spawn(b.bump);
     thread.join(a);
     thread.join(c);
-    io.print(b.counter.load());   //恒为5000
+    io.printLine(b.counter.load());   //恒为5000
     return 0;
 }
 ```

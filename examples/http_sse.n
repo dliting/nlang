@@ -92,6 +92,6 @@ int main() {
     cli.close();
     srv.close();
     if (SseCounters.events.load() < 5 || SseCounters.stopped.load() == 0) { return 1; }
-    io.print("events " + SseCounters.events.load().toString() + " stopped");
+    io.printLine("events " + SseCounters.events.load().toString() + " stopped");
     return 0;
 }

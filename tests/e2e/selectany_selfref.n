@@ -25,6 +25,6 @@ int main() {
     s.me = thread.spawn(d);
     s.gate.complete(1);
     int v = s.me.get();
-    io.print("unreachable");
+    io.printLine("unreachable");
     return 0;
 }

@@ -9,7 +9,7 @@ int main() {
     int q = 0;
     int r = 0;
     divmod(17, 5, q, r);   // q=3, r=2
-    io.print("17 = 5*" + q + " + " + r);
+    io.printLine("17 = 5*" + q + " + " + r);
     if (q == 3)
         if (r == 2)
             return 12;

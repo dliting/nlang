@@ -19,6 +19,6 @@ int main() {
     // Different-shape providers merge into one overload pool.
     if (x(5) != 15) return 4;
     // Self-checked: print the sentinel the run test matches.
-    io.print("name-visibility-ok");
+    io.printLine("name-visibility-ok");
     return 0;
 }

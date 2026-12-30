@@ -16,6 +16,6 @@ int main() {
     if (code != SocketException.HostNotFound) { return 2; }
     if (text.indexOf("host not found") < 0) { return 3; }
 
-    io.print("ok");
+    io.printLine("ok");
     return 0;
 }

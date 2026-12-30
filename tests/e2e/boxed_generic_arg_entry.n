@@ -28,6 +28,6 @@ int main() {
     p.x = 4;
     Wrap<Point> q = Wrap(p);
     assert(q.peek() == 4);
-    io.print("arg-ok");
+    io.printLine("arg-ok");
     return 0;
 }

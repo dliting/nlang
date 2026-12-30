@@ -145,7 +145,7 @@ int legA(string base) {
         string ct = cts[i];
         http.HttpResponse res = http.client.post(base + "/rj", "x=1", ct);
         if (!ok400(res, wantText)) {
-            io.print("A [" + ct + "] answered " + res.statusCode.toString()
+            io.printLine("A [" + ct + "] answered " + res.statusCode.toString()
                 + " body [" + res.bodyText() + "]");
             bad = bad + 1;
         }
@@ -178,7 +178,7 @@ int legB(string base) {
         string ct = cts[i];
         http.HttpResponse res = http.client.post(base + "/rj", msg, ct);
         if (!ok400(res, wantText)) {
-            io.print("B [" + ct + "] answered " + res.statusCode.toString()
+            io.printLine("B [" + ct + "] answered " + res.statusCode.toString()
                 + " body [" + res.bodyText() + "]");
             bad = bad + 1;
         }
@@ -186,7 +186,7 @@ int legB(string base) {
     http.HttpResponse ctrl = http.client.post(base + "/rj", msg,
         "multipart/form-data; boundary=Bx; charset=utf-8; charset=utf-8");
     if (!okParsed(ctrl)) {
-        io.print("B5 a repeated charset must parse, answered "
+        io.printLine("B5 a repeated charset must parse, answered "
             + ctrl.statusCode.toString() + " body [" + ctrl.bodyText() + "]");
         bad = bad + 1;
     }
@@ -215,7 +215,7 @@ int legC(string base) {
         http.HttpResponse res = http.client.post(base + "/rj", onePart(headers[i]),
             "multipart/form-data; boundary=Bx");
         if (!ok400(res, wantText)) {
-            io.print("C [" + labels[i] + "] answered "
+            io.printLine("C [" + labels[i] + "] answered "
                 + res.statusCode.toString() + " body [" + res.bodyText() + "]");
             bad = bad + 1;
         }
@@ -224,7 +224,7 @@ int legC(string base) {
         onePart("Content-Disposition: FORM-DATA; name=\"k\"\r\n\r\n"),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(ctrl)) {
-        io.print("C4 FORM-DATA case folding must parse, answered "
+        io.printLine("C4 FORM-DATA case folding must parse, answered "
             + ctrl.statusCode.toString() + " body [" + ctrl.bodyText() + "]");
         bad = bad + 1;
     }
@@ -254,7 +254,7 @@ int legD(string base) {
         http.HttpResponse res = http.client.post(base + "/rj", onePart(headers[i]),
             "multipart/form-data; boundary=Bx");
         if (!ok400(res, wantText)) {
-            io.print("D [" + labels[i] + "] answered "
+            io.printLine("D [" + labels[i] + "] answered "
                 + res.statusCode.toString() + " body [" + res.bodyText() + "]");
             bad = bad + 1;
         }
@@ -263,7 +263,7 @@ int legD(string base) {
         onePart("Content-Disposition: form-data; name=\"k\"; filename=\"\"\r\n\r\n"),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(ctrl)) {
-        io.print("D4 an empty filename must parse, answered "
+        io.printLine("D4 an empty filename must parse, answered "
             + ctrl.statusCode.toString() + " body [" + ctrl.bodyText() + "]");
         bad = bad + 1;
     }
@@ -298,7 +298,7 @@ int legE(string base) {
         http.HttpResponse res = http.client.post(base + "/rj", bodies[i],
             "multipart/form-data; boundary=Bx");
         if (!ok400(res, wantText)) {
-            io.print("E [" + labels[i] + "] answered " + res.statusCode.toString()
+            io.printLine("E [" + labels[i] + "] answered " + res.statusCode.toString()
                 + " body [" + res.bodyText() + "]");
             bad = bad + 1;
         }
@@ -306,14 +306,14 @@ int legE(string base) {
     http.HttpResponse r5 = http.client.post(base + "/rj", "--Bx--\r\n",
         "multipart/form-data; boundary=Bx");
     if (!okParsed(r5)) {
-        io.print("E5 a closing-delimiter-only body must parse, answered "
+        io.printLine("E5 a closing-delimiter-only body must parse, answered "
             + r5.statusCode.toString() + " body [" + r5.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r6 = http.client.post(base + "/rj",
         open + "\r\n--Bx--  \r\nepilogue\r\n", "multipart/form-data; boundary=Bx");
     if (!okParsed(r6)) {
-        io.print("E6 trailing whitespace and an epilogue must parse, answered "
+        io.printLine("E6 trailing whitespace and an epilogue must parse, answered "
             + r6.statusCode.toString() + " body [" + r6.bodyText() + "]");
         bad = bad + 1;
     }
@@ -334,14 +334,14 @@ int legF(string base) {
     http.HttpResponse r1 = http.client.post(base + "/rj", onePart(headBlock(cdLine, 16384)),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(r1)) {
-        io.print("F1 an exact 16384-byte header block must parse, answered "
+        io.printLine("F1 an exact 16384-byte header block must parse, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r2 = http.client.post(base + "/rj", onePart(headBlock(cdLine, 16385)),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r2, wantText)) {
-        io.print("F2 one byte over must name the header budget, answered "
+        io.printLine("F2 one byte over must name the header budget, answered "
             + r2.statusCode.toString() + " body [" + r2.bodyText() + "]");
         bad = bad + 1;
     }
@@ -354,7 +354,7 @@ int legF(string base) {
     http.HttpResponse r3 = http.client.post(base + "/rj", io.fromBytes(b3.toBytes()),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(r3)) {
-        io.print("F3 three parts at the exact budget must parse, answered "
+        io.printLine("F3 three parts at the exact budget must parse, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
     }
@@ -362,7 +362,7 @@ int legF(string base) {
         onePart(headBlock("Content-Type: text/plain", 16385)),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r4, wantText)) {
-        io.print("F4 an over-budget disposition-less block must name the header "
+        io.printLine("F4 an over-budget disposition-less block must name the header "
             + "budget, answered " + r4.statusCode.toString()
             + " body [" + r4.bodyText() + "]");
         bad = bad + 1;
@@ -389,35 +389,35 @@ int legG(string base) {
     http.HttpResponse r1 = http.client.post(base + "/rj", onePart(g1),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(r1)) {
-        io.print("G1 an exact 100-byte name must parse, answered "
+        io.printLine("G1 an exact 100-byte name must parse, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r2 = http.client.post(base + "/rj", onePart(g2),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r2, wantText)) {
-        io.print("G2 101 bytes must name the field-name budget, answered "
+        io.printLine("G2 101 bytes must name the field-name budget, answered "
             + r2.statusCode.toString() + " body [" + r2.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r3 = http.client.post(base + "/rj", onePart(g3),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r3, wantText)) {
-        io.print("G3 34 CJK characters (102 bytes) must name the budget, answered "
+        io.printLine("G3 34 CJK characters (102 bytes) must name the budget, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r4 = http.client.post(base + "/rj", onePart(g4),
         "multipart/form-data; boundary=Bx");
     if (!okParsed(r4)) {
-        io.print("G4 25 CJK characters (75 bytes) must parse, answered "
+        io.printLine("G4 25 CJK characters (75 bytes) must parse, answered "
             + r4.statusCode.toString() + " body [" + r4.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r5 = http.client.post(base + "/rj", onePart(g5),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r5, wantText)) {
-        io.print("G5 an over-budget file part must name the same budget, answered "
+        io.printLine("G5 an over-budget file part must name the same budget, answered "
             + r5.statusCode.toString() + " body [" + r5.bodyText() + "]");
         bad = bad + 1;
     }
@@ -438,14 +438,14 @@ int legH(string base) {
     http.HttpResponse r1 = http.client.post(base + "/rj", "x=1", "text/plain");
     if (r1.statusCode != 415
         || r1.bodyText() != "web.form.body.Form.parse: unsupported content type for form parsing.") {
-        io.print("H1 the media type gate must answer 415, answered "
+        io.printLine("H1 the media type gate must answer 415, answered "
             + r1.statusCode.toString() + " body [" + r1.bodyText() + "]");
         bad = bad + 1;
     }
     http.HttpResponse r2 = http.client.post(base + "/rj", "no delimiter here",
         "multipart/form-data");
     if (!ok400(r2, "web.form.body.Form.parse: missing boundary parameter.")) {
-        io.print("H2 a missing boundary must answer before the body is read, "
+        io.printLine("H2 a missing boundary must answer before the body is read, "
             + "answered " + r2.statusCode.toString() + " body ["
             + r2.bodyText() + "]");
         bad = bad + 1;
@@ -458,7 +458,7 @@ int legH(string base) {
     http.HttpResponse r3 = http.client.post(base + "/rj", io.fromBytes(b3.toBytes()),
         "multipart/form-data; boundary=Bx");
     if (!ok400(r3, "web.form.body.Form.parse: part missing form-data content-disposition.")) {
-        io.print("H3 the part verdict must outrank the closing verdict, answered "
+        io.printLine("H3 the part verdict must outrank the closing verdict, answered "
             + r3.statusCode.toString() + " body [" + r3.bodyText() + "]");
         bad = bad + 1;
     }
@@ -469,7 +469,7 @@ int legH(string base) {
     http.HttpResponse r4 = http.client.post(base + "/rj", io.fromBytes(b4.toBytes()),
         "multipart/form-data; boundary=A; boundary=Bx");
     if (!ok400(r4, "web.form.body.Form.parse: multiple boundary parameters in content type.")) {
-        io.print("H4 the count check must precede parsing the body, answered "
+        io.printLine("H4 the count check must precede parsing the body, answered "
             + r4.statusCode.toString() + " body [" + r4.bodyText() + "]");
         bad = bad + 1;
     }
@@ -482,16 +482,16 @@ int main() {
     app.post("/rj", rjHandler);
     app.listen("127.0.0.1", 0);
     string base = "http://127.0.0.1:" + app.server().localPort().toString();
-    if (legA(base) != 0) { io.print("legA"); bad = bad | 1; }
-    if (legB(base) != 0) { io.print("legB"); bad = bad | 2; }
-    if (legC(base) != 0) { io.print("legC"); bad = bad | 4; }
-    if (legD(base) != 0) { io.print("legD"); bad = bad | 8; }
-    if (legE(base) != 0) { io.print("legE"); bad = bad | 16; }
-    if (legF(base) != 0) { io.print("legF"); bad = bad | 32; }
-    if (legG(base) != 0) { io.print("legG"); bad = bad | 64; }
-    if (legH(base) != 0) { io.print("legH"); bad = bad | 128; }
+    if (legA(base) != 0) { io.printLine("legA"); bad = bad | 1; }
+    if (legB(base) != 0) { io.printLine("legB"); bad = bad | 2; }
+    if (legC(base) != 0) { io.printLine("legC"); bad = bad | 4; }
+    if (legD(base) != 0) { io.printLine("legD"); bad = bad | 8; }
+    if (legE(base) != 0) { io.printLine("legE"); bad = bad | 16; }
+    if (legF(base) != 0) { io.printLine("legF"); bad = bad | 32; }
+    if (legG(base) != 0) { io.printLine("legG"); bad = bad | 64; }
+    if (legH(base) != 0) { io.printLine("legH"); bad = bad | 128; }
     app.drain(5000);
     app.close();
-    if (bad == 0) { io.print("ok"); }
+    if (bad == 0) { io.printLine("ok"); }
     return bad;
 }
