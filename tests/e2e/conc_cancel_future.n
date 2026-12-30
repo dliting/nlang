@@ -1,0 +1,21 @@
+//v0.17.1: a running Future is cancelled at its next loop back-edge; get
+//rethrows the same Cancelled object and the terminal state is not a
+//failure.
+import thread;
+int spin() {
+    int n = 0;
+    while (n < 100000000) { n = n + 1; }
+    return n;
+}
+int main() {
+    Future<int> f = thread.spawn(spin);
+    if (!f.cancel()) return 1;
+    try {
+        f.get();
+        return 2;
+    } catch (Cancelled e) {
+        if (!f.isCancelled()) return 3;
+        if (!f.isDone()) return 4;
+        return 7;
+    }
+}

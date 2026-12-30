@@ -35,6 +35,8 @@ bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
     case INTR_Thread_Sleep:
     case INTR_Thread_IsFailed:
     case INTR_Thread_Failure:
+    case INTR_Thread_Cancel:
+    case INTR_Thread_IsCancelled:
         break;
     default:
         return ExecuteIntrinsicHandleMethods(intrinsicId, callParamBase,
@@ -62,6 +64,10 @@ bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
         return IntrinsicThreadIsFailed(callParamBase, locals, pResult);
     case INTR_Thread_Failure:
         return IntrinsicThreadFailure(callParamBase, locals, pResult);
+    case INTR_Thread_Cancel:
+        return IntrinsicThreadCancel(callParamBase, locals, pResult);
+    case INTR_Thread_IsCancelled:
+        return IntrinsicThreadIsCancelled(callParamBase, locals, pResult);
     case INTR_Thread_Sleep:
         return IntrinsicSleep(callParamBase, locals);
     default:
@@ -81,11 +87,20 @@ bool VmExecutor::ExecuteIntrinsicHandleMethods(uint16_t intrinsicId,
     {
     case INTR_Future_IsDone:
     case INTR_Future_Get:
+    case INTR_Future_Cancel:
+    case INTR_Future_IsCancelled:
     {
         GilEnsureGuard g(*this);
-        return intrinsicId == INTR_Future_IsDone
-            ? IntrinsicFutureIsDone(callParamBase, locals, pResult)
-            : IntrinsicFutureGet(callParamBase, locals, pResult);
+        switch (intrinsicId) {
+        case INTR_Future_IsDone:
+            return IntrinsicFutureIsDone(callParamBase, locals, pResult);
+        case INTR_Future_Get:
+            return IntrinsicFutureGet(callParamBase, locals, pResult);
+        case INTR_Future_Cancel:
+            return IntrinsicFutureCancel(callParamBase, locals, pResult);
+        default:
+            return IntrinsicFutureIsCancelled(callParamBase, locals, pResult);
+        }
     }
     //The STATIC face rides the same Future family despite the no-
     //receiver ABI (slot 0 = the wait-set array): the whole call is
@@ -303,6 +318,8 @@ bool VmExecutor::IntrinsicJoin(uint16_t callParamBase, uint8_t* locals)
         m_spScheduler->MarkFailureObserved(targetId);
         ThrowJoinTargetFailure(target->failExcHeapIdx);
     }
+    if (target->state == ContextState::Cancelled)
+        ThrowJoinTargetFailure(target->cancelExcHeapIdx);
     //Gate BEFORE mutating scheduler state (decision 2 spec (a)): the
     //nested-window rejection must not leave a half-parked context.
     EnsureSuspensionAllowed();
@@ -362,6 +379,31 @@ bool VmExecutor::IntrinsicThreadFailure(uint16_t callParamBase,
         m_spScheduler->MarkFailureObserved(target.id);
     }
     std::memcpy(pResult, &excIdx, sizeof(excIdx));
+    return true;
+}
+
+//v0.17.1: cooperative cancel/observe. The target's own state machine
+//decides acceptance; a terminal or already-requested target reports false.
+bool VmExecutor::IntrinsicThreadCancel(uint16_t callParamBase,
+                                       uint8_t* locals, uint8_t* pResult)
+{
+    const ExecutionContext& target
+        = ResolveProbeTarget(callParamBase, locals);
+    const int32_t r = m_spScheduler->RequestCancel(
+        target.id, "thread cancelled") ? 1 : 0;
+    std::memcpy(pResult, &r, sizeof(r));
+    return true;
+}
+
+bool VmExecutor::IntrinsicThreadIsCancelled(uint16_t callParamBase,
+                                            uint8_t* locals,
+                                            uint8_t* pResult)
+{
+    const ExecutionContext& target
+        = ResolveProbeTarget(callParamBase, locals);
+    const int32_t r = (target.cancelRequested
+                       || target.state == ContextState::Cancelled) ? 1 : 0;
+    std::memcpy(pResult, &r, sizeof(r));
     return true;
 }
 

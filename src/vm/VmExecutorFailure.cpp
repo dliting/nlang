@@ -1,4 +1,5 @@
 #include "VmExecutor.h"
+#include <cstdio>
 #include <iostream>
 #include <stdexcept>
 
@@ -25,6 +26,22 @@ namespace nlang {
 //failure — Failed + wake joiners (with rethrow), dead frames' unwind
 //records dropped; the failure surfaces only through join.
 bool VmExecutor::FailContextContained(int ctx, int32_t excHeapIdx) {
+    //v0.17.1: an escaping Cancelled is a cancellation terminal, not a
+    //failure — isFailed stays false; joiners still receive the object.
+    if (excHeapIdx > 0
+        && static_cast<size_t>(excHeapIdx) < m_structHeap.size()
+        && m_structHeap[static_cast<size_t>(excHeapIdx)].size() > 0
+        && m_structHeap[static_cast<size_t>(excHeapIdx)][0]
+               == m_cancelledClassIdx) {
+        m_spScheduler->MarkCancelled(ctx, excHeapIdx);
+        if (ctx == VmScheduler::kMainThreadId)
+            return true;
+        UnwindFrames().clear();
+        for (uint32_t waiter : m_staticSlots.ReleaseContextClaims(
+                static_cast<uint32_t>(ctx)))
+            m_spScheduler->WakeForClassInit(static_cast<int>(waiter));
+        return false;
+    }
     m_spScheduler->MarkFailed(ctx, excHeapIdx);
     if (ctx == VmScheduler::kMainThreadId)
         return true;

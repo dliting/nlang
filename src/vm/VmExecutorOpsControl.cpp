@@ -73,6 +73,10 @@ void VmExecutor::OpJump(BytecodeReader& reader) {
     //exact former position and ordering.
     if (target <= reader.CurrentOffset()) {
         CheckGCSafepoint();
+        //v0.17.1: loop safe point — cancellation does not wait for a
+        //function call, and it is independent of the quota's
+        //HasOtherRunnable short-circuit.
+        DeliverCancelledIfPending();
         //The quota check below may park mid-instruction — park the
         //resume point at the jump destination FIRST, or a resumed
         //context would re-execute the whole iteration and hit the same

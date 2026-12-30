@@ -1,0 +1,23 @@
+//v0.17.1: catch (Cancelled) inside the target swallows the signal and
+//the task finishes normally; the request stays visible to isCancelled.
+import thread;
+int started = 0;
+int work() {
+    int n = 0;
+    try {
+        started = 1;
+        while (n < 100000000) { n = n + 1; }
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 0;
+}
+int main() {
+    Future<int> f = thread.spawn(work);
+    while (started == 0) { thread.sleep(0); }
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    if (v != -1) return 2;
+    if (!f.isCancelled()) return 3;
+    return 7;
+}

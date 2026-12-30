@@ -43,6 +43,9 @@ void VmExecutor::RunFramesInner(size_t baseDepth)
         int32_t inflightExc = 0;
         CallFrame* searchOwner = nullptr;
         try {
+            //v0.17.1: entry safe point — delivered inside the handler
+            //search try so `catch (Cancelled)` at the resume frame sees it.
+            DeliverCancelledIfPending();
             ConsumeResumeThrow();
             DispatchFrames(baseDepth);
             return;

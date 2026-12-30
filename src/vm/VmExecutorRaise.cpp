@@ -8,6 +8,7 @@
     zero behavior change).
 ---*/
 #include "VmExecutor.h"
+#include <cstdio>
 #include <chrono>
 #include <mutex>
 #include <stdexcept>
@@ -141,6 +142,54 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     if (listHeapIdx > 0)
         m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
     return heapIdx;
+}
+
+//v0.17.1: build the Cancelled object at the target's own entry. Layout
+//matches the Cancelled ctor: cell[1]=message, cell[3]=backtrace,
+//cell[5]=cause(null), cell[7]=reason.
+int32_t VmExecutor::BuildCancelled(const std::string& reason) {
+    DomainGuard g(m_domainLocks, DomainId::Container);
+    if (m_cancelledClassIdx < 0)
+        throw std::runtime_error("NLang VM: Cancelled class not registered");
+    int32_t heapIdx = AllocClassOnHeap(
+        static_cast<uint16_t>(m_cancelledClassIdx));
+    int32_t msgHandle = CreateNewString("task cancelled");
+    int32_t reasonHandle = CreateNewString(reason);
+    m_structHeap[static_cast<size_t>(heapIdx)][1] = msgHandle;
+    m_structHeap[static_cast<size_t>(heapIdx)][5] = 0;
+    m_structHeap[static_cast<size_t>(heapIdx)][7] = reasonHandle;
+    int32_t listHeapIdx = CreateBacktraceList();
+    if (listHeapIdx > 0)
+        m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
+    return heapIdx;
+}
+
+//v0.17.1: one-shot delivery at entry/back-edge. Nested evaluation
+//windows (toString, host bridge, `when`) never deliver — the inner VM
+//operation is not a task step; the outer safe point delivers after the
+//window retires.
+void VmExecutor::DeliverCancelledIfPending() {
+    const int id = m_spScheduler->CurrentContextId();
+    if (id < 0)
+        return;
+    if (m_spScheduler->CarrierNestDepthRef() > 0)
+        return;
+    const ExecutionContext* ctx = m_spScheduler->Find(id);
+    if (!ctx || !ctx->cancelRequested || ctx->cancelDelivered
+        || ctx->cancelMaskDepth > 0)
+        return;
+    const std::string reason = ctx->cancelReason;
+    m_spScheduler->MarkCancelDelivered(id);
+    const int32_t excIdx = BuildCancelled(reason);
+    m_spScheduler->SetCancelException(id, excIdx);
+    throw NLangThrow(excIdx,
+                     ThrownMessageOf(excIdx, "NLang VM: task cancelled"));
+}
+
+bool VmExecutor::MainCancelled() {
+    const ExecutionContext* ctx
+        = m_spScheduler->Find(VmScheduler::kMainThreadId);
+    return ctx && ctx->state == ContextState::Cancelled;
 }
 
 //v0.13.23 Task 9 (D-1): the first-throw backtrace capture shared by

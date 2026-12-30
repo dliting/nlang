@@ -35,6 +35,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -163,6 +164,7 @@ enum class ContextState {
                      //GIL 已释放；原生返回后载体原地续跑，不入队）
     Finished,        //根帧正常返回
     Failed,          //根帧异常逃逸
+    Cancelled,       //v0.17.1：协作取消交付后逃出根（不是失败）
 };
 
 //Which harvest branch woke a ParkedIo context (WakeForIo records it,
@@ -210,6 +212,14 @@ struct ExecutionContext {
     //——遏制模型不再静默吞噬错误（Python「Task exception was never
     //retrieved」同款）。
     bool failObserved = false;
+    //v0.17.1 cancellation: sticky request set by thread.cancel/Future.cancel,
+    //one-shot delivery at a safe point, nesting mask for handler/cleanup
+    //regions, and the delivered Cancelled object (GC root until teardown).
+    bool cancelRequested = false;
+    bool cancelDelivered = false;
+    int cancelMaskDepth = 0;
+    std::string cancelReason;
+    int32_t cancelExcHeapIdx = 0;
     //Slice 7：ParkedTimer 的唤醒时刻（epoch = 未排定）。
     std::chrono::steady_clock::time_point wakeAt{};
     //Slice 8/9：停泊目标（互斥体/通道）的句柄；0 = 无。
@@ -488,6 +498,21 @@ public:
     //rethrowOnResume（joiner 恢复时重抛目标的 failExcHeapIdx）。多
     //joiner 皆唤醒（计划决策 6）。
     void WakeJoiners(int targetId, bool failed);
+
+    //v0.17.1: request cooperative cancellation. Accepts a running/queued,
+    //BlockedNative, ParkedJoin or ParkedTimer target; returns false for a
+    //terminal/already-requested target and for parks this version does not
+    //cancel (Sync/Io/ClassInit/Promise). Self-guarded.
+    bool RequestCancel(int id, const std::string& reason);
+    //Terminal transition for a Cancelled deliverance escaping the root:
+    //not a failure (isFailed stays false), wakes joiners with the object.
+    void MarkCancelled(int id, int32_t excIdx);
+    //True when the context has an outstanding undo-delivered request.
+    bool CancelRequested(int id);
+    //One-shot delivery marker.
+    void MarkCancelDelivered(int id);
+    //Publish the delivered Cancelled object as a GC root on the context.
+    void SetCancelException(int id, int32_t excIdx);
 
     //WakeJoiners 的 selectAny 等待者半边（持有 GIL 的调用方内联调用，
     //无自守卫）：等待集含本目标的 ParkedJoin 上下文即赢家——下标投递

@@ -288,7 +288,10 @@ int main(int argc, char* argv[]) {
         const bool loadOrEntry =
             dynamic_cast<const NLangThrow*>(&e) == nullptr
             && IsLoadOrEntryFailure(e.what());
-        result = loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
+        if (executor.MainCancelled())
+            result = EXIT_CANCELLED;
+        else
+            result = loadOrEntry ? EXIT_TOOL_FAILURE : EXIT_UNCAUGHT_RUNTIME;
 #ifdef _WIN32
         ExitProcessFlushed(static_cast<UINT>(result));
 #else

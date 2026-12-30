@@ -19,6 +19,9 @@ namespace nlang {
 //clear of the sysexits band (74-78) and the shell's 128+N signal band,
 //and within the project's e2e exit-code cap (<=255).
 inline constexpr int EXIT_UNCAUGHT_RUNTIME = 101;
+//v0.17.1: an uncaught Cancelled escaping main is a cancellation, not a
+//runtime failure (128+SIGINT convention).
+inline constexpr int EXIT_CANCELLED = 130;
 inline constexpr int EXIT_TOOL_FAILURE = 1;
 
 //The load/entry-missing class, pinned by throw site — every message

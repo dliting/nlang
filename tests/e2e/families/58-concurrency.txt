@@ -5,3 +5,10 @@ channel_bounded_semantics 0 Ev12
 # --- 0.10.3: stdlib concurrent package (K3 task 5) ---
 concurrent_waitgroup 0 sum=40
 concurrent_semaphore 0 ABC10
+
+# --- v0.17.1: cooperative cancellation ---
+conc_cancel_future 7
+conc_cancel_swallow 7
+conc_cancel_thread 7
+conc_cancel_finished 7
+conc_cancel_parked 7

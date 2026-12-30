@@ -1,0 +1,17 @@
+//v0.17.1: thread.cancel + join rethrow the target's Cancelled object.
+import thread;
+void spin2() {
+    int n = 0;
+    while (n < 100000000) { n = n + 1; }
+}
+int main() {
+    Thread t = thread.spawn(spin2);
+    if (!thread.cancel(t)) return 1;
+    try {
+        thread.join(t);
+        return 2;
+    } catch (Cancelled e) {
+        if (thread.isCancelled(t)) return 7;
+        return 3;
+    }
+}

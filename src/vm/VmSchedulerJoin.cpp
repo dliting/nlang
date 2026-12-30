@@ -5,6 +5,7 @@
     WakeJoiners 的 selectAny 等待者循环抽出为 WakeSelectAnyWaiters）。
 ---*/
 #include "VmScheduler.h"
+#include <cstdio>
 #include <cstring>
 
 namespace nlang {
@@ -34,7 +35,8 @@ int VmScheduler::ParkForJoinAny(int id,
         const ExecutionContext* target = Find(entry.first);
         if (!target
             || (target->state != ContextState::Finished
-                && target->state != ContextState::Failed))
+                && target->state != ContextState::Failed
+                && target->state != ContextState::Cancelled))
             continue;
         if (won < 0 || entry.second < won)
             won = entry.second;
@@ -140,6 +142,86 @@ void VmScheduler::DeliverJoinResults(int targetId, int64_t resultCell) {
         std::memcpy(ctx.joinResultDst, &resultCell, sizeof(resultCell));
         ctx.joinResultDst = nullptr;
     }
+}
+
+//v0.17.1: cooperative cancellation request. Only states whose resume
+//path reaches a cancel-safe point without an unsupported primitive are
+//accepted; parked joiners/timers are moved back to Runnable so the
+//delivery happens at their next entry. selectAny waiters drop their
+//wait set (cancellation wins over the race result).
+bool VmScheduler::RequestCancel(int id, const std::string& reason) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (!ctx || ctx->cancelRequested)
+        return false;
+    switch (ctx->state) {
+    case ContextState::Runnable:
+    case ContextState::BlockedNative:
+        break;
+    case ContextState::ParkedJoin:
+        ctx->selectAnyTargets.clear();
+        ctx->joinResultDst = nullptr;
+        ctx->state = ContextState::Runnable;
+        if (ctx->framesParked)
+            m_runQueue.push_back(id);
+        break;
+    case ContextState::ParkedTimer:
+        //The stale timer entry is dropped by ExpireDueTimers (state is
+        //no longer ParkedTimer); no per-entry removal needed.
+        ctx->state = ContextState::Runnable;
+        if (ctx->framesParked)
+            m_runQueue.push_back(id);
+        break;
+    default:
+        return false;
+    }
+    ctx->cancelRequested = true;
+    ctx->cancelReason = reason;
+    m_runQueueCv.notify_all();
+    return true;
+}
+
+bool VmScheduler::CancelRequested(int id) {
+    GilEnsureGuard g(*this);
+    const ExecutionContext* ctx = Find(id);
+    return ctx && ctx->cancelRequested && !ctx->cancelDelivered;
+}
+
+void VmScheduler::MarkCancelDelivered(int id) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (ctx)
+        ctx->cancelDelivered = true;
+}
+
+void VmScheduler::SetCancelException(int id, int32_t excIdx) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (ctx)
+        ctx->cancelExcHeapIdx = excIdx;
+}
+
+//Terminal cancellation (the signal escaped the root). Distinct from
+//Failed: isFailed/isDone readers treat it as decided but not failed, and
+//joiners still rethrow the same Cancelled object (failExcHeapIdx carries
+//it for the shared resume arm).
+void VmScheduler::MarkCancelled(int id, int32_t excIdx) {
+    {
+        GilEnsureGuard g(*this);
+        ExecutionContext* ctx = FindMutable(id);
+        if (!ctx)
+            return;
+        ctx->state = ContextState::Cancelled;
+        ctx->cancelExcHeapIdx = excIdx;
+        ctx->failExcHeapIdx = excIdx;
+        ReleaseHeldIfCurrent(id);
+        NotifyGateWaiters();
+        if (id == kMainThreadId) {
+            m_stopRequested = true;
+            m_runQueueCv.notify_all();
+        }
+    }
+    WakeJoiners(id, /*failed=*/true);
 }
 
 } //namespace nlang

@@ -125,6 +125,7 @@ const char* ContextStateName(ContextState state) {
     case ContextState::BlockedNative: return "blocked-native";
     case ContextState::Finished:      return "finished";
     case ContextState::Failed:        return "failed";
+    case ContextState::Cancelled:     return "cancelled";
     }
     return "unknown";
 }

@@ -1,0 +1,10 @@
+//v0.17.1: a finished target refuses cancellation.
+import thread;
+int fast() { return 42; }
+int main() {
+    Future<int> f = thread.spawn(fast);
+    int v = f.get();
+    if (v != 42) return 1;
+    if (f.cancel()) return 2;
+    return 7;
+}

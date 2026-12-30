@@ -25,6 +25,14 @@ native void join(Thread t);
 native bool isFailed(Thread t);
 native Exception failure(Thread t);
 
+// Cooperative cancellation. cancel asks the target to stop at its next
+// safe point and reports whether the request was accepted (false when
+// the target already finished, was already cancelled, or is parked on a
+// primitive this version does not cancel). isCancelled reports the
+// request or a Cancelled terminal state.
+native bool cancel(Thread t);
+native bool isCancelled(Thread t);
+
 // Voluntary yield: the context goes to the back of the run queue.
 native void yield();
 
@@ -48,6 +56,8 @@ class Thread {
 class Future<T> {
     public native T get();
     public native bool isDone();
+    public native bool cancel();
+    public native bool isCancelled();
 }
 
 // Completion source: a user-constructed counterpart of spawn-created

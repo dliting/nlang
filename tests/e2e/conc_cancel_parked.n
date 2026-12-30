@@ -1,0 +1,22 @@
+//v0.17.1: a timer-parked target accepts cancellation, wakes, and its
+//catch (Cancelled) runs at the resumed point.
+import thread;
+int started = 0;
+int sleeper() {
+    try {
+        started = 1;
+        thread.sleep(5000);
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 0;
+}
+int main() {
+    Future<int> f = thread.spawn(sleeper);
+    while (started == 0) { thread.sleep(0); }
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    if (v != -1) return 2;
+    if (f.isCancelled()) return 7;
+    return 3;
+}

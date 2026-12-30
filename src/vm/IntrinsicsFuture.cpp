@@ -6,6 +6,7 @@
     （源文件 500 行预算）。
 ---*/
 #include "VmExecutor.h"
+#include <cstdio>
 #include <cstring>
 #include <stdexcept>
 #include <utility>
@@ -57,7 +58,8 @@ bool VmExecutor::IntrinsicFutureIsDone(uint16_t callParamBase,
     const ExecutionContext& ctx
         = ResolveFutureContext(callParamBase, locals);
     const bool done = ctx.state == ContextState::Finished
-        || ctx.state == ContextState::Failed;
+        || ctx.state == ContextState::Failed
+        || ctx.state == ContextState::Cancelled;
     const int32_t r = done ? 1 : 0;
     std::memcpy(pResult, &r, sizeof(r));
     return true;
@@ -89,12 +91,40 @@ bool VmExecutor::IntrinsicFutureGet(uint16_t callParamBase,
         m_spScheduler->MarkFailureObserved(ctx.id);
         ThrowJoinTargetFailure(ctx.failExcHeapIdx);
     }
+    if (ctx.state == ContextState::Cancelled)
+        ThrowJoinTargetFailure(ctx.cancelExcHeapIdx);
     //Gate BEFORE mutating scheduler state (decision 2 spec (a)): the
     //nested-window rejection must not leave a half-parked context.
     EnsureSuspensionAllowed();
     m_spScheduler->FindMutable(selfId)->joinResultDst = pResult;
     m_spScheduler->ParkForJoin(selfId, ctx.id);
     RequestPark(ParkSignal::Reason::Join);   //[[noreturn]]
+}
+
+//v0.17.1: Future cancellation face (same target state machine as
+//thread.cancel; a promise-backed future has a ParkedPromise context,
+//which RequestCancel refuses, matching the design).
+bool VmExecutor::IntrinsicFutureCancel(uint16_t callParamBase,
+                                       uint8_t* locals, uint8_t* pResult)
+{
+    const ExecutionContext& ctx
+        = ResolveFutureContext(callParamBase, locals);
+    const int32_t r = m_spScheduler->RequestCancel(
+        ctx.id, "future cancelled") ? 1 : 0;
+    std::memcpy(pResult, &r, sizeof(r));
+    return true;
+}
+
+bool VmExecutor::IntrinsicFutureIsCancelled(uint16_t callParamBase,
+                                            uint8_t* locals,
+                                            uint8_t* pResult)
+{
+    const ExecutionContext& ctx
+        = ResolveFutureContext(callParamBase, locals);
+    const int32_t r = (ctx.cancelRequested
+                       || ctx.state == ContextState::Cancelled) ? 1 : 0;
+    std::memcpy(pResult, &r, sizeof(r));
+    return true;
 }
 
 //IntrinsicFutureSelectAny's structural half (split for the 50-line

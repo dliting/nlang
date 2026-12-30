@@ -35,6 +35,8 @@ static const BindingRow s_LiteralRows[] = {
 	{"thread", "thread.id",    INTR_Thread_Id},
 	{"thread", "thread.sleep", INTR_Thread_Sleep},
 	//P2-2: spawn-failure observability probes (non-blocking).
+	{"thread", "thread.cancel", INTR_Thread_Cancel},
+	{"thread", "thread.isCancelled", INTR_Thread_IsCancelled},
 	{"thread", "thread.isFailed", INTR_Thread_IsFailed},
 	{"thread", "thread.failure",  INTR_Thread_Failure},
 	//Cluster 1 (Mutex/Semaphore): declared in stdlib/concurrent.n
@@ -136,6 +138,8 @@ static const BindingRow s_LiteralRows[] = {
 	{"concurrent", "Channel.close",   INTR_Channel_Close},
 	{"thread", "Future.get",      INTR_Future_Get},
 	{"thread", "Future.isDone",   INTR_Future_IsDone},
+	{"thread", "Future.cancel",   INTR_Future_Cancel},
+	{"thread", "Future.isCancelled", INTR_Future_IsCancelled},
 	//v0.12.2: String face — declared native methods stamp onto the
 	//existing frozen intrinsic ids. 20 rows = the 18 string methods
 	//(INTR_String_Substring..INTR_String_ToBool) + equals +

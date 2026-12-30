@@ -254,6 +254,11 @@ static constexpr uint16_t INTR_DomainException_Ctor = 178;
 //and Cancelled ctor (private, VM-created cancellation signal).
 static constexpr uint16_t INTR_Throwable_Ctor = 179;
 static constexpr uint16_t INTR_Cancelled_Ctor = 180;
+//v0.17.1: cooperative cancellation surface.
+static constexpr uint16_t INTR_Thread_Cancel = 181;
+static constexpr uint16_t INTR_Thread_IsCancelled = 182;
+static constexpr uint16_t INTR_Future_Cancel = 183;
+static constexpr uint16_t INTR_Future_IsCancelled = 184;
 
 //179 = next fresh id. The v0.13.0 net block (174..220) retired when
 //net moved out of the VM into the nlang_net native module: module

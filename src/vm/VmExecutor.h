@@ -84,6 +84,9 @@ public:
     ~VmExecutor();
 
     int Execute(const CompiledModule& module);
+    //v0.17.1: true when main's terminal state is Cancelled; the host
+    //maps it to exit code 130 instead of the uncaught-runtime 101.
+    bool MainCancelled();
 
     //ndb: install a debugger front end. null (default) = previous
     //behavior; checkpoints then cost one null test per instruction.
@@ -2320,6 +2323,10 @@ private:
                                  uint8_t* pResult);
     bool IntrinsicThreadFailure(uint16_t callParamBase, uint8_t* locals,
                                 uint8_t* pResult);
+    bool IntrinsicThreadCancel(uint16_t callParamBase, uint8_t* locals,
+                               uint8_t* pResult);
+    bool IntrinsicThreadIsCancelled(uint16_t callParamBase, uint8_t* locals,
+                                    uint8_t* pResult);
     //Shared validation prologue of the two probes (join's shape).
     const ExecutionContext& ResolveProbeTarget(uint16_t callParamBase,
                                                uint8_t* locals);
@@ -2492,6 +2499,10 @@ private:
                                uint8_t* pResult);
     bool IntrinsicFutureGet(uint16_t callParamBase, uint8_t* locals,
                             uint8_t* pResult);
+    bool IntrinsicFutureCancel(uint16_t callParamBase, uint8_t* locals,
+                               uint8_t* pResult);
+    bool IntrinsicFutureIsCancelled(uint16_t callParamBase, uint8_t* locals,
+                                    uint8_t* pResult);
     //Static face — NO receiver: the wait-set array rides slot 0 (the
     //binding row's noReceiver ABI); dispatched via OP_CallIntrinsic.
     bool IntrinsicFutureSelectAny(uint16_t callParamBase, uint8_t* locals,
@@ -3358,6 +3369,14 @@ private:
     //Non-exception-shaped slots (too-short record, stale idx) are no-ops
     //— the raise's own report paths own malformed-operand diagnosis.
     void CaptureBacktraceOnFirstThrow(int32_t excHeapIdx);
+    //v0.17.1: build the Cancelled object at the target's own safe point
+    //(message = "task cancelled", reason = the request text, backtrace
+    //from the restored evaluation stack) and deliver it once.
+    int32_t BuildCancelled(const std::string& reason);
+    //Called at entry and loop back-edges: throws NLangThrow(Cancelled)
+    //when the current context has an undelivered request and is outside
+    //any handler/cleanup mask and nested evaluation window.
+    void DeliverCancelledIfPending();
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic
