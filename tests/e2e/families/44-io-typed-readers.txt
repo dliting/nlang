@@ -77,3 +77,4 @@ switch_float_nan 0
 stdlib_fs_paths 0
 stdlib_fs_attrs 0
 stdlib_fs_ops 0
+stdlib_fs_move_dir_fail 0

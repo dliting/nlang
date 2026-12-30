@@ -1,0 +1,34 @@
+// v0.16.30 review-fix pin: a directory move that cannot complete must
+// raise — fs.move never answers a failure with success. Both shapes
+// fail the rename on every platform: the destination directory exists
+// and is not empty, and the destination parent is missing.
+import fs;
+
+int main() {
+    byte[] data = byte[3];
+    data[0] = 1;
+    data[1] = 2;
+    data[2] = 3;
+
+    fs.makeDirs("mvfail_root/in/inner");
+    fs.writeBytes("mvfail_root/in/inner/f.bin", data);
+    fs.makeDirs("mvfail_root/archive");
+    fs.writeBytes("mvfail_root/archive/keep.bin", data);
+    try {
+        fs.move("mvfail_root/in", "mvfail_root/archive");
+        return 7;
+    } catch (IOException e) {
+    }
+
+    fs.makeDirs("mvfail_root/in2");
+    try {
+        fs.move("mvfail_root/in2", "mvfail_root/missing/child");
+        return 8;
+    } catch (IOException e) {
+    }
+
+    if (!fs.exists("mvfail_root/in")) return 9;
+    if (!fs.exists("mvfail_root/in2")) return 10;
+    fs.removeTree("mvfail_root");
+    return 0;
+}

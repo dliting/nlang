@@ -399,21 +399,29 @@ void FsMove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
     const std::string dst = ArgString(h, a, 1);
     std::error_code ec;
     fsys::rename(src, dst, ec);  // same-volume atomic; replaces dst
-    if (ec) {
-        // Cross-volume fallback: copy the regular file, then drop the
-        // source. Anything else (a directory across volumes) stays an
-        // error.
+    if (!ec)
+        return;
+    // v0.16.30 review fix: every rename failure now raises — the old
+    // code answered a failed directory move with success (only the
+    // copy-fallback's own errors raised). Cross-volume fallback: copy
+    // the regular file, then drop the source. A directory across
+    // volumes, a non-empty destination, a missing parent — all stay
+    // errors, reported from the step that actually failed.
+    const std::error_code renameEc = ec;
+    std::error_code probeEc;
+    if (fsys::is_regular_file(src, probeEc)) {
         std::error_code copyEc;
-        if (fsys::is_regular_file(src, copyEc)) {
-            fsys::copy_file(src, dst,
-                            fsys::copy_options::overwrite_existing, copyEc);
-            if (!copyEc)
-                fsys::remove(src, copyEc);
-        }
-        if (copyEc)
-            RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
-                    + "\": " + ec.message() + ".");
+        fsys::copy_file(src, dst,
+                        fsys::copy_options::overwrite_existing, copyEc);
+        if (!copyEc)
+            fsys::remove(src, copyEc);
+        if (!copyEc)
+            return;              // moved (cross-volume)
+        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+                + "\": " + copyEc.message() + ".");
     }
+    RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+            + "\": " + (probeEc ? probeEc : renameEc).message() + ".");
 }
 
 void FsRemoveTree(NativeHost* h, uint8_t*, const uint8_t* a, int) {
