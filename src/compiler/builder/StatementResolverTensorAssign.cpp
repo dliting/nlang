@@ -183,7 +183,7 @@ bool StatementResolveAccessor::TryTensorScatterInto(
 	//native side cannot probe).
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
-	const char *fnName = pValRow ? "scatterInto" : "scatterIntoS";
+	const char *fnName = pValRow ? "scatterInto" : "scatterIntoScalar";
 	auto candidates = m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName);
 	if (candidates.empty())
 		return false;   //no tensor import: RejectUnsupportedFancyStore
@@ -289,7 +289,7 @@ bool StatementResolveAccessor::ResolveSliceAssignView(
 	//the overload family — the same gate the fancy assignment uses).
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
-	const char *fnName = pValRow ? "assignInto" : "assignIntoS";
+	const char *fnName = pValRow ? "assignInto" : "assignIntoScalar";
 	if (m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName).empty())
 		return false;   //no tensor import: the plain store path's
 		                //type diagnostic is the honest failure.
@@ -336,7 +336,7 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
 	auto candidates = m_Env.Registry().ModuleFunctionsInPackage(
-		"tensor", pValRow ? "assignInto" : "assignIntoS");
+		"tensor", pValRow ? "assignInto" : "assignIntoScalar");
 	if (candidates.empty())
 		return false;   //no tensor import: the plain store path's
 		                //type diagnostic is the honest failure.
@@ -362,7 +362,7 @@ bool StatementResolveAccessor::LowerTensorSliceAssign(
 	//the failed resolve rolls the operands back and returns, the dtor
 	//frees the emptied plan; the bound arm moves the unique_ptr along.
 	auto upPlan = std::make_unique<SnInvokeExpr>(
-		new std::string(pValRow2 ? "assignInto" : "assignIntoS"),
+		new std::string(pValRow2 ? "assignInto" : "assignIntoScalar"),
 		std::move(params), *sn.Location());
 	if (!m_ExprResolver.Accessor().ResolveLoweredInvoke(*upPlan, candidates))
 	{
@@ -390,7 +390,7 @@ bool StatementResolveAccessor::TryTensorSliceAssign(
 	//gate the fancy assignment uses) — checked before any detachment.
 	auto *pValRow = sn.Value()
 		? ArrayElementRowOf(sn.Value()->EvalDataType()) : nullptr;
-	const char *fnName = pValRow ? "assignInto" : "assignIntoS";
+	const char *fnName = pValRow ? "assignInto" : "assignIntoScalar";
 	if (m_Env.Registry().ModuleFunctionsInPackage("tensor", fnName).empty())
 	{
 		//No tensor import: the plain store paths have no slice-item arm

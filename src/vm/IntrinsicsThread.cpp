@@ -346,7 +346,7 @@ bool VmExecutor::IntrinsicThreadIsFailed(uint16_t callParamBase,
     return true;
 }
 
-//thread.failure(Thread t): the target's original exception object (the
+//thread.getFailure(Thread t): the target's original exception object (the
 //same instance join rethrows), or null when the target has not failed
 //("not yet" and "finished clean" read the same — pair with isFailed to
 //tell them apart). Retrieval marks the failure observed, so a task

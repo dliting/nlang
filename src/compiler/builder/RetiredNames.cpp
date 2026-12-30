@@ -1,8 +1,8 @@
 /*-----------------------------------------------------------------------------
     nlang/compiler/builder/RetiredNames.cpp
-    v0.16.30: the retirement tables. Package-function entries ride the
-    io.print/io.eprint rename (Task 1); class-member entries accrue per
-    task (count -> length and friends). Each entry names the deleted
+    v0.16.30: the retirement tables. Entries accrue per task (Task 1
+    io.print/io.eprint; Task 2 class count -> length; Task 3
+    thread.failure -> getFailure). Each entry names the deleted
     spelling and the replacement the manual documents.
 -----------------------------------------------------------------------------*/
 #include "RetiredNames.h"
@@ -19,6 +19,10 @@ namespace
 const RetiredPackageFunction kRetiredPackageFunctions[] = {
 	{"print", "io.print", "io.printLine(...)"},
 	{"eprint", "io.eprint", "io.eprintLine(...)"},
+	//Task 3: the thread failure-getter aligns on the get- accessor
+	//prefix (thread.isFailed stays the predicate); one entry covers
+	//the qualified and the import-admitted bare spelling, same as io.
+	{"failure", "thread.failure", "thread.getFailure(...)"},
 };
 
 //Task 2: the container size-verb unification. count is retired on

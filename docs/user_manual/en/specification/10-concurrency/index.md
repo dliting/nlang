@@ -44,7 +44,7 @@ virtual machine.
   (§8.1).
 - `thread.isFailed(t)` never parks: it yields `true` once the
   target has finished with an uncaught exception — `false` while
-  it runs and after a clean finish. `thread.failure(t)` yields
+  it runs and after a clean finish. `thread.getFailure(t)` yields
   the failed target's original exception object, the same
   instance `join` rethrows, or `null` while the target has not
   failed; the read itself counts as observing the failure, so

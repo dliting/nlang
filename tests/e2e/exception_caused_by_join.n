@@ -13,7 +13,7 @@ int main() {
         spins = spins + 1;
         thread.yield();
     }
-    //Deliberately never observed: no thread.failure(), no join — the
+    //Deliberately never observed: no thread.getFailure(), no join — the
     //run-end report must carry the chain.
     return 0;
 }

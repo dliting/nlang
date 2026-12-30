@@ -36,7 +36,7 @@ static const BindingRow s_LiteralRows[] = {
 	{"thread", "thread.sleep", INTR_Thread_Sleep},
 	//P2-2: spawn-failure observability probes (non-blocking).
 	{"thread", "thread.isFailed", INTR_Thread_IsFailed},
-	{"thread", "thread.failure",  INTR_Thread_Failure},
+	{"thread", "thread.getFailure", INTR_Thread_Failure},
 	//Cluster 1 (Mutex/Semaphore): declared in stdlib/concurrent.n
 	//(concurrency import redesign). The type-member stamping arm binds
 	//the declared native records onto the intrinsic channel; ctor keys

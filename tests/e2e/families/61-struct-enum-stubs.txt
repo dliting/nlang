@@ -186,3 +186,4 @@ face_extend_reject compile_error
 face_newctor_reject compile_error
 face_ascast_reject compile_error
 face_generic_arg_reject compile_error
+thread_failure_retired_hint compile_error is retired; write thread.getFailure

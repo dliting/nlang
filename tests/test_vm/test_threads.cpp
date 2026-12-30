@@ -5437,7 +5437,7 @@ static void test_gc_escaping_exception_survives_failure_window()
         "int main() {\n"
         "    Thread t = thread.spawn(fragile);\n"
         "    while (!thread.isFailed(t)) { thread.yield(); }\n"
-        "    Exception e = thread.failure(t);\n"
+        "    Exception e = thread.getFailure(t);\n"
         "    io.write(e.message);\n"
         "    return 0;\n"
         "}\n";

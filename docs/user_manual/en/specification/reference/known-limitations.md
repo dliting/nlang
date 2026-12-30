@@ -209,7 +209,7 @@ This page collects the language-level limitations visible to user programs, with
   host or main**: uncaught exceptions are contained in the failed
   context. Waiting sides observe the failure through `join`/`Future.get`
   (a rethrow of the original exception object); non-blocking observation
-  is available through `thread.isFailed`/`thread.failure` (see
+  is available through `thread.isFailed`/`thread.getFailure` (see
   [Probing a task's failure](../library/18-concurrency-classes/thread.md#probing-a-tasks-failure)).
   A failure nobody ever waited for or retrieved is not silently lost: at
   run end the VM prints one stderr line per such task (task id, exception

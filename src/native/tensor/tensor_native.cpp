@@ -442,7 +442,7 @@ NLANG_DEFINE_NATIVE_INIT {
         &tensor::TensorScatterScalar);
     regBlocking(registry, "tensor.index", "scatterInto",
         &tensor::TensorScatterInto);
-    regBlocking(registry, "tensor.index", "scatterIntoS",
+    regBlocking(registry, "tensor.index", "scatterIntoScalar",
         &tensor::TensorScatterIntoScalar);
     regBlocking(registry, "tensor.index", "scatterAdd",
         &tensor::TensorScatterAdd);
@@ -450,7 +450,7 @@ NLANG_DEFINE_NATIVE_INIT {
         &tensor::TensorScatterAddInto);
     regBlocking(registry, "tensor.index", "assignInto",
         &tensor::TensorAssignInto);
-    regBlocking(registry, "tensor.index", "assignIntoS",
+    regBlocking(registry, "tensor.index", "assignIntoScalar",
         &tensor::TensorAssignIntoS);
     regBlocking(registry, "tensor.device", "streamCreate",
         &tensor::TensorStreamCreate);

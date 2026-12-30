@@ -1,4 +1,4 @@
-//P2-2: a failure retrieved through thread.failure() is observed — the
+//P2-2: a failure retrieved through thread.getFailure() is observed — the
 //run ends green with no "never joined" report (no .run.stderr file on
 //this entry: an empty stderr is the expectation).
 import thread;
@@ -14,7 +14,7 @@ int main() {
         spins = spins + 1;
         thread.yield();
     }
-    Exception e = thread.failure(t);
+    Exception e = thread.getFailure(t);
     if (e == null) {
         return 1;
     }

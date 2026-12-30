@@ -120,10 +120,10 @@ native void scatterInto(Array<int> a, Array<int> indices, Array<int> values);
 native void scatterInto(Array<long> a, Array<int> indices, Array<long> values);
 native void scatterInto(Array<float> a, Array<int> indices, Array<float> values);
 native void scatterInto(Array<double> a, Array<int> indices, Array<double> values);
-native void scatterIntoS(Array<int> a, Array<int> indices, int value);
-native void scatterIntoS(Array<long> a, Array<int> indices, long value);
-native void scatterIntoS(Array<float> a, Array<int> indices, float value);
-native void scatterIntoS(Array<double> a, Array<int> indices, double value);
+native void scatterIntoScalar(Array<int> a, Array<int> indices, int value);
+native void scatterIntoScalar(Array<long> a, Array<int> indices, long value);
+native void scatterIntoScalar(Array<float> a, Array<int> indices, float value);
+native void scatterIntoScalar(Array<double> a, Array<int> indices, double value);
 
 // scatterAdd: the accumulate twin of scatter — per position i,
 // out[position(i)][indices[i]] += values[i]; duplicate indices
@@ -167,7 +167,7 @@ native void assignInto(Array<float> view, Array<float> values);
 native void assignInto(Array<double> view, Array<double> values);
 native void assignInto(Array<int> view, Array<int> values);
 native void assignInto(Array<long> view, Array<long> values);
-native void assignIntoS(Array<float> view, float value);
-native void assignIntoS(Array<double> view, double value);
-native void assignIntoS(Array<int> view, int value);
-native void assignIntoS(Array<long> view, long value);
+native void assignIntoScalar(Array<float> view, float value);
+native void assignIntoScalar(Array<double> view, double value);
+native void assignIntoScalar(Array<int> view, int value);
+native void assignIntoScalar(Array<long> view, long value);

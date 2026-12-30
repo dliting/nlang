@@ -12,7 +12,7 @@
 
 - `thread.spawn(f)`接受一个零参函数值（§7.4）。`func<void>`委托产出`Thread`句柄；`func<T>`委托产出`Future<T>`句柄（§10.5）。带类型的形态由编译器在声明的基础形态`Thread spawn(func<void> f)`之上绑定。
 - `thread.join(t)`接受一个`Thread`句柄。
-- `thread.isFailed(t)`接受一个`Thread`句柄并返回`bool`；`thread.failure(t)`返回一个`Exception`（§10.1）。
+- `thread.isFailed(t)`接受一个`Thread`句柄并返回`bool`；`thread.getFailure(t)`返回一个`Exception`（§10.1）。
 - `thread.yield()`不接受参数。
 - `thread.id()`返回一个`int`。
 - `thread.sleep(ms)`接受一个以毫秒计的`int`。
