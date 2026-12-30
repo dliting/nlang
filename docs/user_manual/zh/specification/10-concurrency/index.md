@@ -72,7 +72,7 @@ NLang并发构建在*虚拟线程*之上：由实现调度到*载体*线程（�
 
 ### 10.5.1 取消
 
-`thread.cancel(t)`请求目标在下一个安全点停止，返回请求是否被接受。运行中或排队中的目标、阻塞原生中的目标、因`join`或`sleep`停泊的目标都接受请求；已终结、已请求过的目标返回`false`。本版不取消因`Mutex`、`Semaphore`、`Channel`、IO或静态初始化门停泊的目标（这些停泊的取消与IO重试协议留给后续版本），对它们的请求返回`false`。`thread.isCancelled(t)`在请求存在或目标以取消终结时返回`true`；`Future<T>`的同名`cancel()`/`isCancelled()`作用于其目标上下文，`Promise`产生的future的`cancel()`返回`false`。
+`thread.cancel(t)`请求目标在下一个安全点停止，返回请求是否被接受。运行中或排队中的目标、阻塞原生中的目标、因`join`或`sleep`停泊的目标都接受请求；已终结、已请求过的目标返回`false`。本版不取消因`Mutex`、`Semaphore`、`Channel`、输入输出（IO）或静态初始化门停泊的目标（这些停泊的取消与输入输出重试协议留给后续版本），对它们的请求返回`false`。`thread.isCancelled(t)`在请求存在或目标以取消终结时返回`true`；`Future<T>`的同名`cancel()`/`isCancelled()`作用于其目标上下文，`Promise`产生的future的`cancel()`返回`false`。
 
 接受请求后，目标在入口、循环回边或阻塞原生返回后的安全点收到一个`Cancelled`对象——与`join`/`get`的普通重抛是同一个对象。`Cancelled`是`Throwable`的直接子类、与`Exception`平级：`catch (Exception)`不捕获它，`catch (Cancelled)`显式处理，`catch (Throwable)`捕获全部。`Cancelled`携带`message`、`backtrace`、`cause`与`reason`；它是const类，用户代码不能构造或抛出它。取消只交付一次；`catch (Cancelled)`体中不再重复收到。清理区（`defer`、`finally`）照常运行。
 

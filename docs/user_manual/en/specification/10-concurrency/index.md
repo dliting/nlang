@@ -261,7 +261,7 @@ reports whether the request was accepted. A running or queued target,
 a target inside a blocking native, and a target parked in `join` or
 `sleep` accept the request; a finished target or one already requested
 returns `false`. This version does not cancel a target parked on
-`Mutex`, `Semaphore`, `Channel`, IO, or the static-initialization gate
+`Mutex`, `Semaphore`, `Channel`, input/output (IO), or the static-initialization gate
 (their cancellation and the IO retry protocol are left to a later
 version), and such a request returns `false`.
 `thread.isCancelled(t)` returns `true` while a request is outstanding
