@@ -180,7 +180,7 @@ void TestPreludeFaces::stringFaceDeclaredWith23MethodsAndNoBase()
         //Name ownership: the declared face class is the unqualified name's sole
         //root entry; the runtime-created NK_String mirror yields its name
         //index entry (it stays attached — registry identity survives).
-        QCOMPARE(TheAST().Root()->FindField("String"),
+        QCOMPARE(builder.TreeRootView().FindField("String"),
             static_cast<SnField*>(pString));
         QVERIFY(SnBuiltinDataType::InstanceOf(NK_String) != nullptr);
     }));

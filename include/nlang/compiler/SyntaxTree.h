@@ -63,8 +63,20 @@ public:
 	//Print the tree nodes.
 	void Print(std::ostream &os);
 
-	static SyntaxTree s_Instance;
+	//v0.16.29 de-singleton (design docs/dev/ast_desingleton_v01629_design.md
+	//§1.3): the process-level non-owning "current tree" slot the runtime
+	//reverse lookups resolve through. Debug: an empty slot is a misuse
+	//and the assert names the contract (a mirror reverse lookup needs a
+	//live builder or a primed guard scope). Release: an empty slot
+	//returns a process-level read-only empty tree — FindNode misses
+	//answer null and Root() is null, the same answers the pre-v0.16.29
+	//cleared singleton gave, so empty-slot call sites behave
+	//identically (design: 空槽点行为零变化).
+	static SyntaxTree& Current();
+
 private:
+	friend class CurrentTreeGuard;
+	static SyntaxTree *s_pCurrent;
 	//Build type name references of existing nodes.
 	void CreateNodesFromRuntime();
 	void ResolveNamesFromRuntime(BuildEnvironment &env);
@@ -75,10 +87,32 @@ private:
 	std::unique_ptr<NodeRegistry> m_upNodeMap;
 };
 
-//Get the global syntax tree instance.
-inline SyntaxTree &TheAST()
+//v0.16.29: RAII owner of the current-tree slot. Construction installs
+//tree (saving the previous slot value); destruction (Debug) asserts
+//the slot still holds this guard's tree — the detector for the two
+//slot preconditions (destruction stack order, mirror-resolution work
+//ownership; design §1.3) — then restores the saved value. House naming
+//follows the SynthTreeGuard family.
+class NLANG_COMPILER_API CurrentTreeGuard : CopyDisabled
 {
-	return SyntaxTree::s_Instance;
-}
+public:
+	explicit CurrentTreeGuard(SyntaxTree &tree)
+		: m_pTree(&tree), m_pSaved(SyntaxTree::s_pCurrent)
+	{
+		SyntaxTree::s_pCurrent = &tree;
+	}
+
+	~CurrentTreeGuard()
+	{
+		NLANG_ASSERT(SyntaxTree::s_pCurrent == m_pTree
+			&& "current-tree slot no longer holds this guard's tree: "
+			"guards must be destroyed in reverse construction order "
+			"(destruction stack order; design §1.3 preconditions)");
+		SyntaxTree::s_pCurrent = m_pSaved;
+	}
+private:
+	SyntaxTree *m_pTree;
+	SyntaxTree *m_pSaved;
+};
 
 } //namespace nlang

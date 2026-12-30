@@ -446,6 +446,13 @@ static CrossCompileResult compileCrossPair(
     res.libOk = lib->ok && lib->logger->errors().empty();
     res.libLog = joinErrors(*lib);
 
+    //Stack discipline (design §1.3): two live builders are fine, but
+    //the OLDER one may not die LAST -- the consumer's guard is about
+    //to take the current-tree slot, so the library's outcome is copied
+    //out and its builder retired here (the consumer binds the import
+    //from the sealed .ncu artifact, never from this live tree).
+    lib.reset();
+
     const std::string consumerBody = bindLibName(szConsumerFormat,
         libStem);
     res.consumer = buildOneSource(dir, "xmain" + std::to_string(k),

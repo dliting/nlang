@@ -94,6 +94,7 @@ import shlex
 import time
 import re
 import contextlib
+import importlib.util
 import itertools
 from collections import Counter, namedtuple
 from pathlib import Path
@@ -295,6 +296,96 @@ def _display_path(path):
         return os.path.normpath(path)
 
 
+#--- v0.16.29 native-module stale guard (design §2) ---
+#The loader's own search order, mirrored: the executable directory,
+#then up to 8 ancestor levels, each probing <dir>/native/<exe-dir-leaf>
+#and <dir>/native (NativeLibraryLoader.cpp:132-153; the explicit
+#directory list starts with the executable directory --
+#VmExecutorNativeLoader.cpp:46-53). The nvm-only runtime additions
+#(library dirs and the package native cache, nvm/main.cpp:282-289) are
+#deliberately NOT mirrored: the runner cannot know package cache paths
+#and package-bundled natives are outside the judgment set (design
+#§2.2). The gate module is loaded from THIS runner's own repository
+#(SCRIPT_DIR-relative), so a monkeypatched REPO_ROOT changes the data
+#it judges, never the code it loads.
+NATIVE_WALK_UP_LEVELS = 8
+_GATE_FRESHNESS = None
+_GATE_FRESHNESS_PATH = os.path.normpath(os.path.join(
+    SCRIPT_DIR, '..', '..', 'tools', 'gate_freshness.py'))
+#The artifact spelling per platform, matching NativeLibraryLoader's
+#file-name table (nlang_<ns>.dll / libnlang_<ns>.so).
+NATIVE_ARTIFACT_PATTERN = 'nlang_*.dll' if os.name == 'nt' \
+    else 'libnlang_*.so'
+
+
+def _gate_freshness_module():
+    """tools/gate_freshness.py loaded by path -- the per-module bound
+    stays the single source of truth, not restated here (the
+    e2e_frontdoor importlib house pattern; the module-level sys.path
+    side effect is the design's residual 8)."""
+    global _GATE_FRESHNESS
+    if _GATE_FRESHNESS is None:
+        spec = importlib.util.spec_from_file_location(
+            'gate_freshness', _GATE_FRESHNESS_PATH)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _GATE_FRESHNESS = module
+    return _GATE_FRESHNESS
+
+
+def _native_search_dirs(nvm):
+    """Every directory in the loader's search order that exists, in
+    order (first hit wins per module)."""
+    dirs = []
+    exe_dir = os.path.dirname(os.path.abspath(nvm))
+    leaf = os.path.basename(exe_dir)
+    current = exe_dir
+    for _ in range(NATIVE_WALK_UP_LEVELS + 1):
+        for rel in (('native', leaf), ('native',)):
+            candidate = os.path.join(current, *rel)
+            if os.path.isdir(candidate) and candidate not in dirs:
+                dirs.append(candidate)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    return dirs
+
+
+def _native_module_files(nvm):
+    """{module: artifact} -- each module's judged file: the FIRST hit
+    in the loader's own search order (the file the VM would actually
+    load), not merely the newest anywhere (design §2.2)."""
+    gate = _gate_freshness_module()
+    found = {}
+    for search_dir in _native_search_dirs(nvm):
+        for path in sorted(glob.glob(os.path.join(
+                search_dir, NATIVE_ARTIFACT_PATTERN))):
+            module = gate.module_of_native_dll(path)
+            if module and module not in found:
+                found[module] = path
+    return found
+
+
+def _native_build_root(nvm):
+    """The build tree root for the package check and the vcxproj
+    refinement (design §2.3): the parent of the build root's own
+    `native` directory -- the parent of the first search-order dir
+    that actually holds an artifact (the judgment dir), either
+    <build>/native/<cfg> (MSVC) or <build>/native (WSL ninja). Not
+    merely the first EXISTING dir: an in-repo src/native sources dir
+    sits earlier on the walk in every real layout (both faces nest the
+    build tree beside src/) and would hand back a source directory the
+    refinement then reads one level off."""
+    for search_dir in _native_search_dirs(nvm):
+        if glob.glob(os.path.join(search_dir, NATIVE_ARTIFACT_PATTERN)):
+            native_dir = Path(search_dir)
+            if native_dir.name.lower() != 'native':
+                native_dir = native_dir.parent
+            return str(native_dir.parent)
+    return None
+
+
 #Directories the tools are built from, and the suffixes of the sources in
 #them; together they define the input set of the stale-tool check below.
 TOOL_SOURCE_DIRS = ('src', 'include')
@@ -350,10 +441,30 @@ def _git_human_sources():
             if rel.endswith(TOOL_SOURCE_SUFFIXES)]
 
 
+def _is_non_tool_source(rel):
+    """True for repo-relative sources no tool consumes: src/native (the
+    dlopen'd native modules -- the native guard below judges them per
+    module, with the nlang_<module> target as the remedy) and
+    src/tools/nide (the IDE targets behind NLANG_BUILD_IDE -- a stale
+    IDE binary belongs to the IDE tree's batch gate). Accepts either
+    separator spelling: git lists forward slashes, the no-git fallback
+    globs in os.sep. The filter predates the git-listing rewrite and
+    was lost by it while the guard's docstring kept claiming the
+    exclusion; v0.16.29 restores it."""
+    parts = rel.replace(os.sep, '/').split('/')
+    if len(parts) < 2 or parts[0] != 'src':
+        return False
+    if parts[1] == 'native':
+        return True
+    return len(parts) >= 3 and parts[1] == 'tools'         and parts[2] == 'nide'
+
+
 def _tool_source_paths():
     """Files the stale-tool check compares the tools against: the sources
-    the repository declares as its own, or — when git cannot answer —
-    every source-suffixed file under the tool source dirs."""
+    the repository declares as its own, minus the subtrees no tool
+    consumes (_is_non_tool_source), or — when git cannot answer —
+    every source-suffixed file under the tool source dirs, minus the
+    same subtrees."""
     listed = _git_human_sources()
     if listed is None:
         paths = [path
@@ -361,10 +472,13 @@ def _tool_source_paths():
                  for suffix in TOOL_SOURCE_SUFFIXES
                  for path in glob.glob(
                      os.path.join(REPO_ROOT, directory, '**/*' + suffix),
-                     recursive=True)]
+                     recursive=True)
+                 if not _is_non_tool_source(
+                     os.path.relpath(path, REPO_ROOT))]
     else:
         paths = [os.path.join(REPO_ROOT, rel.replace('/', os.sep))
-                 for rel in listed]
+                 for rel in listed
+                 if not _is_non_tool_source(rel)]
     return [path for path in paths if os.path.isfile(path)]
 
 
@@ -387,12 +501,13 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     set pressured a no-op tool rebuild on every stdlib edit and tempted
     the timestamp-forging `touch` that once let a pre-merge nvm.exe
     pass this guard for a full task (2026-11-08).
-    The native modules (src/native, dlopen'd at runtime) and the IDE
-    sources (src/tools/nide, built only behind NLANG_BUILD_IDE) are
-    excluded the same way: no tool links either, so their edits can
-    never advance the tools' mtime and the alarm they raise is one no
-    tool rebuild can ever clear. A stale native .so is caught by its
-    own check; a stale IDE binary belongs to the IDE tree's gate.
+    Native modules now have their own staleness check below
+    (_fail_on_stale_native_modules, per-module, loader-order
+    located); the IDE sources (src/tools/nide, built only behind
+    NLANG_BUILD_IDE) stay excluded the same way: no tool links them,
+    so their edits can never advance the tools' mtime and the alarm
+    they raise is one no tool rebuild can ever clear — a stale IDE
+    binary belongs to the IDE tree's gate.
     """
     newest_src, newest_name = _newest_file(_tool_source_paths())
     for tool in (ncc, nvm, ndb):
@@ -424,14 +539,15 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
     #projects name the package set (<build>/stdlib/<domain>.nproj, one
     #per domain): a project without its package means the packing step
     #has not run, and every import of that domain would fail at load
-    #time. Derived from the ncc path (<build>/src/tools/ncc/<cfg>/
-    #ncc.exe); skipped when no project sits at that layout (an installed
-    #tool tree ships its packages beside the binaries, not under a build
-    #root).
-    build_root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.dirname(ncc)))))
+    #time. Derived from the loader-order native locator (design §2.3:
+    #the parent of the build root's own native dir — the old
+    #dirname-of-ncc^5 landed one level ABOVE a WSL ninja build root and
+    #silently skipped the whole check); None for an installed tool
+    #tree, which ships its packages beside the binaries, not under a
+    #build root.
+    build_root = _native_build_root(nvm)
     projects = sorted(glob.glob(os.path.join(
-        build_root, 'stdlib', '*.nproj')))
+        build_root, 'stdlib', '*.nproj'))) if build_root else []
     if projects:
         #The packing step's own source glob (recursive under every unit's
         #directory), spelled out one pattern per depth because glob's "*"
@@ -459,6 +575,59 @@ def _fail_on_stale_tools(ncc, nvm, ndb):
                           f"nlang_stdlib_package target before running the "
                           f"suite (stale-package results are meaningless)")
                     sys.exit(2)
+    #v0.16.29 (design §2): the native module artifacts the VM will
+    #actually load — loader-order located, one judged file per
+    #module, per-module bounds from gate_freshness.
+    _fail_on_stale_native_modules(nvm)
+
+
+def _fail_on_stale_native_modules(nvm):
+    """v0.16.29 design §2.2: every located native module artifact must
+    be at least as new as the sources its module compiles. The bound
+    is gate_freshness's per-module rule (the generated project's
+    compiled closure when readable, the module-directory glob
+    otherwise) with the shared sources merged into every module bound;
+    the remedy text is split by bound — a refined bound's rebuild is
+    always performable, a fallback bound can contain platform
+    siblings this configuration never compiles (a Windows-only edit on
+    an incremental WSL tree), so its message carries the forced-clean
+    tail. No located artifacts at all (an installed tool tree) is the
+    skip shape, same as the package check's."""
+    module_files = _native_module_files(nvm)
+    if not module_files:
+        return
+    gate = _gate_freshness_module()
+    repo = REPO_ROOT
+    shared = gate.native_shared_inputs(repo)
+    for module, artifact in sorted(module_files.items()):
+        if not os.path.isfile(artifact):
+            continue
+        compiled = gate.gate_freshness_project\
+            .project_compiled_sources(
+                _native_build_root(nvm), module)
+        refined = bool(compiled)
+        files = (gate.include_closure(repo, compiled)[0] if refined
+                 else gate.native_module_inputs(repo, module))
+        if files:
+            bound, bound_name = _newest_file(files + shared)
+        else:
+            #No module graph at all (an orphan artifact): the class
+            #bound, never a guessed-narrower one (gate_freshness's
+            #orphan rule; the shared sources are part of that bound).
+            bound, bound_name = _newest_file(
+                gate.native_inputs(repo))
+        if os.path.getmtime(artifact) < bound:
+            message = (f"ERROR: {_display_path(artifact)} is older "
+                       f"than {bound_name} - rebuild the "
+                       f"nlang_{module} target before running the "
+                       f"suite (stale native-module results are "
+                       f"meaningless)")
+            if not refined:
+                message += (" If the build system considers it up to "
+                            "date, force a clean of the target first "
+                            "(ninja -t clean nlang_%s)" % module)
+            print(message)
+            sys.exit(2)
 
 
 def default_tour():

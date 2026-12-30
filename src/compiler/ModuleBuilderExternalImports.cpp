@@ -369,7 +369,7 @@ bool ModuleBuilder::LoadExternalModules()
 {
 	for (PendingArtifactLoad &pending : m_pendingArtifacts)
 	{
-		CompiledModuleNodeBuilder builder(TheAST(), pending.name,
+		CompiledModuleNodeBuilder builder(*m_upTree, pending.name,
 			&m_upEnv->Registry());
 		try
 		{

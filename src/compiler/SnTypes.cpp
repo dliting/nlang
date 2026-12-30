@@ -17,11 +17,10 @@ SnBuiltinDataType::SnBuiltinDataType(RnBuiltinDataType &rtti) : Super_(rtti)
 	//The RTTI side carries NF_DontDelete because runtime-side built-ins are
 	//process-lifetime singletons. This syntax node is not: it hangs under
 	//the per-build AST root, so the tree owns it and SyntaxTree::Clear
-	//deletes it, which also resets the s_pInstance construction guard in
-	//~SnBuiltinDataTypeT. Keeping the copied flag would leak the node on
-	//every build, and a second build in the same process would then trip
-	//the guard's assert (Debug) or silently overwrite the singleton
-	//(Release).
+	//deletes it. Mirror uniqueness is the tree registry's own find==end
+	//assert (SyntaxTree::RegNode, one mirror per tree per RTTI; v0.16.29
+	//removed the per-class s_pInstance guard with the process singleton).
+	//Keeping the copied flag would leak the node on every build.
 	RemoveFlags(NF_DontDelete);
 }
 
@@ -35,7 +34,8 @@ SnBuiltinDataType * SnBuiltinDataType::InstanceOf(NodeKind builtinKind)
 	NLANG_ASSERT(IsBuiltinType(builtinKind));
 	auto pRTTI = RnBuiltinDataType::InstanceOf(builtinKind);
 	NLANG_ASSERT(pRTTI);
-	return static_cast<SnBuiltinDataType *>(TheAST().FindNode(*pRTTI));
+	return static_cast<SnBuiltinDataType *>(
+		SyntaxTree::Current().FindNode(*pRTTI));
 }
 
 SnField *SnBuiltinDataType::FindField(const std::string& sName) const
@@ -55,7 +55,7 @@ ImmutableNodeList *SnBuiltinDataType::ChildrenPtr() const
 
 SnField * SnBuiltinDataType::EvalDataType() const
 {
-	return SnType::Instance(); 
+	return SyntaxTree::Current().FindNodeT<SnType>(*RnType::Instance());
 }
 
 void SnInt32::Accept(ISyntaxNodeVisitor &v)

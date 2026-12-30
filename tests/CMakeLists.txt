@@ -374,6 +374,29 @@ target_compile_definitions(test_native_host
 )
 add_test(NAME native_host_tests COMMAND test_native_host)
 
+# Subscript over a type-less base (v0.16.21): a failed signature
+# (unresolved return type) leaves parameters untyped, and the subscript
+# must reject by name at the resolution entry instead of crashing in
+# ArrayInstantiationElem -- the charset.n / body.n standalone-compile
+# regression.
+add_executable(test_subscript_unresolved_base
+    test_compiler/test_subscript_unresolved_base.cpp
+)
+target_include_directories(test_subscript_unresolved_base
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/include
+)
+target_link_libraries(test_subscript_unresolved_base
+    PRIVATE
+        nlang_compiler nlang_runtime nlang_core
+)
+nlang_stdlib_test(test_subscript_unresolved_base)
+target_compile_definitions(test_subscript_unresolved_base
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME subscript_unresolved_base_tests COMMAND test_subscript_unresolved_base)
+
 # Input-side unit tests: InputLineSource (injected FILE*) and TokenView
 # (scripted line source) — slicing logic and EOF semantics, no executor.
 add_executable(test_io_input
@@ -1931,6 +1954,23 @@ add_test(NAME parser_corpus_tests COMMAND test_parser_corpus
     examples stdlib tests/e2e tests/fixtures tests/verification)
 set_tests_properties(parser_corpus_tests PROPERTIES
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" TIMEOUT 180)
+
+# v0.16.29 de-singleton: the current-tree slot and guard mechanics in
+# isolation (design docs/dev/ast_desingleton_v01629_design.md §1.3) —
+# nesting/save-restore on both faces, the Release empty-slot fallback,
+# and the Release out-of-order restoration shape (the Debug face of
+# the detector is the guard destructor's assert; the Debug cases here
+# stay on legal orders so the assert stays silent).
+add_executable(test_current_tree
+    test_compiler/test_current_tree.cpp
+)
+target_link_libraries(test_current_tree
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+)
+add_test(NAME current_tree_tests COMMAND test_current_tree)
+
 if(PYTHON3_EXECUTABLE)
     add_test(NAME glr_matrix_tests COMMAND ${PYTHON3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/test_compiler/check_glr_matrix.py

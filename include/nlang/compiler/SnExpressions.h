@@ -131,9 +131,6 @@ public:
 
 	SnField *FindField(const std::string& sName) const override;
 
-	//Get the owner type the expression is used in.
-	SnField *OwnerType() const;
-
 	//Is this a data expression?
 	//A data expression is a data value.
 	virtual bool IsDataExpr() const = 0;

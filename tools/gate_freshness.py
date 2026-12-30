@@ -161,6 +161,9 @@ INCLUDE_LINE = re.compile(r'^\s*#\s*include\s*([<"])([^>"]+)[>"]', re.M)
 
 def native_sources(repo):
     """The units the native DLLs compile."""
+    #Path-normalized like the rest of this module: the runner passes
+    #REPO_ROOT, a str (the batch tool passes a Path; both work).
+    repo = Path(repo)
     return [path
             for pattern in NATIVE_SOURCE_PATTERNS
             for path in glob.glob(str(repo / pattern), recursive=True)]
@@ -206,11 +209,15 @@ NATIVE_MODULE_SOURCE_PATTERNS = ("**/*.cpp", "**/*.h", "**/*.hpp")
 
 
 def module_of_native_dll(dll):
-    """The module named by an nlang_<module>.dll artifact name, or None
-    when the name does not spell a module (the class bound then judges
-    it, so an unknown artifact is never left unjudged)."""
+    """The module named by an nlang_<module>.dll / libnlang_<module>.so
+    artifact name, or None when the name spells no module (the class
+    bound then judges it); the libnlang_ arm is the v0.16.29 runner
+    face — the batch tool only ever saw .dll (design §2.2)."""
     stem = Path(dll).stem
-    return stem[len("nlang_"):] if stem.startswith("nlang_") else None
+    for prefix in ("libnlang_", "nlang_"):
+        if stem.startswith(prefix):
+            return stem[len(prefix):]
+    return None
 
 
 def native_module_inputs(repo, module):

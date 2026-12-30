@@ -87,7 +87,8 @@ read stops. False = not a fancy read; the scalar-axis path keeps it.
 bool ExprResolveAccessor::TryFancyReadLowering(
 	SnSubscriptExpr &sn, SnField *arrayType)
 {
-	if (!arrayType || arrayType->Kind() == NK_Namespace
+	//Access's entry gate rejects the type-less base (v0.16.21).
+	if (arrayType->Kind() == NK_Namespace
 		|| ArrayElementRowOf(arrayType) == nullptr)
 		return false;
 	SnExpression *pItem = nullptr;

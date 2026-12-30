@@ -37,15 +37,21 @@ ModuleBuilder::ModuleBuilder(const BuildParams &params,
 	m_upEnv(std::make_unique<BuildEnvironment>(params, logger)),
 	m_upTransUnits(std::make_unique<std::list<std::unique_ptr<TranslationUnit>>>())
 {
+	//v0.16.29 (design §1.3): the registry reads roots through its own
+	//tree handle; the builder owns the tree, so it hands the handle
+	//over at construction. The guard member (declared last) already
+	//installed the tree as the current tree.
+	m_upEnv->Registry().AttachTree(*m_upTree);
 }
 
 ModuleBuilder::~ModuleBuilder()
 {
-	// m_upTransUnits and m_upEnv are now unique_ptr - auto-deleted
 	// v0.16.27: the TU elements are unique_ptr too — the list's own
 	// destructor releases them; the hand-delete loop is gone.
-	// Clear the AST to avoid static destruction order issues.
-	TheAST().Clear();
+	// v0.16.29: the builder's tree dies with m_upTree (RAII); the
+	// guard member (declared last) already restored the current-tree
+	// slot, and the static-destruction-order note that motivated the
+	// old TheAST().Clear() is gone with the singleton.
 }
 
 const ModuleRegistry& ModuleBuilder::Registry() const
@@ -55,6 +61,11 @@ const ModuleRegistry& ModuleBuilder::Registry() const
 
 bool ModuleBuilder::AnalyzeSource(const std::string &source)
 {
+	//v0.16.29 (design §1.3 four-entry guard): the WORKING builder is
+	//the current tree for the duration of the entry point — an older
+	//builder working while a younger one is alive resolves mirrors in
+	//its own tree, not the younger's.
+	CurrentTreeGuard currentTree{ *m_upTree };
 	return m_upEnv->Params().m_SourceFiles.size() == 1 &&
 		source.find('\0') == std::string::npos &&
 		PrepareUnits(source.c_str()) && ResolveAll();
@@ -62,6 +73,10 @@ bool ModuleBuilder::AnalyzeSource(const std::string &source)
 
 bool ModuleBuilder::AnalyzeFiles()
 {
+	//v0.16.29 (design §1.3 four-entry guard): same shape as
+	//AnalyzeSource — the working builder owns the current-tree slot
+	//for the entry point's duration.
+	CurrentTreeGuard currentTree{ *m_upTree };
     return !m_upEnv->Params().m_SourceFiles.empty() && PrepareUnits() && ResolveAll();
 }
 
@@ -131,14 +146,15 @@ bool ModuleBuilder::ResolveAll()
 	return !m_upEnv->HasError();
 }
 
-//Phase 9c cross-module: built-in types must be available BEFORE parser
-//runs (parser resolves "int" / "float" / "string" to SnBuiltinDataType
-//singletons constructed by BuildFromRuntime). Clear first to drop any
-//stale state from a prior build on the same SyntaxTree singleton.
+//Phase 9c cross-module: built-in types must be available BEFORE the
+//parser runs (it resolves "int" / "float" / "string" to the
+//SnBuiltinDataType mirrors BuildFromRuntime constructs). Clear first
+//to drop stale state from a prior build on THIS builder's tree (a
+//second build on the same builder reuses the same tree).
 void ModuleBuilder::InitSyntaxTree()
 {
-	TheAST().Clear();
-	TheAST().BuildFromRuntime(*m_upEnv);
+	m_upTree->Clear();
+	m_upTree->BuildFromRuntime(*m_upEnv);
 }
 
 //Register every TU's module path (owner tagging happens in

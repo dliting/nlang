@@ -2263,6 +2263,11 @@ private:
 	(ExprResolverValues.cpp) — the string subscript (0.7.5 byte read) /
 	container sugar of Access(SnSubscriptExpr&).
 	*/
+	//v0.16.21: the ONE judgment point for "the base never got a type"
+	//(a failed signature leaves later parameters untyped). Logs the
+	//base-kind diagnostic and returns true when pBaseType is null;
+	//Access stops before any bind sees a null type.
+	bool RejectTypeLessBase(SnSubscriptExpr &sn, SnField *pBaseType);
 	bool ResolveStringSubscript(SnSubscriptExpr &sn, SnField *pBaseType);
 	bool TryResolveContainerSubscript(SnSubscriptExpr &sn,
 		SnField *pBaseType);

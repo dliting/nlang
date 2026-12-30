@@ -1,7 +1,11 @@
 ## [0.16.30] - 2026-12-30
 
 标准库补全与命名整备收口。输出双函数以编译期具名退役表退役缩写名——io.print与io.eprint改名printLine与eprintLine，成为退役表在out标记与强制三函数臂之后的首批包级行，旧名脱靶时在编译期点名替身，而解析成功的用户同名成员永不触及退役文本——容器尺寸动词统一为length()：Dict、Set、JsonObject与HttpHeaders改答length()并同法退役count()，元数审计以换名保留。thread.failure更名thread.getFailure（包级行同批入表），tensor标量臂在声明、注册与解析器硬键三层同步正名scatterIntoScalar/assignIntoScalar。fs补齐三族：词法路径族把join迁入本包首个.n主体并新增basename、dirname、extension、normalize与isAbsolute，遵循Go filepath规则——反斜杠在所有平台都是普通字符，两地同答——原生面新增属性对createdTimeMs/accessedTimeMs（Windows读真实创建时刻；POSIX回答inode变更时间与访问时间，os.stat先例）、从不抛出的isReadOnly、copy（无静默覆盖）、move（同卷原子改名，跨卷回退先复制后删除）、removeTree（递归删除，缺失即空操作，空路径抛出）、与listFiles逐条对称的listDirs，以及cwd/absolute对：cwd是本包唯一的非阻塞原生，absolute按isAbsolute根化，盘符形路径单独normalize——操作矩阵正是在这一处抓到首稿join组合把cwd拼重。web静态mime改由fs.basename/extension合成键（dotfile门保留，反斜杠分歧可证双侧都落表未命中），FormFile.tailOf刻意保留——净化客户端输入必须数反斜杠且尾随分隔符得空名——FileStream的源注释改合运行实况：模式是"r"、"w"或"a"，精确匹配，"a"追加。手册命名页落表面记注（timeoutMs相对、deadlineMs绝对；化石按化石记名，编译器探针证明delete/new/ref皆非保留字），23-http的del缘由不再宣称保留字表从未持有的关键字。验证：逐族定点清单、全量串行语料2894条目、docs门三面、退役表脱靶诊断实测。
+## [0.16.29] - 2026-12-30
 
+拆除编译器进程级语法树单例：TheAST、每类镜像守卫与LLVM孤儿头全部退场。每个ModuleBuilder终身持有自己的语法树；运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）与编译期树查询经唯一的Current()接口走当前树槽；CurrentTreeGuard为每处入口定界——Debug断言守卫逆序析构、违约即以具名契约报文中止，Release按设计残余表逐点退化：年长守卫先亡时槽落进程级空树兜底（FindNode未命中答空、Root()为空、两次调用同一对象），年轻者亡时还原年长树。四个构建器入口均挂作用域守卫——BuildArtifacts经BuildUnitImages每次全量构建跑同树双层守卫；动机缺陷（年长构建器的树被年轻构建器构造清空）由先红后绿的提交见证钉死（指针身份探针）；compileCrossPair在消费者守卫取槽前先退役库builder，消费者从密封.ncu产物绑定导入——跨工程合并经产物交接，不再经活树。整套件在AddressSanitizer开泄漏检测下全绿——生命期改造经LSan实证零泄漏块——e2e语料在转正的八分片面上保持串行裁决集合（2885条目、0挂、1环境豁免）。
+
+e2e运行器的过期守卫自此判到原生模块。定位器镜像加载器自身搜索顺序——可执行文件目录起，向上八级，每级先探配置叶再探普通native目录，每模块首中即得：被审判的正是VM将要加载的那份——并以include闭包行走按模块自己的源文件判定每个产物：MSVC布局用vcxproj细化界，ninja布局用glob回退界。拒绝修法按界拆分：普通rebuild可行的说"rebuild the nlang_<module>目标"；增量rebuild可证明无事可做的（WSL树上的Windows专属源）强制"ninja -t clean nlang_<module>"。包检查的构建根改由同一定位器派生，替换掉在WSL构建根上一层、静默跳过检查的固定dirname计数。随修复一并归还一项失落辖界：工具守卫的非工具源排除（src/native、src/tools/nide）曾被一次重写丢失而docstring仍作此主张——原生编辑归原生守卫，IDE二进制归IDE树的批门，每个守卫的界重新等于其修法所能修复的全体。
 ## [0.16.28] - 2026-12-28
 
 端到端套件的裁决不再依赖对负载敏感的墙钟签名，分片执行转正为默认跑法。分片器的缺省游程改由运行器自身派生——完整默认游程，families拼接加examples遍，逐遍以scope名落盘——这一区分正是首次转正A/B抓到的：只取families的缺省值会静默少判46行；环境清单变量未给--manifest时拒绝执行而非静默收窄前门，两种模式共用同一条红腿收集路径，宏实参失配自此在MSVC面同为硬错（/we4002 /we4003）——曾以告警放行它的正是这一面。工具并收下--config透传；转正A/B（串行全量与分片全量的裁决集合相等，Windows八片、WSL四片即CI同形预演）由改造前的分片工具在两面验收机上跑成，验收现场实跑的则是改造后的正式跑法，改造后的ab模式其后也在Windows现场实测同一相等性（2885条目，串行全量对八片）；GitHub Actions工作流的e2e步与WSL检查脚本自此走分片前门。ping压力语料改凭原生丢唤醒计数断言，弃用对负载敏感的墙钟签名：带截止时刻的ping，等待环在每个等待者锁内到达已完成记录、本轮却无应答字节到达、且park睡满截止时刻时计数，被广播唤醒却输掉字节竞争的等待者只晚微秒不计；无截止时刻的ping（timeoutMs为0）没有锚点，每次空排空再入都会计数。该计数以net.pingWakeOverruns暴露，机器不健康的出口走运行器的跳过哨兵。最后一份工具自测登记入ctest，登记账清零；net e2e在Linux运行的递延行凭v0.16.26交付腿的记录证据审计销账。
@@ -17,6 +21,12 @@
 ## [0.16.25] - 2026-12-26
 
 新增包管理器npkg：声明版本的工程在.npkg内嵌身份清单，npkg向目录树注册表发布（版本不可变），并以贪心策略解析依赖闭包装进工程商店并写锁。ncc工程构建经新的"project packages"搜索层消费锁，锁过期或缺锁直接拒绝；nvm以--lock在进程外运行产物。容器格式1.2新增清单成员种类。
+
+## [0.16.21] - 2026-12-29
+
+### Fixed
+
+- 基表达式的类型没有解析成功时，下标在表达式解析入口按标准基类别措辞具名拒绝，不再崩进元素绑定。函数签名失败（返回类型未解析）会让签名停在返回类型上、后续形参拿不到类型，经`[]`读取这种形参过去会把空类型带进`ArrayInstantiationElem`无守卫的种类读取——即`stdlib/regex/charset.n`与`stdlib/web/form/body.n`脱离所在包单独编译（`ncc build`与`ncc --verify`同样）时的访问冲突。单一调用方的各绑定助手自身的判空收敛到入口这一个判定点。回归：`tests/test_compiler/test_subscript_unresolved_base.cpp`；14形变异语料与全部受跟踪源文件扫描（101个文件）只产诊断。
 
 ## [0.16.20] - 2026-12-25
 
