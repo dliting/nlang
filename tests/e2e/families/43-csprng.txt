@@ -27,3 +27,4 @@ retire_this_receiver_print compile_error does not exist or is not accessible;!is
 retire_user_class_dict compile_error does not exist or is not accessible;!is retired
 retire_shadow_module compile_error does not exist or is not accessible;!is retired
 retire_user_module_qual compile_error does not exist or is not accessible;!is retired
+retire_void_member_miss compile_error does not exist or is not accessible;!is retired

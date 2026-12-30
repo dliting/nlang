@@ -410,25 +410,25 @@ TensorOps MakeCudaTable() {
                           double sv) {
         RequireCuda(host);
         CUDA_CHECK(LaunchAssignIntoScalar(ToLaunch(view), sv, 0, 1),
-            "tensor (cuda assignIntoS)");
+            "tensor (cuda assignIntoScalar)");
     };
     t.assignIntoSF64 = [](NativeHost* host, NativeArrayView& view,
                           double sv) {
         RequireCuda(host);
         CUDA_CHECK(LaunchAssignIntoScalar(ToLaunch(view), sv, 0, 17),
-            "tensor (cuda assignIntoS)");
+            "tensor (cuda assignIntoScalar)");
     };
     t.assignIntoSI32 = [](NativeHost* host, NativeArrayView& view,
                           int64_t sv) {
         RequireCuda(host);
         CUDA_CHECK(LaunchAssignIntoScalar(ToLaunch(view), 0.0, sv, 0),
-            "tensor (cuda assignIntoS)");
+            "tensor (cuda assignIntoScalar)");
     };
     t.assignIntoSI64 = [](NativeHost* host, NativeArrayView& view,
                           int64_t sv) {
         RequireCuda(host);
         CUDA_CHECK(LaunchAssignIntoScalar(ToLaunch(view), 0.0, sv, 15),
-            "tensor (cuda assignIntoS)");
+            "tensor (cuda assignIntoScalar)");
     };
 
     t.unaryF32 = [](NativeHost* host, UnaryKernelOp op,

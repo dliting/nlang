@@ -22,7 +22,7 @@ NLang方法采用**camelCase**、类型采用**PascalCase**——Java风格大�
 - PascalCase类型 + camelCase方法 → `MyClass.myMethod()`让类型与方法的区分立即可见；`MyClass.MyMethod()`则有歧义。
 - 覆盖Java + JS + C++约定（最大公约数）。
 - `main`例外保留了C/C++/Java通用的入口函数约定。
-- 访问器保留`getXxx` / `setXxx`前缀（C#风格）：目前只有`getHashCode`使用这一形式；其他访问器（`length`、`count`、`position`、`keys`）用裸camelCase。
+- 访问器保留`getXxx` / `setXxx`前缀（C#风格）：目前只有`getHashCode`使用这一形式；其他访问器（`length`、`position`、`keys`）用裸camelCase。
 - 内建类方法的谓词一律裸名——`contains`与`startsWith`本身已足够清晰；包（自由）函数在裸名过于含糊时可以用`is` / `has`前缀：`fs.isFile`、`fs.isDirectory`、`io.hasInput`。（例外：`equals`沿用Object虚方法协议，返回int 0/1——见[Object与装箱](../04-types/object.md)。）
 
 **标准库表面记注**：

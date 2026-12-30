@@ -26,7 +26,7 @@ unambiguously) and aligns with the largest developer audience (Java + JS + C++).
 - `main` exception preserves the universal C/C++/Java entry-point convention.
 - `getXxx` / `setXxx` prefix retained on accessors (C# style): only
   `getHashCode` currently uses this form; other accessors (`length`,
-  `count`, `position`, `keys`) use bare camelCase.
+  `position`, `keys`) use bare camelCase.
 - Predicates on built-in class methods use bare names — `contains` and
   `startsWith` are clear on their own. Package (free) functions may take
   an `is` / `has` prefix when the bare name would be too vague:

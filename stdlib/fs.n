@@ -178,8 +178,8 @@ string extension(string path) {
     return "";
 }
 
-// Lexical absolute-shape test: a leading '/', a drive form like "C:/",
-// or a "//" UNC-style prefix. Character shapes only; no syscalls.
+// Lexical absolute-shape test: a leading '/' or a drive form like
+// "C:/". Character shapes only; no syscalls.
 bool isAbsolute(string path) {
     if (path.length() == 0) {
         return false;
@@ -202,7 +202,7 @@ bool isAbsolute(string path) {
 native string cwd();
 
 // The path made absolute: an already-rooted path (the isAbsolute
-// shapes: leading '/', drive form, '//' prefix) normalizes alone,
+// shapes: leading '/', drive form) normalizes alone,
 // everything else joins the working directory first. Lexical only —
 // no filesystem access beyond the cwd query, no symlink resolution.
 string absolute(string path) {
