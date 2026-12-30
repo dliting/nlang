@@ -1,0 +1,10 @@
+//v0.17.1: inside catch (Throwable e) only `throw;` rethrows; `throw e;`
+//fails the throw root (compile_error: throw expression must be Exception or a subclass).
+int main() {
+    try {
+        throw Exception("x");
+    } catch (Throwable e) {
+        throw e;
+    }
+    return 0;
+}

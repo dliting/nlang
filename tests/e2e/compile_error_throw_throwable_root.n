@@ -1,0 +1,6 @@
+//v0.17.1: throwing is restricted to the Exception branch; a Throwable-typed
+//operand is rejected (compile_error: throw expression must be Exception or a subclass).
+void f(Throwable t) {
+    throw t;
+}
+int main() { return 0; }

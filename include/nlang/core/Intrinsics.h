@@ -250,6 +250,10 @@ static constexpr uint16_t INTR_Dict_GetOrDefault = 177;
 //v0.13.21 Task 6: the literal-domain error's ctor — the shared
 //Exception-ctor arm (message + cause staging, identical to base).
 static constexpr uint16_t INTR_DomainException_Ctor = 178;
+//v0.17.1: Throwable root ctor (private, VM/shared by Exception family)
+//and Cancelled ctor (private, VM-created cancellation signal).
+static constexpr uint16_t INTR_Throwable_Ctor = 179;
+static constexpr uint16_t INTR_Cancelled_Ctor = 180;
 
 //179 = next fresh id. The v0.13.0 net block (174..220) retired when
 //net moved out of the VM into the nlang_net native module: module

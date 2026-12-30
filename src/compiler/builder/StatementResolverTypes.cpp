@@ -348,8 +348,21 @@ void StatementResolveAccessor::Access(SnClassField &sn)
 
 //Phase 9d: walk the SuperClass chain of t (if any). Returns true if any
 //ancestor class is named "Exception" (case-sensitive). Also returns true
-//when t itself is "Exception".
+//when t itself is "Exception". Used by the throw gate.
 bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
+{
+	return IsThrowableSubclass(t) && [&] {
+		auto *pClass = dynamic_cast<SnClassDecl*>(t);
+		for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass())
+			if (cur->Name() == "Exception")
+				return true;
+		return false;
+	}();
+}
+
+//v0.17.1: catch types accept the wider Throwable root (Exception and
+//Cancelled branches alike). Also true when t itself is "Throwable".
+bool StatementResolveAccessor::IsThrowableSubclass(SnField *t)
 {
 	if (!t)
 		return false;
@@ -357,11 +370,9 @@ bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
 	auto pClass = dynamic_cast<SnClassDecl*>(t);
 	if (!pClass)
 		return false;
-	SnClassDecl *cur = pClass;
-	while (cur) {
-		if (cur->Name() == "Exception")
+	for (SnClassDecl *cur = pClass; cur; cur = cur->SuperClass()) {
+		if (cur->Name() == "Throwable")
 			return true;
-		cur = cur->SuperClass();
 	}
 	return false;
 }
@@ -372,8 +383,9 @@ bool StatementResolveAccessor::IsExceptionSubclass(SnField *t)
 //distinct instantiations of one template carry no edge between them
 //(instantiation invariance) and meet only at shared ancestors, while
 //the same template row with the same arguments is pointer-identical.
-//Exception caps the result from above by construction — every accepted
-//catch chain runs through it. nullptr = no shared row (a non-class or
+//Throwable caps the result from above by construction — every accepted
+//catch chain runs through it (Exception and Cancelled alike). nullptr =
+//no shared row (a non-class or
 //rejected arm; the caller already logged its own diagnostic).
 SnField *StatementResolveAccessor::CommonAncestorOf(SnField *a, SnField *b)
 {

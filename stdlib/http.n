@@ -16,7 +16,7 @@ import system;
 
 const class HttpException : IOException {
     public int status;                       // 0 = not an HTTP status error
-    public HttpException(string message, int status = 0, Exception cause = null) {
+    public HttpException(string message, int status = 0, Throwable cause = null) {
         super(message, cause);
         this.status = status;
     }

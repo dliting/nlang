@@ -91,4 +91,14 @@ std::string Exception::message() const { return m_message; }
 std::string Exception::backtrace() const { return m_backtrace; }
 std::string Exception::exceptionClass() const { return m_class; }
 
+Cancelled::Cancelled(std::string message, std::string backtrace,
+                     std::string reason)
+    : m_message(std::move(message)), m_backtrace(std::move(backtrace)),
+      m_reason(std::move(reason)) {}
+
+const char* Cancelled::what() const noexcept { return m_message.c_str(); }
+std::string Cancelled::message() const { return m_message; }
+std::string Cancelled::backtrace() const { return m_backtrace; }
+std::string Cancelled::reason() const { return m_reason; }
+
 }  // namespace nlang

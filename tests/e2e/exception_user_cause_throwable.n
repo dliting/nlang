@@ -1,0 +1,13 @@
+//v0.17.1: user exception constructors take Throwable cause and the
+//chain survives the built-in layout.
+const class MyEx : Exception {
+    public MyEx(string message, Throwable cause = null) { super(message, cause); }
+}
+int main() {
+    try {
+        throw MyEx("outer", Exception("root"));
+    } catch (Exception e) {
+        if (e.cause == null) return 0;
+        return 1;
+    }
+}

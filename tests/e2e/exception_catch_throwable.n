@@ -1,0 +1,13 @@
+//v0.17.1: catch accepts the Throwable root; a user Exception subclass
+//is matched by catch (Throwable).
+const class MyEx : Exception {
+    public MyEx(string message, Throwable cause = null) { super(message, cause); }
+}
+int main() {
+    try {
+        throw MyEx("boom");
+    } catch (Throwable e) {
+        return 7;
+    }
+    return 0;
+}

@@ -7,40 +7,51 @@
 //Native classes: implementations live in the VM (intrinsic channel).
 //Compile-time inline only: the stdlib packages exclude this file.
 
-//Immutable event record (v0.12.4): message/backtrace/cause are sealed
+//Root of the throwable hierarchy: message/backtrace/cause are sealed
 //after construction; backtrace reads return a copy; cause chains are
 //built by the (message, cause) constructor — no initCause equivalent.
 //message carries the diagnostic text; backtrace is the call chain at
 //the throw point, innermost first; cause links the wrapped failure.
-const class Exception {
+//The constructor is private so user code cannot fabricate a Throwable;
+//the VM allocates it directly for internal failures. Field order is
+//part of the object layout the VM relies on (message, backtrace,
+//cause).
+const class Throwable {
     public string message;
     public List<string> backtrace;
-    public Exception cause;
-    public native Exception(string message, Exception cause = null);
+    public Throwable cause;
+    private native Throwable(string message, Throwable cause = null);
+}
+
+//Ordinary exception root. Throwing is restricted to this branch; the
+//cancellation signal lives outside it so `catch (Exception)` never
+//swallows a cancellation.
+const class Exception : Throwable {
+    public native Exception(string message, Throwable cause = null);
 }
 
 const class NullPointerException : Exception {
-    public native NullPointerException(string message, Exception cause = null);
+    public native NullPointerException(string message, Throwable cause = null);
 }
 
 const class DivByZeroException : Exception {
-    public native DivByZeroException(string message, Exception cause = null);
+    public native DivByZeroException(string message, Throwable cause = null);
 }
 
 const class IndexOutOfBoundsException : Exception {
-    public native IndexOutOfBoundsException(string message, Exception cause = null);
+    public native IndexOutOfBoundsException(string message, Throwable cause = null);
 }
 
 const class AssertionException : Exception {
-    public native AssertionException(string message, Exception cause = null);
+    public native AssertionException(string message, Throwable cause = null);
 }
 
 const class IOException : Exception {
-    public native IOException(string message, Exception cause = null);
+    public native IOException(string message, Throwable cause = null);
 }
 
 const class InvalidCastException : Exception {
-    public native InvalidCastException(string message, Exception cause = null);
+    public native InvalidCastException(string message, Throwable cause = null);
 }
 
 //Thrown when a numeric literal does not fit the domain of the
@@ -48,14 +59,23 @@ const class InvalidCastException : Exception {
 //`T: number` body — the guard runs before the operation reads the
 //literal, so the failure names the value, the kind and the parameter).
 const class DomainException : Exception {
-    public native DomainException(string message, Exception cause = null);
+    public native DomainException(string message, Throwable cause = null);
 }
 
 //Thrown when a static field with an initializer is read before its
 //initializer stored a value (lazy initialization still running deeper
 //on the same stack, or a failed initializer's retry pending).
 const class InitializationException : Exception {
-    public native InitializationException(string message, Exception cause = null);
+    public native InitializationException(string message, Throwable cause = null);
+}
+
+//Cooperative cancellation signal. VM-created: the constructor is
+//private and user code cannot throw or construct it; `catch
+//(Cancelled)` observes it, `catch (Exception)` does not. reason names
+//the cancellation source.
+const class Cancelled : Throwable {
+    public string reason;
+    private native Cancelled(string message, string reason, Throwable cause = null);
 }
 
 //Root of the class hierarchy: every class without a declared base

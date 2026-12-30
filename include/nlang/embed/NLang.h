@@ -196,6 +196,20 @@ private:
     int32_t m_heapIdx = 0;   //>0＝可原样重抛的 NLang 异常实例（⑤双向语义）
 };
 
+//v0.17.1：脚本侧协作取消（未捕获时由 run()/call() 抛出）。与 Exception
+//同源但类型独立：宿主可分别捕获，避免把取消当成普通脚本错误吞掉。
+//backtrace 取自取消对象自身字段（取消在目标入口创建，含停泊站点）。
+class Cancelled : public std::exception {
+public:
+    Cancelled(std::string message, std::string backtrace, std::string reason);
+    const char* what() const noexcept override;
+    std::string message()   const;
+    std::string backtrace() const;
+    std::string reason()    const;
+private:
+    std::string m_message, m_backtrace, m_reason;
+};
+
 void initialize();  // 幂等，包 Runtime::StaticInit
 void shutdown();    // 幂等，包 Runtime::StaticFini；经 atexit 自动注册
 

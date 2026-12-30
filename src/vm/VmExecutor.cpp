@@ -97,6 +97,8 @@ void VmExecutor::CacheBuiltinClassIndexes(const CompiledModule& module) {
         int idx = module.FindClassBareOrUniqueSuffix(name);
         *out = (idx >= 0) ? static_cast<int16_t>(idx) : -1;
     };
+    cacheExcClass("Throwable",                &m_throwableClassIdx);
+    cacheExcClass("Cancelled",                &m_cancelledClassIdx);
     cacheExcClass("Exception",                &m_exceptionClassIdx);
     cacheExcClass("NullPointerException",     &m_nullPtrExcClassIdx);
     cacheExcClass("DivByZeroException",       &m_divZeroExcClassIdx);

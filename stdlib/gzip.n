@@ -6,7 +6,7 @@
  * ------------------------------------------------------------------ */
 
 const class GzipException : IOException {
-    public GzipException(string message, Exception cause = null) {
+    public GzipException(string message, Throwable cause = null) {
         super(message, cause);
     }
 }

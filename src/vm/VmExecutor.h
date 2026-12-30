@@ -3312,6 +3312,8 @@ private:
     //Initialized in Execute() via module.FindClass; -1 = not found (only
     //possible if the runtime is launched against a malformed module that
     //somehow lacks the built-in registrations).
+    int16_t m_throwableClassIdx = -1;
+    int16_t m_cancelledClassIdx = -1;
     int16_t m_exceptionClassIdx = -1;
     int16_t m_nullPtrExcClassIdx = -1;
     int16_t m_divZeroExcClassIdx = -1;

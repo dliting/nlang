@@ -28,6 +28,13 @@ exception_message_access 11
 exception_vm_message 1
 exception_backtrace_access 1
 exception_user_subclass_field 65
+exception_catch_throwable 7
+exception_catch_throwable_binding 3
+exception_user_cause_throwable 1
+compile_error_new_throwable compile_error
+compile_error_throw_throwable_root compile_error
+compile_error_rethrow_value_throwable_catch compile_error
+compile_error_throw_cancelled compile_error
 # --- Phase 9d-2: finally blocks ---
 finally_basic 7
 finally_catch_path 7

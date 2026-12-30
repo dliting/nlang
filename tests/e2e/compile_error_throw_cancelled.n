@@ -1,0 +1,5 @@
+//v0.17.1: Cancelled's constructor is private and throwing it is rejected
+//(compile_error: constructor of class "Cancelled" is not accessible).
+int main() {
+    throw Cancelled("m", "r");
+}

@@ -53,7 +53,7 @@ class AtomicInt {
 
 // Raised by Channel receive/send after the channel is closed.
 const class ChannelClosedException : Exception {
-    public native ChannelClosedException(string message, Exception cause = null);
+    public native ChannelClosedException(string message, Throwable cause = null);
 }
 
 // Synchronous rendezvous channel of one element type; capacity 0 is

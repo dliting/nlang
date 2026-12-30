@@ -491,6 +491,10 @@ public:
 	void Access(SnThrowStmt &sn);
 	void Access(SnDeferStmt &sn);
 	void Access(SnSuperCallStmt &sn);
+	//v0.17.1: two roots — throwable operands must be Exception or a
+	//subclass; catch types accept the wider Throwable root (so
+	//`catch (Cancelled)` and `catch (Throwable)` are expressible).
+	bool IsThrowableSubclass(SnField *t);
 	bool IsExceptionSubclass(SnField *t);
 	//v0.13.23 D-5: least common ancestor of two catch rows along the
 	//substituted SuperClass chain — the compiler ruling shared by the

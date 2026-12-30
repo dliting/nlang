@@ -16,11 +16,11 @@
 // the text follows the OS locale.
 const class SocketException : IOException {
     public int errorCode;
-    public SocketException(string message, Exception cause = null) {
+    public SocketException(string message, Throwable cause = null) {
         super(message, cause);
         errorCode = 0;
     }
-    public SocketException(string message, int code, Exception cause = null) {
+    public SocketException(string message, int code, Throwable cause = null) {
         super(message, cause);
         errorCode = code;
     }
@@ -28,7 +28,7 @@ const class SocketException : IOException {
 
 // A timeoutMs-bounded operation did not finish before its deadline.
 const class TimeoutException : IOException {
-    public TimeoutException(string message, Exception cause = null) {
+    public TimeoutException(string message, Throwable cause = null) {
         super(message, cause);
     }
 }

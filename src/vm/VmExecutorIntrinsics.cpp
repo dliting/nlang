@@ -185,7 +185,8 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
     //calls arrive with the default null staged into the cause slot.
     //Direct writes (no held references) because AllocClassOnHeap may
     //reallocate m_structHeap mid-execution.
-    if (intrinsicId == INTR_Exception_Ctor
+    if (intrinsicId == INTR_Throwable_Ctor
+        || intrinsicId == INTR_Exception_Ctor
         || intrinsicId == INTR_NullPointerException_Ctor
         || intrinsicId == INTR_DivByZeroException_Ctor
         || intrinsicId == INTR_IndexOutOfBoundsException_Ctor
@@ -228,6 +229,39 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
         //ReadListHandle rejects handle <= 0 as uninitialized. Mirrors
         //BuildNlangException (the VM-throw path). The allocation may
         //reallocate m_structHeap, so no references are held across it.
+        int32_t listHeapIdx = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (listHeapIdx > 0) {
+            int32_t listHandle = AllocListHandle();
+            m_structHeap[static_cast<size_t>(listHeapIdx)][1] = listHandle;
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][3] = listHeapIdx;
+        }
+        return;
+    }
+
+    //v0.17.1: Cancelled ctor (private, VM-created). Formals
+    //(this, message, reason, cause); base fields land exactly as the
+    //Throwable branch above, reason goes to cell[7] (field 3 under the
+    //uniform 2-cell stride).
+    if (intrinsicId == INTR_Cancelled_Ctor) {
+        int32_t thisHeapIdx;
+        std::memcpy(&thisHeapIdx, locals + callParamBase, sizeof(thisHeapIdx));
+        if (thisHeapIdx <= 0
+            || static_cast<size_t>(thisHeapIdx) >= m_structHeap.size())
+            throw std::runtime_error(
+                "NLang VM: Cancelled ctor on invalid instance");
+        int32_t msgHandle;
+        std::memcpy(&msgHandle, locals + callParamBase + kFrameSlotBytes,
+                    sizeof(msgHandle));
+        int32_t reasonHandle;
+        std::memcpy(&reasonHandle, locals + callParamBase + 2 * kFrameSlotBytes,
+                    sizeof(reasonHandle));
+        int32_t causeIdx;
+        std::memcpy(&causeIdx, locals + callParamBase + 3 * kFrameSlotBytes,
+                    sizeof(causeIdx));
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][1] = msgHandle;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][5] = causeIdx;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = reasonHandle;
         int32_t listHeapIdx = AllocClassOnHeap(
             static_cast<uint16_t>(m_listClassIdx));
         if (listHeapIdx > 0) {

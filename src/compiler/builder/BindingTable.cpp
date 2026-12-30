@@ -74,6 +74,8 @@ static const BindingRow s_LiteralRows[] = {
 	//declares (message, cause = null), so the arity-aware key is /2 —
 	//one-argument calls ride the default-parameter staging onto the
 	//same row (the AtomicInt/1 rule).
+	{"lang", "Throwable/2",                 INTR_Throwable_Ctor},
+	{"lang", "Cancelled/3",                 INTR_Cancelled_Ctor},
 	{"lang", "Exception/2",                 INTR_Exception_Ctor},
 	{"lang", "NullPointerException/2",      INTR_NullPointerException_Ctor},
 	{"lang", "DivByZeroException/2",        INTR_DivByZeroException_Ctor},

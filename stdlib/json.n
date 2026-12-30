@@ -21,7 +21,7 @@ import io;
 // comes from memory and the failure is a data/program error, matching
 // the UrlException and RegexException precedent per package.
 const class JsonException : Exception {
-    public JsonException(string message, Exception cause = null) {
+    public JsonException(string message, Throwable cause = null) {
         super(message, cause);
     }
 }

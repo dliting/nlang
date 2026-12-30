@@ -15,7 +15,8 @@ namespace nlang
 
 //Phase 9d: try body and catch clauses. Phase 9d-2 adds the optional
 //finally body. Either at least one catch or a finally body is required;
-//each catch type must be Exception or a subclass; each catch var is
+//each catch type must be Throwable or a subclass (v0.17.1: the wider
+//root admits `catch (Cancelled)`/`catch (Throwable)`); each catch var is
 //registered in the body's enclosing paragraph scope. Control-flow
 //statements (break/continue/return/throw) are rejected inside a finally
 //body (m_inFinallyBody flag).
@@ -187,15 +188,15 @@ void StatementResolveAccessor::GateCatchTypeArms(SnCatchClause &sn)
 		if (RejectGenericCatchType(m_Env, *pType))
 			continue;
 		if (pType->IsResolved() && pType->Field()
-			&& IsExceptionSubclass(pType->Field()))
+			&& IsThrowableSubclass(pType->Field()))
 			continue;
 		if (bAlternatives)
 			m_Env.Log(CLL_Error, sn.Location(),
-				"catch alternative \"%s\" must be Exception or a subclass.",
+				"catch alternative \"%s\" must be Throwable or a subclass.",
 				pType->ToString().c_str());
 		else
 			m_Env.Log(CLL_Error, sn.Location(),
-				"catch type must be Exception or a subclass");
+				"catch type must be Throwable or a subclass");
 	}
 }
 

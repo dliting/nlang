@@ -1,0 +1,10 @@
+//v0.17.1: a later Throwable arm does not make an earlier Exception arm
+//unreachable; alternatives bind to their common ancestor.
+int main() {
+    try {
+        throw DomainException("d");
+    } catch (DomainException | Throwable e) {
+        return 3;
+    }
+    return 0;
+}

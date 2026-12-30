@@ -1,0 +1,6 @@
+//v0.17.1: Throwable's constructor is private; user code cannot fabricate
+//the root (compile_error: constructor of class "Throwable" is not accessible).
+int main() {
+    Throwable t = Throwable("x");
+    return 0;
+}

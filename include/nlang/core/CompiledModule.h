@@ -280,7 +280,7 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //per-parameter conjunction lists. An image of any older minor misparses
 //at whichever of these fields comes first — refuse older.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 36;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 37;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live
