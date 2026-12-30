@@ -311,7 +311,7 @@ returns the branch's own route table (§27.5.1).
 | `use(Middleware m)` | Appends a chain link (§27.4). |
 | `use(func<void, RequestContext> fn)` | The same chain from a plain function, for a link too small for a class. |
 | `useSessions(SessionStore store, bool secureCookies = false, bool hostPrefix = false)` | Turns sessions on (§27.6). The two switches are the session cookie's `Secure` attribute and the `__Host-` name prefix; asking for the prefix without `Secure` is refused at once, because a browser would silently drop the prefixed cookie rather than register it. |
-| `on(string method, string pattern, func<void, RequestContext> h)` | Registers a route; `get`, `post`, `put`, `patch`, `head`, `del` and `any` are the verb shorthands (`del` because `delete` is a keyword, as in §23.7) (§27.5). |
+| `on(string method, string pattern, func<void, RequestContext> h)` | Registers a route; `get`, `post`, `put`, `patch`, `head`, `del` and `any` are the verb shorthands (the rows spell the short form `del` uniformly with the get/post/put spellings; no reserved word stands behind it — §23.7) (§27.5). |
 | `mount(string prefix, func<void, RequestContext> h)` / `mount(string prefix, Router subtree)` | Hands the subtree under `prefix` to a handler or to another route table (§27.5). |
 | `group(string prefix)` | Registers a mount row under `prefix` and hands back the branch's own route table, so a whole branch's routes and middlewares are written at once (§27.5.1). |
 | `setNotFound(func<void, RequestContext> h)` | The app's own answer for a path no route serves. |

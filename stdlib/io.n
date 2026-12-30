@@ -6,11 +6,9 @@
 // Edit freely.
 
 // Print a value to stdout followed by a newline and flush.
-// The parameter is a string: array and scalar primitive values convert
-// implicitly (an array renders as e.g. [1, 2]); a class, interface
-// or enum value must call .toString() first, and the null literal is
-// rejected. (The original spelling io.printLine is retired — a call
-// spelling it reports the rename at compile time.)
+// The parameter is a string: array, scalar-primitive, enum, struct,
+// class and function values all convert implicitly (an array renders
+// as e.g. [1, 2]); the null literal is rejected.
 native void printLine(string s);
 
 // Write a value to stdout with NO newline, flush included — printLine's

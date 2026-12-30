@@ -235,7 +235,7 @@ int main() {
 | `use(Middleware m)` | 追加一环链（§27.4）。 |
 | `use(func<void, RequestContext> fn)` | 用普通函数写同一环链，适合小到不值得建类的环。 |
 | `useSessions(SessionStore store, bool secureCookies = false, bool hostPrefix = false)` | 打开会话（§27.6）。两个开关就是会话cookie的`Secure`属性与`__Host-`名字前缀；只要前缀而不带`Secure`会当场被拒，因为浏览器对无前缀资格的cookie只会静默丢弃而非登记。 |
-| `on(string method, string pattern, func<void, RequestContext> h)` | 注册一条路由；`get`、`post`、`put`、`patch`、`head`、`del`与`any`是动词简写（`del`是因为`delete`是关键字，与§23.7同理）（§27.5）。 |
+| `on(string method, string pattern, func<void, RequestContext> h)` | 注册一条路由；`get`、`post`、`put`、`patch`、`head`、`del`与`any`是动词简写（各行与get/post/put统一用短形`del`，并没有保留字在其后——§23.7）（§27.5）。 |
 | `mount(string prefix, func<void, RequestContext> h)` / `mount(string prefix, Router subtree)` | 把前缀之下的子树交给一个处理器或另一张路由表（§27.5）。 |
 | `group(string prefix)` | 在表里以`prefix`登记一条挂载行，交回分支自己的路由表，于是整支的路由与中间件可以一次写齐（§27.5.1）。 |
 | `setNotFound(func<void, RequestContext> h)` | 应用自己对无人服务之路径的作答。 |

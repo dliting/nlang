@@ -44,7 +44,9 @@ class Router {
     public Route patch(string pattern, func<void, RequestContext> h) { return this.on("PATCH", pattern, h); }
     public Route head(string pattern, func<void, RequestContext> h) { return this.on("HEAD", pattern, h); }
 
-    // del, not delete: the keyword is taken, as it already is in stdlib/http.n.
+    // del, not delete: the verb rows spell the short form uniformly
+    // with get/post/put; delete is an ordinary identifier today (the
+    // retired keyword — the reserved-word table holds none).
     public Route del(string pattern, func<void, RequestContext> h) { return this.on("DELETE", pattern, h); }
 
     // One row answering every verb, for the entry that takes whatever arrives.
