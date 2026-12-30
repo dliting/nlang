@@ -182,6 +182,7 @@ add_library(nlang_compiler
     builder/ExprResolverRetiredDiag.cpp
     builder/StatementResolver.cpp
     verification/Verification.cpp
+    verification/VerificationGenerate.cpp
     verification/Encoding.cpp
     verification/ContractAudit.cpp
     verification/CallSession.cpp

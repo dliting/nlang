@@ -2,6 +2,7 @@ add_executable(ncc
     main.cpp
     ProjectBuild.cpp
     VerifyCommand.cpp
+    VerifyProperties.cpp
     RunProgram.cpp
 )
 

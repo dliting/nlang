@@ -3,6 +3,7 @@
 ---*/
 #include "VerifyCommand.h"
 #include "ClassEffects.h"
+#include "VerifyProperties.h"
 #include <nlang/compiler/ContractAudit.h>
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/ModuleBuilder.h>
@@ -269,33 +270,6 @@ void ReportFunction(Output& out, const FunctionReport& function)
         item.category = diagnostic.category;
         out.Add(std::move(item));
     }
-}
-
-size_t Assertions(const SnStatement* stmt)
-{
-    if (!stmt) return 0;
-    if (stmt->Kind() == NK_AssertStmt)
-        return static_cast<const SnAssertStmt*>(stmt)->IsVerification() ? 1 : 0;
-    if (stmt->Kind() == NK_IfStmt) {
-        const auto& branch = *static_cast<const SnIfStmt*>(stmt);
-        return Assertions(branch.ThenStmt()) + Assertions(branch.ElseStmt());
-    }
-    size_t count = 0;
-    if (stmt->Kind() == NK_Paragraph)
-        for (auto& child : static_cast<const SnParagraph*>(stmt)->Statements())
-            count += Assertions(&child);
-    return count;
-}
-
-std::map<string, size_t> Properties(const SnFunction& fn)
-{
-    std::map<string, size_t> counts;
-    for (const auto& clause : fn.Contracts())
-        ++counts[clause->AssertionMode() == SnAssertStmt::Mode::Decreases ? "decreases" :
-            clause->AssertionMode() == SnAssertStmt::Mode::Requires ? "requires" : "ensures"];
-    const auto assertions = Assertions(fn.Body());
-    if (assertions) counts["assertion"] = assertions;
-    return counts;
 }
 
 void Compare(Output& out, const SnFunction& fn, const Target& target, const SolverOptions& solver)
