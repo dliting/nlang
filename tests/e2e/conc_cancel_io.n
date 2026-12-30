@@ -1,0 +1,27 @@
+//v0.17.2: io.parkForIo cancellation returns the ABI's cancelled code,
+//the native cleans up without retrying, and the VM delivers Cancelled.
+import thread;
+import io;
+import system;
+int started = 0;
+int worker() {
+    try {
+        started = 1;
+        long d = system.monoMs() + 5000;
+        io.parkForIo(-1, 1, d);
+    } catch (Cancelled e) {
+        return -1;
+    }
+    return 10;
+}
+int main() {
+    Future<int> f = thread.spawn(worker);
+    while (started == 0) { thread.sleep(0); }
+    thread.sleep(50);
+    if (f.isDone()) return 8;
+    if (!f.cancel()) return 1;
+    int v = f.get();
+    if (v == 10) return 3;
+    if (v == -1) return 7;
+    return 2;
+}

@@ -9,7 +9,6 @@
 // the host on failure.
 #include <nlang/vm/NativeHost.h>
 
-#include <cstdint>
 #include <fstream>
 #include <string>
 

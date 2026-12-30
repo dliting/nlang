@@ -26,6 +26,7 @@ enum NetParkOutcome {
     kNetParkReplay,      //re-entry after wake: retry the operation
     kNetParkClosed,      //slot gone — the closer won the window
     kNetParkConcurrent,  //a foreign context holds the direction (-3)
+    kNetParkCancelled,   //v0.17.2: waiter cancelled — release, no retry
 };
 
 //Claim check, claim set and the parkForIo first-entry registration in

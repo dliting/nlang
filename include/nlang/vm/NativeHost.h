@@ -78,7 +78,7 @@ extern "C" {
 // writeError, readLine and raiseException take the length explicitly
 // instead of stopping at the first NUL. The returned pointers stay
 // NUL-terminated for C readers; the length is what delimits the content.
-#define NLANG_HOST_ABI_VERSION 13u
+#define NLANG_HOST_ABI_VERSION 14u
 
 // Every NLang runtime value occupies one 8-byte frame cell (see
 // kFrameSlotBytes in CompiledModule.h). Scalars of 4 bytes or less live
@@ -278,8 +278,11 @@ struct NativeHost {
     //ms; hasDeadline=0 means none), then unwind the calling native.
     //Returns 0 on the first entry (interest registered; the native MUST
     //return immediately — the VM parks the context and releases the
-    //carrier) and 1 on re-entry after wake (the VM re-executes the
-    //CallNative with the same staged arguments; retry the operation).
+    //carrier), 1 on re-entry after wake (the VM re-executes the
+    //CallNative with the same staged arguments; retry the operation),
+    //or 2 when the waiter was cancelled: release this call's claim and
+    //temporary resources, return without retrying, and let the VM
+    //deliver Cancelled.
     //fd < 0 = pure deadline park. Only callable from a blocking-channel
     //native (the GIL is released on entry; the host re-takes it).
     //Re-entry re-executes the CallNative instruction (the dispatch loop

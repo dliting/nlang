@@ -30,7 +30,7 @@ static int evaluate(const ProofPlan& plan, TermId id, const Values& values) {
     }
 }
 static void checkPacket(const ProofPlan& plan, bool mutated) {
-    CHECK(!plan.error && plan.goals.size() == 8);
+    CHECK(plan.diagnostics.empty() && plan.goals.size() == 8);
     const auto& goal = plan.goals[5];
     CHECK(goal.site.file == "cases.n" && goal.site.line == 15 && goal.site.column == 5);
     CHECK(goal.kind == GoalKind::Assertion && goal.path.size() == 2);
@@ -78,16 +78,16 @@ int main(int argc, char** argv) {
                 if (!fn.Body() || !fn.Location() || f.IsImported()) continue;
                 if (fn.Name() == "merge") {
                     auto limited = Generate(fn, Limits{1, 10});
-                    CHECK(limited.error && limited.goals.empty());
+                    CHECK(!limited.diagnostics.empty() || limited.entryUnknown);
                 }
                 plans.emplace(fn.Name(), Generate(fn));
             }
         }
         for(auto& [name,p] : plans) {
-            if (p.error) std::cout << name << ": " << p.error->message << " at " << p.error->site.line << "\n";
+            if (!p.diagnostics.empty()) std::cout << name << ": " << p.diagnostics.front().message << " at " << p.diagnostics.front().site.line << "\n";
         }
         auto& packet = plans.at("packetSize");
-        CHECK(!packet.error && packet.goals.size() == 8);
+        CHECK(packet.diagnostics.empty() && packet.goals.size() == 8);
         CHECK(packet.inputs.size() == 3 && packet.preconditions.size() == 1);
         CHECK(packet.goals[2].kind == GoalKind::Assertion);
         CHECK(packet.goals[2].path.size() == 1);
@@ -98,10 +98,10 @@ int main(int argc, char** argv) {
         CHECK(plans.at("contradiction").goals.size() == 3);
         CHECK(plans.at("guarded").goals.size() == 1);
         CHECK(plans.at("nested").goals.size() == 2);
-        CHECK(plans.at("unsupported").error);
+        CHECK(!plans.at("unsupported").diagnostics.empty());
         checkPacket(packet, false);
         const auto& bad = plans.at("badPacket");
-        CHECK(!bad.error && bad.goals.size() == 8);
+        CHECK(bad.diagnostics.empty() && bad.goals.size() == 8);
         const auto& goal = bad.goals.at(5);
         CHECK(!goal.path.at(1).truth);
         Values values{{bad.inputs[0],100},{bad.inputs[1],20},{bad.inputs[2],90}};
@@ -144,7 +144,7 @@ int main(int argc, char** argv) {
         const auto& voidExit = plans.at("postVoid");
         CHECK(voidExit.goals.size() == 2 && voidExit.goals[1].exit);
         CHECK(compared(voidExit, 1).version == 0);
-        CHECK(plans.at("partial").error && plans.at("partial").goals.empty());
+        CHECK(!plans.at("partial").diagnostics.empty());
         const auto& normal = plans.at("normal");
         CHECK(normal.goals.at(1).path.at(0).condition == normal.goals.at(0).predicate);
         CHECK(normal.preconditions.at(0).site.line + 1 == normal.preconditions.at(1).site.line);

@@ -16,3 +16,4 @@ conc_cancel_mutex 7
 conc_cancel_semaphore 7
 conc_cancel_channel_recv 7
 conc_cancel_handoff 7
+conc_cancel_io 7

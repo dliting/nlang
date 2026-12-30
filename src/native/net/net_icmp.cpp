@@ -247,8 +247,14 @@ void NetPing(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
         //forever.
         const long long parkBy = (deadline > 0) ? deadline
             : h->nowMs(h) + kJobParkSliceMs;
-        if (h->parkForIo(h, readFd, NLANG_EV_READ, parkBy, true) == 0)
-            return;   //unwound; re-entry adopts the job (FindOwn)
+        {
+            const int parked = h->parkForIo(h, readFd, NLANG_EV_READ,
+                                            parkBy, true);
+            if (parked == 0)
+                return;   //unwound;
+            if (parked == 2)
+                return;   //v0.17.2: cancelled; no retry
+        }
     }
 }
 

@@ -120,6 +120,7 @@ void VmScheduler::WakeForIo(int id, IoWakeReason reason) {
     //parks never read the flag; a stale armed is harmless (contract in
     //NativeHost.h).
     ctx->ioParkArmed = true;
+    ctx->ioResumePending = true;
     if (ctx->framesParked)
         m_runQueue.push_back(ctx->id);
     //else: the parking carrier enqueues in the same critical section

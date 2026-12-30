@@ -156,8 +156,34 @@ bool VmScheduler::RequestCancel(int id, const std::string& reason) {
         return false;
     switch (ctx->state) {
     case ContextState::Runnable:
+        //v0.17.2: a woken IO park may still await the native's
+        //re-entry (ioResumePending); arm the abort without touching
+        //the queue.
+        if (ctx->ioResumePending) {
+            ctx->ioParkCancelled = true;
+            ctx->ioParkArmed = false;
+            ctx->suppressCancelOnce = true;
+        }
+        break;
     case ContextState::BlockedNative:
         break;
+    case ContextState::ParkedIo: {
+        for (auto it = m_ioWaits.begin(); it != m_ioWaits.end(); ) {
+            if (it->contextId == id)
+                it = m_ioWaits.erase(it);
+            else
+                ++it;
+        }
+        ctx->state = ContextState::Runnable;
+        ctx->ioParkCancelled = true;
+        ctx->ioResumePending = true;
+        ctx->ioParkArmed = false;
+        ctx->suppressCancelOnce = true;
+        if (ctx->framesParked)
+            m_runQueue.push_back(id);
+        m_ioCv.notify_all();
+        break;
+    }
     case ContextState::ParkedJoin:
         ctx->selectAnyTargets.clear();
         ctx->joinResultDst = nullptr;

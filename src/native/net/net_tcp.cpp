@@ -101,9 +101,15 @@ NetParkOutcome NetClaimAndPark(NetExecState* st, int32_t handle, NetDir dir,
         return kNetParkConcurrent;
     st->m_slots.SetWaiter(handle, dir, self);
     const unsigned ev = (dir == NetDir::Write) ? NLANG_EV_WRITE : NLANG_EV_READ;
-    if (h->parkForIo(h, slot->fd, ev, deadline, deadline > 0) == 0)
-        return kNetParkUnwound;
-    return kNetParkReplay;
+    {
+        const int parked = h->parkForIo(h, slot->fd, ev, deadline,
+                                        deadline > 0);
+        if (parked == 0)
+            return kNetParkUnwound;
+        if (parked == 2)
+            return kNetParkCancelled;   //claim released by NetParkTail
+        return kNetParkReplay;
+    }
 }
 
 //Releases the direction's claim if this call holds it (R9: table
@@ -168,6 +174,10 @@ bool NetParkTail(NetExecState* st, int32_t handle, NetDir dir,
     NetParkOutcome outcome, bool claimed, uint8_t* ret) {
     if (outcome == kNetParkUnwound)
         return true;
+    if (outcome == kNetParkCancelled) {
+        NetRelease(st, handle, dir, claimed);
+        return true;   //the VM delivers Cancelled; no error code
+    }
     if (outcome != kNetParkReplay) {
         NetRelease(st, handle, dir, claimed);
         ReturnInt(ret, outcome == kNetParkClosed

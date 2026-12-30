@@ -194,6 +194,13 @@ struct ExecutionContext {
     //the syscall). A stale armed is harmless by contract (NativeHost.h).
     bool ioParkPending = false;
     bool ioParkArmed = false;
+    //v0.17.2: IO cancellation state — the retry native observes
+    //ioParkCancelled (parkForIo returns 2), ioResumePending spans the
+    //wake→native-re-entry window, ioAbortedForCancel tells
+    //RunBlockingNative to deliver after the native cleaned up.
+    bool ioParkCancelled = false;
+    bool ioResumePending = false;
+    bool ioAbortedForCancel = false;
     //v0.13.x D-12: which branch woke the last IO park (recorded by the
     //WakeForIo transition, read by LastIoWakeReasonForTests). The ready
     //and deadline wakes end in the same state, so the distinction has

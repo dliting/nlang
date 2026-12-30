@@ -158,8 +158,24 @@ bool VmExecutor::RunBlockingNative(const CompiledFunction& callee,
                          stolenDepth);
     if (nativeExc)
         std::rethrow_exception(nativeExc);
-    DeliverCancelledIfPending();  //v0.17.1: native errors take priority
-
+    //v0.17.2: IO cancellation. An aborted retry delivers now (the
+    //native already released its claim); a successful syscall that won
+    //the race is a committed handoff — keep the result and let the next
+    //safe point cancel.
+    if (ctx->ioAbortedForCancel) {
+        ctx->ioAbortedForCancel = false;
+        ctx->ioParkCancelled = false;
+        ctx->ioResumePending = false;
+        ctx->suppressCancelOnce = false;
+        DeliverCancelledIfPending();
+    } else if (ctx->ioParkCancelled) {
+        ctx->ioParkCancelled = false;
+        ctx->ioResumePending = false;
+        ctx->suppressCancelOnce = false;
+    } else {
+        ctx->ioResumePending = false;
+        DeliverCancelledIfPending();
+    }
     std::memcpy(pResult, stagedRet, kFrameSlotBytes);
     return handled;
 }
