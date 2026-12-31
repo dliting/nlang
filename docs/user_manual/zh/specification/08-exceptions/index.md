@@ -165,7 +165,9 @@ if (wrap.cause != null) {
 }
 ```
 
-`Cancelled`继承同样三个字段并额外携带只读`reason`（`string`），说明取消来源；它的构造器是私有的，实例只由VM创建（§10.5.1）。
+'`Cancelled`继承同样三个字段并额外携带只读`reason`（`string`），说明取消来源；它的构造器是私有的，实例只由VM创建（§10.5.1）。
+
+`Throwable`还携带只读`suppressed: List<Throwable>`：清理区或`when`过滤器用新异常替换在飞异常时，被替换者进入新异常的抑制列表（对象同时保留在cause链中；报告只在cause链之外单列`Suppressed:`）。任务域多失败聚合为`ExceptionGroup`（`Exception`的子类，`exceptions: List<Exception>`；单失败不套组），可用`ExceptionGroup(message, exceptions)`构造。'
 
 ## 8.4 用户异常类
 

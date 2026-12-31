@@ -354,7 +354,9 @@ if (wrap.cause != null) {
 }
 ```
 
-`Cancelled` inherits the same three fields and adds a read-only `reason` (`string`) naming the cancellation source; its constructor is private and only the VM creates instances (§10.5.1).
+'`Cancelled` inherits the same three fields and adds a read-only `reason` (`string`) naming the cancellation source; its constructor is private and only the VM creates instances (§10.5.1).
+
+`Throwable` also carries a read-only `suppressed: List<Throwable>`: when a cleanup region or `when` filter replaces an in-flight exception, the displaced object is recorded there (it also stays in the cause chain; the report lists only out-of-chain entries under `Suppressed:`). Several task-domain failures aggregate into `ExceptionGroup` (an `Exception` subclass with `exceptions: List<Exception>`; a single failure stays raw), constructible as `ExceptionGroup(message, exceptions)`.'
 
 ## 8.4 User Exception Classes
 

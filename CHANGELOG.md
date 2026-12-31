@@ -1,3 +1,7 @@
+## [0.17.4] - 2026-12-30
+
+Added ExceptionGroup and Throwable.suppressed. Several unobserved task-domain failures now aggregate into an ExceptionGroup (a single failure stays raw); a parent that failed itself records child failures in its suppressed list, and a draining cancelled parent records them on the cancellation object. Cleanup-region and when-filter replacements keep the displaced exception in suppressed (and in the cause chain), and reports list only out-of-chain entries under Suppressed:.
+
 ## [0.17.3] - 2026-12-30
 
 Spawn is structured by default: a child belongs to the task domain of its creating context, and a context — main included — drains its children before it ends. An unobserved child failure is adopted by the parent; a failing or cancelled parent first cancels its children and then ends with its original outcome; cancelling a draining parent cancels its subtree. thread.detach removes a child from the domain, and joining self or an ancestor is rejected.

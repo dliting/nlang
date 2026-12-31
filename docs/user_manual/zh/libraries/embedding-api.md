@@ -150,6 +150,7 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 |---|---|---|
 | `nlang::Exception` | 未捕获的脚本异常（脚本侧错误） | 宿主边界捕获，读`message()`/`backtrace()`/`exceptionClass()` |
 | `nlang::Cancelled` | 未捕获的脚本取消（协作取消逃出入口） | 宿主边界单独捕获，读`message()`/`backtrace()`/`reason()` |
+| `nlang::ExceptionGroup` | 未捕获的聚合失败（任务域多失败） | 派生自`nlang::Exception`，`inner()`返回子异常快照 |
 | `nlang::BadValue` | 宿主用法错误：kind错配、索引越界、重入、生命周期误用 | 属宿主缺陷，修宿主代码而非捕获绕过 |
 | `nlang::LoadError` | 装载与环境失败：坏路径、坏产物、native模块缺失 | 捕获后向使用者报告环境问题 |
 | `std::runtime_error` | VM内部错误与并发边界：死锁报告、重入求值内的挂起或`thread.spawn`拒绝 | 宿主边界捕获并报告 |
