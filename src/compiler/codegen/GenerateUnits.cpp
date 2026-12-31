@@ -41,6 +41,9 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
         //dotted module's native is admitted since 0.13.18: the loader
         //resolves the qualified key at call time, host DLL = first segment.
         EmitBodylessFunctionRecord(func, compiledFunc);
+        //v2.37: native faces carry their own @requires summaries
+        //(blocking=true by definition); capture runs on this arm too.
+        CaptureContractSummary(func, compiledFunc, funcIdx);
         m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
         return;
     }
@@ -69,6 +72,9 @@ void VmBackend::GenerateFunction(SnFunction& func, size_t funcIdx) {
     BuildEvalAreaHandleMask(compiledFunc, ctx);
 
     m_currFunc = nullptr;
+    //v2.37: the record is final here — capture its summary content and
+    //direct effect face (blocking settles at FinalizeContractSummaries).
+    CaptureContractSummary(func, compiledFunc, funcIdx);
     m_compiledModule.functions[funcIdx] = std::move(compiledFunc);
 }
 
@@ -269,6 +275,10 @@ VmBackend::UnitBuildResult VmBackend::GenerateUnits(
         //bytecode generation (body emission can append placeholder
         //records whose indices must stay out of the own region).
         GenerateAllBytecode(root);
+        //v2.37: every record is final (the intrinsic channel has stamped
+        //its flags) — close the summaries' blocking bit over the
+        //own-unit call graph, then clear the per-unit capture map.
+        FinalizeContractSummaries();
         //Entry collection: the pre-check above already refused a unit
         //set with two executable mains, so at most one unit owns an
         //entry and first-wins needs no tie-break — the per-unit gate in

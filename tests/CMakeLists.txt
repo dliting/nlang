@@ -275,6 +275,30 @@ target_link_libraries(test_nculoader
 )
 add_test(NAME nculoader_tests COMMAND test_nculoader)
 
+# Contract summary capture unit tests (v2.37 / 0.17.0 design §3): the
+# backend capture's clause lowering and effect-face harvest, driven
+# in-process through ModuleBuilder BuildUnitImages (the wire round-trip
+# lives in test_nculoader, the stub attachment in the T4 tests).
+add_executable(test_contract_summary
+    test_compiler/test_contract_summary.cpp
+)
+target_include_directories(test_contract_summary
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/compiler
+)
+target_link_libraries(test_contract_summary
+    PRIVATE
+        nlang_compiler
+        nlang_runtime
+        nlang_core
+)
+nlang_stdlib_test(test_contract_summary)
+target_compile_definitions(test_contract_summary
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME contract_summary_tests COMMAND test_contract_summary)
+
 # NativeHost ABI unit tests: mock host verifies the C ABI function table and
 # the header-only C++ wrappers. No VM/shared library needed.
 add_executable(test_native_abi

@@ -247,6 +247,7 @@ add_library(nlang_compiler
     codegen/BuiltinClasses.cpp
     codegen/Types.cpp
     codegen/VmBackendExprDesc.cpp
+    codegen/CaptureSummary.cpp
     codegen/EmitCall.cpp
     codegen/EmitCtorCall.cpp
     codegen/WalkersExpr.cpp

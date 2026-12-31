@@ -231,6 +231,33 @@ public:
     UnitBuildResult GenerateUnits(SnNamespace& root,
                                   const std::vector<uint32_t>& unitIdxs);
 
+    //v2.37 contract summaries (0.17.0 design §3, S3-8): the per-function
+    //DIRECT effect face harvested while its body emits. Blocking is NOT
+    //decided here — the intrinsic channel stamps records after the walk
+    //of the callee that uses it, so the native/intrinsic reach resolves
+    //at FinalizeContractSummaries over this map's own-unit call graph
+    //(transitive closure; a later consumer can trust blocking/writes).
+    //A function whose body holds an unclassifiable shape (value call,
+    //new, ctor without a resolved own target) or a cross-unit callee
+    //drops its summary entirely at capture — batch 1 trusts only the
+    //single-unit closure (cross-unit callee merge is deferred).
+    struct DirectSummaryEffects {
+        std::set<std::string> writes;      //shared-state fields assigned
+        std::set<SnFunction*> ownCallees;  //resolved own-unit direct callees
+        bool nativeCall = false;           //body reached a native/intrinsic face
+        bool unclassifiable = false;       //value call / new / opaque shape
+    };
+
+    //Own-region record index of a function, or nullptr when the function
+    //is not an own-unit member (the capture walk's cross-unit probe —
+    //the capture drops a summary whose callee has no own face). The map
+    //keys on the non-const pointer (the map's vocabulary).
+    const size_t* OwnFuncIndex(SnFunction* fn) const
+    {
+        const auto it = m_funcIndexMap.find(fn);
+        return it == m_funcIndexMap.end() ? nullptr : &it->second;
+    }
+
     //Inject the library declaration index (stdlib/*.n signatures) before
     //GenerateUnits. Codegen reads param/return types from it; the
     //pointer is borrowed, not owned.
@@ -2762,6 +2789,18 @@ private:
     std::string m_entryKey;
     CompiledModule m_compiledModule;
     std::unordered_map<SnFunction*, size_t> m_funcIndexMap;
+    std::unordered_map<size_t, DirectSummaryEffects> m_summaryDirectEffects;
+    //Per-function capture (GenerateFunction, both record arms): lowers
+    //the public face's contract clauses into compiledFunc.summary and
+    //harvests the direct effect face into m_summaryDirectEffects.
+    void CaptureContractSummary(SnFunction& func,
+                                CompiledFunction& compiledFunc,
+                                size_t funcIdx);
+    //Per-unit close (GenerateUnits, after GenerateAllBytecode): closes
+    //the blocking bit over the own-unit call graph, then clears the
+    //capture map — fingerprints stamp later at save time, over the
+    //final payload.
+    void FinalizeContractSummaries();
     //0.12.6 D1: static class field -> its module slot index (assigned
     //in declaration order at class registration; the emit-side mirror
     //of CompiledModule::staticSlots for OP_LoadStatic/OP_StoreStatic).

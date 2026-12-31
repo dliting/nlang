@@ -215,6 +215,9 @@ enum : uint8_t {
     SummaryExprBinary = 3,     //op = SnBinaryExpr::Operator, children a/b
     SummaryExprUnary = 4,      //op = SnBinaryExpr::Operator (Neg/LogicalNot), child a
     SummaryExprLength = 5,     //child a's array length (.length())
+    SummaryExprResult = 6,     //the function's own result (kind, not a
+                               //name: a parameter named "result" must
+                               //not collide with the result marker)
 };
 //Clause mode: mirrors SnAssertStmt::Mode positions (Runtime=0 skipped —
 //a runtime assert is not a contract face; Requires=1, Ensures=2,
