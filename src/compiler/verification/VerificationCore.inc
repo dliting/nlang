@@ -164,6 +164,12 @@ struct Generator {
             Reject(call, "expected a direct call to a local function with a body");
         bool expand = fn->IsGenericDeclaration();
         for (auto& formal : fn->Params()) expand |= FunctionValue(formal);
+        //A body with no contract surface is a proof to walk, not an
+        //assumption to invent: falling through to clause consumption would
+        //bind a fresh unconstrained result symbol and turn correct callers
+        //defective. Inline the statements; InlineBody reports honestly when
+        //the body is beyond a single expression.
+        expand = expand || (fn->Body() && fn->Contracts().empty());
         if (expand) {
             //Generic/value-formal trusted faces have no batch-1 summary
             //surface: a generic stub's clauses bind against placeholder

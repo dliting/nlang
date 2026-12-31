@@ -92,11 +92,14 @@ struct BoundaryAssumption {
     std::string heldMutex;
     std::vector<ProtectedField> protectedFields;
 };
-//A call the proof consumes without proving: the callee has no body to
-//walk (imported stub or native declaration) and an attached contract
-//surface — requires checked at the site, ensures assumed on the path.
-//The report names these so a reviewer sees what was assumed, not only
-//what was checked.
+//A call whose proof rests on the callee's contract clauses instead of its
+//statements: an imported stub or native declaration has no body to walk,
+//and a body-carrying face with clauses is a separate target proven on its
+//own (callees before callers) while this site still consumes the clauses.
+//Uncontracted bodies never appear here — they are inlined and proved
+//where the call stands. Requires is checked at the site, ensures is
+//assumed on the path; the report names these so a reviewer sees what was
+//assumed, not only what was checked.
 struct TrustedDependency {
     Site site;
     std::string callee;

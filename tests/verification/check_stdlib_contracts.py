@@ -35,9 +35,12 @@ def main():
             "    int c = math.clampi(15, 0, 9);\n"
             "    int a = math.absi(-7);\n"
             "    int r = math.randomi(2, 8);\n"
+            "    int m = math.mini(3, 8);\n"
+            "    int x = math.maxi(3, 8);\n"
             "    if (c < 0 || c > 9) return 1;\n"
             "    if (a < 0) return 2;\n"
             "    if (r < 2 || r > 8) return 3;\n"
+            "    if (m > 3 || x < 8) return 4;\n"
             "    return 0;\n"
             "}\n", encoding="utf8")
         run, report = verify(ncc, solver, root, "prove.n")
@@ -48,12 +51,20 @@ def main():
         assert {c["status"] for c in pre} == {"Verified"} and len(pre) == 2, pre
         trusted = {t["callee"]: (tuple(t["requires"]), tuple(t["ensures"]))
                    for t in report["trusted"]}
-        assert report["trustedCount"] == 3 and len(trusted) == 3, report.get("trusted")
+        assert report["trustedCount"] == 5 and len(trusted) == 5, report.get("trusted")
         assert trusted["Int32 clampi(Int32 value, Int32 lo, Int32 hi)"] == \
             (("@requires(lo <= hi)",), ("@ensures(result >= lo && result <= hi)",)), trusted
         assert trusted["Int32 absi(Int32 x)"] == ((), ("@ensures(result >= 0)",)), trusted
         assert trusted["Int32 randomi(Int32 min, Int32 max)"] == \
             (("@requires(min <= max)",), ("@ensures(result >= min && result <= max)",)), trusted
+        assert trusted["Int32 mini(Int32 a, Int32 b)"] == \
+            ((), ("@ensures(result <= a && result <= b)",)), trusted
+        assert trusted["Int32 maxi(Int32 a, Int32 b)"] == \
+            ((), ("@ensures(result >= a && result >= b)",)), trusted
+        # randomBytes stays out of the consumption set: its byte[] result is
+        # outside the batch-1 storage model (a bare call hits the receiver
+        # arm, a bound call the array-storage arm), so its @requires is a
+        # declaration of record until batch-2 models array results.
 
         # 2. A violated face precondition fails at the call site with the
         #    counterexample values, and the gate blocks.

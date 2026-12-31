@@ -100,6 +100,30 @@ def main():
         assert faces["Int32 abs(Int32 x)"]["target"] is False, faces["Int32 abs(Int32 x)"]
         assert faces["Int32 abs(Int32 x)"]["opaque"] is True, faces["Int32 abs(Int32 x)"]
         assert faces["Int32 probe(Int32 x)"]["target"] is True, faces["Int32 probe(Int32 x)"]
+        # 6. An uncontracted callee with a body is proved through its body,
+        #    not assumed: the caller inlines it, so a true assertion about
+        #    the call's value verifies, a contradiction fails, and no
+        #    trusted dependency is recorded for the call (nothing was
+        #    assumed — the callee's own statements were checked).
+        (root / "current.n").write_text(
+            "int id(int x) { return x; }\n"
+            "@ensures(result == 0)\n"
+            "int probe() { int n = id(-7); if (n != -7) return 1; return 0; }\n"
+            "@ensures(result == 0)\n"
+            "int probe_bad() { int n = id(-7); if (n == -7) return 1; return 0; }\n",
+            encoding="utf8")
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver,
+                              "current.n"], cwd=root, capture_output=True, timeout=90)
+        data = json.loads(run.stdout)
+        rows = report_checks(data)
+        good = [c for c in rows if c["target"] == "Int32 probe()"]
+        bad = [c for c in rows if c["target"] == "Int32 probe_bad()"]
+        assert all(c["status"] in ("Verified", "Feasible", "Unreachable")
+                   for c in good), good
+        assert any(c["status"] == "Failed" for c in bad), bad
+        assert data["gate"] == "blocked" and run.returncode != 0, (data["gate"], run.returncode)
+        assert data.get("trustedCount") == 0, data.get("trustedCount")
+        assert not any(c["callee"] == "Int32 id(Int32 x)" for c in data.get("trusted", []))
         tour = Path(__file__).resolve().parents[2] / "examples/tensor_tour.n"
         run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, tour],
                              capture_output=True, timeout=90)
