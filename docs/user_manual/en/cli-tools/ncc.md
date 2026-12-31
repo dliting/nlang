@@ -397,3 +397,37 @@ python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3
 ```
 
 The benchmark measures cold verification, unchanged reuse, a leaf edit, a contract edit and a tool replacement on a fixed sample, and checks strict verification separately. `decision.preview_default` is `on` only when the unchanged hit rate reaches 99%, the leaf-edit latency reduction reaches 90%, no stale success appears and strict verification passes. Otherwise reuse stays opt-in. `peak_memory_kb` is `null` when the environment cannot measure child-process memory.
+
+## Trust boundary
+
+How far a verification conclusion can be trusted is fixed by the
+following boundaries.
+
+Every verdict in the `checks` rows comes from the Z3 solver running on
+the local machine; verification depends on no cloud service and never
+sends the source anywhere. Function-level conclusions and the overall
+`gate` merge those rows by fixed rules, documented in the
+[verification guide](../getting-started/verification-guide.md).
+
+Three kinds of content take no part in a proof; the report lists each
+one:
+
+- Standard-library units and declarations without a body (native,
+  generic, bodyless) enter call sites as trusted dependencies, and the
+  `trusted` list names the clause texts consumed at every call site.
+  Imported modules carry fingerprint-checked contract summaries; on a
+  fingerprint mismatch or corruption the call degrades to unknown
+  rather than reusing an old verdict.
+- The scheduler and io models introduced by `--assume-nvm-boundaries`
+  are assumptions, not proofs; each appears in the `assumptions` list,
+  and all runtime guards stay in place.
+- Constructs the verifier does not know produce `Unsupported`; the
+  obligations behind them are no longer judged hard and the overall
+  conclusion is "incomplete" (exit code 2). The known expressiveness
+  boundaries are in the [verification
+  guide](../getting-started/verification-guide.md).
+
+The default sweep reaches functions without contracts the same way;
+"incomplete" is neither a defect nor a pass. Any specification change
+to contracts, examples, or the verification target list is reported in
+full by `--review`, and a non-empty report exits 1.
