@@ -71,6 +71,34 @@ class Direct implements Identity { public override int read(int x) { return x; }
         proof.write_text(json.dumps(data))
         run("check", False, "stale")
 
+        # Pack artifacts are verification inputs: swapping the .ncu under
+        # unchanged sources voids the record (0.17.0 design §3 T6). The
+        # record carries the artifact fingerprints, so a byte flip is
+        # caught before any verification runs.
+        (root / "face.n").write_text(
+            "@requires(x >= 0)\n@ensures(result <= x)\n"
+            "public int shield(int x) { if (x > 100) return 100; return x; }\n",
+            encoding="utf8")
+        subprocess.run([compiler, "build", "face.n", "-o", "face.ncu"],
+                       check=True, capture_output=True, timeout=60, cwd=root)
+        (root / "face.n").unlink()
+        entry.write_text("import face;\n"
+                         "@requires(x >= 0)\n@ensures(result == 0)\n"
+                         "int top(int x) { int r = face.shield(x);"
+                         " if (r > x) return 1; return 0; }\n",
+                         encoding="utf8")
+        run("record", True)
+        inputs = json.loads(proof.read_text())["inputs"]
+        assert inputs.get("artifacts", {}).get("face.ncu"), inputs
+        run("check", True)
+        blob = bytearray((root / "face.ncu").read_bytes())
+        original = bytes(blob)
+        blob[len(blob) // 2] ^= 0xFF
+        (root / "face.ncu").write_bytes(blob)
+        run("check", False, "stale")
+        (root / "face.ncu").write_bytes(original)
+        run("check", True)
+
 
 if __name__ == "__main__":
     main()
