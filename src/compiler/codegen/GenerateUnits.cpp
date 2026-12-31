@@ -242,30 +242,34 @@ uint8_t VmBackend::EmitGateRankOf(const SnExpression& expr)
     return static_cast<SnArrayTypeToken*>(pType)->Rank();
 }
 
+//The whole-tree passes that must precede per-unit codegen: the
+//entry-ambiguity refusal (its concern spans units, so it is not
+//judgeable from inside the per-unit loop — library TUs never reach
+//codegen, and each unit's entry scan only sees its own candidates;
+//the refusal logs and fails the build), the §6.8 shadowed-prelude set
+//(which prelude unqualified names a foreign declaration claims — the
+//registration walks below consult the set; it must precede
+//ShadowRegisterUnits: the shadow replays the registration sequence to
+//archive producer function-table indices, and a set-less shadow would
+//apply the §6.8 gate differently from the real pass, drifting every
+//archived ordinal — the replay is the cross-unit import record's
+//selector; nlink rejects the drifted record at load), and the
+//producer function-table archive (Slots.cpp reads the authoritative
+//index from these archives — same-name type overloads across units
+//single-select through it).
+bool VmBackend::PrepareUnitTree(SnNamespace& root)
+{
+    if (RejectAmbiguousUnitEntries(root))
+        return false;
+    ComputeShadowedPreludeNames(root);
+    ShadowRegisterUnits(root);
+    return true;
+}
+
 VmBackend::UnitBuildResult VmBackend::GenerateUnits(
     SnNamespace& root, const std::vector<uint32_t>& unitIdxs) {
-    //Whole-tree pre-check, before any image is built: the ambiguity
-    //concern spans units, so it is not judgeable from inside the
-    //per-unit loop (library TUs never reach codegen, and each unit's
-    //entry scan only sees its own candidates). The refusal logs and
-    //fails the build.
-    if (RejectAmbiguousUnitEntries(root))
+    if (!PrepareUnitTree(root))
         return {};
-    //Whole-tree, once: which prelude unqualified names a foreign declaration
-    //claims (spec §6.8) — the registration walks below consult the set.
-    //Merged-tree ordering: this must precede ShadowRegisterUnits — the
-    //shadow replays the registration sequence to archive producer
-    //function-table indices, and a set-less shadow would apply the §6.8
-    //gate differently from the real pass, drifting every archived
-    //ordinal (the replay is the cross-unit import record's selector;
-    //nlink rejects the drifted record at load).
-    ComputeShadowedPreludeNames(root);
-
-    //Archive every unit's producer function table before codegen emits
-    //cross-unit import records (Slots.cpp reads the authoritative
-    //index from these archives — same-name type overloads across
-    //units single-select through it).
-    ShadowRegisterUnits(root);
     UnitBuildResult out;
     for (uint32_t unitIdx : unitIdxs) {
         BeginUnit(unitIdx, m_pRegistry->ModulePathOf(unitIdx));

@@ -27,6 +27,7 @@
 #include <nlang/compiler/SyntaxNode.h>
 #include <nlang/core/TypeArgSpelling.h>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace nlang {
@@ -176,6 +177,24 @@ bool WalkEffects(SyntaxNode& node, VmBackend& backend,
     return true;
 }
 
+//One clause mode to its wire byte; nullopt for a mode with no wire
+//spelling — the caller drops the whole summary rather than guess
+//(S3-4's all-or-nothing). Decreases is skipped before this map: it is
+//termination metadata, not a caller obligation.
+std::optional<uint8_t> SummaryWireMode(SnAssertStmt::Mode mode)
+{
+    switch (mode) {
+    case SnAssertStmt::Mode::Requires:
+        return uint8_t{SummaryModeRequires};
+    case SnAssertStmt::Mode::Ensures:
+        return uint8_t{SummaryModeEnsures};
+    case SnAssertStmt::Mode::Invariant:
+        return uint8_t{SummaryModeInvariant};
+    default:
+        return std::nullopt;
+    }
+}
+
 } //namespace
 
 //GenerateFunction calls this on BOTH record arms, after the record has
@@ -193,34 +212,23 @@ void VmBackend::CaptureContractSummary(SnFunction& func,
         return;                              //the design's public-face scope
 
     DirectSummaryEffects fx;
+    //A native face reaches the host boundary by definition; its field
+    //writes are unknowable here (documented semantics: the writes
+    //list is not exhaustive for blocking faces).
     if (native)
-    {
-        //A native face reaches the host boundary by definition; its
-        //field writes are unknowable here (documented semantics: the
-        //writes list is not exhaustive for blocking faces).
         fx.nativeCall = true;
-    }
     else if (!WalkEffects(*func.Body(), *this, fx) || fx.unclassifiable)
-    {
         return;                              //drop: unknown effect face
-    }
 
     ContractSummary summary;
     summary.signature = SpellSignature(func);
     for (const auto& clause : func.Contracts())
     {
-        const auto mode = clause->AssertionMode();
-        if (mode == SnAssertStmt::Mode::Decreases)
+        if (clause->AssertionMode() == SnAssertStmt::Mode::Decreases)
             continue;                        //termination metadata, not a
                                              //caller obligation — skip it
-        uint8_t wireMode = 0;
-        if (mode == SnAssertStmt::Mode::Requires)
-            wireMode = SummaryModeRequires;
-        else if (mode == SnAssertStmt::Mode::Ensures)
-            wireMode = SummaryModeEnsures;
-        else if (mode == SnAssertStmt::Mode::Invariant)
-            wireMode = SummaryModeInvariant;
-        else
+        const auto wireMode = SummaryWireMode(clause->AssertionMode());
+        if (!wireMode)
             return;                          //not a wire mode: drop, never
                                              //guess (S3-4's all-or-nothing)
         auto lowered = contract_summary::Lower(func, *clause->Cond());
@@ -231,7 +239,7 @@ void VmBackend::CaptureContractSummary(SnFunction& func,
         //are clause-local (the loader bounds rootIndex by the clause's
         //own rowCount; the rebuilder walks the same per-clause table).
         ContractSummaryClause carried;
-        carried.mode = wireMode;
+        carried.mode = *wireMode;
         carried.rootIndex = lowered->rootIndex;
         carried.rows = std::move(lowered->rows);
         summary.clauses.push_back(std::move(carried));
@@ -249,6 +257,31 @@ void VmBackend::CaptureContractSummary(SnFunction& func,
 //Blocking closes over the own-unit call graph; a summary-less own
 //callee contributes blocking — absence of a captured face means the
 //effect face is unknown, and unknown outranks clean.
+//The callee-scan half of the blocking closure: a native face blocks by
+//definition; otherwise any own callee whose face is missing from the
+//capture map (unknown → blocking) or that itself reaches an effect
+//blocks. The recursion rides the caller's memoized closure.
+bool VmBackend::OwnCalleeBlocks(size_t idx,
+    const std::function<bool(size_t)>& reachesEffect) const
+{
+    const DirectSummaryEffects& fx = m_summaryDirectEffects.at(idx);
+    if (fx.nativeCall)
+        return true;
+    for (SnFunction* callee : fx.ownCallees)
+    {
+        const auto fit = m_funcIndexMap.find(callee);
+        if (fit == m_funcIndexMap.end())
+            return true;                     //cannot happen for a captured
+                                             //face; kept as a sound default
+        if (!m_summaryDirectEffects.count(fit->second))
+            return true;                     //own callee with no captured
+                                             //face: unknown → blocking
+        if (reachesEffect(fit->second))
+            return true;
+    }
+    return false;
+}
+
 void VmBackend::FinalizeContractSummaries()
 {
     if (m_summaryDirectEffects.empty())
@@ -264,30 +297,7 @@ void VmBackend::FinalizeContractSummaries()
             return false;                    //a call cycle contributes
                                              //nothing by itself
         color[idx] = 1;
-        const DirectSummaryEffects& fx = m_summaryDirectEffects[idx];
-        bool blocking = fx.nativeCall;
-        if (!blocking)
-        {
-            for (SnFunction* callee : fx.ownCallees)
-            {
-                const auto fit = m_funcIndexMap.find(callee);
-                if (fit == m_funcIndexMap.end())
-                {
-                    blocking = true;         //cannot happen for a captured
-                    break;                   //face; kept as a sound default
-                }
-                if (!m_summaryDirectEffects.count(fit->second))
-                {
-                    blocking = true;         //own callee with no captured
-                    break;                   //face: unknown → blocking
-                }
-                if (reachesEffect(fit->second))
-                {
-                    blocking = true;
-                    break;
-                }
-            }
-        }
+        const bool blocking = OwnCalleeBlocks(idx, reachesEffect);
         color[idx] = 2;
         memo[idx] = blocking;
         return blocking;

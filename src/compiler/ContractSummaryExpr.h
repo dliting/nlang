@@ -68,6 +68,84 @@ inline bool SummaryOpAllowed(uint8_t op)
     }
 }
 
+//Literal arm of Lower: bool/int/long/ulong keep their subset spelling;
+//string/float/char/null refuse.
+inline uint32_t LowerLiteralRows(SnLiteralExpr& lit,
+    std::vector<SummaryExprRow>& rows)
+{
+    const auto kind = lit.Value().Type()->Kind();
+    auto row = SummaryExprRow{};
+    switch (kind) {
+    case NK_Int32:
+        row = {SummaryExprIntLiteral, 0, 0, 0,
+               std::to_string(lit.Value().Data().m_Int)};
+        break;
+    case NK_Long:
+        row = {SummaryExprIntLiteral, 0, 0, 0,
+               std::to_string(lit.Value().Data().m_Long)};
+        break;
+    case NK_ULong:
+        row = {SummaryExprIntLiteral, 0, 0, 0,
+               std::to_string(lit.Value().Data().m_ULong)};
+        break;
+    case NK_Bool:
+        row = {SummaryExprBoolLiteral, 0, 0, 0,
+               std::string(lit.Value().Data().m_Int ? "true" : "false")};
+        break;
+    default:
+        return UINT32_MAX;
+    }
+    rows.push_back(std::move(row));
+    return static_cast<uint32_t>(rows.size() - 1);
+}
+
+//Identifier arm of Lower: the owning function's own name lowers to the
+//result row (kind, not a name — a parameter named "result" must not
+//collide); anything that is not one of the function's own formal
+//parameters refuses. Parameters only: locals are unbound in clauses,
+//and a static/global face would smuggle shared state into a pure
+//contract — both out of the subset.
+inline uint32_t LowerIdentRows(const SnFunction& fn,
+    const SnIdentifierExpr& id, std::vector<SummaryExprRow>& rows)
+{
+    auto row = SummaryExprRow{};
+    if (id.Field() == &fn) {
+        row.kind = SummaryExprResult;   //text stays empty
+    } else {
+        const auto* formal = dynamic_cast<const SnFormalParam*>(
+            id.Field());
+        if (!formal)
+            return UINT32_MAX;
+        row = {SummaryExprIdent, 0, 0, 0, formal->Name()};
+    }
+    rows.push_back(std::move(row));
+    return static_cast<uint32_t>(rows.size() - 1);
+}
+
+//Member arm of Lower: x.length() — the built-in array length read
+//(ArrayGoals' shape: an invoke named "length", no args, no callee
+//expr) over an identifier-shaped parameter or result base
+//(x.length(), result.length()).
+inline uint32_t LowerLengthRows(const SnMemberExpr& member,
+    std::vector<SummaryExprRow>& rows,
+    const std::function<uint32_t(SnExpression&)>& walk)
+{
+    const auto* call = dynamic_cast<const SnInvokeExpr*>(
+        member.Inner());
+    if (!call || call->CalleeExpr()
+        || call->CalleeName() != "length"
+        || call->Params().begin() != call->Params().end())
+        return UINT32_MAX;
+    const auto a = walk(*member.Outer());
+    if (a == UINT32_MAX) return UINT32_MAX;
+    if (rows[a].kind != SummaryExprIdent
+        && rows[a].kind != SummaryExprResult)
+        return UINT32_MAX;
+    rows.push_back({SummaryExprRow{
+        SummaryExprLength, 0, a, 0, std::string()}});
+    return static_cast<uint32_t>(rows.size() - 1);
+}
+
 //Lower one clause condition to canonical rows; nullopt when the
 //expression leaves the subset. fn supplies the result identity: an
 //identifier whose Field() is the owning function lowers to the result
@@ -83,52 +161,11 @@ inline std::optional<LoweredExpr> Lower(const SnFunction& fn,
     std::function<uint32_t(SnExpression&)> walk =
         [&](SnExpression& e) -> uint32_t {
         switch (e.Kind()) {
-        case NK_LiteralExpr: {
-            auto& lit = static_cast<SnLiteralExpr&>(e);
-            const auto kind = lit.Value().Type()->Kind();
-            auto row = SummaryExprRow{};
-            switch (kind) {
-            case NK_Int32:
-                row = {SummaryExprIntLiteral, 0, 0, 0,
-                       std::to_string(lit.Value().Data().m_Int)};
-                break;
-            case NK_Long:
-                row = {SummaryExprIntLiteral, 0, 0, 0,
-                       std::to_string(lit.Value().Data().m_Long)};
-                break;
-            case NK_ULong:
-                row = {SummaryExprIntLiteral, 0, 0, 0,
-                       std::to_string(lit.Value().Data().m_ULong)};
-                break;
-            case NK_Bool:
-                row = {SummaryExprBoolLiteral, 0, 0, 0,
-                       std::string(lit.Value().Data().m_Int ? "true"
-                                                            : "false")};
-                break;
-            default:
-                return UINT32_MAX;  //string/float/char/null: out of subset
-            }
-            rows.push_back(std::move(row));
-            return static_cast<uint32_t>(rows.size() - 1);
-        }
-        case NK_IdentifierExpr: {
-            const auto& id = static_cast<const SnIdentifierExpr&>(e);
-            auto row = SummaryExprRow{};
-            if (id.Field() == &fn) {
-                row.kind = SummaryExprResult;   //text stays empty
-            } else {
-                //Parameters only: locals are unbound in clauses, and a
-                //static/global face would smuggle shared state into a
-                //pure contract — both out of the subset.
-                const auto* formal = dynamic_cast<const SnFormalParam*>(
-                    id.Field());
-                if (!formal)
-                    return UINT32_MAX;
-                row = {SummaryExprIdent, 0, 0, 0, formal->Name()};
-            }
-            rows.push_back(std::move(row));
-            return static_cast<uint32_t>(rows.size() - 1);
-        }
+        case NK_LiteralExpr:
+            return LowerLiteralRows(static_cast<SnLiteralExpr&>(e), rows);
+        case NK_IdentifierExpr:
+            return LowerIdentRows(fn, static_cast<const SnIdentifierExpr&>(e),
+                rows);
         case NK_BinaryExpr: {
             const auto& bin = static_cast<const SnBinaryExpr&>(e);
             if (!SummaryOpAllowed(static_cast<uint8_t>(bin.Op())))
@@ -145,28 +182,9 @@ inline std::optional<LoweredExpr> Lower(const SnFunction& fn,
                 static_cast<uint8_t>(bin.Op()), a, b, std::string()}});
             return static_cast<uint32_t>(rows.size() - 1);
         }
-        case NK_MemberExpr: {
-            //x.length() — the built-in array length read (ArrayGoals'
-            //shape: an invoke named "length", no args, no callee expr)
-            //over a direct parameter or result base.
-            const auto& member = static_cast<const SnMemberExpr&>(e);
-            const auto* call = dynamic_cast<const SnInvokeExpr*>(
-                member.Inner());
-            if (!call || call->CalleeExpr()
-                || call->CalleeName() != "length"
-                || call->Params().begin() != call->Params().end())
-                return UINT32_MAX;
-            const auto a = walk(*member.Outer());
-            if (a == UINT32_MAX) return UINT32_MAX;
-            //Only identifier-shaped bases lower: x.length(),
-            //result.length().
-            if (rows[a].kind != SummaryExprIdent
-                && rows[a].kind != SummaryExprResult)
-                return UINT32_MAX;
-            rows.push_back({SummaryExprRow{
-                SummaryExprLength, 0, a, 0, std::string()}});
-            return static_cast<uint32_t>(rows.size() - 1);
-        }
+        case NK_MemberExpr:
+            return LowerLengthRows(static_cast<const SnMemberExpr&>(e),
+                rows, walk);
         default:
             return UINT32_MAX;
         }
@@ -175,6 +193,90 @@ inline std::optional<LoweredExpr> Lower(const SnFunction& fn,
     if (root == UINT32_MAX)
         return std::nullopt;
     return LoweredExpr{root, std::move(rows)};
+}
+
+//Literal arms of Rebuild. The verifier's literal surface carries
+//Int32/Long/ULong; the row text is the identity, the rebuilt carrier
+//kind only steers the term's machine width. Lower never emits a
+//negative literal (minus is a unary row), so the negative arm answers
+//only hostile text — Long carrier, exact value. Literals build through
+//the typed runtime instances (the only working SnLiteralExpr ctor
+//shape).
+inline SnExpression* RebuildLiteralRows(const SummaryExprRow& row,
+    const ISourceLocation& loc)
+{
+    if (row.kind == SummaryExprBoolLiteral)
+        return new SnLiteralExpr(*RnBool::Instance(),
+            static_cast<RnBool::CppType>(row.text != "false"), loc);
+    const unsigned long long v = std::strtoull(
+        row.text.c_str(), nullptr, 10);
+    const bool negative =
+        row.text.find('-') != std::string::npos;
+    if (negative)
+        return new SnLiteralExpr(*RnLong::Instance(),
+            -static_cast<RnLong::CppType>(v), loc);
+    if (v <= 0x7FFFFFFFull)
+        return new SnLiteralExpr(*RnInt32::Instance(),
+            static_cast<RnInt32::CppType>(v), loc);
+    if (v <= 0x7FFFFFFFFFFFFFFFull)
+        return new SnLiteralExpr(*RnLong::Instance(),
+            static_cast<RnLong::CppType>(v), loc);
+    return new SnLiteralExpr(*RnULong::Instance(),
+        static_cast<RnULong::CppType>(v), loc);
+}
+
+//Identifier arm of Rebuild: the row text must name one of the stub's
+//own formal parameters.
+inline SnExpression* RebuildIdentRow(const SummaryExprRow& row,
+    const std::vector<SnFormalParam*>& stubParams,
+    const ISourceLocation& loc)
+{
+    auto it = std::find_if(stubParams.begin(), stubParams.end(),
+        [&row](const SnFormalParam* p)
+        { return p && p->Name() == row.text; });
+    if (it == stubParams.end())
+        return nullptr;
+    return SynthBornResolvedTypeExpr(*it, loc);
+}
+
+//Result arm of Rebuild: identifier NAMED "result", born-resolved to
+//the owning function (the befriended dedicated builder —
+//ContractChecker keys the name, the verifier's call-site store keys
+//the Field).
+inline SnExpression* RebuildResultRow(const SnFunction& stub,
+    const ISourceLocation& loc)
+{
+    return SynthBornResolvedResultRef(const_cast<SnFunction*>(&stub), loc);
+}
+
+//Binary/unary arm of Rebuild: the op byte is re-validated against the
+//subset, the operand rows recurse through build.
+inline SnExpression* RebuildOpRow(const SummaryExprRow& row,
+    const std::function<SnExpression*(uint32_t)>& build,
+    const ISourceLocation& loc)
+{
+    if (!SummaryOpAllowed(row.op))
+        return nullptr;
+    auto* left = build(row.a);
+    if (!left) return nullptr;
+    if (row.kind == SummaryExprUnary)
+        return new SnBinaryExpr(
+            static_cast<SnBinaryExpr::Operator>(row.op), left, loc);
+    auto* right = build(row.b);
+    if (!right) return nullptr;
+    return new SnBinaryExpr(
+        static_cast<SnBinaryExpr::Operator>(row.op), left, right, loc);
+}
+
+//Length arm of Rebuild: the same invoke shape Lower admits, over the
+//rebuilt base.
+inline SnExpression* RebuildLengthRow(SnExpression* base,
+    const ISourceLocation& loc)
+{
+    UniquePtrList<SnExpression> params;
+    auto* call = new SnInvokeExpr(new std::string("length"),
+        std::move(params), loc);
+    return new SnMemberExpr(base, call, loc);
 }
 
 //Rebuild rows into an expression bound to the stub's own declarations.
@@ -204,81 +306,24 @@ inline SnExpression* Rebuild(const std::vector<SummaryExprRow>& rows,
         const SummaryExprRow& row = rows[i];
         SnExpression* node = nullptr;
         switch (row.kind) {
-        case SummaryExprIntLiteral: {
-            //The verifier's literal surface carries Int32/Long/ULong;
-            //the row text is the identity, the rebuilt carrier kind
-            //only steers the term's machine width. Lower never emits a
-            //negative literal (minus is a unary row), so the negative
-            //arm answers only hostile text — Long carrier, exact value.
-            //Literals build through the typed runtime instances (the
-            //only working SnLiteralExpr ctor shape).
-            const unsigned long long v = std::strtoull(
-                row.text.c_str(), nullptr, 10);
-            const bool negative =
-                row.text.find('-') != std::string::npos;
-            if (negative)
-                node = new SnLiteralExpr(*RnLong::Instance(),
-                    -static_cast<RnLong::CppType>(v), loc);
-            else if (v <= 0x7FFFFFFFull)
-                node = new SnLiteralExpr(*RnInt32::Instance(),
-                    static_cast<RnInt32::CppType>(v), loc);
-            else if (v <= 0x7FFFFFFFFFFFFFFFull)
-                node = new SnLiteralExpr(*RnLong::Instance(),
-                    static_cast<RnLong::CppType>(v), loc);
-            else
-                node = new SnLiteralExpr(*RnULong::Instance(),
-                    static_cast<RnULong::CppType>(v), loc);
-            break;
-        }
+        case SummaryExprIntLiteral:
         case SummaryExprBoolLiteral:
-            node = new SnLiteralExpr(*RnBool::Instance(),
-                static_cast<RnBool::CppType>(row.text != "false"), loc);
+            node = RebuildLiteralRows(row, loc);
             break;
-        case SummaryExprIdent: {
-            auto it = std::find_if(stubParams.begin(), stubParams.end(),
-                [&row](const SnFormalParam* p)
-                { return p && p->Name() == row.text; });
-            if (it == stubParams.end())
-                return nullptr;
-            node = SynthBornResolvedTypeExpr(*it, loc);
+        case SummaryExprIdent:
+            node = RebuildIdentRow(row, stubParams, loc);
             break;
-        }
         case SummaryExprResult:
-            //The source shape: identifier NAMED "result", born-resolved
-            //to the owning function (the befriended dedicated builder —
-            //ContractChecker keys the name, the verifier's call-site
-            //store keys the Field).
-            node = SynthBornResolvedResultRef(
-                const_cast<SnFunction*>(&stub), loc);
+            node = RebuildResultRow(stub, loc);
             break;
-        case SummaryExprBinary: {
-            if (!SummaryOpAllowed(row.op))
-                return nullptr;
-            auto* left = build(row.a);
-            if (!left) return nullptr;
-            auto* right = build(row.b);
-            if (!right) return nullptr;
-            node = new SnBinaryExpr(
-                static_cast<SnBinaryExpr::Operator>(row.op), left, right,
-                loc);
+        case SummaryExprBinary:
+        case SummaryExprUnary:
+            node = RebuildOpRow(row, build, loc);
             break;
-        }
-        case SummaryExprUnary: {
-            if (!SummaryOpAllowed(row.op))
-                return nullptr;
-            auto* left = build(row.a);
-            if (!left) return nullptr;
-            node = new SnBinaryExpr(
-                static_cast<SnBinaryExpr::Operator>(row.op), left, loc);
-            break;
-        }
         case SummaryExprLength: {
             auto* base = build(row.a);
             if (!base) return nullptr;
-            UniquePtrList<SnExpression> params;
-            auto* call = new SnInvokeExpr(new std::string("length"),
-                std::move(params), loc);
-            node = new SnMemberExpr(base, call, loc);
+            node = RebuildLengthRow(base, loc);
             break;
         }
         default:

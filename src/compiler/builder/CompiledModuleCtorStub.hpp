@@ -235,6 +235,28 @@ inline void AttachStubContracts(SnFunction &pFunc,
 	pFunc.SetContracts(std::move(clauses));
 }
 
+//Generic surface of a free-function stub: the record's own constraint
+//block (v2.33, the third template row kind, dense with the stub's
+//synth names) plus the static-member arm's method-own table
+//(v0.13.20 in-version fix: without the label an imported generic
+//static method stayed non-generic at the consumer — the explicit
+//spelling "lib.Tag<float>.echo<int>(5)" was rejected ("takes no
+//type arguments") and call-site inference missed it; the
+//free-function stamp re-states the record's own row). Member
+//records (the method/ctor/static stub arms) carry no constraint
+//block: their parameters belong to the owner row, whose own stub
+//is the authority.
+inline void ApplyStubGenericSurface(SnFunction &pFunc,
+	const CompiledFunction &cf, const CompiledModule &cm,
+	const ISourceLocation &loc,
+	const std::vector<std::string> *typeParamNames)
+{
+	if (!cf.typeParamConstraints.empty())
+		pFunc.SetTypeParamConstraints(RebuildTypeParamConstraints(
+			cf.typeParamConstraints, cm, loc, typeParamNames));
+	ApplyMethodOwnStubTable(&pFunc, cf, cm, loc);
+}
+
 inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	const CompiledModule &cm, const ISourceLocation &loc,
 	FieldAccessType access, uint16_t producerIdx,
@@ -263,21 +285,10 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	auto *pFunc = new SnFunction(access, NF_Data, pRetType, pName,
 		pParams, loc);
 	ApplyStubFunctionFlags(pFunc, cf, producerIdx);
-	//v2.33 (v0.13.19 Task 8): a generic FREE function's own constraint
-	//block — the third template row kind, dense with the names above.
-	//Member records (the method/ctor/static stub arms) carry no block:
-	//their parameters belong to the owner row, whose own stub is the
-	//authority.
-	if (!cf.typeParamConstraints.empty())
-		pFunc->SetTypeParamConstraints(RebuildTypeParamConstraints(
-			cf.typeParamConstraints, cm, loc, typeParamNames));
-	//v0.13.20 in-version fix: the static member arm's method-own table
-	//(BuildClassMethodStubs routes isStatic records here) — without the
-	//label an imported generic static method stayed non-generic at the
-	//consumer: the explicit spelling "lib.Tag<float>.echo<int>(5)" was
-	//rejected ("takes no type arguments") and call-site inference
-	//missed it. The free-function stamp re-states the record's own row.
-	ApplyMethodOwnStubTable(pFunc, cf, cm, loc);
+	//The generic surface: the record's own constraint block plus the
+	//static-member arm's method-own table — both history notes
+	//live on the helper above.
+	ApplyStubGenericSurface(*pFunc, cf, cm, loc, typeParamNames);
 	//v2.37 (0.16.31 design §3): a loader-verified summary re-attaches its
 	//contracts as real clause nodes — the SAME fn->Contracts()
 	//consumption the verifier serves on the source-inline path, parity

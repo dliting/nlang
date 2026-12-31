@@ -2801,6 +2801,18 @@ private:
     //capture map — fingerprints stamp later at save time, over the
     //final payload.
     void FinalizeContractSummaries();
+    //The callee-scan half of the blocking closure (CaptureSummary.cpp):
+    //a native face blocks by definition; otherwise any own callee whose
+    //face is missing from the capture map (unknown → blocking) or that
+    //itself reaches an effect blocks. The recursion rides the caller's
+    //memoized closure.
+    bool OwnCalleeBlocks(size_t idx,
+        const std::function<bool(size_t)>& reachesEffect) const;
+    //The whole-tree passes that must precede per-unit codegen
+    //(GenerateUnits.cpp): the entry-ambiguity refusal, the §6.8
+    //shadowed-prelude set, and the producer function-table archive.
+    //False = the refusal logged and failed the build.
+    bool PrepareUnitTree(SnNamespace& root);
     //0.12.6 D1: static class field -> its module slot index (assigned
     //in declaration order at class registration; the emit-side mirror
     //of CompiledModule::staticSlots for OP_LoadStatic/OP_StoreStatic).
