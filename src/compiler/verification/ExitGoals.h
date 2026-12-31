@@ -18,16 +18,91 @@ void Branch(G& g, State state, SnIfStmt& stmt, States& out)
     }
 }
 
+//The four runtime faults that join the exception path model (v0.16.32
+//design §1), each with the VM class the fault surfaces as (stdlib/lang.n
+//declares all four as direct children of Exception). Catch matching is
+//by NAME against the alternative's resolved chain: the class names are
+//the runtime contract, and pointer identity would re-implement the
+//binder's shadowing rules for no gain. check_exceptions.py pins
+//concrete-class, ancestor (Exception) and multi-alternative catches.
+enum class FaultSource : uint8_t {
+    DivByZero,
+    IndexBounds,
+    NullPointer,
+    RuntimeAssert,
+};
+
 struct Pending {
     State state;
-    SnStatement* site;
+    //Fault exits originate at expressions, throws/breaks/returns at
+    //statements — SyntaxNode is the honest common type; every consumer
+    //(Reject, MutexExit, GoalAt, Return) reads it as const SyntaxNode&.
+    SyntaxNode* site;
     std::optional<TermId> value;
     const SnClassDecl* exception;
+    //v0.16.32: a runtime fault leaving through the handler machinery
+    //carries its fault identity instead of an AST exception class.
+    std::optional<FaultSource> source;
 };
 struct Handler {
     LoopEdges* loop;
     std::vector<Pending> pending;
 };
+
+inline const char* FaultName(FaultSource source)
+{
+    switch (source) {
+    case FaultSource::DivByZero: return "DivByZeroException";
+    case FaultSource::IndexBounds: return "IndexOutOfBoundsException";
+    case FaultSource::NullPointer: return "NullPointerException";
+    case FaultSource::RuntimeAssert: return "AssertionException";
+    }
+    return "Exception";
+}
+
+inline bool CatchesFault(const SnClassDecl& alternative, FaultSource source)
+{
+    for (auto* cls = &alternative; cls; cls = cls->SuperClass())
+        if (cls->Name() == FaultName(source)) return true;
+    return alternative.Name() == "Exception";
+}
+
+inline SnStatement* CatchFaultBody(SnTryStmt& stmt, FaultSource source)
+{
+    for (auto* clause : stmt.Catches()) {
+        if (clause->FilterExpr()) Reject(*clause, "catch filters are unsupported");
+        for (auto* alternative : clause->AlternativeTypeNodes()) {
+            auto* cls = dynamic_cast<SnClassDecl*>(alternative->Field());
+            if (cls && CatchesFault(*cls, source)) return clause->Body();
+        }
+    }
+    return nullptr;
+}
+
+//A runtime fault at a call site of GoalAt-shaped emission. Outside any
+//try the behavior is the pre-0.16.32 pair (goal + path assumption), so
+//no-catch verdicts keep their goal names byte-identical. Inside a try
+//the fault forks: the safe arm keeps the no-fault assumption and the
+//normal path carries no goal for it — a matched catch absorbs the
+//fault — while the firing arm leaves for the nearest handler as the
+//fault's exception class, an unmatched escape reporting exactly as an
+//explicit throw would.
+template<class G>
+void Fault(G& g, State& state, SyntaxNode& node, GoalKind kind,
+           TermId predicate, FaultSource source)
+{
+    if (!g.handler) {
+        g.GoalAt(state, kind, node, predicate);
+        state.path.push_back({predicate, true, Source(node)});
+        return;
+    }
+    if (++g.paths > g.limits.paths)
+        Reject(node, "verification path limit reached");
+    State firing = state;
+    firing.path.push_back({predicate, false, Source(node)});
+    state.path.push_back({predicate, true, Source(node)});
+    Transfer(g, Pending{std::move(firing), &node, {}, nullptr, source});
+}
 
 inline const SnClassDecl* ExceptionClass(SnThrowStmt& stmt)
 {
@@ -50,7 +125,7 @@ void Transfer(G& g, Pending exit)
         if (!g.loop) Reject(site, "loop edge outside annotated while");
         auto& states = site.Kind() == NK_BreakStmt ? g.loop->exits : g.loop->backs;
         states.push_back(std::move(exit.state));
-    } else if (exit.exception) {
+    } else if (exit.exception || exit.source) {
         MutexExit(exit.state, site);
         Invariants(g, exit.state, false);
         auto noEscape = g.Add(site, NK_Bool, Domain::Machine, Literal{"0"});
@@ -81,7 +156,9 @@ void ProtectedBlock(G& g, State state, SnTryStmt& stmt, States& out)
     g.Step(std::move(state), *stmt.TryBody(), normal);
     g.handler = &leaving;
     for (auto& exit : body.pending) {
-        auto* target = exit.exception ? CatchBody(stmt, *exit.exception) : nullptr;
+        SnStatement* target = nullptr;
+        if (exit.exception) target = CatchBody(stmt, *exit.exception);
+        else if (exit.source) target = CatchFaultBody(stmt, *exit.source);
         if (target) g.Step(std::move(exit.state), *target, normal);
         else leaving.pending.push_back(std::move(exit));
     }
@@ -95,7 +172,8 @@ void ProtectedBlock(G& g, State state, SnTryStmt& stmt, States& out)
         if (stmt.FinallyBody()) g.Step(std::move(exit.state), *stmt.FinallyBody(), cleaned);
         else cleaned.push_back(std::move(exit.state));
         for (auto& next : cleaned)
-            Transfer(g, {std::move(next), exit.site, exit.value, exit.exception});
+            Transfer(g, {std::move(next), exit.site, exit.value,
+                         exit.exception, exit.source});
     }
 }
 

@@ -126,14 +126,14 @@ struct Generator {
         return Arithmetic(state, expr, type, domain, Operation{op, left, right});
     }
 
-    void Divisor(State& state, const SyntaxNode& node, TermId divisor)
+    void Divisor(State& state, SyntaxNode& node, TermId divisor)
     {
         const auto type = plan.terms[divisor].type;
         auto zero = Add(node, type, Domain::Machine, Literal{"0"});
         auto predicate = Add(node, NK_Bool, Domain::Machine,
             Operation{Op::OP_NotEqual, divisor, zero});
-        GoalAt(state, GoalKind::NonzeroDivisor, node, predicate);
-        state.path.push_back({predicate, true, Source(node)});
+        Fault(*this, state, node, GoalKind::NonzeroDivisor, predicate,
+              FaultSource::DivByZero);
     }
 
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
@@ -397,8 +397,11 @@ struct Generator {
             auto& check = static_cast<SnAssertStmt&>(stmt);
             const bool spec = check.IsVerification();
             auto predicate = Read(state, *check.Cond(), spec ? Domain::Mathematical : Domain::Machine);
-            GoalAt(state, spec ? GoalKind::Assertion : GoalKind::RuntimeAssert, stmt, predicate);
-            if (!spec) state.path.push_back({predicate, true, Source(stmt)});
+            if (spec)
+                GoalAt(state, GoalKind::Assertion, stmt, predicate);
+            else
+                Fault(*this, state, stmt, GoalKind::RuntimeAssert,
+                      predicate, FaultSource::RuntimeAssert);
             break;
         }
         default: Reject(stmt, "unsupported statement in verification", "unsupported_statement");

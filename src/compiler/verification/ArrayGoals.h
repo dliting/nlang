@@ -1,4 +1,5 @@
 #pragma once
+#include "ExitGoals.h"
 #include <nlang/compiler/Verification.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
@@ -123,13 +124,6 @@ std::optional<TermId> NullComparison(G& g, const State& state, SnBinaryExpr& exp
 }
 
 template<class G>
-void Require(G& g, State& state, GoalKind kind, SyntaxNode& node, TermId condition)
-{
-    g.GoalAt(state, kind, node, condition);
-    state.path.push_back({condition, true, Source(node)});
-}
-
-template<class G>
 TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
 {
     const auto& array = Lookup(g.arrays, state, expr.Outer());
@@ -137,7 +131,8 @@ TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
     if (!call || call->CalleeExpr() ||
         call->CalleeName() != "length" || call->Params().begin() != call->Params().end())
         Reject(expr, "expected a built-in array length read in the body");
-    Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
+    Fault(g, state, expr, GoalKind::ArrayNonnull, array.present,
+          FaultSource::NullPointer);
     //S3-10 (0.16.31 design §3): contract clauses read in the
     //Mathematical domain, the length term lives in Machine — wrap it in
     //the same conversion Bind uses instead of rejecting every
@@ -166,7 +161,8 @@ TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
     const auto domain = Domain::Machine;
     auto index = g.Read(state, *expr.Index());
     if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
-    Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
+    Fault(g, state, expr, GoalKind::ArrayNonnull, array.present,
+          FaultSource::NullPointer);
     auto zero = g.Add(expr, NK_Int32, domain, Literal{"0"});
     //Negative subscripts wrap from the end (v0.14.22 D-3; e2e pin
     //array_negative_index_throws.n), so the executable index domain is
@@ -177,7 +173,8 @@ TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
     auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
     auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
     auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
-    Require(g, state, GoalKind::ArrayBounds, expr, valid);
+    Fault(g, state, expr, GoalKind::ArrayBounds, valid,
+          FaultSource::IndexBounds);
     return index;
 }
 

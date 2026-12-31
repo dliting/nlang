@@ -29,6 +29,7 @@ SCRIPTS = {
     "check_preview.py": ["{ncc}", "{z3}"],
     "check_pilot.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_exits.py": ["{ncc}", "{z3}"],
+    "check_exceptions.py": ["{ncc}", "{z3}"],
     "check_reports.py": ["{ncc}", "{z3}", "{nvm}"],
     "check_runtime.py": ["{ncc}", "{nvm}"],
     "check_impact.py": ["{ncc}", "{z3}"],
