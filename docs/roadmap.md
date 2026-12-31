@@ -110,12 +110,6 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 
 总体设计见[NLang程序验证设计](dev/verification/NLang-Verification.md)。验收编号沿用总体设计第8.1节。
 
-- **现状（2026-12-19）**：v0.14.25完成收口合并——dev线`95d3e0b9`（含v0.13.18–v0.13.24）并入tensor-simd，合并基`72fee011`；裁决见docs/dev/v01425_dev_merge_design.md。dev线带来的点分多模块stdlib、泛型完善（四）（五）（六）、异常面与调试位置线随版生效；本线0.14.1–0.14.24交付面全部保留。CUDA腿在2×RTX 4090验收盒复跑为收尾项（本机无GPU时记录待验收）。
-- **完成定义**：CPU＋CUDA双腿全量验收。CPU侧以全量ctest＋e2e绿为完成；CUDA侧按验收盒窗口门复跑，CUDA能力不降级到0.13.x。
-- **验收盒**：2×RTX 4090 Ubuntu验收机（多GPU/长时验证按docs/dev/gate_tiering_design.md收口层调度；盒上常驻LLM推理服务，显存重的cuda语料走窗口门复跑）。
-- **不排期**：`fp16`/`bf16`、`bool`元素种类、NN层级组合、autograd、ROCm/Metal均为显式递延或非目标，有真实消费者时单独立项。`bool`掩码现由比较结果配`tensor.where`承载；NN层级优先在标准库层用现有原语组合，成热路径瓶颈再下沉native；多后端已由设备分派表＋插件DLL预留。
-- **编号与ABI**：本线最早的工作版本0.14.0（张量SIMD首批）已折叠入v0.13.7（v0.13.7合并裁决当时的幻影号判定时效止于当时；2026-12-21用户裁定0.14.0由主线当前版本取用为发布号）；其后分支以0.14.1起独立推进至0.14.24，收口版接续为0.14.25。宿主ABI取17（本线设备选择器钩子；dev线维持13不变）；NCU取2.36（dev线最新minor）；设备ABI取3。合并后三者均为唯一真源。
-
 **已完成的版本**
 
 | 版本 | 状态 | 做什么 | 设计与记录 |
@@ -163,10 +157,10 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 版本 | 状态 | 做什么 | 设计与记录 |
 | --- | --- | --- | --- |
 | v0.16.20 | 已交付 | 把验证方面的检查脚本登记为自动化测试 | [总体设计](dev/verification/v01620_onward_design.md) · [计划与记录](dev/verification/v01620_gate_plan.md) |
-| v0.16.21 | 已交付 | 修复编译器在语义错误后崩溃的缺陷 | [实施计划](dev/verification/v01621_guard_plan.md) |
-| v0.16.22 | 计划中 | 编辑后继续复用上一轮验证结果；在Release配置下实测耗时 | [实施计划](dev/verification/v01622_reuse_plan.md) |
-| v0.16.23 | 计划中 | 验证目标改用完整签名标识；定下验证结果的格式 | [实施计划](dev/verification/v01623_targets_plan.md) |
-| v0.16.24 | 计划中 | 生成证明义务时不中途停止；提供全仓库统计工具 | [实施计划](dev/verification/v01624_generation_plan.md) |
+| v0.16.21 | 已交付 | 修复编译器在语义错误后崩溃的缺陷 | [计划与记录](dev/verification/v01621_guard_plan.md) |
+| v0.16.22 | 已交付 | 编辑后继续复用上一轮验证结果 | [计划与记录](dev/verification/v01622_reuse_plan.md) |
+| v0.16.23 | 已在dev实现 | 验证目标改用完整签名标识；定下验证结果的格式 | [实施计划](dev/verification/v01623_targets_plan.md) |
+| v0.16.24 | 已在dev实现 | 生成证明义务时不中途停止；提供全仓库统计工具 | [计划与记录](dev/verification/v01624_generation_plan.md) |
 | 第二批（并入master之后） | 计划中 | 让验证器能检查普通代码：异常的流向、与Z3的通信方式、默认验证全部函数、按工程文件验证、支持`for`等常见写法、写验证指南 | 同上 |
 | 第三批 | 计划中 | 为AI修改代码建立评审工具：契约差异报告、修复任务与复验、AI代理指南、验收样例的来源、试点评估 | 同上 |
 | 第四批 | 计划中 | 让标准库自带契约：预置包携带契约、首批标准库契约、字符串与容器按契约推理、工程配置与标准库自检 | 同上 |
@@ -178,11 +172,30 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | 版本 | 状态 | 做什么 | 设计与记录 |
 | --- | --- | --- | --- |
 | v0.16.25 | 已交付 | 首版：本地注册表、依赖声明与内嵌manifest、npkg安装/发布/清单、锁文件与编译器消费 | [设计](dev/package_manager_design.md) |
-| v0.16.26 | 已交付 | 顺延小项清账（npkg list缺锁指引、保留键限定、ParseManifest收紧、非ASCII包名钉、narrowing拼写）＋Linux持续集成（TGZ/DEB包、GitHub Actions工作流、WSL e2e修绿） | [设计](dev/linux_ci_design.md) |
-| v0.16.27 | 已交付 | 编译器智能指针改造（持有面全部unique_ptr化，错误路径改RAII，ASan目标泄漏家族消失）＋标准库大文件拆分测量结案＋验证夹具修复、VM `<exception>`包含修复、e2e注册守卫瞬态探针豁免＋递延四项清账（SIMD尾越界、docs门禁四面在场、ASan整树开泄漏检测转绿、尺寸债务清零） | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
-| v0.16.28 | 已交付 | 端到端测试的确定性与分片：分片经双面A/B（Windows 8、WSL 4）转正为默认跑法（GitHub Actions与WSL检查脚本同形，前门缺省由运行器派生完整默认游程）、ping_stress断言改凭原生missed-wake计数（net.pingWakeOverruns）、宏实参失配双面同判硬错（/we4002 /we4003）、net e2e Linux行凭v0.16.26证据审计销账、check_source_size_test.py登记入ctest、终审修复与小项清账（出厂ab模式现场实证相等、运行器退出码改裁决、carrier的e2e腿游程改由腿上运行器派生） | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
-| v0.16.29 | 已交付 | TheAST进程级单例去单例化：builder持有语法树、Current()当前树接口与CurrentTreeGuard（Debug逆序析构断言、Release退化形状逐点入设计§五）、四入口作用域守卫（BuildArtifacts同树双层）、交叠缺陷红→绿见证、compileCrossPair经密封.ncu产物交接；e2e运行器过期守卫扩至原生包DLL：定位器镜像加载器搜索顺序（首中即VM所载）、按界拆修法（vcxproj细界纯rebuild／ninja回退界forced-clean）、包根改由定位器派生、非工具源辖界在单choke point恢复（40cb8f6b遗失）；四面全绿（Windows ctest 228/228、e2e全语料8分片＋examples腿与串行逐条判等2885/0/1、WSL dbg 228/228、WSL asan 228/228零泄漏块）、守卫演练三段实跑、终审0 Critical/0 Important（6 Minor缓办入账）、master落地合并唯一冲突keep-both |
-| v0.16.30 | 已交付 | 标准库补全与命名整备：io.print/eprint改printLine/eprintLine并配编译期具名退役表（先例out标记与强制三函数）、容器尺寸动词统一length()、thread.getFailure与tensor标量臂正名、fs补路径/属性/操作三族（join迁.n，新面能用nlang实现的以.n落实）、web三处私有路径助手收敛；四面全绿（原子重编零错、Windows e2e 2902-0-1、WSL e2e 2899-0-4、ctest三面3/3）、终审0 Critical/4 Important全修（退役误报按形状收口、fs.move目录失败必抛）、递延四Minor顺手清账、master落地合并 | [设计](dev/stdlib_completion_v01630_design.md)、[计划](dev/stdlib_completion_v01630_plan.md) |
+| v0.16.26 | 已交付 | npkg小项清账＋Linux持续集成（TGZ/DEB包与CI工作流） | [设计](dev/linux_ci_design.md) |
+| v0.16.27 | 已交付 | 编译器智能指针改造＋标准库大文件拆分结案＋递延四项清账 | [设计](dev/smart_pointer_conversion_design.md)、[拆分结案](dev/stdlib_split_closure_design.md)、[递延清账](dev/deferred_settlement_v01627_design.md) |
+| v0.16.28 | 已交付 | 端到端测试的确定性与分片转正为默认跑法 | [设计](dev/e2e_determinism_v01628_design.md)、[前门修复](dev/e2e_frontdoor_systemic_fix_design.md) |
+| v0.16.29 | 已交付 | TheAST进程级单例去单例化；e2e运行器过期守卫扩至原生包DLL | |
+| v0.16.30 | 已交付 | 标准库补全与命名整备：printLine/eprintLine、容器length()统一、fs路径三族 | [设计](dev/stdlib_completion_v01630_design.md)、[计划](dev/stdlib_completion_v01630_plan.md) |
+
+### 0.17.x：异常机制与结构化并发
+
+异常改进线从0.17.1开始：先做结构化并发与协作取消，再做错误信息模型、推断throws与Result。合理性优先，不向下兼容，不吸收现代语言中不合理的特性；详细设计与各版计划不在本文件展开，见[路线](dev/exception_improvements_017x_roadmap.md)。
+
+| 版本 | 状态 | 做什么 | 设计与记录 |
+| --- | --- | --- | --- |
+| v0.17.1 | 已交付 | 取消根与协作取消基础（运行/join/get/timer/selectAny/BlockedNative；同步原语与IO停泊不含） | [路线](dev/exception_improvements_017x_roadmap.md) |
+| v0.17.2 | 已交付 | 停泊取消（mutex/semaphore/channel的已提交交接与IO的parkForIo重试协议） | 同上 |
+| v0.17.3 | 计划中 | 结构化任务域与默认结构化spawn | 同上 |
+| v0.17.4 | 计划中 | 多失败聚合与清理抑制 | 同上 |
+| v0.17.5 | 计划中 | 异步因果回溯 | 同上 |
+| v0.17.6 | 计划中 | 错误码、类别、上下文与目录 | 同上 |
+| v0.17.7 | 计划中 | 推断抛出摘要 | 同上 |
+| v0.17.8 | 计划中 | Option/Result标准库 | 同上 |
+| v0.17.9 | 计划中 | `?`/try传播表达式 | 同上 |
+| v0.17.10 | 计划中 | 嵌入/FFI C错误ABI | 同上 |
+| v0.17.11 | 计划中 | 收口与逐项裁决 | 同上 |
+
 ## 合并记录
 
 | 次序 | 时间 | 成版 | 内容 |
@@ -211,13 +224,14 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | CUDA Graphs | v0.14.18 | 等有真实的使用场景，并满足评审定下的三项条件 |
 | 多块设备并发执行张量操作时的错误状态和资源加锁 | 2026-12-23登记，由v0.15.0.f3顺延 | 单独立项。v0.15.0.f1至f3只修了单线程下就能看到的问题 |
 | 验证方面的检查全部登记为自动化测试 | 2026-12-23登记 | 已由v0.16.20解决（2026-12-25） |
-| ASan下张量原生SIMD归约越界读（`VecReduceSse2.cpp`的`SumF32Sse2`，`_mm_loadu_ps`尾部读过界16字节；三份普查均在，预存缺陷非v0.16.27引入） | 2026-12-27登记（v0.16.27普查发现） | 已由v0.16.27解决（2026-12-27）：触发形`count%4∈{0,1}`；同习语两处一并修复，尾形逐层回归覆盖 |
-| TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 多构建器生命期交叠时先析构者清空后者的合并树（潜在缺陷非泄漏源）；去单例须为运行时反查（InstanceOf、SnLiteralExpr::EvalByRTTI）设计「当前树」接口，随v0.17量级工程另行立项。2026-12-28用户裁定改号v0.16.29立项，已由v0.16.29交付（2026-12-30盖章） |
-| 运行器过期守卫不含原生包DLL | 2026-12-28登记（v0.16.28执行发现） | 原生源改动后需手建nlang_net与nlang_embed_deploy，失败响亮不静默；补守卫需跨平台定位原生包，等下个版本立项。已由v0.16.29接手（跨平台定位与过期判定入守卫），已交付 |
+| 数组类型原语的空类型参数硬化（`ArrayInstantiationElem`、`SameArrayType`） | v0.16.21复审登记 | 2026-12-28评审实证12处调用点当前全部先判空、无现实可达路径；一旦有调用点疏漏即可能重演崩溃。改动量各一行，与下标入口防护同族，随触碰这两个原语的版本顺手做，不单独立项 |
+| ASan下张量原生SIMD归约越界读 | 2026-12-27登记（v0.16.27普查发现） | 已由v0.16.27解决：尾越界两处同修，逐层回归覆盖 |
+| TheAST进程级单例的去单例化 | 2026-12-27登记（v0.16.27项三普查发现） | 已由v0.16.29交付（2026-12-30盖章） |
+| 运行器过期守卫不含原生包DLL | 2026-12-28登记（v0.16.28执行发现） | 已由v0.16.29交付（跨平台定位与过期判定入守卫） |
 | 分片腿顺序执行 | 2026-12-28登记（v0.16.28执行发现） | 前门目标是判词守恒而非墙钟；等CI时长成为瓶颈时再立项并行化 |
-| math缩写族（absi/absf/mini/maxi/minf/maxf/clampi/clampf） | 2026-12-30登记（v0.16.30普查） | 机制先例树内已证（tensor.n同名.n超载派生异名native、net下划线native＋.n包装），无立项前置；缓议纯因范围与churn（e2e实测46处/6文件），C系abs/fabs先例可辩护现状。等该面再被触碰时顺手做 |
+| math缩写族（absi/absf/mini/maxi/minf/maxf/clampi/clampf） | 2026-12-30登记（v0.16.30普查） | 机制先例树内已证，等该面再被触碰时顺手做 |
 | Object.equals/String.equals返回int、Dict.remove返回int而Set.remove返回bool | 2026-12-30登记（v0.16.30普查） | 前奏协议改动，触及所有override与全语料，量级自成一版 |
-| fs缓议四项：split、递归walk、temp文件、权限/属主属性 | 2026-12-30登记（v0.16.30设计§五） | split无调用方（basename/dirname可组合）；walk的排序与过滤语义需独立设计；temp的清理生命期需独立设计；权限属POSIX位与Windows ACL的平台矩阵。各自等真实调用方或独立设计再立项 |
+| fs缓议四项：split、递归walk、temp文件、权限/属主属性 | 2026-12-30登记（v0.16.30设计§五） | 各自等真实调用方或独立设计再立项 |
 
 另有一项长期豁免：`e2e_runner_timing_gate`里的三项检查因为本机IPv4环回的ping性能问题而豁免，2026-11-26决定不解冻。
 
@@ -230,20 +244,23 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 - 基于LLVM的本地代码生成后端。等通用代码出现真实性能瓶颈再立项。
 - 包管理器，管理模块之间的依赖。远期特性中最先实施，与验证线第三批的AI代理评审工具协同。
 - web框架的其余功能，以[设计文档](dev/web_framework_design.md)第九章为准。等实际使用拉动。
+- 标准库大文件继续拆分的候选：`stdlib/regex.n`；`stdlib/web.n`的包级核心；http核心接口化之后再分出传输层。拆分之前先用`tools/stdlib_module_graph.py`测量模块之间的引用关系。风险低，与包管理器配套。
 - 字符串不装箱的替代方案（并入对象堆、带标签的引用）。成本很高，要评估须单独立项。等profiling证明装箱是真瓶颈。
 - LSP支持（VS Code、JetBrains）。最后实施。
 - macOS支持。
 - 安装包组件化（只装工具或只装IDE），并捆绑VC++运行库。随版本顺手做。
 - 文档子系统：把示例审计扩展到规范和VM架构文档里需要运行的代码块；决定是否做中英双站。随版本顺手做。
 - 明确不做、有需要再立项：`fp16`和`bf16`、`bool`元素类型、神经网络层的组合、自动求导、ROCm和Metal后端。
+- 不排期：`///`包裹的多行注释。
 
 ## 实施优先级
 
-验证线（v0.16.21至v0.16.24及其后三批）是既定主线。远期项按下面的顺序实施，以批次间隙穿插的节奏推进。
+验证线（v0.16.21至v0.16.24及其后三批）是既定主线；包管理器P1已交付。异常机制与结构化并发线（0.17.1起）是下一条主线，先于下面的远期项。远期项按下面的顺序实施，以批次间隙穿插的节奏推进。
 
 | 优先级 | 阶段 | 说明 |
 |--------|------|------|
-| P1 | 包管理器 | 远期特性中最先实施（用户指示2026-12-26）。模块系统的地基已成熟（NCU 2.36、包产物编译期使用、十三个标准库包），缺的是分发与依赖声明这一层；与验证线第三批的AI代理评审工具协同 |
+| P0 | 异常机制与结构化并发 | 0.17.1起先A后B；详见[路线](dev/exception_improvements_017x_roadmap.md) |
+| P1 | 包管理器 | 远期特性中最先实施（用户指示2026-12-26），已交付v0.16.25。模块系统的地基已成熟（NCU 2.36、包产物编译期使用、十三个标准库包），缺的是分发与依赖声明这一层；与验证线第三批的AI代理评审工具协同 |
 | P2 | Linux的持续集成构建（TGZ包和DEB包） | 保住v0.14.10的移植成果，并销账「net端到端测试在Linux上运行」的递延；macOS支持随后复用同一套打包管线。v0.16.26已交付 |
 | P3 | 编译器智能指针改造、标准库大文件拆分 | 穿插在批次之间的工程质量投资；智能指针改造也是LLVM后端的前置准备。v0.16.27已交付 |
 | P4 | LSP支持 | 最后实施（用户指示2026-08-21） |
