@@ -27,9 +27,17 @@ Targets ReadPolicy(const fs::path& file, fs::path& baseline)
     Targets targets;
     for (auto* node = root->FirstChildElement(); node; node = node->NextSiblingElement()) {
         if (string(node->Name()) != "target") throw std::runtime_error("unknown policy element");
-        Attributes(*node, {"name"});
+        //v0.16.33 §4: pending marks an AI-drafted target (harvested
+        //examples or unconfirmed contracts) that strict must refuse.
+        Attributes(*node, {"name", "pending"});
         auto added = targets.emplace(Required(*node, "name"), Target{});
         if (!added.second) throw std::runtime_error("duplicate verification target");
+        if (const char* pending = node->Attribute("pending")) {
+            const string value = pending;
+            if (value != "true" && value != "false")
+                throw std::runtime_error("invalid pending attribute");
+            added.first->second.pending = value == "true";
+        }
         std::set<string> ids;
         for (auto* row = node->FirstChildElement(); row; row = row->NextSiblingElement()) {
             if (string(row->Name()) != "example" || row->FirstChildElement())

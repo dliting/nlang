@@ -3976,6 +3976,19 @@ else()
     message(STATUS "stdlib_split_census_selftest skipped: Python3 not found")
 endif()
 
+# Acceptance-example harvest selftest (tools/acceptance_harvest_test.py):
+# the v0.16.33 sec4 provenance contract -- every emitted row names a real
+# line, template target lines yield no hint, duplicates collapse to the
+# first provenance, and deliberate bad-byte fixtures do not stop the scan.
+if(Python3_FOUND)
+    add_test(NAME acceptance_harvest_selftest
+        COMMAND ${PYTHON3_EXECUTABLE}
+            ${PROJECT_SOURCE_DIR}/tools/acceptance_harvest_test.py
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR})
+else()
+    message(STATUS "acceptance_harvest_selftest skipped: Python3 not found")
+endif()
+
 # Whole-tree stdlib layout verdict (tools/stdlib_module_layout.py --tree):
 # the three tree invariants -- import-acyclicity between module files, the
 # EFFECTIVE per-file size cap, and no same-package top-level namesake --

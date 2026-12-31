@@ -42,6 +42,8 @@ struct Target {
     //MissingProperty. A default-range target with nothing to check is
     //simply passed (v0.16.32 §2).
     bool policy = false;
+    //v0.16.33 §4: an AI draft without independent grounding; strict refuses it.
+    bool pending = false;
 };
 using Targets = std::map<string, Target>;
 
@@ -310,6 +312,9 @@ void VerifySelected(Output& out, const SnFunction& fn, const Target& target, con
     auto present = Properties(fn);
     if (target.policy && plan.goals.empty() && plan.diagnostics.empty())
         out.Add({TargetKey(fn), "scope", "MissingProperty", "no proof obligations"});
+    //v0.16.33 §4: a pending draft cannot ground a strict pass; inert without --strict.
+    if (opts.strict && target.pending)
+        out.Add({TargetKey(fn), "scope", "MissingProperty", "pending example needs confirmation"});
     if (opts.strict && calls.complete) {
         //An assertion can produce several paths, or none after an early return.
         std::set<std::pair<size_t, size_t>> proved;

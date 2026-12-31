@@ -153,6 +153,40 @@ def main():
         assert ("statement", "Unsupported") in [(c["property"], c["status"])
                                                 for c in rows
                                                 if c["function"] == "Int32 main()"], rows
+        # 8. pending="true" marks a target whose examples and contracts are
+        #    an AI draft without independent grounding (v0.16.33 sec4): a
+        #    draft cannot be what a strict pass stands on, so --strict
+        #    refuses it with a MissingProperty row and a blocked gate.
+        #    Without --strict the attribute is inert — ordinary policy
+        #    verification neither knows nor cares about the marker — and
+        #    the attribute value itself is true or false, nothing else.
+        (root / "accepted.n").write_text(overloads, encoding="utf8")
+        (root / "current.n").write_text(overloads, encoding="utf8")
+        def pending_policy(value):
+            (root / "policy.xml").write_text(
+                '<verification baseline="accepted.n">'
+                '<target name="%s" pending="%s"/></verification>' % (INT, value),
+                encoding="utf8")
+        pending_policy("true")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        rows = [c for c in report_checks(report) if c["target"] == INT]
+        assert any(c["property"] == "scope" and c["status"] == "MissingProperty"
+                   and c["message"] == "pending example needs confirmation"
+                   for c in rows), rows
+        assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+        pending_policy("maybe")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert run.returncode == 1 and report["gate"] == "blocked", (run.returncode, report["gate"])
+        assert any(c["property"] == "configuration" and c["status"] == "Error"
+                   for c in report_checks(report)), report
+        pending_policy("true")
+        run = verify()
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, (report["gate"], run.returncode)
+        assert not any(c["property"] == "scope" and c["status"] == "MissingProperty"
+                       for c in report_checks(report)), report
         print("target identity checks passed")
 
 
