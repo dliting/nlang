@@ -55,12 +55,49 @@ static void TestCrlfSourceAnalyzes(const std::string& stdlibDir) {
     CHECK(ok);
 }
 
+static void TestIndirectCallRejectsNotCrashes(const std::string& stdlibDir) {
+    //Call through a func-typed local: the callee expression resolves to
+    //no SnFunction and the callbacks map holds no lambda for it. Invoke
+    //must report the shape as unsupported — the default sweep walks every
+    //function (v0.16.32 sec2), so real corpus files hit this shape, and
+    //a null-callee dereference segfaulted the whole tool
+    //(examples/delegates_tour.n) instead of reporting 未能检查完.
+    const std::string source =
+        "using BinOp = func<int, int>;\n"
+        "int bar(int x) { return x + 1; }\n"
+        "int main() { BinOp g = bar; return g(1); }\n";
+    BuildParams params;
+    params.m_SourceFiles.push_back("indirect.n");
+    params.m_sOutputModule = "indirect";
+    params.m_sStdLibDir = stdlibDir;
+    ListCompileLogger logger;
+    ModuleBuilder builder(params, logger);
+    CHECK(builder.AnalyzeSource(source));
+    for (auto& member : builder.TreeRootView().Members())
+        if (member.Kind() == NK_Function && member.Name() == "main") {
+            const auto plan = Generate(static_cast<const SnFunction&>(member));
+            //First diagnostic wins: the assignment `g = bar` rejects
+            //(unknown callback target — a named function is not a lambda
+            //the model can inline) before the call site is reached. The
+            //Invoke null-callee guard beneath stays the crash fix for
+            //shapes that reach it (field/element calls); check_targets.py
+            //pins the whole delegates_tour end to end.
+            CHECK(plan.diagnostics.size() == 1);
+            CHECK(plan.diagnostics.at(0).message == "unknown callback target");
+            CHECK(plan.diagnostics.at(0).category == "unsupported_construct");
+            CHECK(plan.diagnostics.at(0).property == "statement");
+            return;
+        }
+    throw std::runtime_error("missing main");
+}
+
 int main(int argc, char** argv) {
     if (argc != 6) return 2;
     Runtime::StaticInit();
     TypeCastInfo::StaticInit();
     try {
         TestCrlfSourceAnalyzes(argv[2]);
+        TestIndirectCallRejectsNotCrashes(argv[2]);
         std::ifstream file(argv[1]);
         std::string source((std::istreambuf_iterator<char>(file)), {});
         BuildParams params;

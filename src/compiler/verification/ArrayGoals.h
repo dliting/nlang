@@ -1,5 +1,5 @@
 #pragma once
-#include "ExitGoals.h"
+#include "FaultModel.h"
 #include <nlang/compiler/Verification.h>
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/SnData.h>
@@ -40,6 +40,16 @@ inline Site Source(const SyntaxNode& node)
 {
     throw Diagnostic{Source(node), message, category};
 }
+
+//The exit-path emitter (defined in ExitGoals.h): the array generators
+//below fire faults through it so a fault inside a try reaches the
+//handler model. Declared here — after State, whose type the signature
+//needs — so the calls below resolve against this declaration instead of
+//instantiation-time ADL; the WSL gate caught the missing edge in
+//v0.16.32 because MSVC permissive lookup masked it.
+template<class G>
+void Fault(G&, State&, SyntaxNode& node, GoalKind kind,
+           TermId predicate, FaultSource source);
 
 inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
 {

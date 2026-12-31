@@ -144,9 +144,17 @@ struct Generator {
         auto* fn = call.Callee();
         if (limits.nvm && HasReceiverFields(state))
             Reject(call, "NVM call entry may invalidate receiver fields");
-        auto callback = state.callbacks.find(call.Field());
-        if (!fn && callback != state.callbacks.end() && callback->second)
-            return InlineClosure(*this, state, call, *callback->second);
+        //No resolved callee and no lambda under the call's name: the call
+        //goes through a func-typed local or field (delegates_tour.n — the
+        //default sweep of v0.16.32 sec2 walked main() into this shape and
+        //the missing guard order dereferenced null). Rejecting here keeps
+        //the shape an honest 未能检查完; every callee below is non-null.
+        if (!fn) {
+            auto callback = state.callbacks.find(call.Field());
+            if (callback != state.callbacks.end() && callback->second)
+                return InlineClosure(*this, state, call, *callback->second);
+            Reject(call, "expected a direct call to a local function with a body");
+        }
         //v2.37 (0.16.31 design §3): a body-less face with an attached
         //contract surface calls as a trusted face — an imported stub
         //carries the loader-verified summary's clauses; a local native
@@ -158,7 +166,7 @@ struct Generator {
         //body-less predicate.)
         const bool bodyless = !fn->Body();
         const bool trustedFace = bodyless && !fn->Contracts().empty();
-        if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
+        if (!calls || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
             (fn->ContainFlags(NF_Native) && !trustedFace) ||
             (bodyless && !trustedFace))
             Reject(call, "expected a direct call to a local function with a body");

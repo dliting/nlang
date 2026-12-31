@@ -1,5 +1,6 @@
 #pragma once
 #include "CallSession.h"
+#include "FaultModel.h"
 #include "InterfaceGoals.h"
 #include <unordered_set>
 
@@ -18,20 +19,11 @@ void Branch(G& g, State state, SnIfStmt& stmt, States& out)
     }
 }
 
-//The four runtime faults that join the exception path model (v0.16.32
-//design §1), each with the VM class the fault surfaces as (stdlib/lang.n
-//declares all four as direct children of Exception). Catch matching is
-//by NAME against the alternative's resolved chain: the class names are
-//the runtime contract, and pointer identity would re-implement the
-//binder's shadowing rules for no gain. check_exceptions.py pins
-//concrete-class, ancestor (Exception) and multi-alternative catches.
-enum class FaultSource : uint8_t {
-    DivByZero,
-    IndexBounds,
-    NullPointer,
-    RuntimeAssert,
-};
-
+//Catch matching is by NAME against the alternative's resolved chain:
+//the class names are the runtime contract (FaultModel.h holds the fault
+//vocabulary), and pointer identity would re-implement the binder's
+//shadowing rules for no gain. check_exceptions.py pins concrete-class,
+//ancestor (Exception) and multi-alternative catches.
 struct Pending {
     State state;
     //Fault exits originate at expressions, throws/breaks/returns at
@@ -48,17 +40,6 @@ struct Handler {
     LoopEdges* loop;
     std::vector<Pending> pending;
 };
-
-inline const char* FaultName(FaultSource source)
-{
-    switch (source) {
-    case FaultSource::DivByZero: return "DivByZeroException";
-    case FaultSource::IndexBounds: return "IndexOutOfBoundsException";
-    case FaultSource::NullPointer: return "NullPointerException";
-    case FaultSource::RuntimeAssert: return "AssertionException";
-    }
-    return "Exception";
-}
 
 inline bool CatchesFault(const SnClassDecl& alternative, FaultSource source)
 {

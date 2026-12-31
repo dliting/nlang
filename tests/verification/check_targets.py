@@ -135,6 +135,24 @@ def main():
         assert run.returncode == 2 and data["gate"] == "passed", (run.returncode, data["gate"])
         assert [(c["function"], c["property"], c["status"]) for c in rows] == [
             ("Int32 main()", "entry", "Feasible"), ("Int32 main()", "statement", "Unsupported")], rows
+        # 7. The corpus crash shape: delegates_tour walks func values
+        #    (bound refs, out delegates, containers of func) — beyond the
+        #    current model, so every swept function lands 未能检查完 or
+        #    proves clean. The point of the pin: the tool REPORTS instead
+        #    of segfaulting — the default sweep crashed the whole process
+        #    here before the v0.16.32 Invoke null-callee guard fix.
+        tour = Path(__file__).resolve().parents[2] / "examples/delegates_tour.n"
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, tour],
+                             capture_output=True, timeout=90)
+        data = json.loads(run.stdout)
+        rows = report_checks(data)
+        assert run.returncode == 2 and data["gate"] == "passed", (run.returncode, data["gate"])
+        conclusions = {f["function"]: f["conclusion"] for f in data["functions"]}
+        assert conclusions["Int32 bar(Int32 x)"] == "passed", conclusions
+        assert conclusions["Int32 main()"] == "incomplete", conclusions
+        assert ("statement", "Unsupported") in [(c["property"], c["status"])
+                                                for c in rows
+                                                if c["function"] == "Int32 main()"], rows
         print("target identity checks passed")
 
 
