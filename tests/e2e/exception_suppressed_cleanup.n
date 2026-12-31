@@ -1,0 +1,13 @@
+//v0.17.4: a finally replacement keeps the displaced exception in
+//suppressed (and in the cause chain).
+void fail() { throw Exception("primary"); }
+void cleanup() { throw Exception("cleanup"); }
+int main() {
+    try {
+        try { fail(); } finally { cleanup(); }
+    } catch (Exception e) {
+        if (e.suppressed.length() != 1) return 1;
+        if (e.suppressed.get(0).message != "primary") return 2;
+        return 7;
+    }
+}

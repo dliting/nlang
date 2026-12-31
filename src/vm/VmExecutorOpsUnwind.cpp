@@ -367,9 +367,14 @@ void VmExecutor::LinkReplacementJunction(int32_t newer, int32_t older) {
         //the replaced exception under the chain tail (a shared node
         //then extends both wrappers' report chains — the append form).
         AppendCauseChainTail(m_structHeap, newer, older);
+        //v0.17.4: also record the displaced exception as suppressed.
+        //The cause link is written first; the report skips suppressed
+        //entries already reachable through the cause chain.
+        AppendSuppressed(newer, older);
         return;
     }
     m_structHeap[static_cast<size_t>(newer)][5] = older;
+    AppendSuppressed(newer, older);
 }
 
 //The search owner: the frame with an active (or just completed)

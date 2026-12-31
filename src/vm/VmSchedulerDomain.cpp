@@ -5,6 +5,7 @@
     and kept under the source/function size budgets.
 ---*/
 #include "VmScheduler.h"
+#include <cstdio>
 #include <algorithm>
 #include <climits>
 
@@ -76,41 +77,87 @@ void VmScheduler::NotifyChildTerminalDrain(ExecutionContext* parent) {
     FinishDrainedDomain(parent);
 }
 
-//Pick the smallest-id unobserved failure from the parent's ledger.
-int32_t VmScheduler::AdoptDomainFailure(ExecutionContext* parent) {
-    int bestId = INT_MAX;
-    int32_t bestExc = 0;
+//Collect every currently-unobserved child failure, ordered by child id.
+std::vector<std::pair<int, int32_t>>
+VmScheduler::CollectUnobservedFailures(ExecutionContext* parent) {
+    std::vector<std::pair<int, int32_t>> out;
     for (const auto& entry : parent->domainFailures) {
         ExecutionContext* child = FindMutable(entry.first);
-        if (child && !child->failObserved && entry.first < bestId) {
-            bestId = entry.first;
-            bestExc = entry.second;
-        }
+        if (child && !child->failObserved && entry.second > 0)
+            out.emplace_back(entry.first, entry.second);
     }
-    if (bestExc > 0) {
-        ExecutionContext* child = FindMutable(bestId);
-        if (child)
-            child->failObserved = true;   //the parent's report owns it now
-    }
-    return bestExc;
+    std::sort(out.begin(), out.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    return out;
 }
 
-void VmScheduler::FinishDrainedDomain(ExecutionContext* ctx) {
-    const int32_t adopted = AdoptDomainFailure(ctx);
-    ContextState terminal = ContextState::Finished;
-    if (ctx->domainOutcome == ExecutionContext::DomainOutcome::Failed) {
+void VmScheduler::SetDomainExceptionOps(
+        std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)> makeGroup,
+        std::function<void(int32_t,int32_t)> appendSuppressed) {
+    GilEnsureGuard g(*this);
+    m_makeGroup = std::move(makeGroup);
+    m_appendSuppressed = std::move(appendSuppressed);
+}
+
+void VmScheduler::MarkFailuresObserved(
+        const std::vector<std::pair<int, int32_t>>& failures) {
+    for (const auto& f : failures)
+        if (ExecutionContext* child = FindMutable(f.first))
+            child->failObserved = true;
+}
+
+void VmScheduler::DecideDomainOutcome(
+        ExecutionContext* ctx,
+        const std::vector<std::pair<int, int32_t>>& failures,
+        ContextState& terminal, int32_t& terminalExc) {
+    switch (ctx->domainOutcome) {
+    case ExecutionContext::DomainOutcome::Failed:
         terminal = ContextState::Failed;
-        if (ctx->domainExcHeapIdx <= 0)
-            ctx->failExcHeapIdx = adopted;
-    } else if (ctx->domainOutcome
-               == ExecutionContext::DomainOutcome::Cancelled) {
+        if (ctx->domainExcHeapIdx > 0) {
+            for (const auto& f : failures)
+                if (m_appendSuppressed)
+                    m_appendSuppressed(ctx->domainExcHeapIdx, f.second);
+            MarkFailuresObserved(failures);
+            terminalExc = ctx->domainExcHeapIdx;
+        } else if (failures.size() >= 2) {
+            terminalExc = m_makeGroup ? m_makeGroup(failures) : 0;
+            if (terminalExc <= 0) terminalExc = failures.front().second;
+            MarkFailuresObserved(failures);
+        } else if (failures.size() == 1) {
+            terminalExc = failures.front().second;
+            MarkFailuresObserved(failures);
+        }
+        break;
+    case ExecutionContext::DomainOutcome::Cancelled:
         terminal = ContextState::Cancelled;
-        ctx->failExcHeapIdx = ctx->domainExcHeapIdx;
-        ctx->cancelExcHeapIdx = ctx->domainExcHeapIdx;
-    } else if (adopted > 0) {
-        terminal = ContextState::Failed;
-        ctx->failExcHeapIdx = adopted;
+        for (const auto& f : failures)
+            if (ctx->domainExcHeapIdx > 0 && m_appendSuppressed)
+                m_appendSuppressed(ctx->domainExcHeapIdx, f.second);
+        MarkFailuresObserved(failures);
+        terminalExc = ctx->domainExcHeapIdx;
+        ctx->cancelExcHeapIdx = terminalExc;
+        break;
+    default: {
+        int32_t exc = 0;
+        if (failures.size() >= 2) {
+            exc = m_makeGroup ? m_makeGroup(failures) : 0;
+            if (exc <= 0) exc = failures.front().second;
+        } else if (failures.size() == 1) {
+            exc = failures.front().second;
+        }
+        if (exc > 0) {
+            terminal = ContextState::Failed;
+            terminalExc = exc;
+            MarkFailuresObserved(failures);
+        }
+        break;
     }
+    }
+}
+
+void VmScheduler::NotifyDomainTerminal(ExecutionContext* ctx,
+                                       ContextState terminal) {
+    //failExcHeapIdx is set by the caller.
     ctx->domainExcHeapIdx = 0;
     ctx->domainFailures.clear();
     ctx->state = terminal;
@@ -141,6 +188,18 @@ void VmScheduler::FinishDrainedDomain(ExecutionContext* ctx) {
         m_stopRequested = true;
         m_runQueueCv.notify_all();
     }
+}
+
+void VmScheduler::FinishDrainedDomain(ExecutionContext* ctx) {
+    auto failures = CollectUnobservedFailures(ctx);
+    ContextState terminal = ContextState::Finished;
+    int32_t terminalExc = 0;
+    DecideDomainOutcome(ctx, failures, terminal, terminalExc);
+    ctx->failExcHeapIdx = terminalExc;
+    ctx->domainExcHeapIdx = 0;
+    ctx->domainFailures.clear();
+    ctx->state = terminal;
+    NotifyDomainTerminal(ctx, terminal);
 }
 
 bool VmScheduler::BeginDomainDrain(

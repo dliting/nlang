@@ -236,6 +236,62 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
             m_structHeap[static_cast<size_t>(listHeapIdx)][1] = listHandle;
             m_structHeap[static_cast<size_t>(thisHeapIdx)][3] = listHeapIdx;
         }
+        //cell[7] = suppressed (v0.17.4): its own usable empty List.
+        int32_t supHeapIdx = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (supHeapIdx > 0) {
+            int32_t supHandle = AllocListHandle();
+            m_structHeap[static_cast<size_t>(supHeapIdx)][1] = supHandle;
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = supHeapIdx;
+        }
+        return;
+    }
+
+    //v0.17.4: ExceptionGroup ctor. Formals (this, message, exceptions,
+    //cause); cell9 carries the inner List<Exception>.
+    if (intrinsicId == INTR_ExceptionGroup_Ctor) {
+        int32_t thisHeapIdx;
+        std::memcpy(&thisHeapIdx, locals + callParamBase, sizeof(thisHeapIdx));
+        if (thisHeapIdx <= 0
+            || static_cast<size_t>(thisHeapIdx) >= m_structHeap.size())
+            throw std::runtime_error(
+                "NLang VM: ExceptionGroup ctor on invalid instance");
+        int32_t msgHandle;
+        std::memcpy(&msgHandle, locals + callParamBase + kFrameSlotBytes,
+                    sizeof(msgHandle));
+        int32_t innerIdx;
+        std::memcpy(&innerIdx, locals + callParamBase + 2 * kFrameSlotBytes,
+                    sizeof(innerIdx));
+        int32_t causeIdx;
+        std::memcpy(&causeIdx, locals + callParamBase + 3 * kFrameSlotBytes,
+                    sizeof(causeIdx));
+        if (innerIdx <= 0
+            || static_cast<size_t>(innerIdx) >= m_structHeap.size())
+            RaiseNlangException(m_exceptionClassIdx,
+                "ExceptionGroup requires a non-null exception list");
+        const int32_t innerHandle
+            = m_structHeap[static_cast<size_t>(innerIdx)][1];
+        if (innerHandle <= 0
+            || static_cast<size_t>(innerHandle) > m_listStore.size()
+            || m_listStore[static_cast<size_t>(innerHandle) - 1]
+                   .elements.empty())
+            RaiseNlangException(m_exceptionClassIdx,
+                "ExceptionGroup requires at least one exception");
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][1] = msgHandle;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][5] = causeIdx;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = innerIdx;
+        int32_t bt = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (bt > 0) {
+            m_structHeap[static_cast<size_t>(bt)][1] = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][3] = bt;
+        }
+        int32_t sup = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (sup > 0) {
+            m_structHeap[static_cast<size_t>(sup)][1] = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = sup;
+        }
         return;
     }
 
@@ -261,7 +317,13 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
                     sizeof(causeIdx));
         m_structHeap[static_cast<size_t>(thisHeapIdx)][1] = msgHandle;
         m_structHeap[static_cast<size_t>(thisHeapIdx)][5] = causeIdx;
-        m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = reasonHandle;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = reasonHandle;
+        int32_t supHeapIdx = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (supHeapIdx > 0) {
+            m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = supHeapIdx;
+        }
         int32_t listHeapIdx = AllocClassOnHeap(
             static_cast<uint16_t>(m_listClassIdx));
         if (listHeapIdx > 0) {

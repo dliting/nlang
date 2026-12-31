@@ -15,11 +15,12 @@
 //The constructor is private so user code cannot fabricate a Throwable;
 //the VM allocates it directly for internal failures. Field order is
 //part of the object layout the VM relies on (message, backtrace,
-//cause).
+//cause, suppressed).
 const class Throwable {
     public string message;
     public List<string> backtrace;
     public Throwable cause;
+    public List<Throwable> suppressed;
     private native Throwable(string message, Throwable cause = null);
 }
 
@@ -76,6 +77,14 @@ const class InitializationException : Exception {
 const class Cancelled : Throwable {
     public string reason;
     private native Cancelled(string message, string reason, Throwable cause = null);
+}
+
+//Aggregate of several task failures. User-constructible; the task
+//domain builds one when more than one unobserved child fails.
+const class ExceptionGroup : Exception {
+    public List<Exception> exceptions;
+    public native ExceptionGroup(string message, List<Exception> exceptions,
+                                 Throwable cause = null);
 }
 
 //Root of the class hierarchy: every class without a declared base

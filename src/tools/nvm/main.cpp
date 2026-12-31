@@ -273,7 +273,12 @@ int main(int argc, char* argv[]) {
         module = NcuLinker::Link(loaded.units, loaded.entryKey);
         result = executor.Execute(module);
     } catch (const std::exception& e) {
-        std::cerr << "Runtime error: " << e.what() << "\n";
+        if (const auto* thrown = dynamic_cast<const NLangThrow*>(&e))
+            std::cerr << "Runtime error: "
+                      << executor.FormatExceptionReport(thrown->heapIdx)
+                      << "\n";
+        else
+            std::cerr << "Runtime error: " << e.what() << "\n";
         const auto& bt = executor.Backtrace();
         if (!bt.empty()) {
             std::cerr << "Backtrace:\n" << bt;

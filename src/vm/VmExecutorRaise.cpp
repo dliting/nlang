@@ -140,12 +140,19 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     //further allocations happen before the throw.
     if (listHeapIdx > 0)
         m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
+    //v0.17.4: cell[7] suppressed empty list.
+    int32_t supHeapIdx = AllocClassOnHeap(
+        static_cast<uint16_t>(m_listClassIdx));
+    if (supHeapIdx > 0) {
+        m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
+        m_structHeap[static_cast<size_t>(heapIdx)][7] = supHeapIdx;
+    }
     return heapIdx;
 }
 
 //v0.17.1: build the Cancelled object at the target's own entry. Layout
 //matches the Cancelled ctor: cell[1]=message, cell[3]=backtrace,
-//cell[5]=cause(null), cell[7]=reason.
+//cell[5]=cause(null), cell[7]=suppressed, cell[9]=reason.
 int32_t VmExecutor::BuildCancelled(const std::string& reason) {
     DomainGuard g(m_domainLocks, DomainId::Container);
     if (m_cancelledClassIdx < 0)
@@ -156,10 +163,16 @@ int32_t VmExecutor::BuildCancelled(const std::string& reason) {
     int32_t reasonHandle = CreateNewString(reason);
     m_structHeap[static_cast<size_t>(heapIdx)][1] = msgHandle;
     m_structHeap[static_cast<size_t>(heapIdx)][5] = 0;
-    m_structHeap[static_cast<size_t>(heapIdx)][7] = reasonHandle;
+    m_structHeap[static_cast<size_t>(heapIdx)][9] = reasonHandle;
     int32_t listHeapIdx = CreateBacktraceList();
     if (listHeapIdx > 0)
         m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
+    int32_t supHeapIdx = AllocClassOnHeap(
+        static_cast<uint16_t>(m_listClassIdx));
+    if (supHeapIdx > 0) {
+        m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
+        m_structHeap[static_cast<size_t>(heapIdx)][7] = supHeapIdx;
+    }
     return heapIdx;
 }
 

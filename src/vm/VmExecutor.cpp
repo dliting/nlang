@@ -98,6 +98,7 @@ void VmExecutor::CacheBuiltinClassIndexes(const CompiledModule& module) {
     };
     cacheExcClass("Throwable",                &m_throwableClassIdx);
     cacheExcClass("Cancelled",                &m_cancelledClassIdx);
+    cacheExcClass("ExceptionGroup",           &m_exceptionGroupClassIdx);
     cacheExcClass("Exception",                &m_exceptionClassIdx);
     cacheExcClass("NullPointerException",     &m_nullPtrExcClassIdx);
     cacheExcClass("DivByZeroException",       &m_divZeroExcClassIdx);
@@ -163,11 +164,21 @@ void VmExecutor::InitStructHeap() {
     EvalStack().clear();
 }
 
+void VmExecutor::InstallDomainExceptionOps() {
+    m_spScheduler->SetDomainExceptionOps(
+        [this](const std::vector<std::pair<int, int32_t>>& failures) {
+            return BuildExceptionGroup(failures);
+        },
+        [this](int32_t target, int32_t suppressed) {
+            AppendSuppressed(target, suppressed);
+        });
+}
+
 void VmExecutor::InitializeForRun(const CompiledModule& module) {
-    //Reset per-run state up front: if the executor is reused (e.g. a
-    //future REPL), an early throw below must not expose stale frames
-    //or backtrace from a previous run.
+    //Reset per-run state up front: a reused executor must not expose
+    //stale frames or backtrace after an early throw below.
     m_currModule = &module;
+    InstallDomainExceptionOps();
     //v0.13.22 Task 6: the statement-start bitmaps belong to the module.
     RebuildStatementStartBits();
     m_classLayout.Build(module.classes);

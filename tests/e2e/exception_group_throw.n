@@ -1,0 +1,11 @@
+//v0.17.4: a user-constructed ExceptionGroup is an ordinary Exception.
+int main() {
+    List<Exception> inner = [Exception("a"), Exception("b")];
+    ExceptionGroup g = ExceptionGroup("two", inner);
+    try { throw g; }
+    catch (ExceptionGroup e) {
+        if (e.exceptions.length() != 2) return 1;
+        if (e.exceptions.get(1).message != "b") return 2;
+        return 7;
+    }
+}

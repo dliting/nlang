@@ -87,6 +87,12 @@ public:
     //v0.17.1: true when main's terminal state is Cancelled; the host
     //maps it to exit code 130 instead of the uncaught-runtime 101.
     bool MainCancelled();
+    //v0.17.4: multi-line report for an exception object (group children,
+    //suppressed section). Public for the nvm host report.
+    std::string FormatExceptionReport(int32_t excIdx);
+    //v0.17.4: wire the scheduler domain exception callbacks.
+    void InstallDomainExceptionOps();
+    void AppendSuppressedReport(std::ostringstream& out, int32_t excIdx);
     //v0.17.3: host surfacing after the domain drain and the main-stop test.
     void SurfaceMainTerminal();
     bool CarrierShouldStop(int ctx);
@@ -3366,6 +3372,7 @@ private:
     //somehow lacks the built-in registrations).
     int16_t m_throwableClassIdx = -1;
     int16_t m_cancelledClassIdx = -1;
+    int16_t m_exceptionGroupClassIdx = -1;
     int16_t m_exceptionClassIdx = -1;
     int16_t m_nullPtrExcClassIdx = -1;
     int16_t m_divZeroExcClassIdx = -1;
@@ -3421,6 +3428,10 @@ private:
     //v0.17.2: post-native IO-cancel delivery (aborted retry vs a
     //syscall that won the race).
     void DeliverBlockingNativeCancel(ExecutionContext* ctx);
+    //v0.17.4: aggregation/suppression support.
+    int32_t BuildExceptionGroup(
+        const std::vector<std::pair<int, int32_t>>& failures);
+    void AppendSuppressed(int32_t targetExcIdx, int32_t suppressedExcIdx);
 
     //v0.8.5: the message an NLangThrow carries for a thrown exception
     //object. cell[1] holds the message string handle (the ctor intrinsic

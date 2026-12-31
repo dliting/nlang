@@ -8,6 +8,7 @@ add_library(nlang_vm
     VmSchedulerJoin.cpp
     VmSchedulerDomain.cpp
     VmExecutor.cpp
+    VmExecutorAggregate.cpp
     VmExecutorRaise.cpp
     VmExecutorPump.cpp
     VmCarrierPool.cpp

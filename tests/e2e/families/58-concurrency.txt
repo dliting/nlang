@@ -21,3 +21,4 @@ conc_domain_wait 0
 conc_domain_fail 101
 conc_domain_detach 0
 conc_domain_cancel 7
+conc_domain_multi_fail 101

@@ -204,7 +204,7 @@ void Interpreter::Impl::ThrowTranslated(VmExecutor& executor,
         std::string reason;
         try {
             uint8_t cell[8] = {};
-            executor.HostFieldCellGet(t.heapIdx, 3, cell);   //reason
+            executor.HostFieldCellGet(t.heapIdx, 4, cell);   //reason
             int32_t handle = 0;
             std::memcpy(&handle, cell, sizeof(handle));
             if (handle != 0)

@@ -32,7 +32,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -559,8 +561,20 @@ public:
     //parked). Executor then cancels the children.
     void CancelParkedDomain(int id);
     void FinishDrainedDomain(ExecutionContext* ctx);
-    int32_t AdoptDomainFailure(ExecutionContext* ctx);
+    void DecideDomainOutcome(ExecutionContext* ctx,
+        const std::vector<std::pair<int, int32_t>>& failures,
+        ContextState& terminal, int32_t& terminalExc);
+    void NotifyDomainTerminal(ExecutionContext* ctx, ContextState terminal);
+    void MarkFailuresObserved(
+        const std::vector<std::pair<int, int32_t>>& failures);
+    std::vector<std::pair<int, int32_t>> CollectUnobservedFailures(
+        ExecutionContext* ctx);
     void NotifyChildTerminalDrain(ExecutionContext* ctx);
+    //v0.17.4: executor-provided exception operations (build a group,
+    //append a suppressed item); they must not throw.
+    void SetDomainExceptionOps(
+        std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)> makeGroup,
+        std::function<void(int32_t,int32_t)> appendSuppressed);
     //Publish the delivered Cancelled object as a GC root on the context.
     void SetCancelException(int id, int32_t excIdx);
 
@@ -931,6 +945,10 @@ private:
     //ctx->resultCell（spawned 根帧的 externalResult）在后续 spawn 下
     //保持稳定——vector 会悬垂。
     std::deque<ExecutionContext> m_contexts;    //id == 下标（单调分配）
+    //v0.17.4: domain exception operations injected by the executor.
+    std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)>
+        m_makeGroup;
+    std::function<void(int32_t,int32_t)> m_appendSuppressed;
     std::deque<int> m_runQueue;                 //Runnable 且未被载体持有
     //定时器线性表（Slice 7 生产者接入；本片恒空，Reset 负责清空）。
     struct TimerEntry {

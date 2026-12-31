@@ -33,7 +33,17 @@ void VmExecutor::RunFrames(size_t baseDepth)
     //ExecutingScope/BridgeExecutingScope owning this thread's rendezvous
     //membership; nested windows stay suppressed by the poll-root gate.
     //Wrapper retained: the body below has zero headroom under the size guard.
-    RunFramesInner(baseDepth);
+    try {
+        RunFramesInner(baseDepth);
+    } catch (const NLangThrow&) {
+        throw;
+    } catch (const ParkSignal&) {
+        throw;
+    } catch (const ShutdownSignal&) {
+        throw;
+    } catch (...) {
+        throw;
+    }
 }
 
 void VmExecutor::RunFramesInner(size_t baseDepth)
@@ -116,8 +126,9 @@ void VmExecutor::DispatchFrames(size_t baseDepth)
 {
     for (;;) {
         //Window drained: every frame above baseDepth has returned.
-        if (EvalStack().size() <= baseDepth)
+        if (EvalStack().size() <= baseDepth) {
             return;
+        }
         if (DebugHooksActive())
             DispatchSegment<true>(baseDepth);
         else

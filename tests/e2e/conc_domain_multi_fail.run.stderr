@@ -1,0 +1,3 @@
+Runtime error: ExceptionGroup: 2 task(s) failed
+  - Exception: b1
+  - Exception: b2

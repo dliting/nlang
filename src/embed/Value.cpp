@@ -91,6 +91,13 @@ std::string Exception::message() const { return m_message; }
 std::string Exception::backtrace() const { return m_backtrace; }
 std::string Exception::exceptionClass() const { return m_class; }
 
+ExceptionGroup::ExceptionGroup(std::string message, std::string backtrace,
+                               std::vector<std::string> inner)
+    : Exception(std::move(message), std::move(backtrace), "ExceptionGroup"),
+      m_inner(std::move(inner)) {}
+
+std::vector<std::string> ExceptionGroup::inner() const { return m_inner; }
+
 Cancelled::Cancelled(std::string message, std::string backtrace,
                      std::string reason)
     : m_message(std::move(message)), m_backtrace(std::move(backtrace)),
