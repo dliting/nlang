@@ -48,7 +48,11 @@ for gone in ("src/vm/IntrinsicsMath.cpp", "src/vm/IntrinsicsIo.cpp",
 
 # 3. Positive control: the mechanism the deletion leans on is still there.
 NATIVE_DECL = re.compile(r"^\s*native\s+\S", re.MULTILINE)
-for ns, expected in (("math", 26), ("io", 13), ("fs", 12), ("system", 2),
+#fs grew 12 -> 19 with the ninth merge (dev v0.16.22-24): the byte
+#stream pair (dd8be34c readBytes/readFloats), writeBytes/modifiedTimeMs
+#(baeeaba3), and createdTimeMs/accessedTimeMs/isReadOnly — the retirement
+#debt note below tracks them like the rest.
+for ns, expected in (("math", 26), ("io", 13), ("fs", 19), ("system", 2),
                      ("gzip", 2)):
     source = (ROOT / "stdlib" / f"{ns}.n").read_text(encoding="utf-8")
     found = len(NATIVE_DECL.findall(source))
