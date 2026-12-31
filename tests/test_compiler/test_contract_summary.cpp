@@ -1,7 +1,7 @@
 /*---
 test_contract_summary.cpp - v2.37 contract summary capture tests.
 
-In-process ModuleBuilder coverage of the backend capture (0.17.0
+In-process ModuleBuilder coverage of the backend capture (0.16.31
 design §3, S3-8/S3-9): the public face's contract clauses lower into
 CompiledFunction::summary through the in-memory BuildUnitImages path
 (no artifact written — the wire round-trip lives in test_nculoader's

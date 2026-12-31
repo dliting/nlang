@@ -138,7 +138,7 @@ TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
         call->CalleeName() != "length" || call->Params().begin() != call->Params().end())
         Reject(expr, "expected a built-in array length read in the body");
     Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
-    //S3-10 (0.17.0 design §3): contract clauses read in the
+    //S3-10 (0.16.31 design §3): contract clauses read in the
     //Mathematical domain, the length term lives in Machine — wrap it in
     //the same conversion Bind uses instead of rejecting every
     //length-bearing contract clause.

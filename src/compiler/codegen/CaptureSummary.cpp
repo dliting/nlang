@@ -1,5 +1,5 @@
 /*---
-    CaptureSummary.cpp — v2.37 契约摘要的产码侧捕获（0.17.0 设计 §3，
+    CaptureSummary.cpp — v2.37 契约摘要的产码侧捕获（0.16.31 设计 §3，
     裁定 S3-8/S3-9）：GenerateFunction 每条记录臂末尾调用
     CaptureContractSummary，把公开面的 @requires/@ensures/@invariant
     经 contract_summary::Lower 降为规范行，同时收获体的直接效应面

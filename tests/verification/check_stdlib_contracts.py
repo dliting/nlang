@@ -1,4 +1,4 @@
-"""Stdlib contract faces (0.17.0 design §4, batch 1): a caller consumes
+"""Stdlib contract faces (0.16.31 design §4, batch 1): a caller consumes
 the math faces' clauses — requires checked at the call site, ensures
 assumed — and the report's trusted section names the faces. Array
 length and subscript properties ride the array model; an unguarded

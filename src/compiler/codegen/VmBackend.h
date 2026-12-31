@@ -231,7 +231,7 @@ public:
     UnitBuildResult GenerateUnits(SnNamespace& root,
                                   const std::vector<uint32_t>& unitIdxs);
 
-    //v2.37 contract summaries (0.17.0 design §3, S3-8): the per-function
+    //v2.37 contract summaries (0.16.31 design §3, S3-8): the per-function
     //DIRECT effect face harvested while its body emits. Blocking is NOT
     //decided here — the intrinsic channel stamps records after the walk
     //of the callee that uses it, so the native/intrinsic reach resolves

@@ -1,5 +1,5 @@
 /*---
-    ContractSummaryExpr.h — the contract-summary clause pair (0.17.0
+    ContractSummaryExpr.h — the contract-summary clause pair (0.16.31
     design §3): the capture walker lowering an AST clause condition to
     canonical SummaryExprRow rows, and the import-stub rebuilder
     building rows back into AST clause nodes. ONE header because they

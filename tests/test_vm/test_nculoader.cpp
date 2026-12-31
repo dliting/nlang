@@ -2293,7 +2293,7 @@ void TestStructInstantiationLeafRoundTrip() {
     }
 }
 
-// --- v2.37 contract summaries (0.17.0 design §3) -------------------------
+// --- v2.37 contract summaries (0.16.31 design §3) -------------------------
 // The summary is a per-record trailing block bound to its record by an
 // FNV fingerprint over (modulePath, name, signature kinds, bytecode,
 // payload). Any mismatch degrades to no-summary: load continues and the

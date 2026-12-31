@@ -275,7 +275,7 @@ target_link_libraries(test_nculoader
 )
 add_test(NAME nculoader_tests COMMAND test_nculoader)
 
-# Contract summary capture unit tests (v2.37 / 0.17.0 design §3): the
+# Contract summary capture unit tests (v2.37 / 0.16.31 design §3): the
 # backend capture's clause lowering and effect-face harvest, driven
 # in-process through ModuleBuilder BuildUnitImages (the wire round-trip
 # lives in test_nculoader, the stub attachment in the T4 tests).

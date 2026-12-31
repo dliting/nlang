@@ -192,7 +192,7 @@ struct DeferredBlock {
     uint32_t endPc = 0;
 };
 
-//v2.37 (0.17.0 design §3): contract summaries. The .ncu image carries,
+//v2.37 (0.16.31 design §3): contract summaries. The .ncu image carries,
 //per function, the contract face a verification consumer may trust:
 //the full signature spelling, the @requires/@ensures/@invariant
 //clauses as canonical quantifier-free expression rows, whether the
@@ -365,7 +365,7 @@ struct CompiledFunction {
     //records created outside the AST capture pass (intrinsics, test
     //forges) valid.
     uint8_t access = FA_Public;
-    //v2.37 (0.17.0 design §3): the function's verification contract
+    //v2.37 (0.16.31 design §3): the function's verification contract
     //face (see ContractSummary above). Written as the record's trailing
     //block, fingerprint-stamped; empty (present=false) on absence or
     //load-time degrade. Only public functions carry one on the wire —

@@ -72,7 +72,7 @@ class Direct implements Identity { public override int read(int x) { return x; }
         run("check", False, "stale")
 
         # Pack artifacts are verification inputs: swapping the .ncu under
-        # unchanged sources voids the record (0.17.0 design §3 T6). The
+        # unchanged sources voids the record (0.16.31 design §3 T6). The
         # record carries the artifact fingerprints, so a byte flip is
         # caught before any verification runs.
         (root / "face.n").write_text(

@@ -23,7 +23,7 @@
 
 namespace nlang {
 
-//v2.37 (0.17.0 design §3): parse one summary payload into out. Strictly
+//v2.37 (0.16.31 design §3): parse one summary payload into out. Strictly
 //bounded and fully consuming — any defect (truncation, cap breach, row
 //index past its clause, trailing bytes) returns false and the caller
 //degrades to present=false. The fingerprint already matched, so a
@@ -441,7 +441,7 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
                 "Invalid module: bad function access byte in '"
                 + func.name + "'");
 
-        //v2.37 (0.17.0 design §3): the contract summary, the record's
+        //v2.37 (0.16.31 design §3): the contract summary, the record's
         //trailing block after the access byte. The fingerprint is
         //recomputed from the record just read and compared to the
         //stamp; a mismatch — corrupted payload, transplanted summary,

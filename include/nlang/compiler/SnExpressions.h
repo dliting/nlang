@@ -69,7 +69,7 @@ class SnExpression;
 SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
 	const ISourceLocation &loc);
 
-//v2.37 (0.17.0 design §3): the postcondition result reference of a
+//v2.37 (0.16.31 design §3): the postcondition result reference of a
 //rebuilt contract clause (ContractSummaryExpr.h Rebuild). The source
 //shape is an identifier NAMED "result", born-resolved to the owning
 //function — ContractChecker::Bind keys the name, the verifier's

@@ -278,7 +278,7 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	//rejected ("takes no type arguments") and call-site inference
 	//missed it. The free-function stamp re-states the record's own row.
 	ApplyMethodOwnStubTable(pFunc, cf, cm, loc);
-	//v2.37 (0.17.0 design §3): a loader-verified summary re-attaches its
+	//v2.37 (0.16.31 design §3): a loader-verified summary re-attaches its
 	//contracts as real clause nodes — the SAME fn->Contracts()
 	//consumption the verifier serves on the source-inline path, parity
 	//by mechanism instead of by reconciliation. A rebuild defect (the

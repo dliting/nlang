@@ -1,6 +1,6 @@
-# v0.17.0 验证记录
+# v0.16.31 验证记录
 
-设计文档见 [v01700_solver_stdlib_design.md](v01700_solver_stdlib_design.md)。对照基线取 §2 落地前的 5ae08dd5，终态取 e290ed10。本记录按设计第 6 节四项验收组织。census 原始报告在 temp/v01700_census_postfix.json，耗时原始数据在 temp/timing170/。
+设计文档见 [v01631_solver_stdlib_design.md](v01631_solver_stdlib_design.md)。对照基线取 §2 落地前的 5ae08dd5，终态取 e290ed10。本记录按设计第 6 节四项验收组织。census 原始报告在 temp/v01631_census_postfix.json，耗时原始数据在 temp/timing170/。
 
 ## 1. 全量 ctest（验收第 1 项）
 

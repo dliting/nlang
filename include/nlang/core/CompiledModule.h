@@ -279,7 +279,7 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //layout table + template channel) and the constraint blocks carry
 //per-parameter conjunction lists. An image of any older minor misparses
 //at whichever of these fields comes first — refuse older.
-//v2.37 (0.17.0): the contract summary, one trailing block per function
+//v2.37 (0.16.31): the contract summary, one trailing block per function
 //record after the access byte (see ContractSummary in
 //CompiledModuleRecords.h). The block is optional per record (present
 //flag) but the field itself is unconditional — an older image's next

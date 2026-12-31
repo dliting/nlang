@@ -147,7 +147,7 @@ struct Generator {
         auto callback = state.callbacks.find(call.Field());
         if (!fn && callback != state.callbacks.end() && callback->second)
             return InlineClosure(*this, state, call, *callback->second);
-        //v2.37 (0.17.0 design §3): a body-less face with an attached
+        //v2.37 (0.16.31 design §3): a body-less face with an attached
         //contract surface calls as a trusted face — an imported stub
         //carries the loader-verified summary's clauses; a local native
         //declaration's annotations are the project's own claim. The
@@ -188,7 +188,7 @@ struct Generator {
                 Symbol{nextDeclaration++, 0, fn->Name(), Source(*fn)});
             args.emplace(fn, *result);
         }
-        //v2.37 (0.17.0 design §4): the proof rests on this face's clauses
+        //v2.37 (0.16.31 design §4): the proof rests on this face's clauses
         //without proving them — record the dependency so the report names
         //what was assumed, per call site, with the clause texts consumed.
         {

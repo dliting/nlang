@@ -37,7 +37,7 @@ NLANG_COMPILER_API std::string TargetKey(const SnFunction&);
 // (bodyless declaration, generic declaration, native implementation) or
 // not a namespace-level function. Its contract still binds call sites —
 // requires is checked there, ensures is assumed — but the face itself is
-// a trusted dependency, never a verification target (0.17.0 design §4:
+// a trusted dependency, never a verification target (0.16.31 design §4:
 // contract-carrying stdlib native declarations stay out of the target
 // set and the index flags them opaque).
 NLANG_COMPILER_API bool HasProofBody(const SnFunction&);

@@ -1,5 +1,5 @@
 /*---
-    Pipe transport for one long-lived solver process (v0.17.0 design §2).
+    Pipe transport for one long-lived solver process (v0.16.31 design §2).
     The child runs `exe -smt2 -in`: commands go in over stdin, each
     answer comes back as one newline-terminated s-expression on stdout,
     stderr is discarded. Per exchange the session arms a wall clock

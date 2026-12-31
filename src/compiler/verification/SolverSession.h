@@ -1,5 +1,5 @@
 /*---
-    One long-lived solver process per verification (v0.17.0 design §2).
+    One long-lived solver process per verification (v0.16.31 design §2).
     The preamble is asserted once, obligations are isolated by push/pop
     frames, and models come from get-value in the same session instead of
     a second process replaying the query. Protocol faults and process

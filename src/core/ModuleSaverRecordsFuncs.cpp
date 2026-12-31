@@ -7,7 +7,7 @@ ModuleSaverRecordsFuncs.cpp — 函数表写入（从ModuleSaver.cpp一表一TU�
 
 namespace nlang {
 
-//v2.37 (0.17.0 design §3): serialize one summary payload — the body the
+//v2.37 (0.16.31 design §3): serialize one summary payload — the body the
 //fingerprint stamps. Framing documented in ContractSummaryWire.h.
 void WriteSummaryPayload(std::string& payload, const ContractSummary& s)
 {
@@ -38,7 +38,7 @@ void WriteSummaryPayload(std::string& payload, const ContractSummary& s)
         AppendWireString(payload, name);
 }
 
-//v2.37 (0.17.0 design §3): the contract summary, the record's trailing
+//v2.37 (0.16.31 design §3): the contract summary, the record's trailing
 //block after the access byte. Absent records carry one byte; present
 //records carry fingerprint + payload so the loader can recompute and
 //degrade a mismatch without losing framing.
