@@ -11,6 +11,11 @@
 
 set(NLANG_NATIVE_MODULES math io fs tensor net system gzip)
 
+#fs carries a second TU: the byte-stream family (readBytes/readFloats/
+#writeBytes) split out of fs_native.cpp for the source-size guard; the
+#registration table stays in fs_native.cpp (one init export per library).
+set(NLANG_fs_EXTRA_SOURCES fs/fs_native_bytes.cpp)
+
 # Tensor kernel sources build once as an OBJECT library and land both in
 # the nlang_tensor DLL and in the native kernel unit tests
 # (tests/test_native_tensor) — the tests exercise the exact objects that
@@ -95,7 +100,12 @@ foreach(mod IN LISTS NLANG_NATIVE_MODULES)
             endif()
         endif()
     else()
-        add_library(nlang_${mod} SHARED ${mod}/${mod}_native.cpp)
+        #Extra TUs a module's library carries beyond <mod>_native.cpp
+        #(fs: the byte-stream family split out of fs_native.cpp for the
+        #source-size guard; the registration table stays in
+        #fs_native.cpp — one init export per native library).
+        add_library(nlang_${mod} SHARED ${mod}/${mod}_native.cpp
+            ${NLANG_${mod}_EXTRA_SOURCES})
         target_include_directories(nlang_${mod}
             PRIVATE ${PROJECT_SOURCE_DIR}/include)
         set_target_properties(nlang_${mod} PROPERTIES

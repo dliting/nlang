@@ -143,52 +143,7 @@ Options Parse(int argc, char** argv)
     return opts;
 }
 
-string Required(const tinyxml2::XMLElement& node, const char* key)
-{
-    const char* value = node.Attribute(key);
-    if (!value || !*value) throw std::runtime_error(string("missing policy attribute: ") + key);
-    return value;
-}
-
-void Attributes(const tinyxml2::XMLElement& node, const std::set<string>& allowed)
-{
-    for (auto* attr = node.FirstAttribute(); attr; attr = attr->Next())
-        if (!allowed.count(attr->Name())) throw std::runtime_error("unknown policy attribute");
-}
-
-Targets ReadPolicy(const fs::path& file, fs::path& baseline)
-{
-    tinyxml2::XMLDocument doc;
-    if (doc.LoadFile(file.u8string().c_str()) != tinyxml2::XML_SUCCESS)
-        throw std::runtime_error("cannot read verification policy");
-    const auto* root = doc.FirstChildElement("verification");
-    if (!root || doc.RootElement() != root || root->NextSiblingElement())
-        throw std::runtime_error("invalid policy root");
-    Attributes(*root, {"baseline"});
-    baseline = file.parent_path() / fs::u8path(Required(*root, "baseline"));
-    Targets targets;
-    for (auto* node = root->FirstChildElement(); node; node = node->NextSiblingElement()) {
-        if (string(node->Name()) != "target") throw std::runtime_error("unknown policy element");
-        Attributes(*node, {"name"});
-        auto added = targets.emplace(Required(*node, "name"), Target{});
-        if (!added.second) throw std::runtime_error("duplicate verification target");
-        std::set<string> ids;
-        for (auto* row = node->FirstChildElement(); row; row = row->NextSiblingElement()) {
-            if (string(row->Name()) != "example" || row->FirstChildElement())
-                throw std::runtime_error("invalid example");
-            Attributes(*row, {"name", "inputs", "expected"});
-            Example sample{Required(*row, "name")};
-            if (!ids.insert(sample.name).second) throw std::runtime_error("duplicate example");
-            if (!row->Attribute("inputs")) throw std::runtime_error("missing inputs");
-            std::istringstream inputs(row->Attribute("inputs"));
-            for (string input; inputs >> input;) sample.inputs.push_back(input);
-            if (row->Attribute("expected")) sample.expected = row->Attribute("expected");
-            added.first->second.examples.push_back(std::move(sample));
-        }
-    }
-    if (targets.empty()) throw std::runtime_error("empty policy");
-    return targets;
-}
+#include "VerifyPolicy.inc"
 
 string StatusName(Status status)
 {
@@ -396,6 +351,50 @@ void VerifySelected(Output& out, const SnFunction& fn, const Target& target, con
     out.target.clear();
 }
 
+//Baseline pass: pin each policy target's required properties against
+//the baseline image; method targets capture their class effects
+//instead. Missing or ambiguous names are reported, not fatal.
+void AdoptBaselineTargets(Output& out, Targets& targets,
+                          const Functions& functions)
+{
+    for (auto& entry : targets) {
+        auto it = functions.find(entry.first);
+        if (it == functions.end() || !it->second) {
+            out.Add({entry.first, "baseline", "MissingTarget", "missing or ambiguous baseline"});
+            continue;
+        }
+        if (entry.first.find('.') != string::npos) {
+            if (!entry.second.examples.empty()) throw std::runtime_error("method examples unsupported");
+            entry.second.effects.emplace(*it->second);
+            continue;
+        }
+        entry.second.baseline = CaptureBaseline(*it->second);
+        entry.second.required = Properties(*it->second);
+    }
+}
+
+//Verify pass: each target resolves against the compiled program —
+//class-effect targets diff their writes and promises, the rest verify
+//under the policy's limits.
+void CheckTargets(Output& out, Targets& targets, const Functions& functions,
+                  const Options& opts, Limits limits)
+{
+    for (auto& entry : targets) {
+        auto it = functions.find(entry.first);
+        if (it == functions.end() || !it->second)
+            out.Add({entry.first, "scope", "MissingTarget", "missing or ambiguous function"});
+        else if (entry.second.effects) {
+            ClassEffects now(*it->second);
+            auto& old = *entry.second.effects;
+            if (now.promises != old.promises)
+                out.Add({entry.first, "class_contract", "Failed", "protected class clauses changed"});
+            for (auto& name : now.writes)
+                if (!old.writes.count(name))
+                    out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
+        } else VerifySelected(out, *it->second, entry.second, opts, limits);
+    }
+}
+
 void Run(Output& out, const Options& opts, const string& stdlib)
 {
     Targets targets;
@@ -403,20 +402,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
         fs::path baseline;
         targets = ReadPolicy(opts.policy, baseline);
         Analyze(baseline, stdlib, [&](const Functions& functions, Limits) {
-            for (auto& entry : targets) {
-                auto it = functions.find(entry.first);
-                if (it == functions.end() || !it->second) {
-                    out.Add({entry.first, "baseline", "MissingTarget", "missing or ambiguous baseline"});
-                    continue;
-                }
-                if (entry.first.find('.') != string::npos) {
-                    if (!entry.second.examples.empty()) throw std::runtime_error("method examples unsupported");
-                    entry.second.effects.emplace(*it->second);
-                    continue;
-                }
-                entry.second.baseline = CaptureBaseline(*it->second);
-                entry.second.required = Properties(*it->second);
-            }
+            AdoptBaselineTargets(out, targets, functions);
         });
     }
     Analyze(opts.source, stdlib, [&](const Functions& functions, Limits limits) {
@@ -432,20 +418,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
             if (it == functions.end() || !it->second || !targets.erase(name))
                 throw std::runtime_error("invalid deferred target: " + name);
         }
-        for (auto& entry : targets) {
-            auto it = functions.find(entry.first);
-            if (it == functions.end() || !it->second)
-                out.Add({entry.first, "scope", "MissingTarget", "missing or ambiguous function"});
-            else if (entry.second.effects) {
-                ClassEffects now(*it->second);
-                auto& old = *entry.second.effects;
-                if (now.promises != old.promises)
-                    out.Add({entry.first, "class_contract", "Failed", "protected class clauses changed"});
-                for (auto& name : now.writes)
-                    if (!old.writes.count(name))
-                        out.Add({entry.first, "write_scope", "Failed", "additional write to " + name});
-            } else VerifySelected(out, *it->second, entry.second, opts, limits);
-        }
+        CheckTargets(out, targets, functions, opts, limits);
     }, &out, &opts.solver, opts.dependencies, opts.nvm, !opts.ioReference.empty());
 }
 } // namespace

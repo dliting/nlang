@@ -94,6 +94,30 @@ bool AnyModuleDeclaresFunction(const std::string &calleeName,
 	return false;
 }
 
+//v0.16.30 review fix: a package row may only fire where the miss is
+//genuinely the retired name's own — under its own module path on a
+//qualified call, past the shadow gate on a bare call, never over a
+//resolved member receiver's vocabulary. retire_member_miss_print and
+//friends pin every gate edge.
+bool PackageRowSpeaksForMiss(SnInvokeExpr &invoke,
+	const std::string &modulePath, const RetiredPackageFunction &retired,
+	ModuleRegistry &registry)
+{
+	if (!modulePath.empty())
+	{
+		//The qualified shape names its module: the row fires only
+		//under its own path (io.print and thread.failure stay;
+		//util.print and lib.print keep the generic text).
+		return modulePath == retired.modulePath;
+	}
+	if (CalleeIsResolvedMember(invoke))
+		return false;
+	//Bare spelling: fire only while no module in the compilation
+	//holds a live same-name function (the shadow gate —
+	//retire_shadow_module pins it).
+	return !AnyModuleDeclaresFunction(invoke.CalleeName(), registry);
+}
+
 } //namespace
 
 //v0.16.30: compile-time named retirement. A deleted stdlib name's miss
@@ -103,39 +127,17 @@ bool AnyModuleDeclaresFunction(const std::string &calleeName,
 //hint, no import state gates it. Only the invoke shape reaches this
 //arm (a chain's middle segment never does — io_func_chain_retired pins
 //that boundary), and a resolved user-declared namesake never gets here
-//at all (name resolution succeeded).
-//v0.16.30 review fix: a table hit may only fire where the miss is
-//genuinely the retired name's own — the package arm requires the
-//row's module path on a qualified call, skips a resolved member
-//receiver entirely, and on a bare call stays silent once any module
-//in the compilation declares a live same-name function; the class arm
-//requires the receiver class to come from outside this build's own
-//sources. retire_member_miss_print and friends pin every gate edge.
+//at all (name resolution succeeded). The package arm's gate lives in
+//PackageRowSpeaksForMiss above; the class arm requires the receiver
+//class to come from outside this build's own sources.
 bool ExprResolveAccessor::MaybeLogRetiredNameMiss(SnInvokeExpr &invoke,
 	const std::string &modulePath)
 {
 	if (const RetiredPackageFunction *pRetired =
 			FindRetiredPackageFunction(invoke.CalleeName()))
 	{
-		bool bSpeaksForThisMiss = false;
-		if (!modulePath.empty())
-		{
-			//The qualified shape names its module: the row fires only
-			//under its own path (io.print and thread.failure stay;
-			//util.print and lib.print keep the generic text).
-			bSpeaksForThisMiss = modulePath == pRetired->modulePath;
-		}
-		else if (!CalleeIsResolvedMember(invoke))
-		{
-			//Bare spelling: fire only while no module in the
-			//compilation holds a live same-name function (the shadow
-			//gate — retire_shadow_module pins it).
-			bSpeaksForThisMiss = !AnyModuleDeclaresFunction(
-				invoke.CalleeName(), m_Env.Registry());
-		}
-		//else: a resolved member receiver (instance, type-qualified,
-		//this, field chain) — the miss is the receiver's vocabulary.
-		if (bSpeaksForThisMiss)
+		if (PackageRowSpeaksForMiss(invoke, modulePath, *pRetired,
+				m_Env.Registry()))
 		{
 			m_Env.Log(CLL_Error, invoke.Location(),
 				"%s is retired; write %s.",
