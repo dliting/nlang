@@ -1,0 +1,5 @@
+//v0.17.3: thread.detach removes the child from the domain; main exits
+//without waiting for its sleep.
+import thread;
+void child() { thread.sleep(2000); }
+int main() { Thread t = thread.spawn(child); thread.detach(t); return 0; }

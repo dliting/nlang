@@ -37,6 +37,7 @@ static const BindingRow s_LiteralRows[] = {
 	//P2-2: spawn-failure observability probes (non-blocking).
 	{"thread", "thread.cancel", INTR_Thread_Cancel},
 	{"thread", "thread.isCancelled", INTR_Thread_IsCancelled},
+	{"thread", "thread.detach",      INTR_Thread_Detach},
 	{"thread", "thread.isFailed", INTR_Thread_IsFailed},
 	{"thread", "thread.failure",  INTR_Thread_Failure},
 	//Cluster 1 (Mutex/Semaphore): declared in stdlib/concurrent.n

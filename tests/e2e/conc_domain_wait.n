@@ -1,0 +1,5 @@
+//v0.17.3: main's domain waits for its children before the process ends;
+//the child's sleep must not be cut short.
+import thread;
+int child() { thread.sleep(120); return 0; }
+int main() { Future<int> f = thread.spawn(child); return 0; }

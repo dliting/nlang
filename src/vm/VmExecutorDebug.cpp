@@ -126,6 +126,7 @@ const char* ContextStateName(ContextState state) {
     case ContextState::Finished:      return "finished";
     case ContextState::Failed:        return "failed";
     case ContextState::Cancelled:     return "cancelled";
+    case ContextState::ParkedDomain:  return "parked-domain";
     }
     return "unknown";
 }

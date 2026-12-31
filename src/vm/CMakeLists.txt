@@ -6,6 +6,7 @@ add_library(nlang_vm
     VmSchedulerSync.cpp
     VmWorkPool.cpp
     VmSchedulerJoin.cpp
+    VmSchedulerDomain.cpp
     VmExecutor.cpp
     VmExecutorRaise.cpp
     VmExecutorPump.cpp

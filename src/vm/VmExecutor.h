@@ -87,6 +87,9 @@ public:
     //v0.17.1: true when main's terminal state is Cancelled; the host
     //maps it to exit code 130 instead of the uncaught-runtime 101.
     bool MainCancelled();
+    //v0.17.3: host surfacing after the domain drain and the main-stop test.
+    void SurfaceMainTerminal();
+    bool CarrierShouldStop(int ctx);
 
     //ndb: install a debugger front end. null (default) = previous
     //behavior; checkpoints then cost one null test per instruction.
@@ -2327,9 +2330,16 @@ private:
                                uint8_t* pResult);
     bool IntrinsicThreadIsCancelled(uint16_t callParamBase, uint8_t* locals,
                                     uint8_t* pResult);
+    bool IntrinsicThreadDetach(uint16_t callParamBase, uint8_t* locals,
+                               uint8_t* pResult);
     //v0.17.2: shared cancel dispatch — sync-parked targets need the
     //executor's side table first; everything else uses the scheduler.
     bool RequestCancelTarget(int id, const std::string& reason);
+    //v0.17.3: cancel every live direct child of a draining parent.
+    void CancelDomainChildren(int parentId);
+    //v0.17.3: true when target is self or an ancestor (join/selectAny
+    //would deadlock on a ParkedDomain ancestor).
+    bool IsAncestorOrSelf(int targetId, int selfId);
     //Shared validation prologue of the two probes (join's shape).
     const ExecutionContext& ResolveProbeTarget(uint16_t callParamBase,
                                                uint8_t* locals);

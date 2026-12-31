@@ -28,34 +28,36 @@ namespace nlang {
 bool VmExecutor::FailContextContained(int ctx, int32_t excHeapIdx) {
     //v0.17.1: an escaping Cancelled is a cancellation terminal, not a
     //failure — isFailed stays false; joiners still receive the object.
-    if (excHeapIdx > 0
+    const bool cancelled = excHeapIdx > 0
         && static_cast<size_t>(excHeapIdx) < m_structHeap.size()
         && m_structHeap[static_cast<size_t>(excHeapIdx)].size() > 0
         && m_structHeap[static_cast<size_t>(excHeapIdx)][0]
-               == m_cancelledClassIdx) {
-        m_spScheduler->MarkCancelled(ctx, excHeapIdx);
-        if (ctx == VmScheduler::kMainThreadId)
-            return true;
-        UnwindFrames().clear();
+               == m_cancelledClassIdx;
+    const ExecutionContext* info = m_spScheduler->Find(ctx);
+    const bool hasDomain = info
+        && (!info->children.empty() || !info->domainFailures.empty());
+    //No domain: keep the direct terminal path (main rethrows to host).
+    if (ctx == VmScheduler::kMainThreadId && !hasDomain) {
+        if (cancelled)
+            m_spScheduler->MarkCancelled(ctx, excHeapIdx);
+        else
+            m_spScheduler->MarkFailed(ctx, excHeapIdx);
+        return true;
+    }
+    if (info && !info->children.empty())
+        CancelDomainChildren(ctx);
+    if (ctx != VmScheduler::kMainThreadId) {
+        UnwindFrames().clear();   //dead context's records
         for (uint32_t waiter : m_staticSlots.ReleaseContextClaims(
                 static_cast<uint32_t>(ctx)))
             m_spScheduler->WakeForClassInit(static_cast<int>(waiter));
-        return false;
     }
-    m_spScheduler->MarkFailed(ctx, excHeapIdx);
-    if (ctx == VmScheduler::kMainThreadId)
-        return true;
-    UnwindFrames().clear();   //dead context's records
-    m_spScheduler->WakeJoiners(ctx, /*failed=*/true);
-    //K7: the dying context may still hold lazy-init claims (it died
-    //between a gate claim and its initializer's synthesized catch —
-    //e.g. an exception thrown from native code below the try). Reset
-    //them and wake the parked waiters, so a later use retries instead
-    //of parking forever on a dead owner.
-    for (uint32_t waiter : m_staticSlots.ReleaseContextClaims(
-            static_cast<uint32_t>(ctx)))
-        m_spScheduler->WakeForClassInit(static_cast<int>(waiter));
-    return false;
+    m_spScheduler->BeginDomainDrain(
+        ctx,
+        cancelled ? ExecutionContext::DomainOutcome::Cancelled
+                  : ExecutionContext::DomainOutcome::Failed,
+        excHeapIdx);
+    return false;   //contained: main too (the host path runs after drain)
 }
 
 //RunContextWindow's escape catch. Invariant: an NLang heap handle

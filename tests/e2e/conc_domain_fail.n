@@ -1,0 +1,4 @@
+//v0.17.3: an unobserved child failure becomes the parent's failure.
+import thread;
+void boom() { throw Exception("domain boom"); }
+int main() { Thread t = thread.spawn(boom); thread.sleep(100); return 0; }

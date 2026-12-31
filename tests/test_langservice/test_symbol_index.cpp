@@ -29,7 +29,7 @@ int g_failures = 0;
 //breakdown in TestLoadsRealStdLib). A surface change updates the constant
 //AND the breakdown comment; the printer turns any future drift into a
 //per-package diff instead of bare FAIL lines.
-constexpr std::size_t kStdlibSymbolPin = 445;
+constexpr std::size_t kStdlibSymbolPin = 446;
 
 static void PrintIndexShape(const SymbolIndex &index)
 {

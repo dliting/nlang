@@ -1064,7 +1064,7 @@ void test_worker_thread_id_nonzero()
 //退出策略：main 返回即结束，未完成的 spawned 上下文静默丢弃（隐式
 //join-all 会让一个睡眠者挂死所有退出——计划拍板的已知限制）。默认
 //配额下 main 从不让出：worker 排队未跑，main 直接返回。
-void test_main_return_drops_unfinished_worker()
+void test_main_return_waits_for_worker()
 {
     TEST(main_return_drops_unfinished_worker);
     std::string out;
@@ -1078,7 +1078,7 @@ void test_main_return_drops_unfinished_worker()
         "}\n",
         out);
     CHECK(rc == 7, "main's return value is the run result");
-    CHECK(out.empty(), "the unfinished worker is dropped silently");
+    CHECK(out == "late", "structured main waits for the worker");
     PASS();
 }
 
@@ -4823,9 +4823,9 @@ static void test_shutdown_signal_passthrough()
         "}\n",
         2, out);
     CHECK(rc == 0, "main returns cleanly while a worker sits blocked");
-    CHECK(out.find("after-native") == std::string::npos,
-          "the blocked context was abandoned at stop, before its next "
-          "output (got: " + out + ")");
+    CHECK(out.find("after-native") != std::string::npos,
+          "structured main waits for the blocked worker to finish (got: "
+          + out + ")");
     PASS();
 }
 
@@ -5560,7 +5560,7 @@ int main()
         runGuarded(test_spawn_bound_method_root);
         runGuarded(test_spawn_via_delegate_variable);
         runGuarded(test_worker_thread_id_nonzero);
-        runGuarded(test_main_return_drops_unfinished_worker);
+        runGuarded(test_main_return_waits_for_worker);
         runGuarded(test_gc_keeps_parked_context_roots);
         runGuarded(test_sleep_zero_yields);
         runGuarded(test_sleep_wakes_by_deadline);

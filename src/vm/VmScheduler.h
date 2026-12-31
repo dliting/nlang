@@ -165,6 +165,7 @@ enum class ContextState {
     Finished,        //根帧正常返回
     Failed,          //根帧异常逃逸
     Cancelled,       //v0.17.1：协作取消交付后逃出根（不是失败）
+    ParkedDomain,    //v0.17.3：根已结束，等待子任务域收口
 };
 
 //Which harvest branch woke a ParkedIo context (WakeForIo records it,
@@ -230,6 +231,15 @@ struct ExecutionContext {
     //before cancellation, so its waker arms this and the first entry
     //skips delivery once.
     bool suppressCancelOnce = false;
+    //v0.17.3 structured domain: the parent context this one belongs to
+    //(-1 = detached/main lineage), live direct children, the pending
+    //terminal outcome while draining, and the unobserved-failure ledger.
+    enum class DomainOutcome : uint8_t { Finished, Failed, Cancelled };
+    int parentId = -1;
+    std::vector<int> children;
+    DomainOutcome domainOutcome = DomainOutcome::Finished;
+    int32_t domainExcHeapIdx = 0;
+    std::vector<std::pair<int, int32_t>> domainFailures;
     std::string cancelReason;
     int32_t cancelExcHeapIdx = 0;
     //Slice 7：ParkedTimer 的唤醒时刻（epoch = 未排定）。
@@ -526,12 +536,31 @@ public:
     //v0.17.2: set the sticky request without migrating state (used when
     //the executor already handled the primitive side table).
     void SetCancelPending(int id, const std::string& reason);
+    //v0.17.3: atomically decide one delivery under the GIL (request,
+    //one-shot, mask, suppress) and copy the reason; marks delivered.
+    bool TakeCancelDelivery(int id, std::string& reason);
     //v0.17.2: flip an erased parked sync waiter back to Runnable and
     //enqueue only when its frames have landed.
     void RequestCancelState(int id);
     //v0.17.2: drop a ParkedIo write entry and mark the abort (request
     //already set); called under the GIL.
     void CancelParkedIo(ExecutionContext* ctx);
+    //v0.17.3 structured domains (VmSchedulerDomain.cpp).
+    void RegisterChild(int parentId, int childId);
+    bool DetachChild(int childId);
+    bool HasDomainState(int id);
+    std::vector<int> ChildSnapshot(int id);
+    void NotifyChildTerminal(int childId);
+    //Returns true when the context parked (live children); false when it
+    //finalized inline (zero live children, adopting the ledger).
+    bool BeginDomainDrain(int id, ExecutionContext::DomainOutcome outcome,
+                          int32_t excIdx);
+    //Upgrade a draining context to Cancelled (request arrived while
+    //parked). Executor then cancels the children.
+    void CancelParkedDomain(int id);
+    void FinishDrainedDomain(ExecutionContext* ctx);
+    int32_t AdoptDomainFailure(ExecutionContext* ctx);
+    void NotifyChildTerminalDrain(ExecutionContext* ctx);
     //Publish the delivered Cancelled object as a GC root on the context.
     void SetCancelException(int id, int32_t excIdx);
 

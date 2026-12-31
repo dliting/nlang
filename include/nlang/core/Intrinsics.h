@@ -259,6 +259,8 @@ static constexpr uint16_t INTR_Thread_Cancel = 181;
 static constexpr uint16_t INTR_Thread_IsCancelled = 182;
 static constexpr uint16_t INTR_Future_Cancel = 183;
 static constexpr uint16_t INTR_Future_IsCancelled = 184;
+//v0.17.3: structured-domain detach.
+static constexpr uint16_t INTR_Thread_Detach = 185;
 
 //179 = next fresh id. The v0.13.0 net block (174..220) retired when
 //net moved out of the VM into the nlang_net native module: module

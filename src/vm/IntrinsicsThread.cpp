@@ -30,6 +30,7 @@ static bool IsThreadFamilyIntrinsic(uint16_t intrinsicId)
     case INTR_Thread_Sleep:
     case INTR_Thread_Cancel:
     case INTR_Thread_IsCancelled:
+    case INTR_Thread_Detach:
     case INTR_Thread_IsFailed:
     case INTR_Thread_Failure:
         return true;
@@ -75,6 +76,8 @@ bool VmExecutor::ExecuteIntrinsicThread(uint16_t intrinsicId,
         return IntrinsicThreadCancel(callParamBase, locals, pResult);
     case INTR_Thread_IsCancelled:
         return IntrinsicThreadIsCancelled(callParamBase, locals, pResult);
+    case INTR_Thread_Detach:
+        return IntrinsicThreadDetach(callParamBase, locals, pResult);
     case INTR_Thread_Sleep:
         return IntrinsicSleep(callParamBase, locals);
     default:
@@ -205,24 +208,18 @@ bool VmExecutor::ExecuteIntrinsicSync(uint16_t intrinsicId,
     }
 }
 
-//thread.spawn(f) -> Thread | Future<T>. The root frame is built AT spawn
-//(plan decision 6): the delegate's target resolves now (virtual handles
-//bind the receiver's runtime class), the receiver rides slot 0 for bound
-//handles, and the whole frame parks in the new context — the precise
-//frame-local scan covers it from the first GC, no extra root storage.
-//K3: the delegate's return kind decides the handle face — void keeps
-//the K1 Thread object, anything else creates a Future<T>; resultKind
-//snapshots the same kind for the GC's finished-context root arm.
+//thread.spawn(f) -> Thread | Future<T>. The root frame is built here:
+//the delegate target resolves now, the receiver rides slot 0 for bound
+//handles, and the frame parks in the new context (frame-local GC scan
+//covers it). K3: the return kind picks Thread vs Future<T>; resultKind
+//snapshots it for the GC's finished-context root arm.
 bool VmExecutor::IntrinsicSpawn(uint16_t callParamBase, uint8_t* locals,
                                 uint8_t* pResult)
 {
-    //K1 Slice 10: without the carrier in flight nothing ever schedules
-    //the new context. Two nested-window shapes differ: a host callback
-    //taken mid-run (carrier active — the loop picks the context up after
-    //the callback returns) and the embed call() window (no carrier —
-    //spawn would silently create a never-run context whose Thread object
-    //looks alive while join always rejects). Refuse the second at the
-    //spawn site.
+    //K1 Slice 10: no carrier means nothing schedules the new context.
+    //A host callback mid-run is fine (the loop picks it up after the
+    //callback); the embed call() window is not — refuse it here rather
+    //than create a never-run context whose join always rejects.
     if (m_spScheduler->ActiveCarrierCount() == 0)
         throw std::runtime_error(
             "NLang VM: thread.spawn requires an active scheduler carrier "
@@ -239,6 +236,9 @@ bool VmExecutor::IntrinsicSpawn(uint16_t callParamBase, uint8_t* locals,
     const CompiledFunction& callee = ResolveSpawnTarget(
         m_structHeap[static_cast<size_t>(handleIdx)], receiverIdx);
     const int ctxId = m_spScheduler->RegisterContext();
+    //v0.17.3: default structured spawn — the new context belongs to the
+    //spawning context's domain until thread.detach.
+    m_spScheduler->RegisterChild(m_spScheduler->CurrentContextId(), ctxId);
     ExecutionContext* ctx = m_spScheduler->FindMutable(ctxId);
     //K3: the GC root arm classifies a Finished context's resultCell by
     //this kind — a reference-T Future would lose its value before get().
@@ -324,8 +324,9 @@ bool VmExecutor::IntrinsicJoin(uint16_t callParamBase, uint8_t* locals)
         throw std::runtime_error(
             "NLang VM: thread.join target is not a live context");
     const int selfId = m_spScheduler->CurrentContextId();
-    if (targetId == selfId)
-        throw std::runtime_error("NLang VM: a thread cannot join itself");
+    if (IsAncestorOrSelf(targetId, selfId))
+        throw std::runtime_error(
+            "NLang VM: a thread cannot join itself or an ancestor");
     if (target->state == ContextState::Finished)
         return true;
     if (target->state == ContextState::Failed) {
@@ -398,30 +399,6 @@ bool VmExecutor::IntrinsicThreadFailure(uint16_t callParamBase,
 
 //v0.17.1: cooperative cancel/observe. The target's own state machine
 //decides acceptance; a terminal or already-requested target reports false.
-bool VmExecutor::RequestCancelTarget(int id, const std::string& reason)
-{
-    const ExecutionContext* ctx = m_spScheduler->Find(id);
-    if (!ctx)
-        return false;
-    switch (ctx->state) {
-    case ContextState::ParkedMutex:
-    case ContextState::ParkedSemaphore:
-    case ContextState::ParkedChanRecv:
-    case ContextState::ParkedChanSend: {
-        const ContextState kind = ctx->state;
-        m_spScheduler->SetCancelPending(id, reason);
-        const bool removed = CancelSyncWaiter(id, kind);
-        if (removed)
-            m_spScheduler->RequestCancelState(id);
-        else if (ExecutionContext* target = m_spScheduler->FindMutable(id))
-            target->suppressCancelOnce = true;   //committed handoff
-        return true;
-    }
-    default:
-        return m_spScheduler->RequestCancel(id, reason);
-    }
-}
-
 bool VmExecutor::IntrinsicThreadCancel(uint16_t callParamBase,
                                        uint8_t* locals, uint8_t* pResult)
 {
@@ -441,6 +418,16 @@ bool VmExecutor::IntrinsicThreadIsCancelled(uint16_t callParamBase,
         = ResolveProbeTarget(callParamBase, locals);
     const int32_t r = (target.cancelRequested
                        || target.state == ContextState::Cancelled) ? 1 : 0;
+    std::memcpy(pResult, &r, sizeof(r));
+    return true;
+}
+
+bool VmExecutor::IntrinsicThreadDetach(uint16_t callParamBase,
+                                       uint8_t* locals, uint8_t* pResult)
+{
+    const ExecutionContext& target
+        = ResolveProbeTarget(callParamBase, locals);
+    const int32_t r = m_spScheduler->DetachChild(target.id) ? 1 : 0;
     std::memcpy(pResult, &r, sizeof(r));
     return true;
 }

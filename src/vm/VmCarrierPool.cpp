@@ -59,7 +59,23 @@ void VmExecutor::RunPrimaryCarrier(const CompiledFunction& mainFunc) {
     m_spScheduler->RequestStop();   //idempotent; the normal path set it
     JoinAndCollect();
     m_spScheduler->GcStop().UnregisterThread(gcToken);
+    SurfaceMainTerminal();
     RethrowAuxiliaryError();
+}
+
+void VmExecutor::SurfaceMainTerminal() {
+    const ExecutionContext* mainCtx
+        = m_spScheduler->Find(VmScheduler::kMainThreadId);
+    if (mainCtx && mainCtx->state == ContextState::Failed) {
+        m_lastBacktrace = FormatBacktrace();
+        throw NLangThrow(mainCtx->failExcHeapIdx,
+            ThrownMessageOf(mainCtx->failExcHeapIdx,
+                            "NLang VM: main task failed"));
+    }
+    if (mainCtx && mainCtx->state == ContextState::Cancelled)
+        throw NLangThrow(mainCtx->cancelExcHeapIdx,
+            ThrownMessageOf(mainCtx->cancelExcHeapIdx,
+                            "NLang VM: task cancelled"));
 }
 
 //K2 slice 2: one auxiliary carrier thread. Same loop as the primary

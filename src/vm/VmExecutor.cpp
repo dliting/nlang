@@ -3,7 +3,6 @@
 #include <nlang/runtime/BuiltinGenericNames.h>
 #include <cstring>
 #include <chrono>
-#include <cstdio>
 #include <iostream>
 #include <exception>
 #include <thread>
@@ -283,6 +282,15 @@ void VmExecutor::ExecuteLoadedEntry(uint16_t entryIdx, uint8_t* resultCell) {
 //K2 slice 2: the catch-all arm of CarrierLoop (FailContextFatal) and
 //the containment pair (FailContextContained / the 0.10.20 run-end
 //report) live in VmExecutorFailure.cpp.
+//v0.17.3: a draining main keeps the run alive until its children
+//finish; FinishDrainedDomain requests the stop.
+bool VmExecutor::CarrierShouldStop(int ctx) {
+    if (ctx != VmScheduler::kMainThreadId)
+        return false;
+    const ExecutionContext* info = m_spScheduler->Find(ctx);
+    return info && info->state != ContextState::ParkedDomain;
+}
+
 void VmExecutor::CarrierLoop(const CompiledFunction& mainFunc) {
     try {
         for (;;) {
@@ -323,8 +331,8 @@ void VmExecutor::CarrierLoop(const CompiledFunction& mainFunc) {
             //dispatch end.
             if (!EvalStack().empty())
                 std::terminate();
-            if (ctx == VmScheduler::kMainThreadId)
-                break;   //main returned: the run is over
+            if (CarrierShouldStop(ctx))
+                break;   //main terminated: the run is over
         }
     } catch (const std::exception&) {
         //K7: shared executor state — write under the global lock (D8).
@@ -366,12 +374,12 @@ void VmExecutor::RunContextWindow(int ctx, ExecutionContext* info,
         RootEscapingException(info, ex.heapIdx);
         throw;
     }
-    m_spScheduler->MarkFinished(ctx, info->resultCell);
-    //K3: fill get()-waiters' destinations BEFORE waking them — a parked
-    //call is not re-executed on resume (the pc-advance invariant), so the
-    //value must already be in place when the waiter's frame re-enters.
-    m_spScheduler->DeliverJoinResults(ctx, info->resultCell);
-    m_spScheduler->WakeJoiners(ctx, /*failed=*/false);
+    //v0.17.3: every root completion enters the domain drain. With live
+    //children the context parks (ParkedDomain) and FinishDrainedDomain
+    //later performs the terminal transition, result delivery and join
+    //wakeup; zero children finalize inline here.
+    m_spScheduler->BeginDomainDrain(
+        ctx, ExecutionContext::DomainOutcome::Finished, 0);
 }
 
 //K1 Slice 6: a joiner woken over a FAILED target rethrows the target's

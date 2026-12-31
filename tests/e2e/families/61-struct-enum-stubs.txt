@@ -88,7 +88,7 @@ thread_decl_ctorargs compile_error
 #the creation resolves the prelude record by bare name
 #(parity with pre-migration behavior).
 thread_spawn_shadow compile_error conflicts with an existing definition
-thread_fail_unjoined 0 main-done
+thread_fail_unjoined 101 main-done
 thread_fail_joined_quiet 0 caught
 thread_fail_late_join 0 late-caught
 thread_failure_probe 0 probe-boom

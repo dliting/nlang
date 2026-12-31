@@ -79,9 +79,9 @@ bool VmExecutor::IntrinsicFutureGet(uint16_t callParamBase,
     const ExecutionContext& ctx
         = ResolveFutureContext(callParamBase, locals);
     const int selfId = m_spScheduler->CurrentContextId();
-    if (ctx.id == selfId)
+    if (IsAncestorOrSelf(ctx.id, selfId))
         throw std::runtime_error(
-            "NLang VM: a future cannot be awaited by its own context");
+            "NLang VM: a future cannot be awaited by itself or an ancestor");
     if (ctx.state == ContextState::Finished)
     {
         std::memcpy(pResult, &ctx.resultCell, sizeof(ctx.resultCell));
@@ -178,9 +178,9 @@ void VmExecutor::CollectSelectAnyTargets(uint16_t callParamBase,
         if (!m_spScheduler->Find(ctxId))
             throw std::runtime_error(
                 "NLang VM: Future call on an uninitialized instance");
-        if (ctxId == selfId)
+        if (IsAncestorOrSelf(ctxId, selfId))
             throw std::runtime_error(
-                "NLang VM: a future cannot be awaited by its own context");
+                "NLang VM: selectAny cannot await itself or an ancestor");
         targets.emplace_back(ctxId, static_cast<int>(i));
     }
 }

@@ -988,21 +988,30 @@ void test_thread_probe_suppresses_unobserved_warning()
         std::string out;
         std::ostringstream errBuf;
         auto* oldBuf = std::cerr.rdbuf(errBuf.rdbuf());
-        const int rc = runSourceCapturing(
-            arm == 0 ? "probe_suppress" : "probe_control", source, out);
+        int rc = 0;
+        bool threw = false;
+        std::string what;
+        try {
+            rc = runSourceCapturing(
+                arm == 0 ? "probe_suppress" : "probe_control", source, out);
+        } catch (const std::exception& e) {
+            threw = true;
+            what = e.what();
+        }
         std::cerr.rdbuf(oldBuf);
         const std::string err = errBuf.str();
-        CHECK(rc == 0, "arm " + std::to_string(arm) + " completes (rc="
-              + std::to_string(rc) + ")");
         if (arm == 0) {
+            CHECK(rc == 0 && !threw, "retrieved failure completes");
             CHECK(err.find("never joined") == std::string::npos,
                   "retrieved failure must not report at run end (got: "
                   + err + ")");
         } else {
-            CHECK(err.find("failed with uncaught Exception: suppressed")
-                      != std::string::npos,
-                  "unretrieved failure still reports at run end (got: "
-                  + err + ")");
+            //v0.17.3: an unobserved child failure is adopted by the task
+            //domain, so Execute throws into the host.
+            CHECK(threw, "unretrieved failure fails the parent domain");
+            CHECK(what.find("suppressed") != std::string::npos,
+                  "the adopted failure carries the child's exception (got: "
+                  + what + ")");
         }
     }
     PASS();

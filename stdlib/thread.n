@@ -33,6 +33,11 @@ native Exception failure(Thread t);
 native bool cancel(Thread t);
 native bool isCancelled(Thread t);
 
+// Removes t from the spawning task domain: the parent no longer waits
+// for it (structured spawn otherwise joins every child at domain exit).
+// False when t already finished or is itself draining.
+native bool detach(Thread t);
+
 // Voluntary yield: the context goes to the back of the run queue.
 native void yield();
 

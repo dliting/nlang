@@ -369,10 +369,11 @@ void VmExecutor::MarkSchedulerRoots(std::vector<int32_t>& worklist) {
             MarkFrameBand(parkedFrame, worklist);
             MarkFrameDeferred(parkedFrame, worklist);
         }
-        const int32_t ctxRoots[4] = { ctx->threadObjHeapIdx,
+        const int32_t ctxRoots[5] = { ctx->threadObjHeapIdx,
                                       ctx->failExcHeapIdx,
                                       ctx->resumeExcHeapIdx,
-                                      ctx->cancelExcHeapIdx };
+                                      ctx->cancelExcHeapIdx,
+                                      ctx->domainExcHeapIdx };
         for (int32_t val : ctxRoots) {
             if (val > 0 && static_cast<size_t>(val) < m_slotKinds.size()
                 && !m_markBits[val])

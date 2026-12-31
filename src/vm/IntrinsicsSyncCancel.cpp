@@ -84,4 +84,62 @@ bool VmExecutor::CancelSyncWaiter(int targetId, ContextState kind)
     }
 }
 
+bool VmExecutor::RequestCancelTarget(int id, const std::string& reason)
+{
+    const ExecutionContext* ctx = m_spScheduler->Find(id);
+    if (!ctx)
+        return false;
+    switch (ctx->state) {
+    case ContextState::ParkedMutex:
+    case ContextState::ParkedSemaphore:
+    case ContextState::ParkedChanRecv:
+    case ContextState::ParkedChanSend: {
+        const ContextState kind = ctx->state;
+        m_spScheduler->SetCancelPending(id, reason);
+        const bool removed = CancelSyncWaiter(id, kind);
+        if (removed)
+            m_spScheduler->RequestCancelState(id);
+        else if (ExecutionContext* target = m_spScheduler->FindMutable(id))
+            target->suppressCancelOnce = true;   //committed handoff
+        return true;
+    }
+    case ContextState::ParkedDomain: {
+        //The draining parent never re-enters a safe point, so its
+        //Cancelled object must be built here for joiners.
+        const ExecutionContext* target = m_spScheduler->Find(id);
+        if (target && target->cancelExcHeapIdx <= 0) {
+            const int32_t exc = BuildCancelled(reason);
+            m_spScheduler->SetCancelException(id, exc);
+        }
+        m_spScheduler->CancelParkedDomain(id);
+        CancelDomainChildren(id);
+        return true;
+    }
+    default:
+        return m_spScheduler->RequestCancel(id, reason);
+    }
+}
+
+void VmExecutor::CancelDomainChildren(int parentId)
+{
+    const ExecutionContext* parent = m_spScheduler->Find(parentId);
+    if (!parent)
+        return;
+    const std::vector<int> kids = parent->children;   //snapshot under GIL
+    for (int childId : kids)
+        RequestCancelTarget(childId, "parent");
+}
+
+bool VmExecutor::IsAncestorOrSelf(int targetId, int selfId)
+{
+    int cur = selfId;
+    while (cur >= 0) {
+        if (cur == targetId)
+            return true;
+        const ExecutionContext* ctx = m_spScheduler->Find(cur);
+        cur = ctx ? ctx->parentId : -1;
+    }
+    return false;
+}
+
 } // namespace nlang

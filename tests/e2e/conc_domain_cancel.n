@@ -1,0 +1,19 @@
+//v0.17.3: cancelling a draining parent cancels its subtree; join
+//rethrows the parent's Cancelled object.
+import thread;
+int leaf() {
+    try { thread.sleep(5000); } catch (Cancelled e) { return -1; }
+    return 0;
+}
+void mid() { Future<int> f = thread.spawn(leaf); }
+int main() {
+    Thread t = thread.spawn(mid);
+    thread.sleep(100);
+    if (!thread.cancel(t)) return 1;
+    try {
+        thread.join(t);
+        return 2;
+    } catch (Cancelled e) {
+        return 7;
+    }
+}

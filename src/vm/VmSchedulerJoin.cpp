@@ -223,6 +223,21 @@ void VmScheduler::MarkCancelDelivered(int id) {
         ctx->cancelDelivered = true;
 }
 
+bool VmScheduler::TakeCancelDelivery(int id, std::string& reason) {
+    GilEnsureGuard g(*this);
+    ExecutionContext* ctx = FindMutable(id);
+    if (!ctx || !ctx->cancelRequested || ctx->cancelDelivered
+        || ctx->cancelMaskDepth > 0)
+        return false;
+    if (ctx->suppressCancelOnce) {
+        ctx->suppressCancelOnce = false;
+        return false;
+    }
+    ctx->cancelDelivered = true;
+    reason = ctx->cancelReason;
+    return true;
+}
+
 void VmScheduler::SetCancelPending(int id, const std::string& reason) {
     GilEnsureGuard g(*this);
     ExecutionContext* ctx = FindMutable(id);

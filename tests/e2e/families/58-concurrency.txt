@@ -17,3 +17,7 @@ conc_cancel_semaphore 7
 conc_cancel_channel_recv 7
 conc_cancel_handoff 7
 conc_cancel_io 7
+conc_domain_wait 0
+conc_domain_fail 101
+conc_domain_detach 0
+conc_domain_cancel 7
