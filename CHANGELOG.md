@@ -1,3 +1,7 @@
+## [0.17.3] - 2026-12-30
+
+Spawn is structured by default: a child belongs to the task domain of its creating context, and a context — main included — drains its children before it ends. An unobserved child failure is adopted by the parent; a failing or cancelled parent first cancels its children and then ends with its original outcome; cancelling a draining parent cancels its subtree. thread.detach removes a child from the domain, and joining self or an ancestor is rejected.
+
 ## [0.17.2] - 2026-12-30
 
 Cancellation now reaches parked synchronization primitives and IO. thread.cancel/Future.cancel accept a target parked on Mutex, Semaphore, Channel send/recv, or io.parkForIo; an uncommitted wait is cancelled, while an already committed handoff (mutex ownership, semaphore permit, channel value or close outcome, successful IO syscall) completes first and cancellation lands at the next safe point, so no lock, permit, value, or claim is lost. The native parkForIo ABI (version 14) gains return code 2 = cancelled/do not retry, handled by the io and net modules with claim cleanup.
@@ -93,6 +97,116 @@ The proof assistant evaluation found no recurring unresolved targets in the avai
 
 Verification can model explicit NVM suspension points. Reports list assumptions and the fields that require fresh proofs after resumption. Runtime checks remain in place.
 
+## [0.16.0] - 2026-12-24
+
+The seventh double-line merge into master. The dev line's verification work through v0.15.14 (independent examples and contract baselines, the verification CLI, NIDE contract folding and verification reports, loop invariants, interface promises, class invariants, exceptional exits, and dependency summaries) and the tensor-simd line's 278 commits (the 0.14.1–0.14.32 device and language-surface line: CUDA backend and device dispatch, tensor syntax and operations, interpolation expressions, direct-initialization retirement, value semantics and signature-based dispatch, plus the 0.15.0 stamps and their f1–f3 fixes) enter master as one release. Their per-section details stay under the [0.14.25]–[0.14.32], [0.15.0], [0.15.0.f1]–[0.15.0.f3] and [0.15.6]–[0.15.14] entries. The merged wire minor is 2.36, the host ABI is 17 and the device ABI is 3.
+
+## [0.15.0.f3] - 2026-12-23
+
+### Fixed
+
+- **Device copy error checks** — both `CopyBytes` enqueues and the
+  staging-ring bulk path check `cudaMemcpyAsync` and route a failure into
+  the sticky `DEVICE_FAULT` register; the scatter/scatterAdd zero-index
+  arms use the per-cell copy kernel and return its status instead of
+  reporting success unconditionally.
+- **Cross-backend message unification** — the CUDA scatter/scatterAdd/
+  div/oneHot messages use the host-side qualified names
+  (`tensor.index.scatter:`, `tensor.index.scatterAdd:`,
+  `tensor.kernel.div:`, `tensor.kernel.oneHot:`); the shared scatter raise
+  helper takes the op name, so scatterAdd no longer borrows scatter's
+  prefix.
+- **Conditional deferred release for the staging ring** —
+  `StagingRingEnsure` frees a retired slot group immediately when no rent
+  is in flight (the previous behavior) and parks it in a delay queue
+  otherwise; the last returning rent (`StagingRingReturn`, called on every
+  `CopyStaged` exit, with the stream synchronize as the observation point)
+  frees the parked groups. No device-wide synchronize.
+- **One source for the backend diagnostic name** — the CUDA plugin spells
+  its fault text from its own `NLANG_CUDA_BACKEND_NAME` constant (the
+  plugin cannot see the host registry's `g_backend`).
+
+- **Class-body direct-initialization diagnostic** — the scanner's
+  two-token probe (`RetiredInitParenthesis`) routes `class C { Vec
+  p(base.x); }` to a dedicated member arm and reports the retirement
+  instead of a bare syntax error, with the grammar's accepted
+  conflicts unchanged (78 shift/reduce, 51 reduce/reduce). Method
+  declarations, qualified formal types and expression calls are
+  untouched; uncertain shapes keep the historical parse.
+### Documentation
+
+- The stale "first direct-init argument parsed as a type" entries are
+  removed from `known-limitations`/`common-errors` in both languages;
+  `common-errors` carries the direct-initialization retirement instead;
+  the construction spelling drops `new T(args)`; the minimal contract
+  compiler e2e family lands in family 56 and
+  `tests/verification/README.md` gains the post-v0.15.0 baseline; the
+  roadmap records the concurrency hardening, full verification mounting
+  and class-body retirement diagnostic.
+
+## [0.15.0.f2] - 2026-12-23
+
+### Fixed
+
+- **Enum member explicit values are compile-time constants** —
+  `tryGetConstantLiteral` grew into an integer constant evaluator
+  (literals, negation, and the `+ - * / % & | ^ << >>` plus parentheses
+  subset) and enum member values ride it: a call, a variable, a floating
+  value, a division by zero or an out-of-`int32` result fails the whole
+  declaration with `the value of enum member "..." must be a constant
+  expression.` — no more silent zero with a stalled auto-increment.
+  Constant-field default extraction shares the same fold surface.
+- **Compound-assignment enum gate** — `op=` is checked as the expansion
+  `x = x op e`, so `c += 1`, `c += Color.Green` and `i += Color.Red` are
+  all rejected in both directions, reusing the enum-arithmetic wording
+  with the real operator spelling (unary minus no longer prints `'?'`).
+- **Type-name instance access, same-module and qualified** — a struct
+  instance field through the type name (`Point.x`, `lib.Point.x`) now
+  reports the receiver-object guidance exactly like a class field; the
+  same-module form used to die in the backend and the qualified form
+  silently wrote 0. The qualified class form gains the same gate.
+- **Backslash before the interpolation opener** — `\${` reports
+  `is not a supported escape; write $$ for a literal $` instead of a bare
+  syntax error.
+- **Struct-body direct-initialization retirement** — `struct S { Vec
+  p(base.x); }` reports `direct initialization is retired`.
+
+### Documentation
+
+- §4.6.1 (constant explicit values, compound-assignment rejection),
+  §4.7.1 (struct field receiver rule), §4.8 static-members note
+  (instance fields in both spellings), declarations (struct-body retired
+  form) and the string escape page (`\${` boundary) are updated in both
+  languages.
+## [0.15.0.f1] - 2026-12-23
+
+### Fixed
+
+- **Tensor view write addressing** — the scatter/scatterAdd family now
+  addresses view operands through the view's own offset and strides: the
+  value-semantics copy reads the view's affine cells, and the in-place
+  arms write through the view's offset/stride (the CPU backend used to
+  write an offset rank-1 view to the owner's first cell and missed the
+  stride entirely). The CUDA side replaces the flat block copy with the
+  existing per-cell copy kernel and scales the rank-1 write address by
+  the view stride.
+- **Broadcast value materialization in slice assignment** — a
+  broadcast-compatible dense `[1,N]`/`[N,1]` value is materialized at the
+  view's shape before the device write; the previous flat read ran off
+  the value's buffer. The host arm now keys the decision on the shape,
+  not only on contiguity.
+- **Manual and stdlib wording** — §19.5.4 (both languages) and the
+  `assignInto` comment in `tensor.index` now state the
+  broadcast-compatible contract, matching the compound-assignment
+  paragraph on the same page.
+
+### Tests
+
+- The scatter/scatterAdd view probes are promoted to e2e (offset, stride,
+  offset+stride, in-place write, in-place accumulate); the slice-assign
+  corpus gains real `[1,3]`→`[2,3]` and `[3,1]`→`[3,2]` stretches. Both
+  the CPU and CUDA backends are green.
+
 ## [0.15.14] - 2026-12-23
 
 Verification follows concrete generic returns and known expression callbacks. Project checks invalidate stale evidence when sources or tools change.
@@ -116,6 +230,16 @@ The verifier checks while loop invariants and optional decreases clauses.
 ## [0.15.9] - 2026-12-23
 
 Verification checks null references and bounds on reads from stable one-dimensional integer arrays.
+
+## [0.15.0] - 2026-12-22
+
+Merge release: the tensor line (through 0.14.32) now carries the master
+line's 0.14.0 type-member candidate batch, its dev-line audit, the master
+0.15.2 function-contract and local-assertion surface (`@requires`,
+`@ensures`, `@assert(condition);`; ordinary builds check names and types
+without a solver), and the NIDE parameter navigation. Signature virtual
+dispatch and the `override` requirement stay in force across the merged
+tree.
 
 ## [0.15.8] - 2026-12-22
 
@@ -141,16 +265,147 @@ Tool authors can pass a Z3 executable path to `nlang::verification::Verify` in `
 
 Tool authors can use `nlang::verification::Generate` from `<nlang/compiler/Verification.h>` to inspect proof obligations for a resolved function.
 
+## [0.14.32] - 2026-12-21
+
+### Added
+
+- **Signature virtual slots** — virtual dispatch is keyed by method name
+  plus parameter types (with `&`/`const` qualifiers) and the method's own
+  type-parameter count, not by name alone. A subclass may now add a
+  same-name overload beside an inherited virtual method, and interface
+  implementations pair by signature.
+- **`override` modifier** — replacing an inherited virtual or abstract
+  method, or implementing an interface method, requires `override`.
+  Omitting it is an error, as is `override` with no matching target.
+  `override` stays open to further overriding; `virtual override` is
+  rejected as redundant. `override` on a static method, constructor,
+  field, formal parameter, interface member, enum method or struct method
+  is rejected. A bodyless `override` re-opens an abstract obligation.
+
+### Changed
+
+- **`override` is a reserved word.**
+- Virtual method references (delegates) now carry the method name, its
+  signature descriptor and its own type-parameter count, so overloaded
+  virtual methods resolve by signature.
+- Protocol calls (`toString`, `equals`, `getHashCode`) look up their own
+  fixed signature, so a same-name overload cannot capture them.
+- Interface completeness checks and abstract-obligation resolution are
+  signature-keyed; an inherited concrete implementation satisfies a
+  contract without being redeclared.
+- Existing code that overrides a virtual/abstract/interface method must
+  add `override`; the standard library and bundled examples are migrated.
+
+## [0.14.31] - 2026-12-21
+
+### Added
+
+- **Structs render their fields by default** — a struct value now takes
+  part in string coercion: `p.toString()`, `"v=" + p`, a `string`
+  parameter, `io.print`, an interpolated string and a container or array
+  element all produce `Name{field=value, ...}` in declaration order.
+  Strings are quoted, enum fields show their member name, nested structs
+  recurse, and reference fields render by their own `toString`. The
+  struct stays plain data: no methods, no override.
+- **`is` type test** — `expr is T` yields `bool` and never converts.
+  Value types match only their own type; references match their class,
+  ancestor classes, implemented interfaces and array element type plus
+  rank; `null` matches nothing. `!` composes with the result. A value of
+  an open type parameter cannot be tested, nor can an open parameter be
+  the target.
+
+### Changed
+
+- **`is` is a reserved word.**
+- **References compare by value** — a comparison reads through `&`
+  references, so two references that name equal values are equal even
+  when they alias different storage. Class, array and function handles
+  keep identity comparison. Struct keys in `Dict` already followed this
+  rule and stay unchanged.
+
 ## [0.15.2] - 2026-12-21
 
 Use `@requires` and `@ensures` before a function signature and `@assert(condition);` in a block. Ordinary builds check names and types without proving conditions, emitting checks or requiring Z3. Use `assert` for a runtime check.
 
+## [0.15.1] - 2026-12-21
+
+Established the verification baseline every later check builds on: runtime probes recorded NVM's real integer widths, overflow and short-circuit behavior from Debug and Release runs, the untouched `hello_project` compiles and runs cross-file with no solver ever started, and 45 offline logic queries compare the generated models against expected results. Ordinary builds run solver-free.
 ## [0.14.0] - 2026-12-21
 
 When the qualifier is a class or enum name and the member is missing, the compiler now has candidates to name. It searches the package's sub-modules for a same-named type declaring the member, and the diagnostic points at where the member actually lives: `"deepTotal" is a member of type 'Holder' in module 'tm.deep'; write 'tm.deep.Holder.deepTotal'`, with the import line for candidates not yet admitted. The candidate surface holds only members a qualified spelling can reach (class static fields and static methods, enum constants, interface static methods and constants) — instance members, constructors and visibility-refused types never appear in the note; a struct qualifier has no static member surface to name and takes a distinguishing wording instead. The release also carries the full audit of the dev-line merged code (v0.13.18–v0.13.24).
 
 In NIDE, place the cursor on a parameter or its use. F12 jumps to its declaration, Shift+F12 lists references, and F2 renames it. The current file must pass parsing and semantic checks on its own.
 
+## [0.14.30] - 2026-12-20
+
+### Added
+
+- **Interpolation carries its own lexer scope** — inside `${...}` the
+  lexer now tracks brace depth and string boundaries, so a double-quoted
+  string, a char literal, a comment, or a nested interpolated string all
+  parse as ordinary expressions. `"${f("ab")}"`, `"${'a'}"`,
+  `"${x /* } */}"` and `"${ "${inner}" }"` are valid.
+  `$$` remains the literal-dollar escape (`$${name}` is the text
+  `${name}`); `\${` is not a supported escape.
+## [0.14.29] - 2026-12-20
+
+### Changed
+
+- **Direct initialization is retired** — the C++-style
+  `T name(args);` / `T name();` declaration form (including the
+  comma-continuation spelling) is no longer a declaration. Write
+  `T name = T(args);` or `T name = T();`
+  instead, matching C#/Java/Kotlin/Swift. The old spelling reports
+  `direct initialization is retired; write 'T name = T(args);'.`
+  Construction expressions themselves are unchanged. This also removes
+  the top-level first-argument parsing ambiguity.
+## [0.14.28] - 2026-12-20
+
+### Added
+
+- **String interpolation accepts expressions** — `${...}` now takes a
+  member access, a call, an arithmetic or comparison expression, or a
+  generic call (`${c.x}`, `${f(2)}`, `${a + b}`, `${id<int>(5)}`),
+  replacing the identifier-only rule. The expression is parsed by the
+  real parser with the normal type-argument reading; named arguments,
+  `out` arguments and initializers are rejected. String and char
+  literals inside `${...}` need the raw-text channel and land in the
+  next stage.
+
+### Fixed
+
+- **`interp_invalid_ident` becomes a positive case** — `${123}` is a
+  valid numeric-literal expression and now pins the length of its
+  rendering.
+## [0.14.27] - 2026-12-20
+
+### Fixed
+
+- **A subscript now requires a value with a subscript surface** — an
+  array, `string`, `List` or `Dict`. Using a scalar, struct, class or
+  enum value as the base (`x[0]`, `p[0]`, `c[0]`) is a compile-time
+  error with the named diagnostic; it previously compiled and died at
+  run time as a null array handle. The store and compound-store paths
+  share the same gate, while arrays (including `Array<T>`), strings,
+  `List`/`Dict` and slice views keep their existing behavior.
+
+- **Declarator binding pinned** — `int a[3], b;` declares an `int[3]`
+  and an `int` (C-family semantics), and `int a, b[3];` applies the
+  size to `b` alone. The behavior already held; the regression corpora
+  now pin it.
+## [0.14.26] - 2026-12-20
+
+### Fixed
+
+- **Enumerations are distinct types, not `int` spellings** —
+  arithmetic, shift and bitwise operators now reject enum operands
+  (`Color.Red + Color.Green`, `Color.Red + 1`, `Color.Red << 1`,
+  `Color.Red & Color.Green` are compile-time errors with a named
+  diagnostic). Ordered comparisons and equality still compare the
+  representation, string concatenation still renders the member name
+  (§4.6.3), and inside an enumeration method `this` remains the
+  underlying `int32`, so its arithmetic is unchanged. Cast to `int`
+  first when the underlying value is wanted.
 ## [0.13.24] - 2026-12-19
 
 The fifth merge of the master line into the dev line: the master
@@ -257,6 +512,50 @@ enums joining the `ordered` family.
 
 - **Language: cell-granularity struct layout.** A struct field takes whole heap cells — two for the 8-byte kinds (`long`, `ulong`, `double`), one for everything else (§4.7); a field's position is the running sum of the widths ahead of it, and byte-level packing is not performed. Field access rides the row's layout table: struct field operations carry the declaration ordinal and the VM resolves the cell offset through the table.
 - **Language: constraint violations anchor at the use site.** The closed-argument constraint refusal — family and nominal alike — anchors at the spelled instantiation or the inferred call site, and its message appends the constraint's declaration position (`(the constraint is declared at <file>:<line>)`); internal canonicalizations keep the declaration anchor, and the open-position walk stays declaration-anchored by design.
+
+## [0.14.25] - 2026-12-19
+
+The dev line joins the tensor line. This integration carries dev's
+v0.13.18 through v0.13.24 surface onto the device backend line and
+keeps every 0.14.1 through 0.14.24 tensor delivery (the earliest 0.14.0 work version folded into the master line's v0.13.7; 0.14.0 stayed free and, per the 2026-12-21 ruling, is taken by the master line's current release). The merged sources
+take dev's dotted stdlib module layout, dev's latest NCU minor (2.36),
+host ABI 17 and device ABI 3.
+
+### Added
+
+- **The standard library ships as dotted module packages** — `http`,
+  `regex`, `web`, `web.form`, `net`, `json` and `tensor` are split
+  along their package seams, each module under the 500-line target
+  (two allowlisted split leaves carry their pinned caps), with
+  `protected` widened to the rest of the package. The tensor package
+  grows to four modules for the device line's extra surface:
+  `tensor.kernel` keeps the operation kernels, `tensor.index` carries
+  the selection family (`gather1d`, `where`, `sort`, `argsort`,
+  `takeAlongAxis`, `unique`, `scatter`, `assignInto`), and
+  `tensor.device` carries the stream and residency census calls.
+- **Generics complete the fourth, fifth and sixth waves** - nominal
+  and kind constraints with `&` conjunctions, method-level type
+  parameters, user-defined generic structs with per-instantiation
+  compile-time row minting, and cell-granularity struct layout.
+- **Exception and debugger surfaces from the dev line** - `defer`,
+  `catch when` filters and `A | B` alternatives, catch by closed
+  instantiation, a first-throw backtrace, exit code 101 for uncaught
+  exceptions, and the line-table debugger position model that retires
+  `OP_DebugInfo`.
+
+### Fixed
+
+- **One Windows package adapts to the machine's GPU** — the release
+  install now ships `nlang_tensor_cuda.dll` beside `nlang_tensor.dll`.
+  The default `auto` backend uses the GPU where a CUDA driver is
+  available and silently runs on `cpu` where it is not (or where the
+  plugin is absent), so a single installed artifact serves both
+  machine classes; explicit `NLANG_TENSOR_BACKEND=cuda` keeps its
+  fail-fast diagnosis.
+- **Net and HTTP platform semantics carried together** — the named
+  socket error constants, the cancellation close (`HttpConn.abort`)
+  and the POSIX fixes the device line delivered now sit on the split
+  modules without changing their diagnostics.
 
 ## [0.13.22] - 2026-12-18
 
@@ -650,6 +949,145 @@ form.
 - **Func cast rejections render their signatures.** A func-cast rejection once spelled the operand as `?` and the expected signature in the wire's parameter-first order; both channels now render byte-exact messages in the user-facing return-first order (`invalid cast - expected \`func<string,int>\`, got \`func<int,int>\``).
 - **Descriptor-argument providers record their imports.** An enum leaf or a class used only inside an instantiation spelling did not record the provider import its descriptor row needed, so a consumer module linked stale rows; the provider dependency rides the row and the enum placeholder rows stay in lockstep.
 
+## [0.14.24] - 2026-12-04
+
+### Fixed
+
+- **Runtime-minted array shapes no longer need a spelling in your
+  program** — the virtual machine now pre-registers its array-type row
+  space when a run binds, covering every element kind that can travel
+  a stream (the 12 scalar primitives and `string`) at every rank. Two
+  crash families close: a rank-generic tensor result the program never
+  spelled (an equality mask at rank 3, a broadcast view at rank 5) no
+  longer dies at creation, and `io` streams read back any written array
+  even when the reading program declared none of the writer's shapes —
+  the cross-process read that previously failed with
+  `NLang VM: no array type registered`. Arrays of `struct` or `class`
+  elements still require the reader to declare the element type, and
+  stream kinds outside that set keep their exact old diagnostics.
+
+## [0.14.23] - 2026-12-03
+
+### Added
+
+- **`matmul` runs in batches** — a rank-3 or higher operand carries
+  its matrices in the last two dimensions, and the dimensions before
+  them form a batch grid; the two grids pair up by the right-aligned
+  broadcasting rule (§19.3.1), so one rank-2 weight matrix serves a
+  whole batch of inputs. Batch axes must be equal, or one of them 1;
+  rank-1 operands raise a named `Exception` pointing back at `dot`.
+- **Axis extrema for `int` and `long`** — `maxAxis`/`minAxis` and
+  `argmax`/`argmin` are declared for all four element kinds (the
+  `float`/`double` axis arms can also be spelled `max(a, axis)`).
+- **The reduction family's fold law, documented** — an axis-extrema
+  fold seeds with the axis's first cell and replaces it only on a
+  strictly greater (less) cell: a leading NaN poisons the result and
+  a later NaN never challenges it, and ties keep the earlier cell —
+  the index arms return that cell's index. The law is the language's
+  ordered-comparison rule, not numpy's propagate-NaN rule.
+
+### Fixed
+
+- `sum(v, 0)` on a rank-1 array now raises a named `Exception`
+  pointing back at `sum(v)`, the same law the `max`/`min` axis
+  arms follow with `max(a)`/`min(a)`; it had leaked the scalar
+  sum through the array-typed declaration, and the value broke
+  at first use.
+- The rank-1 raise of an axis-extreme arm now names this arm's
+  declared verb — `tensor.maxAxis: ...` instead of
+  `tensor.max: ...` — whatever the spelling at the call site:
+  `int` and `long` arrays reach the arm through the `maxAxis`
+  spelling and read that verb back, and the message body points
+  at the full-reduction spelling (`max(a)`) a rank-1 program
+  should use.
+
+## [0.14.22] - 2026-12-02
+
+### Added
+
+- **Negative subscript positions count from the end** — every
+  subscript position of the language now accepts a negative
+  index: `a[-1]` is the last element, `s[-1]` the last byte,
+  `li[-1]` and `li.get(-1)` the last item, and a slice's scalar
+  axis wraps the same way (`m[-1, 0:2]` is its last row). The
+  valid range of a position is `-len` through one less than the
+  length of its dimension; below that is still the catchable
+  `IndexOutOfBoundsException`. Indices whose meaning is a data
+  payload rather than a position keep their strict ranges:
+  gather/scatter/takeAlongAxis cells, `List.removeAt`,
+  `charAt`, `substring`, and a tensor function's `axis`
+  argument do not wrap.
+
+### Fixed
+
+- A slice store whose coordinate or base is an already
+  resolved expression no longer crashes the compiler:
+  `m[1+1, 0:2] = row`, `h.m[1, 0:2] = row` and
+  `makeGrid()[0, 0:2] = row` all compile — the store
+  lowering's view read no longer re-resolves the base and
+  indices the statement has already resolved.
+
+## [0.14.21] - 2026-12-02
+
+### Added
+
+- **Positional selection in the subscript read** — with the
+  tensor package imported, a single `int[]` item over a numeric
+  array selects positions: `a[indices]` yields a fresh contiguous
+  array with `out[i] = a[indices[i]]`, the read twin of the
+  `a[indices] = values` write sugar. The selection resolves as
+  the new `tensor.gather1d(a, indices)` primitive. Both forms
+  read the index array as a position list — the comparison
+  operators' 0/1 output included (`a[a > 0]` reads the cells at
+  positions 0 and 1), so predicate selection keeps spelling
+  through `where` or the scatter family, and an `argsort`
+  permutation is the position list they want. Its result is
+  a copy, so stores through it — chained (`a[indices][0] = v`)
+  or through a reference bound to it — do not reach the base;
+  out-of-range indices raise the gather family's
+  `IndexOutOfBoundsException`; and the compound form
+  (`a[indices] += v`) stays a compile error naming the expanded
+  form. A non-int32 index-cell array and a non-numeric base are
+  named rejections, and without the import the rejection names the
+  missing `import tensor;` — the lowered form's real requirement.
+
+### Fixed
+
+- **Fancy stores that miss the tensor write path now answer** —
+  a store whose subscript carries an array-valued item, in a
+  shape the lowering cannot serve (no `import tensor`, a
+  non-numeric base, non-int32 index cells, or a multi-item mix),
+  compiled to a write at the index array's handle value: a
+  silent mis-store. The store side now keeps the read side's
+  named rejections on the same ladder.
+- **Lambdas over lowered tensor sugar capture correctly** — the
+  lowered nodes (array operators, fancy subscript reads and
+  stores, slice stores and tensor compound assignments) are
+  childless by design, and the capture analysis
+  followed only children: an identifier adopted into a call
+  plan was never classified, and the lambda died with the
+  compiler's "identifier has no codegen binding" internal
+  error.
+- **Gather over `double` and `long` tensors no longer crashes
+  the cuda backend** — with `NLANG_TENSOR_BACKEND=cuda`, a
+  `tensor.gather`, `tensor.gather1d` or an `a[indices]` selection
+  over a `double` or `long` tensor died with an access violation
+  (inside `ncc`'s constant folding, or on the first `nvm` run)
+  instead of computing the selection: the device backend's
+  dispatch table bound the two 8-byte element kinds to their
+  shared gather routine before that routine was installed,
+  leaving them unbound. The routine itself is kind-generic, so
+  the 4-byte kinds and the cpu and mirror backends never were.
+- **The CUDA plugin builds in every configuration** — the plugin
+  always links the CUDA static runtime, which ships built against
+  the Release C runtime, yet a Debug configuration also asked its
+  own sources for the debug C runtime, and the two refuse to
+  share one DLL (LNK2038). The plugin now pins the Release C
+  runtime in every configuration; Debug builds keep full debug
+  info for their own code. Windows was the affected platform,
+  and only when the plugin was configured — no Debug tree had
+  ever built it, so the clash surfaced just now.
+
 ## [0.13.15] - 2026-12-02
 
 Generics completion, part two: generic bases and the full Object
@@ -676,6 +1114,21 @@ signature.
 - **Behavior: a generic body's Object entry boxes struct bindings.** `Object o = tValue;` with `T` bound to a struct passed the record handle through before, so the box aliased the source; it now boxes as an independent copy, matching the scalar-bound entry on the same syntax face.
 - **Wire: NCU format version 2.29.** Three in-version bumps: v2.27 adds the class record's generic-base edge, v2.28 the OP_UnboxStruct / OP_Box_ObjectTypeArg opcodes, v2.29 the OP_CheckCastInterface / OP_CheckCastFunc pair and the TypeDesc constant pool — a u32 row count plus one length-prefixed descriptor per row, written between the template table and the function section, its rows remapped by the linker on merge. Older images are refused with the recompile diagnosis; there is no migration.
 - **Manual: Object, casts, inheritance, generics and the `.ncu` format synced.** The Object chapter (§4.11) gains the boxing and read-back faces and corrects two stale claims — an explicit `Object` base is legal, and array values are assignable to `Object`; the cast list (§4.5) grows struct unboxing, interface and function targets; class inheritance (§4.8.5) and generics (§4.12.1) describe instantiation bases; the format chapter (§28) documents the 2.29 layout, the new pool section and the base-edge row. Both language trees stay in sync.
+
+## [0.14.20] - 2026-12-01
+
+### Fixed
+
+- **The CUDA plugin compiles again** — the 0.14.18 staging-ring
+  rework cut three lines more than intended: the `CopyPeer`
+  signature fell out together with the old thread-local bounce
+  helper, leaving an orphaned `namespace {` and an unattached
+  function body behind. Windows Debug never links the CUDA plugin
+  and the bench tree was not rebuilt in 0.14.18 or 0.14.19, so the
+  broken build survived until the acceptance-box re-verification;
+  the fix is compile-verified on nvcc (bench Release) and on the
+  box (CUDA 12.1).
+
 
 ## [0.13.14d] - 2026-12-01
 
@@ -870,6 +1323,36 @@ package's known limitations (§27.10).
   tries to grow the table it is already running on is refused on
   the spot (§27.5).
 
+## [0.14.19] - 2026-11-30
+
+### Changed
+
+- **Slice assignment accepts broadcast-compatible values** — the
+  value over `m[sel] = v` widens from exact shape to
+  broadcast-compatible (per-dim equal-or-1, right-aligned; the rank
+  stays exact and its rejection is named). The CPU walk reads the
+  value through broadcast strides — a dense [1,N] value carries no
+  zero stride of its own, and the shared odometer would have run off
+  its buffer — and a non-dense host value densifies before the CUDA
+  arm's flat staging path (which mis-reads any non-dense host value
+  today). The compound op= family has run the same rule since
+  0.14.17; assignment now matches, closing the 0.14.8 legacy.
+
+## [0.14.18] - 2026-11-30
+
+### Changed
+
+- **The cross-device staging bounce is pinned and ring-allocated** —
+  CopyStaged moves through a fixed-residency ring of eight pinned
+  host slots rented round-robin with zero CUDA calls (grow-to-fit
+  covers the request with one replacement allocation; the retired
+  slot group frees on the stream's tail). Concurrent bounces stop
+  sharing one slot and large transfers stop paying the host
+  re-allocation; slot reuse stays under the existing sync-read
+  contract. The rent path is capture-safe by construction,
+  groundwork for the graph capture surface (deferred to 0.14.19
+  after adversarial review).
+
 ## [0.13.13b] - 2026-11-30
 
 The language-gaps batch for the web framework line: a variable
@@ -909,6 +1392,39 @@ codes are unchanged.
   bare or qualified — where it formerly demanded a literal; the
   value folds at compile time, and only genuinely instance-
   dependent expressions stay rejected (§4.8.3).
+
+## [0.14.17] - 2026-11-29
+
+The tensor slice/duplicate l-value surface completes: mixed
+slice+integer writes, in-place compound arithmetic over views, and
+named gates on the shapes the language does not support. The release
+also fixes a compiler crash that had hidden the whole slice
+assignment surface from assertion-bearing builds.
+
+### Added
+
+- **Mixed slice+integer l-values** — `m[:, 1] = v` replaces one
+  column, `m[1, :] += v` updates one row: an integer scalar item
+  folds into the view the way a read does.
+- **Compound assignment on views** — `a[sel] += v` and the other
+  three arithmetic forms read the view, apply the operator cell by
+  cell, and write back through it; base and items evaluate exactly
+  once, and a broadcast-compatible value rides the operator's shape
+  rule.
+- **Named gates** — an array-valued subscript item (on reads and
+  writes alike) is rejected instead of silently folding the array
+  handle into a scalar offset; `tensor.gather` stays the explicit
+  fancy surface.
+
+### Fixed
+
+- **Slice assignment crashed assertion-bearing builds** — the
+  lowering re-resolved already-resolved subscript items through a
+  fresh read node, tripping the slice item's resolved-flag
+  assertion in every Debug/ASan build while Release replayed
+  idempotently. The item early-returns when resolved; the 0.14.8
+  slice-assignment corpora now register in the manifest and run
+  green on Debug for the first time.
 
 ## [0.13.13a] - 2026-11-28
 
@@ -985,6 +1501,192 @@ gained the base container `Set<T>` and `Dict.getOrDefault`.
   `Cannot resolve the field` while the same access on non-private
   members succeeded (§4.12.2).
 
+## [0.14.16] - 2026-11-27
+
+The acceptance-box leg of the 0.14.15 merge: the merged world is now
+verified on Linux (GNU ld, GCC, CUDA sm_89) at build, unit, e2e and
+device level. This release fixes everything the sweep surfaced —
+runtime defects on the device and network paths, POSIX semantics in
+the tool suite, and a timing-gate probe family that had never
+actually run under a gate.
+
+### Fixed
+
+- **`tensor.viewSumI` under an active device backend** — the function
+  dereferenced the raw payload pointer, which the D2 mint gate makes
+  a device address; it segfaulted. Views are staged to host memory
+  first, like every other native consumer.
+- **TCP graceful-shutdown rebind on Linux** — a server that
+  force-closed its keep-alive connections left TIME_WAIT endpoints
+  and the immediate rebind failed with "address already in use";
+  stream sockets now bind with SO_REUSEADDR (UDP keeps the strict
+  duplicate-bind contract).
+- **Exit codes beyond 255 in the e2e suite** — POSIX carries 8 exit
+  bits, so corpora pricing composed full-width codes failed on every
+  POSIX host with exact low-byte truncation. The runner compares in
+  the OS-visible width; Windows keeps the full code.
+- **The cuda double-run list** — it rode a retired positional filter
+  argument the runner silently ignored, so the leg had been running
+  the entire 2300-entry tour instead of its 223 entries. It moves to
+  the manifest channel, gains the device-ABI row and the control
+  surface the 0.13 merge added, and the runner refuses empty
+  override manifests and extra positional arguments.
+- **The timing-gate probes** — the run-phase environment snapshot
+  starved the stub VM of its sleep variable (every kill-point probe
+  measured a no-op pass), and the stub tools had lost the Windows
+  spelling. The probes now pass on both hosts.
+- **Package-native members** — the probe corpus hardcoded the
+  Windows library name, so POSIX resolved the loader's request to
+  the build tree's copy instead of the package cache; members keep
+  the host spelling and the corpus runs from a neutral directory.
+- **POSIX host support in the gate tooling** — interpreter paths,
+  cygpath arms, stub executables and the bash probe are branched per
+  host; the qtest offscreen property no longer evicts the per-tree
+  scratch environment; the Linux box runs the gate selftests green.
+
+## [0.14.15] - 2026-11-27
+
+This release folds master's in-flight lines into the device branch.
+The web framework and the package artifact consumption (F1) ship
+together, the standard library gains the `json` and `web` packages
+plus the binary-file and random-bytes helpers, and the NativeHost
+ABI moves to 17 (the device selector). The device branch's own tensor
+and device surface is unchanged; the new lines are described in the
+manual's web chapter (27) and the format references (28/29/30).
+
+### Added
+
+- **The `web` package** — a self-contained web framework: the `App`
+  facade, the route table and the middleware chain, sessions and the
+  session store, static file serving, server-sent events and
+  multipart form handling. Two self-terminating examples ship with
+  it.
+- **The `json` package** — `json.parse` builds a `JsonValue` tree from
+  text; the full DOM (`JsonText`, the kind classes and the parser)
+  and `JsonException` name every parse failure.
+- **Package artifact consumption (F1)** — imports now resolve from
+  compiled `.npkg` artifacts, not just source: third-party packages
+  ship as artifacts (native library members included), and the import
+  semantics — dotted and wildcard imports, source-before-artifact
+  ordering, first-artifact-directory precedence — are documented.
+- **`fs.writeBytes` and `fs.modifiedTimeMs`** — the binary write and
+  the last-modified-time helpers.
+- **`math.randomBytes`** — cryptographically secure random bytes from
+  the operating system, raising a named `Exception` when the source
+  is unavailable or the count is out of range.
+
+### Changed
+
+- **NativeHost ABI 17** — the ABI version stamp moves from 16 to 17
+  for the device selector hook; the manual's ABI chapter (30) records
+  the history entry.
+
+## [0.14.14]
+
+### Added
+
+- **The NLang IDE (nide) builds and ships on Linux** — the Qt5 Widgets
+  IDE joins the Linux build: solution tree, editors, build/run and the
+  embedded terminal panel (libvterm over a pty), the embedded help
+  browser (Qt WebEngine), the Chinese/English translations and the
+  self-contained deploy layout (tools, Qt runtime closure, platform
+  plugins, stdlib and native modules beside the executable, with a
+  prefix-relative `qt.conf`). Linux packages ship as portable archives
+  (`NLang-<version>-linux64.tar.gz`); the premise is a Qt 5.15 install
+  with the `Core`, `Gui`, `Widgets` and `WebEngineWidgets` modules.
+  Widget tests run headless through the offscreen QPA; the POSIX pty
+  arm gained a real working directory, full-write input and a
+  stale-pid guard. Windows builds are unchanged.
+
+## [0.14.13]
+
+### Added
+
+- **`examples/mnist_mlp/mnist_ddp.n`** — data-parallel training as a
+  shipped example: the same seeded two-layer perceptron as
+  `mnist_mlp`, with each mini-batch split into one shard per device,
+  parameters copied across by the device-spelled `tensor.toDevice`,
+  and shard gradients allreduced by mean before the SGD step. On a
+  machine below two devices the program reports a reasoned skip and
+  exits 90; on `cuda` the loss curve follows the single-device run to
+  float rounding.
+
+### Fixed
+
+- **The `tensor.streamCreate(0)` gloss** — the user manual (the
+  0.14.11 entry included) glossed device `0` as "the main stream",
+  which is not what it is on a device backend: `0` names the device,
+  the created handle names a stream of its own on it, and the
+  device's main stream keeps its own name — handle `0`, which
+  `streamPush` routes a scope to without opening a side stream (on
+  `cpu` and `mirror` every in-range creation returns that same `0`).
+  The manual, the stdlib interface comments and the new `mnist_ddp`
+  example now spell this out.
+
+## [0.14.12]
+
+### Added
+
+- **`tensor.toDevice(a, device)`** — the device-spelled transfer: the
+  copy lands on the named device; a host operand uploads, a device
+  operand crosses devices — a direct peer copy where the hardware
+  allows point-to-point access, staged through pinned memory
+  otherwise. The id must stay below `tensor.deviceCount()`; a foreign
+  one raises. Inside a stream scope the spelling that omits the
+  device follows the scope's device.
+- **Cross-device operand routing** — computation follows the operands:
+  a kernel over operands living on one device runs on that device,
+  including inside a pushed stream scope. The limitation recorded for
+  0.14.11 lifts: a pushed-scope creation and a `toDevice` result now
+  combine freely in one expression, and only genuinely foreign operands
+  raise, naming both sides and the transfer that fixes it.
+
+### Fixed
+
+- **`tensor.concat` along an inner axis on the device** — the device
+  kernel joined along axis 0 only and raised `Exception` for every other
+  axis, where the host path had a result. A general join kernel folds
+  any axis, so both paths agree at every rank.
+- **`tensor.concat` of `double` and `long` arrays on `cuda` produced
+  wrong values** — the 64-bit joins launched with the 32-bit element
+  kind, so the copy moved half the bytes of each cell: results carried
+  the wrong numbers with zeros at the tail.
+- **Empty arrays faulted on the device** — operations that legitimately
+  carry or mint an empty value (elementwise ops over empty operands,
+  zero-cell joins, empty index sets, zero-size fills and copies)
+  enqueued a grid of zero blocks — an invalid CUDA configuration — and
+  faulted on `cuda`. A zero-cell launch now enqueues nothing and the
+  already-correct empty result stands, matching the host path.
+
+## [0.14.11]
+
+### Added
+
+- **`tensor.deviceCount()`** — reports how many devices the active
+  backend has: none on `cpu`, exactly one on `mirror`, the CUDA count
+  on `cuda`. It is also the bound for `tensor.streamCreate(device)`.
+- **`tensor.streamCreate(device)`** — the device-spelled creation: it
+  takes a stream-pool slot on the named device, and the handle keeps
+  that device so pushing it routes the arrays the scope creates
+  there; kernels and transfers still land on device 0, so such an
+  array and a `toDevice` result fault when combined until
+  cross-device routing lands. Device `0` — the main stream — is
+  nameable everywhere; any other foreign device raises. Each
+  device's stream pool, memory pool, staging buffers and peer-access
+  enablement initialize lazily when the device is first used.
+
+### Fixed
+
+- **ndb displays a view over a device-resident array through a staged
+  host copy** — `p`, `info locals` and the machine protocol behind the
+  nide debugger printed the device owner's two descriptor cells as
+  element values: the display showed pointer fragments instead of the
+  elements, and a view reaching past those cells read beyond the
+  record's end. The debugger now stages the owner's payload with one
+  bulk device-to-host copy before reading — the same arm `toString`
+  uses. The display of a device-resident record keeps its existing
+  behaviour, now through that shared staging.
+
 ## [0.13.13] - 2026-11-26
 
 This release absorbs both lines' in-flight versions: the master
@@ -1029,6 +1731,42 @@ lines' release days; read them together with this one.
   with the socket, and the pump and the producer both wake with
   `ChannelClosedException`.
 
+## [0.14.10] - 2026-11-26
+
+The Linux port — the core toolchain (compiler, VM, debugger, the
+ncc/nvm/ndb tools, the standard library and the tensor package with
+the cpu backend and the CUDA device plugin) builds and runs on Linux
+alongside Windows, verified end to end on a 2×RTX 4090 machine (unit
+suites, the full e2e corpus, the tensor e2e subset on the CUDA
+backend and single-GPU mnist training).
+
+### Added
+
+- **Linux support** — the core toolchain builds and runs on Linux
+  (GCC, single-config CMake; flex/bison as on Windows).
+- **Socket error constants** — `SocketException.AddrInUse` and
+  `SocketException.HostNotFound` hold the running platform's OS
+  error numbers (the Winsock codes on Windows, `EADDRINUSE` and the
+  resolver's no-such-name code on POSIX), so an `errorCode`
+  comparison stays correct on every operating system.
+
+### Fixed
+
+- **HTTP cancellation is prompt on every platform** — closing a
+  body reader before the body ends (a cancel) now drops the
+  connection immediately instead of lingering in an orderly drain
+  for up to 200 ms, so a server-side streaming producer observes
+  `ChannelClosedException` right away instead of possibly running
+  to completion first.
+- **Concurrent ping and resolve wakeups no longer stall to the
+  deadline** — a co-waiter draining the shared wakeup pipe could
+  swallow another waiter's ack, parking a deadline-bounded wait for
+  its whole budget over a result that was already done; every job
+  wait now re-checks on a 100 ms slice capped at the deadline.
+- **Broken-stream writes surface as catchable errors on Linux** —
+  SIGPIPE is ignored so a write to a dropped peer answers EPIPE
+  through `SocketException` instead of terminating the process.
+
 ## [0.13.12a] - 2026-11-25
 
 Library-layering refactor with no user-visible surface changes: a
@@ -1045,6 +1783,58 @@ Language, standard library, diagnostics, exit codes and the NCU
 wire format are unchanged — byte-for-byte, verified by a
 path-normalized diff over every stdlib and example artifact built
 before and after the split.
+
+## [0.14.9]
+
+Stream orchestration — scoped multi-stream execution with event
+join and deterministic per-chunk PRNG windows.
+
+### Added
+
+- **Stream primitives** — `tensor.streamCreate() → int`,
+  `tensor.streamDestroy(int)`, `tensor.streamPush(int)`,
+  `tensor.streamPop()`, `tensor.streamJoin(int)`. Everything
+  enqueued between a `streamPush`/`streamPop` pair lands on the
+  pushed stream (nesting like braces; the nesting bottom is the
+  main stream; an unbalanced `streamPop` raises). `streamJoin`
+  orders the handoff — the main stream's subsequent operations
+  see everything the joined stream wrote.
+- **Deterministic PRNG windows** — `tensor.uniform` inside a push
+  scope takes a private, non-overlapping window of the global
+  random sequence, fixed at enqueue time (program order), so
+  concurrent chunks never draw each other's numbers. Main-stream
+  draws ride the sequence directly.
+- **`tensor.seed(s)`** — reseed the global random engine the
+  creation family draws from. The engine starts from an arbitrary
+  seed each run; after `tensor.seed(s)` the whole draw sequence —
+  main-stream and per-stream windows alike — replays identically
+  on every run (the seed also resets the chunk-window cursor).
+  Negative seeds raise.
+- **Backend neutrality** — on the `cpu` and `mirror` backends
+  every stream call succeeds as a no-op: the same program text,
+  draws and results on every backend, only the wall clock differs.
+- **`examples/mc_streams`** — four-stream Monte Carlo π
+  estimation (the embarrassment-of-parallel driver shape),
+  deterministic by construction;
+  `tests/bench/mc_streams_torch_bench.py` compares its
+  whole-program wall time against a PyTorch spelling of the same
+  workload (manual tool, intentionally not gated).
+
+### Fixed
+
+- The per-axis CPU walks (`tensor.sort`/`argsort`,
+  `tensor.scatter`, `tensor.scatterAdd`, `tensor.unique`/
+  `uniqueCounts`, `tensor.takeAlongAxis`) wrote their results
+  through a landing view whose stride pointer pointed into a
+  destroyed temporary — silently wrong output (all of a sorted
+  line collapsing into its first cell) on builds where the freed
+  memory was not reused benignly. The landing is now filled in
+  place and the landing record can no longer be copied, so the
+  defect class is a compile-time rejection.
+
+Gate: Debug unit 145/145, ASan unit 145/145, full cpu e2e 2218
+passed + 0 failed, CUDA double-run 206/206. mnist guardrail: acc
+0.896.
 
 ## [0.13.12] - 2026-11-23
 
@@ -1460,6 +2250,38 @@ outdated-version diagnostic. Not backward compatible by design.
   descriptor row. Modules from earlier toolchains must be
   recompiled.
 
+## [0.14.8]
+
+Slice assignment — the write half of the slice surface. The
+subscript-assign statement accepts slice items and lowers to
+tensor.assignInto over the slice view.
+
+### Added
+
+- **`tensor.assignInto(view, values)` / `tensor.assignIntoS(view,
+  scalar)`** — the write half: the view's strides route each write
+  to the owning record, so a slice view writes through to its base.
+  The scalar arm covers every cell (the region-zeroing spelling);
+  the array arm requires an exact shape match (v1 carries no
+  broadcasting).
+- **Slice assignment statements** — `m[0:2, 1:3] = v` lowers to
+  `tensor.assignInto` over the slice view; the read path's
+  normalization, gates and residency are the single source of the
+  view's shape, strides and writability. A broadcast-axis view is
+  read-only (the assignment raises); an empty selection writes
+  nothing; a value whose shape misses the view's shape raises.
+  Without the tensor package the statement is a compile-time
+  rejection naming the missing import.
+- **Device kernel** — one thread per view cell, each write routed
+  stride-aware to the owner's buffer; the scalar arm carries the
+  constant in the launch parameters (no values staging for a
+  one-number broadcast).
+
+Gate: Debug unit 145/145, ASan unit 144/145 (regex_redos_run
+timed out under parallel leg load, 321s serial green), full cpu e2e
+2214 passed + 0 failed, CUDA double-run 200/200. mnist guardrail:
+acc 0.895.
+
 ## [0.13.9] - 2026-11-20
 
 Value-type references complete the four-phase program of
@@ -1522,6 +2344,368 @@ design.
   2 marks `const`). Modules compiled by earlier compilers are rejected
   with the outdated-version diagnostic and must be recompiled.
 
+## [0.14.7]
+
+The indexing and scatter completion: the argsort consumer becomes a
+first-class op, the dedup pair lands, and the scatter family gains
+the accumulate semantics the gradient spellings need.
+
+### Added
+
+- **`tensor.takeAlongAxis(a, axis, indices)`** — per matched axis
+  line, `out[line, k] = a[line, indices[line, k]]`; the indices
+  share the source's shape and `argsort`'s output feeds it directly
+  (the sorted array at every rank). Every index is bounds-checked —
+  the gather discipline's named raise, no wrap (numpy's
+  `take_along_axis` without the broadcast allowance).
+- **`tensor.unique(a)` / `tensor.uniqueCounts(a)`** — the sorted
+  unique values of the flattened array (any rank) and the aligned
+  counts; a NaN run dedupes to one trailing NaN (modern numpy),
+  an empty array yields the empty result.
+- **`tensor.scatterAdd(a, axis, indices, values)` /
+  `tensor.scatterAddInto(a, indices, values)`** — the accumulate
+  twin of scatter: duplicate indices SUM (every contribution lands —
+  the gradient spelling), by atomics on the device and serial adds
+  on the walk. The into form accumulates in place on a rank-1
+  array. Out-of-range indices raise the scatter discipline's named
+  exception (not cupy's silent wrap).
+
+Gate: Debug unit 134/135, ASan unit 134/135 (net_platform = known
+environment failure), full cpu e2e 1997 passed + 2 known net-ping
+environment failures, CUDA double-run 201/201. mnist guardrail:
+acc 0.895.
+
+## [0.14.6]
+
+The stable sort pair for the tensor surface: `sort` and `argsort`
+per axis line, in the numpy sense — ascending, stable, NaN to the
+end — closing the gap between the argmax family (a winner per
+line) and the full ordering.
+
+### Added
+
+- **`tensor.sort(a, axis)`** — each axis line sorts independently
+  in ascending order and the result keeps the input's shape. The
+  sort is stable (equal elements keep their original relative
+  order); floats follow the numpy NaN rule — a NaN cell sorts to
+  the end of the line.
+- **`tensor.argsort(a, axis)`** — the int32 permutation that would
+  sort each line (the argmax family's first-wins ordinal
+  contract), same shape as the source. The rank-1 spelling
+  round-trips through `gather`: `gather(a, 0, argsort(a, 0))` is
+  the sorted array; higher-rank consumers read the permutation per
+  line (element indexing — a take-along-axis surface is future
+  work).
+- **CPU walk + device kernel** — the CPU path runs
+  `std::stable_sort` per line over (value, ordinal) pairs; the
+  CUDA path runs one thread per line with an in-thread insertion
+  sort. Lines above `kSortMaxLine` (4096) route to the host walk
+  so the fixed device buffer cannot overflow. All four numeric
+  element kinds on both paths.
+
+Gate: Debug unit 133/135, ASan unit 133/135 (net_platform = known
+environment failure; debugger freeze = load-timing flake, serial
+green), full cpu e2e 1987 passed + 2 known net-ping environment
+failures, CUDA double-run 191/191. mnist guardrail: acc 0.895.
+
+## [0.14.5]
+
+The stream-ordered memory and the compute/transfer overlap: the
+hand-written device pool retires for CUDA's stream-ordered
+allocator (`cudaMallocAsync`/`cudaFreeAsync`), and bulk transfers
+run on a staging stream that overlaps the compute stream's
+already-enqueued kernels. The zero-block pathologies of the
+hand-written pool (the `cudaMalloc(0)` NULL misread as
+out-of-memory) retire with it.
+
+### Added
+
+- **Stream-ordered device memory** — `PoolAlloc`/`PoolFree` are
+  `cudaMallocAsync`/`cudaFreeAsync`: the allocation and the release
+  are ordered inside the stream like any kernel, same-stream reuse
+  is safe by the driver's own serialization, and the pool's release
+  threshold keeps memory resident across synchronizations (the
+  NVIDIA guidance for sync-heavy tensor loops). The zero-byte
+  pathologies of the hand-written pool (a zero-byte scratch request
+  reaching `cudaMalloc(0)`) retire — the stream-ordered allocator
+  handles zero natively.
+- **Compute/transfer overlap** — bulk transfers (whole-array
+  staging, `toHost`/`toDevice` blocks above 64 KiB) run on a
+  staging stream that overlaps the compute stream's
+  already-enqueued kernels, with an event handshake keeping the two
+  streams ordered (the compute stream waits for the staging copy
+  before consuming the data). Element-level transfers and the
+  observation-point contract are unchanged.
+
+## [0.14.4]
+
+The device status contract (ABI v14): every device hook returns a
+vendor-neutral status record, and the virtual machine converts a
+failed status into the language exception at the call site — the
+category-to-family mapping lives in one place. Execution faults are
+sticky: the backend parks a failure it cannot report through its
+caller, and every observation point drains the register as data
+before its own work, so a fault can no longer be lost.
+
+### Added
+
+- **The device status contract (ABI 13 → 14)** — `alloc`, `zero`,
+  `free`, `copyH2D`, `copyD2H` and `sync` return a
+  `TensorDeviceStatus` (ok / out-of-memory / bad-index /
+  divide-by-zero / fault, the offending cell, the vendor's static
+  detail text). No vendor error code enters the shared header; the
+  mirror backend implements the same contract over host memory (the
+  neutrality touchstone), and a host allocation failure surfaces as
+  an out-of-memory status too.
+- **Sticky device-fault register** — a failure the backend cannot
+  hand to its caller (a GC release inside the sweep invariants, an
+  execution fault surfacing at a sync whose slot has no error
+  parameter) parks in the register; every observation point drains
+  it as data first. The deferred-fault attribution note in §18.7 is
+  now a contract: the fault cannot be lost.
+
+### Fixed
+
+- **The device out-of-memory gap** — an allocation failure on the
+  device (and a zero-byte allocation's legitimate NULL, which the
+  null check used to misread as out-of-memory) now raises the mapped
+  exception at the allocation instead of silently minting a null
+  payload.
+- **The lost-copy-fault window** — a transfer failure detected at
+  the next observation point used to be swallowed when the program
+  only printed afterwards; under the status contract every
+  observation point reports the drained failure by name.
+
+## [0.14.3]
+
+The device-path completion: `gather`, integer `clamp` and the whole
+per-axis reduction family run on the CUDA backend for every element
+kind and every axis — the §18.7 device known-limitations list
+shrinks to the concat axis restriction and the deferred-fault
+attribution note.
+
+### Added
+
+- **`tensor.gather` on the device for every element kind and every
+  axis** — the take-per-position kernel (one thread per output
+  element; the element's row-major ordinal over the non-axis dims
+  decomposes onto the source address, the gather axis reads from the
+  gathered index) replaces the host-walk staging. The index bounds
+  are validated host-side over the staged indices (both bounds, the
+  host path's wording verbatim), making the kernel a pure copy in
+  the async group. Strided views (a `transpose` result) are ordinary
+  operands.
+- **Integer `clamp` on the device** — `max(a, bound)`/`min(a, bound)`
+  with an `int`/`long` bound rides the exact int64 carrier (the
+  0.14.2 discipline).
+- **The full per-axis reduction family on the device** —
+  `sum`/`max`/`min` with an axis arm and `argmax`/`argmin` now run
+  for every element kind on every axis (a rank-3 middle axis
+  included): one general per-output-element scan kernel whose
+  odometer addressing mirrors the gather mapping; sum rides the CPU
+  walk's carriers (double for the float kinds, int64 for the int
+  kinds — the final narrow back to the element kind), max/min and
+  the arg winners keep the first-wins tie rule. The specialized
+  f32-only axis kernels are retired.
+
+### Changed
+
+- The device `gather` moved into the async group (the bounds ride
+  the host-side validation; the kernel is a pure copy) and the
+  host-walk staging under a device backend is retired — the
+  bandwidth drops from src+out sized to indices-sized.
+
+## [0.14.2]
+
+The tensor indexing surface: the comparison operators become
+elementwise mask producers, `where` and `scatter` close the
+mask-select and write-twin gaps, and the fancy-index assignment
+removes the last per-element write loops. Both backends (host and
+CUDA) implement the full surface with matching exceptions.
+
+### Added
+
+- **Elementwise comparison operators** — on numeric arrays (`int`,
+  `long`, `float`, `double`) `==`, `!=`, `>`, `>=`, `<`, `<=`
+  compare cell by cell (§18.3.1 broadcasting; either side may be a
+  scalar) and produce an int 0/1 mask — the mask idiom
+  `tensor.sum(a > 0)` and the `where` feed. IEEE ordering on the
+  float kinds: NaN is false in every ordered comparison and in
+  `==`, true in `!=`. Non-numeric arrays keep the identity
+  comparison for `==`/`!=`, and `a == null` stays the null check.
+- **`tensor.where(mask, x, y)`** — per-element mask select (nonzero
+  picks `x`, zero picks `y`; the relu idiom is
+  `where(f > 0, f, 0)`). The mask is an `int`/`long` array (the
+  comparison operators' output — a float mask is a compile-time
+  type error); `x`/`y` are arrays of one shared kind or scalars;
+  the three operands broadcast together.
+- **`tensor.scatter(a, axis, indices, values)`** — the write twin
+  of `gather`: per position
+  `out[position][indices[i]] = values[i]`, value semantics (returns
+  a new array, `a` unchanged), `values` an array or a broadcast
+  scalar. Out-of-range indices (negative or past the end, either
+  bound) raise `IndexOutOfBoundsException` naming the index —
+  indices do not wrap.
+- **Fancy-index assignment** — on a rank-1 numeric array,
+  `a[indices] = values` (values an array or a scalar) mutates `a`'s
+  own cells in place: the mask idiom `a[a > 0] = 0` is loop-free.
+  The same out-of-range raise applies.
+
+### Changed
+
+- **`==`/`!=` on numeric arrays are elementwise.** The previous
+  identity comparison (two names for one array compare true) is
+  gone on the numeric kinds — a mask producer is the useful
+  semantics, and the array-array identity spelling remains for
+  non-numeric kinds. Code that relied on numeric-array identity
+  comparison must compare elements or compare against null.
+
+### Fixed
+
+- **Exact int64 scalar operands.** An `int`-kind scalar riding into
+  the compare-scalar, `where` or `scatter` kernels is carried as an
+  exact int64; the previous double carrier silently corrupted
+  values above 2^53 (9007199254740993 read as
+  9007199254740992). Pinned end to end on long arrays through all
+  three families, both backends.
+
+## [0.14.1]
+
+The tensor device-backend release: the whole tensor kernel table can now
+run on an accelerator through a pluggable device backend, and a CUDA
+plugin ships with the reference build. The language surface is
+unchanged — same programs, same arrays, same results; the device is a
+deployment detail, not a program detail.
+
+### Added
+
+- **CUDA device backend** — `nlang_tensor_cuda.dll` runs the whole
+  TensorOps table (creation, elementwise, reductions, matmul) on the
+  GPU; the `mnist_mlp` example trains to 0.895 test accuracy on the
+  device. Deploy it by copying the plugin beside
+  `nlang_tensor.dll`; the host runtime never links the GPU driver, so a
+  build without the plugin runs on machines without a GPU with no
+  configuration. The backend contract is device-agnostic: a future
+  accelerator (ROCm/HIP) plugs in as another plugin DLL in the same
+  directory with zero core changes.
+- **Backend selection** — `nvm --tensor-backend=NAME` and the
+  `NLANG_TENSOR_BACKEND` environment variable take `cpu`, `cuda`,
+  `auto` or `mirror`; the flag overrides the variable. The default is
+  `auto`: probe the installed device backends and use the first one
+  whose driver starts, or fall back to `cpu` silently when none is
+  present — one build, every machine. Naming `cuda` without the
+  plugin is an error, not a fallback (the process exits before the
+  program starts), and a misspelt name reports once on stderr and
+  runs on `cpu`. `tensor.backend()` reports the active backend's name
+  so a program can state its own device choice.
+- **Residency model** — with a device backend active, language
+  creation of the four numeric element kinds (`int`, `long`, `float`,
+  `double`) is device-resident; `byte`/`ubyte` arrays never leave the
+  host (I/O buffer domain). `tensor.toDevice(a)` and `tensor.toHost(a)`
+  move explicit copies; a same-residency operand returns as-is, so
+  both are safe to call unconditionally. A kernel call with
+  mixed-residency operands raises `Exception` naming both sides and
+  the fix.
+- **Device array access** — subscripts a device array element by
+  element: each access transfers that single element across the device
+  boundary (the PyTorch/CuPy semantics), and printing or serializing
+  moves the payload in one block.
+- **Cross-backend agreement** — exception classes and diagnostic
+  messages are word-for-word identical between the host and device
+  paths; floating-point results may differ in the last digit
+  (different reduction order), so an exact-equality assertion across
+  backends asserts on an implementation detail.
+- **`tensor.contiguous`** — the explicit dense materialization: a
+  strided view (a `transpose` result, a step slice) returns a fresh
+  dense row-major copy, and an already-contiguous source is returned
+  as is (the copy keeps the source's residency). The kernels need no
+  such call — they read strided operands directly; `contiguous` is
+  for when a program wants its own dense array to keep or hand out.
+
+### Changed
+
+- **Asynchronous device execution** — the tensor operations enqueue
+  their kernels on the device and return without waiting for them, so
+  a chain of device operations pipelines instead of paying a
+  synchronization wait per operation (the CuPy/PyTorch model). The
+  results are guaranteed complete at every observation point —
+  element access, print/serialize, `toHost`/`toDevice`, and the
+  scalar reductions. The device errors the language raises (integer
+  division by zero, a negative `gather` index, an out-of-range
+  `oneHot` label) still raise at the operation itself, with the
+  host path's classes and messages. The `mnist_mlp` training on the
+  device drops from 10.7 s to 3.0 s (3.6×, measured back-to-back on
+  the same machine); the host path is bit-for-bit unchanged
+  (1.52 s both). Kernel scratch buffers ride the device pool instead
+  of a `cudaMalloc`/`cudaFree` pair per launch. Empty-array
+  reductions compute their identities without a launch (a
+  zero-block scratch request can never reach the allocator, whose
+  zero-byte `cudaMalloc` succeeds with a NULL pointer).
+- The e2e suite pins the tensor backend to `cpu` by default so its
+  results are hardware-independent; `NLANG_E2E_TENSOR_BACKEND=cuda|mirror`
+  selects a device double-run leg, and a per-test `.env` sidecar
+  layers environment-driven behavior over the pin.
+- **Strided views are first-class operands on the device.** The
+  reduction family (`sum`, `max`/`min`, `mean`, `dot`, `reduce`,
+  `argmax`/`argmin`), `matmul` and `concat` now read a strided
+  operand (a `transpose` result, a step slice, a dense view with an
+  offset) through its recorded strides on the CUDA backend, with no
+  materialization — previously the CUDA reduction kernels read a
+  strided source as a dense span (wrong elements) and `matmul`/
+  `concat` materialized a strided operand first. The host CPU table
+  was already stride-aware for the reduction family; host-resident
+  `matmul`/`concat` operands still materialize (the host kernels
+  keep flat dense addressing). Device `concat` implements the
+  outermost axis only; any other axis raises `Exception` (it was
+  silently wrong before). The per-axis `reduce` and `argmax`/
+  `argmin` keep their pre-existing device scope (float, specific
+  axes — see the tensor Known limitations); the strided-awareness
+  applies to the cases they already supported.
+- **Host ABI 12 → 13.** `nlang_native_init` now takes the executor's
+  `NativeHost*` as a fourth argument — per-executor hook registration:
+  each executor's loader runs the module's init once, with its own
+  host. Device backends register the tensor's device hooks through
+  `setTensorDeviceHooks`; residency-aware array mints go through
+  `newArrayResident`; `snapshotRngForDevice` snapshots the shared
+  MT19937 stream atomically for device-side random fills.
+
+### Fixed
+
+- **Scalar reverse division by a zero cell crashed.** `2 / a` with a
+  zero cell in `a` crashed on both backends — a hardware division
+  fault on the host (the scalar walk never checked the divisor cell)
+  and a wild pointer write on the device (the slot passed a null
+  error cell). It now raises `DivByZeroException` per cell,
+  mirroring the array/array walk's contract.
+- **`0 / a` raised a false division-by-zero.** The scalar reverse
+  division gated on the scalar being zero — the wrong operand: the
+  scalar is the dividend, the array cells are the divisors. `0 / a`
+  is now legal unless an array cell is zero, matching the
+  elementwise semantics of the mainstream array stacks.
+- **`tensor.oneHot` crashed on an out-of-range label on the device.**
+  A label outside `[0, n)` took the kernel's error-flag path into a
+  null error cell — the process died with an access violation. It
+  now raises `IndexOutOfBoundsException` with the host path's
+  message.
+- **The stdlib symbol-count pins lagged the surface** (library index
+  and language service both pinned 324 against an actual 328 after
+  the recent stdlib additions); refreshed to 328.
+
+### Known limitations
+
+- Device residency is limited to the tensor package's numeric four
+  kinds; a hot loop over a device array must be written as tensor
+  kernels — an element-level subscript pays a transfer per access.
+- Single-stream pipeline: kernels execute on one stream in enqueue
+  order; multi-stream overlap, event orchestration and CUDA Graphs
+  stay on the backlog. Faults detected while the device runs its
+  kernels are reported at the next observation point (deferred
+  attribution, the mainstream tradeoff); in the narrow case where
+  such a fault is followed only by output with no further tensor
+  operation, the output can be wrong instead of raising.
+- The CUDA plugin needs the CUDA 12.6 toolchain at build time and a
+  compatible driver at run time; the host runtime itself has no GPU
+  dependency.
 ## [0.13.8] - 2026-11-15
 
 Terminology pass over the generic machinery, per

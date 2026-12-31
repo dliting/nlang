@@ -293,6 +293,9 @@ process exits with code 130 instead of 101. A blocking native's own
 exception takes priority over cancellation: it propagates first, and
 the request stays pending until the next safe point after a handler
 catches it.
+### 10.5.2 Task domains and detach
+
+`thread.spawn` is structured by default: the new task belongs to the **task domain** of its creating context. A context must drain its direct children before it ends — main included, so the process does not exit before its children. When a child fails and nobody observed the failure through `join`, `get` or `failure`, the parent fails with that exception; when the parent fails or is cancelled, it cancels every child first and then ends with its original outcome. Cancelling a draining parent cancels its whole subtree. `thread.detach(t)` removes `t` from its parent's domain, so the parent stops waiting for it; a task that already finished or is itself draining returns `false`. A child cannot `join`, `get` or `selectAny` itself or an ancestor (that would wait for a target that can never finish). A detached task and its children run independently; unfinished detached tasks are dropped when main exits.
 ## 10.6 AtomicInt
 
 An `AtomicInt` (handle class of `concurrent`) wraps one integer
