@@ -93,4 +93,5 @@ stdlib_math_int_helpers 0
 stdlib_math_random_deterministic 0
 stdlib_math_randomi_range 0
 stdlib_math_randomi_minmax_throws 101
+stdlib_math_randomi_full_range 0
 stdlib_math_clamp_lo_gt_hi_throws 101

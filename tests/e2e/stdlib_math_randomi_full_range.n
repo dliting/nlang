@@ -1,0 +1,16 @@
+// stdlib_math_randomi_full_range — randomi over the whole int domain
+// (INT32_MIN..INT32_MAX) neither crashes nor escapes the range. The span
+// is 2^32 wide, which the old (uint32)(hi-lo)+1 computation wrapped to 0:
+// the modulo divided by zero and the process died (0xC0000094). INT32_MIN
+// is written as -2147483647 - 1 because the literal itself overflows int.
+import math;
+int main() {
+    math.srand(11);
+    int lo = -2147483647 - 1;
+    int hi = 2147483647;
+    for (int i = 0; i < 1000; i = i + 1) {
+        int v = math.randomi(lo, hi);
+        if (v < lo || v > hi) return 1;
+    }
+    return 0;
+}
