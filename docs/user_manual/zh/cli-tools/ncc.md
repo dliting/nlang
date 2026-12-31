@@ -136,6 +136,8 @@ Runtime error: nloader failed:
 
 运行`ncc --verify --strict --policy checks.xml --format=json main.n`。样例输入按形参顺序排列，用空格分隔。省略expected表示应拒绝该输入。严格比较要求函数返回标量。从`ncc --verification-index main.n`复制完整的验证目标名，包括参数类型和参数名。例如，`Int32 identity(Int32 x)`和`Long identity(Long x)`分别选择两个重载。
 
+人工智能（AI，artificial intelligence）起草的策略目标可以带`pending="true"`属性，表示它的契约和样例还没有经过独立确认。严格模式遇到这类目标会给出一条`MissingProperty`检查项并阻断合并门，不会把它当作通过依据。非严格模式下该属性无效。取值只有`true`和`false`。
+
 JSON报告的`functions`按函数分组。每组包含签名`function`、结论`conclusion`和检查列表`checks`。有检查失败时结论为`defective`，否则有阻断项时为`incomplete`，其余为`passed`。遇到不支持的写法不再中止函数验证：该写法记为`Unsupported`，之后的义务记为`Unknown`；已经发现的失败仍使结论为`defective`。每条检查记录发起验证的`target`、被检查的`function`、稳定类别`category`、说明`message`和源码位置。同一个被调用函数可由不同目标触发检查。`totals`按状态统计检查次数，包含重复检查。整体验证结论见`gate`。
 
 调用带契约的函数时，验证按契约推理：`requires`在调用点检查，`ensures`在被调方没有函数体可走时沿路径假设。JSON报告的`trusted`数组逐调用点列出这类可信依赖，含调用方、被调方、位置与消费的条款原文，`trustedCount`给出总数，文本格式只在非空时列出`Trusted`行。带函数体但无契约的函数不进这个数组，其函数体会在调用处内联证明。标准库的math标量面与各容器的`length`面已带首批契约，打包后的模块（格式2.37）把这些契约随摘要携带给没有源文件的使用方。

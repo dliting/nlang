@@ -61,6 +61,28 @@ def main():
     files = {Path(f["at"]["file"]).name for f in index["functions"] if f["at"]}
     assert {"main.n", "utils.n"} <= files, sorted(files)
 
+    #v0.16.33 sec5: the review face composes with the manifest — the
+    #same source list, no second code path. A self-baseline policy over
+    #an uncontracted fixture yields no specification change (review
+    #empty); the coverage gap — a policy target whose plan stays empty —
+    #still blocks the gate on its own as scope MissingProperty.
+    policy = ROOT / "temp" / "review_project_policy.xml"
+    policy.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+                      '<verification baseline="%s">'
+                      '<target name="Int32 addBoth(Int32 a, Int32 b)"/></verification>'
+                      % (ROOT / "examples/hello_project/utils.n").as_posix(), encoding="utf8")
+    run = subprocess.run([compiler, "-p", str(root / "hello_project.nproj"),
+                          "--verify", "--format=json", "--policy", str(policy),
+                          "--review", "--z3", solver, "--timeout-ms", "5000"],
+                         cwd=ROOT, capture_output=True, timeout=600)
+    report = json.loads(run.stdout)
+    assert report["mode"] == "policy" and report["review"] == [], report
+    rows = [c for fn in report["functions"] for c in fn["checks"]
+            if fn["function"] == "Int32 addBoth(Int32 a, Int32 b)"]
+    assert any(c["property"] == "scope" and c["status"] == "MissingProperty" for c in rows), rows
+    assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+    policy.unlink()
+
     #Combining the manifest with a hand-passed source or dependency is a
     #refusal, not a silent override; so is an unreadable manifest.
     def refuse(*extra):

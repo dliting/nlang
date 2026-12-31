@@ -378,10 +378,8 @@ void CheckTargets(Output& out, Targets& targets, const Functions& functions,
     }
 }
 
-//v0.16.33 §1: integrate the policy-mode contract comparisons into one
-//specification-diff report. The evidence rows already exist (Compare
-//and the MissingProperty guards emitted them); the review only names
-//the kind and attaches the affected callers.
+//v0.16.33 §1: the specification-diff report over existing evidence rows
+//(Compare + MissingProperty guards); it names kinds and attaches callers.
 void BuildReview(Output& out)
 {
     for (const auto& row : out.checks) {
@@ -395,7 +393,8 @@ void BuildReview(Output& out)
             else if (row.status == "WrongExpectation" || row.status == "ExampleConflict" ||
                      row.status == "UnexpectedlyAccepted")
                 kind = "conflicting_example";
-        } else if (row.status == "MissingProperty")
+        //v0.16.33 sec5: a scope row is a coverage gap, not a clause change.
+        } else if (row.status == "MissingProperty" && row.property != "scope")
             kind = "removed_property";
         else if ((row.property == "baseline_entry" || row.property == "candidate_entry") &&
                  row.status == "EmptyDomain")

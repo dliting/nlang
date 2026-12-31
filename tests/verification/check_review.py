@@ -117,6 +117,33 @@ def main():
     assert run_obj.returncode == 1, run_obj.returncode
     work.cleanup()
 
+    #A coverage gap is not a specification change (v0.16.33 sec5): a
+    #policy target whose plan is empty — an idiomatic throw leaves
+    #nothing to prove — reports scope MissingProperty and blocks the
+    #gate, but the review report stays empty. There is no weakened or
+    #removed clause here for a human to re-judge.
+    work = tempfile.TemporaryDirectory()
+    root = Path(work.name)
+    thrower = BASELINE + """
+int reject(int x) {
+    throw Exception("always");
+}
+"""
+    (root / "accepted.n").write_text(thrower, encoding="utf8")
+    (root / "current.n").write_text(thrower, encoding="utf8")
+    (root / "policy.xml").write_text(
+        '<verification baseline="accepted.n">'
+        '<target name="Int32 reject(Int32 x)"/></verification>', encoding="utf8")
+    run_obj = run(compiler, solver, root, "--policy", "policy.xml", "--review")
+    report = json.loads(run_obj.stdout)
+    assert report["review"] == [], report["review"]
+    rows = [c for fn in report["functions"] for c in fn["checks"]
+            if fn["function"] == "Int32 reject(Int32 x)"]
+    assert any(c["property"] == "scope" and c["status"] == "MissingProperty"
+               for c in rows), rows
+    assert report["gate"] == "blocked" and run_obj.returncode == 2, (report["gate"], run_obj.returncode)
+    work.cleanup()
+
     #The caller list must agree with the index face: main -> twice is
     #an edge in both views of the same graph.
     root = ROOT / "temp" / "review_callers"
