@@ -3,6 +3,7 @@
 ---*/
 #pragma once
 #include "Encoding.h"
+#include "SolverSession.h"
 #include <nlang/compiler/ContractAudit.h>
 
 namespace nlang::verification {
@@ -21,6 +22,8 @@ struct ContractBaseline {
     ContractPair pair;
 };
 ContractPair ExtractContracts(const Baseline&, const SnFunction&, Limits);
-Outcome CheckFormula(const ProofPlan&, const Encoding&, const SolverOptions&,
+//One audit = one solver session: every check runs in the session's own
+//push/pop frame (design §2).
+Outcome CheckFormula(const ProofPlan&, const Encoding&, SolverSession&,
     const std::string&, Status, Status, const std::vector<TermId>& = {});
 }

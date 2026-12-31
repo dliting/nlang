@@ -118,6 +118,8 @@ void partial() { @assert(true); while(false) {} }
 void normal(bool c, int x) { int y = 1 / x; @assert(x != 0); }
 void conditional(bool c, int x) { bool b = c && 1 / x > 0; @assert(true); }
 void single(int x) { @assert(x > 0); }
+@requires(a >= 0 && b >= 0)
+void pair(int a, int b) { @assert(a + b >= 0); }
 
 @ensures(result == (offset + count <= size))
 @requires(size >= 0 && offset >= 0 && count >= 0)

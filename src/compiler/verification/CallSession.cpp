@@ -2,6 +2,7 @@
     Verify callees once per analysis, before using their guarantees.
 ---*/
 #include "CallSession.h"
+
 #include <nlang/compiler/SnMisc.h>
 
 namespace nlang::verification {
@@ -30,7 +31,13 @@ bool CallSession::Check(const SnFunction& fn)
     visits.emplace(&fn, Visit::Active);
     auto plan = GeneratePlan(fn, limits, this);
     auto report = Verify(plan, options);
-    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size();
+    //A dependency whose plan carries diagnostics was only partially
+    //encoded (a structural reject - recursion without a decreases
+    //clause, loop calls, invalidating arrays - landed before any goal),
+    //so its guarantees are not trustworthy: refuse it outright instead
+    //of letting the empty goal list pass vacuously.
+    bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size()
+        && plan.diagnostics.empty();
     for (const auto& item : report.goals)
         ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
     for (const auto& item : report.ranges)

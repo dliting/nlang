@@ -8,6 +8,7 @@
 #include <nlang/compiler/ModuleBuilder.h>
 #include <nlang/compiler/BuildEnvironment.h>
 #include <nlang/compiler/SnMisc.h>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -99,6 +100,54 @@ int main(int argc, char** argv) {
             CHECK(simulate(mode).entry.status == Status::Unknown);
         for (auto mode : {"garbage", "overflow"})
             CHECK(simulate(mode).goals.at(0).status == Status::ToolError);
+        {
+            //z3 prints model lists one pair per line, so the session must
+            //reassemble a whole s-expression before parsing: the model
+            //mode serves two pairs on two lines, and a line-framed read
+            //dies mid-model as ToolError instead of the counterexample.
+            const auto file = std::filesystem::path(argv[5]).parent_path()
+                / ("model" + tool.extension().string());
+            std::filesystem::copy_file(tool, file,
+                std::filesystem::copy_options::overwrite_existing);
+            const auto modeled = Verify(plans.at("pair"), SolverOptions{file});
+            CHECK(modeled.goals.at(0).status == Status::Counterexample);
+            CHECK(modeled.goals.at(0).values.size() == 2);
+        }
+        {
+            //0.17.0 solver session: one Verify call, one solver process.
+            //The protocol exe appends a "start" line per process launch
+            //when NLANG_SESSION_LOG is set. A verification of canRead
+            //(entry query, two goal queries, the range query) must launch
+            //exactly one solver; today every query launches its own, so
+            //the count is 4+ and this check fails — RED for the session
+            //transport (design §2).
+            const auto counter = std::filesystem::path(argv[5]).parent_path()
+                / ("counter" + tool.extension().string());
+            std::filesystem::copy_file(tool, counter,
+                std::filesystem::copy_options::overwrite_existing);
+            const auto log = std::filesystem::path(argv[5]).parent_path()
+                / "session_log.txt";
+            std::filesystem::remove(log);
+#if defined(_WIN32)
+            _putenv(("NLANG_SESSION_LOG=" + log.string()).c_str());
+#else
+            setenv("NLANG_SESSION_LOG", log.string().c_str(), 1);
+#endif
+            const auto counted = Verify(plans.at("canRead"),
+                SolverOptions{counter});
+            (void)counted;
+            int starts = 0;
+            std::string line;
+            std::ifstream logFile(log);
+            while (std::getline(logFile, line))
+                if (line == "start") ++starts;
+#if defined(_WIN32)
+            _putenv("NLANG_SESSION_LOG=");
+#else
+            unsetenv("NLANG_SESSION_LOG");
+#endif
+            CHECK(starts == 1);
+        }
         options.timeout = std::chrono::milliseconds(0);
         CHECK(Verify(good, options).entry.status == Status::Unknown);
         CHECK(!plans.at("accepted").diagnostics.empty());
@@ -176,7 +225,13 @@ int main(int argc, char** argv) {
         CHECK(contradiction.goals.at(0).status == Status::Counterexample);
         CHECK(contradiction.goals.at(1).status == Status::Counterexample);
         CHECK(contradiction.goals.at(2).status == Status::Unreachable);
-        CHECK(run("partial").entry.status == Status::Unsupported);
+        //Loops verify through their invariants now, and a never-taken
+        //loop is trivially proven, so a looped function answers as a
+        //normal verification instead of a whole-function Unsupported.
+        const auto partial = run("partial");
+        CHECK(partial.entry.status == Status::Feasible);
+        CHECK(partial.goals.size() == 1);
+        CHECK(partial.goals[0].status == Status::Proved);
         for (auto name : {"wide", "unsignedIdentity", "division"}) {
             auto check = run(name);
             CHECK(!check.goals.empty());

@@ -47,8 +47,21 @@ endfunction()
 # file instead (the nide_deploy_check native-DLL loss made this
 # explicit: only the first of four paths reached the probe).
 string(MD5 NLANG_TEST_SCRATCH_TOKEN "${CMAKE_BINARY_DIR}")
+#Windows exports TEMP everywhere; Linux faces may only have TMP or TMPDIR,
+#or nothing at all (a bare WSL shell), where the neutral base falls back
+#to /tmp so configuring never depends on the invoking shell's conveniences.
+set(NLANG_TEST_SCRATCH_BASE "$ENV{TEMP}")
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "$ENV{TMP}")
+endif()
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "$ENV{TMPDIR}")
+endif()
+if(NLANG_TEST_SCRATCH_BASE STREQUAL "")
+    set(NLANG_TEST_SCRATCH_BASE "/tmp")
+endif()
 set(NLANG_TEST_SCRATCH_ROOT
-    "$ENV{TEMP}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
+    "${NLANG_TEST_SCRATCH_BASE}/nlang_test_scratch_${NLANG_TEST_SCRATCH_TOKEN}")
 file(MAKE_DIRECTORY "${NLANG_TEST_SCRATCH_ROOT}")
 
 # Merge-style ENVIRONMENT setter: every NEW test-environment write goes
