@@ -10,11 +10,18 @@ inline bool QualifiedCall(SnMemberExpr& member)
     if (!outer || !call || !call->Callee()) return false;
     if (outer->Field()) return outer->Field()->Kind() == NK_Namespace;
     // Source module qualifiers may have no field. Require an explicit import
-    // and the resolved free function's defining unit to agree.
+    // and the resolved free function's defining unit to agree: a source
+    // callee names its defining file (stem == qualifier). An artifact stub
+    // has no source file to compare — its synthetic location is not a
+    // ScriptLocation — so there the resolver's binding plus the explicit
+    // import spec is the fact (v2.37: an imported pack face must reach the
+    // trusted-call path exactly as a source-inline face does).
     auto* loc = dynamic_cast<const ScriptLocation*>(outer->Location());
     if (!loc || !loc->m_pTransUnit) return false;
     const auto file = Source(*call->Callee()).file;
-    if (std::filesystem::u8path(file).stem().u8string() != outer->Name()) return false;
+    if (!file.empty()
+        && std::filesystem::u8path(file).stem().u8string() != outer->Name())
+        return false;
     for (const auto& spec : loc->m_pTransUnit->Imports())
         if (!spec.wildcard && spec.DottedName() == outer->Name()) return true;
     return false;

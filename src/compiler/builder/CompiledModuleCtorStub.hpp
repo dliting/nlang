@@ -9,6 +9,7 @@
 ---*/
 #include "CompiledModuleDefaultSupport.hpp"
 #include "CompiledModuleStubSupport.hpp"
+#include "ContractSummaryExpr.h"
 #include "SnData.h"
 #include "SnExpressions.h"
 #include "SnStatements.h"
@@ -202,6 +203,38 @@ inline void ApplyMethodOwnStubTable(SnFunction *pFunc,
 //ApplyMethodOwnStubTable — the same handling the method-layout
 //creator gives instance methods and ctors, so all three member arms
 //reach the consumer labeled generically.
+//Rebuild one record's summary clauses onto its stub. All-or-nothing on
+//the wire side too: any clause the rebuilder refuses (a name the stub's
+//formals cannot bind, an op outside the subset, a corrupt row index)
+//drops the whole attachment — a partially attached contract would let
+//the caller skip obligations the producer declared.
+inline void AttachStubContracts(SnFunction &pFunc,
+	const CompiledFunction &cf, const ISourceLocation &loc)
+{
+	std::vector<SnFormalParam *> stubParams;
+	for (auto &param : pFunc.Params())
+		stubParams.push_back(&param);
+	SnFunction::ContractList clauses;
+	for (const auto &clause : cf.summary.clauses)
+	{
+		SnAssertStmt::Mode mode;
+		if (clause.mode == SummaryModeRequires)
+			mode = SnAssertStmt::Mode::Requires;
+		else if (clause.mode == SummaryModeEnsures)
+			mode = SnAssertStmt::Mode::Ensures;
+		else if (clause.mode == SummaryModeInvariant)
+			mode = SnAssertStmt::Mode::Invariant;
+		else
+			return;   //not a producer mode: drop the whole attachment
+		auto *cond = contract_summary::Rebuild(clause.rows, clause.rootIndex,
+			pFunc, stubParams, loc);
+		if (!cond)
+			return;   //rebuild refused: drop the whole attachment
+		clauses.push_back(std::make_unique<SnAssertStmt>(cond, loc, mode));
+	}
+	pFunc.SetContracts(std::move(clauses));
+}
+
 inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	const CompiledModule &cm, const ISourceLocation &loc,
 	FieldAccessType access, uint16_t producerIdx,
@@ -245,6 +278,14 @@ inline SnFunction *CreateFunctionStub(const CompiledFunction &cf,
 	//rejected ("takes no type arguments") and call-site inference
 	//missed it. The free-function stamp re-states the record's own row.
 	ApplyMethodOwnStubTable(pFunc, cf, cm, loc);
+	//v2.37 (0.17.0 design §3): a loader-verified summary re-attaches its
+	//contracts as real clause nodes — the SAME fn->Contracts()
+	//consumption the verifier serves on the source-inline path, parity
+	//by mechanism instead of by reconciliation. A rebuild defect (the
+	//stub disagrees with the summary) drops the contracts and the
+	//verifier reports an unknown call — never a guessed verdict.
+	if (cf.summary.present && !cf.summary.clauses.empty())
+		AttachStubContracts(*pFunc, cf, loc);
 	return pFunc;
 }
 

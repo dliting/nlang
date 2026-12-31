@@ -147,12 +147,32 @@ struct Generator {
         auto callback = state.callbacks.find(call.Field());
         if (!fn && callback != state.callbacks.end() && callback->second)
             return InlineClosure(*this, state, call, *callback->second);
+        //v2.37 (0.17.0 design §3): a body-less face with an attached
+        //contract surface calls as a trusted face — an imported stub
+        //carries the loader-verified summary's clauses; a local native
+        //declaration's annotations are the project's own claim. The
+        //caller's requires obligations are checked, its ensures assumed,
+        //no body needed. No attached surface → unknown call, never a
+        //guessed verdict. (Import stubs do not stamp NF_Native — only
+        //local native decls carry it — so both shapes answer the same
+        //body-less predicate.)
+        const bool bodyless = !fn->Body();
+        const bool trustedFace = bodyless && !fn->Contracts().empty();
         if (!calls || !fn || call.CalleeExpr() || !dynamic_cast<const SnNamespace*>(fn->Parent()) ||
-            fn->ContainFlags(NF_Native) || !fn->Body())
+            (fn->ContainFlags(NF_Native) && !trustedFace) ||
+            (bodyless && !trustedFace))
             Reject(call, "expected a direct call to a local function with a body");
         bool expand = fn->IsGenericDeclaration();
         for (auto& formal : fn->Params()) expand |= FunctionValue(formal);
-        if (expand) return InlineBody(*this, state, call, *fn);
+        if (expand) {
+            //Generic/value-formal trusted faces have no batch-1 summary
+            //surface: a generic stub's clauses bind against placeholder
+            //types the consumer never resolved — refusing outranks a
+            //mis-verified contract term.
+            if (!fn->Body())
+                Reject(call, "a generic imported call has no trusted contract surface");
+            return InlineBody(*this, state, call, *fn);
+        }
         auto args = Arguments(*this, state, call, *fn);
         Dependency(*this, state, call, *fn, args);
         std::optional<TermId> result;

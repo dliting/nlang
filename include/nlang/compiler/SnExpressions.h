@@ -69,6 +69,16 @@ class SnExpression;
 SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
 	const ISourceLocation &loc);
 
+//v2.37 (0.17.0 design §3): the postcondition result reference of a
+//rebuilt contract clause (ContractSummaryExpr.h Rebuild). The source
+//shape is an identifier NAMED "result", born-resolved to the owning
+//function — ContractChecker::Bind keys the name, the verifier's
+//call-site store keys the Field. SynthBornResolvedTypeExpr names the
+//identifier after the field itself, so the result row builds here.
+//Defined in builder/SynthResolvedTypes.cpp.
+SnExpression *SynthBornResolvedResultRef(SnField *pRow,
+	const ISourceLocation &loc);
+
 //The abstract expression syntax node.
 class BuildEnvironment;
 class SnClassDecl;
@@ -148,6 +158,10 @@ private:
 	//synthesis (capture promotion); needs the protected type setter.
 	friend SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
 		const ISourceLocation &loc);
+	//v2.37: the rebuilt contract clause's result reference (same channel,
+	//dedicated source shape — see the declaration above).
+	friend SnExpression *SynthBornResolvedResultRef(SnField *pRow,
+		const ISourceLocation &loc);
 	SnField *m_pEvalDataType;
 #ifdef NLANG_ENABLE_LLVM
 	llvm::Value *m_pMetaValue;
@@ -184,6 +198,10 @@ class NLANG_COMPILER_API SnFieldExpr : public SnExpression
 	//Capture promotion (0.13.10): born-resolved type expressions bind the
 	//referred field through this protected channel.
 	friend SnExpression *SynthBornResolvedTypeExpr(SnField *pRow,
+		const ISourceLocation &loc);
+	//v2.37: the rebuilt contract clause's result reference binds the
+	//referred function through the same protected channel.
+	friend SnExpression *SynthBornResolvedResultRef(SnField *pRow,
 		const ISourceLocation &loc);
 	typedef SnExpression Super_;
 public:

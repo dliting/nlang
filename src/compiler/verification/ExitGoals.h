@@ -123,6 +123,11 @@ inline SnAssertStmt& Measure(const SnFunction& fn)
 template<class G>
 void Dependency(G& g, State& state, SnInvokeExpr& call, const SnFunction& fn, const Store& args)
 {
+    //v2.37: a body-less callee reaching here is a trusted imported face
+    //(Invoke admits only faces with attached contracts) — no body to
+    //reach for recursion, no dependency session to check: the verdict
+    //rides the assumed clauses.
+    if (!fn.Body()) return;
     std::unordered_set<const SnFunction*> visited;
     bool recursive = &fn == &g.function || Reaches(*fn.Body(), g.function, visited);
     if (recursive) {

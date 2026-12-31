@@ -244,8 +244,12 @@ inline SnExpression* Rebuild(const std::vector<SummaryExprRow>& rows,
             break;
         }
         case SummaryExprResult:
-            node = SynthBornResolvedTypeExpr(const_cast<SnFunction*>(&stub),
-                loc);
+            //The source shape: identifier NAMED "result", born-resolved
+            //to the owning function (the befriended dedicated builder —
+            //ContractChecker keys the name, the verifier's call-site
+            //store keys the Field).
+            node = SynthBornResolvedResultRef(
+                const_cast<SnFunction*>(&stub), loc);
             break;
         case SummaryExprBinary: {
             if (!SummaryOpAllowed(row.op))

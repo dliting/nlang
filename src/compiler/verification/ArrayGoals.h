@@ -134,10 +134,17 @@ TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
 {
     const auto& array = Lookup(g.arrays, state, expr.Outer());
     auto* call = dynamic_cast<SnInvokeExpr*>(expr.Inner());
-    if (domain != Domain::Machine || !call || call->CalleeExpr() ||
+    if (!call || call->CalleeExpr() ||
         call->CalleeName() != "length" || call->Params().begin() != call->Params().end())
         Reject(expr, "expected a built-in array length read in the body");
     Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
+    //S3-10 (0.17.0 design §3): contract clauses read in the
+    //Mathematical domain, the length term lives in Machine — wrap it in
+    //the same conversion Bind uses instead of rejecting every
+    //length-bearing contract clause.
+    if (domain == Domain::Mathematical)
+        return g.Add(expr, NK_Int32, Domain::Mathematical,
+            Conversion{array.length});
     return array.length;
 }
 
