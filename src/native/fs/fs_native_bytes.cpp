@@ -138,6 +138,10 @@ void FsWriteBytes(NativeHost* h, uint8_t*, const uint8_t* a, int) {
     if (!out.is_open())
         RaiseIo(h, "fs.writeBytes: cannot open \"" + path + "\".");
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    if (!out.good())
+    //Close before checking: a buffered write only fails when the buffer
+    //drains at close ("/dev/full" accepts the open and the write, and
+    //fails the flush). io's WriteLike is the twin contract (R-3).
+    out.close();
+    if (out.fail())
         RaiseIo(h, "fs.writeBytes: write error on \"" + path + "\".");
 }

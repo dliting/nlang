@@ -111,6 +111,7 @@ static void ProbeMessage(NativeHost* host, uint8_t* ret, const uint8_t* args, in
 void RegisterFs(VmExecutor& e, const std::string& pkg) {
     e.RegisterNative(pkg + ".probe", &ProbeMessage);
     e.RegisterNative("fs.move", &FsMove);
+    e.RegisterNative("fs.writeBytes", &FsWriteBytes);
 }
 
 //R-2: a move whose copy and destination-rename succeed but whose
@@ -197,12 +198,47 @@ void TestMoveRemoveFailIsHonest() {
         "failed removal (the move did happen)");
 }
 
+#if !defined(_WIN32)
+//R-3: fs.writeBytes must close the stream and check the flush.
+//"/dev/full" accepts the open (a character device), so a failed write
+//only surfaces when the stdio buffer drains at close — the old code
+//ended at the post-write good() check, and the destructor swallowed
+//the ENOSPC: a write that never landed reported success.
+void TestWriteBytesFlushFailureRaises() {
+    const fs::path dir = scratchDir();
+    const fs::path in = dir / "wbf_in.bin";
+    { std::ofstream out(in, std::ios::binary); out << "PROBE"; }
+    //The script runs with the process cwd, so the input path goes in
+    //absolute generic form; "/dev/full" is already absolute.
+    const std::string inRef = dir.generic_string() + "/wbf_in.bin";
+    const std::string source =
+        "int main() {\n"
+        "  byte[] data = fs.readBytes(\"" + inRef + "\");\n"
+        "  try {\n"
+        "    fs.writeBytes(\"/dev/full\", data);\n"
+        "    return 1;\n"                      //no raise: the write lied
+        "  } catch (IOException e) {\n"
+        "    return 0;\n"
+        "  }\n"
+        "}\n";
+    const int rc = runSource("fs_write_flush_fail", source,
+        [](VmExecutor& e) { RegisterFs(e, "fs_write_flush_fail"); });
+    CHECK(rc == 0,
+        "fs.writeBytes to /dev/full must raise IOException (the flush "
+        "fails at close); no-raise=1");
+    if (rc != 0) std::fprintf(stderr, "  rc=%d\n", rc);
+}
+#endif
+
 } //namespace
 
 int main() {
     Runtime::StaticInit();
     TypeCastInfo::StaticInit();
     TestMoveRemoveFailIsHonest();
+#if !defined(_WIN32)
+    TestWriteBytesFlushFailureRaises();
+#endif
     std::printf(g_fail ? "FAILED %d\n" : "ok\n", g_fail);
     return g_fail == 0 ? 0 : 1;
 }
