@@ -1,13 +1,13 @@
 # v0.16.31 验证记录
 
-设计文档见 [v01631_solver_stdlib_design.md](v01631_solver_stdlib_design.md)。对照基线取 §2 落地前的 5ae08dd5，终态取 e290ed10。本记录按设计第 6 节四项验收组织。census 原始报告在 temp/v01631_census_postfix.json，耗时原始数据在 temp/timing170/。
+设计文档见 [v01631_solver_stdlib_design.md](v01631_solver_stdlib_design.md)。对照基线取 §2 落地前的 5ae08dd5，终态取 2ed3a0c6（收尾期 WSL 门禁抓到包缓存原生成员被搜索路径散文件遮蔽的缺陷，修复见该提交与 CHANGELOG）。本记录按设计第 6 节四项验收组织。census 原始报告在 temp/v01631_census_postfix.json，耗时原始数据在 temp/timing170/。
 
 ## 1. 全量 ctest（验收第 1 项）
 
 | 面 | 命令 | 结果 |
 |---|---|---|
-| Windows | build-master 全量 `ctest -C Debug`，`NLANG_Z3` 指向真实 z3 4.13.4 | 成版序列执行后回填 |
-| WSL | 全量 `ctest -C Debug` 串行，同上 | 成版序列执行后回填 |
+| Windows | build-master 全量 `ctest -C Debug`，`NLANG_Z3` 指向真实 z3 4.13.4 | 227/227 全绿（终态 2ed3a0c6，43 分钟） |
+| WSL | 全量 `ctest -C Debug` 串行，同上 | 226/226 全绿，e2e 四分片门禁同绿（wsl_linux_check.sh） |
 
 验证面在两面都实际运行 Z3：常规 ctest 以 `NLANG_Z3` 环境变量挂真实求解器，v0.16.24 起缺 Z3 不再跳过而是失败，两面本次均挂真实 Z3 执行。
 
