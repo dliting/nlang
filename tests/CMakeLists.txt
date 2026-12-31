@@ -4225,11 +4225,15 @@ add_executable(test_native_tensor
     test_native_tensor/TestMatMul.cpp
     test_native_tensor/TestElementwise.cpp
     test_native_tensor/TestReduce.cpp
+    test_native_tensor/TestReduceStrided.cpp
+    test_native_tensor/TestExtremeFolds.cpp
+    test_native_tensor/TestStreamHandle.cpp
 )
 target_link_libraries(test_native_tensor PRIVATE nlang_tensor_kernels)
 target_include_directories(test_native_tensor PRIVATE
     ${PROJECT_SOURCE_DIR}/include
-    ${PROJECT_SOURCE_DIR}/src/native/tensor)
+    ${PROJECT_SOURCE_DIR}/src/native/tensor
+    ${PROJECT_SOURCE_DIR}/src/native/tensor_cuda)
 add_test(NAME native_tensor_scalar COMMAND test_native_tensor)
 nlang_test_env(native_tensor_scalar NLANG_TENSOR_TIER=scalar)
 add_test(NAME native_tensor_sse2 COMMAND test_native_tensor)
