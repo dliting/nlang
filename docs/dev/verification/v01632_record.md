@@ -25,8 +25,52 @@
 
 ## 3. 各节「怎样算完成」逐条核对（验收第 2 项）
 
-待各步落地时填写。
+**§1 异常路径**（落地提交 6569c8b9）：
+
+| 判据 | 结果 | 钉住处 |
+|---|---|---|
+| 被 `catch` 接住的除零按正常路径证明通过；无 `catch` 时照报 | 通过 | check_exceptions.py |
+| `catch` 类型不匹配时故障照报 | 通过 | check_exceptions.py |
+| 数组越界与空引用在 `try` 内被对应 `catch` 接住的样例通过 | 通过 | check_exceptions.py |
+| 原有固定样本结论不变 | 通过 | verification_audit.py（SCHEMA 3，逐样本钉 gate 与退出码两轴） |
+
+**§2 默认范围**（落地提交 afb55f82）：
+
+| 判据 | 结果 | 钉住处 |
+|---|---|---|
+| 完全没写契约的数组越界或空引用缺陷样例被报出 | 通过 | check_default_range.py |
+| 惯用显式 `throw` 与运行时 `assert` 不报缺陷，列入「可能抛出的异常」「可能失败的断言」两清单 | 通过 | check_exits.py、check_exceptions.py |
+| 三类整体结果（通过/有缺陷/未能检查完）与工具出错各有对应退出码 | 通过 | check_exits.py（0/1/2/3 与 gate 两轴语义） |
+| Release 配置下固定语料全量耗时在上限内 | 通过 | 本记录第 4 节（17.7 秒 ≤ 97 秒） |
+
+**§3 工程文件**（落地提交 afb55f82）：
+
+| 判据 | 结果 | 钉住处 |
+|---|---|---|
+| 三个多文件示例不需要手工传依赖就能验证 | 通过 | check_project_files.py（hello_project、libdemo、mnist_mlp 走 `-p` 清单，逐示例钉目标签名；`-p` 与手工源/依赖混用按 configuration Error 拒绝） |
+
+**§4 验证指南**（落地：zh/en 双树 getting-started/verification-guide.md，导航两树各入一项）：
+
+| 判据 | 结果 | 钉住处 |
+|---|---|---|
+| 指南里的示例代码通过手册的示例审计 | 通过 | nlang_docs_pytest 135/135（五个 ```nlang 样例契约、循环不变量、缺陷诊断、两清单、catch 接住，逐个真实编译运行验证） |
+| 注解条文与实现一致 | 通过 | 条文对齐 ncc.md（P5 事实零变更）：三种函数级结论、gate/退出码 0/1/2/3、两清单字段名、状态名、限制清单均与二进制实测一致（temp/guide_probe 五样例逐一验证） |
 
 ## 4. 放开后的固定语料实测（验收第 3 项）
 
-待实现完成后用默认范围实测填写，与第 1 节上限对照。
+收尾树 d78d1c11（含两处 WSL 门禁修复），Windows Release，Z3 4.13.4，`--timeout-ms 5000`，同一语料（101 个文件），`--default`（无 policy，全部命名空间级带体函数为目标，全部行计入）。工具 `time_corpus.py --default`，原始数据 temp 侧 `timing_v01632_default_final.json`。
+
+| 指标 | §1 上限测量（代理） | 放开后实测 |
+|---|---|---|
+| 文件数 | 101（可验 66，crash 1，error 14） | 101（可验 87，crash 0，error 14） |
+| 函数数 | 223 | 248 |
+| 义务数 | 460 | 471（Unsupported 225，Unknown 169，Feasible 73，Verified 1，MayWrap 3） |
+| 每义务中位耗时 | 105.3 毫秒 | 55.7 毫秒 |
+| 实测语料墙钟 | 24.8 秒 | **17.7 秒** |
+
+**结论：17.7 秒，在上限 97 秒之内**（余量约 5.5 倍）。
+
+两点如实说明：
+
+- §1 基线里 crash 的 `examples/delegates_tour.n` 在本节测量前已修复（见提交 d78d1c11：`Invoke` 对空 callee 先拒绝再解引用），故本节可验文件多 1、函数多 5、义务多 11——该文件从「提前崩溃」变为「如实报 未能检查完」。修复后补跑的定点样例见 check_targets.py 第 7 项。
+- error 14 与 §1 同集合同因：`stdlib/http`、`stdlib/regex`、`stdlib/web` 与三个多文件示例的成员文件单独编译本就失败（缺同清单兄弟文件导入），属语料按单文件投喂的固有形状，非验证缺陷（`ncc build` 单文件同样报错，已抽样核对）。
