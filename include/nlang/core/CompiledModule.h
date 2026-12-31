@@ -279,8 +279,18 @@ inline constexpr uint16_t NCU_FORMAT_MAJOR = 2;
 //layout table + template channel) and the constraint blocks carry
 //per-parameter conjunction lists. An image of any older minor misparses
 //at whichever of these fields comes first — refuse older.
+//v2.37 (0.17.0): the contract summary, one trailing block per function
+//record after the access byte (see ContractSummary in
+//CompiledModuleRecords.h). The block is optional per record (present
+//flag) but the field itself is unconditional — an older image's next
+//section read would misframe against it, so refuse older. Every
+//present summary is stamped with an FNV fingerprint over (modulePath,
+//record name, signature kinds, bytecode, payload); the loader
+//recomputes and degrades a mismatched block to present=false instead
+//of refusing the image — the verification consumer then reports an
+//unknown call (design §3's degrade rule), the image itself still loads.
 //Minor bump: every .ncu recompiles with the current ncc.
-inline constexpr uint16_t NCU_FORMAT_MINOR = 36;
+inline constexpr uint16_t NCU_FORMAT_MINOR = 37;
 
 //--- Slot-width ABI (0.7.5) ----------------------------------------------
 //The frame and the heap use two different stride contracts; both live

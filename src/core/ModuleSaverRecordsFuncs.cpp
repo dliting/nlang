@@ -3,8 +3,61 @@ ModuleSaverRecordsFuncs.cpp — 函数表写入（从ModuleSaver.cpp一表一TU�
 ---*/
 #include "nlang/core/CompiledModule.h"
 #include "ModuleSaverRecords.h"
+#include "ContractSummaryWire.h"
 
 namespace nlang {
+
+//v2.37 (0.17.0 design §3): serialize one summary payload — the body the
+//fingerprint stamps. Framing documented in ContractSummaryWire.h.
+void WriteSummaryPayload(std::string& payload, const ContractSummary& s)
+{
+    auto put = [&payload](const void* p, std::size_t n) {
+        payload.append(static_cast<const char*>(p), n);
+    };
+    AppendWireString(payload, s.signature);
+    const uint16_t clauseCount = static_cast<uint16_t>(s.clauses.size());
+    put(&clauseCount, sizeof(clauseCount));
+    for (const ContractSummaryClause& clause : s.clauses) {
+        put(&clause.mode, sizeof(clause.mode));
+        put(&clause.rootIndex, sizeof(clause.rootIndex));
+        const uint16_t rowCount = static_cast<uint16_t>(clause.rows.size());
+        put(&rowCount, sizeof(rowCount));
+        for (const SummaryExprRow& row : clause.rows) {
+            put(&row.kind, sizeof(row.kind));
+            put(&row.op, sizeof(row.op));
+            put(&row.a, sizeof(row.a));
+            put(&row.b, sizeof(row.b));
+            AppendWireString(payload, row.text);
+        }
+    }
+    const uint8_t blocking = s.blocking ? 1 : 0;
+    put(&blocking, sizeof(blocking));
+    const uint16_t writeCount = static_cast<uint16_t>(s.writes.size());
+    put(&writeCount, sizeof(writeCount));
+    for (const std::string& name : s.writes)
+        AppendWireString(payload, name);
+}
+
+//v2.37 (0.17.0 design §3): the contract summary, the record's trailing
+//block after the access byte. Absent records carry one byte; present
+//records carry fingerprint + payload so the loader can recompute and
+//degrade a mismatch without losing framing.
+void WriteFunctionSummary(std::ostream& fs, const CompiledModule& mod,
+    const CompiledFunction& func)
+{
+    const uint8_t present = func.summary.present ? 1 : 0;
+    fs.write(reinterpret_cast<const char*>(&present), sizeof(present));
+    if (!func.summary.present)
+        return;
+    std::string payload;
+    WriteSummaryPayload(payload, func.summary);
+    const uint64_t fingerprint = StampSummary(mod, func, payload);
+    fs.write(reinterpret_cast<const char*>(&fingerprint),
+             sizeof(fingerprint));
+    const uint32_t payloadLen = static_cast<uint32_t>(payload.size());
+    fs.write(reinterpret_cast<const char*>(&payloadLen), sizeof(payloadLen));
+    fs.write(payload.data(), payload.size());
+}
 
 //v1.12起逐版累积的函数记录（v2.23：成对实例化描述符索引descIdx）。
 void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
@@ -242,6 +295,11 @@ void WriteFunctionRecords(std::ostream& fs, const CompiledModule& mod)
         //trailing field — a free function's only access carrier on the wire.
         fs.write(reinterpret_cast<const char*>(&func.access),
                  sizeof(func.access));
+
+        //v2.37: the contract summary, the new trailing block. The
+        //"access is the trailing field" comment above now reads "the
+        //byte before the summary block".
+        WriteFunctionSummary(fs, mod, func);
     }
 }
 

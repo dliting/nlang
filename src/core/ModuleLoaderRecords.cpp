@@ -14,12 +14,89 @@
     0.9.12 (v2.7)：结构记录尾部读构造器访问。
 ---*/
 #include "ModuleLoaderRecords.h"
+#include "ContractSummaryWire.h"
 #include <nlang/core/ExprDesc.h>
 #include <nlang/runtime/NodeConsts.h>
+#include <cstring>
 #include <stdexcept>
 #include <vector>
 
 namespace nlang {
+
+//v2.37 (0.17.0 design §3): parse one summary payload into out. Strictly
+//bounded and fully consuming — any defect (truncation, cap breach, row
+//index past its clause, trailing bytes) returns false and the caller
+//degrades to present=false. The fingerprint already matched, so a
+//false here means the stamp was computed over a payload the stamping
+//side never wrote: refuse to trust the shape, not to load the image.
+bool ParseSummaryPayload(ContractSummary& out, const std::string& payload)
+{
+    std::size_t i = 0;
+    auto take = [&](void* dst, std::size_t n) {
+        if (i + n > payload.size())
+            return false;
+        std::memcpy(dst, payload.data() + i, n);
+        i += n;
+        return true;
+    };
+    auto takeString = [&](std::string& s) {
+        uint32_t n = 0;
+        if (!take(&n, sizeof(n)) || i + n > payload.size())
+            return false;
+        s.assign(payload, i, n);
+        i += n;
+        return true;
+    };
+    ContractSummary s;
+    if (!takeString(s.signature))
+        return false;
+    uint16_t clauseCount = 0;
+    if (!take(&clauseCount, sizeof(clauseCount))
+        || clauseCount > kMaxPerFunctionRecords)
+        return false;
+    s.clauses.resize(clauseCount);
+    for (ContractSummaryClause& clause : s.clauses) {
+        if (!take(&clause.mode, sizeof(clause.mode))
+            || !take(&clause.rootIndex, sizeof(clause.rootIndex)))
+            return false;
+        uint16_t rowCount = 0;
+        if (!take(&rowCount, sizeof(rowCount))
+            || rowCount > kMaxPerFunctionRecords
+            || clause.rootIndex >= rowCount)
+            return false;
+        clause.rows.resize(rowCount);
+        for (SummaryExprRow& row : clause.rows) {
+            if (!take(&row.kind, sizeof(row.kind))
+                || !take(&row.op, sizeof(row.op))
+                || !take(&row.a, sizeof(row.a))
+                || !take(&row.b, sizeof(row.b))
+                || !takeString(row.text))
+                return false;
+            if ((row.kind == SummaryExprBinary && (row.a >= rowCount || row.b >= rowCount))
+                || ((row.kind == SummaryExprUnary || row.kind == SummaryExprLength)
+                    && row.a >= rowCount))
+                return false;
+        }
+    }
+    uint8_t blocking = 0;
+    if (!take(&blocking, sizeof(blocking)))
+        return false;
+    s.blocking = blocking != 0;
+    uint16_t writeCount = 0;
+    if (!take(&writeCount, sizeof(writeCount))
+        || writeCount > kMaxPerFunctionRecords)
+        return false;
+    s.writes.resize(writeCount);
+    for (std::string& name : s.writes) {
+        if (!takeString(name))
+            return false;
+    }
+    if (i != payload.size())
+        return false;
+    s.present = true;
+    out = std::move(s);
+    return true;
+}
 
 //v1.12: read one length-prefixed type descriptor (u16 len + wire bytes).
 //len==0 means "no descriptor" — the caller keeps the NonSerialized
@@ -363,6 +440,48 @@ void ReadFunctionRecords(std::istream& fs, CompiledModule& mod)
             throw std::runtime_error(
                 "Invalid module: bad function access byte in '"
                 + func.name + "'");
+
+        //v2.37 (0.17.0 design §3): the contract summary, the record's
+        //trailing block after the access byte. The fingerprint is
+        //recomputed from the record just read and compared to the
+        //stamp; a mismatch — corrupted payload, transplanted summary,
+        //changed bytecode — degrades to present=false and the load
+        //continues (design §3: the consumer then reports an unknown
+        //call). A corrupt payloadLen would break the framing of every
+        //following record, so a truncated block still refuses the
+        //image: framing damage follows the existing floor, trust
+        //damage degrades locally.
+        uint8_t summaryPresent = 0;
+        fs.read(reinterpret_cast<char*>(&summaryPresent),
+                sizeof(summaryPresent));
+        if (!fs.good())
+            throw std::runtime_error(
+                "Invalid module: truncated function record in '"
+                + func.name + "'");
+        if (summaryPresent) {
+            uint64_t stamped = 0;
+            uint32_t payloadLen = 0;
+            fs.read(reinterpret_cast<char*>(&stamped), sizeof(stamped));
+            fs.read(reinterpret_cast<char*>(&payloadLen),
+                    sizeof(payloadLen));
+            if (!fs.good())
+                throw std::runtime_error(
+                    "Invalid module: truncated summary block in '"
+                    + func.name + "'");
+            std::string payload(payloadLen, '\0');
+            if (payloadLen > 0)
+                fs.read(payload.data(), payloadLen);
+            if (!fs.good())
+                throw std::runtime_error(
+                    "Invalid module: truncated summary payload in '"
+                    + func.name + "'");
+            ContractSummary parsed;
+            if (stamped == StampSummary(mod, func, payload)
+                && ParseSummaryPayload(parsed, payload))
+                func.summary = std::move(parsed);
+            //else: mismatched or malformed — degraded, summary stays
+            //empty, no error (design §3's degrade rule).
+        }
     }
 }
 
