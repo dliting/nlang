@@ -31,6 +31,8 @@ bool SetSockOptInt(int fd, int level, int name, int value) {
 
 //Numeric address text (brackets stripped) + port → sockaddr pair.
 bool MakeAddr(const std::string& addr, int port, sockaddr_storage& ss, socklen_t& len) {
+    if (!NetPortValid(port))
+        return false;   //refused, not truncated (net_platform.h, R-6)
     std::string text = addr;
     if (!text.empty() && text.front() == '[' && text.back() == ']')
         text = text.substr(1, text.size() - 2);

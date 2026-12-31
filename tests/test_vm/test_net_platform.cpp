@@ -192,6 +192,30 @@ static void TestSendWouldBlockVerdict() {
 #endif
 }
 
+//R-6: the wire port is 16-bit; the old helpers cast the int argument
+//straight through, so 65536 silently became the ephemeral port 0 and
+//70000 became 4464. Every port outside 0..65535 must be refused, and
+//the boundaries must stay legal.
+static void TestPortRangeValidation() {
+    CHECK(NetPlatformInit());
+    const int ls = NetOpenTcpStream(NetFamily::Inet);
+    CHECK(ls >= 0);
+    //65536 truncated to u16 is 0 - the ephemeral port - so the old
+    //code bound a port nobody asked for and reported success.
+    CHECK(NetBind(ls, "127.0.0.1", 65536) == -1);
+    CHECK(NetBind(ls, "127.0.0.1", -1) == -1);
+    CHECK(NetBind(ls, "127.0.0.1", 70000) == -1);
+    //0 (ephemeral) stays legal; the fd survives the refused binds.
+    CHECK(NetBind(ls, "127.0.0.1", 0) == 0);
+    CHECK(NetLocalPort(ls) > 0);
+    NetClose(ls);
+    //The upper boundary stays legal.
+    const int hi = NetOpenTcpStream(NetFamily::Inet);
+    CHECK(hi >= 0);
+    CHECK(NetBind(hi, "127.0.0.1", 65535) == 0);
+    NetClose(hi);
+}
+
 static void TestIcmpReplyRtt() {
     //R-1: the Windows reply encoding is a pure function too — a
     //successful reply answers the API's measured milliseconds (0 is
@@ -216,6 +240,7 @@ int main() {
     TestWouldBlock();
     TestUdpRoundTrip();
     TestResolveAndIcmp();
+    TestPortRangeValidation();
     TestIcmpStatusVerdict();
     TestIcmpReplyRtt();
     TestSendWouldBlockVerdict();

@@ -53,6 +53,13 @@ struct NetEndpoint {
 bool NetPlatformInit();
 
 //--- TCP -----------------------------------------------------------------
+//The wire port is 16-bit; a port argument outside 0..65535 must be
+//refused by the address builders, not truncated (the old straight
+//casts turned 65536 into the ephemeral port 0 and 70000 into 4464 —
+//R-6). One statement of the rule for both platforms' MakeAddr.
+inline bool NetPortValid(int port) {
+    return port >= 0 && port <= 65535;
+}
 int NetOpenTcpStream(NetFamily family);
 //port 0 = auto; addr "::" → dual-stack listener (IPV6_V6ONLY=0 set
 //before bind, IPv4 peers arrive v4-mapped).
