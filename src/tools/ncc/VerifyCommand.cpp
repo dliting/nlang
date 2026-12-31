@@ -240,6 +240,24 @@ Functions Index(const ModuleBuilder& builder, const std::set<string>& scope)
 #include "VerificationIndex.inc"
 #include "ObjectChecks.inc"
 
+//Per-run graphs: the report summary JSON and, since v0.16.33 §1, the
+//review face's affected-caller lists — one walk each over the finished
+//tree, from the same call graph the --verification-index face reports.
+void ReportGraphs(Output& output, ModuleBuilder& builder)
+{
+    VerificationSummary graph;
+    graph.Visit(builder.TreeRootView());
+    output.summary = graph.Json();
+    VerificationIndex calls;
+    calls.Visit(builder.TreeRootView());
+    for (const auto& entry : calls.entries)
+        for (auto* edge : entry.edges) {
+            auto it = calls.ids.find(edge);
+            if (it != calls.ids.end())
+                output.callers[calls.entries[it->second].name].insert(entry.name);
+        }
+}
+
 void Analyze(const fs::path& file, const string& stdlib, const std::function<void(const Functions&, Limits)>& use,
              Output* output = nullptr, const SolverOptions* solver = nullptr,
              const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false,
@@ -278,11 +296,7 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
     if (nvm) limits.nvm = &builder.Registry();
     limits.ioHasInput = io;
     if (output && solver) InterfaceChecks(*output, builder, *solver, limits);
-    if (output) {
-        VerificationSummary graph;
-        graph.Visit(builder.TreeRootView());
-        output->summary = graph.Json();
-    }
+    if (output) ReportGraphs(*output, builder);
     use(Index(builder, scope), limits);
 }
 
@@ -358,6 +372,37 @@ void CheckTargets(Output& out, Targets& targets, const Functions& functions,
     }
 }
 
+//v0.16.33 §1: integrate the policy-mode contract comparisons into one
+//specification-diff report. The evidence rows already exist (Compare
+//and the MissingProperty guards emitted them); the review only names
+//the kind and attaches the affected callers.
+void BuildReview(Output& out)
+{
+    for (const auto& row : out.checks) {
+        string kind;
+        if (row.property == "input_domain" && !Successful(row.status))
+            kind = "strengthened_precondition";
+        else if (row.property == "return_guarantee" && !Successful(row.status))
+            kind = "weakened_postcondition";
+        else if (row.property.rfind("example:", 0) == 0) {
+            if (row.status == "Excluded") kind = "excluded_example";
+            else if (row.status == "WrongExpectation" || row.status == "ExampleConflict" ||
+                     row.status == "UnexpectedlyAccepted")
+                kind = "conflicting_example";
+        } else if (row.status == "MissingProperty")
+            kind = "removed_property";
+        else if ((row.property == "baseline_entry" || row.property == "candidate_entry") &&
+                 row.status == "EmptyDomain")
+            kind = "contradictory_precondition";
+        if (kind.empty()) continue;
+        ReviewEntry item{row.function, kind, row.property, row.status, {}};
+        auto callers = out.callers.find(row.function);
+        if (callers != out.callers.end())
+            for (const auto& caller : callers->second) item.callers.push_back(caller);
+        out.review.push_back(std::move(item));
+    }
+}
+
 void Run(Output& out, const Options& opts, const string& stdlib)
 {
     Targets targets;
@@ -403,6 +448,7 @@ void Run(Output& out, const Options& opts, const string& stdlib)
         }
         CheckTargets(out, targets, functions, opts, limits);
     }, &out, &opts.solver, opts.dependencies, opts.nvm, !opts.ioReference.empty());
+    if (opts.review) BuildReview(out);
 }
 } // namespace
 

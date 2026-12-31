@@ -56,6 +56,7 @@ Options ParseFlags(int argc, char** argv, bool preview)
             return argv[i];
         };
         if (arg == "--strict") opts.strict = true;
+        else if (arg == "--review") opts.review = true;
         else if (arg == "--assume-nvm-boundaries") opts.nvm = true;
         else if (arg == "--format=json") continue;
         //The mode flag may sit anywhere now (ncc -p x.nproj --verify);
@@ -118,6 +119,7 @@ void Validate(Options& opts)
     if (opts.nvm && (!opts.policy.empty() || opts.strict))
         throw std::runtime_error("NVM boundary assumptions cannot override verification policy");
     if (opts.strict && opts.policy.empty()) throw std::runtime_error("--strict requires --policy");
+    if (opts.review && opts.policy.empty()) throw std::runtime_error("--review requires --policy");
     if (opts.solver.executable.empty()) opts.solver.executable = DefaultSolver();
 }
 

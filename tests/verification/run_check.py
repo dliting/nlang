@@ -38,6 +38,7 @@ SCRIPTS = {
     "check_interfaces.py": ["{ncc}", "{z3}"],
     "check_project.py": ["{ncc}", "{z3}"],
     "check_project_files.py": ["{ncc}", "{z3}"],
+    "check_review.py": ["{ncc}", "{z3}"],
     "check_counterexample.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_effects.py": ["{ncc}", "{z3}"],
     "check_acceptance.py": ["{ncc}", "{nvm}", "{z3}"],

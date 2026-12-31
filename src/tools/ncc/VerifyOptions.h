@@ -21,6 +21,8 @@ struct Options {
     std::set<std::string> deferred;
     bool strict = false;
     bool nvm = false;
+    //v0.16.33 §1: contract-diff review mode (policy + baseline required).
+    bool review = false;
 };
 
 Options Parse(int argc, char** argv, bool preview);

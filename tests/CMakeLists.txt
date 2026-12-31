@@ -4508,6 +4508,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_project_files_tests check_project_files.py
         NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_review_tests check_review.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_counterexample_tests check_counterexample.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
     nlang_verification_check(verification_effects_tests check_effects.py

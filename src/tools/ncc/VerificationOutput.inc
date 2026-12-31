@@ -231,6 +231,15 @@ struct AssertListing {
     Site location{};
 };
 
+//v0.16.33 §1: one integrated specification-diff entry per contract
+//change a policy-mode run finds against its baseline. kind names the
+//comparison that fired (strengthened/weakened/excluded/conflicting/
+//removed/contradictory); evidence points at the underlying check row.
+struct ReviewEntry {
+    string function, kind, property, status;
+    std::vector<string> callers;
+};
+
 struct Output {
     BoundaryReport assumptions;
     TrustedReport trusted;
@@ -244,6 +253,10 @@ struct Output {
     std::map<string, FunctionChecks> grouped;
     std::vector<ExceptionListing> exceptions;
     std::vector<AssertListing> assertFailures;
+    std::vector<ReviewEntry> review;
+    //Same-unit call graph as the --verification-index face (name ->
+    //callers), filled by Analyze for the review caller lists.
+    std::map<string, std::set<string>> callers;
     //Functions whose contract clauses (or policy selection) make their
     //checks claims: an unproven check on one of these blocks the merge
     //gate. Default-sweep functions without clauses report the same rows
@@ -273,6 +286,9 @@ struct Output {
     //sweep rows on contract-less functions leave the gate open.
     bool GateBlocked() const {
         if (toolError || refused) return true;
+        //A specification change needs human review (v0.16.33 §1): the
+        //report being non-empty blocks the gate by itself.
+        if (!review.empty()) return true;
         for (const auto& item : checks) {
             if (Successful(item.status)) continue;
             const bool exempt = item.status == "Failed" && item.property == "runtime_assert";
@@ -298,6 +314,7 @@ struct Output {
 
     int ExitCode() const {
         string overall = Conclusion();
+        if (!review.empty() && !toolError && !refused) return 1;
         return toolError ? 3 : refused ? 1
              : overall == "defective" ? 1 : overall == "incomplete" ? 2 : 0;
     }
@@ -338,6 +355,42 @@ struct Output {
         }
     }
 
+    //Review section: the JSON key is always present so drivers can rely
+    //on it (same rule as the two idiom listings); text prints only when
+    //there is something to review.
+    void PrintReview(bool json) const {
+        if (json) {
+            std::cout << ",\"review\":[";
+            for (size_t i = 0; i < review.size(); ++i) {
+                const auto& item = review[i];
+                if (i) std::cout << ',';
+                std::cout << "{\"function\":" << Quote(item.function)
+                          << ",\"kind\":" << Quote(item.kind)
+                          << ",\"evidence\":{\"property\":" << Quote(item.property)
+                          << ",\"status\":" << Quote(item.status)
+                          << "},\"callers\":[";
+                for (size_t j = 0; j < item.callers.size(); ++j) {
+                    if (j) std::cout << ',';
+                    std::cout << Quote(item.callers[j]);
+                }
+                std::cout << "]}";
+            }
+            std::cout << ']';
+        } else if (!review.empty()) {
+            std::cout << "Specification changes (" << review.size() << ")\n";
+            for (const auto& item : review) {
+                std::cout << "  " << item.function << " " << item.kind
+                          << " (" << item.property << " " << item.status << ")";
+                if (!item.callers.empty()) {
+                    std::cout << " callers=";
+                    for (size_t j = 0; j < item.callers.size(); ++j)
+                        std::cout << (j ? "," : "") << item.callers[j];
+                }
+                std::cout << "\n";
+            }
+        }
+    }
+
     //A preview run reports partial evidence for the non-deferred targets,
     //so the §2 conclusion axis does not apply to it: an all-deferred run
     //has zero obligations and must still exit 0 (the session reuse path
@@ -368,6 +421,7 @@ struct Output {
             assumptions.Print(true);
             trusted.Print(true);
             PrintListings(true);
+            PrintReview(true);
             if (!summary.empty()) std::cout << ",\"summary\":" << summary;
             std::cout << "}\n";
         } else {
@@ -375,6 +429,7 @@ struct Output {
             trusted.Print(false);
             PrintFunctions(grouped, checks, false);
             PrintListings(false);
+            PrintReview(false);
             std::cout << "Overall conclusion: " << Conclusion() << "\n";
         }
         return deferred ? PreviewExitCode() : ExitCode();
