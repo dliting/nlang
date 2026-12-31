@@ -23,8 +23,8 @@
 
 | 面 | 命令 | 结果 |
 |---|---|---|
-| Windows | build-master 全量 `ctest -C Debug`，`NLANG_Z3` 指向真实 z3 4.13.4 | 230/230 全绿（收口树 510b068d，二进制内容同 d78d1c11，43.6 分钟） |
-| WSL | `tools/wsl_linux_check.sh` 门禁（Ubuntu-24.04）：配置+构建+全量串行 `ctest -C Debug` + e2e 四分片，`NLANG_Z3` 指向真实 z3 | 构建 PASS，229/229 全绿，e2e 46/46 四分片同绿（暂存树 335a172，即 d78d1c11 内容） |
+| Windows | build-master 全量 `ctest -C Debug`，`NLANG_Z3` 指向真实 z3 4.13.4 | 230/230 全绿（戳版树 42536ee5 原子重编，44 分钟） |
+| WSL | `tools/wsl_linux_check.sh` 门禁（Ubuntu-24.04）：配置+构建+全量串行 `ctest -C Debug` + e2e 四分片，`NLANG_Z3` 指向真实 z3 | 构建 PASS，229/229 全绿，e2e 46/46 四分片同绿（戳版内容 42536ee5 同步，全新 configure 读入 VERSION 0.16.32） |
 
 验证面在两面都实际运行 Z3：常规 ctest 以 `NLANG_Z3` 环境变量挂真实求解器，缺 Z3 不跳过而是失败，两面本次均挂真实 Z3 执行。
 
