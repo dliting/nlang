@@ -580,6 +580,12 @@ public:
     //libnlang_<ns>.so). The executable directory is searched by default.
     void AddNativeSearchDir(std::string dir);
 
+    //Append a PINNED native search dir: the package extraction cache
+    //(fingerprint-verified copies), scanned before every regular dir —
+    //a loose same-named file on the library search path must never
+    //shadow the closure-resolved package member.
+    void AddPinnedNativeSearchDir(std::string dir);
+
     //Backtrace captured from the last Execute() call. Empty if execution
     //succeeded without throwing.
     const std::string& Backtrace() const { return m_lastBacktrace; }

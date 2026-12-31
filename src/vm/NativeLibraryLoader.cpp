@@ -122,6 +122,10 @@ void NativeLibraryLoader::AddSearchDir(std::string dir) {
     m_searchDirs.push_back(std::move(dir));
 }
 
+void NativeLibraryLoader::AddPinnedSearchDir(std::string dir) {
+    m_pinnedDirs.push_back(std::move(dir));
+}
+
 bool NativeLibraryLoader::IsLoaded(const std::string& ns) const {
     for (const auto& module : m_loaded)
         if (module.ns == ns)
@@ -159,6 +163,8 @@ std::string NativeLibraryLoader::DescribeSearchedDirs() const {
         searched += dir;
         searched += "\n";
     };
+    for (const auto& dir : m_pinnedDirs)
+        append(dir);
     for (const auto& dir : m_searchDirs)
         append(dir);
     for (const auto& dir : FallbackDirs())
@@ -169,6 +175,12 @@ std::string NativeLibraryLoader::DescribeSearchedDirs() const {
 std::string NativeLibraryLoader::LocateModuleFile(
     const std::string& ns) const {
     const std::string fileName = ModuleFileName(ns);
+    for (const auto& dir : m_pinnedDirs) {
+        fs::path candidate = fs::path(dir) / fileName;
+        std::error_code ec;
+        if (fs::is_regular_file(candidate, ec))
+            return candidate.string();
+    }
     for (const auto& dir : m_searchDirs) {
         fs::path candidate = fs::path(dir) / fileName;
         std::error_code ec;

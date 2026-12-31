@@ -56,6 +56,10 @@ void VmExecutor::AddNativeSearchDir(std::string dir) {
     EnsureNativeLoader().AddSearchDir(std::move(dir));
 }
 
+void VmExecutor::AddPinnedNativeSearchDir(std::string dir) {
+    EnsureNativeLoader().AddPinnedSearchDir(std::move(dir));
+}
+
 void VmExecutor::EnsureNativeAvailable(const std::string& name) {
     if (m_natives.find(name) != m_natives.end())
         return;

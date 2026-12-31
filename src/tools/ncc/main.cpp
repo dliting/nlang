@@ -444,7 +444,7 @@ int main(int argc, char* argv[]) {
         const NcuLoader::Result loaded =
             NcuLoader::LoadClosure(outputFile, loaderOpts);
         for (const auto& cacheDir : loaded.nativeCacheDirs)
-            executor.AddNativeSearchDir(cacheDir);
+            executor.AddPinnedNativeSearchDir(cacheDir);
         mod = NcuLinker::Link(loaded.units, loaded.entryKey);
         int result = executor.Execute(mod);
         //On Windows, static destructors from Runtime::StaticInit() can

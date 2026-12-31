@@ -139,7 +139,7 @@ int RunProgramArtifact(const std::string& artifact,
         //receipt names where they landed, so the executor finds them
         //after the load (before it, the set is always empty).
         for (const auto& cacheDir : loaded.nativeCacheDirs)
-            executor.AddNativeSearchDir(cacheDir);
+            executor.AddPinnedNativeSearchDir(cacheDir);
         CompiledModule mod = NcuLinker::Link(loaded.units, loaded.entryKey);
         return executor.Execute(mod);
     } catch (const std::exception& e) {

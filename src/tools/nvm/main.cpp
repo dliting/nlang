@@ -286,7 +286,7 @@ int main(int argc, char* argv[]) {
         const NcuLoader::Result loaded =
             NcuLoader::LoadClosure(argv[moduleArg], loaderOpts);
         for (const auto& cacheDir : loaded.nativeCacheDirs)
-            executor.AddNativeSearchDir(cacheDir);
+            executor.AddPinnedNativeSearchDir(cacheDir);
         module = NcuLinker::Link(loaded.units, loaded.entryKey);
         result = executor.Execute(module);
     } catch (const std::exception& e) {

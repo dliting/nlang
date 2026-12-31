@@ -42,6 +42,15 @@ public:
     // Append a directory searched for native modules.
     void AddSearchDir(std::string dir);
 
+    // Append a PINNED directory: scanned before every regular search
+    // dir (and before the build-tree fallback). Pinned is the package
+    // extraction cache — fingerprint-verified copies the closure loader
+    // extracted from the resolved packages themselves — so a same-named
+    // loose file anywhere on the library search path (including the
+    // working directory) must never shadow it. The pkg_artifact_imports
+    // corpus pins this precedence end to end.
+    void AddPinnedSearchDir(std::string dir);
+
     // Ensure the module implementing namespace `ns` is loaded. The first
     // call loads the shared library, validates its nlang_abi_version
     // probe (BEFORE any module code runs) and then runs its init; later
@@ -57,8 +66,9 @@ public:
     // Directory containing the running executable (default search location).
     static std::string ExecutableDir();
 
-    // Locate the module file for `ns` across the search dirs and the
-    // built-in build-tree fallback; empty if not found. Pure query.
+    // Locate the module file for `ns` across the pinned (package-cache)
+    // dirs, then the search dirs, then the built-in build-tree fallback;
+    // empty if not found. Pure query.
     std::string LocateModuleFile(const std::string& ns) const;
 
 private:
@@ -82,6 +92,7 @@ private:
     //dirs, then the build-tree fallback) for load-failure diagnostics.
     std::string DescribeSearchedDirs() const;
 
+    std::vector<std::string> m_pinnedDirs;
     std::vector<std::string> m_searchDirs;
     std::vector<LoadedModule> m_loaded;
     mutable std::vector<std::string> m_fallbackDirs;
