@@ -35,11 +35,12 @@ int IcmpEchoV4(const in_addr& target, const uint8_t* payload, int len, int timeo
                           static_cast<WORD>(len), nullptr, rep,
                           static_cast<DWORD>(reply.size()),
                           static_cast<DWORD>(timeoutMs));
-    //Status carries the verdict: 0 = reply, IP_REQ_TIMED_OUT = no
-    //answer, everything else = unreachable/error (external review I5).
-    //The unreachable family arms the override so the worker's splice
-    //names it honestly (round-3 wording nit).
-    const int rtt = n > 0 ? NetIcmpStatusVerdict(static_cast<int>(rep->Status)) : -1;
+    //Status carries the verdict (external review I5); the success arm
+    //carries the API's measured RoundTripTime (R-1). The unreachable
+    //family arms the override so the worker's splice names it
+    //honestly (round-3 wording nit).
+    const int rtt = NetIcmpReplyRtt(static_cast<int>(rep->Status),
+                                    rep->RoundTripTime, n > 0);
     if (rtt == -2)
         g_lastErrorOverride = "host unreachable";
     IcmpCloseHandle(h);
@@ -64,7 +65,8 @@ int IcmpEchoV6(const in6_addr& target, const uint8_t* payload, int len, int time
                           static_cast<WORD>(len), nullptr, rep,
                           static_cast<DWORD>(reply.size()),
                           static_cast<DWORD>(timeoutMs));
-    const int rtt = n > 0 ? NetIcmpStatusVerdict(static_cast<int>(rep->Status)) : -1;
+    const int rtt = NetIcmpReplyRtt(static_cast<int>(rep->Status),
+                                    rep->RoundTripTime, n > 0);
     if (rtt == -2)
         g_lastErrorOverride = "host unreachable";   //honest splice (v4 twin)
     IcmpCloseHandle(h);
@@ -77,6 +79,18 @@ int NetIcmpStatusVerdict(int status) {
     if (status == IP_SUCCESS) return 0;
     if (status == IP_REQ_TIMED_OUT) return -1;   //no answer before the timeout
     return -2;   //IP_DEST_*_UNREACHABLE / IP_TTL_EXPIRED_* / IP_GENERAL_FAILURE
+}
+
+int NetIcmpReplyRtt(int status, unsigned rttMs, bool replyArrived) {
+    //R-1: the success arm carries the API's measured RoundTripTime —
+    //the old path returned the status verdict here, so net.ping
+    //answered 0 ms on every success and the latency data was fiction.
+    //A success status with no counted reply is the zero-filled reply
+    //buffer's shape, not a success: it reads as a timeout.
+    if (status == IP_SUCCESS)
+        return replyArrived ? static_cast<int>(rttMs) : -1;
+    if (status == IP_REQ_TIMED_OUT) return -1;
+    return -2;
 }
 
 int NetIcmpEcho(const std::string& host, const uint8_t* payload, int len,

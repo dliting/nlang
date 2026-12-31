@@ -145,6 +145,15 @@ int NetIcmpEcho(const std::string& host, const uint8_t* payload, int len,
 //recvfrom errno. Pure function so the timeout-vs-unreachable split is
 //unit-testable without a live network.
 int NetIcmpStatusVerdict(int platformCode);
+//Maps a Windows ICMP echo reply to net.ping's rtt result (R-1): a
+//successful reply answers the API-measured milliseconds (0 is
+//legitimate on loopback), a timeout answers -1, the unreachable/error
+//family answers -2 so the caller arms the honest splice. replyArrived
+//(the API's reply count > 0) gates the success arm — without it a
+//zero-filled reply buffer must not read as a 0-ms success. Pure
+//function beside NetIcmpStatusVerdict; POSIX defines no twin (its
+//echo measures elapsed time directly).
+int NetIcmpReplyRtt(int platformCode, unsigned rttMs, bool replyArrived);
 
 //--- raw ICMP sockets (IcmpSocket) -----------------------------------------
 //Windows: SOCK_RAW/IPPROTO_ICMP (admin; bind reports the admin

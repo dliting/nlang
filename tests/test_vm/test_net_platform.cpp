@@ -192,12 +192,32 @@ static void TestSendWouldBlockVerdict() {
 #endif
 }
 
+static void TestIcmpReplyRtt() {
+    //R-1: the Windows reply encoding is a pure function too — a
+    //successful reply answers the API's measured milliseconds (0 is
+    //legitimate on loopback), a timeout answers -1, and the
+    //unreachable/error family answers -2 so the caller arms the
+    //honest "host unreachable" splice. replyArrived gates the
+    //success arm: without it a zero-filled reply buffer must not
+    //read as a 0-ms success. Pinned without a live network beside
+    //TestIcmpStatusVerdict.
+#ifdef _WIN32
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 42, true) == 42);
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 0, true) == 0);
+    CHECK(NetIcmpReplyRtt(IP_REQ_TIMED_OUT, 0, false) == -1);
+    CHECK(NetIcmpReplyRtt(IP_DEST_HOST_UNREACHABLE, 0, false) == -2);
+    CHECK(NetIcmpReplyRtt(IP_GENERAL_FAILURE, 0, false) == -2);
+    CHECK(NetIcmpReplyRtt(IP_SUCCESS, 0, false) == -1);
+#endif
+}
+
 int main() {
     TestTcpLoopbackRoundTrip();
     TestWouldBlock();
     TestUdpRoundTrip();
     TestResolveAndIcmp();
     TestIcmpStatusVerdict();
+    TestIcmpReplyRtt();
     TestSendWouldBlockVerdict();
     std::printf(g_failures ? "FAILED %d\n" : "ok\n", g_failures);
     return g_failures == 0 ? 0 : 1;
