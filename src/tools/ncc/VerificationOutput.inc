@@ -101,6 +101,54 @@ struct BoundaryReport {
     }
 };
 
+// Trusted-face consumption (v2.37): per call site, which clauses the
+// proof checked (requires) and assumed (ensures) without proving. The
+// JSON key is always present so drivers can rely on it; text prints
+// only when there is something to name.
+struct TrustedReport {
+    std::vector<std::pair<string, TrustedDependency>> calls;
+
+    void Print(bool json) const {
+        if (calls.empty() && !json) return;
+        auto list = [](const std::vector<string>& values) {
+            string text;
+            for (auto& value : values) {
+                if (!text.empty()) text += ",";
+                //Clause ToString carries the source newline; the report
+                //is prose, not a source excerpt.
+                string item = value;
+                while (!item.empty() && (item.back() == '\n' || item.back() == '\r' ||
+                                         item.back() == ' ' || item.back() == '\t'))
+                    item.pop_back();
+                text += Quote(item);
+            }
+            return text;
+        };
+        if (json) std::cout << ",\"trusted\":[";
+        else std::cout << "Trusted dependencies (" << calls.size() << ")\n";
+        bool first = true;
+        for (const auto& [caller, dep] : calls) {
+            if (json) {
+                if (!first) std::cout << ',';
+                std::cout << "{\"caller\":" << Quote(caller)
+                          << ",\"callee\":" << Quote(dep.callee)
+                          << ",\"file\":" << Quote(dep.site.file)
+                          << ",\"line\":" << dep.site.line
+                          << ",\"column\":" << dep.site.column
+                          << ",\"requires\":[" << list(dep.requires)
+                          << "],\"ensures\":[" << list(dep.ensures) << "]}";
+            } else {
+                std::cout << "Trusted " << caller << " -> " << dep.callee
+                          << " requires=[" << list(dep.requires)
+                          << "] ensures=[" << list(dep.ensures) << "] "
+                          << dep.site.file << ":" << dep.site.line << "\n";
+            }
+            first = false;
+        }
+        if (json) std::cout << ']';
+    }
+};
+
 // Group observations by the function being checked. Keep the initiating
 // target on each observation so repeated callee obligations are not lost.
 bool Successful(const string& status)
@@ -162,6 +210,7 @@ void PrintFunctions(const std::vector<Check>& checks, bool json)
 
 struct Output {
     BoundaryReport assumptions;
+    TrustedReport trusted;
     string summary;
     bool blocked = false;
     string mode = "invalid";
@@ -188,13 +237,16 @@ struct Output {
             } else {
                 std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode);
             }
-            std::cout << ",\"assumptionCount\":" << assumptions.events.size();
+            std::cout << ",\"assumptionCount\":" << assumptions.events.size()
+                      << ",\"trustedCount\":" << trusted.calls.size();
             PrintFunctions(checks, true);
             assumptions.Print(true);
+            trusted.Print(true);
             if (!summary.empty()) std::cout << ",\"summary\":" << summary;
             std::cout << "}\n";
         } else {
             assumptions.Print(false);
+            trusted.Print(false);
             PrintFunctions(checks, false);
         }
         return blocked ? 1 : 0;

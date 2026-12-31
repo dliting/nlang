@@ -182,6 +182,21 @@ struct Generator {
                 Symbol{nextDeclaration++, 0, fn->Name(), Source(*fn)});
             args.emplace(fn, *result);
         }
+        //v2.37 (0.17.0 design §4): the proof rests on this face's clauses
+        //without proving them — record the dependency so the report names
+        //what was assumed, per call site, with the clause texts consumed.
+        {
+            TrustedDependency trusted;
+            trusted.site = Source(call);
+            trusted.callee = TargetKey(*fn);
+            for (const auto& clause : fn->Contracts()) {
+                if (clause->AssertionMode() == SnAssertStmt::Mode::Requires)
+                    trusted.requires.push_back(clause->ToString());
+                else if (clause->AssertionMode() == SnAssertStmt::Mode::Ensures)
+                    trusted.ensures.push_back(clause->ToString());
+            }
+            plan.trustedDependencies.push_back(std::move(trusted));
+        }
         //Bind the callee clauses in the caller's current path, with no access
         //to caller locals. The solver checks prerequisites before later goals.
         state.current.swap(args);

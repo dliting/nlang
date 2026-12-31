@@ -92,6 +92,16 @@ struct BoundaryAssumption {
     std::string heldMutex;
     std::vector<ProtectedField> protectedFields;
 };
+//A call the proof consumes without proving: the callee has no body to
+//walk (imported stub or native declaration) and an attached contract
+//surface — requires checked at the site, ensures assumed on the path.
+//The report names these so a reviewer sees what was assumed, not only
+//what was checked.
+struct TrustedDependency {
+    Site site;
+    std::string callee;
+    std::vector<std::string> requires, ensures;
+};
 struct ProofPlan {
     std::vector<ArrayRead> reads;
     std::vector<ArrayWrite> writes;
@@ -106,6 +116,7 @@ struct ProofPlan {
     std::vector<Diagnostic> diagnostics;
     bool entryUnknown = false;
     std::vector<BoundaryAssumption> boundaries;
+    std::vector<TrustedDependency> trustedDependencies;
 };
 
 struct Limits {

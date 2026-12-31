@@ -16,8 +16,7 @@ struct VerificationIndex {
             current = fn;
             ids.emplace(fn, order.size());
             order.push_back(fn);
-            entries.push_back({TargetKey(*fn), !fn->Body() || fn->IsGenericDeclaration() ||
-                fn->ContainFlags(NF_Native) || !dynamic_cast<const SnNamespace*>(fn->Parent()), {}});
+            entries.push_back({TargetKey(*fn), !HasProofBody(*fn), {}});
         }
         if (current) {
             auto& entry = entries.at(ids.at(current));
@@ -41,7 +40,7 @@ struct VerificationIndex {
 
     static string Span(const SnFunction& fn)
     {
-        if (!fn.Body() || !dynamic_cast<const SnNamespace*>(fn.Parent()) || fn.IsGenericDeclaration())
+        if (!HasProofBody(fn))
             return "null";
         auto* loc = dynamic_cast<const ScriptLocation*>(fn.Body()->Location());
         if (!loc) return "null";
@@ -56,8 +55,10 @@ struct VerificationIndex {
             auto* fn = order[i];
             const auto& entry = entries[i];
             auto match = functions.find(entry.name);
+            //Same rule as the auto-target sweep in Run(): resolvable,
+            //namespace-level, a proof body to walk, and clauses to prove.
             const bool target = match != functions.end() && match->second == fn &&
-                dynamic_cast<const SnNamespace*>(fn->Parent()) && !Properties(*fn).empty();
+                HasProofBody(*fn) && !Properties(*fn).empty();
             if (i) out += ",";
             out += "{\"name\":" + Quote(entry.name) + ",\"signature\":" + Quote(fn->ToString()) +
                 ",\"at\":" + Origin(*fn) + ",\"body\":" + Span(*fn) + ",\"contracts\":[";

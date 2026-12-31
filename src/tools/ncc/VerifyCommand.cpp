@@ -196,6 +196,7 @@ void ReportFunction(Output& out, const FunctionReport& function)
     const auto& report = function.report;
     const auto& plan = function.plan;
     for (const auto& event : plan.boundaries) out.assumptions.events.emplace_back(function.name, event);
+    for (const auto& dep : plan.trustedDependencies) out.trusted.calls.emplace_back(function.name, dep);
     auto entry = Describe(function.name, "entry", report.entry, plan);
     out.Add(std::move(entry));
     for (size_t i = 0; i < report.goals.size(); ++i) {
@@ -411,9 +412,13 @@ void Run(Output& out, const Options& opts, const string& stdlib)
         if (opts.policy.empty())
             //Ambiguous signatures (null) are not targets: they are reported
             //only when a policy or --defer names them. Namespace-level only
-            //(IsClassMember, C-1): class members are method targets.
+            //(IsClassMember, C-1): class members are method targets. A face
+            //with nothing to prove inside — bodyless, generic, native — is
+            //a trusted dependency (HasProofBody): its contract binds call
+            //sites, the face itself is never a target.
             for (auto& entry : functions)
                 if (entry.second && !IsClassMember(*entry.second) &&
+                    HasProofBody(*entry.second) &&
                     !Properties(*entry.second).empty())
                     targets.emplace(entry.first, Target{});
         for (const auto& name : opts.deferred) {

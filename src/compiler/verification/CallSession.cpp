@@ -24,6 +24,13 @@ std::string TargetKey(const SnFunction& fn)
     return key + fn.ToString();
 }
 
+bool HasProofBody(const SnFunction& fn)
+{
+    return fn.Body() && !fn.IsGenericDeclaration() &&
+        !fn.ContainFlags(NF_Native) &&
+        dynamic_cast<const SnNamespace*>(fn.Parent()) != nullptr;
+}
+
 bool CallSession::Check(const SnFunction& fn)
 {
     auto found = visits.find(&fn);

@@ -78,6 +78,28 @@ def main():
             data = json.loads(run.stdout)
             assert data["functions"][0]["conclusion"] == verdict and data["totals"][status], data
             assert all(c["category"] and "message" in c for c in data["functions"][0]["checks"])
+        # 5. A contract on a bodyless native declaration makes it a trusted
+        #    face, not a target: nothing to prove inside, so the report
+        #    carries no rows for the face and the index flags it opaque.
+        #    The caller still consumes the face — requires checked, ensures
+        #    assumed — exactly as for an imported stub.
+        (root / "current.n").write_text(
+            "@ensures(result >= 0)\nnative int abs(int x);\n"
+            "@ensures(result == 0)\n"
+            "int probe(int x) { int a = abs(x); if (a < 0) return 1; return 0; }",
+            encoding="utf8")
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver,
+                              "current.n"], cwd=root, capture_output=True, timeout=90)
+        data = json.loads(run.stdout)
+        targets = sorted({c["target"] for c in report_checks(data)})
+        assert targets == ["Int32 probe(Int32 x)"], targets
+        assert data["gate"] == "passed" and run.returncode == 0, (data["gate"], run.returncode)
+        run = subprocess.run([compiler, "--verification-index", "current.n"],
+                             cwd=root, capture_output=True, timeout=90)
+        faces = {f["name"]: f for f in json.loads(run.stdout)["functions"]}
+        assert faces["Int32 abs(Int32 x)"]["target"] is False, faces["Int32 abs(Int32 x)"]
+        assert faces["Int32 abs(Int32 x)"]["opaque"] is True, faces["Int32 abs(Int32 x)"]
+        assert faces["Int32 probe(Int32 x)"]["target"] is True, faces["Int32 probe(Int32 x)"]
         tour = Path(__file__).resolve().parents[2] / "examples/tensor_tour.n"
         run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, tour],
                              capture_output=True, timeout=90)
