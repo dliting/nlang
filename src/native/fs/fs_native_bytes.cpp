@@ -51,7 +51,7 @@ std::string ReadWholeFile(NativeHost* h, const char* funcName,
 }
 
 void FsReadBytes(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
-    CheckNotNullPath(h, "fs.readBytes", a);
+    CheckUsablePath(h, "fs.readBytes", a);
     const std::string path = ArgString(h, a, 0);
     const std::string bytes = ReadWholeFile(h, "fs.readBytes", path);
 
@@ -69,7 +69,7 @@ void FsReadBytes(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 }
 
 void FsReadFloats(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
-    CheckNotNullPath(h, "fs.readFloats", a);
+    CheckUsablePath(h, "fs.readFloats", a);
     const std::string path = ArgString(h, a, 0);
     const std::string bytes = ReadWholeFile(h, "fs.readFloats", path);
 
@@ -127,7 +127,7 @@ bool LoadBytesArg(NativeHost* h, const char* funcName, const uint8_t* a,
 }
 
 void FsWriteBytes(NativeHost* h, uint8_t*, const uint8_t* a, int) {
-    CheckNotNullPath(h, "fs.writeBytes", a);
+    CheckUsablePath(h, "fs.writeBytes", a);
     const std::string path = ArgString(h, a, 0);
     std::string bytes;
     if (!LoadBytesArg(h, "fs.writeBytes", a, 1, bytes))

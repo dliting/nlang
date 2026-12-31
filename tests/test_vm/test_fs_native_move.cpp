@@ -230,6 +230,51 @@ void TestWriteBytesFlushFailureRaises() {
 }
 #endif
 
+//R-5: an empty-string path is a usable string naming no file — every
+//raising fs native must answer IOException ("path is empty"), not
+//whatever the OS layer happens to do with "". The null branch keeps
+//its NullPointerException (CheckNotNullPath's contract); the helpers
+//unify both checks (CheckUsablePath). removeTree's "path is empty"
+//raise is the precedent the others now match.
+//Each script returns 0 iff the call raised IOException naming the
+//empty path; 1 = no raise, 2 = IOException with the wrong message,
+//3 = a different exception.
+int RunEmptyPathCase(const std::string& tag, const std::string& call) {
+    const std::string source =
+        "int main() {\n"
+        "  try {\n"
+        + call + "\n"
+        "    return 1;\n"
+        "  } catch (IOException e) {\n"
+        "    if (e.message.contains(\"path is empty\")) return 0;\n"
+        "    return 2;\n"
+        "  } catch (Exception e) {\n"
+        "    return 3;\n"
+        "  }\n"
+        "}\n";
+    const int rc = runSource(tag, source,
+        [tag](VmExecutor& e) { RegisterFs(e, tag); });
+    if (rc != 0) std::fprintf(stderr, "  %s rc=%d\n", tag.c_str(), rc);
+    return rc;
+}
+
+void TestEmptyPathRaisesIoException() {
+    int bad = 0;
+    //Query native with no argument check at all today.
+    bad += RunEmptyPathCase("fs_empty_created",
+        "    fs.createdTimeMs(\"\");");
+    //Bytes-family native carrying the old null-only check.
+    bad += RunEmptyPathCase("fs_empty_read_bytes",
+        "    fs.readBytes(\"\");");
+    //Destination slot (slot 1) of a two-path native.
+    bad += RunEmptyPathCase("fs_empty_copy_dst",
+        "    string scratch = fs.cwd() + \"/fs_empty_probe.bin\";\n"
+        "    fs.copy(scratch, \"\");");
+    CHECK(bad == 0,
+        "empty-string paths must raise IOException with \"path is "
+        "empty\" in every raising fs native (3 cases)");
+}
+
 } //namespace
 
 int main() {
@@ -239,6 +284,7 @@ int main() {
 #if !defined(_WIN32)
     TestWriteBytesFlushFailureRaises();
 #endif
+    TestEmptyPathRaisesIoException();
     std::printf(g_fail ? "FAILED %d\n" : "ok\n", g_fail);
     return g_fail == 0 ? 0 : 1;
 }

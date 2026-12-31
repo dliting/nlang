@@ -59,6 +59,7 @@ void FsIsDirectory(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 //--- size -------------------------------------------------------------------
 void FsSize(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.size", a);
     const std::string path = ArgString(h, a, 0);
     std::error_code stEc;
     fsys::file_status st = fsys::status(path, stEc);
@@ -82,6 +83,7 @@ void FsSize(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 //--- listFiles --------------------------------------------------------------
 void FsListFiles(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.listFiles", a);
     const std::string path = ArgString(h, a, 0);
     std::error_code itEc;
     fsys::directory_iterator it(path, itEc);
@@ -120,6 +122,7 @@ void FsListFiles(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 //--- makeDirs / remove ------------------------------------------------------
 void FsMakeDirs(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.makeDirs", a);
     const std::string path = ArgString(h, a, 0);
     std::error_code ec;
     fsys::create_directories(path, ec);  // mkdir -p; existing dir is success
@@ -128,6 +131,7 @@ void FsMakeDirs(NativeHost* h, uint8_t*, const uint8_t* a, int) {
                 + ec.message() + ".");
 }
 void FsRemove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.remove", a);
     const std::string path = ArgString(h, a, 0);
     std::error_code ec;
     fsys::remove(path, ec);  // file or empty dir; missing path is a no-op
@@ -155,7 +159,7 @@ bool StatModifiedTimeMs(const fsys::path& path, long long& msOut) {
 }
 
 void FsModifiedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
-    CheckNotNullPath(h, "fs.modifiedTimeMs", a);
+    CheckUsablePath(h, "fs.modifiedTimeMs", a);
     const std::string path = ArgString(h, a, 0);
     long long ms = 0;
     if (!StatModifiedTimeMs(fsys::path(path), ms))
@@ -202,6 +206,7 @@ bool StatCreatedAccessedMs(const fsys::path& path, long long& createdOut,
 #endif
 
 void FsCreatedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.createdTimeMs", a);
     const std::string path = ArgString(h, a, 0);
     long long created = 0, accessed = 0;
     if (!StatCreatedAccessedMs(fsys::path(path), created, accessed))
@@ -210,6 +215,7 @@ void FsCreatedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 }
 
 void FsAccessedTimeMs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.accessedTimeMs", a);
     const std::string path = ArgString(h, a, 0);
     long long created = 0, accessed = 0;
     if (!StatCreatedAccessedMs(fsys::path(path), created, accessed))
@@ -248,6 +254,8 @@ void FsIsReadOnly(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 
 //--- copy / move / removeTree / listDirs / cwd -------------------------------
 void FsCopy(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.copy", a, 0);
+    CheckUsablePath(h, "fs.copy", a, 1);
     const std::string src = ArgString(h, a, 0);
     const std::string dst = ArgString(h, a, 1);
     std::error_code ec;
@@ -262,9 +270,8 @@ void FsCopy(NativeHost* h, uint8_t*, const uint8_t* a, int) {
 
 
 void FsRemoveTree(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.removeTree", a);
     const std::string path = ArgString(h, a, 0);
-    if (path.empty())
-        RaiseIo(h, "fs.removeTree: path is empty.");
     std::error_code ec;
     fsys::remove_all(path, ec);  // a missing path removes nothing: no-op
     if (ec)
@@ -273,6 +280,7 @@ void FsRemoveTree(NativeHost* h, uint8_t*, const uint8_t* a, int) {
 }
 
 void FsListDirs(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.listDirs", a);
     const std::string path = ArgString(h, a, 0);
     std::error_code itEc;
     fsys::directory_iterator it(path, itEc);
@@ -322,6 +330,8 @@ void FsCwd(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 //real function in-process — the e2e stdlib_fs_ops script covers the
 //DLL's init wiring.
 void FsMove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    CheckUsablePath(h, "fs.move", a, 0);
+    CheckUsablePath(h, "fs.move", a, 1);
     const std::string src = ArgString(h, a, 0);
     const std::string dst = ArgString(h, a, 1);
     std::error_code ec;

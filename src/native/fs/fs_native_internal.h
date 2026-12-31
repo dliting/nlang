@@ -18,13 +18,18 @@ inline void RaiseIo(NativeHost* h, const std::string& msg) {
     nlang::native::Raise(h, NEXC_IOException, msg);
 }
 
-// A null path is the one string failure that is not an IO failure: the
-// program handed no path at all.
-inline void CheckNotNullPath(NativeHost* h, const char* funcName,
-                             const uint8_t* a) {
-    if (nlang::native::ArgInt(a, 0) == 0)
-        nlang::native::Raise(h, NEXC_NullPointer,
-                             std::string(funcName) + ": path is null.");
+// A path argument is never null: string handle 0 is the live empty
+// string (ABI ruling D26), so the old null-path branch was unreachable
+// as null and instead threw NullPointerException at every live ""
+// — that misread was the R-5 defect itself. An empty path names no
+// file: IOException "path is empty", fs.removeTree's precedent, now
+// uniform across every raising native. The never-raise type predicates
+// and isReadOnly stay outside this contract: a path that cannot be
+// stat simply answers "no", as the module header documents.
+inline void CheckUsablePath(NativeHost* h, const char* funcName,
+                            const uint8_t* a, int slot = 0) {
+    if (nlang::native::ArgString(h, a, slot).empty())
+        RaiseIo(h, std::string(funcName) + ": path is empty.");
 }
 
 // The byte-stream family (fs_native_bytes.cpp; registered in
