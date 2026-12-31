@@ -285,7 +285,9 @@ void Analyze(const fs::path& file, const string& stdlib, const std::function<voi
              const std::vector<fs::path>& dependencies = {}, bool nvm = false, bool io = false,
              string* index = nullptr)
 {
-    std::ifstream input(file);
+    //Binary mode: the scanner normalizes line endings itself (R-7), and
+    //the Windows text-mode Ctrl-Z-as-EOF truncation must not reach it.
+    std::ifstream input(file, std::ios::binary);
     if (!input) throw std::runtime_error("cannot open " + file.u8string());
     string text((std::istreambuf_iterator<char>(input)), {});
     BuildParams params;

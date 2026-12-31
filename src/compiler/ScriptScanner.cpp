@@ -11,6 +11,7 @@ compiler.
 #include "nlang.lex.h"
 #include "nlang/core/Utf8.h"
 #include <cassert>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <nlang/runtime/StackDump.h>
@@ -122,10 +123,17 @@ void ScriptScanner::OpenString(const char* szInput)
 	//Same text-keeping contract as OpenFile: the spelling probe reads
 	//past the current token through this copy.
 	m_sPendingLexError.clear();
-	m_sScanText = szInput;
+	//Same ingestion contract as OpenFile (R-7): line endings normalize
+	//to LF. AnalyzeSource callers feed raw source bytes — the verifier
+	//reads files itself, and a CRLF checkout must verify exactly like
+	//it compiles. Buffers without a CR keep the plain copy.
+	if (std::strchr(szInput, '\r') == nullptr)
+		m_sScanText = szInput;
+	else
+		m_sScanText = NormalizeLineEndings(szInput, std::strlen(szInput));
 	BuildLineStarts();
 	InitScanInfo();
-	m_pBuffer = yy_scan_string(szInput, m_pScanInfo);
+	m_pBuffer = yy_scan_string(m_sScanText.c_str(), m_pScanInfo);
 	NLANG_ASSERT(m_pBuffer);
 	//Start a new line/column for each input string. flex initializes
 	//line/column only for FILE buffers (yy_init_buffer); string buffers

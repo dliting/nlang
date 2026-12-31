@@ -29,11 +29,37 @@ static CallReport checkCalls(const std::string& source, BuildParams& params,
     throw std::runtime_error("missing caller");
 }
 
+static void TestCrlfSourceAnalyzes(const std::string& stdlibDir) {
+    //R-7: AnalyzeSource hands the scanner raw bytes through
+    //OpenString, which skipped OpenFile's line-ending normalization —
+    //a CRLF source (the verifier reads source files itself, as does
+    //this test) failed with a syntax error at the first CR on every
+    //platform whose reads keep the bytes (Linux), while the same
+    //file compiled fine through OpenFile. The ingestion contract is
+    //one function on both scanner entries: in-memory text analyzes
+    //exactly like the same text compiled from a file.
+    const std::string crlf =
+        "int f(int a) { return a + 1; }\r\n"
+        "int main() { return f(2); }\r\n";
+    BuildParams params;
+    params.m_SourceFiles.push_back("crlf.n");
+    params.m_sOutputModule = "crlfcase";
+    params.m_sStdLibDir = stdlibDir;
+    ListCompileLogger logger;
+    ModuleBuilder builder(params, logger);
+    const bool ok = builder.AnalyzeSource(crlf);
+    if (!ok)
+        for (auto it = logger.cbegin(); it != logger.cend(); ++it)
+            std::cerr << "crlf: " << (*it)->FullMessage() << "\n";
+    CHECK(ok);
+}
+
 int main(int argc, char** argv) {
     if (argc != 6) return 2;
     Runtime::StaticInit();
     TypeCastInfo::StaticInit();
     try {
+        TestCrlfSourceAnalyzes(argv[2]);
         std::ifstream file(argv[1]);
         std::string source((std::istreambuf_iterator<char>(file)), {});
         BuildParams params;
