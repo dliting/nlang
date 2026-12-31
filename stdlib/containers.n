@@ -14,6 +14,7 @@ class List<T> {
     public native void add(T item);
     public native T& get(int index);
     public native void set(int index, T value);
+    @ensures(result >= 0)
     public native int length();
     public native void removeAt(int index);
     public native int indexOf(T item);
@@ -32,6 +33,7 @@ class Dict<K, V> {
     public native bool containsKey(K key);
     public native int remove(K key);
     public native void clear();
+    @ensures(result >= 0)
     public native int length();
     public native List<K> keys();
     public native Dict<K, V> copy();

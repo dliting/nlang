@@ -19,6 +19,7 @@ SCRIPTS = {
     "check_boundaries.py": ["{ncc}", "{z3}", "{nvm}"],
     "check_classes.py": ["{ncc}", "{z3}"],
     "check_contract_summary.py": ["{ncc}", "{z3}"],
+    "check_stdlib_contracts.py": ["{ncc}", "{z3}"],
     "check_shared_arrays.py": ["{ncc}", "{z3}"],
     "check_audit.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_io_host.py": ["{ncc}", "{z3}", "{nvm}", "{nlang_io}", "{stdlib}"],

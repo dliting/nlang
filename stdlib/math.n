@@ -42,16 +42,20 @@ native double exp(double x);
 native double log(double x);
 
 // Absolute value of an int.
-// Raises Exception for INT_MIN.
+// Raises Exception for INT_MIN (the one input result >= 0 cannot see;
+// the host raises before any wrong value escapes).
+@ensures(result >= 0)
 native int absi(int x);
 
 // Absolute value of a double.
 native double absf(double x);
 
 // Smaller of two ints.
+@ensures(result <= a && result <= b)
 native int mini(int a, int b);
 
 // Larger of two ints.
+@ensures(result >= a && result >= b)
 native int maxi(int a, int b);
 
 // Smaller of two doubles.
@@ -61,7 +65,9 @@ native double minf(double a, double b);
 native double maxf(double a, double b);
 
 // Clamp value into the closed range [lo, hi].
-// Raises Exception when lo > hi.
+// The lo > hi host raise is stated here as the caller's obligation.
+@requires(lo <= hi)
+@ensures(result >= lo && result <= hi)
 native int clampi(int value, int lo, int hi);
 
 // Clamp value into the closed range [lo, hi].
@@ -88,11 +94,17 @@ native double random();
 native void srand(int x);
 
 // Random int in the closed range [min, max].
-// Raises Exception when min > max.
+// The min > max host raise is stated here as the caller's obligation.
+@requires(min <= max)
+@ensures(result >= min && result <= max)
 native int randomi(int min, int max);
 
 // Cryptographically strong random bytes from the OS CSPRNG
 // (BCryptGenRandom on Windows, getrandom() or /dev/urandom on POSIX).
 // count < 0 or count above the 16777216-byte cap raises Exception;
 // count == 0 returns an empty array.
+// The negative-count raise is stated here as the caller's obligation;
+// the cap and the result-length relation stay outside the batch-1
+// clause subset (they need array-length terms over results).
+@requires(count >= 0)
 native byte[] randomBytes(int count);

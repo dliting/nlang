@@ -77,6 +77,7 @@ class Object {
 class String {
     //The empty string as a named constant, content-equal to "".
     public static const string EMPTY = "";
+    @ensures(result >= 0)
     public native int length();
     public native int getHashCode();
     public native int equals(string other);
@@ -122,6 +123,7 @@ class String {
 //equals/getHashCode are identity semantics (Object-receiver dispatch).
 //Face holder only: not extendable, no Object base (spec D10).
 class Array<T> {
+    @ensures(result >= 0)
     public native int length();
     public native int rank();
     public native int[] shape();
