@@ -30,6 +30,7 @@ namespace fs = std::filesystem;
 using std::string;
 using verifyopt::Options;
 using verifyopt::Parse;
+using verifyopt::CommandLine;
 #include "IoHostChecks.inc"
 
 struct Target {
@@ -463,8 +464,11 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
     };
     const bool preview = has("--verification-preview");
     bool json = has("--format=json");
+    bool repair = false;
     try {
         const auto opts = Parse(argc, argv, preview);
+        repair = opts.repairTask;
+        out.command = CommandLine(argc, argv);
         if (has("--verification-index")) {
             if (opts.nvm || !opts.policy.empty()) throw std::runtime_error("standard mode only");
             string index;
@@ -486,6 +490,6 @@ int VerifyCommand(int argc, char** argv, const std::string& stdlib)
         }
         out.Add({"", "configuration", "Error", error.what()});
     }
-    return out.Print(json);
+    return out.Print(json, nullptr, repair);
 }
 } // namespace nlang

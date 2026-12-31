@@ -23,8 +23,14 @@ struct Options {
     bool nvm = false;
     //v0.16.33 §1: contract-diff review mode (policy + baseline required).
     bool review = false;
+    //v0.16.33 §2: written repair tasks for the Failed rows.
+    bool repairTask = false;
 };
 
 Options Parse(int argc, char** argv, bool preview);
+
+//Echo of the original command line: repair tasks reproduce themselves
+//with it (v0.16.33 §2).
+std::string CommandLine(int argc, char** argv);
 
 }

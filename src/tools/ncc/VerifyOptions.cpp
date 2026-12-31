@@ -57,6 +57,7 @@ Options ParseFlags(int argc, char** argv, bool preview)
         };
         if (arg == "--strict") opts.strict = true;
         else if (arg == "--review") opts.review = true;
+        else if (arg == "--repair-task") opts.repairTask = true;
         else if (arg == "--assume-nvm-boundaries") opts.nvm = true;
         else if (arg == "--format=json") continue;
         //The mode flag may sit anywhere now (ncc -p x.nproj --verify);
@@ -131,6 +132,16 @@ Options Parse(int argc, char** argv, bool preview)
     if (!opts.projectFile.empty()) ApplyManifest(opts);
     Validate(opts);
     return opts;
+}
+
+std::string CommandLine(int argc, char** argv)
+{
+    string text;
+    for (int i = 1; i < argc; ++i) {
+        if (!text.empty()) text += ' ';
+        text += argv[i];
+    }
+    return text;
 }
 
 }

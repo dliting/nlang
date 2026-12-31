@@ -240,6 +240,15 @@ struct ReviewEntry {
     std::vector<string> callers;
 };
 
+//v0.16.33 §2: the written repair assignment for one Failed row — the
+//function, the failing input, where, and the exact rerun line.
+struct RepairTask {
+    string function, property;
+    std::map<string, string> values;
+    Site location{};
+    string reverify;
+};
+
 struct Output {
     BoundaryReport assumptions;
     TrustedReport trusted;
@@ -249,11 +258,15 @@ struct Output {
     size_t obligations = 0;
     string mode = "invalid";
     string target;
+    //The original command line, echoed into repair tasks so the written
+    //assignment reproduces itself (v0.16.33 §2).
+    string command;
     std::vector<Check> checks;
     std::map<string, FunctionChecks> grouped;
     std::vector<ExceptionListing> exceptions;
     std::vector<AssertListing> assertFailures;
     std::vector<ReviewEntry> review;
+    std::vector<RepairTask> repairTasks;
     //Same-unit call graph as the --verification-index face (name ->
     //callers), filled by Analyze for the review caller lists.
     std::map<string, std::set<string>> callers;
@@ -355,6 +368,53 @@ struct Output {
         }
     }
 
+    //v0.16.33 §2: one repair task per Failed row. A may-fail runtime
+    //assert is idiomatic (it lands in possibleAssertFailures), not a
+    //defect, so it never becomes an assignment.
+    void BuildRepairTasks() {
+        for (const auto& row : checks) {
+            if (row.status != "Failed" || row.property == "runtime_assert") continue;
+            repairTasks.push_back({row.function, row.property, row.values,
+                                   row.location, command});
+        }
+    }
+
+    void PrintRepair(bool json) const {
+        if (json) {
+            std::cout << ",\"repairTasks\":[";
+            for (size_t i = 0; i < repairTasks.size(); ++i) {
+                const auto& item = repairTasks[i];
+                if (i) std::cout << ',';
+                std::cout << "{\"function\":" << Quote(item.function)
+                          << ",\"property\":" << Quote(item.property)
+                          << ",\"values\":{";
+                bool first = true;
+                for (const auto& entry : item.values) {
+                    if (!first) std::cout << ',';
+                    first = false;
+                    std::cout << Quote(entry.first) << ':' << Quote(entry.second);
+                }
+                std::cout << "},\"location\":{\"file\":" << Quote(item.location.file)
+                          << ",\"line\":" << item.location.line
+                          << ",\"column\":" << item.location.column
+                          << "},\"reverify\":" << Quote(item.reverify) << "}";
+            }
+            std::cout << ']';
+        } else if (!repairTasks.empty()) {
+            std::cout << "Repair tasks (" << repairTasks.size() << ")\n";
+            for (const auto& item : repairTasks) {
+                std::cout << "Repair function " << item.function << ".\n";
+                for (const auto& entry : item.values)
+                    std::cout << "Input " << entry.first << " = " << entry.second << " ";
+                std::cout << "fails " << item.property << " at "
+                          << item.location.file << ":" << item.location.line
+                          << ":" << item.location.column << ".\n";
+                std::cout << "Keep contracts and acceptance examples unchanged.\n";
+                std::cout << "Fix the function body, then rerun: " << item.reverify << "\n";
+            }
+        }
+    }
+
     //Review section: the JSON key is always present so drivers can rely
     //on it (same rule as the two idiom listings); text prints only when
     //there is something to review.
@@ -399,8 +459,9 @@ struct Output {
         return GateBlocked() ? 1 : 0;
     }
 
-    int Print(bool json, const std::set<string>* deferred = nullptr) {
+    int Print(bool json, const std::set<string>* deferred = nullptr, bool repair = false) {
         if (checks.empty() && (!deferred || deferred->empty())) Add({"", "scope", "MissingTarget", "no verification targets"});
+        if (repair) BuildRepairTasks();
         if (json) {
             if (deferred) {
                 std::cout << "{\"deferred\":[";
@@ -422,6 +483,7 @@ struct Output {
             trusted.Print(true);
             PrintListings(true);
             PrintReview(true);
+            if (repair) PrintRepair(true);
             if (!summary.empty()) std::cout << ",\"summary\":" << summary;
             std::cout << "}\n";
         } else {
@@ -430,6 +492,7 @@ struct Output {
             PrintFunctions(grouped, checks, false);
             PrintListings(false);
             PrintReview(false);
+            if (repair) PrintRepair(false);
             std::cout << "Overall conclusion: " << Conclusion() << "\n";
         }
         return deferred ? PreviewExitCode() : ExitCode();
