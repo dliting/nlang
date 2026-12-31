@@ -214,8 +214,11 @@ just as within the defining module (§4.7.2).
 
 ## 4.7.7 Output
 
-A struct has no `toString` and takes no part in string coercion:
-`"x" + structValue` is a compile-time error. See
+A struct takes part in string coercion by rendering its fields:
+a struct value converts to `Name{field=value, ...}`, so
+`"x=" + structValue` concatenates the rendering and the io output
+trio prints it the same way. A struct declares no `toString` member
+of its own — the rendering is the default rule. See
 [Type Casts](casts.md) for the `toString` protocol.
 
 ## 4.7.8 Const Struct

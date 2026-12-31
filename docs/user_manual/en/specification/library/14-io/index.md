@@ -34,11 +34,11 @@ but `io.writeFile(42, "x")` does not.
 The exception is the output trio `io.printLine`, `io.write` and
 `io.eprintLine` (§14.2). The trio additionally accepts every value
 §4.4 converts to `string`: scalar primitives, enumerations,
-arrays, class values and function values, each rendered as §5.3
-fixes (an enumeration by its member name). A struct, interface
-or `Object` value is rejected for the same reasons §4.4 gives:
-a struct has no `toString` (§4.7.7), an interface value has no
-member beyond its own declaration (§4.9) and so no `toString`
+arrays, class values, structs and function values, each rendered
+as §5.3 fixes (an enumeration by its member name, a struct by its
+fields per §4.7.7). An interface or `Object` value is rejected for
+the same reasons §4.4 gives: an interface value has no member
+beyond its own declaration (§4.9) and so no `toString`
 to call, and an `Object` value reaches text only through its own
 `.toString()` call (§4.11.2) or the unboxing of §5.5 — the trio
 performs neither step on the caller's behalf. A `null` argument
