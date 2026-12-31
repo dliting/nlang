@@ -5,6 +5,21 @@
 #include <nlang/compiler/SnMisc.h>
 
 namespace nlang {
+//Method-ness by the tree, not by the target key's spelling (C-1): a
+//function is a class-effect target when a class declaration encloses
+//it — the same chain TargetKey() walks when it dots the key. One
+//predicate for both call sites (baseline adoption and the auto-target
+//sweep); the name-shape guess (key contains '.') happened to agree
+//only because the lexer's Name rule cannot put a dot in an identifier
+//(grammar/nlang.l), which is exactly the kind of coincidence this
+//helper retires.
+inline bool IsClassMember(const SnFunction& fn)
+{
+    for (auto* node = fn.Parent(); node; node = node->Parent())
+        if (dynamic_cast<const SnClassDecl*>(node)) return true;
+    return false;
+}
+
 struct ClassEffects {
     std::set<std::string> writes;
     std::multiset<std::string> promises;

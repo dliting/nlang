@@ -365,7 +365,7 @@ void AdoptBaselineTargets(Output& out, Targets& targets,
             out.Add({entry.first, "baseline", "MissingTarget", "missing or ambiguous baseline"});
             continue;
         }
-        if (entry.first.find('.') != string::npos) {
+        if (IsClassMember(*it->second)) {
             if (!entry.second.examples.empty()) throw std::runtime_error("method examples unsupported");
             entry.second.effects.emplace(*it->second);
             continue;
@@ -410,9 +410,10 @@ void Run(Output& out, const Options& opts, const string& stdlib)
     Analyze(opts.source, stdlib, [&](const Functions& functions, Limits limits) {
         if (opts.policy.empty())
             //Ambiguous signatures (null) are not targets: they are reported
-            //only when a policy or --defer names them.
+            //only when a policy or --defer names them. Namespace-level only
+            //(IsClassMember, C-1): class members are method targets.
             for (auto& entry : functions)
-                if (entry.second && dynamic_cast<const SnNamespace*>(entry.second->Parent()) &&
+                if (entry.second && !IsClassMember(*entry.second) &&
                     !Properties(*entry.second).empty())
                     targets.emplace(entry.first, Target{});
         for (const auto& name : opts.deferred) {
