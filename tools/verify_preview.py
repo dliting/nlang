@@ -100,7 +100,10 @@ class Session:
         if not hits:
             code, report = self.project.verify(inputs)
             validate(report)
-            if report["mode"] != "standard" or {"passed": 0, "blocked": 1}.get(report["gate"]) != code:
+            #v0.16.32 sec2: exit codes carry the conclusion; the gate is
+            #the merge verdict. Only exit 0 pins the gate to "passed".
+            if (report["mode"] != "standard" or code not in (0, 1, 2)
+                    or (code == 0 and report["gate"] != "passed")):
                 raise ValueError("inconsistent verification result")
         if self.project.inputs() != inputs:
             raise ValueError("inputs changed during verification")
@@ -110,10 +113,14 @@ class Session:
             # Cached rows keep their original lines: reuse only happens with
             # an unchanged project context, which pins every line position.
             rows.extend(deepcopy(c) for c in old["checks"] if c["target"] in hits)
-        if code not in (0, 1) or not rows or report["assumptions"] or report["assumptionCount"]:
+        if code not in (0, 1, 2) or not rows or report["assumptions"] or report["assumptionCount"]:
             raise ValueError("incomplete standard evidence")
 
-        if code:
+        #v0.16.32 sec2: state and retention follow the gate, the merge
+        #verdict — a gate-passed run that is merely 未能检查完 (exit 2)
+        #stays complete, though its non-success rows never store.
+        blocked = (code != 0) if hits else report["gate"] != "passed"
+        if blocked:
             retention = "blocked"
         elif excluded:
             retention = excluded
@@ -126,7 +133,7 @@ class Session:
             else:
                 self.cache, self.checksum = deepcopy(current), digest(current)
                 retention = "stored"
-        return dict(state="blocked" if code else "complete", inputs=digest(inputs), reason=reason,
+        return dict(state="blocked" if blocked else "complete", inputs=digest(inputs), reason=reason,
                     cache=retention, reused=hits, fresh=sorted(fresh), invalidated=invalid,
                     assumptions=report["assumptions"], **grouped(rows))
 

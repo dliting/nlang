@@ -24,10 +24,15 @@ std::string TargetKey(const SnFunction& fn)
     return key + fn.ToString();
 }
 
-bool HasProofBody(const SnFunction& fn)
+bool HasAnalyzableBody(const SnFunction& fn)
 {
     return fn.Body() && !fn.IsGenericDeclaration() &&
-        !fn.ContainFlags(NF_Native) &&
+        !fn.ContainFlags(NF_Native);
+}
+
+bool HasProofBody(const SnFunction& fn)
+{
+    return HasAnalyzableBody(fn) &&
         dynamic_cast<const SnNamespace*>(fn.Parent()) != nullptr;
 }
 
@@ -45,8 +50,17 @@ bool CallSession::Check(const SnFunction& fn)
     //of letting the empty goal list pass vacuously.
     bool ok = report.entry.status == Status::Feasible && report.goals.size() == plan.goals.size()
         && plan.diagnostics.empty();
-    for (const auto& item : report.goals)
-        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable);
+    //A may-fail runtime assert is idiomatic, not a defect (v0.16.32 §2):
+    //its counterexample lands in possibleAssertFailures and must not
+    //veto the function's own proof or a caller's dependency on it — the
+    //guarantees riding requires/ensures are independent of statement
+    //assertions.
+    for (size_t i = 0; i < report.goals.size(); ++i) {
+        const auto& item = report.goals[i];
+        ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
+            (item.status == Status::Counterexample &&
+             plan.goals[i].kind == GoalKind::RuntimeAssert));
+    }
     for (const auto& item : report.ranges)
         ok = ok && (item.status == Status::Proved || item.status == Status::Unreachable ||
                     item.status == Status::Counterexample);

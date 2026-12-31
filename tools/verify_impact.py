@@ -89,9 +89,14 @@ def run(root, entry, compiler, solver, baseline):
     record["full"] = full
     if project.inputs() != current:
         record["disagreements"].append("inputs changed during verification")
-    if (code != {"passed": 0, "blocked": 1}.get(full["gate"])
+    #v0.16.32 sec2: exit codes carry the three-way conclusion (0 passed,
+    #1 defective, 2 incomplete, 3 tool error) while the gate is the
+    #merge verdict — incomplete sweep functions leave the gate open, so
+    #only exit 0 pins the gate and exit 3 invalidates the report.
+    if (code not in (0, 1, 2)
             or full["mode"] != "standard" or not report_checks(full)
-            or full["assumptionCount"] or full["assumptions"]):
+            or full["assumptionCount"] or full["assumptions"]
+            or (code == 0 and full["gate"] != "passed")):
         record["disagreements"].append("invalid standard verification report")
     for name in prediction["candidates"]:
         try:

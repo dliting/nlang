@@ -157,26 +157,36 @@ bool Successful(const string& status)
            status == "Unreachable" || status == "MayWrap";
 }
 
+//Conclusion-rule statuses: these four carry the per-function verdict;
+//entry probes, range probes and scope rows do not.
+bool ObligationStatus(const string& status)
+{
+    return status == "Verified" || status == "Failed" ||
+           status == "Unsupported" || status == "Unknown";
+}
+
 struct FunctionChecks {
-    std::vector<const Check*> rows;
+    //Indices into Output::checks — the vector reallocates as rows land,
+    //so stored pointers would dangle.
+    std::vector<size_t> rows;
     string conclusion = "passed";
 
-    void Add(const Check& row)
+    void Add(size_t index, const Check& row)
     {
-        rows.push_back(&row);
+        rows.push_back(index);
+        //A may-fail runtime assert is idiomatic (v0.16.32 §2): it lands
+        //in possibleAssertFailures instead of poisoning the conclusion.
+        if (row.status == "Failed" && row.property == "runtime_assert") return;
         if (row.status == "Failed") conclusion = "defective";
         else if (!Successful(row.status) && conclusion == "passed") conclusion = "incomplete";
     }
 };
 
-void PrintFunctions(const std::vector<Check>& checks, bool json)
+void PrintFunctions(const std::map<string, FunctionChecks>& groups,
+                    const std::vector<Check>& checks, bool json)
 {
-    std::map<string, FunctionChecks> groups;
     std::map<string, size_t> totals{{"Verified", 0}, {"Failed", 0}, {"Unsupported", 0}, {"Unknown", 0}};
-    for (const auto& item : checks) {
-        groups[item.function].Add(item);
-        ++totals[item.status];
-    }
+    for (const auto& item : checks) ++totals[item.status];
     if (json) std::cout << ",\"functions\":[";
     bool first = true;
     for (const auto& [name, group] : groups) {
@@ -186,14 +196,15 @@ void PrintFunctions(const std::vector<Check>& checks, bool json)
                       << Quote(group.conclusion) << ",\"checks\":[";
         } else std::cout << name << " " << group.conclusion << "\n";
         first = false;
-        for (const auto* row : group.rows) {
+        for (size_t i = 0; i < group.rows.size(); ++i) {
+            const Check& row = checks[group.rows[i]];
             if (json) {
-                if (row != group.rows.front()) std::cout << ',';
-                PrintCheck(*row);
+                if (i) std::cout << ',';
+                PrintCheck(row);
             } else {
-                std::cout << row->function << " " << row->property << " " << row->status << " "
-                          << row->category << " " << row->reason << " " << row->location.file
-                          << ":" << row->location.line << "\n";
+                std::cout << row.function << " " << row.property << " " << row.status << " "
+                          << row.category << " " << row.reason << " " << row.location.file
+                          << ":" << row.location.line << "\n";
             }
         }
         if (json) std::cout << "]}";
@@ -208,19 +219,131 @@ void PrintFunctions(const std::vector<Check>& checks, bool json)
     if (json) std::cout << "}";
 }
 
+//Idiomatic exits collected outside the check rows, shaped like trusted
+//dependencies: the JSON arrays are always present so drivers can rely
+//on them (v0.16.32 §2), text prints only when there is something to name.
+struct ExceptionListing {
+    string function, exception;
+    Site location{};
+};
+struct AssertListing {
+    string function;
+    Site location{};
+};
+
 struct Output {
     BoundaryReport assumptions;
     TrustedReport trusted;
     string summary;
-    bool blocked = false;
+    bool toolError = false;
+    bool refused = false;
+    size_t obligations = 0;
     string mode = "invalid";
     string target;
     std::vector<Check> checks;
+    std::map<string, FunctionChecks> grouped;
+    std::vector<ExceptionListing> exceptions;
+    std::vector<AssertListing> assertFailures;
+    //Functions whose contract clauses (or policy selection) make their
+    //checks claims: an unproven check on one of these blocks the merge
+    //gate. Default-sweep functions without clauses report the same rows
+    //as 未能检查完, which is not a defect and does not block (v0.16.32
+    //§2: verification result and merge verdict are independent).
+    std::set<string> claiming;
     void Add(Check item) {
-        if (!Successful(item.status)) blocked = true;
+        //A tool error means the tool's own machinery failed: the solver
+        //layer emits Status::ToolError there (a missing z3, a solver
+        //crash). A configuration row carrying an ordinary source
+        //diagnostic — an unresolved field, a parse error — is a refusal
+        //to verify, not a tool error and not a verdict; it keeps exit 1.
+        if (item.status == "ToolError") toolError = true;
+        if (item.property == "configuration" && item.status == "Error") refused = true;
+        if (ObligationStatus(item.status)) ++obligations;
+        if (item.status == "Failed" && item.property == "runtime_assert")
+            assertFailures.push_back({item.function, item.location});
         if (item.category.empty()) item.category = item.property.substr(0, item.property.find(':'));
         item.target = target.empty() ? item.function : target;
+        grouped[item.function].Add(checks.size(), item);
         checks.push_back(std::move(item));
+    }
+
+    //Merge gate: a tool error or a refusal blocks by itself; a defect
+    //(any Failed row the assert exemption does not cover) blocks; any
+    //other unproven row blocks only on a claiming function. Unsupported
+    //sweep rows on contract-less functions leave the gate open.
+    bool GateBlocked() const {
+        if (toolError || refused) return true;
+        for (const auto& item : checks) {
+            if (Successful(item.status)) continue;
+            const bool exempt = item.status == "Failed" && item.property == "runtime_assert";
+            if (exempt) continue;
+            if (item.status == "Failed" || claiming.count(item.function)) return true;
+        }
+        return false;
+    }
+
+    //总体设计 conclusion rules, activated for all functions by v0.16.32
+    //§2: per-function verdicts come from FunctionChecks; overall, any
+    //defect outranks any incompleteness outranks passed, and an empty
+    //obligation set cannot pass. Tool errors override the exit code
+    //separately (3) without claiming a defect.
+    string Conclusion() const {
+        string verdict = obligations ? "passed" : "incomplete";
+        for (const auto& [name, group] : grouped) {
+            if (group.conclusion == "defective") return "defective";
+            if (group.conclusion == "incomplete") verdict = "incomplete";
+        }
+        return verdict;
+    }
+
+    int ExitCode() const {
+        string overall = Conclusion();
+        return toolError ? 3 : refused ? 1
+             : overall == "defective" ? 1 : overall == "incomplete" ? 2 : 0;
+    }
+
+    void PrintListings(bool json) const {
+        if (json) {
+            std::cout << ",\"possibleExceptions\":[";
+            for (size_t i = 0; i < exceptions.size(); ++i) {
+                if (i) std::cout << ',';
+                std::cout << "{\"function\":" << Quote(exceptions[i].function)
+                          << ",\"exception\":" << Quote(exceptions[i].exception)
+                          << ",\"file\":" << Quote(exceptions[i].location.file)
+                          << ",\"line\":" << exceptions[i].location.line
+                          << ",\"column\":" << exceptions[i].location.column << "}";
+            }
+            std::cout << "],\"possibleAssertFailures\":[";
+            for (size_t i = 0; i < assertFailures.size(); ++i) {
+                if (i) std::cout << ',';
+                std::cout << "{\"function\":" << Quote(assertFailures[i].function)
+                          << ",\"file\":" << Quote(assertFailures[i].location.file)
+                          << ",\"line\":" << assertFailures[i].location.line
+                          << ",\"column\":" << assertFailures[i].location.column << "}";
+            }
+            std::cout << ']';
+        } else {
+            if (!exceptions.empty()) {
+                std::cout << "Possible exceptions (" << exceptions.size() << ")\n";
+                for (const auto& item : exceptions)
+                    std::cout << "  " << item.function << " " << item.exception << " "
+                              << item.location.file << ":" << item.location.line << "\n";
+            }
+            if (!assertFailures.empty()) {
+                std::cout << "Assertions that may fail (" << assertFailures.size() << ")\n";
+                for (const auto& item : assertFailures)
+                    std::cout << "  " << item.function << " "
+                              << item.location.file << ":" << item.location.line << "\n";
+            }
+        }
+    }
+
+    //A preview run reports partial evidence for the non-deferred targets,
+    //so the §2 conclusion axis does not apply to it: an all-deferred run
+    //has zero obligations and must still exit 0 (the session reuse path
+    //depends on it). Preview keeps the legacy blocked-based exit code.
+    int PreviewExitCode() const {
+        return GateBlocked() ? 1 : 0;
     }
 
     int Print(bool json, const std::set<string>* deferred = nullptr) {
@@ -235,20 +358,25 @@ struct Output {
                 }
                 std::cout << "],\"mode\":\"preview\"";
             } else {
-                std::cout << "{\"gate\":\"" << (blocked ? "blocked" : "passed") << "\",\"mode\":" << Quote(mode);
+                std::cout << "{\"gate\":\"" << (GateBlocked() ? "blocked" : "passed")
+                          << "\",\"mode\":" << Quote(mode)
+                          << ",\"conclusion\":" << Quote(Conclusion());
             }
             std::cout << ",\"assumptionCount\":" << assumptions.events.size()
                       << ",\"trustedCount\":" << trusted.calls.size();
-            PrintFunctions(checks, true);
+            PrintFunctions(grouped, checks, true);
             assumptions.Print(true);
             trusted.Print(true);
+            PrintListings(true);
             if (!summary.empty()) std::cout << ",\"summary\":" << summary;
             std::cout << "}\n";
         } else {
             assumptions.Print(false);
             trusted.Print(false);
-            PrintFunctions(checks, false);
+            PrintFunctions(grouped, checks, false);
+            PrintListings(false);
+            std::cout << "Overall conclusion: " << Conclusion() << "\n";
         }
-        return blocked ? 1 : 0;
+        return deferred ? PreviewExitCode() : ExitCode();
     }
 };

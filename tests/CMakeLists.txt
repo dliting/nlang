@@ -4492,6 +4492,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_exceptions_tests check_exceptions.py
         NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_default_range_tests check_default_range.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_reports_tests check_reports.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
     nlang_verification_check(verification_runtime_tests check_runtime.py
@@ -4503,6 +4505,8 @@ if(Python3_FOUND)
     nlang_verification_check(verification_interfaces_tests check_interfaces.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_project_tests check_project.py
+        NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_project_files_tests check_project_files.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_counterexample_tests check_counterexample.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)

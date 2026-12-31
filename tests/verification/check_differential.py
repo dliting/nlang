@@ -33,18 +33,22 @@ class DifferentialTests(unittest.TestCase):
         item = diff.observe(paths, 5, [("add", 2)], False)
         self.assertEqual(item["outcome"], "match", item)
         report = deepcopy(item["report"])
-        for check in report["functions"][0]["checks"]:
+        #v0.16.32 sec2 sweeps main(), which name-sorts before probe; the
+        #mutations target probe's rows, and classify ignores main's.
+        probe = next(f for f in report["functions"]
+                     if f["function"] == "Int32 probe(Int32 x)")
+        for check in probe["checks"]:
             if check["property"] == "normal_return":
                 check["status"] = "Verified"
         report["gate"] = "passed"
         self.assertEqual(diff.classify(report, 0, False), "false-pass")
-        ret = next(c for c in report["functions"][0]["checks"] if c["property"] == "normal_return")
-        report["functions"][0]["checks"].append(deepcopy(ret))
+        ret = next(c for c in probe["checks"] if c["property"] == "normal_return")
+        probe["checks"].append(deepcopy(ret))
         self.assertEqual(diff.classify(report, 0, True), "inconclusive")
-        report["functions"][0]["checks"].pop()
+        probe["checks"].pop()
         ret["status"] = "Unknown"
         self.assertEqual(diff.classify(report, 1, False), "inconclusive")
-        report["functions"][0]["checks"].clear()
+        probe["checks"].clear()
         self.assertEqual(diff.classify(report, 0, False), "inconclusive")
 
     def test_injected_fault(self):

@@ -108,8 +108,11 @@ def collect(source, paths):
             "--timeout-ms", str(SOLVER_MS), source]
     result = run(args, source.parent)
     full = json.loads(result.stdout)
+    #v0.16.32 sec2: exit codes carry the conclusion, the gate the merge
+    #verdict; only exit 0 pins the gate to "passed", 3 invalidates.
     if (full["mode"] != "standard" or not report_checks(full) or full["assumptions"]
-            or full["assumptionCount"] or {"passed": 0, "blocked": 1}.get(full["gate"]) != result.returncode):
+            or full["assumptionCount"] or result.returncode not in (0, 1, 2)
+            or (result.returncode == 0 and full["gate"] != "passed")):
         raise ValueError("inconsistent verification report")
     findings, index, remaining = [], None, 2
     for check in report_checks(full):

@@ -125,11 +125,22 @@ void Transfer(G& g, Pending exit)
         if (!g.loop) Reject(site, "loop edge outside annotated while");
         auto& states = site.Kind() == NK_BreakStmt ? g.loop->exits : g.loop->backs;
         states.push_back(std::move(exit.state));
-    } else if (exit.exception || exit.source) {
+    } else if (exit.source) {
+        //A runtime fault no handler absorbs stays a defect-bearing goal
+        //(v0.16.32 §1: unmatched faults report exactly as before).
         MutexExit(exit.state, site);
         Invariants(g, exit.state, false);
         auto noEscape = g.Add(site, NK_Bool, Domain::Machine, Literal{"0"});
         g.GoalAt(exit.state, GoalKind::ExceptionEscape, site, noEscape);
+    } else if (exit.exception) {
+        //An explicit throw leaving the function is idiomatic control
+        //flow, not a defect (v0.16.32 §2): mutex and invariant
+        //bookkeeping still runs, then the path is consumed and the
+        //escape lands in the possibleExceptions list instead of an
+        //ExceptionEscape goal.
+        MutexExit(exit.state, site);
+        Invariants(g, exit.state, false);
+        g.plan.throws.push_back({Source(site), exit.exception->Name()});
     } else {
         g.Return(exit.state, site, exit.value);
     }

@@ -55,10 +55,12 @@ struct VerificationIndex {
             auto* fn = order[i];
             const auto& entry = entries[i];
             auto match = functions.find(entry.name);
-            //Same rule as the auto-target sweep in Run(): resolvable,
-            //namespace-level, a proof body to walk, and clauses to prove.
+            //Same rule as the auto-target sweep in Run() (v0.16.32 §2):
+            //resolvable, namespace-level, a proof body to walk. Contract
+            //clauses add obligations; they no longer gate targeting, so
+            //the flag must not gate on them either.
             const bool target = match != functions.end() && match->second == fn &&
-                HasProofBody(*fn) && !Properties(*fn).empty();
+                !IsClassMember(*fn) && HasAnalyzableBody(*fn);
             if (i) out += ",";
             out += "{\"name\":" + Quote(entry.name) + ",\"signature\":" + Quote(fn->ToString()) +
                 ",\"at\":" + Origin(*fn) + ",\"body\":" + Span(*fn) + ",\"contracts\":[";

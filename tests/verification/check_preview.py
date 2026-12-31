@@ -17,6 +17,10 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as tmp:
         root = Path(tmp)
         entry, lib = root / "entry.n", root / "lib.n"
+        # The session's project must be fully provable: only stored
+        # all-success evidence is reusable, so the fixture stops before
+        # the recursive a/b pair (which the full LIB exercises in the
+        # recursive-rejection check below).
         source = LIB.split("int a(")[0]
         entry.write_text(ENTRY, encoding="utf8")
         lib.write_text(source, encoding="utf8")
@@ -48,14 +52,18 @@ def main():
         session = Session(project)
         all_names = [HELPER, INDEPENDENT, TOP]
 
-        def check(hits, ok=True):
+        def check(hits, ok=True, exit_code=None):
             result = session.check()
             assert "gate" not in result
             assert result["reused"] == hits, (result["reason"], result["reused"])
             assert result["state"] == ("complete" if ok else "blocked"), result["state"]
             cold = call("--verify")
-            assert cold.returncode == int(not ok)
+            #v0.16.32 sec2: the gate is the merge verdict, the exit the
+            #conclusion — the recursive LIB below is gate-passed yet
+            #exits 2 (its sweep functions stay 未能检查完).
+            assert cold.returncode == (exit_code if exit_code is not None else int(not ok))
             full = portable(json.loads(cold.stdout), root, library(cc))
+            assert full["gate"] == ("passed" if ok else "blocked")
             assert result["assumptions"] == full["assumptions"] == []
             assert set(result["fresh"]) == {c["target"] for c in report_checks(full)} - set(hits)
 
@@ -107,7 +115,7 @@ def main():
         session.clear()
         check([])
         lib.write_text(LIB, encoding="utf8")
-        assert check([])["cache"] == "recursive project"
+        assert check([], exit_code=2)["cache"] == "recursive project"
         lib.write_text(source, encoding="utf8")
         session = Session(project, capacity=1)
         check([])

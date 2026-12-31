@@ -105,6 +105,13 @@ struct TrustedDependency {
     std::string callee;
     std::vector<std::string> requires, ensures;
 };
+//An explicit throw that leaves the function on some path (v0.16.32 §2):
+//idiomatic exceptional exits are listed, not proven — the row-free
+//counterpart of runtime faults, which stay defect-bearing goals.
+struct EscapedThrow {
+    Site site;
+    std::string exception;
+};
 struct ProofPlan {
     std::vector<ArrayRead> reads;
     std::vector<ArrayWrite> writes;
@@ -120,6 +127,7 @@ struct ProofPlan {
     bool entryUnknown = false;
     std::vector<BoundaryAssumption> boundaries;
     std::vector<TrustedDependency> trustedDependencies;
+    std::vector<EscapedThrow> throws;
 };
 
 struct Limits {

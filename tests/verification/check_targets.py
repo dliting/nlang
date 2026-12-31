@@ -127,8 +127,14 @@ def main():
         tour = Path(__file__).resolve().parents[2] / "examples/tensor_tour.n"
         run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, tour],
                              capture_output=True, timeout=90)
-        rows = report_checks(json.loads(run.stdout))
-        assert run.returncode == 1 and [c["message"] for c in rows] == ["no verification targets"]
+        #v0.16.32 sec2: the sweep makes main() a target even in a
+        #class-only tour; its opaque tensor statements leave it 未能检查完 —
+        #incomplete (exit 2), and no gate since main makes no claims.
+        data = json.loads(run.stdout)
+        rows = report_checks(data)
+        assert run.returncode == 2 and data["gate"] == "passed", (run.returncode, data["gate"])
+        assert [(c["function"], c["property"], c["status"]) for c in rows] == [
+            ("Int32 main()", "entry", "Feasible"), ("Int32 main()", "statement", "Unsupported")], rows
         print("target identity checks passed")
 
 

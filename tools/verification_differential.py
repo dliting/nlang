@@ -114,7 +114,10 @@ def classify(report, code, positive):
     for check in report_checks(report):
         prop, status = check["property"], check["status"]
         if check["function"] != "Int32 probe(Int32 x)" or check["target"] != check["function"]:
-            return "inconclusive"
+            #v0.16.32 sec2 sweeps every namespace function, so the
+            #rendered main() contributes rows of its own; only probe's
+            #rows classify the run.
+            continue
         if prop == "entry":
             if status != "Feasible" or feasible:
                 return "inconclusive"
@@ -128,7 +131,11 @@ def classify(report, code, positive):
     if not feasible or len(returns) != 1 or returns[0] not in ("Verified", "Failed"):
         return "inconclusive"
     accepted = "Failed" not in returns
-    if (report["gate"], code) != (("passed", 0) if accepted else ("blocked", 1)):
+    #v0.16.32 sec2: the gate is the merge verdict, the exit code the
+    #conclusion. An accepted probe can share its report with incomplete
+    #sweep functions (exit 2, gate open); a rejected probe is a defect
+    #on a claiming function, so gate blocks and exit is 1.
+    if accepted != (report["gate"] == "passed") or (code not in (0, 2) if accepted else code != 1):
         return "inconclusive"
     if accepted == positive:
         return "match"

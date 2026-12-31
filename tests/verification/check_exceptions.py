@@ -119,9 +119,20 @@ def main():
         #A catch whose type does not name the fault class or Exception
         #cannot absorb it: the fault reports as exception_escape.
         check(MISMATCH_DIV, "Failed", "exception_escape")
-        #Outside try the pre-existing goals keep their names.
+        #Outside try the pre-existing goals keep their names. A bare
+        #div stays a defect; a bare may-fail assert is idiomatic
+        #(v0.16.32 sec2): the row still reports Failed runtime_assert,
+        #but the assert lands in possibleAssertFailures and exit is 0.
         check(BARE_DIV, "Failed", "nonzero_divisor")
-        check(BARE_ASSERT, "Failed", "runtime_assert")
+        path = Path(tmp) / "exceptions.n"
+        path.write_text(BARE_ASSERT, encoding="utf8")
+        run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, path],
+                             capture_output=True, timeout=90)
+        report = json.loads(run.stdout)
+        assert run.returncode == 0, report
+        assert any(c["status"] == "Failed" and c["property"] == "runtime_assert"
+                   for c in report_checks(report)), report
+        assert len(report.get("possibleAssertFailures", [])) == 1, report
 
 
 if __name__ == "__main__":

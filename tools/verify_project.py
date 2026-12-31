@@ -78,7 +78,12 @@ def verify(root, entry, compiler, solver, summary, check, nvm=None, io_ref=None,
     run = subprocess.run([*command, entry], capture_output=True, timeout=300,
                          cwd=root)
     report = json.loads(run.stdout)
-    if run.returncode != 0 or report.get("gate") != "passed" or not validate(report):
+    #v0.16.32 sec2: the gate is the merge verdict — the evidence this
+    #tool records. Exit codes 1/2 carry conclusion information (assert
+    #defects, incomplete sweep functions) that a gate-passed project may
+    #legitimately carry; exit 3 (tool error) or a blocked gate refuse.
+    if (run.returncode not in (0, 1, 2) or report.get("gate") != "passed"
+            or not validate(report)):
         print(json.dumps(report, ensure_ascii=False))
         return 1
     if snapshot(root, entry, compiler, solver, nvm, io_ref, io_native, policy) != current:

@@ -86,7 +86,9 @@ def verify(ncc, z3, source, names, work):
                          capture_output=True, text=True, encoding="utf8",
                          errors="replace", timeout=VERIFY_TIMEOUT)
     if not run.stdout.lstrip().startswith("{"):
-        crash = run.returncode not in (0, 1)
+        #v0.16.32 §2 exit codes: 0 passed, 1 defective, 2 incomplete,
+        #3 tool error — anything else is a crash.
+        crash = run.returncode not in (0, 1, 2, 3)
         return {"error": "crash" if crash else "verify failed",
                 "crash": crash, "exit": run.returncode,
                 "detail": (run.stderr or run.stdout)[-400:]}

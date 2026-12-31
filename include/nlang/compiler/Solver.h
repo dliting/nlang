@@ -41,6 +41,13 @@ NLANG_COMPILER_API std::string TargetKey(const SnFunction&);
 // contract-carrying stdlib native declarations stay out of the target
 // set and the index flags them opaque).
 NLANG_COMPILER_API bool HasProofBody(const SnFunction&);
+//v0.16.32 design §2: the default range is every function and method
+//defined in the analyzed sources. A body that is not a generic or
+//native declaration can be walked — namespace-level or not — so the
+//default targeting predicate drops both the namespace requirement and
+//the contract-clause requirement HasProofBody callers keep. Faces
+//without an analyzable body stay trusted dependencies.
+NLANG_COMPILER_API bool HasAnalyzableBody(const SnFunction&);
 struct CallReport {
     std::vector<FunctionReport> functions;
     bool complete = false;
