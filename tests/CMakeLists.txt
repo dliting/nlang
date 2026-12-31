@@ -351,6 +351,34 @@ target_compile_definitions(test_native_host
 )
 add_test(NAME native_host_tests COMMAND test_native_host)
 
+# fs native failure-path tests: the real FsMove registered in-process,
+# driving the move fallback's honesty contract (R-2) with per-platform
+# remove blockers (open handle without FILE_SHARE_DELETE on Windows,
+# read-only source directory on POSIX). Distinct from the
+# tests/test_native_fs/ directory's FileTimeEpoch binary below.
+add_executable(test_fs_native_move
+    test_vm/test_fs_native_move.cpp
+    ${PROJECT_SOURCE_DIR}/src/native/fs/fs_native.cpp
+    ${PROJECT_SOURCE_DIR}/src/native/fs/fs_native_bytes.cpp
+)
+target_include_directories(test_fs_native_move
+    PRIVATE
+        ${PROJECT_SOURCE_DIR}/src/vm
+        ${PROJECT_SOURCE_DIR}/src/core
+        ${PROJECT_SOURCE_DIR}/include
+        ${PROJECT_SOURCE_DIR}/src/native/fs
+)
+target_link_libraries(test_fs_native_move
+    PRIVATE
+        nlang_vm nlang_core nlang_compiler nlang_runtime nlang_langservice
+)
+nlang_stdlib_test(test_fs_native_move)
+target_compile_definitions(test_fs_native_move
+    PRIVATE
+        STDLIB_DIR="${NLANG_TEST_STDLIB_DIR}"
+)
+add_test(NAME native_fs_move_tests COMMAND test_fs_native_move)
+
 # Input-side unit tests: InputLineSource (injected FILE*) and TokenView
 # (scripted line source) — slicing logic and EOF semantics, no executor.
 add_executable(test_io_input

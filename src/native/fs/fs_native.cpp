@@ -260,35 +260,6 @@ void FsCopy(NativeHost* h, uint8_t*, const uint8_t* a, int) {
                 + "\": " + ec.message() + ".");
 }
 
-void FsMove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
-    const std::string src = ArgString(h, a, 0);
-    const std::string dst = ArgString(h, a, 1);
-    std::error_code ec;
-    fsys::rename(src, dst, ec);  // same-volume atomic; replaces dst
-    if (!ec)
-        return;
-    // v0.16.30 review fix: every rename failure now raises — the old
-    // code answered a failed directory move with success (only the
-    // copy-fallback's own errors raised). Cross-volume fallback: copy
-    // the regular file, then drop the source. A directory across
-    // volumes, a non-empty destination, a missing parent — all stay
-    // errors, reported from the step that actually failed.
-    const std::error_code renameEc = ec;
-    std::error_code probeEc;
-    if (fsys::is_regular_file(src, probeEc)) {
-        std::error_code copyEc;
-        fsys::copy_file(src, dst,
-                        fsys::copy_options::overwrite_existing, copyEc);
-        if (!copyEc)
-            fsys::remove(src, copyEc);
-        if (!copyEc)
-            return;              // moved (cross-volume)
-        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
-                + "\": " + copyEc.message() + ".");
-    }
-    RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
-            + "\": " + (probeEc ? probeEc : renameEc).message() + ".");
-}
 
 void FsRemoveTree(NativeHost* h, uint8_t*, const uint8_t* a, int) {
     const std::string path = ArgString(h, a, 0);
@@ -345,6 +316,56 @@ void FsCwd(NativeHost* h, uint8_t* ret, const uint8_t* a, int) {
 }
 
 } // namespace
+
+//The move entry has external linkage (declared in
+//fs_native_internal.h): the failure-path unit test registers the
+//real function in-process — the e2e stdlib_fs_ops script covers the
+//DLL's init wiring.
+void FsMove(NativeHost* h, uint8_t*, const uint8_t* a, int) {
+    const std::string src = ArgString(h, a, 0);
+    const std::string dst = ArgString(h, a, 1);
+    std::error_code ec;
+    fsys::rename(src, dst, ec);  // same-volume atomic; replaces dst
+    if (!ec)
+        return;
+    // v0.16.30 review fix: every rename failure now raises — the old
+    // code answered a failed directory move with success (only the
+    // copy-fallback's own errors raised). Cross-volume fallback for a
+    // regular file: copy to a temporary beside the destination, rename
+    // it over the destination, then remove the source. R-2: the old
+    // shape copied straight over the destination, so a mid-copy
+    // failure truncated it; and a failed source removal reported
+    // "cannot move" although the copy had landed — the message now
+    // names that state. A directory across volumes, a non-empty
+    // destination, a missing parent — all stay errors, reported from
+    // the step that actually failed.
+    const std::error_code renameEc = ec;
+    std::error_code probeEc;
+    if (!fsys::is_regular_file(src, probeEc))
+        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+                + "\": " + (probeEc ? probeEc : renameEc).message() + ".");
+    fsys::path tmp = dst;
+    tmp += ".nlang-move-tmp";
+    std::error_code copyEc;
+    fsys::copy_file(src, tmp, fsys::copy_options::overwrite_existing,
+                    copyEc);
+    if (copyEc)
+        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+                + "\": " + copyEc.message() + ".");
+    fsys::rename(tmp, dst, copyEc);
+    if (copyEc) {
+        std::error_code rmEc;
+        fsys::remove(tmp, rmEc);   // best effort; the raise names the rename
+        RaiseIo(h, "fs.move: cannot move \"" + src + "\" to \"" + dst
+                + "\": " + copyEc.message() + ".");
+    }
+    fsys::remove(src, copyEc);
+    if (!copyEc)
+        return;              // moved (cross-volume)
+    RaiseIo(h, "fs.move: copied \"" + src + "\" to \"" + dst
+            + "\", but the source could not be removed: "
+            + copyEc.message() + ".");
+}
 
 // Module entry point. Everything registered here touches the
 // filesystem (unbounded latency) and goes through the blocking

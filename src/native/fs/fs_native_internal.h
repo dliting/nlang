@@ -36,4 +36,8 @@ void FsReadFloats(NativeHost* h, uint8_t* ret, const uint8_t* a,
 void FsWriteBytes(NativeHost* h, uint8_t* ret, const uint8_t* a,
                   int argCount);
 
+// The move entry: external linkage so the failure-path unit test
+// (test_native_fs.cpp) registers the real function in-process.
+void FsMove(NativeHost* h, uint8_t* ret, const uint8_t* a, int argCount);
+
 #endif
