@@ -67,7 +67,7 @@ int main() { INIT return probe(evens, 0) - 1; }
     add("untrusted-io", "stdlib/io.n", """import io;
 @ensures(result == 0)
 int probe() { bool ready = io.hasInput(); return 0; }
-""", ["probe", "entry", "Unsupported"], gate="blocked", verify_exit=2)
+""", ["probe", "entry", "Unknown"], gate="blocked", verify_exit=2)
 
     for value, status in [("x", "Verified"), ("0", "Failed")]:
         add("project-" + value, "tests/verification/check_project.py",
@@ -117,7 +117,7 @@ def obligations(name, fn, prop, status):
         #The generator now keeps the entry feasible, reports the native call
         #as an unsupported expression and leaves the postcondition Unknown.
         expect("probe")
-        expect("probe", "expression", "Unsupported")
+        expect("probe", "expression", "Unknown")
         expect("probe", "normal_return", "Unknown")
         return sorted(checks)
     if prop != "entry":
@@ -134,9 +134,9 @@ def obligations(name, fn, prop, status):
             #v0.16.34 sec1: the init-list creation is supported, so the
             #poison moved to the genuinely unsupported array-typed call
             #argument (probe(evens, 0)) and reports as an expression.
-            expect("main", "expression", "Unsupported")
+            expect("main", "expression", "Unknown")
         else:
-            expect("main", "expression", "Unsupported")
+            expect("main", "expression", "Unknown")
     if name.startswith("point-") or name == "yield":
         constructor = "Sample.Sample" if name == "yield" else "Point.Point"
         expect(constructor)
@@ -158,7 +158,7 @@ def obligations(name, fn, prop, status):
             #The caller's own entry stays feasible; the previously swallowed
             #unsupported call and its tainted postcondition are reported.
             expect("top")
-            expect("top", "expression", "Unsupported")
+            expect("top", "expression", "Unknown")
             expect("top", "normal_return", "Unknown")
         else:
             expect("top")

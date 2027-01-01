@@ -21,7 +21,7 @@ class Sample {
 """.replace("BODY", body)
     # Even the reader alone must not advertise stability with a hidden, unlocked writer.
     bad = src.replace("public int read", "private void bad() { value = 1; } public int read")
-    assert not any(e.get("heldMutex") for e in check(bad, "Unsupported"))
+    assert not any(e.get("heldMutex") for e in check(bad, "Unknown"))
     multi = src.replace("private int value;", "private int value; private int count;").replace(
         "public int read", "private void bump() { guard.lock(); count += 1; guard.unlock(); } public int read")
     records = next(e for e in check(multi, "Verified") if e["symbol"] == "thread.yield")
@@ -32,7 +32,7 @@ class Sample {
     assert len(fields["this.count"]["writers"]) == 1 and "bump(" in fields["this.count"]["writers"][0]
     assert len(fields["this.value"]["writers"]) == 1 and "read(" in fields["this.value"]["writers"][0]
     escaped = multi.replace("count += 1; guard.unlock();", "guard.unlock(); count += 1;")
-    assert not any(e.get("heldMutex") for e in check(escaped, "Unsupported"))
+    assert not any(e.get("heldMutex") for e in check(escaped, "Unknown"))
     events = check(src, "Verified")
     assert [e["symbol"] for e in events] == ["concurrent.Mutex.lock", "thread.yield",
                                              "concurrent.Mutex.unlock"], events
@@ -41,25 +41,25 @@ class Sample {
           "Failed")
     assert events[1]["heldMutex"] == "this.guard" and not events[1]["invalidated"]
     assert events[2]["invalidated"] == ["this.value"]
-    check(src, "Unsupported", False)
+    check(src, "Unknown", False)
     guarded = src.replace(body, body.replace("guard.lock();", "guard.lock(); try {")
                          .replace("guard.unlock();", "} finally { guard.unlock(); }"))
     check(guarded, "Verified")
     check(guarded.replace("thread.yield();", "return 1;"), "Verified")
     cleanup = 'try { try { throw Exception("bad"); } finally { guard.unlock(); } } catch (Exception e) { }'
     check(src.replace(body, "guard.lock(); " + cleanup), "Verified")
-    check(src.replace(body, "guard.lock(); " + cleanup.replace("guard.unlock();", "")), "Unsupported")
+    check(src.replace(body, "guard.lock(); " + cleanup.replace("guard.unlock();", "")), "Unknown")
     wrong = src.replace("private int value;", "private int value; private Mutex other;").replace(
         "guard = Mutex();", "guard = Mutex(); other = Mutex();").replace("guard.unlock();", "other.unlock();")
-    check(wrong, "Unsupported")
-    check(src.replace("guard.lock();", "guard.lock(); guard.lock();"), "Unsupported")
-    check(src.replace("guard.unlock();", ""), "Unsupported")
-    check(src.replace("guard.lock(); value = 7;", "value = 7; guard.lock();"), "Unsupported")
-    check(src.replace("private int value;", "public int value;"), "Unsupported")
+    check(wrong, "Unknown")
+    check(src.replace("guard.lock();", "guard.lock(); guard.lock();"), "Unknown")
+    check(src.replace("guard.unlock();", ""), "Unknown")
+    check(src.replace("guard.lock(); value = 7;", "value = 7; guard.lock();"), "Unknown")
+    check(src.replace("private int value;", "public int value;"), "Unknown")
     check(src.replace("thread.yield();", "guard.unlock(); guard.lock();"), "Failed")
-    check(src.replace("thread.yield();", "guard = Mutex();"), "Unsupported")
-    check(src.replace("thread.yield();", "@invariant(true) while (false) { }"), "Unsupported")
-    check(src.replace("public int read", "public void bad() { value = 1; } public int read"), "Unsupported")
+    check(src.replace("thread.yield();", "guard = Mutex();"), "Unknown")
+    check(src.replace("thread.yield();", "@invariant(true) while (false) { }"), "Unknown")
+    check(src.replace("public int read", "public void bad() { value = 1; } public int read"), "Unknown")
 
 
 def main():

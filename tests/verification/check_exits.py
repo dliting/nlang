@@ -63,7 +63,7 @@ def main():
         check(RECUR.replace("@decreases(n)", "@decreases(0 - n)"), "Failed", "measure_nonnegative")
         check(RECUR.replace("n - 1", "n - 2"), "Failed", "call_precondition")
         check(RECUR.replace("n - 1", "n"), "Failed", "measure_decrease")
-        check(RECUR.replace("@decreases(n)", ""), "Unsupported")
+        check(RECUR.replace("@decreases(n)", ""), "Unknown")
         mutual = RECUR.replace("return down(", "return alt(") + RECUR.replace("int down(", "int alt(")
         check(mutual, "Verified", "measure_decrease")
         check(mutual.replace("alt(n - 1)", "alt(n)"), "Failed", "measure_decrease")

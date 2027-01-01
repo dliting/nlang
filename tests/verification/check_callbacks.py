@@ -43,7 +43,7 @@ def main():
 
         check(CASES[1].replace("return f(2);", "n = 9; return f(2);").replace("result == n", "result == 9"),
               "Verified")
-        check(CASES[1].replace("(x) -> n", "(x) -> { return n; }"), "Unsupported")
+        check(CASES[1].replace("(x) -> n", "(x) -> { return n; }"), "Unknown")
         for case in CASES:
             #The apply helper is swept and its callback body is 未能检查完:
             #probe still verifies (gate passed), the conclusion is exit 2.

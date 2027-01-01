@@ -70,7 +70,7 @@ def main():
         for body, verdict, status in [
                 ("@assert(false);", "defective", "Failed"),
                 ("@assert(true);", "passed", "Verified"),
-                ("return missing(x);", "incomplete", "Unsupported")]:
+                ("return missing(x);", "incomplete", "Unknown")]:
             (root / "current.n").write_text("native int missing(int x);\n@ensures(result == x)\n"
                 "int probe(int x) { " + body + " return x; }", encoding="utf8")
             run = subprocess.run([compiler, "--verify", "--format=json", "--z3", solver, "current.n"],
@@ -134,7 +134,7 @@ def main():
         rows = report_checks(data)
         assert run.returncode == 2 and data["gate"] == "passed", (run.returncode, data["gate"])
         assert [(c["function"], c["property"], c["status"]) for c in rows] == [
-            ("Int32 main()", "entry", "Feasible"), ("Int32 main()", "statement", "Unsupported")], rows
+            ("Int32 main()", "entry", "Feasible"), ("Int32 main()", "statement", "Unknown")], rows
         # 7. The corpus crash shape: delegates_tour walks func values
         #    (bound refs, out delegates, containers of func) — beyond the
         #    current model, so every swept function lands 未能检查完 or
@@ -150,7 +150,7 @@ def main():
         conclusions = {f["function"]: f["conclusion"] for f in data["functions"]}
         assert conclusions["Int32 bar(Int32 x)"] == "passed", conclusions
         assert conclusions["Int32 main()"] == "incomplete", conclusions
-        assert ("statement", "Unsupported") in [(c["property"], c["status"])
+        assert ("statement", "Unknown") in [(c["property"], c["status"])
                                                 for c in rows
                                                 if c["function"] == "Int32 main()"], rows
         # 8. pending="true" marks a target whose examples and contracts are

@@ -73,10 +73,10 @@ def main():
         divisor = one(report, "nonzero_divisor", "Failed")
         assert divisor["location"]["line"] == 3
         assert int(divisor["values"]["b"]) == 0
-        statement = one(report, "statement", "Unsupported")
+        statement = one(report, "statement", "Unknown")
         assert statement["location"]["line"] == 4
         assert conclusion(report) == "defective"
-        assert report["totals"]["Unsupported"] == 1
+        assert report["totals"]["Unknown"] == 1
 
         # Acceptance 2: an assertion after the unsupported construct is
         # Unknown, not Failed or Verified, and carries no counterexample.
@@ -84,7 +84,7 @@ def main():
         unknown = one(report, "assertion", "Unknown")
         assert unknown["location"]["line"] == 3
         assert unknown["values"] == {}
-        assert one(report, "statement", "Unsupported")["location"]["line"] == 2
+        assert one(report, "statement", "Unknown")["location"]["line"] == 2
         assert conclusion(report) == "incomplete"
         assert report["totals"]["Failed"] == 0
 
@@ -92,7 +92,7 @@ def main():
         # still a defect; the unsupported construct does not hide it.
         code, report = verify(ncc, z3, root / "after.n")
         assert one(report, "assertion", "Failed")["location"]["line"] == 2
-        assert one(report, "statement", "Unsupported")["location"]["line"] == 3
+        assert one(report, "statement", "Unknown")["location"]["line"] == 3
         assert conclusion(report) == "defective"
 
     print("PASS generation continues past unsupported constructs")

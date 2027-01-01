@@ -223,7 +223,7 @@ Run `ncc --verify --strict --policy checks.xml --format=json main.n`. Separate e
 
 A policy target drafted by an artificial intelligence (AI) assistant can carry `pending="true"` to mark contracts and examples that nobody has independently confirmed yet. Strict mode reports such a target as a `MissingProperty` check and blocks the merge gate; it never counts as a pass. Without strict mode the attribute has no effect. The only accepted values are `true` and `false`.
 
-The JSON report groups observations under `functions`. Each group has a `function` signature, a `conclusion` and a `checks` array. A failed check makes the conclusion `defective`. Other blocking results make it `incomplete`. Otherwise it is `passed`. An unsupported construct no longer stops the function: its check is reported as `Unsupported`, later obligations become `Unknown`, and a failure already found still makes the conclusion `defective`. Each check identifies the initiating `target`, the checked `function`, a stable `category`, a readable `message` and the source location. A callee may appear under more than one target. `totals` counts checks by status, including repeats. Use `gate` for the overall result.
+The JSON report groups observations under `functions`. Each group has a `function` signature, a `conclusion` and a `checks` array. A failed check makes the conclusion `defective`. Other blocking results make it `incomplete`. Otherwise it is `passed`. An unsupported construct no longer stops the function: its check is reported as `Unknown` with the construct named, later obligations stay `Unknown`, and a failure already found still makes the conclusion `defective`. Each check identifies the initiating `target`, the checked `function`, a stable `category`, a readable `message` and the source location. A callee may appear under more than one target. `totals` counts checks by status, including repeats. Use `gate` for the overall result.
 
 When the verifier consumes a contracted function, it reasons from the contract: `requires` is checked at the call site, and `ensures` is assumed along the path when the callee has no body to walk. The JSON report lists such trusted dependencies per call site in the `trusted` array, with the caller, the callee, the location and the consumed clause texts; `trustedCount` holds the total, and the text format prints `Trusted` lines only when the list is non-empty. A function with a body and no contract does not appear there, because its body is inlined and proved at the call. The math scalar faces and the containers' `length` faces carry the first contract batch, and packaged modules (format 2.37) ship these contracts in their summaries to consumers without the source files.
 
@@ -292,7 +292,7 @@ Suppose a receiver field equals 7 and you copy it to a local scalar before suspe
 
 An annotated `while` can hand off control on a back edge even without an explicit yield. For methods with modeled receiver fields, `nvm.loop.backedge` marks the loop site, not an observed scheduling event. Fields receive fresh values at the arbitrary iteration head. After cleanup on a normal or `continue` back edge, the verifier refreshes them again before checking preservation and decrease. This conservative abstraction can lose entry facts even for zero iterations. A `break` or `return` does not add a back edge.
 
-When receiver fields are in scope, unmodeled ordinary calls and unprotected exception construction produce `Unsupported`. Recheck shared fields after the loop or save a local scalar copy beforehand.
+When receiver fields are in scope, unmodeled ordinary calls and unprotected exception construction produce `Unknown`. Recheck shared fields after the loop or save a local scalar copy beforehand.
 
 Each entry in `assumptions` identifies the caller, site, symbol, backend, model version and invalidated fields. Proofs assume normal return, isolated scalar locals and interference only at the modeled suspension points and loop back edges. Do not rely on a proof if other scheduling points can interfere. The verifier does not prove correctness under arbitrary interleavings, infer lock protocols or trust arbitrary host native functions. Runtime checks stay enabled.
 
@@ -388,7 +388,7 @@ From the repository root, run the fixed pilot with Python 3.13. It keeps the ori
 python tools/verification_pilot.py --ncc path/to/ncc --nvm path/to/nvm --z3 path/to/z3 --output pilot.json
 ```
 
-Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Unsupported goals stay listed and are not counted as detected counterexamples.
+Each run uses standard verification without boundary assumptions. The report lists every goal with its property, status and cost, and separates positive goals from mutually exclusive controls. Exit zero means all expected outcomes matched. Exit one means a goal expected to verify was blocked; exit two means a structural problem such as a missing target, changed inputs, an exception or a control that did not fail. Undecided goals stay listed and are not counted as detected counterexamples.
 
 #### Acceptance benchmark
 
@@ -423,7 +423,8 @@ one:
 - The scheduler and io models introduced by `--assume-nvm-boundaries`
   are assumptions, not proofs; each appears in the `assumptions` list,
   and all runtime guards stay in place.
-- Constructs the verifier does not know produce `Unsupported`; the
+- Constructs the verifier does not know produce `Unknown`, with the
+  construct and its site in the row's `category` and `message`; the
   obligations behind them are no longer judged hard and the overall
   conclusion is "incomplete" (exit code 2). The known expressiveness
   boundaries are in the [verification

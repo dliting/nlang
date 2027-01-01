@@ -325,6 +325,6 @@ python tools/verification_acceptance.py --ncc path/to/ncc --nvm path/to/nvm --z3
 
 - 标准库单元与没有函数体的声明（native、泛型、bodyless）作为可信依赖进入调用点，`trusted`列表按调用点列出了被消费的契约原文。导入模块的契约摘要带指纹校验，指纹不符或文件损坏时该调用按未知处理而不是沿用旧结论。
 - `--assume-nvm-boundaries`引入的调度与io模型是假设，不是证明；每条假设出现在`assumptions`列表里，运行时防护全部保留。
-- 验证器不认识的写法产生`Unsupported`，其后的义务不再硬判，整体结论是「未能检查完」（退出码2）。已知的表达力边界见[验证指南](../getting-started/verification-guide.md)。
+- 验证器不认识的写法产生`Unknown`，行内`category`与`message`写明写法与位置，其后的义务不再硬判，整体结论是「未能检查完」（退出码2）。已知的表达力边界见[验证指南](../getting-started/verification-guide.md)。
 
 默认扫描对没有契约的函数同样给出结论；「未能检查完」既不是缺陷也不是通过。修改契约、样例或验证目标清单产生的任何规格差异，`--review`会整份列出，报告非空时退出码为1。

@@ -156,9 +156,10 @@ void ReportFunction(Output& out, const FunctionReport& function)
         if (outcome.machine) item.values["$machine"] = *outcome.machine;
         out.Add(std::move(item));
     }
-    //Reported once per poisoned path; other rows keep their own results.
+    //v0.16.34 sec5: an unmodeled writing is Unknown — the row names the
+    //writing and its site; once per poisoned path, other rows keep theirs.
     for (const auto& diagnostic : plan.diagnostics) {
-        Check item{function.name, diagnostic.property, "Unsupported", diagnostic.message};
+        Check item{function.name, diagnostic.property, "Unknown", diagnostic.message};
         item.location = diagnostic.site;
         item.category = diagnostic.category;
         out.Add(std::move(item));
@@ -193,12 +194,9 @@ void Compare(Output& out, const SnFunction& fn, const Target& target, const Solv
 
 using Functions = std::map<string, const SnFunction*>;
 
-//v0.16.32 §2: the analysis scope is the sources named on the command
-//line. Stdlib units parse into the same tree but stay trusted
-//infrastructure — the old namespace-only default predicate excluded
-//their class members implicitly, and the all-functions range needs the
-//scope named explicitly. Keys compare case-insensitively on Windows,
-//where the same file arrives under different spellings.
+//v0.16.32 §2: the analysis scope is the command-line sources; stdlib
+//units parse in but stay trusted infrastructure. Keys compare case-
+//insensitively on Windows, where the same file arrives respelled.
 string ScopeKey(const fs::path& path)
 {
     string key = fs::absolute(path).lexically_normal().u8string();

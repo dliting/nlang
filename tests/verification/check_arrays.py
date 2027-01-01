@@ -27,7 +27,7 @@ def main():
             assert (run.returncode == 0) == (failure is None), report
             assert report["gate"] == ("blocked" if failure else "passed"), report
             checks = report_checks(report)
-            if failure == "Unsupported":
+            if failure in ("Unsupported", "Unknown"):
                 assert any(c["status"] == failure for c in checks), report
                 return
             if failure:
@@ -45,7 +45,9 @@ def main():
         check(SOURCE.replace("a != null && ", ""), "array_nonnull")
         check(SOURCE.replace("a != null && i >= 0 && i < a.length()",
                              "i >= 0 && i < a.length() && a != null"), "array_nonnull")
-        check(SOURCE.replace("return 1;", "a[i] = 0; return 1;"), "Unsupported")
+        #v0.16.34 sec5: a store through a formal parameter stays unmodeled
+        #— the row reports Unknown now, never a silent pass.
+        check(SOURCE.replace("return 1;", "a[i] = 0; return 1;"), "Unknown")
         check(SOURCE.replace("int[] a", "int[] a, int[] b").replace("a[i]", "b[i]"),
               "array_nonnull")
         low = check(SOURCE.replace("i >= 0", "i >= -1"), "array_bounds")

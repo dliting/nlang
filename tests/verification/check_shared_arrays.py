@@ -63,7 +63,7 @@ int probe(int[] a) {
     check(source.replace("thread.yield();", "alias[0] = 8;").replace("saved == 7", "a[0] == 7"), "Failed")
     check(source.replace("alias[0] = 7;", "alias[1] = 7;"), "Failed")
     check(source.replace("a != null && ", ""), "Failed")
-    check(source.replace("thread.yield();", "alias = a;"), "Unsupported")
+    check(source.replace("thread.yield();", "alias = a;"), "Unknown")
     check(source.replace("int[] a", "int[] a, int[] b", 1).replace(
         "thread.yield();", "if (b != null && b.length() > 0) { b[0] = 3; @assert(a[0] == 7); }"), "Unknown")
 

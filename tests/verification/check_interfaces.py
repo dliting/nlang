@@ -63,7 +63,7 @@ class Reader implements Cursor {
         check(reset.replace("this.amount = 0;", "this.amount = 1;"), "Failed")
         check(observed.replace("inspect() { return this.amount;", "inspect() { return 0;"), "Failed")
         check(observed.replace("remaining() { return", "remaining() { this.amount = 0; return"),
-              "Unsupported")
+              "Unknown")
 
 
 if __name__ == "__main__":

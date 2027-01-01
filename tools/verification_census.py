@@ -1,4 +1,7 @@
-"""Report unsupported verification constructs across the tracked NLang corpus."""
+"""Report verification outcomes across the tracked NLang corpus: solved,
+defective, and the unknown family (unmodeled writings report Unknown with
+the writing and its site; v0.16.34 sec5 retired Unsupported from
+external conclusions — it survives only for internal invariant breaks)."""
 import argparse
 import hashlib
 import json
@@ -110,18 +113,23 @@ def verify(ncc, z3, source, names, work):
             continue
         checks = group.get("checks", [])
         unsupported = []
+        unknown = []
         statuses = set()
         for check in checks:
             prop = check.get("property") or ""
             if prop in STRICT_PROPERTIES or prop.startswith("example:"):
                 continue
             statuses.add(check.get("status"))
-            if check.get("status") != "Unsupported":
+            if check.get("status") not in ("Unsupported", "Unknown"):
                 continue
-            unsupported.append({"property": prop,
-                                "category": check.get("category"),
-                                "message": check.get("message"),
-                                "line": (check.get("location") or {}).get("line", 0)})
+            row = {"property": prop,
+                   "category": check.get("category"),
+                   "message": check.get("message"),
+                   "line": (check.get("location") or {}).get("line", 0)}
+            if check.get("status") == "Unsupported":
+                unsupported.append(row)
+            else:
+                unknown.append(row)
         missing = "MissingTarget" in statuses
         no_obligations = any(check.get("property") == "scope" and
                              check.get("status") == "MissingProperty" for check in checks)
@@ -139,6 +147,7 @@ def verify(ncc, z3, source, names, work):
                           "unsupported": unsupported, "first_unsupported": first,
                           "first_category": (first_item["category"] or first_item["property"])
                           if first_item else None,
+                          "unknown": unknown,
                           "missing": missing, "no_obligations": no_obligations})
     return {"functions": functions, "crash": False, "exit": run.returncode}
 
@@ -151,9 +160,11 @@ def run(ncc, z3, files, limit=None):
     results = []
     totals = {"files": 0, "functions": 0, "unsupported_checks": 0,
               "functions_with_unsupported": 0, "first_unsupported_functions": 0,
+              "unknown_checks": 0, "functions_with_unknown": 0,
               "missing": 0, "no_obligations": 0, "crashes": 0, "errors": 0}
     categories = {}
     first_categories = {}
+    unknown_categories = {}
     for source in files[:limit] if limit else files:
         names, problem = index(ncc, source)
         entry = {"file": str(source.relative_to(ROOT)).replace("\\", "/")}
@@ -197,8 +208,16 @@ def run(ncc, z3, files, limit=None):
             for item in unsupported:
                 key = item["category"] or item["property"] or "unknown"
                 categories[key] = categories.get(key, 0) + 1
+            unknown = function["unknown"]
+            totals["unknown_checks"] += len(unknown)
+            if unknown:
+                totals["functions_with_unknown"] += 1
+            for item in unknown:
+                key = item["category"] or item["property"] or "unknown"
+                unknown_categories[key] = unknown_categories.get(key, 0) + 1
     totals["categories"] = categories
     totals["first_categories"] = first_categories
+    totals["unknown_categories"] = unknown_categories
     if totals["functions"]:
         totals["unsupported_ratio"] = round(
             totals["functions_with_unsupported"] / totals["functions"], 4)

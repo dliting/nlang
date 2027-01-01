@@ -114,12 +114,12 @@ def main():
         assert len(report4.get("possibleAssertFailures", [])) == 1, report4
 
         # An unsupported construct yields 未能检查完: exit 2, conclusion
-        # incomplete, an Unsupported row reported, not silent.
+        # incomplete, an Unknown row reported (v0.16.34 sec5), not silent.
         run5 = run(INCOMPLETE_FOR)
         report5 = json.loads(run5.stdout)
         assert run5.returncode == 2, (run5.returncode, report5)
         assert report5["conclusion"] == "incomplete", report5
-        assert any(c["status"] == "Unsupported"
+        assert any(c["status"] == "Unknown"
                    for c in report_checks(report5)), report5
 
         # Defect outranks incompleteness in the overall verdict: a file

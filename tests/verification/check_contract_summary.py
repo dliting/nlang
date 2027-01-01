@@ -83,7 +83,7 @@ def main():
         trusted = [("call_precondition", "Verified", ""),
                    (None, "Unreachable", "")]
         violated = [("call_precondition", "Failed", "")]
-        blocked_call = [(None, "Unsupported",
+        blocked_call = [(None, "Unknown",
                          "direct call to a local function")]
 
         # Parity: with the source beside the consumer both faces verify.

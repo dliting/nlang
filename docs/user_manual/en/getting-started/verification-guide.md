@@ -42,7 +42,7 @@ int main() {
 }
 ```
 
-Without `@decreases`, termination is not checked. Nested loops and calls inside loops are not supported yet; writing them yields an "incomplete" result.
+Without `@decreases`, termination is not checked. Nested loops, `for` loops and calls inside loop bodies reason from invariants the same way; missing invariants report their obligations as undecided ("incomplete").
 
 ## Reading a diagnostic
 
@@ -88,7 +88,7 @@ Function-level conclusions come in three kinds: `passed` — fully checked and h
 | 2 | Incomplete — checks did not finish |
 | 3 | Tool error, for example a solver failure |
 
-These statuses also appear on check rows: `Verified` — the property holds; `Unsupported` — the construct is beyond the verifier's expressiveness; `Unknown` — undecided because an earlier `Unsupported` taints the path; `Feasible` — the entry path is reachable (the normal state of the entry check); `MayWrap` — machine-integer wraparound is possible; `Unreachable` — the path cannot happen. Obligations after an `Unsupported` are no longer judged hard; that is where "incomplete" comes from — it is neither a defect nor silence.
+These statuses also appear on check rows: `Verified` — the property holds; `Unknown` — undecided, either because the construct is beyond the verifier's expressiveness or because an earlier undecided construct taints the path; `Feasible` — the entry path is reachable (the normal state of the entry check); `MayWrap` — machine-integer wraparound is possible; `Unreachable` — the path cannot happen. Obligations after an `Unknown` are no longer judged hard; that is where "incomplete" comes from — it is neither a defect nor silence.
 
 ## Idioms are not defects
 
@@ -130,7 +130,7 @@ A `catch` whose type does not match the fault still reports: divide-by-zero requ
 
 The verifier currently covers: scalar computation and control flow, reads from stable one-dimensional integer arrays (null references and index bounds), interface promises and class invariants within the same source unit, exception paths, `while` loops with `@invariant`, and contracted calls (at a call to a contracted callee the caller checks the precondition and trusts the postcondition; without a contract the callee body is inlined into the proof).
 
-Constructs beyond the verifier's expressiveness produce "incomplete" — not a defect, and never silent. The three common categories are `unbound_scalar`, `unsupported_construct`, and `unsupported_statement`. Known limits: array writes, local array aliases, and calls that may mutate an array block verification; calls inside loops and nested loops are unsupported; `for` and `foreach` have not entered verification; class method bodies join the default sweep with the object model. The current boundaries per face are in [ncc](../cli-tools/ncc.md).
+Constructs beyond the verifier's expressiveness produce "incomplete" — not a defect, and never silent; the row status is `Unknown`, and the common categories are `unbound_scalar`, `unsupported_construct`, and `unsupported_statement`. Known limits: array writes are modeled for locally created arrays only — writes through parameters and content claims across an interference point report as undecided; `switch` reasons on integer discriminators, string and float discriminators report as undecided; class method bodies join the default sweep with the object model. The current boundaries per face are in [ncc](../cli-tools/ncc.md).
 
 ## What an AI assistant may change
 
