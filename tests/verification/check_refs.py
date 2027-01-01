@@ -240,6 +240,78 @@ def main():
         checks = report_checks(report)
         assert not [c for c in checks if c["status"] == "Unsupported"], checks
 
+        # 14. A string parameter binds as an abstract whole; equality
+        #     against a literal carries the branch. RED (v0.16.33): hard
+        #     contract error "contract expressions require integer or bool
+        #     values" on both clause operands.
+        (root / "refs.n").write_text(
+            "@requires(name == \"ready\")\n"
+            "@ensures(result == 1)\n"
+            "int gate(string name) {\n"
+            "    if (name == \"ready\") {\n"
+            "        return 1;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 gate(String name)")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 15. A deliberately wrong clause on the same body is refuted.
+        (root / "refs.n").write_text(
+            "@requires(name == \"ready\")\n"
+            "@ensures(result == 2)\n"
+            "int gate(string name) {\n"
+            "    if (name == \"ready\") {\n"
+            "        return 1;\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 16. A string local proves equality against its literal, and
+        #     distinct contents compare as distinct constants.
+        (root / "refs.n").write_text(
+            "@ensures(result == 1)\n"
+            "int local() {\n"
+            "    string t = \"go\";\n"
+            "    @assert(t == \"go\");\n"
+            "    @assert(\"a\" != \"b\");\n"
+            "    return 1;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 local()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 17. An unmodeled string operation (concatenation) answers
+        #     abstract: the dependent assertion and postcondition report
+        #     Unknown — not Unsupported — and the Unknown claim blocks the
+        #     gate with an incomplete conclusion (v0.16.32 sec2 doctrine).
+        (root / "refs.n").write_text(
+            "@ensures(result == 0)\n"
+            "int joined() {\n"
+            "    string s = \"x\";\n"
+            "    string r = s + \"!\";\n"
+            "    @assert(r == \"x!\");\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 joined()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+        assert any(c["status"] == "Unknown" for c in checks), checks
+        assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+
     print("check_refs: enums ok")
     return 0
 

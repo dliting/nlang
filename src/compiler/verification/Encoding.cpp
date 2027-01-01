@@ -111,6 +111,7 @@ string InRange(NodeKind type, const string& value)
 bool Fits(NodeKind type, const string& decimal)
 {
     if (type == NK_Bool) return decimal == "true" || decimal == "false";
+    if (type == NK_String) return true; //opaque ID — no machine bounds
     const auto bounds = Width(type);
     const bool negative = decimal.front() == '-';
     if (negative && bounds.negativeLimit.empty()) return false;
@@ -131,13 +132,18 @@ Encoding Encode(const ProofPlan& plan)
         string value;
         if (std::holds_alternative<Symbol>(expr)) {
             out << "(declare-const " << name << " " << sort << ")\n";
-            if (!boolean) out << "(assert " << InRange(term.type, name) << ")\n";
+            //A string symbol is an opaque ID — the Int sort carries it,
+            //but machine range would invent facts the language has none of.
+            if (!boolean && term.type != NK_String)
+                out << "(assert " << InRange(term.type, name) << ")\n";
             result.exact.push_back(name);
             continue;
         }
         value = TermValue(plan, term, boolean);
         result.exact.push_back(value);
-        if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);
+        //String IDs are opaque — no machine range, no wrap.
+        if (!boolean && term.type != NK_String && term.domain == Domain::Machine)
+            value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }
     //Stable reads of the same array and index have the same value.
@@ -188,6 +194,13 @@ Encoding Encode(const ProofPlan& plan)
     }
     for (auto& clause : plan.preconditions)
         out << "(assert " << Name(clause.predicate) << ")\n";
+    //v0.16.34 sec1: distinct string contents denote distinct constants —
+    //the fact the VM's content comparison carries, asserted rather than
+    //proven.
+    for (std::size_t i = 0; i < plan.distinctLiterals.size(); ++i)
+        for (std::size_t j = i + 1; j < plan.distinctLiterals.size(); ++j)
+            out << "(assert (distinct " << Name(plan.distinctLiterals[i])
+                << " " << Name(plan.distinctLiterals[j]) << "))\n";
     result.preamble = out.str();
     return result;
 }

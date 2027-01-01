@@ -21,6 +21,17 @@ struct Generator {
     std::size_t snapshots = 0;
     std::size_t nextDeclaration = 0;
 
+    //v0.16.34 sec1: an unmodeled string operation (concatenation, order
+    //comparison) yields a fresh abstract symbol and taints the path
+    //WITHOUT a diagnostic — obligations past it report Unknown (无法判定),
+    //not Unsupported.
+    TermId Abstract(State& state, const SyntaxNode& node)
+    {
+        state.tainted = true;
+        return Add(node, NK_String, Domain::Machine,
+            Symbol{nextDeclaration++, 0, "<string>", Source(node)});
+    }
+
     TermId Add(const SyntaxNode& node, NodeKind type, Domain domain, Expression value)
     {
         if (plan.terms.size() >= limits.terms)
@@ -121,6 +132,14 @@ struct Generator {
             Divisor(state, expr, *right);
         if (op == Op::OP_Shl || op == Op::OP_Shr)
             Reject(expr, "shift semantics are unsupported");
+        //v0.16.34 sec1: equality between strings is modeled evidence (the
+        //solver compares their ID terms); every other string operation is
+        //unmodeled and answers abstract.
+        const bool stringOperands =
+            plan.terms[left].type == NK_String ||
+            (right && plan.terms.at(*right).type == NK_String);
+        if (stringOperands && op != Op::OP_Equal && op != Op::OP_NotEqual)
+            return Abstract(state, expr);
         NodeKind type = NK_Bool;
         if (domain == Domain::Machine)
             type = Scalar(expr, expr.EvalDataType());

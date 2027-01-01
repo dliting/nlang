@@ -1,4 +1,7 @@
-"""Generation continues past unsupported constructs (v0.16.24)."""
+"""Generation continues past unsupported constructs (v0.16.24).
+
+The poison is a float local: v0.16.34 sec1 moved string locals to
+abstract support, so the deliberately unmodeled construct changed."""
 import json
 from pathlib import Path
 import subprocess
@@ -10,13 +13,13 @@ ROOT = Path(__file__).resolve().parents[2]
 PROBE = """int probe(int a, int b) {
     @assert(a >= 0);
     int q = a / b;
-    string name = "x";
+    float scale = 0.5;
     return q;
 }
 """
 
 BEFORE = """int before(int a) {
-    string name = "x";
+    float scale = 0.5;
     @assert(a >= 0);
     return 0;
 }
@@ -24,7 +27,7 @@ BEFORE = """int before(int a) {
 
 AFTER = """int after(int a) {
     @assert(a >= 0);
-    string name = "x";
+    float scale = 0.5;
     return 0;
 }
 """

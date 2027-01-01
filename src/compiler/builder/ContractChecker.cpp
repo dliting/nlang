@@ -26,8 +26,9 @@ class ContractChecker
         if (kind == NK_Bool)
             return Type::Boolean;
         //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2),
-        //so enum-typed contract operands bind as integers.
-        if (kind == NK_EnumDecl || PrimKindIsInteger(kind))
+        //so enum-typed contract operands bind as integers. A string binds
+        //the same way — an opaque ID the equality comparison carries.
+        if (kind == NK_EnumDecl || kind == NK_String || PrimKindIsInteger(kind))
             return Type::Integer;
         return Error(node, "contract expressions require integer or bool values");
     }

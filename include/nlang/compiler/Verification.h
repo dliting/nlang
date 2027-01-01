@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <unordered_map>
 #include <vector>
 #include <variant>
 
@@ -136,6 +137,12 @@ struct ProofPlan {
     std::vector<Term> terms;
     std::vector<TermId> inputs;
     std::vector<Precondition> preconditions;
+    //v0.16.34 sec1: one term per distinct string content in the plan;
+    //the encoding asserts them pairwise distinct. The content→ID map
+    //rides the plan so a copied plan (contract pairs re-read clauses
+    //against the baseline plan) mints the SAME ID for the same content.
+    std::vector<TermId> distinctLiterals;
+    std::unordered_map<std::string, TermId> stringContents;
     std::vector<Goal> goals;
     std::vector<RangeCheck> ranges;
     // Unsupported constructs no longer abort generation: each diagnostic

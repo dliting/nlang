@@ -57,6 +57,9 @@ inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
     //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2);
     //enum-typed params, locals and results bind through the same rule.
     if (type && type->Kind() == NK_EnumDecl) return NK_Int32;
+    //v0.16.34 sec1: a string binds as an abstract whole (an opaque ID the
+    //solver can compare); only modeled evidence proves facts about it.
+    if (type && type->Kind() == NK_String) return NK_String;
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
         Reject(node, "expected a bound integer or bool", "unbound_scalar");
     return type->Kind();
@@ -72,11 +75,26 @@ TermId EnumConstant(G& g, const SyntaxNode& node, const SnField* field,
     return g.Add(node, NK_Int32, domain, Literal{std::to_string(value)});
 }
 
+//v0.16.34 sec1: a string literal is an opaque constant ID; the plan
+//collects one ID per distinct content and the encoding asserts them
+//pairwise distinct, so equality and difference against known contents
+//prove against the same facts the VM compares.
+template<class G>
+TermId String(G& g, SnLiteralExpr& expr, Domain domain)
+{
+    auto& content = *expr.Value().Data().m_String;
+    auto [slot, fresh] = g.plan.stringContents.emplace(content, g.plan.stringContents.size());
+    const auto id = g.Add(expr, NK_String, domain, Literal{std::to_string(slot->second)});
+    if (fresh) g.plan.distinctLiterals.push_back(id);
+    return id;
+}
+
 template<class G>
 TermId Constant(G& g, SnLiteralExpr& expr, Domain domain)
 {
     if (expr.ContainFlags(NF_NullLiteral)) Reject(expr, "null is unsupported");
     auto type = expr.Value().Type()->Kind();
+    if (type == NK_String) return String(g, expr, domain);
     auto& bits = expr.Value().Data();
     std::string value;
     switch (type) {
