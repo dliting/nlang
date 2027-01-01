@@ -1,3 +1,7 @@
+## [0.17.5] - 2027-01-01
+
+Throwable gains asyncBacktrace, the cross-task causal chain: spawn sites, join/get waiting sites and task-domain drain sites append stable entries when an exception crosses a task boundary, and FormatExceptionReport prints them as Async cause: lines after the cause chain. The chain travels on Cancelled and ExceptionGroup too, the embedding host exposes it as Exception::asyncTrace() and Cancelled::asyncTrace(), and ndb adds Async cause lines to its throw stop. Array and string subscripts now count from the end uniformly (-1 is the last element, -len-1 traps) across element access, references, List get/set and mixed slices, and the verifier checks a negative index against the same wrapped coordinate, so a write and a later read at -1 and len-1 are the same element.
+
 ## [0.17.4] - 2026-12-30
 
 Added ExceptionGroup and Throwable.suppressed. Several unobserved task-domain failures now aggregate into an ExceptionGroup (a single failure stays raw); a parent that failed itself records child failures in its suppressed list, and a draining cancelled parent records them on the cancellation object. Cleanup-region and when-filter replacements keep the displaced exception in suppressed (and in the cause chain), and reports list only out-of-chain entries under Suppressed:.

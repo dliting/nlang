@@ -148,8 +148,8 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 
 | Exception class | Meaning | Suggested handling |
 |---|---|---|
-| `nlang::Exception` | an uncaught script exception (script-side failure) | catch at the host boundary; read `message()`, `backtrace()`, `exceptionClass()` |
-| `nlang::Cancelled` | an uncaught script cancellation (cooperative cancel escaped the entry) | catch separately at the host boundary; read `message()`, `backtrace()`, `reason()` |
+| `nlang::Exception` | an uncaught script exception (script-side failure) | catch at the host boundary; read `message()`, `backtrace()`, `exceptionClass()`, `asyncTrace()` (cross-task causal chain snapshot, may be empty) |
+| `nlang::Cancelled` | an uncaught script cancellation (cooperative cancel escaped the entry) | catch separately at the host boundary; read `message()`, `backtrace()`, `reason()`, `asyncTrace()` |
 | `nlang::ExceptionGroup` | an uncaught aggregate failure (multiple task-domain failures) | derives from `nlang::Exception`; `inner()` returns a snapshot of the children |
 | `nlang::BadValue` | host misuse: kind mismatches, index out of bounds, re-entry, lifetime errors | a host bug — fix the host code rather than catching around it |
 | `nlang::LoadError` | load and environment failures: bad path, bad artifact, missing native module | catch and report the environment problem to the user |

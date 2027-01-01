@@ -50,7 +50,7 @@ The spawned context shares the same heap as its spawner: fields, containers, and
 
 ## thread.join
 
-`join` suspends the calling context until the target finishes. Several contexts may `join` the same target; all of them are woken. If the target **failed** (exited on an uncaught exception), `join` rethrows the **original exception object** into each waiter — type, `message`, and `backtrace` fields are preserved, so what you `catch` is the very instance thrown inside the spawned context:
+`join` suspends the calling context until the target finishes. Several contexts may `join` the same target; all of them are woken. If the target **failed** (exited on an uncaught exception), `join` rethrows the **original exception object** into each waiter — type, `message`, `backtrace` and `asyncBacktrace` fields are preserved, so what you `catch` is the very instance thrown inside the spawned context. The waiting site is recorded in `asyncBacktrace` (`awaited by <site> from task <waiter id>`) and printed as an `Async cause:` line (§8.1):
 
 ```nlang
 import io;

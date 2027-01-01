@@ -29,11 +29,15 @@ handler matches, the host reports the uncaught exception and the
 program terminates with exit code 101 (chapter 9). The report walks
 the cause chain one link per line: a top line naming the exception's
 class and message, followed by one `Caused by:` line per cause link
-(§8.3).
+(§8.3). An exception that crossed a task boundary before escaping is
+followed by one `Async cause:` line per recorded link, explaining the
+cross-task step (§8.3, §10.9).
 
 ```
 Runtime error: Exception: save failed
 Caused by: Exception: disk full
+Async cause:
+  via awaited by worker.run (app.n:12) from task 3
 Backtrace:
   at app.save (app.n:3)
   at app.main (app.n:8)
@@ -334,6 +338,17 @@ outside a constructor is a compile-time error (§4.8.12):
   contexts do not appear (§10.1). Reading the field returns a
   copy (§4.8.12): `add` or subscript writes on the copy never
   touch the exception, and two reads yield distinct copies.
+- `asyncBacktrace` (`List<string>`, §4.12) — the cross-task causal
+  chain, appended by the VM when the exception crosses a task
+  boundary; user code never writes it. Each entry is stable text
+  such as `awaited by worker.run (app.n:12) from task 3` — where
+  some context `join`ed or `get`-waited, or where a task domain
+  collected which child task; the same text appears only once. The
+  synchronous `backtrace` still describes only the throwing
+  context; the two records are never merged. Reads also return a
+  copy. The report prints these entries as `Async cause:` lines
+  (§8.1); `Cancelled` and `ExceptionGroup` instances carry the same
+  chain and rethrow with it.
 
 *Informative:* the fields are read-only outside the constructors:
 
@@ -354,9 +369,9 @@ if (wrap.cause != null) {
 }
 ```
 
-'`Cancelled` inherits the same three fields and adds a read-only `reason` (`string`) naming the cancellation source; its constructor is private and only the VM creates instances (§10.5.1).
+`Cancelled` inherits the same fields and adds a read-only `reason` (`string`) naming the cancellation source; its constructor is private and only the VM creates instances (§10.5.1).
 
-`Throwable` also carries a read-only `suppressed: List<Throwable>`: when a cleanup region or `when` filter replaces an in-flight exception, the displaced object is recorded there (it also stays in the cause chain; the report lists only out-of-chain entries under `Suppressed:`). Several task-domain failures aggregate into `ExceptionGroup` (an `Exception` subclass with `exceptions: List<Exception>`; a single failure stays raw), constructible as `ExceptionGroup(message, exceptions)`.'
+`Throwable` also carries a read-only `suppressed: List<Throwable>`: when a cleanup region or `when` filter replaces an in-flight exception, the displaced object is recorded there (it also stays in the cause chain; the report lists only out-of-chain entries under `Suppressed:`). Several task-domain failures aggregate into `ExceptionGroup` (an `Exception` subclass with `exceptions: List<Exception>`; a single failure stays raw), constructible as `ExceptionGroup(message, exceptions)`.
 
 ## 8.4 User Exception Classes
 
@@ -405,4 +420,6 @@ command line, `ndb`'s `catch on` breaks at the throw point as well
 while another exception is already unwinding — inside a deferred
 call or a `when` filter (§8.2) — does not pause the session: the
 debugger stays silent through the unwinding window, and the next
-stop is wherever the replacement exception lands.
+stop is wherever the replacement exception lands. When the paused
+exception carries a cross-task causal chain, the stop printout adds
+`Async cause:` lines after the `Throw:` block.

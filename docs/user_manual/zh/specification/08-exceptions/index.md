@@ -10,11 +10,13 @@
 
 `throw;`重新抛出当前正在处理的异常。它只在`catch`子句体的词法内部有效；其他任何地方都是编译期错误。重新抛出传播同一个异常对象：它的类、它的`message`与它的`backtrace`都不变（§8.3）。
 
-一次抛出把控制传出正在运行的函数，传到调用方及调用链更上方、最近的带匹配`catch`子句的外层`try`语句（§8.2）；路径上的各`finally`体按§8.2的规定运行，路径穿过的各`defer`注册调用也按§8.2的规定运行。若没有处理者匹配，宿主报告未捕获的异常，程序以退出码101终止（第9章）。报告逐环打印原因链：首行点明异常的类与消息，随后每个原因环节一行`Caused by:`（§8.3）。
+一次抛出把控制传出正在运行的函数，传到调用方及调用链更上方、最近的带匹配`catch`子句的外层`try`语句（§8.2）；路径上的各`finally`体按§8.2的规定运行，路径穿过的各`defer`注册调用也按§8.2的规定运行。若没有处理者匹配，宿主报告未捕获的异常，程序以退出码101终止（第9章）。报告逐环打印原因链：首行点明异常的类与消息，随后每个原因环节一行`Caused by:`（§8.3）。异常若在逃逸前跨过任务边界，报告在原因链之后逐条打印`Async cause:`行，说明这次跨任务的原因（§8.3、§10.9）。
 
 ```
 Runtime error: Exception: save failed
 Caused by: Exception: disk full
+Async cause:
+  via awaited by worker.run (app.n:12) from task 3
 Backtrace:
   at app.save (app.n:3)
   at app.main (app.n:8)
@@ -145,6 +147,7 @@ try {
 - `message`（`string`）——由创建该实例的构造器调用设置，或由抛出VM异常的位置设置。某节固定了文本时（§6.5），该文本是规范性的；否则消息以实现选定的措辞描述错误。用户代码可以读取该字段。
 - `cause`（`Throwable`）——被包装的原因异常，经构造器的第二个实参传入；未包装任何异常时为`null`。每个环节只在构造时指向前一个，因此原因链永不成环；也不存在事后改写该字段的途径。
 - `backtrace`（`List<string>`，§4.12）——对VM抛出的异常，是抛出时拍摄的调用栈快照：每帧一个条目，最内层在前，每个条目形如`funcName (file:line)`。自由函数以模块限定名命名；方法以裸方法名命名。`file`是模块编译时记录的源码路径；行号未知的帧渲染为`?`；没有记录源码路径的模块渲染其模块名并带`.n`后缀。用户代码创建的异常以空backtrace开始；该对象第一次被抛出时，VM把抛出点的调用栈快照进该字段，与VM抛出的异常完全同样，之后每次重新抛出（`throw;`、`throw e;`）都让这份首快照保持不变。快照只点名抛出上下文的调用栈——其他上下文的帧不出现（§10.1）。读取该字段返回一个副本（§4.8.12）：对副本做`add`或下标写入永远不会触及异常本身，且两次读取得到不同的副本。
+- `asyncBacktrace`（`List<string>`，§4.12）——跨任务的因果链，由VM在异常跨过任务边界时追加，用户代码不写。每条是稳定的文字，形如`awaited by worker.run (app.n:12) from task 3`（某个上下文在何处`join`/`get`等待，或任务域在何处收口了哪个子任务）；同一段文字只出现一次。同步`backtrace`仍只描述抛出上下文，两类记录互不合并。读取同样返回副本。报告把这些条目打印为`Async cause:`行（§8.1）；`Cancelled`与`ExceptionGroup`实例也带这条链，随对象一起重新抛出。
 
 *资料性：*各字段在构造器之外只读：
 
@@ -165,9 +168,9 @@ if (wrap.cause != null) {
 }
 ```
 
-'`Cancelled`继承同样三个字段并额外携带只读`reason`（`string`），说明取消来源；它的构造器是私有的，实例只由VM创建（§10.5.1）。
+`Cancelled`继承同样的字段并额外携带只读`reason`（`string`），说明取消来源；它的构造器是私有的，实例只由VM创建（§10.5.1）。
 
-`Throwable`还携带只读`suppressed: List<Throwable>`：清理区或`when`过滤器用新异常替换在飞异常时，被替换者进入新异常的抑制列表（对象同时保留在cause链中；报告只在cause链之外单列`Suppressed:`）。任务域多失败聚合为`ExceptionGroup`（`Exception`的子类，`exceptions: List<Exception>`；单失败不套组），可用`ExceptionGroup(message, exceptions)`构造。'
+`Throwable`还携带只读`suppressed: List<Throwable>`：清理区或`when`过滤器用新异常替换在飞异常时，被替换者进入新异常的抑制列表（对象同时保留在cause链中；报告只在cause链之外单列`Suppressed:`）。任务域多失败聚合为`ExceptionGroup`（`Exception`的子类，`exceptions: List<Exception>`；单失败不套组），可用`ExceptionGroup(message, exceptions)`构造。
 
 ## 8.4 用户异常类
 
@@ -189,4 +192,4 @@ const class MyException : Exception {
 
 ### 调试异常
 
-*资料性：*在nide中按F5启动调试会话，打开「在异常处中断」开关可在抛出点暂停（见[nide中的调试](../../getting-started/debugging.md)）；在命令行上，`ndb`的`catch on`同样在抛出点中断（见[命令行ndb](../../cli-tools/ndb.md)）。另一个异常已在展开时抛出的异常——延迟调用或`when`守卫内部（§8.2）——不会暂停会话：调试器在展开窗口内保持静默，下一次停在取代异常落点所到之处。
+*资料性：*在nide中按F5启动调试会话，打开「在异常处中断」开关可在抛出点暂停（见[nide中的调试](../../getting-started/debugging.md)）；在命令行上，`ndb`的`catch on`同样在抛出点中断（见[命令行ndb](../../cli-tools/ndb.md)）。另一个异常已在展开时抛出的异常——延迟调用或`when`守卫内部（§8.2）——不会暂停会话：调试器在展开窗口内保持静默，下一次停在取代异常落点所到之处。暂停的异常带有跨任务因果链时，抛停输出在`Throw:`块之后追加`Async cause:`行。

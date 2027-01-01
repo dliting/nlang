@@ -1,3 +1,7 @@
+## [0.17.5] - 2027-01-01
+
+`Throwable`新增`asyncBacktrace`：异常跨过任务边界时，spawn站点、`join`/`get`等待站点与任务域收口站点追加稳定条目，`FormatExceptionReport`在原因链之后把它们打印为`Async cause:`行。这条链同样随`Cancelled`与`ExceptionGroup`传播，宿主可经`Exception::asyncTrace()`与`Cancelled::asyncTrace()`读取，`ndb`的抛停输出也追加`Async cause:`行。数组与字符串下标统一从末尾计数（`-1`是最后一个元素，`-len-1`越界）：元素访问、引用、`List`的`get`/`set`与混合切片的标量轴行为一致；验证器按同一换行后的坐标检查负下标，`a[-1]`与`a[len-1]`的写入与后续读取视为同一元素。
+
 ## [0.17.4] - 2026-12-30
 
 新增`ExceptionGroup`与`Throwable.suppressed`。任务域的多个未观察失败聚合为`ExceptionGroup`（单失败保持原异常）；父任务自身失败时子失败进入其`suppressed`，取消中的父任务把子失败记到取消对象上。清理区与`when`过滤器的替换把被替换异常保留在`suppressed`（同时仍在cause链中），报告只在cause链之外单列`Suppressed:`。

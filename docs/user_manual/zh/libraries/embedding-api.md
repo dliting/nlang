@@ -148,8 +148,8 @@ nlang::Value sum = itp.call("mymod.sumList", {v});
 
 | 异常类 | 含义 | 捕获建议 |
 |---|---|---|
-| `nlang::Exception` | 未捕获的脚本异常（脚本侧错误） | 宿主边界捕获，读`message()`/`backtrace()`/`exceptionClass()` |
-| `nlang::Cancelled` | 未捕获的脚本取消（协作取消逃出入口） | 宿主边界单独捕获，读`message()`/`backtrace()`/`reason()` |
+| `nlang::Exception` | 未捕获的脚本异常（脚本侧错误） | 宿主边界捕获，读`message()`/`backtrace()`/`exceptionClass()`/`asyncTrace()`（跨任务因果链快照，可能为空） |
+| `nlang::Cancelled` | 未捕获的脚本取消（协作取消逃出入口） | 宿主边界单独捕获，读`message()`/`backtrace()`/`reason()`/`asyncTrace()` |
 | `nlang::ExceptionGroup` | 未捕获的聚合失败（任务域多失败） | 派生自`nlang::Exception`，`inner()`返回子异常快照 |
 | `nlang::BadValue` | 宿主用法错误：kind错配、索引越界、重入、生命周期误用 | 属宿主缺陷，修宿主代码而非捕获绕过 |
 | `nlang::LoadError` | 装载与环境失败：坏路径、坏产物、native模块缺失 | 捕获后向使用者报告环境问题 |

@@ -45,7 +45,7 @@ int main() {
 
 ## thread.join
 
-`join`挂起当前上下文直到目标完成。多个上下文可以`join`同一个目标，全部都会被唤醒。目标**失败**（未捕获异常退出）时，`join`向每个等待者重抛**原异常对象**——类型、`message`与`backtrace`字段都保持原样，因此`catch`到的就是派生上下文里抛出的那个实例：
+`join`挂起当前上下文直到目标完成。多个上下文可以`join`同一个目标，全部都会被唤醒。目标**失败**（未捕获异常退出）时，`join`向每个等待者重抛**原异常对象**——类型、`message`、`backtrace`与`asyncBacktrace`字段都保持原样，因此`catch`到的就是派生上下文里抛出的那个实例。等待的位置记进`asyncBacktrace`（`awaited by <等待位置> from task <等待者编号>`），报告以`Async cause:`行打印（§8.1）：
 
 ```nlang
 import io;

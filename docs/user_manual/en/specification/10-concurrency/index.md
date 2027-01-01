@@ -63,10 +63,11 @@ An exception that escapes the top of a spawned context's body
 marks the context *failed*; it propagates neither to the host nor
 to the entry context. The failure surfaces through `join` — or
 through `get()` on the context's `Future` (§10.5) — as the
-original exception object, with its class, `message` and
-`backtrace` preserved (§8.3). A failure no context ever observes
-is not lost: at run end the implementation reports it on the error
-output, one line per unobserved failed context.
+original exception object, with its class, `message`,
+`backtrace` and `asyncBacktrace` preserved (§8.3). A failure no
+context ever observes is not lost: at run end the implementation
+reports it on the error output, one line per unobserved failed
+context.
 
 A *carrier* is an operating-system thread that runs contexts. The
 library default is one carrier; `nvm` starts at most four carriers
