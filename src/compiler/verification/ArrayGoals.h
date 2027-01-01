@@ -16,6 +16,10 @@ struct State {
     Store current;
     std::unordered_map<const SnField*, const SnField*> arrayAliases;
     std::unordered_map<TermId, TermId> contents;
+    //v0.16.34 sec1: while a creation body is inlined, `this` is the new
+    //object — receiver reads and stores route to its field row instead of
+    //the method-receiver scalar regime. 0 = no object under construction.
+    TermId self = 0;
     const SnField* guard = nullptr;
     bool held = false, constructing = false, initialized = false;
     std::unordered_map<const SnField*, SnLambdaExpr*> callbacks;
@@ -60,6 +64,10 @@ inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
     //v0.16.34 sec1: a string binds as an abstract whole (an opaque ID the
     //solver can compare); only modeled evidence proves facts about it.
     if (type && type->Kind() == NK_String) return NK_String;
+    //v0.16.34 sec1: an object reference binds as an opaque whole too — a
+    //numeral minted at its creation point. Equality on IDs is reference
+    //identity; everything else about the reference goes through fields.
+    if (type && type->Kind() == NK_ClassDecl) return NK_ClassDecl;
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
         Reject(node, "expected a bound integer or bool", "unbound_scalar");
     return type->Kind();
@@ -151,6 +159,9 @@ void DeclareArray(G& g, State& state, const SnDataField& param)
             Operation{Op::OP_Mul, length, dims[d]});
     g.arrays.emplace(&param,
         Array{present, length, g.nextContents++, param.Name(), false, dims});
+    //The caller's row is unknown but consistent — reads from it may prove
+    //facts about repeated reads without claiming a value.
+    g.evidenced.insert(g.arrays.at(&param).generation);
     auto zero = g.Add(param, NK_Int32, Domain::Machine, Literal{"0"});
     for (auto dim : dims) {
         auto valid = g.Add(param, NK_Bool, Domain::Machine,
@@ -202,6 +213,7 @@ void CreateArray(G& g, State& state, const SnField& field, const SyntaxNode& sit
             Operation{Op::OP_Mul, length, dims[d]});
     const auto generation = g.nextContents++;
     g.plan.fills.push_back({generation, g.Add(site, NK_Int32, Domain::Machine, Literal{"0"})});
+    g.evidenced.insert(generation);
     g.arrays[&field] = Array{present, length, generation, field.Name(), true, dims};
 }
 
@@ -255,12 +267,18 @@ TermId Length(G& g, State& state, SnMemberExpr& expr, Domain domain)
 
 // Array references and lengths are immutable. Each content identifier names
 // one index-to-value function in the solver and is unique across all paths.
+//v0.16.34 sec1: observed object field rows refresh with the arrays — a
+//call could store through any alias, so no field claim survives it.
 template<class G>
 void RefreshElements(G& g, State& state, BoundaryAssumption* event = nullptr)
 {
     for (auto& [field, array] : g.arrays) {
         array.generation = g.nextContents++;
         if (event) event->invalidated.push_back(array.name + "[*]");
+    }
+    for (auto& [field, generation] : g.fieldGenerations) {
+        generation = g.nextContents++;
+        if (event) event->invalidated.push_back(field->Name() + "[*]");
     }
 }
 
@@ -317,6 +335,11 @@ TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
     const auto& array = Lookup(g.arrays, state, expr.Array());
     auto index = CheckIndices(g, state, expr, array);
     auto value = Input(g, expr, NK_Int32, array.name + "[read]");
+    //v0.16.34 sec1: no evidence behind this generation (a call refreshed
+    //the contents away) — the read value carries no claims; obligations
+    //built on it report Unknown, not a counterexample the VM could never
+    //produce. The precision unit is the obligation, not the path.
+    if (!g.evidenced.count(array.generation)) g.plan.unevidenced.insert(value);
     g.plan.reads.push_back({array.generation, index, value});
     return domain == Domain::Machine ? value : g.Add(expr, NK_Int32, domain, Conversion{value});
 }
@@ -337,6 +360,165 @@ void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
     // Local aliases share this root. Other parameters may alias it and lose all facts.
     const auto before = array.generation;
     RefreshElements(g, state);
-    g.plan.writes.push_back({before, g.arrays.at(ArrayKey(state, stmt.Array())).generation, index, value});
+    const auto after = g.arrays.at(ArrayKey(state, stmt.Array())).generation;
+    //v0.16.34 sec1: the store chain re-establishes content evidence.
+    g.evidenced.insert(after);
+    g.plan.writes.push_back({before, after, index, value});
+}
+
+//v0.16.34 sec1: the reference behind an object-typed expression — the
+//numeral minted at its creation, or the object under construction behind
+//`this`. Empty when the expression is not a bound object, so callers fall
+//through to the method-receiver and array regimes.
+template<class G>
+std::optional<TermId> ObjectRef(G& g, const State& state, SnExpression* expr)
+{
+    if (!expr) return {};
+    if (expr->Kind() == NK_ThisExpr) {
+        if (state.self) return state.self;
+        return {};
+    }
+    auto* id = dynamic_cast<SnIdentifierExpr*>(expr);
+    if (!id || !id->Field()) return {};
+    const auto bound = state.current.find(id->Field());
+    if (bound == state.current.end()) return {};
+    if (g.plan.terms.at(bound->second).type == NK_ClassDecl) return bound->second;
+    return {};
+}
+
+//The field behind p.f on a bound object — the read arm gates tolerantly
+//(a non-field member falls through to arrays), the store arm has already
+//resolved an object, so a non-field member there is a hard reject.
+inline const SnField* ObjectField(SnMemberExpr& expr)
+{
+    auto* inner = dynamic_cast<SnIdentifierExpr*>(expr.Inner());
+    auto* field = inner ? inner->Field() : nullptr;
+    if (!field || field->Kind() != NK_ClassField || field->ContainFlags(NF_Static) ||
+        field->IsArrayType() || field->ContainFlags(NF_Ref))
+        Reject(expr, "expected a scalar object field");
+    return field;
+}
+
+//A field's content map starts as the constant zero every cell reads
+//(the VM default-initializes) — seeded lazily on first touch, the same
+//laziness that lets a creation store only the fields its body writes.
+template<class G>
+void SeedField(G& g, SyntaxNode& node, const SnField* field)
+{
+    if (g.fieldGenerations.count(field)) return;
+    auto zero = g.Add(node, NK_Int32, Domain::Machine, Literal{"0"});
+    const auto generation = g.nextContents++;
+    g.plan.fills.push_back({generation, zero});
+    g.evidenced.insert(generation);
+    g.fieldGenerations.emplace(field, generation);
+}
+
+template<class G>
+void NullGuard(G& g, State& state, SyntaxNode& node, TermId object)
+{
+    //A minted creation numeral is never the null reference — the guard
+    //would be a vacuous goal on every creation-body store.
+    if (std::holds_alternative<Literal>(g.plan.terms.at(object).expression)) return;
+    auto zero = g.Add(node, NK_ClassDecl, Domain::Machine, Literal{"0"});
+    auto present = g.Add(node, NK_Bool, Domain::Machine,
+        Operation{Op::OP_NotEqual, object, zero});
+    Fault(g, state, node, GoalKind::NullReceiver, present, FaultSource::NullPointer);
+}
+
+//A field read selects the object's row from the field's content map —
+//exactly the array element machinery with the object reference as index.
+template<class G>
+TermId FieldRead(G& g, State& state, SyntaxNode& node, const SnField* field,
+                 TermId object, Domain domain)
+{
+    if (Scalar(node, field->EvalDataType()) != NK_Int32)
+        Reject(node, "expected an int field");
+    NullGuard(g, state, node, object);
+    SeedField(g, node, field);
+    auto value = Input(g, node, NK_Int32, field->Name() + "[read]");
+    //v0.16.34 sec1: no evidence behind this generation (a call refreshed
+    //the observed rows away) — obligations built on this read answer
+    //Unknown; the unused read taints nothing.
+    if (!g.evidenced.count(g.fieldGenerations.at(field)))
+        g.plan.unevidenced.insert(value);
+    g.plan.reads.push_back({g.fieldGenerations.at(field), object, value});
+    return domain == Domain::Machine ? value :
+        g.Add(node, NK_Int32, domain, Conversion{value});
+}
+
+//A field store defines the next generation of the field's content map
+//chained on the object's row. Only the stored field advances — two names
+//for one object share the row exactly, and different fields never
+//interfere. Nothing here is conservative: a locally created object has no
+//alias the caller could reach, per the creation-point identity doctrine.
+template<class G>
+void FieldStore(G& g, State& state, SyntaxNode& node, const SnField* field,
+                TermId object, TermId value)
+{
+    if (Scalar(node, field->EvalDataType()) != NK_Int32)
+        Reject(node, "expected an int field");
+    if (g.plan.terms.at(value).type != NK_Int32)
+        Reject(node, "expected an int field value");
+    NullGuard(g, state, node, object);
+    SeedField(g, node, field);
+    const auto before = g.fieldGenerations.at(field);
+    const auto after = g.nextContents++;
+    g.plan.writes.push_back({before, after, object, value});
+    g.evidenced.insert(after);
+    g.fieldGenerations.at(field) = after;
+}
+
+//The statement-shaped entry: read the right side, reject compound forms
+//(a compound store would need a read-modify summary of the row).
+template<class G, class Assignment>
+void StoreField(G& g, State& state, Assignment& stmt, const SnField* field,
+                TermId object)
+{
+    if (!std::is_same_v<Assignment, SnAssignStmt>)
+        Reject(stmt, "expected a plain field store");
+    auto value = g.Read(state, *stmt.Right());
+    FieldStore(g, state, stmt, field, object, value);
+}
+
+//A constructor call creates an object: a fresh reference numeral, its
+//arguments bound into the creation frame, the contractless body inlined
+//with `this` routed to the new row. Identity rides the minted numeral —
+//two creations are distinct references, an alias assignment shares one.
+template<class G>
+TermId CreateObject(G& g, State& state, SnInvokeExpr& call)
+{
+    auto* ctor = call.CtorFunction();
+    if (!ctor || !ctor->Body() || !ctor->Contracts().empty())
+        Reject(call, "expected a contractless creation body");
+    if (!g.expanding.insert(ctor).second)
+        Reject(call, "recursive creation is unsupported");
+    auto locals = state.current;
+    auto formals = ctor->Params().begin();
+    for (auto& arg : call.Params()) {
+        if (formals == ctor->Params().end() || arg.Kind() == NK_NamedArgExpr ||
+            formals->ContainFlags(NF_Ref))
+            Reject(call, "unsupported creation binding");
+        auto value = g.Read(state, arg);
+        if (g.plan.terms.at(value).type != Scalar(call, formals->EvalDataType()))
+            Reject(call, "creation argument conversion");
+        locals[&*formals] = value;
+        ++formals;
+    }
+    if (formals != ctor->Params().end()) Reject(call, "missing creation arguments");
+    auto object = g.Add(call, NK_ClassDecl, Domain::Machine,
+        Literal{std::to_string(++g.nextObject)});
+    state.current.swap(locals);
+    const auto saved = state.self;
+    state.self = object;
+    States done;
+    //A copy, not a move: a reject inside the body must leave the caller's
+    //state whole for the enclosing path-poison handler.
+    g.Block(state, *ctor->Body(), done);
+    if (done.size() != 1) Reject(call, "expected a straight-line creation body");
+    state = std::move(done.front());
+    state.self = saved;
+    state.current.swap(locals);
+    g.expanding.erase(ctor);
+    return object;
 }
 } // namespace nlang::verification::generation

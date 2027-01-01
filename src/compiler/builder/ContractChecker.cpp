@@ -26,9 +26,11 @@ class ContractChecker
         if (kind == NK_Bool)
             return Type::Boolean;
         //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2),
-        //so enum-typed contract operands bind as integers. A string binds
-        //the same way — an opaque ID the equality comparison carries.
-        if (kind == NK_EnumDecl || kind == NK_String || PrimKindIsInteger(kind))
+        //so enum-typed contract operands bind as integers. A string or an
+        //object reference binds the same way — an opaque ID the equality
+        //comparison carries; other operators answer Unknown at generation.
+        if (kind == NK_EnumDecl || kind == NK_String || kind == NK_ClassDecl ||
+            PrimKindIsInteger(kind))
             return Type::Integer;
         return Error(node, "contract expressions require integer or bool values");
     }
@@ -154,8 +156,28 @@ class ContractChecker
                 dynamic_cast<SnIdentifierExpr *>(read.Inner()) : nullptr;
             auto *member = decl && inner ?
                 static_cast<SnEnumMember *>(decl->FindField(inner->Name())) : nullptr;
-            if (!member)
-                return Error(expr, "expression is not permitted in a contract");
+            //v0.16.34 sec1: p.f on a class-typed local binds as the field's
+            //value — the same whole-value clause face the generator reads.
+            if (!member) {
+                auto *local = outer ? Lookup(outer->Name()) : nullptr;
+                //A class-typed local's EvalDataType row IS the class decl.
+                auto *owner = local && local->EvalDataType() &&
+                    local->EvalDataType()->Kind() == NK_ClassDecl ?
+                    static_cast<SnClassDecl *>(local->EvalDataType()) : nullptr;
+                auto *fieldId = owner ?
+                    dynamic_cast<SnIdentifierExpr *>(read.Inner()) : nullptr;
+                auto *field = fieldId ?
+                    owner->FindField(fieldId->Name()) : nullptr;
+                if (!field || field->Kind() != NK_ClassField ||
+                    field->ContainFlags(NF_Static) || field->IsArrayType() ||
+                    field->ContainFlags(NF_Ref) || !field->EvalDataType())
+                    return Error(expr, "expression is not permitted in a contract");
+                if (Scalar(expr, field->EvalDataType()->Kind()) != Type::Integer)
+                    return Type::Invalid;
+                outer->m_pField = local;
+                fieldId->m_pField = field;
+                return Type::Integer;
+            }
             read.m_pField = member;
             return Type::Integer;
         }

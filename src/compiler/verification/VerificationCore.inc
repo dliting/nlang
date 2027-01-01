@@ -2,6 +2,43 @@ namespace {
 
 using namespace generation;
 
+//v0.16.34 sec1: whether an obligation's support reaches a term minted
+//without content evidence (a read after a call refreshed the row away).
+//The support is the predicate, the asserted path decisions, and the
+//definition chains current at capture — variable → value edges. The
+//precision unit is the obligation: an unused unevidenced read taints
+//nothing, a claim built on it reports Unknown, never a false alarm.
+bool Unevidenced(const ProofPlan& plan, TermId predicate,
+                 const std::vector<Decision>& path,
+                 const std::vector<Definition>& definitions)
+{
+    std::unordered_map<TermId, TermId> edges;
+    for (const auto& def : definitions) edges.emplace(def.variable, def.value);
+    std::vector<TermId> work{predicate};
+    for (const auto& decision : path) work.push_back(decision.condition);
+    std::unordered_set<TermId> seen;
+    while (!work.empty()) {
+        const auto cur = work.back();
+        work.pop_back();
+        if (!seen.insert(cur).second) continue;
+        if (plan.unevidenced.count(cur)) return true;
+        const auto edge = edges.find(cur);
+        if (edge != edges.end()) work.push_back(edge->second);
+        const auto& expr = plan.terms.at(cur).expression;
+        if (auto* op = std::get_if<Operation>(&expr)) {
+            work.push_back(op->left);
+            if (op->right) work.push_back(*op->right);
+        } else if (auto* cast = std::get_if<Conversion>(&expr)) {
+            work.push_back(cast->operand);
+        } else if (auto* sel = std::get_if<If>(&expr)) {
+            work.push_back(sel->condition);
+            work.push_back(sel->thenTerm);
+            work.push_back(sel->elseTerm);
+        }
+    }
+    return false;
+}
+
 struct Generator {
     const SnFunction& function;
     Limits limits;
@@ -13,6 +50,15 @@ struct Generator {
     Store entry;
     Arrays arrays;
     TermId nextContents = 0;
+    //v0.16.34 sec1: object field rows — a class field's content map keyed
+    //by object reference, and the minted reference numerals.
+    std::unordered_map<const SnField*, TermId> fieldGenerations;
+    std::size_t nextObject = 0;
+    //v0.16.34 sec1: content generations with modeled evidence — a creation
+    //fill, a seed, or a store chain. A read from a generation outside this
+    //set has no evidence (a call refreshed the row away); it taints the
+    //path so the honest answer is Unknown, never a false counterexample.
+    std::unordered_set<TermId> evidenced;
     LoopEdges* loop = nullptr;
     Handler* handler = nullptr;
     std::unordered_set<const SyntaxNode*> expanding;
@@ -56,7 +102,8 @@ struct Generator {
         if (domain == Domain::Machine && (op == Op::OP_Add || op == Op::OP_Sub ||
             op == Op::OP_Mul || op == Op::OP_Neg || op == Op::OP_Div)) {
             ReserveSnapshot(state, node);
-            plan.ranges.push_back({Source(node), state.path, state.definitions, id, state.tainted});
+            plan.ranges.push_back({Source(node), state.path, state.definitions, id,
+                state.tainted || Unevidenced(plan, id, state.path, state.definitions)});
         }
         return id;
     }
@@ -66,7 +113,8 @@ struct Generator {
     {
         ReserveSnapshot(state, node);
         plan.goals.push_back({kind, Source(node), exit, state.path,
-            state.definitions, predicate, {}, state.tainted});
+            state.definitions, predicate, {},
+            state.tainted || Unevidenced(plan, predicate, state.path, state.definitions)});
     }
 
     TermId Declare(State& state, const SnField& field, const SyntaxNode& node)
@@ -132,13 +180,13 @@ struct Generator {
             Divisor(state, expr, *right);
         if (op == Op::OP_Shl || op == Op::OP_Shr)
             Reject(expr, "shift semantics are unsupported");
-        //v0.16.34 sec1: equality between strings is modeled evidence (the
-        //solver compares their ID terms); every other string operation is
-        //unmodeled and answers abstract.
-        const bool stringOperands =
-            plan.terms[left].type == NK_String ||
-            (right && plan.terms.at(*right).type == NK_String);
-        if (stringOperands && op != Op::OP_Equal && op != Op::OP_NotEqual)
+        //v0.16.34 sec1: opaque values — strings and object references —
+        //carry modeled evidence only through equality and difference; every
+        //other operator on them is unmodeled and answers abstract.
+        const bool refOperands =
+            Opaque(plan.terms[left].type) ||
+            (right && Opaque(plan.terms.at(*right).type));
+        if (refOperands && op != Op::OP_Equal && op != Op::OP_NotEqual)
             return Abstract(state, expr);
         NodeKind type = NK_Bool;
         if (domain == Domain::Machine)
@@ -163,15 +211,21 @@ struct Generator {
         if (state.guard) Reject(call, "mutex receiver cannot call unverified functions");
         if (loop) Reject(call, "loop calls require a termination summary");
         //v0.16.34 sec1: param arrays keep the aliasing reject; owned local
-        //arrays only lose their contents generation across a call.
+        //arrays only lose their contents generation across a call. Observed
+        //object field rows lose theirs the same way — a call could store
+        //through any alias, so no claim survives it on evidence.
         for (const auto& [field, array] : arrays)
             if (!array.owned)
                 Reject(call, "calls may invalidate stable array contents");
-        if (!arrays.empty())
+        if (!arrays.empty() || !fieldGenerations.empty())
             RefreshElements(*this, state);
         auto* fn = call.Callee();
         if (limits.nvm && HasReceiverFields(state))
             Reject(call, "NVM call entry may invalidate receiver fields");
+        //v0.16.34 sec1: a constructor call creates an object — a fresh
+        //reference with its fields proven from the inlined creation body.
+        if (call.CtorClass())
+            return CreateObject(*this, state, call);
         //No resolved callee and no lambda under the call's name: the call
         //goes through a func-typed local or field (delegates_tour.n — the
         //default sweep of v0.16.32 sec2 walked main() into this shape and
@@ -273,6 +327,15 @@ struct Generator {
                     return EnumConstant(*this, member, field, domain);
                 if (domain == Domain::Machine && QualifiedCall(member))
                     return Read(state, *member.Inner(), domain, result);
+                //v0.16.34 sec1: a field read through a bound object routes
+                //to its row. `this` with no object under construction
+                //stays empty here — the method receiver resolves in the
+                //scalar regime below.
+                if (auto* inner = member.Inner(); inner && inner->Field() &&
+                    inner->Field()->Kind() == NK_ClassField)
+                    if (auto object = ObjectRef(*this, state, member.Outer()))
+                        return FieldRead(*this, state, member,
+                            inner->Field(), *object, domain);
                 if (inherited && IsReceiver(*member.Outer(), &state)) {
                     auto* field = ReceiverField(member, &state);
                     auto it = state.current.find(field);
@@ -322,6 +385,12 @@ struct Generator {
     template<class Assignment>
     void Assign(State& state, Assignment& stmt)
     {
+        //v0.16.34 sec1: a store through a bound object routes to its field
+        //row. `this` with no object under construction stays empty here —
+        //the method receiver keeps its scalar regime below.
+        if (auto* member = dynamic_cast<SnMemberExpr*>(stmt.Left()))
+            if (auto object = ObjectRef(*this, state, member->Outer()))
+                return StoreField(*this, state, stmt, ObjectField(*member), *object);
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
         //v0.16.34 sec1: creation, literal binding or aliasing for a locally
         //owned array; param arrays keep the NVM alias flow below.

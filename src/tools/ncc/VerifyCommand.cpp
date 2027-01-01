@@ -107,6 +107,7 @@ string Property(GoalKind kind)
     case GoalKind::MeasureDecrease: return "measure_decrease";
     case GoalKind::ArrayNonnull: return "array_nonnull";
     case GoalKind::ArrayBounds: return "array_bounds";
+    case GoalKind::NullReceiver: return "null_receiver";
     case GoalKind::NonzeroDivisor: return "nonzero_divisor";
     case GoalKind::CallPrecondition: return "call_precondition";
     }

@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <variant>
 
@@ -58,7 +59,15 @@ struct Definition {
 };
 
 enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds,
-    ExceptionEscape, ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
+    NullReceiver, ExceptionEscape, ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
+//v0.16.34 sec1: a string or an object reference binds as an opaque whole
+//(a numeral ID the equality comparison carries) — the machine range,
+//wrap and width facts of integers would invent claims the language has
+//none of.
+inline bool Opaque(NodeKind type)
+{
+    return type == NK_String || type == NK_ClassDecl;
+}
 struct Goal {
     GoalKind kind;
     Site site;
@@ -143,6 +152,11 @@ struct ProofPlan {
     //against the baseline plan) mints the SAME ID for the same content.
     std::vector<TermId> distinctLiterals;
     std::unordered_map<std::string, TermId> stringContents;
+    //v0.16.34 sec1: read values minted without content evidence — a read
+    //after a call refreshed the row away. They carry no claims; the goals
+    //whose support reaches one report Unknown (无法判定), not Failed —
+    //a counterexample the VM could never produce is a false alarm.
+    std::unordered_set<TermId> unevidenced;
     std::vector<Goal> goals;
     std::vector<RangeCheck> ranges;
     // Unsupported constructs no longer abort generation: each diagnostic

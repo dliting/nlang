@@ -111,7 +111,7 @@ string InRange(NodeKind type, const string& value)
 bool Fits(NodeKind type, const string& decimal)
 {
     if (type == NK_Bool) return decimal == "true" || decimal == "false";
-    if (type == NK_String) return true; //opaque ID — no machine bounds
+    if (Opaque(type)) return true; //opaque ID — no machine bounds
     const auto bounds = Width(type);
     const bool negative = decimal.front() == '-';
     if (negative && bounds.negativeLimit.empty()) return false;
@@ -132,17 +132,18 @@ Encoding Encode(const ProofPlan& plan)
         string value;
         if (std::holds_alternative<Symbol>(expr)) {
             out << "(declare-const " << name << " " << sort << ")\n";
-            //A string symbol is an opaque ID — the Int sort carries it,
-            //but machine range would invent facts the language has none of.
-            if (!boolean && term.type != NK_String)
+            //An opaque symbol (string, object reference) is an opaque ID —
+            //the Int sort carries it, but machine range would invent facts
+            //the language has none of.
+            if (!boolean && !Opaque(term.type))
                 out << "(assert " << InRange(term.type, name) << ")\n";
             result.exact.push_back(name);
             continue;
         }
         value = TermValue(plan, term, boolean);
         result.exact.push_back(value);
-        //String IDs are opaque — no machine range, no wrap.
-        if (!boolean && term.type != NK_String && term.domain == Domain::Machine)
+        //Opaque IDs (strings, object references) take no machine range, no wrap.
+        if (!boolean && !Opaque(term.type) && term.domain == Domain::Machine)
             value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }

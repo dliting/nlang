@@ -1,4 +1,5 @@
-"""Reference values participate in reasoning as wholes: enums first (v0.16.34 sec1)."""
+"""Reference values participate in reasoning as wholes: enums, arrays,
+strings and created objects (v0.16.34 sec1)."""
 from report_support import report_checks
 import json
 from pathlib import Path
@@ -305,6 +306,200 @@ def main():
             "    return 0;\n"
             "}\n", encoding="utf8")
         policy("Int32 joined()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+        assert any(c["status"] == "Unknown" for c in checks), checks
+        assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+
+        # 18. A created local object proves its field equalities through
+        #     field reads. RED (v0.16.33): "expected a bound integer or
+        #     bool" at the declaration and the creation call unsupported.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 7)\n"
+            "int tour() {\n"
+            "    Point p = Point(3, 4);\n"
+            "    @assert(p.x == 3);\n"
+            "    @assert(p.y == 4);\n"
+            "    return p.x + p.y;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 tour()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 19. A deliberately wrong clause on the same body is refuted.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 8)\n"
+            "int tour() {\n"
+            "    Point p = Point(3, 4);\n"
+            "    return p.x + p.y;\n"
+            "}\n", encoding="utf8")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 20. A field store lands on the object's row: the read-back is
+        #     proven and the untouched field keeps its constructor value.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 14)\n"
+            "int tour() {\n"
+            "    Point p = Point(3, 4);\n"
+            "    p.x = 10;\n"
+            "    @assert(p.x == 10);\n"
+            "    @assert(p.y == 4);\n"
+            "    return p.x + p.y;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 tour()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 21. Asserting the wrong field is refuted — the counterexample is
+        #     a real defect, not an unsupported shape.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 14)\n"
+            "int tour() {\n"
+            "    Point p = Point(3, 4);\n"
+            "    p.x = 10;\n"
+            "    @assert(p.y == 10);\n"
+            "    return p.x + p.y;\n"
+            "}\n", encoding="utf8")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 22. A second name for the same object is the same row: stores
+        #     through the alias are visible through the creator.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 34)\n"
+            "int tour() {\n"
+            "    Point a = Point(3, 4);\n"
+            "    Point c = a;\n"
+            "    c.x = 30;\n"
+            "    @assert(a.x == 30);\n"
+            "    return c.x + a.y;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 tour()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 23. Two creations with equal contents are distinct references —
+        #     identity follows creation points, nothing else.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 7)\n"
+            "int tour() {\n"
+            "    Point a = Point(3, 4);\n"
+            "    Point b = Point(3, 4);\n"
+            "    @assert(a == b);\n"
+            "    return a.x + b.y;\n"
+            "}\n", encoding="utf8")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 24. A field access through a bare-declared (null) reference is a
+        #     null-receiver fault, the same defect the VM raises.
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public Point(int px) {\n"
+            "        this.x = px;\n"
+            "    }\n"
+            "}\n"
+            "@ensures(result == 3)\n"
+            "int tour() {\n"
+            "    Point p;\n"
+            "    return p.x;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 tour()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 25. A call conservatively invalidates observed field rows: the
+        #     postcondition cannot be claimed across it, and the honest
+        #     answer is Unknown — not a false proof, not Unsupported
+        #     (v0.16.32 sec2 doctrine).
+        (root / "refs.n").write_text(
+            "class Point {\n"
+            "    public int x;\n"
+            "    public int y;\n"
+            "    public Point(int px, int py) {\n"
+            "        this.x = px;\n"
+            "        this.y = py;\n"
+            "    }\n"
+            "}\n"
+            "int touch() {\n"
+            "    return 1;\n"
+            "}\n"
+            "@ensures(result == 7)\n"
+            "int tour() {\n"
+            "    Point p = Point(3, 4);\n"
+            "    int t = touch();\n"
+            "    return p.x + p.y + t - 1;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 tour()")
         run = verify("--strict")
         report = json.loads(run.stdout)
         checks = report_checks(report)
