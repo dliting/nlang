@@ -1,0 +1,11 @@
+// v0.14.22 (ported to dev, read-only): a mixed slice's scalar axis
+// wraps; the positive-coordinate view is the same row.
+int main() {
+    int[,] m = int[2, 2];
+    m[0, 0] = 1; m[0, 1] = 2; m[1, 0] = 3; m[1, 1] = 4;
+    int[] neg = m[-1, 0:2];
+    int[] pos = m[1, 0:2];
+    assert(neg[0] == pos[0] && neg[1] == pos[1]);
+    assert(neg[0] == 3 && neg[1] == 4);
+    return 0;
+}

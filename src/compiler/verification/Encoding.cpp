@@ -124,6 +124,9 @@ Encoding Encode(const ProofPlan& plan)
             if ((plan.terms.at(cast->operand).type == NK_Bool) != boolean)
                 throw Unsupported("conversion between bool and integer");
             value = Name(cast->operand);
+        } else if (auto select = std::get_if<Select>(&expr)) {
+            value = "(ite " + Name(select->condition) + " "
+                + Name(select->whenTrue) + " " + Name(select->whenFalse) + ")";
         } else value = ExpressionText(std::get<Operation>(expr), term.type);
         result.exact.push_back(value);
         if (!boolean && term.domain == Domain::Machine) value = Wrap(term.type, value);

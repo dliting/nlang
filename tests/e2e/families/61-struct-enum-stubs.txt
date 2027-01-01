@@ -171,3 +171,11 @@ face_extend_reject compile_error
 face_newctor_reject compile_error
 face_ascast_reject compile_error
 face_generic_arg_reject compile_error
+slice_mixed_negative_axis 0
+tensor_compound_scalar_negative 0
+tensor_compound_mixed_negative 0
+tensor_compound_rank2_reject compile_error array subscript expects 2 indices, got 1.
+slice_functional_negative_endpoints 0
+tensor_axis_negative_throws 101
+op_tensor_onehot_negative_throws 101
+string_empty_byte_throws 101

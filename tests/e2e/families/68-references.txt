@@ -128,3 +128,4 @@ err_outret_call_marker compile_error the out argument marker is retired
 err_outret_func_mark compile_error the out type marker is retired
 err_outret_anchored compile_error
 err_outret_keyword compile_error
+refbind_negative_bind 0

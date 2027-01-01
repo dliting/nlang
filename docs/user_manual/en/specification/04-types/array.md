@@ -124,7 +124,8 @@ name `Array` without type arguments stays a compile-time error.
 
 ## 4.10.5 Subscripting
 
-`a[i]` reads and writes an element; the index is an integer
+`a[i]` reads and writes an element; a negative index counts from the
+end (`a[-1]` is the last element); the index is an integer
 expression. A subscript may also carry slice items, which produce
 views — §4.10.9.
 
@@ -158,9 +159,15 @@ int v = m[0];                         // run-time error: 1 coordinate vs rank 2
 
 ## 4.10.6 Out of bounds
 
-An index outside `0` to the dimension's length minus one is a
-catchable run-time error on both reads and writes, raised as an
-`IndexOutOfBoundsException` (chapter 8).
+An index is valid from `-len` to the dimension's length minus one,
+where `len` is the length of its dimension: a negative index counts
+from the end. An index outside that range is a catchable run-time
+error on both reads and writes, raised as an
+`IndexOutOfBoundsException` (chapter 8). Every subscript position of
+the language shares this range and law — array axes, `List` `get`/
+`set`, string bytes, and the scalar axes of a slice — while payload
+indices (`removeAt`, `charAt`, `substring`, a tensor function's
+`axis`, gather/scatter cells) keep their own strict ranges.
 
 *Informative:* the creation cap of §4.10.2 covers every creation
 path — `T[n]` and the tensor package's native creation alike; 100M

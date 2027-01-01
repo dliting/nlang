@@ -85,3 +85,5 @@ compound_subscript_string_base_error compile_error string does not support subsc
 compound_subscript_string_elem_op_error compile_error operator not supported on string
 compound_subscript_struct_elem_error compile_error compound assignment is not supported on struct values
 compound_subscript_void_error compile_error cannot assign the result of void function
+string_named_api_negative_throws 101
+string_negative_byte 0

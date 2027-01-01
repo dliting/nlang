@@ -1,0 +1,53 @@
+// v0.14.22: negative subscripts wrap from the end (domain -len..len-1)
+// at the shared address chokepoint — reads, writes, runtime-valued
+// indices, and alias views wrapping against the view's own length.
+// Every expectation is mirrored through a positive-index readback so a
+// miscomputed literal cannot silently pass.
+import lang;
+
+int main() {
+    int[,] t = int[2, 3];
+    t[0, 0] = 1; t[0, 1] = 2; t[0, 2] = 3;
+    t[1, 0] = 4; t[1, 1] = 5; t[1, 2] = 6;
+    // last element per axis
+    assert(t[-1, -1] == 6);
+    assert(t[-1, -1] == t[1, 2]);
+    assert(t[-1, 0] == t[1, 0]);
+    assert(t[0, -1] == t[0, 2]);
+    // first element via -len per axis
+    assert(t[-2, -3] == t[0, 0]);
+    // runtime-valued negatives: same law, not a constant-folding surface
+    int k = -1;
+    int j = -3;
+    assert(t[k, j] == t[1, 0]);   // k wraps to the last row, j to col 0
+    assert(t[k, 0] == t[1, 0]);
+    // write-through, read back positively
+    t[-1, -1] = 99;
+    assert(t[1, 2] == 99);
+    t[k, j] = 100;
+    assert(t[1, 0] == 100);
+    // alias view: the wrap domain is the view's own length
+    int[] row = t[1, :];
+    assert(row[-1] == 99);
+    assert(row[-3] == t[1, 0]);
+    bool caught = false;
+    try { int x = row[-4]; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    // per-axis lower bound on the rank-2 base (the sibling throw corpus
+    // pins axis 0 uncaught; this leg keeps both axes pinned in one run)
+    caught = false;
+    try { int x = t[0, -4]; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    try { t[-3, 1] = 7; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    // zero-length: the wrap domain is empty, every negative throws
+    int[] z = int[0];
+    caught = false;
+    try { int x = z[-1]; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    return 0;
+}

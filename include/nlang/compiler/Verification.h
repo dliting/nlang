@@ -31,8 +31,12 @@ struct Operation {
     std::optional<TermId> right;
 };
 struct Conversion { TermId operand; };
+//v0.17.5: a conditional term (SMT ite). Used to normalize negative
+//subscripts into their wrapped coordinate before array content reads
+//and writes are modelled.
+struct Select { TermId condition, whenTrue, whenFalse; };
 struct Literal { std::string decimal; };
-using Expression = std::variant<Symbol, Operation, Conversion, Literal>;
+using Expression = std::variant<Symbol, Operation, Conversion, Literal, Select>;
 
 enum class Domain { Machine, Mathematical };
 struct Term {

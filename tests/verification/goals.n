@@ -68,3 +68,5 @@ void partial() { @assert(true); while(false) {} }
 @requires(c)
 void normal(bool c, int x) { int y = 1 / x; @assert(x != 0); }
 void conditional(bool c, int x) { bool b = c && 1 / x > 0; @assert(true); }
+
+void negativeIndex(int[] a, int i) { a[i] = 7; int x = a[i]; }

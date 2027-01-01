@@ -161,11 +161,20 @@ TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
     if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
     Require(g, state, GoalKind::ArrayNonnull, expr, array.present);
     auto zero = g.Add(expr, NK_Int32, domain, Literal{"0"});
-    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, zero});
+    //Executable index domain: -length..length-1 (negative counts from
+    //the end; -length-1 still traps). This is the exact complement of
+    //the VM gate.
+    auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, array.length});
+    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
     auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
     auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
     Require(g, state, GoalKind::ArrayBounds, expr, valid);
-    return index;
+    //Read/write CONTENT is keyed by the wrapped coordinate: raw -1 and
+    //len-1 address the same element, so the array model must normalize
+    //(ite(index < 0, index + len, index)) before reads and writes.
+    auto neg = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, zero});
+    auto wrapped = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, index, array.length});
+    return g.Add(expr, NK_Int32, domain, Select{neg, wrapped, index});
 }
 
 template<class G>

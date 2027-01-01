@@ -92,7 +92,7 @@ string c = "$$100";     // 字面"$100"
 
 string是UTF-8 **字节串**，char是单个Unicode标量值（见[基本类型](primitives.md)）。两者之间的桥接：
 
-- **按字节读**：`s[i]`返回第i个字节的`ubyte`（越界抛运行期错误`string index out of range`）。
+- **按字节读**：`s[i]`返回第i个字节的`ubyte`；负下标从字节长度末尾计数（越界抛运行期错误`string index out of range`）。`charAt`与`substring`是操作参数而非下标位置，保持严格的非负范围。
 - **按码点迭代**：`foreach (char c in s)`每次`c`是一个完整码点（UTF-8解码推进，多字节字符不会被拆开）——见[Foreach](../06-statements/loops.md)。
 - **按码点定位**：`s.charAt(i)`返回第i字节处开始的码点（`char`）；越界或非法序列抛运行期错误。
 - **计数**：`s.charCount()`返回码点数（对比`s.length()`字节数）。

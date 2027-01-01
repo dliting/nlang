@@ -164,8 +164,11 @@ applied at interpolation:
 A string is a UTF-8 **byte string**; a char is one Unicode scalar value
 (see [Primitives](primitives.md)). The bridge between them:
 
-- **Byte access**: `s[i]` returns byte i as a `ubyte` (out of range
-  throws the runtime error `string index out of range`).
+- **Byte access**: `s[i]` returns byte i as a `ubyte`; a negative
+  index counts from the end of the byte length (out of range throws
+  the runtime error `string index out of range`). `charAt` and
+  `substring` are operation arguments, not subscript positions, and
+  keep strict non-negative ranges.
 - **Code-point iteration**: `foreach (char c in s)` binds each complete
   code point to `c` (UTF-8 decoding advances — multi-byte characters are
   never split) — see [Foreach](../06-statements/loops.md).

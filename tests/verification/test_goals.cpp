@@ -80,6 +80,20 @@ int main(int argc, char** argv) {
                     auto limited = Generate(fn, Limits{1, 10});
                     CHECK(!limited.diagnostics.empty() || limited.entryUnknown);
                 }
+                if (fn.Name() == "negativeIndex") {
+                    //v0.17.5: array read/write content must be keyed by
+                    //the WRAPPED coordinate (ite(i<0,i+len,i)), or a
+                    //negative store proves a stale value at the same
+                    //positive element.
+                    Limits limits;
+                    limits.nvm = &builder.Registry();
+                    auto indexed = Generate(fn, limits);
+                    CHECK(!indexed.writes.empty() && !indexed.reads.empty());
+                    CHECK(std::holds_alternative<Select>(
+                        indexed.terms.at(indexed.writes[0].index).expression));
+                    CHECK(std::holds_alternative<Select>(
+                        indexed.terms.at(indexed.reads[0].index).expression));
+                }
                 plans.emplace(fn.Name(), Generate(fn));
             }
         }

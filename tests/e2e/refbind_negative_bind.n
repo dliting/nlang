@@ -1,0 +1,26 @@
+// v0.14.22: rank-1 element bindings (int&) share the wrapped domain —
+// the OpRefOfElement own check obeys the WrapSubscriptIndex contract,
+// including the view's own length.
+import lang;
+
+int main() {
+    int[] a = int[3];
+    a[0] = 7; a[1] = 8; a[2] = 9;
+    int& r = a[-1];
+    r = 99;
+    assert(a[2] == 99);
+    int& s = a[-3];
+    assert(s == 7);
+    s = 70;
+    assert(a[0] == 70);
+    // view: bind against the view's own length
+    int[] v = a[1:3];
+    int& w = v[-1];
+    w = 55;
+    assert(a[2] == 55);
+    bool caught = false;
+    try { int& x = a[-4]; }
+    catch (IndexOutOfBoundsException e) { caught = true; }
+    assert(caught);
+    return 0;
+}

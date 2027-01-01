@@ -79,7 +79,7 @@ int v = m[0];                         // 执行期错误：1个坐标对秩2
 
 ## 4.10.6 越界
 
-索引落在`0`到该维长度减一之外时，读与写都是可在执行期捕获的错误，以`IndexOutOfBoundsException`抛出（第8章）。
+下标在`-len`到该维长度减一之间合法（`len`为该维长度）：负下标从末尾计数。越界时读与写都是可在执行期捕获的错误，以`IndexOutOfBoundsException`抛出（第8章）。语言中所有下标位置共享这一范围与规则——数组各轴、`List`的`get`/`set`、string的字节下标、切片中的标量轴；而`removeAt`、`charAt`、`substring`、tensor函数的`axis`、gather/scatter的元素等“载荷下标”仍保持各自的严格范围。
 
 *资料性：*§4.10.2的创建上限覆盖所有创建路径——`T[n]`与tensor包的native创建一视同仁；最宽元素下1亿个元素为800MB。
 

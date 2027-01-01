@@ -215,10 +215,13 @@ void VmExecutor::OpRefOfElement(BytecodeReader& reader, uint8_t* locals) {
             "NLang VM: OP_RefOfElement expects an array slot");
     auto& slot = m_structHeap[static_cast<size_t>(heapIdx)];
     const int32_t elemCount = slot[3];
-    if (flat < 0 || flat >= elemCount)
+    //v0.14.22 D-2 (ported): the bind shares the wrapped subscript domain.
+    const int64_t pos = WrapSubscriptIndex(flat, elemCount);
+    if (pos < 0 || pos >= elemCount)
         RaiseNlangException(m_oobExcClassIdx,
                             "NLang VM: array index out of bounds");
-    StoreElementBindPair(dst, slot, kind, heapIdx, flat, locals);
+    StoreElementBindPair(dst, slot, kind, heapIdx,
+                         static_cast<int32_t>(pos), locals);
 }
 
 //Rank-N array element bind: the flat-address walk of OP_LoadElementN
