@@ -174,15 +174,18 @@ void VmExecutor::InstallDomainExceptionOps() {
         },
         [this](int parentId, int childId, int32_t childExc,
                int32_t groupIdx) {
+            //The root context has no spawn site; report it as "main".
             const ExecutionContext* parent = m_spScheduler->Find(parentId);
-            const std::string parentSite = parent
+            const std::string parentSite
+                = parent && !parent->spawnSite.empty()
                 ? parent->spawnSite : std::string("main");
             if (childId >= 0) {
                 const ExecutionContext* child
                     = m_spScheduler->Find(childId);
                 AppendAsyncTrace(childExc,
                     "child task " + std::to_string(childId) + " spawned at "
-                    + (child ? child->spawnSite : std::string("?"))
+                    + (child && !child->spawnSite.empty()
+                       ? child->spawnSite : std::string("?"))
                     + " failed while task " + std::to_string(parentId)
                     + " drained (spawned at " + parentSite + ")");
             } else if (groupIdx > 0) {

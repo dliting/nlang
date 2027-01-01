@@ -102,6 +102,22 @@ bool Fits(NodeKind type, const string& decimal)
     return magnitude.size() == limit.size() ? magnitude <= limit : magnitude.size() < limit.size();
 }
 
+static void EmitSymbol(const Term& term, const std::string& name,
+                       bool boolean, std::ostringstream& out) {
+    out << "(declare-const " << name << " "
+        << (boolean ? "Bool" : "Int") << ")\n";
+    if (!boolean) out << "(assert " << InRange(term.type, name) << ")\n";
+}
+
+static std::string ElementsName(TermId id,
+                                std::unordered_set<TermId>& declared,
+                                std::ostringstream& out) {
+    auto array = "elements" + Name(id);
+    if (declared.insert(id).second)
+        out << "(declare-fun " << array << " (Int) Int)\n";
+    return array;
+}
+
 Encoding Encode(const ProofPlan& plan)
 {
     Encoding result;
@@ -113,8 +129,7 @@ Encoding Encode(const ProofPlan& plan)
         const auto& expr = term.expression;
         string value;
         if (std::holds_alternative<Symbol>(expr)) {
-            out << "(declare-const " << name << " " << sort << ")\n";
-            if (!boolean) out << "(assert " << InRange(term.type, name) << ")\n";
+            EmitSymbol(term, name, boolean, out);
             result.exact.push_back(name);
             continue;
         }
@@ -133,20 +148,14 @@ Encoding Encode(const ProofPlan& plan)
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }
     std::unordered_set<TermId> declared;
-    auto contents = [&](TermId id) {
-        auto array = "elements" + Name(id);
-        if (declared.insert(id).second)
-            out << "(declare-fun " << array << " (Int) Int)\n";
-        return array;
-    };
     for (auto write : plan.writes) {
-        const auto before = contents(write.before);
+        const auto before = ElementsName(write.before, declared, out);
         if (!declared.insert(write.after).second) throw Unsupported("duplicate array version");
         out << "(define-fun elements" << Name(write.after) << " ((i Int)) Int (ite (= i "
             << Name(write.index) << ") " << Name(write.value) << " (" << before << " i)))\n";
     }
     for (auto read : plan.reads) {
-        const auto array = contents(read.array);
+        const auto array = ElementsName(read.array, declared, out);
         out << "(assert (= " << Name(read.value) << " (" << array << " "
             << Name(read.index) << ")))\n";
     }
