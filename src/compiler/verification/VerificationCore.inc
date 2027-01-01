@@ -205,7 +205,11 @@ struct Generator {
                 }
             }
         }
-        if (op == Op::OP_Div || op == Op::OP_Mod)
+        //v0.16.34 sec2: the divisor fault is a body-level fact — machine
+        //division carries it. A clause divides totally on the proof side;
+        //a false clause at a divisor of zero simply fails the obligation
+        //that carries it, so no separate fault goal is manufactured here.
+        if (domain == Domain::Machine && (op == Op::OP_Div || op == Op::OP_Mod))
             Divisor(state, expr, *right);
         if (op == Op::OP_Shl || op == Op::OP_Shr)
             Reject(expr, "shift semantics are unsupported");
@@ -220,7 +224,8 @@ struct Generator {
         NodeKind type = NK_Bool;
         if (domain == Domain::Machine)
             type = Scalar(expr, expr.EvalDataType());
-        else if (op == Op::OP_Add || op == Op::OP_Sub || op == Op::OP_Neg)
+        else if (op == Op::OP_Add || op == Op::OP_Sub || op == Op::OP_Neg ||
+                 op == Op::OP_Mul || op == Op::OP_Div || op == Op::OP_Mod)
             type = plan.terms[left].type;
         return Arithmetic(state, expr, type, domain, Operation{op, left, right});
     }
@@ -429,7 +434,15 @@ struct Generator {
             case NK_SubscriptExpr:
                 return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
             case NK_InvokeExpr: {
-                if (domain != Domain::Machine) return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
+                if (domain != Domain::Machine) {
+                    //v0.16.34 sec2: the clause checker bound a pure contract
+                    //call; inline the body it approved. Other name-carrying
+                    //reads stay on the observation face.
+                    if (auto* pure = static_cast<SnInvokeExpr&>(expr).Callee())
+                        return PureContractCall(*this, state,
+                            static_cast<SnInvokeExpr&>(expr), *pure, domain);
+                    return Observe(*this, state, static_cast<SnInvokeExpr&>(expr));
+                }
                 auto value = Invoke(state, static_cast<SnInvokeExpr&>(expr));
                 if (!value) Reject(expr, "void call used as value");
                 return *value;

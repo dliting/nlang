@@ -8,10 +8,65 @@ This file define the implementation of miscellaneous syntax node types.
 #include "BuildEnvironment.h"
 #include "SyntaxTree.h"
 #include <nlang/compiler/SnTypes.h>
+#include <nlang/compiler/ContractPurity.h>
 #include <nlang/runtime/StackDump.h>
 
 namespace nlang
 {
+
+//v0.16.34 sec2: contract clauses name namespace functions directly. One
+//walk serves both faces — from the anchor up through the scope chain the
+//nearest same-name function whose owner is a namespace wins; imported
+//faces are out of scope because a clause body is this TU's own claim.
+SnFunction *FindContractFunction(SyntaxNode *anchor, const std::string &name)
+{
+	for (auto *scope = anchor; scope; scope = scope->Parent()) {
+		for (auto &node : scope->Children()) {
+			if (node.Kind() != NK_Function)
+				continue;
+			auto &fn = static_cast<SnFunction &>(node);
+			if (fn.Name() != name)
+				continue;
+			if (dynamic_cast<SnNamespace *>(fn.Parent()))
+				return &fn;
+		}
+	}
+	return nullptr;
+}
+
+namespace
+{
+bool ExpressionCallsNothing(Node &node)
+{
+	if (node.Kind() == NK_InvokeExpr || node.Kind() == NK_LambdaExpr)
+		return false;
+	for (auto &child : node.Children())
+		if (!ExpressionCallsNothing(child))
+			return false;
+	return true;
+}
+}
+
+bool IsPureExpressionFunction(SnFunction &fn)
+{
+	//The single purity judgment: a body, no reference formals, nothing
+	//generic or native, exactly one return statement, and an expression
+	//that calls nothing — no host calls, no lambda shape.
+	if (!fn.Body() || fn.ContainFlags(NF_Native) || fn.IsGenericDeclaration())
+		return false;
+	for (auto &param : fn.Params())
+		if (param.ContainFlags(NF_Ref))
+			return false;
+	auto &statements = fn.Body()->Statements();
+	auto it = statements.begin();
+	if (it == statements.end() || it->Kind() != NK_ReturnStmt)
+		return false;
+	auto *result = static_cast<SnReturnStmt &>(*it).Result();
+	if (!result || ++it != statements.end())
+		return false;
+	return ExpressionCallsNothing(*result);
+}
+
 
 SnFunctionParentField::SnFunctionParentField(NodeKind k, FieldAccessType at,
 	NodeBits flags, std::string *pName, UniquePtrList<SnField> upMembers,

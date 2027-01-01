@@ -2,8 +2,43 @@
 #include "MutexGoals.h"
 #include "ContractPair.h"
 #include "LoopGoals.h"
+#include <nlang/compiler/ContractPurity.h>
 
 namespace nlang::verification::generation {
+
+//v0.16.34 sec2: a contract call computes its value — the clause checker
+//bound the callee through the shared purity judgment; here the body is
+//inlined with formals bound to the caller's argument terms, seeing no
+//caller locals (the same isolation the trusted-face clauses get).
+template<class G>
+TermId PureContractCall(G& g, State& state, SnInvokeExpr& call,
+                        SnFunction& pure, Domain domain)
+{
+    if (!IsPureExpressionFunction(pure))
+        Reject(call, "contract call target is not a pure expression function");
+    //The self-provable gate is the session's own proof of the helper; a
+    //standalone plan generation (no session) skips it.
+    if (g.calls && !g.calls->Check(pure))
+        Reject(call, "contract call target is not provable");
+    if (!g.expanding.insert(&pure).second)
+        Reject(call, "recursive contract call");
+    auto formal = pure.Params().begin();
+    Store locals;
+    for (auto& arg : call.Params()) {
+        if (formal == pure.Params().end() || arg.Kind() == NK_NamedArgExpr)
+            Reject(call, "unsupported contract call argument");
+        locals[&*formal] = g.Read(state, arg, domain);
+        ++formal;
+    }
+    if (formal != pure.Params().end()) Reject(call, "missing contract call arguments");
+    auto* result = static_cast<SnReturnStmt&>(*pure.Body()->Statements().begin()).Result();
+    state.current.swap(locals);
+    auto value = g.Read(state, *result, domain);
+    state.current.swap(locals);
+    g.expanding.erase(&pure);
+    return value;
+}
+
 template<class G>
 Clauses Contract(G& g, const SnFunction& fn, TermId result, bool positional = false)
 {
