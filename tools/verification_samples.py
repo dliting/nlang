@@ -131,7 +131,10 @@ def obligations(name, fn, prop, status):
         expect("main")
         if name.startswith("array-"):
             expect("main", "machine_range", "Unknown")
-            expect("main", "statement", "Unsupported")
+            #v0.16.34 sec1: the init-list creation is supported, so the
+            #poison moved to the genuinely unsupported array-typed call
+            #argument (probe(evens, 0)) and reports as an expression.
+            expect("main", "expression", "Unsupported")
         else:
             expect("main", "expression", "Unsupported")
     if name.startswith("point-") or name == "yield":

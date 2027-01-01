@@ -3,6 +3,7 @@
     values but perform their own arithmetic without truncation.
 ---*/
 #include "Encoding.h"
+#include <unordered_map>
 #include <unordered_set>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <climits>
@@ -144,6 +145,32 @@ Encoding Encode(const ProofPlan& plan)
             out << "(declare-fun " << array << " (Int) Int)\n";
         return array;
     };
+    //v0.16.34 sec1: a locally created array's first generation is the
+    //fill value everywhere EXCEPT the literal's pinned indices, so the
+    //pins fold into the creation define-fun as an ite chain — the same
+    //shape a store encodes. A constant fill plus overriding asserts
+    //would contradict itself (the define-fun fixes every index).
+    {
+        std::unordered_map<TermId, std::pair<TermId,
+            std::vector<std::pair<TermId, TermId>>>> creations;
+        for (const auto& fill : plan.fills) {
+            if (!creations.emplace(fill.generation,
+                    std::make_pair(fill.value, std::vector<std::pair<TermId, TermId>>{})).second)
+                throw Unsupported("duplicate array generation");
+            declared.insert(fill.generation);
+        }
+        for (const auto& pin : plan.pins) {
+            const auto found = creations.find(pin.generation);
+            if (found == creations.end()) throw Unsupported("pin without a creation");
+            found->second.second.push_back({pin.index, pin.value});
+        }
+        for (const auto& [generation, creation] : creations) {
+            auto body = Name(creation.first);
+            for (auto pin = creation.second.rbegin(); pin != creation.second.rend(); ++pin)
+                body = "(ite (= i " + Name(pin->first) + ") " + Name(pin->second) + " " + body + ")";
+            out << "(define-fun elements" << Name(generation) << " ((i Int)) Int " << body << ")\n";
+        }
+    }
     // Each store defines a fresh function on its path, leaving earlier versions intact.
     for (auto write : plan.writes) {
         const auto before = contents(write.before);

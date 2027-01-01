@@ -5,6 +5,7 @@
 #include <nlang/compiler/SnData.h>
 #include <nlang/compiler/ScriptLocation.h>
 #include <nlang/compiler/TranslationUnit.h>
+#include <nlang/compiler/SnArrayTypeToken.h>
 #include <nlang/runtime/PrimitiveTypes.h>
 #include <unordered_map>
 
@@ -53,9 +54,22 @@ void Fault(G&, State&, SyntaxNode& node, GoalKind kind,
 
 inline NodeKind Scalar(const SyntaxNode& node, const SnField* type)
 {
+    //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2);
+    //enum-typed params, locals and results bind through the same rule.
+    if (type && type->Kind() == NK_EnumDecl) return NK_Int32;
     if (!type || (type->Kind() != NK_Bool && !PrimKindIsInteger(type->Kind())))
         Reject(node, "expected a bound integer or bool", "unbound_scalar");
     return type->Kind();
+}
+
+//An enum member read (Color.Red) is a resolved constant (ExprResolver
+//stamps it in bodies; ContractChecker stamps it in clauses).
+template<class G>
+TermId EnumConstant(G& g, const SyntaxNode& node, const SnField* field,
+                    Domain domain)
+{
+    const auto value = static_cast<const SnEnumMember*>(field)->Value();
+    return g.Add(node, NK_Int32, domain, Literal{std::to_string(value)});
 }
 
 template<class G>
@@ -76,7 +90,13 @@ TermId Constant(G& g, SnLiteralExpr& expr, Domain domain)
 
 struct Array {
     TermId present, length;
+    //v0.16.34 sec1: the content generation moved onto the array so two
+    //creations with the same size expression cannot share a generation.
+    TermId generation = 0;
     std::string name;
+    //A locally created array has no caller-visible alias, so stores
+    //need no NVM opt-in and calls only cost stale contents.
+    bool owned = false;
 };
 using Arrays = std::unordered_map<const SnField*, Array>;
 
@@ -98,11 +118,41 @@ void DeclareArray(G& g, State& state, const SnDataField& param)
         Reject(param, "expected a stable one-dimensional int array");
     auto present = Input(g, param, NK_Bool, param.Name() + ".present");
     auto length = Input(g, param, NK_Int32, param.Name() + ".length");
-    state.contents[length] = g.nextContents++;
-    g.arrays.emplace(&param, Array{present, length, param.Name()});
+    g.arrays.emplace(&param, Array{present, length, g.nextContents++, param.Name()});
     auto zero = g.Add(param, NK_Int32, Domain::Machine, Literal{"0"});
     auto valid = g.Add(param, NK_Bool, Domain::Machine, Operation{Op::OP_GreaterEqual, length, zero});
     g.plan.preconditions.push_back({Source(param), valid});
+}
+
+//v0.16.34 sec1: a local array starts present with length 0; the lowered
+//creation assignment replaces the entry with the real length and a
+//zero-filled content generation (or literal pins).
+template<class G>
+void DeclareLocalArray(G& g, State& state, const SnField& local,
+                       const SnField* resolved)
+{
+    //The resolved type row is the interned array token (rank rides it).
+    auto* token = dynamic_cast<const SnArrayTypeToken*>(resolved);
+    if (!token || token->Rank() != 1 || !token->ElemTypeOf() ||
+        token->ElemTypeOf()->Kind() != NK_Int32)
+        Reject(local, "expected a one-dimensional int array");
+    auto present = g.Add(local, NK_Bool, Domain::Machine, Literal{"1"});
+    auto length = g.Add(local, NK_Int32, Domain::Machine, Literal{"0"});
+    g.arrays.emplace(&local, Array{present, length, g.nextContents++, local.Name(), true});
+}
+
+//The creation assignment: the length term comes from the size
+//expression, the content generation starts zero-filled.
+template<class G>
+void CreateArray(G& g, State& state, const SnField& field, const SyntaxNode& site,
+                 TermId size)
+{
+    if (g.plan.terms.at(size).type != NK_Int32)
+        Reject(site, "expected an int array size");
+    auto present = g.Add(site, NK_Bool, Domain::Machine, Literal{"1"});
+    const auto generation = g.nextContents++;
+    g.plan.fills.push_back({generation, g.Add(site, NK_Int32, Domain::Machine, Literal{"0"})});
+    g.arrays[&field] = Array{present, size, generation, field.Name(), true};
 }
 
 inline const SnField* ArrayKey(const State& state, SnExpression* expr)
@@ -159,7 +209,7 @@ template<class G>
 void RefreshElements(G& g, State& state, BoundaryAssumption* event = nullptr)
 {
     for (auto& [field, array] : g.arrays) {
-        state.contents[array.length] = g.nextContents++;
+        array.generation = g.nextContents++;
         if (event) event->invalidated.push_back(array.name + "[*]");
     }
 }
@@ -195,21 +245,26 @@ TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
     const auto& array = Lookup(g.arrays, state, expr.Array());
     auto index = CheckIndex(g, state, expr, array);
     auto value = Input(g, expr, NK_Int32, array.name + "[read]");
-    g.plan.reads.push_back({state.contents.at(array.length), index, value});
+    g.plan.reads.push_back({array.generation, index, value});
     return domain == Domain::Machine ? value : g.Add(expr, NK_Int32, domain, Conversion{value});
 }
 
 template<class G>
 void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
 {
-    if (!g.limits.nvm || state.guard) Reject(stmt, "array writes require the NVM array model");
+    //v0.16.34 sec1: an owned local array has no caller-visible alias, so
+    //its stores ride the plain array model without the NVM opt-in.
+    auto* target = ArrayKey(state, stmt.Array());
+    auto found = g.arrays.find(target);
+    if ((found == g.arrays.end() || !found->second.owned) && (!g.limits.nvm || state.guard))
+        Reject(stmt, "array writes require the NVM array model");
     const auto& array = Lookup(g.arrays, state, stmt.Array());
     auto index = CheckIndex(g, state, stmt, array);
     auto value = g.Read(state, *stmt.Value());
     if (g.plan.terms.at(value).type != NK_Int32) Reject(stmt, "expected an int element");
     // Local aliases share this root. Other parameters may alias it and lose all facts.
-    const auto before = state.contents.at(array.length);
+    const auto before = array.generation;
     RefreshElements(g, state);
-    g.plan.writes.push_back({before, state.contents.at(array.length), index, value});
+    g.plan.writes.push_back({before, g.arrays.at(ArrayKey(state, stmt.Array())).generation, index, value});
 }
 } // namespace nlang::verification::generation

@@ -112,9 +112,23 @@ struct EscapedThrow {
     Site site;
     std::string exception;
 };
+//v0.16.34 sec1: locally created arrays start zero-filled (int[n]) and
+//bracket literals pin their element values at known indices. Both ride
+//the plan so the encoding declares the generation with its facts.
+struct ArrayFill {
+    TermId generation;
+    TermId value;
+};
+struct ArrayPin {
+    TermId generation;
+    TermId index;
+    TermId value;
+};
 struct ProofPlan {
     std::vector<ArrayRead> reads;
     std::vector<ArrayWrite> writes;
+    std::vector<ArrayFill> fills;
+    std::vector<ArrayPin> pins;
     std::vector<Term> terms;
     std::vector<TermId> inputs;
     std::vector<Precondition> preconditions;

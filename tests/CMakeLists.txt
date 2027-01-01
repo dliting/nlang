@@ -4527,6 +4527,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_agent_rules_tests check_agent_rules.py
         NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_refs_tests check_refs.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_stdlib_selfreview_tests check_stdlib_selfreview.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_counterexample_tests check_counterexample.py

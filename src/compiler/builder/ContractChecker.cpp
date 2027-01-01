@@ -25,7 +25,9 @@ class ContractChecker
     {
         if (kind == NK_Bool)
             return Type::Boolean;
-        if (PrimKindIsInteger(kind))
+        //v0.16.34 sec1: an enum value is its int32 constant (spec 4.6.2),
+        //so enum-typed contract operands bind as integers.
+        if (kind == NK_EnumDecl || PrimKindIsInteger(kind))
             return Type::Integer;
         return Error(node, "contract expressions require integer or bool values");
     }
@@ -115,6 +117,47 @@ class ContractChecker
             return Observation(static_cast<SnInvokeExpr &>(expr));
         if (expr.Kind() == NK_IdentifierExpr)
             return Bind(static_cast<SnIdentifierExpr &>(expr));
+        //v0.16.34 sec1: a qualified enum member (Color.Red) binds as its
+        //int constant. Body resolution has already bound the outer name
+        //to the enum declaration; only an unresolved outer falls back to
+        //the ancestor-children walk (imported enums excluded).
+        if (expr.Kind() == NK_MemberExpr) {
+            auto &read = static_cast<SnMemberExpr &>(expr);
+            auto *outer = read.Outer() ?
+                dynamic_cast<SnIdentifierExpr *>(read.Outer()) : nullptr;
+            if (!outer)
+                return Error(expr, "expected a qualified enum member");
+            SnEnumDecl *decl = nullptr;
+            if (auto *field = outer->Field()) {
+                if (field->Kind() == NK_EnumDecl)
+                    decl = static_cast<SnEnumDecl *>(field);
+            } else if (m_function) {
+                //Attached requires/ensures clauses resolve before tree
+                //attachment, so the walk anchors at the function, not the
+                //clause (whose Parent() is still null here).
+                for (auto *scope = static_cast<SyntaxNode *>(m_function);
+                     scope && !decl; scope = scope->Parent()) {
+                    for (auto &node : scope->Children()) {
+                        if (node.Kind() != NK_EnumDecl)
+                            continue;
+                        auto &candidate = static_cast<SnEnumDecl &>(node);
+                        if (!candidate.IsImported() &&
+                            candidate.Name() == outer->Name()) {
+                            decl = &candidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            auto *inner = decl ?
+                dynamic_cast<SnIdentifierExpr *>(read.Inner()) : nullptr;
+            auto *member = decl && inner ?
+                static_cast<SnEnumMember *>(decl->FindField(inner->Name())) : nullptr;
+            if (!member)
+                return Error(expr, "expression is not permitted in a contract");
+            read.m_pField = member;
+            return Type::Integer;
+        }
         if (expr.Kind() == NK_LiteralExpr && !expr.ContainFlags(NF_NullLiteral))
             return Scalar(expr, static_cast<SnLiteralExpr &>(expr).Value().Type()->Kind());
         if (expr.Kind() != NK_BinaryExpr)

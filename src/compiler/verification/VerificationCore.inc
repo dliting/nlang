@@ -60,6 +60,9 @@ struct Generator {
 
     TermId Declare(State& state, const SnField& field, const SyntaxNode& node)
     {
+        //Params take the DeclareArray path before this; an array-typed
+        //field here is a local (v0.16.34 sec1 routes those in Step) or a
+        //reference form, both rejected.
         if (field.ContainFlags(NF_Ref) || field.IsArrayType())
             Reject(node, "reference and array storage is unsupported");
         auto [found, inserted] = declarations.emplace(&field, nextDeclaration);
@@ -140,7 +143,13 @@ struct Generator {
     {
         if (state.guard) Reject(call, "mutex receiver cannot call unverified functions");
         if (loop) Reject(call, "loop calls require a termination summary");
-        if (!arrays.empty()) Reject(call, "calls may invalidate stable array contents");
+        //v0.16.34 sec1: param arrays keep the aliasing reject; owned local
+        //arrays only lose their contents generation across a call.
+        for (const auto& [field, array] : arrays)
+            if (!array.owned)
+                Reject(call, "calls may invalidate stable array contents");
+        if (!arrays.empty())
+            RefreshElements(*this, state);
         auto* fn = call.Callee();
         if (limits.nvm && HasReceiverFields(state))
             Reject(call, "NVM call entry may invalidate receiver fields");
@@ -237,16 +246,22 @@ struct Generator {
         //fresh unconstrained symbol, and let later obligations become Unknown.
         try {
             switch (expr.Kind()) {
-            case NK_MemberExpr:
-                if (domain == Domain::Machine && QualifiedCall(static_cast<SnMemberExpr&>(expr)))
-                    return Read(state, *static_cast<SnMemberExpr&>(expr).Inner(), domain, result);
-                if (inherited && IsReceiver(*static_cast<SnMemberExpr&>(expr).Outer(), &state)) {
-                    auto* field = ReceiverField(static_cast<SnMemberExpr&>(expr), &state);
+            case NK_MemberExpr: {
+                auto& member = static_cast<SnMemberExpr&>(expr);
+                //v0.16.34 sec1: an enum member constant is its int value.
+                if (auto* field = member.Field();
+                    field && field->Kind() == NK_EnumMember)
+                    return EnumConstant(*this, member, field, domain);
+                if (domain == Domain::Machine && QualifiedCall(member))
+                    return Read(state, *member.Inner(), domain, result);
+                if (inherited && IsReceiver(*member.Outer(), &state)) {
+                    auto* field = ReceiverField(member, &state);
                     auto it = state.current.find(field);
                     if (it == state.current.end()) Reject(expr, "unavailable receiver field");
                     return it->second;
                 }
-                return Length(*this, state, static_cast<SnMemberExpr&>(expr), domain);
+                return Length(*this, state, member, domain);
+            }
             case NK_SubscriptExpr:
                 return Element(*this, state, static_cast<SnSubscriptExpr&>(expr), domain);
             case NK_InvokeExpr: {
@@ -289,6 +304,50 @@ struct Generator {
     void Assign(State& state, Assignment& stmt)
     {
         auto* field = AssignedField(*stmt.Left(), inherited && !loop ? &state : nullptr);
+        //v0.16.34 sec1: creation, literal binding or aliasing for a locally
+        //owned array; param arrays keep the NVM alias flow below.
+        if (auto found = arrays.find(field);
+            found != arrays.end() && found->second.owned) {
+            if (!std::is_same_v<Assignment, SnAssignStmt> || loop)
+                Reject(stmt, "expected a single array creation or alias");
+            if (auto* creation = dynamic_cast<SnNewArrayExpr*>(stmt.Right()))
+                return CreateArray(*this, state, *field, stmt,
+                                   Read(state, *creation->Size()));
+            if (auto* literal = dynamic_cast<SnInitListExpr*>(stmt.Right())) {
+                if (!SnInitListExpr::IsBracketForm(literal))
+                    Reject(stmt, "expected a bracket array literal");
+                CreateArray(*this, state, *field, stmt,
+                            Add(stmt, NK_Int32, Domain::Machine,
+                                Literal{std::to_string(literal->Entries().size())}));
+                std::size_t position = 0;
+                for (auto& entry : literal->Entries()) {
+                    auto value = Read(state, *entry.pValue);
+                    if (plan.terms.at(value).type != NK_Int32)
+                        Reject(stmt, "expected an int element");
+                    auto index = Add(stmt, NK_Int32, Domain::Machine,
+                        Literal{std::to_string(position++)});
+                    plan.pins.push_back({arrays.at(field).generation, index, value});
+                }
+                return;
+            }
+            //`int[n]` lowers to a subscript whose base resolved as a TYPE
+            //(SnSubscriptExpr::NewArrayElem); the index child is the size.
+            if (auto* sized = dynamic_cast<SnSubscriptExpr*>(stmt.Right())) {
+                if (!sized->NewArrayElem() || sized->Indices().size() != 1)
+                    Reject(stmt, "expected a one-dimensional int array creation");
+                return CreateArray(*this, state, *field, stmt,
+                                   Read(state, *sized->Index()));
+            }
+            auto* key = ArrayKey(state, stmt.Right());
+            if (!arrays.count(key)) Reject(stmt, "expected an array creation or alias");
+            //An alias binding demotes the provisional local slot: a param
+            //root returns the caller-visible NVM flow, a local root shares
+            //the creator's contents. The provisional entry must go, or
+            //refresh would invalidate it as an independent array.
+            arrays.erase(field);
+            state.arrayAliases[field] = key;
+            return;
+        }
         auto alias = state.arrayAliases.find(field);
         if (alias != state.arrayAliases.end()) {
             auto* key = ArrayKey(state, stmt.Right());
@@ -371,6 +430,13 @@ struct Generator {
         case NK_LocalDeclStmt:
             for (const auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls()) {
                 if (!decl.pNode) Reject(stmt, "unbound local");
+                //v0.16.34 sec1: a non-ref local array registers as owned;
+                //the creation assignment below fills length and contents.
+                if (!loop && decl.pNode->IsArrayType() && !decl.pNode->ContainFlags(NF_Ref)) {
+                    DeclareLocalArray(*this, state, *decl.pNode,
+                        decl.pNode->EvalDataType());
+                    continue;
+                }
                 if (limits.nvm && !loop && decl.pNode->IsArrayType() && !arrays.empty()) {
                     state.arrayAliases.emplace(decl.pNode.get(), nullptr);
                     continue;
