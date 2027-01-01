@@ -171,6 +171,26 @@ void VmExecutor::InstallDomainExceptionOps() {
         },
         [this](int32_t target, int32_t suppressed) {
             AppendSuppressed(target, suppressed);
+        },
+        [this](int parentId, int childId, int32_t childExc,
+               int32_t groupIdx) {
+            const ExecutionContext* parent = m_spScheduler->Find(parentId);
+            const std::string parentSite = parent
+                ? parent->spawnSite : std::string("main");
+            if (childId >= 0) {
+                const ExecutionContext* child
+                    = m_spScheduler->Find(childId);
+                AppendAsyncTrace(childExc,
+                    "child task " + std::to_string(childId) + " spawned at "
+                    + (child ? child->spawnSite : std::string("?"))
+                    + " failed while task " + std::to_string(parentId)
+                    + " drained (spawned at " + parentSite + ")");
+            } else if (groupIdx > 0) {
+                AppendAsyncTrace(groupIdx,
+                    "aggregated child failures while task "
+                    + std::to_string(parentId) + " drained (spawned at "
+                    + parentSite + ")");
+            }
         });
 }
 
@@ -416,6 +436,11 @@ void VmExecutor::ArmResumeRethrow(ExecutionContext* info) {
     if (!target || target->failExcHeapIdx <= 0)
         throw std::runtime_error(
             "NLang VM: join target failed without an exception object");
+    //v0.17.5: record this waiter's async causal edge before the rethrow.
+    if (!info->awaitSite.empty())
+        AppendAsyncTrace(target->failExcHeapIdx,
+            "awaited by " + info->awaitSite + " from task "
+            + std::to_string(info->id));
     ResumeThrowExcIdxRef() = target->failExcHeapIdx;
 }
 

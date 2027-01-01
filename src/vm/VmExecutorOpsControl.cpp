@@ -316,7 +316,7 @@ void VmExecutor::OpThrow(BytecodeReader& reader, uint8_t* locals) {
     //Debugger checkpoint at the throw site, before unwinding
     //starts (user throws do not pass through
     //RaiseNlangException — same checkpoint, shared helper).
-    FireOnThrow();
+    FireOnThrow(heapIdx);
     throw NLangThrow(heapIdx, ThrownMessageOf(heapIdx, "user throw"));
 }
 
@@ -342,7 +342,7 @@ void VmExecutor::OpRethrow() {
     CaptureBacktraceOnFirstThrow(h);
     //Debugger checkpoint at the rethrow site (same contract as
     //OP_Throw / RaiseNlangException).
-    FireOnThrow();
+    FireOnThrow(h);
     throw NLangThrow(h, ThrownMessageOf(h, "rethrow"));
 }
 

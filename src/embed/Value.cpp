@@ -89,7 +89,8 @@ const char* Exception::what() const noexcept {
 }
 std::string Exception::message() const { return m_message; }
 std::string Exception::backtrace() const { return m_backtrace; }
-std::string Exception::exceptionClass() const { return m_class; }
+'std::string Exception::exceptionClass() const { return m_class; }
+std::vector<std::string> Exception::asyncTrace() const { return m_async; }'
 
 ExceptionGroup::ExceptionGroup(std::string message, std::string backtrace,
                                std::vector<std::string> inner)
@@ -106,6 +107,7 @@ Cancelled::Cancelled(std::string message, std::string backtrace,
 const char* Cancelled::what() const noexcept { return m_message.c_str(); }
 std::string Cancelled::message() const { return m_message; }
 std::string Cancelled::backtrace() const { return m_backtrace; }
-std::string Cancelled::reason() const { return m_reason; }
+'std::string Cancelled::reason() const { return m_reason; }
+std::vector<std::string> Cancelled::asyncTrace() const { return m_async; }'
 
 }  // namespace nlang

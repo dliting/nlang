@@ -1,0 +1,13 @@
+//v0.17.5: a join rethrow carries the waiter's async causal edge.
+import thread;
+void boom() { throw Exception("boom"); }
+int main() {
+    Thread t = thread.spawn(boom);
+    try {
+        thread.join(t);
+        return 1;
+    } catch (Exception e) {
+        if (e.asyncBacktrace.length() == 0) return 2;
+        return 7;
+    }
+}

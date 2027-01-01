@@ -244,6 +244,12 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
             m_structHeap[static_cast<size_t>(supHeapIdx)][1] = supHandle;
             m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = supHeapIdx;
         }
+        int32_t asyncHeap = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (asyncHeap > 0) {
+            m_structHeap[static_cast<size_t>(asyncHeap)][1] = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = asyncHeap;
+        }
         return;
     }
 
@@ -279,7 +285,7 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
                 "ExceptionGroup requires at least one exception");
         m_structHeap[static_cast<size_t>(thisHeapIdx)][1] = msgHandle;
         m_structHeap[static_cast<size_t>(thisHeapIdx)][5] = causeIdx;
-        m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = innerIdx;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][11] = innerIdx;
         int32_t bt = AllocClassOnHeap(
             static_cast<uint16_t>(m_listClassIdx));
         if (bt > 0) {
@@ -291,6 +297,13 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
         if (sup > 0) {
             m_structHeap[static_cast<size_t>(sup)][1] = AllocListHandle();
             m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = sup;
+        }
+        int32_t asyncList = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (asyncList > 0) {
+            m_structHeap[static_cast<size_t>(asyncList)][1]
+                = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = asyncList;
         }
         return;
     }
@@ -317,12 +330,18 @@ void VmExecutor::ExecuteIntrinsic(uint16_t intrinsicId, uint16_t callParamBase,
                     sizeof(causeIdx));
         m_structHeap[static_cast<size_t>(thisHeapIdx)][1] = msgHandle;
         m_structHeap[static_cast<size_t>(thisHeapIdx)][5] = causeIdx;
-        m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = reasonHandle;
+        m_structHeap[static_cast<size_t>(thisHeapIdx)][11] = reasonHandle;
         int32_t supHeapIdx = AllocClassOnHeap(
             static_cast<uint16_t>(m_listClassIdx));
         if (supHeapIdx > 0) {
             m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
             m_structHeap[static_cast<size_t>(thisHeapIdx)][7] = supHeapIdx;
+        }
+        int32_t asyncHeap = AllocClassOnHeap(
+            static_cast<uint16_t>(m_listClassIdx));
+        if (asyncHeap > 0) {
+            m_structHeap[static_cast<size_t>(asyncHeap)][1] = AllocListHandle();
+            m_structHeap[static_cast<size_t>(thisHeapIdx)][9] = asyncHeap;
         }
         int32_t listHeapIdx = AllocClassOnHeap(
             static_cast<uint16_t>(m_listClassIdx));

@@ -1,0 +1,5 @@
+Runtime error: ExceptionGroup: 2 task(s) failed
+  - Exception: b1
+  - Exception: b2
+Async cause:
+  via aggregated child failures while task 0 drained (spawned at main)

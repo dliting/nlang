@@ -45,6 +45,8 @@ struct StopInfo
     uint32_t line = 0;
     uint16_t funcIdx = 0;
     size_t depth = 0;
+    int32_t exceptionHeapIdx = 0;          //v0.17.5
+    std::vector<std::string> asyncTrace;   //v0.17.5 (Throw only)
     std::vector<int> breakpointIds;
 };
 

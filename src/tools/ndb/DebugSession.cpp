@@ -66,6 +66,11 @@ void DebugSession::OnStopped(const StopInfo& stop) {
     }
     case StopInfo::Reason::Throw:
         ReportStop("Throw:");
+        if (!stop.asyncTrace.empty()) {
+            m_out << "Async cause:\n";
+            for (const auto& entry : stop.asyncTrace)
+                m_out << "  via " << entry << "\n";
+        }
         break;
     case StopInfo::Reason::Initial:
     case StopInfo::Reason::Step:

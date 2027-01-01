@@ -377,8 +377,12 @@ void DebugSessionController::OnThrow(const DebugStopInfo& stop,
     }
     if (!breakOnThrow)
         return;
-    Freeze(StopInfo{StopInfo::Reason::Throw, stop.contextId, 0,
-                    stop.line, stop.funcIdx, stop.depth}, view);
+    StopInfo info{StopInfo::Reason::Throw, stop.contextId, 0,
+                  stop.line, stop.funcIdx, stop.depth};
+    info.exceptionHeapIdx = stop.exceptionHeapIdx;
+    if (stop.exceptionHeapIdx > 0)
+        info.asyncTrace = view.ExceptionAsyncTrace(stop.exceptionHeapIdx);
+    Freeze(std::move(info), view);
 }
 
 //Announce the freeze, then block in the front end's pump until a resume

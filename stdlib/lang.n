@@ -21,6 +21,7 @@ const class Throwable {
     public List<string> backtrace;
     public Throwable cause;
     public List<Throwable> suppressed;
+    public List<string> asyncBacktrace;
     private native Throwable(string message, Throwable cause = null);
 }
 

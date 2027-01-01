@@ -81,7 +81,7 @@ uint16_t VmExecutor::CurrentFuncIdx() const {
         EvalStack().back().func - m_currModule->functions.data());
 }
 
-void VmExecutor::FireOnThrow() {
+void VmExecutor::FireOnThrow(int32_t exceptionHeapIdx) {
     //K4: every context reports throws (break-on-throw covers spawned
     //contexts; the payload identifies which one).
     if (!DebugHooksActive()) return;
@@ -103,6 +103,25 @@ void VmExecutor::FireOnThrow() {
     stop.depth = EvalStack().size();
     m_pDebugHooks->OnThrow(stop, *this);
     SyncDebugFocus();
+}
+
+std::vector<std::string> VmExecutor::ExceptionAsyncTrace(
+        int32_t heapIdx) const {
+    std::vector<std::string> out;
+    if (heapIdx <= 0
+        || static_cast<size_t>(heapIdx) >= m_structHeap.size())
+        return out;
+    const int32_t listHeap = m_structHeap[static_cast<size_t>(heapIdx)][9];
+    if (listHeap <= 0
+        || static_cast<size_t>(listHeap) >= m_structHeap.size())
+        return out;
+    const int32_t handle = m_structHeap[static_cast<size_t>(listHeap)][1];
+    if (handle <= 0 || static_cast<size_t>(handle) > m_listStore.size())
+        return out;
+    for (int32_t item : m_listStore[static_cast<size_t>(handle) - 1].elements)
+        if (item > 0)
+            out.push_back(StrValCopy(item));
+    return out;
 }
 
 // --- IVmDebugView ---

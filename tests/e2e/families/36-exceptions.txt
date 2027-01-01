@@ -33,6 +33,7 @@ exception_catch_throwable_binding 3
 exception_user_cause_throwable 1
 exception_group_throw 7
 exception_suppressed_cleanup 7
+exception_async_join 7
 compile_error_new_throwable compile_error
 compile_error_throw_throwable_root compile_error
 compile_error_rethrow_value_throwable_catch compile_error

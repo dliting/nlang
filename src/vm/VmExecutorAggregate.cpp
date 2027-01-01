@@ -4,6 +4,7 @@
     exception, and the shared multi-line report formatter.
 ---*/
 #include "VmExecutor.h"
+#include "FramePosition.h"
 #include <algorithm>
 #include <sstream>
 #include <unordered_set>
@@ -32,6 +33,12 @@ int32_t VmExecutor::BuildExceptionGroup(
         m_structHeap[static_cast<size_t>(sup)][1] = AllocListHandle();
         m_structHeap[static_cast<size_t>(groupIdx)][7] = sup;
     }
+    int32_t asyncList = AllocClassOnHeap(
+        static_cast<uint16_t>(m_listClassIdx));
+    if (asyncList > 0) {
+        m_structHeap[static_cast<size_t>(asyncList)][1] = AllocListHandle();
+        m_structHeap[static_cast<size_t>(groupIdx)][9] = asyncList;
+    }
     int32_t inner = AllocClassOnHeap(static_cast<uint16_t>(m_listClassIdx));
     if (inner > 0) {
         const int32_t handle = AllocListHandle();
@@ -42,12 +49,47 @@ int32_t VmExecutor::BuildExceptionGroup(
             for (const auto& item : failures)
                 elems.push_back(item.second);
         }
-        m_structHeap[static_cast<size_t>(groupIdx)][9] = inner;
+        m_structHeap[static_cast<size_t>(groupIdx)][11] = inner;
     }
     return groupIdx;
 }
 
-//Append one replaced exception to the target's suppressed List (cell7),
+std::string VmExecutor::SiteOfFrame(const CallFrame& frame) const {
+    if (!frame.func)
+        return "<unknown>";
+    const FramePosition pos = PositionOfFrame(frame);
+    std::string site = frame.func->name;
+    site += " (" + frame.func->sourceFile + ":"
+        + (pos.line > 0 ? std::to_string(pos.line) : "?") + ")";
+    return site;
+}
+
+//Append one async causal entry (List<string> cell9), de-duplicated by
+//text. The new string is created under the Container lock and pushed
+//immediately; the exception object is rooted by its context/in-flight
+//handle.
+void VmExecutor::AppendAsyncTrace(int32_t excIdx, const std::string& entry) {
+    if (excIdx <= 0 || static_cast<size_t>(excIdx) >= m_structHeap.size())
+        return;
+    DomainGuard g(m_domainLocks, DomainId::Container);
+    int32_t listHeap = m_structHeap[static_cast<size_t>(excIdx)][9];
+    if (listHeap <= 0 || static_cast<size_t>(listHeap) >= m_structHeap.size())
+        return;
+    const int32_t handle = m_structHeap[static_cast<size_t>(listHeap)][1];
+    if (handle <= 0 || static_cast<size_t>(handle) > m_listStore.size())
+        return;
+    auto& elems = m_listStore[static_cast<size_t>(handle) - 1].elements;
+    for (int32_t existing : elems) {
+        try {
+            if (existing > 0 && StrValCopy(existing) == entry)
+                return;
+        } catch (const std::runtime_error&) {
+        }
+    }
+    elems.push_back(CreateNewString(entry));
+}
+
+//Append one replaced exception to the target''s suppressed List (cell7),
 //de-duplicated by heap handle. An exception without a usable list is a
 //silent no-op (defensive: VM-built exceptions always get one).
 void VmExecutor::AppendSuppressed(int32_t targetExcIdx,
@@ -129,7 +171,7 @@ std::string VmExecutor::FormatExceptionReport(int32_t excIdx) {
         && m_structHeap[static_cast<size_t>(excIdx)][0]
                == m_exceptionGroupClassIdx;
     if (group) {
-        int32_t innerList = m_structHeap[static_cast<size_t>(excIdx)][9];
+        int32_t innerList = m_structHeap[static_cast<size_t>(excIdx)][11];
         int32_t handle = innerList > 0
             ? m_structHeap[static_cast<size_t>(innerList)][1] : 0;
         if (handle > 0 && static_cast<size_t>(handle) <= m_listStore.size())
@@ -149,6 +191,22 @@ std::string VmExecutor::FormatExceptionReport(int32_t excIdx) {
             << ExcMessage(*this, cause);
         cause = static_cast<size_t>(cause) < m_structHeap.size()
             ? m_structHeap[static_cast<size_t>(cause)][5] : 0;
+    }
+    //v0.17.5: async causal chain (cell9 List<string>).
+    int32_t asyncList = excIdx > 0
+        && static_cast<size_t>(excIdx) < m_structHeap.size()
+        ? m_structHeap[static_cast<size_t>(excIdx)][9] : 0;
+    int32_t asyncHandle = asyncList > 0
+        ? m_structHeap[static_cast<size_t>(asyncList)][1] : 0;
+    if (asyncHandle > 0
+        && static_cast<size_t>(asyncHandle) <= m_listStore.size()) {
+        std::string lines;
+        for (int32_t item : m_listStore[static_cast<size_t>(asyncHandle) - 1]
+                                .elements)
+            if (item > 0)
+                lines += "\n  via " + StrValCopy(item);
+        if (!lines.empty())
+            out << "\nAsync cause:" << lines;
     }
     return out.str();
 }

@@ -13,6 +13,7 @@ namespace nlang {
 //in (0 = main, spawned contexts count up from 1).
 struct DebugStopInfo {
     int contextId = 0;
+    int32_t exceptionHeapIdx = 0;   //v0.17.5 (0 = none)
     uint16_t pc = 0;
     uint32_t line = 0;
     uint16_t funcIdx = 0;
@@ -94,6 +95,10 @@ public:
     //phases — module-lifetime state, not per-frame. Default: none (a
     //view without a module reports no slots).
     virtual std::vector<DebugStaticSlotInfo> StaticSlots() const {
+        return {};
+    }
+    //v0.17.5: async causal chain of an exception object.
+    virtual std::vector<std::string> ExceptionAsyncTrace(int32_t) const {
         return {};
     }
     //K7: the freeze parking bracket, driven by the session controller

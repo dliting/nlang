@@ -100,7 +100,7 @@ std::string FormatBacktraceFrame(const std::string& funcName,
     }
     //Debugger checkpoint at the throw site, before unwinding starts
     //(the full NLang stack is still alive).
-    FireOnThrow();
+    FireOnThrow(heapIdx);
     //v0.12.4 D8: route the report through ThrownMessageOf so VM-raised
     //failures print the same "<Type>: <message>" top line as user
     //throws (the old raw msg lost the type name).
@@ -140,12 +140,18 @@ int32_t VmExecutor::BuildNlangException(int16_t classIdx,
     //further allocations happen before the throw.
     if (listHeapIdx > 0)
         m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
-    //v0.17.4: cell[7] suppressed empty list.
+    //v0.17.4: cell[7] suppressed empty list; v0.17.5: cell[9] async.
     int32_t supHeapIdx = AllocClassOnHeap(
         static_cast<uint16_t>(m_listClassIdx));
     if (supHeapIdx > 0) {
         m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
         m_structHeap[static_cast<size_t>(heapIdx)][7] = supHeapIdx;
+    }
+    int32_t asyncHeap = AllocClassOnHeap(
+        static_cast<uint16_t>(m_listClassIdx));
+    if (asyncHeap > 0) {
+        m_structHeap[static_cast<size_t>(asyncHeap)][1] = AllocListHandle();
+        m_structHeap[static_cast<size_t>(heapIdx)][9] = asyncHeap;
     }
     return heapIdx;
 }
@@ -163,7 +169,7 @@ int32_t VmExecutor::BuildCancelled(const std::string& reason) {
     int32_t reasonHandle = CreateNewString(reason);
     m_structHeap[static_cast<size_t>(heapIdx)][1] = msgHandle;
     m_structHeap[static_cast<size_t>(heapIdx)][5] = 0;
-    m_structHeap[static_cast<size_t>(heapIdx)][9] = reasonHandle;
+    m_structHeap[static_cast<size_t>(heapIdx)][11] = reasonHandle;
     int32_t listHeapIdx = CreateBacktraceList();
     if (listHeapIdx > 0)
         m_structHeap[static_cast<size_t>(heapIdx)][3] = listHeapIdx;
@@ -172,6 +178,12 @@ int32_t VmExecutor::BuildCancelled(const std::string& reason) {
     if (supHeapIdx > 0) {
         m_structHeap[static_cast<size_t>(supHeapIdx)][1] = AllocListHandle();
         m_structHeap[static_cast<size_t>(heapIdx)][7] = supHeapIdx;
+    }
+    int32_t asyncHeap = AllocClassOnHeap(
+        static_cast<uint16_t>(m_listClassIdx));
+    if (asyncHeap > 0) {
+        m_structHeap[static_cast<size_t>(asyncHeap)][1] = AllocListHandle();
+        m_structHeap[static_cast<size_t>(heapIdx)][9] = asyncHeap;
     }
     return heapIdx;
 }

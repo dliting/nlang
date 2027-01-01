@@ -90,8 +90,12 @@ public:
     //v0.17.4: multi-line report for an exception object (group children,
     //suppressed section). Public for the nvm host report.
     std::string FormatExceptionReport(int32_t excIdx);
+    std::vector<std::string> ExceptionAsyncTrace(int32_t heapIdx) const override;
     //v0.17.4: wire the scheduler domain exception callbacks.
     void InstallDomainExceptionOps();
+    //v0.17.5: async causal backtrace support.
+    std::string SiteOfFrame(const CallFrame& frame) const;
+    void AppendAsyncTrace(int32_t excIdx, const std::string& entry);
     void AppendSuppressedReport(std::ostringstream& out, int32_t excIdx);
     //v0.17.3: host surfacing after the domain drain and the main-stop test.
     void SurfaceMainTerminal();
@@ -1123,8 +1127,13 @@ private:
     //v0.12.7 Task 4: `Array(dims)` — the rank is dims.length() and the
     //extents are the dims payload, validated through AllocArrayOnHeap.
     void OpAllocArrayDyn(BytecodeReader& reader, uint8_t* locals);
+    //v0.14.22 D-2/D-3 (ported): the single coordinate normalization for
+    //language-level subscript positions — a negative position counts
+    //from the end (one add, never clamped; -len-1 stays negative and
+    //fails the caller's own bounds gate). int64 in/out.
+    static int64_t WrapSubscriptIndex(int64_t idx, int64_t len);
     //Row-major element address shared by the element op family: per-dim
-    //bounds check (catchable OOB naming the dimension), then the flat
+    //wrap + bounds check (catchable OOB naming the dimension), then the flat
     //index in OWNER payload space — an owning record folds computed
     //row-major strides from offset 0, a view folds its recorded strides
     //from its recorded offset. The caller has already gated
@@ -3014,7 +3023,7 @@ private:
     //frame's position (PositionOfFrame): the interval of the raising
     //instruction, or the throw point when that interval is synthetic.
     //Definition in VmExecutorDebug.cpp.
-    void FireOnThrow();
+    void FireOnThrow(int32_t exceptionHeapIdx = 0);
 
     //v0.13.22 Task 6: the OnStatement checkpoint, fired by the arrival
     //check in DispatchSegment<true> when the in-flight instruction

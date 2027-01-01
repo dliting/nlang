@@ -1,0 +1,10 @@
+//v0.17.5: domain aggregation records an async cause on the group.
+import thread;
+void b1() { throw Exception("b1"); }
+void b2() { throw Exception("b2"); }
+int main() {
+    Thread t1 = thread.spawn(b1);
+    Thread t2 = thread.spawn(b2);
+    thread.sleep(200);
+    return 0;
+}

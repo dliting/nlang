@@ -89,13 +89,18 @@ bool VmExecutor::IntrinsicFutureGet(uint16_t callParamBase,
     }
     if (ctx.state == ContextState::Failed) {
         m_spScheduler->MarkFailureObserved(ctx.id);
+        AppendAsyncTrace(ctx.failExcHeapIdx,
+            "awaited by " + SiteOfFrame(EvalStack().back())
+            + " from task " + std::to_string(selfId));
         ThrowJoinTargetFailure(ctx.failExcHeapIdx);
     }
     if (ctx.state == ContextState::Cancelled)
         ThrowJoinTargetFailure(ctx.cancelExcHeapIdx);
-    //Gate BEFORE mutating scheduler state (decision 2 spec (a)): the
-    //nested-window rejection must not leave a half-parked context.
+    //Gate BEFORE mutating scheduler state (decision 2 spec (a)):
+    //the nested-window rejection must not leave a half-parked context.
     EnsureSuspensionAllowed();
+    m_spScheduler->FindMutable(selfId)->awaitSite
+        = SiteOfFrame(EvalStack().back());
     m_spScheduler->FindMutable(selfId)->joinResultDst = pResult;
     m_spScheduler->ParkForJoin(selfId, ctx.id);
     RequestPark(ParkSignal::Reason::Join);   //[[noreturn]]

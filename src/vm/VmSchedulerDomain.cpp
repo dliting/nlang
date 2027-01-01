@@ -93,10 +93,12 @@ VmScheduler::CollectUnobservedFailures(ExecutionContext* parent) {
 
 void VmScheduler::SetDomainExceptionOps(
         std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)> makeGroup,
-        std::function<void(int32_t,int32_t)> appendSuppressed) {
+        std::function<void(int32_t,int32_t)> appendSuppressed,
+        std::function<void(int,int,int32_t,int32_t)> noteAsync) {
     GilEnsureGuard g(*this);
     m_makeGroup = std::move(makeGroup);
     m_appendSuppressed = std::move(appendSuppressed);
+    m_noteDomainAsync = std::move(noteAsync);
 }
 
 void VmScheduler::MarkFailuresObserved(
@@ -110,6 +112,15 @@ void VmScheduler::DecideDomainOutcome(
         ExecutionContext* ctx,
         const std::vector<std::pair<int, int32_t>>& failures,
         ContextState& terminal, int32_t& terminalExc) {
+    bool grouped = false;
+    auto noteAll = [&](int32_t groupExc) {
+        if (!m_noteDomainAsync)
+            return;
+        for (const auto& f : failures)
+            m_noteDomainAsync(ctx->id, f.first, f.second, groupExc);
+        if (groupExc > 0)
+            m_noteDomainAsync(ctx->id, -1, 0, groupExc);
+    };
     switch (ctx->domainOutcome) {
     case ExecutionContext::DomainOutcome::Failed:
         terminal = ContextState::Failed;
@@ -121,12 +132,14 @@ void VmScheduler::DecideDomainOutcome(
             terminalExc = ctx->domainExcHeapIdx;
         } else if (failures.size() >= 2) {
             terminalExc = m_makeGroup ? m_makeGroup(failures) : 0;
+            grouped = terminalExc > 0;
             if (terminalExc <= 0) terminalExc = failures.front().second;
             MarkFailuresObserved(failures);
         } else if (failures.size() == 1) {
             terminalExc = failures.front().second;
             MarkFailuresObserved(failures);
         }
+        noteAll(grouped ? terminalExc : 0);
         break;
     case ExecutionContext::DomainOutcome::Cancelled:
         terminal = ContextState::Cancelled;
@@ -136,11 +149,13 @@ void VmScheduler::DecideDomainOutcome(
         MarkFailuresObserved(failures);
         terminalExc = ctx->domainExcHeapIdx;
         ctx->cancelExcHeapIdx = terminalExc;
+        noteAll(0);
         break;
     default: {
         int32_t exc = 0;
         if (failures.size() >= 2) {
             exc = m_makeGroup ? m_makeGroup(failures) : 0;
+            grouped = exc > 0;
             if (exc <= 0) exc = failures.front().second;
         } else if (failures.size() == 1) {
             exc = failures.front().second;
@@ -150,6 +165,7 @@ void VmScheduler::DecideDomainOutcome(
             terminalExc = exc;
             MarkFailuresObserved(failures);
         }
+        noteAll(grouped ? exc : 0);
         break;
     }
     }

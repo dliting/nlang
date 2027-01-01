@@ -243,6 +243,9 @@ struct ExecutionContext {
     int32_t domainExcHeapIdx = 0;
     std::vector<std::pair<int, int32_t>> domainFailures;
     std::string cancelReason;
+    //v0.17.5: async cause sites (written by the executor).
+    std::string spawnSite;
+    std::string awaitSite;
     int32_t cancelExcHeapIdx = 0;
     //Slice 7：ParkedTimer 的唤醒时刻（epoch = 未排定）。
     std::chrono::steady_clock::time_point wakeAt{};
@@ -574,7 +577,8 @@ public:
     //append a suppressed item); they must not throw.
     void SetDomainExceptionOps(
         std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)> makeGroup,
-        std::function<void(int32_t,int32_t)> appendSuppressed);
+        std::function<void(int32_t,int32_t)> appendSuppressed,
+        std::function<void(int,int,int32_t,int32_t)> noteAsync);
     //Publish the delivered Cancelled object as a GC root on the context.
     void SetCancelException(int id, int32_t excIdx);
 
@@ -949,6 +953,7 @@ private:
     std::function<int32_t(const std::vector<std::pair<int,int32_t>>&)>
         m_makeGroup;
     std::function<void(int32_t,int32_t)> m_appendSuppressed;
+    std::function<void(int,int,int32_t,int32_t)> m_noteDomainAsync;
     std::deque<int> m_runQueue;                 //Runnable 且未被载体持有
     //定时器线性表（Slice 7 生产者接入；本片恒空，Reset 负责清空）。
     struct TimerEntry {

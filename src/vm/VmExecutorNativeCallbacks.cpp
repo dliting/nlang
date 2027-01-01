@@ -66,7 +66,7 @@ void VmExecutor::NativeRaiseException(NativeHost* self, int exceptionKind,
         heapIdx = e->BuildNlangException(classIdx, text);
         e->RootCreatedNativeHandle(heapIdx);
     }
-    e->FireOnThrow();
+    e->FireOnThrow(heapIdx);
     throw NLangThrow(heapIdx, text);
 }
 

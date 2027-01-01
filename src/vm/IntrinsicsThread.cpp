@@ -240,6 +240,7 @@ bool VmExecutor::IntrinsicSpawn(uint16_t callParamBase, uint8_t* locals,
     //spawning context's domain until thread.detach.
     m_spScheduler->RegisterChild(m_spScheduler->CurrentContextId(), ctxId);
     ExecutionContext* ctx = m_spScheduler->FindMutable(ctxId);
+    ctx->spawnSite = SiteOfFrame(EvalStack().back());   //v0.17.5
     //K3: the GC root arm classifies a Finished context's resultCell by
     //this kind — a reference-T Future would lose its value before get().
     ctx->resultKind = callee.returnTypeKind;
@@ -331,13 +332,18 @@ bool VmExecutor::IntrinsicJoin(uint16_t callParamBase, uint8_t* locals)
         return true;
     if (target->state == ContextState::Failed) {
         m_spScheduler->MarkFailureObserved(targetId);
+        AppendAsyncTrace(target->failExcHeapIdx,
+            "awaited by " + SiteOfFrame(EvalStack().back())
+            + " from task " + std::to_string(selfId));
         ThrowJoinTargetFailure(target->failExcHeapIdx);
     }
     if (target->state == ContextState::Cancelled)
         ThrowJoinTargetFailure(target->cancelExcHeapIdx);
-    //Gate BEFORE mutating scheduler state (decision 2 spec (a)): the
-    //nested-window rejection must not leave a half-parked context.
+    //Gate BEFORE mutating scheduler state (decision 2 spec (a)):
+    //the nested-window rejection must not leave a half-parked context.
     EnsureSuspensionAllowed();
+    m_spScheduler->FindMutable(selfId)->awaitSite
+        = SiteOfFrame(EvalStack().back());
     m_spScheduler->ParkForJoin(selfId, targetId);
     RequestPark(ParkSignal::Reason::Join);   //[[noreturn]]
 }
