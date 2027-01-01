@@ -59,7 +59,8 @@ struct Definition {
 };
 
 enum class GoalKind { Assertion, Postcondition, NonzeroDivisor, RuntimeAssert, CallPrecondition, ArrayNonnull, ArrayBounds,
-    NullReceiver, ExceptionEscape, ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease };
+    NullReceiver, ExceptionEscape, ClassInvariant, LoopEntry, LoopPreservation, MeasureNonnegative, MeasureDecrease,
+    StringRange };
 //v0.16.34 sec1: a string or an object reference binds as an opaque whole
 //(a numeral ID the equality comparison carries) — the machine range,
 //wrap and width facts of integers would invent claims the language has
@@ -157,6 +158,17 @@ struct ProofPlan {
     //whose support reaches one report Unknown (无法判定), not Failed —
     //a counterexample the VM could never produce is a false alarm.
     std::unordered_set<TermId> unevidenced;
+    //v0.16.34 sec4: the length face of an opaque string value — one
+    //Machine input row per value term. Strings are immutable, so the row
+    //is global to the plan: every alias of the value reads the same row,
+    //and a copied plan (contract pairs re-read clauses) reproduces rows
+    //only by re-walking the same binding order.
+    std::unordered_map<TermId, TermId> lengths;
+    //v0.16.34 sec4: the mutable counterpart for created lists — one row
+    //per list value, advanced by add, its evidence taken away by any
+    //call (a callee can reach the list through an alias). Claims past
+    //such a call answer Unknown, never a stale count.
+    std::unordered_map<TermId, TermId> listLengths;
     std::vector<Goal> goals;
     std::vector<RangeCheck> ranges;
     // Unsupported constructs no longer abort generation: each diagnostic

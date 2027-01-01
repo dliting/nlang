@@ -4486,6 +4486,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_contract_extras_tests check_contract_extras.py
         NCC $<TARGET_FILE:ncc>)
+    nlang_verification_check(verification_strings_containers_tests check_strings_containers.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_shared_arrays_tests check_shared_arrays.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_audit_tests check_audit.py

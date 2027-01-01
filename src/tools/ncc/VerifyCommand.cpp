@@ -110,6 +110,7 @@ string Property(GoalKind kind)
     case GoalKind::NullReceiver: return "null_receiver";
     case GoalKind::NonzeroDivisor: return "nonzero_divisor";
     case GoalKind::CallPrecondition: return "call_precondition";
+    case GoalKind::StringRange: return "string_range";
     }
     throw std::runtime_error("unknown goal");
 }
@@ -155,8 +156,7 @@ void ReportFunction(Output& out, const FunctionReport& function)
         if (outcome.machine) item.values["$machine"] = *outcome.machine;
         out.Add(std::move(item));
     }
-    //Unsupported constructs are reported once per poisoned path. The other
-    //rows keep their own results, so a real defect is never hidden by them.
+    //Reported once per poisoned path; other rows keep their own results.
     for (const auto& diagnostic : plan.diagnostics) {
         Check item{function.name, diagnostic.property, "Unsupported", diagnostic.message};
         item.location = diagnostic.site;

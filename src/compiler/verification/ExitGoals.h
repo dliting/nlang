@@ -99,11 +99,15 @@ template<class G>
 void Transfer(G& g, Pending exit)
 {
     auto& site = *exit.site;
-    bool edge = site.Kind() == NK_BreakStmt || site.Kind() == NK_ContinueStmt;
+    const bool edge = site.Kind() == NK_BreakStmt || site.Kind() == NK_ContinueStmt;
     if (g.handler && (!edge || g.handler->loop == g.loop)) {
         g.handler->pending.push_back(std::move(exit));
+    } else if (site.Kind() == NK_BreakStmt && g.brk) {
+        //v0.16.34 sec3: the switch barrier — break leaves the switch,
+        //not the enclosing loop.
+        g.brk->exits.push_back(std::move(exit.state));
     } else if (edge) {
-        if (!g.loop) Reject(site, "loop edge outside annotated while");
+        if (!g.loop) Reject(site, "loop edge outside an annotated loop");
         auto& states = site.Kind() == NK_BreakStmt ? g.loop->exits : g.loop->backs;
         states.push_back(std::move(exit.state));
     } else if (exit.source) {

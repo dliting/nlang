@@ -13,7 +13,7 @@ import tempfile
 from verification_audit import (ROOT, SOLVER_MS, PROCESS_SECONDS, checkout, digest, identity,
                                 library, library_inputs, portable, run)
 
-GENERATOR = 1
+GENERATOR = 2
 MIN_INT, MAX_INT = -(2**31), 2**31 - 1
 REDUCTION_BUDGET = 8
 BOUNDARIES = (
@@ -23,14 +23,16 @@ BOUNDARIES = (
     (3, ("loop", 4)), (-4, ("cleanup", 2)),
     (-1, ("branch", 5)), (0, ("branch", -3)),
 )
-KINDS = ("add", "sub", "narrow", "short", "branch", "loop", "cleanup")
+KINDS = ("add", "sub", "narrow", "short", "branch", "loop", "for", "cleanup")
 
 
 def scalar_ops(rng, count):
     ops = []
     for _ in range(count):
         kind = rng.choice(KINDS)
-        arg = 0 if kind == "narrow" else rng.randint(0, 5) if kind == "loop" else rng.randint(-9, 9)
+        arg = (0 if kind == "narrow"
+               else rng.randint(0, 5) if kind in ("loop", "for")
+               else rng.randint(-9, 9))
         ops.append((kind, arg))
     return ops
 
@@ -43,10 +45,16 @@ def generate(seed, index):
     #v0.16.34 sec1: three program shapes. Array probes store into a created
     #two-cell array; reference probes pass a local through a clause-backed
     #write-back (set6). Both stay deterministic so the oracle is exact.
-    shape = rng.choice(("scalar", "scalar", "array", "ref"))
+    #v0.16.34 sec3: loop forms join the roster — the annotated for carries
+    #its counter in init/fini, and foreach walks a bracket literal the
+    #enumeration expands exactly.
+    shape = rng.choice(("scalar", "scalar", "array", "ref", "for", "each"))
     if shape == "array":
         ops = [("aset", (rng.randint(0, 1), rng.randint(-9, 9)))
                for _ in range(rng.randint(2, 3))]
+        return 0, ops, index % 2 == 0
+    if shape == "each":
+        ops = [("each", tuple(rng.randint(-9, 9) for _ in range(rng.randint(2, 3))))]
         return 0, ops, index % 2 == 0
     if shape == "ref":
         cut = rng.randint(0, 2)
@@ -95,6 +103,16 @@ def interpret(x, ops):
             while count < arg:
                 count += 1
             y = signed(y + count)
+        elif kind == "for":
+            # The for loop's counter lives in init/fini; the oracle sees
+            # the same iteration count.
+            count = 0
+            while count < arg:
+                count += 1
+            y = signed(y + count)
+        elif kind == "each":
+            for element in arg:
+                y = signed(y + element)
         elif kind == "cleanup":
             # The inner finally executes before the outer handler.
             y = signed(signed(y + 1) + arg)
@@ -117,6 +135,15 @@ def render(x, ops, expected):
             lines.append(f"    a[{index}] = {literal(value)};")
         lines += ["    return a[0] + a[1];", "}",
                   "int main() { io.printLine(probe()); return 0; }"]
+        return "\n".join(lines) + "\n"
+    if any(kind == "each" for kind, _ in ops):
+        values = next(arg for kind, arg in ops if kind == "each")
+        lines = ["import io;", f"@ensures(result == {literal(expected)})",
+                 "int probe() {", "    int y = 0;",
+                 "    int[] a = [" + ", ".join(literal(v) for v in values) + "];",
+                 "    foreach (int x in a) {", "        y = y + x;", "    }",
+                 "    return y;", "}",
+                 "int main() { io.printLine(probe()); return 0; }"]
         return "\n".join(lines) + "\n"
     ref = any(kind == "refset" for kind, _ in ops)
     lines = ["import io;"]
@@ -142,6 +169,11 @@ def render(x, ops, expected):
                      f"    @decreases({n} - {counter})\n"
                      f"    while ({counter} < {n}) {{ {counter} += 1; }}\n"
                      f"    y = y + {counter};"),
+            "for": (f"int {counter} = 0;\n"
+                    f"    @invariant(0 <= {counter} && {counter} <= {n})\n"
+                    f"    @decreases({n} - {counter})\n"
+                    f"    for ({counter} = 0; {counter} < {n}; {counter} += 1) {{}}\n"
+                    f"    y = y + {counter};"),
             "cleanup": ('try { try { throw Exception("probe"); } finally { y = y + 1; } } '
                         f'catch (Exception e) {{ y = y + {n}; }}'),
         }[kind]
@@ -192,7 +224,7 @@ def observe(paths, x, ops, positive, emit=render):
     trace = interpret(x, ops)
     expected = trace[-1] if positive else signed(trace[-1] + 1)
     source = emit(x, ops, expected)
-    probe = "Int32 probe()" if any(kind in ("aset", "refset") for kind, _ in ops) \
+    probe = "Int32 probe()" if any(kind in ("aset", "refset", "each") for kind, _ in ops) \
         else "Int32 probe(Int32 x)"
     item = {"input": x, "ops": ops, "trace": trace, "expected": expected, "source": source,
             "positive": positive, "outcome": "inconclusive"}
@@ -242,7 +274,7 @@ def reduce_case(ops, category, replay, budget=REDUCTION_BUDGET):
         if not arg or record["attempts"] >= budget:
             continue
         candidate = current.copy()
-        candidate[i] = (kind, (0, 0) if kind == "aset" else 0)
+        candidate[i] = (kind, (0, 0) if kind in ("aset", "each") else 0)
         trial = replay(candidate)
         record["attempts"] += 1
         if trial["outcome"] == category:

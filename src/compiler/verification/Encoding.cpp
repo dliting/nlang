@@ -120,16 +120,18 @@ bool Fits(NodeKind type, const string& decimal)
     return magnitude.size() == limit.size() ? magnitude <= limit : magnitude.size() < limit.size();
 }
 
-Encoding Encode(const ProofPlan& plan)
+namespace {
+
+//Declare one SMT constant per term: a symbol becomes declare-const with a
+//machine-range assert (opaque IDs take none), a computed term becomes
+//define-fun of its value. The exact-name table fills in plan order.
+void DeclareTerms(const ProofPlan& plan, Encoding& result, std::ostream& out)
 {
-    Encoding result;
-    std::ostringstream out;
     for (const auto& term : plan.terms) {
         const auto name = Name(result.exact.size());
         const bool boolean = term.type == NK_Bool;
         const string sort = boolean ? "Bool" : "Int";
         const auto& expr = term.expression;
-        string value;
         if (std::holds_alternative<Symbol>(expr)) {
             out << "(declare-const " << name << " " << sort << ")\n";
             //An opaque symbol (string, object reference) is an opaque ID —
@@ -140,13 +142,51 @@ Encoding Encode(const ProofPlan& plan)
             result.exact.push_back(name);
             continue;
         }
-        value = TermValue(plan, term, boolean);
+        auto value = TermValue(plan, term, boolean);
         result.exact.push_back(value);
         //Opaque IDs (strings, object references) take no machine range, no wrap.
         if (!boolean && !Opaque(term.type) && term.domain == Domain::Machine)
             value = Wrap(term.type, value);
         out << "(define-fun " << name << " () " << sort << " " << value << ")\n";
     }
+}
+
+//v0.16.34 sec1: a locally created array's first generation is the
+//fill value everywhere EXCEPT the literal's pinned indices, so the
+//pins fold into the creation define-fun as an ite chain — the same
+//shape a store encodes. A constant fill plus overriding asserts
+//would contradict itself (the define-fun fixes every index).
+void CreationBodies(const ProofPlan& plan, std::unordered_set<TermId>& declared,
+                    std::ostream& out)
+{
+    std::unordered_map<TermId, std::pair<TermId,
+        std::vector<std::pair<TermId, TermId>>>> creations;
+    for (const auto& fill : plan.fills) {
+        if (!creations.emplace(fill.generation,
+                std::make_pair(fill.value, std::vector<std::pair<TermId, TermId>>{})).second)
+            throw Unsupported("duplicate array generation");
+        declared.insert(fill.generation);
+    }
+    for (const auto& pin : plan.pins) {
+        const auto found = creations.find(pin.generation);
+        if (found == creations.end()) throw Unsupported("pin without a creation");
+        found->second.second.push_back({pin.index, pin.value});
+    }
+    for (const auto& [generation, creation] : creations) {
+        auto body = Name(creation.first);
+        for (auto pin = creation.second.rbegin(); pin != creation.second.rend(); ++pin)
+            body = "(ite (= i " + Name(pin->first) + ") " + Name(pin->second) + " " + body + ")";
+        out << "(define-fun elements" << Name(generation) << " ((i Int)) Int " << body << ")\n";
+    }
+}
+
+} // namespace
+
+Encoding Encode(const ProofPlan& plan)
+{
+    Encoding result;
+    std::ostringstream out;
+    DeclareTerms(plan, result, out);
     //Stable reads of the same array and index have the same value.
     std::unordered_set<TermId> declared;
     auto contents = [&](TermId id) {
@@ -155,32 +195,7 @@ Encoding Encode(const ProofPlan& plan)
             out << "(declare-fun " << array << " (Int) Int)\n";
         return array;
     };
-    //v0.16.34 sec1: a locally created array's first generation is the
-    //fill value everywhere EXCEPT the literal's pinned indices, so the
-    //pins fold into the creation define-fun as an ite chain — the same
-    //shape a store encodes. A constant fill plus overriding asserts
-    //would contradict itself (the define-fun fixes every index).
-    {
-        std::unordered_map<TermId, std::pair<TermId,
-            std::vector<std::pair<TermId, TermId>>>> creations;
-        for (const auto& fill : plan.fills) {
-            if (!creations.emplace(fill.generation,
-                    std::make_pair(fill.value, std::vector<std::pair<TermId, TermId>>{})).second)
-                throw Unsupported("duplicate array generation");
-            declared.insert(fill.generation);
-        }
-        for (const auto& pin : plan.pins) {
-            const auto found = creations.find(pin.generation);
-            if (found == creations.end()) throw Unsupported("pin without a creation");
-            found->second.second.push_back({pin.index, pin.value});
-        }
-        for (const auto& [generation, creation] : creations) {
-            auto body = Name(creation.first);
-            for (auto pin = creation.second.rbegin(); pin != creation.second.rend(); ++pin)
-                body = "(ite (= i " + Name(pin->first) + ") " + Name(pin->second) + " " + body + ")";
-            out << "(define-fun elements" << Name(generation) << " ((i Int)) Int " << body << ")\n";
-        }
-    }
+    CreationBodies(plan, declared, out);
     // Each store defines a fresh function on its path, leaving earlier versions intact.
     for (auto write : plan.writes) {
         const auto before = contents(write.before);

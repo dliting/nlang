@@ -5,6 +5,7 @@
 #include "CallSession.h"
 #include "ExitGoals.h"
 #include "CallbackGoals.h"
+#include "StringListGoals.h"
 #include "RuntimeBoundaries.h"
 #include <nlang/compiler/SnMisc.h>
 #include <nlang/compiler/ScriptLocation.h>

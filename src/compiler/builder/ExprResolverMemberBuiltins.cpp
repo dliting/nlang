@@ -220,6 +220,12 @@ void ExprResolveAccessor::CheckFaceArgKinds(SnInvokeExpr &invoke,
 void ExprResolveAccessor::BindFaceMethodResult(SnMemberExpr &snMember,
 	SnFieldExpr *pInnerExpr, SnFunction &fn)
 {
+	//v0.16.34 sec4: bind the matched face onto the invoke, the same
+	//link every other resolved method call carries (enum methods bind
+	//invoke.Field() identically). The name-keyed emitters never read
+	//this field for string receivers; the verifier's contract face
+	//consumption reads the callee through it.
+	pInnerExpr->m_pField = &fn;
 	pInnerExpr->AddFlags(NF_Resolved);
 	//fn.ReturnType() is the declared return EXPRESSION; its resolved
 	//field rides the Field() link. Every face method declares a return

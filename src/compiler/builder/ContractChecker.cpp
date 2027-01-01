@@ -220,6 +220,18 @@ class ContractChecker
                         outer->m_pField = array;
                         return Type::Integer;
                     }
+                    //v0.16.34 sec4: the length face of a string name — and
+                    //of a string return under result — binds the same
+                    //relation the generator reads through its row.
+                    auto *face = array ? array : nullptr;
+                    if (!face && outer->Name() == "result" &&
+                        m_clause.AssertionMode() == Mode::Ensures && m_function)
+                        face = m_function;
+                    if (face && face->EvalDataType() &&
+                        face->EvalDataType()->Kind() == NK_String) {
+                        outer->m_pField = face;
+                        return Type::Integer;
+                    }
                 }
                 auto *local = outer ? Lookup(outer->Name()) : nullptr;
                 //A class-typed local's EvalDataType row IS the class decl.

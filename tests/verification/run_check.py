@@ -43,6 +43,7 @@ SCRIPTS = {
     "check_agent_rules.py": ["{ncc}", "{z3}"],
     "check_refs.py": ["{ncc}", "{z3}"],
     "check_contract_extras.py": ["{ncc}", "{z3}"],
+    "check_strings_containers.py": ["{ncc}", "{z3}"],
     "check_stdlib_selfreview.py": ["{ncc}", "{z3}"],
     "check_counterexample.py": ["{ncc}", "{nvm}", "{z3}"],
     "check_effects.py": ["{ncc}", "{z3}"],

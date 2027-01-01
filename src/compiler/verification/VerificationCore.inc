@@ -85,6 +85,10 @@ struct Generator {
     //path so the honest answer is Unknown, never a false counterexample.
     std::unordered_set<TermId> evidenced;
     LoopEdges* loop = nullptr;
+    //v0.16.34 sec3: a switch is breakable scope — break inside a case
+    //jumps past the switch (out of it, not out of the enclosing loop),
+    //while continue still routes to the loop's back edge.
+    LoopEdges* brk = nullptr;
     Handler* handler = nullptr;
     std::unordered_set<const SyntaxNode*> expanding;
     std::unordered_map<const SnField*, std::size_t> declarations, versions;
@@ -159,6 +163,9 @@ struct Generator {
         const auto type = Scalar(node, field.EvalDataType());
         auto symbol = Add(node, type, Domain::Machine, Symbol{id, 0, field.Name(), Source(field)});
         state.current[&field] = symbol;
+        //v0.16.34 sec4: a string value's length face exists from binding —
+        //the nonnegative invariant rides the whole function's paths.
+        if (type == NK_String) StringLengthRow(*this, state, node, symbol);
         return symbol;
     }
 
@@ -243,7 +250,12 @@ struct Generator {
     std::optional<TermId> Invoke(State& state, SnInvokeExpr& call)
     {
         if (state.guard) Reject(call, "mutex receiver cannot call unverified functions");
-        if (loop) Reject(call, "loop calls require a termination summary");
+        //v0.16.34 sec3: calls compose inside loop bodies. The summary the
+        //guard once demanded is the call path itself — contents and field
+        //rows refresh on evidence, formals restore, and the caller loop's
+        //termination is its own @decreases measure, untouched by the
+        //callee. A callee with no summary surface still answers Unknown
+        //below, never silently green.
         //v0.16.34 sec1: param arrays keep the aliasing reject; owned local
         //arrays only lose their contents generation across a call. Observed
         //object field rows lose theirs the same way — a call could store
@@ -253,13 +265,25 @@ struct Generator {
                 Reject(call, "calls may invalidate stable array contents");
         if (!arrays.empty() || !fieldGenerations.empty())
             RefreshElements(*this, state);
+        //v0.16.34 sec4: a call can add or remove through any list alias
+        //it reaches, so every list row's evidence dies here — claims past
+        //the call answer Unknown, never a stale count.
+        for (auto& [_, row] : plan.listLengths) plan.unevidenced.insert(row);
         auto* fn = call.Callee();
         if (limits.nvm && HasReceiverFields(state))
             Reject(call, "NVM call entry may invalidate receiver fields");
         //v0.16.34 sec1: a constructor call creates an object — a fresh
         //reference with its fields proven from the inlined creation body.
-        if (call.CtorClass())
+        //v0.16.34 sec4: a native List creation mints an opaque value whose
+        //length face starts at zero — the modeled container, not an object.
+        if (call.CtorClass()) {
+            if (call.CtorClass()->Name() == "List") {
+                if (call.Params().begin() != call.Params().end())
+                    Reject(call, "expected a parameterless list creation");
+                return MintListCreation(*this, call);
+            }
             return CreateObject(*this, state, call);
+        }
         //No resolved callee and no lambda under the call's name: the call
         //goes through a func-typed local or field (delegates_tour.n — the
         //default sweep of v0.16.32 sec2 walked main() into this shape and
@@ -429,6 +453,13 @@ struct Generator {
                     if (it == state.current.end()) Reject(expr, "unavailable receiver field");
                     return it->second;
                 }
+                //v0.16.34 sec4: contracted string faces consume as clause
+                //interfaces; their runtime range faults stay model facts.
+                //The result channel forwards so a postcondition's
+                //result.length() binds the returned value. Every other
+                //member call falls to the array length arm.
+                if (auto face = StringListFace(*this, state, member, domain, result))
+                    return *face;
                 return Length(*this, state, member, domain);
             }
             case NK_SubscriptExpr:
@@ -449,6 +480,20 @@ struct Generator {
             }
             case NK_IdentifierExpr:
                 return Bind(state, static_cast<SnIdentifierExpr&>(expr), domain, result);
+            case NK_NewExpr: {
+                //v0.16.34 sec4: the direct-init spelling `T x = T(args);`
+                //decomposes to a new-expression, not an invoke. The List
+                //face mints the same modeled container as the invoke
+                //spelling; every other creation keeps the honest reject.
+                auto& fresh = static_cast<SnNewExpr&>(expr);
+                if (fresh.ClassDecl() && fresh.ClassDecl()->Name() == "List") {
+                    for (auto& arg : fresh.Args())
+                        if (&arg != fresh.ClassName())
+                            Reject(fresh, "expected a parameterless list creation");
+                    return MintListCreation(*this, fresh);
+                }
+                Reject(expr, "unsupported creation expression");
+            }
             case NK_LiteralExpr:
                 return Constant(*this, static_cast<SnLiteralExpr&>(expr), domain);
             case NK_BinaryExpr:
@@ -612,6 +657,7 @@ struct Generator {
         symbol.version = ++versions[field];
         it->second = Add(stmt, type, Domain::Machine, std::move(symbol));
         state.definitions.push_back({it->second, value});
+        TransferRows(plan, value, it->second);
     }
 
     void Return(State& state, const SyntaxNode& site, std::optional<TermId> result)
@@ -624,6 +670,128 @@ struct Generator {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
             auto predicate = Read(state, *clause->Cond(), Domain::Mathematical, result);
             GoalAt(state, GoalKind::Postcondition, *clause, predicate, Source(site));
+        }
+    }
+
+    //v0.16.34 sec3: an integer switch reasons per branch. The emission
+    //gives each case body an implicit exit — no fall-through — and labels
+    //match first-wins, so an arm runs under its equality with every
+    //earlier label unmatched. Labels read in the machine domain; the
+    //other families (string, float, enum) stay outside the modeled face
+    //and answer Unknown through the unsupported-statement reject.
+    void Switch(State state, SnSwitchStmt& stmt, States& out)
+    {
+        const auto* type = stmt.Cond()->EvalDataType();
+        const auto kind = type ? type->Kind() : NK_Void;
+        const auto index = ScalarPrimIndexOf(kind);
+        if (index < 0 || !PrimCategoryIsInteger(kScalarPrims[index].category))
+            Reject(stmt, "switch discriminant is outside the modeled families");
+        const auto disc = Read(state, *stmt.Cond());
+        TermId matched = 0;
+        bool anyLabel = false;
+        States arms;
+        LoopEdges exits;
+        auto* outer = brk;
+        brk = &exits;
+        for (auto* clause : stmt.Cases()) {
+            TermId hit = 0;
+            bool any = false;
+            for (auto* label : clause->Labels()) {
+                const auto value = Read(state, *label);
+                auto equal = Add(*label, NK_Bool, Domain::Machine,
+                    Operation{Op::OP_Equal, disc, value});
+                hit = any ? Add(*label, NK_Bool, Domain::Machine,
+                    Operation{Op::OP_LogicalOr, hit, equal}) : equal;
+                any = true;
+            }
+            if (!any) Reject(*clause, "expected a case label");
+            auto taken = hit;
+            if (anyLabel) {
+                const auto fresh = Add(stmt, NK_Bool, Domain::Machine,
+                    Operation{Op::OP_LogicalAnd, hit,
+                        Add(stmt, NK_Bool, Domain::Machine,
+                            Operation{Op::OP_LogicalNot, matched, {}})});
+                taken = fresh;
+            }
+            State arm = state;
+            arm.path.push_back({taken, true, Source(*clause)});
+            Step(std::move(arm), *clause->Body(), arms);
+            matched = anyLabel ? Add(stmt, NK_Bool, Domain::Machine,
+                Operation{Op::OP_LogicalOr, matched, hit}) : hit;
+            anyLabel = true;
+        }
+        if (stmt.Default()) {
+            State arm = state;
+            if (anyLabel)
+                arm.path.push_back({Add(stmt, NK_Bool, Domain::Machine,
+                    Operation{Op::OP_LogicalNot, matched, {}}), true,
+                    Source(*stmt.Default())});
+            Step(std::move(arm), *stmt.Default(), arms);
+        }
+        brk = outer;
+        for (auto& exit : exits.exits) arms.push_back(std::move(exit));
+        for (auto& arm : arms) out.push_back(std::move(arm));
+    }
+
+    //v0.16.34 sec3: foreach expands by its enumeration shape — the VM's
+    //own indexed lowering. Over a literal length the count is exact: the
+    //walk steps the body once per element with the index as a numeral,
+    //continue folding into the next round and break leaving the loop.
+    //A symbolic length carries no summary for the accumulated values, so
+    //that shape stays an honest unknown instead of a one-round guess.
+    void Foreach(State head, SnForeachStmt& stmt, States& out)
+    {
+        if (head.guard) Reject(stmt, "loops in mutex classes require a lock invariant");
+        const auto& array = Lookup(arrays, head, stmt.Iterable());
+        if (array.dims.size() != 1)
+            Reject(stmt, "expected a rank-1 array iteration");
+        auto* var = stmt.VarLocal();
+        if (!var || !var->EvalDataType() || var->EvalDataType()->Kind() != NK_Int32)
+            Reject(stmt, "expected an int loop variable");
+        const auto& dimTerm = plan.terms.at(array.dims[0]);
+        const auto literal = std::get_if<Literal>(&dimTerm.expression);
+        if (!literal)
+            Reject(stmt, "expected a literal-length array iteration");
+        std::size_t count = 0;
+        try {
+            count = static_cast<std::size_t>(std::stoull(literal->decimal));
+        } catch (const std::logic_error&) {
+            Reject(stmt, "expected a numeral array length");
+        }
+        States active;
+        active.push_back(std::move(head));
+        States breaks;
+        for (std::size_t i = 0; i < count && !active.empty(); ++i) {
+            if (++paths > limits.paths)
+                Reject(stmt, "verification path limit reached");
+            const auto k = Add(stmt, NK_Int32, Domain::Machine,
+                Literal{std::to_string(i)});
+            const auto value = Input(*this, stmt, NK_Int32, array.name + "[read]");
+            if (!evidenced.count(array.generation)) plan.unevidenced.insert(value);
+            plan.reads.push_back({array.generation, k, value});
+            for (auto& one : active) one.current[var] = value;
+            LoopEdges edges;
+            auto* outerLoop = loop;
+            auto* outerBreak = brk;
+            loop = &edges;
+            brk = nullptr;
+            States stepped;
+            for (auto& one : std::exchange(active, {}))
+                Step(std::move(one), *stmt.Body(), stepped);
+            loop = outerLoop;
+            brk = outerBreak;
+            //continue waits for the next round; break leaves the loop.
+            for (auto& back : edges.backs) stepped.push_back(std::move(back));
+            for (auto& exit : edges.exits) breaks.push_back(std::move(exit));
+            active = std::move(stepped);
+        }
+        for (auto& one : active) out.push_back(std::move(one));
+        for (auto& exit : breaks) out.push_back(std::move(exit));
+        for (auto& state : out) {
+            state.current.erase(var);
+            state.arrayAliases.erase(var);
+            state.receiverAliases.erase(var);
+            state.callbacks.erase(var);
         }
     }
 
@@ -646,6 +814,12 @@ struct Generator {
             return;
         case NK_IfStmt:
             Branch(*this, std::move(state), static_cast<SnIfStmt&>(stmt), out);
+            return;
+        case NK_SwitchStmt:
+            Switch(std::move(state), static_cast<SnSwitchStmt&>(stmt), out);
+            return;
+        case NK_ForeachStmt:
+            Foreach(std::move(state), static_cast<SnForeachStmt&>(stmt), out);
             return;
         case NK_ReturnStmt: {
             std::optional<TermId> result;
@@ -676,7 +850,9 @@ struct Generator {
                     continue;
                 }
                 auto id = Declare(state, *decl.pNode, stmt);
-                //Initializers have been lowered to following assignments.
+                //Initializers have been lowered to following assignments
+                //by the resolver (ResolveInitDeclarator detaches them);
+                //the zero definition stands until that assignment runs.
                 auto zero = Add(stmt, plan.terms[id].type, Domain::Machine, Literal{"0"});
                 state.definitions.push_back({id, zero});
             }
@@ -718,8 +894,10 @@ struct Generator {
         for (auto& stmt : block.Statements()) {
             if (active.empty()) break;
             if (spec.Collect(stmt)) continue;
-            if (!spec.invariants.empty() && stmt.Kind() != NK_WhileStmt)
-                Reject(stmt, "loop annotation requires a while statement");
+            //v0.16.34 sec3: for loops carry the same annotation face.
+            if (!spec.invariants.empty() && stmt.Kind() != NK_WhileStmt &&
+                stmt.Kind() != NK_ForStmt)
+                Reject(stmt, "loop annotation requires a loop statement");
             if (stmt.Kind() == NK_LocalDeclStmt)
                 for (auto& decl : static_cast<SnLocalDeclStmt&>(stmt).Decls())
                     locals.push_back(decl.pNode.get());
@@ -733,9 +911,15 @@ struct Generator {
                 const auto mark = next.size();
                 const auto reported = plan.diagnostics.size();
                 try {
-                    if (stmt.Kind() == NK_WhileStmt)
-                        CheckLoop(*this, std::move(current), static_cast<SnWhileStmt&>(stmt), spec, next);
-                    else Step(std::move(current), stmt, next);
+                    if (stmt.Kind() == NK_WhileStmt) {
+                        auto& loop = static_cast<SnWhileStmt&>(stmt);
+                        CheckLoop(*this, std::move(current), spec, next, loop,
+                            *loop.Cond(), *loop.Body(), nullptr);
+                    } else if (stmt.Kind() == NK_ForStmt) {
+                        CheckFor(*this, std::move(current),
+                            static_cast<SnForStmt&>(stmt), spec, next);
+                    } else
+                        Step(std::move(current), stmt, next);
                 } catch (const Diagnostic& error) {
                     next.resize(mark);
                     if (!backup.tainted && plan.diagnostics.size() == reported) {

@@ -1911,6 +1911,12 @@ StatementList: StatementList LoopClauses WhileStmt {
                         $1->push_back($3);
                         $$ = $1;
                     } |
+                    StatementList LoopClauses ForStmt {
+                        std::unique_ptr<SnFunction::ContractList> clauses($2);
+                        for (auto &clause : *clauses) $1->push_back(clause.release());
+                        $1->push_back($3);
+                        $$ = $1;
+                    } |
                     StatementList '@' KT_Assert '(' Expression ')' ';' {
 						$1->push_back(new SnAssertStmt($5, @2, SnAssertStmt::Mode::Verify));
 						$$ = $1;

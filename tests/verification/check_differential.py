@@ -20,6 +20,8 @@ class DifferentialTests(unittest.TestCase):
             (-4, ("short", 3), -4),
             (2, ("short", 3), 5),
             (1, ("loop", 3), 4),
+            (2, ("for", 3), 5),
+            (0, ("each", (1, -2, 4)), 3),
             (0, ("cleanup", 2), 3),
         ]:
             self.assertEqual(diff.interpret(x, [op])[-1], expected)
@@ -49,6 +51,21 @@ class DifferentialTests(unittest.TestCase):
         source = diff.render(5, [("refset", 0), ("add", 2)], 8)
         self.assertIn("int set6(int& x)", source)
         self.assertIn("set6(y);", source)
+        self.assertIn("int probe()", source)
+        #v0.16.34 sec3: loop forms join the generator. The for loop keeps
+        #its counter in init/fini under the same annotations as while; the
+        #foreach shape walks a bracket literal the enumeration expands.
+        self.assertTrue(any(any(k == "for" for k, _ in ops)
+                            for _, ops, _ in (diff.generate(42, i) for i in range(60))))
+        self.assertTrue(any(any(k == "each" for k, _ in ops)
+                            for _, ops, _ in (diff.generate(42, i) for i in range(60))))
+        source = diff.render(5, [("for", 3)], 8)
+        self.assertIn("@invariant(0 <= i0 && i0 <= (3))", source)
+        self.assertIn("@decreases((3) - i0)", source)
+        self.assertIn("for (i0 = 0; i0 < (3); i0 += 1)", source)
+        source = diff.render(0, [("each", (1, -2, 4))], 3)
+        self.assertIn("int[] a = [(1), (-2), (4)];", source)
+        self.assertIn("foreach (int x in a)", source)
         self.assertIn("int probe()", source)
 
     def test_real_counterexample(self):

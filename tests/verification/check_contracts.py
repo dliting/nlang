@@ -26,8 +26,6 @@ INVALID = [
     "@ensures(result) int f(){return 1;}",
     "@requires(x) int f(int x){return x;}",
     "@requires(x + true == 1) int f(int x){return x;}",
-    "@requires(x * 2 > 0) int f(int x){return x;}",
-    "@requires(f(1) > 0) int f(int x){return x;}",
     "int g = 0; @requires(g == 0) int f(){return 0;}",
     "int f(){@assert(y > 0); int y = 1; return y;}",
     "int f(){{int y = 1;} @assert(y > 0); return 1;}",
@@ -39,7 +37,6 @@ INVALID = [
     "int f(int x){@assert(x = 1); return x;}",
     "int f(int x){@assert((x as byte) == 1); return x;}",
     "@requires(true); int f(){return 0;}",
-    "@requires(null == null) int f(){return 0;}",
     "@requires(1.5 < 2.0) int f(){return 0;}",
     "class C { @requires(true) int field; }",
     "@requires(x > 0) int f(int[] x){return 1;}",
@@ -78,6 +75,22 @@ def main():
         build("@requires(result > 0) int f(int result){"
               "{@assert(result > 0);} return result;} int main(){return f(1);}")
         run(nvm, artifact, status=1)
+        #v0.16.34 sec2: multiplication, division and modulo compute in
+        #clauses — a scaled precondition compiles, verifies and holds.
+        build("@requires(x * 2 > 0) int f(int x){return x;} "
+              "int main(){return f(3) - 3;}")
+        run(nvm, artifact)
+        #v0.16.34 sec2: calls in clauses are legal, including the
+        #enclosing function's own name — clauses are static artifacts
+        #(identical disassembly), so the self-reference never executes.
+        build("@requires(f(1) > 0) int f(int x){return x;} "
+              "int main(){return f(5) - 5;}")
+        run(nvm, artifact)
+        #v0.16.34 sec1: references compare as whole values, and the null
+        #literal is one — the degenerate equality compiles and holds.
+        build("@requires(null == null) int f(){return 0;} "
+              "int main(){return f();}")
+        run(nvm, artifact)
         build("class C { @requires(x >= 0) @ensures(result == x) "
               "public int identity(int x){@assert(x == x); return x;} } "
               "int main(){int result = 0; @assert(result == 0); return result;}")
