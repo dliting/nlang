@@ -301,7 +301,16 @@ static uint16_t StringMethodTrailingReserve(const SnInvokeExpr& invoke,
     return static_cast<uint16_t>(staged - formalCount);
 }
 
-//MaxArgs walker, NK_InvokeExpr arm.
+//MaxArgs walker, NK_InvokeExpr arm. The trailing-slot reserve below is
+//unconditional by name, like the ExprPeakDepth twin: the emitter keys
+//the staged trailing slot on the NAME, so a bound callee must not skip
+//the reserve. v0.16.34 sec4 binds the string face onto the invoke (the
+//same link every resolved method call carries); under the old !callee
+//gate that binding dropped the 1-arg substring's defaulted end slot
+//from the walker-shaped frame, and the default fill clobbered the
+//enclosing statement's claim area. A same-name user method only
+//over-reserves one frame slot — the safe direction both sibling
+//walkers already take.
 void VmBackend::MaxArgsInvokeExpr(SnExpression& expr, uint16_t& maxArgs,
     bool isMethodContext) {
     auto& invoke = static_cast<SnInvokeExpr&>(expr);
@@ -329,10 +338,9 @@ void VmBackend::MaxArgsInvokeExpr(SnExpression& expr, uint16_t& maxArgs,
     //ExprPeakDepth (over-reservation, safe direction).
     if (!callee && IsDelegateInvoke(invoke))
         claimSize = static_cast<uint16_t>(claimSize + 1);
-    //Phase 11 Step 3 symmetry: see StringMethodTrailingReserve above.
-    if (!callee)
-        claimSize = static_cast<uint16_t>(
-            claimSize + StringMethodTrailingReserve(invoke, formalCount));
+    //Phase 11 Step 3 symmetry, unconditional by name — see above.
+    claimSize = static_cast<uint16_t>(
+        claimSize + StringMethodTrailingReserve(invoke, formalCount));
     if (claimSize > maxArgs) maxArgs = claimSize;
     //A default expression evaluates at this call site; any nested
     //call inside it bulk-copies its own argument slots into the
