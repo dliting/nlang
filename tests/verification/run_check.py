@@ -25,6 +25,7 @@ SCRIPTS = {
     "check_io_host.py": ["{ncc}", "{z3}", "{nvm}", "{nlang_io}", "{stdlib}"],
     "check_loops.py": ["{ncc}", "{z3}"],
     "check_mutex.py": ["{ncc}", "{z3}"],
+    "check_ai_pilot.py": ["{ncc}", "{z3}"],
     "check_callbacks.py": ["{ncc}", "{z3}"],
     "check_preview.py": ["{ncc}", "{z3}"],
     "check_pilot.py": ["{ncc}", "{nvm}", "{z3}"],

@@ -4505,6 +4505,8 @@ if(Python3_FOUND)
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_pilot_tests check_pilot.py
         NCC $<TARGET_FILE:ncc> NVM $<TARGET_FILE:nvm>)
+    nlang_verification_check(verification_ai_pilot_tests check_ai_pilot.py
+        NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_exits_tests check_exits.py
         NCC $<TARGET_FILE:ncc>)
     nlang_verification_check(verification_exceptions_tests check_exceptions.py
