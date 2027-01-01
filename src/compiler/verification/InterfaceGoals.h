@@ -10,7 +10,22 @@ Clauses Contract(G& g, const SnFunction& fn, TermId result, bool positional = fa
     State state;
     std::size_t index = 0;
     for (const auto& param : fn.Params()) {
-        if (index >= g.plan.inputs.size() || param.ContainFlags(NF_Ref) || param.IsArrayType())
+        if (param.ContainFlags(NF_Ref))
+            Reject(param, "incompatible argument signature");
+        //v0.16.34 sec1: an array param occupies present + one input per
+        //dimension (DeclareArray); clauses cannot name it as a scalar, so
+        //nothing binds into the clause scope. Rank drift still fails the
+        //walk against the baseline's input list.
+        if (param.IsArrayType()) {
+            auto* type = dynamic_cast<SnArrayTypeExpr*>(param.Type());
+            if (!type || type->Rank() < 1 || type->Rank() > 2)
+                Reject(param, "incompatible argument signature");
+            index += 1 + type->Rank();
+            if (index > g.plan.inputs.size())
+                Reject(param, "incompatible argument signature");
+            continue;
+        }
+        if (index >= g.plan.inputs.size())
             Reject(param, "incompatible argument signature");
         const auto id = g.plan.inputs[index++];
         if (g.plan.terms[id].type != Scalar(param, param.EvalDataType()) ||

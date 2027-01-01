@@ -32,7 +32,11 @@ struct Operation {
 };
 struct Conversion { TermId operand; };
 struct Literal { std::string decimal; };
-using Expression = std::variant<Symbol, Operation, Conversion, Literal>;
+//v0.16.34 sec1: the per-dimension wrap of a multi-dimensional subscript
+//(a negative position counts from the end, VM v0.14.22 D-2) needs a
+//conditional term: (ite index<0 index+dim index).
+struct If { TermId condition, thenTerm, elseTerm; };
+using Expression = std::variant<Symbol, Operation, Conversion, Literal, If>;
 
 enum class Domain { Machine, Mathematical };
 struct Term {

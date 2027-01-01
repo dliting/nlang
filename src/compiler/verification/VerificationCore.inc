@@ -312,31 +312,74 @@ struct Generator {
                 Reject(stmt, "expected a single array creation or alias");
             if (auto* creation = dynamic_cast<SnNewArrayExpr*>(stmt.Right()))
                 return CreateArray(*this, state, *field, stmt,
-                                   Read(state, *creation->Size()));
+                    {Read(state, *creation->Size())});
             if (auto* literal = dynamic_cast<SnInitListExpr*>(stmt.Right())) {
                 if (!SnInitListExpr::IsBracketForm(literal))
                     Reject(stmt, "expected a bracket array literal");
-                CreateArray(*this, state, *field, stmt,
-                            Add(stmt, NK_Int32, Domain::Machine,
-                                Literal{std::to_string(literal->Entries().size())}));
-                std::size_t position = 0;
-                for (auto& entry : literal->Entries()) {
-                    auto value = Read(state, *entry.pValue);
-                    if (plan.terms.at(value).type != NK_Int32)
-                        Reject(stmt, "expected an int element");
+                auto& entries = literal->Entries();
+                if (entries.empty()) Reject(stmt, "expected a non-empty array literal");
+                //Rank rides the first entry: an int is a rank-1 literal, a
+                //nested bracket literal is a rank-2 one. Rectangularity is
+                //part of the type, every row must match the first width.
+                const bool rank2 = entries.begin()->pValue->Kind() == NK_InitListExpr;
+                std::vector<TermId> dims;
+                std::vector<std::pair<std::size_t, TermId>> pins;
+                if (!rank2) {
+                    dims.push_back(Add(stmt, NK_Int32, Domain::Machine,
+                        Literal{std::to_string(entries.size())}));
+                    std::size_t position = 0;
+                    for (auto& entry : entries) {
+                        auto value = Read(state, *entry.pValue);
+                        if (plan.terms.at(value).type != NK_Int32)
+                            Reject(stmt, "expected an int element");
+                        pins.emplace_back(position++, value);
+                    }
+                } else {
+                    std::size_t rows = 0, cols = 0;
+                    for (auto& entry : entries) {
+                        auto* row = dynamic_cast<SnInitListExpr*>(entry.pValue);
+                        if (!row || !SnInitListExpr::IsBracketForm(row))
+                            Reject(stmt, "expected a rectangular bracket array literal");
+                        if (rows == 0) cols = row->Entries().size();
+                        else if (row->Entries().size() != cols)
+                            Reject(stmt, "expected a rectangular bracket array literal");
+                        ++rows;
+                    }
+                    dims.push_back(Add(stmt, NK_Int32, Domain::Machine,
+                        Literal{std::to_string(rows)}));
+                    dims.push_back(Add(stmt, NK_Int32, Domain::Machine,
+                        Literal{std::to_string(cols)}));
+                    std::size_t row = 0;
+                    for (auto& entry : entries) {
+                        auto& cells = static_cast<SnInitListExpr*>(entry.pValue)->Entries();
+                        for (std::size_t col = 0; col < cells.size(); ++col) {
+                            auto value = Read(state, *cells[col].pValue);
+                            if (plan.terms.at(value).type != NK_Int32)
+                                Reject(stmt, "expected an int element");
+                            pins.emplace_back(row * cols + col, value);
+                        }
+                        ++row;
+                    }
+                }
+                CreateArray(*this, state, *field, stmt, dims);
+                for (auto& [flat, value] : pins) {
                     auto index = Add(stmt, NK_Int32, Domain::Machine,
-                        Literal{std::to_string(position++)});
+                        Literal{std::to_string(flat)});
                     plan.pins.push_back({arrays.at(field).generation, index, value});
                 }
                 return;
             }
-            //`int[n]` lowers to a subscript whose base resolved as a TYPE
-            //(SnSubscriptExpr::NewArrayElem); the index child is the size.
+            //`int[n]` / `int[n, m]` lower to a subscript whose base
+            //resolved as a TYPE (SnSubscriptExpr::NewArrayElem); the index
+            //children are the dimension sizes.
             if (auto* sized = dynamic_cast<SnSubscriptExpr*>(stmt.Right())) {
-                if (!sized->NewArrayElem() || sized->Indices().size() != 1)
-                    Reject(stmt, "expected a one-dimensional int array creation");
-                return CreateArray(*this, state, *field, stmt,
-                                   Read(state, *sized->Index()));
+                if (!sized->NewArrayElem() || sized->Indices().empty() ||
+                    sized->Indices().size() > 2)
+                    Reject(stmt, "expected a rank-1 or rank-2 int array creation");
+                std::vector<TermId> dims;
+                for (auto* index : sized->Indices())
+                    dims.push_back(Read(state, *index));
+                return CreateArray(*this, state, *field, stmt, dims);
             }
             auto* key = ArrayKey(state, stmt.Right());
             if (!arrays.count(key)) Reject(stmt, "expected an array creation or alias");

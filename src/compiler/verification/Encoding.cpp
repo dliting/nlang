@@ -95,6 +95,9 @@ string TermValue(const ProofPlan& plan, const Term& term, bool boolean)
             throw Unsupported("conversion between bool and integer");
         return Name(cast->operand);
     }
+    if (auto select = std::get_if<If>(&expr))
+        return "(ite " + Name(select->condition) + " " + Name(select->thenTerm) +
+               " " + Name(select->elseTerm) + ")";
     return ExpressionText(std::get<Operation>(expr), term.type);
 }
 } // namespace

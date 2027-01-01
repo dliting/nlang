@@ -97,6 +97,9 @@ struct Array {
     //A locally created array has no caller-visible alias, so stores
     //need no NVM opt-in and calls only cost stale contents.
     bool owned = false;
+    //Per-dimension sizes; `length` is the total cell count (the
+    //product). Rank rides dims.size() — one or two for now.
+    std::vector<TermId> dims;
 };
 using Arrays = std::unordered_map<const SnField*, Array>;
 
@@ -113,15 +116,29 @@ template<class G>
 void DeclareArray(G& g, State& state, const SnDataField& param)
 {
     auto* type = dynamic_cast<SnArrayTypeExpr*>(param.Type());
-    if (param.ContainFlags(NF_Ref) || !type || type->Rank() != 1 ||
+    if (param.ContainFlags(NF_Ref) || !type || type->Rank() < 1 || type->Rank() > 2 ||
         !type->ElementType()->Field() || type->ElementType()->Field()->Kind() != NK_Int32)
-        Reject(param, "expected a stable one-dimensional int array");
+        Reject(param, "expected a stable rank-1 or rank-2 int array");
     auto present = Input(g, param, NK_Bool, param.Name() + ".present");
-    auto length = Input(g, param, NK_Int32, param.Name() + ".length");
-    g.arrays.emplace(&param, Array{present, length, g.nextContents++, param.Name()});
+    //A rank-2 parameter binds each dimension as its own input so the
+    //bounds check per dimension and the total length (the product, what
+    //m.length() reads) both reason over real terms.
+    std::vector<TermId> dims;
+    for (std::size_t d = 0; d < type->Rank(); ++d)
+        dims.push_back(Input(g, param, NK_Int32,
+            param.Name() + (type->Rank() == 1 ? ".length" : ".dim" + std::to_string(d))));
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(param, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
+    g.arrays.emplace(&param,
+        Array{present, length, g.nextContents++, param.Name(), false, dims});
     auto zero = g.Add(param, NK_Int32, Domain::Machine, Literal{"0"});
-    auto valid = g.Add(param, NK_Bool, Domain::Machine, Operation{Op::OP_GreaterEqual, length, zero});
-    g.plan.preconditions.push_back({Source(param), valid});
+    for (auto dim : dims) {
+        auto valid = g.Add(param, NK_Bool, Domain::Machine,
+            Operation{Op::OP_GreaterEqual, dim, zero});
+        g.plan.preconditions.push_back({Source(param), valid});
+    }
 }
 
 //v0.16.34 sec1: a local array starts present with length 0; the lowered
@@ -133,26 +150,41 @@ void DeclareLocalArray(G& g, State& state, const SnField& local,
 {
     //The resolved type row is the interned array token (rank rides it).
     auto* token = dynamic_cast<const SnArrayTypeToken*>(resolved);
-    if (!token || token->Rank() != 1 || !token->ElemTypeOf() ||
+    if (!token || token->Rank() < 1 || token->Rank() > 2 || !token->ElemTypeOf() ||
         token->ElemTypeOf()->Kind() != NK_Int32)
-        Reject(local, "expected a one-dimensional int array");
+        Reject(local, "expected a rank-1 or rank-2 int array");
+    std::vector<TermId> dims;
+    for (std::size_t d = 0; d < token->Rank(); ++d)
+        dims.push_back(g.Add(local, NK_Int32, Domain::Machine, Literal{"0"}));
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(local, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
     auto present = g.Add(local, NK_Bool, Domain::Machine, Literal{"1"});
-    auto length = g.Add(local, NK_Int32, Domain::Machine, Literal{"0"});
-    g.arrays.emplace(&local, Array{present, length, g.nextContents++, local.Name(), true});
+    g.arrays.emplace(&local,
+        Array{present, length, g.nextContents++, local.Name(), true, dims});
 }
 
-//The creation assignment: the length term comes from the size
-//expression, the content generation starts zero-filled.
+//The creation assignment: the dimension terms come from the size
+//expressions, the total length is their product, the content generation
+//starts zero-filled.
 template<class G>
 void CreateArray(G& g, State& state, const SnField& field, const SyntaxNode& site,
-                 TermId size)
+                 const std::vector<TermId>& dims)
 {
-    if (g.plan.terms.at(size).type != NK_Int32)
-        Reject(site, "expected an int array size");
+    if (dims.empty() || dims.size() > 2)
+        Reject(site, "expected a rank-1 or rank-2 int array creation");
+    for (auto dim : dims)
+        if (g.plan.terms.at(dim).type != NK_Int32)
+            Reject(site, "expected an int array size");
     auto present = g.Add(site, NK_Bool, Domain::Machine, Literal{"1"});
+    auto length = dims[0];
+    for (std::size_t d = 1; d < dims.size(); ++d)
+        length = g.Add(site, NK_Int32, Domain::Machine,
+            Operation{Op::OP_Mul, length, dims[d]});
     const auto generation = g.nextContents++;
     g.plan.fills.push_back({generation, g.Add(site, NK_Int32, Domain::Machine, Literal{"0"})});
-    g.arrays[&field] = Array{present, size, generation, field.Name(), true};
+    g.arrays[&field] = Array{present, length, generation, field.Name(), true, dims};
 }
 
 inline const SnField* ArrayKey(const State& state, SnExpression* expr)
@@ -214,28 +246,50 @@ void RefreshElements(G& g, State& state, BoundaryAssumption* event = nullptr)
     }
 }
 
+//Each subscript position wraps in its own dimension (VM v0.14.22 D-2/D-3:
+//a negative position counts from the end, one add, no clamp) and the
+//element address is the row-major flat index. The bounds goal per
+//dimension is the exact complement of the VM trap condition — the
+//executable index domain is -dim..dim-1. The pre-wrap `index >= 0` lower
+//bound produced counterexamples the VM could never trap on. Content cells
+//key on the wrapped flat index, so a negative subscript aliases the same
+//cell as its positive twin exactly as the VM lays it out.
 template<class G, class Access>
-TermId CheckIndex(G& g, State& state, Access& expr, const Array& array)
+TermId CheckIndices(G& g, State& state, Access& expr, const Array& array)
 {
-    if (expr.Indices().size() != 1) Reject(expr, "expected one index");
+    if (expr.Indices().size() != array.dims.size())
+        Reject(expr, "expected one subscript per array dimension");
     const auto domain = Domain::Machine;
-    auto index = g.Read(state, *expr.Index());
-    if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
     Fault(g, state, expr, GoalKind::ArrayNonnull, array.present,
           FaultSource::NullPointer);
     auto zero = g.Add(expr, NK_Int32, domain, Literal{"0"});
-    //Negative subscripts wrap from the end (v0.14.22 D-3; e2e pin
-    //array_negative_index_throws.n), so the executable index domain is
-    //-length..length-1 and the bounds goal is the exact complement of the
-    //VM trap condition. The pre-wrap `index >= 0` lower bound produced
-    //counterexamples the VM could never trap on.
-    auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, array.length});
-    auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
-    auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, array.length});
-    auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
-    Fault(g, state, expr, GoalKind::ArrayBounds, valid,
-          FaultSource::IndexBounds);
-    return index;
+    //Strides fold row-major from the last dimension.
+    std::vector<TermId> strides(array.dims.size());
+    auto stride = g.Add(expr, NK_Int32, domain, Literal{"1"});
+    for (std::size_t d = array.dims.size(); d-- > 0;) {
+        strides[d] = stride;
+        stride = g.Add(expr, NK_Int32, domain,
+            Operation{Op::OP_Mul, stride, array.dims[d]});
+    }
+    auto flat = zero;
+    for (std::size_t d = 0; d < array.dims.size(); ++d) {
+        const auto dim = array.dims[d];
+        auto index = g.Read(state, *expr.Indices()[d]);
+        if (g.plan.terms.at(index).type != NK_Int32) Reject(expr, "expected an int index");
+        auto lower = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Sub, zero, dim});
+        auto low = g.Add(expr, NK_Bool, domain, Operation{Op::OP_GreaterEqual, index, lower});
+        auto high = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, dim});
+        auto valid = g.Add(expr, NK_Bool, domain, Operation{Op::OP_LogicalAnd, low, high});
+        Fault(g, state, expr, GoalKind::ArrayBounds, valid, FaultSource::IndexBounds);
+        auto negative = g.Add(expr, NK_Bool, domain, Operation{Op::OP_Less, index, zero});
+        auto shifted = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, index, dim});
+        auto wrapped = g.Add(expr, NK_Int32, domain,
+            If{negative, shifted, index});
+        auto cell = g.Add(expr, NK_Int32, domain,
+            Operation{Op::OP_Mul, wrapped, strides[d]});
+        flat = g.Add(expr, NK_Int32, domain, Operation{Op::OP_Add, flat, cell});
+    }
+    return flat;
 }
 
 template<class G>
@@ -243,7 +297,7 @@ TermId Element(G& g, State& state, SnSubscriptExpr& expr, Domain domain)
 {
     if (expr.NewArrayElem()) Reject(expr, "expected an array read");
     const auto& array = Lookup(g.arrays, state, expr.Array());
-    auto index = CheckIndex(g, state, expr, array);
+    auto index = CheckIndices(g, state, expr, array);
     auto value = Input(g, expr, NK_Int32, array.name + "[read]");
     g.plan.reads.push_back({array.generation, index, value});
     return domain == Domain::Machine ? value : g.Add(expr, NK_Int32, domain, Conversion{value});
@@ -259,7 +313,7 @@ void StoreElement(G& g, State& state, SnSubscriptAssignStmt& stmt)
     if ((found == g.arrays.end() || !found->second.owned) && (!g.limits.nvm || state.guard))
         Reject(stmt, "array writes require the NVM array model");
     const auto& array = Lookup(g.arrays, state, stmt.Array());
-    auto index = CheckIndex(g, state, stmt, array);
+    auto index = CheckIndices(g, state, stmt, array);
     auto value = g.Read(state, *stmt.Value());
     if (g.plan.terms.at(value).type != NK_Int32) Reject(stmt, "expected an int element");
     // Local aliases share this root. Other parameters may alias it and lose all facts.

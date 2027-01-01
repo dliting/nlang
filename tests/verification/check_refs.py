@@ -143,6 +143,103 @@ def main():
         failed = [c for c in report_checks(report) if c["status"] == "Failed"]
         assert failed and run.returncode == 1 and report["gate"] == "blocked", report
 
+        # 8. A rank-2 local array proves its writes, reads and total cell
+        #    count. RED (v0.16.33): "expected a one-dimensional int array"
+        #    at the decl.
+        (root / "refs.n").write_text(
+            "@ensures(result == 7)\n"
+            "int grid() {\n"
+            "    int[,] g = int[2, 3];\n"
+            "    g[0, 0] = 1;\n"
+            "    g[1, 2] = 6;\n"
+            "    return g[1, 2] + g[0, 0];\n"
+            "}\n", encoding="utf8")
+        policy("Int32 grid()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 9. A deliberately wrong clause on the same body is refuted.
+        (root / "refs.n").write_text(
+            "@ensures(result == 8)\n"
+            "int grid() {\n"
+            "    int[,] g = int[2, 3];\n"
+            "    g[0, 0] = 1;\n"
+            "    g[1, 2] = 6;\n"
+            "    return g[1, 2] + g[0, 0];\n"
+            "}\n", encoding="utf8")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 10. A rectangular bracket literal pins row-major and its length
+        #     counts every cell.
+        (root / "refs.n").write_text(
+            "@ensures(result == 12)\n"
+            "int pinned2() {\n"
+            "    int[,] lit = [[1, 2, 3], [4, 5, 6]];\n"
+            "    return lit.length() + lit[1, 2];\n"
+            "}\n", encoding="utf8")
+        policy("Int32 pinned2()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 11. Out-of-bounds in one dimension faults even though the other
+        #     dimension is fine.
+        (root / "refs.n").write_text(
+            "@ensures(result == 1)\n"
+            "int overrun2() {\n"
+            "    int[,] g = int[2, 3];\n"
+            "    g[0, 3] = 1;\n"
+            "    return g[0, 0];\n"
+            "}\n", encoding="utf8")
+        policy("Int32 overrun2()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 12. A negative subscript wraps per dimension onto the same flat
+        #     cell as its positive twin (VM per-dim wrap, v0.14.22 D-2).
+        (root / "refs.n").write_text(
+            "@ensures(result == 9)\n"
+            "int wraps() {\n"
+            "    int[,] g = int[2, 3];\n"
+            "    g[1, -1] = 9;\n"
+            "    int v = g[1, 2];\n"
+            "    @assert(v == 9);\n"
+            "    return v;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 wraps()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
+        # 13. A rank-2 parameter bounds its cells through the product: the
+        #     length > 0 guard forces both dimensions non-empty.
+        (root / "refs.n").write_text(
+            "@ensures(result == 0)\n"
+            "int first(int[,] m) {\n"
+            "    if (m != null && m.length() > 0) {\n"
+            "        return m[0, 0] - m[0, 0];\n"
+            "    }\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 first(Int32[,] m)")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+
     print("check_refs: enums ok")
     return 0
 

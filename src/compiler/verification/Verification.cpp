@@ -27,8 +27,15 @@ Baseline CaptureBaseline(const SnFunction& fn, Limits limits)
         const auto type = Scalar(fn, fn.EvalDataType());
         if (fn.ContainFlags(NF_Ref)) Reject(fn, "reference result is unsupported");
         State state;
-        for (const auto& param : fn.Params())
-            gen.plan.inputs.push_back(gen.Declare(state, param, param));
+        for (const auto& param : fn.Params()) {
+            //v0.16.34 sec1: array params bind through the same declare the
+            //body walk uses, so clauses can stand next to them (the pair
+            //audit reuses this plan for both faces).
+            if (param.IsArrayType() && !param.ContainFlags(NF_Ref))
+                DeclareArray(gen, state, param);
+            else
+                gen.plan.inputs.push_back(gen.Declare(state, param, param));
+        }
         pair.result = gen.Add(fn, type, Domain::Machine,
             Symbol{gen.nextDeclaration++, 0, "result", Source(fn)});
         pair.baseline = Contract(gen, fn, pair.result);
