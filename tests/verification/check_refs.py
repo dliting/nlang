@@ -1,5 +1,5 @@
 """Reference values participate in reasoning as wholes: enums, arrays,
-strings and created objects (v0.16.34 sec1)."""
+strings, created objects and reference parameters (v0.16.34 sec1)."""
 from report_support import report_checks
 import json
 from pathlib import Path
@@ -504,6 +504,127 @@ def main():
         report = json.loads(run.stdout)
         checks = report_checks(report)
         assert not [c for c in checks if c["status"] == "Unsupported"], checks
+        assert any(c["status"] == "Unknown" for c in checks), checks
+        assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+
+        # 26. A reference parameter is an abstract input to its callee and a
+        #     write-back to its caller. The callee proves its ensures about
+        #     the formal from requires; the caller's claim on the passed
+        #     variable rides the clause the proven face hands back.
+        #     RED (v0.16.33 tree): "expected a function body with value
+        #     semantics" on the callee, "unverified dependency" at the call.
+        (root / "refs.n").write_text(
+            "@requires(x == 5)\n"
+            "@ensures(x == 6)\n"
+            "@ensures(result == 0)\n"
+            "int bump(int& x) {\n"
+            "    x = x + 1;\n"
+            "    return 0;\n"
+            "}\n"
+            "@ensures(result == 0)\n"
+            "int caller() {\n"
+            "    int v = 5;\n"
+            "    bump(v);\n"
+            "    @assert(v == 6);\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 caller()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        assert report["gate"] == "passed" and run.returncode == 0, report
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Unsupported"], checks
+        assert not [c for c in checks if c["status"] == "Failed"], checks
+
+        # 27. Without a clause constraining the formal, the post-call value
+        #     of the passed variable has no evidence behind it: claims on it
+        #     report Unknown — never a counterexample the callee could not
+        #     have produced (the shared-arrays doctrine, now for refs).
+        (root / "refs.n").write_text(
+            "@ensures(result == 0)\n"
+            "int bump(int& x) {\n"
+            "    x = x + 1;\n"
+            "    return 0;\n"
+            "}\n"
+            "@ensures(result == 0)\n"
+            "int caller() {\n"
+            "    int v = 5;\n"
+            "    bump(v);\n"
+            "    @assert(v == 6);\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 caller()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Failed"], checks
+        assert any(c["status"] == "Unknown" for c in checks), checks
+        assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
+
+        # 28. A deliberately wrong ensures about the formal is refuted on
+        #     the callee itself: requires pins the entry, the body adds one.
+        (root / "refs.n").write_text(
+            "@requires(x == 5)\n"
+            "@ensures(x == 7)\n"
+            "@ensures(result == 0)\n"
+            "int bump(int& x) {\n"
+            "    x = x + 1;\n"
+            "    return 0;\n"
+            "}\n"
+            "@ensures(result == 0)\n"
+            "int caller() {\n"
+            "    int v = 5;\n"
+            "    bump(v);\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 caller()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 29. A call that violates the callee's requires is refuted at the
+        #     call site — the precondition obligation the caller owes.
+        (root / "refs.n").write_text(
+            "@requires(x == 5)\n"
+            "@ensures(result == 0)\n"
+            "int bump(int& x) {\n"
+            "    x = x + 1;\n"
+            "    return 0;\n"
+            "}\n"
+            "@ensures(result == 0)\n"
+            "int caller() {\n"
+            "    int v = 4;\n"
+            "    bump(v);\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 caller()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        failed = [c for c in report_checks(report) if c["status"] == "Failed"]
+        assert failed and run.returncode == 1 and report["gate"] == "blocked", report
+
+        # 30. A contractless body cannot carry a reference argument yet —
+        #     write-back through an inlined expression needs storage this
+        #     version does not model. The call site refuses honestly: the
+        #     caller's obligations turn Unknown, the gate blocks, and no
+        #     false proof or counterexample is manufactured.
+        (root / "refs.n").write_text(
+            "int bump(int& x) {\n"
+            "    return x + 1;\n"
+            "}\n"
+            "@ensures(result == 0)\n"
+            "int caller() {\n"
+            "    int v = 5;\n"
+            "    int w = bump(v);\n"
+            "    @assert(w == 6);\n"
+            "    return 0;\n"
+            "}\n", encoding="utf8")
+        policy("Int32 caller()")
+        run = verify("--strict")
+        report = json.loads(run.stdout)
+        checks = report_checks(report)
+        assert not [c for c in checks if c["status"] == "Failed"], checks
         assert any(c["status"] == "Unknown" for c in checks), checks
         assert report["gate"] == "blocked" and run.returncode == 2, (report["gate"], run.returncode)
 

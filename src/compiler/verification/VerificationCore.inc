@@ -39,6 +39,31 @@ bool Unevidenced(const ProofPlan& plan, TermId predicate,
     return false;
 }
 
+//v0.16.34 sec1: whether a term's tree reaches another term — the evidence
+//classifier for reference write-backs asks it of ensure predicates.
+bool Mentions(const ProofPlan& plan, TermId root, TermId sought)
+{
+    std::vector<TermId> work{root};
+    std::unordered_set<TermId> seen{root};
+    while (!work.empty()) {
+        const auto cur = work.back();
+        work.pop_back();
+        if (cur == sought) return true;
+        const auto& expr = plan.terms.at(cur).expression;
+        if (auto* op = std::get_if<Operation>(&expr)) {
+            work.push_back(op->left);
+            if (op->right) work.push_back(*op->right);
+        } else if (auto* cast = std::get_if<Conversion>(&expr)) {
+            work.push_back(cast->operand);
+        } else if (auto* sel = std::get_if<If>(&expr)) {
+            work.push_back(sel->condition);
+            work.push_back(sel->thenTerm);
+            work.push_back(sel->elseTerm);
+        }
+    }
+    return false;
+}
+
 struct Generator {
     const SnFunction& function;
     Limits limits;
@@ -117,12 +142,16 @@ struct Generator {
             state.tainted || Unevidenced(plan, predicate, state.path, state.definitions)});
     }
 
-    TermId Declare(State& state, const SnField& field, const SyntaxNode& node)
+    TermId Declare(State& state, const SnField& field, const SyntaxNode& node,
+                   bool formal = false)
     {
         //Params take the DeclareArray path before this; an array-typed
         //field here is a local (v0.16.34 sec1 routes those in Step) or a
-        //reference form, both rejected.
-        if (field.ContainFlags(NF_Ref) || field.IsArrayType())
+        //reference form, both rejected. A reference FORMAL is different:
+        //v0.16.34 sec1 binds it as an abstract input — the callee knows
+        //only the declared shape, the caller owes the evidence. Ref
+        //storage in locals and fields stays unsupported.
+        if ((field.ContainFlags(NF_Ref) && !formal) || field.IsArrayType())
             Reject(node, "reference and array storage is unsupported");
         auto [found, inserted] = declarations.emplace(&field, nextDeclaration);
         if (inserted) ++nextDeclaration;
@@ -295,6 +324,31 @@ struct Generator {
         }
         //Bind the callee clauses in the caller's current path, with no access
         //to caller locals. The solver checks prerequisites before later goals.
+        //v0.16.34 sec1: a reference argument aliases the caller's variable.
+        //Capture slot and pre-call value now — requires below still binds
+        //the pre-call term.
+        struct RefWrite { const SnField* slot; const SnField* formal; TermId pre; };
+        std::vector<RefWrite> refs;
+        auto capture = [&](const SnField& formal, SnExpression* arg)
+        {
+            if (!formal.ContainFlags(NF_Ref) || !arg ||
+                arg->Kind() != NK_IdentifierExpr) return;
+            auto* slot = static_cast<SnIdentifierExpr*>(arg)->Field();
+            const auto it = slot ? state.current.find(slot) : state.current.end();
+            if (it != state.current.end()) refs.push_back({slot, &formal, it->second});
+        };
+        if (call.Bindings().empty()) {
+            auto formal = fn->Params().begin();
+            for (auto& arg : call.Params()) {
+                if (formal == fn->Params().end()) break;
+                capture(*formal, arg.Kind() == NK_NamedArgExpr ?
+                    static_cast<SnNamedArgExpr&>(arg).Inner() : &arg);
+                ++formal;
+            }
+        } else {
+            for (const auto& binding : call.Bindings())
+                if (binding.pFormal) capture(*binding.pFormal, binding.pCallerExpr);
+        }
         state.current.swap(args);
         for (const auto& clause : fn->Contracts()) {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Requires) continue;
@@ -302,12 +356,40 @@ struct Generator {
             GoalAt(state, GoalKind::CallPrecondition, call, pred);
             plan.goals.back().clause = Source(*clause);
         }
+        //Mint the post-call value of each captured reference: the callee
+        //wrote through the alias, so the caller's variable continues at a
+        //fresh version with no definition edge. Ensures below binds the
+        //fresh term; a clause that constrains it is the caller's evidence
+        //(the face was proven on its own), an unconstrained one is
+        //unevidenced — claims on it answer Unknown, never a counterexample.
+        std::vector<std::pair<TermId, const SnField*>> writes;
+        std::vector<TermId> fresh;
+        for (const auto& ref : refs) {
+            auto symbol = std::get<Symbol>(plan.terms.at(ref.pre).expression);
+            symbol.version = ++versions[ref.slot];
+            const auto id = Add(call, plan.terms.at(ref.pre).type, Domain::Machine,
+                std::move(symbol));
+            state.current[ref.formal] = id;
+            fresh.push_back(id);
+            writes.push_back({id, ref.slot});
+        }
+        std::vector<TermId> ensurePreds;
         for (const auto& clause : fn->Contracts()) {
             if (clause->AssertionMode() != SnAssertStmt::Mode::Ensures) continue;
             auto pred = Read(state, *clause->Cond(), Domain::Mathematical);
+            ensurePreds.push_back(pred);
             state.path.push_back({pred, true, Source(*clause)});
         }
+        for (auto id : fresh) {
+            bool constrained = false;
+            for (auto pred : ensurePreds)
+                constrained = constrained || Mentions(plan, pred, id);
+            if (!constrained) plan.unevidenced.insert(id);
+        }
         state.current.swap(args);
+        //Rebind the caller's variables: the write-back the callee performed
+        //is the only fact this side holds about the new versions.
+        for (const auto& write : writes) state.current[write.second] = write.first;
         return result;
     }
 
@@ -664,12 +746,14 @@ struct Generator {
     ProofPlan Run()
     {
         try {
-            if (!function.Body() || function.ContainFlags(NF_Ref))
+            //v0.16.34 sec1: a reference formal is an abstract input now, so
+            //a ref-carrying function has a provable value-semantics body.
+            if (!function.Body())
                 Reject(function, "expected a function body with value semantics");
             State state;
             for (auto& param : function.Params()) {
                 if (param.IsArrayType()) DeclareArray(*this, state, param);
-                else plan.inputs.push_back(Declare(state, param, param));
+                else plan.inputs.push_back(Declare(state, param, param, true));
             }
             if (inherited) {
                 if (inherited != &function) BindInterface(*this, state, *inherited);

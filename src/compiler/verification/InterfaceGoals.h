@@ -98,8 +98,11 @@ inline const SnField* AssignedField(SnExpression& expr, const State* receiver)
 
 inline void RestoreParameters(State& state, const Store& entry)
 {
+    //v0.16.34 sec1: a reference formal is no copy — the caller observes
+    //its final version, so the entry-value restore skips it.
     for (const auto& binding : entry)
-        if (binding.first->Kind() != NK_ClassField) state.current[binding.first] = binding.second;
+        if (binding.first->Kind() != NK_ClassField && !binding.first->ContainFlags(NF_Ref))
+            state.current[binding.first] = binding.second;
 }
 
 inline void CheckGetter(SnExpression& expr)
