@@ -189,10 +189,12 @@ public:
     std::string message()        const;
     std::string backtrace()      const;   //栈回溯文本
     std::string exceptionClass() const;   // "Exception"/"IOException"/...
+    std::vector<std::string> asyncTrace() const;   //v0.17.5快照
 protected:
     friend class Interpreter;         //经嵌套 Impl 成员构造（翻译 NLangThrow，置 heapIdx）
     friend class HostFunctionTable;   //读 m_heapIdx 决定原样重抛（Task 7）
     std::string m_message, m_backtrace, m_class;
+    std::vector<std::string> m_async;
     int32_t m_heapIdx = 0;   //>0＝可原样重抛的 NLang 异常实例（⑤双向语义）
 };
 
@@ -217,8 +219,11 @@ public:
     std::string message()   const;
     std::string backtrace() const;
     std::string reason()    const;
+    std::vector<std::string> asyncTrace() const;   //v0.17.5快照
 private:
+    friend class Interpreter;
     std::string m_message, m_backtrace, m_reason;
+    std::vector<std::string> m_async;
 };
 
 void initialize();  // 幂等，包 Runtime::StaticInit

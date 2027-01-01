@@ -7,6 +7,7 @@ add_library(nlang_embed
     Value.cpp
     Marshalling.cpp
     InterpreterImpl.cpp
+    InterpreterTranslated.cpp
     HostFunctionTable.cpp
     RefFactory.cpp
     Proxies.cpp
