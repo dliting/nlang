@@ -78,3 +78,5 @@ AGENTS.reference.md
 _CPack_Packages/
 build-src-entry/
 build-sync/
+
+.homegraph/
