@@ -165,7 +165,7 @@ v0.14.26至v0.14.32是「语言一致性」一批，逐条的判定和设计建�
 | v0.16.32 | 已交付 | 验证第二批收口：故障并入异常路径模型（匹配 catch 证成通过），默认验证全部顶层带体函数并给出两轴结论与退出码，`-p` 工程清单免手工依赖，手册新增验证指南；验收 471 义务 17.7 秒，在上限内 | [范围设计](dev/verification/v01632_exceptions_default_range_design.md) · [验证记录](dev/verification/v01632_record.md) |
 | v0.16.33 | 已交付 | AI评审工具收口：`--review` 契约差异报告、`--repair-task` 修复任务、代理指南与信任边界（四禁止各钉拒绝用例）、验收样例采集与 pending 策略目标，标准库自检 67 面 review 全空 | [范围设计](dev/verification/v01633_ai_review_design.md) · [验证记录](dev/verification/v01633_record.md) |
 | v0.16.34 | 已交付 | 契约表达力三步＋字符串与容器按契约推理＋未建模面收口：引用值与数组、子句乘除模与纯调用、for/foreach/switch/嵌套循环、标准库面契约、未支持清零（75→0）统一记无法判定，第二批关闭 | [范围设计](dev/verification/v01634_expressiveness_design.md) · [验证记录](dev/verification/v01634_record.md) |
-| v0.16.35 | 计划中 | AI编写契约与证明的试点评估（成功率与卡点分类），验证主题收口 | 同上 |
+| v0.16.35 | 已交付 | AI 编写契约与证明的试点评估：15 函数固定批次盲写，主目标成功率 3/15，卡点 12 例全归语言表达力（量词、旧值、契约作用域、元素读、switch 族、迭代写法六缺口），对照 6 例全落预期；结论量词第一优先、旧值第二、引理暂缓，验证主题收口 | [范围设计](dev/verification/v01635_ai_contract_pilot_design.md) · [评估记录](dev/verification/v01635_record.md) |
 
 四版均为验证主题的0.16.x递延槽（用户2026-12-31裁定：主题尚有后续任务则0.17.x继续保留，0.16.35收口后再议）。
 
