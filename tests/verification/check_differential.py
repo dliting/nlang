@@ -29,6 +29,28 @@ class DifferentialTests(unittest.TestCase):
             self.assertEqual(diff.generate(42, i), diff.generate(42, i))
         self.assertNotEqual(diff.generate(42, 14), diff.generate(43, 14))
 
+    def test_shapes(self):
+        #v0.16.34 sec1: array and reference shapes join the generator; the
+        #oracle mirrors stores and the reference write-back exactly.
+        self.assertTrue(any(any(k == "aset" for k, _ in ops)
+                            for _, ops, _ in (diff.generate(42, i) for i in range(60))))
+        self.assertTrue(any(any(k == "refset" for k, _ in ops)
+                            for _, ops, _ in (diff.generate(42, i) for i in range(60))))
+        # Array stores: oracle mirrors the cells, final value is the sum.
+        self.assertEqual(diff.interpret(0, [("aset", (0, 5)), ("aset", (1, 7))])[-1], 12)
+        self.assertEqual(diff.interpret(0, [("aset", (0, 5)), ("aset", (0, -2))])[-1], -2)
+        source = diff.render(0, [("aset", (0, 5)), ("aset", (1, 7))], 12)
+        self.assertIn("int[] a = int[2];", source)
+        self.assertIn("a[0] = (5);", source)
+        self.assertIn("a[1] = (7);", source)
+        self.assertIn("probe()", source)
+        # Reference write-back: set6 pins the final value, the oracle knows it.
+        self.assertEqual(diff.interpret(5, [("add", 2), ("refset", 0), ("sub", 4)])[-1], 2)
+        source = diff.render(5, [("refset", 0), ("add", 2)], 8)
+        self.assertIn("int set6(int& x)", source)
+        self.assertIn("set6(y);", source)
+        self.assertIn("int probe()", source)
+
     def test_real_counterexample(self):
         item = diff.observe(paths, 5, [("add", 2)], False)
         self.assertEqual(item["outcome"], "match", item)
