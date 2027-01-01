@@ -570,6 +570,12 @@ public:
     void NotifyDomainTerminal(ExecutionContext* ctx, ContextState terminal);
     void MarkFailuresObserved(
         const std::vector<std::pair<int, int32_t>>& failures);
+    void NoteDomainAsync(ExecutionContext* ctx,
+        const std::vector<std::pair<int, int32_t>>& failures,
+        int32_t groupExc);
+    void DecideFinishedDomain(ExecutionContext* ctx,
+        const std::vector<std::pair<int, int32_t>>& failures,
+        ContextState& terminal, int32_t& terminalExc);
     std::vector<std::pair<int, int32_t>> CollectUnobservedFailures(
         ExecutionContext* ctx);
     void NotifyChildTerminalDrain(ExecutionContext* ctx);
